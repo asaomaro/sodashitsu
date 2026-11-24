@@ -110,9 +110,11 @@ const graphMoving = ref(false), graphRecovering = ref(false), graphRevisionHint 
 const graphDraftActive = ref(false), graphReadbackPending = ref(false), graphRevisionUnavailable = ref(false);
 const graphPassiveLoading = ref(false);
 const graphPlacement = shallowRef<GraphArrangement>();
-const graphFallback = shallowRef<readonly GraphWorkspace[]>([]);
-const graphRows = computed(() => graphPlacement.value?.workspaces ?? graphFallback.value);
+const graphFallback = shallowRef<readonly GraphWorkspace[]>();
+const graphRows = computed(() => graphPlacement.value?.workspaces ?? graphFallback.value ?? []);
 let graphRevision = -1;
+let graphObservedRevision = -1;
+let graphFallbackRevision: number | undefined;
 let stopGraphRevisionWatch: (() => void) | undefined;
 const graphOpener = ref<HTMLButtonElement>(), graphDialog = ref<InstanceType<typeof LocalGraph>>();
 let graphGeneration = 0;
@@ -842,6 +844,8 @@ function graphCurrent(epoch: number, generation: number): boolean {
 function adoptGraphArrangement(placement: GraphArrangement): boolean {
   if (placement.revision < graphRevision) return false;
   graphRevision = placement.revision;
+  graphFallbackRevision = undefined;
+  graphFallback.value = undefined;
   graphPlacement.value = placement;
   return true;
 }
@@ -856,10 +860,11 @@ async function refreshGraph(minimum?: number): Promise<void> {
   const generation = ++graphGeneration;
   const current = () => graphCurrent(epoch, generation);
   graphChecking.value = false;
-  graphPassiveLoading.value = minimum !== undefined && graphPlacement.value !== undefined;
+  graphPassiveLoading.value = minimum !== undefined &&
+    (graphPlacement.value !== undefined || graphFallback.value !== undefined);
   graphLoading.value = true;
   graphError.value = '';
-  if (minimum === undefined) graphFallback.value = [];
+  if (minimum === undefined) graphFallback.value = undefined;
   try {
     const placement = await readGraphArrangement(current);
     if (current() && (placement.revision < (minimum ?? 0) || !adoptGraphArrangement(placement))) {
@@ -871,12 +876,20 @@ async function refreshGraph(minimum?: number): Promise<void> {
       graphError.value = '確定した配置を確認できませんでした。更新してください。';
       return;
     }
+    const fallbackMessage = '位置を読み込めませんでした。現在のペインを一覧表示します。';
+    if (minimum !== undefined && graphFallback.value !== undefined) {
+      graphError.value = fallbackMessage;
+      return;
+    }
+    graphFallbackRevision = Math.max(0, graphRevision, graphObservedRevision);
+    graphRevisionHint.value = -1;
+    graphReadbackPending.value = false;
     try {
       const rows = await client.graphLocal(current);
       if (current()) {
         graphPlacement.value = undefined;
         graphFallback.value = rows;
-        graphError.value = '位置を読み込めませんでした。現在のペインを一覧表示します。';
+        graphError.value = fallbackMessage;
       }
     } catch (fallback) {
       if (graphAuthLost(fallback, current)) return;
@@ -892,12 +905,18 @@ async function refreshGraph(minimum?: number): Promise<void> {
     }
   }
 }
-function graphSettingsRevision(revision: number): void {
+function graphSettingsRevision(revision: number, source?: 'event' | 'watch'): void {
+  graphObservedRevision = Math.max(graphObservedRevision, revision);
+  if (graphFallbackRevision !== undefined) {
+    if (revision <= graphFallbackRevision || (!source && graphFallback.value !== undefined)) return;
+    graphFallbackRevision = revision;
+    if (!source || (source === 'watch' && graphFallback.value === undefined)) return;
+  }
   if (revision > graphRevision) graphRevisionHint.value = Math.max(graphRevisionHint.value, revision);
 }
 watch([graphMoving, graphLoading, graphChecking, graphDraftActive, graphRevisionHint, graphReadbackPending], () => {
-  if (!graphOpen.value || !graphPlacement.value || graphMoving.value || graphLoading.value
-    || graphChecking.value || graphDraftActive.value) return;
+  if (!graphOpen.value || graphMoving.value || graphLoading.value || graphChecking.value || graphDraftActive.value
+    || (graphPlacement.value === undefined && graphFallback.value === undefined)) return;
   if (!graphReadbackPending.value && graphRevisionHint.value <= graphRevision) return;
   const minimum = Math.max(graphRevision, graphRevisionHint.value);
   graphRevisionHint.value = -1;
@@ -1019,15 +1038,17 @@ function watchGraphRevision(): void {
   const epoch = client.appGeneration;
   const current = () => graphScope(epoch) && graphOpen.value;
   stopGraphRevisionWatch?.();
-  stopGraphRevisionWatch = client.watchGraphRevision(current, update => {
+  stopGraphRevisionWatch = client.watchGraphRevision(current, (update, source) => {
     if (!current()) return;
     if (update.kind === 'authentication_required') {
       closeGraph(false);
       return;
     }
     graphRevisionUnavailable.value = update.kind === 'unavailable';
-    if (update.kind === 'readback_required') graphReadbackPending.value = true;
-    if (update.kind === 'current') graphSettingsRevision(update.revision);
+    if (update.kind === 'readback_required' && (graphFallbackRevision === undefined || graphFallback.value !== undefined)) {
+      graphReadbackPending.value = true;
+    }
+    if (update.kind === 'current') graphSettingsRevision(update.revision, source ?? 'watch');
   });
 }
 
@@ -1052,8 +1073,10 @@ function closeGraph(returnFocus = true): void {
   graphRevisionUnavailable.value = false;
   graphRevisionHint.value = -1;
   graphPlacement.value = undefined;
-  graphFallback.value = [];
+  graphFallback.value = undefined;
   graphRevision = -1;
+  graphObservedRevision = -1;
+  graphFallbackRevision = undefined;
   graphError.value = '';
   if (returnFocus) void nextTick(() => {
     const button = graphOpener.value ?? null;

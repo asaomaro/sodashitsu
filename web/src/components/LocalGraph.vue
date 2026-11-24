@@ -76,10 +76,9 @@ const selectionBlocked = computed(() => (props.loading && !props.passiveLoading)
   || props.checking || props.moving || !!links.value);
 const blocked = computed(() => props.passiveLoading || selectionBlocked.value);
 
-function viewportChanged(event: MediaQueryListEvent): void {
+function preservePaneFocus(): void {
   const current = document.activeElement as HTMLElement | null;
   const focused = current?.dataset.graphPane;
-  wide.value = !event.matches;
   if (focused && dialog.value?.contains(current)) {
     void nextTick(() => {
       if (current?.isConnected) return;
@@ -89,6 +88,12 @@ function viewportChanged(event: MediaQueryListEvent): void {
     });
   }
 }
+
+function viewportChanged(event: MediaQueryListEvent): void {
+  wide.value = !event.matches;
+  preservePaneFocus();
+}
+watch(() => props.arrangement, preservePaneFocus);
 
 function focusRefresh(): void {
   refresh.value?.focus();

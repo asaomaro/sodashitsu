@@ -115,3 +115,48 @@ smoke: pass (exit 0)
     Received: 1
   2 failed
 ```
+
+## 背景のパンと一覧選択を含む固定配布版
+
+候補 `e3268531bc84d3b434d20671e8ebf9fdcc86c71c` の単体159件とChromium41件の計200件が通過した。背景のパンを終えた後も位置を保ち、狭い画面では受動取得の応答前にクリックで端末を選択した。遅い応答を戻した後に開き直し、確定した停止線と選択可能な現在のカードを確認した。
+
+```text
+      Tests  159 passed (159)
+  41 passed (4.7m)
+e100c76e09e1359339f09e088ff75e6524fe58723987d62b0e4e2ffdf53ba9dc  /tmp/soda-vue-revision-refresh-acceptance.rCKrJd/soda-fixed
+3669ba075e0bd7294fa0f2476fdbf5fa022a5e339e20a145a1afc5ccbd5f42b2  web/dist/assets/app.js
+0df8e80bccb88e90020dabda299e79bd69412f86184dfa86d17a7ab8fb1a4cff  web/dist/assets/app.css
+smoke: pass (exit 0)
+```
+
+## 購読の遅延とフォールバック復旧の修正前の出力
+
+固定候補 `e3268531` の単体と実Chromiumに新しい回帰試験を加えた。
+
+```text
+ FAIL  tests/client.test.ts > keeps the physical connection through a retired revision registration and removal timeout
+AssertionError: expected 3 to be 1 // Object.is equality
+- 1
++ 3
+ FAIL  tests/client.test.ts > reports a slow current revision watch and accepts its late registration on the same socket
+AssertionError: expected 3 to be 1 // Object.is equality
+- 1
++ 3
+ Test Files  1 failed (1)
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: true
+    Received: false
+    Error: expect(locator).toBeFocused() failed
+    Expected: focused
+    Received: inactive
+  5 failed
+```

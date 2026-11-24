@@ -247,6 +247,57 @@ it('reports only the current graph revision authority error and rejects scoped s
   expect(remote.sockets[0]!.sent.some(job => job.method === 'graph_settings_watch')).toBe(false);
 });
 
+it('keeps the physical connection through a retired revision registration and removal timeout', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!;
+  const pending = holdGraphSubscriptions(socket, ['graph_settings_watch', 'graph_settings_unwatch']);
+  const retired = vi.fn(), current = vi.fn();
+  const stop = f.c.watchGraphRevision(() => true, retired);
+  await tick();
+  stop();
+  const close = f.c.watchGraphRevision(() => true, current);
+  await vi.advanceTimersByTimeAsync(5100);
+  expect(socket.readyState).toBe(1);
+  expect(current).toHaveBeenCalledWith({ kind: 'unavailable' });
+  expect(retired).not.toHaveBeenCalled();
+  expect(pending).toHaveLength(1);
+  await f.c.refreshState();
+  socket.reply(pending[0]!.id, { subscription_id: R, state: { kind: 'current', revision: 5 } });
+  await tick();
+  expect(pending[1]).toMatchObject({ method: 'graph_settings_unwatch', params: { subscription_id: R } });
+  await vi.advanceTimersByTimeAsync(5100);
+  expect(socket.readyState).toBe(1);
+  expect(pending).toHaveLength(2);
+  await f.c.refreshState();
+  socket.reply(pending[1]!.id, { completed: true });
+  await tick();
+  expect(pending[2]).toMatchObject({ method: 'graph_settings_watch' });
+  socket.reply(pending[2]!.id, { subscription_id: T, state: { kind: 'current', revision: 7 } });
+  await tick();
+  expect(current).toHaveBeenLastCalledWith({ kind: 'current', revision: 7 });
+  expect(retired).not.toHaveBeenCalled();
+  close();
+});
+
+it('reports a slow current revision watch and accepts its late registration on the same socket', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, current = vi.fn();
+  const pending = holdGraphSubscriptions(socket, ['graph_settings_watch']);
+  f.c.watchGraphRevision(() => true, current);
+  await tick();
+  await vi.advanceTimersByTimeAsync(5100);
+  expect(socket.readyState).toBe(1);
+  expect(current).toHaveBeenCalledExactlyOnceWith({ kind: 'unavailable' });
+  await f.c.refreshState();
+  socket.reply(pending[0]!.id, { subscription_id: R, state: { kind: 'unread' } });
+  await tick();
+  expect(current).toHaveBeenLastCalledWith({ kind: 'unread' });
+});
+
 it('validates the same row for live graph results and history while keeping the full sequence', () => {
   const packet = graphFired(R, '18446744073709551615');
   const run = graphHistory({ runs: [packet.run] }, P)[0];

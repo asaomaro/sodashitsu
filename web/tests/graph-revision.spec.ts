@@ -240,6 +240,138 @@ test('a narrow list card can finish selection before a pending passive refresh',
   }
 });
 
+for (const recovery of ['confirmed event', 'late registration', 'readback notification', 'newer event during a failed read'] as const) {
+  test(`an open fallback list recovers from a ${recovery}`, async ({ page, browser, soda }) => {
+    const id = await initialize(page, soda);
+    const context = await browser.newContext();
+    try {
+      const observer = await context.newPage();
+      let rejectInitial = true;
+      let lastEvent = -1;
+      let releaseRegistration: (() => void) | undefined;
+      let sendReadback: (() => void) | undefined;
+      let failFirstRecovery: (() => void) | undefined;
+      await observer.routeWebSocket('**/api/v1/ws', route => {
+        const server = route.connectToServer();
+        let watchRequest: number | undefined, firstRecovery: number | undefined;
+        server.onMessage(message => {
+          const frame = JSON.parse(String(message));
+          if (frame.event === 'graph_settings_changed' && frame.state?.kind === 'current') {
+            lastEvent = frame.state.revision;
+          }
+          if (watchRequest !== undefined && frame.id === watchRequest && frame.result?.subscription_id) {
+            const subscription = frame.result.subscription_id;
+            sendReadback = () => route.send(JSON.stringify({
+              event: 'graph_settings_changed', subscription_id: subscription, state: { kind: 'readback_required' },
+            }));
+          }
+          if (firstRecovery !== undefined && frame.id === firstRecovery) {
+            failFirstRecovery = () => route.send(JSON.stringify({ id: firstRecovery, error: { code: 'unavailable' } }));
+            return;
+          }
+          route.send(message);
+        });
+        route.onMessage(message => {
+          const frame = JSON.parse(String(message));
+          if (frame.method === 'graph_settings_watch') {
+            watchRequest = frame.id;
+            if (recovery === 'late registration') {
+              releaseRegistration = () => server.send(message);
+              return;
+            }
+          }
+          if (frame.method === 'graph_arrangement_get') {
+            if (rejectInitial) {
+              rejectInitial = false;
+              route.send(JSON.stringify({ id: frame.id, error: { code: 'unavailable' } }));
+              return;
+            }
+            if (recovery === 'newer event during a failed read' && firstRecovery === undefined) {
+              firstRecovery = frame.id;
+            }
+          }
+          server.send(message);
+        });
+      });
+      await login(observer, soda);
+      await openButton(observer).click();
+      await expect(graph(observer).getByRole('alert')).toContainText('現在のペインを一覧表示');
+      await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+      if (recovery !== 'late registration') await expect.poll(() => !!sendReadback).toBe(true);
+      await card(observer, id).focus();
+      await expect(card(observer, id)).toBeFocused();
+      if (recovery === 'readback notification') {
+        sendReadback!();
+      } else {
+        await command(page, '全体を一時停止').click();
+        await expect(command(page, '全体を再開')).toBeEnabled();
+        if (recovery === 'late registration') {
+          await expect.poll(() => !!releaseRegistration).toBe(true);
+          releaseRegistration!();
+        }
+        if (recovery === 'newer event during a failed read') {
+          await expect.poll(() => !!failFirstRecovery).toBe(true);
+          const pendingRevision = lastEvent;
+          await command(page, '全体を再開').click();
+          await expect.poll(() => lastEvent).toBeGreaterThan(pendingRevision);
+          failFirstRecovery!();
+        }
+      }
+      await expect(graph(observer).locator('.placement-viewport')).toBeVisible();
+      await expect(card(observer, id)).toBeEnabled();
+      await expect(card(observer, id)).toBeFocused();
+      const paused = recovery === 'confirmed event' || recovery === 'late registration';
+      await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', String(paused));
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test('peer placement preserves focus when an unplaced list card moves to the canvas', async ({ page, browser, soda }) => {
+  const id = await initialize(page, soda);
+  const context = await browser.newContext();
+  try {
+    const observer = await context.newPage();
+    let initialArrangement: number | undefined;
+    let registered = false;
+    await observer.routeWebSocket('**/api/v1/ws', route => {
+      const server = route.connectToServer();
+      let watchRequest: number | undefined;
+      route.onMessage(message => {
+        const frame = JSON.parse(String(message));
+        if (frame.method === 'graph_arrangement_get' && initialArrangement === undefined) initialArrangement = frame.id;
+        if (frame.method === 'graph_settings_watch') watchRequest = frame.id;
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const frame = JSON.parse(String(message));
+        if (watchRequest !== undefined && frame.id === watchRequest && frame.result?.subscription_id) registered = true;
+        if (initialArrangement !== undefined && frame.id === initialArrangement && frame.result) {
+          frame.result.positions = (frame.result.positions as { pane_id: string }[]).filter(point => point.pane_id !== id);
+          frame.result.unplaced = [...frame.result.unplaced, id];
+          route.send(JSON.stringify(frame));
+        } else {
+          route.send(message);
+        }
+      });
+    });
+    await login(observer, soda);
+    await openButton(observer).click();
+    const selector = `button[data-graph-pane="${id}"]`;
+    const listed = graph(observer).locator(`li ${selector}`);
+    await listed.focus();
+    await expect(listed).toBeFocused();
+    await expect.poll(() => registered).toBe(true);
+    await command(page, '全体を一時停止').click();
+    const placed = graph(observer).locator(`.graph-world ${selector}`);
+    await expect(placed).toBeFocused();
+    await expect(listed).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a placement press defers passive refresh before reaching the drag threshold', async ({ page, browser, soda }) => {
   const id = await initialize(page, soda);
   const context = await browser.newContext();

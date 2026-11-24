@@ -118,18 +118,23 @@ interface GraphLimitWatch {
   readonly connection: UUID;
   subscription: UUID | null;
 }
-interface GraphWatchScope {
+interface GraphConnectionScope {
   epoch: number;
   sameConnection: () => boolean;
   current: () => boolean;
-  subscription: UUID | null;
 }
-interface GraphWatch extends GraphWatchScope {
+interface GraphWatch extends GraphConnectionScope {
+  subscription: UUID | null;
   deliver: (update: GraphRunUpdate) => void;
   last: bigint | null;
 }
-interface GraphRevisionWatch extends GraphWatchScope {
-  deliver: (update: GraphRevisionUpdate) => void;
+interface GraphRevisionWatch extends GraphConnectionScope {
+  deliver: (update: GraphRevisionUpdate, source?: 'event') => void;
+  unavailable: boolean;
+}
+interface InstalledGraphRevisionWatch {
+  watch: GraphRevisionWatch;
+  subscription: UUID;
 }
 interface InputJob {
   bytes: Uint8Array; epoch: number; pane: UUID; run: UUID;
@@ -226,6 +231,8 @@ export class Client {
   private graphLimitWatch: GraphLimitWatch | undefined;
   private graphWatch: GraphWatch | undefined;
   private graphRevisionWatch: GraphRevisionWatch | undefined;
+  private installedGraphRevisionWatch: InstalledGraphRevisionWatch | undefined;
+  private graphRevisionTransition: { timedOut: boolean } | undefined;
   private graphWatchQueue: Promise<void> = Promise.resolve();
   private inputs: InputJob[] = [];
   private inputBytes = 0;
@@ -283,6 +290,8 @@ export class Client {
     if (this.graphLimitEnabled && connection !== null) this.hooks.graphLimitRetired?.(connection);
     this.graphWatch = undefined;
     this.graphRevisionWatch = undefined;
+    this.installedGraphRevisionWatch = undefined;
+    this.graphRevisionTransition = undefined;
     this.graphWatchQueue = Promise.resolve();
     for (const [pane, entry] of this.entries) this.release(pane, entry);
     this.reconciliation = null; this.displayPane = null;
@@ -473,9 +482,9 @@ export class Client {
     const graphRevision = graphRevisionPacket(parsed, wireBytes);
     if (graphRevision) {
       if (!this.connection || this.env.binding) throw new ProtocolError();
-      const watch = this.graphRevisionWatch;
-      if (watch && this.currentGraphRevisionWatch(watch) && watch.subscription === graphRevision.subscription)
-        watch.deliver(graphRevision.state);
+      const installed = this.installedGraphRevisionWatch;
+      if (installed?.subscription === graphRevision.subscription && this.currentGraphRevisionWatch(installed.watch))
+        installed.watch.deliver(graphRevision.state, 'event');
       return;
     }
     const notification = notificationPacket(parsed, wireBytes);
@@ -605,13 +614,17 @@ export class Client {
   }
   private request(
     method: string, params?: unknown, apply?: (result: unknown) => void, current?: () => boolean,
-    timeoutMs = 5000, afterSend?: (id: number) => void,
+    timeoutMs = 5000, afterSend?: (id: number) => void, onSlowReply?: () => void,
   ): Promise<unknown> {
     if (this.pending.size >= 32) return Promise.reject(new OperationError('busy'));
     if (this.id === 0xffffffff) return Promise.reject(new OperationError('request_limit'));
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
+        if (onSlowReply) {
+          onSlowReply();
+          return;
+        }
         this.pending.delete(id);
         const stale = current !== undefined && !current();
         if (stale || method === 'graph_limit_watch') {
@@ -637,7 +650,7 @@ export class Client {
   }
   private control(
     method: string, params?: unknown, apply?: (result: unknown) => void, beforeSend?: () => void,
-    current?: () => boolean, afterSend?: (id: number) => void,
+    current?: () => boolean, afterSend?: (id: number) => void, onSlowReply?: () => void,
   ): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
@@ -663,7 +676,7 @@ export class Client {
       const timeout = method === 'agent_summary' ? 156_000
         : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
         : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
-      const reply = this.request(method, params, apply, current, timeout, afterSend);
+      const reply = this.request(method, params, apply, current, timeout, afterSend, onSlowReply);
       sent?.();
       const value = await reply;
       const field = ({ ping: 'pong', pane_subscribe: 'subscribed', pane_unsubscribe: 'unsubscribed' } as Record<string,string>)[method];
@@ -1822,21 +1835,21 @@ export class Client {
     }
   }
 
-  private graphWatchScope(current: () => boolean): GraphWatchScope {
+  private graphConnectionScope(current: () => boolean): GraphConnectionScope {
     const epoch = this.epoch, connection = this.connection;
     const sameConnection = () => !this.env.binding && connection !== null && this.connection === connection &&
       this.epoch === epoch && this.phase === 'ready';
-    return { epoch, sameConnection, current, subscription: null };
+    return { epoch, sameConnection, current };
   }
 
   watchGraphRuns(current: () => boolean, deliver: (update: GraphRunUpdate) => void): () => void {
-    const scope = this.graphWatchScope(current);
+    const scope = this.graphConnectionScope(current);
     if (!scope.sameConnection() || !current()) {
       deliver({ kind: 'unavailable' });
       return () => {};
     }
     if (this.graphWatch) this.stopGraphWatch(this.graphWatch);
-    const watch: GraphWatch = { ...scope, deliver, last: null };
+    const watch: GraphWatch = { ...scope, deliver, subscription: null, last: null };
     this.graphWatch = watch;
     this.queueGraphWatch(() => this.startGraphWatch(watch));
     return () => this.stopGraphWatch(watch);
@@ -1876,14 +1889,10 @@ export class Client {
   private stopGraphWatch(watch: GraphWatch): void {
     if (this.graphWatch !== watch) return;
     this.graphWatch = undefined;
-    this.queueGraphUnwatch(watch, 'graph_history_unwatch');
-  }
-
-  private queueGraphUnwatch(watch: GraphWatchScope, method: 'graph_history_unwatch' | 'graph_settings_unwatch'): void {
     this.queueGraphWatch(async () => {
       if (watch.subscription === null || !watch.sameConnection()) return;
       try {
-        await this.control(method, { subscription_id: watch.subscription }, result => {
+        await this.control('graph_history_unwatch', { subscription_id: watch.subscription }, result => {
           if (object(result, ['completed']).completed !== true) throw new ProtocolError();
         }, undefined, watch.sameConnection);
       } catch (error) {
@@ -1894,48 +1903,85 @@ export class Client {
     });
   }
 
-  watchGraphRevision(current: () => boolean, deliver: (update: GraphRevisionUpdate) => void): () => void {
-    const scope = this.graphWatchScope(current);
+  watchGraphRevision(current: () => boolean, deliver: GraphRevisionWatch['deliver']): () => void {
+    const scope = this.graphConnectionScope(current);
     if (!scope.sameConnection() || !current()) {
       deliver({ kind: 'unavailable' });
       return () => {};
     }
-    if (this.graphRevisionWatch) this.stopGraphRevisionWatch(this.graphRevisionWatch);
-    const watch: GraphRevisionWatch = { ...scope, deliver };
+    const watch: GraphRevisionWatch = { ...scope, deliver, unavailable: false };
     this.graphRevisionWatch = watch;
-    this.queueGraphWatch(() => this.startGraphRevisionWatch(watch));
-    return () => this.stopGraphRevisionWatch(watch);
+    this.syncGraphRevisionWatch();
+    return () => {
+      if (this.graphRevisionWatch !== watch) return;
+      this.graphRevisionWatch = undefined;
+      this.syncGraphRevisionWatch();
+    };
   }
 
   private currentGraphRevisionWatch(watch: GraphRevisionWatch): boolean {
     return this.graphRevisionWatch === watch && watch.sameConnection() && watch.current();
   }
 
-  private async startGraphRevisionWatch(watch: GraphRevisionWatch): Promise<void> {
-    if (!this.currentGraphRevisionWatch(watch)) return;
-    try {
-      await this.control('graph_settings_watch', undefined, result => {
-        const packet = graphRevisionSubscription(result);
-        watch.subscription = packet.subscription;
-        if (this.currentGraphRevisionWatch(watch)) watch.deliver(packet.state);
-      }, () => {
-        if (!this.currentGraphRevisionWatch(watch)) throw new OperationError('stale_connection');
-      }, watch.sameConnection);
-    } catch (error) {
-      if (watch.sameConnection() && error instanceof OperationError &&
-          (error.code === 'outcome_unknown' || error.code === 'capacity')) {
-        this.lost(watch.epoch);
-      } else if (this.currentGraphRevisionWatch(watch)) {
-        watch.deliver({ kind: error instanceof OperationError && error.code === 'authentication_required'
-          ? 'authentication_required' : 'unavailable' });
-      }
+  private reportGraphRevisionUnavailable(error?: unknown): void {
+    const watch = this.graphRevisionWatch;
+    if (!watch || !this.currentGraphRevisionWatch(watch)) return;
+    if (error instanceof OperationError && error.code === 'authentication_required') {
+      watch.deliver({ kind: 'authentication_required' });
+    } else if (!watch.unavailable) {
+      watch.unavailable = true;
+      watch.deliver({ kind: 'unavailable' });
     }
   }
 
-  private stopGraphRevisionWatch(watch: GraphRevisionWatch): void {
-    if (this.graphRevisionWatch !== watch) return;
-    this.graphRevisionWatch = undefined;
-    this.queueGraphUnwatch(watch, 'graph_settings_unwatch');
+  private syncGraphRevisionWatch(): void {
+    const active = this.graphRevisionTransition;
+    if (active) {
+      if (active.timedOut) this.reportGraphRevisionUnavailable();
+      return;
+    }
+    const candidate = this.graphRevisionWatch;
+    const desired = candidate && this.currentGraphRevisionWatch(candidate) ? candidate : undefined;
+    const installed = this.installedGraphRevisionWatch;
+    const watch = installed?.watch ?? desired;
+    if (!watch || !watch.sameConnection() || installed?.watch === desired) return;
+
+    // Keep the single reply pending after the UI deadline. A late registration
+    // supplies the UUID needed to retire it before another watch can be sent.
+    const transition = { timedOut: false };
+    this.graphRevisionTransition = transition;
+    const onSlowReply = () => {
+      transition.timedOut = true;
+      this.reportGraphRevisionUnavailable();
+    };
+    const request = installed
+      ? this.control('graph_settings_unwatch', { subscription_id: installed.subscription }, result => {
+        if (object(result, ['completed']).completed !== true) throw new ProtocolError();
+      }, undefined, watch.sameConnection, undefined, onSlowReply)
+      : this.control('graph_settings_watch', undefined, result => {
+        const packet = graphRevisionSubscription(result);
+        this.installedGraphRevisionWatch = { watch, subscription: packet.subscription };
+        if (this.currentGraphRevisionWatch(watch)) {
+          watch.unavailable = false;
+          watch.deliver(packet.state);
+        }
+      }, () => {
+        if (!this.currentGraphRevisionWatch(watch)) throw new OperationError('stale_connection');
+      }, watch.sameConnection, undefined, onSlowReply);
+
+    void request.catch(error => {
+      if (!installed || !(error instanceof OperationError && error.code === 'not_found')) throw error;
+    }).then(() => {
+      if (this.graphRevisionTransition !== transition) return;
+      this.graphRevisionTransition = undefined;
+      if (installed) this.installedGraphRevisionWatch = undefined;
+      this.syncGraphRevisionWatch();
+    }, error => {
+      if (this.graphRevisionTransition !== transition) return;
+      this.graphRevisionTransition = undefined;
+      if (!installed && this.graphRevisionWatch !== watch) this.syncGraphRevisionWatch();
+      else this.reportGraphRevisionUnavailable(error);
+    });
   }
 
   private receiveGraphRun(event: NonNullable<ReturnType<typeof graphRunPacket>>): void {
