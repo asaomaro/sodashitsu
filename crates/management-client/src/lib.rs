@@ -32,8 +32,8 @@ use tokio_tungstenite::{
     },
 };
 
-#[cfg(target_os = "linux")]
 pub mod agent_fork;
+#[cfg(target_os = "linux")]
 pub mod local_tui;
 pub mod loopback;
 
