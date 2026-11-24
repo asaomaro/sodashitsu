@@ -1647,6 +1647,7 @@ test('pointer placement previews the edge, Escape cancels, and the server correc
 test('placement rereads two real connection conflicts and never replays an unknown result', async ({ page, browser, soda }) => {
   test.setTimeout(60_000);
   const captured: { method: string; id: number; params?: { base_revision?: number } }[] = [];
+  const readRevisions = new Map<number, number>();
   let unknown = false, blockedAttempt = 0;
   let release: (() => void) | undefined;
   await page.routeWebSocket('**/api/v1/ws', route => {
@@ -1666,9 +1667,11 @@ test('placement rereads two real connection conflicts and never replays an unkno
     });
     remote.onMessage(message => {
       if (typeof message === 'string') {
-        const answer = JSON.parse(message) as { id?: number; result?: unknown };
+        const answer = JSON.parse(message) as { id?: number; result?: { revision?: number } };
         const method = answer.id === undefined ? undefined : commands.get(answer.id);
         if (answer.id !== undefined) commands.delete(answer.id);
+        if (method === 'graph_arrangement_get' && answer.result?.revision !== undefined)
+          readRevisions.set(answer.id!, answer.result.revision);
         if (unknown && method === 'graph_arrangement_move' && answer.result) {
           unknown = false;
           route.send(JSON.stringify({ id: answer.id, error: { code: 'outcome_unknown' } }));
@@ -1709,7 +1712,9 @@ test('placement rereads two real connection conflicts and never replays an unkno
 
     await node(page).press('ArrowRight');
     await expect.poll(() => moves().length).toBe(2);
-    expect(moves()[1]!.params!.base_revision).toBeGreaterThan(moves()[0]!.params!.base_revision!);
+    const retryRevision = readRevisions.get(reads().at(-1)!.id);
+    expect(retryRevision).toBeGreaterThan(moves()[0]!.params!.base_revision!);
+    expect(moves()[1]!.params!.base_revision).toBe(retryRevision);
     await expect(node(page)).not.toHaveAttribute('aria-disabled', 'true');
     await expect.poll(() => x(page)).toBe(60);
     await expect(alert).toHaveCount(0);
@@ -1758,6 +1763,107 @@ test('placement rereads two real connection conflicts and never replays an unkno
     await second.close();
   }
 });
+
+for (const change of ['tab membership', 'frame members'] as const) {
+  test(`placement refuses to replay a stale move after a change in ${change}`, async ({ page, browser, soda }) => {
+    const requests = new Map<number, string>();
+    const moves: { base_revision: number; moves: { pane_id: string }[] }[] = [];
+    let release: (() => void) | undefined;
+    let membership: string | undefined;
+    let recovered: { revision: number; positions: { pane_id: string; x: number; y: number }[] } | undefined;
+    await page.routeWebSocket('**/api/v1/ws', route => {
+      const remote = route.connectToServer();
+      route.onMessage(message => {
+        if (typeof message === 'string') {
+          const request = JSON.parse(message);
+          if (request.id) requests.set(request.id, request.method);
+          if (request.method === 'graph_arrangement_move') {
+            moves.push(request.params);
+            if (moves.length === 1) {
+              release = () => remote.send(message);
+              return;
+            }
+          }
+        }
+        remote.send(message);
+      });
+      remote.onMessage(message => {
+        if (typeof message !== 'string') { route.send(message); return; }
+        const response = JSON.parse(message);
+        const method = requests.get(response.id);
+        requests.delete(response.id);
+        if (method === 'graph_arrangement_get' && response.result && moves.length) {
+          recovered = response.result;
+          if (membership) {
+            // The Linux workspace operations preserve a pane's tab identity.
+            // Deliver a bare membership change on the real conflict readback.
+            response.result.workspaces[0].tabs[0].tab_id = membership;
+          }
+          route.send(JSON.stringify(response));
+          return;
+        }
+        route.send(message);
+      });
+    });
+    await login(page, soda);
+    await create(page, soda, '/bin/sh');
+    const id = await paneId(page);
+    await opener(page).click();
+    const node = (where: Page, pane: string) => graph(where).locator(`button[data-graph-pane="${pane}"]`);
+    const initial = node(page, id);
+    const point = () => initial.evaluate((element, paneId) => {
+      const style = (element as HTMLElement).style;
+      return { pane_id: paneId, x: parseFloat(style.left), y: parseFloat(style.top) };
+    }, id);
+    await expect(initial).toBeEnabled();
+    const original = await point();
+    const frame = graph(page).locator('[data-graph-workspace]');
+    const workspace = (await frame.getAttribute('data-graph-workspace'))!;
+    const context = await browser.newContext();
+    try {
+      const peer = await context.newPage();
+      await login(peer, soda);
+      let added: string | undefined;
+      if (change === 'tab membership') {
+        await open(peer, false);
+        await initial.press('ArrowRight');
+        await expect.poll(() => typeof release).toBe('function');
+        await button(peer, '全体を一時停止').click();
+        await expect(button(peer, '全体を再開')).toBeEnabled();
+        membership = await page.evaluate(() => crypto.randomUUID());
+      } else {
+        await opener(peer).click();
+        await expect(node(peer, id)).toBeEnabled();
+        const title = (await frame.locator('h3').boundingBox())!;
+        await page.mouse.move(title.x + 10, title.y + title.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(title.x + 70, title.y + title.height / 2, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(() => typeof release).toBe('function');
+        const created = await peer.request.post(soda.url + '/api/v1/workspace-operations', {
+          headers: { Origin: soda.url },
+          data: { op: 'add_tab', workspace_id: workspace, cwd: soda.project, shell: '/bin/sh' },
+        });
+        expect(created.status()).toBe(200);
+        added = (await created.json()).pane_id;
+        expect(added).toBeTruthy();
+        await graph(peer).getByRole('button', { name: '更新', exact: true }).click();
+        await expect(node(peer, added!)).toBeEnabled();
+      }
+      release!();
+      release = undefined;
+      await expect(graph(page).getByRole('alert')).toContainText('別の画面で配置が変更');
+      await expect.poll(point).toEqual(original);
+      expect(recovered?.revision).toBeGreaterThan(moves[0]!.base_revision);
+      expect(recovered?.positions).toContainEqual(original);
+      expect(moves.map(move => move.moves.map(point => point.pane_id))).toEqual([[id]]);
+      if (added) await expect(node(page, added)).toBeEnabled();
+    } finally {
+      release?.();
+      await context.close();
+    }
+  });
+}
 
 test('draws an edge between the canvas card and an unplaced card in the list', async ({ page, soda }) => {
   let unplaced = '';
