@@ -134,16 +134,21 @@ def report(claim, marker):
     temporary.write_bytes(reply)
     temporary.rename(marker)
 
-def clear_session():
-    trigger = marker.with_name('clear-trigger')
-    while not trigger.exists():
+def wait_for_signal(name):
+    while not marker.with_name(name).exists():
         time.sleep(.01)
+
+def change_conversation_and_directory():
+    wait_for_signal('clear-trigger')
     report(marker.with_name('clear-claim'), marker.with_name('clear-reply'))
+    wait_for_signal('move-trigger')
+    os.chdir(marker.with_name('new-agent-place'))
+    marker.with_name('move-complete').touch()
 
 if claim != '-':
     os.chdir(marker.parent / 'agent-place')
     report(claim, marker)
-    threading.Thread(target=clear_session, daemon=True).start()
+    threading.Thread(target=change_conversation_and_directory, daemon=True).start()
 else:
     marker.touch()
 sys.stdin.readline()
@@ -314,7 +319,24 @@ sys.stdin.readline()
     .await;
     wait_for_file(&shell_returned).await;
 
-    fs::remove_dir(&directory).unwrap();
+    let next_directory = fixture_dir.join("new-agent-place");
+    fs::create_dir(&next_directory).unwrap();
+    fs::remove_file(&launched_marker).unwrap();
+    let (entered, release) = shared.files.pause_next_domain_publication();
+    let fork_call = screen.send_call(LAUNCH, Some(params.clone())).await;
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    fs::write(fixture_dir.join("move-trigger"), "").unwrap();
+    wait_for_file(&fixture_dir.join("move-complete")).await;
+    drop(release);
+    let cancelled = screen.reply(fork_call).await;
+    assert_eq!(cancelled["result"]["status"], "cancelled", "{cancelled}");
+    assert!(cancelled["result"]["child"].is_null(), "{cancelled}");
+    assert!(!launched_marker.exists());
+
+    fs::remove_dir(&next_directory).unwrap();
     let unavailable = tokio::time::timeout(Duration::from_secs(4), async {
         loop {
             tokio::time::sleep(Duration::from_millis(150)).await;
