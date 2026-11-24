@@ -160,3 +160,17 @@ AssertionError: expected 3 to be 1 // Object.is equality
     Received: inactive
   5 failed
 ```
+
+## 購読修正後の初回の配布試験
+
+候補 `8b8e7121` の単体161件と実Chromium44件は通過した。最初の購読応答が未読込みでも、その後の通知と配置取得で確定する正しい順序を、既存の2試験が初回から確定であると仮定したため差し戻した。
+
+```text
+    Expected: "current"
+    Received: "unread"
+    Expected: "current"
+    Received: "unread"
+  2 failed
+  44 passed (5.3m)
+smoke: fail (exit 1)
+```
