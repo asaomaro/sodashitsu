@@ -176,7 +176,72 @@ def verify_cli(stack, cli, url, token, cookie, observer, workspace, pane):
     print("ok fork CLI: an expired session cannot start a child")
 
 
-def exercise(root, cli, check_readiness, check_cli):
+def verify_worktree_preview(root, place, observer, parent, params, preview, origin_input):
+    method = "agent_fork_worktree_preview"
+
+    def request(**fields):
+        retry_by = time.monotonic() + 4
+        while True:
+            reply = observer.request(20, method, {**params, **fields})
+            if reply.get("error", {}).get("code") != "capacity":
+                return reply
+            assert time.monotonic() < retry_by, reply
+            time.sleep(MANAGEMENT_POLL_INTERVAL)
+
+    def git(*args):
+        return subprocess.check_output(
+            ["/usr/bin/git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", *args],
+            cwd=place, env={"PATH": os.defpath, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
+                            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0"},
+            stderr=subprocess.PIPE, timeout=4,
+        )
+
+    reply = request()
+    assert reply.get("result") == {"status": "unavailable", "reason": "not_git_repository"}, reply
+    git("init", "-qb", "main")
+    assert request()["result"] == {"status": "unavailable", "reason": "no_head"}
+    (place / "tracked").write_text("committed")
+    git("add", "tracked")
+    git("commit", "-qm", "start")
+    (place / "tracked").write_text("change")
+    (place / "untracked").write_text("added")
+    git("branch", "feature/Existing")
+    refs = git("show-ref", "--heads")
+    index = (place / ".git/index").read_bytes()
+    persisted = (root / "state/session.json").read_bytes()
+    expected_panes = panes(observer)
+    candidate = request(branch="Feature/_Next")["result"]
+    assert candidate["status"] == "available" and candidate["preview_id"] == preview["preview_id"]
+    assert candidate["session_head"] == preview["session_head"]
+    git_info = candidate["git"]
+    target = root / "state/worktrees" / place.name / "feature-next"
+    assert {key: value for key, value in git_info.items() if key != "suggested_branch"} == {
+        "repo_root": str(place), "repo_name": place.name, "branch_exists": False,
+        "target_path": str(target), "target_occupied": False, "dirty_count": 2,
+    }, git_info
+    assert git_info["suggested_branch"].startswith("worktree/")
+    assert request(branch="feature/Existing")["result"]["git"]["branch_exists"] is True
+    assert request(branch="../outside")["result"] == {"status": "unavailable", "reason": "invalid_branch"}
+    assert request(cwd=str(root))["error"]["code"] == "invalid_request"
+    assert request(branch="a" * 129)["error"]["code"] == "invalid_request"
+    assert request(run_id=str(uuid.uuid4()))["error"]["code"] in ("agent_changed", "agent_not_found")
+    assert not (root / "state/worktrees").exists()
+    target.mkdir(parents=True)
+    clash = request(branch="feature-next")["result"]["git"]
+    assert clash["target_path"] == str(target) and clash["target_occupied"] is True
+    assert clash["branch_exists"] is False
+
+    sent = b"WORKTREE_PREVIEW_ORIGIN_STILL_LIVE\n"
+    assert parent.input(params["pane_id"], params["run_id"], sent)["accepted_bytes"] == len(sent)
+    assert ready(origin_input) == sent.decode()
+    assert git("show-ref", "--heads") == refs and (place / ".git/index").read_bytes() == index
+    assert panes(observer) == expected_panes and (root / "state/session.json").read_bytes() == persisted
+    assert sorted(entry.name for entry in target.parent.iterdir()) == [target.name]
+    assert not list(target.iterdir())
+    print("ok worktree preview: physical cwd, unborn HEAD, refs, path and slug collisions, dirty count, no writes, real PTY input")
+
+
+def exercise(root, cli, check_readiness, check_cli, check_worktree):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
     place = root / "actor directory"
@@ -252,6 +317,10 @@ for line in sys.stdin:
         assert rejected.get("error", {}).get("code") == "invalid_request"
         assert [terminal["id"] for terminal in panes(observer)] == [pane]
         print("ok agent fork: real hook and strict management preview")
+
+        if check_worktree:
+            verify_worktree_preview(root, place, observer, parent, params, preview, origin_input)
+            return
 
         send_fork(observer, 7, {**params, "preview_id": preview["preview_id"]})
         reply = fork_reply(observer, 7)
@@ -334,6 +403,8 @@ for line in sys.stdin:
 
 if __name__ == "__main__":
     mode = sys.argv[3:]
-    assert mode in ([], ["--readiness"], ["--cli-fork"]), "pass soda and sodactl, optionally --readiness or --cli-fork"
+    assert mode in ([], ["--readiness"], ["--cli-fork"], ["--worktree-preview"])
     with tempfile.TemporaryDirectory(prefix="soda-agent-fork-") as directory:
-        exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True), bool(mode), mode == ["--cli-fork"])
+        exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True),
+                 mode in (["--readiness"], ["--cli-fork"]), mode == ["--cli-fork"],
+                 mode == ["--worktree-preview"])

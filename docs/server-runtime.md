@@ -216,6 +216,16 @@ sodactl agent fork TARGET --url http://127.0.0.1:4173 --json
 
 Linuxの端末版 `soda` では、現在のペインで `Ctrl+B` に続けて大文字の `F` を押すと、同じ作業ディレクトリへの分岐を確認できます。Enterで分岐、Escで開始前の確認を閉じます。起動が確認できると分岐先へ移り、子の確認入力を通常どおり送れます。
 
+### Claude CodeのGit worktree分岐先の事前確認
+
+Linuxの通常管理WebSocketで `agent_fork_worktree_preview` に元の `workspace_id`、`pane_id`、`run_id` と任意の `branch` を送ります。現在のClaudeの実作業ディレクトリからGitを調べ、`available` では短い会話IDと報告を識別する `preview_id`、Gitの情報を返します。
+
+- `repo_root` は元のworktreeの根です。`repo_name` はGitの共通メタデータから決め、同じリポジトリのworktree間で共通です。`suggested_branch` は `worktree/…` の候補名です。
+- `branch` を指定すると同名のローカルブランチの有無を `branch_exists`、予定する場所を `target_path`、その場所が既に使われているかを `target_occupied` で返します。未指定の場合、この3項目はnullです。
+- 作成先はサーバーの `<state-dir>/worktrees/<repo_name>/<ブランチのスラグ>` です。スラグではASCII英数字を小文字にし、他の文字の連続をハイフンに畳みます。`dirty_count` は変更を読み取れた場合に件数を返し、読取り期限や現在のGit構成により数えられなければnullです。
+
+`unavailable` の理由には、Git作業ツリーの外、コミットが存在しない、無効なブランチ名、Gitの照会失敗が含まれます。確認結果は取得時点の見込みです。この操作はリポジトリ、ブランチ、ファイル、ペインを変更しません。
+
 ## タブとペイン構造の操作
 
 認証済み `POST /api/v1/workspace-operations` にJSONを送る。各操作は現在の保存状態へ直列適用し、成功は200。共通で `op` が必須、UUIDは小文字の完全なnonnil表記のみ、未知fieldは拒否する。既存のCookie/Host/Origin/body8KiB制限を使用する。
