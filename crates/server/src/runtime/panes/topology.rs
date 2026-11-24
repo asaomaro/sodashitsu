@@ -38,7 +38,13 @@ impl State {
     ) -> super::super::AppReport {
         let mut publication = None;
         let result = self
-            .apply_change_inner(expected, change, &mut publication)
+            .apply_change_inner(
+                expected,
+                change,
+                &mut publication,
+                #[cfg(target_os = "linux")]
+                None,
+            )
             .await;
         super::super::AppReport {
             result,
@@ -51,11 +57,24 @@ impl State {
             published: publication.as_ref().is_some_and(|p| p.published),
         }
     }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn apply_fork_split(
+        &mut self,
+        expected: Arc<SessionDocument>,
+        change: Change,
+        source: super::fork_child::ForkSource,
+    ) -> Result<serde_json::Value> {
+        self.apply_change_inner(expected, change, &mut None, Some(source))
+            .await
+    }
+
     async fn apply_change_inner(
         &mut self,
         expected: Arc<SessionDocument>,
         change: Change,
         actual: &mut Option<super::Publication>,
+        #[cfg(target_os = "linux")] fork: Option<super::fork_child::ForkSource>,
     ) -> Result<serde_json::Value> {
         super::super::preflight(&change.document).map_err(|_| Error::InvalidInput)?;
         // A Change currently adds at most one pane. Allocate its run IDs before OS IO.
@@ -71,7 +90,27 @@ impl State {
             .collect::<Result<Vec<_>>>()?;
         let mut launched = Vec::new();
         for ((pane, workspace), run) in terminals.into_iter().zip(runs) {
-            match self.launch(pane, &run).await {
+            #[cfg(target_os = "linux")]
+            let started = if let Some(source) = fork.as_ref() {
+                let spec = self.interactive_spawn(pane, &run)?;
+                let prepared =
+                    super::owner::prepare_start(self.spawns.clone(), self.render_budget.clone())
+                        .await?;
+                let authority = source.clone();
+                prepared
+                    .activate_fork(
+                        spec,
+                        self.files.clone(),
+                        source.directory.clone(),
+                        move || authority.check(),
+                    )
+                    .await
+            } else {
+                self.launch(pane, &run).await
+            };
+            #[cfg(not(target_os = "linux"))]
+            let started = self.launch(pane, &run).await;
+            match started {
                 Ok(handle) => launched.push((pane.clone(), workspace, run, handle)),
                 Err(error) => {
                     rollback(&mut launched).await?;

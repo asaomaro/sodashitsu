@@ -19,6 +19,7 @@ pub struct ObservationProbe {
     master: SharedMaster,
     closed: Arc<AtomicBool>,
     root: Arc<OnceLock<Arc<proc::Root>>>,
+    output: Arc<super::io::Counters>,
 }
 impl ObservationProbe {
     pub(super) fn new(pty: &Pty) -> Self {
@@ -27,18 +28,21 @@ impl ObservationProbe {
             master: pty.master.clone(),
             closed: pty.closed.clone(),
             root: pty.observation_root.clone(),
+            output: pty.counters.clone(),
         }
     }
-    pub fn foreground(&self) -> Result<ForegroundStamp> {
+    fn master(&self) -> Result<Arc<super::Master>> {
         if self.closed.load(Ordering::Acquire) {
             return Err(E::Closed);
         }
-        let master = self
-            .master
+        self.master
             .lock()
             .map_err(|_| E::Unavailable)?
             .clone()
-            .ok_or(E::Closed)?;
+            .ok_or(E::Closed)
+    }
+    pub fn foreground(&self) -> Result<ForegroundStamp> {
+        let master = self.master()?;
         let pid = rustix::termios::tcgetpgrp(master.get_ref())
             .map_err(|_| E::Unavailable)?
             .as_raw_pid();
@@ -46,6 +50,36 @@ impl ObservationProbe {
             return Err(E::Closed);
         }
         Ok(ForegroundStamp(pid as u32))
+    }
+
+    pub fn geometry(&self) -> Result<crate::Geometry> {
+        let master = self.master()?;
+        super::owned::geometry(&master).map_err(|_| E::Unavailable)
+    }
+
+    pub fn output_sequence(&self) -> Result<u64> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(E::Closed);
+        }
+        self.output
+            .output_epoch
+            .try_lock()
+            .map(|value| *value)
+            .map_err(|_| E::Unavailable)
+    }
+
+    pub fn root_shell_directory(&self, deadline: Instant) -> Result<ProcessDirectory> {
+        let sample = self.sample(deadline)?;
+        let [root] = sample.processes.as_slice() else {
+            return Err(E::Changed);
+        };
+        if sample.foreground != ForegroundStamp(self.pid)
+            || root.pid() != self.pid
+            || !root.executable_name().is_some_and(posix_shell_name)
+        {
+            return Err(E::Changed);
+        }
+        root.pin_directory(deadline)
     }
 
     /// A distinct foreground group identifies one job. The root shell group
@@ -187,6 +221,10 @@ impl ObservationProbe {
             captured_at: Instant::now(),
         })
     }
+}
+
+pub fn posix_shell_name(name: &str) -> bool {
+    matches!(name, "sh" | "bash" | "dash" | "zsh" | "ksh" | "mksh")
 }
 struct OwnedForeground {
     root: Arc<proc::Root>,
@@ -383,6 +421,16 @@ impl ProcessDirectory {
     pub fn matches_path(&self) -> bool {
         rustix::fs::stat(&self.path)
             .is_ok_and(|named| (named.st_dev, named.st_ino) == self.identity)
+    }
+
+    pub fn same_directory(&self, other: &Self) -> bool {
+        self.identity == other.identity
+    }
+
+    pub fn spawn_guard(
+        &self,
+    ) -> std::result::Result<crate::ProjectDirectoryGuard, crate::StartError> {
+        crate::ProjectDirectoryGuard::new(&self.path, self.identity.0, self.identity.1)
     }
 }
 

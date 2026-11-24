@@ -5,6 +5,9 @@ pub(super) mod approval_reply;
 #[path = "current_split.rs"]
 mod current_split;
 #[cfg(target_os = "linux")]
+#[path = "fork_child.rs"]
+pub(super) mod fork_child;
+#[cfg(target_os = "linux")]
 #[path = "graph_lineage.rs"]
 mod graph_lineage;
 #[path = "topology.rs"]
@@ -1674,6 +1677,13 @@ impl State {
                 if let Err(mut routing) = reply.send(routing) {
                     let admitted = routing.release(Some(_live), 4);
                     self.drain_graph_publication(_live, admitted).await;
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::ForkChild(job) => {
+                if !job.reply.is_closed() {
+                    let result = self.create_fork_child(job.source).await;
+                    let _ = job.reply.send(result);
                 }
             }
             #[cfg(all(test, target_os = "linux"))]

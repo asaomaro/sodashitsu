@@ -27,6 +27,11 @@ async fn wait_for_file(path: &std::path::Path) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fork_preview_reads_only_the_current_local_run_and_report() {
+    use crate::runtime::{
+        lifecycle::RunSendGate,
+        panes::{ForkChild, ForkSource},
+    };
+
     let f = AgentHttpFixture::new().await;
     let mut screen = Socket::open(&f, &f.cookie).await;
     let response = f
@@ -172,6 +177,55 @@ sys.stdin.readline()
         json!({"status":"available","session_head":"16be46e5"})
     );
     assert!(!available.to_string().contains(SESSION));
+    assert!(Arc::ptr_eq(
+        &original,
+        &f.server.shared.panes.current().unwrap()
+    ));
+
+    let shared = &f.server.shared;
+    let caller = shared.agents.caller(f.secret()).unwrap();
+    let request = sodashitsu_agent_observation::Request::new(workspace, pane, run).unwrap();
+    let target = shared.agents.bind(caller, request).unwrap();
+    let scope = shared.panes.binding_scope(target).await.unwrap();
+    let origin = scope.reported_origin().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    let place = tokio::task::spawn_blocking(move || origin.directory(deadline))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(place.path(), directory);
+    let connection = shared
+        .clients
+        .connection(&shared.auth, f.secret(), screen.id.parse().unwrap())
+        .unwrap();
+    let cancellation = Arc::new(RunSendGate::default());
+    let place = Arc::new(place);
+    let source = ForkSource::new(
+        scope.clone(),
+        connection.clone(),
+        cancellation.clone(),
+        place.clone(),
+        deadline,
+    )
+    .unwrap();
+    assert!(!source.operation_id().is_nil());
+    assert!(matches!(
+        ForkSource::new(scope, connection, cancellation, place, deadline),
+        Err(crate::runtime::Error::Busy)
+    ));
+    let child: ForkChild = shared
+        .panes
+        .create_fork_child(source.clone())
+        .await
+        .unwrap();
+    assert_eq!(child.workspace_id, workspace);
+    assert_ne!(child.pane_id, pane);
+    assert_ne!(child.run_id, run);
+    child.wait_for_shell(&source).await.unwrap();
+    source.scope.check_run().unwrap();
+    let graph = screen.call("graph_links_get", None).await;
+    assert_eq!(graph["result"]["links"], json!([]));
+
     fs::remove_dir(&directory).unwrap();
     let unavailable = tokio::time::timeout(Duration::from_secs(4), async {
         loop {
@@ -209,10 +263,6 @@ sys.stdin.readline()
         result["result"],
         json!({"status":"unavailable","reason":"reported_agent_changed"})
     );
-    assert!(Arc::ptr_eq(
-        &original,
-        &f.server.shared.panes.current().unwrap()
-    ));
     screen.close().await;
     f.finish().await;
 }

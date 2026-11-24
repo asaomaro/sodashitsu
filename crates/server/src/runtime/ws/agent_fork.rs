@@ -139,8 +139,8 @@ fn reported_session(report: &State) -> Result<Uuid, Reason> {
 }
 
 fn supported_shell(shell: &str) -> bool {
-    matches!(
-        Path::new(shell).file_name().and_then(|name| name.to_str()),
-        Some("sh" | "bash" | "dash" | "zsh" | "ksh" | "mksh")
-    )
+    Path::new(shell)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(sodashitsu_pty::posix_shell_name)
 }

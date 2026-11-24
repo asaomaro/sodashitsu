@@ -179,6 +179,10 @@ impl BindingScope {
         self.target.workspace_epoch()
     }
 
+    pub(in crate::runtime) fn observation_request(&self) -> sodashitsu_agent_observation::Request {
+        self.target.request()
+    }
+
     pub(in crate::runtime) fn check_snapshot(
         &self,
         document: &sodashitsu_domain::SessionDocument,

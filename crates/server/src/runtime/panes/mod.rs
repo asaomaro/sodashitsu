@@ -18,6 +18,8 @@ mod graph_sampling;
 mod graph_worktrees;
 mod hub;
 #[cfg(target_os = "linux")]
+pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkSource};
+#[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use notifications::{
@@ -269,6 +271,8 @@ struct ReportRead {
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
 enum Job {
+    #[cfg(target_os = "linux")]
+    ForkChild(hub::fork_child::Job),
     #[cfg(target_os = "linux")]
     PrepareApprovalReply(
         super::pane_invocation::Authenticated,

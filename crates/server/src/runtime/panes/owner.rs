@@ -792,6 +792,29 @@ impl PreparedStart {
         initial: Option<sodashitsu_tasks::InitialLaunch>,
         verify: impl FnOnce() -> Result<()> + Send + 'static,
     ) -> Result<Handle> {
+        self.activate_owned(spec, files, StartLocation::Configured(initial), verify)
+            .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn activate_fork(
+        self,
+        spec: SpawnSpec,
+        files: Arc<StateFiles>,
+        directory: Arc<sodashitsu_pty::ProcessDirectory>,
+        verify: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Result<Handle> {
+        self.activate_owned(spec, files, StartLocation::Fork(directory), verify)
+            .await
+    }
+
+    async fn activate_owned(
+        self,
+        spec: SpawnSpec,
+        files: Arc<StateFiles>,
+        location: StartLocation,
+        verify: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Result<Handle> {
         let Self {
             terminal,
             permit,
@@ -804,7 +827,7 @@ impl PreparedStart {
             if let Some(gate) = before_spawn {
                 gate.block();
             }
-            spawn_owned(spec, files, permit, initial, verify)
+            spawn_owned(spec, files, permit, location, verify)
         })
         .await
         .map_err(|_| Error::OutcomeUnknown)??;
@@ -862,15 +885,21 @@ impl PreparedStart {
         })
     }
 }
+enum StartLocation {
+    Configured(Option<sodashitsu_tasks::InitialLaunch>),
+    #[cfg(target_os = "linux")]
+    Fork(Arc<sodashitsu_pty::ProcessDirectory>),
+}
+
 fn spawn_owned(
     spec: SpawnSpec,
     files: Arc<StateFiles>,
     permit: tokio::sync::OwnedSemaphorePermit,
-    initial: Option<sodashitsu_tasks::InitialLaunch>,
+    location: StartLocation,
     verify: impl FnOnce() -> Result<()>,
 ) -> Result<Started> {
     guard_spawn(files, move |files| {
-        spawn_inner(spec, files, permit, initial, verify)
+        spawn_inner(spec, files, permit, location, verify)
     })
 }
 fn guard_spawn(
@@ -891,13 +920,13 @@ fn spawn_inner(
     mut spec: SpawnSpec,
     files: Arc<StateFiles>,
     permit: tokio::sync::OwnedSemaphorePermit,
-    initial: Option<sodashitsu_tasks::InitialLaunch>,
+    location: StartLocation,
     verify: impl FnOnce() -> Result<()>,
 ) -> Result<Started> {
     let _permit = permit;
     // Override every task-specific part from the checked opaque launch object.
     // Holding it in this closure also pins the directory through Command::spawn.
-    if let Some(initial) = &initial {
+    if let StartLocation::Configured(Some(initial)) = &location {
         #[cfg(target_os = "linux")]
         {
             initial.verify_before_spawn().map_err(|_| Error::Conflict)?;
@@ -922,18 +951,27 @@ fn spawn_inner(
         ..Limits::default()
     };
     #[cfg(target_os = "linux")]
-    let pty = if let Some((path, device, inode, private_root)) = initial
-        .as_ref()
-        .and_then(|initial| initial.guarded_project())
-    {
-        use sodashitsu_pty::{ProjectDirectoryGuard, StartError};
-        let mut project =
-            ProjectDirectoryGuard::new(path, device, inode).map_err(|_| Error::Conflict)?;
-        if let Some(root) = private_root {
-            project = project
-                .require_private_root(root)
-                .map_err(|_| Error::Conflict)?;
+    let project = match &location {
+        StartLocation::Fork(directory) => {
+            Some(directory.spawn_guard().map_err(|_| Error::Conflict)?)
         }
+        StartLocation::Configured(initial) => initial
+            .as_ref()
+            .and_then(|initial| initial.guarded_project())
+            .map(|(path, device, inode, private_root)| {
+                let mut directory =
+                    sodashitsu_pty::ProjectDirectoryGuard::new(path, device, inode)?;
+                if let Some(root) = private_root {
+                    directory = directory.require_private_root(root)?;
+                }
+                Ok::<_, sodashitsu_pty::StartError>(directory)
+            })
+            .transpose()
+            .map_err(|_| Error::Conflict)?,
+    };
+    #[cfg(target_os = "linux")]
+    let pty = if let Some(project) = project {
+        use sodashitsu_pty::StartError;
         Pty::spawn_project_checked(spec, limits, project, || {
             verify().map_err(|_| StartError::PreflightRejected)
         })
@@ -950,7 +988,7 @@ fn spawn_inner(
         verify()?;
         Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?
     };
-    drop(initial);
+    drop(location);
     let observer = pty.exit_observer();
     let mut independent = observer.clone();
     // Create the independent lease owner before returning or exposing the new process.
@@ -1916,7 +1954,14 @@ mod tests {
         let (entered, started) = oneshot::channel();
         let (release, blocked) = std::sync::mpsc::channel::<()>();
         let callback = tokio::task::spawn_blocking(move || {
-            let started = spawn_owned(spec(), files, permit, None, || Ok(())).unwrap();
+            let started = spawn_owned(
+                spec(),
+                files,
+                permit,
+                StartLocation::Configured(None),
+                || Ok(()),
+            )
+            .unwrap();
             let _ = entered.send(started.observer.clone());
             let _ = blocked.recv();
             started

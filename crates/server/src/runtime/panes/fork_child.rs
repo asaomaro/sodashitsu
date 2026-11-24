@@ -1,0 +1,223 @@
+//! Open the normal split at a verified source directory. Only the newly
+//! created run may be used to submit the eventual launch.
+use super::{ConnectionGrant, RunSendGate, State};
+use crate::runtime::{Error, Result, panes::BindingScope};
+use sodashitsu_domain::{Direction, Edit, EditOutcome};
+use sodashitsu_pty::{ObservationProbe, ProcessDirectory, posix_shell_name};
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+const MAX_FORKS: usize = 4;
+static FORK_SOURCES: Mutex<BTreeSet<Uuid>> = Mutex::new(BTreeSet::new());
+
+struct Reservation {
+    pane: Uuid,
+    id: Uuid,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        FORK_SOURCES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.pane);
+    }
+}
+
+#[derive(Clone)]
+pub(in crate::runtime) struct ForkSource {
+    pub scope: BindingScope,
+    pub connection: ConnectionGrant,
+    pub cancellation: Arc<RunSendGate>,
+    pub directory: Arc<ProcessDirectory>,
+    pub deadline: Instant,
+    reservation: Arc<Reservation>,
+}
+
+impl ForkSource {
+    pub(in crate::runtime) fn new(
+        scope: BindingScope,
+        connection: ConnectionGrant,
+        cancellation: Arc<RunSendGate>,
+        directory: Arc<ProcessDirectory>,
+        deadline: Instant,
+    ) -> Result<Self> {
+        let pane = scope.observation_request().pane_id();
+        let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        let mut sources = FORK_SOURCES.lock().map_err(|_| Error::Internal)?;
+        if sources.len() >= MAX_FORKS || !sources.insert(pane) {
+            return Err(Error::Busy);
+        }
+        Ok(Self {
+            scope,
+            connection,
+            cancellation,
+            directory,
+            deadline,
+            reservation: Arc::new(Reservation { pane, id }),
+        })
+    }
+
+    pub(in crate::runtime) fn operation_id(&self) -> Uuid {
+        self.reservation.id
+    }
+
+    pub(in crate::runtime) fn check(&self) -> Result<()> {
+        self.connection.check()?;
+        self.scope
+            .publish_report(&self.connection, None, || {
+                self.cancellation
+                    .while_open(|| {
+                        Instant::now() < self.deadline && self.scope.matches_reported_foreground()
+                    })
+                    .filter(|valid| *valid)
+                    .map(|_| ())
+                    .ok_or(crate::runtime::agents::Failure::Changed)
+            })
+            .map_err(|_| Error::Conflict)
+    }
+}
+
+pub(in crate::runtime) struct ForkChild {
+    pub workspace_id: Uuid,
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+    pub run: super::owner::BindingRun,
+    pub probe: ObservationProbe,
+    started: Instant,
+}
+
+pub(in crate::runtime::panes) struct Job {
+    pub(in crate::runtime::panes) source: ForkSource,
+    pub(in crate::runtime::panes) reply: oneshot::Sender<Result<ForkChild>>,
+}
+
+impl super::super::Hub {
+    pub(in crate::runtime) async fn create_fork_child(
+        &self,
+        source: ForkSource,
+    ) -> Result<ForkChild> {
+        let (reply, result) = oneshot::channel();
+        self.send
+            .try_send(super::Job::ForkChild(Job { source, reply }))
+            .map_err(super::super::queue_error)?;
+        result.await.map_err(|_| Error::OutcomeUnknown)?
+    }
+}
+
+impl State {
+    pub(super) async fn create_fork_child(&mut self, source: ForkSource) -> Result<ForkChild> {
+        if !source.connection.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        let request = source.scope.observation_request();
+        let snapshot = self.current()?;
+        source
+            .scope
+            .check_snapshot(&snapshot)
+            .map_err(|_| Error::Conflict)?;
+        let slot = self
+            .slots
+            .get(&request.pane_id())
+            .filter(|slot| slot.active_run(request.run_id()))
+            .ok_or(Error::Conflict)?;
+        let (_, shell) = slot.pane.content.terminal().ok_or(Error::Conflict)?;
+        let cwd = source
+            .directory
+            .path()
+            .to_str()
+            .ok_or(Error::InvalidInput)?;
+        if !Path::new(shell)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(posix_shell_name)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let geometry = slot
+            .handle
+            .as_ref()
+            .ok_or(Error::Conflict)?
+            .directory_probe()
+            .geometry()
+            .map_err(|_| Error::Conflict)?;
+        let direction = if u32::from(geometry.cols) >= u32::from(geometry.rows) * 2 {
+            Direction::Right
+        } else {
+            Direction::Down
+        };
+        let change = Self::plan_edit(
+            &snapshot,
+            Edit::SplitPane {
+                pane_id: request.pane_id(),
+                direction,
+                ratio: 0.5,
+                cwd: cwd.to_owned(),
+                shell: shell.to_owned(),
+            },
+        )?;
+        let EditOutcome::Split { pane_id, .. } = change.outcome else {
+            return Err(Error::Internal);
+        };
+        source.check()?;
+        self.apply_fork_split(snapshot, change, source).await?;
+        let child = self.slots.get(&pane_id).ok_or(Error::OutcomeUnknown)?;
+        let handle = child.handle.as_ref().ok_or(Error::OutcomeUnknown)?;
+        Ok(ForkChild {
+            workspace_id: request.workspace_id(),
+            pane_id,
+            run_id: child.run_id.ok_or(Error::OutcomeUnknown)?,
+            run: handle.binding_run(),
+            probe: handle.directory_probe(),
+            started: Instant::now(),
+        })
+    }
+}
+
+impl ForkChild {
+    pub(in crate::runtime) async fn wait_for_shell(&self, source: &ForkSource) -> Result<u64> {
+        let deadline = source.deadline.min(self.started + Duration::from_secs(15));
+        let mut sequence = 0;
+        let mut quiet_since = self.started;
+        while Instant::now() < deadline {
+            if !self.run.is_current()
+                || !source.scope.matches_reported_foreground()
+                || source.cancellation.while_open(|| ()).is_none()
+                || source.connection.check().is_err()
+            {
+                return Err(Error::Conflict);
+            }
+            if let Ok(current) = self.probe.output_sequence() {
+                if current != sequence {
+                    sequence = current;
+                    quiet_since = Instant::now();
+                }
+                if quiet_since.elapsed() >= Duration::from_millis(300)
+                    && (sequence > 0 || self.started.elapsed() >= Duration::from_secs(2))
+                {
+                    let probe = self.probe.clone();
+                    let checked =
+                        tokio::task::spawn_blocking(move || probe.root_shell_directory(deadline))
+                            .await
+                            .map_err(|_| Error::Internal)?;
+                    if let Ok(directory) = checked {
+                        if !directory.same_directory(&source.directory) {
+                            return Err(Error::Conflict);
+                        }
+                        if self.probe.output_sequence() == Ok(sequence) {
+                            return Ok(sequence);
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Err(Error::Unavailable)
+    }
+}

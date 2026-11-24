@@ -14,3 +14,7 @@ test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1320 filtered out; f
 ## 報告したプロセスの実際の作業場所
 
 通常管理WebSocketから可否を取得した。元のシェルが存在するまま、Claudeの実プロセスだけが入ったディレクトリを消すと、可否が `working_directory_unavailable` に変わった。別の場所やシェルの作業場所へ暗黙に落ちない。続けて同じグループに未報告の別プロセスを立ち上げる対照も通過した。生ログは `/tmp/soda-fork-preview-directory.log`。
+
+## 子の作業場所とシェルの準備
+
+実サーバーで管理WebSocketの資格を使い、報告を送ったプロセスが入っているディレクトリへ子PTYを作った。元のrunと異なる子のrunを受け取り、同じ場所でシェルが前面に静止したことを確認した。元のrunは続き、通常の自動連携線は増えず、同じ元を二重に予約すると拒否した。ログは `/tmp/soda-fork-child-exact.log`。

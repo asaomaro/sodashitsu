@@ -7,7 +7,7 @@
       AC: AC2, AC3
       依存: T1
       対象: crates/pty、crates/server/src/runtime/panes、crates/server/src/runtime/ws
-- [ ] T3。確定した場所で子を既存トポロジーと端末所有者から用意する。操作の上限、同時要求、子のシェル準備、元または子の変更、期限を扱う。独立点検対象。
+- [x] T3。確定した場所で子を既存トポロジーと端末所有者から用意する。操作の上限、同時要求、子のシェル準備、元または子の変更、期限を扱う。独立点検対象。
       AC: AC2, AC3
       依存: T2
       対象: crates/server/src/runtime/panes、crates/server/src/runtime/ws
