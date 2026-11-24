@@ -3,7 +3,7 @@
 - [x] T1。グラフ文書の注記と有界な保存、単純な公開形式を加える。独立点検対象。
       AC: AC1, AC2, AC3
       対象: crates/domain/src/graph_links.rs、関連単体試験
-- [ ] T2。完全な開始入力からペイン管理キューに一度通知し、現行の両実行を照合して確定保存する。独立点検対象。
+- [x] T2。完全な開始入力からペイン管理キューに一度通知し、現行の両実行を照合して確定保存する。独立点検対象。
       AC: AC1, AC2, AC3
       依存: T1
       対象: crates/server/src/runtime/panes、ws/agent_fork.rs

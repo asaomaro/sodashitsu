@@ -274,6 +274,12 @@ enum Job {
     #[cfg(target_os = "linux")]
     ForkChild(hub::fork_child::Job),
     #[cfg(target_os = "linux")]
+    AnnotateFork {
+        source: sodashitsu_agent_observation::Request,
+        child: sodashitsu_agent_observation::Request,
+        routing: hub::operator_jobs::PublicationRouting,
+    },
+    #[cfg(target_os = "linux")]
     DiscardForkChild {
         pane: Uuid,
         run: Uuid,
@@ -1297,6 +1303,23 @@ impl Hub {
             },
         )?;
         receive.await.map_err(|_| Error::Internal)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn queue_fork_origin(
+        &self,
+        source: sodashitsu_agent_observation::Request,
+        child: sodashitsu_agent_observation::Request,
+    ) -> Result<()> {
+        hub::operator_jobs::PublicationRouting::enqueue(
+            &self.send,
+            &self.operator_publications,
+            |routing| Job::AnnotateFork {
+                source,
+                child,
+                routing,
+            },
+        )
     }
 
     #[cfg(target_os = "linux")]

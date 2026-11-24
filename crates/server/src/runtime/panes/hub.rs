@@ -1705,6 +1705,16 @@ impl State {
                 self.drain_graph_publication(_live, admitted).await;
             }
             #[cfg(target_os = "linux")]
+            Job::AnnotateFork {
+                source,
+                child,
+                mut routing,
+            } => {
+                let _ = self.commit_fork_origin(source, child, _live).await;
+                let admitted = routing.release(Some(_live), 4);
+                self.drain_graph_publication(_live, admitted).await;
+            }
+            #[cfg(target_os = "linux")]
             Job::DiscardForkChild {
                 pane,
                 run,

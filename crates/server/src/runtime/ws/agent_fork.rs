@@ -651,6 +651,9 @@ async fn launch_child(
             shared
                 .fork_readiness
                 .record(shared.clone(), monitor_secret, operation_id, &child);
+            if let Ok(target) = Request::new(child.workspace_id, child.pane_id, child.run_id) {
+                let _ = shared.panes.queue_fork_origin(request, target);
+            }
             Ok(Launch::Launched {
                 operation_id,
                 child: (&child).into(),
