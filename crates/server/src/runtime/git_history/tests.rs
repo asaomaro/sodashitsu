@@ -138,6 +138,19 @@ async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
         );
         assert_eq!(row["branch_exists"], false);
         assert_eq!(row["target_occupied"], false);
+        let revision = row["checkout_revision"].as_str().unwrap();
+        assert_eq!(revision.len(), 43);
+        assert!(
+            revision
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        );
+        let same = serde_json::to_value(read(&nested, Some("feature/X")).ok().unwrap()).unwrap();
+        assert_eq!(same["checkout_revision"], revision);
+        let different_branch =
+            serde_json::to_value(read(&nested, Some("feature-x")).ok().unwrap()).unwrap();
+        assert_eq!(different_branch["target_path"], row["target_path"]);
+        assert_ne!(different_branch["checkout_revision"], revision);
         assert!(!state_at.join("worktrees").exists());
         assert_eq!(
             fork_preview::dirty_count(context, &main_at, main_details.repo_identity, Some(&tool)),
@@ -202,6 +215,36 @@ async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
     .await;
     assert_eq!(fixture_git(&main, &["show-ref", "--heads"]), refs);
     assert_eq!(fs::read(main.join(".git/index")).unwrap(), index);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn fork_checkout_revision_changes_with_head_and_working_directory() {
+    use super::fork_preview;
+
+    let sandbox = TestDir::new();
+    let nested = sandbox.0.join("nested");
+    fs::create_dir(&nested).unwrap();
+    fixture_git(&sandbox.0, &["init", "-qb", "main"]);
+    fixture_git(&sandbox.0, &["commit", "-qm", "first", "--allow-empty"]);
+    let source = sandbox.0.clone();
+    worker(move |context| {
+        let tool = Tool::system(PathBuf::from(GIT));
+        let read_revision = |path: &Path| {
+            let cwd = sodashitsu_workspace_files::open_project(context, path).unwrap();
+            let details =
+                fork_preview::read(context, &cwd, &source, Some("candidate"), 0, Some(&tool))
+                    .unwrap()
+                    .ok()
+                    .unwrap();
+            serde_json::to_value(details).unwrap()["checkout_revision"].clone()
+        };
+        let before = read_revision(&source);
+        assert_ne!(before, read_revision(&nested));
+        fixture_git(&source, &["commit", "-qm", "next", "--allow-empty"]);
+        assert_ne!(before, read_revision(&source));
+    })
+    .await;
 }
 
 async fn history(project: &Path, tool: Option<Tool>) -> Result<History> {

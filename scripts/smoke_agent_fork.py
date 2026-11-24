@@ -2,6 +2,7 @@
 """Check one local Claude conversation fork using the distributed server and hook CLI."""
 
 from contextlib import ExitStack
+import base64
 import json
 import os
 from pathlib import Path
@@ -218,11 +219,15 @@ def verify_worktree_preview(root, place, observer, parent, params, preview, orig
     assert candidate["session_head"] == preview["session_head"]
     git_info = candidate["git"]
     target = root / "state/worktrees" / place.name / "feature-next"
-    assert {key: value for key, value in git_info.items() if key != "suggested_branch"} == {
+    assert {key: value for key, value in git_info.items()
+            if key not in ("suggested_branch", "checkout_revision")} == {
         "repo_root": str(place), "repo_name": place.name, "branch_exists": False,
         "target_path": str(target), "target_occupied": False, "dirty_count": 2,
     }, git_info
     assert git_info["suggested_branch"].startswith("worktree/")
+    revision = git_info["checkout_revision"]
+    assert len(revision) == 43 and len(base64.urlsafe_b64decode(revision + "=")) == 32
+    assert request(branch="Feature/_Next")["result"]["git"]["checkout_revision"] == revision
     assert request(branch="feature/Existing")["result"]["git"]["branch_exists"] is True
     for branch in ("parent/leaf", "nested"):
         collision = request(branch=branch)

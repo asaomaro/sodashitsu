@@ -222,6 +222,7 @@ Linuxの通常管理WebSocketで `agent_fork_worktree_preview` に元の `worksp
 
 - `repo_root` は元のworktreeの根です。`repo_name` はGitの共通メタデータから決め、同じリポジトリのworktree間で共通です。`suggested_branch` は `worktree/…` の候補名です。
 - `branch` を指定すると同名のローカルブランチの有無を `branch_exists`、予定する場所を `target_path`、その場所が既に使われているかを `target_occupied` で返します。未指定の場合、この3項目はnullです。
+- `checkout_revision` はブランチを指定した確認時の作業ディレクトリ、Gitの位置、HEAD、ブランチ、作成先から計算します。ブランチが未指定の場合はnullです。
 - 作成先はサーバーの `<state-dir>/worktrees/<repo_name>/<ブランチのスラグ>` です。スラグではASCII英数字を小文字にし、他の文字の連続をハイフンに畳みます。`dirty_count` は変更を読み取れた場合に件数を返し、読取り期限や現在のGit構成により数えられなければnullです。
 
 `unavailable` の理由には、Git作業ツリーの外、コミットが存在しない、無効なブランチ名、ブランチ名の階層衝突、Gitの照会失敗が含まれます。Gitに登録が残った場所は、ディレクトリがなくても使用中と扱います。確認結果は取得時点の見込みです。この操作はリポジトリ、ブランチ、ファイル、ペインを変更しません。

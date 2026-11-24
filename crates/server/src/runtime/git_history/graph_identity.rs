@@ -155,7 +155,7 @@ pub(super) fn metadata_path(bytes: &[u8]) -> Result<PathBuf> {
     Ok(path.to_owned())
 }
 
-fn commit_id(bytes: &[u8]) -> bool {
+pub(super) fn commit_id(bytes: &[u8]) -> bool {
     matches!(bytes.len(), 40 | 64) && bytes.iter().all(u8::is_ascii_hexdigit)
 }
 

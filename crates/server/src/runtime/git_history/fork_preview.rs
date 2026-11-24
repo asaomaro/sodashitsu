@@ -1,13 +1,15 @@
 //! Read-only Git inspection for a fork from an observed local terminal.
 use super::{
     Failure, Result,
-    graph_identity::{identify_at, metadata_path, query},
+    graph_identity::{commit_id, identify_at, metadata_path, query},
     io_failure,
     process::Tool,
     repository::Repository,
     worktree,
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sodashitsu_persist::{
     file::{DirectoryPolicy, Identity, ParentDir},
     operation::Context,
@@ -41,6 +43,7 @@ pub(in crate::runtime) struct Details {
     branch_exists: Option<bool>,
     target_path: Option<PathBuf>,
     target_occupied: Option<bool>,
+    checkout_revision: Option<String>,
     pub dirty_count: Option<usize>,
 }
 
@@ -219,6 +222,31 @@ fn registered_target(
         .any(|field| field.strip_prefix(b"worktree ") == Some(target)))
 }
 
+fn checkout_revision(
+    cwd: &ParentDir<'_>,
+    root: &ParentDir<'_>,
+    common: &ParentDir<'_>,
+    head: &str,
+    branch: &str,
+    target: &Path,
+) -> Result<String> {
+    let identity = |dir: &ParentDir<'_>| {
+        let bound = dir.identity();
+        (bound.device, bound.inode)
+    };
+    let evidence = serde_json::to_vec(&(
+        "sodashitsu.git_checkout.v1",
+        (cwd.path(), identity(cwd)),
+        (root.path(), identity(root)),
+        (common.path(), identity(common)),
+        head,
+        branch,
+        target,
+    ))
+    .map_err(|_| Failure::Failed)?;
+    Ok(URL_SAFE_NO_PAD.encode(Sha256::digest(evidence)))
+}
+
 pub(super) fn read(
     context: &Context,
     cwd: &ParentDir<'_>,
@@ -254,13 +282,26 @@ pub(super) fn read(
         git,
         cwd,
         "rev-parse",
-        &["--path-format=absolute", "--show-toplevel"],
+        &[
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--verify",
+            "--quiet",
+            "HEAD^{commit}",
+        ],
         false,
     )?;
     if !status.success() {
         return Err(Failure::Failed);
     }
-    let repo_root = metadata_path(output.strip_suffix(b"\n").ok_or(Failure::Failed)?)?;
+    let output = output.strip_suffix(b"\n").ok_or(Failure::Failed)?;
+    let mut lines = output.rsplitn(2, |byte| *byte == b'\n');
+    let head = lines
+        .next()
+        .filter(|bytes| commit_id(bytes))
+        .ok_or(Failure::Failed)?;
+    let head = std::str::from_utf8(head).map_err(|_| Failure::Failed)?;
+    let repo_root = metadata_path(lines.next().ok_or(Failure::Failed)?)?;
     if !cwd.path().starts_with(&repo_root) || repo_root.to_str().is_none() {
         return Err(Failure::Failed);
     }
@@ -275,6 +316,7 @@ pub(super) fn read(
         branch_exists: None,
         target_path: None,
         target_occupied: None,
+        checkout_revision: None,
         dirty_count: None,
     };
     if let Some(branch) = branch {
@@ -295,11 +337,18 @@ pub(super) fn read(
         details.branch_exists = Some(exists);
         let base = state_root.join("worktrees");
         let target = base.join(&details.repo_name).join(branch_slug(branch));
+        let common =
+            ParentDir::open_with_policy(context, &identity.common, DirectoryPolicy::project())
+                .map_err(io_failure)?;
+        details.checkout_revision = Some(checkout_revision(
+            cwd, &root, &common, head, branch, &target,
+        )?);
         details.target_occupied = Some(
             target_occupied(context, &base, &details.repo_name, &target)?
                 || registered_target(context, git, cwd, &target)?,
         );
         details.target_path = Some(target);
+        common.verify_current(context).map_err(io_failure)?;
     }
     root.verify_current(context).map_err(io_failure)?;
     Ok(Ok(details))
