@@ -1775,8 +1775,18 @@ export class Client {
       this.epoch === epoch && this.phase === 'ready';
   }
 
-  previewFork(pane: ForkPane, current: () => boolean): Promise<ForkPreview> {
-    return this.forkControl('agent_fork_preview', forkPane(pane), forkPreview, current, current);
+  async previewFork(pane: ForkPane, current: () => boolean): Promise<ForkPreview> {
+    const target = forkPane(pane), sameConnection = this.localManagementConnection();
+    const valid = () => sameConnection() && current();
+    for (let retries = 2; ; retries--) {
+      try {
+        return await this.forkControl('agent_fork_preview', target, forkPreview, valid, valid);
+      } catch (error) {
+        if (!(error instanceof OperationError) || error.code !== 'capacity' || !retries || !valid()) throw error;
+        // The read-only preview shares the server's per-run observation interval.
+        await this.env.sleep(300);
+      }
+    }
   }
 
   startFork(pane: ForkPane, beforeSend: () => boolean, current: () => boolean, sent: () => void): Promise<ForkLaunch> {

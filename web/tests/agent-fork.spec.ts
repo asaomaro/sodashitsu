@@ -112,7 +112,7 @@ test('local fork previews without writes, then opens the exact blocked child and
   await expect(input(page)).toBeFocused();
   await expect(output(page)).toContainText('Do you want to proceed?');
   await command(page, 'ready', '? for shortcuts');
-  await expect(page.getByText(/分岐先の準備が完了しました。/)).toBeVisible();
+  await expect(page.locator('.notice')).toContainText('分岐先の準備が完了しました。');
   await command(page, 'E2E_WORKS', 'CHILD_INPUT:E2E_WORKS');
   expect(starts()).toHaveLength(1);
   expect(wire.sent.filter(row => row.method === 'pane_input').some(row =>
@@ -148,7 +148,7 @@ test('a lost fork receipt shows an unknown result without sending another start'
   await opener(page).click();
   await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
   await dialog(page).locator('[data-fork-confirm]').click();
-  await expect(page.getByText(/分岐の結果を確認できませんでした。/)).toBeVisible();
+  await expect(page.locator('.notice')).toContainText('分岐の結果を確認できませんでした。');
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator('.connection')).toHaveText('接続済み');
   expect(lost).toBe(true);
@@ -176,7 +176,7 @@ test('a fork pane whose run changes during navigation does not keep the selectio
     await route.fulfill({ response, json: { ...status, run_id: randomUUID() } });
   });
   await dialog(page).locator('[data-fork-child]').click();
-  await expect(page.getByText('分岐先の実行が変わりました。', { exact: true })).toBeVisible();
+  await expect(page.locator('.notice')).toContainText('分岐先の実行が変わりました。');
   await expect(activePane(page)).toHaveAttribute('data-pane-id', parent!);
   expect(checks).toBeGreaterThanOrEqual(2);
 });

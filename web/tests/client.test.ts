@@ -145,6 +145,34 @@ it('guards a queued fork by current source but keeps a sent fork associated with
   expect(remote.sockets[0]!.sent.some(command => command.method === 'agent_fork_preview')).toBe(false);
 });
 
+it('retries only a busy, read-only fork preview while its source and socket are current', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, original = socket.handler;
+  const previewRequests: Sent[] = [];
+  socket.handler = command => {
+    if (command.method !== 'agent_fork_preview') { original(command); return; }
+    previewRequests.push(command);
+    queueMicrotask(() => {
+      if (previewRequests.length === 2) socket.reply(command.id, {status: 'available', session_head: 'aabbcc11'});
+      else socket.frame({id: command.id, error: {code: 'capacity'}});
+    });
+  };
+  const sleeps: number[] = [];
+  let selected = true, expire = false;
+  f.setSleep(async ms => {
+    sleeps.push(ms);
+    if (ms === 300 && expire) selected = false;
+  });
+  await expect(f.c.previewFork(forkSource, () => selected)).resolves.toEqual({status: 'available', session_head: 'aabbcc11'});
+  expect(sleeps.filter(ms => ms === 300)).toHaveLength(1);
+  expect(previewRequests).toHaveLength(2);
+  expire = true;
+  await expect(f.c.previewFork(forkSource, () => selected)).rejects.toMatchObject({code: 'stale_connection'});
+  expect(previewRequests).toHaveLength(3);
+  expect(socket.sent.some(command => command.method === 'agent_fork_start')).toBe(false);
+});
+
 it('decodes exact local graph identities and distinguishes a known zero from no report', () => {
   const valid = graphFixture();
   expect(localGraph(valid)).toEqual(valid.workspaces);
