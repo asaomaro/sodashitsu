@@ -3,6 +3,10 @@ use crate::GRAPH_COORDINATE_LIMIT;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod candidates;
+mod placement;
+pub use placement::{Placement, PlacementError, Translation, place_node};
+
 const NODE_WIDTH: f64 = 200.0;
 const NODE_HEIGHT: f64 = 80.0;
 const FRAME_PADDING: f64 = 20.0;
@@ -16,6 +20,13 @@ pub struct Point {
 }
 
 impl Point {
+    fn by(self, delta: Self) -> Self {
+        Self {
+            x: self.x + delta.x,
+            y: self.y + delta.y,
+        }
+    }
+
     fn is_bounded(self) -> bool {
         let bounds = -GRAPH_COORDINATE_LIMIT..=GRAPH_COORDINATE_LIMIT;
         bounds.contains(&self.x) && bounds.contains(&self.y)
@@ -45,6 +56,15 @@ pub struct Member {
 pub enum Top {
     Workspace(Member),
     Worktree { key: String, members: Vec<Member> },
+}
+
+impl Top {
+    fn members(&self) -> &[Member] {
+        match self {
+            Self::Workspace(member) => std::slice::from_ref(member),
+            Self::Worktree { members, .. } => members,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -120,35 +140,44 @@ struct TopFrames<'a> {
     children: Vec<Frame<'a>>,
 }
 
-fn member_frame<'a>(
-    member: &Member,
-    parent: Option<FrameId<'a>>,
-    positions: &Positions,
-) -> Option<Frame<'a>> {
-    let points = member
-        .panes
-        .iter()
-        .filter_map(|pane| positions.get(pane).copied())
-        .filter(|point| point.is_bounded());
-    let rect = Rect::union(points.map(Point::rect))?.padded_frame();
-    Some(Frame {
-        id: FrameId::Workspace(member.workspace_id),
-        parent,
-        rect,
-    })
+fn enclosing_points(points: impl IntoIterator<Item = Point>) -> Option<Rect> {
+    Some(Rect::union(points.into_iter().map(Point::rect))?.padded_frame())
 }
 
 fn top_frames<'a>(top: &'a Top, positions: &Positions) -> Option<TopFrames<'a>> {
+    frames_from_members(top, |index| {
+        enclosing_points(
+            top.members()[index]
+                .panes
+                .iter()
+                .filter_map(|pane| positions.get(pane).copied())
+                .filter(|point| point.is_bounded()),
+        )
+    })
+}
+
+fn frames_from_members<'a>(
+    top: &'a Top,
+    mut rect_for: impl FnMut(usize) -> Option<Rect>,
+) -> Option<TopFrames<'a>> {
+    let member_frame = |member: &Member, parent, rect| Frame {
+        id: FrameId::Workspace(member.workspace_id),
+        parent,
+        rect,
+    };
     match top {
         Top::Workspace(member) => Some(TopFrames {
-            outer: member_frame(member, None, positions)?,
+            outer: member_frame(member, None, rect_for(0)?),
             children: Vec::new(),
         }),
         Top::Worktree { key, members } => {
             let id = FrameId::Worktree(key);
             let children: Vec<_> = members
                 .iter()
-                .filter_map(|member| member_frame(member, Some(id), positions))
+                .enumerate()
+                .filter_map(|(index, member)| {
+                    Some(member_frame(member, Some(id), rect_for(index)?))
+                })
                 .collect();
             let rect = Rect::union(children.iter().map(|frame| frame.rect))?.padded_frame();
             Some(TopFrames {

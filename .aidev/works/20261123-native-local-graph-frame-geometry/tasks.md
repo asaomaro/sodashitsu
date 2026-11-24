@@ -4,7 +4,7 @@
       対象 `crates/domain/src/{lib.rs,graph_links/positions.rs,graph_layout.rs,graph_layout/tests.rs}`。 `cargo test --locked -p sodashitsu-domain --lib graph_layout`。 [矩形と重なり](research.md#矩形と重なり)
       依存: なし
       AC: AC1, AC3, AC4
-- [ ] T2。固定版の最初の配置、升の優先順、重なりを増やさない候補、空きがない時の囲いの移動を移す。軸ごとの辺候補の絞り込み・組合せ後の整列をT3と共用できる形で置く。探索の点が範囲外の候補、探索点が範囲内でも移動対象のいずれかが保存範囲外の候補を採用しない。全候補を使い切った場合の結果を確認する。固定版の5点、同一メンバーの重なりなし、空きが無い場合の平行移動、既存の点の維持と受け入れ不能を確認する。独立点検対象。
+- [x] T2。固定版の最初の配置、升の優先順、重なりを増やさない候補、空きがない時の囲いの移動を移す。軸ごとの辺候補の絞り込み・組合せ後の整列をT3と共用できる形で置く。探索の点が範囲外の候補、探索点が範囲内でも移動対象のいずれかが保存範囲外の候補を採用しない。全候補を使い切った場合の結果を確認する。固定版の5点、同一メンバーの重なりなし、空きが無い場合の平行移動、既存の点の維持と受け入れ不能を確認する。独立点検対象。
       対象 `crates/domain/src/graph_layout/{candidates,placement,tests}.rs` と親の公開入口。 `cargo test --locked -p sodashitsu-domain --lib graph_layout`。 [空き升と移動](research.md#空き升と移動)
       依存: T1
       AC: AC1, AC2, AC4
