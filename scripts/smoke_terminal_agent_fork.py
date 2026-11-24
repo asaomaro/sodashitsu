@@ -15,6 +15,7 @@ import struct
 import sys
 import tempfile
 import termios
+import time
 import uuid
 
 from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready
@@ -268,19 +269,11 @@ def verify_first_notice(root, project, terminal, url, cookie, pane, session, at,
         key(b"\x0e\r")
         at = terminal.until(b"[x] First notice (Ctrl+N)", at, forbidden=b"Starting worktree fork")
         at = terminal.until(b"\x1b[?25h", at, forbidden=b"Starting worktree fork")
-        pid = int(ready(root / "viewer.pid"))
-        tty = os.open(f"/proc/{pid}/fd/1", os.O_RDWR | os.O_NOCTTY)
-        try:
-            termios.tcflow(tty, termios.TCOOFF)
-            try:
-                key(b"\x0e")
-                wait_tty_input_drained(tty)
-                key(b"\r")
-                wait_tty_input_drained(tty)
-            finally:
-                termios.tcflow(tty, termios.TCOON)
-        finally:
-            os.close(tty)
+        with paused_terminal_output(root / "viewer.pid") as tty:
+            key(b"\x0e")
+            wait_tty_input_drained(tty)
+            key(b"\r")
+            wait_tty_input_drained(tty)
         at = terminal.until(b"[ ] First notice (Ctrl+N)", at, forbidden=b"Starting worktree fork")
         at = terminal.until(b"\x1b[?25h", at, forbidden=b"Starting worktree fork")
         assert not checkout.exists() and len(workspaces()) == 1
@@ -314,7 +307,26 @@ def verify_first_notice(root, project, terminal, url, cookie, pane, session, at,
         if not first_notice:
             assert "first_notice" not in request["params"]
         assert request["params"]["branch"] == branch
-        if mode == "--first-notice-display":
+        if mode == "--first-notice-reconnect":
+            wait_for_permission(tap, peer)
+            display_peer = displayed_on(tap, child)
+            gate = ForkReplyGate(tap.physical_commands, peer, "agent_fork_notice_status", "sent")
+            tap.gate = gate
+            with ExitStack() as screens:
+                control = attach(screens, url, cookie, child, run)
+                assert control.input(child, run, b"ready\n")["accepted_bytes"] == 6
+                assert gate.held.wait(6), "the start connection did not receive the sent receipt"
+                with paused_terminal_output(root / "viewer.pid"):
+                    gate.release.set()
+                    fixture.until(lambda: peer in tap.closed_connections, timeout=.35)
+                    # Leave one interval for the viewer to queue its now-unwritable result.
+                    time.sleep(.08)
+                    tap.connections[display_peer].shutdown(socket.SHUT_RDWR)
+                    fixture.until(lambda: display_peer in tap.closed_connections, timeout=.15)
+            at = terminal.until(b"Reconnecting to the same tab", at, forbidden=b"First notice sent")
+            sent(at)
+            check_notice_connection(tap, peer, created["id"], child, run, child, old_display=display_peer)
+        elif mode == "--first-notice-display":
             wait_for_permission(tap, peer)
             edit(url, cookie, {"op": "add_tab", "workspace_id": created["id"],
                                "cwd": str(project), "shell": "/bin/sh"})
@@ -347,6 +359,7 @@ def verify_first_notice(root, project, terminal, url, cookie, pane, session, at,
             assert gate.held.wait(6), "the start connection did not query readiness"
             at = terminal.until(b"First notice status unavailable", at)
             check_notice_connection(tap, peer, created["id"], child, run)
+            displayed_on(tap, child)
             approve_in_tui(terminal, record)
             key(b"manual")
             assert captured_notice_bytes(record, b"manual") == b"manual"
@@ -357,6 +370,7 @@ def verify_first_notice(root, project, terminal, url, cookie, pane, session, at,
             return
         else:
             wait_for_permission(tap, peer)
+            displayed_on(tap, child)
             approve_in_tui(terminal, record)
             if not first_notice:
                 terminal.until(b"Fork child is ready", at)
@@ -381,7 +395,7 @@ def verify_first_notice(root, project, terminal, url, cookie, pane, session, at,
     assert captured.count(b"\x1b[200~") == captured.count(b"\x1b[201~") == 1, captured
     notice = captured.removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~\r").decode()
     assert f"作業フォルダは `{checkout}`" in notice and f"元のフォルダ `{project}`" in notice
-    if mode == "--first-notice-display":
+    if mode in ("--first-notice-display", "--first-notice-reconnect"):
         with ExitStack() as screens:
             control = attach(screens, url, cookie, child, run)
             assert control.input(child, run, b"manual")["accepted_bytes"] == 6
@@ -392,6 +406,8 @@ def verify_first_notice(root, project, terminal, url, cookie, pane, session, at,
     restored(terminal, start, attrs, 0, owned=True)
     if mode == "--first-notice-display":
         print("ok TUI first notice: delayed receipt reaches new display on the original start socket", flush=True)
+    elif mode == "--first-notice-reconnect":
+        print("ok TUI first notice: receipt survives a display disconnect before the result can be drawn", flush=True)
     else:
         print("ok TUI first notice: cancellation, guarded confirmation and one framed paste after permission", flush=True)
 
@@ -419,14 +435,32 @@ def wait_for_permission(tap, peer):
 
 
 def approve_in_tui(terminal, record):
-    for attempt in range(6):
-        os.write(terminal.fd, b"ready\r")
+    os.write(terminal.fd, b"ready\r")
+    fixture.until(record.with_suffix(".ready").is_file)
+
+
+@contextmanager
+def paused_terminal_output(pid_file):
+    pid = int(ready(pid_file))
+    fd = os.open(f"/proc/{pid}/fd/1", os.O_RDWR | os.O_NOCTTY)
+    try:
+        termios.tcflow(fd, termios.TCOOFF)
         try:
-            fixture.until(record.with_suffix(".ready").is_file, timeout=.4)
-            return
-        except AssertionError:
-            if attempt == 5:
-                raise
+            yield fd
+        finally:
+            termios.tcflow(fd, termios.TCOON)
+    finally:
+        os.close(fd)
+
+
+def displayed_on(tap, pane, excluding=None):
+    def find():
+        matches = [peer for peer, row in tap.physical_commands if peer != excluding
+                   and row.get("method") == "pane_ack" and row["params"]["pane_id"] == pane]
+        return matches[-1] if matches else None
+
+    fixture.until(lambda: find() is not None)
+    return find()
 
 
 def scope(state, instance):
@@ -450,6 +484,8 @@ class LocalTap(ManagementTap):
         self.proxy_scope = scope(proxy_state, instance)
         self.connection_ids = count()
         self.fork_replies = []
+        self.connections = {}
+        self.closed_connections = set()
         super().__init__(origin, f"\0soda-tui-{instance}", LocalTapHandler)
         self.idle_timeout = 45
 
@@ -459,12 +495,23 @@ class LocalTap(ManagementTap):
 
 
 class LocalTapHandler(ManagementHandler):
+    def setup(self):
+        self.server.connections[self.client_address] = self.request
+
+    def finish(self):
+        self.server.connections.pop(self.client_address)
+        self.server.closed_connections.add(self.client_address)
+
     def response_seen(self, packet):
         if "id" in packet and isinstance(packet.get("result"), dict) and "operation_id" in packet["result"]:
             self.server.fork_replies.append((self.client_address, packet))
 
     @contextmanager
     def open_upstream(self, local):
+        _, uid, _ = struct.unpack("iii", local.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        if uid != os.geteuid():
+            yield None
+            return
         preamble = bytearray()
         while len(preamble) < 37:
             part = local.recv(37 - len(preamble))
@@ -499,7 +546,7 @@ class LocalTapHandler(ManagementHandler):
             yield None
 
 
-def check_notice_connection(tap, start_peer, workspace, child, run, other_pane=None):
+def check_notice_connection(tap, start_peer, workspace, child, run, other_pane=None, old_display=None):
     commands = tap.physical_commands[:]
     assert sum(row.get("method") == "agent_fork_worktree_start" for _, row in commands) == 1
     checks = [(peer, row) for peer, row in commands
@@ -511,8 +558,7 @@ def check_notice_connection(tap, start_peer, workspace, child, run, other_pane=N
                for row in queries)
     if other_pane is not None:
         assert any(row.get("method") == "agent_fork_notice_status" for _, row in checks)
-        assert any(peer != start_peer and row.get("method") == "pane_ack"
-                   and row["params"]["pane_id"] == other_pane for peer, row in commands)
+        assert displayed_on(tap, other_pane, excluding=old_display) != start_peer
 
 
 def exercise(root, soda, cli, mode=""):
@@ -732,6 +778,7 @@ if __name__ == "__main__":
     soda, cli = [str(Path(arg).resolve(strict=True)) for arg in sys.argv[1:3]]
     flags = sys.argv[3:]
     assert flags in ([], ["--worktree"], ["--first-notice"], ["--first-notice-exit"],
-                     ["--first-notice-display"], ["--first-notice-cut"], ["--first-notice-off"])
+                     ["--first-notice-display"], ["--first-notice-cut"], ["--first-notice-off"],
+                     ["--first-notice-reconnect"])
     with tempfile.TemporaryDirectory(prefix="soda-tui-fork-") as directory:
         exercise(Path(directory), soda, cli, flags[0] if flags else "")

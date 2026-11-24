@@ -80,6 +80,7 @@ pub(super) async fn run(
         focus_waiting_notice: None,
         fork_watch: None,
         fork_result_to_display: None,
+        pending_fork_notice: None,
         worktree_entry: None,
         endpoint: upload.0,
         session: upload.1,
@@ -148,6 +149,7 @@ struct Viewer<'a> {
     focus_waiting_notice: Option<Uuid>,
     fork_watch: Option<ForkWatch>,
     fork_result_to_display: Option<Cow<'static, str>>,
+    pending_fork_notice: Option<Cow<'static, str>>,
     worktree_entry: Option<WorktreeOrigin>,
     endpoint: Endpoint,
     session: &'a str,
@@ -350,11 +352,8 @@ impl Viewer<'_> {
                 result => break result,
             }
         };
-        if let Some(upload) = self.clipboard.take() {
-            upload.job.cancel().await;
-        }
-        if let Some(mut watch) = self.fork_watch.take()
-            && let Some(result) = watch.exit_notice().await
+        let clipboard = self.clipboard.take().map(|upload| upload.job);
+        if let Some(result) = agent_fork::finish_background(self.fork_watch.take(), clipboard).await
         {
             self.fork_result_to_display = Some(result);
         }
@@ -542,7 +541,8 @@ impl Viewer<'_> {
             let reply_by = self.signals.reply_by();
             let input = self.signals.input.as_ref();
             let send_at = input.and_then(Interactive::send_at);
-            let repaint = input.is_some_and(Interactive::repaint_needed);
+            let repaint = self.pending_fork_notice.is_some()
+                || input.is_some_and(Interactive::repaint_needed);
             let local_prefix = input.is_some_and(|input| input.decoder.has_local_prefix());
             let event = tokio::select! {
                 biased;
@@ -597,9 +597,16 @@ impl Viewer<'_> {
                     None
                 }
                 Event::ForkStatus(result) => {
-                    self.fork_watch = None;
+                    let selected = self
+                        .fork_watch
+                        .take()
+                        .is_some_and(|watch| watch.holds_notice());
                     self.fork_result_to_display = result.clone();
-                    self.fork_notice(result);
+                    if selected {
+                        self.pending_fork_notice = result;
+                    } else {
+                        self.fork_notice(result);
+                    }
                     None
                 }
                 Event::Keepalive => {
@@ -669,6 +676,10 @@ impl Viewer<'_> {
 
     async fn redraw(&mut self) -> Result<Option<Exit>, Error> {
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        if let Some(result) = self.pending_fork_notice.clone() {
+            // Input can reset during a display switch before the receipt is written.
+            self.fork_notice(Some(result));
+        }
         let tab = &self.connection.selection;
         self.boxes = arrange(&tab.layout, tab.zoom, size);
         if self
@@ -709,6 +720,7 @@ impl Viewer<'_> {
         if let Some(exit) = self.write(&output, None).await? {
             return Ok(Some(exit));
         }
+        self.pending_fork_notice = None;
         if self.fork_result_to_display.as_ref().is_some_and(|result| {
             matches!(result, Cow::Borrowed(_))
                 && result != super::FORK_OUTCOME_UNKNOWN

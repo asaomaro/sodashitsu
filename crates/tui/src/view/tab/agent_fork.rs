@@ -1,4 +1,4 @@
-use super::{Error, Exit, OverlayEvent, Viewer, overlay_heartbeat};
+use super::{ClipboardJob, Error, Exit, OverlayEvent, Viewer, overlay_heartbeat};
 use crate::view::FORK_OUTCOME_UNKNOWN;
 use crate::{
     connection::{self, fork::Connection},
@@ -45,6 +45,21 @@ pub(super) fn finish_view(
         (Ok(_), Some(outcome)) => Ok(Exit::ForkOutcome(outcome)),
         (result, _) => result,
     }
+}
+
+pub(super) async fn finish_background(
+    watch: Option<ForkWatch>,
+    clipboard: Option<ClipboardJob>,
+) -> Option<Cow<'static, str>> {
+    // The start socket loses authority before clipboard cancellation can wait on a child.
+    let result = match watch {
+        Some(mut watch) => watch.exit_notice().await,
+        None => None,
+    };
+    if let Some(clipboard) = clipboard {
+        clipboard.cancel().await;
+    }
+    result
 }
 
 pub(super) struct ForkWatch {
@@ -147,7 +162,7 @@ async fn wait_readiness(
 
 impl Viewer<'_> {
     pub(super) async fn show_fork(&mut self) -> Result<Option<Exit>, Error> {
-        if self.fork_watch.is_some() {
+        if self.fork_watch.is_some() || self.pending_fork_notice.is_some() {
             self.fork_notice(
                 self.fork_result_to_display
                     .clone()
@@ -451,6 +466,48 @@ fn unavailable(reason: Unavailable) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn exiting_retires_the_notice_before_waiting_for_the_clipboard() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tokio::sync::oneshot;
+
+        struct SocketLifetime(Arc<AtomicBool>);
+        impl Drop for SocketLifetime {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+
+        let closed = Arc::new(AtomicBool::new(false));
+        let lifetime = SocketLifetime(closed.clone());
+        let task = tokio::spawn(async move {
+            let _lifetime = lifetime;
+            std::future::pending().await
+        });
+        let notice = Cow::Borrowed("First notice status unavailable / Created path: path");
+        let watch = ForkWatch {
+            task,
+            unconfirmed_notice: Some(notice.clone()),
+        };
+        let (stop, cancelled) = oneshot::channel();
+        let (observed, order) = oneshot::channel();
+        let work = tokio::spawn(async move {
+            cancelled.await.unwrap();
+            observed.send(closed.load(Ordering::Acquire)).unwrap();
+            Ok(None)
+        });
+        let clipboard = ClipboardJob { stop, work };
+        assert_eq!(
+            finish_background(Some(watch), Some(clipboard)).await,
+            Some(notice)
+        );
+        assert!(
+            order.await.unwrap(),
+            "clipboard cancellation observed a live start connection"
+        );
+    }
 
     #[test]
     fn leaving_before_a_fork_result_is_drawn_preserves_the_receipt() {

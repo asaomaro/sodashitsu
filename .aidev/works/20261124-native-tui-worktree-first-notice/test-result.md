@@ -49,3 +49,23 @@ AssertionError: outer PTY did not display b'[ ] First notice (Ctrl+N)'
 ## 端末の範囲
 
 Linuxの実PTYに、許可画面と入力欄を再現するClaude Codeの試験プロセスを起動した。実際のClaude Codeアカウントへの接続は検証範囲に含めていない。
+
+## 最終レビュー後の回帰試験
+
+旧候補 `46787608` で、送信済みの応答を受けて開始用ソケットが閉じた直後に、外側PTYを出力保留したまま表示用ソケットだけを切断した。表示の再接続後、送信済みの結果が画面から欠落した。
+
+```text
+    verify_first_notice(root, project, terminal, url, cookie, pane, session, at, start, attrs, mode, tap)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py", line 327, in verify_first_notice
+    sent(at)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py", line 240, in sent
+    raise AssertionError((rendered[:3], rendered[-4:], statuses)) from None
+AssertionError: (['input c569678d / Sodashitsu tab 55933ee5', '> c569678d active', '                                                                                '], ['                                                                                ', '                                                                                ', '────────────────                                                                ', '❯                                                                               '], ['checkout_created', 'detected', 'awaiting_input', 'awaiting_input', 'detected', 'ready', 'sent'])
+```
+
+通知監視より先にクリップボードを止める順序に戻すと、補助処理の終了待ちに入った時点で開始接続が残り、次のテストが失敗した。ソースを復元し `cmp` で一致を確認した。
+
+```text
+clipboard cancellation observed a live start connection
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 98 filtered out; finished in 0.00s
+```
