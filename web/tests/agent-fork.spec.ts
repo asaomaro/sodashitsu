@@ -9,6 +9,9 @@ import { test } from './work-inspection-harness';
 const opener = (page: Page) => page.locator('[data-fork-opener]');
 const dialog = (page: Page) => page.getByRole('dialog', { name: '会話を分岐', exact: true });
 const stage = (page: Page) => dialog(page).locator('[data-fork-stage]');
+const graph = (page: Page) => page.getByRole('dialog', { name: '連携グラフ', exact: true });
+const openGraph = (page: Page) => page.getByRole('button', { name: '連携グラフ', exact: true }).click();
+const graphCard = (page: Page, pane: string) => graph(page).locator(`button[data-graph-pane="${pane}"]`);
 const cli = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
 const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 
@@ -130,6 +133,111 @@ test('local fork previews without writes, then opens the exact blocked child and
   expect(starts()).toHaveLength(1);
   expect(wire.sent.filter(row => row.method === 'pane_input').some(row =>
     (row.params as { run_id?: string }).run_id === receipt.child.run_id)).toBe(true);
+});
+
+test('the open graph traces a real fork, follows the nodes and identifies a source outside the narrow view', async ({ page, browser, soda }) => {
+  test.setTimeout(60_000);
+  const starts = frames(page);
+  const { report } = await fixture(page, soda);
+  const source = (await activePane(page).getAttribute('data-pane-id'))!;
+  await page.getByRole('button', { name: 'ペイン名を変更', exact: true }).click();
+  const rename = page.getByRole('dialog', { name: 'ペイン名を変更', exact: true });
+  await rename.getByRole('textbox').fill('A long source label for the live fork annotation '.repeat(2).trim());
+  await rename.getByRole('button', { name: '名前を保存', exact: true }).click();
+  await expect(rename).toHaveCount(0);
+  await report();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+  try {
+    const observer = await context.newPage();
+    const wire = frames(observer);
+    await login(observer, soda);
+    await openGraph(observer);
+    await expect(graphCard(observer, source)).toBeVisible();
+    await expect(graph(observer).locator('[data-graph-fork-to]')).toHaveCount(0);
+
+    await opener(page).click();
+    await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+    await dialog(page).locator('[data-fork-confirm]').click();
+    await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
+    const id = starts.sent.find(row => row.method === 'agent_fork_start')!.id;
+    const child = (starts.received.find(row => row.id === id)!.result as { child: { pane_id: string } }).child.pane_id;
+
+    const edge = graph(observer).locator(`[data-graph-fork-from="${source}"][data-graph-fork-to="${child}"]`);
+    await expect(edge.locator('text')).toHaveText('fork');
+    await expect(edge.locator('.shaft')).toHaveCSS('stroke-dasharray', '6px, 4px');
+    await expect(graph(observer).getByRole('list', { name: '現在の会話の分岐' })).toContainText(source.slice(0, 8));
+    const first = await edge.locator('.shaft').getAttribute('d');
+    await graph(observer).getByRole('button', { name: '拡大', exact: true }).click();
+    await expect.poll(() => edge.locator('.shaft').getAttribute('d')).not.toBe(first);
+
+    const mark = graph(observer).locator(`[data-graph-fork-mark="${child}"]`);
+    const markId = mark.locator('.graph-fork-mark-id');
+    const viewport = graph(observer).locator('.placement-viewport');
+    const bounds = (await viewport.boundingBox())!;
+    const sourceBounds = (await graphCard(observer, source).boundingBox())!;
+    const childBounds = (await graphCard(observer, child).boundingBox())!;
+    const sourceIsLeft = sourceBounds.x < childBounds.x;
+    const startX = sourceIsLeft ? bounds.x + bounds.width - 12 : bounds.x + 12;
+    const dragY = bounds.y + bounds.height - 8;
+    const dx = sourceIsLeft ? bounds.x + 12 - (childBounds.x + childBounds.width)
+      : bounds.x + bounds.width - 12 - childBounds.x;
+    await observer.mouse.move(startX, dragY);
+    await observer.mouse.down();
+    await observer.mouse.move(startX + dx, dragY, { steps: 5 });
+    await observer.mouse.up();
+    await expect.poll(async () => {
+      const movedSource = (await graphCard(observer, source).boundingBox())!;
+      const movedChild = (await graphCard(observer, child).boundingBox())!;
+      const right = bounds.x + bounds.width;
+      const visible = Math.min(right, movedChild.x + movedChild.width) - Math.max(bounds.x, movedChild.x);
+      return { sourceOutside: movedSource.x >= right || movedSource.x + movedSource.width <= bounds.x,
+        childSliver: visible > 8 && visible < 16 };
+    }).toEqual({ sourceOutside: true, childSliver: true });
+    await expect(markId).toHaveText(`fork 元 ${source.slice(0, 8)}`);
+    await expect.poll(async () => {
+      const badge = (await mark.boundingBox())!, text = (await markId.boundingBox())!;
+      return text.x >= bounds.x && text.x + text.width <= bounds.x + bounds.width
+        && text.x + text.width < badge.x + badge.width;
+    }).toBe(true);
+    await graph(observer).getByRole('button', { name: '全体を表示', exact: true }).click();
+    await expect(edge).toHaveCount(1);
+    const fitted = await edge.locator('.shaft').getAttribute('d');
+    await graphCard(observer, child).press('ArrowRight');
+    await expect.poll(() => edge.locator('.shaft').getAttribute('d')).not.toBe(fitted);
+    await expect.poll(() => {
+      const move = wire.sent.find(row => row.method === 'graph_arrangement_move');
+      return !!move && wire.received.some(row => row.id === move.id && row.result);
+    }).toBe(true);
+
+    await observer.setViewportSize({ width: 390, height: 820 });
+    await graph(observer).evaluate(element => { element.scrollTop = 0; });
+    await expect(edge).toHaveCount(1);
+    await observer.setViewportSize({ width: 390, height: 108 });
+    await expect(edge).toHaveCount(0);
+    await graph(observer).evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await expect.poll(async () => {
+      const dialogBounds = (await graph(observer).boundingBox())!;
+      const narrowSource = (await graphCard(observer, source).boundingBox())!;
+      const narrowChild = (await graphCard(observer, child).boundingBox())!;
+      return narrowSource.y + narrowSource.height <= dialogBounds.y && narrowChild.y + narrowChild.height > dialogBounds.y;
+    }).toBe(true);
+    await expect(markId).toHaveText(`fork 元 ${source.slice(0, 8)}`);
+    await expect.poll(() => mark.evaluate(element => {
+      const id = element.querySelector('.graph-fork-mark-id')!;
+      const name = element.querySelector('.graph-fork-mark-name')!;
+      return id.getBoundingClientRect().right < element.getBoundingClientRect().right && name.scrollWidth > name.clientWidth;
+    })).toBe(true);
+    await expect(edge).toHaveCount(0);
+    expect(wire.sent.filter(row => row.method === 'graph_links_update')).toHaveLength(0);
+
+    await observer.setViewportSize({ width: 1280, height: 820 });
+    await graphCard(observer, source).click();
+    await expect(graph(observer)).toHaveCount(0);
+    await expect(activePane(observer)).toHaveAttribute('data-pane-id', source);
+    await command(observer, 'GRAPH_FORK_ORIGIN', 'ORIGIN_INPUT:GRAPH_FORK_ORIGIN');
+  } finally {
+    await context.close();
+  }
 });
 
 test('a lost fork receipt shows an unknown result without sending another start', async ({ page, soda }) => {

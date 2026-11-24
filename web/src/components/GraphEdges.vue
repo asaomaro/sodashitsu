@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
 import type { GraphWorkspace } from '../agent-graph';
+import type { GraphForkOrigin } from '../graph-fork-origins';
 import {
   EDGE_HEAD_SIZE, edgeHead, fittedEdgeGeometry, parallelOffsets,
   type EdgeHeadShape, type GraphRect,
@@ -15,6 +16,7 @@ const props = defineProps<{
   layout?: object;
   workspaces: readonly GraphWorkspace[];
   settings?: GraphLinks;
+  forkOrigins: readonly GraphForkOrigin[];
   highlights: ReadonlyMap<UUID, GraphRun['result']>;
 }>();
 const shapes: Record<GraphLinkKind, EdgeHeadShape> = {
@@ -26,26 +28,41 @@ const names = computed(() => {
     for (const tab of workspace.tabs) {
       for (const pane of tab.panes) {
         if (pane.kind === 'terminal') {
-          const short = pane.pane_id.slice(0, 8);
-          names.set(pane.pane_id, pane.label ? `${pane.label} (${short})` : short);
+          names.set(pane.pane_id, pane.label ?? '');
         }
       }
     }
   }
   return names;
 });
+function displayName(id: UUID): string {
+  const label = names.value.get(id);
+  const short = id.slice(0, 8);
+  return label ? `${label} (${short})` : short;
+}
 const links = computed(() => props.settings?.links.filter(link =>
   names.value.has(link.from) && names.value.has(link.to)) ?? []);
-const rectangles = shallowRef(new Map<UUID, GraphRect>());
+const measuredPanes = computed(() => new Set([
+  ...links.value.flatMap(link => [link.from, link.to]),
+  ...props.forkOrigins.flatMap(origin => [origin.source_pane_id, origin.child_pane_id]),
+]));
+interface GraphMeasurements {
+  links: Map<UUID, GraphRect>;
+  forks: Map<UUID, { node: GraphRect; area: GraphRect }>;
+}
+const measurements = shallowRef<GraphMeasurements>({ links: new Map(), forks: new Map() });
 let observer: ResizeObserver | undefined;
 let frame: number | undefined;
 let layoutGeneration = 0;
 let scheduleMeasure: (() => void) | undefined;
+let stopScroll: (() => void) | undefined;
 
 function disconnect(): void {
   layoutGeneration++;
   observer?.disconnect();
   observer = undefined;
+  stopScroll?.();
+  stopScroll = undefined;
   scheduleMeasure = undefined;
   if (frame !== undefined) {
     cancelAnimationFrame(frame);
@@ -53,14 +70,25 @@ function disconnect(): void {
   }
 }
 
+function clippedRect(rect: DOMRect, origin: DOMRect, viewport?: DOMRect, dialog?: DOMRect): GraphRect | undefined {
+  const left = Math.max(rect.left, viewport?.left ?? rect.left, dialog?.left ?? rect.left);
+  const right = Math.min(rect.right, viewport?.right ?? rect.right, dialog?.right ?? rect.right);
+  const top = Math.max(rect.top, viewport?.top ?? rect.top, dialog?.top ?? rect.top);
+  const bottom = Math.min(rect.bottom, viewport?.bottom ?? rect.bottom, dialog?.bottom ?? rect.bottom);
+  if (left < right && top < bottom) {
+    return { x: left - origin.left, y: top - origin.top, w: right - left, h: bottom - top };
+  }
+}
+
 function observeLayout(): void {
   disconnect();
-  rectangles.value = new Map();
+  measurements.value = { links: new Map(), forks: new Map() };
   const surface = props.surface;
   const viewport = props.viewport;
-  if (!surface || !links.value.length) return;
+  if (!surface || !measuredPanes.value.size) return;
   const current = layoutGeneration;
-  const linkedPanes = new Set(links.value.flatMap(link => [link.from, link.to]));
+  const dialog = props.forkOrigins.length ? surface.closest('dialog') : null;
+  const linkedPanes = measuredPanes.value;
   const nodes = new Map<UUID, Element>();
   for (const node of surface.querySelectorAll<HTMLElement>('button[data-graph-pane]')) {
     const id = node.dataset.graphPane as UUID | undefined;
@@ -72,31 +100,48 @@ function observeLayout(): void {
       frame = undefined;
       const origin = surface.getBoundingClientRect();
       const clip = viewport?.getBoundingClientRect();
-      const measured = new Map<UUID, GraphRect>();
+      const dialogClip = dialog?.getBoundingClientRect();
+      const measured: GraphMeasurements = { links: new Map(), forks: new Map() };
       for (const [id, node] of nodes) {
         if (!surface.contains(node)) continue;
         const rect = node.getBoundingClientRect();
-        const limit = clip && viewport?.contains(node) ? clip : rect;
-        const left = Math.max(rect.left, limit.left), right = Math.min(rect.right, limit.right);
-        const top = Math.max(rect.top, limit.top), bottom = Math.min(rect.bottom, limit.bottom);
-        if (left < right && top < bottom) {
-          measured.set(id, {
-            x: left - origin.left, y: top - origin.top,
-            w: right - left, h: bottom - top,
-          });
+        const limit = viewport?.contains(node) ? clip : undefined;
+        const link = clippedRect(rect, origin, limit);
+        if (link) measured.links.set(id, link);
+        if (dialogClip) {
+          const fork = clippedRect(rect, origin, limit, dialogClip);
+          const area = clippedRect(dialogClip, origin, limit);
+          if (fork && area) measured.forks.set(id, { node: fork, area });
         }
       }
-      rectangles.value = measured;
+      measurements.value = measured;
     });
   };
   if (typeof ResizeObserver === 'function') {
     observer = new ResizeObserver(schedule);
     observer.observe(surface);
     if (viewport) observer.observe(viewport);
+    if (dialog) observer.observe(dialog);
     for (const node of nodes.values()) observer.observe(node);
+  }
+  if (dialog) {
+    dialog.addEventListener('scroll', schedule, { passive: true });
+    stopScroll = () => dialog.removeEventListener('scroll', schedule);
   }
   scheduleMeasure = schedule;
   schedule();
+}
+
+function traceEdge(a: GraphRect, b: GraphRect, shape: EdgeHeadShape, offset?: number) {
+  const { start, end, dir, mid } = fittedEdgeGeometry(a, b, offset);
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  const head = edgeHead(start, end, shape, Math.min(EDGE_HEAD_SIZE, length * .65), dir);
+  return {
+    d: `M ${start.x} ${start.y} L ${head.lineEnd.x} ${head.lineEnd.y}`,
+    head: head.d,
+    labelX: mid.x,
+    labelY: mid.y - 6,
+  };
 }
 
 const edges = computed(() => {
@@ -104,17 +149,11 @@ const edges = computed(() => {
   return links.value.flatMap(link => {
     const kind = link.rule.kind;
     const [from, to] = kind === 'supervise' ? [link.to, link.from] : [link.from, link.to];
-    const a = rectangles.value.get(from), b = rectangles.value.get(to);
+    const a = measurements.value.links.get(from), b = measurements.value.links.get(to);
     if (!a || !b) return [];
-    const { start, end, dir } = fittedEdgeGeometry(a, b, offsets.get(link.id));
-    const length = Math.hypot(end.x - start.x, end.y - start.y);
-    const head = edgeHead(start, end, shapes[kind], Math.min(EDGE_HEAD_SIZE, length * .65), dir);
-    const d = `M ${start.x} ${start.y} L ${head.lineEnd.x} ${head.lineEnd.y}`;
     return [{
-      id: link.id, from, to, kind, d, head: head.d,
+      id: link.id, from, to, kind, ...traceEdge(a, b, shapes[kind], offsets.get(link.id)),
       result: props.highlights.get(link.id),
-      labelX: (start.x + end.x) / 2,
-      labelY: (start.y + end.y) / 2 - 6,
       thick: link.rule.kind === 'trigger' && link.rule.output_lines !== null
         || link.rule.kind === 'approval' && link.rule.mode === 'delegate',
       paused: props.settings?.paused === true || link.paused,
@@ -122,13 +161,50 @@ const edges = computed(() => {
   });
 });
 
-watch([() => props.surface, () => props.viewport, links], observeLayout, { flush: 'post', immediate: true });
+function pairKey(from: UUID, to: UUID): string {
+  return from < to ? `${from}/${to}` : `${to}/${from}`;
+}
+
+function forkMarkPosition(node: GraphRect, area: GraphRect) {
+  // Even a small visible part of the child can identify the source by its short ID.
+  const width = Math.min(area.w, Math.max(node.w, 112));
+  return {
+    x: Math.min(node.x, area.x + area.w - width),
+    y: Math.max(area.y, Math.min(node.y, area.y + area.h - 18)),
+    w: width,
+  };
+}
+
+const forks = computed(() => {
+  if (!props.forkOrigins.length) return [];
+  const deliveryCounts = new Map<string, number>();
+  for (const link of links.value) {
+    const key = pairKey(link.from, link.to);
+    deliveryCounts.set(key, (deliveryCounts.get(key) ?? 0) + 1);
+  }
+  return props.forkOrigins.flatMap(({ source_pane_id: from, child_pane_id: to }) => {
+    const a = measurements.value.forks.get(from), b = measurements.value.forks.get(to);
+    if (!b) return [];
+    const shared = deliveryCounts.get(pairKey(from, to));
+    return [{
+      from, to, position: forkMarkPosition(b.node, b.area),
+      source: displayName(from),
+      child: displayName(to),
+      sourceLabel: names.value.get(from),
+      trace: a && traceEdge(a.node, b.node, 'triangle', shared ? (shared + 1) / 2 : 0),
+    }];
+  });
+});
+const forkTraces = computed(() => forks.value.filter(fork => fork.trace !== undefined));
+const forkMarks = computed(() => forks.value.filter(fork => fork.trace === undefined));
+
+watch([() => props.surface, () => props.viewport, measuredPanes], observeLayout, { flush: 'post', immediate: true });
 watch(() => props.layout, () => scheduleMeasure?.(), { flush: 'post' });
 onBeforeUnmount(disconnect);
 </script>
 
 <template>
-  <svg v-if="edges.length" class="graph-edges" aria-hidden="true" focusable="false">
+  <svg v-if="edges.length || forkTraces.length" class="graph-edges" aria-hidden="true" focusable="false">
     <g v-for="edge in edges" :key="edge.id" :data-graph-edge="edge.id"
       :data-graph-from="edge.from" :data-graph-to="edge.to" :data-graph-kind="edge.kind"
       :data-graph-result="edge.result"
@@ -137,12 +213,25 @@ onBeforeUnmount(disconnect);
       <path class="head" :d="edge.head" />
       <text v-if="edge.result" class="result-name" :x="edge.labelX" :y="edge.labelY">{{ graphRunLabels[edge.result] }}</text>
     </g>
+    <g v-for="fork in forkTraces" :key="fork.to" class="line-fork" :data-graph-fork-from="fork.from" :data-graph-fork-to="fork.to">
+      <path class="shaft" :d="fork.trace?.d" />
+      <path class="head" :d="fork.trace?.head" />
+      <text class="result-name" :x="fork.trace?.labelX" :y="fork.trace?.labelY">fork</text>
+    </g>
   </svg>
+  <span v-for="fork in forkMarks" :key="fork.to" class="graph-fork-mark" aria-hidden="true"
+    :data-graph-fork-mark="fork.to" :style="{ left: `${fork.position.x}px`, top: `${fork.position.y}px`, maxWidth: `${fork.position.w}px` }">
+    <span class="graph-fork-mark-id">fork 元 {{ fork.from.slice(0, 8) }}</span>
+    <span v-if="fork.sourceLabel" class="graph-fork-mark-name">{{ fork.sourceLabel }}</span>
+  </span>
   <ul v-if="edges.length" class="graph-edge-descriptions" aria-label="現在の連携線">
     <li v-for="edge in edges" :key="edge.id">
-      {{ names.get(edge.from) }} → {{ names.get(edge.to) }}、{{ graphLinkKindName[edge.kind] }}{{ edge.paused ? '、一時停止中' : '' }}
+      {{ displayName(edge.from) }} → {{ displayName(edge.to) }}、{{ graphLinkKindName[edge.kind] }}{{ edge.paused ? '、一時停止中' : '' }}
       {{ edge.result ? `、${graphRunLabels[edge.result]}` : '' }}
     </li>
+  </ul>
+  <ul v-if="forks.length" class="graph-edge-descriptions" aria-label="現在の会話の分岐">
+    <li v-for="fork in forks" :key="fork.to">{{ fork.source }} から {{ fork.child }} へ分岐</li>
   </ul>
 </template>
 
@@ -151,10 +240,20 @@ onBeforeUnmount(disconnect);
 .graph-edges g { --edge-color: var(--soda-fg, #f8f8f2); }
 .graph-edges .line-supervise { --edge-color: var(--soda-state-done, #50fa7b); }
 .graph-edges .line-approval { --edge-color: var(--soda-warn-fg, #ffb86c); }
+.graph-edges .line-fork { --edge-color: var(--soda-state-idle, #8b9ed5); }
 .shaft, .head { stroke: var(--edge-color); }
 .shaft { fill: none; stroke-width: 2px; }
 .head { fill: var(--edge-color); }
 .line-supervise .shaft { stroke-dasharray: 8 5; }
+.line-fork .shaft { stroke-dasharray: 6 4; stroke-width: 1.5px; }
+.graph-fork-mark {
+  position: absolute; display: flex; gap: .35em; pointer-events: none; overflow: hidden; white-space: nowrap;
+  box-sizing: border-box; padding: 1px 4px; height: 18px; line-height: 14px;
+  border-radius: 3px; border: 1px solid var(--soda-state-idle, #8b9ed5);
+  background: var(--soda-bg, #282a36); color: var(--soda-fg, #f8f8f2); font-size: 11px;
+}
+.graph-fork-mark-id { flex: none; }
+.graph-fork-mark-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .line-approval .shaft { stroke-dasharray: 2 4; stroke-linecap: round; }
 .line-approval.thick .shaft { stroke-dasharray: 1 6; }
 .thick .shaft { stroke-width: 4px; }

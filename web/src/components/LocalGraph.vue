@@ -329,7 +329,7 @@ onBeforeUnmount(() => {
         </section>
       </section>
       <GraphEdges :surface="surface" :viewport="canvas?.viewport" :layout="canvas?.layout" :workspaces="workspaces"
-        :settings="edgeSettings" :highlights="highlights" />
+        :settings="edgeSettings" :highlights="highlights" :fork-origins="forkOrigins" />
     </div>
   </dialog>
 </template>
