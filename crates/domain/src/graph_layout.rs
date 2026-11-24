@@ -48,7 +48,7 @@ impl Point {
 
 pub type Positions = BTreeMap<Uuid, Point>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     pub workspace_id: Uuid,
     pub panes: Vec<Uuid>,
@@ -56,7 +56,7 @@ pub struct Member {
 
 /// The caller supplies the current topology in display order, with distinct
 /// workspace, worktree, and pane identifiers within their respective kinds.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Top {
     Workspace(Member),
     Worktree { key: String, members: Vec<Member> },

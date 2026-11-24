@@ -69,3 +69,20 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 - [should] 低速Git試験のシェル文字列に不要な行頭の記号があり、個別の時間切れを作れていなかった。試験は実際に時間切れと速い応答を観測する。 [conv:-]
 
 現行OSCの7件とGit worktree配置の4件が通過した。期限切れでも確認済みの作業場所を採用位置の判断から失わない。条件は独立最終レビューで再確認する。
+
+## 横断点検1
+
+- [must] Gitの結果が早いworkspaceの場所を確認してから遅い別workspaceを待つ間と、位置の計算を待つ間に、同じrunの前面cwdが変わると旧所属が確定や保存に使われ得た。Gitの各結果が揃ったあとと、配置の保存前に現行の場所を確認する。 [conv:-]
+
+## 横断点検2
+
+- [must] 管理外からworktreeに入る場合も配置計算中の場所変化になる。既知のGit管理外を再確認の対象に含め、前の構成と同じに見えても実cwdが変わった回の保存を拒否する。 [conv:-]
+
+## 配置計算後の場所を確認する対照
+
+```text
+test runtime::ws::graph::tests::worktree_topology_tests::local_worktree_topology_rechecks_cwd_after_arrangement_computation_before_save ... FAILED
+  left: Null
+ right: "unavailable"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 0.18s
+```

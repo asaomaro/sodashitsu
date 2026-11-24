@@ -4,12 +4,12 @@ use crate::runtime::git_history::tests::fixture_git;
 use sodashitsu_domain::graph_layout::{Member, Point, Positions, Top, fill_positions};
 use std::{fs, os::unix::fs::symlink, path::Path};
 
-async fn open_directory(fixture: &AgentHttpFixture, cwd: &Path) -> (Uuid, Uuid) {
+async fn open_directory(fixture: &AgentHttpFixture, cwd: &Path, shell: &str) -> (Uuid, Uuid) {
     let response = fixture
         .client
         .post(format!("{}/api/v1/workspaces", fixture.server.url()))
         .header("cookie", &fixture.cookie)
-        .json(&json!({"cwd":cwd,"shell":"/bin/cat"}))
+        .json(&json!({"cwd":cwd,"shell":shell}))
         .send()
         .await
         .unwrap();
@@ -59,10 +59,10 @@ async fn local_worktree_topology_uses_real_git_in_the_management_arrangement() {
         ],
     );
     symlink(&linked_one, &alias).unwrap();
-    let one = open_directory(&fixture, &linked_one).await;
-    let body = open_directory(&fixture, &main).await;
-    let two = open_directory(&fixture, &linked_two).await;
-    let duplicate = open_directory(&fixture, &alias).await;
+    let one = open_directory(&fixture, &linked_one, "/bin/cat").await;
+    let body = open_directory(&fixture, &main, "/bin/cat").await;
+    let two = open_directory(&fixture, &linked_two, "/bin/cat").await;
+    let duplicate = open_directory(&fixture, &alias, "/bin/cat").await;
     let root = member((fixture.workspace, fixture.pane));
     let expected = fill_positions(
         &[
@@ -107,5 +107,91 @@ async fn local_worktree_topology_uses_real_git_in_the_management_arrangement() {
     let output = type_while_arranging(&mut observer, 4, &target, b"WORKTREE_PTY_INPUT\n").await;
     assert_eq!(output["pane_id"], json!(fixture.pane));
     drop(observer);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_worktree_topology_rechecks_cwd_after_arrangement_computation_before_save() {
+    check_cwd_changes_before_save(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_worktree_topology_rechecks_an_unmanaged_cwd_before_saving_a_new_group() {
+    check_cwd_changes_before_save(false).await;
+}
+
+async fn check_cwd_changes_before_save(starts_linked: bool) {
+    let fixture = AgentHttpFixture::new().await;
+    let main = fixture.root.join("main");
+    let linked = fixture.root.join("linked");
+    let outside = fixture.root.join("outside");
+    fs::create_dir(&main).unwrap();
+    fs::create_dir(&outside).unwrap();
+    fixture_git(&main, &["init", "-q", "-b", "main"]);
+    fixture_git(&main, &["commit", "-qm", "initial", "--allow-empty"]);
+    fixture_git(
+        &main,
+        &["worktree", "add", "-qb", "job", linked.to_str().unwrap()],
+    );
+    open_directory(&fixture, &main, "/bin/cat").await;
+    let (start, destination, command) = if starts_linked {
+        (
+            &linked,
+            &outside,
+            b"cd ../outside && : > ./cwd-moved\n".as_slice(),
+        )
+    } else {
+        (
+            &outside,
+            &linked,
+            b"cd ../linked && : > ./cwd-moved\n".as_slice(),
+        )
+    };
+    let (_, pane) = open_directory(&fixture, start, "/bin/sh").await;
+    let response = fixture
+        .client
+        .get(format!(
+            "{}/api/v1/panes/{pane}/status",
+            fixture.server.url()
+        ))
+        .header("cookie", &fixture.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let target = json!({"pane_id":pane,"run_id":response["run_id"]});
+
+    let (mut reader, _) = connected(&fixture).await;
+    let (mut typing, _) = connected(&fixture).await;
+    assert_eq!(
+        request(&mut typing, 1, "pane_subscribe", Some(target.clone())).await["result"]["subscribed"],
+        true,
+    );
+    let ready = terminal_commit(&mut typing).await;
+    acknowledge(&mut typing, &ready).await;
+    let files = &fixture.server.shared.files;
+    let (computing, resume) = files.pause_next_graph_arrangement();
+    send(
+        &mut reader,
+        json!({"id":1,"method":"graph_arrangement_get"}),
+    )
+    .await;
+    timeout(WAIT, computing).await.unwrap().unwrap();
+    type_while_arranging(&mut typing, 2, &target, command).await;
+    timeout(WAIT, async {
+        while !destination.join("cwd-moved").is_file() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(reply(&mut reader, 1).await["error"]["code"], "unavailable");
+    assert_eq!(get(&mut reader, 2).await["result"]["revision"], 0);
+    assert!(!fixture.config.state_dir.join("graph-links.json").exists());
+    assert_eq!(arrangement(&mut reader, 3).await["revision"], 1);
+    drop((reader, typing));
     fixture.finish().await;
 }

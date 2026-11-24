@@ -390,6 +390,10 @@ impl State {
                 .as_ref()
                 .and_then(graph_jobs::ActiveFlight::reservation);
             let lowered = candidate.lowered_limits_from(saved, &terminals, pending);
+            if !topology.is_empty() {
+                self.require_graph_topology(&current, &topology, deadline, live)
+                    .await?;
+            }
             // The Hub retains the same topology and revision through this check.
             // An accepted save continues even if its response can no longer be sent.
             self.save_graph_settings(candidate, bytes, &grant, deadline, live)
@@ -437,6 +441,8 @@ impl State {
             .ok_or(Error::Internal)?;
         let response = self.graph_arrangement_response(current, &topology, response_document)?;
         if let Some((candidate, bytes)) = candidate {
+            self.require_graph_topology(current, &topology, deadline, live)
+                .await?;
             self.save_graph_settings(candidate, bytes, &grant, deadline, live)
                 .await?;
         }
@@ -470,6 +476,8 @@ impl State {
         check_graph_deadline(deadline)?;
         let (topology, candidate, bytes) = computed.map_err(graph_movement_error)?;
         let response = self.graph_arrangement_response(current, &topology, &candidate)?;
+        self.require_graph_topology(current, &topology, deadline, live)
+            .await?;
         self.save_graph_settings(candidate, bytes, &grant, deadline, live)
             .await?;
         grant.check()?;
@@ -540,7 +548,44 @@ impl State {
             targets = self.worktree_targets(current);
             self.graph_worktrees.adopt(readings, &targets);
         }
+        self.recheck_graph_topology(current, targets, deadline, live)
+            .await
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn recheck_graph_topology(
+        &mut self,
+        current: &SessionDocument,
+        mut targets: Vec<Target>,
+        deadline: std::time::Instant,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<Vec<graph_layout::Top>> {
+        if let Some(recheck) = self.graph_worktrees.recheck(&targets, deadline) {
+            let locations = self.graph_io(live, async { Ok(recheck.await) }).await?;
+            targets = self.worktree_targets(current);
+            if self.graph_worktrees.observe_locations(locations, &targets) {
+                return Err(Error::Unavailable);
+            }
+        }
         Ok(self.graph_worktrees.topology(current, &targets))
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn require_graph_topology(
+        &mut self,
+        current: &SessionDocument,
+        prepared: &[graph_layout::Top],
+        deadline: std::time::Instant,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        let targets = self.worktree_targets(current);
+        let verified = self
+            .recheck_graph_topology(current, targets, deadline, live)
+            .await?;
+        if verified != prepared {
+            return Err(Error::Unavailable);
+        }
+        Ok(())
     }
 
     #[cfg(target_os = "linux")]

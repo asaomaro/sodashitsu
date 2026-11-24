@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 const RESCAN: Duration = Duration::from_secs(5);
 const QUERY_BUDGET: Duration = Duration::from_millis(650);
+const RECHECK_BUDGET: Duration = Duration::from_millis(125);
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Origin {
@@ -102,6 +103,11 @@ pub(super) struct Reading {
     rescan_at: Instant,
 }
 
+pub(super) struct Location {
+    origin: Origin,
+    directory: PathBuf,
+}
+
 #[derive(Clone)]
 struct Cached {
     directory: PathBuf,
@@ -113,11 +119,13 @@ struct Entry {
     origin: Origin,
     cached: Cached,
     rank: u64,
+    ranked_worktree: Option<PathBuf>,
 }
 
 pub(super) struct Worktrees {
     git: Probe,
     operations: OperationPool,
+    rechecks: OperationPool,
     entries: BTreeMap<Uuid, Entry>,
     next_rank: u64,
     cursor: usize,
@@ -128,6 +136,7 @@ impl Worktrees {
         Self {
             git: Probe::detect(std::env::var_os("PATH").as_deref()),
             operations: OperationPool::new(),
+            rechecks: OperationPool::new(),
             entries: BTreeMap::new(),
             next_rank: 0,
             cursor: 0,
@@ -220,6 +229,7 @@ impl Worktrees {
                 continue;
             };
             let previous = self.entries.get(&id);
+            let unavailable = reading.result.is_err();
             let identity = reading.result.unwrap_or_else(|_| {
                 previous
                     .filter(|entry| {
@@ -228,13 +238,16 @@ impl Worktrees {
                     })
                     .and_then(|entry| entry.cached.identity.clone())
             });
+            let ranked_worktree = identity
+                .as_ref()
+                .map(|identity| identity.worktree.clone())
+                .or_else(|| {
+                    previous
+                        .filter(|_| unavailable)
+                        .and_then(|entry| entry.ranked_worktree.clone())
+                });
             let rank = if let Some(entry) = previous
-                && entry
-                    .cached
-                    .identity
-                    .as_ref()
-                    .map(|identity| &identity.worktree)
-                    == identity.as_ref().map(|identity| &identity.worktree)
+                && entry.ranked_worktree == ranked_worktree
             {
                 entry.rank
             } else {
@@ -246,6 +259,7 @@ impl Worktrees {
                 Entry {
                     origin: reading.origin,
                     rank,
+                    ranked_worktree,
                     cached: Cached {
                         directory: reading.directory,
                         identity,
@@ -254,6 +268,81 @@ impl Worktrees {
                 },
             );
         }
+    }
+
+    pub(super) fn recheck(
+        &self,
+        targets: &[Target],
+        deadline: Instant,
+    ) -> Option<impl Future<Output = Vec<Location>> + use<>> {
+        let live: Vec<_> = targets
+            .iter()
+            .filter(|target| {
+                target.terminal.is_some()
+                    && self
+                        .entries
+                        .get(&target.origin.workspace)
+                        .is_some_and(|entry| entry.origin == target.origin)
+            })
+            .cloned()
+            .collect();
+        if live.is_empty() {
+            return None;
+        }
+        let deadline = deadline.min(Instant::now() + RECHECK_BUDGET);
+        let pool = self.rechecks.clone();
+        Some(async move {
+            stream::iter(live)
+                .map(move |target| {
+                    let pool = pool.clone();
+                    async move {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        let operation = pool
+                            .start(remaining, move |context| {
+                                let (directory, known) = target.directory(context.deadline());
+                                Ok(known.then_some(Location {
+                                    origin: target.origin,
+                                    directory,
+                                }))
+                            })
+                            .ok()?;
+                        match operation.wait().await {
+                            Outcome::Finished(Ok(location)) => location,
+                            _ => None,
+                        }
+                    }
+                })
+                .buffer_unordered(2)
+                .filter_map(std::future::ready)
+                .collect()
+                .await
+        })
+    }
+
+    pub(super) fn observe_locations(
+        &mut self,
+        locations: Vec<Location>,
+        targets: &[Target],
+    ) -> bool {
+        let current: BTreeMap<_, _> = targets
+            .iter()
+            .map(|target| (target.origin.workspace, &target.origin))
+            .collect();
+        let mut changed = false;
+        for location in locations {
+            let id = location.origin.workspace;
+            if let Some(entry) = self.entries.get_mut(&id)
+                && location.origin == entry.origin
+                && current.get(&id) == Some(&&location.origin)
+                && location.directory != entry.cached.directory
+            {
+                entry.cached.directory = location.directory;
+                entry.cached.identity = None;
+                entry.cached.rescan_at = Instant::now();
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub(super) fn topology(&self, document: &SessionDocument, targets: &[Target]) -> Vec<Top> {
