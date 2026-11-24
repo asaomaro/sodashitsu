@@ -7,7 +7,7 @@
       AC: AC1, AC2, AC3
       依存: T1
       対象: web/src/components/WorkspaceSession.vue、AgentForkDialog.vue、web/src/fork-messages.ts
-- [ ] T3。固定サーバーとVue配布版の実Git・実PTYをブラウザで検証し、既存経路と負の対照、利用手順と最終独立レビューを記録する。
+- [x] T3。固定サーバーとVue配布版の実Git・実PTYをブラウザで検証し、既存経路と負の対照、利用手順と最終独立レビューを記録する。
       AC: AC1, AC2, AC3, AC4
       依存: T2
       対象: web/tests、docs/server-runtime.md
