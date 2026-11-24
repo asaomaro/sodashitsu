@@ -24,6 +24,8 @@ use uuid::Uuid;
 #[cfg(target_os = "linux")]
 mod agent_fork;
 #[cfg(target_os = "linux")]
+pub(super) use agent_fork::readiness::Registry as ForkReadiness;
+#[cfg(target_os = "linux")]
 mod agent_keys;
 #[cfg(target_os = "linux")]
 mod clipboard;

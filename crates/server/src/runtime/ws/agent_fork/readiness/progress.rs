@@ -31,6 +31,10 @@ pub(super) enum Reason {
     ReadinessTimeout,
     AgentChanged,
     WrongEngine,
+    ChildChanged,
+    AuthenticationLost,
+    Capacity,
+    ServerStopping,
 }
 
 pub(super) enum Observation {

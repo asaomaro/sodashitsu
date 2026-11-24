@@ -174,6 +174,8 @@ struct Shared {
     #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
     #[cfg(target_os = "linux")]
+    fork_readiness: Arc<ws::ForkReadiness>,
+    #[cfg(target_os = "linux")]
     questions: Arc<questions::Broker>,
     #[cfg(target_os = "linux")]
     notifications: Arc<notifications::Broker>,
@@ -442,6 +444,8 @@ impl Server {
             agent_summaries: agent_summary::Service::new(files.directory())?,
             #[cfg(target_os = "linux")]
             agent_usage,
+            #[cfg(target_os = "linux")]
+            fork_readiness: Arc::default(),
             #[cfg(target_os = "linux")]
             questions,
             #[cfg(target_os = "linux")]

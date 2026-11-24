@@ -1,7 +1,5 @@
 //! Management for a local fork from the process that reported its conversation.
-#[cfg(test)]
-#[path = "agent_fork/readiness/progress.rs"]
-mod readiness_progress;
+pub(super) mod readiness;
 
 use super::Shared;
 use crate::{
@@ -230,6 +228,7 @@ pub(super) async fn launch(
     deadline: Instant,
     reservation: Arc<ForkReservation>,
 ) -> agents::Result<Launch> {
+    let monitor_secret = secret.clone();
     let (scope, current) =
         inspect_for_launch(&shared, secret.clone(), request, &cancellation, deadline).await?;
     let current = match current {
@@ -315,10 +314,15 @@ pub(super) async fn launch(
         .submit(source, sequence, command, launcher, search)
         .await
     {
-        Ok(InputWrite::Written(written)) if written == length => Ok(Launch::Launched {
-            operation_id,
-            child: (&child).into(),
-        }),
+        Ok(InputWrite::Written(written)) if written == length => {
+            shared
+                .fork_readiness
+                .record(shared.clone(), monitor_secret, operation_id, &child);
+            Ok(Launch::Launched {
+                operation_id,
+                child: (&child).into(),
+            })
+        }
         Ok(InputWrite::Unwritten) | Err(Error::Conflict | Error::Busy | Error::Closed) => {
             Ok(cancelled(&shared, operation_id, &child).await)
         }

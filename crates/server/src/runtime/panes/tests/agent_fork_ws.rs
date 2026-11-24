@@ -371,6 +371,12 @@ subprocess.run([actor, script, '-', second], check=True)
         serde_json::from_value(started["result"]["child"]["pane_id"].clone()).unwrap();
     let issued_run: Uuid =
         serde_json::from_value(started["result"]["child"]["run_id"].clone()).unwrap();
+    let started_operation: Uuid =
+        serde_json::from_value(started["result"]["operation_id"].clone()).unwrap();
+    assert!(shared.fork_readiness.contains_child(
+        started_operation,
+        sodashitsu_agent_observation::Request::new(workspace, issued_pane, issued_run).unwrap()
+    ));
     assert_ne!(issued_pane, pane);
     assert_ne!(issued_run, run);
     wait_for_file(&launched_marker).await;
@@ -410,6 +416,13 @@ subprocess.run([actor, script, '-', second], check=True)
         serde_json::from_value(uncertain["result"]["child"]["pane_id"].clone()).unwrap();
     let uncertain_run: Uuid =
         serde_json::from_value(uncertain["result"]["child"]["run_id"].clone()).unwrap();
+    let uncertain_operation: Uuid =
+        serde_json::from_value(uncertain["result"]["operation_id"].clone()).unwrap();
+    assert!(!shared.fork_readiness.contains_child(
+        uncertain_operation,
+        sodashitsu_agent_observation::Request::new(workspace, uncertain_pane, uncertain_run)
+            .unwrap()
+    ));
     wait_for_file(&launched_marker).await;
     assert!(
         fs::read_to_string(&launched_marker)
