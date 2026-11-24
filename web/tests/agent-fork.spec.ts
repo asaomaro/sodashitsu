@@ -240,6 +240,67 @@ test('the open graph traces a real fork, follows the nodes and identifies a sour
   }
 });
 
+for (const remove of ['source', 'child'] as const) {
+  test(`a real fork keeps the delivery draft and hides the relation when its ${remove} is deleted`, async ({ page, browser, soda }) => {
+    test.setTimeout(60_000);
+    const wire = frames(page);
+    const { report } = await fixture(page, soda);
+    const source = (await activePane(page).getAttribute('data-pane-id'))!;
+    await report();
+    await page.getByRole('button', { name: '＋ タブ追加', exact: true }).click();
+    await page.getByRole('button', { name: '作成して起動', exact: true }).click();
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await page.getByRole('tab').first().click();
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', source);
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+    try {
+      const observer = await context.newPage();
+      const graphWire = frames(observer);
+      await login(observer, soda);
+      await openGraph(observer);
+      await graph(observer).getByRole('button', { name: '線の管理', exact: true }).click();
+      const panel = graph(observer).getByRole('region', { name: '線の管理', exact: true });
+      await panel.getByRole('button', { name: '線を追加', exact: true }).click();
+      await panel.getByRole('button', { name: '線を保存', exact: true }).click();
+      const delivery = graph(observer).locator('[data-graph-edge]');
+      await expect(delivery).toHaveCount(1);
+      await panel.getByRole('button', { name: '編集', exact: true }).click();
+      const draft = panel.getByLabel('送る文面', { exact: true });
+      await draft.fill('分岐とは独立した下書き');
+      await graph(observer).locator('.placement-viewport').evaluate(element => element.scrollIntoView({ block: 'end' }));
+      await expect(draft).toBeFocused();
+      const writes = graphWire.sent.filter(row => row.method === 'graph_links_update').length;
+
+      await opener(page).click();
+      await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+      await dialog(page).locator('[data-fork-confirm]').click();
+      await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
+      const started = wire.sent.find(row => row.method === 'agent_fork_start')!;
+      const child = (wire.received.find(row => row.id === started.id)!.result as { child: { pane_id: string } }).child.pane_id;
+      const annotation = graph(observer).locator(`[data-graph-fork-from="${source}"][data-graph-fork-to="${child}"]`);
+      await expect(annotation).toHaveCount(1);
+      await expect(delivery).toHaveCount(1);
+      await expect(draft).toHaveValue('分岐とは独立した下書き');
+      await expect(draft).toBeFocused();
+      expect(graphWire.sent.filter(row => row.method === 'graph_links_update')).toHaveLength(writes);
+
+      const removed = remove === 'child' ? child : source;
+      if (remove === 'child') await dialog(page).locator('[data-fork-child]').click();
+      else await dialog(page).getByRole('button', { name: '閉じる', exact: true }).click();
+      await expect(activePane(page)).toHaveAttribute('data-pane-id', removed);
+      await page.getByRole('button', { name: 'ペインを閉じる', exact: true }).click();
+      await page.getByRole('button', { name: '終了して閉じる', exact: true }).click();
+      await expect.poll(async () => (await state(page, soda)).snapshot.workspaces.some(workspace =>
+        workspace.tabs.some(tab => tab.panes.some(pane => pane.id === removed)))).toBe(false);
+      await expect(annotation).toHaveCount(0);
+      await expect(graph(observer).locator(`[data-graph-fork-mark="${child}"]`)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test('a lost fork receipt shows an unknown result without sending another start', async ({ page, soda }) => {
   test.setTimeout(60_000);
   let started = 0, lost = false;

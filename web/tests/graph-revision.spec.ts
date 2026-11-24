@@ -97,6 +97,92 @@ test('fork origin reads reject a retired reply and follow placement that arrives
   }
 });
 
+test('fork origins read back the same revision and retire a delayed reply across a real reconnect', async ({ page, browser, soda }) => {
+  const source = await initialize(page, soda);
+  const target = (await graph(page).locator('button[data-graph-pane]').evaluateAll(nodes =>
+    nodes.map(node => (node as HTMLElement).dataset.graphPane!))).find(id => id !== source)!;
+  expect(target).toBeTruthy();
+  const context = await browser.newContext();
+  try {
+    const observer = await context.newPage();
+    const wire = frames(observer);
+    await observer.addInitScript(() => {
+      const sockets: WebSocket[] = [];
+      const NativeSocket = window.WebSocket;
+      Object.defineProperty(window, '__forkGraphSockets', { value: sockets });
+      window.WebSocket = class extends NativeSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          sockets.push(this);
+        }
+      };
+    });
+    let held: string | undefined, holdOrigin = false;
+    let readback: (() => void) | undefined, disconnect: (() => void) | undefined;
+    const revisions: number[] = [];
+    await observer.routeWebSocket('**/api/v1/ws', route => {
+      const server = route.connectToServer();
+      disconnect = () => { void route.close({ code: 1001 }); };
+      let watchId: number | undefined, originsId: number | undefined;
+      route.onMessage(message => {
+        const request = JSON.parse(String(message));
+        if (request.method === 'graph_settings_watch') watchId = request.id;
+        if (request.method === 'graph_fork_origins_get') originsId = request.id;
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const reply = JSON.parse(String(message));
+        if (watchId !== undefined && reply.id === watchId && reply.result?.subscription_id) {
+          readback = () => route.send(JSON.stringify({
+            event: 'graph_settings_changed', subscription_id: reply.result.subscription_id,
+            state: { kind: 'readback_required' },
+          }));
+        }
+        if (originsId !== undefined && reply.id === originsId && reply.result) {
+          if (holdOrigin) {
+            held = JSON.stringify({ ...reply, result: {
+              ...reply.result, origins: [{ source_pane_id: source, child_pane_id: target }],
+            } });
+            return;
+          }
+          revisions.push(reply.result.revision);
+        }
+        route.send(message);
+      });
+    });
+    await login(observer, soda);
+    await openButton(observer).click();
+    await expect(linkedEdge(observer)).toHaveCount(1);
+    await expect.poll(() => revisions.length === 1 && !!readback).toBe(true);
+    readback!();
+    await expect.poll(() => revisions.length).toBe(2);
+    expect(revisions[1]).toBe(revisions[0]);
+
+    holdOrigin = true;
+    await graph(observer).getByRole('button', { name: '更新', exact: true }).click();
+    await expect.poll(() => !!held).toBe(true);
+    holdOrigin = false;
+    disconnect!();
+    await expect(graph(observer)).toHaveCount(0);
+    await expect(observer.locator('.connection')).toHaveText('接続済み');
+    await openButton(observer).click();
+    await expect(linkedEdge(observer)).toHaveCount(1);
+    await expect.poll(() => revisions.length).toBe(3);
+    await observer.evaluate(message => {
+      const sockets = (window as Window & { __forkGraphSockets?: WebSocket[] }).__forkGraphSockets!;
+      if (sockets[0]?.readyState !== WebSocket.CLOSED || sockets.at(-1)?.readyState !== WebSocket.OPEN) {
+        throw new Error('expected a retired socket and an open replacement');
+      }
+      sockets[0]!.dispatchEvent(new MessageEvent('message', { data: message }));
+    }, held!);
+    await expect(graph(observer).locator('[data-graph-fork-to]')).toHaveCount(0);
+    await expect(linkedEdge(observer)).toHaveCount(1);
+    expect(originReads(wire)).toHaveLength(4);
+  } finally {
+    await context.close();
+  }
+});
+
 test('two open graphs share confirmed moves and lines while keeping a draft and ordinary PTY input', async ({ page, browser, soda }) => {
   const editorWire = frames(page);
   const id = await initialize(page, soda);
