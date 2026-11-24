@@ -328,7 +328,7 @@ impl Viewer<'_> {
                 outcome,
                 error: Box::new(error),
             }),
-            (Ok(_), Some(super::FORK_OUTCOME_UNKNOWN)) => Ok(Exit::ForkOutcomeUnknown),
+            (Ok(_), Some(outcome)) => Ok(Exit::ForkOutcome(outcome)),
             (outcome, _) => outcome,
         }
     }

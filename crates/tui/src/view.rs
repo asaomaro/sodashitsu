@@ -36,7 +36,7 @@ pub enum Exit {
     Quit,
     Signal,
     PaneEnded,
-    ForkOutcomeUnknown,
+    ForkOutcome(&'static str),
 }
 
 impl fmt::Display for Exit {
@@ -44,7 +44,7 @@ impl fmt::Display for Exit {
         match self {
             Self::Quit | Self::Signal => f.write_str("terminal viewer closed"),
             Self::PaneEnded => f.write_str("selected pane's run ended"),
-            Self::ForkOutcomeUnknown => f.write_str(FORK_OUTCOME_UNKNOWN),
+            Self::ForkOutcome(outcome) => f.write_str(outcome),
         }
     }
 }
