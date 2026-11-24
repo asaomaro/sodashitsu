@@ -65,14 +65,14 @@ const props = defineProps<{
   workspace?: UUID | null;
   previewOperator?: (view: UUID) => PreviewController | undefined;
   previewMachine?: UUID;
-  localForkNoticeUnconfirmed?: boolean;
+  localForkNoticeResult?: ForkNoticeView;
   graphLimitNotices: readonly GraphLimitNoticeRow[];
 }>();
 const emit = defineEmits<{
   phase: [phase: Phase];
   graphLimit: [connection: UUID, notice: GraphLimitNotice];
   graphLimitRetired: [connection: UUID];
-  localForkNoticeRetired: [];
+  localForkNoticeRetired: [result: ForkNoticeView];
   dismissLocalForkNotice: [];
   machines: [packet: MachinePacket];
   machinesReset: [];
@@ -570,7 +570,7 @@ function forkNoticeSuffix(attempt: ForkAttempt): string {
 function dismissWorkspaceNotice(): void {
   notice.value = '';
   forkRetirementNotice.value = '';
-  if (props.localForkNoticeUnconfirmed) emit('dismissLocalForkNotice');
+  if (props.localForkNoticeResult) emit('dismissLocalForkNotice');
 }
 
 function pollFork<T>(attempt: ForkAttempt, read: ForkRead, load: (current: () => boolean) => Promise<T>,
@@ -1231,7 +1231,10 @@ let retirement: Promise<void> | null = null;
 function retire(): Promise<void> {
   if (retirement) return retirement;
   const attempt = forkAttempt.value;
-  if (attempt?.notification?.pending) emit('localForkNoticeRetired');
+  if (attempt?.notification) {
+    const result = attempt.notification.pending ? { status: 'unavailable' } as const : forkNoticeDisplay.value;
+    if (result) emit('localForkNoticeRetired', result);
+  }
   if (attempt) releaseFork(attempt);
   retiring.value = true;
   invalidateForkPreview();
@@ -1692,8 +1695,8 @@ onBeforeUnmount(() => { void retire(); });
       @move="moveGraph" @draft="active => graphDraftActive = active" @settings-revision="graphSettingsRevision" />
     <GraphLimitNotices v-else :rows="graphLimitNotices" />
 
-    <div v-if="(notice || forkRetirementNotice || localForkNoticeUnconfirmed) && !modal" class="notice" role="alert">
-      <span><template v-if="localForkNoticeUnconfirmed">このPCで{{forkNoticeMessage({ status: 'unavailable' })}} </template>{{forkRetirementNotice}} {{notice}}</span>
+    <div v-if="(notice || forkRetirementNotice || localForkNoticeResult) && !modal" class="notice" role="alert">
+      <span><template v-if="localForkNoticeResult">このPCで{{forkNoticeMessage(localForkNoticeResult)}} </template>{{forkRetirementNotice}} {{notice}}</span>
       <button aria-label="メッセージを閉じる" @click="dismissWorkspaceNotice">×</button>
     </div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>

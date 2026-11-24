@@ -5,6 +5,7 @@ import MachinePicker from './components/MachinePicker.vue';
 import MachineManager from './components/MachineManager.vue';
 import MachineOperatorRequests from './components/MachineOperatorRequests.vue';
 import { Client, type Phase, type PreviewController } from './client';
+import type { ForkNoticeView } from './fork-messages';
 import { GraphLimitDisplay, type GraphLimitNotice, type GraphLimitNoticeRow } from './graph-limit-notice';
 import { MachineClient, MachineRequestError } from './machine-client';
 import { coversProtection, DeferredOperations, machineDestination, type DeferredOperation, type WorkspaceProtection } from './machine-leave';
@@ -39,7 +40,7 @@ const operatorScreen = shallowRef<OperatorScreen | null>(null);
 const operatorDestination = shallowRef<OperatorDestination | null>(null);
 const localOperatorPane = shallowRef<OperatorLocation | null>(null);
 const operatorNavigationError = ref('');
-const localForkNoticeUnconfirmed = ref(false);
+const localForkNoticeResult = shallowRef<ForkNoticeView>();
 const graphLimitRows = shallowRef<readonly GraphLimitNoticeRow[]>([]);
 const graphLimits = new GraphLimitDisplay(rows => { graphLimitRows.value = rows; });
 const chosen = ref('');
@@ -443,7 +444,7 @@ function clearLedger(): void {
 
 function clearLogin(): void {
   clearLedger();
-  localForkNoticeUnconfirmed.value = false;
+  localForkNoticeResult.value = undefined;
   overviewUnavailable.value = false;
   operations.clear();
   moveAfter.clear();
@@ -693,12 +694,12 @@ onBeforeUnmount(() => {
     :preview-operator="capturePreviewOperator"
     :preview-machine="remote?.transport.identity.machine_id"
     :controls-blocked="controlsBlocked"
-    :local-fork-notice-unconfirmed="localForkNoticeUnconfirmed"
+    :local-fork-notice-result="localForkNoticeResult"
     :graph-limit-notices="graphLimitRows"
     @graph-limit="receiveLocalGraphLimit"
     @graph-limit-retired="connection => graphLimits.retire(connection)"
-    @local-fork-notice-retired="() => { if (!disposed && !remote) localForkNoticeUnconfirmed = true; }"
-    @dismiss-local-fork-notice="localForkNoticeUnconfirmed = false"
+    @local-fork-notice-retired="result => { if (!disposed && !remote) localForkNoticeResult = result; }"
+    @dismiss-local-fork-notice="localForkNoticeResult = undefined"
     @phase="workspacePhase"
     @machines="packet => { if (!remote) receiveMachines(packet); }"
     @machines-reset="() => { if (!remote && !switching) resetMachines(); }"

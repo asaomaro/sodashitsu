@@ -743,7 +743,7 @@ test('worktree fork confirms a real Git checkout and opens the exact child termi
   await initWorktreeOrigin(soda);
   await writeFile(join(soda.project, 'tracked'), 'uncommitted');
   const head = fixtureGit(soda, soda.project, 'rev-parse', 'HEAD');
-  const wire = frames(page), { report } = await fixture(page, soda);
+  const wire = frames(page), { report, noticeBytes } = await fixture(page, soda, true);
   const origin = (await activePane(page).getAttribute('data-pane-id'))!;
   await report();
   await openWorktreeFork(page);
@@ -802,6 +802,7 @@ test('worktree fork confirms a real Git checkout and opens the exact child termi
   await expect(page.locator('.notice')).toContainText('分岐先の準備が完了しました。');
   await expect(page.locator('.notice')).toContainText(path);
   await command(page, 'WORKTREE_CHILD', 'CHILD_INPUT:WORKTREE_CHILD');
+  expect(await readFile(noticeBytes, 'utf8')).toBe('WORKTREE_CHILD\r');
   expect(wire.sent.some(message => message.method === 'pane_input' &&
     (message.params as { run_id: string }).run_id === child.run_id)).toBe(true);
   await page.locator('.workspace-list button').filter({ hasText: origin.slice(0, 8) }).click();
@@ -959,7 +960,7 @@ test('the first notice deadline retires pending reads while keeping the ready ch
   await initWorktreeOrigin(soda);
   await page.clock.install();
   let release: (() => void) | undefined;
-  let reads = 0;
+  let reads = 0, completed = 0, hold = false;
   await page.routeWebSocket('**/api/v1/ws', route => {
     const server = route.connectToServer();
     let readiness: number | undefined, notification: number | undefined;
@@ -975,9 +976,12 @@ test('the first notice deadline retires pending reads while keeping the ready ch
         route.send(JSON.stringify({ ...reply, result: { ...reply.result, status: 'ready' } }));
         return;
       }
-      if (reply.id === notification && reply.result?.status === 'waiting' && !release) {
-        release = () => route.send(JSON.stringify({ ...reply, result: { ...reply.result, status: 'sent' } }));
-        return;
+      if (reply.id === notification && reply.result?.status === 'waiting') {
+        if (hold && !release) {
+          release = () => route.send(JSON.stringify({ ...reply, result: { ...reply.result, status: 'sent' } }));
+          return;
+        }
+        completed++;
       }
       route.send(raw);
     });
@@ -989,15 +993,21 @@ test('the first notice deadline retires pending reads while keeping the ready ch
   await confirmFork(page).click();
   await expect(stage(page)).toHaveAttribute('data-fork-stage', 'ready');
   await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'waiting');
-  await expect.poll(() => !!release).toBe(true);
-  await page.clock.fastForward(660_000);
-  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'unavailable');
+  await expect.poll(() => completed).toBeGreaterThan(0);
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  hold = true;
+  await page.clock.fastForward(657_500);
+  await expect.poll(() => !!release, { timeout: 1500 }).toBe(true);
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'waiting');
+  const suspended = reads;
+  await page.clock.fastForward(3_000);
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'unavailable', { timeout: 500 });
   release!();
   await expect(stage(page)).toHaveAttribute('data-fork-stage', 'ready');
   await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'unavailable');
   await expect(dialog(page).locator('[data-fork-child]')).toBeEnabled();
   await expect(page.locator('.connection')).toHaveText('接続済み');
-  expect(reads).toBe(1);
+  expect(reads).toBe(suspended);
 });
 
 test('worktree fork disables stale previews and detects Git branch and checkout conflicts', async ({ page, soda }) => {
