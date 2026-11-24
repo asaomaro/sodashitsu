@@ -853,10 +853,10 @@ impl PreparedStart {
         self,
         spec: SpawnSpec,
         files: Arc<StateFiles>,
-        directory: Arc<sodashitsu_pty::ProcessDirectory>,
+        source: super::ForkSource,
         verify: impl FnOnce() -> Result<()> + Send + 'static,
     ) -> Result<Handle> {
-        self.activate_owned(spec, files, StartLocation::Fork(directory), verify)
+        self.activate_owned(spec, files, StartLocation::Fork(source), verify)
             .await
     }
 
@@ -940,7 +940,7 @@ impl PreparedStart {
 enum StartLocation {
     Configured(Option<sodashitsu_tasks::InitialLaunch>),
     #[cfg(target_os = "linux")]
-    Fork(Arc<sodashitsu_pty::ProcessDirectory>),
+    Fork(super::ForkSource),
 }
 
 fn spawn_owned(
@@ -1004,9 +1004,7 @@ fn spawn_inner(
     };
     #[cfg(target_os = "linux")]
     let project = match &location {
-        StartLocation::Fork(directory) => {
-            Some(directory.spawn_guard().map_err(|_| Error::Conflict)?)
-        }
+        StartLocation::Fork(source) => Some(source.child_guard(files.directory())?),
         StartLocation::Configured(initial) => initial
             .as_ref()
             .and_then(|initial| initial.guarded_project())

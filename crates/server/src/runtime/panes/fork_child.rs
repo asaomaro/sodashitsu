@@ -3,10 +3,11 @@
 use super::{
     AuthenticatedJob, ConnectionGrant, RunSendGate, State, operator_jobs::PublicationRouting,
 };
-use crate::runtime::{Error, Result, panes::BindingScope};
-use sodashitsu_domain::{Direction, Edit, EditOutcome};
+use crate::runtime::{Error, Result, git_history::CheckoutLocation, panes::BindingScope};
+use sodashitsu_domain::{Change, Direction, Edit, EditOutcome};
 use sodashitsu_pty::{
-    InputWrite, ObservationProbe, PendingInput, ProcessDirectory, posix_shell_name,
+    InputWrite, ObservationProbe, PendingInput, ProcessDirectory, ProjectDirectoryGuard,
+    posix_shell_name,
 };
 use sodashitsu_tasks::{Cancellation, InitialLaunch};
 use std::{
@@ -54,6 +55,7 @@ pub(in crate::runtime) struct ForkSource {
     pub cancellation: Arc<RunSendGate>,
     pub directory: Arc<ProcessDirectory>,
     pub deadline: Instant,
+    checkout: Option<(CheckoutLocation, String)>,
     reservation: Arc<ForkReservation>,
 }
 
@@ -75,12 +77,50 @@ impl ForkSource {
             cancellation,
             directory,
             deadline,
+            checkout: None,
             reservation,
         })
     }
 
     pub(in crate::runtime) fn operation_id(&self) -> Uuid {
         self.reservation.id
+    }
+
+    pub(in crate::runtime) fn set_checkout(&mut self, checkout: CheckoutLocation, branch: String) {
+        self.checkout = Some((checkout, branch));
+    }
+
+    pub(in crate::runtime) fn child_path(&self) -> &Path {
+        self.checkout.as_ref().map_or_else(
+            || self.directory.path(),
+            |(checkout, _)| checkout.path.as_path(),
+        )
+    }
+
+    pub(in crate::runtime::panes) fn child_guard(
+        &self,
+        state_root: &Path,
+    ) -> Result<ProjectDirectoryGuard> {
+        match self.checkout.as_ref() {
+            Some((checkout, _)) => ProjectDirectoryGuard::new(
+                &checkout.path,
+                checkout.identity.device,
+                checkout.identity.inode,
+            )
+            .and_then(|guard| guard.require_private_root(state_root)),
+            None => self.directory.spawn_guard(),
+        }
+        .map_err(|_| Error::Conflict)
+    }
+
+    fn matches_child_directory(&self, observed: &ProcessDirectory) -> bool {
+        match self.checkout.as_ref() {
+            Some((checkout, _)) => {
+                observed.path() == checkout.path
+                    && observed.matches_identity(checkout.identity.device, checkout.identity.inode)
+            }
+            None => observed.same_directory(&self.directory),
+        }
     }
 
     pub(in crate::runtime) fn check(&self) -> Result<()> {
@@ -172,7 +212,7 @@ impl ForkWrite {
             let current = origin.directory(self.deadline())?;
             let child = self.probe.root_shell_directory(self.deadline()).ok()?;
             if !current.same_directory(&self.source.directory)
-                || !child.same_directory(&self.source.directory)
+                || !self.source.matches_child_directory(&child)
             {
                 return None;
             }
@@ -290,11 +330,7 @@ impl State {
             .filter(|slot| slot.active_run(request.run_id()))
             .ok_or(Error::Conflict)?;
         let (_, shell) = slot.pane.content.terminal().ok_or(Error::Conflict)?;
-        let cwd = source
-            .directory
-            .path()
-            .to_str()
-            .ok_or(Error::InvalidInput)?;
+        let cwd = source.child_path().to_str().ok_or(Error::InvalidInput)?;
         if !Path::new(shell)
             .file_name()
             .and_then(|name| name.to_str())
@@ -302,38 +338,58 @@ impl State {
         {
             return Err(Error::InvalidInput);
         }
-        let geometry = slot
-            .handle
-            .as_ref()
-            .ok_or(Error::Conflict)?
-            .directory_probe()
-            .geometry()
-            .map_err(|_| Error::Conflict)?;
-        let direction = if u32::from(geometry.cols) >= u32::from(geometry.rows) * 2 {
-            Direction::Right
+        let (workspace_id, pane_id, change) = if let Some((_, branch)) = source.checkout.as_ref() {
+            if self.pane_count()? >= sodashitsu_domain::MAX_PANES {
+                return Err(Error::Busy);
+            }
+            let (document, pane, workspace_id, tab_id) =
+                self.plan_workspace(&snapshot, cwd.to_owned(), shell.to_owned(), Some(branch))?;
+            let pane_id = pane.id;
+            (
+                workspace_id,
+                pane_id,
+                Change {
+                    document,
+                    added: vec![pane],
+                    removed: Vec::new(),
+                    outcome: EditOutcome::Tab { tab_id, pane_id },
+                },
+            )
         } else {
-            Direction::Down
-        };
-        let change = Self::plan_edit(
-            &snapshot,
-            Edit::SplitPane {
-                pane_id: request.pane_id(),
-                direction,
-                ratio: 0.5,
-                cwd: cwd.to_owned(),
-                shell: shell.to_owned(),
-            },
-        )?;
-        let EditOutcome::Split { pane_id, .. } = change.outcome else {
-            return Err(Error::Internal);
+            let geometry = slot
+                .handle
+                .as_ref()
+                .ok_or(Error::Conflict)?
+                .directory_probe()
+                .geometry()
+                .map_err(|_| Error::Conflict)?;
+            let direction = if u32::from(geometry.cols) >= u32::from(geometry.rows) * 2 {
+                Direction::Right
+            } else {
+                Direction::Down
+            };
+            let change = Self::plan_edit(
+                &snapshot,
+                Edit::SplitPane {
+                    pane_id: request.pane_id(),
+                    direction,
+                    ratio: 0.5,
+                    cwd: cwd.to_owned(),
+                    shell: shell.to_owned(),
+                },
+            )?;
+            let EditOutcome::Split { pane_id, .. } = change.outcome else {
+                return Err(Error::Internal);
+            };
+            (request.workspace_id(), pane_id, change)
         };
         source.check()?;
-        self.apply_fork_split(snapshot, change, source, live)
+        self.apply_fork_child(snapshot, change, source, live)
             .await?;
         let child = self.slots.get(&pane_id).ok_or(Error::OutcomeUnknown)?;
         let handle = child.handle.as_ref().ok_or(Error::OutcomeUnknown)?;
         Ok(ForkChild {
-            workspace_id: request.workspace_id(),
+            workspace_id,
             pane_id,
             run_id: child.run_id.ok_or(Error::OutcomeUnknown)?,
             run: handle.binding_run(),
@@ -404,7 +460,7 @@ impl ForkChild {
                             .await
                             .map_err(|_| Error::Internal)?;
                     if let Ok(directory) = checked {
-                        if !directory.same_directory(&source.directory) {
+                        if !source.matches_child_directory(&directory) {
                             return Err(Error::Conflict);
                         }
                         if self.probe.output_sequence() == Ok(sequence) {

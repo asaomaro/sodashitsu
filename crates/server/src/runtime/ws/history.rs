@@ -59,6 +59,12 @@ enum Action {
         Arc<RunSendGate>,
         Arc<ForkReservation>,
     ),
+    ForkWorktreeStart(
+        super::agent_fork::WorktreeStartRequest,
+        Instant,
+        Arc<RunSendGate>,
+        Arc<ForkReservation>,
+    ),
     ForkStatus(ForkStatusRequest, Instant),
 }
 
@@ -86,6 +92,7 @@ pub(super) fn start(
         request.method,
         Method::AgentForkPreview
             | Method::AgentForkWorktreePreview
+            | Method::AgentForkWorktreeStart
             | Method::AgentForkStart
             | Method::AgentForkStatus
     ) && (shared.actor.is_some() || !connection.is_normal_for(&shared.clients))
@@ -142,6 +149,23 @@ pub(super) fn start(
             (
                 Action::ForkWorktreePreview(params, agent_usage::deadline()),
                 None,
+            )
+        }
+        Method::AgentForkWorktreeStart => {
+            let params = request.params.ok_or((id, Failure::Invalid))?;
+            let params = super::agent_fork::WorktreeStartRequest::parse(params)
+                .map_err(|error| (id, error))?;
+            let admission = Arc::new(RunSendGate::default());
+            let reservation = ForkReservation::acquire(params.target.pane_id())
+                .map_err(|error| (id, agents::runtime(error)))?;
+            (
+                Action::ForkWorktreeStart(
+                    params,
+                    super::agent_fork::worktree_deadline(),
+                    admission.clone(),
+                    reservation,
+                ),
+                Some(admission),
             )
         }
         _ => return Err((id, Failure::Invalid)),
@@ -241,6 +265,23 @@ pub(super) fn start(
                     // Revocation stops new input, while the fork owner settles
                     // an already-created terminal or a submitted command.
                     let work = tokio::spawn(super::agent_fork::launch(
+                        shared.clone(),
+                        credential,
+                        params,
+                        connection.clone(),
+                        admission,
+                        deadline,
+                        reservation,
+                    ));
+                    let launched = work.await.map_err(|_| Failure::Internal)??;
+                    let encoded = encode(&json!({"id":id,"result":launched}), FRAME_BYTES)
+                        .map_err(|_| Failure::Internal)?;
+                    (encoded, None, None)
+                }
+                Action::ForkWorktreeStart(params, deadline, admission, reservation) => {
+                    // The operation keeps ownership of an admitted Git child
+                    // after a management connection drops its response.
+                    let work = tokio::spawn(super::agent_fork::launch_worktree(
                         shared.clone(),
                         credential,
                         params,

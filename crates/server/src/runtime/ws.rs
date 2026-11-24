@@ -223,6 +223,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentForkWorktreePreview,
     #[cfg(target_os = "linux")]
+    AgentForkWorktreeStart,
+    #[cfg(target_os = "linux")]
     AgentForkStart,
     #[cfg(target_os = "linux")]
     AgentForkStatus,
@@ -1912,6 +1914,7 @@ pub(super) async fn run(
                         | Method::AgentResume
                         | Method::AgentForkPreview
                         | Method::AgentForkWorktreePreview
+                        | Method::AgentForkWorktreeStart
                         | Method::AgentForkStart
                         | Method::AgentForkStatus
                 ) {

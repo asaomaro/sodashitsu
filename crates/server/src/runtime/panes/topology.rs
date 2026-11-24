@@ -65,7 +65,7 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) async fn apply_fork_split(
+    pub(super) async fn apply_fork_child(
         &mut self,
         expected: Arc<SessionDocument>,
         change: Change,
@@ -117,12 +117,10 @@ impl State {
                     super::owner::prepare_start(self.spawns.clone(), self.render_budget.clone());
                 let prepared = self.graph_io(live, prepare).await?;
                 let authority = source.clone();
-                let activate = prepared.activate_fork(
-                    spec,
-                    self.files.clone(),
-                    source.directory.clone(),
-                    move || authority.check(),
-                );
+                let activate =
+                    prepared.activate_fork(spec, self.files.clone(), source.clone(), move || {
+                        authority.check()
+                    });
                 self.graph_io(live, activate).await
             } else {
                 self.launch(pane, &run).await

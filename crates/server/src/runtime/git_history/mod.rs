@@ -12,6 +12,10 @@ mod worktree;
 
 pub(super) use broker::{Broker, deadline};
 #[cfg(target_os = "linux")]
+pub(super) use checkout::{
+    Effect as CheckoutEffect, Location as CheckoutLocation, Rejection as CheckoutRejection,
+};
+#[cfg(target_os = "linux")]
 pub(super) use fork_preview::{Details as ForkDetails, Unavailable as ForkUnavailable};
 
 use sodashitsu_persist::{Kind, file::ParentDir, operation::Context};

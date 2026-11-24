@@ -7,18 +7,19 @@ use crate::{
     runtime::{
         Error,
         agents::{self, Failure},
-        git_history::{ForkDetails, ForkUnavailable},
+        git_history::{CheckoutEffect, CheckoutRejection, ForkDetails, ForkUnavailable},
         lifecycle::{ConnectionGrant, RunSendGate},
         panes::{BindingScope, ForkChild, ForkReservation, ForkSource},
     },
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 use sodashitsu_agent_observation::{Kind, Request};
 use sodashitsu_protocol::agent_report::{Engine, ReportedEngine, State};
 use sodashitsu_pty::{InputWrite, ProcessDirectory};
 use sodashitsu_tasks::{Cancellation, InitialLaunch};
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -88,6 +89,47 @@ impl WorktreePreviewRequest {
         let target = Request::parse_value(serde_json::Value::Object(fields))
             .map_err(|_| Failure::Invalid)?;
         Ok(Self { target, branch })
+    }
+}
+
+pub(super) struct WorktreeStartRequest {
+    pub(super) target: Request,
+    preview_id: Uuid,
+    branch: String,
+    checkout_revision: String,
+}
+
+impl WorktreeStartRequest {
+    pub(super) fn parse(value: serde_json::Value) -> agents::Result<Self> {
+        let serde_json::Value::Object(mut fields) = value else {
+            return Err(Failure::Invalid);
+        };
+        let preview_id = fields
+            .remove("preview_id")
+            .and_then(|value| {
+                value
+                    .as_str()
+                    .and_then(sodashitsu_protocol::pane_invocation::parse_id)
+            })
+            .ok_or(Failure::Invalid)?;
+        let Some(serde_json::Value::String(checkout_revision)) = fields.remove("checkout_revision")
+        else {
+            return Err(Failure::Invalid);
+        };
+        if checkout_revision.len() != 43
+            || !URL_SAFE_NO_PAD
+                .decode(&checkout_revision)
+                .is_ok_and(|bytes| bytes.len() == 32)
+        {
+            return Err(Failure::Invalid);
+        }
+        let preview = WorktreePreviewRequest::parse(serde_json::Value::Object(fields))?;
+        Ok(Self {
+            target: preview.target,
+            preview_id,
+            branch: preview.branch.ok_or(Failure::Invalid)?,
+            checkout_revision,
+        })
     }
 }
 
@@ -171,8 +213,32 @@ pub(super) enum Launch {
     },
 }
 
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub(super) enum WorktreeLaunch {
+    Unavailable {
+        reason: Reason,
+    },
+    CheckoutRejected {
+        reason: CheckoutRejection,
+    },
+    CheckoutUnconfirmed {
+        operation_id: Uuid,
+        worktree_path: PathBuf,
+    },
+    CheckoutCreated {
+        operation_id: Uuid,
+        worktree_path: PathBuf,
+        fork: Launch,
+    },
+}
+
 pub(super) fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(22)
+}
+
+pub(super) fn worktree_deadline() -> Instant {
+    Instant::now() + Duration::from_secs(35)
 }
 
 struct Current {
@@ -370,21 +436,116 @@ pub(super) async fn launch(
     reservation: Arc<ForkReservation>,
 ) -> agents::Result<Launch> {
     let request = launch.target;
-    let monitor_secret = secret.clone();
-    let (scope, current) =
-        inspect_for_launch(&shared, secret.clone(), request, &cancellation, deadline).await?;
-    let report_revision = scope.report_revision();
-    if launch
-        .preview_id
-        .is_some_and(|preview_id| preview_id != report_revision)
+    let source = match bind_fork_source(
+        &shared,
+        secret.clone(),
+        request.clone(),
+        launch.preview_id,
+        connection,
+        cancellation,
+        deadline,
+        reservation,
+    )
+    .await?
     {
+        Ok(source) => source,
+        Err(reason) => return Ok(Launch::Unavailable { reason }),
+    };
+    launch_child(shared, secret, request, launch.preview_id, source).await
+}
+
+pub(super) async fn launch_worktree(
+    shared: Arc<Shared>,
+    secret: Secret,
+    request: WorktreeStartRequest,
+    connection: ConnectionGrant,
+    cancellation: Arc<RunSendGate>,
+    deadline: Instant,
+    reservation: Arc<ForkReservation>,
+) -> agents::Result<WorktreeLaunch> {
+    let mut source = match bind_fork_source(
+        &shared,
+        secret.clone(),
+        request.target.clone(),
+        Some(request.preview_id),
+        connection,
+        cancellation,
+        deadline,
+        reservation,
+    )
+    .await?
+    {
+        Ok(source) => source,
+        Err(reason) => return Ok(WorktreeLaunch::Unavailable { reason }),
+    };
+    let operation_id = source.operation_id();
+    let checkout = shared
+        .git_history
+        .fork_checkout(
+            source.clone(),
+            shared.files.clone(),
+            request.branch.clone(),
+            request.checkout_revision,
+        )
+        .await?;
+    let checkout = match checkout {
+        CheckoutEffect::Created(checkout) => checkout,
+        CheckoutEffect::Unconfirmed(worktree_path) => {
+            return Ok(WorktreeLaunch::CheckoutUnconfirmed {
+                operation_id,
+                worktree_path,
+            });
+        }
+        CheckoutEffect::Rejected(reason) => return Ok(WorktreeLaunch::CheckoutRejected { reason }),
+    };
+    let worktree_path = checkout.path.clone();
+    source.set_checkout(checkout, request.branch);
+    let fork = match launch_child(
+        shared,
+        secret,
+        request.target,
+        Some(request.preview_id),
+        source,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(Failure::Internal) => Launch::OutcomeUnknown {
+            operation_id,
+            child: None,
+        },
+        Err(_) => Launch::Cancelled {
+            operation_id,
+            child: None,
+        },
+    };
+    Ok(WorktreeLaunch::CheckoutCreated {
+        operation_id,
+        worktree_path,
+        fork,
+    })
+}
+
+async fn bind_fork_source(
+    shared: &Shared,
+    secret: Secret,
+    request: Request,
+    preview_id: Option<Uuid>,
+    connection: ConnectionGrant,
+    cancellation: Arc<RunSendGate>,
+    deadline: Instant,
+    reservation: Arc<ForkReservation>,
+) -> agents::Result<Result<ForkSource, Reason>> {
+    let (scope, current) =
+        inspect_for_launch(shared, secret, request, &cancellation, deadline).await?;
+    if preview_id.is_some_and(|preview_id| preview_id != scope.report_revision()) {
         return Err(Failure::Changed);
     }
     let current = match current {
         Ok(current) => current,
-        Err(reason) => return Ok(Launch::Unavailable { reason }),
+        Err(reason) => return Ok(Err(reason)),
     };
-    let mut source = ForkSource::new(
+    ForkSource::new(
         scope,
         connection,
         cancellation,
@@ -392,7 +553,19 @@ pub(super) async fn launch(
         deadline,
         reservation,
     )
-    .map_err(agents::runtime)?;
+    .map(Ok)
+    .map_err(agents::runtime)
+}
+
+async fn launch_child(
+    shared: Arc<Shared>,
+    secret: Secret,
+    request: Request,
+    preview_id: Option<Uuid>,
+    mut source: ForkSource,
+) -> agents::Result<Launch> {
+    let monitor_secret = secret.clone();
+    let deadline = source.deadline;
     let operation_id = source.operation_id();
     let search = shared.operator_requests.launch_path();
     let launch_request = source.clone();
@@ -403,7 +576,7 @@ pub(super) async fn launch(
             .checked_duration_since(Instant::now())?;
         let cancel = Cancellation::new(remaining).ok()?;
         InitialLaunch::interactive(
-            launch_request.directory.path(),
+            launch_request.child_path(),
             Engine::Claude,
             &launcher_path,
             &cancel,
@@ -446,7 +619,7 @@ pub(super) async fn launch(
                 .await
                 .ok()?;
         let current = current.ok()?;
-        if launch.preview_id.is_some() && scope.report_revision() != report_revision
+        if preview_id.is_some_and(|revision| scope.report_revision() != revision)
             || !current.directory.same_directory(&source.directory)
             || !scope.reported_origin()?.same_process(&origin)
         {
