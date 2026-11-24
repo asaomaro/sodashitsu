@@ -5,6 +5,7 @@ use std::{fs, os::unix::fs::PermissionsExt};
 const METHOD: &str = "agent_fork_preview";
 const LAUNCH: &str = "agent_fork_start";
 const SESSION: &str = "16be46e5-4d88-4d13-9685-75acd51861ae";
+const CLEARED_SESSION: &str = "5efc90f9-31b6-48da-824d-bce5427b468e";
 
 async fn input(screen: &mut Socket, pane: Uuid, run: Uuid, text: &str) {
     let reply = screen
@@ -117,18 +118,34 @@ async fn fork_preview_reads_only_the_current_local_run_and_report() {
 import pathlib
 import socket
 import sys
+import threading
+import time
 
 claim, marker = sys.argv[1:]
-pathlib.Path(marker).with_suffix('.pgid').write_text(str(os.getpgrp()))
-if claim != '-':
-    os.chdir(pathlib.Path(marker).parent / 'agent-place')
+marker = pathlib.Path(marker)
+marker.with_suffix('.pgid').write_text(str(os.getpgrp()))
+
+def report(claim, marker):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
         peer.connect('\0' + os.environ['SODA_PANE_SOCKET'])
         peer.sendall(pathlib.Path(claim).read_bytes())
         reply = peer.makefile('rb').readline()
-    pathlib.Path(marker).write_bytes(reply)
+    temporary = marker.with_suffix('.tmp')
+    temporary.write_bytes(reply)
+    temporary.rename(marker)
+
+def clear_session():
+    trigger = marker.with_name('clear-trigger')
+    while not trigger.exists():
+        time.sleep(.01)
+    report(marker.with_name('clear-claim'), marker.with_name('clear-reply'))
+
+if claim != '-':
+    os.chdir(marker.parent / 'agent-place')
+    report(claim, marker)
+    threading.Thread(target=clear_session, daemon=True).start()
 else:
-    pathlib.Path(marker).touch()
+    marker.touch()
 sys.stdin.readline()
 "#,
     )
@@ -245,7 +262,29 @@ sys.stdin.readline()
         .operator_requests
         .set_launch_path_for_test(bin.into_os_string());
 
-    let started = screen.call(LAUNCH, Some(params.clone())).await;
+    claim.operation = Invocation::AgentReport(Event::Start {
+        engine: Engine::Claude,
+        session: SessionId::parse(CLEARED_SESSION).unwrap(),
+        source: Source::Clear,
+    });
+    fs::write(fixture_dir.join("clear-claim"), claim.encode()).unwrap();
+    let (entered, release) = shared.files.pause_next_domain_publication();
+    let fork_call = screen.send_call(LAUNCH, Some(params.clone())).await;
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    // The initial lookup already used SESSION. The same process sends a
+    // SessionStart with source=clear while its fork child is being prepared.
+    fs::write(fixture_dir.join("clear-trigger"), "").unwrap();
+    drop(release);
+    let clear_reply = fixture_dir.join("clear-reply");
+    wait_for_file(&clear_reply).await;
+    assert_eq!(
+        Reply::parse(&fs::read(clear_reply).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let started = screen.reply(fork_call).await;
     assert_eq!(started["result"]["status"], "launched", "{started}");
     assert_eq!(started["result"]["child"]["workspace_id"], json!(workspace));
     let issued_pane: Uuid =
@@ -261,7 +300,7 @@ sys.stdin.readline()
         [
             directory.to_str().unwrap(),
             "--resume",
-            SESSION,
+            CLEARED_SESSION,
             "--fork-session"
         ]
     );
