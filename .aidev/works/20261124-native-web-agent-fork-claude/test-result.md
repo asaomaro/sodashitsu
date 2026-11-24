@@ -60,3 +60,7 @@ Received string:    "分岐先の端末で確認入力を待っています。"
 ```
 
 生ログは `/tmp/soda-web-fork-acceptance.RaJ8oV/stale-preview-before.log`。既存の報告失効gateと同じ範囲に公開用のUUIDを付け、確認した会話だけが開始できるようにした。
+
+固定配布の最終候補 `13d6fb70` では、新旧接続と選択要求、親がなくなった場合、自分が行った移動、初回購読のrunの差替え、手動で選んだペインを同じように守ることをChromiumで観測した。分岐12件・既存の端末と再接続3件が通過し、対象のaidev起動確認も成功した。クライアント対象187件は直前の固定 `47acb729` で通過した。手動選択の回帰はその候補のEscで失敗した。再接続直後のテストを調べ、通常入力の前に実際の端末出力が再描画されることを待つよう試験を修正した。
+
+生ログは `/tmp/soda-fork-final-revalidation.pMKery/{browser-only,web-smoke}.log`。旧候補の初回購読は `/tmp/soda-fork-review-r3.JtU65E/browser-subscription-control.log`、手動選択は `/tmp/soda-fork-final-scopes.fevCmn/browser-explicit-control.log`。実PTYには隔離したClaudeの報告・入力フィクスチャを使った。
