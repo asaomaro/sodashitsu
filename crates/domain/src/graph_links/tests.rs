@@ -1549,12 +1549,15 @@ fn worktree_movement_requires_the_current_complete_group_and_preserves_relative_
         json!({"pane_id":id(2),"x":540.875,"y":260.0}),
     ];
     let nodes = terminals();
+    let move_request = |document: &Document, key: &str, moves: &[Value]| {
+        serde_json::from_value(json!({
+            "base_revision":document.revision(),"worktree_key":key,"moves":moves,
+        }))
+        .unwrap()
+    };
     let request = |document: &Document, key: &str, moves: &[Value]| {
         document.apply_moves(
-            serde_json::from_value(json!({
-                "base_revision":document.revision(),"worktree_key":key,"moves":moves,
-            }))
-            .unwrap(),
+            move_request(document, key, moves),
             &nodes,
             &nodes,
             &topology,
@@ -1576,6 +1579,21 @@ fn worktree_movement_requires_the_current_complete_group_and_preserves_relative_
     ];
     assert_eq!(
         request(&before, &key, &foreign),
+        Err(Error::Conflict.into())
+    );
+    // A peer closed a member before sending a separate layout revision.
+    let after_close = [
+        arrangement_workspace(11, &[1]),
+        arrangement_workspace(13, &[3]),
+    ];
+    let still_open = [id(1), id(3)].into();
+    assert_eq!(
+        before.apply_moves(
+            move_request(&before, &key, &positions),
+            &still_open,
+            &still_open,
+            &after_close,
+        ),
         Err(Error::Conflict.into())
     );
     let (after, bytes) = request(&before, &key, &positions).unwrap();

@@ -97,8 +97,16 @@ impl Document {
         let mut seen = HashSet::with_capacity(request.moves.len());
         let mut sought = Vec::with_capacity(request.moves.len());
         for point in request.moves {
-            if !nodes.contains(&point.pane_id) || !seen.insert(point.pane_id) {
+            if !seen.insert(point.pane_id) {
                 return Err(Error::Invalid.into());
+            }
+            if !nodes.contains(&point.pane_id) {
+                let error = if request.worktree_key.is_some() {
+                    Error::Conflict
+                } else {
+                    Error::Invalid
+                };
+                return Err(error.into());
             }
             sought.push((point.pane_id, point.point()));
         }
