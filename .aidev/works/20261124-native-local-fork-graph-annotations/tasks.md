@@ -11,7 +11,7 @@
       AC: AC1, AC2, AC3
       依存: T2
       対象: crates/server/src/runtime/ws.rs、ws/graph.rs、panes/hub.rs、関連試験
-- [ ] T4。固定配布・実Git・実PTY・二接続・通常再起動と旧版の対照を観測し、利用手順と独立最終レビューを記録する。
+- [x] T4。固定配布・実Git・実PTY・二接続・通常再起動と旧版の対照を観測し、利用手順と独立最終レビューを記録する。
       AC: AC1, AC2, AC3, AC4
       依存: T3
       対象: scripts、docs/server-runtime.md
