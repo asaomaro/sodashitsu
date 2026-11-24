@@ -40,3 +40,35 @@ smoke: pass (exit 0)
 ```
 
 同じ固定配布版で、既存のChromium 3場面も通過した。停止中と稼働中の選択、古い応答と再取得、拡大の解除とログアウトを確認した。
+
+## ラウンド2 · 独立レビューの修正
+
+修正後の固定製品コミット `b0d780389db726571ee835e41c68714789b3ccd8` で、外部の別作業ツリーから再ビルドした。要求順の補正、補完と手動移動の単一改訂、手動移動が空けた場所、64件を一回で送る通常管理接続が通過した。初回の手動移動を先に行い、別接続と通常再起動から同じ確定座標を取得した。
+
+修正前の固定候補に同じテストを追加した際の失敗出力。
+
+```text
+test graph_links::tests::corrected_movement_uses_the_first_existing_point_in_request_order ... FAILED
+test graph_links::tests::corrected_movement_finishes_initial_arrangement_in_the_same_revision ... FAILED
+test graph_links::tests::corrected_movement_fills_space_opened_by_the_move_in_the_same_revision ... FAILED
+expected a graph test message, received Some(Ok(Close(Some(CloseFrame { code: Policy, reason: Utf8Bytes(b"closed") }))))
+    assert saved["revision"] == 1 and not saved["unplaced"]
+AssertionError
+```
+
+ドメイン83件、通常管理WebSocket51件、端末接続の権限1件、配布版7場面の計142件。固定版に失敗・スキップは発生しなかった。
+
+```text
+ok graph manual placement: direct rejection, corrected movement, fractional spacing, two sockets and PTY
+ok graph manual placement: restart restores exact manual and automatic positions
+ok graph manual placement: one revision completes initial positions and survives a second reader and restart
+ok graph arrangement: two management connections, current panes, saved positions, PTY input and CLI
+ok graph arrangement: restart retains automatic coordinates and frames without advancing revision
+ok graph positions: independent sockets, exact bounds, conflict, stopped pane, deleted pane, ordinary CLI
+ok graph positions: restart keeps the exact fractional coordinates and excludes cleared and closed panes
+8fbf1331a624fbbb520762a1f3066227d2adc09368bb28033523543d7bb07228  /workspaces/sodashiitsu-rust/target/release/soda
+15899e27427d2e8cbc90dbb7f88b8578e6226fdabe1c68fca2c2f19228380628  /workspaces/sodashiitsu-rust/target/release/sodactl
+smoke: pass (exit 0)
+```
+
+修正後の固定配布版でも既存Chromiumの3場面が通過した。
