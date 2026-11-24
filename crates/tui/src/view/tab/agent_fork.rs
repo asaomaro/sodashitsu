@@ -17,6 +17,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod branch;
+
 const NOT_STARTED: &str = "Fork did not start";
 const LAUNCHED: &str = "Fork launched; waiting for the child";
 

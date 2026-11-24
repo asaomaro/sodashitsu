@@ -36,12 +36,29 @@ pub(crate) enum Action {
     Question(QuestionKey),
     Waiting(WaitingKey),
     Fork(ForkKey),
+    ForkBranch(BranchKey),
     EditTab(TabEdit),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ForkKey {
     Open,
+    Worktree,
+    Confirm,
+    Cancel,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BranchKey {
+    Insert(String),
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Home,
+    End,
+    Clear,
+    Invalid,
     Confirm,
     Cancel,
 }
@@ -87,6 +104,7 @@ pub(crate) enum Overlay {
     Question,
     Waiting,
     Fork,
+    ForkBranch,
 }
 
 impl Action {
@@ -166,6 +184,10 @@ impl Decoder {
 
     pub(crate) fn overlay_open(&self) -> bool {
         self.overlay != Overlay::None
+    }
+
+    pub(crate) fn branch_editing(&self) -> bool {
+        self.overlay == Overlay::ForkBranch
     }
 
     pub(crate) fn discard_input(&mut self) {
@@ -349,6 +371,7 @@ fn route_key(
             Overlay::Question => Action::Question(QuestionKey::Cancel),
             Overlay::Waiting => Action::Waiting(WaitingKey::Cancel),
             Overlay::Fork => Action::Fork(ForkKey::Cancel),
+            Overlay::ForkBranch => Action::ForkBranch(BranchKey::Cancel),
             Overlay::None => unreachable!("no overlay"),
         });
     }
@@ -357,7 +380,10 @@ fn route_key(
             if !local {
                 return None;
             }
-            if matches!(overlay, Overlay::Question | Overlay::Waiting) {
+            if matches!(
+                overlay,
+                Overlay::Question | Overlay::Waiting | Overlay::ForkBranch
+            ) {
                 return (key == b"q").then_some(Action::Quit);
             }
             let tab_action_allowed = overlay == Overlay::None && eligible_prefix && eligible;
@@ -419,8 +445,19 @@ fn route_key(
         return Some(Action::Waiting(action));
     }
     if overlay == Overlay::Fork {
-        return (local && eligible && question_key(key) == Some(QuestionKey::Confirm))
-            .then_some(Action::Fork(ForkKey::Confirm));
+        return match (local && eligible, key) {
+            (true, b"W") => Some(Action::Fork(ForkKey::Worktree)),
+            (true, key) if question_key(key) == Some(QuestionKey::Confirm) => {
+                Some(Action::Fork(ForkKey::Confirm))
+            }
+            _ => None,
+        };
+    }
+    if overlay == Overlay::ForkBranch {
+        return (local && eligible)
+            .then(|| branch_key(key))
+            .flatten()
+            .map(Action::ForkBranch);
     }
     if overlay == Overlay::Workspace
         && local
@@ -432,6 +469,26 @@ fn route_key(
     eligible.then(|| match key {
         [CLIPBOARD_KEY] if local => Action::Clipboard,
         _ => Action::Key(key.to_vec()),
+    })
+}
+
+fn branch_key(key: &[u8]) -> Option<BranchKey> {
+    Some(match key {
+        b"\r" | b"\n" | b"\x1bOM" => BranchKey::Confirm,
+        [0x08 | 0x7f] => BranchKey::Backspace,
+        [0x15] => BranchKey::Clear,
+        b"\x1b[3~" => BranchKey::Delete,
+        b"\x1b[D" | b"\x1bOD" => BranchKey::Left,
+        b"\x1b[C" | b"\x1bOC" => BranchKey::Right,
+        b"\x1b[H" | b"\x1bOH" | b"\x1b[1~" | b"\x1b[7~" => BranchKey::Home,
+        b"\x1b[F" | b"\x1bOF" | b"\x1b[4~" | b"\x1b[8~" => BranchKey::End,
+        _ => {
+            let text = std::str::from_utf8(key).ok()?;
+            if text.chars().any(char::is_control) {
+                return None;
+            }
+            BranchKey::Insert(text.to_owned())
+        }
     })
 }
 

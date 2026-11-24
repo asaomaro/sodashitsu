@@ -2,8 +2,8 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
-        Action, CLIPBOARD_KEY, Decoder, ForkKey, Overlay, PASTE_OVERHEAD, QuestionKey, WaitingKey,
-        WorkspaceKey,
+        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, Overlay, PASTE_OVERHEAD, QuestionKey,
+        WaitingKey, WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -44,6 +44,7 @@ pub(crate) enum LocalAction {
     Question(QuestionKey),
     Waiting(WaitingKey),
     Fork(ForkKey),
+    ForkBranch(Vec<BranchKey>),
     EditTab(TabEdit),
 }
 
@@ -170,6 +171,20 @@ impl Interactive {
         if actions.contains(&Action::Quit) {
             return Some(LocalAction::Quit);
         }
+        if self.decoder.branch_editing() {
+            let keys: Vec<_> = actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    Action::ForkBranch(key) => Some(key),
+                    Action::Paste(bytes) => {
+                        Some(String::from_utf8(bytes).map_or(BranchKey::Invalid, BranchKey::Insert))
+                    }
+                    Action::PasteLimit | Action::PasteInvalid => Some(BranchKey::Invalid),
+                    _ => None,
+                })
+                .collect();
+            return (!keys.is_empty()).then_some(LocalAction::ForkBranch(keys));
+        }
         for action in actions {
             if let Action::Workspace(key) = action {
                 if self.workspace_tabs {
@@ -224,6 +239,7 @@ impl Interactive {
                 Action::Question(_) => unreachable!("local question action was consumed"),
                 Action::Waiting(_) => unreachable!("local waiting action was consumed"),
                 Action::Fork(_) => unreachable!("local fork action was consumed"),
+                Action::ForkBranch(_) => unreachable!("branch action outside its overlay"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -497,6 +513,43 @@ mod tests {
             input.route(escape),
             Some(LocalAction::Fork(ForkKey::Cancel))
         ));
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn worktree_branch_editor_preserves_key_order_and_consumes_bracketed_paste() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.begin_overlay(Overlay::Fork, 0);
+        assert!(matches!(
+            input.read(b"W"),
+            Some(LocalAction::Fork(ForkKey::Worktree))
+        ));
+        input.begin_overlay(Overlay::ForkBranch, 1);
+        assert!(input.read(b"\r").is_none());
+        let Some(LocalAction::ForkBranch(keys)) =
+            input.read("\x15名\x1b[200~/test\x1b[201~\r\r".as_bytes())
+        else {
+            panic!("the branch editor should collect this batch");
+        };
+        assert_eq!(
+            keys,
+            [
+                BranchKey::Clear,
+                BranchKey::Insert("名".into()),
+                BranchKey::Insert("/test".into()),
+                BranchKey::Confirm,
+                BranchKey::Confirm,
+            ]
+        );
+        assert!(input.take().is_none());
+        assert!(input.read(b"\x1b").is_none());
+        let escape = input.decoder.expire(input.decoder.deadline().unwrap());
+        assert!(
+            matches!(input.route(escape), Some(LocalAction::ForkBranch(keys)) if keys == [BranchKey::Cancel])
+        );
+        input.suspend_input();
+        assert!(input.read(b"ignored").is_none());
         assert!(input.take().is_none());
     }
 

@@ -8,7 +8,7 @@ use crate::{
         self, Endpoint, KEEPALIVE_INTERVAL,
         tab::{DecisionDisplay, Question, Stamp, TabConnection, TabEvent},
     },
-    input::{ForkKey, Overlay, QuestionKey, WaitingKey, WorkspaceKey},
+    input::{BranchKey, ForkKey, Overlay, QuestionKey, WaitingKey, WorkspaceKey},
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
@@ -92,6 +92,7 @@ pub(super) async fn run(
             question_key: None,
             waiting_key: None,
             fork_key: None,
+            fork_branch_keys: Vec::new(),
             edit_tab: None,
             restore_by: None,
         },
@@ -167,6 +168,7 @@ struct Signals {
     question_key: Option<QuestionKey>,
     waiting_key: Option<WaitingKey>,
     fork_key: Option<ForkKey>,
+    fork_branch_keys: Vec<BranchKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
 }
@@ -225,6 +227,10 @@ impl Signals {
                 {
                     input.suspend_input();
                 }
+                None
+            }
+            Some(LocalAction::ForkBranch(keys)) => {
+                self.fork_branch_keys = keys;
                 None
             }
             Some(LocalAction::Workspace(key)) => {
