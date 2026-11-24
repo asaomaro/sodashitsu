@@ -1,15 +1,18 @@
-//! Independent delivery and limit subscriptions on one ordinary management connection.
+//! Independent history, limit, and revision subscriptions on a management connection.
 use super::{ClientLease, ConnectionGrant, Error, Method, Reply, Request, Shared, WebSocket};
 use super::{SEND_TIME, deliver, encode, publication, reject, wait_writer};
 use crate::runtime::{
     agents::Failure,
     lifecycle::RunSendGate,
-    panes::{LimitEvent, graph_history::RunEvent},
+    panes::{GraphRevision, LimitEvent, graph_history::RunEvent},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{future::pending, time::Instant};
-use tokio::sync::broadcast::{Receiver, error::RecvError};
+use tokio::sync::{
+    broadcast::{Receiver, error::RecvError},
+    watch,
+};
 use uuid::Uuid;
 
 const EVENT_BYTES: usize = 4096;
@@ -18,6 +21,14 @@ const EVENT_BYTES: usize = 4096;
 pub(in crate::runtime::ws) struct Screen {
     history: Slot<RunEvent>,
     limits: Slot<LimitEvent>,
+    revision: Option<RevisionSubscription>,
+}
+
+struct RevisionSubscription {
+    id: Uuid,
+    grant: ConnectionGrant,
+    receive: watch::Receiver<GraphRevision>,
+    last_sent: GraphRevision,
 }
 
 struct Slot<T> {
@@ -39,6 +50,7 @@ struct Subscription<T> {
 pub(in crate::runtime::ws) enum Event {
     History(Delivery<RunEvent>),
     Limit(Delivery<LimitEvent>),
+    Revision(Option<Uuid>),
 }
 
 pub(in crate::runtime::ws) enum Delivery<T> {
@@ -93,6 +105,14 @@ struct Unwatch {
     subscription_id: Uuid,
 }
 
+impl Unwatch {
+    fn parse(params: Option<Value>) -> Option<Self> {
+        params
+            .and_then(|value| serde_json::from_value::<Self>(value).ok())
+            .filter(|input| !input.subscription_id.is_nil())
+    }
+}
+
 impl Screen {
     pub(in crate::runtime::ws) async fn request(
         &mut self,
@@ -121,14 +141,120 @@ impl Screen {
                     })
                     .await
             }
+            Method::GraphSettingsWatch | Method::GraphSettingsUnwatch => {
+                self.request_revision(request, socket, shared, lease).await
+            }
             _ => reject(request.id, Error::InvalidInput, socket, shared, lease).await,
         }
+    }
+
+    async fn request_revision(
+        &mut self,
+        request: Request,
+        socket: &mut WebSocket,
+        shared: &Shared,
+        lease: &mut ClientLease,
+    ) -> Result<(), ()> {
+        let id = request.id;
+        let grant = lease.grant(&shared.auth).map_err(|_| ())?;
+        let result = if matches!(request.method, Method::GraphSettingsWatch) {
+            if request.params.is_some() {
+                return reject(id, Error::InvalidInput, socket, shared, lease).await;
+            }
+            if self.revision.is_some() {
+                return reject(id, Error::Busy, socket, shared, lease).await;
+            }
+            let mut receive = match shared.panes.subscribe_graph_revision(&grant) {
+                Ok(receive) => receive,
+                Err(error) => return reject(id, error, socket, shared, lease).await,
+            };
+            let subscription_id = Uuid::new_v4();
+            let state = *receive.borrow_and_update();
+            deliver(
+                Reply {
+                    id,
+                    grant: grant.clone(),
+                    result: Ok(json!({ "subscription_id": subscription_id, "state": state })),
+                },
+                socket,
+                shared,
+                lease,
+            )
+            .await?;
+            self.revision = Some(RevisionSubscription {
+                id: subscription_id,
+                grant,
+                receive,
+                last_sent: state,
+            });
+            return Ok(());
+        } else {
+            let Some(input) = Unwatch::parse(request.params) else {
+                return reject(id, Error::InvalidInput, socket, shared, lease).await;
+            };
+            if self
+                .revision
+                .as_ref()
+                .is_none_or(|active| active.id != input.subscription_id)
+            {
+                return reject(id, Error::NotFound, socket, shared, lease).await;
+            }
+            self.revision = None;
+            Ok(json!({ "completed": true }))
+        };
+        deliver(Reply { id, grant, result }, socket, shared, lease).await
+    }
+
+    async fn next_revision(active: &mut Option<RevisionSubscription>) -> Option<Uuid> {
+        let Some(active) = active else {
+            return pending().await;
+        };
+        active.receive.changed().await.ok().map(|()| active.id)
+    }
+
+    async fn deliver_revision(
+        &mut self,
+        item: Option<Uuid>,
+        socket: &mut WebSocket,
+        shared: &Shared,
+        lease: &mut ClientLease,
+    ) -> Result<(), ()> {
+        let Some(id) = item else {
+            self.revision = None;
+            return Ok(());
+        };
+        let Some(active) = self.revision.as_mut().filter(|active| active.id == id) else {
+            return Ok(());
+        };
+        wait_writer(socket, lease).await?;
+        #[cfg(test)]
+        shared.ws_output_test.before_write(lease.id());
+        // Read after writer readiness so there is no queue of obsolete revisions.
+        let state = *active.receive.borrow_and_update();
+        if state == active.last_sent {
+            return Ok(());
+        }
+        let value =
+            json!({ "event": "graph_settings_changed", "subscription_id": id, "state": state });
+        let encoded = encode(&value, EVENT_BYTES)?;
+        let queued = publication::queue_connection(
+            socket,
+            shared,
+            active.grant.clone(),
+            Instant::now() + SEND_TIME,
+            encoded,
+        )
+        .map_err(|_| ())??;
+        queued.flush(socket, lease).await?;
+        active.last_sent = state;
+        Ok(())
     }
 
     pub(in crate::runtime::ws) async fn next(&mut self) -> Event {
         tokio::select! {
             item = self.history.next() => Event::History(item),
             item = self.limits.next() => Event::Limit(item),
+            item = Self::next_revision(&mut self.revision) => Event::Revision(item),
         }
     }
 
@@ -147,6 +273,7 @@ impl Screen {
                 Ok(())
             }
             Event::Limit(item) => self.limits.deliver(item, socket, shared, lease).await,
+            Event::Revision(item) => self.deliver_revision(item, socket, shared, lease).await,
         }
     }
 }
@@ -193,11 +320,7 @@ impl<T: Clone + GraphEvent> Slot<T> {
             });
             return Ok(());
         }
-        let Some(input) = request
-            .params
-            .and_then(|value| serde_json::from_value::<Unwatch>(value).ok())
-            .filter(|input| !input.subscription_id.is_nil())
-        else {
+        let Some(input) = Unwatch::parse(request.params) else {
             return reject(id, Error::InvalidInput, socket, shared, lease).await;
         };
         if self

@@ -187,6 +187,10 @@ enum Method {
     GraphHistoryWatch,
     #[cfg(target_os = "linux")]
     GraphHistoryUnwatch,
+    #[cfg(target_os = "linux")]
+    GraphSettingsWatch,
+    #[cfg(target_os = "linux")]
+    GraphSettingsUnwatch,
     GraphLimitWatch,
     GraphLimitUnwatch,
     AgentSendKeys,
@@ -1695,6 +1699,8 @@ pub(super) async fn run(
                         | Method::GraphHistoryUnwatch
                         | Method::GraphLimitWatch
                         | Method::GraphLimitUnwatch
+                        | Method::GraphSettingsWatch
+                        | Method::GraphSettingsUnwatch
                 ) {
                     if request.id == 0 {
                         code = 1008;

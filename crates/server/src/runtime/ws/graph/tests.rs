@@ -2638,4 +2638,5 @@ mod approval_reply_tests;
 mod arrangement_tests;
 mod manual_placement_tests;
 mod positions_tests;
+mod revision_watch_tests;
 mod supervision_tests;

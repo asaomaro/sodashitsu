@@ -520,6 +520,8 @@ pub(super) struct Hub {
     #[cfg(target_os = "linux")]
     graph_limits: tokio::sync::broadcast::Sender<LimitEvent>,
     #[cfg(target_os = "linux")]
+    graph_revision: tokio::sync::watch::Sender<GraphRevision>,
+    #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
     preview_http: super::preview_http::Manager,
@@ -623,6 +625,8 @@ impl Hub {
         #[cfg(target_os = "linux")]
         let graph_limits = state.graph_limits.clone();
         #[cfg(target_os = "linux")]
+        let graph_revision = state.graph_revision.clone();
+        #[cfg(target_os = "linux")]
         let operator_publications = state.operator_publications.clone();
         #[cfg(not(target_os = "linux"))]
         drop(live);
@@ -645,6 +649,8 @@ impl Hub {
             graph_results,
             #[cfg(target_os = "linux")]
             graph_limits,
+            #[cfg(target_os = "linux")]
+            graph_revision,
             #[cfg(target_os = "linux")]
             invocation_jobs: Arc::new(tokio::sync::Semaphore::new(16)),
             #[cfg(all(test, target_os = "linux"))]
@@ -1314,6 +1320,18 @@ impl Hub {
         }
         grant.check()?;
         Ok(self.graph_limits.subscribe())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn subscribe_graph_revision(
+        &self,
+        grant: &ConnectionGrant,
+    ) -> Result<tokio::sync::watch::Receiver<GraphRevision>> {
+        if !grant.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        grant.check()?;
+        Ok(self.graph_revision.subscribe())
     }
 
     #[cfg(target_os = "linux")]
