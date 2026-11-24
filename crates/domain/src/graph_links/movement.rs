@@ -23,7 +23,28 @@ impl From<Error> for MovementError {
 #[serde(deny_unknown_fields)]
 pub struct MoveRequest {
     base_revision: u64,
+    worktree_key: Option<String>,
     moves: Vec<Position>,
+}
+
+fn current_worktree(
+    topology: &[Top],
+    key: &str,
+    panes: &HashSet<Uuid>,
+    points: &Positions,
+) -> bool {
+    let Some(members) = topology.iter().find_map(|top| match top {
+        Top::Worktree {
+            key: current,
+            members,
+        } if current == key => Some(members),
+        _ => None,
+    }) else {
+        return false;
+    };
+    let mut current = members.iter().flat_map(|member| &member.panes);
+    current.clone().count() == panes.len()
+        && current.all(|pane| panes.contains(pane) && points.contains_key(pane))
 }
 
 impl Patch {
@@ -88,6 +109,13 @@ impl Document {
             })
         };
         let mut points = self.arrangement_points(topology);
+        if let Some(key) = request.worktree_key
+            && !current_worktree(topology, &key, &seen, &points)
+        {
+            // Git membership can change between reads without moving a point
+            // or advancing the saved layout revision.
+            return Err(Error::Conflict.into());
+        }
         let incomplete = points.len() < nodes.len();
         if incomplete {
             points = fill_positions(topology, &points);

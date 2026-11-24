@@ -1517,6 +1517,85 @@ fn initially_arranged() -> ([Top; 3], HashSet<Uuid>, Document) {
 }
 
 #[test]
+fn worktree_movement_requires_the_current_complete_group_and_preserves_relative_positions() {
+    let key = "a".repeat(43);
+    let topology = [
+        Top::Worktree {
+            key: key.clone(),
+            members: vec![
+                Member {
+                    workspace_id: id(11),
+                    panes: vec![id(1)],
+                },
+                Member {
+                    workspace_id: id(12),
+                    panes: vec![id(2)],
+                },
+            ],
+        },
+        arrangement_workspace(13, &[3]),
+    ];
+    let original = [(1, 40.125, 60.0), (2, 40.875, 260.0), (3, 540.0, 60.0)];
+    let (before, _) = Document::default()
+        .apply_arrangement(&topology, arrangement_points(&original))
+        .unwrap()
+        .unwrap();
+    let (incomplete, _) = Document::default()
+        .apply_arrangement(&topology, arrangement_points(&[original[0], original[2]]))
+        .unwrap()
+        .unwrap();
+    let positions = [
+        json!({"pane_id":id(1),"x":540.125,"y":60.0}),
+        json!({"pane_id":id(2),"x":540.875,"y":260.0}),
+    ];
+    let nodes = terminals();
+    let request = |document: &Document, key: &str, moves: &[Value]| {
+        document.apply_moves(
+            serde_json::from_value(json!({
+                "base_revision":document.revision(),"worktree_key":key,"moves":moves,
+            }))
+            .unwrap(),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+    };
+    for (document, requested_key, moves) in [
+        (&before, "stale", positions.as_slice()),
+        (&before, key.as_str(), &positions[..1]),
+        (&incomplete, key.as_str(), positions.as_slice()),
+    ] {
+        assert_eq!(
+            request(document, requested_key, moves),
+            Err(Error::Conflict.into())
+        );
+    }
+    let foreign = [
+        positions[0].clone(),
+        json!({"pane_id":id(3),"x":540.875,"y":260.0}),
+    ];
+    assert_eq!(
+        request(&before, &key, &foreign),
+        Err(Error::Conflict.into())
+    );
+    let (after, bytes) = request(&before, &key, &positions).unwrap();
+    assert_eq!(after.revision(), before.revision() + 1);
+    let corrected = after.arrangement_points(&topology);
+    assert_ne!(
+        corrected[&id(1)],
+        Point {
+            x: 540.125,
+            y: 60.0
+        }
+    );
+    assert_ne!(corrected[&id(1)], Point { x: 40.125, y: 60.0 });
+    assert_eq!(corrected[&id(2)].x - corrected[&id(1)].x, 0.75);
+    assert_eq!(corrected[&id(2)].y - corrected[&id(1)].y, 200.0);
+    assert_eq!(corrected[&id(3)], Point { x: 540.0, y: 60.0 });
+    assert_eq!(Document::parse(&bytes), Ok(after));
+}
+
+#[test]
 fn corrected_movement_uses_automatic_positions_and_stores_only_the_selected_panes_as_manual() {
     let (topology, nodes, document) = initially_arranged();
     assert_eq!(
