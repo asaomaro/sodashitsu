@@ -66,6 +66,23 @@ impl Document {
         topology: &[Top],
         computed: Positions,
     ) -> Result<Option<(Self, Vec<u8>)>> {
+        let Some(mut next) = self.prepare_arrangement(topology, computed)? else {
+            return Ok(None);
+        };
+        if self.revision == MAX_REVISION {
+            return Err(Error::Limit);
+        }
+        next.revision += 1;
+        let bytes = next.encode()?;
+        Ok(Some((next, bytes)))
+    }
+
+    /// Prepare position changes without advancing the document's revision.
+    pub(super) fn prepare_arrangement(
+        &self,
+        topology: &[Top],
+        computed: Positions,
+    ) -> Result<Option<Self>> {
         let ids = pane_ids(topology);
         if computed.keys().any(|id| !ids.contains(id))
             || self.all_positions().any(|position| {
@@ -91,16 +108,11 @@ impl Document {
         if self.positions == manual && self.automatic_positions == automatic {
             return Ok(None);
         }
-        if self.revision == MAX_REVISION {
-            return Err(Error::Limit);
-        }
         let mut next = self.clone();
         next.positions = manual;
         next.automatic_positions = automatic;
-        next.revision += 1;
         next.validate()?;
-        let bytes = next.encode()?;
-        Ok(Some((next, bytes)))
+        Ok(Some(next))
     }
 
     /// All current points, with frame bounds derived from the same positions.

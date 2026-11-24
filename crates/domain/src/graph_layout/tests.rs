@@ -11,11 +11,15 @@ fn member(workspace: u128, panes: &[u128]) -> Member {
     }
 }
 
-fn positions(points: &[(u128, f64, f64)]) -> Positions {
+fn ordered_points(points: &[(u128, f64, f64)]) -> Vec<(Uuid, Point)> {
     points
         .iter()
         .map(|&(pane, x, y)| (id(pane), Point { x, y }))
         .collect()
+}
+
+fn positions(points: &[(u128, f64, f64)]) -> Positions {
+    ordered_points(points).into_iter().collect()
 }
 
 fn workspace(id_number: u128) -> FrameId<'static> {
@@ -268,7 +272,7 @@ fn drop_uses_one_correction_for_all_requested_nodes_and_preserves_fractional_off
         Top::Workspace(member(2, &[21, 22])),
     ];
     let saved = positions(&[(11, 100.0, 100.0), (21, 700.0, 100.0), (22, 700.0, 300.0)]);
-    let requested = positions(&[(21, 100.375, 100.625), (22, 100.375, 300.625)]);
+    let requested = ordered_points(&[(21, 100.375, 100.625), (22, 100.375, 300.625)]);
     let corrected = resolve_drop(&topology, &saved, &requested).unwrap();
     assert_eq!(
         corrected,
@@ -289,7 +293,7 @@ fn symmetric_drops_choose_smaller_signed_y_and_do_not_expand_worktree_sibling_ov
         Top::Workspace(member(2, &[21])),
     ];
     let original = positions(&[(11, 100.0, 100.0), (21, 700.0, 100.0)]);
-    let centered = positions(&[(21, 100.0, 100.0)]);
+    let centered = ordered_points(&[(21, 100.0, 100.0)]);
     assert_eq!(
         resolve_drop(&topology, &original, &centered).unwrap(),
         positions(&[(21, 100.0, -60.0)])
@@ -297,7 +301,7 @@ fn symmetric_drops_choose_smaller_signed_y_and_do_not_expand_worktree_sibling_ov
 
     let topology = nested();
     let touching = positions(&[(11, 40.0, 60.0), (21, 360.0, 60.0), (31, 40.0, 400.0)]);
-    let overlaps_sibling = positions(&[(21, 340.0, 60.0)]);
+    let overlaps_sibling = ordered_points(&[(21, 340.0, 60.0)]);
     assert_eq!(
         resolve_drop(&topology, &touching, &overlaps_sibling).unwrap(),
         positions(&[(21, 360.0, 60.0)])
@@ -312,10 +316,10 @@ fn intended_drop_is_kept_under_existing_overlap_when_no_pair_grows() {
         Top::Workspace(member(3, &[31])),
     ];
     let saved = positions(&[(11, 100.0, 100.0), (21, 160.0, 100.0), (31, 0.0, 900.0)]);
-    let requested = positions(&[(21, 160.5, 100.125), (31, -1_000_000.0, 1_000_000.0)]);
+    let requested = ordered_points(&[(21, 160.5, 100.125), (31, -1_000_000.0, 1_000_000.0)]);
     assert_eq!(
         resolve_drop(&topology, &saved, &requested).unwrap(),
-        requested
+        requested.into_iter().collect::<Positions>()
     );
 }
 
@@ -324,13 +328,13 @@ fn invalid_or_gone_targets_are_rejected_before_considering_the_drop() {
     let topology = [Top::Workspace(member(1, &[11, 12]))];
     let original = positions(&[(11, 40.0, 60.0), (12, 280.0, 60.0)]);
     for coordinate in [f64::NAN, f64::INFINITY, 1_000_000.125] {
-        let invalid = positions(&[(11, -500.0, -600.0), (12, coordinate, 700.0)]);
+        let invalid = ordered_points(&[(11, -500.0, -600.0), (12, coordinate, 700.0)]);
         assert_eq!(
             resolve_drop(&topology, &original, &invalid),
             Err(DropError::InvalidPosition)
         );
     }
-    let gone = positions(&[(11, -500.0, -600.0), (13, 400.0, 600.0)]);
+    let gone = ordered_points(&[(11, -500.0, -600.0), (13, 400.0, 600.0)]);
     assert_eq!(
         resolve_drop(&topology, &original, &gone),
         Err(DropError::UnknownPane)
@@ -344,7 +348,7 @@ fn invalid_or_gone_targets_are_rejected_before_considering_the_drop() {
         (11, -1_000_000.0, -1_000_000.0),
         (12, 1_000_000.0, 1_000_000.0),
     ]);
-    let requested = positions(&[(21, 0.0, 0.0)]);
+    let requested = ordered_points(&[(21, 0.0, 0.0)]);
     assert_eq!(
         resolve_drop(&blocked_topology, &blockers, &requested),
         Err(DropError::NoSpace)
@@ -358,16 +362,16 @@ fn jointly_moved_workspaces_cannot_create_a_new_overlap_between_themselves() {
         Top::Workspace(member(2, &[21])),
     ];
     let original = positions(&[(11, 0.0, 0.0), (21, 800.0, 0.0)]);
-    let requested = positions(&[(11, 100.0, 80.0), (21, 300.0, 80.0)]);
+    let requested = ordered_points(&[(11, 100.0, 80.0), (21, 300.0, 80.0)]);
     // A common correction cannot separate these two requests.
     assert_eq!(
         resolve_drop(&topology, &original, &requested),
         Err(DropError::NoSpace)
     );
-    let side_by_side = positions(&[(11, 100.0, 80.0), (21, 500.0, 80.0)]);
+    let side_by_side = ordered_points(&[(11, 100.0, 80.0), (21, 500.0, 80.0)]);
     assert_eq!(
         resolve_drop(&topology, &original, &side_by_side).unwrap(),
-        side_by_side
+        side_by_side.into_iter().collect::<Positions>()
     );
 }
 

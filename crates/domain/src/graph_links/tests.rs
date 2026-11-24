@@ -1543,3 +1543,112 @@ fn corrected_movement_reports_the_missing_legal_placement_without_writing() {
     assert_eq!(document.revision, 1);
     assert!(document.positions.is_empty());
 }
+
+#[test]
+fn corrected_movement_uses_the_first_existing_point_in_request_order() {
+    let topology = [
+        arrangement_workspace(11, &[1]),
+        arrangement_workspace(12, &[2]),
+        arrangement_workspace(13, &[3]),
+        arrangement_workspace(14, &[4]),
+    ];
+    let nodes = (1..=4).map(id).collect();
+    let original = arrangement_points(&[
+        (1, 40.0, -260.0),
+        (2, 40.0, -20.0),
+        (3, 380.0, -400.0),
+        (4, 380.0, 20.0),
+    ]);
+    let (document, _) = Document::default()
+        .apply_arrangement(&topology, original)
+        .unwrap()
+        .unwrap();
+    let (after, _) = document
+        .apply_moves(
+            movement_request(1, &[(2, 80.0, 40.0), (1, 160.0, 380.0)]),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+        .unwrap();
+    assert_eq!(
+        after.arrangement_points(&topology),
+        arrangement_points(&[
+            (1, 120.0, 380.0),
+            (2, 40.0, 40.0),
+            (3, 380.0, -400.0),
+            (4, 380.0, 20.0),
+        ])
+    );
+}
+
+#[test]
+fn corrected_movement_finishes_initial_arrangement_in_the_same_revision() {
+    let topology = [arrangement_workspace(11, &[1, 2])];
+    let nodes = [id(1), id(2)].into_iter().collect();
+    let (after, bytes) = Document::default()
+        .apply_moves(
+            movement_request(0, &[(1, 1_000_000.0, 1_000_000.0)]),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+        .unwrap();
+    let reopened = Document::parse(&bytes).unwrap();
+    let points = reopened.arrangement_points(&topology);
+    assert_eq!(after, reopened);
+    assert_eq!(after.revision, 1);
+    assert_eq!(
+        points,
+        arrangement_points(&[(1, 1_000_000.0, 1_000_000.0), (2, 280.0, 60.0)])
+    );
+    assert_eq!(after.positions.len(), 1);
+    assert_eq!(reopened.arrangement_input(&topology), None);
+}
+
+#[test]
+fn corrected_movement_fills_space_opened_by_the_move_in_the_same_revision() {
+    let topology = [
+        arrangement_workspace(11, &[1, 2]),
+        arrangement_workspace(12, &[3, 4]),
+    ];
+    let nodes = (1..=4).map(id).collect();
+    let blocked = arrangement_points(&[
+        (1, -1_000_000.0, -1_000_000.0),
+        (2, 1_000_000.0, 1_000_000.0),
+    ]);
+    assert_eq!(fill_positions(&topology, &blocked), blocked);
+    let (document, _) = Document::default()
+        .apply_arrangement(&topology, blocked)
+        .unwrap()
+        .unwrap();
+    let (after, bytes) = document
+        .apply_moves(
+            movement_request(1, &[(2, -999_640.0, -999_960.0)]),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+        .unwrap();
+    let reopened = Document::parse(&bytes).unwrap();
+    let points = reopened.arrangement_points(&topology);
+    assert_eq!(reopened.revision, 2);
+    assert_eq!(reopened, after);
+    assert_eq!(reopened.arrangement_input(&topology), None);
+    assert_eq!(
+        points[&id(2)],
+        Point {
+            x: -999_640.0,
+            y: -999_960.0,
+        }
+    );
+    assert_eq!(
+        points[&id(1)],
+        Point {
+            x: -1_000_000.0,
+            y: -1_000_000.0
+        }
+    );
+    assert_eq!(reopened.positions.len(), 1);
+    assert_eq!(points.len(), 4);
+}

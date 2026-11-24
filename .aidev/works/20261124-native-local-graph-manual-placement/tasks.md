@@ -12,3 +12,8 @@
       対象 `scripts/{smoke,smoke_graph_manual_placement.py,smoke_graph_positions.py}` とこの作業の記録。 `./scripts/smoke --graph-manual-placement`、 `--graph-arrangement`、 `--graph-positions`、 `./scripts/aidev smoke`。 [回帰の論点](research.md#位置検査を入れるときの回帰)
       依存: T2
       AC: AC1, AC2, AC3, AC4
+
+- [x] T4。独立レビューで指摘された復帰候補の要求順、現行構成で未配置を残した移動の確定、管理WSの64件上限を修正する。固定版の失敗を再現し、同じ構成の再読取り、手動移動が生んだ空き、保存の明示・自動の区分、単一の改訂、通常管理接続で長い小数を含む64件の一括確定を確かめる。独立点検対象。
+      AC: AC1, AC2, AC4
+      依存: T1, T2, T3
+      対象: crates/domain/src/graph_layout/{drop,tests}.rs、crates/domain/src/graph_links/{arrangement,movement,tests}.rs、crates/server/src/runtime/{ws.rs,ws/graph.rs,ws/graph/tests/manual_placement_tests.rs}、scripts/smoke_graph_manual_placement.py

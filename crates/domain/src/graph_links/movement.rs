@@ -1,6 +1,8 @@
 use super::positions::{Coordinate, Position};
-use super::{Document, Error, MAX_OPERATIONS, Operation, Patch};
-use crate::graph_layout::{DropError, Positions, Top, overlap_increases, resolve_drop};
+use super::{Document, Error, MAX_OPERATIONS, MAX_REVISION, Operation, Patch};
+use crate::graph_layout::{
+    DropError, Positions, Top, fill_positions, overlap_increases, resolve_drop,
+};
 use serde::Deserialize;
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -60,22 +62,58 @@ impl Document {
         if self.revision != request.base_revision {
             return Err(Error::Conflict.into());
         }
-        if request.moves.is_empty() || request.moves.len() > MAX_OPERATIONS {
+        if request.moves.is_empty()
+            || request.moves.len() > MAX_OPERATIONS
+            || self.revision == MAX_REVISION
+        {
             return Err(Error::Limit.into());
         }
-        let mut sought = Positions::new();
+        let mut seen = HashSet::with_capacity(request.moves.len());
+        let mut sought = Vec::with_capacity(request.moves.len());
         for point in request.moves {
-            if !nodes.contains(&point.pane_id)
-                || sought.insert(point.pane_id, point.point()).is_some()
-            {
+            if !nodes.contains(&point.pane_id) || !seen.insert(point.pane_id) {
                 return Err(Error::Invalid.into());
             }
+            sought.push((point.pane_id, point.point()));
         }
-        let resolved = resolve_drop(topology, &self.arrangement_points(topology), &sought)
-            .map_err(|error| match error {
+        let resolve = |baseline: &Positions| {
+            resolve_drop(topology, baseline, &sought).map_err(|error| match error {
                 DropError::NoSpace => MovementError::FrameOverlap,
                 DropError::InvalidPosition | DropError::UnknownPane => Error::Invalid.into(),
-            })?;
+            })
+        };
+        let mut points = self.arrangement_points(topology);
+        let incomplete = points.len() < nodes.len();
+        if incomplete {
+            points = fill_positions(topology, &points);
+        }
+        let mut resolved = resolve(&points)?;
+        let arrangement = if incomplete {
+            // A move can free room for an unplaced pane. Include that placement
+            // before publishing the revision, so a read of the same topology
+            // cannot immediately move the hand-placed points again.
+            loop {
+                points.extend(&resolved);
+                if points.len() == nodes.len() {
+                    break;
+                }
+                let filled = fill_positions(topology, &points);
+                if filled.len() == points.len() {
+                    break;
+                }
+                let translated = resolved
+                    .iter()
+                    .any(|(id, point)| filled.get(id) != Some(point));
+                points = filled;
+                if translated {
+                    resolved = resolve(&points)?;
+                }
+                // Every continuing pass placed at least one additional pane.
+            }
+            self.prepare_arrangement(topology, points)?
+        } else {
+            None
+        };
         let operations = resolved
             .into_iter()
             .map(|(pane_id, point)| {
@@ -86,14 +124,17 @@ impl Document {
                 })
             })
             .collect::<super::Result<Vec<_>>>()?;
-        self.apply_for_nodes(
-            Patch {
-                base_revision: request.base_revision,
-                operations,
-            },
-            terminals,
-            nodes,
-        )
-        .map_err(Into::into)
+        arrangement
+            .as_ref()
+            .unwrap_or(self)
+            .apply_for_nodes(
+                Patch {
+                    base_revision: request.base_revision,
+                    operations,
+                },
+                terminals,
+                nodes,
+            )
+            .map_err(Into::into)
     }
 }

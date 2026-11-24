@@ -228,3 +228,40 @@ async fn graph_manual_placement_fences_the_response_budget_and_recovers_unknown_
     drop((first, second));
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_manual_placement_accepts_all_sixty_four_current_panes_on_one_socket() {
+    let fixture = AgentHttpFixture::new().await;
+    let mut panes = vec![fixture.pane];
+    for _ in 1..sodashitsu_domain::MAX_PANES {
+        panes.push(workspace(&fixture).await.1);
+    }
+    let (mut writer, _) = connected(&fixture).await;
+    let (mut reader, _) = connected(&fixture).await;
+    let baseline = arrangement(&mut writer, 1).await;
+    let moves: Vec<_> = panes
+        .into_iter()
+        .map(|pane| {
+            let original = position(&baseline, pane);
+            (
+                pane,
+                original["x"].as_f64().unwrap() + 0.123_456_789_012,
+                original["y"].as_f64().unwrap() + 0.987_654_321_098,
+            )
+        })
+        .collect();
+    let wire = packet(2, 1, &moves);
+    assert!(wire.to_string().len() > 4_096);
+    send(&mut writer, wire).await;
+    let response = reply(&mut writer, 2).await;
+    assert_eq!(response["result"]["revision"], 2, "{response}");
+    assert_eq!(&response["result"], &arrangement(&mut reader, 1).await);
+    for (pane, x, y) in moves {
+        assert_eq!(
+            position(&response["result"], pane),
+            json!({"pane_id": pane, "x": x, "y": y})
+        );
+    }
+    drop((writer, reader));
+    fixture.finish().await;
+}

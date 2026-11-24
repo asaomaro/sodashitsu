@@ -1,6 +1,7 @@
 use super::candidates::{FRAME_GAP, GRID, in_search_bounds, ordered_points, snap};
 use super::{Frame, FrameId, Pair, Point, Positions, Rect, Top, TopFrames, top_frames};
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DropError {
@@ -88,8 +89,8 @@ impl<'a> DropSearch<'a> {
     fn offsets(
         &self,
         current: &[Option<TopFrames<'a>>],
-        saved: &Positions,
         requested: &Positions,
+        restore: Option<Point>,
     ) -> Vec<Point> {
         let Some(moved) = Rect::union(current.iter().flatten().map(|group| group.outer.rect))
         else {
@@ -132,12 +133,9 @@ impl<'a> DropSearch<'a> {
                 align_edges(affected_members, other, &mut x_offsets, &mut y_offsets);
             }
         }
-        if let Some((before, desired)) = requested
-            .iter()
-            .find_map(|(pane, desired)| saved.get(pane).map(|before| (before, desired)))
-        {
-            x_offsets.push(before.x - desired.x);
-            y_offsets.push(before.y - desired.y);
+        if let Some(restore) = restore {
+            x_offsets.push(restore.x);
+            y_offsets.push(restore.y);
         }
         let mut offsets = ordered_points(
             x_offsets.into_iter().map(snap).collect(),
@@ -181,34 +179,45 @@ fn acceptable(areas: BTreeMap<Pair<'_>, f64>, baseline: &BTreeMap<Pair<'_>, f64>
 pub fn resolve_drop(
     topology: &[Top],
     saved: &Positions,
-    requested: &Positions,
+    requested: &[(Uuid, Point)],
 ) -> Result<Positions, DropError> {
     if requested.is_empty() {
         return Ok(Positions::new());
     }
-    if requested.values().any(|point| !point.is_bounded()) {
+    if requested.iter().any(|(_, point)| !point.is_bounded()) {
         return Err(DropError::InvalidPosition);
     }
-    let search = DropSearch::new(topology, saved, requested)?;
+    let restore = requested.iter().find_map(|(id, desired)| {
+        let before = saved.get(id)?;
+        Some(Point {
+            x: before.x - desired.x,
+            y: before.y - desired.y,
+        })
+    });
+    let points: Positions = requested.iter().copied().collect();
+    if points.len() != requested.len() {
+        return Err(DropError::InvalidPosition);
+    }
+    let search = DropSearch::new(topology, saved, &points)?;
     let mut next = saved.clone();
-    next.extend(requested);
+    next.extend(&points);
     let intended = search.updated_groups(&next);
     let baseline = search.areas(None, 0.0);
     if acceptable(search.areas(Some(&intended), 0.0), &baseline) {
-        return Ok(requested.clone());
+        return Ok(points);
     }
 
-    let offsets = search.offsets(&intended, saved, requested);
+    let offsets = search.offsets(&intended, &points, restore);
     let baseline_with_gap = search.areas(None, FRAME_GAP);
     for gap in [FRAME_GAP, 0.0] {
         for offset in &offsets {
-            if requested
+            if points
                 .values()
                 .any(|point| !in_search_bounds(point.by(*offset)))
             {
                 continue;
             }
-            for (&id, &point) in requested {
+            for (&id, &point) in &points {
                 next.insert(id, point.by(*offset));
             }
             let changed = search.updated_groups(&next);
@@ -216,7 +225,7 @@ pub fn resolve_drop(
             if fitting
                 && (gap == 0.0 || acceptable(search.areas(Some(&changed), gap), &baseline_with_gap))
             {
-                return Ok(requested
+                return Ok(points
                     .iter()
                     .map(|(&id, &point)| (id, point.by(*offset)))
                     .collect());

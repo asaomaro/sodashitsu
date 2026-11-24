@@ -23,6 +23,8 @@ const CAPTURE_TIME: Duration = Duration::from_secs(2);
 const UPDATE_TIME: Duration = Duration::from_secs(8);
 const SEND_TIME: Duration = Duration::from_secs(3);
 pub(super) const LINK_UPDATE_BYTES: usize = 128 * 1024;
+// Up to 64 UUIDs and two finite coordinates per row, plus the RPC envelope.
+pub(super) const ARRANGEMENT_MOVE_BYTES: usize = 8 * 1024;
 
 type Query = Pin<Box<dyn Future<Output = Result<Value, Error>> + Send>>;
 

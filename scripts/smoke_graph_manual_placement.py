@@ -80,8 +80,38 @@ def run(binary, root):
     print("ok graph manual placement: restart restores exact manual and automatic positions")
 
 
+def move_before_initial_read(root):
+    with server(root) as (url, token), ExitStack() as stack:
+        cookie = login(url, token)
+        workspace = call(url, "/api/v1/workspaces", {"cwd": str(root), "shell": "/bin/cat"},
+                         cookie=cookie, expected=201)[1]
+        a = workspace["pane_id"]
+        b = call(url, "/api/v1/workspace-operations", {
+            "op": "add_tab", "workspace_id": workspace["workspace_id"], "cwd": str(root), "shell": "/bin/cat",
+        }, cookie=cookie)[1]["pane_id"]
+        writer, reader = (setup_screen(stack, url, cookie) for _ in range(2))
+        assert read(writer, 1)["revision"] == 0
+        saved = requested(writer, 2, 0, {a: (1_000_000.0, 1_000_000.0)})["result"]
+        assert saved["revision"] == 1 and not saved["unplaced"]
+        assert points(saved) == {a: (1_000_000.0, 1_000_000.0), b: (280.0, 60.0)}
+        assert arrangement_state(arrangement(reader, 1)) == arrangement_state(saved)
+        assert writer.request(3, "graph_layout_get")["result"]["positions"] == [
+            {"pane_id": a, "x": 1_000_000.0, "y": 1_000_000.0},
+        ]
+
+    with server(root) as (url, token), ExitStack() as stack:
+        assert token is None
+        restarted = setup_screen(stack, url, cookie)
+        assert arrangement_state(arrangement(restarted, 1)) == arrangement_state(saved)
+    print("ok graph manual placement: one revision completes initial positions and survives a second reader and restart")
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3, "pass absolute paths to soda and sodactl"
     binary = Path(sys.argv[2]).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="soda-graph-manual-placement-") as temporary:
-        run(binary, Path(temporary))
+        root = Path(temporary)
+        starting_empty = root / "starting-empty"
+        starting_empty.mkdir()
+        run(binary, root)
+        move_before_initial_read(starting_empty)

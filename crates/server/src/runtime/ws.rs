@@ -1489,6 +1489,8 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::GraphLinksUpdate => graph::LINK_UPDATE_BYTES,
                     #[cfg(target_os = "linux")]
+                    Method::GraphArrangementMove => graph::ARRANGEMENT_MOVE_BYTES,
+                    #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::AgentUsage => super::agent_usage::REQUEST_BYTES,
