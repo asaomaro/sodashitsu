@@ -388,6 +388,92 @@ def verify_worktree_start(root, place, stack, observer, params, url, token, cook
     print("ok worktree fork: a required external filter cannot run and the retained Git path is reported")
 
 
+def verify_cli_worktree(root, place, stack, observer, pane, cli, url, token, cookie):
+    git_at(place, "init", "-qb", "main")
+    (place / "tracked").write_text("seed")
+    git_at(place, "add", "tracked")
+    git_at(place, "commit", "-qm", "seed")
+    head = git_at(place, "rev-parse", "HEAD")
+
+    def workspaces():
+        return {item["id"]: item for item in observer.state()["snapshot"]["workspaces"]}
+
+    def command(branch, *flags):
+        return [cli, "agent", "fork", pane[:8], "--url", url, "--worktree", branch, "--json", *flags]
+
+    def environment(session):
+        return {"PATH": os.defpath, "SODA_SESSION": session.split("=", 1)[1]}
+
+    for expected, flags in [("ready", []), ("launched", ["--no-wait"]), ("timeout", ["--timeout", "0"])]:
+        branch = "cli-" + expected
+        target = root / "state/worktrees" / place.name / branch
+        before = set(workspaces())
+        with subprocess.Popen(command(branch, *flags), env=environment(cookie), text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                deadline = time.monotonic() + 10
+                while True:
+                    visible = workspaces()
+                    added = set(visible) - before
+                    if added:
+                        [workspace] = added
+                        break
+                    if process.poll() is not None:
+                        _, stderr = process.communicate()
+                        raise AssertionError(f"worktree CLI exited before creating a workspace: {stderr.strip()}")
+                    assert time.monotonic() < deadline, "CLI did not publish the worktree workspace"
+                    time.sleep(MANAGEMENT_POLL_INTERVAL)
+                row = visible[workspace]
+                assert row["cwd"] == str(target) and row["label"] == branch
+                child = row["tabs"][0]["panes"][0]["id"]
+                child_run = call(url, f"/api/v1/panes/{child}/status", cookie=cookie)[1]["run_id"]
+                screen = attach(stack, url, cookie, child, child_run)
+                while "Do you want to proceed?" not in screen.text():
+                    screen.event()
+                if expected == "ready":
+                    assert process.poll() is None
+                    assert screen.input(child, child_run, b"ready\n")["accepted_bytes"] == 6
+                stdout, stderr = process.communicate(timeout=10)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+        if expected == "timeout":
+            assert process.returncode == 1 and not stdout
+            error = json.loads(stderr)["error"]
+            assert error["name"] == "ForkWaitTimeout" and str(target) in error["message"], error
+            assert all(value in error["message"] for value in (workspace, child, child_run)), error
+        else:
+            assert process.returncode == 0 and not stderr, (stdout, stderr)
+            reply = json.loads(stdout)
+            assert reply["status"] == expected and reply["worktree_path"] == str(target)
+            assert reply["child"] == {"workspace_id": workspace, "pane_id": child, "run_id": child_run}
+        assert git_at(target, "rev-parse", "HEAD") == head
+        if expected != "ready":
+            assert screen.input(child, child_run, b"ready\n")["accepted_bytes"] == 6
+        assert screen.input(child, child_run, b"return\n")["accepted_bytes"] == 7
+        assert set(workspaces()) == before | {workspace}
+        print(f"ok CLI worktree fork: {expected} preserves the exact checkout and child")
+
+    count = len(workspaces())
+    duplicate = subprocess.run(command("cli-ready"), env=environment(cookie), text=True,
+                               capture_output=True, timeout=10)
+    assert duplicate.returncode == 1 and not duplicate.stdout
+    assert json.loads(duplicate.stderr)["error"]["name"] == "ForkWorktreeRejected"
+    assert len(workspaces()) == count
+    print("ok CLI worktree fork: an existing branch is rejected before a second start")
+
+    expired = login(url, token)
+    call(url, "/api/v1/logout", cookie=expired, method="POST")
+    denied = subprocess.run(command("cli-expired"), env=environment(expired), text=True,
+                            capture_output=True, timeout=10)
+    assert denied.returncode == 3 and not denied.stdout, denied.stderr
+    assert json.loads(denied.stderr)["error"]["name"] == "AuthenticationError"
+    assert len(workspaces()) == count
+    assert not (root / "state/worktrees" / place.name / "cli-expired").exists()
+    print("ok CLI worktree fork: an expired session cannot prepare a checkout")
+
+
 def exercise(root, cli, check_readiness, check_cli, worktree_mode):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
@@ -473,6 +559,9 @@ for line in sys.stdin:
         if worktree_mode == "--worktree-start":
             verify_worktree_start(root, place, stack, observer, params, url, token, cookie, result, origin_input, session)
             return
+        if worktree_mode == "--cli-worktree":
+            verify_cli_worktree(root, place, stack, observer, pane, cli, url, token, cookie)
+            return
 
         send_fork(observer, 7, {**params, "preview_id": preview["preview_id"]})
         reply = fork_reply(observer, 7)
@@ -555,8 +644,8 @@ for line in sys.stdin:
 
 if __name__ == "__main__":
     mode = sys.argv[3:]
-    assert mode in ([], ["--readiness"], ["--cli-fork"], ["--worktree-preview"], ["--worktree-start"])
+    assert mode in ([], ["--readiness"], ["--cli-fork"], ["--worktree-preview"], ["--worktree-start"], ["--cli-worktree"])
     with tempfile.TemporaryDirectory(prefix="soda-agent-fork-") as directory:
         exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True),
-                 mode in (["--readiness"], ["--cli-fork"], ["--worktree-start"]), mode == ["--cli-fork"],
+                 mode in (["--readiness"], ["--cli-fork"], ["--worktree-start"], ["--cli-worktree"]), mode == ["--cli-fork"],
                  mode[0] if mode else None)
