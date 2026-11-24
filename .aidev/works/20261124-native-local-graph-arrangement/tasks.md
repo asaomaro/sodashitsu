@@ -12,7 +12,7 @@
       対象 `crates/server/src/runtime/{panes/{hub,mod,graph}.rs,storage.rs,ws.rs,ws/graph.rs,ws/graph/tests.rs,ws/graph/tests/{arrangement_tests,positions_tests}.rs,bridge/service_tests/graph_links.rs}` と必要な既存試験。 `cargo test --locked -p sodashitsu-server --lib graph_arrangement`、 `runtime::ws::graph::tests`、 `runtime::bridge::service_tests::graph_links` の各フィルター。 [CPUと確定](architecture.md#cpu計算と確定順)
       依存: T2
       AC: AC1, AC2, AC3, AC4
-- [ ] T4。固定外部の配布Linux版と正常な二接続で、初期配置、確定位置の再取得と再起動、座標を指定した後の追加、削除と解除、普通のPTY入力、従来のCLIと線を確認する。明示位置を候補から外す対照、書き込みを待たず配置を公開する対照で失敗を検出する。各変更を復元して一致を確かめ、固定版で再ビルドし `aidev smoke` と独立最終レビューに進む。
+- [x] T4。固定外部の配布Linux版と正常な二接続で、初期配置、確定位置の再取得と再起動、座標を指定した後の追加、削除と解除、普通のPTY入力、従来のCLIと線を確認する。明示位置を候補から外す対照、書き込みを待たず配置を公開する対照で失敗を検出する。各変更を復元して一致を確かめ、固定版で再ビルドし `aidev smoke` と独立最終レビューに進む。
       対象 `scripts/{smoke,smoke_graph_arrangement.py}` と検証記録。固定外部で `cargo build --release --locked -p sodashitsu-server --bin soda -p sodactl --bin sodactl`、 `./scripts/smoke --graph-arrangement` と `./scripts/aidev smoke`。 [固定検証](design.md#固定検証)
       依存: T3
       AC: AC1, AC2, AC3, AC4
