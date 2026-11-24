@@ -67,6 +67,19 @@ pub enum Preview {
 impl Preview {
     fn decode(raw: Value) -> Option<Self> {
         let preview: Self = serde_json::from_value(raw).ok()?;
+        if matches!(
+            preview,
+            Self::Unavailable {
+                reason: PreviewReason::Git(
+                    GitReason::Changed
+                        | GitReason::BranchExists
+                        | GitReason::TargetOccupied
+                        | GitReason::RepositoryBusy
+                )
+            }
+        ) {
+            return None;
+        }
         if let Self::Available {
             session_head, git, ..
         } = &preview
@@ -243,6 +256,22 @@ mod tests {
         assert!(Preview::decode(preview).is_none());
         for reason in ["git_unavailable", "reported_agent_changed"] {
             assert!(Preview::decode(json!({"status":"unavailable","reason":reason})).is_some());
+        }
+        for reason in [
+            "changed",
+            "branch_exists",
+            "target_occupied",
+            "repository_busy",
+        ] {
+            assert!(Preview::decode(json!({"status":"unavailable","reason":reason})).is_none());
+            assert!(
+                Receipt::decode(
+                    json!({"status":"checkout_rejected","reason":reason}),
+                    origin,
+                    path,
+                )
+                .is_some()
+            );
         }
         assert!(
             Preview::decode(json!({

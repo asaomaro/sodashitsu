@@ -389,6 +389,8 @@ def verify_worktree_start(root, place, stack, observer, params, url, token, cook
 
 
 def verify_cli_worktree(root, place, stack, observer, pane, cli, url, token, cookie):
+    from smoke_terminal_viewer import FrameGate, management_tap
+
     git_at(place, "init", "-qb", "main")
     (place / "tracked").write_text("seed")
     git_at(place, "add", "tracked")
@@ -398,8 +400,8 @@ def verify_cli_worktree(root, place, stack, observer, pane, cli, url, token, coo
     def workspaces():
         return {item["id"]: item for item in observer.state()["snapshot"]["workspaces"]}
 
-    def command(branch, *flags):
-        return [cli, "agent", "fork", pane[:8], "--url", url, "--worktree", branch, "--json", *flags]
+    def command(branch, *flags, endpoint=url):
+        return [cli, "agent", "fork", pane[:8], "--url", endpoint, "--worktree", branch, "--json", *flags]
 
     def environment(session):
         return {"PATH": os.defpath, "SODA_SESSION": session.split("=", 1)[1]}
@@ -472,6 +474,74 @@ def verify_cli_worktree(root, place, stack, observer, pane, cli, url, token, coo
     assert len(workspaces()) == count
     assert not (root / "state/worktrees" / place.name / "cli-expired").exists()
     print("ok CLI worktree fork: an expired session cannot prepare a checkout")
+
+    class CutReply(FrameGate):
+        def __init__(self, requests, method):
+            super().__init__(cut=True, suppress_following=False)
+            self.requests = requests
+            self.method = method
+            self.release.set()
+
+        def takes(self, packet):
+            return "result" in packet and any(
+                request.get("method") == self.method and request.get("id") == packet.get("id")
+                for request in self.requests
+            )
+
+    def diagnose(result, name):
+        assert result.returncode == 1 and not result.stdout, (result.returncode, result.stdout, result.stderr)
+        error = json.loads(result.stderr)["error"]
+        assert error["name"] == name, error
+        return error["message"]
+
+    target_root = root / "state/worktrees" / place.name
+    for branch, method, error, expected_starts in [
+        ("cli-before-start", "agent_fork_worktree_preview", "ForkPreviewUnavailable", 0),
+        ("cli-after-start", "agent_fork_worktree_start", "ForkOutcomeUnknown", 1),
+    ]:
+        target = target_root / branch
+        with management_tap(url) as tap:
+            gate = CutReply(tap.commands, method)
+            tap.gate = gate
+            result = subprocess.run(command(branch, "--no-wait", endpoint=tap.url), env=environment(cookie),
+                                    text=True, capture_output=True, timeout=15)
+            assert gate.held.is_set(), tap.commands
+            message = diagnose(result, error)
+            assert sum(row.get("method") == "agent_fork_worktree_start" for row in tap.commands) == expected_starts
+        if expected_starts:
+            assert str(target) in message and git_at(target, "rev-parse", "HEAD") == head
+        else:
+            assert not target.exists() and len(workspaces()) == count
+        print(f"ok CLI worktree fork: {error} after cutting {method} reply, start requests {expected_starts}")
+
+    (root / "hold-child-shell").touch()
+    try:
+        shell_branch = "cli-shell-failed"
+        failed = subprocess.run(command(shell_branch, "--no-wait"), env=environment(cookie), text=True,
+                                capture_output=True, timeout=42)
+        message = diagnose(failed, "ForkShellNotReady")
+        target = target_root / shell_branch
+        assert str(target) in message and "created worktree" in message
+        assert git_at(target, "rev-parse", "HEAD") == head
+        print("ok CLI worktree fork: a child shell failure reports the confirmed checkout")
+    finally:
+        (root / "hold-child-shell").unlink()
+
+    (place / ".gitattributes").write_text("tracked filter=review\n")
+    git_at(place, "add", ".gitattributes")
+    git_at(place, "commit", "-qm", "fixture filter")
+    git_at(place, "config", "filter.review.smudge", "/usr/bin/git")
+    git_at(place, "config", "filter.review.required", "true")
+    count = len(workspaces())
+    filter_branch = "cli-filter-failed"
+    failed = subprocess.run(command(filter_branch), env=environment(cookie), text=True,
+                            capture_output=True, timeout=16)
+    message = diagnose(failed, "ForkWorktreeUnconfirmed")
+    target = target_root / filter_branch
+    assert "planned worktree" in message and str(target) in message
+    assert git_at(place, "show-ref", "--verify", f"refs/heads/{filter_branch}")
+    assert len(workspaces()) == count
+    print("ok CLI worktree fork: the required-filter failure reports the unconfirmed checkout path")
 
 
 def exercise(root, cli, check_readiness, check_cli, worktree_mode):

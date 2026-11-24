@@ -168,11 +168,23 @@ async fn start_worktree(
 
 fn preview_error(error: CallError) -> Failure {
     match error {
-        CallError::Transport | CallError::InvalidReply => failure(
+        CallError::Rejected(code)
+            if matches!(
+                code.as_str(),
+                "authentication_required"
+                    | "agent_changed"
+                    | "agent_not_found"
+                    | "capacity"
+                    | "invalid_request"
+                    | "unsupported"
+            ) =>
+        {
+            start_error(CallError::Rejected(code))
+        }
+        _ => failure(
             "ForkPreviewUnavailable",
             "the worktree could not be confirmed",
         ),
-        other => start_error(other),
     }
 }
 
@@ -382,6 +394,16 @@ mod tests {
     #[test]
     fn fork_cli_never_reports_an_unconfirmed_launch_as_success() {
         assert_eq!(start_error(CallError::Unsent).name, "ForkNotSent");
+        for code in ["unavailable", "agent_cancelled"] {
+            assert_eq!(
+                preview_error(CallError::Rejected(code.into())).name,
+                "ForkPreviewUnavailable"
+            );
+        }
+        assert_eq!(
+            preview_error(CallError::Rejected("capacity".into())).name,
+            "ForkBusy"
+        );
         for error in [CallError::Transport, CallError::InvalidReply] {
             assert_eq!(start_error(error).name, "ForkOutcomeUnknown");
         }
