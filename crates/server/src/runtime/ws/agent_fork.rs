@@ -134,6 +134,34 @@ async fn inspect(
     Ok((scope, current))
 }
 
+async fn inspect_for_launch(
+    shared: &Shared,
+    secret: Secret,
+    request: Request,
+    cancellation: &RunSendGate,
+    deadline: Instant,
+) -> agents::Result<(BindingScope, Result<Current, Reason>)> {
+    let retry_until = deadline.min(Instant::now() + agents::IO_TIMEOUT);
+    let sample = async {
+        loop {
+            match inspect(shared, secret.clone(), request, deadline).await {
+                Err(Failure::Busy) if Instant::now() + agents::RUN_INTERVAL < retry_until => {
+                    // A preview or a graph sample can use the same run's observation slot.
+                    // Wait before a new read, while the launch still has no input to settle.
+                    tokio::time::sleep(agents::RUN_INTERVAL).await;
+                }
+                result => return result,
+            }
+        }
+    };
+    tokio::select! {
+        biased;
+        _ = cancellation.ended() => Err(Failure::Cancelled),
+        result = tokio::time::timeout_at(deadline.into(), sample) =>
+            result.unwrap_or(Err(Failure::Cancelled)),
+    }
+}
+
 async fn inspect_process(
     shared: &Shared,
     target: agents::Target,
@@ -197,7 +225,8 @@ pub(super) async fn launch(
     cancellation: Arc<RunSendGate>,
     deadline: Instant,
 ) -> agents::Result<Launch> {
-    let (scope, current) = inspect(&shared, secret.clone(), request, deadline).await?;
+    let (scope, current) =
+        inspect_for_launch(&shared, secret.clone(), request, &cancellation, deadline).await?;
     let current = match current {
         Ok(current) => current,
         Err(reason) => return Ok(Launch::Unavailable { reason }),
@@ -258,7 +287,10 @@ pub(super) async fn launch(
 
     let latest = async {
         let origin = source.scope.reported_origin()?;
-        let (scope, current) = inspect(&shared, secret, request, deadline).await.ok()?;
+        let (scope, current) =
+            inspect_for_launch(&shared, secret, request, &source.cancellation, deadline)
+                .await
+                .ok()?;
         let current = current.ok()?;
         if !current.directory.same_directory(&source.directory)
             || !scope.reported_origin()?.same_process(&origin)
