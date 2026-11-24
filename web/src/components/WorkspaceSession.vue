@@ -111,6 +111,7 @@ interface ForkNavigation {
   cancel: () => void;
   cancelled: Promise<void>;
   request: number;
+  provisional: boolean;
 }
 const forkOwner = shallowRef<ForkOwner>(), forkAttempt = shallowRef<ForkAttempt>();
 const forkPreview = shallowRef<ForkPreview>(), forkDisplay = shallowRef<ForkView>();
@@ -375,7 +376,8 @@ function cancelForkNavigation(navigation: ForkNavigation): void {
   forkNavigation.value = undefined;
   // The initial terminal subscription can discover a different run from
   // the preceding read. Restore only this still-unconfirmed selection.
-  if (selected.value === navigation.child.pane_id && unconfirmedForkChild === selected.value) {
+  if (navigation.provisional && selected.value === navigation.child.pane_id &&
+      unconfirmedForkChild === selected.value) {
     selected.value = automaticForkFallback(navigation.previous)?.pane.id ?? null;
   }
 }
@@ -496,7 +498,9 @@ async function openForkChild(): Promise<void> {
   const owner = attempt.owner;
   let cancel!: () => void;
   const cancelled = new Promise<void>(resolve => { cancel = resolve; });
-  const navigation: ForkNavigation = { owner, child, previous: selected.value, cancel, cancelled, request: selectionRequest };
+  const navigation: ForkNavigation = {
+    owner, child, previous: selected.value, cancel, cancelled, request: selectionRequest, provisional: false,
+  };
   const sameNavigation = () => forkNavigation.value === navigation && ready.value && owner.connection();
   const valid = () => {
     const status = statuses.get(child.pane_id);
@@ -505,7 +509,7 @@ async function openForkChild(): Promise<void> {
   };
   const before = navigation.request;
   const viewing = () => sameNavigation() && forkOwner.value === owner && forkAttempt.value === attempt;
-  unconfirmedForkChild = child.pane_id;
+  if (navigation.previous !== child.pane_id) unconfirmedForkChild = child.pane_id;
   forkNavigation.value = navigation;
   try {
     if (!await client.currentForkChild(child, () => viewing() && valid(), cancelled)) {
@@ -518,7 +522,8 @@ async function openForkChild(): Promise<void> {
     const focusBefore = focusRevision;
     const ownsChoice = () => selectionRequest === request && sameNavigation();
     const confirm = () => client.currentForkChild(child, () => valid() && ownsChoice(), cancelled).catch(() => false);
-    const chosen = await choose(child.pane_id, false, true, false, undefined, valid, undefined, confirm);
+    const installed = () => { navigation.provisional = navigation.previous !== child.pane_id; };
+    const chosen = await choose(child.pane_id, false, true, false, undefined, valid, installed, confirm);
     if (!ownsChoice()) return;
     if (chosen && valid() && status.value?.run_id === child.run_id) {
       unconfirmedForkChild = undefined;

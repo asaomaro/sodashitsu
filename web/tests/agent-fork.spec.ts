@@ -421,3 +421,24 @@ test('the first subscription cannot transfer input to a restarted fork child', a
     await command(page, 'echo ORIGINAL_TAB_"RESTORED"', 'ORIGINAL_TAB_RESTORED');
   } finally { pending.release(); await separate.close(); }
 });
+
+test('cancelling a new child check leaves an earlier explicit child selection alone', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const child = await blockedChild(page, soda);
+  await dialog(page).getByRole('button', {name: '閉じる', exact: true}).click();
+  await page.locator(`.pane-surface[data-pane-id="${child}"] .pane-heading button`).click();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', child);
+  await expect(output(page)).toContainText('Do you want to proceed?');
+  const pending = await holdChildRead(page, child, 1);
+  try {
+    await opener(page).click();
+    await dialog(page).locator('[data-fork-child]').click();
+    await pending.checked;
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', child);
+    await input(page).focus();
+    await command(page, 'ready', '? for shortcuts');
+    await command(page, 'AFTER_CANCEL', 'CHILD_INPUT:AFTER_CANCEL');
+  } finally { pending.release(); }
+});
