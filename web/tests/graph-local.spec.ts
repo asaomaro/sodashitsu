@@ -164,11 +164,20 @@ test('real Git worktree frames follow only their positioned member workspaces', 
     await graph(page).getByRole('button', { name: '全体を表示', exact: true }).click();
     await dragWorktree(71);
     await expect.poll(() => memberFrames(page)).not.toEqual(confirmed);
+    const draft = await memberFrames(page);
+    const peerRevisions = () => wire.received.filter(message => message.event === 'graph_settings_changed').length;
+    const priorRevisions = peerRevisions();
     const movedByPeer = workspaceFrame(observer, rightmost.workspace_id);
     const previousPeerX = (await readFrame(movedByPeer)).x;
     await card(observer, rightmost.pane_id).press('Shift+ArrowRight');
     await expect.poll(async () => (await readFrame(movedByPeer)).x).toBeGreaterThan(previousPeerX);
+    await expect.poll(peerRevisions).toBe(priorRevisions + 1);
+    expect(await memberFrames(page)).toEqual(draft);
     await page.mouse.up();
+    await expect.poll(() => {
+      const request = sentMoves().at(-1);
+      return wire.received.find(reply => reply.id === request?.id)?.error;
+    }).toMatchObject({ code: 'revision_conflict' });
     await expect(graph(page).getByText('別の画面で配置が変更されました。現在の位置を確認してください。')).toBeVisible();
     await expect.poll(() => memberFrames(page)).toEqual(await memberFrames(observer));
     expect(sentMoves()).toHaveLength(alreadySent + 2);
