@@ -1,15 +1,13 @@
-use super::{
-    Options,
-    wire::{Child, Progress, Stage, Start, Unavailable},
-};
+use super::Options;
 use crate::{
     Failure, client, graph_reads,
     machines::Server,
-    ws_client::{CallError, Method, Socket},
+    ws_client::{CallError, Socket},
 };
 use serde::Serialize;
-use serde_json::json;
-use sodashitsu_agent_observation::Request;
+use sodashitsu_management_client::agent_fork::{
+    self, Location as Child, Stage, Start, Unavailable,
+};
 use std::time::Duration;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -37,6 +35,8 @@ impl Options {
             Instant::now() + READ_TIME,
         )
         .await?;
+        let source = Child::new(source.workspace_id(), source.pane_id(), source.run_id())
+            .ok_or_else(not_sent)?;
         let (operation_id, child) = start(&mut socket, source).await?;
         let status = if let Some(wait) = self.wait {
             wait_ready(&mut socket, operation_id, child, wait).await?;
@@ -52,20 +52,11 @@ impl Options {
     }
 }
 
-async fn start(socket: &mut Socket, source: Request) -> Result<(Uuid, Child), Failure> {
-    socket.check_before_send().map_err(start_error)?;
+async fn start(socket: &mut Socket, source: Child) -> Result<(Uuid, Child), Failure> {
     let now = Instant::now();
-    let value = socket
-        .call_with_start(
-            Method::AgentForkStart,
-            json!(source),
-            now + SEND_TIME,
-            now + START_REPLY_TIME,
-        )
+    let receipt = agent_fork::start(socket, source, now + SEND_TIME, now + START_REPLY_TIME)
         .await
-        .map_err(start_error)?
-        .ok_or_else(not_sent)?;
-    let receipt = Start::decode(value, source).ok_or_else(unknown)?;
+        .map_err(start_error)?;
     interpret_start(receipt)
 }
 
@@ -115,12 +106,6 @@ async fn wait_ready(
     let deadline = Instant::now()
         .checked_add(wait)
         .ok_or_else(|| wait_timeout(operation_id, child, None))?;
-    let params = json!({
-        "operation_id":operation_id,
-        "workspace_id":child.workspace_id,
-        "pane_id":child.pane_id,
-        "run_id":child.run_id,
-    });
     let mut last = None;
     loop {
         let now = Instant::now();
@@ -135,18 +120,12 @@ async fn wait_ready(
                 Some(child),
             )
         };
-        let response = socket
-            .call(
-                Method::AgentForkStatus,
-                params.clone(),
-                deadline.min(now + READ_TIME),
-            )
-            .await;
+        let response =
+            agent_fork::status(socket, operation_id, child, deadline.min(now + READ_TIME)).await;
         if Instant::now() >= deadline {
             return Err(wait_timeout(operation_id, child, last));
         }
-        let progress = Progress::decode(response.map_err(|_| unreadable())?, operation_id, child)
-            .ok_or_else(unreadable)?;
+        let progress = response.map_err(|_| unreadable())?;
         if let Some(reason) = progress.reason {
             return Err(at_child(
                 "ForkNotReady",

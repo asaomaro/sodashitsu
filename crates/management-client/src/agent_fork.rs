@@ -1,7 +1,12 @@
+//! Current local conversation fork DTOs shared by the native clients.
+use crate::{CallError, Method, Socket};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
-use serde_json::Value;
-use sodashitsu_agent_observation::Request;
+use serde_json::{Value, json};
 use sodashitsu_protocol::pane_invocation::parse_id;
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    time::Instant,
+};
 use uuid::Uuid;
 
 fn id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
@@ -22,7 +27,7 @@ fn optional_tag<'de, D: Deserializer<'de>, T: DeserializeOwned>(
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Child {
+pub struct Location {
     #[serde(deserialize_with = "id")]
     pub workspace_id: Uuid,
     #[serde(deserialize_with = "id")]
@@ -31,19 +36,36 @@ pub(super) struct Child {
     pub run_id: Uuid,
 }
 
-impl Child {
-    fn split_of(self, source: Request) -> bool {
-        self.workspace_id == source.workspace_id()
-            && Request::new(self.workspace_id, self.pane_id, self.run_id).is_ok()
+impl Location {
+    pub fn new(workspace_id: Uuid, pane_id: Uuid, run_id: Uuid) -> Option<Self> {
+        (!workspace_id.is_nil()
+            && !pane_id.is_nil()
+            && !run_id.is_nil()
+            && workspace_id != pane_id
+            && workspace_id != run_id
+            && pane_id != run_id)
+            .then_some(Self {
+                workspace_id,
+                pane_id,
+                run_id,
+            })
+    }
+    fn split_of(self, source: Self) -> bool {
+        self.workspace_id == source.workspace_id
+            && self.valid()
             && [self.pane_id, self.run_id]
                 .iter()
-                .all(|id| *id != source.pane_id() && *id != source.run_id())
+                .all(|id| *id != source.pane_id && *id != source.run_id)
+    }
+
+    fn valid(self) -> bool {
+        Self::new(self.workspace_id, self.pane_id, self.run_id).is_some()
     }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Unavailable {
+pub enum Unavailable {
     NoSessionId,
     WrongEngine,
     BadSessionId,
@@ -56,7 +78,40 @@ pub(super) enum Unavailable {
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Start {
+pub enum Preview {
+    Available {
+        session_head: String,
+    },
+    Unavailable {
+        #[serde(deserialize_with = "tag")]
+        reason: Unavailable,
+    },
+}
+
+impl Preview {
+    fn decode(value: Value) -> Option<Self> {
+        let preview = serde_json::from_value(value).ok()?;
+        if let Self::Available { session_head } = &preview
+            && (session_head.len() != 8
+                || !session_head
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+        {
+            return None;
+        }
+        Some(preview)
+    }
+}
+
+fn required_location<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Location>, D::Error> {
+    Option::deserialize(deserializer)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Start {
     Unavailable {
         #[serde(deserialize_with = "tag")]
         reason: Unavailable,
@@ -64,27 +119,29 @@ pub(super) enum Start {
     Launched {
         #[serde(deserialize_with = "id")]
         operation_id: Uuid,
-        child: Child,
+        child: Location,
     },
     ShellNotReady {
         #[serde(deserialize_with = "id")]
         operation_id: Uuid,
-        child: Child,
+        child: Location,
     },
     Cancelled {
         #[serde(deserialize_with = "id")]
         operation_id: Uuid,
-        child: Option<Child>,
+        #[serde(deserialize_with = "required_location")]
+        child: Option<Location>,
     },
     OutcomeUnknown {
         #[serde(deserialize_with = "id")]
         operation_id: Uuid,
-        child: Option<Child>,
+        #[serde(deserialize_with = "required_location")]
+        child: Option<Location>,
     },
 }
 
 impl Start {
-    pub(super) fn decode(value: Value, source: Request) -> Option<Self> {
+    pub fn decode(value: Value, source: Location) -> Option<Self> {
         let reply: Self = serde_json::from_value(value).ok()?;
         let (operation, child) = match &reply {
             Self::Unavailable { .. } => return Some(reply),
@@ -105,7 +162,7 @@ impl Start {
                 child,
             } => (*operation_id, *child),
         };
-        if [source.workspace_id(), source.pane_id(), source.run_id()].contains(&operation)
+        if [source.workspace_id, source.pane_id, source.run_id].contains(&operation)
             || child.is_some_and(|child| {
                 !child.split_of(source) || [child.pane_id, child.run_id].contains(&operation)
             })
@@ -118,7 +175,7 @@ impl Start {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Stage {
+pub enum Stage {
     Detecting,
     Detected,
     AwaitingInput,
@@ -128,7 +185,7 @@ pub(super) enum Stage {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum ProgressFailure {
+pub enum ProgressFailure {
     DetectionTimeout,
     ReadinessTimeout,
     AgentChanged,
@@ -141,10 +198,10 @@ pub(super) enum ProgressFailure {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Progress {
+pub struct Progress {
     #[serde(deserialize_with = "id")]
     operation_id: Uuid,
-    child: Child,
+    child: Location,
     #[serde(deserialize_with = "tag")]
     pub status: Stage,
     #[serde(default, deserialize_with = "optional_tag")]
@@ -152,7 +209,7 @@ pub(super) struct Progress {
 }
 
 impl Progress {
-    pub(super) fn decode(value: Value, operation: Uuid, child: Child) -> Option<Self> {
+    pub fn decode(value: Value, operation: Uuid, child: Location) -> Option<Self> {
         let reply: Self = serde_json::from_value(value).ok()?;
         (reply.operation_id == operation
             && reply.child == child
@@ -161,16 +218,69 @@ impl Progress {
     }
 }
 
+pub async fn preview<Io: AsyncRead + AsyncWrite + Unpin>(
+    socket: &mut Socket<Io>,
+    source: Location,
+    deadline: Instant,
+) -> Result<Preview, CallError> {
+    if !source.valid() {
+        return Err(CallError::Unsent);
+    }
+    let value = socket
+        .call(Method::AgentForkPreview, json!(source), deadline)
+        .await?;
+    Preview::decode(value).ok_or(CallError::InvalidReply)
+}
+
+pub async fn start<Io: AsyncRead + AsyncWrite + Unpin>(
+    socket: &mut Socket<Io>,
+    source: Location,
+    send_by: Instant,
+    reply_by: Instant,
+) -> Result<Start, CallError> {
+    if !source.valid() {
+        return Err(CallError::Unsent);
+    }
+    socket.check_before_send()?;
+    let value = socket
+        .call_with_start(Method::AgentForkStart, json!(source), send_by, reply_by)
+        .await?
+        .ok_or(CallError::Unsent)?;
+    Start::decode(value, source).ok_or(CallError::InvalidReply)
+}
+
+pub async fn status<Io: AsyncRead + AsyncWrite + Unpin>(
+    socket: &mut Socket<Io>,
+    operation_id: Uuid,
+    child: Location,
+    deadline: Instant,
+) -> Result<Progress, CallError> {
+    if !child.valid() || operation_id.is_nil() {
+        return Err(CallError::Unsent);
+    }
+    let value = socket
+        .call(
+            Method::AgentForkStatus,
+            json!({
+                "operation_id": operation_id, "workspace_id": child.workspace_id,
+                "pane_id": child.pane_id, "run_id": child.run_id,
+            }),
+            deadline,
+        )
+        .await?;
+    Progress::decode(value, operation_id, child).ok_or(CallError::InvalidReply)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
     #[test]
-    fn fork_cli_checks_start_and_status_identities_and_strict_fields() {
+    fn fork_wire_checks_start_and_status_identities_and_strict_fields() {
         let id = Uuid::from_u128;
-        let source = Request::new(id(1), id(2), id(3)).unwrap();
-        let child = Child {
+        let source = Location::new(id(1), id(2), id(3)).unwrap();
+        let child = Location {
             workspace_id: id(1),
             pane_id: id(4),
             run_id: id(5),
@@ -191,6 +301,15 @@ mod tests {
             )
             .is_some()
         );
+        assert!(
+            Start::decode(
+                json!({"status":"outcome_unknown","operation_id":id(6)}),
+                source
+            )
+            .is_none()
+        );
+        assert!(Preview::decode(json!({"status":"available","session_head":"abcd1234"})).is_some());
+        assert!(Preview::decode(json!({"status":"available","session_head":"ABCD1234"})).is_none());
         assert!(
             Start::decode(
                 json!({"status":"unavailable","reason":{"no_session_id":null}}),

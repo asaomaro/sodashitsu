@@ -3142,6 +3142,7 @@ dependencies = [
  "sodashitsu-protocol",
  "tokio",
  "tokio-tungstenite",
+ "uuid",
 ]
 
 [[package]]

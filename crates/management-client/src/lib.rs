@@ -33,6 +33,7 @@ use tokio_tungstenite::{
 };
 
 #[cfg(target_os = "linux")]
+pub mod agent_fork;
 pub mod local_tui;
 pub mod loopback;
 
@@ -64,6 +65,7 @@ pub enum Method {
     GraphRead,
     GraphHistory,
     AgentSendKeys,
+    AgentForkPreview,
     AgentForkStart,
     AgentForkStatus,
     ExportStart,
@@ -86,6 +88,11 @@ impl Method {
                 agent_keys::METHOD,
                 agent_keys::REQUEST_BYTES,
                 agent_keys::REPLY_BYTES,
+            ),
+            Self::AgentForkPreview => (
+                "agent_fork_preview",
+                SMALL_REQUEST_BYTES,
+                SMALL_REQUEST_BYTES,
             ),
             Self::AgentForkStart => ("agent_fork_start", SMALL_REQUEST_BYTES, SMALL_REQUEST_BYTES),
             Self::AgentForkStatus => (

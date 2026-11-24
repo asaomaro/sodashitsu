@@ -9,7 +9,6 @@ use std::{
 };
 
 mod flow;
-mod wire;
 
 const USAGE: &str = "Usage: sodactl agent fork TARGET --url URL [--ca-file ABS] [--no-wait] [--timeout MS] [--json]";
 const DEFAULT_WAIT: Duration = Duration::from_secs(11 * 60);
