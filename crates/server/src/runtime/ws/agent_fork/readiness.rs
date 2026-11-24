@@ -5,8 +5,7 @@ use super::{ForkChild, Shared};
 use crate::{
     auth::Secret,
     runtime::{
-        agents::{self, Failure},
-        caller::CallerGrant,
+        agents::{self, Failure, ForkReader},
         panes::BindingRun,
     },
 };
@@ -250,16 +249,19 @@ impl Registry {
         let mut progress = Progress::new(started);
         let mut next_sample = started;
         let mut shutdown = shared.clients.subscribe();
-        let Ok(caller) = shared.agents.caller(secret) else {
-            self.update(
-                operation,
-                Instant::now(),
-                Status::Failed {
-                    reason: Reason::AuthenticationLost,
-                },
-            );
-            return;
+        let reader = match shared.agents.fork_reader(&secret, child.request) {
+            Ok(reader) => reader,
+            Err(error) => {
+                let reason = if error == Failure::Cancelled {
+                    Reason::ServerStopping
+                } else {
+                    Reason::AuthenticationLost
+                };
+                self.update(operation, Instant::now(), Status::Failed { reason });
+                return;
+            }
         };
+        drop(secret);
         loop {
             let observed = tokio::select! {
                 biased;
@@ -268,7 +270,7 @@ impl Registry {
                 _ = tokio::time::sleep_until(progress.deadline().into()) => Ok(Observation::Inconclusive),
                 sample = async {
                     tokio::time::sleep_until(next_sample.into()).await;
-                    observe(&shared, &caller, &child).await
+                    observe(&shared, &reader, &child).await
                 } => sample,
             };
             let now = Instant::now();
@@ -295,12 +297,12 @@ fn expire(entries: &mut BTreeMap<Uuid, Entry>, now: Instant) {
 
 async fn observe(
     shared: &Shared,
-    caller: &CallerGrant,
+    reader: &ForkReader,
     child: &Child,
 ) -> Result<Observation, Reason> {
     let request = child.request;
     let sample = async {
-        let target = shared.agents.bind(caller.clone(), request)?;
+        let target = shared.agents.bind_fork_read(reader)?;
         shared
             .panes
             .observe_agent(shared.agents.admit(target)?)

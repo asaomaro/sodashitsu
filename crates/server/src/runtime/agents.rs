@@ -2,6 +2,8 @@
 mod binding;
 mod resources;
 use crate::runtime::Error;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use binding::ForkReader;
 pub(in crate::runtime) use binding::{Context, Target};
 pub(in crate::runtime) use resources::{Admission, Read, Resources, Ticket};
 use std::time::Duration;

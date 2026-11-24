@@ -40,6 +40,13 @@ struct Current {
     kind: Kind,
     expires: Instant,
 }
+
+/// Continuity for one bounded readiness operation, separate from the
+/// short-lived public observation ID and the input authorization cache.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+pub struct ReadinessIdentity(Option<Current>);
+
 /// Candidate produced from a physical observation. The caller may drop it
 /// without mutating the tracker's current process or graph state.
 pub struct PreparedObservation {
@@ -51,6 +58,30 @@ pub struct PreparedObservation {
 impl PreparedObservation {
     pub fn observation(&self) -> Observation {
         self.observation
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn associate_readiness(
+        &mut self,
+        identity: &mut ReadinessIdentity,
+    ) -> Result<Option<Agent>> {
+        let (Some(selected), Some(observed)) = (&mut self.process, self.observation.agent()) else {
+            return Ok(None);
+        };
+        selected.id = identity
+            .0
+            .as_ref()
+            .filter(|prior| {
+                prior.foreground == selected.foreground
+                    && prior.kind == selected.kind
+                    && prior.process.same_process(&selected.process)
+            })
+            .map_or_else(Uuid::new_v4, |prior| prior.id);
+        selected.image = None;
+        let agent = Agent::new(selected.id, selected.kind, observed.evidence())?;
+        // Retire any preceding physical candidate outside the publication guard.
+        std::mem::swap(&mut identity.0, &mut self.process);
+        Ok(Some(agent))
     }
 
     /// A freshly acquired image for this candidate, excluding inherited pins.

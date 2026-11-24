@@ -426,7 +426,7 @@ impl Observation {
         }
         let target = job.admission.target();
         let graph = target.is_graph_observation();
-        let ordinary = !graph && !target.is_graph_input();
+        let ordinary = !graph && !target.is_graph_input() && !target.is_fork_read();
         #[cfg(target_os = "linux")]
         if let Some(selection) = target.graph_owner_selection()
             && !self.is_graph_owner(selection)
@@ -599,7 +599,7 @@ impl Observation {
         if invalidate {
             let target = &self.pending.as_ref().unwrap().target;
             let graph = target.is_graph_observation();
-            let ordinary = !graph && !target.is_graph_input();
+            let ordinary = !graph && !target.is_graph_input() && !target.is_fork_read();
             #[cfg(target_os = "linux")]
             if graph {
                 self.abandon_graph_observation(target.graph_scope_lost());
@@ -642,7 +642,7 @@ impl Observation {
         }
         let graph = pending.target.is_graph_observation();
         let graph_input = pending.target.is_graph_input();
-        let ordinary = !graph && !graph_input;
+        let ordinary = !graph && !graph_input && !pending.target.is_fork_read();
         let Some(reply) = pending.reply.take() else {
             if ordinary {
                 self.clear();
@@ -734,6 +734,23 @@ impl Observation {
                 .map_err(|_| Failure::Internal)
             } else {
                 let value = prepared?;
+                #[cfg(target_os = "linux")]
+                if let Some(identity) = pending.target.fork_read_identity() {
+                    let Some(candidate) = &mut candidate else {
+                        return Ok(value);
+                    };
+                    let mut identity = identity.lock().map_err(|_| Failure::Internal)?;
+                    let agent = candidate
+                        .associate_readiness(&mut identity)
+                        .map_err(|_| Failure::Internal)?;
+                    return Reply::new(
+                        pending.target.request(),
+                        pending.observed_at,
+                        value.status(),
+                        agent,
+                    )
+                    .map_err(|_| Failure::Internal);
+                }
                 #[cfg(target_os = "linux")]
                 let graph_current = pending.graph_generation == self.activity.graph_generation();
                 #[cfg(not(target_os = "linux"))]

@@ -104,6 +104,12 @@ impl Live {
         let hub = self.hub.clone();
         tokio::spawn(async move { hub.observe_agent(admission).await })
     }
+    async fn observe_fork(&self, reader: &crate::runtime::agents::ForkReader) -> Reply {
+        let context = &self.f.context;
+        let target = context.bind_fork_read(reader).unwrap();
+        let admission = context.admit(target).unwrap();
+        self.hub.observe_agent(admission).await.unwrap()
+    }
     async fn input(&self, text: &[u8]) {
         self.hub
             .call(
@@ -213,6 +219,57 @@ async fn physical_worker_does_not_block_hub_or_pty_input_output_and_late_screen_
     assert_eq!(reply.status(), AgentStatus::Stale);
     assert!(reply.agent().is_none());
     assert_eq!(admitted, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fork_readiness_keeps_physical_identity_across_an_ordinary_stale_sample_without_touching_login()
+ {
+    let l = Live::new(true).await;
+    let last_seen = l.f.auth.session_last_seen_for_test(&l.f.session).unwrap();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let reader = l.f.context.fork_reader(&l.f.session, l.request()).unwrap();
+    let first = l.observe_fork(&reader).await.agent().unwrap();
+    assert_eq!(
+        l.f.auth.session_last_seen_for_test(&l.f.session),
+        Some(last_seen)
+    );
+
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let (gate, release) = Gate::new();
+    l.f.context.resources.gate(gate.clone());
+    let observing = l.observe();
+    gate.entered().await;
+    l.input(b"fork observation invalidation\n").await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let pane = l
+                .hub
+                .call(l.f.session.clone(), Operation::Info(l.f.pane))
+                .await
+                .unwrap();
+            if pane.to_string().contains("fork observation invalidation") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    release.send(()).unwrap();
+    assert_eq!(value(observing).await.status(), AgentStatus::Stale);
+    let last_seen = l.f.auth.session_last_seen_for_test(&l.f.session).unwrap();
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let second = l.observe_fork(&reader).await.agent().unwrap();
+    assert_eq!(
+        second.id(),
+        first.id(),
+        "the same foreground process changed readiness identity"
+    );
+    assert_eq!(
+        l.f.auth.session_last_seen_for_test(&l.f.session),
+        Some(last_seen)
+    );
+    l.finish().await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn observer_abort_does_not_release_actual_io_and_followup_is_busy_until_settlement() {

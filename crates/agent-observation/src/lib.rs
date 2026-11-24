@@ -10,6 +10,8 @@ mod tracker;
 pub use detect::{detect, editable_composer, explicit_approval_choice};
 pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
+#[cfg(target_os = "linux")]
+pub use tracker::ReadinessIdentity;
 pub use tracker::{GraphState, Observation, Tracker};
 
 /// Use the same process selection as live observation on an authenticated

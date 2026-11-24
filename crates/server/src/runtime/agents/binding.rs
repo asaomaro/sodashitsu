@@ -12,9 +12,13 @@ use crate::{
         storage::StateFiles,
     },
 };
+#[cfg(target_os = "linux")]
+use sodashitsu_agent_observation::ReadinessIdentity;
 use sodashitsu_agent_observation::Request;
 use sodashitsu_domain::{PaneContent, SessionDocument};
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::sync::{Mutex, Weak};
 
 /// This native runtime's actual auth/source/resources, never deserialized from a request.
 pub(in crate::runtime) struct Context {
@@ -30,6 +34,8 @@ enum TargetAuthority {
         held: bool,
     },
     #[cfg(target_os = "linux")]
+    ForkRead(ForkReader),
+    #[cfg(target_os = "linux")]
     Scheduled(Arc<PromptScope>),
     #[cfg(target_os = "linux")]
     Graph(GraphSelection),
@@ -37,6 +43,15 @@ enum TargetAuthority {
     GraphInput(Arc<GraphWrite>, GraphEndpoint),
     #[cfg(target_os = "linux")]
     SupervisionInput(Arc<SupervisionWrite>),
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+pub(in crate::runtime) struct ForkReader {
+    context: Weak<Context>,
+    owner: crate::auth::Verifier,
+    request: Request,
+    identity: Arc<Mutex<ReadinessIdentity>>,
 }
 
 impl Context {
@@ -166,6 +181,47 @@ impl Context {
     }
 
     #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn fork_reader(
+        self: &Arc<Self>,
+        secret: &Secret,
+        request: Request,
+    ) -> Result<ForkReader> {
+        if secret.is_bridge() {
+            return Err(Failure::Unauthorized);
+        }
+        let owner = crate::auth::verifier(secret);
+        self.check_fork_owner(&owner)?;
+        Ok(ForkReader {
+            context: Arc::downgrade(self),
+            owner,
+            request,
+            identity: Arc::default(),
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn check_fork_owner(&self, owner: &crate::auth::Verifier) -> Result<()> {
+        if self.resources.stopping() || self.clients.status() != Status::Running {
+            return Err(Failure::Cancelled);
+        }
+        self.auth
+            .session_owner_current(owner)
+            .then_some(())
+            .ok_or(Failure::Unauthorized)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_fork_read(
+        self: &Arc<Self>,
+        reader: &ForkReader,
+    ) -> Result<Target> {
+        if !reader.context.ptr_eq(&Arc::downgrade(self)) {
+            return Err(Failure::Unauthorized);
+        }
+        self.bind_with(TargetAuthority::ForkRead(reader.clone()), reader.request)
+    }
+
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_scheduled(
         self: &Arc<Self>,
         scope: Arc<PromptScope>,
@@ -276,7 +332,23 @@ impl Target {
             TargetAuthority::Scheduled(_)
             | TargetAuthority::GraphInput(..)
             | TargetAuthority::SupervisionInput(_) => true,
-            TargetAuthority::Graph(_) => false,
+            TargetAuthority::Graph(_) | TargetAuthority::ForkRead(_) => false,
+        }
+    }
+
+    pub(in crate::runtime) fn is_fork_read(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if matches!(&self.authority, TargetAuthority::ForkRead(_)) {
+            return true;
+        }
+        false
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn fork_read_identity(&self) -> Option<&Mutex<ReadinessIdentity>> {
+        match &self.authority {
+            TargetAuthority::ForkRead(reader) => Some(&reader.identity),
+            _ => None,
         }
     }
 
@@ -426,6 +498,8 @@ impl Target {
     fn check_authority(&self) -> Result<()> {
         match &self.authority {
             TargetAuthority::Session { caller, held } => self.context.check(caller, *held),
+            #[cfg(target_os = "linux")]
+            TargetAuthority::ForkRead(reader) => self.context.check_fork_owner(&reader.owner),
             #[cfg(target_os = "linux")]
             TargetAuthority::Graph(scope) => scope.current().then_some(()).ok_or(Failure::Changed),
             #[cfg(target_os = "linux")]
