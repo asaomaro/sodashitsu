@@ -27,8 +27,8 @@ import os
 import sys
 
 def draw(lines, active):
-    row = max(1, os.get_terminal_size().lines - len(lines) - 1)
-    sys.stdout.write('\x1b[2J' + ''.join(
+    row = max(1, min(10, os.get_terminal_size().lines - len(lines) - 2))
+    sys.stdout.write('\x1b[2J\x1b[H' + ''.join(
         f'\x1b[{row + index};1H{text}' for index, text in enumerate(lines)
     ) + f'\x1b[{row + active};3H')
     sys.stdout.flush()
@@ -37,7 +37,7 @@ draw(['Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Enter to confirm · E
 assert sys.stdin.readline() == 'ready\n'
 draw(['────────────────', '❯ ', '────────────────', '? for shortcuts'], 1)
 for line in sys.stdin:
-    print('CHILD_INPUT:' + line.rstrip(), flush=True)
+    print('\x1b[1;1H\x1b[2KCHILD_INPUT:' + line.rstrip(), flush=True)
 `);
   await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec ${quote(assigned)} ${quote(childScript)} "$@"\n`, { mode: 0o700 });
   const originScript = join(origin, 'report.py');
@@ -111,7 +111,8 @@ test('local fork previews without writes, then opens the exact blocked child and
   await expect(activePane(page)).toHaveAttribute('data-pane-id', receipt.child.pane_id);
   await expect(input(page)).toBeFocused();
   await expect(output(page)).toContainText('Do you want to proceed?');
-  await command(page, 'ready', '? for shortcuts');
+  await input(page).pressSequentially('ready', { delay: 8 });
+  await input(page).press('Enter');
   await expect(page.locator('.notice')).toContainText('分岐先の準備が完了しました。');
   await command(page, 'E2E_WORKS', 'CHILD_INPUT:E2E_WORKS');
   expect(starts()).toHaveLength(1);

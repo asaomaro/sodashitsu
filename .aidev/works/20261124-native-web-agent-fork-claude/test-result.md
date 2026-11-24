@@ -10,3 +10,14 @@ Error: strict mode violation: getByText('分岐先の実行が変わりました
 ```
 
 生ログは `/tmp/soda-web-fork-acceptance.RaJ8oV/exact.log`。事前確認の明示的な `capacity` だけを300ms間隔で最大2回再照会する。同じ選択と物理接続を毎回照合し、開始は再送しない。通知は表示中の欄を観測する。
+
+固定 `4440da14` ではブラウザの切断と子のrun交代が通過した。子を正常に操作する試験では、可変長のブラウザ端末に描いたフィクスチャの下端行がアクセシビリティツリーに現れなかった。子の状態はブラウザが受信して通知した結果で確認し、固定のプロンプトと通常入力の応答を端末の表示範囲に置く。
+
+```text
+Locator: locator('.pane-surface[data-active=true]').locator('.xterm-accessibility-tree')
+Expected substring: "? for shortcuts"
+1 failed
+2 passed (31.4s)
+```
+
+生ログは `/tmp/soda-web-fork-acceptance.RaJ8oV/exact-r2.log`。
