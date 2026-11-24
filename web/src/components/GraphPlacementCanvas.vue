@@ -5,7 +5,7 @@ import type { UUID } from '../protocol';
 import { fitGraphView, frameAround, frameRectOf, graphToScreen, GRAPH_GRID, GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH, snapToGrid, zoomGraphAt, type GraphViewport } from '../graph-viewport';
 import GraphPaneCard from './GraphPaneCard.vue';
 import { usePointerDrag } from './usePointerDrag';
-import { captureMovement, type GraphMovement } from '../graph-placement';
+import { captureMovement, worktreeMovementPoints, type GraphMovement, type GraphMoveScope } from '../graph-placement';
 
 const props = defineProps<{
   arrangement: GraphArrangement;
@@ -26,6 +26,9 @@ const frames = computed(() => props.arrangement.workspaces.flatMap(workspace => 
   const frame = props.arrangement.frames.get(workspace.workspace_id);
   return frame ? [{ workspace, frame: workspaceFrame(frame) }] : [];
 }));
+const worktreeOrigins = computed(() => new Map(props.arrangement.worktreeFrames.map(frame =>
+  [frame.key, worktreeMovementPoints(props.arrangement, frame.key)] as const,
+)));
 const worktreeFrames = computed(() => {
   const workspaces = new Map(props.arrangement.workspaces.map(workspace => [workspace.workspace_id, workspace]));
   const displayedFrames = new Map(frames.value.map(({ workspace, frame }) => [workspace.workspace_id, frame]));
@@ -36,7 +39,8 @@ const worktreeFrames = computed(() => {
     const frame = preview ? { x: preview.x, y: preview.y, width: preview.w, height: preview.h } : original;
     const first = original.workspace_ids[0]!;
     const label = workspaces.get(first)?.label || first.slice(0, 8);
-    return { key: original.key, label, count: original.workspace_ids.length, frame };
+    const movable = worktreeOrigins.value.get(original.key) !== undefined;
+    return { key: original.key, label, count: original.workspace_ids.length, frame, movable };
   });
 });
 const worldStyle = computed(() => {
@@ -95,12 +99,12 @@ function cancelDraft(): boolean {
   return true;
 }
 
-function sendMoves(moves: readonly GraphPosition[], workspace?: UUID): void {
+function sendMoves(moves: readonly GraphPosition[], scope?: GraphMoveScope): void {
   const changed = moves.some(({ pane_id, x, y }) => {
     const source = props.arrangement.positions.get(pane_id);
     return source && (source.x !== x || source.y !== y);
   });
-  const intent = changed && captureMovement(props.arrangement, moves, workspace);
+  const intent = changed && captureMovement(props.arrangement, moves, scope);
   if (intent) {
     pending.value = new Map(moves.map(point => [point.pane_id, point]));
     emit('move', intent);
@@ -111,27 +115,28 @@ function sendMoves(moves: readonly GraphPosition[], workspace?: UUID): void {
   clearPreview();
 }
 
-function beginDrag(event: PointerEvent, location?: GraphLocation, workspace?: UUID): void {
+function beginDrag(event: PointerEvent, location?: GraphLocation, scope?: GraphMoveScope): void {
   if (props.disabled || event.button !== 0 || drag.active()) return;
   suppressClick = false;
   const pane = location?.pane_id;
   const target = event.currentTarget as HTMLElement;
   const origin = view.value;
-  const origins = cards.value.filter(card =>
-    pane !== undefined ? card.pane.pane_id === pane : card.location.workspace_id === workspace,
-  ).map(card => card.point);
+  const origins = scope?.kind === 'worktree' ? worktreeOrigins.value.get(scope.key)
+    : cards.value.filter(card => pane !== undefined ? card.pane.pane_id === pane
+      : scope?.kind === 'workspace' && card.location.workspace_id === scope.id).map(card => card.point);
+  if (!origins) return;
   pointerHeld.value = true;
   clearPreview();
 
-  function movesAt(event: PointerEvent, dx: number, dy: number): GraphPosition[] {
+  const movesAt = (event: PointerEvent, dx: number, dy: number): GraphPosition[] => {
     const round = event.altKey ? Math.round : snapToGrid;
     const x = dx / origin.zoom, y = dy / origin.zoom;
     return origins.map(point => ({
       pane_id: point.pane_id,
-      x: workspace === undefined ? round(point.x + x) : point.x + round(x),
-      y: workspace === undefined ? round(point.y + y) : point.y + round(y),
+      x: scope === undefined ? round(point.x + x) : point.x + round(x),
+      y: scope === undefined ? round(point.y + y) : point.y + round(y),
     }));
-  }
+  };
 
   drag.start(event, target, {
     threshold: 4,
@@ -141,7 +146,7 @@ function beginDrag(event: PointerEvent, location?: GraphLocation, workspace?: UU
     },
     onEnd: (event, dx, dy) => {
       suppressClick = true;
-      if (origins.length) sendMoves(movesAt(event, dx, dy), workspace);
+      if (origins.length) sendMoves(movesAt(event, dx, dy), scope);
       pointerHeld.value = false;
     },
     onClick: () => {
@@ -261,14 +266,18 @@ onBeforeUnmount(() => {
   <section class="graph-placement" aria-label="自由配置">
     <div ref="surface" class="graph-canvas placement-viewport" @pointerdown.self="beginDrag($event)">
       <div class="graph-world" :style="worldStyle">
-        <section v-for="{ key, label, count, frame } in worktreeFrames" :key="key"
+        <section v-for="{ key, label, count, frame, movable } in worktreeFrames" :key="key"
           class="placement-worktree" :data-graph-worktree="key" :style="frameStyle(frame)">
-          <h3><strong>{{ label }}</strong><span>worktree グループ・{{ count }} worktree</span></h3>
+          <h3 :class="{ 'movable-heading': movable && !disabled }"
+            @pointerdown.stop="movable && beginDrag($event, undefined, { kind: 'worktree', key })">
+            <strong>{{ label }}</strong><span>worktree グループ・{{ count }} worktree</span>
+            <span v-if="!movable">一括移動には全ペインの配置が必要です（最大64件）</span>
+          </h3>
         </section>
         <section v-for="{ workspace, frame } in frames" :key="workspace.workspace_id"
           class="placement-frame" :data-graph-workspace="workspace.workspace_id"
           :style="frameStyle(frame)">
-          <h3 @pointerdown.stop="beginDrag($event, undefined, workspace.workspace_id)">{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
+          <h3 @pointerdown.stop="beginDrag($event, undefined, { kind: 'workspace', id: workspace.workspace_id })">{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
         </section>
         <GraphPaneCard v-for="{ pane, point, location } in cards" :key="pane.pane_id"
           class="placement-card" :pane="pane" :disabled="disabled && !moving && !passiveLoading"
@@ -305,6 +314,7 @@ onBeforeUnmount(() => {
 .placement-worktree, .placement-frame, .placement-card { position: absolute; }
 .placement-worktree { border: 2px solid var(--border); border-radius: .5rem; pointer-events: none; }
 .placement-worktree h3 { display: flex; gap: .5rem; align-items: center; margin: 0; padding: 4px 10px; font-size: 16px; white-space: nowrap; overflow: hidden; }
+.placement-worktree .movable-heading { pointer-events: auto; cursor: grab; }
 .placement-worktree strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .placement-worktree span { font-weight: normal; font-size: .78em; }
 .placement-frame { border: 1px solid var(--border); border-radius: .5rem; pointer-events: none; }

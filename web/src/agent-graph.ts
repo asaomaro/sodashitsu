@@ -122,6 +122,7 @@ export interface GraphArrangement {
 
 export interface GraphMove {
   base_revision: number;
+  worktree_key?: string;
   moves: readonly GraphPosition[];
 }
 

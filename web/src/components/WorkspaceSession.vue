@@ -965,6 +965,7 @@ async function moveGraph(intent: GraphMovement): Promise<void> {
       try {
         const committed = await client.localGraphArrangement(current, {
           base_revision: revision, moves: intent.moves,
+          worktree_key: intent.scope?.kind === 'worktree' ? intent.scope.key : undefined,
         });
         if (current() && (committed.revision !== revision + 1 || !adoptGraphArrangement(committed))) {
           await recoverUnknown();
