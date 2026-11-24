@@ -3,7 +3,7 @@
 - [x] T1。共有クライアントの省略候補、端末版の通常管理開始、専用workspace内の正確な子のtabとrunを確認する取得経路を加える。独立点検対象。
       AC: AC1, AC2, AC3
       対象: crates/management-client/src/agent_fork/worktree.rs、crates/tui/src/connection/{fork,tab}.rs
-- [ ] T2。編集と貼付を分岐画面だけに渡し、変更時の確認の失効、候補と明示確認の入力境界を実装する。独立点検対象。
+- [x] T2。編集と貼付を分岐画面だけに渡し、変更時の確認の失効、候補と明示確認の入力境界を実装する。独立点検対象。
       AC: AC1, AC3
       依存: T1
       対象: crates/tui/src/input.rs、crates/tui/src/interactive.rs、crates/tui/src/view/tab.rsと分岐画面
