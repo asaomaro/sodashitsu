@@ -132,7 +132,12 @@ impl State {
             match started {
                 Ok(handle) => launched.push((pane.clone(), workspace, run, handle)),
                 Err(error) => {
-                    rollback(&mut launched).await?;
+                    self.rollback_change(
+                        &mut launched,
+                        #[cfg(target_os = "linux")]
+                        live.as_deref_mut(),
+                    )
+                    .await?;
                     return Err(error);
                 }
             }
@@ -149,7 +154,12 @@ impl State {
                 .and_then(|slot| slot.handle.as_ref())
                 .is_some_and(super::Handle::observing)
         }) {
-            rollback(&mut launched).await?;
+            self.rollback_change(
+                &mut launched,
+                #[cfg(target_os = "linux")]
+                live.as_deref_mut(),
+            )
+            .await?;
             return Err(Error::Busy);
         }
         let mut incomplete = false;
@@ -168,11 +178,16 @@ impl State {
             }
         }
         if incomplete {
-            rollback(&mut launched).await?;
+            self.rollback_change(
+                &mut launched,
+                #[cfg(target_os = "linux")]
+                live.as_deref_mut(),
+            )
+            .await?;
             return Err(Error::ShutdownIncomplete);
         }
         #[cfg(target_os = "linux")]
-        let saved = if let Some(live) = live {
+        let saved = if let Some(live) = live.as_deref_mut() {
             match fork.as_ref().map_or(Ok(()), |source| source.check()) {
                 Ok(()) => {
                     let source = self.source.clone();
@@ -199,7 +214,12 @@ impl State {
         let publication = match saved {
             Ok(report) => report,
             Err(error) => {
-                rollback(&mut launched).await?;
+                self.rollback_change(
+                    &mut launched,
+                    #[cfg(target_os = "linux")]
+                    live.as_deref_mut(),
+                )
+                .await?;
                 return Err(error);
             }
         };
@@ -207,7 +227,12 @@ impl State {
         let saved_result = publication.saved.result;
         *actual = Some(publication);
         if !published {
-            rollback(&mut launched).await?;
+            self.rollback_change(
+                &mut launched,
+                #[cfg(target_os = "linux")]
+                live,
+            )
+            .await?;
             return Err(saved_result.err().unwrap_or(Error::Persistence));
         }
         #[cfg(target_os = "linux")]
@@ -235,6 +260,18 @@ impl State {
         }
         saved_result?;
         serde_json::to_value(change.outcome).map_err(|_| Error::Internal)
+    }
+
+    async fn rollback_change(
+        &mut self,
+        launched: &mut [(sodashitsu_domain::Pane, Uuid, PaneRun, super::Handle)],
+        #[cfg(target_os = "linux")] live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
+    ) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        if let Some(live) = live {
+            return self.graph_io(live, rollback(launched)).await;
+        }
+        rollback(launched).await
     }
 }
 // Compare only app identity/scope and actual view binding metadata. Ordinary

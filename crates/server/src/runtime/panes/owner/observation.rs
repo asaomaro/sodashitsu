@@ -41,6 +41,8 @@ pub(super) struct Activity {
     #[cfg(all(test, target_os = "linux"))]
     pub(super) omit_fork_receipt: std::sync::atomic::AtomicBool,
     #[cfg(all(test, target_os = "linux"))]
+    pub(super) fork_retirement_pause: std::sync::Mutex<Option<super::ForkRetirementPause>>,
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) graph_receipt_pause: std::sync::Mutex<Option<super::GraphReceiptPause>>,
 }
 

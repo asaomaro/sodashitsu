@@ -281,6 +281,33 @@ subprocess.run([actor, script, '-', second], check=True)
     source.scope.check_run().unwrap();
     let graph = screen.call("graph_links_get", None).await;
     assert_eq!(graph["result"]["links"], json!([]));
+    let temporary = shared
+        .panes
+        .create_fork_child(source.clone())
+        .await
+        .unwrap();
+    let (reached, resume) = shared
+        .panes
+        .graph_owner_for_test(temporary.pane_id)
+        .await
+        .unwrap()
+        .pause_next_fork_retirement();
+    let hub = shared.panes.clone();
+    let discarding = tokio::spawn(async move { hub.discard_empty_fork_child(&temporary).await });
+    tokio::time::timeout(Duration::from_secs(2), reached)
+        .await
+        .unwrap()
+        .unwrap();
+    let recorded_input = fixture_dir.join("origin-input");
+    input(&mut screen, pane, run, "input-while-reaping\n").await;
+    wait_for_file(&recorded_input).await;
+    assert_eq!(
+        fs::read_to_string(&recorded_input).unwrap(),
+        "input-while-reaping\n"
+    );
+    fs::remove_file(recorded_input).unwrap();
+    resume.send(()).unwrap();
+    assert!(discarding.await.unwrap().unwrap());
     drop(source);
     input(&mut screen, child.pane_id, child.run_id, ":\n").await;
     assert!(!shared.panes.discard_empty_fork_child(&child).await.unwrap());

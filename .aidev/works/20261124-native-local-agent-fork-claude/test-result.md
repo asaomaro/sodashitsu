@@ -53,3 +53,22 @@ test result: ok. 13 passed; 0 failed
 ```
 
 二つの通常WebSocketで二重起動を受け付けず、保存待ち中のキーを元PTYに送ること、同じUUIDを別実体が報告したときの古い証明の失効、失効した会話と実runの交換、利用者が操作した子、実書込み後に受領を失ったときの `outcome_unknown` と子の保持を観測した。詳細は `/tmp/soda-fork-review-r2-rust{,-full,-siblings}.log`。
+
+### 固定 `b2b02778` の再検証
+
+外部worktreeの `aidev smoke` で実配布サーバー・CLIの5項目とRustの対象・周辺13件を通過した。実フックを報告する固定プロセスを使い、実Claude Codeの起動はこの確認に含まれない。分岐のシェルが前面に戻れない場合に、ログアウトすると新規起動が送られず未操作の子が回収されること、ログインを維持したまま15秒の期限を迎えると正確な子のIDと `shell_not_ready` が返ることを確認した。
+
+```text
+ok agent fork: logout during shell preparation prevents launch and reclaims the unused child
+ok agent fork: shell readiness deadline retains the exact child without launching
+test result: ok. 13 passed; 0 failed
+smoke: pass (exit 0)
+```
+
+配布版の生ログは `/tmp/soda-agent-fork-acceptance.AItElU/review-exact.log`。
+
+同じ固定候補の `sodashitsu-pty --features process` で追跡入力6件も通過した。部分書込み、期限前の許可再確認、残りの分割入力の停止を実PTYで検証した。ログは `/tmp/soda-agent-fork-acceptance.AItElU/tracked-physical.log`。
+
+## 取消と巻戻しの終了回収
+
+子の回収を終了処理の手前で止め、元の実PTYへの入力と記録を先に確認した。子の停止・回収の前後、巻戻しの待機、および確定保存の待機に同じ既存live経路を使用する。戻した所有者スロットと確定構成は従来の分割・閉鎖の処理で整合する。対象のforkと周辺13件が通った。並行スコープの起動状況判定の単体2件と合わせ全15件。ログは `/tmp/soda-fork-retirement-and-readiness.log`。

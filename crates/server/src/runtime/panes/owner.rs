@@ -442,6 +442,9 @@ pub(super) struct GraphReceiptPause {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+pub(super) type ForkRetirementPause = (oneshot::Sender<()>, oneshot::Receiver<()>);
+
+#[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) struct GraphOwnerProbe {
     pub run: uuid::Uuid,
     activity: Arc<observation::Activity>,
@@ -464,6 +467,20 @@ impl GraphOwnerProbe {
         self.activity
             .omit_fork_receipt
             .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn pause_next_fork_retirement(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered, reached) = oneshot::channel();
+        let (resume, release) = oneshot::channel();
+        assert!(
+            self.activity
+                .fork_retirement_pause
+                .lock()
+                .unwrap()
+                .replace((entered, release))
+                .is_none()
+        );
+        (reached, resume)
     }
 
     pub async fn pause_read_for_test(&self, pause: bool) {
@@ -739,6 +756,11 @@ impl Handle {
                 render_sequence: 0,
             }),
         }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn take_fork_retirement_pause(&self) -> Option<ForkRetirementPause> {
+        self.activity.fork_retirement_pause.lock().unwrap().take()
     }
 }
 impl Drop for Handle {

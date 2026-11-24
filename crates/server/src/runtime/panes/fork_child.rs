@@ -242,6 +242,27 @@ impl State {
         }
         let snapshot = self.current()?;
         let change = Self::plan_edit(&snapshot, Edit::ClosePane { pane_id: pane })?;
+        let mut slot = self.slots.remove(&pane).ok_or(Error::Conflict)?;
+        #[cfg(test)]
+        let paused = slot
+            .handle
+            .as_ref()
+            .and_then(super::Handle::take_fork_retirement_pause);
+        let retired = self
+            .graph_io(live, async {
+                #[cfg(test)]
+                if let Some((entered, release)) = paused {
+                    if let Some(handle) = &slot.handle {
+                        handle.stop();
+                    }
+                    let _ = entered.send(());
+                    let _ = release.await;
+                }
+                slot.retire().await
+            })
+            .await;
+        self.slots.insert(pane, slot);
+        retired?;
         self.apply_fork_cleanup(snapshot, change, live).await?;
         Ok(true)
     }
