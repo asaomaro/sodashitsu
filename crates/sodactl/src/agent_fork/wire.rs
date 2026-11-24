@@ -1,4 +1,4 @@
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sodashitsu_agent_observation::Request;
 use sodashitsu_protocol::pane_invocation::parse_id;
@@ -7,6 +7,17 @@ use uuid::Uuid;
 fn id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
     let raw = String::deserialize(deserializer)?;
     parse_id(&raw).ok_or_else(|| serde::de::Error::custom("invalid canonical identifier"))
+}
+
+fn tag<'de, D: Deserializer<'de>, T: DeserializeOwned>(deserializer: D) -> Result<T, D::Error> {
+    let raw = String::deserialize(deserializer)?;
+    T::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(raw))
+}
+
+fn optional_tag<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    tag(deserializer).map(Some)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -47,6 +58,7 @@ pub(super) enum Unavailable {
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Start {
     Unavailable {
+        #[serde(deserialize_with = "tag")]
         reason: Unavailable,
     },
     Launched {
@@ -133,7 +145,9 @@ pub(super) struct Progress {
     #[serde(deserialize_with = "id")]
     operation_id: Uuid,
     child: Child,
+    #[serde(deserialize_with = "tag")]
     pub status: Stage,
+    #[serde(default, deserialize_with = "optional_tag")]
     pub reason: Option<ProgressFailure>,
 }
 
@@ -177,6 +191,13 @@ mod tests {
             )
             .is_some()
         );
+        assert!(
+            Start::decode(
+                json!({"status":"unavailable","reason":{"no_session_id":null}}),
+                source
+            )
+            .is_none()
+        );
         let mut status = json!({"status":"ready","operation_id":id(6),"child":child});
         assert_eq!(
             Progress::decode(status.clone(), id(6), child)
@@ -185,6 +206,9 @@ mod tests {
             Stage::Ready
         );
         assert!(Progress::decode(status.clone(), id(7), child).is_none());
+        status["status"] = json!({"ready":null});
+        assert!(Progress::decode(status.clone(), id(6), child).is_none());
+        status["status"] = json!("ready");
         status["reason"] = json!("capacity");
         assert!(Progress::decode(status.clone(), id(6), child).is_none());
         status["status"] = json!("failed");
@@ -194,6 +218,9 @@ mod tests {
                 .reason,
             Some(ProgressFailure::Capacity)
         );
+        status["reason"] = json!({"capacity":null});
+        assert!(Progress::decode(status.clone(), id(6), child).is_none());
+        status["reason"] = json!("capacity");
         status["args"] = json!(["unexpected"]);
         assert!(Progress::decode(status, id(6), child).is_none());
     }
