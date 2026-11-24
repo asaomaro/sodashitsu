@@ -2,7 +2,7 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
-        Action, CLIPBOARD_KEY, Decoder, Overlay, PASTE_OVERHEAD, QuestionKey, WaitingKey,
+        Action, CLIPBOARD_KEY, Decoder, ForkKey, Overlay, PASTE_OVERHEAD, QuestionKey, WaitingKey,
         WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
@@ -43,6 +43,7 @@ pub(crate) enum LocalAction {
     Workspace(WorkspaceKey),
     Question(QuestionKey),
     Waiting(WaitingKey),
+    Fork(ForkKey),
     EditTab(TabEdit),
 }
 
@@ -182,6 +183,12 @@ impl Interactive {
                 }
                 continue;
             }
+            if let Action::Fork(key) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::Fork(key));
+                }
+                continue;
+            }
             if self.decoder.overlay_open() {
                 continue;
             }
@@ -208,6 +215,7 @@ impl Interactive {
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
                 Action::Question(_) => unreachable!("local question action was consumed"),
                 Action::Waiting(_) => unreachable!("local waiting action was consumed"),
+                Action::Fork(_) => unreachable!("local fork action was consumed"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -319,7 +327,7 @@ impl Interactive {
         self.notice
     }
 
-    fn set_notice(&mut self, notice: Option<&'static str>) {
+    pub(crate) fn set_notice(&mut self, notice: Option<&'static str>) {
         if self.notice != notice {
             self.notice = notice;
             self.repaint = true;
@@ -435,6 +443,34 @@ mod tests {
         ));
         input.suspend_input();
         assert!(input.read(b"dr").is_none());
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn fork_modal_consumes_only_a_fresh_confirm_or_cancel_and_never_pastes() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(input.read(b"\x02F").is_none());
+        input.enable_workspace_tabs();
+        assert!(matches!(
+            input.read(b"\x02F"),
+            Some(LocalAction::Fork(ForkKey::Open))
+        ));
+        input.begin_overlay(Overlay::Fork, 1);
+        assert!(input.read(b"\r").is_none());
+        assert!(input.read(b"ignored\x1b[200~\rPasted\x1b[201~").is_none());
+        assert!(input.read(b"\x1b[13;5u").is_none());
+        assert!(input.take().is_none());
+        assert!(matches!(
+            input.read(b"\x1b[13u"),
+            Some(LocalAction::Fork(ForkKey::Confirm))
+        ));
+        assert!(input.read(b"\x1b").is_none());
+        let escape = input.decoder.expire(input.decoder.deadline().unwrap());
+        assert!(matches!(
+            input.route(escape),
+            Some(LocalAction::Fork(ForkKey::Cancel))
+        ));
         assert!(input.take().is_none());
     }
 

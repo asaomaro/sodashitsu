@@ -1,0 +1,325 @@
+use super::{Error, Exit, OverlayEvent, Viewer, overlay_heartbeat};
+use crate::{
+    connection::{self, fork::Connection},
+    input::{ForkKey, Overlay},
+    screen::{clear_and_heading, pane_heading},
+    tab_layout::Area,
+};
+use sodashitsu_management_client::{
+    CallError,
+    agent_fork::{Location, Preview, Stage, Start, Unavailable},
+};
+use std::{future::Future, time::Duration};
+use tokio::{
+    task::JoinHandle,
+    time::{Instant, Interval, sleep},
+};
+use uuid::Uuid;
+
+const NOT_STARTED: &str = "Fork did not start";
+const UNKNOWN: &str = "Fork outcome unconfirmed; inspect the pane list";
+const LAUNCHED: &str = "Fork launched; waiting for the child";
+
+enum Wait<T> {
+    Reply(T),
+    Cancelled,
+    Changed,
+    Exit(Exit),
+}
+
+pub(super) struct ForkWatch(JoinHandle<&'static str>);
+
+impl ForkWatch {
+    fn new(mut connection: Connection, operation: Uuid, child: Location) -> Self {
+        Self(tokio::spawn(async move {
+            let expires = Instant::now() + Duration::from_secs(160);
+            loop {
+                if Instant::now() >= expires {
+                    return "Fork child readiness could not be confirmed";
+                }
+                match connection.status(operation, child).await {
+                    Ok(progress) if progress.status == Stage::Ready => return "Fork child is ready",
+                    Ok(progress) if progress.status == Stage::Failed => {
+                        return "Fork child did not become ready";
+                    }
+                    Err(_) => return "Fork child readiness could not be confirmed",
+                    Ok(_) => sleep(Duration::from_secs(1)).await,
+                }
+            }
+        }))
+    }
+
+    pub(super) async fn result(&mut self) -> Option<&'static str> {
+        (&mut self.0).await.ok()
+    }
+}
+
+impl Drop for ForkWatch {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl Viewer<'_> {
+    pub(super) async fn show_fork(&mut self) -> Result<Option<Exit>, Error> {
+        if self.fork_watch.is_some() {
+            self.fork_notice(Some(LAUNCHED));
+            self.resume_input()?;
+            return Ok(None);
+        }
+        let scope = self.connection.selection.scope;
+        let Some(target) = self
+            .active
+            .and_then(|pane| self.panes.get(&pane))
+            .filter(|pane| pane.painted)
+            .map(|pane| pane.target)
+        else {
+            self.resume_input()?;
+            return Ok(None);
+        };
+        let source = Location::new(scope.workspace, target.pane_id, target.run_id)
+            .ok_or(connection::Error::Protocol)?;
+        if let Some(exit) = self.pause_for_overlay().await? {
+            return Ok(Some(exit));
+        }
+        let mut heartbeat = overlay_heartbeat();
+        if let Some(exit) = self
+            .paint_fork("Checking the current Claude conversation", "Esc cancels")
+            .await?
+        {
+            return Ok(Some(exit));
+        }
+        let endpoint = self.endpoint;
+        let session = self.session;
+        let preview = async {
+            let mut connection = endpoint
+                .connect_fork(session)
+                .await
+                .map_err(|_| CallError::Transport)?;
+            let result = connection.preview(source).await?;
+            Ok::<_, CallError>((connection, result))
+        };
+        let (mut connection, session_head) =
+            match self.wait_fork(&mut heartbeat, true, preview).await? {
+                Wait::Reply(Ok((connection, Preview::Available { session_head }))) => {
+                    (connection, session_head)
+                }
+                Wait::Reply(Ok((_, Preview::Unavailable { reason }))) => {
+                    self.fork_notice(Some(unavailable(reason)));
+                    return self.resume_paused_tab().await;
+                }
+                Wait::Reply(Err(_)) => {
+                    self.fork_notice(Some("Could not check the current Claude conversation"));
+                    return self.resume_paused_tab().await;
+                }
+                Wait::Cancelled => return self.resume_paused_tab().await,
+                Wait::Changed => return self.restore_fork_tab(source, None, NOT_STARTED).await,
+                Wait::Exit(exit) => return Ok(Some(exit)),
+            };
+        let heading = format!(
+            "Fork Claude {session_head} from {:.8}",
+            source.pane_id.simple(),
+        );
+        loop {
+            if let Some(exit) = self
+                .paint_fork(&heading, "Same directory: Enter confirms, Esc cancels")
+                .await?
+            {
+                return Ok(Some(exit));
+            }
+            loop {
+                match self.paused_overlay_event(&mut heartbeat).await {
+                    Ok(OverlayEvent::Exit(exit)) => return Ok(Some(exit)),
+                    Ok(OverlayEvent::Redraw) => break,
+                    Ok(_) => (),
+                    Err(Error::Connection(
+                        connection::Error::TabUnavailable | connection::Error::PaneUnavailable,
+                    )) => return self.restore_fork_tab(source, None, NOT_STARTED).await,
+                    Err(error) => return Err(error),
+                }
+                match self.signals.fork_key.take() {
+                    Some(ForkKey::Cancel) => return self.resume_paused_tab().await,
+                    Some(ForkKey::Confirm) => {
+                        return self.start_fork(source, connection, &mut heartbeat).await;
+                    }
+                    _ => (),
+                }
+            }
+        }
+    }
+
+    async fn paint_fork(&mut self, label: &str, hint: &str) -> Result<Option<Exit>, Error> {
+        let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        let mut frame = clear_and_heading(size, label, self.cursor_mode);
+        if size.rows > 1 {
+            pane_heading(
+                &mut frame,
+                Area {
+                    column: 0,
+                    row: 1,
+                    width: size.columns,
+                    height: 1,
+                },
+                hint,
+            );
+        }
+        self.signals.fork_key = None;
+        self.write_overlay(&frame, Overlay::Fork).await
+    }
+
+    async fn wait_fork<T>(
+        &mut self,
+        heartbeat: &mut Interval,
+        cancellable: bool,
+        request: impl Future<Output = T>,
+    ) -> Result<Wait<T>, Error> {
+        tokio::pin!(request);
+        let mut display_current = true;
+        loop {
+            let event = tokio::select! {
+                biased;
+                event = async {
+                    if display_current {
+                        self.paused_overlay_event(heartbeat).await
+                    } else {
+                        tokio::select! {
+                            _ = self.signals.stop.wait() => Ok(OverlayEvent::Exit(Exit::Signal)),
+                            outer = super::keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) =>
+                                Ok(self.signals.handle_outer(outer?).map_or(OverlayEvent::Activity, OverlayEvent::Exit)),
+                        }
+                    }
+                } => event,
+                reply = &mut request => return Ok(Wait::Reply(reply)),
+            };
+            match event {
+                Ok(OverlayEvent::Exit(exit)) => return Ok(Wait::Exit(exit)),
+                Ok(_) => (),
+                Err(Error::Connection(
+                    connection::Error::TabUnavailable | connection::Error::PaneUnavailable,
+                )) if !cancellable => display_current = false,
+                Err(Error::Connection(
+                    connection::Error::TabUnavailable
+                    | connection::Error::PaneUnavailable
+                    | connection::Error::Transport,
+                )) => return Ok(Wait::Changed),
+                Err(error) => return Err(error),
+            }
+            if self.signals.fork_key.take() == Some(ForkKey::Cancel) && cancellable {
+                return Ok(Wait::Cancelled);
+            }
+        }
+    }
+
+    async fn start_fork(
+        &mut self,
+        source: Location,
+        mut connection: Connection,
+        heartbeat: &mut Interval,
+    ) -> Result<Option<Exit>, Error> {
+        if let Some(exit) = self
+            .paint_fork("Starting the fork...", "Waiting for the server")
+            .await?
+        {
+            return Ok(Some(exit));
+        }
+        let result = self
+            .wait_fork(heartbeat, false, connection.start(source))
+            .await?;
+        let (child, notice) = match result {
+            Wait::Reply(Ok(Start::Launched {
+                operation_id,
+                child,
+            })) => {
+                let exit = self.restore_fork_tab(source, Some(child), LAUNCHED).await?;
+                if exit.is_none() && self.active == Some(child.pane_id) {
+                    self.fork_watch = Some(ForkWatch::new(connection, operation_id, child));
+                }
+                return Ok(exit);
+            }
+            Wait::Reply(Ok(Start::ShellNotReady { child, .. })) => {
+                (Some(child), "Fork shell did not become ready")
+            }
+            Wait::Reply(Ok(Start::Cancelled { .. })) | Wait::Cancelled => {
+                (None, "Fork cancelled before launch")
+            }
+            Wait::Reply(Ok(Start::Unavailable { reason })) => (None, unavailable(reason)),
+            Wait::Reply(Err(CallError::Unsent)) => (None, NOT_STARTED),
+            Wait::Reply(Err(CallError::Rejected(code))) => (
+                None,
+                match code.as_str() {
+                    "agent_cancelled" => "Fork cancelled before launch",
+                    "agent_changed" | "agent_not_found" => "The selected fork source has changed",
+                    "authentication_required" | "capacity" | "invalid_request" | "unsupported" => {
+                        NOT_STARTED
+                    }
+                    _ => UNKNOWN,
+                },
+            ),
+            Wait::Reply(Ok(Start::OutcomeUnknown { .. }) | Err(_)) | Wait::Changed => {
+                (None, UNKNOWN)
+            }
+            Wait::Exit(exit) => return Ok(Some(exit)),
+        };
+        self.restore_fork_tab(source, child, notice).await
+    }
+
+    async fn restore_fork_tab(
+        &mut self,
+        source: Location,
+        child: Option<Location>,
+        notice: &'static str,
+    ) -> Result<Option<Exit>, Error> {
+        self.signals.fork_key = None;
+        self.suspend_for_switch().await;
+        let scope = self.connection.selection.scope;
+        let endpoint = self.endpoint;
+        let session = self.session;
+        let mut next = None;
+        let exit = self
+            .signals
+            .guard(self.terminal, async {
+                next = Some(endpoint.connect_tab(scope.tab, session).await?);
+                Ok(())
+            })
+            .await?;
+        if exit.is_some() {
+            return Ok(exit);
+        }
+        let mut next = next.ok_or(connection::Error::Protocol)?;
+        let selected_child = child.is_some_and(|child| next.focus_fork_child(scope, child));
+        let message = if selected_child || child.is_none() {
+            notice
+        } else {
+            "Fork child has changed; inspect the pane list"
+        };
+        if !selected_child && !next.focus_fork_child(scope, source) {
+            next.initial_focus = Uuid::nil();
+        }
+        let exit = self.display_tab(next, selected_child).await?;
+        if exit.is_none() {
+            self.fork_notice(Some(message));
+        }
+        Ok(exit)
+    }
+
+    fn fork_notice(&mut self, message: Option<&'static str>) {
+        if let Some(input) = self.signals.input.as_mut() {
+            input.set_notice(message);
+        }
+    }
+}
+
+fn unavailable(reason: Unavailable) -> &'static str {
+    match reason {
+        Unavailable::NoSessionId | Unavailable::BadSessionId => {
+            "No valid current conversation was reported"
+        }
+        Unavailable::WrongEngine | Unavailable::NoAgent => {
+            "The selected pane has no supported Claude Code conversation"
+        }
+        Unavailable::ReportedAgentChanged => "The process that reported the conversation changed",
+        Unavailable::UnsupportedShell => "This shell cannot run a fork",
+        Unavailable::WorkingDirectoryUnavailable => "Could not confirm the current directory",
+        Unavailable::ExecutableUnavailable => "Claude Code could not be opened for the child",
+    }
+}

@@ -35,7 +35,15 @@ pub(crate) enum Action {
     Workspace(WorkspaceKey),
     Question(QuestionKey),
     Waiting(WaitingKey),
+    Fork(ForkKey),
     EditTab(TabEdit),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ForkKey {
+    Open,
+    Confirm,
+    Cancel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +86,7 @@ pub(crate) enum Overlay {
     Workspace,
     Question,
     Waiting,
+    Fork,
 }
 
 impl Action {
@@ -339,6 +348,7 @@ fn route_key(
             Overlay::Workspace => Action::Workspace(WorkspaceKey::Cancel),
             Overlay::Question => Action::Question(QuestionKey::Cancel),
             Overlay::Waiting => Action::Waiting(WaitingKey::Cancel),
+            Overlay::Fork => Action::Fork(ForkKey::Cancel),
             Overlay::None => unreachable!("no overlay"),
         });
     }
@@ -363,6 +373,7 @@ fn route_key(
                 }
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
                 b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
+                b"F" if tab_action_allowed => Some(Action::Fork(ForkKey::Open)),
                 b"z" if tab_action_allowed => Some(Action::EditTab(TabEdit::Zoom)),
                 b"v" if tab_action_allowed => {
                     Some(Action::EditTab(TabEdit::Split(Direction::Right)))
@@ -406,6 +417,10 @@ fn route_key(
             },
         };
         return Some(Action::Waiting(action));
+    }
+    if overlay == Overlay::Fork {
+        return (local && eligible && question_key(key) == Some(QuestionKey::Confirm))
+            .then_some(Action::Fork(ForkKey::Confirm));
     }
     if overlay == Overlay::Workspace
         && local

@@ -590,6 +590,23 @@ impl TabConnection {
         self.subscriptions.values().map(|entry| entry.target)
     }
 
+    pub(crate) fn focus_fork_child(
+        &mut self,
+        scope: TabScope,
+        child: sodashitsu_management_client::agent_fork::Location,
+    ) -> bool {
+        let current = self.selection.scope == scope
+            && scope.workspace == child.workspace_id
+            && self.contains_target(Target {
+                pane_id: child.pane_id,
+                run_id: child.run_id,
+            });
+        if current {
+            self.initial_focus = child.pane_id;
+        }
+        current
+    }
+
     pub(crate) fn verify_reconnected(&self, replacement: &Self) -> Result<(), Error> {
         if self.selection != replacement.selection {
             return Err(Error::TabUnavailable);

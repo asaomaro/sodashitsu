@@ -8,7 +8,7 @@ use crate::{
         self, Endpoint, KEEPALIVE_INTERVAL,
         tab::{DecisionDisplay, Question, Stamp, TabConnection, TabEvent},
     },
-    input::{Overlay, QuestionKey, WaitingKey, WorkspaceKey},
+    input::{ForkKey, Overlay, QuestionKey, WaitingKey, WorkspaceKey},
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
@@ -40,6 +40,8 @@ mod questions;
 use questions::QuestionView;
 mod waiting;
 use waiting::WaitingView;
+mod agent_fork;
+use agent_fork::ForkWatch;
 
 const RESTORE_TAB_TIME: Duration = Duration::from_secs(20);
 const WORKSPACE_CHOICE_TIME: Duration = Duration::from_secs(3);
@@ -73,6 +75,7 @@ pub(super) async fn run(
         presenting: false,
         focus_after_draw: None,
         focus_waiting_notice: None,
+        fork_watch: None,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -86,6 +89,7 @@ pub(super) async fn run(
             workspace_key: None,
             question_key: None,
             waiting_key: None,
+            fork_key: None,
             edit_tab: None,
             restore_by: None,
         },
@@ -135,6 +139,7 @@ struct Viewer<'a> {
     presenting: bool,
     focus_after_draw: Option<Uuid>,
     focus_waiting_notice: Option<Uuid>,
+    fork_watch: Option<ForkWatch>,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -157,6 +162,7 @@ struct Signals {
     workspace_key: Option<WorkspaceKey>,
     question_key: Option<QuestionKey>,
     waiting_key: Option<WaitingKey>,
+    fork_key: Option<ForkKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
 }
@@ -169,6 +175,7 @@ enum Event {
     Resize,
     Control,
     WaitingDecisionExpired,
+    ForkStatus(Option<&'static str>),
     Keepalive,
 }
 
@@ -204,6 +211,15 @@ impl Signals {
                     if let Some(input) = self.input.as_mut() {
                         input.suspend_input();
                     }
+                }
+                None
+            }
+            Some(LocalAction::Fork(key)) => {
+                self.fork_key = Some(key);
+                if key == ForkKey::Open
+                    && let Some(input) = self.input.as_mut()
+                {
+                    input.suspend_input();
                 }
                 None
             }
@@ -318,6 +334,7 @@ impl Viewer<'_> {
             && self.signals.tab_move.is_none()
             && self.signals.workspace_key.is_none()
             && self.signals.waiting_key.is_none()
+            && self.signals.fork_key.is_none()
             && self.signals.edit_tab.is_none()
             && !self.signals.quit_prefix
             && self.connection.is_settled()
@@ -337,6 +354,7 @@ impl Viewer<'_> {
     }
 
     async fn reconnect(&mut self) -> Result<Option<Exit>, Error> {
+        self.fork_watch = None;
         if let Some(input) = self.signals.input.as_mut() {
             input.begin_switch();
         }
@@ -439,6 +457,22 @@ impl Viewer<'_> {
                 && self.connection.is_settled()
                 && self
                     .signals
+                    .fork_key
+                    .take_if(|key| *key == ForkKey::Open)
+                    .is_some()
+            {
+                if let Some(exit) = self.show_fork().await? {
+                    return Ok(exit);
+                }
+                continue;
+            }
+            if self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self
+                    .signals
                     .waiting_key
                     .take_if(|key| *key == WaitingKey::Open)
                     .is_some()
@@ -494,6 +528,12 @@ impl Viewer<'_> {
                         None => pending().await,
                     }
                 }, if !local_prefix => Event::Clipboard(result),
+                result = async {
+                    match self.fork_watch.as_mut() {
+                        Some(watch) => watch.result().await,
+                        None => pending().await,
+                    }
+                } => Event::ForkStatus(result),
                 _ = expiry(send_at) => Event::SendInput,
                 _ = async {}, if repaint => Event::Resize,
             };
@@ -511,6 +551,13 @@ impl Viewer<'_> {
                 Event::Resize => self.redraw().await?,
                 Event::WaitingDecisionExpired => {
                     self.connection.expire_waiting_decision();
+                    None
+                }
+                Event::ForkStatus(result) => {
+                    self.fork_watch = None;
+                    if let Some(input) = self.signals.input.as_mut() {
+                        input.set_notice(result);
+                    }
                     None
                 }
                 Event::Keepalive => {
@@ -1231,6 +1278,7 @@ impl Viewer<'_> {
         mut connection: TabConnection,
         save_focus: bool,
     ) -> Result<Option<Exit>, Error> {
+        self.fork_watch = None;
         self.panes = projections(&connection);
         let pane = connection.initial_focus;
         self.active = self.panes.contains_key(&pane).then_some(pane);
@@ -1261,6 +1309,7 @@ impl Viewer<'_> {
             || self.signals.tab_move.is_some()
             || self.signals.workspace_key.is_some()
             || self.signals.waiting_key.is_some()
+            || self.signals.fork_key.is_some()
             || self.signals.edit_tab.is_some()
             || self.signals.restore_by.is_some()
         {
