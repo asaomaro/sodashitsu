@@ -29,12 +29,14 @@ const SEND_TIME: Duration = Duration::from_millis(600);
 const RECONNECT_TIME: Duration = Duration::from_secs(12);
 const RECONNECT_INITIAL_DELAY: Duration = Duration::from_secs(1);
 const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(4);
+const FORK_OUTCOME_UNKNOWN: &str = "Fork outcome unknown; inspect the panes";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     Quit,
     Signal,
     PaneEnded,
+    ForkOutcomeUnknown,
 }
 
 impl fmt::Display for Exit {
@@ -42,6 +44,7 @@ impl fmt::Display for Exit {
         match self {
             Self::Quit | Self::Signal => f.write_str("terminal viewer closed"),
             Self::PaneEnded => f.write_str("selected pane's run ended"),
+            Self::ForkOutcomeUnknown => f.write_str(FORK_OUTCOME_UNKNOWN),
         }
     }
 }
@@ -60,6 +63,7 @@ pub enum Error {
     InputTimeout,
     ReconnectTimeout,
     PaneFailed,
+    ForkOutcomeUnknown(Box<Error>),
 }
 
 impl fmt::Display for Error {
@@ -81,6 +85,9 @@ impl fmt::Display for Error {
             Self::InputTimeout => f.write_str("pane input response timed out"),
             Self::ReconnectTimeout => f.write_str("terminal reconnection timed out"),
             Self::PaneFailed => f.write_str("selected pane's run failed"),
+            Self::ForkOutcomeUnknown(error) => {
+                write!(f, "{FORK_OUTCOME_UNKNOWN} ({error})")
+            }
         }
     }
 }

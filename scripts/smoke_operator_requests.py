@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import selectors
+import signal
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,7 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 @contextmanager
-def server(root, *, search_path=os.defpath, child_test_environment=None):
+def server(root, *, search_path=os.defpath, child_test_environment=None, observe_disconnect=False):
     env = {'HOME': str(root), 'PATH': search_path, 'LANG': 'C.UTF-8'}
     env.update(child_test_environment or {})
     fresh = not (root / 'state/auth.json').exists()
@@ -36,7 +37,8 @@ def server(root, *, search_path=os.defpath, child_test_environment=None):
             assert ready['event'] == 'ready'
             issued = record(process.stderr) if fresh else None
             assert issued is None or issued['event'] == 'token_created'
-            yield ready['url'], issued['token'] if issued else None
+            address = ready['url'], issued['token'] if issued else None
+            yield (*address, process) if observe_disconnect else address
             complete = True
         finally:
             if process.poll() is None:
@@ -49,7 +51,8 @@ def server(root, *, search_path=os.defpath, child_test_environment=None):
                 if complete:
                     raise
             if complete:
-                assert process.returncode == 0 and not stderr, 'isolated server failed to stop'
+                expected = (0, -signal.SIGKILL) if observe_disconnect else (0,)
+                assert process.returncode in expected and not stderr, 'isolated server failed to stop'
 
 
 def record(stream):

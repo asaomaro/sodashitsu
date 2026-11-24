@@ -77,6 +77,7 @@ pub(super) async fn run(
         focus_after_draw: None,
         focus_waiting_notice: None,
         fork_watch: None,
+        fork_outcome_unknown: false,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -142,6 +143,7 @@ struct Viewer<'a> {
     focus_after_draw: Option<Uuid>,
     focus_waiting_notice: Option<Uuid>,
     fork_watch: Option<ForkWatch>,
+    fork_outcome_unknown: bool,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -321,7 +323,13 @@ impl Viewer<'_> {
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
-        outcome
+        if self.fork_outcome_unknown {
+            outcome
+                .map(|_| Exit::ForkOutcomeUnknown)
+                .map_err(|error| Error::ForkOutcomeUnknown(Box::new(error)))
+        } else {
+            outcome
+        }
     }
 
     fn can_reconnect(&self) -> bool {
@@ -705,11 +713,20 @@ impl Viewer<'_> {
     fn heading(&self) -> String {
         let tab = self.connection.selection.scope.tab;
         let count = self.connection.waiting_count();
-        let mut heading = if count == 0 {
-            String::new()
-        } else {
-            format!("waiting {count} / ")
-        };
+        let priority = self
+            .signals
+            .input
+            .as_ref()
+            .and_then(Interactive::priority_notice);
+        let mut heading = priority
+            .map(|notice| format!("{notice} / "))
+            .unwrap_or_default();
+        if self.require_pane_choice {
+            heading.push_str("Ctrl+B, Tab to select a pane / ");
+        }
+        if count != 0 {
+            heading.push_str(&format!("waiting {count} / "));
+        }
         let tab_heading = format!("Sodashitsu tab {}", &tab.simple().to_string()[..8]);
         match self.active {
             Some(pane) => {
@@ -718,7 +735,7 @@ impl Viewer<'_> {
                     &pane.simple().to_string()[..8]
                 ));
             }
-            None if self.signals.input.is_some() => {
+            None if self.signals.input.is_some() && !self.require_pane_choice => {
                 heading.push_str("no running pane / ");
                 heading.push_str(&tab_heading);
             }
@@ -730,7 +747,9 @@ impl Viewer<'_> {
         if self.connection.decision_display() == DecisionDisplay::Blocked {
             heading.push_str(" / decision outcome unknown");
         }
-        if let Some(notice) = self.signals.input.as_ref().and_then(Interactive::notice) {
+        if priority.is_none()
+            && let Some(notice) = self.signals.input.as_ref().and_then(Interactive::notice)
+        {
             heading.push_str(" / ");
             heading.push_str(notice);
         }

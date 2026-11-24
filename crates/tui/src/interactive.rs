@@ -59,6 +59,7 @@ pub(crate) struct Interactive {
     navigation_only: bool,
     next_input: Instant,
     notice: Option<&'static str>,
+    priority_notice: bool,
     repaint: bool,
 }
 
@@ -76,6 +77,7 @@ impl Interactive {
             navigation_only: false,
             next_input: Instant::now(),
             notice: None,
+            priority_notice: false,
             repaint: false,
         }
     }
@@ -124,6 +126,7 @@ impl Interactive {
         self.queue.clear();
         self.bytes = self.working_bytes;
         self.notice = None;
+        self.priority_notice = false;
         self.repaint = false;
     }
 
@@ -332,9 +335,23 @@ impl Interactive {
         self.notice
     }
 
+    pub(crate) fn priority_notice(&self) -> Option<&'static str> {
+        self.notice.filter(|_| self.priority_notice)
+    }
+
     pub(crate) fn set_notice(&mut self, notice: Option<&'static str>) {
-        if self.notice != notice {
+        self.set_heading_notice(notice, false);
+    }
+
+    pub(crate) fn set_priority_notice(&mut self, notice: Option<&'static str>) {
+        self.set_heading_notice(notice, true);
+    }
+
+    fn set_heading_notice(&mut self, notice: Option<&'static str>, priority: bool) {
+        let priority = notice.is_some() && priority;
+        if self.notice != notice || self.priority_notice != priority {
             self.notice = notice;
+            self.priority_notice = priority;
             self.repaint = true;
         }
     }

@@ -13,7 +13,8 @@ import uuid
 from smoke_agent_fork import readiness_command, ready
 from smoke_graph_lineage import attach
 from smoke_operator_requests import call, login, server
-from smoke_terminal_default_launch import leave, outer
+from smoke_terminal_default_launch import outer
+from smoke_terminal_input import restored
 from smoke_terminal_tab_navigation import document, started
 from smoke_terminal_viewer import fixture, resize, screen as outer_screen
 
@@ -27,6 +28,16 @@ def exercise(root, soda, cli):
     wrapper = launch / "claude"
     wrapper.write_text("#!/bin/sh\n" + readiness_command(root))
     wrapper.chmod(0o700)
+    hold = root / "hold-shell"
+    held = root / "shell-held"
+    shell = launch / "sh"
+    shell.write_text(
+        "#!/bin/sh\n"
+        + f"if [ -f {shlex.quote(str(hold))} ]; then\n"
+        + f"  printf held > {shlex.quote(str(held))}\n"
+        + "  exec /bin/sleep 8\nfi\nexec /bin/sh \"$@\"\n"
+    )
+    shell.chmod(0o700)
     accepted = root / "child-ready-input"
     returned = root / "child-return-input"
     child_script = root / "child-fixture" / "terminal.py"
@@ -65,17 +76,15 @@ for line in sys.stdin:
     search = str(launch) + os.pathsep + os.defpath
     env = {"PATH": search, "HOME": str(root), "LANG": "C.UTF-8", "TERM": "xterm-256color",
            "XDG_STATE_HOME": str(root)}
-    with server(root, search_path=search) as (url, token), ExitStack() as stack:
+    with server(root, search_path=search, observe_disconnect=True) as (url, token, daemon), ExitStack() as stack:
         cookie = login(url, token)
-        created = call(url, "/api/v1/workspaces", {"cwd": str(project), "shell": "/bin/sh"},
+        created = call(url, "/api/v1/workspaces", {"cwd": str(project), "shell": str(shell)},
                        cookie=cookie, expected=201)[1]
         pane = created["pane_id"]
         run = call(url, f"/api/v1/panes/{pane}/status", cookie=cookie)[1]["run_id"]
         session = str(uuid.uuid4())
         screen = attach(stack, url, cookie, pane, run)
         line = shlex.join([str(parent), str(script), cli, session, str(marker), str(receipt)]).encode() + b"\n"
-        assert screen.input(pane, run, line)["accepted_bytes"] == len(line)
-        assert ready(marker) == "yes"
 
         def panes():
             return document(url, cookie)["workspaces"][0]["tabs"][0]["panes"]
@@ -85,10 +94,20 @@ for line in sys.stdin:
 
         with outer(soda, ["--state-dir", str(root / "state")], root / "viewer.pid", project, env) as (terminal, attrs):
             key(terminal, b"\n")
-            start = started(terminal, b"FORK_TUI_ORIGIN")
-            resize(terminal.fd, 124, 31)
+            first = b"printf 'INITIAL_SHELL\\n'\n"
+            assert screen.input(pane, run, first)["accepted_bytes"] == len(first)
+            start = started(terminal, b"INITIAL_SHELL")
             heading = f"Fork Claude {session[:8]} from {pane[:8]}".encode()
             at = len(terminal.data)
+            key(terminal, b"\x02F")
+            at = terminal.until(b"No valid current conversation was reported", at)
+            assert len(panes()) == 1
+            assert screen.input(pane, run, line)["accepted_bytes"] == len(line)
+            assert ready(marker) == "yes"
+            at = terminal.until(b"FORK_TUI_ORIGIN", at)
+            at = terminal.until(b"\x1b[?25h", at)
+            print("ok TUI fork: the no-session reason is visible in a 48-column real terminal", flush=True)
+
             key(terminal, b"\x02F")
             at = terminal.until(heading, at)
             at = terminal.until(b"Same directory: Enter confirms, Esc cancels", at)
@@ -115,6 +134,7 @@ for line in sys.stdin:
             at = terminal.until(b"\x1b[?25h", at)
             print("ok TUI fork: the prior confirmation cannot fork a replacement conversation", flush=True)
 
+            resize(terminal.fd, 124, 31)
             heading = f"Fork Claude {changed[:8]} from {pane[:8]}".encode()
             key(terminal, b"\x02F")
             at = terminal.until(heading, at)
@@ -141,7 +161,7 @@ for line in sys.stdin:
                 at = terminal.until(b"Fork child is ready", at)
             except AssertionError:
                 trace = terminal.data[launched_at:]
-                known = (b"Fork launched", b"Fork child did not", b"readiness could not", b"outcome unconfirmed")
+                known = (b"Fork launched", b"Fork child did not", b"readiness could not", b"outcome unknown")
                 rendered = outer_screen(terminal.data, (124, 31))["lines"]
                 raise AssertionError((tuple(text for text in known if text in trace), rendered[0],
                                       tuple(row for row in rendered if "shortcuts" in row))) from None
@@ -152,8 +172,22 @@ for line in sys.stdin:
             key(terminal, b"printf ok > child-received\r")
             fixture.until(result.is_file)
             assert result.read_text() == "ok"
-            leave(terminal, start, attrs)
             print("ok TUI fork: one current child received regular input and reached readiness", flush=True)
+
+            key(terminal, b"\x02\t")
+            at = terminal.until(f"input {pane[:8]}".encode(), at)
+            at = terminal.until(b"\x1b[?25h", at)
+            hold.touch()
+            key(terminal, b"\x02F")
+            at = terminal.until(heading, at)
+            at = terminal.until(b"Same directory: Enter confirms, Esc cancels", at)
+            key(terminal, b"\r")
+            at = terminal.until(b"Starting the fork", at)
+            assert ready(held) == "held"
+            daemon.kill()
+            terminal.until(b"Fork outcome unknown; inspect the panes", at)
+            restored(terminal, start, attrs, 1, owned=True)
+            print("ok TUI fork: cutting both sockets during start reports the unknown result on exit", flush=True)
 
 
 if __name__ == "__main__":

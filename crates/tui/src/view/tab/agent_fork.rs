@@ -1,4 +1,5 @@
 use super::{Error, Exit, OverlayEvent, Viewer, overlay_heartbeat};
+use crate::view::FORK_OUTCOME_UNKNOWN;
 use crate::{
     connection::{self, fork::Connection},
     input::{ForkKey, Overlay},
@@ -17,7 +18,6 @@ use tokio::{
 use uuid::Uuid;
 
 const NOT_STARTED: &str = "Fork did not start";
-const UNKNOWN: &str = "Fork outcome unconfirmed; inspect the pane list";
 const LAUNCHED: &str = "Fork launched; waiting for the child";
 
 enum Wait<T> {
@@ -109,12 +109,14 @@ impl Viewer<'_> {
                     },
                 ))) => (connection, session_head, preview_id),
                 Wait::Reply(Ok((_, Preview::Unavailable { reason }))) => {
+                    let exit = self.resume_paused_tab().await?;
                     self.fork_notice(Some(unavailable(reason)));
-                    return self.resume_paused_tab().await;
+                    return Ok(exit);
                 }
                 Wait::Reply(Err(_)) => {
-                    self.fork_notice(Some("Could not check the current Claude conversation"));
-                    return self.resume_paused_tab().await;
+                    let exit = self.resume_paused_tab().await?;
+                    self.fork_notice(Some("Could not check the Claude conversation"));
+                    return Ok(exit);
                 }
                 Wait::Cancelled => return self.resume_paused_tab().await,
                 Wait::Changed => return self.restore_fork_tab(source, None, NOT_STARTED).await,
@@ -229,6 +231,7 @@ impl Viewer<'_> {
         {
             return Ok(Some(exit));
         }
+        self.fork_outcome_unknown = true;
         let result = self
             .wait_fork(heartbeat, false, connection.start(source, preview_id))
             .await?;
@@ -237,6 +240,7 @@ impl Viewer<'_> {
                 operation_id,
                 child,
             })) => {
+                self.fork_outcome_unknown = false;
                 let exit = self.restore_fork_tab(source, Some(child), LAUNCHED).await?;
                 if exit.is_none() && self.active == Some(child.pane_id) {
                     self.fork_watch = Some(ForkWatch::new(connection, operation_id, child));
@@ -259,14 +263,15 @@ impl Viewer<'_> {
                     "authentication_required" | "capacity" | "invalid_request" | "unsupported" => {
                         NOT_STARTED
                     }
-                    _ => UNKNOWN,
+                    _ => FORK_OUTCOME_UNKNOWN,
                 },
             ),
             Wait::Reply(Ok(Start::OutcomeUnknown { .. }) | Err(_)) | Wait::Changed => {
-                (None, UNKNOWN)
+                (None, FORK_OUTCOME_UNKNOWN)
             }
             Wait::Exit(exit) => return Ok(Some(exit)),
         };
+        self.fork_outcome_unknown = notice == FORK_OUTCOME_UNKNOWN;
         self.restore_fork_tab(source, child, notice).await
     }
 
@@ -297,7 +302,7 @@ impl Viewer<'_> {
         let message = if selected_child || child.is_none() {
             notice
         } else {
-            "Fork child has changed; inspect the pane list"
+            "Fork child changed"
         };
         let require_pane_choice = !selected_child && !next.focus_fork_child(scope, source);
         let exit = self
@@ -311,7 +316,7 @@ impl Viewer<'_> {
 
     fn fork_notice(&mut self, message: Option<&'static str>) {
         if let Some(input) = self.signals.input.as_mut() {
-            input.set_notice(message);
+            input.set_priority_notice(message);
         }
     }
 }
@@ -321,9 +326,7 @@ fn unavailable(reason: Unavailable) -> &'static str {
         Unavailable::NoSessionId | Unavailable::BadSessionId => {
             "No valid current conversation was reported"
         }
-        Unavailable::WrongEngine | Unavailable::NoAgent => {
-            "The selected pane has no supported Claude Code conversation"
-        }
+        Unavailable::WrongEngine | Unavailable::NoAgent => "No supported Claude Code conversation",
         Unavailable::ReportedAgentChanged => "The process that reported the conversation changed",
         Unavailable::UnsupportedShell => "This shell cannot run a fork",
         Unavailable::WorkingDirectoryUnavailable => "Could not confirm the current directory",
