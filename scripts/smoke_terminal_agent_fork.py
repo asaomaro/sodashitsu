@@ -204,8 +204,8 @@ for line in sys.stdin:
                 finally:
                     termios.tcflow(fd, termios.TCOON)
                     os.close(fd)
-                terminal.until(b"Fork launched", at)
-                restored(terminal, start, attrs, 0, owned=True)
+                end = restored(terminal, start, attrs, 0, owned=True)
+                terminal.until(b"Fork launched", end)
                 print("ok TUI fork: exiting during display restoration preserves the confirmed launch", flush=True)
                 return
             assert ready(held) == "held"
