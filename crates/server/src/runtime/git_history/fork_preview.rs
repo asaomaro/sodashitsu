@@ -40,11 +40,19 @@ pub(in crate::runtime) struct Details {
     pub(super) repo_identity: Identity,
     pub repo_name: String,
     pub suggested_branch: String,
-    branch_exists: Option<bool>,
-    target_path: Option<PathBuf>,
-    target_occupied: Option<bool>,
-    checkout_revision: Option<String>,
+    pub(super) branch_exists: Option<bool>,
+    pub(super) target_path: Option<PathBuf>,
+    pub(super) target_occupied: Option<bool>,
+    pub(super) checkout_revision: Option<String>,
+    #[serde(skip)]
+    pub(super) checkout_source: Option<CheckoutSource>,
     pub dirty_count: Option<usize>,
+}
+
+pub(super) struct CheckoutSource {
+    pub common: PathBuf,
+    pub common_identity: Identity,
+    pub head: String,
 }
 
 // The naming rules come from the fixed TypeScript worktree.ts and
@@ -317,6 +325,7 @@ pub(super) fn read(
         target_path: None,
         target_occupied: None,
         checkout_revision: None,
+        checkout_source: None,
         dirty_count: None,
     };
     if let Some(branch) = branch {
@@ -349,6 +358,11 @@ pub(super) fn read(
         );
         details.target_path = Some(target);
         common.verify_current(context).map_err(io_failure)?;
+        details.checkout_source = Some(CheckoutSource {
+            common: common.path().to_owned(),
+            common_identity: common.identity(),
+            head: head.to_owned(),
+        });
     }
     root.verify_current(context).map_err(io_failure)?;
     Ok(Ok(details))

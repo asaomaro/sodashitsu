@@ -7,7 +7,10 @@ use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
     poll::{PollFd, PollFlags, PollTimeout, poll},
 };
-use sodashitsu_persist::{file::ParentDir, operation::Context};
+use sodashitsu_persist::{
+    file::{DirectorySpawn, ParentDir},
+    operation::Context,
+};
 use sodashitsu_protocol::git_history::{FORMAT, GIT_BYTES, GIT_RECORDS};
 use std::{
     io::{self, ErrorKind, Read},
@@ -174,6 +177,82 @@ pub(super) fn worktree(
     configure: impl FnOnce(&mut Command),
 ) -> Result<Vec<u8>> {
     run_git(context, worktree.metadata, git, Some(worktree), configure)
+}
+
+pub(super) struct CheckoutCommand<'a, 'op> {
+    command: Command,
+    source: &'a ParentDir<'op>,
+}
+
+impl<'a, 'op> CheckoutCommand<'a, 'op> {
+    pub(super) fn prepare(
+        context: &Context,
+        source: &'a ParentDir<'op>,
+        common: &ParentDir<'op>,
+        target: &ParentDir<'op>,
+        git: &Tool,
+        branch: &str,
+        head: &str,
+    ) -> Result<Self> {
+        let tool = match git {
+            Tool::System(tool) => tool,
+            #[cfg(test)]
+            _ => return Err(Failure::Unsupported),
+        };
+        let directory = tool.path.parent().ok_or(Failure::MissingGit)?;
+        let mut command = Command::new(&tool.path);
+        command
+            .env_clear()
+            .envs([
+                ("LC_ALL", "C"),
+                ("GIT_CONFIG_GLOBAL", "/dev/null"),
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+                ("GIT_ALLOW_PROTOCOL", ""),
+                ("GIT_NO_LAZY_FETCH", "1"),
+                ("GIT_TERMINAL_PROMPT", "0"),
+            ])
+            .env("PATH", directory)
+            .env("GIT_EXEC_PATH", directory)
+            .args([
+                "--no-pager",
+                "--no-replace-objects",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "submodule.recurse=false",
+                "-c",
+                "checkout.workers=1",
+                "worktree",
+                "add",
+                "-b",
+                branch,
+                "--",
+            ])
+            .arg(target.path())
+            .arg(head)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0);
+        confinement::configure_checkout(context, &mut command, tool, source, common, target)?;
+        Ok(Self { command, source })
+    }
+
+    pub(super) fn run(
+        mut self,
+        context: &Context,
+        start: impl FnOnce(DirectorySpawn<'_>) -> Result<Child>,
+    ) -> Result<ExitStatus> {
+        let spawn = self
+            .source
+            .prepare_spawn(context, &mut self.command)
+            .map_err(io_failure)?;
+        let child = start(spawn)?;
+        let (status, _) = collect_status(context, child, 16 * 1024)?;
+        Ok(status)
+    }
 }
 
 fn run_git(

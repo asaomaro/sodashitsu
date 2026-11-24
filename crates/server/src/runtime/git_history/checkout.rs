@@ -1,0 +1,201 @@
+//! Materialize a single authorized checkout at the prepared instance path.
+use super::{
+    Failure, Result,
+    fork_preview::{self, Unavailable},
+    graph_identity::{identify_at, query},
+    io_failure,
+    process::{CheckoutCommand, Tool},
+};
+use serde::Serialize;
+use sodashitsu_persist::{
+    file::{DirectoryPolicy, DirectorySpawn, Identity, ParentDir},
+    operation::Context,
+};
+use std::{
+    collections::BTreeSet,
+    os::fd::{AsFd, OwnedFd},
+    path::{Path, PathBuf},
+    process::Child,
+    sync::{Arc, Mutex},
+};
+
+static ACTIVE_REPOSITORIES: Mutex<BTreeSet<(u64, u64)>> = Mutex::new(BTreeSet::new());
+
+struct RepositoryLease((u64, u64));
+
+impl RepositoryLease {
+    fn acquire(identity: Identity) -> Option<Self> {
+        let key = (identity.device, identity.inode);
+        let mut active = ACTIVE_REPOSITORIES.lock().ok()?;
+        active.insert(key).then_some(Self(key))
+    }
+}
+
+impl Drop for RepositoryLease {
+    fn drop(&mut self) {
+        if let Ok(mut active) = ACTIVE_REPOSITORIES.lock() {
+            active.remove(&self.0);
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(in crate::runtime) enum Rejection {
+    Inspection(Unavailable),
+    Checkout(CheckoutRejection),
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::runtime) enum CheckoutRejection {
+    Changed,
+    BranchExists,
+    TargetOccupied,
+    RepositoryBusy,
+}
+
+#[derive(Clone)]
+pub(in crate::runtime) struct Location {
+    pub path: PathBuf,
+    pub identity: Identity,
+    _held: Arc<OwnedFd>,
+}
+
+pub(in crate::runtime) enum Effect {
+    Rejected(Rejection),
+    Created(Location),
+    Unconfirmed(PathBuf),
+}
+
+pub(super) struct Request<'a> {
+    pub state_root: &'a Path,
+    pub state_identity: Identity,
+    pub branch: &'a str,
+    pub revision: &'a str,
+}
+
+impl From<CheckoutRejection> for Effect {
+    fn from(reason: CheckoutRejection) -> Self {
+        Self::Rejected(Rejection::Checkout(reason))
+    }
+}
+
+pub(super) fn create(
+    context: &Context,
+    cwd: &ParentDir<'_>,
+    request: Request<'_>,
+    git: &Tool,
+    authorize_directory: impl FnOnce(&Path) -> Result<()>,
+    start_git: impl FnOnce(DirectorySpawn<'_>) -> Result<Child>,
+) -> Result<Effect> {
+    let branch = request.branch;
+    let details =
+        match fork_preview::read(context, cwd, request.state_root, Some(branch), 0, Some(git))? {
+            Ok(details) => details,
+            Err(reason) => return Ok(Effect::Rejected(Rejection::Inspection(reason))),
+        };
+    if details.checkout_revision.as_deref() != Some(request.revision) {
+        return Ok(CheckoutRejection::Changed.into());
+    }
+    if details.branch_exists == Some(true) {
+        return Ok(CheckoutRejection::BranchExists.into());
+    }
+    if details.target_occupied == Some(true) {
+        return Ok(CheckoutRejection::TargetOccupied.into());
+    }
+    let evidence = details.checkout_source.ok_or(Failure::Failed)?;
+    let target_path = details.target_path.ok_or(Failure::Failed)?;
+    let leaf = target_path.file_name().ok_or(Failure::Failed)?;
+    let Some(_lease) = RepositoryLease::acquire(evidence.common_identity) else {
+        return Ok(CheckoutRejection::RepositoryBusy.into());
+    };
+    let source =
+        ParentDir::open_with_policy(context, &details.repo_root, DirectoryPolicy::project())
+            .map_err(io_failure)?;
+    let common = ParentDir::open_with_policy(context, &evidence.common, DirectoryPolicy::project())
+        .map_err(io_failure)?;
+    if source.identity() != details.repo_identity || common.identity() != evidence.common_identity {
+        return Ok(CheckoutRejection::Changed.into());
+    }
+    cwd.verify_current(context).map_err(io_failure)?;
+    let state = ParentDir::open(context, request.state_root).map_err(io_failure)?;
+    if state.identity() != request.state_identity {
+        return Ok(CheckoutRejection::Changed.into());
+    }
+    authorize_directory(&target_path)?;
+    let (worktrees, _) = ParentDir::create_child_private(context, &state, Path::new("worktrees"))
+        .map_err(io_failure)?;
+    let (repo, _) =
+        ParentDir::create_child_private(context, &worktrees, Path::new(&details.repo_name))
+            .map_err(io_failure)?;
+    let (target, created) =
+        ParentDir::create_child_private(context, &repo, Path::new(leaf)).map_err(io_failure)?;
+    if !created {
+        return Ok(CheckoutRejection::TargetOccupied.into());
+    }
+    let apply = || {
+        let command = CheckoutCommand::prepare(
+            context,
+            &source,
+            &common,
+            &target,
+            git,
+            branch,
+            &evidence.head,
+        )?;
+        cwd.verify_current(context).map_err(io_failure)?;
+        state.verify_current(context).map_err(io_failure)?;
+        common.verify_current(context).map_err(io_failure)?;
+        target.verify_current(context).map_err(io_failure)?;
+        if !command.run(context, start_git)?.success() {
+            return Err(Failure::Failed);
+        }
+        confirm_checkout(context, git, &target, &common, branch, &evidence.head)?;
+        let held = target
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|_| Failure::Failed)?;
+        Ok(Location {
+            path: target.path().to_owned(),
+            identity: target.identity(),
+            _held: Arc::new(held),
+        })
+    };
+    match apply() {
+        Ok(location) => Ok(Effect::Created(location)),
+        Err(Failure::Cleanup) => Err(Failure::Cleanup),
+        Err(_) => Ok(Effect::Unconfirmed(target_path)),
+    }
+}
+
+fn confirm_checkout(
+    context: &Context,
+    git: &Tool,
+    target: &ParentDir<'_>,
+    common: &ParentDir<'_>,
+    branch: &str,
+    head: &str,
+) -> Result<()> {
+    let Some(identity) = identify_at(context, git.path(), target)? else {
+        return Err(Failure::Failed);
+    };
+    if identity.common != common.path() || identity.worktree == identity.common {
+        return Err(Failure::Changed);
+    }
+    for (command, options, expected) in [
+        ("rev-parse", ["--verify", "HEAD^{commit}"], head.to_owned()),
+        (
+            "symbolic-ref",
+            ["--quiet", "HEAD"],
+            format!("refs/heads/{branch}"),
+        ),
+    ] {
+        let (status, output) = query(context, git.path(), target, command, &options, false)?;
+        if !status.success() || output.strip_suffix(b"\n") != Some(expected.as_bytes()) {
+            return Err(Failure::Changed);
+        }
+    }
+    common.verify_current(context).map_err(io_failure)?;
+    target.verify_current(context).map_err(io_failure)
+}

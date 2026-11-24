@@ -36,11 +36,19 @@ fn action(value: u32) -> libc::sock_filter {
 }
 
 impl Fence {
+    pub(super) fn new() -> Result<Self> {
+        Self::with_git_children(false)
+    }
+
+    pub(super) fn for_checkout() -> Result<Self> {
+        Self::with_git_children(true)
+    }
+
     #[cfg(all(
         target_endian = "little",
         any(target_arch = "x86_64", target_arch = "aarch64")
     ))]
-    pub(super) fn new() -> Result<Self> {
+    fn with_git_children(children: bool) -> Result<Self> {
         let arch = if cfg!(target_arch = "x86_64") {
             0xc000_003e // AUDIT_ARCH_X86_64
         } else {
@@ -60,16 +68,23 @@ impl Fence {
             // The x32 calling convention shares the x86-64 audit architecture.
             let test = libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K;
             program.extend([instruction(test, 0x4000_0000, 0, 1), action(kill)]);
-            for number in [libc::SYS_fork, libc::SYS_vfork] {
+            if !children {
+                for number in [libc::SYS_fork, libc::SYS_vfork] {
+                    program.extend([instruction(equal, number as u32, 0, 1), action(denied)]);
+                }
+            }
+        }
+        if !children {
+            for number in [libc::SYS_clone, libc::SYS_clone3] {
                 program.extend([instruction(equal, number as u32, 0, 1), action(denied)]);
             }
         }
         for number in [
-            libc::SYS_clone,
-            libc::SYS_clone3,
             libc::SYS_socket,
             libc::SYS_socketpair,
             libc::SYS_io_uring_setup,
+            libc::SYS_setsid,
+            libc::SYS_setpgid,
         ] {
             program.extend([instruction(equal, number as u32, 0, 1), action(denied)]);
         }
@@ -81,7 +96,7 @@ impl Fence {
         target_endian = "little",
         any(target_arch = "x86_64", target_arch = "aarch64")
     )))]
-    pub(super) fn new() -> Result<Self> {
+    fn with_git_children(_: bool) -> Result<Self> {
         Err(crate::runtime::git_history::Failure::Unsupported)
     }
 

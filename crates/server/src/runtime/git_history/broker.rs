@@ -30,9 +30,9 @@ use std::{
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 #[cfg(target_os = "linux")]
-use super::fork_preview;
+use super::{checkout, fork_preview};
 #[cfg(target_os = "linux")]
-use crate::runtime::agents;
+use crate::runtime::{agents, panes::ForkSource, storage::StateFiles};
 #[cfg(target_os = "linux")]
 use sodashitsu_pty::ProcessDirectory;
 
@@ -327,6 +327,103 @@ impl Broker {
             Err(_) => None,
         };
         Ok(Ok(details))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn fork_checkout(
+        self: &Arc<Self>,
+        source: ForkSource,
+        state: Arc<StateFiles>,
+        branch: String,
+        revision: String,
+    ) -> agents::Result<checkout::Effect> {
+        use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+
+        let slot = Arc::new(self.reserve_project_git().map_err(agents::runtime)?);
+        let deadline = source.deadline;
+        let checkout_path = Arc::new(std::sync::Mutex::new(None));
+        let begun = checkout_path.clone();
+        let result = self
+            .fork_read(slot, deadline, move |context, git| {
+                let git = git.ok_or(Failure::MissingGit)?;
+                let cwd = ParentDir::open_with_policy(
+                    context,
+                    source.directory.path(),
+                    DirectoryPolicy::project(),
+                )
+                .map_err(io_failure)?;
+                let identity = cwd.identity();
+                if !source
+                    .directory
+                    .matches_identity(identity.device, identity.inode)
+                {
+                    return Err(Failure::Changed);
+                }
+                let same_origin = || {
+                    let current = source
+                        .scope
+                        .reported_origin()
+                        .and_then(|origin| origin.directory(deadline));
+                    current
+                        .filter(|current| {
+                            current.same_directory(&source.directory) && current.matches_path()
+                        })
+                        .map(|_| ())
+                        .ok_or(Failure::Changed)
+                };
+                checkout::create(
+                    context,
+                    &cwd,
+                    checkout::Request {
+                        state_root: state.directory(),
+                        state_identity: state.directory_identity(),
+                        branch: &branch,
+                        revision: &revision,
+                    },
+                    git,
+                    |target| {
+                        same_origin()?;
+                        source
+                            .with_current(|| {
+                                *begun.lock().map_err(|_| Failure::Failed)? =
+                                    Some(target.to_owned());
+                                Ok(())
+                            })
+                            .map_err(|_| Failure::Changed)?
+                    },
+                    |spawn| {
+                        same_origin()?;
+                        source
+                            .with_current(|| spawn.launch())
+                            .map_err(|_| Failure::Changed)?
+                            .map_err(io_failure)
+                    },
+                )
+            })
+            .await;
+        match result {
+            Ok(effect) => Ok(effect),
+            Err(error) => {
+                let begun = checkout_path
+                    .lock()
+                    .map_err(|_| agents::Failure::Internal)?
+                    .take();
+                if let Some(path) = begun {
+                    return Ok(checkout::Effect::Unconfirmed(path));
+                }
+                match error {
+                    Failure::Changed => Err(agents::Failure::Changed),
+                    Failure::Cancelled => Err(agents::Failure::Cancelled),
+                    Failure::Scope(files::Failure::Busy) => Err(agents::Failure::Busy),
+                    Failure::MissingGit => Ok(checkout::Effect::Rejected(
+                        checkout::Rejection::Inspection(fork_preview::Unavailable::GitUnavailable),
+                    )),
+                    _ => Ok(checkout::Effect::Rejected(checkout::Rejection::Inspection(
+                        fork_preview::Unavailable::GitReadFailed,
+                    ))),
+                }
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]

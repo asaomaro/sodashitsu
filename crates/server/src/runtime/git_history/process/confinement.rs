@@ -24,6 +24,16 @@ const EXECUTE: u64 = 1 << 0;
 const WRITE_FILE: u64 = 1 << 1;
 const READ_FILE: u64 = 1 << 2;
 const READ_DIR: u64 = 1 << 3;
+const REMOVE_DIR: u64 = 1 << 4;
+const REMOVE_FILE: u64 = 1 << 5;
+const MAKE_DIR: u64 = 1 << 7;
+const MAKE_REG: u64 = 1 << 8;
+const MAKE_SYM: u64 = 1 << 12;
+const REFER: u64 = 1 << 13;
+const TRUNCATE: u64 = 1 << 14;
+const READ: u64 = READ_FILE | READ_DIR;
+const CHECKOUT_WRITE: u64 =
+    WRITE_FILE | REMOVE_DIR | REMOVE_FILE | MAKE_DIR | MAKE_REG | REFER | TRUNCATE;
 // ABI 3 includes the filesystem rights up to and including TRUNCATE (bit 14).
 const HANDLED_FS: u64 = (1 << 15) - 1;
 const ABI_VERSION: u32 = 1;
@@ -209,8 +219,36 @@ pub(super) fn configure(
     tool: &SystemTool,
     worktree: Option<&Worktree<'_, '_>>,
 ) -> Result<()> {
+    let rules = tool_rules(context, tool)?;
+    rules.allow(directory.as_fd(), READ)?;
+    let fence = if let Some(worktree) = worktree {
+        allow_worktree(context, &rules, worktree)?;
+        Some(child::Fence::new()?)
+    } else {
+        None
+    };
+    enable(command, rules, fence);
+    Ok(())
+}
+
+pub(super) fn configure_checkout(
+    context: &Context,
+    command: &mut Command,
+    tool: &SystemTool,
+    source: &ParentDir<'_>,
+    common: &ParentDir<'_>,
+    target: &ParentDir<'_>,
+) -> Result<()> {
+    let rules = tool_rules(context, tool)?;
+    rules.allow(source.as_fd(), READ)?;
+    rules.allow(common.as_fd(), READ | CHECKOUT_WRITE)?;
+    rules.allow(target.as_fd(), READ | CHECKOUT_WRITE | MAKE_SYM)?;
+    enable(command, rules, Some(child::Fence::for_checkout()?));
+    Ok(())
+}
+
+fn tool_rules(context: &Context, tool: &SystemTool) -> Result<Ruleset> {
     let rules = Ruleset::new()?;
-    rules.allow(directory.as_fd(), READ_FILE | READ_DIR)?;
     let executable = regular(&tool.path).map_err(|error| {
         if error == Errno::ENOENT {
             Failure::MissingGit
@@ -236,12 +274,10 @@ pub(super) fn configure(
     rules.allow_system("/etc/ld.so.cache", READ_FILE)?;
     // Git reopens this exact device read/write when initializing standard IO.
     rules.allow_system("/dev/null", READ_FILE | WRITE_FILE)?;
-    let fence = if let Some(worktree) = worktree {
-        allow_worktree(context, &rules, worktree)?;
-        Some(child::Fence::new()?)
-    } else {
-        None
-    };
+    Ok(rules)
+}
+
+fn enable(command: &mut Command, rules: Ruleset, fence: Option<child::Fence>) {
     // SAFETY: The ruleset exists before fork. The pre-exec closure only sets the
     // child process's flags and applies that prepared kernel ruleset.
     unsafe {
@@ -253,7 +289,6 @@ pub(super) fn configure(
             Ok(())
         });
     }
-    Ok(())
 }
 
 fn allow_worktree(context: &Context, rules: &Ruleset, worktree: &Worktree<'_, '_>) -> Result<()> {

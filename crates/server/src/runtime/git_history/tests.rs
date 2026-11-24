@@ -247,6 +247,162 @@ async fn fork_checkout_revision_changes_with_head_and_working_directory() {
     .await;
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn fork_checkout_git_command_materializes_only_the_prepared_destination() {
+    use super::process::CheckoutCommand;
+
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("source");
+    let target = sandbox.0.join("destination");
+    let hook = sandbox.0.join("unwanted-hook");
+    let filter = sandbox.0.join("unwanted-filter");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&target).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    fs::write(source.join("payload"), b"committed").unwrap();
+    fs::write(source.join(".gitattributes"), b"payload filter=review\n").unwrap();
+    fixture_git(&source, &["add", ".gitattributes", "payload"]);
+    fixture_git(&source, &["commit", "-qm", "initial"]);
+    let head = fixture_git(&source, &["rev-parse", "HEAD"]);
+    fs::write(source.join("payload"), b"local changes").unwrap();
+    let index = fs::read(source.join(".git/index")).unwrap();
+    let hook_file = source.join(".git/hooks/post-checkout");
+    fs::write(
+        &hook_file,
+        format!("#!/bin/sh\ntouch '{}'\n", hook.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&hook_file, fs::Permissions::from_mode(0o755)).unwrap();
+    fixture_git(
+        &source,
+        &[
+            "config",
+            "filter.review.smudge",
+            &format!("/bin/sh -c 'touch {}; cat'", filter.display()),
+        ],
+    );
+    let actual_source = source.clone();
+    let actual_target = target.clone();
+    let expected_head = head.clone();
+    let result = worker(move |context| {
+        use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+
+        let tool = Tool::system(PathBuf::from(GIT));
+        let open = |path: &Path| {
+            ParentDir::open_with_policy(context, path, DirectoryPolicy::project()).unwrap()
+        };
+        let metadata = actual_source.join(".git");
+        let common = open(&metadata);
+        let project = open(&actual_source);
+        let destination = open(&actual_target);
+        CheckoutCommand::prepare(
+            context,
+            &project,
+            &common,
+            &destination,
+            &tool,
+            "worktree/test",
+            &expected_head,
+        )
+        .unwrap()
+        .run(context, |spawn| spawn.launch().map_err(super::io_failure))
+    })
+    .await;
+    assert!(result.unwrap().success());
+    assert_eq!(fixture_git(&target, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        fixture_git(&target, &["branch", "--show-current"]),
+        "worktree/test"
+    );
+    assert_eq!(fs::read(target.join("payload")).unwrap(), b"committed");
+    assert_eq!(fs::read(source.join("payload")).unwrap(), b"local changes");
+    assert_eq!(fs::read(source.join(".git/index")).unwrap(), index);
+    assert!(!hook.exists() && !filter.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
+    use super::{checkout, fork_preview};
+    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("project");
+    let state = sandbox.0.join("state");
+    fs::create_dir(&source).unwrap();
+    fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    commit(&source, "tracked", "first");
+    let source_at = source.clone();
+    let state_at = state.clone();
+    let head = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd =
+            ParentDir::open_with_policy(context, &source_at, DirectoryPolicy::project()).unwrap();
+        let state_identity = ParentDir::open(context, &state_at).unwrap().identity();
+        let revision = || {
+            fork_preview::read(context, &cwd, &state_at, Some("feature/x"), 0, Some(&git))
+                .unwrap()
+                .ok()
+                .unwrap()
+                .checkout_revision
+                .unwrap()
+        };
+        let start = |spawn: sodashitsu_persist::file::DirectorySpawn<'_>| {
+            spawn.launch().map_err(super::io_failure)
+        };
+        let create = |revision: &str, authorize: fn(&Path) -> Result<()>| {
+            checkout::create(
+                context,
+                &cwd,
+                checkout::Request {
+                    state_root: &state_at,
+                    state_identity,
+                    branch: "feature/x",
+                    revision,
+                },
+                &git,
+                authorize,
+                start,
+            )
+        };
+        let first = revision();
+        let head = commit(&source_at, "tracked", "second");
+        assert!(matches!(
+            create(&first, |_| Ok(())).unwrap(),
+            checkout::Effect::Rejected(checkout::Rejection::Checkout(
+                checkout::CheckoutRejection::Changed
+            ))
+        ));
+        let current = revision();
+        assert!(matches!(
+            create(&current, |_| Err(Failure::Changed)),
+            Err(Failure::Changed)
+        ));
+        assert!(!state_at.join("worktrees").exists());
+
+        let checkout::Effect::Created(location) = create(&current, |_| Ok(())).unwrap() else {
+            panic!("the checkout should have been created");
+        };
+        let expected = state_at.join("worktrees/project/feature-x");
+        assert_eq!(location.path, expected);
+        let destination = ParentDir::open(context, &expected).unwrap();
+        assert_eq!(destination.identity(), location.identity);
+        assert!(matches!(
+            create(&current, |_| Ok(())).unwrap(),
+            checkout::Effect::Rejected(checkout::Rejection::Checkout(
+                checkout::CheckoutRejection::BranchExists
+            ))
+        ));
+        head
+    })
+    .await;
+    let destination = state.join("worktrees/project/feature-x");
+    assert_eq!(fixture_git(&destination, &["rev-parse", "HEAD"]), head);
+    assert_eq!(fixture_git(&source, &["branch", "--show-current"]), "main");
+}
+
 async fn history(project: &Path, tool: Option<Tool>) -> Result<History> {
     let project = project.to_owned();
     worker(move |ctx| query(ctx, &project, tool.as_ref(), Ok)).await

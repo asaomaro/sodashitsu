@@ -84,15 +84,19 @@ impl ForkSource {
     }
 
     pub(in crate::runtime) fn check(&self) -> Result<()> {
+        self.with_current(|| ())
+    }
+
+    pub(in crate::runtime) fn with_current<T>(&self, action: impl FnOnce() -> T) -> Result<T> {
         self.connection.check()?;
         self.scope
             .publish_report(&self.connection, None, || {
                 self.cancellation
                     .while_open(|| {
-                        Instant::now() < self.deadline && self.scope.matches_reported_foreground()
+                        (Instant::now() < self.deadline && self.scope.matches_reported_foreground())
+                            .then(action)
                     })
-                    .filter(|valid| *valid)
-                    .map(|_| ())
+                    .flatten()
                     .ok_or(crate::runtime::agents::Failure::Changed)
             })
             .map_err(|_| Error::Conflict)

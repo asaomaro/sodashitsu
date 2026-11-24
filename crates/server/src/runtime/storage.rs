@@ -296,6 +296,10 @@ impl StateFiles {
     pub(super) fn directory(&self) -> &Path {
         &self.lease.directory
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn directory_identity(&self) -> Identity {
+        self.lease.identity
+    }
     pub async fn open(
         path: PathBuf,
         clients: Arc<Clients>,
