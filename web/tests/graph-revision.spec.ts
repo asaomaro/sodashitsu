@@ -123,8 +123,7 @@ test('an incoming confirmed revision waits for the visible drag draft to finish'
   }
 });
 
-test('a deferred readback remains due after confirmation of the same revision', async ({ page, soda }) => {
-  const wire = frames(page);
+async function keepRevisionSocket(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const sockets: WebSocket[] = [];
     Object.defineProperty(window, 'graphRevisionTestSockets', { value: sockets });
@@ -136,19 +135,35 @@ test('a deferred readback remains due after confirmation of the same revision', 
       }
     };
   });
+}
+
+function registration(wire: ReturnType<typeof frames>, index: number) {
+  const request = wire.sent.filter(frame => frame.method === 'graph_settings_watch')[index];
+  const reply = request && wire.received.find(frame => frame.id === request.id);
+  return reply?.result as { subscription_id: string; state: { kind: string; revision: number } } | undefined;
+}
+
+async function injectRevisions(page: Page, packets: unknown[]): Promise<void> {
+  await page.evaluate(async packets => {
+    const sockets = (window as unknown as { graphRevisionTestSockets: WebSocket[] }).graphRevisionTestSockets;
+    const socket = sockets.at(-1)!;
+    if (!socket.onmessage) throw new Error('missing graph socket handler');
+    for (const packet of packets) socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(packet) }));
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }, packets);
+}
+
+test('a deferred readback remains due after confirmation of the same revision', async ({ page, soda }) => {
+  const wire = frames(page);
+  await keepRevisionSocket(page);
   await login(page, soda);
   await create(page, soda, '/bin/sh');
   const id = (await activePane(page).getAttribute('data-pane-id'))!;
   await openButton(page).click();
   const node = card(page, id);
   await expect(node).toBeEnabled();
-  const subscription = () => {
-    const request = wire.sent.find(frame => frame.method === 'graph_settings_watch');
-    const reply = request && wire.received.find(frame => frame.id === request.id);
-    return reply?.result as { subscription_id: string; state: { kind: string; revision: number } } | undefined;
-  };
-  await expect.poll(() => subscription()?.state.kind).toBe('current');
-  const start = subscription()!;
+  await expect.poll(() => registration(wire, 0)?.state.kind).toBe('current');
+  const start = registration(wire, 0)!;
   const oldReads = arrangements(wire).length, oldX = await x(page, id);
   const center = (await node.boundingBox())!;
   await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
@@ -158,13 +173,7 @@ test('a deferred readback remains due after confirmation of the same revision', 
   const event = { event: 'graph_settings_changed', subscription_id: start.subscription_id };
   // Exercise the browser's current socket handler with a deterministic pair
   // that the real server can coalesce before this screen receives it.
-  await page.evaluate(async packets => {
-    const sockets = (window as unknown as { graphRevisionTestSockets: WebSocket[] }).graphRevisionTestSockets;
-    const socket = sockets.at(-1)!;
-    if (!socket.onmessage) throw new Error('missing graph socket handler');
-    for (const packet of packets) socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(packet) }));
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
-  }, [{ ...event, state: { kind: 'readback_required' } }, { ...event, state: start.state }]);
+  await injectRevisions(page, [{ ...event, state: { kind: 'readback_required' } }, { ...event, state: start.state }]);
   expect(arrangements(wire)).toHaveLength(oldReads);
   await page.keyboard.press('Escape');
   await page.mouse.up();
@@ -172,4 +181,37 @@ test('a deferred readback remains due after confirmation of the same revision', 
   await expect.poll(() => arrangements(wire).length).toBe(oldReads + 1);
   expect(wire.sent.filter(frame => frame.method === 'graph_arrangement_move')).toHaveLength(0);
   await expect(node).toBeFocused();
+});
+
+test('a closed graph subscription cannot trigger a read in the reopened graph', async ({ page, soda }) => {
+  const wire = frames(page);
+  await keepRevisionSocket(page);
+  const id = await initialize(page, soda);
+  await expect.poll(() => registration(wire, 0)?.state.kind).toBe('current');
+  const old = registration(wire, 0)!;
+  await command(page, '線の管理を閉じる').click();
+  await graph(page).getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(graph(page)).toHaveCount(0);
+  await expect.poll(() => wire.sent.filter(frame => frame.method === 'graph_settings_unwatch').length).toBe(1);
+
+  await openButton(page).click();
+  await expect.poll(() => registration(wire, 1)?.state.kind).toBe('current');
+  const current = registration(wire, 1)!;
+  expect(current.subscription_id).not.toBe(old.subscription_id);
+  await expect(card(page, id)).toBeEnabled();
+  const before = arrangements(wire).length;
+  const normal = await x(page, id);
+  await injectRevisions(page, [{
+    event: 'graph_settings_changed',
+    subscription_id: old.subscription_id,
+    state: { kind: 'readback_required' },
+  }]);
+
+  // The settings read uses the same request lane. Its completion provides a
+  // browser-visible boundary after any read scheduled by the injected event.
+  await graph(page).getByRole('button', { name: '線の管理', exact: true }).click();
+  await expect(command(page, '線を追加')).toBeEnabled();
+  await expect.poll(() => x(page, id)).toBe(normal);
+  expect(arrangements(wire)).toHaveLength(before);
+  await expect(graph(page).getByRole('alert')).toHaveCount(0);
 });
