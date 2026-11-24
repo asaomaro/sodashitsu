@@ -164,6 +164,48 @@ impl Registry {
         })
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn check_limits_for_test(fork_child: &ForkChild) {
+        let child = Child {
+            request: Request::new(
+                fork_child.workspace_id,
+                fork_child.pane_id,
+                fork_child.run_id,
+            )
+            .unwrap(),
+            run: fork_child.run.clone(),
+        };
+        let registry = Self::default();
+        let now = Instant::now();
+        for id in 1..=MAX_ACTIVE {
+            assert!(registry.insert(Uuid::from_u128(id as u128), child.clone(), now));
+        }
+        let excess = Uuid::from_u128(MAX_ACTIVE as u128 + 1);
+        assert!(!registry.insert(excess, child.clone(), now));
+        let (limited, _) = registry
+            .lookup(StatusRequest {
+                operation_id: excess,
+                child: child.request,
+            })
+            .unwrap();
+        assert_eq!(
+            limited.status,
+            Status::Failed {
+                reason: Reason::Capacity
+            }
+        );
+        for id in MAX_ACTIVE + 2..=MAX_ENTRIES + 2 {
+            assert!(!registry.insert(Uuid::from_u128(id as u128), child.clone(), now));
+        }
+        assert_eq!(registry.entries.lock().unwrap().len(), MAX_ENTRIES);
+        registry.update(Uuid::from_u128(1), now, Status::Ready);
+        assert!(registry.insert(Uuid::from_u128(1000), child, now));
+        let mut entries = registry.entries.lock().unwrap();
+        expire(&mut entries, now + RETENTION);
+        assert_eq!(entries.len(), MAX_ACTIVE);
+        assert!(entries.values().all(|entry| entry.finished.is_none()));
+    }
+
     pub(in crate::runtime::ws) fn lookup(
         &self,
         request: StatusRequest,

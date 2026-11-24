@@ -31,10 +31,10 @@ def send_fork(socket, request_id, params):
     }).encode())
 
 
-def fork_reply(socket, request_id):
+def fork_reply(socket, request_id, method="agent_fork_start"):
     while True:
         opcode, payload = socket.frame()
-        assert opcode == 1, ("agent_fork_start", "WebSocket closed", opcode)
+        assert opcode == 1, (method, "WebSocket closed", opcode)
         reply = json.loads(payload)
         if reply.get("id") == request_id:
             assert "result" in reply, reply
@@ -54,7 +54,49 @@ def wait_for_count(socket, count):
     raise AssertionError(f"expected {count} terminals after the fork changed state")
 
 
-def exercise(root, cli):
+def readiness_command(root):
+    directory = root / "child-fixture"
+    directory.mkdir()
+    binary = directory / "claude"
+    shutil.copy2("/usr/bin/python3", binary)
+    fixture = directory / "terminal.py"
+    fixture.write_text(r'''
+import sys
+
+sys.stdout.write(
+    '\x1b[2J\x1b[20;1HDo you want to proceed?'
+    '\x1b[21;1H❯ 1. Yes\x1b[22;1H  2. No'
+    '\x1b[23;1HEnter to confirm · Esc to cancel\x1b[21;3H'
+)
+sys.stdout.flush()
+assert sys.stdin.readline() == 'ready\n'
+sys.stdout.write(
+    '\x1b[2J\x1b[21;1H────────────────\x1b[22;1H❯ '
+    '\x1b[23;1H────────────────\x1b[24;3H? for shortcuts\x1b[22;3H'
+)
+sys.stdout.flush()
+assert sys.stdin.readline() == 'return\n'
+''')
+    return f'exec {shlex.join([str(binary), str(fixture)])} "$@"\n'
+
+
+def read_readiness(socket, query, stage):
+    method = "agent_fork_status"
+    deadline = time.monotonic() + 7
+    last = None
+    while time.monotonic() < deadline:
+        socket.send(1, json.dumps({"id": 11, "method": method, "params": query}).encode())
+        last = fork_reply(socket, 11, method)
+        assert last["operation_id"] == query["operation_id"]
+        assert last["child"] == {key: value for key, value in query.items() if key != "operation_id"}
+        if last["status"] == stage:
+            return
+        assert last["status"] in ("detecting", "detected", "awaiting_input"), last
+        time.sleep(.14)
+    raise AssertionError((method, stage, last))
+
+
+def exercise(root, cli, check_readiness):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
     place = root / "actor directory"
@@ -64,6 +106,7 @@ def exercise(root, cli):
     entry.write_text(
         "#!/bin/sh\n"
         + f"printf '%s\\n' \"$PWD\" \"$@\" > {shlex.quote(str(result))}\n"
+        + (readiness_command(root) if check_readiness else "")
     )
     entry.chmod(0o700)
     hold = root / "hold-child-shell"
@@ -141,6 +184,20 @@ for line in sys.stdin:
         assert parent.input(pane, run, sent)["accepted_bytes"] == len(sent)
         assert ready(origin_input) == sent.decode()
         child_socket = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+        if check_readiness:
+            observer.close()
+            observer = setup_screen(stack, url, cookie)
+            query = {**child, "operation_id": started["operation_id"]}
+            read_readiness(observer, query, "awaiting_input")
+            sent_at = time.monotonic()
+            ready_input = b"ready\n"
+            assert child_socket.input(child["pane_id"], child["run_id"], ready_input)["accepted_bytes"] == len(ready_input)
+            read_readiness(observer, query, "ready")
+            assert time.monotonic() - sent_at >= .8
+            assert len(panes(observer)) == 2
+            return_input = b"return\n"
+            assert child_socket.input(child["pane_id"], child["run_id"], return_input)["accepted_bytes"] == len(return_input)
+            print("ok agent fork readiness: a new management socket observes blocked and stable idle after real PTY input")
         returned = root / "child-shell"
         command = f"printf ready > {shlex.quote(str(returned))}\n".encode()
         assert child_socket.input(child["pane_id"], child["run_id"], command)["accepted_bytes"] == len(command)
@@ -181,6 +238,6 @@ for line in sys.stdin:
 
 
 if __name__ == "__main__":
-    assert len(sys.argv) == 3, "pass the absolute paths to soda and sodactl"
+    assert sys.argv[3:] in ([], ["--readiness"]), "pass the paths to soda and sodactl, optionally --readiness"
     with tempfile.TemporaryDirectory(prefix="soda-agent-fork-") as directory:
-        exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True))
+        exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True), len(sys.argv) == 4)

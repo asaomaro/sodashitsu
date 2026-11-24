@@ -202,6 +202,8 @@ Linuxの通常管理WebSocketでは、`agent_fork_preview` と `agent_fork_start
 
 開始は同じ実ディレクトリに子ペインを分割し、子シェルが準備できたら `--resume` と `--fork-session` で会話を分岐します。`launched` はコマンドが子PTYへ届いた状態です。Claudeの起動状況は子ペインで確認できます。`shell_not_ready` では子を開いたままにします。`cancelled` は送信前の中止で、子が残った場合はIDも返ります。`outcome_unknown` では新しいペインの状態を確認してから次の操作を行ってください。
 
+`launched` の操作UUIDと子の `workspace_id`、`pane_id`、`run_id` を `agent_fork_status` に送ると、検知中（`detecting`）、検知済み（`detected`）、確認入力待ち（`awaiting_input`）、準備完了（`ready`）、または理由付きの `failed` を取得できます。確認は同じ子への起動コマンドを再送しません。通常管理接続を開き直しても、記録が保持されている間は照会できます。
+
 ## タブとペイン構造の操作
 
 認証済み `POST /api/v1/workspace-operations` にJSONを送る。各操作は現在の保存状態へ直列適用し、成功は200。共通で `op` が必須、UUIDは小文字の完全なnonnil表記のみ、未知fieldは拒否する。既存のCookie/Host/Origin/body8KiB制限を使用する。

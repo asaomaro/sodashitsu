@@ -51,7 +51,7 @@ smokeCommands:
   - ./scripts/smoke --work-memory
   - ./scripts/smoke --agent-usage
   - ./scripts/smoke --agent-conversation
-  - ./scripts/smoke --agent-fork
+  - ./scripts/smoke --agent-fork-readiness
   - ./scripts/smoke --agent-session-history
   - ./scripts/smoke --agent-session-export
   - ./scripts/smoke --agent-session-import

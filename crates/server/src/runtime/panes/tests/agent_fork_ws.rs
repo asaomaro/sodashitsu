@@ -279,6 +279,7 @@ subprocess.run([actor, script, '-', second], check=True)
     assert_ne!(child.pane_id, pane);
     assert_ne!(child.run_id, run);
     child.wait_for_shell(&source).await.unwrap();
+    crate::runtime::ws::ForkReadiness::check_limits_for_test(&child);
     source.scope.check_run().unwrap();
     let graph = screen.call("graph_links_get", None).await;
     assert_eq!(graph["result"]["links"], json!([]));
@@ -392,6 +393,39 @@ subprocess.run([actor, script, '-', second], check=True)
     extra["session_id"] = json!(SESSION);
     let malformed = peer.call(STATUS, Some(extra)).await;
     assert_eq!(malformed["error"]["code"], "invalid_request");
+    let auth_url = f.server.url();
+    let another_login = f
+        .client
+        .post(format!("{auth_url}/api/v1/login"))
+        .json(&json!({"token":f.token.expose()}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(another_login.status(), StatusCode::OK);
+    let another_cookie = another_login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let mut revoked = Socket::open(&f, another_cookie).await;
+    let publication = shared.agent_usage.publication_fixture();
+    let in_flight = revoked
+        .send_call(STATUS, Some(progress_query.clone()))
+        .await;
+    tokio::time::timeout(Duration::from_secs(2), publication.ready.notified())
+        .await
+        .unwrap();
+    let logout = f
+        .client
+        .post(format!("{auth_url}/api/v1/logout"))
+        .header("cookie", another_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    publication.resume.notify_one();
+    revoked.closed_without_reply(in_flight).await;
     assert_ne!(issued_pane, pane);
     assert_ne!(issued_run, run);
     wait_for_file(&launched_marker).await;
