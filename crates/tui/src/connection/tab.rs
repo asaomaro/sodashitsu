@@ -118,24 +118,24 @@ enum TabRequest {
     Move(TabScope, TabMove),
     Workspace(TabScope, Uuid),
     Waiting(LiveNotice),
+    ForkChild(sodashitsu_management_client::agent_fork::Location),
 }
 
-fn tab_for_notice(document: &SessionDocument, notice: LiveNotice) -> Option<Uuid> {
-    let target = notice.target;
+fn tab_for_terminal(document: &SessionDocument, workspace_id: Uuid, pane_id: Uuid) -> Option<Uuid> {
     let workspace = document
         .snapshot()
         .workspaces
         .iter()
-        .find(|workspace| workspace.id == target.workspace_id)?;
+        .find(|workspace| workspace.id == workspace_id)?;
     workspace
         .tabs
         .iter()
         .find(|tab| {
-            tab.zoomed_pane_id.is_none_or(|zoom| zoom == target.pane_id)
+            tab.zoomed_pane_id.is_none_or(|zoom| zoom == pane_id)
                 && tab
                     .panes
                     .iter()
-                    .any(|pane| pane.id == target.pane_id && pane.content.terminal().is_some())
+                    .any(|pane| pane.id == pane_id && pane.content.terminal().is_some())
         })
         .map(|tab| tab.id)
 }
@@ -315,6 +315,18 @@ impl Endpoint {
         self.request_tab(TabRequest::Waiting(notice), session).await
     }
 
+    pub(crate) async fn connect_fork_child(
+        &self,
+        child: sodashitsu_management_client::agent_fork::Location,
+        session: &str,
+    ) -> Result<Option<TabConnection>, Error> {
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        self.request_tab(TabRequest::ForkChild(child), session)
+            .await
+    }
+
     pub(crate) async fn workspace_choices(
         &self,
         current: Uuid,
@@ -365,7 +377,7 @@ impl Endpoint {
         let (socket, connection_id, document) = self.read_tab_state(session).await?;
         let navigating = !matches!(request, TabRequest::Exact(_));
         let require_run = matches!(request, TabRequest::Move(..));
-        let mut waiting_target = None;
+        let mut required_target = None;
         let id = match request {
             TabRequest::Exact(id) => id,
             TabRequest::Move(from, movement) => {
@@ -381,12 +393,25 @@ impl Endpoint {
                 id
             }
             TabRequest::Waiting(notice) => {
-                let Some(id) = tab_for_notice(&document, notice) else {
+                let target = notice.target;
+                let Some(id) = tab_for_terminal(&document, target.workspace_id, target.pane_id)
+                else {
                     return Ok(None);
                 };
-                waiting_target = Some(Target {
-                    pane_id: notice.target.pane_id,
-                    run_id: notice.target.run_id,
+                required_target = Some(Target {
+                    pane_id: target.pane_id,
+                    run_id: target.run_id,
+                });
+                id
+            }
+            TabRequest::ForkChild(child) => {
+                let Some(id) = tab_for_terminal(&document, child.workspace_id, child.pane_id)
+                else {
+                    return Ok(None);
+                };
+                required_target = Some(Target {
+                    pane_id: child.pane_id,
+                    run_id: child.run_id,
                 });
                 id
             }
@@ -418,7 +443,7 @@ impl Endpoint {
             return Ok(None);
         }
         // The saved focus can be outside a zoomed layout or currently stopped.
-        let initial_focus = if let Some(target) = waiting_target {
+        let initial_focus = if let Some(target) = required_target {
             if subscriptions
                 .get(&target.pane_id)
                 .is_none_or(|entry| entry.target != target)
@@ -1187,7 +1212,6 @@ impl PacketHeader<'_> {
 mod tests {
     use super::*;
     use sodashitsu_domain::{Group, Snapshot, Workspace};
-    use sodashitsu_protocol::notifications::{Kind, Notice, Target as NoticeTarget};
 
     #[test]
     fn one_packet_header_borrows_event_and_identity_without_choosing_a_frame_target_early() {
@@ -1221,23 +1245,14 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_notice_points_to_its_pane_in_the_same_workspace_even_when_not_active() {
+    fn an_exact_terminal_is_located_in_its_workspace_even_when_not_active() {
         let mut workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
         let first = workspace.active_tab_id;
         let mut selected = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
         let tab = selected.tabs.remove(0);
         let expected = tab.id;
-        let mut notice = LiveNotice {
-            target: NoticeTarget {
-                workspace_id: workspace.id,
-                pane_id: tab.panes[0].id,
-                run_id: Uuid::from_u128(51),
-            },
-            notice: Notice {
-                notice_id: Uuid::from_u128(52),
-                kind: Kind::Waiting,
-            },
-        };
+        let workspace_id = workspace.id;
+        let pane_id = tab.panes[0].id;
         assert_ne!(first, expected);
         workspace.tabs.push(tab);
         let document = SessionDocument::new(Snapshot {
@@ -1247,9 +1262,14 @@ mod tests {
             groups: vec![],
         })
         .unwrap();
-        assert_eq!(tab_for_notice(&document, notice), Some(expected));
-        notice.target.workspace_id = Uuid::from_u128(53);
-        assert_eq!(tab_for_notice(&document, notice), None);
+        assert_eq!(
+            tab_for_terminal(&document, workspace_id, pane_id),
+            Some(expected)
+        );
+        assert_eq!(
+            tab_for_terminal(&document, Uuid::from_u128(53), pane_id),
+            None
+        );
     }
 
     #[test]

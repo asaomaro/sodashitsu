@@ -3,7 +3,7 @@ use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
 use sodashitsu_management_client::{
     CallError, Socket,
-    agent_fork::{self, Location, Preview, Progress, Start},
+    agent_fork::{self, Location, Preview, Progress, Start, worktree},
 };
 use std::time::Duration;
 use tokio::time::{Instant, sleep};
@@ -11,6 +11,11 @@ use uuid::Uuid;
 
 pub(crate) struct Connection {
     socket: Socket<TokioIo<Upgraded>>,
+}
+
+pub(crate) enum WorktreePreview {
+    Suggestion(worktree::Suggestion),
+    Branch(worktree::Preview),
 }
 
 impl Endpoint {
@@ -53,6 +58,55 @@ impl Connection {
             Some(preview_id),
             now + Duration::from_secs(2),
             now + Duration::from_secs(25),
+        )
+        .await
+    }
+
+    pub(crate) async fn worktree_preview(
+        &mut self,
+        source: Location,
+        branch: Option<&str>,
+    ) -> Result<WorktreePreview, CallError> {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let interval = Duration::from_millis(300);
+        let mut retries = 2;
+        loop {
+            let result = if let Some(branch) = branch {
+                worktree::preview(&mut self.socket, source, branch, deadline)
+                    .await
+                    .map(WorktreePreview::Branch)
+            } else {
+                worktree::suggest(&mut self.socket, source, deadline)
+                    .await
+                    .map(WorktreePreview::Suggestion)
+            };
+            if retries == 0
+                || Instant::now() + interval >= deadline
+                || !matches!(&result, Err(CallError::Rejected(code)) if code == "capacity")
+            {
+                return result;
+            }
+            retries -= 1;
+            sleep(interval).await;
+        }
+    }
+
+    pub(crate) async fn start_worktree(
+        &mut self,
+        source: Location,
+        branch: &str,
+        preview_id: Uuid,
+        git: worktree::GitPreview,
+    ) -> Result<worktree::Receipt, CallError> {
+        let now = Instant::now();
+        worktree::start(
+            &mut self.socket,
+            source,
+            branch,
+            preview_id,
+            git,
+            now + Duration::from_secs(2),
+            now + Duration::from_secs(38),
         )
         .await
     }

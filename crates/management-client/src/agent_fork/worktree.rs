@@ -1,7 +1,7 @@
 //! Worktree planning and one guarded start over normal management transport.
 use super::{Location, Start, Unavailable, id, tag};
 use crate::{CallError, Method, Socket};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -33,16 +33,16 @@ pub enum PreviewReason {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GitPreview {
+pub struct GitPreview<Flag = bool, Field = String> {
     pub repo_root: String,
     pub repo_name: String,
     pub suggested_branch: String,
-    pub branch_exists: bool,
-    pub target_path: String,
-    pub target_occupied: bool,
+    pub branch_exists: Flag,
+    pub target_path: Field,
+    pub target_occupied: Flag,
     #[serde(deserialize_with = "nullable_count")]
     pub dirty_count: Option<usize>,
-    checkout_revision: String,
+    checkout_revision: Field,
 }
 
 fn nullable_count<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
@@ -51,12 +51,12 @@ fn nullable_count<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Preview {
+pub enum Preview<Git = GitPreview> {
     Available {
         session_head: String,
         #[serde(deserialize_with = "id")]
         preview_id: Uuid,
-        git: GitPreview,
+        git: Git,
     },
     Unavailable {
         #[serde(deserialize_with = "tag")]
@@ -64,8 +64,21 @@ pub enum Preview {
     },
 }
 
+pub type Suggestion = Preview<GitPreview<(), ()>>;
+
 impl Preview {
     fn decode(raw: Value) -> Option<Self> {
+        Self::decode_with(raw, |git| {
+            valid_path(&git.target_path) && valid_revision(&git.checkout_revision)
+        })
+    }
+}
+
+impl<Flag: DeserializeOwned, Field: DeserializeOwned> Preview<GitPreview<Flag, Field>> {
+    fn decode_with(
+        raw: Value,
+        checked: impl FnOnce(&GitPreview<Flag, Field>) -> bool,
+    ) -> Option<Self> {
         let preview: Self = serde_json::from_value(raw).ok()?;
         if matches!(
             preview,
@@ -84,12 +97,11 @@ impl Preview {
             session_head, git, ..
         } = &preview
             && (!valid_path(&git.repo_root)
-                || !valid_path(&git.target_path)
                 || !valid_branch(&git.suggested_branch)
                 || git.repo_name.is_empty()
                 || git.repo_name.len() > 255
                 || git.repo_name.contains(['\0', '/'])
-                || !valid_revision(&git.checkout_revision)
+                || !checked(git)
                 || session_head.len() != 8
                 || !session_head
                     .bytes()
@@ -205,6 +217,20 @@ pub async fn preview<Io: AsyncRead + AsyncWrite + Unpin>(
     Preview::decode(reply).ok_or(CallError::InvalidReply)
 }
 
+pub async fn suggest<Io: AsyncRead + AsyncWrite + Unpin>(
+    socket: &mut Socket<Io>,
+    source: Location,
+    deadline: Instant,
+) -> Result<Suggestion, CallError> {
+    if !source.valid() {
+        return Err(CallError::Unsent);
+    }
+    let reply = socket
+        .call(Method::AgentForkWorktreePreview, json!(source), deadline)
+        .await?;
+    Suggestion::decode_with(reply, |_| true).ok_or(CallError::InvalidReply)
+}
+
 pub async fn start<Io: AsyncRead + AsyncWrite + Unpin>(
     socket: &mut Socket<Io>,
     source: Location,
@@ -252,6 +278,23 @@ mod tests {
             },
         });
         assert!(Preview::decode(preview.clone()).is_some());
+        assert!(Suggestion::decode_with(preview.clone(), |_| true).is_none());
+        let mut suggestion = preview.clone();
+        for field in [
+            "branch_exists",
+            "target_path",
+            "target_occupied",
+            "checkout_revision",
+        ] {
+            suggestion["git"][field] = Value::Null;
+        }
+        assert!(Suggestion::decode_with(suggestion.clone(), |_| true).is_some());
+        assert!(Preview::decode(suggestion.clone()).is_none());
+        suggestion["git"]
+            .as_object_mut()
+            .unwrap()
+            .remove("target_path");
+        assert!(Suggestion::decode_with(suggestion, |_| true).is_none());
         preview["git"]["checkout_revision"] = json!("B".repeat(43));
         assert!(Preview::decode(preview).is_none());
         for reason in ["git_unavailable", "reported_agent_changed"] {
