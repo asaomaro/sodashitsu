@@ -336,3 +336,88 @@ test('a frame drag keeps pane spacing, and canvas panning and a cancelled nudge 
   await expect(graph(page)).toHaveCount(0);
   await expect(input(page)).toBeFocused();
 });
+
+test('a move keeps card focus when the viewport switches to the list before the saved reply', async ({ page, soda }) => {
+  let finish: (() => void) | undefined;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const remote = route.connectToServer();
+    const movements = new Set<number>();
+    route.onMessage(message => {
+      if (typeof message === 'string') {
+        const request = JSON.parse(message) as { id: number; method: string };
+        if (request.method === 'graph_arrangement_move') movements.add(request.id);
+      }
+      remote.send(message);
+    });
+    remote.onMessage(message => {
+      if (typeof message === 'string') {
+        const answer = JSON.parse(message) as { id: number; result?: unknown };
+        if (movements.delete(answer.id) && answer.result) {
+          finish = () => route.send(message);
+          return;
+        }
+      }
+      route.send(message);
+    });
+  });
+
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const id = (await activePane(page).getAttribute('data-pane-id'))!;
+  await openButton(page).click();
+  const node = card(page, id);
+  await expect(node).toBeEnabled();
+  await node.press('ArrowRight');
+  await expect.poll(() => typeof finish).toBe('function');
+  await expect(node).toBeFocused();
+  await page.setViewportSize({ width: 400, height: 850 });
+  await expect(graph(page).locator('.placement-viewport')).toHaveCount(0);
+  await expect(node).toBeFocused();
+  await expect(node).toHaveAttribute('aria-disabled', 'true');
+  await node.press('Enter');
+  await expect(graph(page)).toBeVisible();
+  finish!();
+  await expect(node).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(node).toBeFocused();
+  await node.press('Enter');
+  await expect(graph(page)).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+});
+
+test('explicit management denial from a selection or line read retires the current graph', async ({ page, soda }) => {
+  let deny = '';
+  const denied: string[] = [];
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const remote = route.connectToServer();
+    remote.onMessage(message => route.send(message));
+    route.onMessage(message => {
+      if (typeof message === 'string') {
+        const request = JSON.parse(message) as { id: number; method: string };
+        if (request.method === deny) {
+          denied.push(deny);
+          deny = '';
+          route.send(JSON.stringify({ id: request.id, error: { code: 'authentication_required' } }));
+          return;
+        }
+      }
+      remote.send(message);
+    });
+  });
+
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const id = (await activePane(page).getAttribute('data-pane-id'))!;
+  await openButton(page).click();
+  await expect(card(page, id)).toBeEnabled();
+  deny = 'state_read';
+  await card(page, id).press('Enter');
+  await expect.poll(() => denied).toEqual(['state_read']);
+  await expect(graph(page)).toHaveCount(0);
+  await expect(openButton(page)).toBeEnabled();
+
+  deny = 'graph_links_get';
+  await openButton(page).click();
+  await expect.poll(() => denied).toEqual(['state_read', 'graph_links_get']);
+  await expect(graph(page)).toHaveCount(0);
+  await expect(openButton(page)).toBeEnabled();
+});

@@ -1584,7 +1584,14 @@ test('pointer placement previews the edge, Escape cancels, and the server correc
   await expect(edges(page)).toHaveCount(1);
   await button(page, '線の管理を閉じる').click();
   await expect(a).toBeEnabled();
-  const original = (await edges(page).locator('.shaft').getAttribute('d'))!;
+  const shaft = edges(page).locator('.shaft');
+  const endpoints = () => shaft.evaluate(node => {
+    const path = node as SVGPathElement;
+    const start = path.getPointAtLength(0), end = path.getPointAtLength(path.getTotalLength());
+    return [start.x, start.y, end.x, end.y];
+  });
+  const original = await endpoints();
+  const displacement = async () => Math.max(...(await endpoints()).map((point, index) => Math.abs(point - original[index]!)));
   await expect.poll(() => xy(a)).toEqual([40, 60]);
   await expect.poll(() => xy(b)).toEqual([40, -100]);
   await expect.poll(() => xy(c)).toEqual([40, 220]);
@@ -1596,7 +1603,7 @@ test('pointer placement previews the edge, Escape cancels, and the server correc
     await page.mouse.down();
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
     await expect.poll(() => xy(a)).toEqual([40, -100]);
-    await expect(edges(page).locator('.shaft')).not.toHaveAttribute('d', original);
+    await expect.poll(displacement).toBeGreaterThan(1);
   }
 
   await holdOverOther();
@@ -1605,7 +1612,7 @@ test('pointer placement previews the edge, Escape cancels, and the server correc
   await page.mouse.up();
   await expect(graph(page)).toBeVisible();
   await expect.poll(() => xy(a)).toEqual([40, 60]);
-  await expect(edges(page).locator('.shaft')).toHaveAttribute('d', original);
+  await expect.poll(displacement).toBeLessThan(.1);
   expect(moves()).toHaveLength(0);
 
   await holdOverOther();
@@ -1664,10 +1671,17 @@ test('placement rereads two real connection conflicts and never replays an unkno
   await login(page, soda);
   await create(page, soda, '/bin/sh');
   const id = await paneId(page);
+  await page.getByRole('button', { name: '＋ タブ追加', exact: true }).click();
+  await page.getByRole('button', { name: '作成して起動', exact: true }).click();
+  await expect(input(page)).toBeFocused();
   const node = (inPage: Page) => graph(inPage).locator(`button[data-graph-pane="${id}"]`);
   const x = (inPage: Page) => node(inPage).evaluate(button => parseFloat((button as HTMLElement).style.left));
   const alert = graph(page).getByRole('alert');
-  await opener(page).click();
+  await open(page);
+  await addTrigger(page);
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+  await button(page, '線の管理を閉じる').click();
+  await expect(node(page)).toBeEnabled();
   await expect.poll(() => x(page)).toBe(40);
 
   const second = await browser.newContext();
@@ -1686,6 +1700,7 @@ test('placement rereads two real connection conflicts and never replays an unkno
     await expect(node(page)).not.toHaveAttribute('aria-disabled', 'true');
     await expect.poll(() => x(page)).toBe(60);
     await expect(alert).toHaveCount(0);
+    await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
 
     await button(peer, '線の管理を閉じる').click();
     await graph(peer).getByRole('button', { name: '更新', exact: true }).click();
@@ -1729,4 +1744,41 @@ test('placement rereads two real connection conflicts and never replays an unkno
     release?.();
     await second.close();
   }
+});
+
+test('draws an edge between the canvas card and an unplaced card in the list', async ({ page, soda }) => {
+  let unplaced = '';
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const remote = route.connectToServer();
+    const reads = new Set<number>();
+    route.onMessage(message => {
+      if (typeof message === 'string') {
+        const request = JSON.parse(message) as { id: number; method: string };
+        if (request.method === 'graph_arrangement_get') reads.add(request.id);
+      }
+      remote.send(message);
+    });
+    remote.onMessage(message => {
+      if (typeof message === 'string') {
+        const answer = JSON.parse(message) as { id: number; result?: { positions: { pane_id: string }[]; unplaced: string[] } };
+        if (reads.delete(answer.id) && answer.result && unplaced) {
+          answer.result.positions = answer.result.positions.filter(point => point.pane_id !== unplaced);
+          answer.result.unplaced.push(unplaced);
+          route.send(JSON.stringify(answer));
+          return;
+        }
+      }
+      route.send(message);
+    });
+  });
+  const { first, second } = await twoPanes(page, soda);
+  unplaced = second;
+  await open(page);
+  await addTrigger(page);
+  await button(page, '線の管理を閉じる').click();
+  await expect(graph(page).locator(`.placement-viewport [data-graph-pane="${first}"]`)).toBeVisible();
+  await expect(graph(page).locator(`.graph-workspace [data-graph-pane="${second}"]`)).toBeVisible();
+  await expect(edges(page)).toHaveCount(1);
+  await expect(edges(page).locator('.shaft')).toHaveAttribute('d', /^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/);
+  await expect(graph(page).getByRole('list', { name: '現在の連携線' })).toContainText(second.slice(0, 8));
 });

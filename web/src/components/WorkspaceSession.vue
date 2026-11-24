@@ -966,10 +966,19 @@ async function moveGraph(intent: GraphMovement): Promise<void> {
 function graphLinkConnection(): GraphLinkConnection {
   const epoch = client.appGeneration;
   const live = (current: () => boolean) => () => graphScope(epoch) && graphOpen.value && current();
+  const withAuthority = async <T>(current: () => boolean, request: (check: () => boolean) => Promise<T>): Promise<T> => {
+    const check = live(current);
+    try {
+      return await request(check);
+    } catch (error) {
+      graphAuthLost(error, check);
+      throw error;
+    }
+  };
   return {
-    request: (current, patch, sent) => client.graphLinkSettings(live(current), patch, sent),
-    terminals: current => client.graphLocal(live(current)),
-    history: (link, current) => client.graphLinkHistory(link, live(current)),
+    request: (current, patch, sent) => withAuthority(current, check => client.graphLinkSettings(check, patch, sent)),
+    terminals: current => withAuthority(current, check => client.graphLocal(check)),
+    history: (link, current) => withAuthority(current, check => client.graphLinkHistory(link, check)),
     watch: (current, deliver) => client.watchGraphRuns(live(current), deliver),
   };
 }
@@ -1030,7 +1039,8 @@ async function selectGraphPane(target: GraphLocation): Promise<void> {
       if (status.value?.status === 'running') terminal.value?.focus();
       else terminal.value?.focusHeading();
     }
-  } catch {
+  } catch (error) {
+    if (graphAuthLost(error, current)) return;
     if (current()) {
       graphError.value = '移動先を確認できませんでした。更新してください。';
       graphDialog.value?.focusRefresh();

@@ -11,6 +11,7 @@ import type { UUID } from '../protocol';
 
 const props = defineProps<{
   surface?: HTMLElement;
+  viewport?: HTMLElement;
   layout?: object;
   workspaces: readonly GraphWorkspace[];
   settings?: GraphLinks;
@@ -56,6 +57,7 @@ function observeLayout(): void {
   disconnect();
   rectangles.value = new Map();
   const surface = props.surface;
+  const viewport = props.viewport;
   if (!surface || !links.value.length) return;
   const current = layoutGeneration;
   const linkedPanes = new Set(links.value.flatMap(link => [link.from, link.to]));
@@ -69,14 +71,18 @@ function observeLayout(): void {
     frame = requestAnimationFrame(() => {
       frame = undefined;
       const origin = surface.getBoundingClientRect();
+      const clip = viewport?.getBoundingClientRect();
       const measured = new Map<UUID, GraphRect>();
       for (const [id, node] of nodes) {
         if (!surface.contains(node)) continue;
         const rect = node.getBoundingClientRect();
-        if (rect.width && rect.height) {
+        const limit = clip && viewport?.contains(node) ? clip : rect;
+        const left = Math.max(rect.left, limit.left), right = Math.min(rect.right, limit.right);
+        const top = Math.max(rect.top, limit.top), bottom = Math.min(rect.bottom, limit.bottom);
+        if (left < right && top < bottom) {
           measured.set(id, {
-            x: rect.left - origin.left, y: rect.top - origin.top,
-            w: rect.width, h: rect.height,
+            x: left - origin.left, y: top - origin.top,
+            w: right - left, h: bottom - top,
           });
         }
       }
@@ -86,6 +92,7 @@ function observeLayout(): void {
   if (typeof ResizeObserver === 'function') {
     observer = new ResizeObserver(schedule);
     observer.observe(surface);
+    if (viewport) observer.observe(viewport);
     for (const node of nodes.values()) observer.observe(node);
   }
   scheduleMeasure = schedule;
@@ -115,7 +122,7 @@ const edges = computed(() => {
   });
 });
 
-watch([() => props.surface, links], observeLayout, { flush: 'post', immediate: true });
+watch([() => props.surface, () => props.viewport, links], observeLayout, { flush: 'post', immediate: true });
 watch(() => props.layout, () => scheduleMeasure?.(), { flush: 'post' });
 onBeforeUnmount(disconnect);
 </script>

@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { GraphArrangement, GraphLocation, GraphPosition, GraphWorkspaceFrame } from '../agent-graph';
-import type { GraphRun } from '../graph-history';
-import type { GraphLinks } from '../graph-links';
 import type { UUID } from '../protocol';
 import { fitGraphView, frameRectOf, graphToScreen, GRAPH_GRID, GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH, snapToGrid, zoomGraphAt, type GraphViewport } from '../graph-viewport';
 import GraphPaneCard from './GraphPaneCard.vue';
-import GraphEdges from './GraphEdges.vue';
 import { usePointerDrag } from './usePointerDrag';
 import { captureMovement, type GraphMovement } from '../graph-placement';
 
@@ -15,8 +12,6 @@ const props = defineProps<{
   disabled: boolean;
   moving: boolean;
   recovering: boolean;
-  settings?: GraphLinks;
-  highlights: ReadonlyMap<UUID, GraphRun['result']>;
 }>();
 const emit = defineEmits<{ select: [location: GraphLocation]; move: [intent: GraphMovement] }>();
 const surface = ref<HTMLDivElement>();
@@ -173,7 +168,7 @@ watch(() => props.disabled, disabled => {
 watch([() => props.moving, () => props.recovering], ([moving, recovering]) => {
   if (!moving || recovering) pending.value = new Map();
 });
-defineExpose({ cancelDraft });
+defineExpose({ cancelDraft, layout, viewport: surface });
 
 
 function fit(): void {
@@ -241,7 +236,6 @@ onBeforeUnmount(() => {
           @pointerdown.stop="beginDrag($event, pane.pane_id)" @keydown="nudge($event, pane.pane_id)"
           @click="choose($event, location)" @focus="drag.active() || reveal(pane.pane_id)" />
       </div>
-      <GraphEdges :surface="surface" :workspaces="arrangement.workspaces" :settings="settings" :highlights="highlights" :layout="layout" />
     </div>
     <div class="placement-tools" role="group" aria-label="表示範囲">
       <button type="button" class="quiet" :disabled="disabled" @click="fit">全体を表示</button>

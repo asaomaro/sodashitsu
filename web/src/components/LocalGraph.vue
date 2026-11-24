@@ -49,8 +49,9 @@ let live = true;
 let settingsGeneration = 0;
 let settingsReads = 0;
 let limitRefreshPending = false;
-let limitRefreshActive = false;
-let limitRefreshObsolete = false;
+let passiveRefreshActive = false;
+let passiveRefreshObsolete = false;
+let placementSettingsRevision = -1;
 let latestRevision = -1;
 let runRevision = 0;
 let needsHistoryRecovery = false;
@@ -78,7 +79,7 @@ function viewportChanged(event: MediaQueryListEvent): void {
     void nextTick(() => {
       if (current?.isConnected) return;
       const node = dialog.value?.querySelector<HTMLButtonElement>(`button[data-graph-pane="${focused}"]`);
-      if (node) node.focus({ preventScroll: true });
+      if (node && !node.disabled) node.focus({ preventScroll: true });
       else focusRefresh();
     });
   }
@@ -141,44 +142,59 @@ async function fetchSettings(): Promise<void> {
     if (current()) invalidateSettings();
   } finally {
     settingsReads--;
-    void refreshAfterLimit();
+    void refreshSettingsWhenIdle();
   }
 }
 
 function panelSettingsStarted(): void {
-  if (limitRefreshActive) limitRefreshObsolete = true;
+  if (passiveRefreshActive) passiveRefreshObsolete = true;
 }
 
-async function refreshAfterLimit(): Promise<void> {
-  if (!live || !limitRefreshPending || limitRefreshActive || settingsReads || linksPanel.value?.settingsBusy) return;
+async function refreshSettingsWhenIdle(): Promise<void> {
+  const revision = placementSettingsRevision;
+  if (!live || passiveRefreshActive || settingsReads || linksPanel.value?.settingsBusy
+      || !limitRefreshPending && revision <= latestRevision) return;
+  const limitChanged = limitRefreshPending;
   limitRefreshPending = false;
-  limitRefreshActive = true;
-  limitRefreshObsolete = false;
+  placementSettingsRevision = -1;
+  passiveRefreshActive = true;
+  passiveRefreshObsolete = false;
   const mine = settingsGeneration;
   const panel = linksPanel.value;
   let adopted = false;
-  const current = () => live && !limitRefreshObsolete && settingsGeneration === mine;
+  const current = () => live && !passiveRefreshObsolete && settingsGeneration === mine;
   try {
     const document = await connection.request(current);
-    adopted = current() && adoptSettings(document);
-    if (adopted && panel === linksPanel.value) panel?.adoptPassiveSettings(document);
+    if (current()) {
+      if (document.revision < revision) edgeError.value = true;
+      else {
+        adopted = adoptSettings(document);
+        if (adopted && panel === linksPanel.value) panel?.adoptPassiveSettings(document);
+      }
+    }
   } catch {
     if (current()) edgeError.value = true;
   } finally {
-    if (live && (limitRefreshObsolete || settingsGeneration !== mine) && !adopted) {
-      limitRefreshPending = true;
+    if (live && (passiveRefreshObsolete || settingsGeneration !== mine) && !adopted) {
+      limitRefreshPending ||= limitChanged;
+      placementSettingsRevision = Math.max(placementSettingsRevision, revision);
     }
-    limitRefreshActive = false;
-    void refreshAfterLimit();
+    passiveRefreshActive = false;
+    void refreshSettingsWhenIdle();
   }
 }
 
 watch(() => props.limitNotices.at(-1)?.id, (id, previous) => {
   if (id === undefined || id <= (previous ?? 0)) return;
   limitRefreshPending = true;
-  void refreshAfterLimit();
+  void refreshSettingsWhenIdle();
 }, { flush: 'post' });
-watch(() => linksPanel.value?.settingsBusy, () => { void refreshAfterLimit(); });
+watch(() => props.arrangement?.revision, revision => {
+  if (revision === undefined || revision <= latestRevision) return;
+  placementSettingsRevision = Math.max(placementSettingsRevision, revision);
+  void refreshSettingsWhenIdle();
+}, { flush: 'post' });
+watch(() => linksPanel.value?.settingsBusy, () => { void refreshSettingsWhenIdle(); });
 
 function clearHighlight(link: UUID): void {
   clearTimeout(highlightTimers.get(link));
@@ -279,23 +295,24 @@ onBeforeUnmount(() => {
       :history-scope="historyScope" @settings="adoptSettings" @settings-started="panelSettingsStarted"
       @invalidated="invalidateSettings" />
 
-    <GraphPlacementCanvas v-if="placement" ref="canvas" :arrangement="placement" :disabled="blocked"
-      :moving="moving" :recovering="recovering" :settings="edgeSettings" :highlights="highlights"
-      @select="location => emit('select', location)" @move="intent => emit('move', intent)" />
-    <div v-if="listed.length" ref="surface" class="graph-canvas">
-      <GraphEdges :surface="surface" :workspaces="listed" :settings="edgeSettings" :highlights="highlights" />
+    <div ref="surface" class="graph-canvas">
+      <GraphPlacementCanvas v-if="placement" ref="canvas" :arrangement="placement" :disabled="blocked"
+        :moving="moving" :recovering="recovering"
+        @select="location => emit('select', location)" @move="intent => emit('move', intent)" />
       <section v-for="workspace in listed" :key="workspace.workspace_id" class="graph-workspace">
         <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
         <section v-for="tab in workspace.tabs" :key="tab.tab_id" class="graph-tab">
           <h4>{{ tab.label || tab.tab_id.slice(0, 8) }}</h4>
           <ul class="graph-panes">
             <li v-for="row in tab.panes" :key="row.pane_id">
-              <GraphPaneCard :pane="row" :disabled="blocked"
-                @click="emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })" />
+              <GraphPaneCard :pane="row" :disabled="blocked && !moving" :aria-disabled="moving || undefined"
+                @click="!blocked && emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })" />
             </li>
           </ul>
         </section>
       </section>
+      <GraphEdges :surface="surface" :viewport="canvas?.viewport" :layout="canvas?.layout" :workspaces="workspaces"
+        :settings="edgeSettings" :highlights="highlights" />
     </div>
   </dialog>
 </template>
@@ -309,6 +326,7 @@ onBeforeUnmount(() => {
 .graph-heading, .graph-heading div { display: flex; gap: .5rem; align-items: center; }
 .graph-heading { justify-content: space-between; flex-wrap: wrap; }
 .graph-canvas { position: relative; }
+.graph-canvas > :deep(.graph-placement) + .graph-workspace { margin-top: .75rem; }
 .graph-workspace { position: relative; padding: .75rem; border: 1px solid currentColor; border-radius: .5rem; }
 .graph-workspace + .graph-workspace { margin-top: .75rem; }
 .graph-workspace h3, .graph-tab h4 { margin: 0 0 .5rem; overflow-wrap: anywhere; }

@@ -15,3 +15,8 @@
       AC: AC1, AC2, AC3, AC4
       依存: T1, T2, T3
       対象: web/tests/{graph-local,graph-links}.spec.ts、検証記録
+
+- [x] T5。横断点検の指摘を修正する。配置側から線の確定改訂も合わせる。一つの描画面で配置済みと未配置の線を描き、ビューポート外のカードを描画面へ漏らさない。線・履歴・選択の資格エラーで表示を終え、保存中に狭幅へ切り替わってもカードのフォーカスを保つ。実Chromiumで前後の線の停止状態、配置と未配置の線、資格エラーと保存中のフォーカスを確認する。独立点検対象。
+      対象 web/src/components/{GraphEdges,GraphPlacementCanvas,LocalGraph,WorkspaceSession}.vue、web/tests/{graph-local,graph-links}.spec.ts、配布資産
+      依存: T1, T2, T3, T4
+      AC: AC1, AC2, AC3, AC4
