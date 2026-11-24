@@ -166,6 +166,9 @@ for line in sys.stdin:
                 raise AssertionError((tuple(text for text in known if text in trace), rendered[0],
                                       tuple(row for row in rendered if "shortcuts" in row))) from None
             assert len(panes()) == 2 and receipt.read_text() == "PARENT_READY\n"
+            resize(terminal.fd, 48, 24)
+            at = terminal.until(b"Fork child is ready", at)
+            resize(terminal.fd, 124, 31)
             key(terminal, b"return\r")
             fixture.until(returned.is_file)
             result = project / "child-received"

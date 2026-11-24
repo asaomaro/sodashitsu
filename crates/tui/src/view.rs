@@ -63,7 +63,10 @@ pub enum Error {
     InputTimeout,
     ReconnectTimeout,
     PaneFailed,
-    ForkOutcomeUnknown(Box<Error>),
+    ForkDisplay {
+        outcome: &'static str,
+        error: Box<Error>,
+    },
 }
 
 impl fmt::Display for Error {
@@ -85,9 +88,7 @@ impl fmt::Display for Error {
             Self::InputTimeout => f.write_str("pane input response timed out"),
             Self::ReconnectTimeout => f.write_str("terminal reconnection timed out"),
             Self::PaneFailed => f.write_str("selected pane's run failed"),
-            Self::ForkOutcomeUnknown(error) => {
-                write!(f, "{FORK_OUTCOME_UNKNOWN} ({error})")
-            }
+            Self::ForkDisplay { outcome, error } => write!(f, "{outcome} ({error})"),
         }
     }
 }

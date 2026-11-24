@@ -231,7 +231,7 @@ impl Viewer<'_> {
         {
             return Ok(Some(exit));
         }
-        self.fork_outcome_unknown = true;
+        self.fork_result_to_display = Some(FORK_OUTCOME_UNKNOWN);
         let result = self
             .wait_fork(heartbeat, false, connection.start(source, preview_id))
             .await?;
@@ -240,7 +240,7 @@ impl Viewer<'_> {
                 operation_id,
                 child,
             })) => {
-                self.fork_outcome_unknown = false;
+                self.fork_result_to_display = Some(LAUNCHED);
                 let exit = self.restore_fork_tab(source, Some(child), LAUNCHED).await?;
                 if exit.is_none() && self.active == Some(child.pane_id) {
                     self.fork_watch = Some(ForkWatch::new(connection, operation_id, child));
@@ -271,7 +271,7 @@ impl Viewer<'_> {
             }
             Wait::Exit(exit) => return Ok(Some(exit)),
         };
-        self.fork_outcome_unknown = notice == FORK_OUTCOME_UNKNOWN;
+        self.fork_result_to_display = Some(notice);
         self.restore_fork_tab(source, child, notice).await
     }
 
@@ -302,8 +302,15 @@ impl Viewer<'_> {
         let message = if selected_child || child.is_none() {
             notice
         } else {
-            "Fork child changed"
+            if notice == LAUNCHED {
+                "Fork launched; child changed"
+            } else {
+                notice
+            }
         };
+        if self.fork_result_to_display == Some(notice) {
+            self.fork_result_to_display = Some(message);
+        }
         let require_pane_choice = !selected_child && !next.focus_fork_child(scope, source);
         let exit = self
             .display_tab(next, selected_child, require_pane_choice)
@@ -314,7 +321,7 @@ impl Viewer<'_> {
         Ok(exit)
     }
 
-    fn fork_notice(&mut self, message: Option<&'static str>) {
+    pub(super) fn fork_notice(&mut self, message: Option<&'static str>) {
         if let Some(input) = self.signals.input.as_mut() {
             input.set_priority_notice(message);
         }

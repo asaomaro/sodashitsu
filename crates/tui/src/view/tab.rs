@@ -77,7 +77,7 @@ pub(super) async fn run(
         focus_after_draw: None,
         focus_waiting_notice: None,
         fork_watch: None,
-        fork_outcome_unknown: false,
+        fork_result_to_display: None,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -143,7 +143,7 @@ struct Viewer<'a> {
     focus_after_draw: Option<Uuid>,
     focus_waiting_notice: Option<Uuid>,
     fork_watch: Option<ForkWatch>,
-    fork_outcome_unknown: bool,
+    fork_result_to_display: Option<&'static str>,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -323,12 +323,13 @@ impl Viewer<'_> {
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
-        if self.fork_outcome_unknown {
-            outcome
-                .map(|_| Exit::ForkOutcomeUnknown)
-                .map_err(|error| Error::ForkOutcomeUnknown(Box::new(error)))
-        } else {
-            outcome
+        match (outcome, self.fork_result_to_display) {
+            (Err(error), Some(outcome)) => Err(Error::ForkDisplay {
+                outcome,
+                error: Box::new(error),
+            }),
+            (Ok(_), Some(super::FORK_OUTCOME_UNKNOWN)) => Ok(Exit::ForkOutcomeUnknown),
+            (outcome, _) => outcome,
         }
     }
 
@@ -565,9 +566,8 @@ impl Viewer<'_> {
                 }
                 Event::ForkStatus(result) => {
                     self.fork_watch = None;
-                    if let Some(input) = self.signals.input.as_mut() {
-                        input.set_notice(result);
-                    }
+                    self.fork_result_to_display = result;
+                    self.fork_notice(result);
                     None
                 }
                 Event::Keepalive => {
@@ -677,6 +677,17 @@ impl Viewer<'_> {
         if let Some(exit) = self.write(&output, None).await? {
             return Ok(Some(exit));
         }
+        if self.fork_result_to_display.is_some_and(|result| {
+            result != super::FORK_OUTCOME_UNKNOWN
+                && self
+                    .signals
+                    .input
+                    .as_ref()
+                    .and_then(Interactive::priority_notice)
+                    == Some(result)
+        }) {
+            self.fork_result_to_display = None;
+        }
         for index in 0..self.boxes.len() {
             let entry = self.boxes[index];
             if let Some(snapshot) = self
@@ -718,11 +729,13 @@ impl Viewer<'_> {
             .input
             .as_ref()
             .and_then(Interactive::priority_notice);
-        let mut heading = priority
-            .map(|notice| format!("{notice} / "))
-            .unwrap_or_default();
+        let mut heading = String::new();
         if self.require_pane_choice {
-            heading.push_str("Ctrl+B, Tab to select a pane / ");
+            heading.push_str("Ctrl+B Tab / ");
+        }
+        if let Some(priority) = priority {
+            heading.push_str(priority);
+            heading.push_str(" / ");
         }
         if count != 0 {
             heading.push_str(&format!("waiting {count} / "));
