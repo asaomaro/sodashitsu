@@ -122,7 +122,7 @@ test('the served Vue workspace sends terminal input through the selected machine
           const { operation_id, notice, ...child } = retiredFork;
           const git = { repo_root: ready.localProject, repo_name: 'local-project', suggested_branch: 'worktree/notice',
             dirty_count: 0, branch_exists: null, target_occupied: null, target_path: null, checkout_revision: null };
-          const preview = { status: 'available', session_head: 'aabbcc11', preview_id: child.run_id };
+          const preview = { status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: child.run_id };
           const target = `${ready.localProject}/browser-notice`;
           switch (packet.method) {
             case 'agent_fork_preview': route.send(JSON.stringify({ id: packet.id, result: preview })); return;

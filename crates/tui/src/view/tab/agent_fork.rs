@@ -210,6 +210,7 @@ impl Viewer<'_> {
                     Preview::Available {
                         session_head,
                         preview_id,
+                        ..
                     },
                 ))) => (connection, session_head, preview_id),
                 Wait::Reply(Ok((_, Preview::Unavailable { reason }))) => {

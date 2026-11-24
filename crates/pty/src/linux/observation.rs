@@ -422,6 +422,10 @@ impl ProcessDirectory {
         &self.path
     }
 
+    pub fn identity(&self) -> (u64, u64) {
+        self.identity
+    }
+
     pub fn matches_path(&self) -> bool {
         rustix::fs::stat(&self.path)
             .is_ok_and(|named| (named.st_dev, named.st_ino) == self.identity)

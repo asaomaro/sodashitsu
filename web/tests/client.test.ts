@@ -78,9 +78,9 @@ const forkOperation = {
 };
 
 it('rejects non-current fork response shapes and wrong child identities', () => {
-  expect(forkPreview({status: 'available', session_head: 'aabbcc11', preview_id: C})).toEqual({status: 'available', session_head: 'aabbcc11', preview_id: C});
-  for (const value of [{status: 'available', session_head: 'AABBCC11', preview_id: C},
-    {status: 'unavailable', reason: {no_agent: null}}, {status: 'available', session_head: '12345678', preview_id: C, child: {}}]) {
+  expect(forkPreview({status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: C})).toEqual({status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: C});
+  for (const value of [{status: 'available', engine: 'claude', session_head: 'AABBCC11', preview_id: C},
+    {status: 'unavailable', reason: {no_agent: null}}, {status: 'available', engine: 'codex', session_head: '12345678', preview_id: C, child: {}}]) {
     expect(() => forkPreview(value)).toThrow(ProtocolError);
   }
   const receipt = { status: 'launched', ...forkOperation };
@@ -295,7 +295,7 @@ it('retries only a busy, read-only fork preview while its source and socket are 
     if (command.method !== 'agent_fork_preview') { original(command); return; }
     previewRequests.push(command);
     queueMicrotask(() => {
-      if (previewRequests.length === 2) socket.reply(command.id, {status: 'available', session_head: 'aabbcc11', preview_id: C});
+      if (previewRequests.length === 2) socket.reply(command.id, {status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: C});
       else socket.frame({id: command.id, error: {code: 'capacity'}});
     });
   };
@@ -305,7 +305,7 @@ it('retries only a busy, read-only fork preview while its source and socket are 
     sleeps.push(ms);
     if (ms === 300 && expire) selected = false;
   });
-  await expect(f.c.previewFork(forkSource, () => selected)).resolves.toEqual({status: 'available', session_head: 'aabbcc11', preview_id: C});
+  await expect(f.c.previewFork(forkSource, () => selected)).resolves.toEqual({status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: C});
   expect(sleeps.filter(ms => ms === 300)).toHaveLength(1);
   expect(previewRequests).toHaveLength(2);
   expire = true;

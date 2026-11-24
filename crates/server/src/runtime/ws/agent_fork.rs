@@ -15,6 +15,7 @@ use crate::{
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sodashitsu_agent_observation::{Kind, Request};
 use sodashitsu_protocol::agent_report::{Engine, ReportedEngine, State};
 use sodashitsu_pty::{InputWrite, ProcessDirectory};
@@ -28,6 +29,14 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 static DIRECTORY_SLOTS: Semaphore = Semaphore::const_new(4);
+// Linux's canonical PTY line buffer includes the terminating newline.
+const MAX_FORK_COMMAND: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    Directory,
+    Worktree,
+}
 
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -35,6 +44,7 @@ pub(super) enum Preview {
     Available {
         session_head: String,
         preview_id: Uuid,
+        engine: &'static str,
     },
     Unavailable {
         reason: Reason,
@@ -255,7 +265,28 @@ pub(super) fn worktree_deadline() -> Instant {
 
 struct Current {
     session: Uuid,
+    engine: Engine,
     directory: ProcessDirectory,
+}
+
+impl Current {
+    fn preview_id(&self, scope: &BindingScope) -> Uuid {
+        let report = scope.report_revision();
+        if self.engine == Engine::Claude {
+            return report;
+        }
+        let (device, inode) = self.directory.identity();
+        let path = self.directory.path().as_os_str().as_encoded_bytes();
+        let mut digest = Sha256::new();
+        digest.update(b"sodashitsu codex fork directory");
+        digest.update(report.as_bytes());
+        digest.update(device.to_be_bytes());
+        digest.update(inode.to_be_bytes());
+        digest.update(path);
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&digest.finalize()[..16]);
+        Uuid::from_bytes(bytes)
+    }
 }
 
 pub(super) async fn preview(
@@ -264,11 +295,13 @@ pub(super) async fn preview(
     request: Request,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, Preview)> {
-    let (scope, current) = inspect(shared, secret, request, deadline).await?;
+    let (scope, current) =
+        inspect(shared, secret, request, Destination::Directory, deadline).await?;
     let preview = match current {
         Ok(current) => Preview::Available {
             session_head: current.session.hyphenated().to_string()[..8].to_owned(),
-            preview_id: scope.report_revision(),
+            preview_id: current.preview_id(&scope),
+            engine: current.engine.as_str(),
         },
         Err(reason) => Preview::Unavailable { reason },
     };
@@ -281,7 +314,14 @@ pub(super) async fn preview_worktree(
     request: WorktreePreviewRequest,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, WorktreePreview, bool)> {
-    let (scope, current) = inspect(shared, secret, request.target, deadline).await?;
+    let (scope, current) = inspect(
+        shared,
+        secret,
+        request.target,
+        Destination::Worktree,
+        deadline,
+    )
+    .await?;
     let current = match current {
         Ok(current) => current,
         Err(reason) => {
@@ -341,6 +381,7 @@ async fn inspect(
     shared: &Shared,
     secret: Secret,
     request: Request,
+    destination: Destination,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, Result<Current, Reason>)> {
     let caller = shared.agents.caller(secret)?;
@@ -348,7 +389,10 @@ async fn inspect(
     let scope = shared.panes.binding_scope(target.clone()).await?;
     let reported = scope.check_report()?;
     let current = match reported_session(reported) {
-        Ok(session) => inspect_process(shared, target, &scope, session, deadline).await?,
+        Ok((Engine::Codex, _)) if destination == Destination::Worktree => Err(Reason::WrongEngine),
+        Ok((engine, session)) => {
+            inspect_process(shared, target, &scope, engine, session, deadline).await?
+        }
         Err(reason) => Err(reason),
     };
     scope.check_report()?;
@@ -359,13 +403,14 @@ async fn inspect_for_launch(
     shared: &Shared,
     secret: Secret,
     request: Request,
+    destination: Destination,
     cancellation: &RunSendGate,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, Result<Current, Reason>)> {
     let retry_until = deadline.min(Instant::now() + agents::IO_TIMEOUT);
     let sample = async {
         loop {
-            match inspect(shared, secret.clone(), request, deadline).await {
+            match inspect(shared, secret.clone(), request, destination, deadline).await {
                 Err(Failure::Busy) if Instant::now() + agents::RUN_INTERVAL < retry_until => {
                     // A preview or a graph sample can use the same run's observation slot.
                     // Wait before a new read, while the launch still has no input to settle.
@@ -387,6 +432,7 @@ async fn inspect_process(
     shared: &Shared,
     target: agents::Target,
     scope: &BindingScope,
+    engine: Engine,
     session: Uuid,
     deadline: Instant,
 ) -> agents::Result<Result<Current, Reason>> {
@@ -418,7 +464,7 @@ async fn inspect_process(
     let admitted = shared.agents.admit(target)?;
     let observed = shared.panes.observe_agent(admitted).await?;
     match observed.agent().map(|agent| agent.kind()) {
-        Some(Kind::Claude) => {}
+        Some(kind) if kind == Kind::from(engine) => {}
         Some(_) => return Ok(Err(Reason::WrongEngine)),
         None => return Ok(Err(Reason::NoAgent)),
     }
@@ -433,8 +479,15 @@ async fn inspect_process(
     .await
     .map_err(|_| Failure::Internal)?;
     Ok(directory
-        .filter(|path| path.path().to_str().is_some())
-        .map(|directory| Current { session, directory })
+        .filter(|path| match engine {
+            Engine::Claude => path.path().to_str().is_some(),
+            Engine::Codex => terminal_path(path.path()).is_some(),
+        })
+        .map(|directory| Current {
+            session,
+            engine,
+            directory,
+        })
         .ok_or(Reason::WorkingDirectoryUnavailable))
 }
 
@@ -453,6 +506,7 @@ pub(super) async fn launch(
         secret.clone(),
         request.clone(),
         launch.preview_id,
+        Destination::Directory,
         connection,
         cancellation,
         deadline,
@@ -468,6 +522,7 @@ pub(super) async fn launch(
         secret,
         request,
         launch.preview_id,
+        Destination::Directory,
         source,
         notice::Plan::Off,
     )
@@ -488,6 +543,7 @@ pub(super) async fn launch_worktree(
         secret.clone(),
         request.target.clone(),
         Some(request.preview_id),
+        Destination::Worktree,
         connection,
         cancellation,
         deadline,
@@ -533,6 +589,7 @@ pub(super) async fn launch_worktree(
         secret,
         request.target,
         Some(request.preview_id),
+        Destination::Worktree,
         source,
         note,
     )
@@ -560,22 +617,34 @@ async fn bind_fork_source(
     secret: Secret,
     request: Request,
     preview_id: Option<Uuid>,
+    destination: Destination,
     connection: ConnectionGrant,
     cancellation: Arc<RunSendGate>,
     deadline: Instant,
     reservation: Arc<ForkReservation>,
 ) -> agents::Result<Result<ForkSource, Reason>> {
-    let (scope, current) =
-        inspect_for_launch(shared, secret, request, &cancellation, deadline).await?;
-    if preview_id.is_some_and(|preview_id| preview_id != scope.report_revision()) {
-        return Err(Failure::Changed);
-    }
+    let (scope, current) = inspect_for_launch(
+        shared,
+        secret,
+        request,
+        destination,
+        &cancellation,
+        deadline,
+    )
+    .await?;
     let current = match current {
         Ok(current) => current,
         Err(reason) => return Ok(Err(reason)),
     };
+    if preview_id.is_some_and(|preview_id| preview_id != current.preview_id(&scope)) {
+        return Err(Failure::Changed);
+    }
+    if current.engine == Engine::Codex && preview_id.is_none() {
+        return Err(Failure::Invalid);
+    }
     ForkSource::new(
         scope,
+        current.engine,
         connection,
         cancellation,
         Arc::new(current.directory),
@@ -591,12 +660,14 @@ async fn launch_child(
     secret: Secret,
     request: Request,
     preview_id: Option<Uuid>,
+    destination: Destination,
     mut source: ForkSource,
     note: notice::Plan,
 ) -> agents::Result<Launch> {
     let monitor_secret = secret.clone();
     let notice_grant = matches!(note, notice::Plan::Waiting(_)).then(|| source.connection.clone());
     let deadline = source.deadline;
+    let engine = source.engine;
     let operation_id = source.operation_id();
     let search = shared.operator_requests.launch_path();
     let launch_request = source.clone();
@@ -608,7 +679,7 @@ async fn launch_child(
         let cancel = Cancellation::new(remaining).ok()?;
         InitialLaunch::interactive(
             launch_request.child_path(),
-            Engine::Claude,
+            launch_request.engine,
             &launcher_path,
             &cancel,
         )
@@ -620,6 +691,12 @@ async fn launch_child(
         return Ok(Launch::Unavailable {
             reason: Reason::ExecutableUnavailable,
         });
+    };
+    let (_, session) =
+        reported_session(source.scope.check_report()?).map_err(|_| Failure::Changed)?;
+    let command = match fork_command(launcher.program(), engine, session, source.child_path()) {
+        Ok(command) => command,
+        Err(reason) => return Ok(Launch::Unavailable { reason }),
     };
 
     let child = match shared.panes.create_fork_child(source.clone()).await {
@@ -645,18 +722,36 @@ async fn launch_child(
 
     let latest = async {
         let origin = source.scope.reported_origin()?;
-        let (scope, current) =
-            inspect_for_launch(&shared, secret, request, &source.cancellation, deadline)
-                .await
-                .ok()?;
+        let (scope, current) = inspect_for_launch(
+            &shared,
+            secret,
+            request,
+            destination,
+            &source.cancellation,
+            deadline,
+        )
+        .await
+        .ok()?;
         let current = current.ok()?;
-        if preview_id.is_some_and(|revision| scope.report_revision() != revision)
+        if preview_id.is_some_and(|revision| current.preview_id(&scope) != revision)
+            || current.engine != engine
             || !current.directory.same_directory(&source.directory)
             || !scope.reported_origin()?.same_process(&origin)
         {
             return None;
         }
-        Some((scope, fork_command(launcher.program(), current.session)?))
+        let command = if current.session == session {
+            command
+        } else {
+            fork_command(
+                launcher.program(),
+                engine,
+                current.session,
+                source.child_path(),
+            )
+            .ok()?
+        };
+        Some((scope, command))
     }
     .await;
     let Some((scope, command)) = latest else {
@@ -674,6 +769,7 @@ async fn launch_child(
                 monitor_secret,
                 operation_id,
                 &child,
+                engine.into(),
                 note,
                 notice_grant,
             );
@@ -708,29 +804,77 @@ async fn cancelled(shared: &Shared, operation_id: Uuid, child: &ForkChild) -> La
     }
 }
 
-fn fork_command(program: &Path, session: Uuid) -> Option<Vec<u8>> {
-    let program = program.to_str()?;
-    if !program.starts_with('/') || program.chars().any(char::is_control) {
-        return None;
-    }
-    let program = program.replace('\'', "'\\''");
-    Some(format!("'{program}' --resume {session} --fork-session\r").into_bytes())
+fn terminal_path(path: &Path) -> Option<&str> {
+    path.to_str()
+        .filter(|path| path.starts_with('/') && !path.chars().any(char::is_control))
 }
 
-fn reported_session(report: &State) -> Result<Uuid, Reason> {
+fn fork_command(
+    program: &Path,
+    engine: Engine,
+    session: Uuid,
+    directory: &Path,
+) -> Result<Vec<u8>, Reason> {
+    let program = terminal_path(program)
+        .ok_or(Reason::ExecutableUnavailable)?
+        .replace('\'', "'\\''");
+    let command = match engine {
+        Engine::Claude => format!("'{program}' --resume {session} --fork-session\r"),
+        Engine::Codex => {
+            let directory = terminal_path(directory)
+                .ok_or(Reason::WorkingDirectoryUnavailable)?
+                .replace('\'', "'\\''");
+            format!("'{program}' fork {session} --cd '{directory}'\r")
+        }
+    };
+    if command.len() > MAX_FORK_COMMAND.min(sodashitsu_pty::Limits::default().chunk_bytes) {
+        return Err(Reason::WorkingDirectoryUnavailable);
+    }
+    Ok(command.into_bytes())
+}
+
+fn reported_session(report: &State) -> Result<(Engine, Uuid), Reason> {
     let State::Reported {
         engine, session, ..
     } = report
     else {
         return Err(Reason::NoSessionId);
     };
-    if *engine != ReportedEngine::Core(Engine::Claude) {
+    let ReportedEngine::Core(engine) = engine else {
         return Err(Reason::WrongEngine);
-    }
+    };
     let value = session.as_str();
     let session = Uuid::parse_str(value).map_err(|_| Reason::BadSessionId)?;
     if session.is_nil() || !session.hyphenated().to_string().eq_ignore_ascii_case(value) {
         return Err(Reason::BadSessionId);
     }
-    Ok(session)
+    Ok((*engine, session))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_fork_command_checks_terminal_line_length_after_quoting() {
+        let program = Path::new("/bin/codex");
+        let session = Uuid::from_u128(7);
+        let directory = Path::new("/team/spaces and 'quotes'");
+        let command = fork_command(program, Engine::Codex, session, directory)
+            .ok()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(command).unwrap(),
+            format!("'/bin/codex' fork {session} --cd '/team/spaces and '\\''quotes'\\'''\r"),
+        );
+        assert!(matches!(
+            fork_command(program, Engine::Codex, session, Path::new("/line\nbreak")),
+            Err(Reason::WorkingDirectoryUnavailable)
+        ));
+        let quoted = format!("/{}", "'".repeat(1100));
+        assert!(matches!(
+            fork_command(program, Engine::Codex, session, Path::new(&quoted)),
+            Err(Reason::WorkingDirectoryUnavailable)
+        ));
+    }
 }

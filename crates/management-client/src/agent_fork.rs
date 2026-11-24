@@ -2,6 +2,7 @@
 use crate::{CallError, Method, Socket};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sodashitsu_protocol::agent_report::Engine;
 use sodashitsu_protocol::pane_invocation::parse_id;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -14,6 +15,11 @@ pub mod worktree;
 fn id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
     let raw = String::deserialize(deserializer)?;
     parse_id(&raw).ok_or_else(|| serde::de::Error::custom("invalid canonical identifier"))
+}
+
+fn engine<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Engine, D::Error> {
+    let raw = String::deserialize(deserializer)?;
+    Engine::parse(&raw).ok_or_else(|| serde::de::Error::custom("unsupported fork engine"))
 }
 
 fn tag<'de, D: Deserializer<'de>, T: DeserializeOwned>(deserializer: D) -> Result<T, D::Error> {
@@ -85,6 +91,8 @@ pub enum Preview {
         session_head: String,
         #[serde(deserialize_with = "id")]
         preview_id: Uuid,
+        #[serde(deserialize_with = "engine")]
+        engine: Engine,
     },
     Unavailable {
         #[serde(deserialize_with = "tag")]
@@ -412,13 +420,19 @@ mod tests {
         );
         assert!(
             Preview::decode(
-                json!({"status":"available","session_head":"abcd1234","preview_id":id(9)})
+                json!({"status":"available","session_head":"abcd1234","preview_id":id(9),"engine":"codex"})
             )
             .is_some()
         );
         assert!(
             Preview::decode(
-                json!({"status":"available","session_head":"ABCD1234","preview_id":id(9)})
+                json!({"status":"available","session_head":"ABCD1234","preview_id":id(9),"engine":"claude"})
+            )
+            .is_none()
+        );
+        assert!(
+            Preview::decode(
+                json!({"status":"available","session_head":"abcd1234","preview_id":id(9),"engine":"copilot"})
             )
             .is_none()
         );

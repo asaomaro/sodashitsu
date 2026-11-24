@@ -46,6 +46,7 @@ pub(super) enum Observation {
 
 pub(super) struct Progress {
     status: Status,
+    kind: Kind,
     agent: Option<Uuid>,
     idle_since: Option<Instant>,
     deadline: Instant,
@@ -54,9 +55,10 @@ pub(super) struct Progress {
 }
 
 impl Progress {
-    pub(super) fn new(now: Instant) -> Self {
+    pub(super) fn new(now: Instant, kind: Kind) -> Self {
         Self {
             status: Status::Detecting,
+            kind,
             agent: None,
             idle_since: None,
             deadline: now + DETECT_TIMEOUT,
@@ -116,7 +118,7 @@ impl Progress {
                 return self.status;
             }
         };
-        if agent.kind() != Kind::Claude {
+        if agent.kind() != self.kind {
             return self.stop(Reason::WrongEngine);
         }
         match self.agent {
@@ -167,9 +169,25 @@ mod tests {
     }
 
     #[test]
+    fn codex_readiness_observes_codex_and_rejects_claude() {
+        let now = Instant::now();
+        let mut progress = Progress::new(now, Kind::Codex);
+        let codex = || found(1, Kind::Codex, Evidence::ScreenIdle);
+        assert_eq!(progress.observe(now, codex()), Status::Detected);
+        assert_eq!(progress.observe(now + IDLE_SETTLE, codex()), Status::Ready);
+        let mut progress = Progress::new(now, Kind::Codex);
+        assert_eq!(
+            progress.observe(now, found(1, Kind::Claude, Evidence::ScreenIdle)),
+            Status::Failed {
+                reason: Reason::WrongEngine
+            }
+        );
+    }
+
+    #[test]
     fn fork_readiness_needs_the_same_idle_agent_twice_without_blocked_or_missing_evidence() {
         let start = Instant::now();
-        let mut progress = Progress::new(start);
+        let mut progress = Progress::new(start, Kind::Claude);
         let idle = || found(1, Kind::Claude, Evidence::ScreenIdle);
         assert_eq!(progress.status, Status::Detecting);
         assert_eq!(progress.observe(start, idle()), Status::Detected);
@@ -202,7 +220,7 @@ mod tests {
     #[test]
     fn fork_readiness_distinguishes_mismatch_disappearance_and_both_deadlines() {
         let start = Instant::now();
-        let mut progress = Progress::new(start);
+        let mut progress = Progress::new(start, Kind::Claude);
         let working = || found(1, Kind::Claude, Evidence::ScreenWorking);
         assert_eq!(progress.deadline(), start + DETECT_TIMEOUT);
         assert_eq!(
@@ -211,7 +229,7 @@ mod tests {
                 reason: Reason::DetectionTimeout
             }
         );
-        let mut progress = Progress::new(start);
+        let mut progress = Progress::new(start, Kind::Claude);
         assert_eq!(progress.observe(start, working()), Status::Detected);
         assert_eq!(progress.deadline(), start + READY_TIMEOUT);
         assert_eq!(
@@ -231,7 +249,7 @@ mod tests {
                 found(1, Kind::Codex, Evidence::ScreenIdle),
             ),
         ] {
-            let mut progress = Progress::new(start);
+            let mut progress = Progress::new(start, Kind::Claude);
             progress.observe(start, working());
             assert_eq!(
                 progress.observe(start, observation),
@@ -245,7 +263,7 @@ mod tests {
         let start = Instant::now();
         let detected = start + Duration::from_secs(4);
         let blocked = || found(1, Kind::Claude, Evidence::ScreenBlocked);
-        let mut progress = Progress::new(start);
+        let mut progress = Progress::new(start, Kind::Claude);
         progress.wait_for_notice();
         assert_eq!(progress.deadline(), start + DETECT_TIMEOUT);
         assert_eq!(progress.observe(detected, blocked()), Status::AwaitingInput);
@@ -268,7 +286,7 @@ mod tests {
     #[test]
     fn first_notice_starts_a_new_idle_dwell_after_manual_input() {
         let start = Instant::now();
-        let mut progress = Progress::new(start);
+        let mut progress = Progress::new(start, Kind::Claude);
         progress.wait_for_notice();
         let idle = || found(1, Kind::Claude, Evidence::ScreenIdle);
         progress.notice_sample(0);
@@ -285,7 +303,7 @@ mod tests {
 
     #[test]
     fn first_notice_requires_an_untouched_run_until_the_first_agent_is_identified() {
-        let mut progress = Progress::new(Instant::now());
+        let mut progress = Progress::new(Instant::now(), Kind::Claude);
         progress.wait_for_notice();
         assert!(progress.notice_target_can_be_confirmed(0));
         assert!(!progress.notice_target_can_be_confirmed(1));
@@ -294,7 +312,7 @@ mod tests {
     #[test]
     fn first_notice_tracks_the_agent_while_waiting_for_an_editable_composer() {
         let start = Instant::now();
-        let mut progress = Progress::new(start);
+        let mut progress = Progress::new(start, Kind::Claude);
         progress.wait_for_notice();
         let uneditable = || Observation::Agent {
             agent: Agent::new(Uuid::from_u128(1), Kind::Claude, Evidence::ScreenIdle).unwrap(),

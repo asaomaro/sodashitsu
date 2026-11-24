@@ -76,12 +76,9 @@ pub(super) struct ReportOrigin {
 }
 
 impl ReportOrigin {
-    fn capture(peer: u32, deadline: std::time::Instant) -> Option<Arc<Self>> {
+    fn capture(peer: u32, engine: Engine, deadline: std::time::Instant) -> Option<Arc<Self>> {
         let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
-        let observed = sodashitsu_agent_observation::reporting_process(
-            ancestry,
-            sodashitsu_agent_observation::Kind::Claude,
-        )?;
+        let observed = sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?;
         Some(Arc::new(Self {
             group: observed.process_group(),
             agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
@@ -288,24 +285,21 @@ async fn connection(
         let result = match request {
             Some(request) => {
                 let mut authenticated = Authenticated::new(request, deadline);
-                let _initial = if matches!(
-                    &authenticated.request.operation,
-                    Operation::AgentReport(Event::Start {
-                        engine: Engine::Claude,
-                        ..
-                    })
-                ) && let Some(peer) = outbound
-                    .as_ref()
-                    .peer_cred()
-                    .ok()
-                    .and_then(|peer| peer.pid())
-                    .and_then(|pid| u32::try_from(pid).ok())
+                let _initial = if let Operation::AgentReport(Event::Start { engine, .. }) =
+                    &authenticated.request.operation
+                    && let Some(peer) = outbound
+                        .as_ref()
+                        .peer_cred()
+                        .ok()
+                        .and_then(|peer| peer.pid())
+                        .and_then(|pid| u32::try_from(pid).ok())
                 {
+                    let engine = *engine;
                     let proof_deadline = deadline
                         .into_std()
                         .min(std::time::Instant::now() + Duration::from_millis(200));
                     let Ok((origin, permit)) = tokio::task::spawn_blocking(move || {
-                        (ReportOrigin::capture(peer, proof_deadline), initial)
+                        (ReportOrigin::capture(peer, engine, proof_deadline), initial)
                     })
                     .await
                     else {

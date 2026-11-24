@@ -1035,7 +1035,7 @@ for line in sys.stdin:
         assert parent.input(pane, run, command)["accepted_bytes"] == len(command)
         assert ready(marker) == "accepted"
         preview = observer.request(5, "agent_fork_preview", params)["result"]
-        assert set(preview) == {"status", "session_head", "preview_id"}
+        assert set(preview) == {"status", "session_head", "preview_id", "engine"} and preview["engine"] == "claude"
         assert preview["status"] == "available" and preview["session_head"] == session[:8]
         assert uuid.UUID(preview["preview_id"]).int != 0
 

@@ -248,7 +248,7 @@ subprocess.run([actor, script, '-', second], check=True)
     assert!(!preview_id.is_nil());
     assert_eq!(
         available["result"],
-        json!({"status":"available","session_head":"16be46e5","preview_id":preview_id})
+        json!({"status":"available","session_head":"16be46e5","preview_id":preview_id,"engine":"claude"})
     );
     assert!(!available.to_string().contains(SESSION));
     assert!(Arc::ptr_eq(
@@ -369,6 +369,7 @@ subprocess.run([actor, script, '-', second], check=True)
     let place = Arc::new(place);
     let source = ForkSource::new(
         scope,
+        Engine::Claude,
         connection.clone(),
         cancellation,
         place,

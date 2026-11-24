@@ -16,6 +16,17 @@ pub enum Kind {
     Grok,
     Cursor,
 }
+
+impl From<sodashitsu_protocol::agent_report::Engine> for Kind {
+    fn from(engine: sodashitsu_protocol::agent_report::Engine) -> Self {
+        use sodashitsu_protocol::agent_report::Engine;
+        match engine {
+            Engine::Claude => Self::Claude,
+            Engine::Codex => Self::Codex,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {

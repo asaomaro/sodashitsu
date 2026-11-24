@@ -31,6 +31,7 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 struct Child {
     request: Request,
     run: BindingRun,
+    kind: Kind,
 }
 
 struct Entry {
@@ -105,6 +106,7 @@ impl Registry {
         secret: Secret,
         operation_id: Uuid,
         child: &ForkChild,
+        kind: Kind,
         notice: notice::Plan,
         notice_grant: Option<ConnectionGrant>,
     ) {
@@ -114,6 +116,7 @@ impl Registry {
         let child = Child {
             request,
             run: child.run.clone(),
+            kind,
         };
         let started = Instant::now();
         if self.insert(operation_id, child.clone(), notice, started) {
@@ -230,6 +233,7 @@ impl Registry {
             )
             .unwrap(),
             run: fork_child.run.clone(),
+            kind: Kind::Claude,
         };
         Self::check_notice_lifetime_for_test(&child);
         let registry = Self::default();
@@ -400,7 +404,7 @@ impl Registry {
         started: Instant,
         mut notice_grant: Option<ConnectionGrant>,
     ) {
-        let mut progress = Progress::new(started);
+        let mut progress = Progress::new(started, child.kind);
         if notice_grant.is_some() {
             progress.wait_for_notice();
         }

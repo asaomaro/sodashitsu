@@ -51,6 +51,7 @@ impl Drop for ForkReservation {
 #[derive(Clone)]
 pub(in crate::runtime) struct ForkSource {
     pub scope: BindingScope,
+    pub engine: sodashitsu_protocol::agent_report::Engine,
     pub connection: ConnectionGrant,
     pub cancellation: Arc<RunSendGate>,
     pub directory: Arc<ProcessDirectory>,
@@ -62,6 +63,7 @@ pub(in crate::runtime) struct ForkSource {
 impl ForkSource {
     pub(in crate::runtime) fn new(
         scope: BindingScope,
+        engine: sodashitsu_protocol::agent_report::Engine,
         connection: ConnectionGrant,
         cancellation: Arc<RunSendGate>,
         directory: Arc<ProcessDirectory>,
@@ -73,6 +75,7 @@ impl ForkSource {
         }
         Ok(Self {
             scope,
+            engine,
             connection,
             cancellation,
             directory,

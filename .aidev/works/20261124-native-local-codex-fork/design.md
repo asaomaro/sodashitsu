@@ -4,7 +4,7 @@
 
 元のworkspace・pane・runを既存の `BindingScope` で確定する。`State::Reported` の `ReportedEngine::Core` からClaude CodeまたはCodexを選び、現在のPTY前面観測の種類と照合する。保持している報告元の物理プロセスとrunを確認し、そこから現行会話UUIDと作業ディレクトリを取得する。UUIDの既存の形式検査を維持する。 [観測と現在の報告](research.md)
 
-同じ場所の `preview_id` はreport revision、エンジン、物理パス、デバイス・inodeの組をSHA-256に入れた先頭128 bitで作る。ハッシュの入力は種別と長さまたは固定長で区切る。報告元の物理プロセスが交代すると、同じrunの同じ会話通知でも `Hub` が古い報告の世代を閉じ、次の照合で新しいrevisionを割り当てる。同じ場所を開始するときに同じ組を読み、送信された確認IDと照合する。元の会話、作業場所または物理プロセスが変わったら中止する。Codexは確認IDがある開始のみを受理する。worktreeの操作は従来のClaude Codeが対象で、report revisionと `checkout_revision` の照合を使用する。 [報告の交代](../../../crates/server/src/runtime/panes/hub.rs#L2148)
+Codexの同じ場所の `preview_id` は専用の種別、report revision、物理パス、デバイス・inodeの組をSHA-256に入れた先頭128 bitで作る。ハッシュの入力は種別と長さまたは固定長で区切る。報告元の物理プロセスが交代すると、同じrunの同じ会話通知でも `Hub` が古い報告の世代を閉じ、次の照合で新しいrevisionを割り当てる。同じ場所を開始するときに同じ組を読み、送信された確認IDと照合する。元の会話、作業場所または物理プロセスが変わったら中止する。Codexは確認IDがある開始のみを受理する。Claude Codeの確認は同じ場所とworktreeで同じreport revisionを使い、端末版が分岐先を選んだ場合も同じ会話と照合できる。worktreeではさらに `checkout_revision` を照合する。 [報告の交代](../../../crates/server/src/runtime/panes/hub.rs#L2148)
 
 ## 子シェルと起動（AC1・AC2）
 
