@@ -240,7 +240,8 @@ test('a narrow list card can finish selection before a pending passive refresh',
   }
 });
 
-for (const recovery of ['confirmed event', 'late registration', 'readback notification', 'newer event during a failed read'] as const) {
+for (const recovery of ['confirmed event', 'late registration', 'readback notification',
+  'readback while loading the list', 'newer event during a failed read'] as const) {
   test(`an open fallback list recovers from a ${recovery}`, async ({ page, browser, soda }) => {
     const id = await initialize(page, soda);
     const context = await browser.newContext();
@@ -249,11 +250,12 @@ for (const recovery of ['confirmed event', 'late registration', 'readback notifi
       let rejectInitial = true;
       let lastEvent = -1;
       let releaseRegistration: (() => void) | undefined;
+      let releaseList: (() => void) | undefined;
       let sendReadback: (() => void) | undefined;
       let failFirstRecovery: (() => void) | undefined;
       await observer.routeWebSocket('**/api/v1/ws', route => {
         const server = route.connectToServer();
-        let watchRequest: number | undefined, firstRecovery: number | undefined;
+        let watchRequest: number | undefined, firstRecovery: number | undefined, listRequest: number | undefined;
         server.onMessage(message => {
           const frame = JSON.parse(String(message));
           if (frame.event === 'graph_settings_changed' && frame.state?.kind === 'current') {
@@ -267,6 +269,10 @@ for (const recovery of ['confirmed event', 'late registration', 'readback notifi
           }
           if (firstRecovery !== undefined && frame.id === firstRecovery) {
             failFirstRecovery = () => route.send(JSON.stringify({ id: firstRecovery, error: { code: 'unavailable' } }));
+            return;
+          }
+          if (listRequest !== undefined && frame.id === listRequest) {
+            releaseList = () => route.send(message);
             return;
           }
           route.send(message);
@@ -290,11 +296,21 @@ for (const recovery of ['confirmed event', 'late registration', 'readback notifi
               firstRecovery = frame.id;
             }
           }
+          if (recovery === 'readback while loading the list' && frame.method === 'graph_read') listRequest = frame.id;
           server.send(message);
         });
       });
       await login(observer, soda);
       await openButton(observer).click();
+      if (recovery === 'readback while loading the list') {
+        await expect.poll(() => !!releaseList && !!sendReadback).toBe(true);
+        await expect(graph(observer).getByRole('alert')).toHaveCount(0);
+        sendReadback!();
+        releaseList!();
+        await expect(graph(observer).locator('.placement-viewport')).toBeVisible();
+        await expect(card(observer, id)).toBeEnabled();
+        return;
+      }
       await expect(graph(observer).getByRole('alert')).toContainText('現在のペインを一覧表示');
       await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
       if (recovery !== 'late registration') await expect.poll(() => !!sendReadback).toBe(true);
@@ -464,9 +480,9 @@ function registration(wire: ReturnType<typeof frames>, index: number) {
 }
 
 function confirmedRevision(wire: ReturnType<typeof frames>, watch: NonNullable<ReturnType<typeof registration>>) {
-  const latest = revisionEvents(wire).findLast(packet =>
+  const latest = revisionEvents(wire).filter(packet =>
     packet.subscription_id === watch.subscription_id
-    && (packet.state as { kind?: string } | undefined)?.kind === 'current');
+    && (packet.state as { kind?: string } | undefined)?.kind === 'current').at(-1);
   const state = (latest?.state ?? watch.state) as { kind: string; revision: number };
   return state.kind === 'current' ? state : undefined;
 }

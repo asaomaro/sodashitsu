@@ -174,3 +174,24 @@ AssertionError: expected 3 to be 1 // Object.is equality
   44 passed (5.3m)
 smoke: fail (exit 1)
 ```
+
+## 最終候補での購読と一覧の復帰
+
+固定候補 `da968f610097291ee09e5acac27b014eb02be52f` では、前候補と製品ソース・配布バイナリの同一性を確認した。単体161件と実Chromium46件を合わせ、計207件が通過した。初回未読込みを扱う二つの試験を固定候補で再実行した。
+
+```text
+      Tests  161 passed (161)
+  44 passed (5.3m)
+  2 passed (6.9s)
+1c31406507968a68a94cb8fc5c0589ea23f26594a776103f817006a81f091645  /tmp/soda-vue-revision-refresh-acceptance.rCKrJd/soda-fixed
+9d85fef8718a5469a72e4b14785b3b5e79e1eacb45ba4d461759818c2cf61bc1  web/dist/assets/app.js
+smoke: pass (exit 0)
+```
+
+## 一覧の応答を待つ間の結果不明の負の対照
+
+固定候補 `da968f61` の配布バイナリへ新しい試験だけを適用した。ブラウザーで初回配置を失敗させ、実サーバーの一覧応答を保留したまま現役購読の不明通知を届けた。一覧応答を解放しても配置の画面が復帰せず、8秒後に失敗した。ログは `/tmp/soda-vue-revision-refresh-acceptance.rCKrJd/list-inflight-negative.log`。
+
+試験の厳密な型検査は前候補の `findLast` が現行の対象ライブラリにないことも報告した。既存の対象ライブラリで使える処理に替え、読み取る最新の改訂は同じにした。
+
+厳密な Vue 型検査と配布資産のビルドは通過した。

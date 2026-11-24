@@ -1045,7 +1045,10 @@ function watchGraphRevision(): void {
       return;
     }
     graphRevisionUnavailable.value = update.kind === 'unavailable';
-    if (update.kind === 'readback_required' && (graphFallbackRevision === undefined || graphFallback.value !== undefined)) {
+    // A live event can invalidate the placement while the fallback list loads.
+    // The watch acknowledgement only reports the initial state during that window.
+    if (update.kind === 'readback_required' &&
+      (source === 'event' || graphFallbackRevision === undefined || graphFallback.value !== undefined)) {
       graphReadbackPending.value = true;
     }
     if (update.kind === 'current') graphSettingsRevision(update.revision, source ?? 'watch');
