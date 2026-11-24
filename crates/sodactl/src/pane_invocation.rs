@@ -1,4 +1,5 @@
 use super::Failure;
+use sodashitsu_protocol::pane_invocation::SplitDirection;
 use std::ffi::OsString;
 
 pub(super) fn matches(args: &[OsString]) -> bool {
@@ -7,17 +8,36 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
-    if args.len() != 3 || args[1] != "status" || args[2] != "--current" {
-        return Err(Failure::input("expected sodactl pane status --current"));
-    }
+    let usage = || {
+        Failure::input(
+            "expected sodactl pane status --current or pane split --current --direction right|down",
+        )
+    };
+    let direction = match args {
+        [_, command, current] if command == "status" && current == "--current" => None,
+        [_, command, current, direction, value]
+            if command == "split" && current == "--current" && direction == "--direction" =>
+        {
+            Some(
+                value
+                    .to_str()
+                    .and_then(SplitDirection::parse)
+                    .ok_or_else(usage)?,
+            )
+        }
+        _ => return Err(usage()),
+    };
     #[cfg(target_os = "linux")]
-    return linux::run();
+    return linux::run(direction);
     #[cfg(not(target_os = "linux"))]
-    Err(Failure {
-        name: "PaneInvocationError",
-        message: "current pane invocation requires Linux".into(),
-        code: 1,
-    })
+    {
+        let _ = direction;
+        Err(Failure {
+            name: "PaneInvocationError",
+            message: "current pane invocation requires Linux".into(),
+            code: 1,
+        })
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -25,7 +45,7 @@ pub(super) mod linux {
     use super::Failure;
     use sodashitsu_protocol::pane_invocation::{
         CAPABILITY_ENV, Capability, LINE_BYTES, Operation, PANE_ENV, RUN_ENV, Reply, Request,
-        SOCKET_ENV, Target, parse_id, valid_socket_name,
+        SOCKET_ENV, SplitDirection, Target, parse_id, valid_socket_name,
     };
     use std::{
         env,
@@ -288,10 +308,43 @@ pub(super) mod linux {
         Opened::parse(&body).ok_or_else(unknown)
     }
 
-    pub(super) fn run() -> Result<(), Failure> {
-        let (address, request) =
+    fn call_split(
+        address: &tokio::net::unix::SocketAddr,
+        request: &Request,
+    ) -> Result<Reply, Failure> {
+        let mut sent = false;
+        let reply = runtime()?.block_on(exchange_bytes(
+            address,
+            request,
+            nix::unistd::geteuid().as_raw(),
+            TokioInstant::now() + DEADLINE,
+            LINE_BYTES,
+            Some(&mut sent),
+        ));
+        let unknown = || error("outcome_unknown");
+        let line = reply.map_err(|failure| if sent { unknown() } else { failure })?;
+        match Reply::parse(&line) {
+            Some(reply @ Reply::Split(target)) if target.pane_id != request.target.pane_id => {
+                Ok(reply)
+            }
+            Some(Reply::Rejected(sodashitsu_protocol::pane_invocation::Failure::Unauthorized)) => {
+                Err(crate::client::unauthorized())
+            }
+            Some(Reply::Rejected(reason)) => Err(error(reason.code())),
+            _ => Err(unknown()),
+        }
+    }
+
+    pub(super) fn run(direction: Option<SplitDirection>) -> Result<(), Failure> {
+        let (address, mut request) =
             scope().ok_or_else(|| error("current pane environment is invalid"))?;
-        let reply = call(&address, &request, Instant::now() + DEADLINE)?;
+        let reply = if let Some(direction) = direction {
+            let session = crate::client::secret("SODA_SESSION")?;
+            request.operation = Operation::Split { direction, session };
+            call_split(&address, &request)?
+        } else {
+            call(&address, &request, Instant::now() + DEADLINE)?
+        };
         let mut stdout = io::stdout().lock();
         stdout.write_all(&reply.encode()).map_err(Failure::io)?;
         stdout.flush().map_err(Failure::io)

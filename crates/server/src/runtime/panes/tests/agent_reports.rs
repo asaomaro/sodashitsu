@@ -95,6 +95,53 @@ async fn invoke(address: &tokio::net::unix::SocketAddr, request: &Request) -> Re
     Reply::parse(&reply(&mut peer).await).unwrap()
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn current_pane_split_requires_the_management_session_and_current_run() {
+    use sodashitsu_protocol::pane_invocation::{Capability, SplitDirection};
+
+    let fixture = AgentHttpFixture::new().await;
+    let secret = fixture.secret();
+    let (address, mut request) = child_scope(&fixture.server, &secret, fixture.pane).await;
+    let current = request.target;
+    let direction = SplitDirection::Right;
+    request.operation = Invocation::Split {
+        direction,
+        session: crate::auth::Secret::from_bytes([0; 32]).expose().to_owned(),
+    };
+    assert_eq!(
+        invoke(&address, &request).await,
+        Reply::Rejected(Failure::Unauthorized)
+    );
+    request.operation = Invocation::Split {
+        direction,
+        session: secret.expose().to_owned(),
+    };
+    request.target.run_id = Uuid::new_v4();
+    assert_eq!(
+        invoke(&address, &request).await,
+        Reply::Rejected(Failure::StalePane)
+    );
+    request.target = current;
+    let capability = std::mem::replace(&mut request.capability, Capability::new([0; 32]));
+    assert_eq!(
+        invoke(&address, &request).await,
+        Reply::Rejected(Failure::Unauthorized)
+    );
+    request.capability = capability;
+    let Reply::Split(child) = invoke(&address, &request).await else {
+        panic!("current pane split did not create a child");
+    };
+    assert_ne!(child.pane_id, current.pane_id);
+    assert_ne!(child.run_id, current.run_id);
+    let (child_address, child_request) = child_scope(&fixture.server, &secret, child.pane_id).await;
+    assert_eq!(child_request.target, child);
+    assert_eq!(
+        invoke(&child_address, &child_request).await,
+        Reply::Running(child)
+    );
+    fixture.finish().await;
+}
+
 fn start(engine: Engine, id: &str) -> Invocation {
     Invocation::AgentReport(Event::Start {
         engine,

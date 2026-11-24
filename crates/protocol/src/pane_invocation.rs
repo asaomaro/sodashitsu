@@ -84,8 +84,35 @@ pub struct Request {
     pub operation: Operation,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SplitDirection {
+    Right,
+    Down,
+}
+
+impl SplitDirection {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "right" => Some(Self::Right),
+            "down" => Some(Self::Down),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Right => "right",
+            Self::Down => "down",
+        }
+    }
+}
+
 pub enum Operation {
     Status,
+    Split {
+        direction: SplitDirection,
+        session: String,
+    },
     AgentReport(Event),
     ApprovalReply(approval_reply::Request),
     Ask,
@@ -148,6 +175,14 @@ impl Request {
         let fields = message.as_object()?;
         let operation = match fields.get("operation")?.as_str()? {
             "status" if fields.len() == 5 => Operation::Status,
+            "split" if fields.len() == 7 => {
+                let direction = SplitDirection::parse(fields.get("direction")?.as_str()?)?;
+                let session = fields.get("session")?.as_str()?.to_owned();
+                if session.len() != 43 {
+                    return None;
+                }
+                Operation::Split { direction, session }
+            }
             "ask" if fields.len() == 5 => Operation::Ask,
             approval_reply::OPERATION if fields.len() == 6 => {
                 Operation::ApprovalReply(approval_reply::Request::parse(fields.get("params")?)?)
@@ -200,6 +235,7 @@ impl Request {
     pub fn encode(&self) -> Vec<u8> {
         let operation = match &self.operation {
             Operation::Status => "status",
+            Operation::Split { .. } => "split",
             Operation::AgentReport(_) => "agent_report",
             Operation::ApprovalReply(_) => approval_reply::OPERATION,
             Operation::Ask => "ask",
@@ -228,6 +264,10 @@ impl Request {
             "run_id": self.target.run_id.to_string(), "capability": self.capability.encode(),
         });
         match &self.operation {
+            Operation::Split { direction, session } => {
+                message["direction"] = value!(direction.as_str());
+                message["session"] = value!(session);
+            }
             Operation::AgentReport(event) => message["event"] = event.encode(),
             Operation::ApprovalReply(request) => message["params"] = request.parameters(),
             Operation::Preview(command) => message["params"] = command.params(),
@@ -282,6 +322,7 @@ impl Failure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reply {
     Running(Target),
+    Split(Target),
     ReportAccepted(Target),
     Rejected(Failure),
 }
@@ -302,6 +343,9 @@ impl Reply {
             if fields.get("status").and_then(Value::as_str) == Some("running") {
                 return Some(Self::Running(target));
             }
+            if fields.get("split").and_then(Value::as_bool) == Some(true) {
+                return Some(Self::Split(target));
+            }
             return (fields.get("accepted").and_then(Value::as_bool) == Some(true))
                 .then_some(Self::ReportAccepted(target));
         }
@@ -319,6 +363,11 @@ impl Reply {
             Self::Running(target) => encode(value!({
                 "version": 1, "result": {
                     "pane_id": target.pane_id.to_string(), "run_id": target.run_id.to_string(), "status": "running",
+                }
+            })),
+            Self::Split(target) => encode(value!({
+                "version": 1, "result": {
+                    "pane_id": target.pane_id.to_string(), "run_id": target.run_id.to_string(), "split": true,
                 }
             })),
             Self::ReportAccepted(target) => encode(value!({
@@ -381,6 +430,41 @@ mod tests {
             },
             Capability::new([0xad; CAPABILITY_BYTES]),
         )
+    }
+
+    #[test]
+    fn split_requires_both_credentials_and_a_fixed_direction() {
+        let mut sent = fixture();
+        let session = "A".repeat(43);
+        sent.operation = Operation::Split {
+            direction: SplitDirection::Down,
+            session: session.clone(),
+        };
+        let line = sent.encode();
+        let decoded = Request::parse(&line).unwrap();
+        assert_eq!(decoded.target, sent.target);
+        assert_eq!(decoded.capability.bytes(), sent.capability.bytes());
+        assert!(matches!(decoded.operation, Operation::Split {
+            direction: SplitDirection::Down, session: decoded
+        } if decoded == session));
+
+        let message = parse_line(&line).unwrap();
+        for field in ["capability", "session", "direction"] {
+            let mut invalid = message.clone();
+            invalid.as_object_mut().unwrap().remove(field);
+            assert!(Request::parse(&encode(invalid)).is_none());
+        }
+        let mut invalid = message;
+        invalid["direction"] = value!("left");
+        assert!(Request::parse(&encode(invalid)).is_none());
+        let reply = Reply::Split(Target {
+            pane_id: Uuid::from_u128(1),
+            run_id: Uuid::from_u128(2),
+        });
+        let line = reply.encode();
+        assert_eq!(Reply::parse(&line), Some(reply));
+        let response = String::from_utf8(line).unwrap();
+        assert!(!response.contains("capability") && !response.contains("session"));
     }
 
     #[test]

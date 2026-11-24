@@ -1,6 +1,9 @@
 #[cfg(target_os = "linux")]
 #[path = "approval_reply.rs"]
 pub(super) mod approval_reply;
+#[cfg(target_os = "linux")]
+#[path = "current_split.rs"]
+mod current_split;
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
@@ -1797,7 +1800,18 @@ impl State {
                     && !authenticated.expired()
                     && self.clients.status() == Status::Running
                 {
-                    let _ = reply.send(self.invoke(authenticated.into_request()));
+                    let deadline = authenticated.deadline();
+                    let request = authenticated.into_request();
+                    let result =
+                        if matches!(request.operation, pane_invocation::Operation::Split { .. }) {
+                            match self.split_current(request, deadline).await {
+                                Ok(child) => Reply::Split(child),
+                                Err(error) => Reply::Rejected(error),
+                            }
+                        } else {
+                            self.invoke(request)
+                        };
+                    let _ = reply.send(result);
                 }
             }
             #[cfg(target_os = "linux")]
@@ -1989,6 +2003,7 @@ impl State {
                 }
             }
             pane_invocation::Operation::Ask
+            | pane_invocation::Operation::Split { .. }
             | pane_invocation::Operation::Display(_)
             | pane_invocation::Operation::Preview(_)
             | pane_invocation::Operation::PreviewOpen(_) => {
