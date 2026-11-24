@@ -244,7 +244,7 @@ pub(super) async fn deliver(
     )?;
     wait_writer(socket, lease).await?;
     #[cfg(test)]
-    shared.ws_output_test.before_write(lease.id());
+    shared.ws_output_test.before_graph_write(lease.id()).await;
     let queued =
         publication::queue_connection(socket, shared, grant, Instant::now() + SEND_TIME, encoded)
             .map_err(|_| ())?

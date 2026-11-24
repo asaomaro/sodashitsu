@@ -415,20 +415,34 @@ impl TestOutput {
     }
 
     pub(super) fn before_write(&self, connection: uuid::Uuid) {
-        let pause = {
-            let mut slot = self.0.lock().unwrap();
-            if slot
-                .as_ref()
-                .is_some_and(|(expected, _, _)| expected.is_none_or(|id| id == connection))
-            {
-                slot.take()
-            } else {
-                None
-            }
-        };
-        if let Some((_, entered, release)) = pause {
-            let _ = entered.send(());
-            let _ = release.recv_timeout(std::time::Duration::from_secs(4));
+        if let Some(pause) = self.take_pause(connection) {
+            Self::wait_for_release(pause);
         }
+    }
+
+    pub(super) async fn before_graph_write(&self, connection: uuid::Uuid) {
+        if let Some(pause) = self.take_pause(connection) {
+            // The test keeps a connection's writer paused while other sockets advance.
+            tokio::task::spawn_blocking(move || Self::wait_for_release(pause))
+                .await
+                .expect("graph writer pause task");
+        }
+    }
+
+    fn take_pause(&self, connection: uuid::Uuid) -> Option<WritePause> {
+        let mut slot = self.0.lock().unwrap();
+        if slot
+            .as_ref()
+            .is_some_and(|(expected, _, _)| expected.is_none_or(|id| id == connection))
+        {
+            slot.take()
+        } else {
+            None
+        }
+    }
+
+    fn wait_for_release((_, entered, release): WritePause) {
+        let _ = entered.send(());
+        let _ = release.recv_timeout(std::time::Duration::from_secs(4));
     }
 }

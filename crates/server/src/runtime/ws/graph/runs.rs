@@ -228,7 +228,7 @@ impl Screen {
         };
         wait_writer(socket, lease).await?;
         #[cfg(test)]
-        shared.ws_output_test.before_write(lease.id());
+        shared.ws_output_test.before_graph_write(lease.id()).await;
         // Read after writer readiness so there is no queue of obsolete revisions.
         let state = *active.receive.borrow_and_update();
         if state == active.last_sent {
@@ -384,7 +384,7 @@ impl<T: Clone + GraphEvent> Slot<T> {
         let encoded = encode(&value, EVENT_BYTES)?;
         wait_writer(socket, lease).await?;
         #[cfg(test)]
-        shared.ws_output_test.before_write(lease.id());
+        shared.ws_output_test.before_graph_write(lease.id()).await;
         let deadline = Instant::now() + SEND_TIME;
         let queued = match item {
             Some(event) => publication::queue_graph_result(
