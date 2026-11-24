@@ -24,18 +24,23 @@ async function fixture(page: Page, soda: Harness) {
   const childScript = join(child, 'terminal.py');
   await writeFile(childScript, String.raw`
 import os
+import signal
 import sys
 
-def draw(lines, active):
-    row = max(1, min(10, os.get_terminal_size().lines - len(lines) - 2))
+lines = ['Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Enter to confirm · Esc to cancel']
+
+def draw(*_):
+    row = max(1, os.get_terminal_size().lines - len(lines) - 3)
     sys.stdout.write('\x1b[2J\x1b[H' + ''.join(
         f'\x1b[{row + index};1H{text}' for index, text in enumerate(lines)
-    ) + f'\x1b[{row + active};3H')
+    ) + f'\x1b[{row + 1};3H')
     sys.stdout.flush()
 
-draw(['Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Enter to confirm · Esc to cancel'], 1)
+signal.signal(signal.SIGWINCH, draw)
+draw()
 assert sys.stdin.readline() == 'ready\n'
-draw(['────────────────', '❯ ', '────────────────', '? for shortcuts'], 1)
+lines = ['────────────────', '❯ ', '────────────────', '? for shortcuts']
+draw()
 for line in sys.stdin:
     print('\x1b[1;1H\x1b[2KCHILD_INPUT:' + line.rstrip(), flush=True)
 `);

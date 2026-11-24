@@ -21,3 +21,7 @@ Expected substring: "? for shortcuts"
 ```
 
 生ログは `/tmp/soda-web-fork-acceptance.RaJ8oV/exact-r2.log`。
+
+事前確認の容量対照は、修正前の固定クライアントで `AssertionError: promise rejected "Error: capacity { code: 'capacity' }" instead of resolving`、修正版でClientの142件が通過した（`negative-preview-retry.log`、`/tmp/soda-web-fork-preview-regression.log`）。
+
+固定観測は可視の最終24行を対象にする。ウィンドウの可変寸法でプロンプトがその範囲を外れた試験の生出力は `browser-r3-with-r2-binary.log` の `Expected: "awaiting_input"` / `Received: "detected"`。フィクスチャは最終24行に表示し、端末のSIGWINCHごとに現在の画面を再描画する。
