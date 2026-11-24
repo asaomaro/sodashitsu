@@ -551,11 +551,20 @@ async fn graph_worktree_identity_ignores_bare_and_metadata_only_directories() {
 
 #[tokio::test]
 async fn graph_worktree_identity_preserves_a_literal_carriage_return_in_the_metadata_name() {
+    graph_metadata_name("metadata\r").await;
+}
+
+#[tokio::test]
+async fn graph_worktree_identity_preserves_a_literal_line_feed_in_the_metadata_name() {
+    graph_metadata_name("metadata\n").await;
+}
+
+async fn graph_metadata_name(name: &str) {
     use super::graph_identity::Probe;
 
     let sandbox = TestDir::new();
     let checkout = sandbox.0.join("checkout");
-    let metadata = sandbox.0.join("metadata\r");
+    let metadata = sandbox.0.join(name);
     fs::create_dir(&checkout).unwrap();
     fixture_git(&checkout, &["init", "-q"]);
     fixture_git(&checkout, &["commit", "-qm", "initial", "--allow-empty"]);

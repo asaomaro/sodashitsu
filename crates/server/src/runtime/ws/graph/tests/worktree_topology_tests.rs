@@ -112,19 +112,41 @@ async fn local_worktree_topology_uses_real_git_in_the_management_arrangement() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn local_worktree_topology_rechecks_cwd_after_arrangement_computation_before_save() {
-    check_cwd_changes_before_save(true).await;
+    check_cwd_changes_before_save(DirectoryChange::LeaveLinked).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn local_worktree_topology_rechecks_an_unmanaged_cwd_before_saving_a_new_group() {
-    check_cwd_changes_before_save(false).await;
+    check_cwd_changes_before_save(DirectoryChange::EnterLinked).await;
 }
 
-async fn check_cwd_changes_before_save(starts_linked: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_worktree_topology_rechecks_a_literal_deleted_suffix_before_save() {
+    check_cwd_changes_before_save(DirectoryChange::LiteralSuffix).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_worktree_topology_refuses_to_save_without_a_current_directory() {
+    check_cwd_changes_before_save(DirectoryChange::Unlinked).await;
+}
+
+#[derive(Clone, Copy)]
+enum DirectoryChange {
+    LeaveLinked,
+    EnterLinked,
+    LiteralSuffix,
+    Unlinked,
+}
+
+async fn check_cwd_changes_before_save(change: DirectoryChange) {
     let fixture = AgentHttpFixture::new().await;
     let main = fixture.root.join("main");
     let linked = fixture.root.join("linked");
-    let outside = fixture.root.join("outside");
+    let outside_name = match change {
+        DirectoryChange::LiteralSuffix => "outside (deleted)",
+        _ => "outside",
+    };
+    let outside = fixture.root.join(outside_name);
     fs::create_dir(&main).unwrap();
     fs::create_dir(&outside).unwrap();
     fixture_git(&main, &["init", "-q", "-b", "main"]);
@@ -134,18 +156,16 @@ async fn check_cwd_changes_before_save(starts_linked: bool) {
         &["worktree", "add", "-qb", "job", linked.to_str().unwrap()],
     );
     open_directory(&fixture, &main, "/bin/cat").await;
-    let (start, destination, command) = if starts_linked {
-        (
+    let (start, command) = match change {
+        DirectoryChange::EnterLinked => (&outside, "cd ../linked && : > ../cwd-moved\n".into()),
+        DirectoryChange::Unlinked => (
             &linked,
-            &outside,
-            b"cd ../outside && : > ./cwd-moved\n".as_slice(),
-        )
-    } else {
-        (
-            &outside,
+            "cd ../outside && /bin/rmdir ../outside && : > ../cwd-moved\n".into(),
+        ),
+        _ => (
             &linked,
-            b"cd ../linked && : > ./cwd-moved\n".as_slice(),
-        )
+            format!("cd '../{outside_name}' && : > ../cwd-moved\n"),
+        ),
     };
     let (_, pane) = open_directory(&fixture, start, "/bin/sh").await;
     let response = fixture
@@ -179,9 +199,9 @@ async fn check_cwd_changes_before_save(starts_linked: bool) {
     )
     .await;
     timeout(WAIT, computing).await.unwrap().unwrap();
-    type_while_arranging(&mut typing, 2, &target, command).await;
+    type_while_arranging(&mut typing, 2, &target, command.as_bytes()).await;
     timeout(WAIT, async {
-        while !destination.join("cwd-moved").is_file() {
+        while !fixture.root.join("cwd-moved").is_file() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
@@ -191,6 +211,22 @@ async fn check_cwd_changes_before_save(starts_linked: bool) {
     assert_eq!(reply(&mut reader, 1).await["error"]["code"], "unavailable");
     assert_eq!(get(&mut reader, 2).await["result"]["revision"], 0);
     assert!(!fixture.config.state_dir.join("graph-links.json").exists());
+    if matches!(change, DirectoryChange::Unlinked) {
+        type_while_arranging(
+            &mut typing,
+            3,
+            &target,
+            b"cd \"$OLDPWD\" && : > ../cwd-restored\n",
+        )
+        .await;
+        timeout(WAIT, async {
+            while !fixture.root.join("cwd-restored").is_file() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
     assert_eq!(arrangement(&mut reader, 3).await["revision"], 1);
     drop((reader, typing));
     fixture.finish().await;

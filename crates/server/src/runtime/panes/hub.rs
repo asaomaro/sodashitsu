@@ -548,7 +548,7 @@ impl State {
             targets = self.worktree_targets(current);
             self.graph_worktrees.adopt(readings, &targets);
         }
-        self.recheck_graph_topology(current, targets, deadline, live)
+        self.recheck_graph_topology(current, targets, deadline, false, live)
             .await
     }
 
@@ -558,12 +558,14 @@ impl State {
         current: &SessionDocument,
         mut targets: Vec<Target>,
         deadline: std::time::Instant,
+        require_current_locations: bool,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<Vec<graph_layout::Top>> {
         if let Some(recheck) = self.graph_worktrees.recheck(&targets, deadline) {
             let locations = self.graph_io(live, async { Ok(recheck.await) }).await?;
             targets = self.worktree_targets(current);
-            if self.graph_worktrees.observe_locations(locations, &targets) {
+            let (changed, verified) = self.graph_worktrees.observe_locations(locations, &targets);
+            if changed || (require_current_locations && !verified) {
                 return Err(Error::Unavailable);
             }
         }
@@ -580,7 +582,7 @@ impl State {
     ) -> Result<()> {
         let targets = self.worktree_targets(current);
         let verified = self
-            .recheck_graph_topology(current, targets, deadline, live)
+            .recheck_graph_topology(current, targets, deadline, true, live)
             .await?;
         if verified != prepared {
             return Err(Error::Unavailable);

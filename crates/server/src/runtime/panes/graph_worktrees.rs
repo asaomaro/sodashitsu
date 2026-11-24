@@ -39,17 +39,24 @@ pub(super) struct Target {
     pub(super) terminal: Option<ObservationProbe>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum LocationSource {
+    Configured,
+    Osc7,
+    Foreground,
+}
+
 impl Target {
-    fn directory(&self, deadline: Instant) -> (PathBuf, bool) {
+    fn directory(&self, deadline: Instant) -> (PathBuf, LocationSource) {
         if let Some(terminal) = &self.terminal
             && let Ok(directory) = terminal.working_directory(deadline)
         {
-            return (directory, true);
+            return (directory, LocationSource::Foreground);
         }
         if let Some(hint) = &self.origin.cwd_hint {
-            return (hint.clone(), true);
+            return (hint.clone(), LocationSource::Osc7);
         }
-        (self.origin.opened.clone(), self.terminal.is_none())
+        (self.origin.opened.clone(), LocationSource::Configured)
     }
 
     fn discover(
@@ -57,14 +64,19 @@ impl Target {
         git: &Probe,
         context: &Context,
         previous: Option<Cached>,
-        located: oneshot::Sender<PathBuf>,
+        located: oneshot::Sender<(PathBuf, LocationSource)>,
     ) -> Reading {
-        let (directory, live_directory) = self.directory(context.deadline());
+        let (directory, source) = self.directory(context.deadline());
         if let Some(previous) = previous {
-            if !live_directory && previous.directory != directory {
+            // A new preparation can use a current OSC 7 for the same location.
+            // A recheck of an already prepared write cannot weaken its evidence.
+            let same_osc_directory =
+                source == LocationSource::Osc7 && previous.directory == directory;
+            if source < previous.source && !same_osc_directory {
                 return Reading {
                     origin: self.origin,
                     directory: previous.directory,
+                    source: previous.source,
                     result: Err(Failure::Changed),
                     rescan_at: previous.rescan_at,
                 };
@@ -73,25 +85,33 @@ impl Target {
                 return Reading {
                     origin: self.origin,
                     directory,
+                    source,
                     result: Ok(previous.identity),
                     rescan_at: previous.rescan_at,
                 };
             }
         }
         // Keep the verified directory even if Git consumes the rest of the budget.
-        let _ = located.send(directory.clone());
+        let _ = located.send((directory.clone(), source));
         let result = git.identify(context, &directory);
-        let (after, checked) = self.directory(context.deadline());
-        let stable = after == directory && (checked || !live_directory);
+        let (after, after_source) = self.directory(context.deadline());
+        let verified = after_source >= source;
+        let stable = after == directory && verified;
+        let now = Instant::now();
         Reading {
             origin: self.origin,
-            directory: if checked { after } else { directory },
+            directory: if verified { after } else { directory },
+            source: source.max(after_source),
             result: if stable {
                 result
             } else {
                 Err(Failure::Changed)
             },
-            rescan_at: Instant::now() + RESCAN,
+            rescan_at: if verified && !stable {
+                now
+            } else {
+                now + RESCAN
+            },
         }
     }
 }
@@ -99,6 +119,7 @@ impl Target {
 pub(super) struct Reading {
     origin: Origin,
     directory: PathBuf,
+    source: LocationSource,
     result: Result<Option<WorktreeIdentity>, Failure>,
     rescan_at: Instant,
 }
@@ -106,11 +127,13 @@ pub(super) struct Reading {
 pub(super) struct Location {
     origin: Origin,
     directory: PathBuf,
+    source: LocationSource,
 }
 
 #[derive(Clone)]
 struct Cached {
     directory: PathBuf,
+    source: LocationSource,
     identity: Option<WorktreeIdentity>,
     rescan_at: Instant,
 }
@@ -197,12 +220,16 @@ impl Worktrees {
                             .ok()?;
                         match operation.wait().await {
                             Outcome::Finished(Ok(reading)) => Some(reading),
-                            _ => directory.try_recv().ok().map(|directory| Reading {
-                                origin,
-                                directory,
-                                result: Err(Failure::Changed),
-                                rescan_at: Instant::now() + RESCAN,
-                            }),
+                            _ => directory
+                                .try_recv()
+                                .ok()
+                                .map(|(directory, source)| Reading {
+                                    origin,
+                                    directory,
+                                    source,
+                                    result: Err(Failure::Changed),
+                                    rescan_at: Instant::now() + RESCAN,
+                                }),
                         }
                     }
                 })
@@ -262,6 +289,7 @@ impl Worktrees {
                     ranked_worktree,
                     cached: Cached {
                         directory: reading.directory,
+                        source: reading.source,
                         identity,
                         rescan_at: reading.rescan_at,
                     },
@@ -277,13 +305,7 @@ impl Worktrees {
     ) -> Option<impl Future<Output = Vec<Location>> + use<>> {
         let live: Vec<_> = targets
             .iter()
-            .filter(|target| {
-                target.terminal.is_some()
-                    && self
-                        .entries
-                        .get(&target.origin.workspace)
-                        .is_some_and(|entry| entry.origin == target.origin)
-            })
+            .filter(|target| target.terminal.is_some())
             .cloned()
             .collect();
         if live.is_empty() {
@@ -299,15 +321,16 @@ impl Worktrees {
                         let remaining = deadline.saturating_duration_since(Instant::now());
                         let operation = pool
                             .start(remaining, move |context| {
-                                let (directory, known) = target.directory(context.deadline());
-                                Ok(known.then_some(Location {
+                                let (directory, source) = target.directory(context.deadline());
+                                Ok(Location {
                                     origin: target.origin,
                                     directory,
-                                }))
+                                    source,
+                                })
                             })
                             .ok()?;
                         match operation.wait().await {
-                            Outcome::Finished(Ok(location)) => location,
+                            Outcome::Finished(Ok(location)) => Some(location),
                             _ => None,
                         }
                     }
@@ -323,26 +346,31 @@ impl Worktrees {
         &mut self,
         locations: Vec<Location>,
         targets: &[Target],
-    ) -> bool {
-        let current: BTreeMap<_, _> = targets
+    ) -> (bool, bool) {
+        let mut unchecked: BTreeMap<_, _> = targets
             .iter()
+            .filter(|target| target.terminal.is_some())
             .map(|target| (target.origin.workspace, &target.origin))
             .collect();
         let mut changed = false;
         for location in locations {
             let id = location.origin.workspace;
-            if let Some(entry) = self.entries.get_mut(&id)
+            if unchecked.get(&id) == Some(&&location.origin)
+                && let Some(entry) = self.entries.get_mut(&id)
                 && location.origin == entry.origin
-                && current.get(&id) == Some(&&location.origin)
-                && location.directory != entry.cached.directory
+                && location.source >= entry.cached.source
             {
-                entry.cached.directory = location.directory;
-                entry.cached.identity = None;
-                entry.cached.rescan_at = Instant::now();
-                changed = true;
+                unchecked.remove(&id);
+                entry.cached.source = location.source;
+                if location.directory != entry.cached.directory {
+                    entry.cached.directory = location.directory;
+                    entry.cached.identity = None;
+                    entry.cached.rescan_at = Instant::now();
+                    changed = true;
+                }
             }
         }
-        changed
+        (changed, unchecked.is_empty())
     }
 
     pub(super) fn topology(&self, document: &SessionDocument, targets: &[Target]) -> Vec<Top> {
@@ -422,6 +450,7 @@ mod tests {
         Reading {
             origin: target.origin.clone(),
             directory: target.origin.opened.clone(),
+            source: LocationSource::Configured,
             result: Ok(Some(WorktreeIdentity {
                 common: "/repo/.git".into(),
                 worktree: worktree.into(),
@@ -628,6 +657,75 @@ mod tests {
             .await;
         worktrees.adopt(readings, &targets);
         let updated = group_members(&worktrees.topology(&document, &targets));
+        fs::write(
+            &tool,
+            "#!/bin/sh\ncase \"$(/bin/pwd)\" in */outside) : > \"$0.entered\"; while [ ! -f \"$0.release\" ]; do /bin/sleep .005; done ;; esac\nexec /usr/bin/git \"$@\"\n",
+        )
+        .unwrap();
+        let mut worktrees = Worktrees::new();
+        worktrees.git = Probe::detect(Some(tool_dir.as_os_str()));
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        let discover = worktrees.start(&targets, deadline()).unwrap();
+        let (readings, ()) = tokio::join!(discover, async {
+            tokio::time::timeout(Duration::from_millis(400), async {
+                while !tool_dir.join("git.entered").is_file() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap();
+            shell
+                .try_write(b"cd ../linked && printf 'CWD_%s\n' RESTORED\n")
+                .unwrap();
+            wait_for(&mut shell, "CWD_RESTORED").await;
+            fs::write(tool_dir.join("git.release"), "").unwrap();
+        });
+        worktrees.adopt(readings, &targets);
+        let readings = worktrees.start(&targets, deadline()).unwrap().await;
+        worktrees.adopt(readings, &targets);
+        let restored = group_members(&worktrees.topology(&document, &targets));
+
+        shell
+            .try_write(b"cd ../outside && /bin/rmdir ../outside && printf 'CWD_%s\n' UNLINKED\n")
+            .unwrap();
+        wait_for(&mut shell, "CWD_UNLINKED").await;
+        let mut targets = targets;
+        assert!(
+            targets[1]
+                .terminal
+                .as_ref()
+                .unwrap()
+                .working_directory(deadline())
+                .is_err()
+        );
+        targets[1].origin.cwd_hint = Some(linked.clone());
+        let mut worktrees = Worktrees::new();
+        let readings = worktrees.start(&targets, deadline()).unwrap().await;
+        worktrees.adopt(readings, &targets);
+        let fallback = group_members(&worktrees.topology(&document, &targets));
+        let locations = worktrees.recheck(&targets, deadline()).unwrap().await;
+        assert_eq!(
+            worktrees.observe_locations(locations, &targets),
+            (false, true)
+        );
+        let entry = worktrees
+            .entries
+            .get_mut(&targets[1].origin.workspace)
+            .unwrap();
+        entry.cached.source = LocationSource::Foreground;
+        let locations = worktrees.recheck(&targets, deadline()).unwrap().await;
+        assert_eq!(
+            worktrees.observe_locations(locations, &targets),
+            (false, false)
+        );
+        let readings = worktrees.start(&targets, deadline()).unwrap().await;
+        worktrees.adopt(readings, &targets);
+        let locations = worktrees.recheck(&targets, deadline()).unwrap().await;
+        assert_eq!(
+            worktrees.observe_locations(locations, &targets),
+            (false, true)
+        );
+
         shell.stop();
         let mut observer = shell.exit_observer();
         let report = tokio::time::timeout(Duration::from_secs(6), observer.wait())
@@ -637,5 +735,7 @@ mod tests {
         assert!(report.leader_reaped);
         fs::remove_dir_all(root).unwrap();
         assert!(updated.is_empty(), "{updated:?}");
+        assert_eq!(restored, expected);
+        assert_eq!(fallback, expected);
     }
 }

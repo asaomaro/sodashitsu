@@ -320,10 +320,20 @@ impl Process {
             return Err(E::Limit);
         }
         let bytes = &link[..length];
-        if !bytes.starts_with(b"/") || bytes.ends_with(b" (deleted)") {
+        if !bytes.starts_with(b"/") {
             return Err(E::Unavailable);
         }
-        Ok(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes)))
+        let path = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
+        if bytes.ends_with(b" (deleted)") {
+            let actual =
+                fs::statat(&self.dir, "cwd", AtFlags::empty()).map_err(|_| E::Unavailable)?;
+            let named = fs::stat(&path).map_err(|_| E::Unavailable)?;
+            budget.check()?;
+            if (actual.st_dev, actual.st_ino) != (named.st_dev, named.st_ino) {
+                return Err(E::Unavailable);
+            }
+        }
+        Ok(path)
     }
 
     pub fn names(&self, budget: &mut Budget<'_>) -> Result<Names> {

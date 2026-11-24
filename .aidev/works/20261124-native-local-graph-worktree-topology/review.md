@@ -86,3 +86,12 @@ test runtime::ws::graph::tests::worktree_topology_tests::local_worktree_topology
  right: "unavailable"
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 0.18s
 ```
+
+## 独立最終レビュー 1
+
+固定候補 `adecd8d8` は171件通過。AC1–4の被覆と負の対照を照合した。残指摘はmust 1、should 2、nit 0。
+- [must] AC2, AC3。保存直前にcwdを読めなかった端末が再確認結果から落ち、古い構成を成功扱いして保存する。実在する末尾 ` (deleted)` を含むパス、実際に削除されたcwd、期限不足で起こり得る。
+- [should] AC2, AC3。Git照会中にcwdの移動を割り出した場合、新しい場所のGit照会前でも未所属として5秒間再使用する。
+- [should] AC1。Gitのメタデータパスに平文の改行がある場合、同時取得した行を正しく区切れない。
+- [must] T7初回点検。前面プロセスのcwdを取得できない場合に、元から現行runのOSC 7を使った配置も保存できなかった。確認の出所を保持し、より弱い証拠で以前の強い確認を置き換えず、同じ出所の現行値は有効とする。
+- [must] T7再点検。新しい要求でも以前の前面プロセスの証拠を固定すると、同じ現在OSC 7のパスを使える間に配置がずっと再開しない。新規準備の時点に限って同じパスの現行OSC 7を採用し直す。その後の保存境界では準備に使った証拠を弱めない。タスクの点検2回の後は固定版全体の独立最終レビューで確認する。

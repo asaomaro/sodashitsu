@@ -568,6 +568,15 @@ async fn owned_foreground_working_directory_tracks_the_shell_and_its_live_job() 
     assert_eq!(probe.foreground().unwrap(), shell);
     assert_eq!(directory().unwrap(), shell_directory);
 
+    let literal_suffix = home.0.join("visible (deleted)");
+    std::fs::create_dir(&literal_suffix).unwrap();
+    pty.try_write(b"cd '../visible (deleted)' && printf 'LITERAL_%s\n' READY\n")
+        .unwrap();
+    until(&mut pty, "LITERAL_READY").await;
+    assert_eq!(directory().unwrap(), literal_suffix);
+    std::fs::remove_dir(&literal_suffix).unwrap();
+    assert_eq!(directory(), Err(E::Unavailable));
+
     finish(&mut pty).await;
     assert_eq!(directory(), Err(E::Closed));
 }
