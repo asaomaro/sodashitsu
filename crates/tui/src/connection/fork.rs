@@ -6,7 +6,7 @@ use sodashitsu_management_client::{
     agent_fork::{self, Location, Preview, Progress, Start},
 };
 use std::time::Duration;
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep};
 use uuid::Uuid;
 
 pub(crate) struct Connection {
@@ -28,12 +28,17 @@ impl Endpoint {
 
 impl Connection {
     pub(crate) async fn preview(&mut self, source: Location) -> Result<Preview, CallError> {
-        agent_fork::preview(
-            &mut self.socket,
-            source,
-            Instant::now() + Duration::from_secs(5),
-        )
-        .await
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut reply = agent_fork::preview(&mut self.socket, source, deadline).await;
+        for _ in 0..2 {
+            if !matches!(&reply, Err(CallError::Rejected(code)) if code == "capacity") {
+                break;
+            }
+            // The peek can share its per-run slot with the preceding peek.
+            sleep(Duration::from_millis(300)).await;
+            reply = agent_fork::preview(&mut self.socket, source, deadline).await;
+        }
+        reply
     }
 
     pub(crate) async fn start(&mut self, source: Location) -> Result<Start, CallError> {

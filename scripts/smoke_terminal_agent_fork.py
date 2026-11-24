@@ -81,6 +81,9 @@ for line in sys.stdin:
             key(terminal, b"\x1b")
             at = terminal.until(b"FORK_TUI_ORIGIN", at)
             assert len(panes()) == 1 and not receipt.exists()
+            at = terminal.until(b"\x1b[?25h", at)
+            key(terminal, b"PARENT_READY\r")
+            assert ready(receipt) == "PARENT_READY\n"
             print("ok TUI fork: preview and Escape create no terminal and keep overlay input local", flush=True)
 
             key(terminal, b"\x02F")
@@ -97,7 +100,7 @@ for line in sys.stdin:
             at = terminal.until(b"Fork launched", at)
             key(terminal, b"ready\r")
             at = terminal.until(b"Fork child is ready", at)
-            assert len(panes()) == 2 and not receipt.exists()
+            assert len(panes()) == 2 and receipt.read_text() == "PARENT_READY\n"
             key(terminal, b"return\r")
             result = project / "child-received"
             key(terminal, b"printf ok > child-received\r")

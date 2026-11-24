@@ -99,23 +99,23 @@ impl Viewer<'_> {
             let result = connection.preview(source).await?;
             Ok::<_, CallError>((connection, result))
         };
-        let (mut connection, session_head) =
-            match self.wait_fork(&mut heartbeat, true, preview).await? {
-                Wait::Reply(Ok((connection, Preview::Available { session_head }))) => {
-                    (connection, session_head)
-                }
-                Wait::Reply(Ok((_, Preview::Unavailable { reason }))) => {
-                    self.fork_notice(Some(unavailable(reason)));
-                    return self.resume_paused_tab().await;
-                }
-                Wait::Reply(Err(_)) => {
-                    self.fork_notice(Some("Could not check the current Claude conversation"));
-                    return self.resume_paused_tab().await;
-                }
-                Wait::Cancelled => return self.resume_paused_tab().await,
-                Wait::Changed => return self.restore_fork_tab(source, None, NOT_STARTED).await,
-                Wait::Exit(exit) => return Ok(Some(exit)),
-            };
+        let (connection, session_head) = match self.wait_fork(&mut heartbeat, true, preview).await?
+        {
+            Wait::Reply(Ok((connection, Preview::Available { session_head }))) => {
+                (connection, session_head)
+            }
+            Wait::Reply(Ok((_, Preview::Unavailable { reason }))) => {
+                self.fork_notice(Some(unavailable(reason)));
+                return self.resume_paused_tab().await;
+            }
+            Wait::Reply(Err(_)) => {
+                self.fork_notice(Some("Could not check the current Claude conversation"));
+                return self.resume_paused_tab().await;
+            }
+            Wait::Cancelled => return self.resume_paused_tab().await,
+            Wait::Changed => return self.restore_fork_tab(source, None, NOT_STARTED).await,
+            Wait::Exit(exit) => return Ok(Some(exit)),
+        };
         let heading = format!(
             "Fork Claude {session_head} from {:.8}",
             source.pane_id.simple(),
