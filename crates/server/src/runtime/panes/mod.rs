@@ -236,6 +236,10 @@ pub(in crate::runtime) enum GraphSettingsRequest {
     Arrangement {
         deadline: std::time::Instant,
     },
+    Move {
+        request: sodashitsu_domain::graph_links::MoveRequest,
+        deadline: std::time::Instant,
+    },
     Update {
         patch: sodashitsu_domain::graph_links::Patch,
         deadline: std::time::Instant,

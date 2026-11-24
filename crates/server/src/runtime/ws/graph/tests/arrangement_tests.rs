@@ -8,7 +8,7 @@ fn arrange(id: u32) -> Value {
     json!({"id":id,"method":METHOD})
 }
 
-async fn arrangement(socket: &mut Socket, id: u32) -> Value {
+pub(super) async fn arrangement(socket: &mut Socket, id: u32) -> Value {
     let packet = request(socket, id, METHOD, None).await;
     assert!(packet.get("error").is_none(), "{packet}");
     packet["result"].clone()
@@ -22,7 +22,12 @@ fn is_placed(arrangement: &Value, pane: Uuid) -> bool {
         .any(|position| position["pane_id"] == json!(pane))
 }
 
-async fn type_while_arranging(socket: &mut Socket, id: u32, target: &Value, input: &[u8]) -> Value {
+pub(super) async fn type_while_arranging(
+    socket: &mut Socket,
+    id: u32,
+    target: &Value,
+    input: &[u8],
+) -> Value {
     let mut params = target.clone();
     params["data_base64"] = json!(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(input));
     send(
@@ -251,7 +256,7 @@ async fn graph_arrangement_recovers_known_failure_and_reads_a_replaced_unknown_r
     fixture.finish().await;
 }
 
-async fn no_arrangement_after_cutover(socket: &mut Socket) {
+pub(super) async fn no_arrangement_after_cutover(socket: &mut Socket) {
     timeout(WAIT, async {
         while let Some(Ok(message)) = socket.next().await {
             if let Message::Text(message) = message {

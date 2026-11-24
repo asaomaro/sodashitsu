@@ -1,5 +1,4 @@
 use super::*;
-use base64::Engine as _;
 
 pub(super) fn moved(pane: Uuid, x: f64, y: f64) -> Value {
     json!({"op":"move_node","pane_id":pane,"x":x,"y":y})
@@ -193,7 +192,7 @@ async fn graph_layout_save_preserves_live_input_and_orders_pane_removal() {
             0,
             vec![
                 moved(fixture.pane, 12.625, -34.25),
-                moved(removed_pane, 55.0, 1.0),
+                moved(removed_pane, 455.0, 1.0),
             ],
         ),
     )
@@ -208,23 +207,14 @@ async fn graph_layout_save_preserves_live_input_and_orders_pane_removal() {
         ))
         .header("cookie", &fixture.cookie);
     let mut closing = tokio::spawn(async move { closing.send().await });
-    let mut input = target;
-    input["data_base64"] = json!(
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b"graph layout live input\n")
-    );
-    assert!(
-        timeout(
-            Duration::from_secs(2),
-            request(&mut typing, 2, "pane_input", Some(input))
-        )
-        .await
-        .unwrap()
-        .get("result")
-        .is_some()
-    );
-    let next = terminal_commit(&mut typing).await;
+    let next = super::arrangement_tests::type_while_arranging(
+        &mut typing,
+        2,
+        &target,
+        b"graph layout live input\n",
+    )
+    .await;
     assert_ne!(next["sequence"], displayed["sequence"]);
-    acknowledge(&mut typing, &next).await;
     assert!(
         timeout(Duration::from_millis(200), &mut closing)
             .await

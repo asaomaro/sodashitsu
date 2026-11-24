@@ -153,6 +153,18 @@ pub(super) fn start(
                 Error::OutcomeUnknown,
             )
         }
+        Method::GraphArrangementMove => {
+            let request = request
+                .params
+                .and_then(|params| serde_json::from_value(params).ok())
+                .ok_or((id, Error::InvalidInput))?;
+            let deadline = started + UPDATE_TIME;
+            (
+                GraphSettingsRequest::Move { request, deadline },
+                deadline,
+                Error::OutcomeUnknown,
+            )
+        }
         Method::GraphLinksUpdate => {
             let patch = request
                 .params
@@ -245,10 +257,10 @@ pub(super) async fn reject(
     shared: &Shared,
     lease: &mut ClientLease,
 ) -> Result<(), ()> {
-    let code = if error == Error::Conflict {
-        "revision_conflict"
-    } else {
-        category(error)
+    let code = match error {
+        Error::Conflict => "revision_conflict",
+        Error::FrameOverlap => "frame_overlap",
+        other => category(other),
     };
     let response = json!({"id":id,"error":{"code":code}});
     json_send(socket, shared, lease, &response, 1024).await

@@ -349,34 +349,36 @@ impl State {
         }
         grant.check()?;
         let current = self.current()?;
-        let tabs = || {
-            current
-                .snapshot()
-                .workspaces
-                .iter()
-                .flat_map(|workspace| &workspace.tabs)
-        };
-        let node_ids = || {
-            tabs()
-                .flat_map(|tab| tab.panes.iter().map(|pane| pane.id))
-                .collect()
-        };
         self.ensure_graph_links(live).await?;
-        if let GraphSettingsRequest::Arrangement { deadline } = request {
-            return self
-                .local_graph_arrangement(&current, grant, deadline, live)
-                .await;
+        match request {
+            GraphSettingsRequest::Arrangement { deadline } => {
+                return self
+                    .local_graph_arrangement(&current, grant, deadline, live)
+                    .await;
+            }
+            GraphSettingsRequest::Move { request, deadline } => {
+                return self
+                    .local_graph_move(&current, grant, request, deadline, live)
+                    .await;
+            }
+            _ => {}
         }
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         if matches!(request, GraphSettingsRequest::Layout) {
             grant.check()?;
-            return serde_json::to_value(saved.layout(&node_ids())).map_err(|_| Error::Internal);
+            return serde_json::to_value(saved.layout(&graph_node_ids(&current)))
+                .map_err(|_| Error::Internal);
         }
-        let terminals = tabs().flat_map(terminal_ids).collect();
+        let terminals = graph_tabs(&current).flat_map(terminal_ids).collect();
         if let GraphSettingsRequest::Update { patch, deadline } = request {
             let (candidate, bytes) = saved
-                .apply_for_nodes(patch, &terminals, &node_ids())
-                .map_err(graph_settings_error)?;
+                .apply_with_frame_guard(
+                    patch,
+                    &terminals,
+                    &graph_node_ids(&current),
+                    &graph_layout::local_topology(&current),
+                )
+                .map_err(graph_movement_error)?;
             let pending = self
                 .graph_flight
                 .as_ref()
@@ -406,16 +408,11 @@ impl State {
         let topology = graph_layout::local_topology(current);
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         let (topology, candidate) = if let Some(existing) = saved.arrangement_input(&topology) {
-            #[cfg(test)]
-            let files = self.files.clone();
-            let worker = tokio::task::spawn_blocking(move || {
-                #[cfg(test)]
-                files.before_graph_arrangement_compute();
-                let points = graph_layout::fill_positions(&topology, &existing);
-                (topology, points)
-            });
             let (topology, points) = self
-                .graph_io(live, async { worker.await.map_err(|_| Error::Internal) })
+                .graph_compute(live, move || {
+                    let points = graph_layout::fill_positions(&topology, &existing);
+                    (topology, points)
+                })
                 .await?;
             grant.check()?;
             check_graph_deadline(deadline)?;
@@ -432,9 +429,57 @@ impl State {
             .map(|(document, _)| document)
             .or(self.graph_links.as_ref())
             .ok_or(Error::Internal)?;
+        let response = self.graph_arrangement_response(current, &topology, response_document)?;
+        if let Some((candidate, bytes)) = candidate {
+            self.save_graph_settings(candidate, bytes, &grant, deadline, live)
+                .await?;
+        }
+        grant.check()?;
+        Ok(response)
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn local_graph_move(
+        &mut self,
+        current: &SessionDocument,
+        grant: ConnectionGrant,
+        request: graph_links::MoveRequest,
+        deadline: std::time::Instant,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<Value> {
+        grant.check()?;
+        check_graph_deadline(deadline)?;
+        let topology = graph_layout::local_topology(current);
+        let nodes = graph_node_ids(current);
+        let terminals = graph_tabs(current).flat_map(terminal_ids).collect();
+        let saved = self.graph_links.as_ref().ok_or(Error::Internal)?.clone();
+        let computed = self
+            .graph_compute(live, move || {
+                saved
+                    .apply_moves(request, &terminals, &nodes, &topology)
+                    .map(|(candidate, bytes)| (topology, candidate, bytes))
+            })
+            .await?;
+        grant.check()?;
+        check_graph_deadline(deadline)?;
+        let (topology, candidate, bytes) = computed.map_err(graph_movement_error)?;
+        let response = self.graph_arrangement_response(current, &topology, &candidate)?;
+        self.save_graph_settings(candidate, bytes, &grant, deadline, live)
+            .await?;
+        grant.check()?;
+        Ok(response)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn graph_arrangement_response(
+        &self,
+        current: &SessionDocument,
+        topology: &[graph_layout::Top],
+        document: &graph_links::Document,
+    ) -> Result<Value> {
         let response = serde_json::to_value(super::graph::ArrangementObservation {
             observation: self.graph_observation(current),
-            placement: response_document.arrangement(&topology),
+            placement: document.arrangement(topology),
         })
         .map_err(|_| Error::Internal)?;
         const ENVELOPE_BYTES: usize = 32;
@@ -448,12 +493,24 @@ impl State {
         {
             return Err(Error::Unavailable);
         }
-        if let Some((candidate, bytes)) = candidate {
-            self.save_graph_settings(candidate, bytes, &grant, deadline, live)
-                .await?;
-        }
-        grant.check()?;
         Ok(response)
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn graph_compute<T: Send + 'static>(
+        &mut self,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T> {
+        #[cfg(test)]
+        let files = self.files.clone();
+        let worker = tokio::task::spawn_blocking(move || {
+            #[cfg(test)]
+            files.before_graph_arrangement_compute();
+            work()
+        });
+        self.graph_io(live, async { worker.await.map_err(|_| Error::Internal) })
+            .await
     }
 
     #[cfg(target_os = "linux")]
@@ -2286,6 +2343,30 @@ impl State {
         let _ = job.reply.send(result);
     }
 }
+#[cfg(target_os = "linux")]
+fn graph_tabs(document: &SessionDocument) -> impl Iterator<Item = &sodashitsu_domain::Tab> {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .flat_map(|workspace| &workspace.tabs)
+}
+
+#[cfg(target_os = "linux")]
+fn graph_node_ids(document: &SessionDocument) -> HashSet<Uuid> {
+    graph_tabs(document)
+        .flat_map(|tab| tab.panes.iter().map(|pane| pane.id))
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn graph_movement_error(error: graph_links::MovementError) -> Error {
+    match error {
+        graph_links::MovementError::Settings(error) => graph_settings_error(error),
+        graph_links::MovementError::FrameOverlap => Error::FrameOverlap,
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn check_graph_deadline(deadline: std::time::Instant) -> Result<()> {
     if std::time::Instant::now() < deadline {
