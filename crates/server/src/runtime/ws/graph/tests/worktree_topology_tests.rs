@@ -94,6 +94,37 @@ async fn local_worktree_topology_uses_real_git_in_the_management_arrangement() {
         .collect();
     assert_eq!(positions, expected);
     assert_eq!(actual["frames"].as_array().unwrap().len(), 5);
+    let groups = actual["worktree_frames"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    let outer = &groups[0];
+    assert_eq!(outer["workspace_ids"], json!([body.0, one.0, two.0]));
+    let key = outer["key"].as_str().unwrap();
+    assert_eq!(key.len(), 43);
+    assert!(
+        key.bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    );
+    let bounds = |frame: &Value| {
+        let x = frame["x"].as_f64().unwrap();
+        let y = frame["y"].as_f64().unwrap();
+        (
+            x,
+            y,
+            x + frame["width"].as_f64().unwrap(),
+            y + frame["height"].as_f64().unwrap(),
+        )
+    };
+    let (left, top, right, bottom) = bounds(outer);
+    for workspace in [body.0, one.0, two.0] {
+        let frame = actual["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|frame| frame["workspace_id"] == json!(workspace))
+            .unwrap();
+        let (x, y, r, b) = bounds(frame);
+        assert!(left < x && top < y && right > r && bottom > b);
+    }
     assert_eq!(actual["unplaced"], json!([]));
     assert_eq!(arrangement(&mut observer, 2).await, actual);
 

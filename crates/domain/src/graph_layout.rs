@@ -1,5 +1,6 @@
 //! Geometry for the current pane graph, in world coordinates.
 use crate::GRAPH_COORDINATE_LIMIT;
+use serde::Serialize;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -77,7 +78,7 @@ pub enum FrameId<'a> {
     Worktree(&'a str),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,

@@ -95,12 +95,20 @@ export interface GraphPosition {
   y: number;
 }
 
-export interface GraphWorkspaceFrame {
-  workspace_id: UUID;
+interface GraphFrameBounds {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+export interface GraphWorkspaceFrame extends GraphFrameBounds {
+  workspace_id: UUID;
+}
+
+export interface GraphWorktreeFrame extends GraphFrameBounds {
+  key: string;
+  workspace_ids: UUID[];
 }
 
 export interface GraphArrangement {
@@ -108,6 +116,7 @@ export interface GraphArrangement {
   workspaces: GraphWorkspace[];
   positions: ReadonlyMap<UUID, GraphPosition>;
   frames: ReadonlyMap<UUID, GraphWorkspaceFrame>;
+  worktreeFrames: readonly GraphWorktreeFrame[];
   unplaced: ReadonlySet<UUID>;
 }
 
@@ -126,8 +135,42 @@ function bounded(value: unknown, min: number, max: number): number {
 const coordinateLimit = 1_000_000;
 const frameBounds = coordinateLimit + 320;
 
+function frameRectangle(fields: Record<string, unknown>): GraphFrameBounds {
+  const x = bounded(fields.x, -frameBounds, frameBounds);
+  const y = bounded(fields.y, -frameBounds, frameBounds);
+  const width = bounded(fields.width, 1, frameBounds - x);
+  const height = bounded(fields.height, 1, frameBounds - y);
+  return { x, y, width, height };
+}
+
+function worktreeFrames(value: unknown, workspaces: readonly GraphWorkspace[], frames: ReadonlyMap<UUID, GraphWorkspaceFrame>): GraphWorktreeFrame[] {
+  const ungrouped = new Set(workspaces.map(workspace => workspace.workspace_id));
+  const keys = new Set<string>();
+  return collection(value, true).map(raw => {
+    const fields = object(raw, ['key', 'workspace_ids', 'x', 'y', 'width', 'height']);
+    const key = text(fields.key, 43);
+    if (!/^[A-Za-z0-9_-]{43}$/.test(key) || keys.has(key)) throw new ProtocolError();
+    keys.add(key);
+    const members = collection(fields.workspace_ids, false).map(uuid);
+    if (members.length < 2) throw new ProtocolError();
+    const outer = frameRectangle(fields);
+    let hasFrame = false;
+    for (const member of members) {
+      if (!ungrouped.delete(member)) throw new ProtocolError();
+      const child = frames.get(member);
+      if (!child) continue;
+      hasFrame = true;
+      if (child.x < outer.x || child.y < outer.y
+          || child.x + child.width > outer.x + outer.width + 1e-8
+          || child.y + child.height > outer.y + outer.height + 1e-8) throw new ProtocolError();
+    }
+    if (!hasFrame) throw new ProtocolError();
+    return { key, workspace_ids: members, ...outer };
+  });
+}
+
 export function graphArrangement(value: unknown): GraphArrangement {
-  const fields = object(value, ['workspaces', 'revision', 'positions', 'frames', 'unplaced']);
+  const fields = object(value, ['workspaces', 'revision', 'positions', 'frames', 'worktree_frames', 'unplaced']);
   const workspaces = localGraph({ workspaces: fields.workspaces });
   const revision = integer(fields.revision, 0, Number.MAX_SAFE_INTEGER);
   const paneWorkspace = new Map<UUID, UUID>();
@@ -164,11 +207,7 @@ export function graphArrangement(value: unknown): GraphArrangement {
     const fields = object(raw, ['workspace_id', 'x', 'y', 'width', 'height']);
     const workspaceId = uuid(fields.workspace_id);
     if (!framed.delete(workspaceId)) throw new ProtocolError();
-    const x = bounded(fields.x, -frameBounds, frameBounds);
-    const y = bounded(fields.y, -frameBounds, frameBounds);
-    const width = bounded(fields.width, 1, frameBounds - x);
-    const height = bounded(fields.height, 1, frameBounds - y);
-    frames.set(workspaceId, { workspace_id: workspaceId, x, y, width, height });
+    frames.set(workspaceId, { workspace_id: workspaceId, ...frameRectangle(fields) });
   }
   if (framed.size) throw new ProtocolError();
   for (const [id, point] of positions) {
@@ -179,5 +218,5 @@ export function graphArrangement(value: unknown): GraphArrangement {
       throw new ProtocolError();
     }
   }
-  return { revision, workspaces, positions, frames, unplaced };
+  return { revision, workspaces, positions, frames, worktreeFrames: worktreeFrames(fields.worktree_frames, workspaces, frames), unplaced };
 }

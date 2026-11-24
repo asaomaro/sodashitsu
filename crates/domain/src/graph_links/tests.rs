@@ -1286,7 +1286,48 @@ fn computed_positions_and_manual_lines_share_one_durable_revision() {
     assert_eq!(view["positions"][0]["pane_id"], json!(id(1)));
     assert_eq!(view["positions"][1]["pane_id"], json!(id(2)));
     assert_eq!(view["frames"][0]["workspace_id"], json!(id(99)));
+    assert_eq!(view["worktree_frames"], json!([]));
     assert_eq!(view["unplaced"], json!([]));
+}
+
+#[test]
+fn arrangement_projects_the_worktree_and_current_members_with_one_positioned_child() {
+    let key = "a".repeat(43);
+    let topology = [Top::Worktree {
+        key: key.clone(),
+        members: vec![
+            Member {
+                workspace_id: id(99),
+                panes: vec![id(2)],
+            },
+            Member {
+                workspace_id: id(98),
+                panes: vec![id(1)],
+            },
+        ],
+    }];
+    let empty = Document::default();
+    assert_eq!(
+        serde_json::to_value(empty.arrangement(&topology)).unwrap()["worktree_frames"],
+        json!([])
+    );
+    let (document, _) = empty
+        .apply(patch(0, &[move_node(id(1), 40.0, 60.0)]), &terminals())
+        .unwrap();
+    let output = serde_json::to_value(document.arrangement(&topology)).unwrap();
+    assert_eq!(
+        output["worktree_frames"],
+        json!([{
+            "key": key, "workspace_ids": [id(99), id(98)], "x": 0.0, "y": -20.0, "width": 360.0, "height": 200.0,
+        }])
+    );
+    assert_eq!(
+        output["frames"],
+        json!([{
+            "workspace_id": id(98), "x": 20.0, "y": 20.0, "width": 320.0, "height": 140.0,
+        }])
+    );
+    assert_eq!(output["unplaced"], json!([id(2)]));
 }
 
 #[test]

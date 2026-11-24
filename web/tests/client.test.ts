@@ -2120,6 +2120,7 @@ it('serializes arrangement, settings and history on the one available graph repl
     ...graphFixture(), revision: 7,
     positions: [{ pane_id: P, x: 40.125, y: 60.875 }],
     frames: [{ workspace_id: W, x: 20.125, y: 20.875, width: 320, height: 140 }],
+    worktree_frames: [],
     unplaced: [],
   };
   let live = true;
@@ -2143,6 +2144,7 @@ it('requires every current pane to be placed or explicitly unplaced and bounds i
     ...graphFixture(), revision: 7,
     positions: [{ pane_id: P, x: 999_999.875, y: -999_999.75 }],
     frames: [{ workspace_id: W, x: 999_979.875, y: -1_000_039.75, width: 320, height: 140 }],
+    worktree_frames: [],
     unplaced: [],
   };
   const parsed = graphArrangement(placement);
@@ -2163,6 +2165,38 @@ it('requires every current pane to be placed or explicitly unplaced and bounds i
   ]) {
     expect(() => graphArrangement(corrupted)).toThrow(ProtocolError);
   }
+});
+
+it('accepts a worktree with a positioned member and rejects inconsistent outer frames', () => {
+  const original = graphFixture().workspaces[0]!;
+  const secondWorkspace = 'fdfa3374-283d-40da-8d4f-a2ac23a69919';
+  const secondTab = '030420c7-e8a2-4db8-8358-b637386a1c49';
+  const secondPane = '3dd971a1-f7fc-4891-bb4d-ed16e2c232e5';
+  const parent = { key: 'a'.repeat(43), workspace_ids: [secondWorkspace, W], x: 0, y: -20, width: 360, height: 200 };
+  const wire = {
+    workspaces: [original, {
+      ...original, workspace_id: secondWorkspace,
+      tabs: [{ ...original.tabs[0], tab_id: secondTab, panes: [{ ...original.tabs[0]!.panes[0], pane_id: secondPane }] }],
+    }],
+    revision: 7, positions: [{ pane_id: P, x: 40, y: 60 }],
+    frames: [{ workspace_id: W, x: 20, y: 20, width: 320, height: 140 }],
+    worktree_frames: [parent], unplaced: [secondPane],
+  };
+  expect(graphArrangement(wire).worktreeFrames).toEqual([parent]);
+  expect(graphArrangement(wire).unplaced.has(secondPane)).toBe(true);
+  for (const worktree_frames of [
+    [{ ...parent, key: '/private/.git' }],
+    [{ ...parent, workspace_ids: [W] }],
+    [{ ...parent, workspace_ids: [W, T] }],
+    [{ ...parent, workspace_ids: [W, W] }],
+    [{ ...parent, width: 338 }],
+    [{ ...parent, height: Infinity }],
+    [parent, { ...parent, key: 'b'.repeat(43) }],
+    [parent, parent],
+  ]) {
+    expect(() => graphArrangement({ ...wire, worktree_frames })).toThrow(ProtocolError);
+  }
+  expect(() => graphArrangement({ ...wire, frames: [], positions: [], unplaced: [P, secondPane] })).toThrow(ProtocolError);
 });
 
 it('keeps a retired watch denial quiet and reports the current management denial explicitly', async () => {

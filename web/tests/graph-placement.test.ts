@@ -21,6 +21,7 @@ function placement(revision: number, tab = T, entries: readonly GraphPosition[] 
     }],
     positions: new Map(entries.map(row => [row.pane_id, row])),
     frames: new Map([[W, { workspace_id: W, x: 20, y: 20, width: 320, height: 140 }]]),
+    worktreeFrames: [],
     unplaced: new Set(),
   };
 }

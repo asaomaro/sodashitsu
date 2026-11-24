@@ -1,7 +1,7 @@
 use super::{Document, Error, MAX_REVISION, Result, positions::Position};
-use crate::graph_layout::{FrameId, Positions, Top, frames};
+use crate::graph_layout::{FrameId, Positions, Rect, Top, frames};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 #[derive(Serialize)]
@@ -9,16 +9,23 @@ pub struct Arrangement<'a> {
     revision: u64,
     positions: Vec<&'a Position>,
     frames: Vec<WorkspaceFrame>,
+    worktree_frames: Vec<WorktreeFrame<'a>>,
     unplaced: Vec<Uuid>,
 }
 
 #[derive(Serialize)]
 struct WorkspaceFrame {
     workspace_id: Uuid,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+    #[serde(flatten)]
+    rect: Rect,
+}
+
+#[derive(Serialize)]
+struct WorktreeFrame<'a> {
+    key: &'a str,
+    workspace_ids: Vec<Uuid>,
+    #[serde(flatten)]
+    rect: Rect,
 }
 
 fn pane_ids(topology: &[Top]) -> BTreeSet<Uuid> {
@@ -116,7 +123,7 @@ impl Document {
     }
 
     /// All current points, with frame bounds derived from the same positions.
-    pub fn arrangement(&self, topology: &[Top]) -> Arrangement<'_> {
+    pub fn arrangement<'a>(&'a self, topology: &'a [Top]) -> Arrangement<'a> {
         let ids = pane_ids(topology);
         let mut positions: Vec<_> = self
             .all_positions()
@@ -127,25 +134,36 @@ impl Document {
             .iter()
             .map(|position| (position.pane_id, position.point()))
             .collect();
-        let frames = frames(topology, &points)
-            .into_iter()
-            .filter_map(|frame| {
-                let FrameId::Workspace(workspace_id) = frame.id else {
-                    return None;
-                };
-                Some(WorkspaceFrame {
-                    workspace_id,
-                    x: frame.rect.x,
-                    y: frame.rect.y,
-                    width: frame.rect.width,
-                    height: frame.rect.height,
-                })
+        let groups: BTreeMap<_, _> = topology
+            .iter()
+            .filter_map(|top| match top {
+                Top::Worktree { key, members } => Some((key.as_str(), members.as_slice())),
+                Top::Workspace(_) => None,
             })
             .collect();
+        let mut workspace_frames = Vec::new();
+        let mut worktree_frames = Vec::new();
+        for frame in frames(topology, &points) {
+            match frame.id {
+                FrameId::Workspace(workspace_id) => workspace_frames.push(WorkspaceFrame {
+                    workspace_id,
+                    rect: frame.rect,
+                }),
+                FrameId::Worktree(key) => worktree_frames.push(WorktreeFrame {
+                    key,
+                    workspace_ids: groups[key]
+                        .iter()
+                        .map(|member| member.workspace_id)
+                        .collect(),
+                    rect: frame.rect,
+                }),
+            }
+        }
         Arrangement {
             revision: self.revision,
             positions,
-            frames,
+            frames: workspace_frames,
+            worktree_frames,
             unplaced: ids
                 .into_iter()
                 .filter(|id| !points.contains_key(id))
