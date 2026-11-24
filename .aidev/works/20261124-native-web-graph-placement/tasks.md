@@ -7,10 +7,10 @@
       AC: AC1, AC4
       依存: T1
       対象: web/src/components/{LocalGraph,GraphEdges,GraphPlacementCanvas,GraphPaneCard}.vue、web/src/graph-viewport.ts、関連単体テスト、配布資産
-- [ ] T3。既存TypeScriptの閾値、捕捉、座標の吸着、Esc、矢印とShiftを使い、ペインと枠を動かす。仮の位置と確定結果、現行改訂の条件を保つ。元の点と所属が変わらない既知の競合だけ一度再試行し、結果不明では読取りだけを行う。別接続からの競合、結果不明、再試行と打ち切りを検証する。線の管理や端末へのフォーカス復帰と入力を守り、編集を停止しても旧ポインターのクリックを端末選択に使わない。送信前の仮編集、保存待ち、明示拒否、保存結果不明の場合の再読取りを表示で区別し、仮位置の解除と確定位置の表示を確認する。独立点検対象。
+- [x] T3。既存TypeScriptの閾値、捕捉、座標の吸着、Esc、矢印とShiftを使い、ペインと枠を動かす。仮の位置と確定結果、現行改訂の条件を保つ。元の点と所属が変わらない既知の競合だけ一度再試行し、結果不明では読取りだけを行う。別接続からの競合、結果不明、再試行と打ち切りを検証する。線の管理や端末へのフォーカス復帰と入力を守り、編集を停止しても旧ポインターのクリックを端末選択に使わない。送信前の仮編集、保存待ち、明示拒否、保存結果不明の場合の再読取りを表示で区別し、仮位置の解除と確定位置の表示を確認する。独立点検対象。
       AC: AC2, AC3
       依存: T1, T2
-      対象: web/src/components/{LocalGraph,GraphPlacementCanvas,WorkspaceSession}.vue、web/src/graph-placement.ts、関連単体テスト、配布資産
+      対象: web/src/components/{LocalGraph,GraphPlacementCanvas,WorkspaceSession}.vue、web/src/components/usePointerDrag.ts、web/src/{graph-placement,graph-viewport}.ts、関連単体テスト、配布資産
 - [ ] T4。固定コミットの外部作業ツリーで `pnpm --dir web build` とRustリリースを実行し、配布ページを通常のChromiumで開く。 `pnpm --dir web exec playwright test tests/graph-local.spec.ts tests/graph-links.spec.ts` で実際の描画とWSフレームを観測する。別接続の競合で一回再送する場合と再送0回、結果不明の再取得と再送0回をWS送信と最新の描画で判定する。座標追従と結果不明の再送をそれぞれ誤らせた候補をビルドし、対応試験の失敗を観測後、ソースと配布資産を復元して固定コミットと一致することを確認する。固定外部で `aidev smoke` と独立最終レビューを行う。
       AC: AC1, AC2, AC3, AC4
       依存: T1, T2, T3

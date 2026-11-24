@@ -59,3 +59,28 @@ export function fitGraphView(
   const cy = (minY + maxY) / 2;
   return { zoom, panX: size.w / 2 - cx * zoom, panY: size.h / 2 - cy * zoom };
 }
+
+
+// Workspace frame geometry from the fixed client-core graph layout.
+const FRAME_HEADING = GRAPH_GRID * 2;
+const FRAME_PADDING = GRAPH_GRID;
+const FRAME_MIN_WIDTH = 320;
+
+export function frameRectOf(points: readonly GraphPoint[]): GraphRect | null {
+  if (points.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const x = minX - FRAME_PADDING;
+  const y = minY - FRAME_HEADING;
+  const right = maxX + GRAPH_NODE_WIDTH + FRAME_PADDING;
+  const bottom = maxY + GRAPH_NODE_HEIGHT + FRAME_PADDING;
+  return { x, y, w: Math.max(right - x, FRAME_MIN_WIDTH), h: bottom - y };
+}

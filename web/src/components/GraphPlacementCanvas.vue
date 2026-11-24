@@ -1,20 +1,24 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
-import type { GraphArrangement, GraphLocation } from '../agent-graph';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import type { GraphArrangement, GraphLocation, GraphPosition, GraphWorkspaceFrame } from '../agent-graph';
 import type { GraphRun } from '../graph-history';
 import type { GraphLinks } from '../graph-links';
 import type { UUID } from '../protocol';
-import { fitGraphView, graphToScreen, GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH, zoomGraphAt, type GraphViewport } from '../graph-viewport';
+import { fitGraphView, frameRectOf, graphToScreen, GRAPH_GRID, GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH, snapToGrid, zoomGraphAt, type GraphViewport } from '../graph-viewport';
 import GraphPaneCard from './GraphPaneCard.vue';
 import GraphEdges from './GraphEdges.vue';
+import { usePointerDrag } from './usePointerDrag';
+import { captureMovement, type GraphMovement } from '../graph-placement';
 
 const props = defineProps<{
   arrangement: GraphArrangement;
   disabled: boolean;
+  moving: boolean;
+  recovering: boolean;
   settings?: GraphLinks;
   highlights: ReadonlyMap<UUID, GraphRun['result']>;
 }>();
-const emit = defineEmits<{ select: [location: GraphLocation] }>();
+const emit = defineEmits<{ select: [location: GraphLocation]; move: [intent: GraphMovement] }>();
 const surface = ref<HTMLDivElement>();
 const view = shallowRef<GraphViewport>({ zoom: 1, panX: 0, panY: 0 });
 const cards = computed(() => props.arrangement.workspaces.flatMap(workspace => workspace.tabs.flatMap(tab => tab.panes.flatMap(pane => {
@@ -24,13 +28,153 @@ const cards = computed(() => props.arrangement.workspaces.flatMap(workspace => w
 }))));
 const frames = computed(() => props.arrangement.workspaces.flatMap(workspace => {
   const frame = props.arrangement.frames.get(workspace.workspace_id);
-  return frame ? [{ workspace, frame }] : [];
+  return frame ? [{ workspace, frame: workspaceFrame(frame) }] : [];
 }));
 const worldStyle = computed(() => {
   const { panX, panY, zoom } = view.value;
   return { transform: `translate(${panX}px, ${panY}px) scale(${zoom})` };
 });
-const layout = computed(() => ({ view: view.value, arrangement: props.arrangement }));
+const layout = computed(() => ({
+  view: view.value, arrangement: props.arrangement, preview: preview.value, pending: pending.value,
+}));
+const drag = usePointerDrag();
+const preview = shallowRef<ReadonlyMap<UUID, GraphPosition>>(new Map());
+const pending = shallowRef<ReadonlyMap<UUID, GraphPosition>>(new Map());
+let arrowTimer: ReturnType<typeof setTimeout> | undefined;
+let suppressClick = false;
+const arrows = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+
+function displayed(point: GraphPosition): GraphPosition {
+  return preview.value.get(point.pane_id) ?? pending.value.get(point.pane_id) ?? point;
+}
+
+function workspaceFrame(original: GraphWorkspaceFrame): GraphWorkspaceFrame {
+  if (!preview.value.size && !pending.value.size) return original;
+  const members = cards.value.filter(card => card.location.workspace_id === original.workspace_id);
+  if (!members.some(card => displayed(card.point) !== card.point)) return original;
+  const rectangle = frameRectOf(members.map(card => displayed(card.point)));
+  return rectangle
+    ? { workspace_id: original.workspace_id, x: rectangle.x, y: rectangle.y, width: rectangle.w, height: rectangle.h }
+    : original;
+}
+
+function clearPreview(): void {
+  clearTimeout(arrowTimer);
+  arrowTimer = undefined;
+  preview.value = new Map();
+}
+
+function cancelDraft(): boolean {
+  if (arrowTimer === undefined) return false;
+  clearPreview();
+  return true;
+}
+
+function sendMoves(moves: readonly GraphPosition[], workspace?: UUID): void {
+  const changed = moves.some(({ pane_id, x, y }) => {
+    const source = props.arrangement.positions.get(pane_id);
+    return source && (source.x !== x || source.y !== y);
+  });
+  const intent = changed && captureMovement(props.arrangement, moves, workspace);
+  if (intent) {
+    pending.value = new Map(moves.map(point => [point.pane_id, point]));
+    emit('move', intent);
+    void nextTick(() => {
+      if (!props.moving) pending.value = new Map();
+    });
+  }
+  clearPreview();
+}
+
+function beginDrag(event: PointerEvent, pane?: UUID, workspace?: UUID): void {
+  if (props.disabled || event.button !== 0 || drag.active()) return;
+  suppressClick = false;
+  clearPreview();
+  const target = event.currentTarget as HTMLElement;
+  const origin = view.value;
+  const origins = cards.value.filter(card =>
+    pane !== undefined ? card.pane.pane_id === pane : card.location.workspace_id === workspace,
+  ).map(card => card.point);
+
+  function movesAt(event: PointerEvent, dx: number, dy: number): GraphPosition[] {
+    const round = event.altKey ? Math.round : snapToGrid;
+    const x = dx / origin.zoom, y = dy / origin.zoom;
+    return origins.map(point => ({
+      pane_id: point.pane_id,
+      x: workspace === undefined ? round(point.x + x) : point.x + round(x),
+      y: workspace === undefined ? round(point.y + y) : point.y + round(y),
+    }));
+  }
+
+  drag.start(event, target, {
+    threshold: 4,
+    onMove: (event, dx, dy) => {
+      if (origins.length) preview.value = new Map(movesAt(event, dx, dy).map(point => [point.pane_id, point]));
+      else view.value = { ...origin, panX: origin.panX + dx, panY: origin.panY + dy };
+    },
+    onEnd: (event, dx, dy) => {
+      suppressClick = true;
+      if (origins.length) sendMoves(movesAt(event, dx, dy), workspace);
+    },
+    onCancel: () => {
+      suppressClick = true;
+      if (!origins.length) view.value = origin;
+      clearPreview();
+    },
+  });
+  if (pane !== undefined) target.focus({ preventScroll: true });
+}
+
+function choose(event: MouseEvent, location: GraphLocation): void {
+  if (event.detail !== 0 && suppressClick) {
+    suppressClick = false;
+    return;
+  }
+  if (!props.disabled) emit('select', location);
+}
+
+function nudge(event: KeyboardEvent, id: UUID): void {
+  if (props.disabled || drag.active() || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  const direction = Object.hasOwn(arrows, event.key) ? arrows[event.key as keyof typeof arrows] : undefined;
+  const start = props.arrangement.positions.get(id);
+  if (!direction || !start) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const current = displayed(start);
+  const units = GRAPH_GRID * (event.shiftKey ? 5 : 1);
+  const rows = new Map(preview.value);
+  rows.set(id, {
+    pane_id: id, x: snapToGrid(current.x) + direction.x * units, y: snapToGrid(current.y) + direction.y * units,
+  });
+  preview.value = rows;
+  reveal(id);
+  clearTimeout(arrowTimer);
+  arrowTimer = setTimeout(() => sendMoves([...preview.value.values()]), 300);
+}
+
+watch(() => props.arrangement, () => {
+  drag.cancel();
+  clearPreview();
+  pending.value = new Map();
+  const focused = document.activeElement as HTMLElement | null;
+  const id = focused?.dataset.graphPane as UUID | undefined;
+  if (id && surface.value?.contains(focused)) void nextTick(() => reveal(id));
+}, { flush: 'sync' });
+watch(() => props.disabled, disabled => {
+  if (!disabled) return;
+  drag.cancel();
+  clearPreview();
+}, { flush: 'sync' });
+watch([() => props.moving, () => props.recovering], ([moving, recovering]) => {
+  if (!moving || recovering) pending.value = new Map();
+});
+defineExpose({ cancelDraft });
+
 
 function fit(): void {
   const element = surface.value;
@@ -49,7 +193,7 @@ function zoomBy(factor: number): void {
 
 function wheel(event: WheelEvent): void {
   const rect = surface.value?.getBoundingClientRect();
-  if (props.disabled || !rect) return;
+  if (props.disabled || drag.active() || !rect) return;
   event.preventDefault();
   const current = view.value;
   if (event.ctrlKey || event.metaKey) {
@@ -63,8 +207,9 @@ function wheel(event: WheelEvent): void {
 function reveal(paneId: UUID): void {
   const element = surface.value, point = props.arrangement.positions.get(paneId);
   if (!element || !point) return;
-  const current = view.value, start = graphToScreen(current, point);
-  const end = graphToScreen(current, { x: point.x + GRAPH_NODE_WIDTH, y: point.y + GRAPH_NODE_HEIGHT });
+  const position = displayed(point);
+  const current = view.value, start = graphToScreen(current, position);
+  const end = graphToScreen(current, { x: position.x + GRAPH_NODE_WIDTH, y: position.y + GRAPH_NODE_HEIGHT });
   const margin = 8;
   const dx = Math.max(margin - start.x, 0) || Math.min(element.clientWidth - margin - end.x, 0);
   const dy = Math.max(margin - start.y, 0) || Math.min(element.clientHeight - margin - end.y, 0);
@@ -75,22 +220,26 @@ onMounted(() => {
   fit();
   surface.value?.addEventListener('wheel', wheel, { passive: false });
 });
-onBeforeUnmount(() => surface.value?.removeEventListener('wheel', wheel));
+onBeforeUnmount(() => {
+  clearPreview();
+  surface.value?.removeEventListener('wheel', wheel);
+});
 </script>
 
 <template>
   <section class="graph-placement" aria-label="自由配置">
-    <div ref="surface" class="graph-canvas placement-viewport">
+    <div ref="surface" class="graph-canvas placement-viewport" @pointerdown.self="beginDrag($event)">
       <div class="graph-world" :style="worldStyle">
         <section v-for="{ workspace, frame } in frames" :key="workspace.workspace_id"
           class="placement-frame" :data-graph-workspace="workspace.workspace_id"
           :style="{ left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` }">
-          <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
+          <h3 @pointerdown.stop="beginDrag($event, undefined, workspace.workspace_id)">{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
         </section>
         <GraphPaneCard v-for="{ pane, point, location } in cards" :key="pane.pane_id"
-          class="placement-card" :pane="pane" :disabled="disabled"
-          :style="{ left: `${point.x}px`, top: `${point.y}px`, width: `${GRAPH_NODE_WIDTH}px`, height: `${GRAPH_NODE_HEIGHT}px` }"
-          @click="emit('select', location)" @focus="reveal(pane.pane_id)" />
+          class="placement-card" :pane="pane" :disabled="disabled && !moving" :aria-disabled="moving || undefined"
+          :style="{ left: `${displayed(point).x}px`, top: `${displayed(point).y}px`, width: `${GRAPH_NODE_WIDTH}px`, height: `${GRAPH_NODE_HEIGHT}px` }"
+          @pointerdown.stop="beginDrag($event, pane.pane_id)" @keydown="nudge($event, pane.pane_id)"
+          @click="choose($event, location)" @focus="drag.active() || reveal(pane.pane_id)" />
       </div>
       <GraphEdges :surface="surface" :workspaces="arrangement.workspaces" :settings="settings" :highlights="highlights" :layout="layout" />
     </div>
@@ -108,14 +257,18 @@ onBeforeUnmount(() => surface.value?.removeEventListener('wheel', wheel));
   height: min(60vh, 35rem);
   min-height: 13rem;
   overflow: clip;
+  touch-action: none;
+  user-select: none;
   background: var(--soda-bg, #282a36);
   outline: 1px solid var(--border);
   border-radius: .5rem;
 }
-.graph-world { position: absolute; inset: 0; transform-origin: 0 0; }
+.graph-world { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
 .placement-frame, .placement-card { position: absolute; }
 .placement-frame { border: 1px solid var(--border); border-radius: .5rem; pointer-events: none; }
 .placement-frame h3 {
+  pointer-events: auto;
+  cursor: grab;
   margin: 0;
   padding: 4px 10px;
   font-size: 16px;
@@ -124,6 +277,7 @@ onBeforeUnmount(() => surface.value?.removeEventListener('wheel', wheel));
   white-space: nowrap;
 }
 .placement-card {
+  pointer-events: auto;
   padding: 6px 10px;
   display: block;
   overflow: hidden;

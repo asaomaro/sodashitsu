@@ -4,7 +4,7 @@ import { Client, type Environment, type Phase, type PreviewConnection, type Prev
 import type { MachineCapability, MachinePacket } from '../machine-model';
 import type { PendingOperation, WorkspaceProtection } from '../machine-leave';
 import { fileTerminal } from '../files';
-import { paneCaption, type Document,type PaneStatus,type UUID,type Layout } from '../protocol';
+import { paneCaption, ProtocolError, type Document,type PaneStatus,type UUID,type Layout } from '../protocol';
 import type { WorkspaceEdit } from '../workspace';
 import LoginView from './LoginView.vue';
 import PaneView from './PaneView.vue';
@@ -26,6 +26,7 @@ import GraphLimitNotices from './GraphLimitNotices.vue';
 import type { GraphLimitNotice, GraphLimitNoticeRow } from '../graph-limit-notice';
 import type { GraphLinkConnection } from './GraphLinksPanel.vue';
 import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-graph';
+import { sameMovementOrigin, type GraphMovement } from '../graph-placement';
 import ConversationSummary from './ConversationSummary.vue';
 import type { SummaryPane } from '../agent-summary';
 import {AgentClient} from '../agent-client';
@@ -105,6 +106,7 @@ let permissionRequest = 0;
 let openingToast: UUID | null = null;
 let notificationPageHidden = false;
 const graphOpen = ref(false), graphLoading = ref(false), graphChecking = ref(false), graphError = ref('');
+const graphMoving = ref(false), graphRecovering = ref(false), graphRevisionHint = ref(-1);
 const graphPlacement = shallowRef<GraphArrangement>();
 const graphFallback = shallowRef<readonly GraphWorkspace[]>([]);
 const graphRows = computed(() => graphPlacement.value?.workspaces ?? graphFallback.value);
@@ -842,7 +844,7 @@ function adoptGraphArrangement(placement: GraphArrangement): boolean {
 }
 async function refreshGraph(): Promise<void> {
   const epoch = client.appGeneration;
-  if (!graphOpen.value || !graphScope(epoch)) return;
+  if (!graphOpen.value || !graphScope(epoch) || graphMoving.value) return;
   const generation = ++graphGeneration;
   const current = () => graphCurrent(epoch, generation);
   graphChecking.value = false;
@@ -855,11 +857,7 @@ async function refreshGraph(): Promise<void> {
       graphError.value = '古い配置を破棄しました。更新してください。';
     }
   } catch (error) {
-    if (!current()) return;
-    if (error instanceof OperationError && error.code === 'authentication_required') {
-      closeGraph(false);
-      return;
-    }
+    if (!current() || graphAuthLost(error, current)) return;
     try {
       const rows = await client.graphLocal(current);
       if (current()) {
@@ -868,10 +866,7 @@ async function refreshGraph(): Promise<void> {
         graphError.value = '位置を読み込めませんでした。現在のペインを一覧表示します。';
       }
     } catch (fallback) {
-      if (current() && fallback instanceof OperationError && fallback.code === 'authentication_required') {
-        closeGraph(false);
-        return;
-      }
+      if (graphAuthLost(fallback, current)) return;
       if (current()) {
         graphPlacement.value = undefined;
         graphError.value = '連携グラフを読み込めませんでした。';
@@ -881,6 +876,93 @@ async function refreshGraph(): Promise<void> {
     if (current()) graphLoading.value = false;
   }
 }
+function graphSettingsRevision(revision: number): void {
+  if (revision > graphRevision) graphRevisionHint.value = Math.max(graphRevisionHint.value, revision);
+}
+watch([graphMoving, graphLoading, graphChecking, graphRevisionHint], () => {
+  if (!graphPlacement.value || graphMoving.value || graphLoading.value || graphChecking.value
+      || graphRevisionHint.value <= graphRevision) return;
+  graphRevisionHint.value = -1;
+  void refreshGraph();
+});
+
+function graphAuthLost(error: unknown, current: () => boolean): boolean {
+  if (current() && error instanceof OperationError && error.code === 'authentication_required') {
+    closeGraph(false);
+    return true;
+  }
+  return false;
+}
+
+async function moveGraph(intent: GraphMovement): Promise<void> {
+  const placement = graphPlacement.value;
+  if (!placement || graphLoading.value || graphChecking.value || graphMoving.value
+      || intent.base_revision !== placement.revision || !sameMovementOrigin(intent, placement)) return;
+  const epoch = client.appGeneration, generation = ++graphGeneration;
+  const current = () => graphCurrent(epoch, generation);
+  if (!current()) return;
+
+  graphMoving.value = true;
+  graphError.value = '';
+  const reread = async (): Promise<GraphArrangement | undefined> => {
+    graphRecovering.value = true;
+    try {
+      const latest = await client.localGraphArrangement(current);
+      if (current() && adoptGraphArrangement(latest)) return latest;
+    } catch (error) {
+      graphAuthLost(error, current);
+    } finally {
+      if (current()) graphRecovering.value = false;
+    }
+  };
+  const recoverUnknown = async (): Promise<void> => {
+    const latest = await reread();
+    if (current()) graphError.value = latest
+      ? '保存結果が不明のため、現在の配置を読み直しました。'
+      : '保存結果を確認できませんでした。更新してください。';
+  };
+
+  try {
+    let revision = intent.base_revision;
+    for (let attempt = 0; attempt < 2 && current(); attempt++) {
+      try {
+        const committed = await client.localGraphArrangement(current, {
+          base_revision: revision, moves: intent.moves,
+        });
+        if (current() && (committed.revision !== revision + 1 || !adoptGraphArrangement(committed))) {
+          await recoverUnknown();
+        }
+        return;
+      } catch (error) {
+        if (!current() || graphAuthLost(error, current)) return;
+        const code = error instanceof OperationError ? error.code : null;
+        if (code === 'revision_conflict') {
+          const latest = await reread();
+          if (!current()) return;
+          if (latest && attempt === 0 && latest.revision > revision && sameMovementOrigin(intent, latest)) {
+            revision = latest.revision;
+            continue;
+          }
+          graphError.value = latest
+            ? '別の画面で配置が変更されました。現在の位置を確認してください。'
+            : '現在の配置を読み込めませんでした。更新してください。';
+          return;
+        }
+        if (code === 'outcome_unknown' || error instanceof ProtocolError) {
+          await recoverUnknown();
+          return;
+        }
+        graphError.value = code === 'frame_overlap'
+          ? '囲いを重ねずに移せる位置がありません。'
+          : '配置を保存できませんでした。更新してください。';
+        return;
+      }
+    }
+  } finally {
+    if (current()) graphMoving.value = false;
+  }
+}
+
 function graphLinkConnection(): GraphLinkConnection {
   const epoch = client.appGeneration;
   const live = (current: () => boolean) => () => graphScope(epoch) && graphOpen.value && current();
@@ -904,6 +986,9 @@ function closeGraph(returnFocus = true): void {
   graphOpen.value = false;
   graphChecking.value = false;
   graphLoading.value = false;
+  graphMoving.value = false;
+  graphRecovering.value = false;
+  graphRevisionHint.value = -1;
   graphPlacement.value = undefined;
   graphFallback.value = [];
   graphRevision = -1;
@@ -920,7 +1005,7 @@ function hasGraphLocation(target: GraphLocation): boolean {
     item.tab.id === target.tab_id && item.pane.id === target.pane_id);
 }
 async function selectGraphPane(target: GraphLocation): Promise<void> {
-  if (!graphOpen.value || graphChecking.value || graphLoading.value) return;
+  if (!graphOpen.value || graphChecking.value || graphLoading.value || graphMoving.value) return;
   const epoch = client.appGeneration, generation = ++graphGeneration;
   const current = () => graphCurrent(epoch, generation);
   if (!current()) return;
@@ -983,8 +1068,10 @@ onBeforeUnmount(() => { void retire(); });
   <div v-else class="app-shell">
     <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
     <LocalGraph v-if="graphOpen" ref="graphDialog" :workspaces="graphRows" :arrangement="graphPlacement" :loading="graphLoading" :checking="graphChecking"
-      :error="graphError" :link-connection="graphLinkConnection" :limit-notices="graphLimitNotices"
-      @refresh="refreshGraph" @close="closeGraph()" @select="selectGraphPane" />
+      :error="graphError" :moving="graphMoving" :recovering="graphRecovering"
+      :link-connection="graphLinkConnection" :limit-notices="graphLimitNotices"
+      @refresh="refreshGraph" @close="closeGraph()" @select="selectGraphPane"
+      @move="moveGraph" @settings-revision="graphSettingsRevision" />
     <GraphLimitNotices v-else :rows="graphLimitNotices" />
 
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>

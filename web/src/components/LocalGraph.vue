@@ -6,6 +6,7 @@ import GraphPaneCard from './GraphPaneCard.vue';
 import GraphPlacementCanvas from './GraphPlacementCanvas.vue';
 import GraphLimitNotices from './GraphLimitNotices.vue';
 import type { GraphLimitNoticeRow } from '../graph-limit-notice';
+import type { GraphMovement } from '../graph-placement';
 import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-graph';
 import type { GraphLinks } from '../graph-links';
 import type { GraphRun, GraphRunUpdate } from '../graph-history';
@@ -16,13 +17,21 @@ const props = defineProps<{
   arrangement?: GraphArrangement;
   loading: boolean;
   checking: boolean;
+  moving: boolean;
+  recovering: boolean;
   error: string;
   linkConnection: () => GraphLinkConnection;
   limitNotices: readonly GraphLimitNoticeRow[];
 }>();
-const emit = defineEmits<{ refresh: []; close: []; select: [location: GraphLocation] }>();
+const emit = defineEmits<{
+  refresh: [];
+  close: [];
+  select: [location: GraphLocation];
+  move: [intent: GraphMovement];
+  settingsRevision: [revision: number];
+}>();
 const dialog = ref<HTMLDialogElement>(), refresh = ref<HTMLButtonElement>();
-const surface = ref<HTMLDivElement>();
+const surface = ref<HTMLDivElement>(), canvas = ref<InstanceType<typeof GraphPlacementCanvas>>();
 const linksButton = ref<HTMLButtonElement>(), linksPanel = ref<InstanceType<typeof GraphLinksPanel>>();
 const links = shallowRef<GraphLinkConnection>();
 const edgeSettings = shallowRef<GraphLinks>();
@@ -59,7 +68,7 @@ const listed = computed(() => {
     return tabs.length ? [{ ...workspace, tabs }] : [];
   });
 });
-const blocked = computed(() => props.loading || props.checking || !!links.value);
+const blocked = computed(() => props.loading || props.checking || props.moving || !!links.value);
 
 function viewportChanged(event: MediaQueryListEvent): void {
   const current = document.activeElement as HTMLElement | null;
@@ -93,6 +102,7 @@ function closeLinks(): void {
 }
 
 function requestClose(): void {
+  if (canvas.value?.cancelDraft()) return;
   if (linksPanel.value) linksPanel.value.requestClose();
   else if (links.value) closeLinks();
   else emit('close');
@@ -102,6 +112,7 @@ function adoptSettings(document: GraphLinks): boolean {
   if (!live || document.revision < latestRevision) return false;
   settingsGeneration++;
   latestRevision = document.revision;
+  emit('settingsRevision', document.revision);
   edgeSettings.value = document;
   edgeError.value = false;
   const current = new Set(document.links.map(link => link.id));
@@ -250,15 +261,16 @@ onBeforeUnmount(() => {
     <header class="graph-heading">
       <h2 id="local-graph-title">連携グラフ</h2>
       <div>
-        <button ref="linksButton" type="button" :aria-expanded="!!links" :disabled="loading || checking"
+        <button ref="linksButton" type="button" :aria-expanded="!!links" :disabled="loading || checking || moving"
           @click="links ? requestClose() : openLinks()">線の管理</button>
-        <button ref="refresh" type="button" @click="reload">更新</button>
+        <button ref="refresh" type="button" :disabled="moving" @click="reload">更新</button>
         <button type="button" class="quiet" @click="requestClose">閉じる</button>
       </div>
     </header>
     <GraphLimitNotices :rows="limitNotices" />
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading || checking" role="status">{{ checking ? '移動先を確認中' : '読み込み中' }}</p>
+    <p v-else-if="moving" role="status">{{ recovering ? '確定した配置を確認中' : '配置を保存中' }}</p>
     <p v-else-if="!error && !workspaces.length" role="status">ペインがありません。</p>
     <p v-if="edgeError" role="status">連携線の現在の設定を読み込めませんでした。</p>
     <p v-if="watchError" role="status">配送結果を受信できません。更新してください。</p>
@@ -267,8 +279,9 @@ onBeforeUnmount(() => {
       :history-scope="historyScope" @settings="adoptSettings" @settings-started="panelSettingsStarted"
       @invalidated="invalidateSettings" />
 
-    <GraphPlacementCanvas v-if="placement" :arrangement="placement" :disabled="blocked"
-      :settings="edgeSettings" :highlights="highlights" @select="location => emit('select', location)" />
+    <GraphPlacementCanvas v-if="placement" ref="canvas" :arrangement="placement" :disabled="blocked"
+      :moving="moving" :recovering="recovering" :settings="edgeSettings" :highlights="highlights"
+      @select="location => emit('select', location)" @move="intent => emit('move', intent)" />
     <div v-if="listed.length" ref="surface" class="graph-canvas">
       <GraphEdges :surface="surface" :workspaces="listed" :settings="edgeSettings" :highlights="highlights" />
       <section v-for="workspace in listed" :key="workspace.workspace_id" class="graph-workspace">
