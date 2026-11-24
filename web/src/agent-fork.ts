@@ -33,7 +33,9 @@ export type ForkProgress = { status: 'detecting' | 'detected' | 'awaiting_input'
 
 export function forkPane(value: unknown): ForkPane {
   const row = object(value, ['workspace_id', 'pane_id', 'run_id']);
-  return { workspace_id: uuid(row.workspace_id), pane_id: uuid(row.pane_id), run_id: uuid(row.run_id) };
+  const pane = { workspace_id: uuid(row.workspace_id), pane_id: uuid(row.pane_id), run_id: uuid(row.run_id) };
+  if (new Set(Object.values(pane)).size !== 3) throw new ProtocolError();
+  return pane;
 }
 
 export function sameForkPane(left: ForkPane, right: ForkPane): boolean {
@@ -73,8 +75,12 @@ export function forkLaunch(value: unknown, origin: ForkPane): ForkLaunch {
   const row = object(value, ['status', 'operation_id', 'child']);
   const operation_id = uuid(row.operation_id);
   const child = row.child === null ? null : forkPane(row.child);
-  if (child && (child.workspace_id !== origin.workspace_id || child.pane_id === origin.pane_id ||
-      child.run_id === origin.run_id)) throw new ProtocolError();
+  const ids = [origin.workspace_id, origin.pane_id, origin.run_id, operation_id];
+  if (child) {
+    if (child.workspace_id !== origin.workspace_id) throw new ProtocolError();
+    ids.push(child.pane_id, child.run_id);
+  }
+  if (new Set(ids).size !== ids.length) throw new ProtocolError();
   if (status === 'cancelled' || status === 'outcome_unknown') return { status, operation_id, child };
   if (child && (status === 'launched' || status === 'shell_not_ready')) return { status, operation_id, child };
   throw new ProtocolError();

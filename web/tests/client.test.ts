@@ -85,8 +85,12 @@ it('rejects non-current fork response shapes and wrong child identities', () => 
   const receipt = { status: 'launched', ...forkOperation };
   expect(forkLaunch(receipt, forkSource)).toEqual(receipt);
   expect(forkLaunch({status: 'outcome_unknown', operation_id: C, child: null}, forkSource)).toMatchObject({child: null});
-  for (const child of [null, {...receipt.child, pane_id: P}, {...receipt.child, run_id: R}, {...receipt.child, workspace_id: T}]) {
+  for (const child of [null, {...receipt.child, pane_id: P}, {...receipt.child, run_id: R},
+    {...receipt.child, pane_id: R}, {...receipt.child, run_id: receipt.child.pane_id}, {...receipt.child, workspace_id: T}]) {
     expect(() => forkLaunch({...receipt, child}, forkSource)).toThrow(ProtocolError);
+  }
+  for (const operation_id of [P, W, receipt.child.run_id]) {
+    expect(() => forkLaunch({...receipt, operation_id}, forkSource)).toThrow(ProtocolError);
   }
   const ready = {status: 'ready', ...forkOperation};
   expect(forkProgress(ready, forkOperation)).toEqual({status: 'ready'});
