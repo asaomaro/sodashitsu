@@ -177,6 +177,8 @@ struct Pending {
     target: Target,
     reply: Option<agents::ObservationReply>,
     screen: Option<Screen>,
+    #[cfg(target_os = "linux")]
+    fork_input_ready: bool,
     foreground: ForegroundStamp,
     revision: u64,
     captured: Instant,
@@ -464,6 +466,10 @@ impl Observation {
             }
         };
         let target = job.admission.target().clone();
+        #[cfg(target_os = "linux")]
+        let fork_input_ready = target.fork_input_record().is_some()
+            && Screen::capture_visible(terminal)
+                .is_ok_and(|screen| editable_composer(Kind::Claude, &screen));
         let deadline = captured + agents::IO_TIMEOUT;
         match job.admission.start(self.probe.clone(), deadline) {
             Err(error) => {
@@ -494,6 +500,8 @@ impl Observation {
                     target,
                     reply: Some(job.reply),
                     screen,
+                    #[cfg(target_os = "linux")]
+                    fork_input_ready,
                     foreground,
                     revision: self.revision(),
                     captured,
@@ -752,10 +760,9 @@ impl Observation {
                     if let Some(input) = input {
                         let next = agent
                             .filter(|agent| {
-                                agent.evidence() == Evidence::ScreenIdle
-                                    && pending.screen.as_ref().is_some_and(|screen| {
-                                        editable_composer(agent.kind(), screen)
-                                    })
+                                agent.kind() == Kind::Claude
+                                    && agent.evidence() == Evidence::ScreenIdle
+                                    && pending.fork_input_ready
                             })
                             .zip(fresh)
                             .map(|(agent, (foreground, image, expires))| {

@@ -118,12 +118,15 @@ os.write(1, (
 ).encode())
 assert sys.stdin.readline() == 'ready\n'
 tty.setraw(0)
+rows = os.get_terminal_size(1).lines
 composer = (
-    '\x1b[21;1H────────────────\x1b[22;1H❯ '
-    '\x1b[23;1H────────────────\x1b[24;3H? for shortcuts\x1b[22;3H'
+    f'\x1b[{rows - 3};1H────────────────\x1b[{rows - 2};1H❯ '
+    f'\x1b[{rows - 1};1H────────────────\x1b[{rows};3H? for shortcuts\x1b[{rows - 2};3H'
 )
 authorization = 'notice-selected' in Path.cwd().name
-banner = '\x1b[18;1HAuthorization required' if authorization else ''
+if authorization:
+    assert rows == 40, rows
+banner = '\x1b[2;1HAuthorization required' if authorization else ''
 os.write(1, ('\x1b[?2004h\x1b[2J' + banner + composer).encode())
 with record.open('ab', buffering=0) as recorded:
     while True:
@@ -752,12 +755,21 @@ def verify_worktree_notice(root, place, stack, observer, params, url, token, coo
             replacement = setup_screen(stack, url, login(url, token))
             assert replacement.request(41, method, query)["result"] == ending
 
+        if branch == "notice-selected":
+            resized = call(url, f"/api/v1/panes/{child['pane_id']}/resize",
+                           {"cols": 80, "rows": 40, "pixel_width": 0, "pixel_height": 0},
+                           cookie=cookie, connection=terminal.connection, run=child["run_id"])[1]
+            assert resized == {"resized": True}, resized
         assert terminal.input(child["pane_id"], child["run_id"], b"ready\n")["accepted_bytes"] == 6
+        if branch == "notice-selected":
+            while "Authorization required" not in terminal.text():
+                terminal.event()
         terminal.close()
         if branch == "notice-selected":
             read_readiness(observer, query, "detected")
             time.sleep(2.25)
-            assert observer.request(31, method, query)["result"]["status"] == "waiting"
+            status = observer.request(31, method, query)["result"]
+            assert status["status"] == "waiting", status
             assert record.read_bytes() == b"", "wrote notice bytes while authorization was visible"
             record.with_suffix(".clear").touch()
         read_readiness(observer, query, "ready")
