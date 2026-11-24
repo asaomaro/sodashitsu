@@ -66,6 +66,7 @@ pub(in crate::runtime) enum Effect {
     Rejected(Rejection),
     Created(Location),
     Unconfirmed(PathBuf),
+    NotStarted(PathBuf),
 }
 
 pub(super) struct Request<'a> {
@@ -115,15 +116,25 @@ pub(super) fn create(
             .map_err(io_failure)?;
     let common = ParentDir::open_with_policy(context, &evidence.common, DirectoryPolicy::project())
         .map_err(io_failure)?;
-    if source.identity() != details.repo_identity || common.identity() != evidence.common_identity {
+    let metadata =
+        ParentDir::open_with_policy(context, &evidence.metadata, DirectoryPolicy::project())
+            .map_err(io_failure)?;
+    if source.identity() != details.repo_identity
+        || common.identity() != evidence.common_identity
+        || metadata.identity() != evidence.metadata_identity
+    {
         return Ok(CheckoutRejection::Changed.into());
     }
+    git.check_checkout_support(context)?;
     cwd.verify_current(context).map_err(io_failure)?;
     let state = ParentDir::open(context, request.state_root).map_err(io_failure)?;
     if state.identity() != request.state_identity {
         return Ok(CheckoutRejection::Changed.into());
     }
     authorize_directory(&target_path)?;
+    if !origin_matches(context, git, cwd, &common, &metadata, &evidence.head)? {
+        return Ok(CheckoutRejection::Changed.into());
+    }
     let (worktrees, _) = ParentDir::create_child_private(context, &state, Path::new("worktrees"))
         .map_err(io_failure)?;
     let (repo, _) =
@@ -134,6 +145,7 @@ pub(super) fn create(
     if !created {
         return Ok(CheckoutRejection::TargetOccupied.into());
     }
+    let mut started = false;
     let mut apply = || {
         let head = evidence.head.as_str();
         for step in [
@@ -145,7 +157,19 @@ pub(super) fn create(
             state.verify_current(context).map_err(io_failure)?;
             common.verify_current(context).map_err(io_failure)?;
             target.verify_current(context).map_err(io_failure)?;
-            if !command.run(context, &mut start_git)?.success() {
+            if matches!(step, CheckoutStep::Register { .. })
+                && !origin_matches(context, git, cwd, &common, &metadata, head)?
+            {
+                return Err(Failure::Changed);
+            }
+            if !command
+                .run(context, |spawn| {
+                    let child = start_git(spawn)?;
+                    started = true;
+                    Ok(child)
+                })?
+                .success()
+            {
                 return Err(Failure::Failed);
             }
             confirm_checkout(context, git, &target, &common, branch, head)?;
@@ -163,8 +187,59 @@ pub(super) fn create(
     match apply() {
         Ok(location) => Ok(Effect::Created(location)),
         Err(Failure::Cleanup) => Err(Failure::Cleanup),
+        Err(error) if !started => {
+            if remove_unstarted_target(context, &repo, Path::new(leaf), &target)
+                && error == Failure::Changed
+            {
+                return Ok(CheckoutRejection::Changed.into());
+            }
+            Ok(Effect::NotStarted(target_path))
+        }
         Err(_) => Ok(Effect::Unconfirmed(target_path)),
     }
+}
+
+fn origin_matches(
+    context: &Context,
+    git: &Tool,
+    cwd: &ParentDir<'_>,
+    common: &ParentDir<'_>,
+    metadata: &ParentDir<'_>,
+    head: &str,
+) -> Result<bool> {
+    common.verify_current(context).map_err(io_failure)?;
+    metadata.verify_current(context).map_err(io_failure)?;
+    let Some(current) = identify_at(context, git.path(), cwd)? else {
+        return Ok(false);
+    };
+    if current.common != common.path() || current.worktree != metadata.path() {
+        return Ok(false);
+    }
+    let (status, output) = query(
+        context,
+        git.path(),
+        cwd,
+        "rev-parse",
+        &["--verify", "--quiet", "HEAD^{commit}"],
+        false,
+    )?;
+    Ok(status.success() && output.strip_suffix(b"\n") == Some(head.as_bytes()))
+}
+
+fn remove_unstarted_target(
+    context: &Context,
+    parent: &ParentDir<'_>,
+    leaf: &Path,
+    target: &ParentDir<'_>,
+) -> bool {
+    use nix::unistd::{UnlinkatFlags, unlinkat};
+
+    target.verify_current(context).is_ok()
+        && parent.verify_current(context).is_ok()
+        && parent
+            .entry_metadata(context, leaf)
+            .is_ok_and(|entry| entry.identity == target.identity())
+        && unlinkat(parent, leaf, UnlinkatFlags::RemoveDir).is_ok()
 }
 
 fn confirm_checkout(

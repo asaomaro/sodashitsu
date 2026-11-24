@@ -231,6 +231,8 @@ Linuxの通常管理WebSocketで `agent_fork_worktree_preview` に元の `worksp
 
 作成が確認できた応答は `checkout_created` で、`worktree_path` と、子を起動したかを示す `fork` を返します。子側の `launched`、`shell_not_ready`、`cancelled`、`outcome_unknown` は同じ場所への分岐と同じ意味です。作成済みのブランチとworktreeは接続が切れたり子を起動できなかったりした場合も残ります。Gitの効果が確定できなかった場合は予定した場所を `checkout_unconfirmed` で返します。
 
+Gitを一度も起動できず、予定した場所を知らせる場合は `checkout_not_started` を返します。作成先を準備している途中で中断すると、予定パスの状態は他の操作で変わる可能性があります。
+
 ## タブとペイン構造の操作
 
 認証済み `POST /api/v1/workspace-operations` にJSONを送る。各操作は現在の保存状態へ直列適用し、成功は200。共通で `op` が必須、UUIDは小文字の完全なnonnil表記のみ、未知fieldは拒否する。既存のCookie/Host/Origin/body8KiB制限を使用する。

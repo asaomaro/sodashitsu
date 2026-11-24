@@ -52,6 +52,8 @@ pub(in crate::runtime) struct Details {
 pub(super) struct CheckoutSource {
     pub common: PathBuf,
     pub common_identity: Identity,
+    pub metadata: PathBuf,
+    pub metadata_identity: Identity,
     pub head: String,
 }
 
@@ -234,6 +236,7 @@ fn checkout_revision(
     cwd: &ParentDir<'_>,
     root: &ParentDir<'_>,
     common: &ParentDir<'_>,
+    metadata: &ParentDir<'_>,
     head: &str,
     branch: &str,
     target: &Path,
@@ -247,6 +250,7 @@ fn checkout_revision(
         (cwd.path(), identity(cwd)),
         (root.path(), identity(root)),
         (common.path(), identity(common)),
+        (metadata.path(), identity(metadata)),
         head,
         branch,
         target,
@@ -349,8 +353,11 @@ pub(super) fn read(
         let common =
             ParentDir::open_with_policy(context, &identity.common, DirectoryPolicy::project())
                 .map_err(io_failure)?;
+        let metadata =
+            ParentDir::open_with_policy(context, &identity.worktree, DirectoryPolicy::project())
+                .map_err(io_failure)?;
         details.checkout_revision = Some(checkout_revision(
-            cwd, &root, &common, head, branch, &target,
+            cwd, &root, &common, &metadata, head, branch, &target,
         )?);
         details.target_occupied = Some(
             target_occupied(context, &base, &details.repo_name, &target)?
@@ -358,9 +365,12 @@ pub(super) fn read(
         );
         details.target_path = Some(target);
         common.verify_current(context).map_err(io_failure)?;
+        metadata.verify_current(context).map_err(io_failure)?;
         details.checkout_source = Some(CheckoutSource {
             common: common.path().to_owned(),
             common_identity: common.identity(),
+            metadata: metadata.path().to_owned(),
+            metadata_identity: metadata.identity(),
             head: head.to_owned(),
         });
     }

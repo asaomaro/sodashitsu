@@ -66,6 +66,14 @@ impl Tool {
         }
     }
 
+    pub(super) fn check_checkout_support(&self, context: &Context) -> Result<()> {
+        match self {
+            Self::System(tool) => confinement::check_checkout_support(context, tool),
+            #[cfg(test)]
+            _ => Err(Failure::Unsupported),
+        }
+    }
+
     fn constrain(
         &self,
         context: &Context,

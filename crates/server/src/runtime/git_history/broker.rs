@@ -345,6 +345,8 @@ impl Broker {
             .min(Instant::now() + Duration::from_secs(10));
         let checkout_path = Arc::new(std::sync::Mutex::new(None));
         let begun = checkout_path.clone();
+        let git_started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let started = git_started.clone();
         let result = self
             .fork_read(slot, deadline, move |context, git| {
                 let git = git.ok_or(Failure::MissingGit)?;
@@ -395,10 +397,12 @@ impl Broker {
                     },
                     |spawn| {
                         same_origin()?;
-                        source
+                        let child = source
                             .with_current(|| spawn.launch())
                             .map_err(|_| Failure::Changed)?
-                            .map_err(io_failure)
+                            .map_err(io_failure)?;
+                        started.store(true, std::sync::atomic::Ordering::Release);
+                        Ok(child)
                     },
                 )
             })
@@ -411,7 +415,11 @@ impl Broker {
                     .map_err(|_| agents::Failure::Internal)?
                     .take();
                 if let Some(path) = begun {
-                    return Ok(checkout::Effect::Unconfirmed(path));
+                    return Ok(if git_started.load(std::sync::atomic::Ordering::Acquire) {
+                        checkout::Effect::Unconfirmed(path)
+                    } else {
+                        checkout::Effect::NotStarted(path)
+                    });
                 }
                 match error {
                     Failure::Changed => Err(agents::Failure::Changed),

@@ -255,6 +255,12 @@ pub(super) fn configure_checkout(
     Ok(())
 }
 
+pub(super) fn check_checkout_support(context: &Context, tool: &SystemTool) -> Result<()> {
+    let _rules = tool_rules(context, tool)?;
+    let _fence = child::Fence::for_checkout()?;
+    Ok(())
+}
+
 fn tool_rules(context: &Context, tool: &SystemTool) -> Result<Ruleset> {
     let rules = Ruleset::new()?;
     let executable = regular(&tool.path).map_err(|error| {

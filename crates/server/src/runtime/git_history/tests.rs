@@ -374,7 +374,7 @@ async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
             )
         };
         let first = revision();
-        let head = commit(&source_at, "tracked", "second");
+        commit(&source_at, "tracked", "second");
         assert!(matches!(
             create(&first, |_| Ok(())).unwrap(),
             checkout::Effect::Rejected(checkout::Rejection::Checkout(
@@ -388,10 +388,72 @@ async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
         ));
         assert!(!state_at.join("worktrees").exists());
 
+        let result = checkout::create(
+            context,
+            &cwd,
+            checkout::Request {
+                state_root: &state_at,
+                state_identity,
+                branch: "feature/x",
+                revision: &current,
+            },
+            &git,
+            |_| {
+                commit(&source_at, "tracked", "raced");
+                Ok(())
+            },
+            |_| panic!("a changed HEAD must never start Git"),
+        );
+        assert!(matches!(
+            result.unwrap(),
+            checkout::Effect::Rejected(checkout::Rejection::Checkout(
+                checkout::CheckoutRejection::Changed
+            ))
+        ));
+        assert!(!state_at.join("worktrees").exists());
+
+        let current = revision();
+        let result = checkout::create(
+            context,
+            &cwd,
+            checkout::Request {
+                state_root: &state_at,
+                state_identity,
+                branch: "feature/x",
+                revision: &current,
+            },
+            &Tool::Fixture(PathBuf::from(GIT)),
+            |_| panic!("checkout capability must be checked first"),
+            start,
+        );
+        assert!(matches!(result, Err(Failure::Unsupported)));
+        assert!(!state_at.join("worktrees").exists());
+
+        let result = checkout::create(
+            context,
+            &cwd,
+            checkout::Request {
+                state_root: &state_at,
+                state_identity,
+                branch: "feature/x",
+                revision: &current,
+            },
+            &git,
+            |_| Ok(()),
+            |_| Err(Failure::Changed),
+        );
+        assert!(matches!(
+            result.unwrap(),
+            checkout::Effect::Rejected(checkout::Rejection::Checkout(
+                checkout::CheckoutRejection::Changed
+            ))
+        ));
+        let expected = state_at.join("worktrees/project/feature-x");
+        assert!(!expected.exists());
+
         let checkout::Effect::Created(location) = create(&current, |_| Ok(())).unwrap() else {
             panic!("the checkout should have been created");
         };
-        let expected = state_at.join("worktrees/project/feature-x");
         assert_eq!(location.path, expected);
         let destination = ParentDir::open(context, &expected).unwrap();
         assert_eq!(destination.identity(), location.identity);
@@ -401,7 +463,7 @@ async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
                 checkout::CheckoutRejection::BranchExists
             ))
         ));
-        head
+        fixture_git(&source_at, &["rev-parse", "HEAD"])
     })
     .await;
     let destination = state.join("worktrees/project/feature-x");

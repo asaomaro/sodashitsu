@@ -226,6 +226,10 @@ pub(super) enum WorktreeLaunch {
         operation_id: Uuid,
         worktree_path: PathBuf,
     },
+    CheckoutNotStarted {
+        operation_id: Uuid,
+        worktree_path: PathBuf,
+    },
     CheckoutCreated {
         operation_id: Uuid,
         worktree_path: PathBuf,
@@ -492,6 +496,12 @@ pub(super) async fn launch_worktree(
         CheckoutEffect::Created(checkout) => checkout,
         CheckoutEffect::Unconfirmed(worktree_path) => {
             return Ok(WorktreeLaunch::CheckoutUnconfirmed {
+                operation_id,
+                worktree_path,
+            });
+        }
+        CheckoutEffect::NotStarted(worktree_path) => {
+            return Ok(WorktreeLaunch::CheckoutNotStarted {
                 operation_id,
                 worktree_path,
             });
