@@ -1,10 +1,137 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdir, symlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { activePane, create, frames, input, login, output, test } from './harness';
 
 const openButton = (page: Page) => page.getByRole('button', { name: '連携グラフ', exact: true });
 const graph = (page: Page) => page.getByRole('dialog', { name: '連携グラフ', exact: true });
 const card = (page: Page, pane: string) => graph(page).locator(`[data-graph-pane="${pane}"]`);
 const refresh = (page: Page) => graph(page).getByRole('button', { name: '更新', exact: true });
+const worktree = (page: Page) => graph(page).locator('[data-graph-worktree]');
+const workspaceFrame = (page: Page, workspace: string) => graph(page).locator(`[data-graph-workspace="${workspace}"]`);
+
+function readFrame(frame: Locator) {
+  return frame.evaluate(element => {
+    const style = (element as HTMLElement).style;
+    const x = parseFloat(style.left), y = parseFloat(style.top);
+    return { x, y, right: x + parseFloat(style.width), bottom: y + parseFloat(style.height) };
+  });
+}
+
+test('real Git worktree frames follow only their positioned member workspaces', async ({ page, browser, soda }) => {
+  test.setTimeout(60_000);
+  const mainPath = join(soda.project, 'main');
+  const onePath = join(soda.project, 'linked one');
+  const twoPath = join(soda.project, 'linked two');
+  const aliasPath = join(soda.project, 'one alias');
+  const standalonePath = join(soda.project, 'standalone');
+  await mkdir(mainPath);
+  await mkdir(standalonePath);
+  const git = (...args: string[]) => execFileSync('git', [
+    '-C', mainPath, '-c', 'user.name=Sodashitsu graph fixture', '-c', 'user.email=graph@example.invalid', ...args,
+  ]);
+  git('init', '-q', '-b', 'main');
+  git('commit', '-qm', 'test', '--allow-empty');
+  git('worktree', 'add', '-qb', 'one', onePath);
+  git('worktree', 'add', '-qb', 'two', twoPath);
+  await symlink(onePath, aliasPath);
+
+  const wire = frames(page);
+  await login(page, soda);
+  const createAt = async (cwd: string): Promise<{ workspace_id: string; pane_id: string }> => {
+    const response = await page.request.post(soda.url + '/api/v1/workspaces', {
+      headers: { Origin: soda.url }, data: { cwd, shell: '/bin/sh' },
+    });
+    expect(response.status()).toBe(201);
+    return response.json();
+  };
+  const one = await createAt(onePath), main = await createAt(mainPath), two = await createAt(twoPath);
+  const alias = await createAt(aliasPath), standalone = await createAt(standalonePath);
+  await openButton(page).click();
+  await expect(worktree(page)).toBeVisible();
+  await expect(worktree(page)).toHaveCount(1);
+  await expect(worktree(page).locator('strong')).toHaveText(main.workspace_id.slice(0, 8));
+  await expect(worktree(page)).toContainText('3 worktree');
+  const key = (await worktree(page).getAttribute('data-graph-worktree'))!;
+  expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const readLatestGroup = () => {
+    const reads = wire.sent.filter(message => message.method === 'graph_arrangement_get');
+    const result = wire.received.find(message => message.id === reads.at(-1)?.id)?.result;
+    return (result as { worktree_frames?: Array<{ key: string; workspace_ids: string[] }> } | undefined)?.worktree_frames?.[0];
+  };
+  expect(readLatestGroup()?.workspace_ids).toEqual([main.workspace_id, one.workspace_id, two.workspace_id]);
+  await expect(workspaceFrame(page, alias.workspace_id)).toBeVisible();
+  await expect(workspaceFrame(page, standalone.workspace_id)).toBeVisible();
+  const initial = await readFrame(worktree(page));
+  let topmost = main, rightmost = main;
+  let topY = Infinity, rightX = -Infinity;
+  for (const member of [main, one, two]) {
+    const rect = await readFrame(workspaceFrame(page, member.workspace_id));
+    expect(rect.x).toBeGreaterThan(initial.x);
+    expect(rect.y).toBeGreaterThan(initial.y);
+    expect(rect.right).toBeLessThan(initial.right);
+    expect(rect.bottom).toBeLessThan(initial.bottom);
+    if (rect.y < topY) { topmost = member; topY = rect.y; }
+    if (rect.right > rightX) { rightmost = member; rightX = rect.right; }
+  }
+  await expect(worktree(page)).toHaveCSS('pointer-events', 'none');
+  await graph(page).getByRole('button', { name: '全体を表示', exact: true }).click();
+  const fitted = (await worktree(page).boundingBox())!;
+  const viewport = (await graph(page).locator('.placement-viewport').boundingBox())!;
+  expect(fitted.x).toBeGreaterThanOrEqual(viewport.x);
+  expect(fitted.y).toBeGreaterThanOrEqual(viewport.y);
+  expect(fitted.x + fitted.width).toBeLessThanOrEqual(viewport.x + viewport.width + 1);
+  expect(fitted.y + fitted.height).toBeLessThanOrEqual(viewport.y + viewport.height + 1);
+
+  const moving = card(page, topmost.pane_id);
+  const point = (await moving.boundingBox())!;
+  await page.mouse.move(point.x + point.width / 2, point.y + point.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(point.x + point.width / 2, point.y + point.height / 2 - 36, { steps: 4 });
+  await expect.poll(async () => (await readFrame(worktree(page))).y).toBeLessThan(initial.y);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(() => readFrame(worktree(page))).toEqual(initial);
+  expect(wire.sent.filter(message => message.method === 'graph_arrangement_move')).toHaveLength(0);
+
+  const observerContext = await browser.newContext();
+  try {
+    const observer = await observerContext.newPage();
+    await login(observer, soda);
+    await openButton(observer).click();
+    await expect(worktree(observer)).toHaveAttribute('data-graph-worktree', key);
+    await card(observer, alias.pane_id).focus();
+    // Move outward on the axis that does not meet the standalone frames above and below.
+    await card(page, rightmost.pane_id).press('Shift+ArrowRight');
+    await expect.poll(async () => (await readFrame(worktree(observer))).right).toBeGreaterThan(initial.right);
+    await expect.poll(() => readFrame(worktree(observer))).toEqual(await readFrame(worktree(page)));
+    await expect(card(observer, alias.pane_id)).toBeFocused();
+  } finally {
+    await observerContext.close();
+  }
+
+  const removed = await page.request.delete(`${soda.url}/api/v1/workspaces/${main.workspace_id}`, {
+    headers: { Origin: soda.url },
+  });
+  expect(removed.status()).toBe(200);
+  await refresh(page).click();
+  await expect(worktree(page)).toHaveAttribute('data-graph-worktree', key);
+  await expect(worktree(page)).toContainText('2 worktree');
+  await expect(worktree(page).locator('strong')).toHaveText(one.workspace_id.slice(0, 8));
+  expect(readLatestGroup()?.workspace_ids).toEqual([one.workspace_id, two.workspace_id]);
+
+  await page.setViewportSize({ width: 560, height: 820 });
+  await expect(worktree(page)).toHaveCount(0);
+  const target = card(page, alias.pane_id);
+  await target.press('Enter');
+  await expect(graph(page)).toHaveCount(0);
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', alias.pane_id);
+  await expect(input(page)).toBeFocused();
+  await input(page).pressSequentially("printf 'WORKTREE_%s\\n' PTY");
+  await input(page).press('Enter');
+  await expect(output(page)).toContainText('WORKTREE_PTY');
+});
 
 async function namePane(page: Page, name: string) {
   await page.getByRole('button', { name: 'ペイン名を変更', exact: true }).click();
