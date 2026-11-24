@@ -1790,6 +1790,15 @@ export class Client {
       reply => forkProgress(reply, expected), current, current);
   }
 
+  async currentForkChild(child: ForkPane, current: () => boolean): Promise<boolean> {
+    const sameConnection = this.localManagementConnection();
+    const target = forkPane(child);
+    if (!sameConnection() || !current()) return false;
+    const status = paneStatus(await this.http(`/api/v1/panes/${target.pane_id}/status`, {}, undefined, {readOnly: true}));
+    if (status.pane_id !== target.pane_id) throw new ProtocolError();
+    return sameConnection() && current() && status.status === 'running' && status.run_id === target.run_id;
+  }
+
   private async forkControl<T>(
     method: string, params: unknown, decode: (reply: unknown) => T,
     beforeSend: () => boolean, current: () => boolean, sent?: () => void,

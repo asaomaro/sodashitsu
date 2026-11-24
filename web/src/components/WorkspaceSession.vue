@@ -28,6 +28,9 @@ import type { GraphLinkConnection } from './GraphLinksPanel.vue';
 import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-graph';
 import { sameMovementOrigin, type GraphMovement } from '../graph-placement';
 import ConversationSummary from './ConversationSummary.vue';
+import AgentForkDialog from './AgentForkDialog.vue';
+import type { ForkOperation, ForkPane, ForkPreview } from '../agent-fork';
+import { forkProgressMessage, forkUnavailable, forkUnknown } from '../fork-messages';
 import type { SummaryPane } from '../agent-summary';
 import {AgentClient} from '../agent-client';
 import {FileClient} from '../file-client';
@@ -92,6 +95,19 @@ const agentOpen=computed(()=>{void agentRevision.value;return agents?.visible??f
 interface SummaryOwner { pane: SummaryPane; connection: () => boolean }
 const summaryOwner = shallowRef<SummaryOwner>();
 const summaryView = ref<InstanceType<typeof ConversationSummary>>(), summaryOpener = ref<HTMLButtonElement>();
+interface ForkOwner { pane: ForkPane; label: string; connection: () => boolean; selection: number }
+interface ForkAttempt {
+  owner: ForkOwner;
+  sent: boolean;
+  active: boolean;
+  deadline: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+interface ForkView { stage: string; message: string; error?: boolean; child?: ForkPane }
+const forkOwner = shallowRef<ForkOwner>(), forkAttempt = shallowRef<ForkAttempt>();
+const forkPreview = shallowRef<ForkPreview>(), forkDisplay = shallowRef<ForkView>();
+const forkOpener = ref<HTMLButtonElement>(), forkDialog = ref<InstanceType<typeof AgentForkDialog>>();
+const forkOpeningChild = ref(false);
 const questionView = shallowRef<QuestionView>({ rows: [], selected: null, form: null, busy: false, feedback: null });
 const notificationOpen = ref(false);
 const notificationView = shallowRef<NotificationView>(emptyNotificationView);
@@ -119,7 +135,7 @@ let stopGraphRevisionWatch: (() => void) | undefined;
 const graphOpener = ref<HTMLButtonElement>(), graphDialog = ref<InstanceType<typeof LocalGraph>>();
 let graphGeneration = 0;
 const otherDialogOpen = computed(() => notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
-  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value);
+  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || !!forkOwner.value);
 const questionDialogOpen = computed(() => questionView.value.selected !== null);
 const localDialogOpen = computed(() => otherDialogOpen.value || questionDialogOpen.value);
 const managementOpen = computed(() => props.controlsBlocked || localDialogOpen.value);
@@ -290,6 +306,190 @@ async function closeSummary(explicit = true): Promise<void> {
 }
 watch(() => !!summaryOwner.value && !currentSummary(summaryOwner.value), expired => {
   if (expired) void closeSummary(false);
+}, { flush: 'sync' });
+
+function currentForkSource(owner: ForkOwner): boolean {
+  return forkOwner.value === owner && ready.value && owner.connection() &&
+    owner.selection === selectionRevision && owner.pane.workspace_id === current.value?.workspace.id &&
+    owner.pane.pane_id === selected.value && status.value?.status === 'running' &&
+    owner.pane.run_id === status.value.run_id;
+}
+
+function canOpenFork(): boolean {
+  return !remote && ready.value && !pending.value && !modal.value && !managementOpen.value && !summaryOwner.value &&
+    (!!forkAttempt.value || current.value?.pane.content.kind === 'terminal' && status.value?.status === 'running' && !!status.value.run_id);
+}
+
+async function openFork(): Promise<void> {
+  if (!canOpenFork()) return;
+  if (forkAttempt.value) {
+    forkOwner.value = forkAttempt.value.owner;
+    return;
+  }
+  const item = current.value, run = status.value?.run_id;
+  if (!item || !run) return;
+  const owner = {
+    pane: { workspace_id: item.workspace.id, pane_id: item.pane.id, run_id: run },
+    label: item.pane.label ?? item.pane.id.slice(0, 8),
+    connection: client.localManagementConnection(),
+    selection: selectionRevision,
+  };
+  forkPreview.value = undefined;
+  forkDisplay.value = { stage: 'preview', message: '現在の会話を確認しています。' };
+  forkOwner.value = owner;
+  const valid = () => currentForkSource(owner);
+  try {
+    const preview = await client.previewFork(owner.pane, valid);
+    if (!valid()) return;
+    forkPreview.value = preview;
+    forkDisplay.value = preview.status === 'available'
+      ? { stage: 'available', message: '分岐すると、元の会話とは別のペインで続きを開きます。' }
+      : { stage: 'unavailable', message: forkUnavailable[preview.reason] };
+  } catch {
+    if (valid()) forkDisplay.value = { stage: 'preview_failed', message: '現在の会話を確認できませんでした。', error: true };
+  }
+}
+
+function releaseFork(attempt: ForkAttempt): void {
+  clearTimeout(attempt.timer);
+  attempt.active = false;
+  if (forkAttempt.value === attempt) forkAttempt.value = undefined;
+}
+
+async function closeFork(restoreFocus = true): Promise<void> {
+  const owner = forkOwner.value, attempt = forkAttempt.value;
+  if (!owner) return;
+  const active = document.activeElement;
+  const hadFocus = forkDialog.value?.ownsFocus();
+  if (attempt && (!attempt.sent || !attempt.active)) releaseFork(attempt);
+  forkOwner.value = undefined;
+  await nextTick();
+  if (!restoreFocus || !hadFocus || !ready.value || forkOwner.value) return;
+  if (document.activeElement !== active && document.activeElement !== document.body &&
+      document.activeElement !== forkOpener.value) return;
+  if (usable(forkOpener.value ?? null)) forkOpener.value?.focus();
+  else focusUI();
+}
+
+function currentForkAttempt(attempt: ForkAttempt): boolean {
+  return forkAttempt.value === attempt && ready.value && attempt.owner.connection();
+}
+
+function finishFork(attempt: ForkAttempt, result: ForkView): void {
+  if (!currentForkAttempt(attempt)) return;
+  clearTimeout(attempt.timer);
+  attempt.active = false;
+  forkDisplay.value = result;
+  if (!forkOwner.value) {
+    notice.value = result.child ? `${result.message} ペイン ${result.child.pane_id.slice(0, 8)}` : result.message;
+    releaseFork(attempt);
+  }
+}
+
+function readForkProgress(attempt: ForkAttempt, operation: ForkOperation): void {
+  const current = () => currentForkAttempt(attempt) && attempt.active;
+  if (!current()) return;
+  const unavailable = () => finishFork(attempt, {
+    stage: 'status_unavailable', message: '分岐先の準備状況を確認できませんでした。', child: operation.child, error: true,
+  });
+  if (performance.now() >= attempt.deadline) {
+    unavailable();
+    return;
+  }
+  void client.forkStatus(operation, current).then(progress => {
+    if (!current()) return;
+    const result = {
+      stage: progress.status, message: forkProgressMessage(progress), child: operation.child, error: progress.status === 'failed',
+    };
+    if (progress.status === 'ready' || progress.status === 'failed') finishFork(attempt, result);
+    else {
+      forkDisplay.value = result;
+      attempt.timer = setTimeout(() => readForkProgress(attempt, operation), 1000);
+    }
+  }).catch(() => { if (current()) unavailable(); });
+}
+
+async function confirmFork(): Promise<void> {
+  const owner = forkOwner.value;
+  if (!owner || !currentForkSource(owner) || forkPreview.value?.status !== 'available' || forkAttempt.value) return;
+  const attempt: ForkAttempt = { owner, sent: false, active: true, deadline: 0 };
+  forkAttempt.value = attempt;
+  forkDisplay.value = { stage: 'sending', message: '分岐を開始しています。' };
+  const current = () => currentForkAttempt(attempt);
+  try {
+    const reply = await client.startFork(owner.pane, () => currentForkSource(owner), current, () => { attempt.sent = true; });
+    if (!current()) return;
+    switch (reply.status) {
+      case 'launched':
+        attempt.deadline = performance.now() + 160_000;
+        forkDisplay.value = {
+          stage: 'detecting', message: forkProgressMessage({status: 'detecting'}), child: reply.child,
+        };
+        readForkProgress(attempt, reply);
+        break;
+      case 'unavailable':
+        finishFork(attempt, { stage: reply.status, message: forkUnavailable[reply.reason], error: true });
+        break;
+      default:
+        finishFork(attempt, {
+          stage: reply.status, child: reply.child ?? undefined, error: true,
+          message: reply.status === 'outcome_unknown' ? forkUnknown : reply.status === 'shell_not_ready'
+            ? '分岐先のシェルが期限内に準備できませんでした。' : '分岐は起動前に取り消されました。',
+        });
+    }
+  } catch (error) {
+    if (!current()) return;
+    const code = error instanceof OperationError ? error.code : 'outcome_unknown';
+    const uncertain = code === 'outcome_unknown';
+    finishFork(attempt, {
+      stage: uncertain ? 'outcome_unknown' : 'rejected', error: true,
+      message: uncertain ? forkUnknown : code === 'agent_cancelled' ? '分岐は起動前に取り消されました。'
+        : code === 'capacity' || code === 'busy' ? '他の分岐が進行中か、操作が混み合っています。'
+        : '分岐を開始できませんでした。現在の端末と接続を確認してください。',
+    });
+  }
+}
+
+function forkChildPresent(child: ForkPane): boolean {
+  return items.value.some(item => item.workspace.id === child.workspace_id &&
+    item.pane.id === child.pane_id && item.pane.content.kind === 'terminal');
+}
+
+async function openForkChild(): Promise<void> {
+  const attempt = forkAttempt.value, child = forkDisplay.value?.child;
+  if (!attempt || !child || forkOpeningChild.value || !forkChildPresent(child)) return;
+  const owner = attempt.owner;
+  const valid = () => ready.value && owner.connection() && forkChildPresent(child);
+  const viewing = () => valid() && forkOwner.value === owner && forkAttempt.value === attempt;
+  forkOpeningChild.value = true;
+  try {
+    if (!await client.currentForkChild(child, viewing)) {
+      if (viewing()) forkDisplay.value = { stage: 'child_changed', message: '分岐先の実行が変わりました。', child, error: true };
+      return;
+    }
+    await closeFork(false);
+    if (!valid() || managementOpen.value) return;
+    const chosen = await selectWorkspace(child.workspace_id, false, child.pane_id, false, valid);
+    if (chosen && valid() && status.value?.run_id === child.run_id) terminal.value?.focus();
+  } catch {
+    if (viewing()) forkDisplay.value = { stage: 'child_unavailable', message: '分岐先の端末を確認できませんでした。', child, error: true };
+  } finally {
+    forkOpeningChild.value = false;
+  }
+}
+
+watch(() => [ready.value, selected.value, status.value, current.value, forkOwner.value] as const, () => {
+  const owner = forkOwner.value, attempt = forkAttempt.value;
+  if (attempt && !currentForkAttempt(attempt)) {
+    if (attempt.sent && attempt.active) {
+      notice.value = forkDisplay.value?.child
+        ? '接続が変わり、分岐先の準備状況を確認できませんでした。' : forkUnknown;
+    }
+    releaseFork(attempt);
+    void closeFork(false);
+  } else if (owner && !attempt?.sent && !currentForkSource(owner)) {
+    void closeFork();
+  }
 }, { flush: 'sync' });
 
 watch([() => current.value?.workspace.id ?? null, ready], ([workspace, connected]) => {
@@ -1157,7 +1357,7 @@ onBeforeUnmount(() => { void retire(); });
 <template>
   <LoginView v-if="!remote && phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="!remote" ref="forkOpener" type="button" class="quiet" data-fork-opener :disabled="!canOpenFork()" @click="openFork">{{forkAttempt?.active?'分岐の状況':'会話を分岐…'}}</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
     <LocalGraph v-if="graphOpen" ref="graphDialog" :workspaces="graphRows" :arrangement="graphPlacement" :loading="graphLoading" :checking="graphChecking"
       :error="graphError" :moving="graphMoving" :recovering="graphRecovering" :passive-loading="graphPassiveLoading"
       :revision-unavailable="graphRevisionUnavailable"
@@ -1208,6 +1408,12 @@ onBeforeUnmount(() => { void retire(); });
     <AgentObservation v-if="agents" :open="agentOpen" :phase="phase" :revision="agentRevision" :owner="agents" @close="agents.close()" />
     <ConversationSummary v-if="summaryOwner" ref="summaryView" :client="client" :pane="summaryOwner.pane"
       :machine="previewMachine" :current="() => !!summaryOwner && currentSummary(summaryOwner)" @close="closeSummary" />
+    <AgentForkDialog v-if="forkOwner && forkDisplay" ref="forkDialog" :source="forkOwner.label"
+      :session="forkPreview?.status === 'available' ? forkPreview.session_head : undefined"
+      :stage="forkDisplay.stage" :message="forkDisplay.message" :error="!!forkDisplay.error" :child="forkDisplay.child"
+      :can-start="!forkAttempt && forkPreview?.status === 'available'"
+      :can-open-child="!!forkDisplay.child && forkChildPresent(forkDisplay.child) && !forkOpeningChild"
+      @close="closeFork()" @start="confirmFork" @child="openForkChild" />
     <WorkInspection v-if="work" :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" :remote="remote" @close="workOpen=false" />
     <WorkspaceFiles v-if="files && fileOps" :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" @choose-machine="chooseMachineFromFiles" />
     <AppManager v-if="apps && appOps" ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />
