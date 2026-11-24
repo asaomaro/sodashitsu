@@ -27,6 +27,20 @@ enum Wait<T> {
     Exit(Exit),
 }
 
+pub(super) fn finish_view(
+    result: Result<Exit, Error>,
+    pending: Option<&'static str>,
+) -> Result<Exit, Error> {
+    match (result, pending) {
+        (Err(error), Some(outcome)) => Err(Error::ForkDisplay {
+            outcome,
+            error: Box::new(error),
+        }),
+        (Ok(_), Some(outcome)) => Ok(Exit::ForkOutcome(outcome)),
+        (result, _) => result,
+    }
+}
+
 pub(super) struct ForkWatch(JoinHandle<&'static str>);
 
 impl ForkWatch {
@@ -338,5 +352,33 @@ fn unavailable(reason: Unavailable) -> &'static str {
         Unavailable::UnsupportedShell => "This shell cannot run a fork",
         Unavailable::WorkingDirectoryUnavailable => "Could not confirm the current directory",
         Unavailable::ExecutableUnavailable => "Claude Code could not be opened for the child",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaving_before_a_fork_result_is_drawn_preserves_the_receipt() {
+        for outcome in [
+            LAUNCHED,
+            "Fork cancelled before launch",
+            FORK_OUTCOME_UNKNOWN,
+        ] {
+            assert_eq!(
+                finish_view(Ok(Exit::Signal), Some(outcome))
+                    .unwrap()
+                    .to_string(),
+                outcome
+            );
+            assert!(
+                finish_view(Err(Error::TerminalIo), Some(outcome))
+                    .unwrap_err()
+                    .to_string()
+                    .starts_with(outcome)
+            );
+        }
+        assert_eq!(finish_view(Ok(Exit::Quit), None).unwrap(), Exit::Quit);
     }
 }

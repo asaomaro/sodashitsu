@@ -41,7 +41,7 @@ use questions::QuestionView;
 mod waiting;
 use waiting::WaitingView;
 mod agent_fork;
-use agent_fork::ForkWatch;
+use agent_fork::{ForkWatch, finish_view};
 
 const RESTORE_TAB_TIME: Duration = Duration::from_secs(20);
 const WORKSPACE_CHOICE_TIME: Duration = Duration::from_secs(3);
@@ -323,14 +323,7 @@ impl Viewer<'_> {
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
-        match (outcome, self.fork_result_to_display) {
-            (Err(error), Some(outcome)) => Err(Error::ForkDisplay {
-                outcome,
-                error: Box::new(error),
-            }),
-            (Ok(_), Some(outcome)) => Ok(Exit::ForkOutcome(outcome)),
-            (outcome, _) => outcome,
-        }
+        finish_view(outcome, self.fork_result_to_display)
     }
 
     fn can_reconnect(&self) -> bool {

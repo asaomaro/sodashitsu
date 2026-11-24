@@ -6,10 +6,8 @@ import os
 from pathlib import Path
 import shlex
 import shutil
-import signal
 import sys
 import tempfile
-import termios
 import uuid
 
 from smoke_agent_fork import readiness_command, ready
@@ -17,11 +15,11 @@ from smoke_graph_lineage import attach
 from smoke_operator_requests import call, login, server
 from smoke_terminal_default_launch import outer
 from smoke_terminal_input import restored
-from smoke_terminal_tab_navigation import document, inner_sockets, started
+from smoke_terminal_tab_navigation import document, started
 from smoke_terminal_viewer import fixture, resize, screen as outer_screen
 
 
-def exercise(root, soda, cli, quit_after_receipt=False):
+def exercise(root, soda, cli):
     launch = root / "launch"
     actor = root / "actor"
     project = root / "project"
@@ -182,32 +180,12 @@ for line in sys.stdin:
             key(terminal, b"\x02\t")
             at = terminal.until(f"input {pane[:8]}".encode(), at)
             at = terminal.until(b"\x1b[?25h", at)
-            if not quit_after_receipt:
-                hold.touch()
+            hold.touch()
             key(terminal, b"\x02F")
             at = terminal.until(heading, at)
             at = terminal.until(b"Same directory: Enter confirms, Esc cancels", at)
             key(terminal, b"\r")
             at = terminal.until(b"Starting the fork", at)
-            if quit_after_receipt:
-                pid = int((root / "viewer.pid").read_text())
-                sockets = inner_sockets(pid)
-                terminal_path = os.readlink(f"/proc/{pid}/fd/1")
-                fd = os.open(terminal_path, os.O_RDWR | os.O_NOCTTY)
-                try:
-                    termios.tcflow(fd, termios.TCOOFF)
-                    fixture.until(lambda: len(panes()) == 3)
-                    # A new display socket is opened only after the start
-                    # receipt has been decoded on the existing fork socket.
-                    fixture.until(lambda: bool(inner_sockets(pid) - sockets))
-                    os.kill(pid, signal.SIGTERM)
-                finally:
-                    termios.tcflow(fd, termios.TCOON)
-                    os.close(fd)
-                end = restored(terminal, start, attrs, 0, owned=True)
-                terminal.until(b"Fork launched", end)
-                print("ok TUI fork: exiting during display restoration preserves the confirmed launch", flush=True)
-                return
             assert ready(held) == "held"
             daemon.kill()
             terminal.until(b"Fork outcome unknown; inspect the panes", at)
@@ -217,6 +195,5 @@ for line in sys.stdin:
 
 if __name__ == "__main__":
     soda, cli = [str(Path(arg).resolve(strict=True)) for arg in sys.argv[1:3]]
-    assert sys.argv[3:] in ([], ["--quit-after-receipt"])
     with tempfile.TemporaryDirectory(prefix="soda-tui-fork-") as directory:
-        exercise(Path(directory), soda, cli, sys.argv[3:] == ["--quit-after-receipt"])
+        exercise(Path(directory), soda, cli)
