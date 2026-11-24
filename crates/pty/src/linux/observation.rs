@@ -47,25 +47,22 @@ impl ObservationProbe {
         }
         Ok(ForegroundStamp(pid as u32))
     }
-    /// Blocking: run in the caller's owned worker and retain its lease until actual settlement.
-    /// The supplied deadline cannot extend the one-second cooperative budget.
-    pub fn sample(&self, deadline: Instant) -> Result<ObservationSample> {
-        let mut budget = proc::Budget::new(deadline, &self.closed);
+    fn capture_foreground(&self, budget: &mut proc::Budget<'_>) -> Result<OwnedForeground> {
         budget.check()?;
         let root = match self.root.get() {
             Some(root) => root.clone(),
             None => {
-                let root = Arc::new(proc::Root::capture(self.pid, &mut budget)?);
+                let root = Arc::new(proc::Root::capture(self.pid, budget)?);
                 budget.check()?;
                 let _ = self.root.set(root);
                 self.root.get().ok_or(E::Unavailable)?.clone()
             }
         };
-        root.check(&mut budget)?;
+        root.check(budget)?;
         let foreground = self.foreground()?;
         let mut found = BTreeMap::new();
-        found.insert(self.pid, root.current(&mut budget)?);
-        let leader = proc::Process::open(foreground.0, &mut budget)?;
+        found.insert(self.pid, root.current(budget)?);
+        let leader = proc::Process::open(foreground.0, budget)?;
         if !leader.stat.same_terminal(root.stat()) || leader.stat.pgrp != foreground.0 {
             return Err(E::Changed);
         }
@@ -84,7 +81,7 @@ impl ObservationProbe {
             let parent = if let Some(p) = found.get(&current.stat.ppid) {
                 p.clone()
             } else {
-                let p = Arc::new(proc::Process::open(current.stat.ppid, &mut budget)?);
+                let p = Arc::new(proc::Process::open(current.stat.ppid, budget)?);
                 if found.len() >= proc::PROCESS_LIMIT {
                     return Err(E::Limit);
                 }
@@ -96,7 +93,45 @@ impl ObservationProbe {
             }
             current = parent;
         }
-        let mut queue = VecDeque::from([(leader.clone(), 0)]);
+        Ok(OwnedForeground {
+            root,
+            foreground,
+            leader,
+            found,
+        })
+    }
+
+    fn verify_foreground(
+        &self,
+        captured: &OwnedForeground,
+        budget: &mut proc::Budget<'_>,
+    ) -> Result<()> {
+        for process in captured.found.values() {
+            process.check(budget)?;
+        }
+        captured.root.check(budget)?;
+        if self.foreground()? != captured.foreground {
+            return Err(E::Changed);
+        }
+        budget.check()
+    }
+
+    /// The current directory of our foreground group leader. Like observation
+    /// sampling, call this in a bounded worker belonging to the owned PTY.
+    pub fn working_directory(&self, deadline: Instant) -> Result<std::path::PathBuf> {
+        let mut budget = proc::Budget::new(deadline, &self.closed);
+        let captured = self.capture_foreground(&mut budget)?;
+        let directory = captured.leader.working_directory(&mut budget)?;
+        self.verify_foreground(&captured, &mut budget)?;
+        Ok(directory)
+    }
+
+    /// Blocking: run in the caller's owned worker and retain its lease until actual settlement.
+    /// The supplied deadline cannot extend the one-second cooperative budget.
+    pub fn sample(&self, deadline: Instant) -> Result<ObservationSample> {
+        let mut budget = proc::Budget::new(deadline, &self.closed);
+        let mut captured = self.capture_foreground(&mut budget)?;
+        let mut queue = VecDeque::from([(captured.leader.clone(), 0)]);
         let mut members = Vec::new();
         let mut visited = BTreeSet::new();
         while let Some((process, depth)) = queue.pop_front() {
@@ -104,7 +139,9 @@ impl ObservationProbe {
             if !visited.insert(process.stat.pid) {
                 return Err(E::Changed);
             }
-            if !process.stat.same_terminal(root.stat()) || process.stat.pgrp != foreground.0 {
+            if !process.stat.same_terminal(captured.root.stat())
+                || process.stat.pgrp != captured.foreground.0
+            {
                 continue;
             }
             process.check(&mut budget)?;
@@ -113,14 +150,14 @@ impl ObservationProbe {
                 return Err(E::Limit);
             }
             for pid in children {
-                let child = if let Some(p) = found.get(&pid) {
+                let child = if let Some(p) = captured.found.get(&pid) {
                     p.clone()
                 } else {
-                    if found.len() >= proc::PROCESS_LIMIT {
+                    if captured.found.len() >= proc::PROCESS_LIMIT {
                         return Err(E::Limit);
                     }
                     let p = Arc::new(proc::Process::open(pid, &mut budget)?);
-                    found.insert(pid, p.clone());
+                    captured.found.insert(pid, p.clone());
                     p
                 };
                 if child.stat.ppid != process.stat.pid {
@@ -136,22 +173,22 @@ impl ObservationProbe {
             });
         }
         // Revalidate every admitted identity; process names are never proof of current ownership.
-        for p in found.values() {
-            p.check(&mut budget)?;
-        }
-        root.check(&mut budget)?;
-        if self.foreground()? != foreground {
-            return Err(E::Changed);
-        }
-        budget.check()?;
+        self.verify_foreground(&captured, &mut budget)?;
         Ok(ObservationSample {
-            foreground,
-            root,
+            foreground: captured.foreground,
+            root: captured.root,
             processes: members,
             captured_at: Instant::now(),
         })
     }
 }
+struct OwnedForeground {
+    root: Arc<proc::Root>,
+    foreground: ForegroundStamp,
+    leader: Arc<proc::Process>,
+    found: BTreeMap<u32, Arc<proc::Process>>,
+}
+
 pub struct ObservationSample {
     foreground: ForegroundStamp,
     root: Arc<proc::Root>,

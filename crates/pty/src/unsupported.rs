@@ -107,6 +107,12 @@ pub struct ProcessObservation {
     _private: (),
 }
 impl ObservationProbe {
+    pub fn working_directory(
+        &self,
+        _deadline: std::time::Instant,
+    ) -> Result<std::path::PathBuf, ObservationError> {
+        Err(ObservationError::Unsupported)
+    }
     pub fn foreground(&self) -> Result<ForegroundStamp, ObservationError> {
         Err(ObservationError::Unsupported)
     }

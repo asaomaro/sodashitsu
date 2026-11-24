@@ -308,6 +308,24 @@ impl Process {
         }
         Ok(children.into_iter().collect())
     }
+    pub fn working_directory(&self, budget: &mut Budget<'_>) -> Result<std::path::PathBuf> {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        budget.check()?;
+        let mut link = [0u8; FILE_BYTES + 1];
+        let length =
+            fs::readlinkat_raw(&self.dir, "cwd", &mut link[..]).map_err(|_| E::Unavailable)?;
+        budget.charge(length)?;
+        if length > FILE_BYTES {
+            return Err(E::Limit);
+        }
+        let bytes = &link[..length];
+        if !bytes.starts_with(b"/") || bytes.ends_with(b" (deleted)") {
+            return Err(E::Unavailable);
+        }
+        Ok(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes)))
+    }
+
     pub fn names(&self, budget: &mut Budget<'_>) -> Result<Names> {
         budget.check()?;
         let mut link = [0u8; FILE_BYTES + 1];

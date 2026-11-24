@@ -534,3 +534,40 @@ fn proc_stat_handles_parentheses_and_spaces_without_exposing_comm() {
     assert!(proc::Stat::parse(b"42 (bad) Z 1 1 1 1 1").is_err());
     assert!(proc::Stat::parse(b"not a proc stat").is_err());
 }
+
+#[tokio::test]
+async fn owned_foreground_working_directory_tracks_the_shell_and_its_live_job() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let shell_directory = home.0.join("shell worktree");
+    let job_directory = home.0.join("job worktree");
+    std::fs::create_dir(&shell_directory).unwrap();
+    std::fs::create_dir(&job_directory).unwrap();
+    let mut pty = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    let probe = pty.observation_probe();
+    let directory = || probe.working_directory(Instant::now() + Duration::from_secs(1));
+    assert_eq!(directory().unwrap(), home.0);
+    assert_eq!(probe.working_directory(Instant::now()), Err(E::Deadline));
+
+    pty.try_write(b"cd 'shell worktree' && printf 'CWD_%s\\n' CHANGED\n")
+        .unwrap();
+    until(&mut pty, "CWD_CHANGED").await;
+    assert_eq!(directory().unwrap(), shell_directory);
+    let shell = probe.foreground().unwrap();
+
+    pty.try_write(
+        b"/bin/sh -c \"cd '../job worktree' && printf 'JOB_%s\\n' READY && read answer\"\n",
+    )
+    .unwrap();
+    until(&mut pty, "JOB_READY").await;
+    assert_ne!(probe.foreground().unwrap(), shell);
+    assert_eq!(directory().unwrap(), job_directory);
+    pty.try_write(b"done\n").unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    assert_eq!(probe.foreground().unwrap(), shell);
+    assert_eq!(directory().unwrap(), shell_directory);
+
+    finish(&mut pty).await;
+    assert_eq!(directory(), Err(E::Closed));
+}
