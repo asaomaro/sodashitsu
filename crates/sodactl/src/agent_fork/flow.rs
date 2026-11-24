@@ -6,7 +6,7 @@ use crate::{
 };
 use serde::Serialize;
 use sodashitsu_management_client::agent_fork::{
-    self, Location as Child, Stage, Start, Unavailable,
+    self, Location as Child, Notice, NoticeStage, Stage, Start, Unavailable,
     worktree::{self, GitReason, Preview, PreviewReason, Receipt},
 };
 use std::time::Duration;
@@ -26,6 +26,8 @@ pub(super) struct Confirmed {
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_notice: Option<Notice>,
 }
 
 impl Options {
@@ -43,7 +45,8 @@ impl Options {
             .ok_or_else(not_sent)?;
         let (operation_id, child, worktree_path) = match self.worktree {
             Some(branch) => {
-                let (id, child, path) = start_worktree(&mut socket, source, &branch).await?;
+                let (id, child, path) =
+                    start_worktree(&mut socket, source, &branch, self.first_notice).await?;
                 (id, child, Some(path))
             }
             None => {
@@ -51,21 +54,30 @@ impl Options {
                 (id, child, None)
             }
         };
-        let status = if let Some(wait) = self.wait {
-            wait_ready(&mut socket, operation_id, child, wait)
+        let (status, first_notice) = if let Some(wait) = self.wait {
+            let confirmed_checkout =
+                |error| with_worktree_path(error, "created worktree", worktree_path.as_deref());
+            let deadline = Instant::now()
+                .checked_add(wait)
+                .ok_or_else(|| confirmed_checkout(wait_timeout(operation_id, child, None)))?;
+            wait_ready(&mut socket, operation_id, child, deadline)
                 .await
-                .map_err(|error| {
-                    with_worktree_path(error, "created worktree", worktree_path.as_deref())
-                })?;
-            "ready"
+                .map_err(confirmed_checkout)?;
+            let first_notice = if self.first_notice {
+                Some(wait_notice(&mut socket, operation_id, child, deadline).await)
+            } else {
+                None
+            };
+            ("ready", first_notice)
         } else {
-            "launched"
+            ("launched", None)
         };
         Ok(Confirmed {
             operation_id,
             child,
             status,
             worktree_path,
+            first_notice,
         })
     }
 }
@@ -74,6 +86,7 @@ async fn start_worktree(
     socket: &mut Socket,
     source: Child,
     branch: &str,
+    first_notice: bool,
 ) -> Result<(Uuid, Child, String), Failure> {
     let deadline = Instant::now() + READ_TIME;
     let mut preview = worktree::preview(socket, source, branch, deadline).await;
@@ -120,7 +133,7 @@ async fn start_worktree(
         preview_id,
         git,
         worktree::StartOptions {
-            first_notice: false,
+            first_notice,
             send_by: now + SEND_TIME,
             reply_by: now + WORKTREE_START_REPLY_TIME,
         },
@@ -157,11 +170,20 @@ async fn start_worktree(
             Some(&worktree_path),
         )),
         Receipt::CheckoutCreated {
+            operation_id,
             worktree_path,
             fork,
-            ..
         } => {
-            let (id, child) = interpret_start(fork).map_err(|error| {
+            let launched = match fork {
+                Start::Unavailable { reason } if first_notice => Err(at_child(
+                    "ForkUnavailable",
+                    unavailable(reason),
+                    operation_id,
+                    None,
+                )),
+                fork => interpret_start(fork),
+            };
+            let (id, child) = launched.map_err(|error| {
                 with_worktree_path(error, "created worktree", Some(&worktree_path))
             })?;
             Ok((id, child, worktree_path))
@@ -271,11 +293,8 @@ async fn wait_ready(
     socket: &mut Socket,
     operation_id: Uuid,
     child: Child,
-    wait: Duration,
+    deadline: Instant,
 ) -> Result<(), Failure> {
-    let deadline = Instant::now()
-        .checked_add(wait)
-        .ok_or_else(|| wait_timeout(operation_id, child, None))?;
     let mut last = None;
     loop {
         let now = Instant::now();
@@ -308,6 +327,33 @@ async fn wait_ready(
             return Ok(());
         }
         last = Some(progress.status);
+        tokio::time::sleep_until(deadline.min(Instant::now() + POLL_INTERVAL)).await;
+    }
+}
+
+async fn wait_notice(
+    socket: &mut Socket,
+    operation_id: Uuid,
+    child: Child,
+    deadline: Instant,
+) -> Notice {
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return Notice::UNAVAILABLE;
+        }
+        let reply =
+            agent_fork::notice_status(socket, operation_id, child, deadline.min(now + READ_TIME))
+                .await;
+        if Instant::now() >= deadline {
+            return Notice::UNAVAILABLE;
+        }
+        match reply {
+            Ok(notice) if notice.status == NoticeStage::Waiting => {}
+            Ok(notice) => return notice,
+            Err(CallError::Rejected(code)) if matches!(code.as_str(), "busy" | "capacity") => {}
+            Err(_) => return Notice::UNAVAILABLE,
+        }
         tokio::time::sleep_until(deadline.min(Instant::now() + POLL_INTERVAL)).await;
     }
 }
