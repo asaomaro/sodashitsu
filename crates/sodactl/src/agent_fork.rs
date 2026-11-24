@@ -3,10 +3,12 @@ use crate::{Failure, client, graph_reads::IdSelector};
 use reqwest::Url;
 use std::{
     ffi::OsString,
+    io::{self, Write},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
+mod flow;
 mod wire;
 
 const USAGE: &str = "Usage: sodactl agent fork TARGET --url URL [--ca-file ABS] [--no-wait] [--timeout MS] [--json]";
@@ -78,6 +80,41 @@ impl Options {
             json,
         })
     }
+}
+
+pub(super) fn matches(args: &[OsString]) -> bool {
+    matches!(args, [group, command, ..] if group == "agent" && command == "fork")
+}
+
+pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
+    let mut stdout = io::stdout().lock();
+    if matches!(args, [option] if option == "--help") {
+        return writeln!(stdout, "{USAGE}").map_err(Failure::io);
+    }
+    let options = Options::parse(args)?;
+    let json = options.json;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| client::network())?;
+    let result = runtime.block_on(options.execute())?;
+    if json {
+        serde_json::to_writer(&mut stdout, &result)
+            .map_err(|error| Failure::io(io::Error::other(error)))?;
+        writeln!(stdout).map_err(Failure::io)?;
+    } else {
+        writeln!(
+            stdout,
+            "fork {}: operation {}, workspace {}, pane {}, run {}",
+            result.status,
+            result.operation_id,
+            result.child.workspace_id,
+            result.child.pane_id,
+            result.child.run_id,
+        )
+        .map_err(Failure::io)?;
+    }
+    stdout.flush().map_err(Failure::io)
 }
 
 #[cfg(test)]
