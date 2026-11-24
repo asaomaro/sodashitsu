@@ -76,7 +76,7 @@ def exercise(root, cli):
         state = observer.state()["snapshot"]
         assert state["focus"]["pane_id"] == manual
         assert len(state["workspaces"][0]["tabs"][0]["panes"]) == 2
-        print("ok graph lineage: an expired or foreign run claim did not create another terminal")
+        print("ok graph lineage: a non-current run claim did not create another terminal")
 
         response = root / "split.json"
         assert execute(parent_terminal, parent, parent_run,

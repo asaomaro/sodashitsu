@@ -74,3 +74,29 @@ smoke: pass (exit 0)
 - 同じ固定候補の隔離作業ツリーで、報告を待たず分割直後に自動追加するよう一時変更した。実PTYをまだ報告していない子に監督線と通知線が現れ、空の配列を確認する試験が失敗した。ログは `/tmp/soda-split-lineage-acceptance.T96j8Po0/early-link-negative.log`。二つの変更は元に戻した。
 
 初回報告の再結線と置換時の失効を含む実PTY4件は通過した。実行の一覧と確定は固定候補で再検証する。
+
+## 置換時の認可と通常報告を含む固定版
+
+固定候補 `9edef83e` の対象試験はRust97件と配布CLI・実PTYの3経路、計100件が通過した。先に受理した通常報告に自動線の候補があるときだけ同じ処理のまま端末用の別経路を開く。保存操作を再度キューに積まない。書き換えの瞬間に親または子が無効なら一件も追加しない。通常報告、Copilotの報告、待機枠と現行報告の交代も確認した。
+
+```text
+test result: ok. 69 passed; 0 failed
+test result: ok. 13 passed; 0 failed
+test result: ok. 6 passed; 0 failed
+test result: ok. 1 passed; 0 failed
+test result: ok. 4 passed; 0 failed
+ok graph lineage: a management split and its first hook report did not add lines
+ok graph lineage: an expired or foreign run claim did not create another terminal
+ok graph lineage: same-run CLI split and child hook published one confirmed revision
+smoke: pass (exit 0)
+```
+
+周辺のペインサーバー試験を広く実行すると187件通過、7件除外、リモートプレビュー2件が失敗した。失敗は `pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper` と `pane_preview_open_timeout_waits_for_an_admitted_acceptance`。候補で各2回、置換変更前の固定候補 `da968f61` で各2回、同じ待機用の `Timeout` と `SendError` で失敗した。該当のプレビュー試験と実装に候補間の差分はない。対象試験と広域試験の記録を区別した。生ログは `/tmp/soda-split-lineage-acceptance.T96j8Po0/` の `t5-broad-smoke.log`、`t5-exact-smoke.log`、`preview-neighbor-{candidate,baseline,baseline-r2}.log` にある。
+
+```text
+called `Result::unwrap()` on an `Err` value: Timeout
+called `Result::unwrap()` on an `Err` value: SendError { .. }
+test result: FAILED. 187 passed; 2 failed; 7 ignored
+```
+
+レビューで、無作為に生成したrun UUIDを送る対照の成功表示を `a non-current run claim did not create another terminal` に揃えた。固定候補の同じバイナリで実PTY3経路を再実行し、すべて通過した。

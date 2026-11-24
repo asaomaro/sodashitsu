@@ -1,10 +1,11 @@
 schema: 11
 slug: native-local-agent-lineage-split
-current: coding
-approved: [research, design, architecture, tasks, requirements, test, coding]
+current: deliver
+approved: [research, design, architecture, tasks, requirements, test, coding, review, deliver]
 mode: autonomous
 profile: full
 humanGates: []
 maxSendBacks: 3
 dependsOn: [20261124-native-local-graph-revision-watch, 20261123-native-agent-graph-observation]
 harnessRev: 197e65302d9d
+harnessRevDelivered: 197e65302d9d
