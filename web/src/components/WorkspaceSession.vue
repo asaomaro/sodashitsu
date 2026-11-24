@@ -104,7 +104,13 @@ interface ForkAttempt {
   timer?: ReturnType<typeof setTimeout>;
 }
 interface ForkView { stage: string; message: string; error?: boolean; child?: ForkPane }
-interface ForkNavigation { owner: ForkOwner; cancel: () => void; cancelled: Promise<void> }
+interface ForkNavigation {
+  owner: ForkOwner;
+  cancel: () => void;
+  cancelled: Promise<void>;
+  request: number;
+  provisional?: { child: UUID; previous: UUID | null };
+}
 const forkOwner = shallowRef<ForkOwner>(), forkAttempt = shallowRef<ForkAttempt>();
 const forkPreview = shallowRef<ForkPreview>(), forkDisplay = shallowRef<ForkView>();
 const forkOpener = ref<HTMLButtonElement>(), forkDialog = ref<InstanceType<typeof AgentForkDialog>>();
@@ -364,6 +370,21 @@ function cancelForkNavigation(navigation: ForkNavigation): void {
   if (forkNavigation.value === navigation) forkNavigation.value = undefined;
 }
 
+function forkFallback(navigation: ForkNavigation): UUID | null {
+  const provisional = navigation.provisional;
+  if (!provisional) return null;
+  const previous = provisional.previous === provisional.child
+    ? navigation.owner.pane.pane_id : provisional.previous;
+  return previous && items.value.some(item => item.pane.id === previous) ? previous : null;
+}
+
+function retireForkNavigation(navigation: ForkNavigation): void {
+  const restore = navigation.request === selectionRequest &&
+    navigation.provisional?.child === selected.value;
+  cancelForkNavigation(navigation);
+  if (restore) void choose(forkFallback(navigation), false, false, false);
+}
+
 async function closeFork(restoreFocus = true, keepNavigation = false): Promise<void> {
   const owner = forkOwner.value, attempt = forkAttempt.value;
   if (!owner) return;
@@ -474,14 +495,14 @@ async function openForkChild(): Promise<void> {
   const owner = attempt.owner;
   let cancel!: () => void;
   const cancelled = new Promise<void>(resolve => { cancel = resolve; });
-  const navigation = { owner, cancel, cancelled };
+  const navigation: ForkNavigation = { owner, cancel, cancelled, request: selectionRequest };
   const sameNavigation = () => forkNavigation.value === navigation && ready.value && owner.connection();
   const valid = () => {
     const status = statuses.get(child.pane_id);
     return sameNavigation() && forkChildPresent(child) &&
       (!status || status.run_id === child.run_id && status.status === 'running');
   };
-  const before = selectionRequest;
+  const before = navigation.request;
   const viewing = () => sameNavigation() && forkOwner.value === owner && forkAttempt.value === attempt;
   forkNavigation.value = navigation;
   try {
@@ -491,8 +512,8 @@ async function openForkChild(): Promise<void> {
     }
     await closeFork(false, true);
     if (selectionRequest !== before || managementOpen.value || !valid()) return;
-    const previous = selected.value;
-    const request = before + 1;
+    const request = navigation.request = before + 1;
+    navigation.provisional = { child: child.pane_id, previous: selected.value };
     const focusBefore = focusRevision;
     const chosen = await choose(child.pane_id, false, true, false, undefined, valid);
     const ownsChoice = () => selectionRequest === request && selected.value === child.pane_id && sameNavigation();
@@ -503,11 +524,15 @@ async function openForkChild(): Promise<void> {
     if (confirmed && valid() && !managementOpen.value && focusRevision === focusBefore) terminal.value?.focus();
     else if (!confirmed) {
       notice.value = '分岐先の実行が変わりました。';
-      const fallback = previous === child.pane_id && forkChildPresent(owner.pane) ? owner.pane.pane_id : previous;
-      if (fallback !== child.pane_id && (fallback === null || items.value.some(item => item.pane.id === fallback))) {
-        await choose(fallback, false, false, false);
-      }
-      if (sameNavigation() && !managementOpen.value && focusRevision === focusBefore) focusUI();
+      const fallback = forkFallback(navigation);
+      const fallbackRequest = selectionRequest + 1;
+      // The restore is this navigation's final selection request. Any other
+      // selection aborts its pending work at choose's normal entry point.
+      navigation.request = fallbackRequest;
+      navigation.provisional = undefined;
+      await choose(fallback, false, false, false);
+      if (sameNavigation() && selectionRequest === fallbackRequest &&
+          !managementOpen.value && focusRevision === focusBefore) focusUI();
     }
   } catch {
     if (viewing()) forkDisplay.value = { stage: 'child_unavailable', message: '分岐先の端末を確認できませんでした。', child, error: true };
@@ -519,7 +544,7 @@ async function openForkChild(): Promise<void> {
 watch(() => [ready.value, selected.value, status.value, current.value, forkOwner.value] as const, () => {
   const owner = forkOwner.value, attempt = forkAttempt.value;
   const navigation = forkNavigation.value;
-  if (navigation && (!ready.value || !navigation.owner.connection())) cancelForkNavigation(navigation);
+  if (navigation && (!ready.value || !navigation.owner.connection())) retireForkNavigation(navigation);
   if (attempt && !currentForkAttempt(attempt)) {
     if (attempt.sent && attempt.active) {
       forkRetirementNotice.value = forkDisplay.value?.child
@@ -741,6 +766,8 @@ interface PaneOpenCheck {
 }
 async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,notification?:PaneOpenCheck, scope?:()=>boolean, beforeReady?:()=>void):Promise<boolean>{
  const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest,focusBefore=focusRevision;
+ const navigation=forkNavigation.value;
+ if(navigation&&navigation.request!==request)cancelForkNavigation(navigation);
  const epoch=client.appGeneration,binding=props.environment?.binding?.();
  const currentRequest = () => request === selectionRequest && epoch === client.appGeneration && binding === props.environment?.binding?.();
  const currentScope = () => currentRequest() && (scope?.() ?? true);
