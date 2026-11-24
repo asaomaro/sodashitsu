@@ -16,7 +16,7 @@ use std::{
         unix::process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Child, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdout, Command, ExitStatus, Stdio},
     sync::OnceLock,
     time::Duration,
 };
@@ -91,7 +91,12 @@ impl Tool {
     }
 }
 
-fn receive(context: &Context, group: &mut ChildGroup, stdout: &mut ChildStdout) -> Result<Vec<u8>> {
+fn receive(
+    context: &Context,
+    group: &mut ChildGroup,
+    stdout: &mut ChildStdout,
+    maximum: usize,
+) -> Result<Vec<u8>> {
     fcntl(&*stdout, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).map_err(|_| Failure::Failed)?;
     let mut bytes = Vec::new();
     let mut buffer = [0; 8192];
@@ -111,7 +116,7 @@ fn receive(context: &Context, group: &mut ChildGroup, stdout: &mut ChildStdout) 
         match stdout.read(&mut buffer) {
             Ok(0) => eof = true,
             Ok(size) => {
-                if size > GIT_BYTES - bytes.len() {
+                if size > maximum - bytes.len() {
                     return Err(Failure::Limit);
                 }
                 bytes.try_reserve(size).map_err(|_| Failure::Limit)?;
@@ -130,14 +135,23 @@ fn receive(context: &Context, group: &mut ChildGroup, stdout: &mut ChildStdout) 
     }
 }
 
-fn collect_child(context: &Context, child: Child) -> Result<Vec<u8>> {
+pub(super) fn collect_status(
+    context: &Context,
+    child: Child,
+    maximum: usize,
+) -> Result<(ExitStatus, Vec<u8>)> {
     let mut group = ChildGroup::new(child);
     let mut stdout = group.take_stdout().ok_or(Failure::Failed)?;
-    let bytes = receive(context, &mut group, &mut stdout);
+    let bytes = receive(context, &mut group, &mut stdout, maximum);
     drop(stdout);
     let status = group.finish().map_err(|_| Failure::Cleanup)?;
     let bytes = bytes?;
     context.ensure_live().map_err(io_failure)?;
+    Ok((status, bytes))
+}
+
+fn collect_child(context: &Context, child: Child) -> Result<Vec<u8>> {
+    let (status, bytes) = collect_status(context, child, GIT_BYTES)?;
     if !status.success() {
         return Err(Failure::Failed);
     }

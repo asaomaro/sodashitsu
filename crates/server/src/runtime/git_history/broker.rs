@@ -184,7 +184,7 @@ impl ProjectGit {
     }
 }
 
-fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+pub(super) fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     env::split_paths(path?)
         .filter(|dir| dir.is_absolute())
         .find_map(|dir| {

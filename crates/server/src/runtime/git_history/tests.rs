@@ -393,3 +393,182 @@ async fn git_history_rejects_shared_objects_and_cannot_read_a_symlinked_external
     let restored = json(history(&normal, Some(system_git())).await.unwrap());
     assert_eq!(restored["commits"][0]["id"], id);
 }
+
+#[tokio::test]
+async fn graph_worktree_identity_matches_real_git_across_roots_and_separate_metadata() {
+    use super::graph_identity::Probe;
+
+    let sandbox = TestDir::new();
+    let main = sandbox.0.join("main");
+    let first = sandbox.0.join("first");
+    let second = sandbox.0.join("second");
+    let alias = sandbox.0.join("alias");
+    let separate = sandbox.0.join("separate");
+    let metadata = sandbox.0.join("metadata");
+    let unborn = sandbox.0.join("unborn");
+    let unrelated = sandbox.0.join("unrelated");
+    for folder in [&main, &separate, &unborn, &unrelated] {
+        fs::create_dir(folder).unwrap();
+    }
+    fixture_git(&main, &["init", "-q", "-b", "main"]);
+    fixture_git(&main, &["commit", "-qm", "initial", "--allow-empty"]);
+    fixture_git(
+        &main,
+        &["worktree", "add", "-qb", "one", first.to_str().unwrap()],
+    );
+    fixture_git(
+        &main,
+        &["worktree", "add", "-qb", "two", second.to_str().unwrap()],
+    );
+    fs::create_dir(first.join("nested")).unwrap();
+    symlink(&main, &alias).unwrap();
+    fixture_git(
+        &separate,
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            metadata.to_str().unwrap(),
+        ],
+    );
+    fixture_git(&separate, &["commit", "-qm", "separate", "--allow-empty"]);
+    fixture_git(&unborn, &["init", "-q"]);
+    // Bare HEAD arguments can also refer to a filename when the branch is unborn.
+    fs::write(unborn.join("HEAD"), "ordinary file").unwrap();
+
+    let paths = [
+        main.clone(),
+        first.clone(),
+        first.join("nested"),
+        second.clone(),
+        alias,
+        separate,
+        unborn,
+        unrelated,
+    ];
+    let [body, one, nested, two, alias, separate, unborn, unrelated] = worker(move |context| {
+        let probe = Probe::detect(Some(Path::new(GIT).parent().unwrap().as_os_str()));
+        paths.map(|path| probe.identify(context, &path).unwrap())
+    })
+    .await;
+    let body = body.unwrap();
+    assert_eq!(body.common, main.join(".git"));
+    assert_eq!(body.common, body.worktree);
+    assert_eq!(alias, Some(body.clone()));
+
+    let one = one.unwrap();
+    let two = two.unwrap();
+    assert_eq!(one.common, body.common);
+    assert_eq!(two.common, body.common);
+    assert_eq!(one.worktree, body.common.join("worktrees/first"));
+    assert_eq!(two.worktree, body.common.join("worktrees/second"));
+    assert_eq!(nested, Some(one));
+
+    let separate = separate.unwrap();
+    assert_eq!(separate.common, metadata);
+    assert_eq!(separate.worktree, metadata);
+    assert_eq!(unborn, None);
+    assert_eq!(unrelated, None);
+}
+
+#[tokio::test]
+async fn graph_worktree_identity_keeps_malformed_output_and_unlaunched_git_unknown() {
+    use super::graph_identity::Probe;
+
+    let sandbox = TestDir::new();
+    let tool = sandbox.0.join("fake-git");
+    fs::write(
+        &tool,
+        "#!/bin/sh\nprintf '/other/common\\nrelative\\n0000000000000000000000000000000000000000\\n'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    let cwd = sandbox.0.clone();
+    assert_eq!(
+        worker(move |context| {
+            let malformed = Probe::fixture(tool).identify(context, &cwd);
+            let missing = Probe::fixture(cwd.join("unlaunched")).identify(context, &cwd);
+            (malformed, missing.is_err())
+        })
+        .await,
+        (Err(Failure::Failed), true),
+    );
+}
+
+#[tokio::test]
+async fn graph_worktree_identity_distinguishes_corrupt_configuration_from_nonmembership() {
+    use super::graph_identity::Probe;
+
+    let sandbox = TestDir::new();
+    let broken = sandbox.0.join("broken");
+    let unrelated = sandbox.0.join("unrelated");
+    fs::create_dir(&broken).unwrap();
+    fs::create_dir(&unrelated).unwrap();
+    fixture_git(&broken, &["init", "-q"]);
+    fs::write(broken.join(".git/config"), b"[broken\n").unwrap();
+    assert_eq!(
+        worker(move |context| {
+            let probe = Probe::fixture(PathBuf::from(GIT));
+            (
+                probe.identify(context, &broken),
+                probe.identify(context, &unrelated),
+            )
+        })
+        .await,
+        (Err(Failure::Failed), Ok(None)),
+    );
+}
+
+#[tokio::test]
+async fn graph_worktree_identity_ignores_bare_and_metadata_only_directories() {
+    use super::graph_identity::Probe;
+
+    let sandbox = TestDir::new();
+    let checkout = sandbox.0.join("checkout");
+    let bare = sandbox.0.join("bare");
+    fs::create_dir(&checkout).unwrap();
+    fixture_git(&checkout, &["init", "-q"]);
+    fixture_git(&checkout, &["commit", "-qm", "initial", "--allow-empty"]);
+    fixture_git(
+        &sandbox.0,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            checkout.to_str().unwrap(),
+            bare.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        worker(move |context| {
+            let probe = Probe::fixture(PathBuf::from(GIT));
+            [bare, checkout.join(".git")].map(|cwd| probe.identify(context, &cwd).unwrap())
+        })
+        .await,
+        [None, None],
+    );
+}
+
+#[tokio::test]
+async fn graph_worktree_identity_preserves_a_literal_carriage_return_in_the_metadata_name() {
+    use super::graph_identity::Probe;
+
+    let sandbox = TestDir::new();
+    let checkout = sandbox.0.join("checkout");
+    let metadata = sandbox.0.join("metadata\r");
+    fs::create_dir(&checkout).unwrap();
+    fixture_git(&checkout, &["init", "-q"]);
+    fixture_git(&checkout, &["commit", "-qm", "initial", "--allow-empty"]);
+    let dot = checkout.join(".git");
+    fs::rename(&dot, &metadata).unwrap();
+    symlink(&metadata, &dot).unwrap();
+    let current = worker(move |context| {
+        Probe::fixture(PathBuf::from(GIT))
+            .identify(context, &checkout)
+            .unwrap()
+            .unwrap()
+    })
+    .await;
+    assert_eq!(current.common, metadata);
+    assert_eq!(current.worktree, metadata);
+}
