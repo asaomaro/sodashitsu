@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmod, copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { activePane, command, create, frames, input, login, output, root, state, status, type Harness } from './harness';
 import { test } from './work-inspection-harness';
@@ -442,3 +443,190 @@ test('cancelling a new child check leaves an earlier explicit child selection al
     await command(page, 'AFTER_CANCEL', 'CHILD_INPUT:AFTER_CANCEL');
   } finally { pending.release(); }
 });
+
+function fixtureGit(soda: Harness, cwd: string, ...args: string[]): string {
+  return execFileSync('/usr/bin/git', ['-C', cwd, '-c', 'user.name=Browser Fork Fixture',
+    '-c', 'user.email=fork@example.invalid', ...args], {
+    encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: join(soda.directory, 'home'), GIT_CONFIG_NOSYSTEM: '1' },
+  }).trim();
+}
+
+async function initWorktreeOrigin(soda: Harness, requiredFilter = false): Promise<void> {
+  const git = (...args: string[]) => fixtureGit(soda, soda.project, ...args);
+  git('init', '-qb', 'main');
+  await writeFile(join(soda.project, 'tracked'), 'committed');
+  if (requiredFilter) await writeFile(join(soda.project, '.gitattributes'), 'tracked filter=review\n');
+  git('add', '.');
+  git('commit', '-qm', 'seed');
+  if (requiredFilter) {
+    git('config', 'filter.review.smudge', '/usr/bin/git');
+    git('config', 'filter.review.required', 'true');
+  }
+}
+
+const branchField = (page: Page) => dialog(page).getByRole('textbox', { name: '新しいブランチ名' });
+const confirmFork = (page: Page) => dialog(page).locator('[data-fork-confirm]');
+const createdPath = (page: Page) => dialog(page).locator('[data-fork-path="created"] code');
+const plannedPath = (page: Page) => dialog(page).locator('[data-fork-path="planned"] code');
+
+async function openWorktreeFork(page: Page): Promise<void> {
+  await opener(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+  await expect(dialog(page).getByRole('radio', { name: '同じ場所' })).toBeChecked();
+  await dialog(page).getByRole('radio', { name: '新しいworktree' }).check();
+  await expect(branchField(page)).toHaveValue(/^worktree\//);
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'worktree_available');
+}
+
+test('worktree fork confirms a real Git checkout and opens the exact child terminal', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await initWorktreeOrigin(soda);
+  await writeFile(join(soda.project, 'tracked'), 'uncommitted');
+  const head = fixtureGit(soda, soda.project, 'rev-parse', 'HEAD');
+  const wire = frames(page), { report } = await fixture(page, soda);
+  const origin = (await activePane(page).getAttribute('data-pane-id'))!;
+  await report();
+  await openWorktreeFork(page);
+  const branch = branchField(page), sentInput = wire.bytes();
+  await branch.focus();
+  await branch.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await expect(dialog(page)).toBeVisible();
+  await expect(branch).toBeFocused();
+  await branch.fill('browser/new');
+  await expect(confirmFork(page)).toBeDisabled();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'worktree_available');
+  await expect(dialog(page)).toContainText('元の未コミット変更 1 件は元の場所に残ります。');
+  const path = join(soda.directory, 'state/worktrees/project/browser-new');
+  await expect(dialog(page)).toContainText(path);
+  expect(wire.bytes()).toEqual(sentInput);
+  expect((await state(page, soda)).snapshot.workspaces).toHaveLength(1);
+  await confirmFork(page).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
+  await expect(createdPath(page)).toHaveText(path);
+  const starts = wire.sent.filter(message => message.method === 'agent_fork_worktree_start');
+  expect(starts).toHaveLength(1);
+  expect(starts[0]!.params).toMatchObject({ pane_id: origin, branch: 'browser/new' });
+  const receipt = wire.received.find(message => message.id === starts[0]!.id)?.result as {
+    fork: { child: { workspace_id: string; pane_id: string; run_id: string } };
+  };
+  const child = receipt.fork.child;
+  expect((await state(page, soda)).snapshot.workspaces.find(workspace => workspace.id === child.workspace_id)?.cwd).toBe(path);
+  expect(fixtureGit(soda, path, 'branch', '--show-current')).toBe('browser/new');
+  expect(fixtureGit(soda, path, 'rev-parse', 'HEAD')).toBe(head);
+  expect(await readFile(join(path, 'tracked'), 'utf8')).toBe('committed');
+  expect(await readFile(join(soda.project, 'tracked'), 'utf8')).toBe('uncommitted');
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', origin);
+  await dialog(page).locator('[data-fork-child]').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', child.pane_id);
+  await expect(input(page)).toBeFocused();
+  await expect(output(page)).toContainText('Do you want to proceed?');
+  await input(page).pressSequentially('ready', { delay: 8 });
+  await input(page).press('Enter');
+  await expect(page.locator('.notice')).toContainText('分岐先の準備が完了しました。');
+  await expect(page.locator('.notice')).toContainText(path);
+  await command(page, 'WORKTREE_CHILD', 'CHILD_INPUT:WORKTREE_CHILD');
+  expect(wire.sent.some(message => message.method === 'pane_input' &&
+    (message.params as { run_id: string }).run_id === child.run_id)).toBe(true);
+  await page.locator('.workspace-list button').filter({ hasText: origin.slice(0, 8) }).click();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', origin);
+  await expect(output(page)).toContainText('FORK_ORIGIN_REPORTED');
+  await expect(input(page)).toBeFocused();
+  await command(page, 'WORKTREE_ORIGIN', 'ORIGIN_INPUT:WORKTREE_ORIGIN');
+});
+
+test('worktree fork disables stale previews and detects Git branch and checkout conflicts', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await initWorktreeOrigin(soda);
+  fixtureGit(soda, soda.project, 'branch', 'occupied');
+  fixtureGit(soda, soda.project, 'pack-refs', '--all');
+  const stale = join(soda.directory, 'state/worktrees/project/registered');
+  fixtureGit(soda, soda.project, 'worktree', 'add', '--detach', stale);
+  await rename(stale, join(soda.directory, 'moved-registration'));
+  let releaseEarlier: (() => void) | undefined;
+  let started = 0;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const server = route.connectToServer();
+    let delayed: number | undefined;
+    route.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.method === 'agent_fork_worktree_preview' && message.params.branch === 'earlier') delayed = message.id;
+      if (message.method === 'agent_fork_worktree_start') started++;
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (delayed !== undefined && message.id === delayed && message.result?.status === 'available') {
+        releaseEarlier = () => route.send(raw);
+      } else route.send(raw);
+    });
+  });
+  const { report } = await fixture(page, soda);
+  await report();
+  await openWorktreeFork(page);
+  const branch = branchField(page);
+  await branch.fill('earlier');
+  await expect(confirmFork(page)).toBeDisabled();
+  await expect.poll(() => !!releaseEarlier).toBe(true);
+  await branch.fill('occupied/nested');
+  await expect(stage(page)).toContainText('階層が衝突');
+  releaseEarlier!();
+  await expect(confirmFork(page)).toBeDisabled();
+  await expect(branch).toHaveValue('occupied/nested');
+  await expect(stage(page)).toContainText('階層が衝突');
+  await branch.fill('registered');
+  await expect(stage(page)).toContainText('予定したworktreeの場所は既に使われています');
+  await expect(confirmFork(page)).toBeDisabled();
+  await dialog(page).getByRole('radio', { name: '同じ場所' }).check();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+  await expect(confirmFork(page)).toBeEnabled();
+  expect(started).toBe(0);
+  expect((await state(page, soda)).snapshot.workspaces).toHaveLength(1);
+});
+
+for (const cutReceipt of [false, true]) {
+  test(`worktree fork ${cutReceipt ? 'keeps the planned path after connection loss without replay' : 'reports the path when Git creation cannot be confirmed'}`, async ({ page, soda }) => {
+    test.setTimeout(60_000);
+    await initWorktreeOrigin(soda, !cutReceipt);
+    const status = cutReceipt ? 'checkout_created' : 'checkout_unconfirmed';
+    let starts = 0, seen = false;
+    await page.routeWebSocket('**/api/v1/ws', route => {
+      const server = route.connectToServer();
+      let request: number | undefined;
+      route.onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (message.method === 'agent_fork_worktree_start') { starts++; request = message.id; }
+        server.send(raw);
+      });
+      server.onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (request !== undefined && request === message.id && message.result?.status === status) {
+          seen = true;
+          if (cutReceipt) { void route.close({ code: 1012 }); return; }
+        }
+        route.send(raw);
+      });
+    });
+    const { report } = await fixture(page, soda);
+    await report();
+    await openWorktreeFork(page);
+    await branchField(page).fill('browser/result');
+    await expect(stage(page)).toHaveAttribute('data-fork-stage', 'worktree_available');
+    const path = join(soda.directory, 'state/worktrees/project/browser-result');
+    await confirmFork(page).click();
+    if (cutReceipt) {
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(page.locator('.connection')).toHaveText('接続済み');
+      await expect(page.locator('.notice')).toContainText('分岐の結果を確認できませんでした。');
+      await expect(page.locator('.notice')).toContainText(`予定パス ${path}`);
+    } else {
+      await expect(stage(page)).toHaveAttribute('data-fork-stage', 'checkout_unconfirmed');
+      await expect(plannedPath(page)).toHaveText(path);
+      await expect(dialog(page).locator('[data-fork-child]')).toHaveCount(0);
+    }
+    expect(seen).toBe(true);
+    expect(starts).toBe(1);
+    expect(fixtureGit(soda, soda.project, 'show-ref', '--verify', 'refs/heads/browser/result')).toContain('refs/heads/browser/result');
+    expect((await state(page, soda)).snapshot.workspaces).toHaveLength(cutReceipt ? 2 : 1);
+  });
+}
