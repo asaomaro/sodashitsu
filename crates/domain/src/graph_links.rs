@@ -6,8 +6,10 @@ use uuid::Uuid;
 
 mod arrangement;
 mod message;
+mod movement;
 
 pub use arrangement::Arrangement;
+pub use movement::{MoveRequest, MovementError};
 pub mod positions;
 pub mod supervision;
 pub mod trigger;

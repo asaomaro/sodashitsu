@@ -45,12 +45,18 @@ impl Document {
         {
             return None;
         }
-        Some(
-            self.all_positions()
-                .filter(|position| ids.contains(&position.pane_id))
-                .map(|position| (position.pane_id, position.point()))
-                .collect(),
-        )
+        Some(self.points_in(&ids))
+    }
+
+    pub(super) fn arrangement_points(&self, topology: &[Top]) -> Positions {
+        self.points_in(&pane_ids(topology))
+    }
+
+    fn points_in(&self, ids: &BTreeSet<Uuid>) -> Positions {
+        self.all_positions()
+            .filter(|position| ids.contains(&position.pane_id))
+            .map(|position| (position.pane_id, position.point()))
+            .collect()
     }
 
     /// Prepare one replacement for the computed positions and existing rules.

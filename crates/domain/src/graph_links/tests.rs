@@ -1336,3 +1336,210 @@ fn arrangement_document_rejects_overlap_between_origins_and_enforces_total_limit
     extra.push(row(65));
     assert_eq!(parse(manual, extra), Err(Error::Limit));
 }
+
+fn movement_request(revision: u64, coordinates: &[(u128, f64, f64)]) -> MoveRequest {
+    let moves: Vec<_> = coordinates
+        .iter()
+        .map(|&(pane, x, y)| json!({"pane_id":id(pane),"x":x,"y":y}))
+        .collect();
+    serde_json::from_value(json!({"base_revision":revision,"moves":moves})).unwrap()
+}
+
+fn initially_arranged() -> ([Top; 3], HashSet<Uuid>, Document) {
+    let topology = [
+        arrangement_workspace(11, &[1]),
+        arrangement_workspace(12, &[2]),
+        arrangement_workspace(13, &[3]),
+    ];
+    let (document, _) = Document::default()
+        .apply_arrangement(&topology, fill_positions(&topology, &Positions::new()))
+        .unwrap()
+        .unwrap();
+    (topology, terminals(), document)
+}
+
+#[test]
+fn corrected_movement_uses_automatic_positions_and_stores_only_the_selected_panes_as_manual() {
+    let (topology, nodes, document) = initially_arranged();
+    assert_eq!(
+        document.arrangement_points(&topology),
+        arrangement_points(&[(1, 40.0, 60.0), (2, 40.0, -100.0), (3, 40.0, 220.0)])
+    );
+    let (after, saved) = document
+        .apply_moves(
+            movement_request(1, &[(1, 40.0, -100.0)]),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+        .unwrap();
+    assert_eq!(after.revision, 2);
+    assert_eq!(after.positions.len(), 1);
+    assert_eq!(after.positions[0].pane_id, id(1));
+    assert_eq!(after.positions[0].point(), Point { x: 40.0, y: -260.0 });
+    assert_eq!(after.automatic_positions, document.automatic_positions[1..]);
+    assert_eq!(Document::parse(&saved), Ok(after));
+}
+
+#[test]
+fn corrected_movement_keeps_fractional_spacing_and_preserves_nonoverlapping_requests() {
+    let (topology, nodes, document) = initially_arranged();
+    let (adjusted, _) = document
+        .apply_moves(
+            movement_request(1, &[(1, 40.125, 220.875), (2, 40.125, 60.875)]),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+        .unwrap();
+    assert_eq!(
+        adjusted.arrangement_points(&topology),
+        arrangement_points(&[(1, 40.125, 540.875), (2, 40.125, 380.875), (3, 40.0, 220.0)])
+    );
+    let (untouched, _) = document
+        .apply_moves(
+            movement_request(1, &[(1, 640.125, 220.875), (2, 640.125, 60.875)]),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+        .unwrap();
+    assert_eq!(
+        untouched.arrangement_points(&topology),
+        arrangement_points(&[
+            (1, 640.125, 220.875),
+            (2, 640.125, 60.875),
+            (3, 40.0, 220.0)
+        ])
+    );
+}
+
+#[test]
+fn direct_movement_rejects_the_whole_mixed_update_when_any_frame_pair_increases() {
+    let (topology, nodes, document) = initially_arranged();
+    let mixed = patch(
+        1,
+        &[
+            add(id(1), id(2), trigger("manual movement", None)),
+            move_node(id(1), 40.0, -100.0),
+        ],
+    );
+    assert_eq!(
+        document.apply_with_frame_guard(mixed, &nodes, &nodes, &topology),
+        Err(MovementError::FrameOverlap)
+    );
+    assert!(document.links.is_empty() && document.positions.is_empty());
+    assert_eq!(document.revision, 1);
+
+    let (old_overlap, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[
+                    move_node(id(1), 0.0, 0.0),
+                    move_node(id(2), 100.0, 0.0),
+                    move_node(id(3), 500.0, 0.0),
+                ],
+            ),
+            &nodes,
+        )
+        .unwrap();
+    let previously_overlapping = old_overlap.arrangement_points(&topology);
+    assert_eq!(
+        old_overlap.apply_with_frame_guard(
+            patch(1, &[move_node(id(2), 190.0, 0.0)]),
+            &nodes,
+            &nodes,
+            &topology
+        ),
+        Err(MovementError::FrameOverlap),
+        "reducing one pair cannot justify a new overlap in another"
+    );
+    let (shrunk, _) = old_overlap
+        .apply_with_frame_guard(
+            patch(1, &[move_node(id(2), 140.0, 0.0)]),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+        .unwrap();
+    assert_ne!(shrunk.arrangement_points(&topology), previously_overlapping);
+    let (line_only, _) = old_overlap
+        .apply_with_frame_guard(
+            patch(1, &[add(id(1), id(2), trigger("line only", None))]),
+            &nodes,
+            &nodes,
+            &topology,
+        )
+        .unwrap();
+    assert_eq!(
+        line_only.arrangement_points(&topology),
+        previously_overlapping
+    );
+}
+
+#[test]
+fn movement_rejects_invalid_targets_and_cannot_commit_for_an_old_revision() {
+    let (topology, nodes, document) = initially_arranged();
+    for (revision, coordinates, expected) in [
+        (0, vec![(1, 300.5, 1.0)], Error::Conflict),
+        (1, vec![], Error::Limit),
+        (1, vec![(1, 300.5, 1.0), (99, 0.0, 0.0)], Error::Invalid),
+        (1, vec![(1, 300.5, 1.0), (1, 310.5, 1.0)], Error::Invalid),
+        (
+            1,
+            (0..65).map(|pane| (pane + 1, 20.0, 20.0)).collect(),
+            Error::Limit,
+        ),
+    ] {
+        assert_eq!(
+            document.apply_moves(
+                movement_request(revision, &coordinates),
+                &nodes,
+                &nodes,
+                &topology
+            ),
+            Err(expected.into())
+        );
+    }
+    for value in [
+        json!({"base_revision":1,"moves":[{"pane_id":id(1),"x":1_000_000.5,"y":60.0}]}),
+        json!({"base_revision":1,"moves":[{"pane_id":id(1),"x":40.0,"y":null}]}),
+        json!({"base_revision":1,"moves":[{"pane_id":id(1),"x":40.0,"y":60.0,"kind":"move"}]}),
+        json!({"base_revision":1,"moves":[{"pane_id":id(1),"x":40.0,"y":60.0}],"force":true}),
+    ] {
+        assert!(serde_json::from_value::<MoveRequest>(value).is_err());
+    }
+    assert!(document.positions.is_empty());
+    assert_eq!(document.revision, 1);
+}
+
+#[test]
+fn corrected_movement_reports_the_missing_legal_placement_without_writing() {
+    let topology = [
+        arrangement_workspace(11, &[1, 2]),
+        arrangement_workspace(12, &[3]),
+    ];
+    let nodes = terminals();
+    let (document, _) = Document::default()
+        .apply_arrangement(
+            &topology,
+            arrangement_points(&[
+                (1, -1_000_000.0, -1_000_000.0),
+                (2, 1_000_000.0, 1_000_000.0),
+            ]),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        document.apply_moves(
+            movement_request(1, &[(3, 0.0, 0.0)]),
+            &nodes,
+            &nodes,
+            &topology
+        ),
+        Err(MovementError::FrameOverlap)
+    );
+    assert_eq!(document.revision, 1);
+    assert!(document.positions.is_empty());
+}
