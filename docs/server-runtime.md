@@ -233,6 +233,8 @@ Linuxの通常管理WebSocketで `agent_fork_worktree_preview` に元の `worksp
 
 Gitを一度も起動できず、予定した場所を知らせる場合は `checkout_not_started` を返します。作成先を準備している途中で中断した場合は、空のディレクトリが残ることがあります。同じパスが使用中と報告されたら、現在の作成先を確認してから再試行してください。
 
+CLIでは `sodactl agent fork TARGET --worktree BRANCH --url URL --json` を使います。現在の会話とGitの候補を点検してから開始し、出力に `worktree_path` を含めます。`--no-wait` と `--timeout MS` は同じ場所への分岐と共通です。Gitの作成が済んで子の起動や準備を確認できない場合、診断にも作成先が出ます。
+
 ## タブとペイン構造の操作
 
 認証済み `POST /api/v1/workspace-operations` にJSONを送る。各操作は現在の保存状態へ直列適用し、成功は200。共通で `op` が必須、UUIDは小文字の完全なnonnil表記のみ、未知fieldは拒否する。既存のCookie/Host/Origin/body8KiB制限を使用する。
