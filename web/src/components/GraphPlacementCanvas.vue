@@ -34,10 +34,10 @@ const layout = computed(() => ({
   view: view.value, arrangement: props.arrangement, preview: preview.value, pending: pending.value,
 }));
 const drag = usePointerDrag();
-const placementPointerHeld = ref(false);
+const pointerHeld = ref(false);
 const preview = shallowRef<ReadonlyMap<UUID, GraphPosition>>(new Map());
 const pending = shallowRef<ReadonlyMap<UUID, GraphPosition>>(new Map());
-watch(() => placementPointerHeld.value || preview.value.size > 0, active => emit('draft', active), { flush: 'sync' });
+watch(() => pointerHeld.value || preview.value.size > 0, active => emit('draft', active), { flush: 'sync' });
 onBeforeUnmount(() => emit('draft', false));
 let arrowTimer: ReturnType<typeof setTimeout> | undefined;
 let suppressClick = false;
@@ -99,7 +99,7 @@ function beginDrag(event: PointerEvent, location?: GraphLocation, workspace?: UU
   const origins = cards.value.filter(card =>
     pane !== undefined ? card.pane.pane_id === pane : card.location.workspace_id === workspace,
   ).map(card => card.point);
-  placementPointerHeld.value = origins.length > 0;
+  pointerHeld.value = true;
   clearPreview();
 
   function movesAt(event: PointerEvent, dx: number, dy: number): GraphPosition[] {
@@ -121,7 +121,7 @@ function beginDrag(event: PointerEvent, location?: GraphLocation, workspace?: UU
     onEnd: (event, dx, dy) => {
       suppressClick = true;
       if (origins.length) sendMoves(movesAt(event, dx, dy), workspace);
-      placementPointerHeld.value = false;
+      pointerHeld.value = false;
     },
     onClick: () => {
       if (location) {
@@ -129,13 +129,13 @@ function beginDrag(event: PointerEvent, location?: GraphLocation, workspace?: UU
         suppressClick = true;
         if (!props.disabled) emit('select', location);
       }
-      placementPointerHeld.value = false;
+      pointerHeld.value = false;
     },
     onCancel: () => {
       suppressClick = true;
       if (!origins.length) view.value = origin;
       clearPreview();
-      placementPointerHeld.value = false;
+      pointerHeld.value = false;
     },
   });
   if (pane !== undefined) target.focus({ preventScroll: true });

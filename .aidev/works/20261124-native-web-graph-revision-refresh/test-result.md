@@ -88,3 +88,30 @@ smoke: fail (exit 1)
     Received: 2
   1 failed
 ```
+
+## 修正後の固定配布版
+
+候補 `cc6cf188cbfe49f80e8da8edeefa5a96c8b93610` は単体159件とChromium39件の計198件が通過した。実Chromiumで表示範囲のフォーカス、閾値前から続くドラッグ、マウスとタッチの短い選択、配置が無い一覧で結果不明を受けた場合の一回の一覧取得を照合した。
+
+```text
+      Tests  159 passed (159)
+  39 passed (4.5m)
+41819a2941674080aca2f4edf3e17b3c2a9b8bc466d90a973abe724c67566ea0  /workspaces/sodashiitsu-rust/target/release/soda
+53247ac08a92eaf44e272a992a799538ea2a71a2a2446260fdd9af18fac192e0  web/dist/assets/app.js
+87323ce1186b91317067c9cdbae64f60c8f72757e481a277879f0fb65ce55137  web/dist/assets/app.css
+smoke: pass (exit 0)
+```
+
+## 背景のパンと一覧選択の修正前の出力
+
+固定候補 `cc6cf188` の実配布版に回帰試験だけを足した。
+
+```text
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "translate(169px, 200px) scale(1)"
+    Received: "translate(89px, 155px) scale(1)"
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+  2 failed
+```

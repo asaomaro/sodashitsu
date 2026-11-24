@@ -123,46 +123,118 @@ test('an incoming confirmed revision waits for the visible drag draft to finish'
   }
 });
 
+async function holdArrangement(page: Page) {
+  let armed = false;
+  let releaseReply: (() => void) | undefined;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const server = route.connectToServer();
+    let request: number | undefined;
+    route.onMessage(message => {
+      const frame = JSON.parse(String(message));
+      if (armed && frame.method === 'graph_arrangement_get') request = frame.id;
+      server.send(message);
+    });
+    server.onMessage(message => {
+      const frame = JSON.parse(String(message));
+      if (armed && request !== undefined && frame.id === request) {
+        releaseReply = () => route.send(message);
+      } else {
+        route.send(message);
+      }
+    });
+  });
+  return {
+    arm() { armed = true; },
+    held: () => !!releaseReply,
+    release() { armed = false; releaseReply?.(); },
+  };
+}
+
 test('passive refresh preserves focus on the viewport controls', async ({ page, browser, soda }) => {
   await initialize(page, soda);
   const context = await browser.newContext();
   try {
     const observer = await context.newPage();
-    let hold = false;
-    let releaseReply: (() => void) | undefined;
-    await observer.routeWebSocket('**/api/v1/ws', route => {
-      const server = route.connectToServer();
-      let request: string | undefined;
-      route.onMessage(message => {
-        const frame = JSON.parse(String(message));
-        if (hold && frame.method === 'graph_arrangement_get') request = frame.id;
-        server.send(message);
-      });
-      server.onMessage(message => {
-        const frame = JSON.parse(String(message));
-        if (hold && request !== undefined && frame.id === request) {
-          releaseReply = () => route.send(message);
-        } else {
-          route.send(message);
-        }
-      });
-    });
+    const reply = await holdArrangement(observer);
     await login(observer, soda);
     await openButton(observer).click();
     await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
     const zoom = graph(observer).getByRole('button', { name: '拡大', exact: true });
     await zoom.focus();
     await expect(zoom).toBeFocused();
-    hold = true;
+    reply.arm();
     await command(page, '全体を一時停止').click();
-    await expect.poll(() => !!releaseReply).toBe(true);
+    await expect.poll(reply.held).toBe(true);
     await expect(zoom).toBeFocused();
     await expect(zoom).toHaveAttribute('aria-disabled', 'true');
-    hold = false;
-    releaseReply!();
+    reply.release();
     await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
     await expect(zoom).toBeEnabled();
     await expect(zoom).toBeFocused();
+  } finally {
+    await context.close();
+  }
+});
+
+test('a peer revision waits for the visible background pan to finish', async ({ page, browser, soda }) => {
+  await initialize(page, soda);
+  const context = await browser.newContext();
+  try {
+    const observer = await context.newPage();
+    const wire = frames(observer);
+    await login(observer, soda);
+    await openButton(observer).click();
+    const viewport = graph(observer).locator('.placement-viewport');
+    const world = viewport.locator('.graph-world');
+    const transform = () => world.evaluate(element => (element as HTMLElement).style.transform);
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+    await expect.poll(() => registration(wire, 0)?.state.kind).toBe('current');
+    const reads = arrangements(wire).length;
+    const original = await transform();
+    const box = (await viewport.boundingBox())!;
+    await observer.mouse.move(box.x + 10, box.y + 10);
+    await observer.mouse.down();
+    await observer.mouse.move(box.x + 90, box.y + 55, { steps: 4 });
+    await expect.poll(transform).not.toBe(original);
+    const panned = await transform();
+    await command(page, '全体を一時停止').click();
+    await expect.poll(() => revisionEvents(wire).length).toBe(1);
+    expect(await transform()).toBe(panned);
+    expect(arrangements(wire)).toHaveLength(reads);
+    await observer.mouse.up();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
+    expect(await transform()).toBe(panned);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a narrow list card can finish selection before a pending passive refresh', async ({ page, browser, soda }) => {
+  const id = await initialize(page, soda);
+  const context = await browser.newContext({ viewport: { width: 640, height: 820 } });
+  try {
+    const observer = await context.newPage();
+    const reply = await holdArrangement(observer);
+    await login(observer, soda);
+    await openButton(observer).click();
+    const node = card(observer, id);
+    await expect(node).toBeVisible();
+    await expect(graph(observer).locator('.placement-viewport')).toHaveCount(0);
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+    const box = (await node.boundingBox())!;
+    await observer.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await observer.mouse.down();
+    reply.arm();
+    await command(page, '全体を一時停止').click();
+    await expect.poll(reply.held).toBe(true);
+    await observer.mouse.up();
+    await expect(graph(observer)).toHaveCount(0);
+    await expect(activePane(observer)).toHaveAttribute('data-pane-id', id);
+    await expect(input(observer)).toBeFocused();
+    reply.release();
+    await openButton(observer).click();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
+    await expect(card(observer, id)).toBeEnabled();
   } finally {
     await context.close();
   }

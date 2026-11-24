@@ -72,7 +72,9 @@ const listed = computed(() => {
     return tabs.length ? [{ ...workspace, tabs }] : [];
   });
 });
-const blocked = computed(() => props.loading || props.checking || props.moving || !!links.value);
+const selectionBlocked = computed(() => (props.loading && !props.passiveLoading)
+  || props.checking || props.moving || !!links.value);
+const blocked = computed(() => props.passiveLoading || selectionBlocked.value);
 
 function viewportChanged(event: MediaQueryListEvent): void {
   const current = document.activeElement as HTMLElement | null;
@@ -310,9 +312,9 @@ onBeforeUnmount(() => {
           <h4>{{ tab.label || tab.tab_id.slice(0, 8) }}</h4>
           <ul class="graph-panes">
             <li v-for="row in tab.panes" :key="row.pane_id">
-              <GraphPaneCard :pane="row" :disabled="blocked && !moving && !passiveLoading"
-                :aria-disabled="moving || passiveLoading || undefined"
-                @click="!blocked && emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })" />
+              <GraphPaneCard :pane="row" :disabled="selectionBlocked && !moving"
+                :aria-disabled="moving || undefined"
+                @click="!selectionBlocked && emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })" />
             </li>
           </ul>
         </section>

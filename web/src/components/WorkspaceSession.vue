@@ -1067,8 +1067,9 @@ function hasGraphLocation(target: GraphLocation): boolean {
     item.tab.id === target.tab_id && item.pane.id === target.pane_id);
 }
 async function selectGraphPane(target: GraphLocation): Promise<void> {
-  if (!graphOpen.value || graphChecking.value || graphLoading.value || graphMoving.value) return;
-  const epoch = client.appGeneration, generation = ++graphGeneration;
+  const passive = graphPassiveLoading.value;
+  if (!graphOpen.value || graphChecking.value || (graphLoading.value && !passive) || graphMoving.value) return;
+  const epoch = client.appGeneration, generation = passive ? graphGeneration : ++graphGeneration;
   const current = () => graphCurrent(epoch, generation);
   if (!current()) return;
   graphChecking.value = true;
