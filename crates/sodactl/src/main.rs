@@ -1,4 +1,6 @@
 use serde_json::{Value, json};
+#[cfg(test)]
+mod agent_fork;
 mod agent_hook;
 mod agent_keys;
 mod agent_read;
