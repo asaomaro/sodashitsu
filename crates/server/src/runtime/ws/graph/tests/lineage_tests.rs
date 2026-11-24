@@ -205,3 +205,146 @@ async fn auto_lineage_reloads_an_unknown_save_without_replaying_it() {
     drop(graph);
     fixture.finish().await;
 }
+fn enqueue_fork_origin(fixture: &AgentHttpFixture, child: Target) {
+    use sodashitsu_agent_observation::Request as AgentTarget;
+    let source = AgentTarget::new(fixture.workspace, fixture.pane, fixture.run).unwrap();
+    let child = AgentTarget::new(fixture.workspace, child.pane_id, child.run_id).unwrap();
+    fixture
+        .server
+        .shared
+        .panes
+        .queue_fork_origin(source, child)
+        .unwrap();
+}
+
+async fn read_fork_origins(socket: &mut Socket, id: u32) -> Value {
+    request(socket, id, "graph_fork_origins_get", None).await["result"].clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fork_origin_publishes_one_revision_and_does_not_stop_terminal_input() {
+    let fixture = AgentHttpFixture::new().await;
+    let child = split(&fixture).await;
+    let (mut graph, _) = connected(&fixture).await;
+    let (mut terminal, _) = connected(&fixture).await;
+    assert_eq!(
+        read_fork_origins(&mut graph, 1).await,
+        json!({"revision":0,"origins":[]})
+    );
+    let watch = request(&mut graph, 2, "graph_settings_watch", None).await;
+    assert_eq!(
+        watch["result"]["state"],
+        json!({"kind":"current","revision":0})
+    );
+    let target = json!({"pane_id":fixture.pane,"run_id":fixture.run});
+    assert_eq!(
+        request(&mut terminal, 1, "pane_subscribe", Some(target.clone())).await["result"]["subscribed"],
+        true
+    );
+    let display = terminal_commit(&mut terminal).await;
+    acknowledge(&mut terminal, &display).await;
+    let (saving, release) = fixture.server.shared.files.pause_next_graph_save(false);
+    enqueue_fork_origin(&fixture, child);
+    timeout(WAIT, saving).await.unwrap().unwrap();
+    type_while_arranging(
+        &mut terminal,
+        2,
+        &target,
+        b"input while writing a fork annotation\n",
+    )
+    .await;
+    release.send(()).unwrap();
+    loop {
+        let packet = receive(&mut graph).await;
+        if packet["event"] == "graph_settings_changed" {
+            assert_eq!(
+                packet["subscription_id"],
+                watch["result"]["subscription_id"]
+            );
+            assert_eq!(packet["state"], json!({"kind":"current","revision":1}));
+            break;
+        }
+    }
+    let expected = json!({"revision":1,"origins":[{"source_pane_id":fixture.pane,"child_pane_id":child.pane_id}]});
+    assert_eq!(read_fork_origins(&mut graph, 3).await, expected);
+    assert_eq!(read_fork_origins(&mut terminal, 3).await, expected);
+    assert_eq!(get(&mut graph, 4).await["result"]["links"], json!([]));
+    let history = request(&mut graph, 5, "graph_history", None).await;
+    assert_eq!(history["result"]["runs"], json!([]));
+    enqueue_fork_origin(&fixture, child);
+    assert_eq!(read_fork_origins(&mut graph, 6).await, expected);
+    drop((graph, terminal));
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fork_origin_requires_both_exact_runs_at_atomic_replacement() {
+    use crate::runtime::panes::Operation as PaneOperation;
+    for stop_parent in [true, false] {
+        let fixture = AgentHttpFixture::new().await;
+        let child = split(&fixture).await;
+        let (mut graph, connection) = connected(&fixture).await;
+        assert_eq!(
+            read_fork_origins(&mut graph, 1).await,
+            json!({"revision":0,"origins":[]})
+        );
+        let shared = &fixture.server.shared;
+        let secret = fixture.secret();
+        let grant = shared
+            .clients
+            .connection(&shared.auth, secret.clone(), connection)
+            .unwrap();
+        let (saving, release) = shared.files.pause_next_graph_save(false);
+        enqueue_fork_origin(&fixture, child);
+        timeout(WAIT, saving).await.unwrap().unwrap();
+        let (pane, run) = if stop_parent {
+            (fixture.pane, fixture.run)
+        } else {
+            (child.pane_id, child.run_id)
+        };
+        shared
+            .panes
+            .call(secret.clone(), PaneOperation::Stop(pane, run, grant))
+            .await
+            .unwrap();
+        release.send(()).unwrap();
+        shared
+            .panes
+            .call(secret, PaneOperation::Start(pane))
+            .await
+            .unwrap();
+        assert_eq!(
+            read_fork_origins(&mut graph, 2).await,
+            json!({"revision":0,"origins":[]})
+        );
+        drop(graph);
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fork_origin_reloads_a_confirmed_write_when_the_storage_receipt_is_lost() {
+    let fixture = AgentHttpFixture::new().await;
+    let child = split(&fixture).await;
+    let (mut graph, _) = connected(&fixture).await;
+    let shared = &fixture.server.shared;
+    assert_eq!(
+        read_fork_origins(&mut graph, 1).await,
+        json!({"revision":0,"origins":[]})
+    );
+    shared.files.reject_next_graph_save(false);
+    enqueue_fork_origin(&fixture, child);
+    assert_eq!(
+        read_fork_origins(&mut graph, 2).await,
+        json!({"revision":0,"origins":[]})
+    );
+    shared.files.reject_next_graph_save(true);
+    enqueue_fork_origin(&fixture, child);
+    let expected = json!({"revision":1,"origins":[{"source_pane_id":fixture.pane,"child_pane_id":child.pane_id}]});
+    assert_eq!(read_fork_origins(&mut graph, 3).await, expected);
+    enqueue_fork_origin(&fixture, child);
+    assert_eq!(read_fork_origins(&mut graph, 4).await, expected);
+    assert_eq!(get(&mut graph, 5).await["result"]["links"], json!([]));
+    drop(graph);
+    fixture.finish().await;
+}

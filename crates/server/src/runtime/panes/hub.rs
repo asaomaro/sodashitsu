@@ -411,6 +411,12 @@ impl State {
                 .map_err(|_| Error::Internal);
         }
         let terminals = graph_tabs(&current).flat_map(terminal_ids).collect();
+        if matches!(request, GraphSettingsRequest::ForkOrigins) {
+            grant.check()?;
+            let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
+            return serde_json::to_value(saved.fork_origins(&terminals))
+                .map_err(|_| Error::Internal);
+        }
         if let GraphSettingsRequest::Update { patch, deadline } = request {
             let topology = if patch.moves_nodes() {
                 self.graph_topology(&current, deadline, live).await?

@@ -178,6 +178,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphLinksGet,
     #[cfg(target_os = "linux")]
+    GraphForkOriginsGet,
+    #[cfg(target_os = "linux")]
     GraphLayoutGet,
     #[cfg(target_os = "linux")]
     GraphArrangementGet,
@@ -1733,6 +1735,7 @@ pub(super) async fn run(
                 if matches!(
                     request.method,
                     Method::GraphLinksGet
+                        | Method::GraphForkOriginsGet
                         | Method::GraphLayoutGet
                         | Method::GraphArrangementGet
                         | Method::GraphArrangementMove

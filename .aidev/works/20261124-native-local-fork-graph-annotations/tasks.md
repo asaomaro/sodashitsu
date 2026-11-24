@@ -7,7 +7,7 @@
       AC: AC1, AC2, AC3
       依存: T1
       対象: crates/server/src/runtime/panes、ws/agent_fork.rs
-- [ ] T3。確定注記を通常管理WebSocketで読み、既存の改訂通知と保存保留・実行交代を検証する。独立点検対象。
+- [x] T3。確定注記を通常管理WebSocketで読み、既存の改訂通知と保存保留・実行交代を検証する。独立点検対象。
       AC: AC1, AC2, AC3
       依存: T2
       対象: crates/server/src/runtime/ws.rs、ws/graph.rs、panes/hub.rs、関連試験

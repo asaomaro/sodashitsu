@@ -142,6 +142,11 @@ pub(super) fn start(
             started + CAPTURE_TIME,
             Error::Unavailable,
         ),
+        Method::GraphForkOriginsGet if request.params.is_none() => (
+            GraphSettingsRequest::ForkOrigins,
+            started + CAPTURE_TIME,
+            Error::Unavailable,
+        ),
         Method::GraphLayoutGet if request.params.is_none() => (
             GraphSettingsRequest::Layout,
             started + CAPTURE_TIME,

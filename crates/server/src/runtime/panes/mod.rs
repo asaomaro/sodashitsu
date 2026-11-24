@@ -236,6 +236,7 @@ struct AuthenticatedJob {
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) enum GraphSettingsRequest {
     Links,
+    ForkOrigins,
     Layout,
     Arrangement {
         deadline: std::time::Instant,
