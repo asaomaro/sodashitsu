@@ -55,14 +55,14 @@ let observer: ResizeObserver | undefined;
 let frame: number | undefined;
 let layoutGeneration = 0;
 let scheduleMeasure: (() => void) | undefined;
-let stopScroll: (() => void) | undefined;
+let stopDialogWatch: (() => void) | undefined;
 
 function disconnect(): void {
   layoutGeneration++;
   observer?.disconnect();
   observer = undefined;
-  stopScroll?.();
-  stopScroll = undefined;
+  stopDialogWatch?.();
+  stopDialogWatch = undefined;
   scheduleMeasure = undefined;
   if (frame !== undefined) {
     cancelAnimationFrame(frame);
@@ -125,19 +125,37 @@ function observeLayout(): void {
     for (const node of nodes.values()) observer.observe(node);
   }
   if (dialog) {
+    // Content above the canvas can move it while the scrolling dialog keeps its size.
+    for (const child of dialog.children) {
+      if (child !== surface) observer?.observe(child);
+    }
+    const children = new MutationObserver(changes => {
+      for (const { addedNodes, removedNodes } of changes) {
+        for (const child of removedNodes) if (child instanceof Element) observer?.unobserve(child);
+        for (const child of addedNodes) if (child instanceof Element && child !== surface) observer?.observe(child);
+      }
+      schedule();
+    });
+    children.observe(dialog, { childList: true });
     dialog.addEventListener('scroll', schedule, { passive: true });
-    stopScroll = () => dialog.removeEventListener('scroll', schedule);
+    stopDialogWatch = () => {
+      children.disconnect();
+      dialog.removeEventListener('scroll', schedule);
+    };
   }
   scheduleMeasure = schedule;
   schedule();
 }
 
-function traceEdge(a: GraphRect, b: GraphRect, shape: EdgeHeadShape, offset?: number) {
+function traceEdge(a: GraphRect, b: GraphRect, shape: EdgeHeadShape, offset?: number, minimumLength = 0) {
   const { start, end, dir, mid } = fittedEdgeGeometry(a, b, offset);
   const length = Math.hypot(end.x - start.x, end.y - start.y);
-  const head = edgeHead(start, end, shape, Math.min(EDGE_HEAD_SIZE, length * .65), dir);
+  const tail = length < minimumLength
+    ? { x: end.x - dir.x * minimumLength, y: end.y - dir.y * minimumLength }
+    : start;
+  const head = edgeHead(tail, end, shape, Math.min(EDGE_HEAD_SIZE, Math.max(length, minimumLength) * .65), dir);
   return {
-    d: `M ${start.x} ${start.y} L ${head.lineEnd.x} ${head.lineEnd.y}`,
+    d: `M ${tail.x} ${tail.y} L ${head.lineEnd.x} ${head.lineEnd.y}`,
     head: head.d,
     labelX: mid.x,
     labelY: mid.y - 6,
@@ -191,14 +209,15 @@ const forks = computed(() => {
       source: displayName(from),
       child: displayName(to),
       sourceLabel: names.value.get(from),
-      trace: a && traceEdge(a.node, b.node, 'triangle', shared ? (shared + 1) / 2 : 0),
+      trace: a && traceEdge(a.node, b.node, 'triangle', shared ? (shared + 1) / 2 : 0, EDGE_HEAD_SIZE + 6),
     }];
   });
 });
 const forkTraces = computed(() => forks.value.filter(fork => fork.trace !== undefined));
 const forkMarks = computed(() => forks.value.filter(fork => fork.trace === undefined));
 
-watch([() => props.surface, () => props.viewport, measuredPanes], observeLayout, { flush: 'post', immediate: true });
+watch([() => props.surface, () => props.viewport, () => props.workspaces, measuredPanes], observeLayout,
+  { flush: 'post', immediate: true });
 watch(() => props.layout, () => scheduleMeasure?.(), { flush: 'post' });
 onBeforeUnmount(disconnect);
 </script>

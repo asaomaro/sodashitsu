@@ -13,6 +13,8 @@ const revisionEvents = (wire: ReturnType<typeof frames>) =>
   wire.received.filter(frame => frame.event === 'graph_settings_changed');
 const originReads = (wire: ReturnType<typeof frames>) =>
   wire.sent.filter(frame => frame.method === 'graph_fork_origins_get');
+const forkEdge = (page: Page, from: string, to: string) =>
+  graph(page).locator(`[data-graph-fork-from="${from}"][data-graph-fork-to="${to}"]`);
 
 async function initialize(editor: Page, soda: Harness): Promise<string> {
   await login(editor, soda);
@@ -33,27 +35,41 @@ async function x(page: Page, id: string): Promise<number> {
   return card(page, id).evaluate(element => parseFloat((element as HTMLElement).style.left));
 }
 
+async function anotherPane(page: Page, source: string): Promise<string> {
+  const panes = await graph(page).locator('button[data-graph-pane]').evaluateAll(nodes =>
+    nodes.map(node => (node as HTMLElement).dataset.graphPane!));
+  const target = panes.find(id => id !== source);
+  if (!target) throw new Error('expected a second graph pane');
+  return target;
+}
+
 test('fork origin reads reject a retired reply and follow placement that arrives before its watch event', async ({ page, browser, soda }) => {
   const pane = await initialize(page, soda);
+  const target = await anotherPane(page, pane);
   const context = await browser.newContext();
   try {
     const observer = await context.newPage();
     const wire = frames(observer);
-    let holdOrigin = false, holdRevision = false;
+    let holdOrigin = false, holdReplacement = false, holdRevision = false;
     let deliveredRevisions = 0;
-    let releaseOrigin: (() => void) | undefined, releaseRevision: (() => void) | undefined;
+    let releaseOrigin: (() => void) | undefined, releaseReplacement: (() => void) | undefined;
+    let releaseRevision: (() => void) | undefined;
     await observer.routeWebSocket('**/api/v1/ws', route => {
       const server = route.connectToServer();
       let originId: number | undefined;
       route.onMessage(message => {
         const request = JSON.parse(String(message));
-        if (holdOrigin && request.method === 'graph_fork_origins_get') originId = request.id;
+        if ((holdOrigin || holdReplacement) && request.method === 'graph_fork_origins_get') originId = request.id;
         server.send(message);
       });
       server.onMessage(message => {
         const reply = JSON.parse(String(message));
-        if (holdOrigin && originId !== undefined && reply.id === originId) {
-          releaseOrigin = () => route.send(JSON.stringify({ ...reply, result: { malformed: true } }));
+        if (originId !== undefined && reply.id === originId && reply.result && (holdOrigin || holdReplacement)) {
+          const origins = holdOrigin ? [{ source_pane_id: pane, child_pane_id: target }]
+            : [{ source_pane_id: target, child_pane_id: pane }];
+          const deliver = () => route.send(JSON.stringify({ ...reply, result: { ...reply.result, origins } }));
+          if (holdOrigin) releaseOrigin = deliver;
+          else releaseReplacement = deliver;
         } else if (reply.event === 'graph_settings_changed') {
           const deliver = () => { deliveredRevisions++; route.send(message); };
           if (holdRevision) releaseRevision = deliver;
@@ -75,7 +91,13 @@ test('fork origin reads reject a retired reply and follow placement that arrives
     await command(page, '全体を一時停止').click();
     await expect.poll(() => deliveredRevisions).toBe(1);
     holdOrigin = false;
+    holdReplacement = true;
     releaseOrigin!();
+    await expect.poll(() => !!releaseReplacement).toBe(true);
+    await expect(forkEdge(observer, pane, target)).toHaveCount(0);
+    holdReplacement = false;
+    releaseReplacement!();
+    await expect(forkEdge(observer, target, pane)).toHaveCount(1);
     await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
     await expect.poll(() => originReads(wire).length).toBe(3);
     await expect(unavailable).toHaveCount(0);
@@ -99,9 +121,7 @@ test('fork origin reads reject a retired reply and follow placement that arrives
 
 test('fork origins read back the same revision and retire a delayed reply across a real reconnect', async ({ page, browser, soda }) => {
   const source = await initialize(page, soda);
-  const target = (await graph(page).locator('button[data-graph-pane]').evaluateAll(nodes =>
-    nodes.map(node => (node as HTMLElement).dataset.graphPane!))).find(id => id !== source)!;
-  expect(target).toBeTruthy();
+  const target = await anotherPane(page, source);
   const context = await browser.newContext();
   try {
     const observer = await context.newPage();
@@ -117,7 +137,7 @@ test('fork origins read back the same revision and retire a delayed reply across
         }
       };
     });
-    let held: string | undefined, holdOrigin = false;
+    let held: string | undefined, holdOrigin = false, useReplacementOrigin = false;
     let readback: (() => void) | undefined, disconnect: (() => void) | undefined;
     const revisions: number[] = [];
     await observer.routeWebSocket('**/api/v1/ws', route => {
@@ -146,6 +166,12 @@ test('fork origins read back the same revision and retire a delayed reply across
             return;
           }
           revisions.push(reply.result.revision);
+          if (useReplacementOrigin) {
+            route.send(JSON.stringify({ ...reply, result: {
+              ...reply.result, origins: [{ source_pane_id: target, child_pane_id: source }],
+            } }));
+            return;
+          }
         }
         route.send(message);
       });
@@ -162,20 +188,25 @@ test('fork origins read back the same revision and retire a delayed reply across
     await graph(observer).getByRole('button', { name: '更新', exact: true }).click();
     await expect.poll(() => !!held).toBe(true);
     holdOrigin = false;
+    useReplacementOrigin = true;
     disconnect!();
     await expect(graph(observer)).toHaveCount(0);
     await expect(observer.locator('.connection')).toHaveText('接続済み');
     await openButton(observer).click();
     await expect(linkedEdge(observer)).toHaveCount(1);
     await expect.poll(() => revisions.length).toBe(3);
-    await observer.evaluate(message => {
+    await expect(forkEdge(observer, target, source)).toHaveCount(1);
+    await observer.evaluate(async message => {
       const sockets = (window as Window & { __forkGraphSockets?: WebSocket[] }).__forkGraphSockets!;
       if (sockets[0]?.readyState !== WebSocket.CLOSED || sockets.at(-1)?.readyState !== WebSocket.OPEN) {
         throw new Error('expected a retired socket and an open replacement');
       }
       sockets[0]!.dispatchEvent(new MessageEvent('message', { data: message }));
+      await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
     }, held!);
-    await expect(graph(observer).locator('[data-graph-fork-to]')).toHaveCount(0);
+    await expect(observer.locator('.connection')).toHaveText('接続済み');
+    await expect(forkEdge(observer, source, target)).toHaveCount(0);
+    await expect(forkEdge(observer, target, source)).toHaveCount(1);
     await expect(linkedEdge(observer)).toHaveCount(1);
     expect(originReads(wire)).toHaveLength(4);
   } finally {

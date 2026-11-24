@@ -150,10 +150,36 @@ test('the open graph traces a real fork, follows the nodes and identifies a sour
   try {
     const observer = await context.newPage();
     const wire = frames(observer);
+    let suppressSettings = false;
+    let disconnect: (() => void) | undefined;
+    await observer.routeWebSocket('**/api/v1/ws', route => {
+      const server = route.connectToServer();
+      disconnect = () => { void route.close({ code: 1001 }); };
+      const suppressed = new Set<number>();
+      route.onMessage(message => {
+        const request = JSON.parse(String(message));
+        if (suppressSettings && request.method === 'graph_links_get') suppressed.add(request.id);
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const reply = JSON.parse(String(message));
+        if (suppressed.delete(reply.id)) return route.send(JSON.stringify({ id: reply.id, error: { code: 'unavailable' } }));
+        route.send(message);
+      });
+    });
     await login(observer, soda);
     await openGraph(observer);
     await expect(graphCard(observer, source)).toBeVisible();
+    await expect.poll(() => {
+      const settings = wire.sent.find(row => row.method === 'graph_links_get');
+      return !!settings && wire.received.some(row => row.id === settings.id && !!row.result);
+    }).toBe(true);
     await expect(graph(observer).locator('[data-graph-fork-to]')).toHaveCount(0);
+    const viewport = graph(observer).locator('.placement-viewport');
+    const beforeFork = (await viewport.boundingBox())!;
+    suppressSettings = true;
+    await observer.mouse.move(beforeFork.x + beforeFork.width - 12, beforeFork.y + beforeFork.height - 8);
+    await observer.mouse.down();
 
     await opener(page).click();
     await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
@@ -161,9 +187,18 @@ test('the open graph traces a real fork, follows the nodes and identifies a sour
     await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
     const id = starts.sent.find(row => row.method === 'agent_fork_start')!.id;
     const child = (starts.received.find(row => row.id === id)!.result as { child: { pane_id: string } }).child.pane_id;
+    const confirmedReads = () => wire.received.filter(row => {
+      const result = row.result as { origins?: { child_pane_id: string }[] } | undefined;
+      return result?.origins?.some(origin => origin.child_pane_id === child) === true;
+    }).length;
+    await expect.poll(confirmedReads).toBeGreaterThan(0);
+    await observer.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await expect(graphCard(observer, child)).toHaveCount(0);
+    await observer.mouse.up();
 
     const edge = graph(observer).locator(`[data-graph-fork-from="${source}"][data-graph-fork-to="${child}"]`);
     await expect(edge.locator('text')).toHaveText('fork');
+    suppressSettings = false;
     await expect(edge.locator('.shaft')).toHaveCSS('stroke-dasharray', '6px, 4px');
     await expect(graph(observer).getByRole('list', { name: '現在の会話の分岐' })).toContainText(source.slice(0, 8));
     const first = await edge.locator('.shaft').getAttribute('d');
@@ -172,7 +207,6 @@ test('the open graph traces a real fork, follows the nodes and identifies a sour
 
     const mark = graph(observer).locator(`[data-graph-fork-mark="${child}"]`);
     const markId = mark.locator('.graph-fork-mark-id');
-    const viewport = graph(observer).locator('.placement-viewport');
     const bounds = (await viewport.boundingBox())!;
     const sourceBounds = (await graphCard(observer, source).boundingBox())!;
     const childBounds = (await graphCard(observer, child).boundingBox())!;
@@ -210,7 +244,30 @@ test('the open graph traces a real fork, follows the nodes and identifies a sour
     }).toBe(true);
 
     await observer.setViewportSize({ width: 390, height: 820 });
-    await graph(observer).evaluate(element => { element.scrollTop = 0; });
+    await graph(observer).evaluate(element => {
+      element.scrollTop = 0;
+      element.style.height = `${element.getBoundingClientRect().height}px`;
+      element.style.scrollbarGutter = 'stable';
+    });
+    await expect(edge).toHaveCount(1);
+    const beforeStatus = (await graphCard(observer, child).boundingBox())!;
+    await graph(observer).evaluate(element => {
+      const canvas = element.querySelector(':scope > .graph-canvas')!;
+      const status = document.createElement('p');
+      status.id = 'test-graph-status-position';
+      status.role = 'status';
+      status.textContent = '分岐元を読み込めませんでした。更新してください。';
+      status.style.height = `${element.getBoundingClientRect().height}px`;
+      canvas.before(status);
+    });
+    await expect.poll(async () => (await graphCard(observer, child).boundingBox())?.y).toBeGreaterThan(beforeStatus.y + 100);
+    await expect(edge).toHaveCount(0);
+    await graph(observer).evaluate(element => {
+      element.querySelector('#test-graph-status-position')?.remove();
+      element.style.height = '';
+      element.style.scrollbarGutter = '';
+      element.scrollTop = 0;
+    });
     await expect(edge).toHaveCount(1);
     await observer.setViewportSize({ width: 390, height: 108 });
     await expect(edge).toHaveCount(0);
@@ -231,6 +288,17 @@ test('the open graph traces a real fork, follows the nodes and identifies a sour
     expect(wire.sent.filter(row => row.method === 'graph_links_update')).toHaveLength(0);
 
     await observer.setViewportSize({ width: 1280, height: 820 });
+    const beforeRefresh = confirmedReads();
+    await graph(observer).getByRole('button', { name: '更新', exact: true }).click();
+    await expect.poll(confirmedReads).toBeGreaterThan(beforeRefresh);
+    await expect(edge).toHaveCount(1);
+    const beforeReconnect = confirmedReads();
+    disconnect!();
+    await expect(graph(observer)).toHaveCount(0);
+    await expect(observer.locator('.connection')).toHaveText('接続済み');
+    await openGraph(observer);
+    await expect.poll(confirmedReads).toBeGreaterThan(beforeReconnect);
+    await expect(edge).toHaveCount(1);
     await graphCard(observer, source).click();
     await expect(graph(observer)).toHaveCount(0);
     await expect(activePane(observer)).toHaveAttribute('data-pane-id', source);
