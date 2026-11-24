@@ -26,6 +26,14 @@ pub struct MoveRequest {
     moves: Vec<Position>,
 }
 
+impl Patch {
+    pub fn moves_nodes(&self) -> bool {
+        self.operations
+            .iter()
+            .any(|op| matches!(op, Operation::MoveNode { .. }))
+    }
+}
+
 impl Document {
     pub fn apply_with_frame_guard(
         &self,
@@ -34,10 +42,7 @@ impl Document {
         nodes: &HashSet<Uuid>,
         topology: &[Top],
     ) -> Result<(Self, Vec<u8>), MovementError> {
-        let touches_points = patch
-            .operations
-            .iter()
-            .any(|op| matches!(op, Operation::MoveNode { .. }));
+        let touches_points = patch.moves_nodes();
         let (candidate, bytes) = self.apply_for_nodes(patch, terminals, nodes)?;
         if touches_points
             && !overlap_increases(

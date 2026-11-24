@@ -7,7 +7,7 @@ mod arrangement;
 mod candidates;
 mod drop;
 mod placement;
-pub use arrangement::{fill_positions, local_topology};
+pub use arrangement::{fill_positions, local_members, local_topology};
 pub use drop::{DropError, resolve_drop};
 pub use placement::{Placement, PlacementError, Translation, place_node};
 

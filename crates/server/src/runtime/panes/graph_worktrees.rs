@@ -1,0 +1,552 @@
+//! Confirmed local worktree identities used by every graph placement operation.
+use crate::runtime::git_history::{
+    Failure,
+    graph_identity::{Probe, WorktreeIdentity},
+};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use futures_util::{StreamExt, stream};
+use sha2::{Digest, Sha256};
+use sodashitsu_domain::{
+    SessionDocument,
+    graph_layout::{Top, local_members},
+};
+use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
+use sodashitsu_pty::ObservationProbe;
+use std::{
+    collections::BTreeMap,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+const RESCAN: Duration = Duration::from_secs(5);
+const QUERY_BUDGET: Duration = Duration::from_millis(650);
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Origin {
+    pub(super) workspace: Uuid,
+    pub(super) terminal: Option<(Uuid, Uuid)>,
+    pub(super) cwd_hint: Option<PathBuf>,
+    pub(super) opened: PathBuf,
+}
+
+#[derive(Clone)]
+pub(super) struct Target {
+    pub(super) origin: Origin,
+    pub(super) terminal: Option<ObservationProbe>,
+}
+
+impl Target {
+    fn directory(&self, deadline: Instant) -> (PathBuf, bool) {
+        if let Some(terminal) = &self.terminal
+            && let Ok(directory) = terminal.working_directory(deadline)
+        {
+            return (directory, true);
+        }
+        if let Some(hint) = &self.origin.cwd_hint {
+            return (hint.clone(), true);
+        }
+        (self.origin.opened.clone(), self.terminal.is_none())
+    }
+
+    fn discover(
+        self,
+        git: &Probe,
+        context: &Context,
+        previous: Option<Cached>,
+        located: oneshot::Sender<PathBuf>,
+    ) -> Reading {
+        let (directory, live_directory) = self.directory(context.deadline());
+        if let Some(previous) = previous {
+            if !live_directory && previous.directory != directory {
+                return Reading {
+                    origin: self.origin,
+                    directory: previous.directory,
+                    result: Err(Failure::Changed),
+                    rescan_at: previous.rescan_at,
+                };
+            }
+            if previous.directory == directory && previous.rescan_at > Instant::now() {
+                return Reading {
+                    origin: self.origin,
+                    directory,
+                    result: Ok(previous.identity),
+                    rescan_at: previous.rescan_at,
+                };
+            }
+        }
+        // Keep the verified directory even if Git consumes the rest of the budget.
+        let _ = located.send(directory.clone());
+        let result = git.identify(context, &directory);
+        let (after, checked) = self.directory(context.deadline());
+        let stable = after == directory && (checked || !live_directory);
+        Reading {
+            origin: self.origin,
+            directory: if checked { after } else { directory },
+            result: if stable {
+                result
+            } else {
+                Err(Failure::Changed)
+            },
+            rescan_at: Instant::now() + RESCAN,
+        }
+    }
+}
+
+pub(super) struct Reading {
+    origin: Origin,
+    directory: PathBuf,
+    result: Result<Option<WorktreeIdentity>, Failure>,
+    rescan_at: Instant,
+}
+
+#[derive(Clone)]
+struct Cached {
+    directory: PathBuf,
+    identity: Option<WorktreeIdentity>,
+    rescan_at: Instant,
+}
+
+struct Entry {
+    origin: Origin,
+    cached: Cached,
+    rank: u64,
+}
+
+pub(super) struct Worktrees {
+    git: Probe,
+    operations: OperationPool,
+    entries: BTreeMap<Uuid, Entry>,
+    next_rank: u64,
+    cursor: usize,
+}
+
+impl Worktrees {
+    pub(super) fn new() -> Self {
+        Self {
+            git: Probe::detect(std::env::var_os("PATH").as_deref()),
+            operations: OperationPool::new(),
+            entries: BTreeMap::new(),
+            next_rank: 0,
+            cursor: 0,
+        }
+    }
+
+    pub(super) fn start(
+        &mut self,
+        targets: &[Target],
+        deadline: Instant,
+    ) -> Option<impl Future<Output = Vec<Reading>> + use<>> {
+        let current: std::collections::BTreeSet<_> = targets
+            .iter()
+            .map(|target| target.origin.workspace)
+            .collect();
+        self.entries
+            .retain(|workspace, _| current.contains(workspace));
+        let now = Instant::now();
+        let mut pending: Vec<_> = targets
+            .iter()
+            .filter_map(|target| {
+                let previous = self
+                    .entries
+                    .get(&target.origin.workspace)
+                    .filter(|entry| entry.origin == target.origin);
+                if target.terminal.is_none()
+                    && previous.is_some_and(|entry| entry.cached.rescan_at > now)
+                {
+                    return None;
+                }
+                Some((target.clone(), previous.map(|entry| entry.cached.clone())))
+            })
+            .collect();
+        let timeout = deadline.saturating_duration_since(now).min(QUERY_BUDGET);
+        if pending.is_empty() || timeout.is_zero() {
+            return None;
+        }
+        // Rotate the starting point when slow workspaces consume a whole budget.
+        let start = self.cursor % pending.len();
+        pending.rotate_left(start);
+        self.cursor = self.cursor.wrapping_add(1);
+        let git = self.git.clone();
+        let operations = self.operations.clone();
+        let deadline = now + timeout;
+        Some(async move {
+            stream::iter(pending)
+                .map(move |(target, previous)| {
+                    let git = git.clone();
+                    let operations = operations.clone();
+                    async move {
+                        let left = deadline.saturating_duration_since(Instant::now());
+                        let origin = target.origin.clone();
+                        let (located, mut directory) = oneshot::channel();
+                        let operation = operations
+                            .start(left, move |context| {
+                                Ok(target.discover(&git, context, previous, located))
+                            })
+                            .ok()?;
+                        match operation.wait().await {
+                            Outcome::Finished(Ok(reading)) => Some(reading),
+                            _ => directory.try_recv().ok().map(|directory| Reading {
+                                origin,
+                                directory,
+                                result: Err(Failure::Changed),
+                                rescan_at: Instant::now() + RESCAN,
+                            }),
+                        }
+                    }
+                })
+                .buffer_unordered(2)
+                .filter_map(std::future::ready)
+                .collect()
+                .await
+        })
+    }
+
+    pub(super) fn adopt(&mut self, readings: Vec<Reading>, targets: &[Target]) {
+        let by_workspace: BTreeMap<_, _> = readings
+            .into_iter()
+            .map(|reading| (reading.origin.workspace, reading))
+            .collect();
+        let mut readings = by_workspace;
+        // Workspace order, never subprocess completion order, breaks simultaneous ties.
+        for target in targets {
+            let id = target.origin.workspace;
+            let Some(reading) = readings
+                .remove(&id)
+                .filter(|reading| reading.origin == target.origin)
+            else {
+                continue;
+            };
+            let previous = self.entries.get(&id);
+            let identity = reading.result.unwrap_or_else(|_| {
+                previous
+                    .filter(|entry| {
+                        entry.origin == reading.origin
+                            && entry.cached.directory == reading.directory
+                    })
+                    .and_then(|entry| entry.cached.identity.clone())
+            });
+            let rank = if let Some(entry) = previous
+                && entry
+                    .cached
+                    .identity
+                    .as_ref()
+                    .map(|identity| &identity.worktree)
+                    == identity.as_ref().map(|identity| &identity.worktree)
+            {
+                entry.rank
+            } else {
+                self.next_rank = self.next_rank.saturating_add(1);
+                self.next_rank
+            };
+            self.entries.insert(
+                id,
+                Entry {
+                    origin: reading.origin,
+                    rank,
+                    cached: Cached {
+                        directory: reading.directory,
+                        identity,
+                        rescan_at: reading.rescan_at,
+                    },
+                },
+            );
+        }
+    }
+
+    pub(super) fn topology(&self, document: &SessionDocument, targets: &[Target]) -> Vec<Top> {
+        let mut representatives = BTreeMap::<&Path, (u64, Uuid)>::new();
+        let mut identities = BTreeMap::new();
+        for target in targets {
+            let id = target.origin.workspace;
+            if let Some(entry) = self
+                .entries
+                .get(&id)
+                .filter(|entry| entry.origin == target.origin)
+                && let Some(identity) = &entry.cached.identity
+            {
+                identities.insert(id, identity);
+                let candidate = (entry.rank, id);
+                representatives
+                    .entry(&identity.worktree)
+                    .and_modify(|prior| *prior = (*prior).min(candidate))
+                    .or_insert(candidate);
+            }
+        }
+        let mut output = Vec::new();
+        let mut groups = BTreeMap::<&Path, (usize, Vec<_>)>::new();
+        for member in local_members(document) {
+            let id = member.workspace_id;
+            let identity = identities.get(&id).copied().filter(|identity| {
+                representatives
+                    .get(identity.worktree.as_path())
+                    .is_some_and(|&(_, rep)| rep == id)
+            });
+            if let Some(identity) = identity {
+                let (_, members) = groups.entry(&identity.common).or_insert_with(|| {
+                    let index = output.len();
+                    output.push(None);
+                    (index, Vec::new())
+                });
+                let linked = identity.worktree != identity.common;
+                members.push((linked, member));
+            } else {
+                output.push(Some(Top::Workspace(member)));
+            }
+        }
+        for (common, (index, mut members)) in groups {
+            if members.len() == 1 {
+                output[index] = members.pop().map(|(_, member)| Top::Workspace(member));
+            } else {
+                members.sort_by_key(|&(linked, _)| linked);
+                let key = URL_SAFE_NO_PAD.encode(Sha256::digest(common.as_os_str().as_bytes()));
+                output[index] = Some(Top::Worktree {
+                    key,
+                    members: members.into_iter().map(|(_, member)| member).collect(),
+                });
+            }
+        }
+        output.into_iter().flatten().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sodashitsu_domain::{Snapshot, Workspace};
+
+    fn target(workspace: &Workspace) -> Target {
+        Target {
+            origin: Origin {
+                workspace: workspace.id,
+                terminal: None,
+                cwd_hint: None,
+                opened: workspace.cwd.clone().into(),
+            },
+            terminal: None,
+        }
+    }
+
+    fn reading(target: &Target, worktree: &str) -> Reading {
+        Reading {
+            origin: target.origin.clone(),
+            directory: target.origin.opened.clone(),
+            result: Ok(Some(WorktreeIdentity {
+                common: "/repo/.git".into(),
+                worktree: worktree.into(),
+            })),
+            rescan_at: Instant::now() + RESCAN,
+        }
+    }
+
+    fn group_members(tops: &[Top]) -> Vec<Uuid> {
+        tops.iter()
+            .find_map(|top| match top {
+                Top::Worktree { members, .. } => {
+                    Some(members.iter().map(|row| row.workspace_id).collect())
+                }
+                Top::Workspace(_) => None,
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn local_worktree_topology_keeps_the_representative_and_rejects_a_retired_origin() {
+        let first = Workspace::single("/linked".into(), "/bin/sh".into()).unwrap();
+        let body = Workspace::single("/main".into(), "/bin/sh".into()).unwrap();
+        let duplicate = Workspace::single("/alias".into(), "/bin/sh".into()).unwrap();
+        let first_target = target(&first);
+        let mut body_target = target(&body);
+        let duplicate_target = target(&duplicate);
+        let mut current = Snapshot::empty(0);
+        current.workspaces = vec![first.clone(), body.clone(), duplicate.clone()];
+        let mut topology = Worktrees::new();
+        let mut all = vec![
+            first_target.clone(),
+            body_target.clone(),
+            duplicate_target.clone(),
+        ];
+        topology.adopt(
+            vec![
+                reading(&duplicate_target, "/repo/.git/worktrees/linked"),
+                reading(&body_target, "/repo/.git"),
+                reading(&first_target, "/repo/.git/worktrees/linked"),
+            ],
+            &all,
+        );
+        let doc = SessionDocument::new(current.clone()).unwrap();
+        assert_eq!(
+            group_members(&topology.topology(&doc, &all)),
+            [body.id, first.id]
+        );
+
+        // A spelling/run change that is positively verified as the same
+        // worktree preserves the existing representative's acquisition rank.
+        all[0].origin.opened = "/linked-alias".into();
+        topology.adopt(vec![reading(&all[0], "/repo/.git/worktrees/linked")], &all);
+        assert_eq!(
+            group_members(&topology.topology(&doc, &all)),
+            [body.id, first.id]
+        );
+
+        current.workspaces.remove(0);
+        all.remove(0);
+        let without_first = SessionDocument::new(current).unwrap();
+        assert_eq!(
+            group_members(&topology.topology(&without_first, &all)),
+            [body.id, duplicate.id]
+        );
+
+        let obsolete = reading(&body_target, "/repo/.git");
+        body_target.origin.opened = "/another".into();
+        all[0] = body_target;
+        assert!(group_members(&topology.topology(&without_first, &all)).is_empty());
+        topology.adopt(vec![reading(&all[0], "/repo/.git")], &all);
+        topology.adopt(vec![obsolete], &all);
+        assert_eq!(
+            group_members(&topology.topology(&without_first, &all)),
+            [body.id, duplicate.id],
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn local_worktree_topology_adopts_fast_workspaces_despite_one_git_timeout() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        let root = std::env::temp_dir().join(format!("soda-graph-probe-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let git = root.join("git");
+        fs::write(
+            &git,
+            "#!/bin/sh\ncase \"$(/bin/pwd)\" in\n*/slow) /bin/sleep 3 ;;\n*/main) printf 'true\\n/repo/.git\\n/repo/.git\\n0000000000000000000000000000000000000000\\n' ;;\n*) printf 'true\\n/repo/.git\\n/repo/.git/worktrees/linked\\n0000000000000000000000000000000000000000\\n' ;;\nesac\n",
+        ).unwrap();
+        fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
+        let workspaces: Vec<_> = ["slow", "main", "linked"]
+            .iter()
+            .map(|name| {
+                let cwd = root.join(name);
+                fs::create_dir(&cwd).unwrap();
+                Workspace::single(cwd.to_str().unwrap().into(), "/bin/sh".into()).unwrap()
+            })
+            .collect();
+        let expected = [workspaces[1].id, workspaces[2].id];
+        let targets: Vec<_> = workspaces.iter().map(target).collect();
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.workspaces = workspaces;
+        let document = SessionDocument::new(snapshot).unwrap();
+        let mut worktrees = Worktrees::new();
+        worktrees.git = Probe::detect(Some(root.as_os_str()));
+        let readings = worktrees
+            .start(&targets, Instant::now() + Duration::from_secs(2))
+            .unwrap()
+            .await;
+        worktrees.adopt(readings, &targets);
+        let members = group_members(&worktrees.topology(&document, &targets));
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(members, expected);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn local_worktree_topology_checks_a_live_shell_cd_before_reusing_git_identity() {
+        use crate::runtime::git_history::tests::fixture_git;
+        use sodashitsu_pty::{Geometry, Limits, Pty, SpawnSpec};
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        let root = std::env::temp_dir().join(format!("soda-graph-cwd-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let main = root.join("main");
+        let linked = root.join("linked");
+        fs::create_dir(&main).unwrap();
+        fs::create_dir(root.join("outside")).unwrap();
+        fixture_git(&main, &["init", "-q"]);
+        fixture_git(&main, &["commit", "-qm", "initial", "--allow-empty"]);
+        fixture_git(
+            &main,
+            &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+        );
+        let mut shell = Pty::spawn(
+            SpawnSpec {
+                program: "/bin/sh".into(),
+                args: vec!["-i".into()],
+                cwd: linked.clone(),
+                env: BTreeMap::from([
+                    ("PATH".into(), "/usr/bin:/bin".into()),
+                    ("PS1".into(), "SODA_READY> ".into()),
+                ]),
+                geometry: Geometry::default(),
+            },
+            Limits::default(),
+        )
+        .unwrap();
+        async fn wait_for(shell: &mut Pty, marker: &str) {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                let mut bytes = Vec::new();
+                loop {
+                    bytes.extend(shell.read().await.unwrap());
+                    if bytes
+                        .windows(marker.len())
+                        .any(|window| window == marker.as_bytes())
+                    {
+                        break;
+                    }
+                    assert!(bytes.len() < 16 * 1024);
+                }
+            })
+            .await
+            .unwrap();
+        }
+        wait_for(&mut shell, "SODA_READY> ").await;
+
+        let body = Workspace::single(main.to_str().unwrap().into(), "/bin/sh".into()).unwrap();
+        let job = Workspace::single(linked.to_str().unwrap().into(), "/bin/sh".into()).unwrap();
+        let expected = [body.id, job.id];
+        let mut live = target(&job);
+        live.origin.terminal = Some((job.tabs[0].panes[0].id, Uuid::new_v4()));
+        live.terminal = Some(shell.observation_probe());
+        let targets = [target(&body), live];
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.workspaces = vec![body, job];
+        let document = SessionDocument::new(snapshot).unwrap();
+        let mut worktrees = Worktrees::new();
+        let readings = worktrees
+            .start(&targets, Instant::now() + Duration::from_secs(2))
+            .unwrap()
+            .await;
+        worktrees.adopt(readings, &targets);
+        assert_eq!(
+            group_members(&worktrees.topology(&document, &targets)),
+            expected
+        );
+
+        let tool_dir = root.join("tool");
+        fs::create_dir(&tool_dir).unwrap();
+        let tool = tool_dir.join("git");
+        fs::write(
+            &tool,
+            "#!/bin/sh\ncase \"$(/bin/pwd)\" in */outside) /bin/sleep 3 ;; esac\nexec /usr/bin/git \"$@\"\n",
+        ).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+        worktrees.git = Probe::detect(Some(tool_dir.as_os_str()));
+        shell
+            .try_write(b"cd ../outside && printf 'CWD_%s\\n' CHANGED\n")
+            .unwrap();
+        wait_for(&mut shell, "CWD_CHANGED").await;
+        let readings = worktrees
+            .start(&targets, Instant::now() + Duration::from_secs(2))
+            .unwrap()
+            .await;
+        worktrees.adopt(readings, &targets);
+        let updated = group_members(&worktrees.topology(&document, &targets));
+        shell.stop();
+        let mut observer = shell.exit_observer();
+        let report = tokio::time::timeout(Duration::from_secs(6), observer.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(report.leader_reaped);
+        fs::remove_dir_all(root).unwrap();
+        assert!(updated.is_empty(), "{updated:?}");
+    }
+}

@@ -14,6 +14,8 @@ pub(in crate::runtime) use graph_delivery::{
 pub(in crate::runtime) mod graph_history;
 #[cfg(target_os = "linux")]
 mod graph_sampling;
+#[cfg(target_os = "linux")]
+mod graph_worktrees;
 mod hub;
 #[cfg(target_os = "linux")]
 mod notifications;

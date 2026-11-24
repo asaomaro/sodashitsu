@@ -165,6 +165,18 @@ impl Responses {
 }
 #[derive(Clone)]
 struct EventSink(Arc<Mutex<events::State>>);
+
+/// Reads the current OSC directory without borrowing the terminal parser.
+#[derive(Clone)]
+pub struct CwdReader {
+    sink: EventSink,
+}
+
+impl CwdReader {
+    pub fn get(&self) -> Option<CwdHint> {
+        self.sink.0.lock().ok()?.metadata.cwd().cloned()
+    }
+}
 impl Default for EventSink {
     fn default() -> Self {
         Self::new(

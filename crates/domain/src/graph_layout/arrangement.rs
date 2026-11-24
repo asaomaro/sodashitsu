@@ -4,6 +4,13 @@ use uuid::Uuid;
 
 /// Use the order of workspace and tab records and the leaves of each split.
 pub fn local_topology(document: &SessionDocument) -> Vec<Top> {
+    local_members(document)
+        .into_iter()
+        .map(Top::Workspace)
+        .collect()
+}
+
+pub fn local_members(document: &SessionDocument) -> Vec<Member> {
     document
         .snapshot()
         .workspaces
@@ -13,10 +20,10 @@ pub fn local_topology(document: &SessionDocument) -> Vec<Top> {
             for tab in &workspace.tabs {
                 collect_panes(&tab.layout, &mut panes);
             }
-            Top::Workspace(Member {
+            Member {
                 workspace_id: workspace.id,
                 panes,
-            })
+            }
         })
         .collect()
 }

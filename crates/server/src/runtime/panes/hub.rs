@@ -17,6 +17,7 @@ use super::{
     graph_delivery::{GraphDelivery, LIMIT_EVENT_CAPACITY, LimitEvent},
     graph_history::RunEvent,
     graph_sampling::{self, GraphSampling},
+    graph_worktrees::{Origin, Target, Worktrees},
 };
 #[cfg(target_os = "linux")]
 use crate::runtime::lifecycle::{ConnectionGrant, RunSendGate};
@@ -261,6 +262,8 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     pub(super) graph_revision: tokio::sync::watch::Sender<GraphRevision>,
     #[cfg(target_os = "linux")]
+    graph_worktrees: Worktrees,
+    #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
     #[cfg(target_os = "linux")]
     graph_sampling: GraphSampling,
@@ -365,21 +368,22 @@ impl State {
             }
             _ => {}
         }
-        let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         if matches!(request, GraphSettingsRequest::Layout) {
             grant.check()?;
+            let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
             return serde_json::to_value(saved.layout(&graph_node_ids(&current)))
                 .map_err(|_| Error::Internal);
         }
         let terminals = graph_tabs(&current).flat_map(terminal_ids).collect();
         if let GraphSettingsRequest::Update { patch, deadline } = request {
+            let topology = if patch.moves_nodes() {
+                self.graph_topology(&current, deadline, live).await?
+            } else {
+                Vec::new()
+            };
+            let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
             let (candidate, bytes) = saved
-                .apply_with_frame_guard(
-                    patch,
-                    &terminals,
-                    &graph_node_ids(&current),
-                    &graph_layout::local_topology(&current),
-                )
+                .apply_with_frame_guard(patch, &terminals, &graph_node_ids(&current), &topology)
                 .map_err(graph_movement_error)?;
             let pending = self
                 .graph_flight
@@ -407,7 +411,7 @@ impl State {
     ) -> Result<Value> {
         grant.check()?;
         check_graph_deadline(deadline)?;
-        let topology = graph_layout::local_topology(current);
+        let topology = self.graph_topology(current, deadline, live).await?;
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         let (topology, candidate) = if let Some(existing) = saved.arrangement_input(&topology) {
             let (topology, points) = self
@@ -451,7 +455,7 @@ impl State {
     ) -> Result<Value> {
         grant.check()?;
         check_graph_deadline(deadline)?;
-        let topology = graph_layout::local_topology(current);
+        let topology = self.graph_topology(current, deadline, live).await?;
         let nodes = graph_node_ids(current);
         let terminals = graph_tabs(current).flat_map(terminal_ids).collect();
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?.clone();
@@ -470,6 +474,73 @@ impl State {
             .await?;
         grant.check()?;
         Ok(response)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn worktree_targets(&self, current: &SessionDocument) -> Vec<Target> {
+        current
+            .snapshot()
+            .workspaces
+            .iter()
+            .map(|workspace| {
+                if let Some(project) = &workspace.project_dir {
+                    return Target {
+                        origin: Origin {
+                            workspace: workspace.id,
+                            terminal: None,
+                            cwd_hint: None,
+                            opened: project.into(),
+                        },
+                        terminal: None,
+                    };
+                }
+                let pane = workspace.tabs.first().and_then(|tab| {
+                    let mut layout = &tab.layout;
+                    while let sodashitsu_domain::Layout::Split { first, .. } = layout {
+                        layout = first;
+                    }
+                    let sodashitsu_domain::Layout::Pane { pane_id } = layout else {
+                        return None;
+                    };
+                    tab.panes.iter().find(|pane| pane.id == *pane_id)
+                });
+                let opened = pane
+                    .and_then(|pane| pane.content.terminal().map(|(cwd, _)| cwd))
+                    .unwrap_or(&workspace.cwd);
+                let live = pane.and_then(|pane| {
+                    let slot = self.slots.get(&pane.id)?;
+                    let run = slot.run_id.filter(|&run| slot.active_run(run))?;
+                    Some((pane.id, run, slot))
+                });
+                Target {
+                    origin: Origin {
+                        workspace: workspace.id,
+                        terminal: live.map(|(pane, run, _)| (pane, run)),
+                        cwd_hint: live
+                            .and_then(|(_, _, slot)| slot.handle.as_ref()?.directory_hint()),
+                        opened: opened.into(),
+                    },
+                    terminal: live
+                        .and_then(|(_, _, slot)| slot.handle.as_ref().map(Handle::directory_probe)),
+                }
+            })
+            .collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn graph_topology(
+        &mut self,
+        current: &SessionDocument,
+        deadline: std::time::Instant,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<Vec<graph_layout::Top>> {
+        let mut targets = self.worktree_targets(current);
+        if let Some(read) = self.graph_worktrees.start(&targets, deadline) {
+            let readings = self.graph_io(live, async { Ok(read.await) }).await?;
+            targets = self.worktree_targets(current);
+            self.graph_worktrees.adopt(readings, &targets);
+        }
+        Ok(self.graph_worktrees.topology(current, &targets))
     }
 
     #[cfg(target_os = "linux")]
@@ -750,6 +821,8 @@ impl State {
             graph_links: None,
             #[cfg(target_os = "linux")]
             graph_revision: tokio::sync::watch::channel(GraphRevision::Unread).0,
+            #[cfg(target_os = "linux")]
+            graph_worktrees: Worktrees::new(),
             #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
             #[cfg(target_os = "linux")]

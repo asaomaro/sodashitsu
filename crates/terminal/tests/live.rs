@@ -13,6 +13,25 @@ fn config() -> LiveConfig {
 fn live(role: ResponseRole) -> LiveSession {
     LiveSession::new(config(), QueryContext::default(), role).unwrap()
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn directory_reader_tracks_live_osc_without_treating_a_remote_uri_as_local() {
+    let mut owner = live(ResponseRole::Owner);
+    let reader = owner.cwd_reader();
+    assert_eq!(reader.get(), None);
+    owner
+        .feed(b"\x1b]7;file:///tmp/live%20checkout\x07")
+        .unwrap();
+    assert_eq!(
+        reader.get().unwrap().local_path().as_deref(),
+        Some(std::path::Path::new("/tmp/live checkout")),
+    );
+    owner
+        .feed(b"\x1b]7;file://remote.invalid/tmp/checkout\x07")
+        .unwrap();
+    assert_eq!(reader.get().unwrap().local_path(), None);
+}
 fn state(session: &LiveSession) -> impl std::fmt::Debug + PartialEq + use<> {
     let view = session.view();
     (

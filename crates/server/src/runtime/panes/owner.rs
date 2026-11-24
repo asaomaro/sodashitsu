@@ -311,6 +311,10 @@ impl Drop for OwnerControls {
 pub(super) struct Handle {
     #[cfg(target_os = "linux")]
     send_gate: Arc<RunSendGate>,
+    #[cfg(target_os = "linux")]
+    directory_probe: sodashitsu_pty::ObservationProbe,
+    #[cfg(target_os = "linux")]
+    directory_hint: sodashitsu_terminal::CwdReader,
     activity: Arc<observation::Activity>,
     completed: watch::Receiver<Option<Result<ExitReport>>>,
     pid: u32,
@@ -582,6 +586,14 @@ impl Handle {
             control: self.send.downgrade(),
         }
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn directory_probe(&self) -> sodashitsu_pty::ObservationProbe {
+        self.directory_probe.clone()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn directory_hint(&self) -> Option<std::path::PathBuf> {
+        self.directory_hint.get()?.local_path()
+    }
     pub fn stop(&self) {
         #[cfg(target_os = "linux")]
         self.send_gate.close();
@@ -797,6 +809,10 @@ impl PreparedStart {
         .await
         .map_err(|_| Error::OutcomeUnknown)??;
         let pid = started.pty.pid();
+        #[cfg(target_os = "linux")]
+        let directory_probe = started.pty.observation_probe();
+        #[cfg(target_os = "linux")]
+        let directory_hint = terminal.cwd_reader();
         let (send, receive) = mpsc::channel(32);
         let (stop, stopping) = watch::channel(false);
         let observer = started.observer;
@@ -831,6 +847,10 @@ impl PreparedStart {
         Ok(Handle {
             #[cfg(target_os = "linux")]
             send_gate,
+            #[cfg(target_os = "linux")]
+            directory_probe,
+            #[cfg(target_os = "linux")]
+            directory_hint,
             activity,
             completed,
             pid,

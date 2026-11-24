@@ -1,5 +1,7 @@
 //! Continuous native terminal input without an accumulated replay journal.
-use crate::{Config, Error, Limits, Metadata, QueryContext, ResponseRole, Session, View};
+use crate::{
+    Config, CwdReader, Error, Limits, Metadata, QueryContext, ResponseRole, Session, View,
+};
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +112,11 @@ impl LiveSession {
     }
     pub fn metadata(&self) -> Metadata {
         self.session.metadata()
+    }
+    pub fn cwd_reader(&self) -> CwdReader {
+        CwdReader {
+            sink: self.session.events.clone(),
+        }
     }
     pub fn dimensions(&self) -> (usize, usize) {
         self.session.dimensions()
