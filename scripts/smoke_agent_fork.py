@@ -177,25 +177,31 @@ def verify_cli(stack, cli, url, token, cookie, observer, workspace, pane):
     print("ok fork CLI: an expired session cannot start a child")
 
 
-def verify_worktree_preview(root, place, observer, parent, params, preview, origin_input):
-    method = "agent_fork_worktree_preview"
+def git_at(place, *args):
+    return subprocess.check_output(
+        ["/usr/bin/git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", *args],
+        cwd=place, env={"PATH": os.defpath, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
+                        "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0"},
+        stderr=subprocess.PIPE, timeout=4,
+    )
 
+
+def read_worktree(observer, params, **fields):
+    retry_by = time.monotonic() + 4
+    while True:
+        reply = observer.request(20, "agent_fork_worktree_preview", {**params, **fields})
+        if reply.get("error", {}).get("code") != "capacity":
+            return reply
+        assert time.monotonic() < retry_by, reply
+        time.sleep(MANAGEMENT_POLL_INTERVAL)
+
+
+def verify_worktree_preview(root, place, observer, parent, params, preview, origin_input):
     def request(**fields):
-        retry_by = time.monotonic() + 4
-        while True:
-            reply = observer.request(20, method, {**params, **fields})
-            if reply.get("error", {}).get("code") != "capacity":
-                return reply
-            assert time.monotonic() < retry_by, reply
-            time.sleep(MANAGEMENT_POLL_INTERVAL)
+        return read_worktree(observer, params, **fields)
 
     def git(*args):
-        return subprocess.check_output(
-            ["/usr/bin/git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", *args],
-            cwd=place, env={"PATH": os.defpath, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
-                            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0"},
-            stderr=subprocess.PIPE, timeout=4,
-        )
+        return git_at(place, *args)
 
     reply = request()
     assert reply.get("result") == {"status": "unavailable", "reason": "not_git_repository"}, reply
@@ -257,7 +263,114 @@ def verify_worktree_preview(root, place, observer, parent, params, preview, orig
     print("ok worktree preview: physical cwd, unborn HEAD, refs, path and slug collisions, dirty count, no writes, real PTY input")
 
 
-def exercise(root, cli, check_readiness, check_cli, check_worktree):
+def verify_worktree_start(root, place, stack, observer, parent, params, url, token, cookie, argv, origin_input, session):
+    method = "agent_fork_worktree_start"
+    branch = "worktree/Smoke"
+    git_at(place, "init", "-qb", "main")
+    (place / "tracked").write_text("committed")
+    (place / ".gitattributes").write_text("tracked filter=review\n")
+    git_at(place, "add", ".gitattributes", "tracked")
+    git_at(place, "commit", "-qm", "seed")
+    git_at(place, "config", "filter.review.smudge", "/usr/bin/git")
+    (place / "tracked").write_text("modified")
+    (place / "untracked").write_text("local only")
+    before = read_worktree(observer, params, branch=branch)["result"]
+    assert before["status"] == "available"
+    git_at(place, "commit", "-qm", "new-head", "--allow-empty")
+    current_head = git_at(place, "rev-parse", "HEAD")
+    index = (place / ".git/index").read_bytes()
+    state = root / "state/worktrees"
+    observer.socket.settimeout(22)
+
+    def start(preview):
+        return observer.request(22, method, {
+            **params, "branch": branch, "preview_id": preview["preview_id"],
+            "checkout_revision": preview["git"]["checkout_revision"],
+        })
+
+    stale = start(before)
+    assert stale.get("result") == {"status": "checkout_rejected", "reason": "changed"}, stale
+    assert not state.exists()
+    assert len(observer.state()["snapshot"]["workspaces"]) == 1
+    print("ok worktree fork: changed HEAD invalidates the confirmed checkout without writes")
+
+    current = read_worktree(observer, params, branch=branch)["result"]
+    assert current["git"]["checkout_revision"] != before["git"]["checkout_revision"]
+    reply = start(current)
+    assert reply.get("result", {}).get("status") == "checkout_created", reply
+    result = reply["result"]
+    assert result["fork"]["status"] == "launched", result
+    assert result["fork"]["operation_id"] == result["operation_id"]
+    expected = state / place.name / "worktree-smoke"
+    assert result["worktree_path"] == str(expected)
+    child = result["fork"]["child"]
+    assert all(child[field] != params[field] for field in ("workspace_id", "pane_id", "run_id"))
+    assert ready(argv).splitlines() == [str(expected), "--resume", session, "--fork-session"]
+    assert git_at(expected, "rev-parse", "HEAD") == current_head
+    assert git_at(expected, "branch", "--show-current").decode().strip() == branch
+    assert (expected / "tracked").read_text() == "committed" and not (expected / "untracked").exists()
+    assert (place / "tracked").read_text() == "modified" and (place / ".git/index").read_bytes() == index
+    assert git_at(place, "branch", "--show-current") == b"main\n"
+    workspaces = observer.state()["snapshot"]["workspaces"]
+    assert len(workspaces) == 2
+    [new_workspace] = [row for row in workspaces if row["id"] == child["workspace_id"]]
+    assert new_workspace["cwd"] == str(expected) and new_workspace["label"] == branch
+
+    terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+    while "Do you want to proceed?" not in terminal.text():
+        terminal.event()
+    search = {**child, "operation_id": result["operation_id"]}
+    read_readiness(observer, search, "awaiting_input")
+    assert terminal.input(child["pane_id"], child["run_id"], b"ready\n")["accepted_bytes"] == 6
+    read_readiness(observer, search, "ready")
+    assert terminal.input(child["pane_id"], child["run_id"], b"return\n")["accepted_bytes"] == 7
+    text = b"WORKTREE_SOURCE_STILL_LIVE\n"
+    assert parent.input(params["pane_id"], params["run_id"], text)["accepted_bytes"] == len(text)
+    assert ready(origin_input) == text.decode()
+    print("ok worktree fork: Git checkout, separate workspace and child PTY, fixed argv, child readiness and origin input")
+
+    duplicate = read_worktree(observer, params, branch=branch)["result"]
+    assert duplicate["git"]["branch_exists"] is True
+    rejected = start(duplicate)
+    assert rejected.get("result") == {"status": "checkout_rejected", "reason": "branch_exists"}, rejected
+    assert len(observer.state()["snapshot"]["workspaces"]) == 2
+    print("ok worktree fork: duplicate branch is rejected without another workspace")
+
+    denied_branch = "worktree/Revoked"
+    delayed = read_worktree(observer, params, branch=denied_branch)["result"]
+    separate_cookie = login(url, token)
+    pending = setup_screen(stack, url, separate_cookie)
+    argv.unlink()
+    (root / "hold-child-shell").touch()
+    pending.send(1, json.dumps({"id": 22, "method": method, "params": {
+        **params, "branch": denied_branch, "preview_id": delayed["preview_id"],
+        "checkout_revision": delayed["git"]["checkout_revision"],
+    }}).encode())
+    assert ready(root / "child-shell-held") == "held"
+    published_by = time.monotonic() + 4
+    while len(observer.state()["snapshot"]["workspaces"]) != 3:
+        assert time.monotonic() < published_by, "prepared fork workspace was not published"
+        time.sleep(MANAGEMENT_POLL_INTERVAL)
+    call(url, "/api/v1/logout", cookie=separate_cookie, method="POST")
+    while True:
+        opcode, data = pending.frame()
+        if opcode == 8:
+            break
+        if opcode == 9:
+            pending.send(10, data)
+        elif opcode == 1:
+            assert json.loads(data).get("id") != 22, "revoked session received a response"
+    deadline = time.monotonic() + 9
+    while len(observer.state()["snapshot"]["workspaces"]) != 2:
+        assert time.monotonic() < deadline, "unused fork workspace did not retire"
+        time.sleep(MANAGEMENT_POLL_INTERVAL)
+    path = state / place.name / "worktree-revoked"
+    assert git_at(path, "branch", "--show-current").decode().strip() == denied_branch
+    assert not argv.exists(), "revoked fork ran a child command"
+    print("ok worktree fork: logout after Git creation retains the checkout and reclaims the unused terminal")
+
+
+def exercise(root, cli, check_readiness, check_cli, worktree_mode):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
     place = root / "actor directory"
@@ -275,9 +388,11 @@ def exercise(root, cli, check_readiness, check_cli, check_worktree):
     shell = launch_dir / "sh"
     shell.write_text(
         "#!/bin/sh\n"
-        + f'if [ "$PWD" = {shlex.quote(str(place))} ] && [ -f {shlex.quote(str(hold))} ]; then\n'
-        + f"  printf held > {shlex.quote(str(held))}\n"
-        + '  exec /bin/sleep 60\nfi\nexec /bin/sh "$@"\n'
+        + 'case "$PWD" in\n'
+        + f'  {shlex.quote(str(place))}|{shlex.quote(str(root / "state/worktrees"))}/*)\n'
+        + f'    if [ -f {shlex.quote(str(hold))} ]; then\n'
+        + f"      printf held > {shlex.quote(str(held))}\n"
+        + '      exec /bin/sleep 60\n    fi;;\nesac\nexec /bin/sh "$@"\n'
     )
     shell.chmod(0o700)
 
@@ -334,8 +449,11 @@ for line in sys.stdin:
         assert [terminal["id"] for terminal in panes(observer)] == [pane]
         print("ok agent fork: real hook and strict management preview")
 
-        if check_worktree:
+        if worktree_mode == "--worktree-preview":
             verify_worktree_preview(root, place, observer, parent, params, preview, origin_input)
+            return
+        if worktree_mode == "--worktree-start":
+            verify_worktree_start(root, place, stack, observer, parent, params, url, token, cookie, result, origin_input, session)
             return
 
         send_fork(observer, 7, {**params, "preview_id": preview["preview_id"]})
@@ -419,8 +537,8 @@ for line in sys.stdin:
 
 if __name__ == "__main__":
     mode = sys.argv[3:]
-    assert mode in ([], ["--readiness"], ["--cli-fork"], ["--worktree-preview"])
+    assert mode in ([], ["--readiness"], ["--cli-fork"], ["--worktree-preview"], ["--worktree-start"])
     with tempfile.TemporaryDirectory(prefix="soda-agent-fork-") as directory:
         exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True),
-                 mode in (["--readiness"], ["--cli-fork"]), mode == ["--cli-fork"],
-                 mode == ["--worktree-preview"])
+                 mode in (["--readiness"], ["--cli-fork"], ["--worktree-start"]), mode == ["--cli-fork"],
+                 mode[0] if mode else None)
