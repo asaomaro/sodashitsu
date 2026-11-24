@@ -11,8 +11,14 @@ defineProps<{
   child?: ForkPane;
   canOpenChild: boolean;
   canStart: boolean;
+  mode: 'same' | 'worktree';
+  branch: string;
+  locked: boolean;
+  plannedPath?: string;
+  dirtyCount?: number | null;
+  path?: { value: string; kind: 'planned' | 'created' };
 }>();
-const emit = defineEmits<{ close: []; start: []; child: [] }>();
+const emit = defineEmits<{ close: []; start: []; child: []; mode: ['same' | 'worktree']; branch: [string] }>();
 const dialog = ref<HTMLDialogElement>(), title = ref<HTMLElement>();
 
 function keyboard(event: KeyboardEvent): void {
@@ -21,8 +27,10 @@ function keyboard(event: KeyboardEvent): void {
     return;
   }
   if (event.key !== 'Tab') return;
-  const stops = Array.from(dialog.value?.querySelectorAll('button:not(:disabled)') ?? []) as HTMLButtonElement[];
-  const active = stops.indexOf(document.activeElement as HTMLButtonElement);
+  const stops = Array.from(dialog.value?.querySelectorAll<HTMLElement>(
+    'button:not(:disabled), input:not([type=radio]):not(:disabled), input[type=radio]:checked:not(:disabled)',
+  ) ?? []);
+  const active = stops.indexOf(document.activeElement as HTMLElement);
   if (event.shiftKey && active <= 0 || !event.shiftKey && (active < 0 || active === stops.length - 1)) {
     event.preventDefault();
     (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
@@ -46,9 +54,24 @@ onBeforeUnmount(() => dialog.value?.close());
       <h2 id="fork-dialog-title" ref="title" tabindex="-1">会話を分岐</h2>
       <button type="button" @click="emit('close')">閉じる</button>
     </div>
-    <p>元のペイン {{ source }} と同じ作業ディレクトリで分岐します。</p>
+    <p v-if="mode === 'same'">元のペイン {{ source }} と同じ作業ディレクトリで分岐します。</p>
+    <fieldset class="fork-target" :disabled="locked">
+      <legend>分岐先</legend>
+      <label><input type="radio" name="fork-target" value="same" :checked="mode === 'same'" @change="emit('mode', 'same')" />同じ場所</label>
+      <label><input type="radio" name="fork-target" value="worktree" :checked="mode === 'worktree'" @change="emit('mode', 'worktree')" />新しいworktree</label>
+      <label v-if="mode === 'worktree'" class="fork-branch">新しいブランチ名
+        <input type="text" :value="branch" maxlength="128" autocomplete="off" spellcheck="false"
+          :aria-invalid="error && stage === 'worktree_unavailable'" aria-describedby="fork-status"
+          @input="emit('branch', ($event.currentTarget as HTMLInputElement).value)" />
+      </label>
+    </fieldset>
     <p v-if="session">現在の会話 <code>{{ session }}</code></p>
-    <p :role="error ? 'alert' : 'status'" :data-fork-stage="stage">{{ message }}</p>
+    <p id="fork-status" :role="error ? 'alert' : 'status'" :data-fork-stage="stage">{{ message }}</p>
+    <p v-if="plannedPath && !path">予定パス <code dir="ltr">{{ plannedPath }}</code></p>
+    <p v-if="dirtyCount === null">未コミット変更の件数を取得できませんでした。</p>
+    <p v-else-if="dirtyCount !== undefined && dirtyCount > 0">元の未コミット変更 {{ dirtyCount }} 件は元の場所に残ります。</p>
+    <p v-else-if="dirtyCount === 0">未コミット変更はありません。</p>
+    <p v-if="path" :data-fork-path="path.kind">{{ path.kind === 'created' ? '作成先' : '予定パス' }} <code dir="ltr">{{ path.value }}</code></p>
     <p v-if="child">分岐先のペイン <code>{{ child.pane_id }}</code></p>
     <div class="fork-actions">
       <button v-if="!child" type="button" data-fork-confirm :disabled="!canStart" @click="emit('start')">分岐する</button>
@@ -59,5 +82,7 @@ onBeforeUnmount(() => dialog.value?.close());
 
 <style scoped>
 .fork-dialog { width:min(560px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; overflow-wrap:anywhere; }
+.fork-target { display:flex; flex-wrap:wrap; gap:.5rem 1rem; margin:1rem 0; }
+.fork-branch { display:grid; flex-basis:100%; gap:.375rem; }
 .fork-actions { display:flex; justify-content:flex-end; margin-top:1rem; }
 </style>

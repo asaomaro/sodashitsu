@@ -1,4 +1,4 @@
-import type { ForkFailureReason, ForkProgress, ForkUnavailableReason } from './agent-fork';
+import type { ForkFailureReason, ForkGitReason, ForkProgress, ForkUnavailableReason } from './agent-fork';
 
 export const forkUnavailable: Record<ForkUnavailableReason, string> = {
   no_session_id: '進行中の会話が報告されていません。',
@@ -9,6 +9,20 @@ export const forkUnavailable: Record<ForkUnavailableReason, string> = {
   unsupported_shell: 'このシェルは会話の分岐に対応していません。',
   working_directory_unavailable: '現在の作業ディレクトリを確認できません。',
   executable_unavailable: '分岐先で使うClaude Codeが見つかりません。',
+};
+
+export const forkWorktreeUnavailable: Record<ForkUnavailableReason | ForkGitReason, string> = {
+  ...forkUnavailable,
+  not_git_repository: '現在の作業場所はGitリポジトリの中にありません。',
+  no_head: '分岐元にコミットがありません。',
+  invalid_branch: 'Gitで使えるブランチ名を入力してください。',
+  branch_name_conflict: '入力した名前は既存のブランチ名と階層が衝突しています。',
+  git_unavailable: 'サーバーでGitを使えません。',
+  git_read_failed: 'Gitの状態を確認できませんでした。',
+  changed: '確認したGitの状態が変わりました。候補を確認し直してください。',
+  branch_exists: 'そのブランチ名は既に使われています。',
+  target_occupied: '予定したworktreeの場所は既に使われています。',
+  repository_busy: 'このリポジトリで別のworktreeを準備しています。',
 };
 
 const failures: Record<ForkFailureReason, string> = {

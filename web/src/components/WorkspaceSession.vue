@@ -29,8 +29,9 @@ import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-g
 import { sameMovementOrigin, type GraphMovement } from '../graph-placement';
 import ConversationSummary from './ConversationSummary.vue';
 import AgentForkDialog from './AgentForkDialog.vue';
-import type { ForkOperation, ForkPane, ForkPreview } from '../agent-fork';
-import { forkProgressMessage, forkUnavailable, forkUnknown } from '../fork-messages';
+import { worktreeBranch, type ForkLaunch, type ForkOperation, type ForkPane, type ForkPreview,
+  type ForkWorktreePreview } from '../agent-fork';
+import { forkProgressMessage, forkUnavailable, forkUnknown, forkWorktreeUnavailable } from '../fork-messages';
 import type { SummaryPane } from '../agent-summary';
 import {AgentClient} from '../agent-client';
 import {FileClient} from '../file-client';
@@ -102,8 +103,12 @@ interface ForkAttempt {
   active: boolean;
   deadline: number;
   timer?: ReturnType<typeof setTimeout>;
+  plannedPath?: string;
+  createdPath?: string;
 }
-interface ForkView { stage: string; message: string; error?: boolean; child?: ForkPane }
+type ForkMode = 'same' | 'worktree';
+interface ForkPath { value: string; kind: 'planned' | 'created' }
+interface ForkView { stage: string; message: string; error?: boolean; child?: ForkPane; path?: ForkPath }
 interface ForkNavigation {
   owner: ForkOwner;
   child: ForkPane;
@@ -115,6 +120,16 @@ interface ForkNavigation {
 }
 const forkOwner = shallowRef<ForkOwner>(), forkAttempt = shallowRef<ForkAttempt>();
 const forkPreview = shallowRef<ForkPreview>(), forkDisplay = shallowRef<ForkView>();
+const forkMode = ref<ForkMode>('same'), forkBranch = ref('');
+const forkWorktreePreview = shallowRef<ForkWorktreePreview>();
+let forkPreviewRevision = 0, forkPreviewTimer: ReturnType<typeof setTimeout> | undefined;
+const checkedWorktree = computed(() => forkWorktreePreview.value?.status === 'available' ? forkWorktreePreview.value : undefined);
+const forkCanStart = computed(() => {
+  if (forkAttempt.value) return false;
+  if (forkMode.value === 'same') return forkPreview.value?.status === 'available';
+  const checkout = checkedWorktree.value?.checkout;
+  return !!checkout && !checkout.branch_exists && !checkout.target_occupied;
+});
 const forkOpener = ref<HTMLButtonElement>(), forkDialog = ref<InstanceType<typeof AgentForkDialog>>();
 const forkNavigation = shallowRef<ForkNavigation>();
 // A saved server focus may name the fork child before the browser checks it.
@@ -348,10 +363,76 @@ async function openFork(): Promise<void> {
     connection: client.localManagementConnection(),
     selection: selectionRevision,
   };
-  forkPreview.value = undefined;
+  forkMode.value = 'same';
+  forkBranch.value = '';
   forkDisplay.value = { stage: 'preview', message: '現在の会話を確認しています。' };
   forkOwner.value = owner;
-  const valid = () => currentForkSource(owner);
+  await loadForkPreview(owner, 'same');
+}
+
+function invalidateForkPreview(): number {
+  clearTimeout(forkPreviewTimer);
+  forkPreview.value = undefined;
+  forkWorktreePreview.value = undefined;
+  return ++forkPreviewRevision;
+}
+
+function changeForkMode(mode: ForkMode): void {
+  const owner = forkOwner.value;
+  if (!owner || !currentForkSource(owner) || forkAttempt.value || forkMode.value === mode) return;
+  forkMode.value = mode;
+  void loadForkPreview(owner, mode, mode === 'worktree' ? forkBranch.value.trim() || undefined : undefined);
+}
+
+function editForkBranch(branch: string): void {
+  const owner = forkOwner.value;
+  if (!owner || !currentForkSource(owner) || forkAttempt.value || forkMode.value !== 'worktree') return;
+  forkBranch.value = branch;
+  const revision = invalidateForkPreview();
+  const explicit = branch.trim();
+  if (!explicit) {
+    forkDisplay.value = { stage: 'branch_required', message: '新しいブランチ名を入力してください。' };
+    return;
+  }
+  forkDisplay.value = { stage: 'worktree_preview', message: 'ブランチと作成先を確認しています。' };
+  forkPreviewTimer = setTimeout(() => {
+    if (revision === forkPreviewRevision) void loadForkPreview(owner, 'worktree', explicit);
+  }, 250);
+}
+
+async function loadForkPreview(owner: ForkOwner, mode: ForkMode, branch?: string): Promise<void> {
+  const revision = invalidateForkPreview();
+  const valid = () => revision === forkPreviewRevision && currentForkSource(owner) && forkMode.value === mode;
+  if (!valid()) return;
+  if (mode === 'worktree') {
+    forkDisplay.value = { stage: 'worktree_preview', message: 'ブランチと作成先を確認しています。' };
+    if (branch !== undefined) {
+      try { worktreeBranch(branch); } catch {
+        forkDisplay.value = { stage: 'worktree_unavailable', message: forkWorktreeUnavailable.invalid_branch, error: true };
+        return;
+      }
+    }
+    try {
+      const preview = await client.previewForkWorktree(owner.pane, branch, valid);
+      if (!valid()) return;
+      if (preview.status === 'available' && branch === undefined) {
+        forkBranch.value = preview.suggested_branch;
+        await loadForkPreview(owner, mode, preview.suggested_branch);
+        return;
+      }
+      forkWorktreePreview.value = preview;
+      const checkout = preview.status === 'available' ? preview.checkout : null;
+      const issue = preview.status === 'unavailable' ? preview.reason
+        : checkout?.branch_exists ? 'branch_exists' : checkout?.target_occupied ? 'target_occupied' : undefined;
+      forkDisplay.value = issue
+        ? { stage: 'worktree_unavailable', message: forkWorktreeUnavailable[issue], error: true }
+        : { stage: 'worktree_available', message: '新しいブランチと作業ディレクトリを作成します。' };
+    } catch {
+      if (valid()) forkDisplay.value = { stage: 'preview_failed', message: 'worktreeの作成先を確認できませんでした。', error: true };
+    }
+    return;
+  }
+  forkDisplay.value = { stage: 'preview', message: '現在の会話を確認しています。' };
   try {
     const preview = await client.previewFork(owner.pane, valid);
     if (!valid()) return;
@@ -395,6 +476,7 @@ async function closeFork(restoreFocus = true, keepNavigation = false): Promise<v
   const hadFocus = forkDialog.value?.ownsFocus();
   if (!keepNavigation && forkNavigation.value?.owner === owner) cancelForkNavigation(forkNavigation.value);
   if (attempt && (!attempt.sent || !attempt.active)) releaseFork(attempt);
+  invalidateForkPreview();
   forkOwner.value = undefined;
   await nextTick();
   if (!restoreFocus || !hadFocus || !ready.value || forkOwner.value) return;
@@ -408,13 +490,24 @@ function currentForkAttempt(attempt: ForkAttempt): boolean {
   return forkAttempt.value === attempt && ready.value && attempt.owner.connection();
 }
 
+function attemptForkPath(attempt: ForkAttempt): ForkPath | undefined {
+  if (attempt.createdPath) return { value: attempt.createdPath, kind: 'created' };
+  if (attempt.plannedPath) return { value: attempt.plannedPath, kind: 'planned' };
+}
+
+function noteForkPath(message: string, path?: ForkPath): string {
+  return path ? `${message} ${path.kind === 'created' ? '作成先' : '予定パス'} ${path.value}` : message;
+}
+
 function finishFork(attempt: ForkAttempt, result: ForkView): void {
   if (!currentForkAttempt(attempt)) return;
   clearTimeout(attempt.timer);
   attempt.active = false;
+  if (!result.path && attempt.createdPath) result.path = attemptForkPath(attempt);
   forkDisplay.value = result;
   if (!forkOwner.value) {
-    notice.value = result.child ? `${result.message} ペイン ${result.child.pane_id.slice(0, 8)}` : result.message;
+    const message = result.child ? `${result.message} ペイン ${result.child.pane_id.slice(0, 8)}` : result.message;
+    notice.value = noteForkPath(message, result.path);
     releaseFork(attempt);
   }
 }
@@ -434,7 +527,8 @@ function readForkProgress(attempt: ForkAttempt, operation: ForkOperation): void 
     if (!current()) return;
     if (!inTime()) { unavailable(); return; }
     const result = {
-      stage: progress.status, message: forkProgressMessage(progress), child: operation.child, error: progress.status === 'failed',
+      stage: progress.status, message: forkProgressMessage(progress), child: operation.child,
+      error: progress.status === 'failed', path: attempt.createdPath ? attemptForkPath(attempt) : undefined,
     };
     if (progress.status === 'ready' || progress.status === 'failed') finishFork(attempt, result);
     else {
@@ -444,34 +538,57 @@ function readForkProgress(attempt: ForkAttempt, operation: ForkOperation): void 
   }).catch(() => { if (current()) unavailable(); });
 }
 
+function reportForkLaunch(attempt: ForkAttempt, reply: ForkLaunch): void {
+  switch (reply.status) {
+    case 'launched':
+      attempt.deadline = performance.now() + 160_000;
+      forkDisplay.value = {
+        stage: 'detecting', message: forkProgressMessage({status: 'detecting'}), child: reply.child,
+        path: attempt.createdPath ? attemptForkPath(attempt) : undefined,
+      };
+      readForkProgress(attempt, reply);
+      break;
+    case 'unavailable':
+      finishFork(attempt, { stage: reply.status, message: forkUnavailable[reply.reason], error: true });
+      break;
+    default:
+      finishFork(attempt, {
+        stage: reply.status, child: reply.child ?? undefined, error: true,
+        message: reply.status === 'outcome_unknown' ? forkUnknown : reply.status === 'shell_not_ready'
+          ? '分岐先のシェルが期限内に準備できませんでした。' : '分岐は起動前に取り消されました。',
+      });
+  }
+}
+
 async function confirmFork(): Promise<void> {
-  const owner = forkOwner.value, preview = forkPreview.value;
-  if (!owner || !currentForkSource(owner) || preview?.status !== 'available' || forkAttempt.value) return;
-  const attempt: ForkAttempt = { owner, sent: false, active: true, deadline: 0 };
+  const owner = forkOwner.value, mode = forkMode.value, revision = forkPreviewRevision;
+  const preview = forkPreview.value, worktree = checkedWorktree.value;
+  if (!owner || !currentForkSource(owner) || !forkCanStart.value) return;
+  const checkout = mode === 'worktree' ? worktree?.checkout : undefined;
+  if (mode === 'worktree' ? !checkout : preview?.status !== 'available') return;
+  const attempt: ForkAttempt = { owner, sent: false, active: true, deadline: 0, plannedPath: checkout?.target_path };
   forkAttempt.value = attempt;
   forkDisplay.value = { stage: 'sending', message: '分岐を開始しています。' };
   const current = () => currentForkAttempt(attempt);
+  const beforeSend = () => currentForkSource(owner) && revision === forkPreviewRevision;
+  const sent = () => { attempt.sent = true; };
   try {
-    const reply = await client.startFork(owner.pane, preview.preview_id, () => currentForkSource(owner),
-      current, () => { attempt.sent = true; });
-    if (!current()) return;
-    switch (reply.status) {
-      case 'launched':
-        attempt.deadline = performance.now() + 160_000;
-        forkDisplay.value = {
-          stage: 'detecting', message: forkProgressMessage({status: 'detecting'}), child: reply.child,
-        };
-        readForkProgress(attempt, reply);
-        break;
-      case 'unavailable':
-        finishFork(attempt, { stage: reply.status, message: forkUnavailable[reply.reason], error: true });
-        break;
-      default:
-        finishFork(attempt, {
-          stage: reply.status, child: reply.child ?? undefined, error: true,
-          message: reply.status === 'outcome_unknown' ? forkUnknown : reply.status === 'shell_not_ready'
-            ? '分岐先のシェルが期限内に準備できませんでした。' : '分岐は起動前に取り消されました。',
-        });
+    if (checkout && worktree) {
+      const reply = await client.startForkWorktree(owner.pane, worktree.preview_id, checkout, beforeSend, current, sent);
+      if (!current()) return;
+      if (reply.status === 'checkout_created') {
+        attempt.createdPath = reply.worktree_path;
+        reportForkLaunch(attempt, reply.fork);
+      } else if (reply.status === 'checkout_unconfirmed' || reply.status === 'checkout_not_started') {
+        finishFork(attempt, { stage: reply.status, error: true, path: { value: reply.worktree_path, kind: 'planned' },
+          message: reply.status === 'checkout_unconfirmed' ? 'Gitによる作成結果を確認できませんでした。'
+            : 'Gitは作成を開始していません。' });
+      } else if ('reason' in reply) {
+        finishFork(attempt, { stage: reply.status, error: true, message: forkWorktreeUnavailable[reply.reason] });
+      }
+    } else if (preview?.status === 'available') {
+      const reply = await client.startFork(owner.pane, preview.preview_id, beforeSend, current, sent);
+      if (current()) reportForkLaunch(attempt, reply);
     }
   } catch (error) {
     if (!current()) return;
@@ -479,6 +596,7 @@ async function confirmFork(): Promise<void> {
     const uncertain = code === 'outcome_unknown';
     finishFork(attempt, {
       stage: uncertain ? 'outcome_unknown' : 'rejected', error: true,
+      path: uncertain && attempt.sent ? attemptForkPath(attempt) : undefined,
       message: uncertain ? forkUnknown : code === 'agent_cancelled' ? '分岐は起動前に取り消されました。'
         : code === 'agent_changed' ? '確認した会話が変わりました。分岐する会話を確かめ直してください。'
         : code === 'capacity' || code === 'busy' ? '他の分岐が進行中か、操作が混み合っています。'
@@ -513,7 +631,7 @@ async function openForkChild(): Promise<void> {
   forkNavigation.value = navigation;
   try {
     if (!await client.currentForkChild(child, () => viewing() && valid(), cancelled)) {
-      if (viewing()) forkDisplay.value = { stage: 'child_changed', message: '分岐先の実行が変わりました。', child, error: true };
+      if (viewing()) forkDisplay.value = { ...forkDisplay.value, stage: 'child_changed', message: '分岐先の実行が変わりました。', child, error: true };
       return;
     }
     await closeFork(false, true);
@@ -529,11 +647,11 @@ async function openForkChild(): Promise<void> {
       unconfirmedForkChild = undefined;
       if (!managementOpen.value && focusRevision === focusBefore) terminal.value?.focus();
     } else {
-      notice.value = '分岐先の実行が変わりました。';
+      notice.value = noteForkPath('分岐先の実行が変わりました。', forkDisplay.value?.path);
       if (!managementOpen.value && focusRevision === focusBefore) focusUI();
     }
   } catch {
-    if (viewing()) forkDisplay.value = { stage: 'child_unavailable', message: '分岐先の端末を確認できませんでした。', child, error: true };
+    if (viewing()) forkDisplay.value = { ...forkDisplay.value, stage: 'child_unavailable', message: '分岐先の端末を確認できませんでした。', child, error: true };
   } finally {
     cancelForkNavigation(navigation);
   }
@@ -544,9 +662,10 @@ watch(() => [ready.value, selected.value, status.value, current.value, forkOwner
   const navigation = forkNavigation.value;
   if (navigation && (!ready.value || !navigation.owner.connection())) cancelForkNavigation(navigation);
   if (attempt && !currentForkAttempt(attempt)) {
-    if (attempt.sent && attempt.active) {
-      forkRetirementNotice.value = forkDisplay.value?.child
-        ? '接続が変わり、分岐先の準備状況を確認できませんでした。' : forkUnknown;
+    if (attempt.sent && (attempt.active || !!forkDisplay.value?.path)) {
+      const message = attempt.active ? (forkDisplay.value?.child
+        ? '接続が変わり、分岐先の準備状況を確認できませんでした。' : forkUnknown) : forkDisplay.value!.message;
+      forkRetirementNotice.value = noteForkPath(message, forkDisplay.value?.path ?? attemptForkPath(attempt));
     }
     releaseFork(attempt);
     void closeFork(false);
@@ -1022,6 +1141,7 @@ let retirement: Promise<void> | null = null;
 function retire(): Promise<void> {
   if (retirement) return retirement;
   retiring.value = true;
+  invalidateForkPreview();
   window.removeEventListener('beforeunload', beforeUnload);
   window.removeEventListener('focus', refreshNotificationPermission);
   window.removeEventListener('storage', notificationStorageChanged);
@@ -1481,11 +1601,12 @@ onBeforeUnmount(() => { void retire(); });
     <ConversationSummary v-if="summaryOwner" ref="summaryView" :client="client" :pane="summaryOwner.pane"
       :machine="previewMachine" :current="() => !!summaryOwner && currentSummary(summaryOwner)" @close="closeSummary" />
     <AgentForkDialog v-if="forkOwner && forkDisplay" ref="forkDialog" :source="forkOwner.label"
-      :session="forkPreview?.status === 'available' ? forkPreview.session_head : undefined"
+      :session="forkMode === 'same' ? (forkPreview?.status === 'available' ? forkPreview.session_head : undefined) : checkedWorktree?.session_head"
       :stage="forkDisplay.stage" :message="forkDisplay.message" :error="!!forkDisplay.error" :child="forkDisplay.child"
-      :can-start="!forkAttempt && forkPreview?.status === 'available'"
+      :can-start="forkCanStart" :mode="forkMode" :branch="forkBranch" :locked="!!forkAttempt"
+      :planned-path="checkedWorktree?.checkout?.target_path" :dirty-count="checkedWorktree?.dirty_count" :path="forkDisplay.path"
       :can-open-child="!!forkDisplay.child && forkChildPresent(forkDisplay.child) && !forkNavigation"
-      @close="closeFork()" @start="confirmFork" @child="openForkChild" />
+      @close="closeFork()" @start="confirmFork" @child="openForkChild" @mode="changeForkMode" @branch="editForkBranch" />
     <WorkInspection v-if="work" :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" :remote="remote" @close="workOpen=false" />
     <WorkspaceFiles v-if="files && fileOps" :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" @choose-machine="chooseMachineFromFiles" />
     <AppManager v-if="apps && appOps" ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />
