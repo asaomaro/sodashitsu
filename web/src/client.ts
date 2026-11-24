@@ -43,6 +43,7 @@ import { graphArrangement, localGraph, type GraphArrangement, type GraphMove, ty
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
 import { graphHistory, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
 import { graphLimitPacket, graphLimitSubscription, type GraphLimitNotice, type GraphLimitPacket } from './graph-limit-notice';
+import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionUpdate } from './graph-revision';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
@@ -117,13 +118,18 @@ interface GraphLimitWatch {
   readonly connection: UUID;
   subscription: UUID | null;
 }
-interface GraphWatch {
+interface GraphWatchScope {
   epoch: number;
   sameConnection: () => boolean;
   current: () => boolean;
-  deliver: (update: GraphRunUpdate) => void;
   subscription: UUID | null;
+}
+interface GraphWatch extends GraphWatchScope {
+  deliver: (update: GraphRunUpdate) => void;
   last: bigint | null;
+}
+interface GraphRevisionWatch extends GraphWatchScope {
+  deliver: (update: GraphRevisionUpdate) => void;
 }
 interface InputJob {
   bytes: Uint8Array; epoch: number; pane: UUID; run: UUID;
@@ -219,6 +225,7 @@ export class Client {
   private graphLimitEnabled = false;
   private graphLimitWatch: GraphLimitWatch | undefined;
   private graphWatch: GraphWatch | undefined;
+  private graphRevisionWatch: GraphRevisionWatch | undefined;
   private graphWatchQueue: Promise<void> = Promise.resolve();
   private inputs: InputJob[] = [];
   private inputBytes = 0;
@@ -275,6 +282,7 @@ export class Client {
     this.graphLimitWatch = undefined;
     if (this.graphLimitEnabled && connection !== null) this.hooks.graphLimitRetired?.(connection);
     this.graphWatch = undefined;
+    this.graphRevisionWatch = undefined;
     this.graphWatchQueue = Promise.resolve();
     for (const [pane, entry] of this.entries) this.release(pane, entry);
     this.reconciliation = null; this.displayPane = null;
@@ -462,6 +470,14 @@ export class Client {
       this.receiveGraphRun(graphRun);
       return;
     }
+    const graphRevision = graphRevisionPacket(parsed, wireBytes);
+    if (graphRevision) {
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      const watch = this.graphRevisionWatch;
+      if (watch && this.currentGraphRevisionWatch(watch) && watch.subscription === graphRevision.subscription)
+        watch.deliver(graphRevision.state);
+      return;
+    }
     const notification = notificationPacket(parsed, wireBytes);
     if (notification) {
       if (!this.connection || !this.hooks.notifications) throw new ProtocolError();
@@ -632,6 +648,7 @@ export class Client {
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
+      || method === 'graph_settings_watch' || method === 'graph_settings_unwatch'
       || method === 'graph_arrangement_get' || method === 'graph_arrangement_move'
       || method === 'graph_limit_watch'
       || (method === 'state_read' && current !== undefined)
@@ -1805,16 +1822,21 @@ export class Client {
     }
   }
 
-  watchGraphRuns(current: () => boolean, deliver: (update: GraphRunUpdate) => void): () => void {
+  private graphWatchScope(current: () => boolean): GraphWatchScope {
     const epoch = this.epoch, connection = this.connection;
     const sameConnection = () => !this.env.binding && connection !== null && this.connection === connection &&
       this.epoch === epoch && this.phase === 'ready';
-    if (!sameConnection() || !current()) {
+    return { epoch, sameConnection, current, subscription: null };
+  }
+
+  watchGraphRuns(current: () => boolean, deliver: (update: GraphRunUpdate) => void): () => void {
+    const scope = this.graphWatchScope(current);
+    if (!scope.sameConnection() || !current()) {
       deliver({ kind: 'unavailable' });
       return () => {};
     }
     if (this.graphWatch) this.stopGraphWatch(this.graphWatch);
-    const watch: GraphWatch = { epoch, sameConnection, current, deliver, subscription: null, last: null };
+    const watch: GraphWatch = { ...scope, deliver, last: null };
     this.graphWatch = watch;
     this.queueGraphWatch(() => this.startGraphWatch(watch));
     return () => this.stopGraphWatch(watch);
@@ -1854,10 +1876,14 @@ export class Client {
   private stopGraphWatch(watch: GraphWatch): void {
     if (this.graphWatch !== watch) return;
     this.graphWatch = undefined;
+    this.queueGraphUnwatch(watch, 'graph_history_unwatch');
+  }
+
+  private queueGraphUnwatch(watch: GraphWatchScope, method: 'graph_history_unwatch' | 'graph_settings_unwatch'): void {
     this.queueGraphWatch(async () => {
       if (watch.subscription === null || !watch.sameConnection()) return;
       try {
-        await this.control('graph_history_unwatch', { subscription_id: watch.subscription }, result => {
+        await this.control(method, { subscription_id: watch.subscription }, result => {
           if (object(result, ['completed']).completed !== true) throw new ProtocolError();
         }, undefined, watch.sameConnection);
       } catch (error) {
@@ -1866,6 +1892,50 @@ export class Client {
         }
       }
     });
+  }
+
+  watchGraphRevision(current: () => boolean, deliver: (update: GraphRevisionUpdate) => void): () => void {
+    const scope = this.graphWatchScope(current);
+    if (!scope.sameConnection() || !current()) {
+      deliver({ kind: 'unavailable' });
+      return () => {};
+    }
+    if (this.graphRevisionWatch) this.stopGraphRevisionWatch(this.graphRevisionWatch);
+    const watch: GraphRevisionWatch = { ...scope, deliver };
+    this.graphRevisionWatch = watch;
+    this.queueGraphWatch(() => this.startGraphRevisionWatch(watch));
+    return () => this.stopGraphRevisionWatch(watch);
+  }
+
+  private currentGraphRevisionWatch(watch: GraphRevisionWatch): boolean {
+    return this.graphRevisionWatch === watch && watch.sameConnection() && watch.current();
+  }
+
+  private async startGraphRevisionWatch(watch: GraphRevisionWatch): Promise<void> {
+    if (!this.currentGraphRevisionWatch(watch)) return;
+    try {
+      await this.control('graph_settings_watch', undefined, result => {
+        const packet = graphRevisionSubscription(result);
+        watch.subscription = packet.subscription;
+        if (this.currentGraphRevisionWatch(watch)) watch.deliver(packet.state);
+      }, () => {
+        if (!this.currentGraphRevisionWatch(watch)) throw new OperationError('stale_connection');
+      }, watch.sameConnection);
+    } catch (error) {
+      if (watch.sameConnection() && error instanceof OperationError &&
+          (error.code === 'outcome_unknown' || error.code === 'capacity')) {
+        this.lost(watch.epoch);
+      } else if (this.currentGraphRevisionWatch(watch)) {
+        watch.deliver({ kind: error instanceof OperationError && error.code === 'authentication_required'
+          ? 'authentication_required' : 'unavailable' });
+      }
+    }
+  }
+
+  private stopGraphRevisionWatch(watch: GraphRevisionWatch): void {
+    if (this.graphRevisionWatch !== watch) return;
+    this.graphRevisionWatch = undefined;
+    this.queueGraphUnwatch(watch, 'graph_settings_unwatch');
   }
 
   private receiveGraphRun(event: NonNullable<ReturnType<typeof graphRunPacket>>): void {

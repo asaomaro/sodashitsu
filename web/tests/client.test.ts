@@ -12,6 +12,7 @@ import { registrationSourceFixture, registrationRecordFixture } from './registra
 import { previewHelperProbe } from '../src/preview';
 import { graphArrangement, localGraph } from '../src/agent-graph';
 import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-history';
+import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState, type GraphRevisionUpdate } from '../src/graph-revision';
 import { clipboardChunkBytes } from '../src/clipboard-image';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
@@ -156,14 +157,95 @@ function graphFired(subscription: string, sequence = '0') {
   };
 }
 
-function holdGraphSubscriptions(socket: FakeSocket): Sent[] {
+function holdGraphSubscriptions(
+  socket: FakeSocket,
+  methods = ['graph_history_watch', 'graph_history_unwatch'],
+): Sent[] {
   const pending: Sent[] = [], original = socket.handler;
   socket.handler = command => {
-    if (command.method === 'graph_history_watch' || command.method === 'graph_history_unwatch') pending.push(command);
+    if (methods.includes(command.method)) pending.push(command);
     else original(command);
   };
   return pending;
 }
+
+function graphRevisionChanged(subscription: string, state: GraphRevisionState) {
+  return { event: 'graph_settings_changed', subscription_id: subscription, state };
+}
+
+it('uses the same bounded graph revision facts in the registration and events', () => {
+  const state = { kind: 'current', revision: Number.MAX_SAFE_INTEGER } as const;
+  expect(graphRevisionSubscription({ subscription_id: R, state })).toEqual({ subscription: R, state });
+  expect(graphRevisionPacket(graphRevisionChanged(R, state), 4096)).toEqual({ subscription: R, state });
+  expect(graphRevisionSubscription({ subscription_id: R, state: { kind: 'unread' } }))
+    .toEqual({ subscription: R, state: { kind: 'unread' } });
+  for (const invalid of [
+    { kind: 'unread', revision: 0 }, { kind: 'readback_required', revision: 0 },
+    { kind: 'current', revision: -1 }, { kind: 'current', revision: Number.MAX_SAFE_INTEGER + 1 },
+    { kind: 'current', revision: '3' }, { kind: 'current', revision: 2.5 }, { kind: 'wrong' },
+  ]) expect(() => graphRevisionSubscription({ subscription_id: R, state: invalid })).toThrow(ProtocolError);
+  expect(() => graphRevisionPacket(graphRevisionChanged(R, state), 4097)).toThrow(ProtocolError);
+  expect(graphRevisionPacket({ event: 'graph_fired' }, 256)).toBeNull();
+});
+
+it('retires the graph revision subscription before restarting and ignores old or premature facts', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, pending = holdGraphSubscriptions(socket, ['graph_settings_watch', 'graph_settings_unwatch']);
+  const previous = vi.fn(), next: GraphRevisionUpdate[] = [];
+  const stop = f.c.watchGraphRevision(() => true, previous);
+  await tick();
+  expect(pending.map(job => job.method)).toEqual(['graph_settings_watch']);
+  stop();
+  const close = f.c.watchGraphRevision(() => true, update => next.push(update));
+  await f.c.refreshState();
+  expect(pending).toHaveLength(1);
+  socket.frame(graphRevisionChanged(R, { kind: 'current', revision: 1 }));
+  socket.reply(pending[0]!.id, { subscription_id: R, state: { kind: 'unread' } });
+  await tick();
+  expect(pending[1]).toMatchObject({ method: 'graph_settings_unwatch', params: { subscription_id: R } });
+  socket.reply(pending[1]!.id, { completed: true });
+  await tick();
+  expect(pending[2]).toMatchObject({ method: 'graph_settings_watch' });
+  socket.frame(graphRevisionChanged(T, { kind: 'current', revision: 2 }));
+  socket.reply(pending[2]!.id, { subscription_id: T, state: { kind: 'current', revision: 3 } });
+  socket.frame(graphRevisionChanged(R, { kind: 'current', revision: 4 }));
+  socket.frame(graphRevisionChanged(T, { kind: 'readback_required' }));
+  socket.frame(graphRevisionChanged(T, { kind: 'current', revision: 3 }));
+  await tick();
+  expect(previous).not.toHaveBeenCalled();
+  expect(next).toEqual([
+    { kind: 'current', revision: 3 }, { kind: 'readback_required' }, { kind: 'current', revision: 3 },
+  ]);
+  close();
+  await tick();
+  expect(pending[3]).toMatchObject({ method: 'graph_settings_unwatch', params: { subscription_id: T } });
+  socket.reply(pending[3]!.id, { completed: true });
+});
+
+it('reports only the current graph revision authority error and rejects scoped sockets', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, pending = holdGraphSubscriptions(socket, ['graph_settings_watch']);
+  const retired = vi.fn(), current = vi.fn();
+  const stop = f.c.watchGraphRevision(() => true, retired);
+  await tick();
+  stop();
+  f.c.watchGraphRevision(() => true, current);
+  socket.frame({ id: pending[0]!.id, error: { code: 'authentication_required' } });
+  await tick();
+  socket.frame({ id: pending[1]!.id, error: { code: 'authentication_required' } });
+  await tick();
+  expect(retired).not.toHaveBeenCalled();
+  expect(current).toHaveBeenCalledExactlyOnceWith({ kind: 'authentication_required' });
+
+  const remote = fixture(true);
+  await remote.ready();
+  const listener = vi.fn();
+  remote.c.watchGraphRevision(() => true, listener);
+  expect(listener).toHaveBeenCalledExactlyOnceWith({ kind: 'unavailable' });
+  expect(remote.sockets[0]!.sent.some(job => job.method === 'graph_settings_watch')).toBe(false);
+});
 
 it('validates the same row for live graph results and history while keeping the full sequence', () => {
   const packet = graphFired(R, '18446744073709551615');
