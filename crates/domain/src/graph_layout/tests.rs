@@ -260,3 +260,93 @@ fn edge_candidates_are_bounded_and_use_signed_ties_after_combining_axes() {
     assert_eq!(candidates::snap(-10.0).to_bits(), 0.0f64.to_bits());
     assert_eq!(candidates::snap(-30.0), -20.0);
 }
+
+#[test]
+fn drop_uses_one_correction_for_all_requested_nodes_and_preserves_fractional_offsets() {
+    let topology = [
+        Top::Workspace(member(1, &[11])),
+        Top::Workspace(member(2, &[21, 22])),
+    ];
+    let saved = positions(&[(11, 100.0, 100.0), (21, 700.0, 100.0), (22, 700.0, 300.0)]);
+    let requested = positions(&[(21, 100.375, 100.625), (22, 100.375, 300.625)]);
+    let corrected = resolve_drop(&topology, &saved, &requested).unwrap();
+    assert_eq!(
+        corrected,
+        positions(&[(21, 100.375, 260.625), (22, 100.375, 460.625)])
+    );
+    let mut after = saved.clone();
+    after.extend(&corrected);
+    assert!(overlap_increases(&topology, &saved, &after).is_empty());
+    assert_eq!(corrected[&id(22)].y - corrected[&id(21)].y, 200.0);
+    assert_eq!(corrected[&id(22)].x, corrected[&id(21)].x);
+    assert_eq!(after[&id(11)], saved[&id(11)]);
+}
+
+#[test]
+fn symmetric_drops_choose_smaller_signed_y_and_do_not_expand_worktree_sibling_overlap() {
+    let topology = [
+        Top::Workspace(member(1, &[11])),
+        Top::Workspace(member(2, &[21])),
+    ];
+    let original = positions(&[(11, 100.0, 100.0), (21, 700.0, 100.0)]);
+    let centered = positions(&[(21, 100.0, 100.0)]);
+    assert_eq!(
+        resolve_drop(&topology, &original, &centered).unwrap(),
+        positions(&[(21, 100.0, -60.0)])
+    );
+
+    let topology = nested();
+    let touching = positions(&[(11, 40.0, 60.0), (21, 360.0, 60.0), (31, 40.0, 400.0)]);
+    let overlaps_sibling = positions(&[(21, 340.0, 60.0)]);
+    assert_eq!(
+        resolve_drop(&topology, &touching, &overlaps_sibling).unwrap(),
+        positions(&[(21, 360.0, 60.0)])
+    );
+}
+
+#[test]
+fn intended_drop_is_kept_under_existing_overlap_when_no_pair_grows() {
+    let topology = [
+        Top::Workspace(member(1, &[11])),
+        Top::Workspace(member(2, &[21])),
+        Top::Workspace(member(3, &[31])),
+    ];
+    let saved = positions(&[(11, 100.0, 100.0), (21, 160.0, 100.0), (31, 0.0, 900.0)]);
+    let requested = positions(&[(21, 160.5, 100.125), (31, -1_000_000.0, 1_000_000.0)]);
+    assert_eq!(
+        resolve_drop(&topology, &saved, &requested).unwrap(),
+        requested
+    );
+}
+
+#[test]
+fn invalid_or_gone_targets_are_rejected_before_considering_the_drop() {
+    let topology = [Top::Workspace(member(1, &[11, 12]))];
+    let original = positions(&[(11, 40.0, 60.0), (12, 280.0, 60.0)]);
+    for coordinate in [f64::NAN, f64::INFINITY, 1_000_000.125] {
+        let invalid = positions(&[(11, -500.0, -600.0), (12, coordinate, 700.0)]);
+        assert_eq!(
+            resolve_drop(&topology, &original, &invalid),
+            Err(DropError::InvalidPosition)
+        );
+    }
+    let gone = positions(&[(11, -500.0, -600.0), (13, 400.0, 600.0)]);
+    assert_eq!(
+        resolve_drop(&topology, &original, &gone),
+        Err(DropError::UnknownPane)
+    );
+
+    let blocked_topology = [
+        Top::Workspace(member(1, &[11, 12])),
+        Top::Workspace(member(2, &[21])),
+    ];
+    let blockers = positions(&[
+        (11, -1_000_000.0, -1_000_000.0),
+        (12, 1_000_000.0, 1_000_000.0),
+    ]);
+    let requested = positions(&[(21, 0.0, 0.0)]);
+    assert_eq!(
+        resolve_drop(&blocked_topology, &blockers, &requested),
+        Err(DropError::NoSpace)
+    );
+}

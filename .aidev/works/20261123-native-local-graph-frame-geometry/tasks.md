@@ -8,7 +8,7 @@
       対象 `crates/domain/src/graph_layout/{candidates,placement,tests}.rs` と親の公開入口。 `cargo test --locked -p sodashitsu-domain --lib graph_layout`。 [空き升と移動](research.md#空き升と移動)
       依存: T1
       AC: AC1, AC2, AC4
-- [ ] T3。固定版の `resolveDrop` を移す。現行と希望位置の重なり面積を比較して、必要な場合にだけ動かす囲いと他の辺から補正する。希望位置の相対関係を同じ移動量で保つ。最初の希望が通る場合、親内の兄弟、離隔順と同距離順、補正候補の境界、配置に含まれない対象を固定例と比較する。重なりがなくても、非有限または保存範囲外の希望一点を含む要求を一括で拒否することを確かめる。独立点検対象。
+- [x] T3。固定版の `resolveDrop` を移す。現行と希望位置の重なり面積を比較して、必要な場合にだけ動かす囲いと他の辺から補正する。希望位置の相対関係を同じ移動量で保つ。最初の希望が通る場合、親内の兄弟、離隔順と同距離順、補正候補の境界、配置に含まれない対象を固定例と比較する。重なりがなくても、非有限または保存範囲外の希望一点を含む要求を一括で拒否することを確かめる。独立点検対象。
       対象 `crates/domain/src/graph_layout/{drop,tests}.rs` と親の公開入口。 `cargo test --locked -p sodashitsu-domain --lib graph_layout`。 [基準版の値](research.md#基準版の実行例)
       依存: T2
       AC: AC1, AC3, AC4

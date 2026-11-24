@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 mod candidates;
+mod drop;
 mod placement;
+pub use drop::{DropError, resolve_drop};
 pub use placement::{Placement, PlacementError, Translation, place_node};
 
 const NODE_WIDTH: f64 = 200.0;
@@ -222,16 +224,39 @@ fn overlap_areas<'a>(
 ) -> BTreeMap<Pair<'a>, f64> {
     let groups: Vec<_> = topology
         .iter()
-        .filter_map(|top| top_frames(top, positions))
+        .map(|top| top_frames(top, positions))
         .collect();
+    areas_from_groups(
+        groups.len(),
+        |_| true,
+        |index| groups[index].as_ref(),
+        separation,
+    )
+}
+
+fn areas_from_groups<'group, 'a: 'group>(
+    count: usize,
+    touched: impl Fn(usize) -> bool,
+    group_at: impl Fn(usize) -> Option<&'group TopFrames<'a>>,
+    separation: f64,
+) -> BTreeMap<Pair<'a>, f64> {
     let mut areas = BTreeMap::new();
-    for (index, group) in groups.iter().enumerate() {
-        for previous in &groups[..index] {
-            record_overlap(&mut areas, previous.outer, group.outer, separation);
+    for index in 0..count {
+        let Some(group) = group_at(index) else {
+            continue;
+        };
+        for previous in 0..index {
+            if (touched(index) || touched(previous))
+                && let Some(other) = group_at(previous)
+            {
+                record_overlap(&mut areas, other.outer, group.outer, separation);
+            }
         }
-        for (index, &child) in group.children.iter().enumerate() {
-            for &previous in &group.children[..index] {
-                record_overlap(&mut areas, previous, child, separation);
+        if touched(index) {
+            for (index, &child) in group.children.iter().enumerate() {
+                for &previous in &group.children[..index] {
+                    record_overlap(&mut areas, previous, child, separation);
+                }
             }
         }
     }
