@@ -34,9 +34,10 @@ const layout = computed(() => ({
   view: view.value, arrangement: props.arrangement, preview: preview.value, pending: pending.value,
 }));
 const drag = usePointerDrag();
+const placementPointerHeld = ref(false);
 const preview = shallowRef<ReadonlyMap<UUID, GraphPosition>>(new Map());
 const pending = shallowRef<ReadonlyMap<UUID, GraphPosition>>(new Map());
-watch(() => preview.value.size > 0, active => emit('draft', active), { flush: 'sync' });
+watch(() => placementPointerHeld.value || preview.value.size > 0, active => emit('draft', active), { flush: 'sync' });
 onBeforeUnmount(() => emit('draft', false));
 let arrowTimer: ReturnType<typeof setTimeout> | undefined;
 let suppressClick = false;
@@ -89,15 +90,17 @@ function sendMoves(moves: readonly GraphPosition[], workspace?: UUID): void {
   clearPreview();
 }
 
-function beginDrag(event: PointerEvent, pane?: UUID, workspace?: UUID): void {
+function beginDrag(event: PointerEvent, location?: GraphLocation, workspace?: UUID): void {
   if (props.disabled || event.button !== 0 || drag.active()) return;
   suppressClick = false;
-  clearPreview();
+  const pane = location?.pane_id;
   const target = event.currentTarget as HTMLElement;
   const origin = view.value;
   const origins = cards.value.filter(card =>
     pane !== undefined ? card.pane.pane_id === pane : card.location.workspace_id === workspace,
   ).map(card => card.point);
+  placementPointerHeld.value = origins.length > 0;
+  clearPreview();
 
   function movesAt(event: PointerEvent, dx: number, dy: number): GraphPosition[] {
     const round = event.altKey ? Math.round : snapToGrid;
@@ -118,11 +121,21 @@ function beginDrag(event: PointerEvent, pane?: UUID, workspace?: UUID): void {
     onEnd: (event, dx, dy) => {
       suppressClick = true;
       if (origins.length) sendMoves(movesAt(event, dx, dy), workspace);
+      placementPointerHeld.value = false;
+    },
+    onClick: () => {
+      if (location) {
+        // The browser can dispatch its click in a later task after touch release.
+        suppressClick = true;
+        if (!props.disabled) emit('select', location);
+      }
+      placementPointerHeld.value = false;
     },
     onCancel: () => {
       suppressClick = true;
       if (!origins.length) view.value = origin;
       clearPreview();
+      placementPointerHeld.value = false;
     },
   });
   if (pane !== undefined) target.focus({ preventScroll: true });
@@ -237,14 +250,17 @@ onBeforeUnmount(() => {
           class="placement-card" :pane="pane" :disabled="disabled && !moving && !passiveLoading"
           :aria-disabled="moving || passiveLoading || undefined"
           :style="{ left: `${displayed(point).x}px`, top: `${displayed(point).y}px`, width: `${GRAPH_NODE_WIDTH}px`, height: `${GRAPH_NODE_HEIGHT}px` }"
-          @pointerdown.stop="beginDrag($event, pane.pane_id)" @keydown="nudge($event, pane.pane_id)"
+          @pointerdown.stop="beginDrag($event, location)" @keydown="nudge($event, pane.pane_id)"
           @click="choose($event, location)" @focus="drag.active() || reveal(pane.pane_id)" />
       </div>
     </div>
     <div class="placement-tools" role="group" aria-label="表示範囲">
-      <button type="button" class="quiet" :disabled="disabled" @click="fit">全体を表示</button>
-      <button type="button" class="quiet" :disabled="disabled" aria-label="縮小" @click="zoomBy(.8)">−</button>
-      <button type="button" class="quiet" :disabled="disabled" aria-label="拡大" @click="zoomBy(1.25)">＋</button>
+      <button type="button" class="quiet" :disabled="disabled && !passiveLoading"
+        :aria-disabled="passiveLoading || undefined" @click="!disabled && fit()">全体を表示</button>
+      <button type="button" class="quiet" :disabled="disabled && !passiveLoading"
+        :aria-disabled="passiveLoading || undefined" aria-label="縮小" @click="zoomBy(.8)">−</button>
+      <button type="button" class="quiet" :disabled="disabled && !passiveLoading"
+        :aria-disabled="passiveLoading || undefined" aria-label="拡大" @click="zoomBy(1.25)">＋</button>
     </div>
   </section>
 </template>

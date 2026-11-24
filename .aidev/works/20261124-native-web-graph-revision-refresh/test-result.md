@@ -1,0 +1,54 @@
+# 試験結果 · Vueの確定改訂の反映
+
+固定候補 `ba0ab3e0721aae640f88462be3815e16641f8f7a` を隔離作業ツリーでVueから再ビルドし、配布版と同じ資産で単体159件とChromium35件を確認した。
+
+- AC1。登録・解除の実WebSocketの順、現行購読と退役ID、通常管理と別機器の区別を検証した。閉じて再度開いた実画面で古い結果不明通知を受けても、配置の読取りを増やさなかった。
+- AC2。二つのChromiumで実際に保存した座標と線を手動更新なしで反映した。反映先の配置読取りは改訂ごとに一回で、移動元は既に確定した座標を追加取得しなかった。
+- AC3。結果不明と同一改訂の確定がドラッグの間に続いても、操作を終えたあとで確定を一回読んだ。意図した受信順を再現するため、既存の通常管理WebSocketの実購読IDを使い、ブラウザーの現在のハンドラーへ対象の二フレームを渡した。
+- AC4。編集中の文面とフォーカス、実座標、取消と移動再送の回数、現行資格で閉じる境界を確認した。右方向キー、ポインター、Escape、PTYへの入力復帰を使った。
+- AC5。現在の確定通知を落としたとき、相手の線が停止表示にならずに失敗した。古い購読のIDを受けたとき、新しい画面の読み取りが余分に発行される試験に失敗した。ソースを復元し、改訂を固定して通常版を再検証した。
+
+## 配布版
+
+```text
+      Tests  159 passed (159)
+  35 passed (4.1m)
+3af4c70bb8780fd0515b5bef9bcb22e46fdb876bd4bc4d1bc912aaadba3c2eae  /workspaces/sodashiitsu-rust/target/release/soda
+2120e1524d23ee92a40b39079cb62fc538a3adb3f04dc099a20b8cf252ffd3cd  web/dist/assets/app.js
+f2cb586db0eb814bb21320ff449f7ac52d1cd87bb4125a253590564a93597bee  web/dist/assets/app.css
+smoke: pass (exit 0)
+```
+
+## 負の対照
+
+```text
+negative control no-notification: detected
+negative control old-subscription: detected
+control-old-subscription.log:    Expected length: 3
+control-old-subscription.log:    Received length: 4
+control-old-subscription.log:  1 failed
+control-no-notification.log:    Expected: "true"
+control-no-notification.log:    Received: "false"
+control-no-notification.log:  1 failed
+```
+
+## 独立レビューの修正前の出力
+
+旧候補に回帰試験だけを加え、旧候補と同じ資産を埋め込んだ実バイナリのChromiumで再現した。
+
+```text
+review-pointer-negative.log:    Error: expect(locator).toHaveCount(expected) failed
+review-pointer-negative.log:    Expected: 0
+review-pointer-negative.log:    Received: 1
+review-pointer-negative.log:    Error: expect(locator).toHaveCount(expected) failed
+review-pointer-negative.log:    Expected: 0
+review-pointer-negative.log:    Received: 1
+review-pointer-negative.log:  2 failed
+review-negative.log:    Error: expect(locator).toBeFocused() failed
+review-negative.log:    Expected: focused
+review-negative.log:    Received: inactive
+review-negative.log:    Error: expect(received).toBeGreaterThan(expected)
+review-negative.log:    Expected: > 40
+review-negative.log:    Received:   40
+review-negative.log:  2 failed
+```

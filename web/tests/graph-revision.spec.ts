@@ -123,6 +123,122 @@ test('an incoming confirmed revision waits for the visible drag draft to finish'
   }
 });
 
+test('passive refresh preserves focus on the viewport controls', async ({ page, browser, soda }) => {
+  await initialize(page, soda);
+  const context = await browser.newContext();
+  try {
+    const observer = await context.newPage();
+    let hold = false;
+    let releaseReply: (() => void) | undefined;
+    await observer.routeWebSocket('**/api/v1/ws', route => {
+      const server = route.connectToServer();
+      let request: string | undefined;
+      route.onMessage(message => {
+        const frame = JSON.parse(String(message));
+        if (hold && frame.method === 'graph_arrangement_get') request = frame.id;
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const frame = JSON.parse(String(message));
+        if (hold && request !== undefined && frame.id === request) {
+          releaseReply = () => route.send(message);
+        } else {
+          route.send(message);
+        }
+      });
+    });
+    await login(observer, soda);
+    await openButton(observer).click();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+    const zoom = graph(observer).getByRole('button', { name: '拡大', exact: true });
+    await zoom.focus();
+    await expect(zoom).toBeFocused();
+    hold = true;
+    await command(page, '全体を一時停止').click();
+    await expect.poll(() => !!releaseReply).toBe(true);
+    await expect(zoom).toBeFocused();
+    await expect(zoom).toHaveAttribute('aria-disabled', 'true');
+    hold = false;
+    releaseReply!();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
+    await expect(zoom).toBeEnabled();
+    await expect(zoom).toBeFocused();
+  } finally {
+    await context.close();
+  }
+});
+
+test('a placement press defers passive refresh before reaching the drag threshold', async ({ page, browser, soda }) => {
+  const id = await initialize(page, soda);
+  const context = await browser.newContext();
+  try {
+    const observer = await context.newPage();
+    const wire = frames(observer);
+    await login(observer, soda);
+    await openButton(observer).click();
+    const node = card(observer, id);
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+    await expect.poll(() => registration(wire, 0)?.state.kind).toBe('current');
+    const original = await x(observer, id);
+    const reads = arrangements(wire).length;
+    const center = (await node.boundingBox())!;
+    const start = { x: center.x + center.width / 2, y: center.y + center.height / 2 };
+    await observer.mouse.move(start.x, start.y);
+    await observer.mouse.down();
+    await command(page, '全体を一時停止').click();
+    await expect.poll(() => revisionEvents(wire).length).toBe(1);
+    await observer.mouse.move(start.x + 55, start.y, { steps: 4 });
+    await expect.poll(() => x(observer, id)).toBeGreaterThan(original);
+    expect(arrangements(wire)).toHaveLength(reads);
+    await observer.keyboard.press('Escape');
+    await observer.mouse.up();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
+    await expect.poll(() => x(observer, id)).toBe(original);
+    await expect(node).toBeFocused();
+  } finally {
+    await context.close();
+  }
+});
+
+for (const pointer of ['mouse', 'touch'] as const) {
+  test(`releasing a ${pointer} placement press still selects the card with a refresh queued`, async ({ page, browser, soda }) => {
+    const id = await initialize(page, soda);
+    const context = await browser.newContext({ hasTouch: pointer === 'touch' });
+    try {
+      const observer = await context.newPage();
+      const wire = frames(observer);
+      await login(observer, soda);
+      await openButton(observer).click();
+      const node = card(observer, id);
+      await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+      await expect.poll(() => registration(wire, 0)?.state.kind).toBe('current');
+      const reads = arrangements(wire).length;
+      const center = (await node.boundingBox())!;
+      const point = { x: center.x + center.width / 2, y: center.y + center.height / 2 };
+      const touch = pointer === 'touch' ? await context.newCDPSession(observer) : undefined;
+      if (touch) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      } else {
+        await observer.mouse.move(point.x, point.y);
+        await observer.mouse.down();
+      }
+      await command(page, '全体を一時停止').click();
+      await expect.poll(() => revisionEvents(wire).length).toBe(1);
+      if (touch) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        await observer.mouse.up();
+      }
+      await expect(graph(observer)).toHaveCount(0);
+      await expect(activePane(observer)).toHaveAttribute('data-pane-id', id);
+      await expect(input(observer)).toBeFocused();
+      expect(arrangements(wire)).toHaveLength(reads);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 async function keepRevisionSocket(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const sockets: WebSocket[] = [];
