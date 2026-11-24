@@ -102,6 +102,8 @@ TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を�
 
 ローカル端末の線設定を読むには `graph_links_get` を引数なしで送ります。変更には `graph_links_update` を使い、読取り結果の `revision` を `base_revision` に渡します。操作は1〜64件をまとめられます。同じ改訂を他の接続が先に更新した場合は `revision_conflict` が返ります。現在の状態を取得し直してから変更してください。
 
+Claude Codeの分岐元を読むには、通常管理WebSocketで引数なしの `graph_fork_origins_get` を送ります。`revision` と、`source_pane_id`・`child_pane_id` を持つ `origins` を返します。記録は通常の再起動後も残り、両端末が現在の構成にある間だけ取得できます。更新には `graph_settings_watch` の確定改訂を使えます。注記による自動配送は行いません。
+
 ```json
 {"id":2,"method":"graph_links_update","params":{"base_revision":0,"operations":[{"op":"pause_all","paused":true}]}}
 ```

@@ -544,6 +544,81 @@ def verify_cli_worktree(root, place, stack, observer, pane, cli, url, token, coo
     print("ok CLI worktree fork: the required-filter failure reports the unconfirmed checkout path")
 
 
+def graph_revision(observer, subscription, revision):
+    while True:
+        opcode, raw = observer.frame()
+        if opcode == 9:
+            observer.send(10, raw)
+        elif opcode == 1:
+            packet = json.loads(raw)
+            if packet.get("event") == "graph_settings_changed":
+                assert packet["subscription_id"] == subscription["subscription_id"], packet
+                assert packet["state"] == {"kind": "current", "revision": revision}, packet
+                return
+        else:
+            assert opcode != 8, "graph watch connection closed"
+
+
+def verify_fork_origins(root, place, stack, observer, params, url, token, cookie, preview, in_worktree):
+    peer = setup_screen(stack, url, login(url, token))
+    assert observer.request(11, "graph_fork_origins_get")["result"] == {"revision": 0, "origins": []}
+    first = observer.request(10, "graph_settings_watch")["result"]
+    second = peer.request(10, "graph_settings_watch")["result"]
+    assert first["state"] == second["state"] == {"kind": "current", "revision": 0}
+    assert observer.request(12, "graph_fork_origins_get", {"child": params["pane_id"]})["error"]["code"] == "invalid_request"
+    control = setup_screen(stack, url, cookie)
+    if in_worktree:
+        git_at(place, "init", "-qb", "main")
+        (place / "seed").write_text("fixture checkout")
+        git_at(place, "add", "seed")
+        git_at(place, "commit", "-qm", "initial")
+        branch = "origins/graph"
+        git = read_worktree(control, params, branch=branch)["result"]
+        method = "agent_fork_worktree_start"
+        start_fields = {**params, "preview_id": git["preview_id"], "branch": branch,
+                        "checkout_revision": git["git"]["checkout_revision"]}
+    else:
+        method = "agent_fork_start"
+        start_fields = {**params, "preview_id": preview["preview_id"]}
+
+    invalid = {**start_fields, "preview_id": str(uuid.uuid4())}
+    stale = control.request(16, method, invalid)
+    assert stale["error"]["code"] == "agent_changed", stale
+    assert observer.request(13, "graph_fork_origins_get")["result"] == {"revision": 0, "origins": []}
+    control.send(1, json.dumps({"id": 17, "method": method, "params": start_fields}).encode())
+    actual = fork_reply(control, 17, method)["result"]
+    if in_worktree:
+        assert actual["status"] == "checkout_created", actual
+        assert git_at(Path(actual["worktree_path"]), "branch", "--show-current").strip() == branch.encode()
+        actual = actual["fork"]
+    assert actual["status"] == "launched", actual
+    child = actual["child"]
+    assert child["pane_id"] != params["pane_id"] and child["run_id"] != params["run_id"]
+    graph_revision(observer, first, 1)
+    graph_revision(peer, second, 1)
+    row = {"source_pane_id": params["pane_id"], "child_pane_id": child["pane_id"]}
+    for connection in (observer, peer):
+        assert connection.request(14, "graph_fork_origins_get")["result"] == {"revision": 1, "origins": [row]}
+        assert connection.request(15, "graph_links_get")["result"]["links"] == []
+        assert connection.request(16, "graph_history")["result"]["runs"] == []
+    print(f"ok fork annotations: {'worktree' if in_worktree else 'same directory'} publishes one origin to two connections without any delivery")
+    return token, child, row
+
+
+def verify_origin_after_restart(root, observation, in_worktree):
+    token, child, row = observation
+    with server(root) as (url, _), ExitStack() as stack:
+        cookie = login(url, token)
+        observer = setup_screen(stack, url, cookie)
+        assert observer.request(2, "graph_fork_origins_get")["result"] == {"revision": 1, "origins": [row]}
+        if in_worktree:
+            call(url, f"/api/v1/workspaces/{child['workspace_id']}", cookie=cookie, method="DELETE")
+        else:
+            call(url, "/api/v1/workspace-operations", {"op": "close_pane", "pane_id": child["pane_id"]}, cookie=cookie)
+        assert observer.request(3, "graph_fork_origins_get")["result"] == {"revision": 1, "origins": []}
+        print("ok fork annotations: a normal restart retains the annotation and removing a terminal hides it")
+
+
 def exercise(root, cli, check_readiness, check_cli, worktree_mode):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
@@ -622,6 +697,10 @@ for line in sys.stdin:
         assert rejected.get("error", {}).get("code") == "invalid_request"
         assert [terminal["id"] for terminal in panes(observer)] == [pane]
         print("ok agent fork: real hook and strict management preview")
+
+        if worktree_mode in ("--fork-origins", "--fork-origins-worktree"):
+            return verify_fork_origins(root, place, stack, observer, params, url, token, cookie,
+                                       preview, worktree_mode == "--fork-origins-worktree")
 
         if worktree_mode == "--worktree-preview":
             verify_worktree_preview(root, place, observer, parent, params, preview, origin_input)
@@ -714,8 +793,13 @@ for line in sys.stdin:
 
 if __name__ == "__main__":
     mode = sys.argv[3:]
-    assert mode in ([], ["--readiness"], ["--cli-fork"], ["--worktree-preview"], ["--worktree-start"], ["--cli-worktree"])
+    flags = mode[0] if mode else None
+    assert flags in (None, "--readiness", "--cli-fork", "--worktree-preview", "--worktree-start",
+                     "--cli-worktree", "--fork-origins", "--fork-origins-worktree") and len(mode) <= 1
     with tempfile.TemporaryDirectory(prefix="soda-agent-fork-") as directory:
-        exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True),
-                 mode in (["--readiness"], ["--cli-fork"], ["--worktree-start"], ["--cli-worktree"]), mode == ["--cli-fork"],
-                 mode[0] if mode else None)
+        root = Path(directory)
+        observation = exercise(root, Path(sys.argv[2]).resolve(strict=True),
+                               flags in ("--readiness", "--cli-fork", "--worktree-start", "--cli-worktree"),
+                               flags == "--cli-fork", flags)
+        if flags in ("--fork-origins", "--fork-origins-worktree"):
+            verify_origin_after_restart(root, observation, flags == "--fork-origins-worktree")
