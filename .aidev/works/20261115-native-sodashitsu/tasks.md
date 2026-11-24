@@ -606,3 +606,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T8.18の新しいworktreeへの最初の知らせをサーバーで受け入れた。** 実Gitの作成先と元ルート、40行の実PTYと通常管理WebSocketで、明示選択・許可待ち・認証待ち・初回観測前の手動入力・切断・通常入力と確定結果の照会を確認した。固定候補 `5f8a37bf` の登録スモーク3本とRustの関連11件・20件、修正前の再現、独立レビュー残指摘0件。Vue・TUI・CLIの操作が残る。全体45/67項目（67.2%）。 [検証](../20261124-native-agent-fork-worktree-notice/test-result.md)
 
 **T8.18の新しいworktreeへの最初の知らせを配布Vueで受け入れた。** 選択した実Gitと実PTYで、許可待ち・本文とEnter・端末移動後の終端表示・再接続・PC切替を観測した。固定候補 `d55638c7` のVitest 664件、Chromium 7件、固定旧版と修正前の対照、独立レビュー残指摘0件。CLIとTUIの操作が残る。全体45/67項目（67.2%）。 [検証](../20261124-native-web-worktree-first-notice/test-result.md)
+
+**T8.18・T9.04のCLIでworktreeへの最初の知らせを受け入れた。** 実Gitと実PTYで選択・未選択、許可保留、本文とEnter、同じ接続での待機、物理切断と期限、確定済みの作成先と操作IDを照合した。固定候補 `efb6f82b` の登録スモーク2本、関連する先行スモーク3本、RustのCLI79件・共通14件・TUI4件、独立レビュー残指摘0件。TUIの操作が残る。全体45/67項目（67.2%）。 [検証](../20261124-native-cli-worktree-first-notice/test-result.md)
