@@ -15,7 +15,7 @@ from smoke_graph_lineage import attach
 from smoke_operator_requests import call, login, server
 from smoke_terminal_default_launch import leave, outer
 from smoke_terminal_tab_navigation import document, started
-from smoke_terminal_viewer import fixture, resize
+from smoke_terminal_viewer import fixture, resize, screen as outer_screen
 
 
 def exercise(root, soda, cli):
@@ -27,6 +27,15 @@ def exercise(root, soda, cli):
     wrapper = launch / "claude"
     wrapper.write_text("#!/bin/sh\n" + readiness_command(root))
     wrapper.chmod(0o700)
+    accepted = root / "child-ready-input"
+    returned = root / "child-return-input"
+    child_script = root / "child-fixture" / "terminal.py"
+    child_code = child_script.read_text().replace("import sys", "import sys\nfrom pathlib import Path")
+    for text, marker_path in (("ready", accepted), ("return", returned)):
+        assertion = f"assert sys.stdin.readline() == '{text}\\n'"
+        assert assertion in child_code
+        child_code = child_code.replace(assertion, assertion + f"\nPath({str(marker_path)!r}).touch()")
+    child_script.write_text(child_code)
     parent = actor / "claude"
     shutil.copy2("/usr/bin/python3", parent)
     script = actor / "report.py"
@@ -39,13 +48,19 @@ import subprocess
 import sys
 
 cli, session, marker, receipt = sys.argv[1:]
-subprocess.run([cli, 'agent', 'report-hook', '--engine', 'claude'],
-               input=json.dumps({'hook_event_name': 'SessionStart', 'session_id': session, 'source': 'startup'}),
-               text=True, check=True, capture_output=True)
+def report(session, source):
+    subprocess.run([cli, 'agent', 'report-hook', '--engine', 'claude'],
+                   input=json.dumps({'hook_event_name': 'SessionStart', 'session_id': session, 'source': source}),
+                   text=True, check=True, capture_output=True)
+report(session, 'startup')
 Path(marker).write_text('yes')
 print('FORK_TUI_ORIGIN', flush=True)
 for line in sys.stdin:
-    Path(receipt).write_text(line)
+    if line.startswith('clear '):
+        report(line.split()[1], 'clear')
+        Path(marker).with_name('changed').touch()
+    else:
+        Path(receipt).write_text(line)
 """)
     search = str(launch) + os.pathsep + os.defpath
     env = {"PATH": search, "HOME": str(root), "LANG": "C.UTF-8", "TERM": "xterm-256color",
@@ -69,9 +84,9 @@ for line in sys.stdin:
             os.write(terminal.fd, value)
 
         with outer(soda, ["--state-dir", str(root / "state")], root / "viewer.pid", project, env) as (terminal, attrs):
-            resize(terminal.fd, 124, 31)
             key(terminal, b"\n")
             start = started(terminal, b"FORK_TUI_ORIGIN")
+            resize(terminal.fd, 124, 31)
             heading = f"Fork Claude {session[:8]} from {pane[:8]}".encode()
             at = len(terminal.data)
             key(terminal, b"\x02F")
@@ -89,19 +104,50 @@ for line in sys.stdin:
             key(terminal, b"\x02F")
             at = terminal.until(heading, at)
             at = terminal.until(b"Same directory: Enter confirms, Esc cancels", at)
+            changed = str(uuid.uuid4())
+            clear = f"clear {changed}\n".encode()
+            assert screen.input(pane, run, clear)["accepted_bytes"] == len(clear)
+            fixture.until((root / "changed").is_file)
+            key(terminal, b"\r")
+            at = terminal.until(b"The selected fork source has changed", at)
+            assert len(panes()) == 1
+            # The original layout has been repainted and input is valid again.
+            at = terminal.until(b"\x1b[?25h", at)
+            print("ok TUI fork: the prior confirmation cannot fork a replacement conversation", flush=True)
+
+            heading = f"Fork Claude {changed[:8]} from {pane[:8]}".encode()
+            key(terminal, b"\x02F")
+            at = terminal.until(heading, at)
+            at = terminal.until(b"Same directory: Enter confirms, Esc cancels", at)
             key(terminal, b"\r\r")
             at = terminal.until(b"Starting the fork", at)
+            launched_at = at
             fixture.until(lambda: len(panes()) == 2)
             child = next(item["id"] for item in panes() if item["id"] != pane)
             child_state = call(url, f"/api/v1/panes/{child}/status", cookie=cookie)[1]
             assert child_state["run_id"] != run
             at = terminal.until(f"input {child[:8]}".encode(), at)
             at = terminal.until(b"Do you want to proceed?", at)
-            at = terminal.until(b"Fork launched", at)
-            key(terminal, b"ready\r")
-            at = terminal.until(b"Fork child is ready", at)
+            at = terminal.until(b"\x1b[?25h", at)
+            for attempt in range(6):
+                key(terminal, b"ready\r")
+                try:
+                    fixture.until(accepted.is_file, timeout=.4)
+                    break
+                except AssertionError:
+                    if attempt == 5:
+                        raise
+            try:
+                at = terminal.until(b"Fork child is ready", at)
+            except AssertionError:
+                trace = terminal.data[launched_at:]
+                known = (b"Fork launched", b"Fork child did not", b"readiness could not", b"outcome unconfirmed")
+                rendered = outer_screen(terminal.data, (124, 31))["lines"]
+                raise AssertionError((tuple(text for text in known if text in trace), rendered[0],
+                                      tuple(row for row in rendered if "shortcuts" in row))) from None
             assert len(panes()) == 2 and receipt.read_text() == "PARENT_READY\n"
             key(terminal, b"return\r")
+            fixture.until(returned.is_file)
             result = project / "child-received"
             key(terminal, b"printf ok > child-received\r")
             fixture.until(result.is_file)
