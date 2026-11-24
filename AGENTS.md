@@ -11,7 +11,8 @@ Nodeは通常のJS拡張実行、Pythonは音声合成に使う。VueはRust版�
 - full/autonomous aidev。各taskを検証/独立点検後local commitし、途中push無し。全task完了後に履歴をそのままpush、squash/rebaseしない。利用者判断が必要な場合以外、leaf deliverでも止まらず次へ進む。
 - `./scripts/aidev`がstate/metricsの唯一の更新経路。旧互換移行workはabandoned履歴であり、全機能Rust化はnative親workへ継承した。
 - rootが実装と一次source/依存照合を行い、独立contextはdoccheck/taskcheck/cross/fresh final。重要な状態/保存/権限/所有taskにtaskcheck、doc/見た目/testのみはcrossへ。最後の独立reviewと修正再reviewは省かない。
-- 数十fileを超える見込みはleaf要件時点で分割。全体testの理由ない二重実行を避け、変更に合ったscoped検証と外部committed worktree smokeを使う。
+- **aidevのworkは、利用者が一連の操作を完了できる機能単位でまとめる。** 同じ機能のサーバー・Vue・CLI・端末版は同じworkに置き、実装と検証はwork内のtaskに分けてローカルコミットする。別workに分ける目安は、それぞれに独立した受け入れ条件があり、単独で検証して完了できること。
+- 結合検証と独立最終レビューはwork単位で行う。全体テストの重複実行を避け、変更に応じた範囲の検証と、コミット済みの差分を別worktreeで起動するスモークテストを使う。
 - 大規模互換基盤の追加を優先せず、cleanup後は起動して使えるnative server/CLI→PTY/Vueを先に結線する。
 
 ## 不変条件
