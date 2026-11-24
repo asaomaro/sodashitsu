@@ -352,6 +352,10 @@ def verify_worktree_start(root, place, stack, observer, params, url, token, cook
     while len(observer.state()["snapshot"]["workspaces"]) != 3:
         assert time.monotonic() < published_by, "prepared fork workspace was not published"
         time.sleep(MANAGEMENT_POLL_INTERVAL)
+    concurrent = start(delayed, denied_branch)
+    assert concurrent.get("error", {}).get("code") == "capacity", concurrent
+    assert len(observer.state()["snapshot"]["workspaces"]) == 3
+    print("ok worktree fork: a second connection cannot start the same source while the first shell is pending")
     call(url, "/api/v1/logout", cookie=separate_cookie, method="POST")
     while True:
         opcode, data = pending.frame()
