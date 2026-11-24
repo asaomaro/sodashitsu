@@ -5,10 +5,13 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 mod arrangement;
+mod fork_origins;
 mod message;
 mod movement;
 
 pub use arrangement::Arrangement;
+use fork_origins::ForkOrigin;
+pub use fork_origins::ForkOrigins;
 pub use movement::{MoveRequest, MovementError};
 pub mod positions;
 pub mod supervision;
@@ -44,6 +47,8 @@ pub struct Document {
     positions: Vec<positions::Position>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     automatic_positions: Vec<positions::Position>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    fork_origins: Vec<ForkOrigin>,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +62,8 @@ struct Wire {
     positions: Vec<positions::Position>,
     #[serde(default)]
     automatic_positions: Vec<positions::Position>,
+    #[serde(default)]
+    fork_origins: Vec<ForkOrigin>,
 }
 
 #[derive(Serialize)]
@@ -347,6 +354,7 @@ impl Default for Document {
             links: Vec::new(),
             positions: Vec::new(),
             automatic_positions: Vec::new(),
+            fork_origins: Vec::new(),
         }
     }
 }
@@ -364,9 +372,11 @@ impl Document {
             links,
             mut positions,
             mut automatic_positions,
+            mut fork_origins,
         } = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
         positions.sort_unstable_by_key(|position| position.pane_id);
         automatic_positions.sort_unstable_by_key(|position| position.pane_id);
+        fork_origins.sort_unstable_by_key(ForkOrigin::child);
         let document = Self {
             schema_version,
             revision,
@@ -374,6 +384,7 @@ impl Document {
             links,
             positions,
             automatic_positions,
+            fork_origins,
         };
         document.validate()?;
         // Count the canonical replacement. Input may use a shorter UUID
@@ -482,6 +493,7 @@ impl Document {
             .retain(|position| nodes.contains(&position.pane_id));
         next.automatic_positions
             .retain(|position| nodes.contains(&position.pane_id));
+        next.fork_origins.retain(|origin| origin.present(terminals));
         for operation in patch.operations {
             next.edit(
                 operation,
@@ -716,6 +728,7 @@ impl Document {
             return Err(Error::Limit);
         }
         positions::validate(&self.positions, &self.automatic_positions)?;
+        fork_origins::validate(&self.fork_origins)?;
         let mut ids = HashSet::new();
         let mut directions = HashSet::new();
         let mut supervisors = HashSet::new();
