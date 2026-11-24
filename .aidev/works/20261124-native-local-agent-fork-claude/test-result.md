@@ -72,3 +72,5 @@ smoke: pass (exit 0)
 ## 取消と巻戻しの終了回収
 
 子の回収を終了処理の手前で止め、元の実PTYへの入力と記録を先に確認した。子の停止・回収の前後、巻戻しの待機、および確定保存の待機に同じ既存live経路を使用する。戻した所有者スロットと確定構成は従来の分割・閉鎖の処理で整合する。対象のforkと周辺13件が通った。並行スコープの起動状況判定の単体2件と合わせ全15件。ログは `/tmp/soda-fork-retirement-and-readiness.log`。
+
+固定 `43784253` で外部worktreeの起動確認を再実行。配布版の5項目、対応するRust13件、実PTY追跡6件を通過し、aidev smokeは成功した。生ログは `/tmp/soda-agent-fork-acceptance.AItElU/review3-exact.log`。
