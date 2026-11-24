@@ -4,7 +4,7 @@
       対象 `crates/domain/src/{graph_layout.rs,graph_layout/arrangement.rs,graph_layout/tests.rs}`。 `cargo test --locked -p sodashitsu-domain --lib graph_layout`。 [固定版の配置](research.md#既存の挙動)
       依存: なし
       AC: AC1, AC4
-- [ ] T2。現行グラフ文書の明示・自動の座標を型付けし、両方と線が同じ改訂として保存される後段を作る。現在IDへの投影、削除と解除、既存の明示位置の優先と区分を保つ移動、同一内容での改訂不変、合計件数・同じペインUUIDが明示と自動の両方にある文書の拒否・各列内の重複、サイズと予約の余白を確認する。再評価で座標を得たノードは最終unplacedに残さない。独立点検対象。
+- [x] T2。現行グラフ文書の明示・自動の座標を型付けし、両方と線が同じ改訂として保存される後段を作る。現在IDへの投影、削除と解除、既存の明示位置の優先と区分を保つ移動、同一内容での改訂不変、合計件数・同じペインUUIDが明示と自動の両方にある文書の拒否・各列内の重複、サイズと予約の余白を確認する。再評価で座標を得たノードは最終unplacedに残さない。独立点検対象。
       対象 `crates/domain/src/{graph_links.rs,graph_links/{positions,arrangement,tests}.rs}`。 `cargo test --locked -p sodashitsu-domain --lib graph_links`。 [配置と確定](design.md#確定と失敗の境界)
       依存: T1
       AC: AC1, AC2, AC4

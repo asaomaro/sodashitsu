@@ -1,6 +1,6 @@
 //! Bounded coordinates for current nodes in the local graph.
 use super::{Error, Result};
-use crate::{GRAPH_COORDINATE_LIMIT, MAX_PANES};
+use crate::{GRAPH_COORDINATE_LIMIT, MAX_PANES, graph_layout::Point};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -37,24 +37,56 @@ pub(super) struct Position {
     y: Coordinate,
 }
 
+impl Position {
+    pub(super) fn from_point(pane_id: Uuid, point: Point) -> Result<Self> {
+        Ok(Self {
+            pane_id,
+            x: Coordinate::try_from(point.x).map_err(|_| Error::Invalid)?,
+            y: Coordinate::try_from(point.y).map_err(|_| Error::Invalid)?,
+        })
+    }
+
+    pub(super) fn point(self) -> Point {
+        Point {
+            x: self.x.into(),
+            y: self.y.into(),
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct Layout<'a> {
     pub(super) revision: u64,
     pub(super) positions: Vec<&'a Position>,
 }
 
-pub(super) fn validate(positions: &[Position]) -> Result<()> {
-    if positions.len() > MAX_PANES {
+pub(super) fn validate(manual: &[Position], automatic: &[Position]) -> Result<()> {
+    if manual.len() + automatic.len() > MAX_PANES {
         return Err(Error::Limit);
     }
-    if positions.iter().any(|position| position.pane_id.is_nil())
-        || positions
-            .windows(2)
-            .any(|rows| rows[0].pane_id >= rows[1].pane_id)
+    let not_sorted = |positions: &[Position]| {
+        positions.iter().any(|position| position.pane_id.is_nil())
+            || positions
+                .windows(2)
+                .any(|rows| rows[0].pane_id >= rows[1].pane_id)
+    };
+    if not_sorted(manual)
+        || not_sorted(automatic)
+        || automatic.iter().any(|position| {
+            manual
+                .binary_search_by_key(&position.pane_id, |row| row.pane_id)
+                .is_ok()
+        })
     {
         return Err(Error::Invalid);
     }
     Ok(())
+}
+
+pub(super) fn remove(positions: &mut Vec<Position>, pane_id: Uuid) {
+    if let Ok(index) = positions.binary_search_by_key(&pane_id, |position| position.pane_id) {
+        positions.remove(index);
+    }
 }
 
 pub(super) fn edit(

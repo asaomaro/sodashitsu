@@ -4,7 +4,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeSeq}
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+mod arrangement;
 mod message;
+
+pub use arrangement::Arrangement;
 pub mod positions;
 pub mod supervision;
 pub mod trigger;
@@ -35,6 +38,8 @@ pub struct Document {
     links: Vec<Link>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     positions: Vec<positions::Position>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    automatic_positions: Vec<positions::Position>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +51,8 @@ struct Wire {
     links: Vec<Link>,
     #[serde(default)]
     positions: Vec<positions::Position>,
+    #[serde(default)]
+    automatic_positions: Vec<positions::Position>,
 }
 
 #[derive(Serialize)]
@@ -335,6 +342,7 @@ impl Default for Document {
             paused: false,
             links: Vec::new(),
             positions: Vec::new(),
+            automatic_positions: Vec::new(),
         }
     }
 }
@@ -351,14 +359,17 @@ impl Document {
             paused,
             links,
             mut positions,
+            mut automatic_positions,
         } = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
         positions.sort_unstable_by_key(|position| position.pane_id);
+        automatic_positions.sort_unstable_by_key(|position| position.pane_id);
         let document = Self {
             schema_version,
             revision,
             paused,
             links,
             positions,
+            automatic_positions,
         };
         document.validate()?;
         // Count the canonical replacement. Input may use a shorter UUID
@@ -416,6 +427,8 @@ impl Document {
         let mut next = self.clone();
         next.links.retain(|link| link.present(terminals));
         next.positions
+            .retain(|position| nodes.contains(&position.pane_id));
+        next.automatic_positions
             .retain(|position| nodes.contains(&position.pane_id));
         for operation in patch.operations {
             next.edit(
@@ -623,9 +636,11 @@ impl Document {
                     nodes,
                     changed_positions,
                 )?;
+                positions::remove(&mut self.automatic_positions, pane_id);
             }
             Operation::ClearPosition { pane_id } => {
                 positions::edit(&mut self.positions, pane_id, None, nodes, changed_positions)?;
+                positions::remove(&mut self.automatic_positions, pane_id);
             }
         }
         Ok(())
@@ -648,7 +663,7 @@ impl Document {
         if self.links.len() > MAX_LINKS {
             return Err(Error::Limit);
         }
-        positions::validate(&self.positions)?;
+        positions::validate(&self.positions, &self.automatic_positions)?;
         let mut ids = HashSet::new();
         let mut directions = HashSet::new();
         let mut supervisors = HashSet::new();

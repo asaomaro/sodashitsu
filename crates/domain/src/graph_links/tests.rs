@@ -1,5 +1,8 @@
 use super::*;
-use crate::MAX_DOCUMENT_BYTES;
+use crate::{
+    MAX_DOCUMENT_BYTES,
+    graph_layout::{Member, Point, Positions, Top, fill_positions},
+};
 use serde_json::{Value, json};
 
 fn id(value: u128) -> Uuid {
@@ -859,6 +862,14 @@ fn setting_admission_leaves_room_for_all_reservations_near_the_document_limit() 
         Err(Error::Limit)
     );
     assert!(document.positions.is_empty() && !document.paused);
+    let local = [arrangement_workspace(1_999, &[1])];
+    let missing = document.arrangement_input(&local).unwrap();
+    assert_eq!(
+        document.apply_arrangement(&local, fill_positions(&local, &missing)),
+        Err(Error::Limit)
+    );
+    assert_eq!(document.revision, 0);
+    assert!(document.automatic_positions.is_empty());
     let selected = document.view(&terms).triggers().next().unwrap().identity();
     let (charged, result, _) = document
         .reserve_delivery(selected, trigger::DeliveryKind::Completion, &terms)
@@ -1100,4 +1111,228 @@ fn the_limit_notice_accepts_the_same_line_across_a_global_pause_only() {
     assert!(stopped.same_link_configuration(&original));
     assert!(!stopped.same_configuration(&original));
     assert!(!edited.same_link_configuration(&original));
+}
+
+fn arrangement_workspace(workspace: u128, panes: &[u128]) -> Top {
+    Top::Workspace(Member {
+        workspace_id: id(workspace),
+        panes: panes.iter().copied().map(id).collect(),
+    })
+}
+
+fn arrangement_points(points: &[(u128, f64, f64)]) -> Positions {
+    points
+        .iter()
+        .map(|&(pane, x, y)| (id(pane), Point { x, y }))
+        .collect()
+}
+
+#[test]
+fn computed_positions_and_manual_lines_share_one_durable_revision() {
+    let topology = [arrangement_workspace(99, &[1, 2])];
+    let terminals = terminals();
+    let (manual, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[
+                    move_node(id(1), 1000.625, 60.125),
+                    add(id(1), id(2), trigger("run", None)),
+                ],
+            ),
+            &terminals,
+        )
+        .unwrap();
+    let before = manual.arrangement_input(&topology).unwrap();
+    assert_eq!(before, arrangement_points(&[(1, 1000.625, 60.125)]));
+    let computed = fill_positions(&topology, &before);
+    let (combined, bytes) = manual
+        .apply_arrangement(&topology, computed.clone())
+        .unwrap()
+        .unwrap();
+    assert_eq!(combined.revision, 2);
+    assert_eq!(combined.links, manual.links);
+    assert_eq!(combined.positions, manual.positions);
+    assert_eq!(combined.automatic_positions.len(), 1);
+    assert_eq!(combined.automatic_positions[0].pane_id, id(2));
+
+    let restored = Document::parse(&bytes).unwrap();
+    assert_eq!(restored, combined);
+    assert!(restored.arrangement_input(&topology).is_none());
+    assert_eq!(restored.apply_arrangement(&topology, computed), Ok(None));
+    assert_eq!(
+        serde_json::to_value(restored.layout(&terminals)).unwrap(),
+        json!({"revision":2,"positions":[{"pane_id":id(1),"x":1000.625,"y":60.125}]}),
+    );
+    let view = serde_json::to_value(restored.arrangement(&topology)).unwrap();
+    assert_eq!(view["revision"], 2);
+    assert_eq!(view["positions"][0]["pane_id"], json!(id(1)));
+    assert_eq!(view["positions"][1]["pane_id"], json!(id(2)));
+    assert_eq!(view["frames"][0]["workspace_id"], json!(id(99)));
+    assert_eq!(view["unplaced"], json!([]));
+}
+
+#[test]
+fn arrangement_moves_only_additional_scope_and_preserves_each_points_origin() {
+    let before = [
+        arrangement_workspace(1, &[11, 12]),
+        arrangement_workspace(2, &[21, 22]),
+        arrangement_workspace(3, &[31, 32]),
+    ];
+    let original = arrangement_points(&[
+        (11, 40.0, 60.0),
+        (12, 280.0, 60.0),
+        (21, 520.0, 60.0),
+        (22, 520.0, 420.0),
+        (31, 40.0, 220.0),
+        (32, 280.0, 220.0),
+    ]);
+    let ids = [id(11)].into();
+    let (manual, _) = Document::default()
+        .apply(patch(0, &[move_node(id(11), 40.0, 60.0)]), &ids)
+        .unwrap();
+    let (saved, _) = manual
+        .apply_arrangement(&before, original.clone())
+        .unwrap()
+        .unwrap();
+    let topology = [
+        arrangement_workspace(1, &[11, 12, 13]),
+        before[1].clone(),
+        before[2].clone(),
+    ];
+    let (after, bytes) = saved
+        .apply_arrangement(&topology, fill_positions(&topology, &original))
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.revision, 3);
+    assert_eq!(after.positions.len(), 1);
+    assert_eq!(after.positions[0].pane_id, id(11));
+    assert_eq!(
+        after.positions[0].point(),
+        Point {
+            x: -220.0,
+            y: -60.0
+        }
+    );
+    assert_eq!(after.automatic_positions[0].pane_id, id(12));
+    assert_eq!(
+        after.automatic_positions[0].point(),
+        Point { x: 20.0, y: -60.0 }
+    );
+    assert_eq!(after.automatic_positions[1].pane_id, id(13));
+    assert_eq!(
+        after.automatic_positions[1].point(),
+        Point { x: -220.0, y: 60.0 }
+    );
+    assert_eq!(
+        &after.automatic_positions[2..],
+        &saved.automatic_positions[1..]
+    );
+    assert_eq!(Document::parse(&bytes), Ok(after));
+}
+
+#[test]
+fn position_updates_reclassify_and_clear_auto_points_without_touching_other_nodes() {
+    let topology = [arrangement_workspace(99, &[1, 2, 3])];
+    let initial = Document::default();
+    let placed = fill_positions(&topology, &Positions::new());
+    let (computed, _) = initial
+        .apply_arrangement(&topology, placed.clone())
+        .unwrap()
+        .unwrap();
+    let (edited, _) = computed
+        .apply(
+            patch(
+                1,
+                &[
+                    move_node(id(1), -20.875, 40.125),
+                    json!({"op":"clear_position","pane_id":id(2)}),
+                ],
+            ),
+            &terminals(),
+        )
+        .unwrap();
+    assert_eq!(edited.revision, 2);
+    assert_eq!(edited.positions[0].pane_id, id(1));
+    assert_eq!(edited.automatic_positions.len(), 1);
+    assert_eq!(edited.automatic_positions[0].pane_id, id(3));
+    assert_eq!(edited.automatic_positions[0].point(), placed[&id(3)]);
+    assert_eq!(
+        serde_json::to_value(edited.arrangement(&topology)).unwrap()["unplaced"],
+        json!([id(2)])
+    );
+    let recomputed = fill_positions(&topology, &edited.arrangement_input(&topology).unwrap());
+    let (after, _) = edited
+        .apply_arrangement(&topology, recomputed)
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.positions, edited.positions);
+    assert_eq!(after.automatic_positions[0].pane_id, id(2));
+    let removed = [arrangement_workspace(99, &[3])];
+    let before_pruning = serde_json::to_value(after.arrangement(&removed)).unwrap();
+    assert_eq!(before_pruning["positions"].as_array().unwrap().len(), 1);
+    assert_eq!(before_pruning["positions"][0]["pane_id"], json!(id(3)));
+    let new = after.arrangement_input(&removed).unwrap();
+    let (pruned, bytes) = after.apply_arrangement(&removed, new).unwrap().unwrap();
+    assert_eq!(pruned.positions.len(), 0);
+    assert_eq!(pruned.automatic_positions.len(), 1);
+    assert_eq!(Document::parse(&bytes), Ok(pruned));
+}
+
+#[test]
+fn arrangement_reports_only_finally_unplaced_current_ids_and_keeps_same_revision() {
+    let topology = [
+        arrangement_workspace(1, &[11, 12]),
+        arrangement_workspace(2, &[21, 22]),
+    ];
+    let blockers = arrangement_points(&[
+        (11, -1_000_000.0, -1_000_000.0),
+        (12, 1_000_000.0, 1_000_000.0),
+    ]);
+    let (saved, _) = Document::default()
+        .apply_arrangement(&topology, blockers.clone())
+        .unwrap()
+        .unwrap();
+    let result = fill_positions(&topology, &saved.arrangement_input(&topology).unwrap());
+    assert_eq!(result, blockers);
+    assert_eq!(saved.apply_arrangement(&topology, result), Ok(None));
+    assert_eq!(
+        serde_json::to_value(saved.arrangement(&topology)).unwrap()["unplaced"],
+        json!([id(21), id(22)])
+    );
+    let mut last = saved.clone();
+    last.revision = MAX_REVISION;
+    assert_eq!(last.apply_arrangement(&topology, blockers), Ok(None));
+    assert_eq!(
+        last.apply_arrangement(&topology, Positions::new()),
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        last.apply_arrangement(&[], Positions::new()),
+        Err(Error::Limit)
+    );
+}
+
+#[test]
+fn arrangement_document_rejects_overlap_between_origins_and_enforces_total_limit() {
+    let row = |pane| json!({"pane_id":id(pane),"x":40.0,"y":60.0});
+    let parse = |manual: Vec<Value>, automatic: Vec<Value>| {
+        Document::parse(
+            &serde_json::to_vec(&json!({
+                "schema_version":1,"revision":1,"paused":false,"links":[],
+                "positions":manual,"automatic_positions":automatic,
+            }))
+            .unwrap(),
+        )
+    };
+    assert_eq!(parse(vec![row(1)], vec![row(1)]), Err(Error::Invalid));
+    assert_eq!(parse(vec![], vec![row(2), row(2)]), Err(Error::Invalid));
+    assert_eq!(parse(vec![], vec![row(0)]), Err(Error::Invalid));
+    let manual: Vec<_> = (1..=32).map(row).collect();
+    let automatic: Vec<_> = (33..=64).rev().map(row).collect();
+    let mixed = parse(manual.clone(), automatic.clone()).unwrap();
+    assert_eq!(mixed.automatic_positions.first().unwrap().pane_id, id(33));
+    let mut extra = automatic;
+    extra.push(row(65));
+    assert_eq!(parse(manual, extra), Err(Error::Limit));
 }
