@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { ForkPane } from '../agent-fork';
+import type { ForkNoticeView } from '../fork-messages';
 
 defineProps<{
   source: string;
@@ -13,12 +14,14 @@ defineProps<{
   canStart: boolean;
   mode: 'same' | 'worktree';
   branch: string;
+  firstNotice: boolean;
+  notice?: { status: ForkNoticeView['status']; message: string };
   locked: boolean;
   plannedPath?: string;
   dirtyCount?: number | null;
   path?: { value: string; kind: 'planned' | 'created' };
 }>();
-const emit = defineEmits<{ close: []; start: []; child: []; mode: ['same' | 'worktree']; branch: [string] }>();
+const emit = defineEmits<{ close: []; start: []; child: []; mode: ['same' | 'worktree']; branch: [string]; firstNotice: [boolean] }>();
 const dialog = ref<HTMLDialogElement>(), title = ref<HTMLElement>();
 
 function keyboard(event: KeyboardEvent): void {
@@ -64,6 +67,10 @@ onBeforeUnmount(() => dialog.value?.close());
           :aria-invalid="error && stage === 'worktree_unavailable'" aria-describedby="fork-status"
           @input="emit('branch', ($event.currentTarget as HTMLInputElement).value)" />
       </label>
+      <label v-if="mode === 'worktree'" class="fork-note-choice">
+        <input type="checkbox" :checked="firstNotice" @change="emit('firstNotice', ($event.currentTarget as HTMLInputElement).checked)" />
+        最初の知らせを送る（元のフォルダのファイルを変更しないよう伝えます）
+      </label>
     </fieldset>
     <p v-if="session">現在の会話 <code>{{ session }}</code></p>
     <p id="fork-status" :role="error ? 'alert' : 'status'" :data-fork-stage="stage">{{ message }}</p>
@@ -73,6 +80,7 @@ onBeforeUnmount(() => dialog.value?.close());
     <p v-else-if="dirtyCount === 0">未コミット変更はありません。</p>
     <p v-if="path" :data-fork-path="path.kind">{{ path.kind === 'created' ? '作成先' : '予定パス' }} <code dir="ltr">{{ path.value }}</code></p>
     <p v-if="child">分岐先のペイン <code>{{ child.pane_id }}</code></p>
+    <p v-if="notice" :data-fork-notice="notice.status" role="status">{{ notice.message }}</p>
     <div class="fork-actions">
       <button v-if="!child" type="button" data-fork-confirm :disabled="!canStart" @click="emit('start')">分岐する</button>
       <button v-if="child" type="button" data-fork-child :disabled="!canOpenChild" @click="emit('child')">分岐先の端末を開く</button>
@@ -84,5 +92,6 @@ onBeforeUnmount(() => dialog.value?.close());
 .fork-dialog { width:min(560px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; overflow-wrap:anywhere; }
 .fork-target { display:flex; flex-wrap:wrap; gap:.5rem 1rem; margin:1rem 0; }
 .fork-branch { display:grid; flex-basis:100%; gap:.375rem; }
+.fork-note-choice { flex-basis:100%; }
 .fork-actions { display:flex; justify-content:flex-end; margin-top:1rem; }
 </style>

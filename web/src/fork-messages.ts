@@ -1,4 +1,4 @@
-import type { ForkFailureReason, ForkGitReason, ForkProgress, ForkUnavailableReason } from './agent-fork';
+import type { ForkFailureReason, ForkGitReason, ForkNotice, ForkNoticeSkipReason, ForkProgress, ForkUnavailableReason } from './agent-fork';
 
 export const forkUnavailable: Record<ForkUnavailableReason, string> = {
   no_session_id: '進行中の会話が報告されていません。',
@@ -43,6 +43,33 @@ export function forkProgressMessage(progress: ForkProgress): string {
     case 'detected': return '分岐先のClaude Codeが起動しました。準備完了を待っています。';
     case 'awaiting_input': return '分岐先の端末で確認入力を待っています。';
     case 'ready': return '分岐先の準備が完了しました。';
+  }
+}
+
+export type ForkNoticeView = ForkNotice | { status: 'unavailable' };
+
+const noticeReasons: Record<ForkNoticeSkipReason, string> = {
+  unsafe_path: 'パスに通知できない文字があるか、長すぎます',
+  capacity: '通知の待機枠が埋まっています',
+  detection_timeout: '分岐先のClaude Codeを期限内に確認できませんでした',
+  readiness_timeout: '安全な入力欄を期限内に確認できませんでした',
+  agent_changed: '通知先のClaude Codeが変わったか、確定する前に端末へ入力がありました',
+  wrong_engine: '分岐先で別のエージェントを検知しました',
+  child_changed: '分岐先の実行が変わりました',
+  authority_lost: '開始時の接続が切れたか、認証が失効しました',
+  server_stopping: 'サーバーが停止しました',
+  not_written: '分岐先の端末に入力できませんでした',
+};
+
+export function forkNoticeMessage(notice: ForkNoticeView): string {
+  switch (notice.status) {
+    case 'off': return '最初の知らせは送りません。';
+    case 'waiting': return '最初の知らせを送るため、分岐先の入力欄を待っています。';
+    case 'sent': return '最初の知らせを送りました。';
+    case 'skipped': return `最初の知らせは送りませんでした（${noticeReasons[notice.reason]}）。`;
+    case 'partial': return '最初の知らせの一部が端末に入力されました。分岐先の端末を確認してください。';
+    case 'outcome_unknown': return '最初の知らせの送信結果は不明です。';
+    case 'unavailable': return '最初の知らせの状態を確認できませんでした。';
   }
 }
 

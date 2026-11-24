@@ -39,6 +39,7 @@ const operatorScreen = shallowRef<OperatorScreen | null>(null);
 const operatorDestination = shallowRef<OperatorDestination | null>(null);
 const localOperatorPane = shallowRef<OperatorLocation | null>(null);
 const operatorNavigationError = ref('');
+const localForkNoticeUnconfirmed = ref(false);
 const graphLimitRows = shallowRef<readonly GraphLimitNoticeRow[]>([]);
 const graphLimits = new GraphLimitDisplay(rows => { graphLimitRows.value = rows; });
 const chosen = ref('');
@@ -442,6 +443,7 @@ function clearLedger(): void {
 
 function clearLogin(): void {
   clearLedger();
+  localForkNoticeUnconfirmed.value = false;
   overviewUnavailable.value = false;
   operations.clear();
   moveAfter.clear();
@@ -691,9 +693,12 @@ onBeforeUnmount(() => {
     :preview-operator="capturePreviewOperator"
     :preview-machine="remote?.transport.identity.machine_id"
     :controls-blocked="controlsBlocked"
+    :local-fork-notice-unconfirmed="localForkNoticeUnconfirmed"
     :graph-limit-notices="graphLimitRows"
     @graph-limit="receiveLocalGraphLimit"
     @graph-limit-retired="connection => graphLimits.retire(connection)"
+    @local-fork-notice-retired="() => { if (!disposed && !remote) localForkNoticeUnconfirmed = true; }"
+    @dismiss-local-fork-notice="localForkNoticeUnconfirmed = false"
     @phase="workspacePhase"
     @machines="packet => { if (!remote) receiveMachines(packet); }"
     @machines-reset="() => { if (!remote && !switching) resetMachines(); }"
