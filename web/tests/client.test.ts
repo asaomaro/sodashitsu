@@ -11,6 +11,7 @@ import { extensionCandidate, extensionRecord, extensionRow } from './extension-f
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 import { previewHelperProbe } from '../src/preview';
 import { graphArrangement, localGraph } from '../src/agent-graph';
+import { forkLaunch, forkPreview, forkProgress } from '../src/agent-fork';
 import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-history';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState, type GraphRevisionUpdate } from '../src/graph-revision';
 import { clipboardChunkBytes } from '../src/clipboard-image';
@@ -68,6 +69,77 @@ function graphFixture() {
       agent: 'claude', subagents: {count: 0, count_incomplete: false}}],
   }]}]};
 }
+
+const forkSource = { workspace_id: W, pane_id: P, run_id: R };
+const forkOperation = {
+  operation_id: C,
+  child: { workspace_id: W, pane_id: '00000000-0000-4000-8000-000000000101', run_id: '00000000-0000-4000-8000-000000000102' },
+};
+
+it('rejects non-current fork response shapes and wrong child identities', () => {
+  expect(forkPreview({status: 'available', session_head: 'aabbcc11'})).toEqual({status: 'available', session_head: 'aabbcc11'});
+  for (const value of [{status: 'available', session_head: 'AABBCC11'},
+    {status: 'unavailable', reason: {no_agent: null}}, {status: 'available', session_head: '12345678', child: {}}]) {
+    expect(() => forkPreview(value)).toThrow(ProtocolError);
+  }
+  const receipt = { status: 'launched', ...forkOperation };
+  expect(forkLaunch(receipt, forkSource)).toEqual(receipt);
+  expect(forkLaunch({status: 'outcome_unknown', operation_id: C, child: null}, forkSource)).toMatchObject({child: null});
+  for (const child of [null, {...receipt.child, pane_id: P}, {...receipt.child, run_id: R}, {...receipt.child, workspace_id: T}]) {
+    expect(() => forkLaunch({...receipt, child}, forkSource)).toThrow(ProtocolError);
+  }
+  const ready = {status: 'ready', ...forkOperation};
+  expect(forkProgress(ready, forkOperation)).toEqual({status: 'ready'});
+  for (const value of [{...ready, operation_id: T}, {...ready, child: forkSource}, {...ready, reason: null},
+    {...ready, status: 'failed'}, {...ready, status: 'failed', reason: 'unknown'}]) {
+    expect(() => forkProgress(value, forkOperation)).toThrow(ProtocolError);
+  }
+});
+
+it('guards a queued fork by current source but keeps a sent fork associated with the physical connection', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, original = socket.handler;
+  const pending: Sent[] = [];
+  socket.handler = command => command.method.startsWith('agent_fork_') ? pending.push(command) : original(command);
+  let selected = true;
+  const sameConnection = f.c.localManagementConnection();
+  const sent = vi.fn();
+  let release!: () => void;
+  f.setSleep(() => new Promise<void>(resolve => { release = resolve; }));
+  const cancelled = f.c.startFork(forkSource, () => selected, sameConnection, sent).catch(error => error);
+  await tick();
+  selected = false;
+  release();
+  expect(await cancelled).toMatchObject({code: 'stale_connection'});
+  expect(pending).toHaveLength(0);
+  expect(sent).not.toHaveBeenCalled();
+
+  f.setSleep(async () => {});
+  selected = true;
+  const started = f.c.startFork(forkSource, () => selected, sameConnection, sent);
+  await tick();
+  expect(pending).toHaveLength(1);
+  const start = pending[0]!;
+  expect(start).toMatchObject({method: 'agent_fork_start', params: forkSource});
+  expect(sent).toHaveBeenCalledOnce();
+  selected = false;
+  await f.c.refreshState();
+  socket.reply(start.id, {status: 'launched', ...forkOperation});
+  expect(await started).toMatchObject({status: 'launched', ...forkOperation});
+  const status = f.c.forkStatus(forkOperation, sameConnection);
+  await tick();
+  expect(pending[1]).toMatchObject({method: 'agent_fork_status', params: {operation_id: C, ...forkOperation.child}});
+  socket.reply(pending[1]!.id, {...forkOperation, status: 'awaiting_input'});
+  expect(await status).toEqual({status: 'awaiting_input'});
+  f.c.dispose();
+  await expect(f.c.forkStatus(forkOperation, sameConnection)).rejects.toMatchObject({code: 'stale_connection'});
+
+  const remote = fixture(true);
+  await remote.ready();
+  await expect(remote.c.previewFork(forkSource, () => true)).rejects.toMatchObject({code: 'stale_connection'});
+  expect(remote.sockets[0]!.sent.some(command => command.method === 'agent_fork_preview')).toBe(false);
+});
 
 it('decodes exact local graph identities and distinguishes a known zero from no report', () => {
   const valid = graphFixture();

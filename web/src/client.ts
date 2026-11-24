@@ -1,6 +1,8 @@
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
   summarySourceChanged, summarySubscription, type ConversationSource, type ConversationSummary, type SummaryCatalog,
   type SummaryEngine, type SummaryPane, type SummarySettings } from './agent-summary';
+import { forkLaunch, forkPane, forkPreview, forkProgress,
+  type ForkLaunch, type ForkOperation, type ForkPane, type ForkPreview, type ForkProgress } from './agent-fork';
 import { previewAccepted, previewApps, previewBinding, previewEndpoint, previewFlag, previewHelperProbe,
   previewHelperProof, previewName, previewOffers, previewRegistered, previewRemoteView, previewTarget,
   previewView, type PreviewApp, type PreviewEndpoint, type PreviewHelperMethod, type PreviewHelperProbe,
@@ -664,6 +666,7 @@ export class Client {
       || method === 'graph_settings_watch' || method === 'graph_settings_unwatch'
       || method === 'graph_arrangement_get' || method === 'graph_arrangement_move'
       || method === 'graph_limit_watch'
+      || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || (method === 'state_read' && current !== undefined)
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
@@ -674,6 +677,7 @@ export class Client {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
       const timeout = method === 'agent_summary' ? 156_000
+        : method === 'agent_fork_start' ? 25_000
         : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
         : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
       const reply = this.request(method, params, apply, current, timeout, afterSend, onSlowReply);
@@ -1765,6 +1769,43 @@ export class Client {
     return result;
   }
 
+  localManagementConnection(): () => boolean {
+    const epoch = this.epoch, connection = this.connection;
+    return () => !this.env.binding && connection !== null && this.connection === connection &&
+      this.epoch === epoch && this.phase === 'ready';
+  }
+
+  previewFork(pane: ForkPane, current: () => boolean): Promise<ForkPreview> {
+    return this.forkControl('agent_fork_preview', forkPane(pane), forkPreview, current, current);
+  }
+
+  startFork(pane: ForkPane, beforeSend: () => boolean, current: () => boolean, sent: () => void): Promise<ForkLaunch> {
+    const origin = forkPane(pane);
+    return this.forkControl('agent_fork_start', origin, reply => forkLaunch(reply, origin), beforeSend, current, sent);
+  }
+
+  forkStatus(operation: ForkOperation, current: () => boolean): Promise<ForkProgress> {
+    const expected = { operation_id: uuid(operation.operation_id), child: forkPane(operation.child) };
+    return this.forkControl('agent_fork_status', { operation_id: expected.operation_id, ...expected.child },
+      reply => forkProgress(reply, expected), current, current);
+  }
+
+  private async forkControl<T>(
+    method: string, params: unknown, decode: (reply: unknown) => T,
+    beforeSend: () => boolean, current: () => boolean, sent?: () => void,
+  ): Promise<T> {
+    const sameConnection = this.localManagementConnection();
+    const valid = () => sameConnection() && current();
+    const check = () => {
+      if (!valid() || !beforeSend()) throw new OperationError('stale_connection');
+    };
+    check();
+    let result!: T;
+    await this.control(method, params, reply => { result = decode(reply); }, check, valid, sent);
+    if (!valid()) throw new OperationError('stale_connection');
+    return result;
+  }
+
   graphLinkSettings(current: () => boolean, patch?: GraphLinkPatch, sent?: () => void): Promise<GraphLinks> {
     return this.graphRequest(patch ? 'graph_links_update' : 'graph_links_get', patch, current, graphLinks, sent);
   }
@@ -1836,10 +1877,7 @@ export class Client {
   }
 
   private graphConnectionScope(current: () => boolean): GraphConnectionScope {
-    const epoch = this.epoch, connection = this.connection;
-    const sameConnection = () => !this.env.binding && connection !== null && this.connection === connection &&
-      this.epoch === epoch && this.phase === 'ready';
-    return { epoch, sameConnection, current };
+    return { epoch: this.epoch, sameConnection: this.localManagementConnection(), current };
   }
 
   watchGraphRuns(current: () => boolean, deliver: (update: GraphRunUpdate) => void): () => void {
