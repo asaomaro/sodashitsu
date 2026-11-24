@@ -39,7 +39,7 @@ import {
   droppedFileError, droppedFileHold, droppedFileLimit, droppedFileName, droppedFilePaste,
   droppedFilePath, droppedFileReplyBytes, type DroppedFileInput,
 } from './dropped-file';
-import { localGraph, type GraphWorkspace } from './agent-graph';
+import { graphArrangement, localGraph, type GraphArrangement, type GraphMove, type GraphWorkspace } from './agent-graph';
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
 import { graphHistory, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
 import { graphLimitPacket, graphLimitSubscription, type GraphLimitNotice, type GraphLimitPacket } from './graph-limit-notice';
@@ -214,8 +214,8 @@ export class Client {
   private displayPane: UUID | null = null;
   private reconciliation: Promise<void> | null = null;
   private controls: Promise<unknown> = Promise.resolve();
-  private graphLinkRequests: Promise<void> = Promise.resolve();
-  private graphLinkRequestCount = 0;
+  private graphRequests: Promise<void> = Promise.resolve();
+  private graphRequestCount = 0;
   private graphLimitEnabled = false;
   private graphLimitWatch: GraphLimitWatch | undefined;
   private graphWatch: GraphWatch | undefined;
@@ -632,6 +632,7 @@ export class Client {
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
+      || method === 'graph_arrangement_get' || method === 'graph_arrangement_move'
       || method === 'graph_limit_watch'
       || (method === 'state_read' && current !== undefined)
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
@@ -643,7 +644,7 @@ export class Client {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
       const timeout = method === 'agent_summary' ? 156_000
-        : method === 'graph_links_update' ? 11_000
+        : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
         : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
       const reply = this.request(method, params, apply, current, timeout, afterSend);
       sent?.();
@@ -1735,41 +1736,38 @@ export class Client {
   }
 
   graphLinkSettings(current: () => boolean, patch?: GraphLinkPatch, sent?: () => void): Promise<GraphLinks> {
-    if (this.graphLinkRequestCount >= 32) return Promise.reject(new OperationError('busy'));
+    return this.graphRequest(patch ? 'graph_links_update' : 'graph_links_get', patch, current, graphLinks, sent);
+  }
+
+  localGraphArrangement(current: () => boolean, move?: GraphMove): Promise<GraphArrangement> {
+    return this.graphRequest(move ? 'graph_arrangement_move' : 'graph_arrangement_get', move, current, graphArrangement);
+  }
+
+  graphLinkHistory(link: UUID, current: () => boolean): Promise<GraphRun[]> {
+    return this.graphRequest('graph_history', { link_id: link }, current, value => graphHistory(value, link));
+  }
+
+  private graphRequest<T>(
+    method: string, params: unknown, current: () => boolean, decode: (value: unknown) => T, sent?: () => void,
+  ): Promise<T> {
+    if (this.graphRequestCount >= 32) return Promise.reject(new OperationError('busy'));
     const epoch = this.epoch, connection = this.connection;
     const valid = () => !this.env.binding && connection !== null && connection === this.connection &&
       this.epoch === epoch && this.phase === 'ready' && current();
     const check = () => {
       if (!valid()) throw new OperationError('stale_connection');
     };
-    this.graphLinkRequestCount++;
-    const previous = this.graphLinkRequests;
-    const request = previous.then(async () => {
+    this.graphRequestCount++;
+    const queued = this.graphRequests.then(async () => {
       check();
-      let result: GraphLinks | undefined;
-      await this.control(patch ? 'graph_links_update' : 'graph_links_get', patch,
-        value => { result = graphLinks(value); }, check, valid, sent);
+      let result: T | undefined;
+      await this.control(method, params, value => { result = decode(value); }, check, valid, sent);
       check();
-      if (!result) throw new ProtocolError();
+      if (result === undefined) throw new ProtocolError();
       return result;
-    }).finally(() => { this.graphLinkRequestCount--; });
-    this.graphLinkRequests = request.then(() => {}, () => {});
-    return request;
-  }
-
-  async graphLinkHistory(link: UUID, current: () => boolean): Promise<GraphRun[]> {
-    const epoch = this.epoch, connection = this.connection;
-    const valid = () => !this.env.binding && connection !== null && this.connection === connection &&
-      this.epoch === epoch && this.phase === 'ready' && current();
-    const check = () => {
-      if (!valid()) throw new OperationError('stale_connection');
-    };
-    check();
-    let result: GraphRun[] = [];
-    await this.control('graph_history', { link_id: link },
-      value => { result = graphHistory(value, link); }, check, valid);
-    check();
-    return result;
+    }).finally(() => { this.graphRequestCount--; });
+    this.graphRequests = queued.then(() => {}, () => {});
+    return queued;
   }
 
   enableGraphLimitNotices(): void {

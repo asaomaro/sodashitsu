@@ -10,7 +10,7 @@ import { TerminalModel, ProtocolError, type PaneStatus } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 import { previewHelperProbe } from '../src/preview';
-import { localGraph } from '../src/agent-graph';
+import { graphArrangement, localGraph } from '../src/agent-graph';
 import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-history';
 import { clipboardChunkBytes } from '../src/clipboard-image';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
@@ -114,7 +114,7 @@ it('adopts only the newest local graph request and does not use a remote scope',
   expect(remote.sockets[0]!.sent.some(command => command.method === 'graph_read')).toBe(false);
 });
 
-it('serializes only settings requests and respects the graph panel that owns each request', async () => {
+it('serializes settings requests and respects the graph panel that owns each request', async () => {
   const f = fixture();
   await f.ready();
   const socket = f.sockets[0]!, original = socket.handler;
@@ -1974,5 +1974,60 @@ it('keeps ordinary input and reads alive while an optional graph limit registrat
     expect(f.sockets).toHaveLength(1);
     expect(watches).toHaveLength(1);
     expect(notice).not.toHaveBeenCalled();
+  }
+});
+
+it('serializes arrangement, settings and history on the one available graph reply slot', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, original = socket.handler;
+  const pending: Sent[] = [];
+  socket.handler = command => command.method.startsWith('graph_') ? pending.push(command) : original(command);
+  const location = {
+    ...graphFixture(), revision: 7,
+    positions: [{ pane_id: P, x: 40.125, y: 60.875 }],
+    frames: [{ workspace_id: W, x: 20.125, y: 20.875, width: 320, height: 140 }],
+    unplaced: [],
+  };
+  let live = true;
+  const loaded = f.c.localGraphArrangement(() => true);
+  const history = f.c.graphLinkHistory(P, () => live).catch(error => error);
+  const settings = f.c.graphLinkSettings(() => true);
+  await tick();
+  expect(pending.map(request => request.method)).toEqual(['graph_arrangement_get']);
+  live = false;
+  socket.reply(pending[0]!.id, location);
+  expect((await loaded).positions.get(P)).toEqual(location.positions[0]);
+  await expect(history).resolves.toMatchObject({ code: 'stale_connection' });
+  await tick();
+  expect(pending.map(request => request.method)).toEqual(['graph_arrangement_get', 'graph_links_get']);
+  socket.reply(pending[1]!.id, { revision: 7, links: [], paused: false });
+  await expect(settings).resolves.toMatchObject({ revision: 7 });
+});
+
+it('requires every current pane to be placed or explicitly unplaced and bounds its frame', () => {
+  const placement = {
+    ...graphFixture(), revision: 7,
+    positions: [{ pane_id: P, x: 999_999.875, y: -999_999.75 }],
+    frames: [{ workspace_id: W, x: 999_979.875, y: -1_000_039.75, width: 320, height: 140 }],
+    unplaced: [],
+  };
+  const parsed = graphArrangement(placement);
+  expect(parsed.positions.get(P)).toEqual(placement.positions[0]);
+  expect(parsed.frames.get(W)).toEqual(placement.frames[0]);
+  expect(parsed.revision).toBe(7);
+  expect(graphArrangement({ ...placement, positions: [], frames: [], unplaced: [P] }).unplaced.has(P)).toBe(true);
+  for (const corrupted of [
+    { ...placement, unplaced: [P] },
+    { ...placement, positions: [] },
+    { ...placement, frames: [] },
+    { ...placement, positions: [...placement.positions, ...placement.positions] },
+    { ...placement, positions: [{ ...placement.positions[0], y: -1_000_000.125 }] },
+    { ...placement, frames: [{ ...placement.frames[0], workspace_id: T }] },
+    { ...placement, frames: [{ ...placement.frames[0], width: 1 }] },
+    { ...placement, frames: [{ ...placement.frames[0], height: Infinity }] },
+    { ...placement, revision: Number.MAX_SAFE_INTEGER + 1 },
+  ]) {
+    expect(() => graphArrangement(corrupted)).toThrow(ProtocolError);
   }
 });

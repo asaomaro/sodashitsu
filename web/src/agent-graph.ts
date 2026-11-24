@@ -89,3 +89,95 @@ export function localGraph(value: unknown): GraphWorkspace[] {
   if ([...groupIds].some(id => ids.has(id))) throw new ProtocolError();
   return graph;
 }
+export interface GraphPosition {
+  pane_id: UUID;
+  x: number;
+  y: number;
+}
+
+export interface GraphWorkspaceFrame {
+  workspace_id: UUID;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GraphArrangement {
+  revision: number;
+  workspaces: GraphWorkspace[];
+  positions: ReadonlyMap<UUID, GraphPosition>;
+  frames: ReadonlyMap<UUID, GraphWorkspaceFrame>;
+  unplaced: ReadonlySet<UUID>;
+}
+
+export interface GraphMove {
+  base_revision: number;
+  moves: readonly GraphPosition[];
+}
+
+function bounded(value: unknown, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new ProtocolError();
+  }
+  return value;
+}
+
+const coordinateLimit = 1_000_000;
+const frameBounds = coordinateLimit + 320;
+
+export function graphArrangement(value: unknown): GraphArrangement {
+  const fields = object(value, ['workspaces', 'revision', 'positions', 'frames', 'unplaced']);
+  const workspaces = localGraph({ workspaces: fields.workspaces });
+  const revision = integer(fields.revision, 0, Number.MAX_SAFE_INTEGER);
+  const paneWorkspace = new Map<UUID, UUID>();
+  for (const workspace of workspaces) {
+    for (const tab of workspace.tabs) {
+      for (const pane of tab.panes) paneWorkspace.set(pane.pane_id, workspace.workspace_id);
+    }
+  }
+
+  const positions = new Map<UUID, GraphPosition>();
+  const framed = new Set<UUID>();
+  for (const raw of collection(fields.positions, true)) {
+    const { pane_id, x, y } = object(raw, ['pane_id', 'x', 'y']);
+    const paneId = uuid(pane_id);
+    const workspace = paneWorkspace.get(paneId);
+    if (workspace === undefined || positions.has(paneId)) throw new ProtocolError();
+    framed.add(workspace);
+    positions.set(paneId, {
+      pane_id: paneId,
+      x: bounded(x, -coordinateLimit, coordinateLimit),
+      y: bounded(y, -coordinateLimit, coordinateLimit),
+    });
+  }
+  const unplaced = new Set<UUID>();
+  for (const value of collection(fields.unplaced, true)) {
+    const paneId = uuid(value);
+    if (!paneWorkspace.has(paneId) || positions.has(paneId) || unplaced.has(paneId)) throw new ProtocolError();
+    unplaced.add(paneId);
+  }
+  if (positions.size + unplaced.size !== paneWorkspace.size) throw new ProtocolError();
+
+  const frames = new Map<UUID, GraphWorkspaceFrame>();
+  for (const raw of collection(fields.frames, true)) {
+    const fields = object(raw, ['workspace_id', 'x', 'y', 'width', 'height']);
+    const workspaceId = uuid(fields.workspace_id);
+    if (!framed.delete(workspaceId)) throw new ProtocolError();
+    const x = bounded(fields.x, -frameBounds, frameBounds);
+    const y = bounded(fields.y, -frameBounds, frameBounds);
+    const width = bounded(fields.width, 1, frameBounds - x);
+    const height = bounded(fields.height, 1, frameBounds - y);
+    frames.set(workspaceId, { workspace_id: workspaceId, x, y, width, height });
+  }
+  if (framed.size) throw new ProtocolError();
+  for (const [id, point] of positions) {
+    const frame = frames.get(paneWorkspace.get(id)!);
+    if (!frame || point.x < frame.x || point.y < frame.y
+        || point.x + 200 > frame.x + frame.width + 1e-8
+        || point.y + 80 > frame.y + frame.height + 1e-8) {
+      throw new ProtocolError();
+    }
+  }
+  return { revision, workspaces, positions, frames, unplaced };
+}

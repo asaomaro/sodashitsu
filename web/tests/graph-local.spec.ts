@@ -86,10 +86,10 @@ test('retired preflight and old graph replies cannot move a pane or block manual
       if (reply.id !== undefined) commands.delete(reply.id);
       if (method === 'state_read' && holdState && !resume) {
         resume = () => route.send(message);
-      } else if (method === 'graph_read' && failGraph) {
-        failGraph = false;
+      } else if (failGraph && (method === 'graph_arrangement_get' || method === 'graph_read')) {
+        if (method === 'graph_read') failGraph = false;
         route.send(JSON.stringify({ id: reply.id, error: { code: 'unavailable' } }));
-      } else if (method === 'graph_read' && changeMembership) {
+      } else if (method === 'graph_arrangement_get' && changeMembership) {
         changeMembership = false;
         const workspaces = reply.result!.workspaces as { tabs: { tab_id: string }[] }[];
         workspaces[0]!.tabs[0]!.tab_id = crypto.randomUUID();
@@ -134,6 +134,7 @@ test('retired preflight and old graph replies cannot move a pane or block manual
   await expect(refresh(page)).toBeFocused();
   await expect(activePane(page)).toHaveAttribute('data-pane-id', second);
   await refresh(page).press('Enter');
+  await expect(card(page, first)).toBeEnabled();
   await card(page, first).press('Enter');
   await expect(graph(page)).toHaveCount(0);
   await expect(activePane(page)).toHaveAttribute('data-pane-id', first);
@@ -197,4 +198,43 @@ test('a selected graph pane uses the normal unzoom action and logout closes the 
   expect(logout.ok()).toBe(true);
   await expect(graph(page)).toHaveCount(0);
   await expect(page.getByLabel('ログイントークン')).toBeVisible();
+});
+
+test('a known placement read failure leaves the list usable, and an auth error retires the graph', async ({ page, soda }) => {
+  const observed: string[] = [];
+  let issue = 'unavailable';
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const remote = route.connectToServer();
+    remote.onMessage(message => route.send(message));
+    route.onMessage(message => {
+      if (typeof message === 'string') {
+        const request = JSON.parse(message) as { id: number; method: string };
+        observed.push(request.method);
+        if (request.method === 'graph_arrangement_get' && issue) {
+          route.send(JSON.stringify({ id: request.id, error: { code: issue } }));
+          return;
+        }
+      }
+      remote.send(message);
+    });
+  });
+
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const pane = (await activePane(page).getAttribute('data-pane-id'))!;
+  await openButton(page).click();
+  await expect(graph(page).getByRole('alert')).toContainText('現在のペインを一覧表示');
+  await expect(card(page, pane)).toBeEnabled();
+  await card(page, pane).press('Enter');
+  await expect(graph(page)).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+
+  issue = 'authentication_required';
+  const reads = () => observed.filter(method => method === 'graph_read').length;
+  const fallbackReads = reads();
+  expect(fallbackReads).toBe(1);
+  await openButton(page).click();
+  await expect.poll(() => observed.filter(method => method === 'graph_arrangement_get').length).toBe(2);
+  await expect(graph(page)).toHaveCount(0);
+  expect(reads()).toBe(fallbackReads);
 });

@@ -25,7 +25,7 @@ import LocalGraph from './LocalGraph.vue';
 import GraphLimitNotices from './GraphLimitNotices.vue';
 import type { GraphLimitNotice, GraphLimitNoticeRow } from '../graph-limit-notice';
 import type { GraphLinkConnection } from './GraphLinksPanel.vue';
-import type { GraphLocation, GraphWorkspace } from '../agent-graph';
+import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-graph';
 import ConversationSummary from './ConversationSummary.vue';
 import type { SummaryPane } from '../agent-summary';
 import {AgentClient} from '../agent-client';
@@ -105,7 +105,10 @@ let permissionRequest = 0;
 let openingToast: UUID | null = null;
 let notificationPageHidden = false;
 const graphOpen = ref(false), graphLoading = ref(false), graphChecking = ref(false), graphError = ref('');
-const graphRows = shallowRef<readonly GraphWorkspace[]>([]);
+const graphPlacement = shallowRef<GraphArrangement>();
+const graphFallback = shallowRef<readonly GraphWorkspace[]>([]);
+const graphRows = computed(() => graphPlacement.value?.workspaces ?? graphFallback.value);
+let graphRevision = -1;
 const graphOpener = ref<HTMLButtonElement>(), graphDialog = ref<InstanceType<typeof LocalGraph>>();
 let graphGeneration = 0;
 const otherDialogOpen = computed(() => notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
@@ -831,7 +834,13 @@ function graphScope(epoch: number): boolean {
 function graphCurrent(epoch: number, generation: number): boolean {
   return graphScope(epoch) && graphOpen.value && generation === graphGeneration;
 }
-function refreshGraph(): void {
+function adoptGraphArrangement(placement: GraphArrangement): boolean {
+  if (placement.revision < graphRevision) return false;
+  graphRevision = placement.revision;
+  graphPlacement.value = placement;
+  return true;
+}
+async function refreshGraph(): Promise<void> {
   const epoch = client.appGeneration;
   if (!graphOpen.value || !graphScope(epoch)) return;
   const generation = ++graphGeneration;
@@ -839,14 +848,38 @@ function refreshGraph(): void {
   graphChecking.value = false;
   graphLoading.value = true;
   graphError.value = '';
-  graphRows.value = [];
-  void client.graphLocal(current).then(rows => {
-    if (current()) graphRows.value = rows;
-  }).catch(() => {
-    if (current()) graphError.value = '連携グラフを読み込めませんでした。';
-  }).finally(() => {
+  graphFallback.value = [];
+  try {
+    const placement = await client.localGraphArrangement(current);
+    if (current() && !adoptGraphArrangement(placement)) {
+      graphError.value = '古い配置を破棄しました。更新してください。';
+    }
+  } catch (error) {
+    if (!current()) return;
+    if (error instanceof OperationError && error.code === 'authentication_required') {
+      closeGraph(false);
+      return;
+    }
+    try {
+      const rows = await client.graphLocal(current);
+      if (current()) {
+        graphPlacement.value = undefined;
+        graphFallback.value = rows;
+        graphError.value = '位置を読み込めませんでした。現在のペインを一覧表示します。';
+      }
+    } catch (fallback) {
+      if (current() && fallback instanceof OperationError && fallback.code === 'authentication_required') {
+        closeGraph(false);
+        return;
+      }
+      if (current()) {
+        graphPlacement.value = undefined;
+        graphError.value = '連携グラフを読み込めませんでした。';
+      }
+    }
+  } finally {
     if (current()) graphLoading.value = false;
-  });
+  }
 }
 function graphLinkConnection(): GraphLinkConnection {
   const epoch = client.appGeneration;
@@ -871,7 +904,9 @@ function closeGraph(returnFocus = true): void {
   graphOpen.value = false;
   graphChecking.value = false;
   graphLoading.value = false;
-  graphRows.value = [];
+  graphPlacement.value = undefined;
+  graphFallback.value = [];
+  graphRevision = -1;
   graphError.value = '';
   if (returnFocus) void nextTick(() => {
     const button = graphOpener.value ?? null;
