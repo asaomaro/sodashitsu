@@ -3,9 +3,11 @@ use crate::GRAPH_COORDINATE_LIMIT;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod arrangement;
 mod candidates;
 mod drop;
 mod placement;
+pub use arrangement::{fill_positions, local_topology};
 pub use drop::{DropError, resolve_drop};
 pub use placement::{Placement, PlacementError, Translation, place_node};
 
@@ -61,7 +63,7 @@ pub enum Top {
 }
 
 impl Top {
-    fn members(&self) -> &[Member] {
+    pub(crate) fn members(&self) -> &[Member] {
         match self {
             Self::Workspace(member) => std::slice::from_ref(member),
             Self::Worktree { members, .. } => members,

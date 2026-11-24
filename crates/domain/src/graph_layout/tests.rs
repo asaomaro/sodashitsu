@@ -370,3 +370,134 @@ fn jointly_moved_workspaces_cannot_create_a_new_overlap_between_themselves() {
         side_by_side
     );
 }
+
+#[test]
+fn initial_arrangement_places_the_first_node_of_every_workspace_before_filling_the_rest() {
+    let topology = [
+        Top::Workspace(member(1, &[11, 12, 13])),
+        Top::Workspace(member(2, &[21])),
+        Top::Workspace(member(3, &[31])),
+    ];
+    let expected = positions(&[
+        (11, 40.0, 60.0),
+        (12, 280.0, 60.0),
+        (13, 520.0, 60.0),
+        (21, 40.0, -100.0),
+        (31, 40.0, 220.0),
+    ]);
+    assert_eq!(fill_positions(&topology, &Positions::new()), expected);
+    assert_eq!(fill_positions(&topology, &expected), expected);
+}
+
+#[test]
+fn local_arrangement_uses_current_split_leaves_and_does_not_turn_manual_groups_into_worktrees() {
+    use crate::{
+        AppBinding, Direction, Group, Layout, Pane, PaneContent, SessionDocument, Snapshot,
+        Workspace,
+    };
+    let group = id(1);
+    let mut first = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let mut second = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    first.group_id = Some(group);
+    second.group_id = Some(group);
+    let first_workspace = first.id;
+    let second_workspace = second.id;
+    let first_terminal = first.tabs[0].panes[0].id;
+    let second_terminal = second.tabs[0].panes[0].id;
+    let app = id(2);
+    let tab = &mut first.tabs[0];
+    tab.panes.push(Pane {
+        id: app,
+        label: Some("App".into()),
+        content: PaneContent::App {
+            binding: AppBinding {
+                id: id(3),
+                extension_key: "user:graph-app".into(),
+            },
+        },
+    });
+    tab.layout = Layout::Split {
+        id: id(4),
+        direction: Direction::Right,
+        ratio: 0.5,
+        first: Box::new(Layout::Pane { pane_id: app }),
+        second: Box::new(Layout::Pane {
+            pane_id: first_terminal,
+        }),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![first, second],
+        groups: vec![Group {
+            id: group,
+            label: "Group".into(),
+            collapsed: true,
+        }],
+        focus: None,
+    })
+    .unwrap();
+    let topology = local_topology(&document);
+    let [Top::Workspace(first), Top::Workspace(second)] = topology.as_slice() else {
+        panic!("the two grouped workspaces must stay independent");
+    };
+    assert_eq!(first.workspace_id, first_workspace);
+    assert_eq!(first.panes, [app, first_terminal]);
+    assert_eq!(second.workspace_id, second_workspace);
+    assert_eq!(second.panes, [second_terminal]);
+    let placed = fill_positions(&topology, &Positions::new());
+    assert_eq!(placed[&app], Point { x: 40.0, y: 60.0 });
+    assert!(placed.contains_key(&first_terminal));
+    assert!(placed.contains_key(&second_terminal));
+}
+
+#[test]
+fn arrangement_preserves_current_points_and_omits_deleted_or_unplaceable_nodes() {
+    let blockers = [
+        Top::Workspace(member(1, &[11, 12])),
+        Top::Workspace(member(2, &[21, 22])),
+    ];
+    let saved = positions(&[
+        (11, -1_000_000.0, -1_000_000.0),
+        (12, 1_000_000.0, 1_000_000.0),
+        (99, 80.625, -20.375),
+    ]);
+    let expected = positions(&[
+        (11, -1_000_000.0, -1_000_000.0),
+        (12, 1_000_000.0, 1_000_000.0),
+    ]);
+    assert_eq!(fill_positions(&blockers, &saved), expected);
+    assert_eq!(fill_positions(&blockers, &expected), expected);
+    let after_deletion = [Top::Workspace(member(1, &[11, 12]))];
+    assert_eq!(fill_positions(&after_deletion, &saved), expected);
+}
+
+#[test]
+fn arrangement_applies_the_returned_translation_only_to_the_trapped_workspace() {
+    let topology = [
+        Top::Workspace(member(1, &[11, 12, 13])),
+        Top::Workspace(member(2, &[21, 22])),
+        Top::Workspace(member(3, &[31, 32])),
+    ];
+    let original = positions(&[
+        (11, 40.0, 60.0),
+        (12, 280.0, 60.0),
+        (21, 520.0, 60.0),
+        (22, 520.0, 420.0),
+        (31, 40.0, 220.0),
+        (32, 280.0, 220.0),
+    ]);
+    let next = fill_positions(&topology, &original);
+    assert_eq!(
+        next[&id(11)],
+        Point {
+            x: -220.0,
+            y: -60.0
+        }
+    );
+    assert_eq!(next[&id(12)], Point { x: 20.0, y: -60.0 });
+    assert_eq!(next[&id(13)], Point { x: -220.0, y: 60.0 });
+    for pane in [id(21), id(22), id(31), id(32)] {
+        assert_eq!(next[&pane], original[&pane]);
+    }
+    assert!(overlap_increases(&topology, &original, &next).is_empty());
+}
