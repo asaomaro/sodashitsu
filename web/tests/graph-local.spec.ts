@@ -39,20 +39,21 @@ test('real Git worktree frames follow only their positioned member workspaces', 
 
   const wire = frames(page);
   await login(page, soda);
-  const createAt = async (cwd: string): Promise<{ workspace_id: string; pane_id: string }> => {
+  const createAt = async (cwd: string, shell = '/bin/sh'): Promise<{ workspace_id: string; pane_id: string }> => {
     const response = await page.request.post(soda.url + '/api/v1/workspaces', {
-      headers: { Origin: soda.url }, data: { cwd, shell: '/bin/sh' },
+      headers: { Origin: soda.url }, data: { cwd, shell },
     });
     expect(response.status()).toBe(201);
     return response.json();
   };
-  const one = await createAt(onePath), main = await createAt(mainPath), two = await createAt(twoPath);
+  const one = await createAt(onePath), main = await createAt(mainPath), two = await createAt(twoPath, '/bin/false');
   const alias = await createAt(aliasPath), standalone = await createAt(standalonePath);
   await openButton(page).click();
   await expect(worktree(page)).toBeVisible();
   await expect(worktree(page)).toHaveCount(1);
   await expect(worktree(page).locator('strong')).toHaveText(main.workspace_id.slice(0, 8));
   await expect(worktree(page)).toContainText('3 worktree');
+  await expect(card(page, two.pane_id)).toContainText('停止中');
   const key = (await worktree(page).getAttribute('data-graph-worktree'))!;
   expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const readLatestGroup = () => {
@@ -107,6 +108,70 @@ test('real Git worktree frames follow only their positioned member workspaces', 
     await expect.poll(async () => (await readFrame(worktree(observer))).right).toBeGreaterThan(initial.right);
     await expect.poll(() => readFrame(worktree(observer))).toEqual(await readFrame(worktree(page)));
     await expect(card(observer, alias.pane_id)).toBeFocused();
+
+    const members = [main, one, two];
+    const memberFrames = (screen: Page) => Promise.all(members.map(member =>
+      readFrame(workspaceFrame(screen, member.workspace_id))));
+    const unrelatedFrames = () => Promise.all([alias, standalone].map(workspace =>
+      readFrame(workspaceFrame(page, workspace.workspace_id))));
+    const sentMoves = () => wire.sent.filter(message => message.method === 'graph_arrangement_move');
+    const alreadySent = sentMoves().length;
+    const originals = await memberFrames(page);
+    const unrelated = await unrelatedFrames();
+    const deltaX = (positions: Awaited<ReturnType<typeof memberFrames>>) =>
+      positions.map((position, i) => position.x - originals[i].x);
+    const heading = worktree(page).getByRole('heading');
+    const dragWorktree = async (dx: number) => {
+      const start = (await heading.boundingBox())!;
+      const x = start.x + 14, y = start.y + start.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y, { steps: 4 });
+    };
+    const zoom = await graph(page).locator('.graph-world').evaluate(element =>
+      new DOMMatrix(getComputedStyle(element).transform).a);
+    await expect(card(page, main.pane_id)).not.toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.down('Alt');
+    await dragWorktree(61);
+    await expect.poll(async () => deltaX(await memberFrames(page))).toEqual(
+      members.map(() => Math.round(61 / zoom)));
+    expect(await memberFrames(observer)).toEqual(originals);
+    expect(await unrelatedFrames()).toEqual(unrelated);
+    expect(sentMoves()).toHaveLength(alreadySent);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+    await expect.poll(() => memberFrames(page)).toEqual(originals);
+    expect(sentMoves()).toHaveLength(alreadySent);
+
+    await dragWorktree(91);
+    await expect.poll(async () => deltaX(await memberFrames(page))[0]).toBeGreaterThan(0);
+    await page.mouse.up();
+    await expect.poll(() => sentMoves().length).toBe(alreadySent + 1);
+    const groupMove = sentMoves().at(-1)!;
+    expect(groupMove.params).toMatchObject({ worktree_key: key });
+    const params = groupMove.params as { moves: Array<{ pane_id: string }> };
+    expect(params.moves.map(move => move.pane_id).sort()).toEqual(members.map(member => member.pane_id).sort());
+    await expect.poll(async () => deltaX(await memberFrames(observer))[0]).toBeGreaterThan(0);
+    const confirmed = await memberFrames(observer);
+    expect(deltaX(confirmed)).toEqual(members.map(() => deltaX(confirmed)[0]));
+    expect(confirmed.map((position, i) => position.y - originals[i].y))
+      .toEqual(members.map(() => confirmed[0].y - originals[0].y));
+    await expect.poll(() => memberFrames(page)).toEqual(confirmed);
+    expect(await unrelatedFrames()).toEqual(unrelated);
+    await expect(card(observer, alias.pane_id)).toBeFocused();
+
+    await graph(page).getByRole('button', { name: '全体を表示', exact: true }).click();
+    await dragWorktree(71);
+    await expect.poll(() => memberFrames(page)).not.toEqual(confirmed);
+    const movedByPeer = workspaceFrame(observer, rightmost.workspace_id);
+    const previousPeerX = (await readFrame(movedByPeer)).x;
+    await card(observer, rightmost.pane_id).press('Shift+ArrowRight');
+    await expect.poll(async () => (await readFrame(movedByPeer)).x).toBeGreaterThan(previousPeerX);
+    await page.mouse.up();
+    await expect(graph(page).getByText('別の画面で配置が変更されました。現在の位置を確認してください。')).toBeVisible();
+    await expect.poll(() => memberFrames(page)).toEqual(await memberFrames(observer));
+    expect(sentMoves()).toHaveLength(alreadySent + 2);
   } finally {
     await observerContext.close();
   }
