@@ -77,6 +77,91 @@ async fn worker<T: Send + 'static>(work: impl FnOnce(&Context) -> T + Send + 'st
     }
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
+    use super::fork_preview::{self, Unavailable};
+
+    let sandbox = TestDir::new();
+    let main = sandbox.0.join("real-repo");
+    let nested = main.join("nested");
+    let linked = sandbox.0.join("linked");
+    let state = sandbox.0.join("state");
+    let unborn = sandbox.0.join("unborn");
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir(&state).unwrap();
+    fs::create_dir(&unborn).unwrap();
+    fixture_git(&unborn, &["init", "-q"]);
+    fixture_git(&main, &["init", "-q", "-b", "main"]);
+    commit(&main, "tracked", "original");
+    fixture_git(
+        &main,
+        &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+    );
+    fs::write(main.join("tracked"), "changed").unwrap();
+    fs::write(nested.join("new"), "untracked").unwrap();
+    let refs = fixture_git(&main, &["show-ref", "--heads"]);
+    let index = fs::read(main.join(".git/index")).unwrap();
+
+    let main_at = main.clone();
+    let state_at = state.clone();
+    worker(move |context| {
+        let tool = Tool::system(PathBuf::from(GIT));
+        let read = |cwd: &Path, branch| {
+            fork_preview::read(context, cwd, &state_at, branch, 9, Some(&tool)).unwrap()
+        };
+        let row = serde_json::to_value(read(&nested, Some("feature/X")).ok().unwrap()).unwrap();
+        assert_eq!(row["repo_root"], main_at.to_str().unwrap());
+        assert_eq!(row["repo_name"], "real-repo");
+        assert_eq!(row["suggested_branch"], "worktree/calm-cloud-0009");
+        assert_eq!(
+            row["target_path"],
+            state_at
+                .join("worktrees/real-repo/feature-x")
+                .to_str()
+                .unwrap()
+        );
+        assert_eq!(row["branch_exists"], false);
+        assert_eq!(row["target_occupied"], false);
+        assert!(!state_at.join("worktrees").exists());
+        assert_eq!(
+            fork_preview::dirty_count(context, &main_at, Some(&tool)),
+            Ok(Some(2))
+        );
+        assert!(!matches!(
+            fork_preview::dirty_count(context, &linked, Some(&tool)),
+            Ok(Some(_))
+        ));
+        let row = serde_json::to_value(read(&linked, Some("main")).ok().unwrap()).unwrap();
+        assert_eq!(row["repo_root"], linked.to_str().unwrap());
+        assert_eq!(row["repo_name"], "real-repo");
+        assert_eq!(row["branch_exists"], true);
+
+        let occupied = state_at.join("worktrees/real-repo/feature-x");
+        fs::create_dir_all(occupied.parent().unwrap()).unwrap();
+        symlink(state_at.join("missing"), occupied).unwrap();
+        let row = serde_json::to_value(read(&nested, Some("feature-x")).ok().unwrap()).unwrap();
+        assert_eq!(row["branch_exists"], false);
+        assert_eq!(row["target_occupied"], true);
+        assert!(matches!(
+            read(&nested, Some("../outside")),
+            Err(Unavailable::InvalidBranch)
+        ));
+        assert!(matches!(
+            read(&nested, Some("@{-1}")),
+            Err(Unavailable::InvalidBranch)
+        ));
+        assert!(matches!(read(&unborn, None), Err(Unavailable::NoHead)));
+        assert!(matches!(
+            read(&state_at, None),
+            Err(Unavailable::NotGitRepository)
+        ));
+    })
+    .await;
+    assert_eq!(fixture_git(&main, &["show-ref", "--heads"]), refs);
+    assert_eq!(fs::read(main.join(".git/index")).unwrap(), index);
+}
+
 async fn history(project: &Path, tool: Option<Tool>) -> Result<History> {
     let project = project.to_owned();
     worker(move |ctx| query(ctx, &project, tool.as_ref(), Ok)).await

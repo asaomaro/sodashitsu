@@ -1,6 +1,8 @@
 //! Scoped, read-only Git history and commits.
 mod broker;
 mod diff;
+#[cfg(target_os = "linux")]
+mod fork_preview;
 pub(super) mod graph_identity;
 mod process;
 mod repository;

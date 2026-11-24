@@ -53,7 +53,7 @@ impl Tool {
         })
     }
 
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         match self {
             Self::System(tool) => &tool.path,
             #[cfg(test)]

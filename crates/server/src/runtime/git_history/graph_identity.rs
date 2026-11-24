@@ -51,32 +51,41 @@ impl Probe {
         let git = self.0.as_deref().ok_or(Failure::MissingGit)?;
         let cwd = ParentDir::open_with_policy(context, cwd, DirectoryPolicy::project())
             .map_err(io_failure)?;
-        let (status, output) = query(context, git, &cwd, DISCOVERY, true)?;
-        let identity = match status.code() {
-            Some(code @ (0 | 1)) => {
-                let has_head = code == 0;
-                match parse_identity(&output, has_head) {
-                    Err(_)
-                        if output.iter().filter(|&&byte| byte == b'\n').count()
-                            > if has_head { 4 } else { 3 } =>
-                    {
-                        split_identity(context, git, &cwd, &output, has_head)
-                    }
-                    result => result,
-                }
-            }
-            Some(128) if output.starts_with(b"fatal: not a git repository (or any ") => Ok(None),
-            _ => Err(Failure::Failed),
-        }?;
-        cwd.verify_current(context).map_err(io_failure)?;
-        Ok(identity)
+        identify_at(context, git, &cwd)
     }
 }
 
-fn query(
+pub(super) fn identify_at(
+    context: &Context,
+    git: &Path,
+    cwd: &ParentDir<'_>,
+) -> Result<Option<WorktreeIdentity>> {
+    let (status, output) = query(context, git, cwd, "rev-parse", DISCOVERY, true)?;
+    let identity = match status.code() {
+        Some(code @ (0 | 1)) => {
+            let has_head = code == 0;
+            match parse_identity(&output, has_head) {
+                Err(_)
+                    if output.iter().filter(|&&byte| byte == b'\n').count()
+                        > if has_head { 4 } else { 3 } =>
+                {
+                    split_identity(context, git, cwd, &output, has_head)
+                }
+                result => result,
+            }
+        }
+        Some(128) if output.starts_with(b"fatal: not a git repository (or any ") => Ok(None),
+        _ => Err(Failure::Failed),
+    }?;
+    cwd.verify_current(context).map_err(io_failure)?;
+    Ok(identity)
+}
+
+pub(super) fn query(
     context: &Context,
     executable: &Path,
     cwd: &ParentDir<'_>,
+    subcommand: &str,
     arguments: &[&str],
     diagnostic: bool,
 ) -> Result<(ExitStatus, Vec<u8>)> {
@@ -92,7 +101,7 @@ fn query(
             ("GIT_OPTIONAL_LOCKS", "0"),
             ("GIT_TERMINAL_PROMPT", "0"),
         ])
-        .args(["--no-pager", "--no-replace-objects", "rev-parse"])
+        .args(["--no-pager", "--no-replace-objects", subcommand])
         .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -138,7 +147,7 @@ fn parse_identity(output: &[u8], has_head: bool) -> Result<Option<WorktreeIdenti
     Ok((inside && has_head).then_some(WorktreeIdentity { common, worktree }))
 }
 
-fn metadata_path(bytes: &[u8]) -> Result<PathBuf> {
+pub(super) fn metadata_path(bytes: &[u8]) -> Result<PathBuf> {
     let path = Path::new(OsStr::from_bytes(bytes));
     if !path.is_absolute() || bytes.len() > 4096 || bytes.contains(&0) {
         return Err(Failure::Failed);
@@ -176,7 +185,14 @@ fn split_identity(
         paths
     };
     let read = |field| {
-        let (status, bytes) = query(context, git, cwd, &["--path-format=absolute", field], false)?;
+        let (status, bytes) = query(
+            context,
+            git,
+            cwd,
+            "rev-parse",
+            &["--path-format=absolute", field],
+            false,
+        )?;
         if !status.success() {
             return Err(Failure::Failed);
         }
