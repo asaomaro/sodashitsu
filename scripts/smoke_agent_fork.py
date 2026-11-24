@@ -206,6 +206,9 @@ def verify_worktree_preview(root, place, observer, parent, params, preview, orig
     (place / "tracked").write_text("change")
     (place / "untracked").write_text("added")
     git("branch", "feature/Existing")
+    git("branch", "parent")
+    git("branch", "nested/leaf")
+    git("pack-refs", "--all")
     refs = git("show-ref", "--heads")
     index = (place / ".git/index").read_bytes()
     persisted = (root / "state/session.json").read_bytes()
@@ -221,6 +224,9 @@ def verify_worktree_preview(root, place, observer, parent, params, preview, orig
     }, git_info
     assert git_info["suggested_branch"].startswith("worktree/")
     assert request(branch="feature/Existing")["result"]["git"]["branch_exists"] is True
+    for branch in ("parent/leaf", "nested"):
+        collision = request(branch=branch)
+        assert collision.get("result") == {"status": "unavailable", "reason": "branch_name_conflict"}, collision
     assert request(branch="../outside")["result"] == {"status": "unavailable", "reason": "invalid_branch"}
     assert request(cwd=str(root))["error"]["code"] == "invalid_request"
     assert request(branch="a" * 129)["error"]["code"] == "invalid_request"
@@ -230,6 +236,11 @@ def verify_worktree_preview(root, place, observer, parent, params, preview, orig
     clash = request(branch="feature-next")["result"]["git"]
     assert clash["target_path"] == str(target) and clash["target_occupied"] is True
     assert clash["branch_exists"] is False
+    registered = target.with_name("registered")
+    git("worktree", "add", "--detach", str(registered))
+    registered.rename(root / "moved-registered")
+    registration = request(branch="registered")["result"]["git"]
+    assert not registered.exists() and registration["target_occupied"] is True
 
     sent = b"WORKTREE_PREVIEW_ORIGIN_STILL_LIVE\n"
     assert parent.input(params["pane_id"], params["run_id"], sent)["accepted_bytes"] == len(sent)

@@ -88,10 +88,20 @@ async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
     let linked = sandbox.0.join("linked");
     let state = sandbox.0.join("state");
     let unborn = sandbox.0.join("unborn");
+    let broken = sandbox.0.join("broken");
     fs::create_dir_all(&nested).unwrap();
     fs::create_dir(&state).unwrap();
     fs::create_dir(&unborn).unwrap();
+    fs::create_dir(&broken).unwrap();
     fixture_git(&unborn, &["init", "-q"]);
+    fixture_git(&broken, &["init", "-q", "-b", "main"]);
+    commit(&broken, "file", "an existing commit");
+    fixture_git(&broken, &["branch", "still-valid"]);
+    fs::write(
+        broken.join(".git/refs/heads/main"),
+        format!("{}\n", "f".repeat(40)),
+    )
+    .unwrap();
     fixture_git(&main, &["init", "-q", "-b", "main"]);
     commit(&main, "tracked", "original");
     fixture_git(
@@ -100,6 +110,9 @@ async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
     );
     fs::write(main.join("tracked"), "changed").unwrap();
     fs::write(nested.join("new"), "untracked").unwrap();
+    fixture_git(&main, &["branch", "occupied-parent"]);
+    fixture_git(&main, &["branch", "occupied-child/leaf"]);
+    fixture_git(&main, &["pack-refs", "--all"]);
     let refs = fixture_git(&main, &["show-ref", "--heads"]);
     let index = fs::read(main.join(".git/index")).unwrap();
 
@@ -143,12 +156,29 @@ async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
         assert_eq!(row["repo_root"], linked.to_str().unwrap());
         assert_eq!(row["repo_name"], "real-repo");
         assert_eq!(row["branch_exists"], true);
+        assert!(matches!(
+            read(&nested, Some("occupied-parent/leaf")),
+            Err(Unavailable::BranchNameConflict)
+        ));
+        assert!(matches!(
+            read(&nested, Some("occupied-child")),
+            Err(Unavailable::BranchNameConflict)
+        ));
 
         let occupied = state_at.join("worktrees/real-repo/feature-x");
         fs::create_dir_all(occupied.parent().unwrap()).unwrap();
         symlink(state_at.join("missing"), occupied).unwrap();
         let row = serde_json::to_value(read(&nested, Some("feature-x")).ok().unwrap()).unwrap();
         assert_eq!(row["branch_exists"], false);
+        assert_eq!(row["target_occupied"], true);
+        let stale = state_at.join("worktrees/real-repo/registered");
+        fixture_git(
+            &main_at,
+            &["worktree", "add", "--detach", stale.to_str().unwrap()],
+        );
+        fs::rename(&stale, state_at.join("moved-registered")).unwrap();
+        assert!(!stale.exists());
+        let row = serde_json::to_value(read(&nested, Some("registered")).ok().unwrap()).unwrap();
         assert_eq!(row["target_occupied"], true);
         assert!(matches!(
             read(&nested, Some("../outside")),
@@ -159,6 +189,11 @@ async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
             Err(Unavailable::InvalidBranch)
         ));
         assert!(matches!(read(&unborn, None), Err(Unavailable::NoHead)));
+        let broken = sodashitsu_workspace_files::open_project(context, &broken).unwrap();
+        assert!(matches!(
+            fork_preview::read(context, &broken, &state_at, None, 9, Some(&tool)),
+            Err(Failure::Failed)
+        ));
         assert!(matches!(
             read(&state_at, None),
             Err(Unavailable::NotGitRepository)

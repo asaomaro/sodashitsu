@@ -16,6 +16,7 @@ use sodashitsu_workspace_files::git_worktree::Changes;
 use std::{
     fs,
     io::ErrorKind,
+    os::unix::ffi::OsStrExt,
     path::{Component, Path, PathBuf},
 };
 
@@ -25,6 +26,7 @@ pub(in crate::runtime) enum Unavailable {
     NotGitRepository,
     NoHead,
     InvalidBranch,
+    BranchNameConflict,
     GitUnavailable,
     GitReadFailed,
 }
@@ -122,6 +124,101 @@ fn target_occupied(context: &Context, base: &Path, name: &str, target: &Path) ->
     }
 }
 
+fn exact_ref(context: &Context, git: &Path, cwd: &ParentDir<'_>, reference: &str) -> Result<bool> {
+    let (status, output) = query(
+        context,
+        git,
+        cwd,
+        "show-ref",
+        &["--verify", "--quiet", reference],
+        true,
+    )?;
+    match (status.code(), output.as_slice()) {
+        (Some(0), b"") => Ok(true),
+        (Some(1), b"") => Ok(false),
+        _ => Err(Failure::Failed),
+    }
+}
+
+fn missing_head(context: &Context, git: &Path, cwd: &ParentDir<'_>) -> Result<Unavailable> {
+    let (status, output) = query(
+        context,
+        git,
+        cwd,
+        "symbolic-ref",
+        &["--quiet", "HEAD"],
+        false,
+    )?;
+    if !status.success() {
+        return Err(Failure::Failed);
+    }
+    let reference = std::str::from_utf8(output.strip_suffix(b"\n").ok_or(Failure::Failed)?)
+        .map_err(|_| Failure::Failed)?;
+    if !reference.starts_with("refs/heads/") || exact_ref(context, git, cwd, reference)? {
+        return Err(Failure::Failed);
+    }
+    Ok(Unavailable::NoHead)
+}
+
+fn ref_prefix_collision(
+    context: &Context,
+    git: &Path,
+    cwd: &ParentDir<'_>,
+    branch: &str,
+    reference: &str,
+) -> Result<bool> {
+    for (slash, _) in branch.match_indices('/') {
+        let prefix = &reference[.."refs/heads/".len() + slash];
+        if exact_ref(context, git, cwd, prefix)? {
+            return Ok(true);
+        }
+    }
+    let descendants = format!("{reference}/");
+    let (status, output) = query(
+        context,
+        git,
+        cwd,
+        "for-each-ref",
+        &["--count=1", "--format=%(refname)", "--", &descendants],
+        true,
+    )?;
+    match (status.code(), output.as_slice()) {
+        (Some(0), b"") => Ok(false),
+        (Some(0), row)
+            if row.starts_with(descendants.as_bytes())
+                && row
+                    .strip_suffix(b"\n")
+                    .is_some_and(|row| !row.contains(&b'\n')) =>
+        {
+            Ok(true)
+        }
+        _ => Err(Failure::Failed),
+    }
+}
+
+fn registered_target(
+    context: &Context,
+    git: &Path,
+    cwd: &ParentDir<'_>,
+    target: &Path,
+) -> Result<bool> {
+    let (status, output) = query(
+        context,
+        git,
+        cwd,
+        "worktree",
+        &["list", "--porcelain", "-z"],
+        true,
+    )?;
+    if !status.success() || !output.starts_with(b"worktree ") || !output.ends_with(b"\0\0") {
+        return Err(Failure::Failed);
+    }
+    let target = target.as_os_str().as_bytes();
+    Ok(output
+        .split(|byte| *byte == 0)
+        .any(|field| field.strip_prefix(b"worktree ") == Some(target)))
+}
+
 pub(super) fn read(
     context: &Context,
     cwd: &ParentDir<'_>,
@@ -150,7 +247,7 @@ pub(super) fn read(
         _ => return Err(Failure::Failed),
     }
     let Some(identity) = identify_at(context, git, cwd)? else {
-        return Ok(Err(Unavailable::NoHead));
+        return Ok(Err(missing_head(context, git, cwd)?));
     };
     let (status, output) = query(
         context,
@@ -191,27 +288,17 @@ pub(super) fn read(
             Some(1) => return Ok(Err(Unavailable::InvalidBranch)),
             _ => return Err(Failure::Failed),
         }
-        let (status, output) = query(
-            context,
-            git,
-            cwd,
-            "show-ref",
-            &["--verify", "--quiet", &reference],
-            true,
-        )?;
-        details.branch_exists = Some(match (status.code(), output.as_slice()) {
-            (Some(0), b"") => true,
-            (Some(1), b"") => false,
-            _ => return Err(Failure::Failed),
-        });
+        let exists = exact_ref(context, git, cwd, &reference)?;
+        if !exists && ref_prefix_collision(context, git, cwd, branch, &reference)? {
+            return Ok(Err(Unavailable::BranchNameConflict));
+        }
+        details.branch_exists = Some(exists);
         let base = state_root.join("worktrees");
         let target = base.join(&details.repo_name).join(branch_slug(branch));
-        details.target_occupied = Some(target_occupied(
-            context,
-            &base,
-            &details.repo_name,
-            &target,
-        )?);
+        details.target_occupied = Some(
+            target_occupied(context, &base, &details.repo_name, &target)?
+                || registered_target(context, git, cwd, &target)?,
+        );
         details.target_path = Some(target);
     }
     root.verify_current(context).map_err(io_failure)?;
