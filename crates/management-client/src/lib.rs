@@ -67,6 +67,8 @@ pub enum Method {
     AgentSendKeys,
     AgentForkPreview,
     AgentForkStart,
+    AgentForkWorktreePreview,
+    AgentForkWorktreeStart,
     AgentForkStatus,
     ExportStart,
     ExportRead,
@@ -95,6 +97,14 @@ impl Method {
                 SMALL_REQUEST_BYTES,
             ),
             Self::AgentForkStart => ("agent_fork_start", SMALL_REQUEST_BYTES, SMALL_REQUEST_BYTES),
+            Self::AgentForkWorktreePreview => (
+                "agent_fork_worktree_preview",
+                SMALL_REQUEST_BYTES,
+                64 * 1024,
+            ),
+            Self::AgentForkWorktreeStart => {
+                ("agent_fork_worktree_start", SMALL_REQUEST_BYTES, 32 * 1024)
+            }
             Self::AgentForkStatus => (
                 "agent_fork_status",
                 SMALL_REQUEST_BYTES,

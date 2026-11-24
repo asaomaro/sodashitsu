@@ -9,6 +9,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
+pub mod worktree;
+
 fn id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
     let raw = String::deserialize(deserializer)?;
     parse_id(&raw).ok_or_else(|| serde::de::Error::custom("invalid canonical identifier"))
@@ -145,24 +147,8 @@ pub enum Start {
 impl Start {
     pub fn decode(value: Value, source: Location) -> Option<Self> {
         let reply: Self = serde_json::from_value(value).ok()?;
-        let (operation, child) = match &reply {
-            Self::Unavailable { .. } => return Some(reply),
-            Self::Launched {
-                operation_id,
-                child,
-            }
-            | Self::ShellNotReady {
-                operation_id,
-                child,
-            } => (*operation_id, Some(*child)),
-            Self::Cancelled {
-                operation_id,
-                child,
-            }
-            | Self::OutcomeUnknown {
-                operation_id,
-                child,
-            } => (*operation_id, *child),
+        let Some((operation, child)) = reply.identity() else {
+            return Some(reply);
         };
         if [source.workspace_id, source.pane_id, source.run_id].contains(&operation)
             || child.is_some_and(|child| {
@@ -172,6 +158,28 @@ impl Start {
             return None;
         }
         Some(reply)
+    }
+
+    fn identity(&self) -> Option<(Uuid, Option<Location>)> {
+        match self {
+            Self::Unavailable { .. } => None,
+            Self::Launched {
+                operation_id,
+                child,
+            }
+            | Self::ShellNotReady {
+                operation_id,
+                child,
+            } => Some((*operation_id, Some(*child))),
+            Self::Cancelled {
+                operation_id,
+                child,
+            }
+            | Self::OutcomeUnknown {
+                operation_id,
+                child,
+            } => Some((*operation_id, *child)),
+        }
     }
 }
 
