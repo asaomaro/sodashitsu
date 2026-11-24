@@ -1,7 +1,7 @@
 use super::*;
 use base64::Engine as _;
 
-fn moved(pane: Uuid, x: f64, y: f64) -> Value {
+pub(super) fn moved(pane: Uuid, x: f64, y: f64) -> Value {
     json!({"op":"move_node","pane_id":pane,"x":x,"y":y})
 }
 
@@ -11,7 +11,7 @@ async fn layout(socket: &mut Socket, request_id: u32) -> Value {
     result["result"].clone()
 }
 
-async fn workspace(fixture: &AgentHttpFixture) -> (Uuid, Uuid) {
+pub(super) async fn workspace(fixture: &AgentHttpFixture) -> (Uuid, Uuid) {
     let response = fixture
         .client
         .post(format!("{}/api/v1/workspaces", fixture.server.url()))

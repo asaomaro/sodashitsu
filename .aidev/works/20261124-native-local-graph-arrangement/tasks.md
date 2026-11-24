@@ -8,8 +8,8 @@
       対象 `crates/domain/src/{graph_links.rs,graph_links/{positions,arrangement,tests}.rs}`。 `cargo test --locked -p sodashitsu-domain --lib graph_links`。 [配置と確定](design.md#確定と失敗の境界)
       依存: T1
       AC: AC1, AC2, AC4
-- [ ] T3。通常管理WSの引数なし `graph_arrangement_get` を既存のHub・受付期限・失効・確定保存に結線する。現在構成と配置を同じ応答で返し、上限検査は採用前。CPU計算と保存を待つ間の実PTY入力、先に配置か構成削除か、保存保留中の別接続が未確定の座標・改訂を返さず成功後に同じ確定値を返すこと、既知の失敗と置換後の結果不明、応答の失効、別機器端末資格を試す。応答上限を超えた候補はエラーにし、その後の通常管理読取りで改訂が増えていないことを確認する。期限を外れた前準備でも採用しない。通常の線・配送の回帰も確認する。独立点検対象。
-      対象 `crates/server/src/runtime/{panes/{hub,mod,graph}.rs,ws.rs,ws/graph.rs,ws/graph/tests.rs,ws/graph/tests/arrangement_tests.rs,bridge/service_tests/graph_links.rs}` と必要な既存試験。 `cargo test --locked -p sodashitsu-server --lib graph_arrangement`、 `runtime::ws::graph::tests`、 `runtime::bridge::service_tests::graph_links` の各フィルター。 [CPUと確定](architecture.md#cpu計算と確定順)
+- [x] T3。通常管理WSの引数なし `graph_arrangement_get` を既存のHub・受付期限・失効・確定保存に結線する。現在構成と配置を同じ応答で返し、上限検査は採用前。CPU計算と保存を待つ間の実PTY入力、先に配置か構成削除か、保存保留中の別接続が未確定の座標・改訂を返さず成功後に同じ確定値を返すこと、既知の失敗と置換後の結果不明、応答の失効、別機器端末資格を試す。応答上限を超えた候補はエラーにし、その後の通常管理読取りで改訂が増えていないことを確認する。期限を外れた前準備でも採用しない。通常の線・配送の回帰も確認する。独立点検対象。
+      対象 `crates/server/src/runtime/{panes/{hub,mod,graph}.rs,storage.rs,ws.rs,ws/graph.rs,ws/graph/tests.rs,ws/graph/tests/{arrangement_tests,positions_tests}.rs,bridge/service_tests/graph_links.rs}` と必要な既存試験。 `cargo test --locked -p sodashitsu-server --lib graph_arrangement`、 `runtime::ws::graph::tests`、 `runtime::bridge::service_tests::graph_links` の各フィルター。 [CPUと確定](architecture.md#cpu計算と確定順)
       依存: T2
       AC: AC1, AC2, AC3, AC4
 - [ ] T4。固定外部の配布Linux版と正常な二接続で、初期配置、確定位置の再取得と再起動、座標を指定した後の追加、削除と解除、普通のPTY入力、従来のCLIと線を確認する。明示位置を候補から外す対照、書き込みを待たず配置を公開する対照で失敗を検出する。各変更を復元して一致を確かめ、固定版で再ビルドし `aidev smoke` と独立最終レビューに進む。

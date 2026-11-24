@@ -40,12 +40,21 @@ async fn socket(
 }
 
 async fn receive(socket: &mut Socket) -> Value {
-    let message = timeout(WAIT, socket.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    serde_json::from_str(message.to_text().unwrap()).unwrap()
+    timeout(WAIT, async {
+        loop {
+            match socket.next().await {
+                Some(Ok(Message::Text(text))) => {
+                    return serde_json::from_str(&text).unwrap_or_else(|error| {
+                        panic!("invalid graph test message {text:?}: {error}")
+                    });
+                }
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                other => panic!("expected a graph test message, received {other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap()
 }
 
 async fn send(socket: &mut Socket, packet: Value) {
@@ -2626,5 +2635,6 @@ async fn lowered_graph_limit_does_not_notify_on_uncertain_save_or_individual_pau
 
 mod agent_keys_tests;
 mod approval_reply_tests;
+mod arrangement_tests;
 mod positions_tests;
 mod supervision_tests;

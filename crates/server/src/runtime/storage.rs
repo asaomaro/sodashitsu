@@ -191,6 +191,10 @@ pub(super) struct StateFiles {
     fail_summary_after_replace: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(all(test, target_os = "linux"))]
     graph_links_save: Arc<std::sync::Mutex<Option<GraphLinksSave>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    graph_arrangement_compute: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    graph_arrangement_budget: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     domain_prepared_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
@@ -323,6 +327,10 @@ impl StateFiles {
             fail_summary_after_replace: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             graph_links_save: Arc::default(),
+            #[cfg(all(test, target_os = "linux"))]
+            graph_arrangement_compute: Arc::default(),
+            #[cfg(all(test, target_os = "linux"))]
+            graph_arrangement_budget: Arc::default(),
             #[cfg(test)]
             domain_prepared_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
@@ -615,6 +623,52 @@ impl StateFiles {
         );
         (installed, resume)
     }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn pause_next_graph_arrangement(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, installed) = tokio::sync::oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        let gate = PausedSave { entered, release };
+        assert!(
+            self.graph_arrangement_compute
+                .lock()
+                .unwrap()
+                .replace(gate)
+                .is_none()
+        );
+        (installed, resume)
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn before_graph_arrangement_compute(&self) {
+        let gate = self.graph_arrangement_compute.lock().unwrap().take();
+        if let Some(gate) = gate {
+            let _ = gate.entered.send(());
+            let _ = gate.release.recv();
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn limit_next_graph_arrangement_response(&self, budget: usize) {
+        use std::sync::atomic::Ordering;
+        assert_ne!(budget, 0);
+        assert_eq!(
+            self.graph_arrangement_budget.swap(budget, Ordering::SeqCst),
+            0
+        );
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn graph_arrangement_budget(&self) -> Option<usize> {
+        use std::sync::atomic::Ordering;
+        let budget = self.graph_arrangement_budget.swap(0, Ordering::SeqCst);
+        (budget > 0).then_some(budget)
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) async fn load_notifications(
         &self,

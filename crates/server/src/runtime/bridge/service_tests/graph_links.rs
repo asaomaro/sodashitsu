@@ -52,6 +52,7 @@ async fn active_terminal_bridge_actor_cannot_read_or_replace_local_graph_setting
         json!({"id":6,"method":"graph_limit_watch"}),
         json!({"id":7,"method":"graph_limit_unwatch","params":{"subscription_id":id()}}),
         json!({"id":8,"method":"graph_layout_get"}),
+        json!({"id":10,"method":"graph_arrangement_get"}),
         json!({"id":9,"method":"graph_links_update","params":{"base_revision":0,"operations":[
             {"op":"move_node","pane_id":id(),"x":2.5,"y":16.75},
         ]}}),

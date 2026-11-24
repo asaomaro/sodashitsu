@@ -145,6 +145,14 @@ pub(super) fn start(
             started + CAPTURE_TIME,
             Error::Unavailable,
         ),
+        Method::GraphArrangementGet if request.params.is_none() => {
+            let deadline = started + UPDATE_TIME;
+            (
+                GraphSettingsRequest::Arrangement { deadline },
+                deadline,
+                Error::OutcomeUnknown,
+            )
+        }
         Method::GraphLinksUpdate => {
             let patch = request
                 .params

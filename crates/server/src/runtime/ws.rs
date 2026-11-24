@@ -176,6 +176,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphLayoutGet,
     #[cfg(target_os = "linux")]
+    GraphArrangementGet,
+    #[cfg(target_os = "linux")]
     GraphLinksUpdate,
     #[cfg(target_os = "linux")]
     GraphHistory,
@@ -1708,6 +1710,7 @@ pub(super) async fn run(
                     request.method,
                     Method::GraphLinksGet
                         | Method::GraphLayoutGet
+                        | Method::GraphArrangementGet
                         | Method::GraphLinksUpdate
                         | Method::GraphHistory
                 ) {

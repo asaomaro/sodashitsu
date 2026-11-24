@@ -64,6 +64,14 @@ pub(super) struct Observation<'a> {
     workspaces: Vec<Workspace<'a>>,
 }
 
+#[derive(Serialize)]
+pub(super) struct ArrangementObservation<'a> {
+    #[serde(flatten)]
+    pub(super) observation: Observation<'a>,
+    #[serde(flatten)]
+    pub(super) placement: sodashitsu_domain::graph_links::Arrangement<'a>,
+}
+
 pub(super) fn observe(
     current: &SessionDocument,
     mut terminal_run: impl FnMut(Uuid) -> Option<Run>,

@@ -233,6 +233,9 @@ struct AuthenticatedJob {
 pub(in crate::runtime) enum GraphSettingsRequest {
     Links,
     Layout,
+    Arrangement {
+        deadline: std::time::Instant,
+    },
     Update {
         patch: sodashitsu_domain::graph_links::Patch,
         deadline: std::time::Instant,

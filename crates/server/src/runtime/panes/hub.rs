@@ -29,9 +29,9 @@ use crate::{
     },
 };
 use serde_json::{Value, json};
-#[cfg(target_os = "linux")]
-use sodashitsu_domain::graph_links;
 use sodashitsu_domain::{Focus, Pane, SessionDocument, Workspace};
+#[cfg(target_os = "linux")]
+use sodashitsu_domain::{graph_layout, graph_links};
 use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
 #[cfg(target_os = "linux")]
 use sodashitsu_protocol::{
@@ -362,6 +362,11 @@ impl State {
                 .collect()
         };
         self.ensure_graph_links(live).await?;
+        if let GraphSettingsRequest::Arrangement { deadline } = request {
+            return self
+                .local_graph_arrangement(&current, grant, deadline, live)
+                .await;
+        }
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         if matches!(request, GraphSettingsRequest::Layout) {
             grant.check()?;
@@ -371,12 +376,7 @@ impl State {
         if let GraphSettingsRequest::Update { patch, deadline } = request {
             let (candidate, bytes) = saved
                 .apply_for_nodes(patch, &terminals, &node_ids())
-                .map_err(|error| match error {
-                    graph_links::Error::Conflict => Error::Conflict,
-                    graph_links::Error::MissingLink => Error::NotFound,
-                    graph_links::Error::Invalid | graph_links::Error::Limit => Error::InvalidInput,
-                    graph_links::Error::Entropy => Error::Internal,
-                })?;
+                .map_err(graph_settings_error)?;
             let pending = self
                 .graph_flight
                 .as_ref()
@@ -384,30 +384,110 @@ impl State {
             let lowered = candidate.lowered_limits_from(saved, &terminals, pending);
             // The Hub retains the same topology and revision through this check.
             // An accepted save continues even if its response can no longer be sent.
-            grant.publish(|| {
-                if std::time::Instant::now() < deadline {
-                    Ok(())
-                } else {
-                    Err(Error::Unavailable)
-                }
-            })??;
-            let files = self.files.clone();
-            match self.graph_io(live, files.save_graph_links(bytes)).await {
-                Ok(()) => {
-                    self.publish_graph_links(Some(candidate));
-                    self.publish_lowered_graph_limits(lowered, grant.id());
-                }
-                Err(error) => {
-                    if error == Error::OutcomeUnknown {
-                        self.publish_graph_links(None);
-                    }
-                    return Err(error);
-                }
-            }
+            self.save_graph_settings(candidate, bytes, &grant, deadline, live)
+                .await?;
+            self.publish_lowered_graph_limits(lowered, grant.id());
         }
         grant.check()?;
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         serde_json::to_value(saved.view(&terminals)).map_err(|_| Error::Internal)
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn local_graph_arrangement(
+        &mut self,
+        current: &SessionDocument,
+        grant: ConnectionGrant,
+        deadline: std::time::Instant,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<Value> {
+        grant.check()?;
+        check_graph_deadline(deadline)?;
+        let topology = graph_layout::local_topology(current);
+        let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
+        let (topology, candidate) = if let Some(existing) = saved.arrangement_input(&topology) {
+            #[cfg(test)]
+            let files = self.files.clone();
+            let worker = tokio::task::spawn_blocking(move || {
+                #[cfg(test)]
+                files.before_graph_arrangement_compute();
+                let points = graph_layout::fill_positions(&topology, &existing);
+                (topology, points)
+            });
+            let (topology, points) = self
+                .graph_io(live, async { worker.await.map_err(|_| Error::Internal) })
+                .await?;
+            grant.check()?;
+            check_graph_deadline(deadline)?;
+            let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
+            let candidate = saved
+                .apply_arrangement(&topology, points)
+                .map_err(graph_settings_error)?;
+            (topology, candidate)
+        } else {
+            (topology, None)
+        };
+        let response_document = candidate
+            .as_ref()
+            .map(|(document, _)| document)
+            .or(self.graph_links.as_ref())
+            .ok_or(Error::Internal)?;
+        let response = serde_json::to_value(super::graph::ArrangementObservation {
+            observation: self.graph_observation(current),
+            placement: response_document.arrangement(&topology),
+        })
+        .map_err(|_| Error::Internal)?;
+        const ENVELOPE_BYTES: usize = 32;
+        let budget = crate::runtime::ws::STATE_BYTES - ENVELOPE_BYTES;
+        #[cfg(test)]
+        let budget = self.files.graph_arrangement_budget().unwrap_or(budget);
+        if serde_json::to_vec(&response)
+            .map_err(|_| Error::Internal)?
+            .len()
+            > budget
+        {
+            return Err(Error::Unavailable);
+        }
+        if let Some((candidate, bytes)) = candidate {
+            self.save_graph_settings(candidate, bytes, &grant, deadline, live)
+                .await?;
+        }
+        grant.check()?;
+        Ok(response)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn graph_observation<'a>(&self, current: &'a SessionDocument) -> super::graph::Observation<'a> {
+        super::graph::observe(current, |pane| {
+            let slot = self.slots.get(&pane)?;
+            let run = slot.run_id.filter(|run| slot.active_run(*run))?;
+            Some(super::graph::Run::from_report(run, &slot.report))
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn save_graph_settings(
+        &mut self,
+        candidate: graph_links::Document,
+        bytes: Vec<u8>,
+        grant: &ConnectionGrant,
+        deadline: std::time::Instant,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        grant.publish(|| check_graph_deadline(deadline))??;
+        let files = self.files.clone();
+        match self.graph_io(live, files.save_graph_links(bytes)).await {
+            Ok(()) => {
+                self.publish_graph_links(Some(candidate));
+                Ok(())
+            }
+            Err(error) => {
+                if error == Error::OutcomeUnknown {
+                    self.publish_graph_links(None);
+                }
+                Err(error)
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -1242,11 +1322,7 @@ impl State {
                 }
                 grant.check()?;
                 let document = self.current()?;
-                let observation = super::graph::observe(&document, |pane| {
-                    let slot = self.slots.get(&pane)?;
-                    let run = slot.run_id.filter(|run| slot.active_run(*run))?;
-                    Some(super::graph::Run::from_report(run, &slot.report))
-                });
+                let observation = self.graph_observation(&document);
                 let graph = serde_json::to_value(observation).map_err(|_| Error::Internal)?;
                 grant.check()?;
                 Ok(graph)
@@ -2210,6 +2286,25 @@ impl State {
         let _ = job.reply.send(result);
     }
 }
+#[cfg(target_os = "linux")]
+fn check_graph_deadline(deadline: std::time::Instant) -> Result<()> {
+    if std::time::Instant::now() < deadline {
+        Ok(())
+    } else {
+        Err(Error::Unavailable)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn graph_settings_error(error: graph_links::Error) -> Error {
+    match error {
+        graph_links::Error::Conflict => Error::Conflict,
+        graph_links::Error::MissingLink => Error::NotFound,
+        graph_links::Error::Invalid | graph_links::Error::Limit => Error::InvalidInput,
+        graph_links::Error::Entropy => Error::Internal,
+    }
+}
+
 fn now() -> Result<u64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
