@@ -1552,3 +1552,181 @@ test('shows a lowered graph limit only in other current views after an actual de
     await Promise.all([observer.close(), closed.close()]);
   }
 });
+
+test('pointer placement previews the edge, Escape cancels, and the server corrects the committed position', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const first = await paneId(page);
+  const peers: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const response = await page.request.post(soda.url + '/api/v1/workspaces', {
+      headers: { Origin: soda.url }, data: { cwd: soda.project, shell: '/bin/sh' },
+    });
+    expect(response.status()).toBe(201);
+    peers.push((await response.json()).pane_id);
+  }
+  const [second, third] = peers as [string, string];
+  const node = (id: string) => graph(page).locator(`button[data-graph-pane="${id}"]`);
+  const a = node(first), b = node(second), c = node(third);
+  const xy = (row: ReturnType<typeof node>) => row.evaluate(button => {
+    const element = button as HTMLElement;
+    return [parseFloat(element.style.left), parseFloat(element.style.top)];
+  });
+  const moves = () => wire.sent.filter(frame => frame.method === 'graph_arrangement_move');
+
+  await open(page);
+  await add(page);
+  await panel(page).getByRole('combobox', { name: '元の端末', exact: true }).selectOption(first);
+  await panel(page).getByRole('combobox', { name: '先の端末', exact: true }).selectOption(second);
+  await save(page);
+  await expect(edges(page)).toHaveCount(1);
+  await button(page, '線の管理を閉じる').click();
+  await expect(a).toBeEnabled();
+  const original = (await edges(page).locator('.shaft').getAttribute('d'))!;
+  await expect.poll(() => xy(a)).toEqual([40, 60]);
+  await expect.poll(() => xy(b)).toEqual([40, -100]);
+  await expect.poll(() => xy(c)).toEqual([40, 220]);
+
+  async function holdOverOther() {
+    const from = (await a.boundingBox())!;
+    const to = (await b.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+    await expect.poll(() => xy(a)).toEqual([40, -100]);
+    await expect(edges(page).locator('.shaft')).not.toHaveAttribute('d', original);
+  }
+
+  await holdOverOther();
+  expect(moves()).toHaveLength(0);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(graph(page)).toBeVisible();
+  await expect.poll(() => xy(a)).toEqual([40, 60]);
+  await expect(edges(page).locator('.shaft')).toHaveAttribute('d', original);
+  expect(moves()).toHaveLength(0);
+
+  await holdOverOther();
+  await page.mouse.up();
+  await expect.poll(() => xy(a)).toEqual([40, -260]);
+  expect(moves()).toHaveLength(1);
+  expect((moves()[0]!.params as { moves: unknown[] }).moves).toEqual([{ pane_id: first, x: 40, y: -100 }]);
+  expect(await xy(b)).toEqual([40, -100]);
+  expect(await xy(c)).toEqual([40, 220]);
+  await expect(a).toBeFocused();
+
+  await a.press('Shift+ArrowRight');
+  await expect.poll(() => xy(a)).toEqual([140, -260]);
+  await expect.poll(() => moves().length).toBe(2);
+  await expect(a).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(a).toBeFocused();
+});
+
+test('placement rereads two real connection conflicts and never replays an unknown result', async ({ page, browser, soda }) => {
+  test.setTimeout(60_000);
+  const captured: { method: string; id: number; params?: { base_revision?: number } }[] = [];
+  let unknown = false, blockedAttempt = 0;
+  let release: (() => void) | undefined;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const remote = route.connectToServer();
+    const commands = new Map<number, string>();
+    route.onMessage(message => {
+      if (typeof message === 'string') {
+        const request = JSON.parse(message) as typeof captured[number];
+        if (request.id && request.method) commands.set(request.id, request.method);
+        captured.push(request);
+        if (request.method === 'graph_arrangement_move' && moves().length === blockedAttempt) {
+          release = () => remote.send(message);
+          return;
+        }
+      }
+      remote.send(message);
+    });
+    remote.onMessage(message => {
+      if (typeof message === 'string') {
+        const answer = JSON.parse(message) as { id?: number; result?: unknown };
+        const method = answer.id === undefined ? undefined : commands.get(answer.id);
+        if (answer.id !== undefined) commands.delete(answer.id);
+        if (unknown && method === 'graph_arrangement_move' && answer.result) {
+          unknown = false;
+          route.send(JSON.stringify({ id: answer.id, error: { code: 'outcome_unknown' } }));
+          return;
+        }
+      }
+      route.send(message);
+    });
+  });
+  const moves = () => captured.filter(request => request.method === 'graph_arrangement_move');
+  const reads = () => captured.filter(request => request.method === 'graph_arrangement_get');
+
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const id = await paneId(page);
+  const node = (inPage: Page) => graph(inPage).locator(`button[data-graph-pane="${id}"]`);
+  const x = (inPage: Page) => node(inPage).evaluate(button => parseFloat((button as HTMLElement).style.left));
+  const alert = graph(page).getByRole('alert');
+  await opener(page).click();
+  await expect.poll(() => x(page)).toBe(40);
+
+  const second = await browser.newContext();
+  try {
+    const peer = await second.newPage();
+    await login(peer, soda);
+    await open(peer, false);
+    const pause = button(peer, '全体を一時停止');
+    const resume = button(peer, '全体を再開');
+    await pause.click();
+    await expect(resume).toBeEnabled();
+
+    await node(page).press('ArrowRight');
+    await expect.poll(() => moves().length).toBe(2);
+    expect(moves()[1]!.params!.base_revision).toBeGreaterThan(moves()[0]!.params!.base_revision!);
+    await expect(node(page)).not.toHaveAttribute('aria-disabled', 'true');
+    await expect.poll(() => x(page)).toBe(60);
+    await expect(alert).toHaveCount(0);
+
+    await button(peer, '線の管理を閉じる').click();
+    await graph(peer).getByRole('button', { name: '更新', exact: true }).click();
+    await expect.poll(() => x(peer)).toBe(60);
+    await expect(node(peer)).toBeEnabled();
+    await node(peer).press('Shift+ArrowRight');
+    await expect.poll(() => x(peer)).toBe(160);
+    await expect(node(peer)).not.toHaveAttribute('aria-disabled', 'true');
+    await node(page).press('ArrowRight');
+    await expect(alert).toContainText('別の画面で配置が変更');
+    await expect.poll(() => x(page)).toBe(160);
+    expect(moves()).toHaveLength(3);
+
+    unknown = true;
+    const readBeforeUnknown = reads().length;
+    await node(page).press('ArrowRight');
+    await expect(alert).toContainText('保存結果が不明');
+    await expect(node(page)).not.toHaveAttribute('aria-disabled', 'true');
+    await expect.poll(() => x(page)).toBe(180);
+    expect(reads()).toHaveLength(readBeforeUnknown + 1);
+    expect(moves()).toHaveLength(4);
+    await expect(node(page)).toBeFocused();
+
+    await open(peer, false);
+    await resume.click();
+    await expect(pause).toBeEnabled();
+    blockedAttempt = moves().length + 2;
+    const readBeforeRetry = reads().length;
+    await node(page).press('ArrowRight');
+    await expect.poll(() => typeof release).toBe('function');
+    await pause.click();
+    await expect(resume).toBeEnabled();
+    release!();
+    release = undefined;
+    await expect(alert).toContainText('別の画面で配置が変更');
+    expect(reads()).toHaveLength(readBeforeRetry + 2);
+    expect(moves()).toHaveLength(blockedAttempt);
+    await expect.poll(() => x(page)).toBe(180);
+    await expect(node(page)).toBeFocused();
+  } finally {
+    release?.();
+    await second.close();
+  }
+});

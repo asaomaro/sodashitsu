@@ -11,7 +11,7 @@
       AC: AC2, AC3
       依存: T1, T2
       対象: web/src/components/{LocalGraph,GraphPlacementCanvas,WorkspaceSession}.vue、web/src/components/usePointerDrag.ts、web/src/{graph-placement,graph-viewport}.ts、関連単体テスト、配布資産
-- [ ] T4。固定コミットの外部作業ツリーで `pnpm --dir web build` とRustリリースを実行し、配布ページを通常のChromiumで開く。 `pnpm --dir web exec playwright test tests/graph-local.spec.ts tests/graph-links.spec.ts` で実際の描画とWSフレームを観測する。別接続の競合で一回再送する場合と再送0回、結果不明の再取得と再送0回をWS送信と最新の描画で判定する。座標追従と結果不明の再送をそれぞれ誤らせた候補をビルドし、対応試験の失敗を観測後、ソースと配布資産を復元して固定コミットと一致することを確認する。固定外部で `aidev smoke` と独立最終レビューを行う。
+- [x] T4。固定コミットの外部作業ツリーで `pnpm --dir web build` とRustリリースを実行し、配布ページを通常のChromiumで開く。 `pnpm --dir web exec playwright test tests/graph-local.spec.ts tests/graph-links.spec.ts` で実際の描画とWSフレームを観測する。別接続の競合で一回再送する場合と再送0回、結果不明の再取得と再送0回をWS送信と最新の描画で判定する。座標追従と結果不明の再送をそれぞれ誤らせた候補をビルドし、対応試験の失敗を観測後、ソースと配布資産を復元して固定コミットと一致することを確認する。固定外部で `aidev smoke` と独立最終レビューを行う。
       AC: AC1, AC2, AC3, AC4
       依存: T1, T2, T3
       対象: web/tests/{graph-local,graph-links}.spec.ts、検証記録

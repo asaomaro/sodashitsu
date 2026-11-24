@@ -275,3 +275,64 @@ test('the graph draws server coordinates and keeps card focus across the narrow 
   await expect(graph(page)).toHaveCount(0);
   await expect(input(page)).toBeFocused();
 });
+
+test('a frame drag keeps pane spacing, and canvas panning and a cancelled nudge never save', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  await page.getByRole('button', { name: '＋ タブ追加', exact: true }).click();
+  await page.getByRole('button', { name: '作成して起動', exact: true }).click();
+  await expect(input(page)).toBeFocused();
+  const second = (await activePane(page).getAttribute('data-pane-id'))!;
+  const a = card(page, first), b = card(page, second);
+  const xy = (node: ReturnType<typeof card>) => node.evaluate(button => {
+    const element = button as HTMLElement;
+    return [parseFloat(element.style.left), parseFloat(element.style.top)];
+  });
+  const writes = () => wire.sent.filter(frame => frame.method === 'graph_arrangement_move');
+  await openButton(page).click();
+  await expect.poll(() => xy(a)).toEqual([40, 60]);
+  await expect.poll(() => xy(b)).toEqual([280, 60]);
+  const viewport = graph(page).locator('.placement-viewport');
+  const area = (await viewport.boundingBox())!;
+  const before = (await a.boundingBox())!;
+  await page.mouse.move(area.x + 16, area.y + 16);
+  await page.mouse.down();
+  await page.mouse.move(area.x + 51, area.y + 38, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await a.boundingBox())!.x - before.x).toBe(35);
+  expect(writes()).toHaveLength(0);
+
+  const heading = graph(page).locator('[data-graph-workspace] h3');
+  const box = (await heading.boundingBox())!;
+  const start = { x: box.x + 45, y: box.y + box.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.mouse.move(start.x + 73, start.y + 47, { steps: 5 });
+  await expect.poll(() => xy(a)).toEqual([113, 107]);
+  await expect.poll(() => xy(b)).toEqual([353, 107]);
+  expect(writes()).toHaveLength(0);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect.poll(() => writes().length).toBe(1);
+  await expect(a).not.toHaveAttribute('aria-disabled', 'true');
+  expect(await xy(a)).toEqual([113, 107]);
+  expect(await xy(b)).toEqual([353, 107]);
+  expect((writes()[0]!.params as { moves: unknown[] }).moves).toEqual([
+    { pane_id: first, x: 113, y: 107 },
+    { pane_id: second, x: 353, y: 107 },
+  ]);
+
+  await a.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await expect(graph(page)).toBeVisible();
+  await expect.poll(() => xy(a)).toEqual([113, 107]);
+  expect(writes()).toHaveLength(1);
+  await a.press('Enter');
+  await expect(graph(page)).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+});
