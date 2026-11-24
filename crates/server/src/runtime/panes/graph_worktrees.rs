@@ -67,29 +67,19 @@ impl Target {
         located: oneshot::Sender<(PathBuf, LocationSource)>,
     ) -> Reading {
         let (directory, source) = self.directory(context.deadline());
-        if let Some(previous) = previous {
-            // A new preparation can use a current OSC 7 for the same location.
-            // A recheck of an already prepared write cannot weaken its evidence.
-            let same_osc_directory =
-                source == LocationSource::Osc7 && previous.directory == directory;
-            if source < previous.source && !same_osc_directory {
-                return Reading {
-                    origin: self.origin,
-                    directory: previous.directory,
-                    source: previous.source,
-                    result: Err(Failure::Changed),
-                    rescan_at: previous.rescan_at,
-                };
-            }
-            if previous.directory == directory && previous.rescan_at > Instant::now() {
-                return Reading {
-                    origin: self.origin,
-                    directory,
-                    source,
-                    result: Ok(previous.identity),
-                    rescan_at: previous.rescan_at,
-                };
-            }
+        // Each request selects the best available source. Its later rechecks
+        // must meet that source, even if the next request can use a fallback.
+        if let Some(previous) = previous
+            && previous.directory == directory
+            && previous.rescan_at > Instant::now()
+        {
+            return Reading {
+                origin: self.origin,
+                directory,
+                source,
+                result: Ok(previous.identity),
+                rescan_at: previous.rescan_at,
+            };
         }
         // Keep the verified directory even if Git consumes the rest of the budget.
         let _ = located.send((directory.clone(), source));

@@ -211,22 +211,8 @@ async fn check_cwd_changes_before_save(change: DirectoryChange) {
     assert_eq!(reply(&mut reader, 1).await["error"]["code"], "unavailable");
     assert_eq!(get(&mut reader, 2).await["result"]["revision"], 0);
     assert!(!fixture.config.state_dir.join("graph-links.json").exists());
-    if matches!(change, DirectoryChange::Unlinked) {
-        type_while_arranging(
-            &mut typing,
-            3,
-            &target,
-            b"cd \"$OLDPWD\" && : > ../cwd-restored\n",
-        )
-        .await;
-        timeout(WAIT, async {
-            while !fixture.root.join("cwd-restored").is_file() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .unwrap();
-    }
+    // The unlinked shell is still running. A new operation can use its
+    // configured directory while the in-flight foreground proof could not.
     assert_eq!(arrangement(&mut reader, 3).await["revision"], 1);
     drop((reader, typing));
     fixture.finish().await;

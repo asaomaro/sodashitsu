@@ -105,3 +105,31 @@ review-negative.log:test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measur
 ```
 
 修正候補の対象確認は所有PTY47件、Git37件、実worktree8件が通過した。元からOSC 7を使う場合、実cwdの喪失で準備済み書込みを拒否する場合、次の要求が同じ場所のOSC 7で準備し直す場合を区別した。
+
+## 再確認と改行を含む固定配布版
+
+候補 `b3097425b4dab9e41f4db93335ba881c0b5c38b9` で計174件が通過した。通し試験で、Git照会後と配置計算後の実cwd、現在OSC 7と設定上の場所、実在の末尾名・消失した場所、改行を含むGitのメタデータ、配布バイナリでの入力とACKを照合した。
+
+```text
+test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.22s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.00s
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 1285 filtered out; finished in 8.26s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1314 filtered out; finished in 3.48s
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 1266 filtered out; finished in 283.98s
+ok worktree topology: actual Git main, two linked worktrees, duplicate and ordinary workspace
+ok worktree topology: ordinary terminal input and ACK during Git discovery (0.042s)
+5188cb5fb45e9c373b17ceb3d30d5b5f97fc1394ae120ef05b5ab679b4f6ff73  /workspaces/sodashiitsu-rust/target/release/soda
+smoke: pass (exit 0)
+```
+
+## 新規要求で設定上のcwdを選ぶ試験の修正前の出力
+
+```text
+soda SHA256: 5188cb5fb45e9c373b17ceb3d30d5b5f97fc1394ae120ef05b5ab679b4f6ff73
+initial: 1
+fresh placement write: {'code': 'unavailable'}
+fresh placement write: {'code': 'unavailable'}
+fresh placement write: {'code': 'unavailable'}
+same placement write after restoring foreground: 2
+```
