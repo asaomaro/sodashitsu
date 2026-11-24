@@ -13,7 +13,7 @@
       依存: T2
       対象: GraphEdges.vue、LocalGraph.vue
       検証: 両端の矩形が変わる移動・ズーム、一覧スクロール、片端だけ視界外、線の管理とペイン選択を実DOMで確認する。
-- [ ] T4。固定の配布Vueと二つの実Chromium、実PTY、物理WebSocket、固定旧Vueで観測する。
+- [x] T4。固定の配布Vueと二つの実Chromium、実PTY、物理WebSocket、固定旧Vueで観測する。
       AC: AC1, AC2, AC3, AC4
       依存: T3
       対象: Playwright、利用者向け文書、独立最終レビュー
