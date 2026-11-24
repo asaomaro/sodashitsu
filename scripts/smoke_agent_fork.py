@@ -170,8 +170,8 @@ def verify_cli(stack, cli, url, token, cookie, observer, workspace, pane):
     previous = {item["id"] for item in panes(observer)}
     denied = subprocess.run(command(pane, "--no-wait"), env=environment(denied_cookie), text=True,
                             capture_output=True, timeout=8)
-    assert denied.returncode == 1 and not denied.stdout
-    assert json.loads(denied.stderr)["error"]["name"] == "Unauthorized", denied.stderr
+    assert denied.returncode == 3 and not denied.stdout, (denied.returncode, denied.stderr)
+    assert json.loads(denied.stderr)["error"]["name"] == "AuthenticationError", denied.stderr
     assert {item["id"] for item in panes(observer)} == previous
     print("ok fork CLI: an expired session cannot start a child")
 
