@@ -238,12 +238,20 @@ pub(super) fn configure_checkout(
     source: &ParentDir<'_>,
     common: &ParentDir<'_>,
     target: &ParentDir<'_>,
+    registration: bool,
 ) -> Result<()> {
     let rules = tool_rules(context, tool)?;
     rules.allow(source.as_fd(), READ)?;
     rules.allow(common.as_fd(), READ | CHECKOUT_WRITE)?;
     rules.allow(target.as_fd(), READ | CHECKOUT_WRITE | MAKE_SYM)?;
-    enable(command, rules, Some(child::Fence::for_checkout()?));
+    // Registration starts fixed Git plumbing without reading any worktree
+    // filters. The file materialization stage denies all child creation.
+    let fence = if registration {
+        child::Fence::for_checkout()
+    } else {
+        child::Fence::new()
+    }?;
+    enable(command, rules, Some(fence));
     Ok(())
 }
 

@@ -4,7 +4,7 @@ use super::{
     fork_preview::{self, Unavailable},
     graph_identity::{identify_at, query},
     io_failure,
-    process::{CheckoutCommand, Tool},
+    process::{CheckoutCommand, CheckoutStep, Tool},
 };
 use serde::Serialize;
 use sodashitsu_persist::{
@@ -87,7 +87,7 @@ pub(super) fn create(
     request: Request<'_>,
     git: &Tool,
     authorize_directory: impl FnOnce(&Path) -> Result<()>,
-    start_git: impl FnOnce(DirectorySpawn<'_>) -> Result<Child>,
+    mut start_git: impl FnMut(DirectorySpawn<'_>) -> Result<Child>,
 ) -> Result<Effect> {
     let branch = request.branch;
     let details =
@@ -134,24 +134,22 @@ pub(super) fn create(
     if !created {
         return Ok(CheckoutRejection::TargetOccupied.into());
     }
-    let apply = || {
-        let command = CheckoutCommand::prepare(
-            context,
-            &source,
-            &common,
-            &target,
-            git,
-            branch,
-            &evidence.head,
-        )?;
-        cwd.verify_current(context).map_err(io_failure)?;
-        state.verify_current(context).map_err(io_failure)?;
-        common.verify_current(context).map_err(io_failure)?;
-        target.verify_current(context).map_err(io_failure)?;
-        if !command.run(context, start_git)?.success() {
-            return Err(Failure::Failed);
+    let mut apply = || {
+        let head = evidence.head.as_str();
+        for step in [
+            CheckoutStep::Register { branch, head },
+            CheckoutStep::Materialize { head },
+        ] {
+            let command = CheckoutCommand::prepare(context, &source, &common, &target, git, step)?;
+            cwd.verify_current(context).map_err(io_failure)?;
+            state.verify_current(context).map_err(io_failure)?;
+            common.verify_current(context).map_err(io_failure)?;
+            target.verify_current(context).map_err(io_failure)?;
+            if !command.run(context, &mut start_git)?.success() {
+                return Err(Failure::Failed);
+            }
+            confirm_checkout(context, git, &target, &common, branch, head)?;
         }
-        confirm_checkout(context, git, &target, &common, branch, &evidence.head)?;
         let held = target
             .as_fd()
             .try_clone_to_owned()

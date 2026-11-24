@@ -250,7 +250,7 @@ async fn fork_checkout_revision_changes_with_head_and_working_directory() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn fork_checkout_git_command_materializes_only_the_prepared_destination() {
-    use super::process::CheckoutCommand;
+    use super::process::{CheckoutCommand, CheckoutStep};
 
     let sandbox = TestDir::new();
     let source = sandbox.0.join("source");
@@ -296,20 +296,26 @@ async fn fork_checkout_git_command_materializes_only_the_prepared_destination() 
         let common = open(&metadata);
         let project = open(&actual_source);
         let destination = open(&actual_target);
-        CheckoutCommand::prepare(
-            context,
-            &project,
-            &common,
-            &destination,
-            &tool,
-            "worktree/test",
-            &expected_head,
-        )
-        .unwrap()
-        .run(context, |spawn| spawn.launch().map_err(super::io_failure))
+        let complete = |step| {
+            CheckoutCommand::prepare(context, &project, &common, &destination, &tool, step)
+                .unwrap()
+                .run(context, |spawn| spawn.launch().map_err(super::io_failure))
+                .unwrap()
+        };
+        assert!(
+            complete(CheckoutStep::Register {
+                branch: "worktree/test",
+                head: &expected_head
+            })
+            .success()
+        );
+        assert!(!destination.path().join("payload").exists());
+        complete(CheckoutStep::Materialize {
+            head: &expected_head,
+        })
     })
     .await;
-    assert!(result.unwrap().success());
+    assert!(result.success());
     assert_eq!(fixture_git(&target, &["rev-parse", "HEAD"]), head);
     assert_eq!(
         fixture_git(&target, &["branch", "--show-current"]),

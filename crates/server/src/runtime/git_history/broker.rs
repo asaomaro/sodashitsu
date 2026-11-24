@@ -340,7 +340,9 @@ impl Broker {
         use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
 
         let slot = Arc::new(self.reserve_project_git().map_err(agents::runtime)?);
-        let deadline = source.deadline;
+        let deadline = source
+            .deadline
+            .min(Instant::now() + Duration::from_secs(10));
         let checkout_path = Arc::new(std::sync::Mutex::new(None));
         let begun = checkout_path.clone();
         let result = self

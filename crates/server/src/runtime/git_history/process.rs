@@ -181,7 +181,13 @@ pub(super) fn worktree(
 
 pub(super) struct CheckoutCommand<'a, 'op> {
     command: Command,
-    source: &'a ParentDir<'op>,
+    directory: &'a ParentDir<'op>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CheckoutStep<'a> {
+    Register { branch: &'a str, head: &'a str },
+    Materialize { head: &'a str },
 }
 
 impl<'a, 'op> CheckoutCommand<'a, 'op> {
@@ -189,17 +195,16 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
         context: &Context,
         source: &'a ParentDir<'op>,
         common: &ParentDir<'op>,
-        target: &ParentDir<'op>,
+        target: &'a ParentDir<'op>,
         git: &Tool,
-        branch: &str,
-        head: &str,
+        step: CheckoutStep<'_>,
     ) -> Result<Self> {
         let tool = match git {
             Tool::System(tool) => tool,
             #[cfg(test)]
             _ => return Err(Failure::Unsupported),
         };
-        let directory = tool.path.parent().ok_or(Failure::MissingGit)?;
+        let binary_dir = tool.path.parent().ok_or(Failure::MissingGit)?;
         let mut command = Command::new(&tool.path);
         command
             .env_clear()
@@ -211,8 +216,8 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
                 ("GIT_NO_LAZY_FETCH", "1"),
                 ("GIT_TERMINAL_PROMPT", "0"),
             ])
-            .env("PATH", directory)
-            .env("GIT_EXEC_PATH", directory)
+            .env("PATH", binary_dir)
+            .env("GIT_EXEC_PATH", binary_dir)
             .args([
                 "--no-pager",
                 "--no-replace-objects",
@@ -224,20 +229,35 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
                 "submodule.recurse=false",
                 "-c",
                 "checkout.workers=1",
-                "worktree",
-                "add",
-                "-b",
-                branch,
-                "--",
             ])
-            .arg(target.path())
-            .arg(head)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .process_group(0);
-        confinement::configure_checkout(context, &mut command, tool, source, common, target)?;
-        Ok(Self { command, source })
+        let (directory, registration) = match step {
+            CheckoutStep::Register { branch, head } => {
+                command
+                    .args(["worktree", "add", "--no-checkout", "-b", branch, "--"])
+                    .arg(target.path())
+                    .arg(head);
+                (source, true)
+            }
+            CheckoutStep::Materialize { head } => {
+                // The merge form refuses to overwrite an untracked destination.
+                command.args(["read-tree", "-m", "-u", head]);
+                (target, false)
+            }
+        };
+        confinement::configure_checkout(
+            context,
+            &mut command,
+            tool,
+            directory,
+            common,
+            target,
+            registration,
+        )?;
+        Ok(Self { command, directory })
     }
 
     pub(super) fn run(
@@ -246,7 +266,7 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
         start: impl FnOnce(DirectorySpawn<'_>) -> Result<Child>,
     ) -> Result<ExitStatus> {
         let spawn = self
-            .source
+            .directory
             .prepare_spawn(context, &mut self.command)
             .map_err(io_failure)?;
         let child = start(spawn)?;
