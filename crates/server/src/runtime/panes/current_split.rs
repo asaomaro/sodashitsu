@@ -60,11 +60,12 @@ impl State {
         caller.check().map_err(failure)?;
         self.invocation_slot(&request)?;
         self.apply_change(document, change).await.map_err(failure)?;
-        let run_id = self
+        let slot = self
             .slots
-            .get(&pane_id)
-            .and_then(|slot| slot.run_id)
+            .get_mut(&pane_id)
             .ok_or(Failure::OutcomeUnknown)?;
+        let run_id = slot.run_id.ok_or(Failure::OutcomeUnknown)?;
+        slot.lineage_parent = Some(request.target);
         Ok(Target { pane_id, run_id })
     }
 }

@@ -65,10 +65,21 @@ impl PromptReporter {
     }
 
     pub(in crate::runtime) async fn send(&self, event: sodashitsu_protocol::agent_report::Event) {
-        use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
+        use sodashitsu_protocol::pane_invocation::{Operation, Reply};
+        assert_eq!(
+            self.invoke(Operation::AgentReport(event)).await,
+            Reply::ReportAccepted(self.target)
+        );
+    }
+
+    pub(in crate::runtime) async fn invoke(
+        &self,
+        operation: sodashitsu_protocol::pane_invocation::Operation,
+    ) -> sodashitsu_protocol::pane_invocation::Reply {
+        use sodashitsu_protocol::pane_invocation::{Capability, Reply, Request};
         let capability = Capability::new(*self.capability.bytes());
         let mut request = Request::status(self.target, capability);
-        request.operation = Operation::AgentReport(event);
+        request.operation = operation;
         let mut stream = tokio::net::UnixStream::connect_addr(&self.socket)
             .await
             .unwrap();
@@ -78,10 +89,7 @@ impl PromptReporter {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(
-            Reply::parse(&response),
-            Some(Reply::ReportAccepted(self.target))
-        );
+        Reply::parse(&response).unwrap()
     }
 }
 

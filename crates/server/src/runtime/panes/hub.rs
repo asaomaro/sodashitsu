@@ -4,6 +4,9 @@ pub(super) mod approval_reply;
 #[cfg(target_os = "linux")]
 #[path = "current_split.rs"]
 mod current_split;
+#[cfg(target_os = "linux")]
+#[path = "graph_lineage.rs"]
+mod graph_lineage;
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
@@ -84,6 +87,8 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report: agent_report::Reports,
     #[cfg(target_os = "linux")]
+    lineage_parent: Option<pane_invocation::Target>,
+    #[cfg(target_os = "linux")]
     notices: NoticeState,
     #[cfg(target_os = "linux")]
     report_generation: Option<Arc<RunSendGate>>,
@@ -112,6 +117,8 @@ impl Slot {
             #[cfg(target_os = "linux")]
             report: agent_report::Reports::default(),
             #[cfg(target_os = "linux")]
+            lineage_parent: None,
+            #[cfg(target_os = "linux")]
             notices: NoticeState::new(notices),
             #[cfg(target_os = "linux")]
             report_generation: None,
@@ -134,6 +141,7 @@ impl Slot {
         {
             self.capability = run.capability;
             self.project_invocation = None;
+            self.lineage_parent = None;
             self.clear_report();
         }
     }
@@ -176,6 +184,7 @@ impl Slot {
         #[cfg(target_os = "linux")]
         {
             self.capability.take();
+            self.lineage_parent = None;
             self.clear_report();
         }
         let Some(handle) = self.handle.as_mut() else {
@@ -655,6 +664,16 @@ impl State {
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<()> {
         grant.publish(|| check_graph_deadline(deadline))??;
+        self.persist_graph_settings(candidate, bytes, live).await
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn persist_graph_settings(
+        &mut self,
+        candidate: graph_links::Document,
+        bytes: Vec<u8>,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
         let files = self.files.clone();
         match self.graph_io(live, files.save_graph_links(bytes)).await {
             Ok(()) => {
@@ -1647,6 +1666,16 @@ impl State {
                     self.drain_graph_publication(_live, admitted).await;
                 }
             }
+            #[cfg(target_os = "linux")]
+            Job::GraphLineage {
+                child,
+                parent,
+                mut routing,
+            } => {
+                let _ = self.commit_lineage(child, parent, _live).await;
+                let admitted = routing.release(Some(_live), 4);
+                self.drain_graph_publication(_live, admitted).await;
+            }
             #[cfg(all(test, target_os = "linux"))]
             Job::GraphOwnerForTest(pane, reply) => {
                 let probe = self
@@ -1811,6 +1840,15 @@ impl State {
                         } else {
                             self.invoke(request)
                         };
+                    let lineage = match result {
+                        Reply::ReportAccepted(child) => {
+                            self.take_ready_lineage(child).map(|parent| (child, parent))
+                        }
+                        _ => None,
+                    };
+                    if let Some((child, parent)) = lineage {
+                        let _ = self.queue_lineage(child, parent);
+                    }
                     let _ = reply.send(result);
                 }
             }

@@ -2636,6 +2636,7 @@ async fn lowered_graph_limit_does_not_notify_on_uncertain_save_or_individual_pau
 mod agent_keys_tests;
 mod approval_reply_tests;
 mod arrangement_tests;
+mod lineage_tests;
 mod manual_placement_tests;
 mod positions_tests;
 mod revision_watch_tests;

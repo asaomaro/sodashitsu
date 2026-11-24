@@ -289,6 +289,12 @@ enum Job {
         reply: oneshot::Sender<hub::operator_jobs::PublicationRouting>,
     },
     #[cfg(target_os = "linux")]
+    GraphLineage {
+        child: sodashitsu_protocol::pane_invocation::Target,
+        parent: sodashitsu_protocol::pane_invocation::Target,
+        routing: hub::operator_jobs::PublicationRouting,
+    },
+    #[cfg(target_os = "linux")]
     GraphSettings {
         grant: ConnectionGrant,
         request: GraphSettingsRequest,
