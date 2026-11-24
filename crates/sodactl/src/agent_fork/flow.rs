@@ -31,9 +31,12 @@ impl Options {
         let server = Server::connect(self.url, self.ca_file).await?;
         let upgrade = server.request(reqwest::Method::GET, "api/v1/ws")?;
         let mut socket = Socket::connect(upgrade, &server.origin()).await?;
-        let source =
-            graph_reads::current_terminal(&mut socket, &self.selector, Instant::now() + READ_TIME)
-                .await?;
+        let source = graph_reads::current_fork_source(
+            &mut socket,
+            &self.selector,
+            Instant::now() + READ_TIME,
+        )
+        .await?;
         let (operation_id, child) = start(&mut socket, source).await?;
         let status = if let Some(wait) = self.wait {
             wait_ready(&mut socket, operation_id, child, wait).await?;
@@ -196,6 +199,7 @@ fn start_error(error: CallError) -> Failure {
                 failure("ForkTargetChanged", "the selected terminal or run changed")
             }
             "capacity" => failure("ForkBusy", "the terminal or fork service is busy"),
+            "agent_cancelled" => failure("ForkCancelled", "the fork stopped before launch"),
             "invalid_request" | "unsupported" => {
                 failure("ForkRejected", "the server rejected the fork request")
             }
@@ -250,6 +254,10 @@ mod tests {
         assert_eq!(
             start_error(CallError::Rejected("agent_changed".into())).name,
             "ForkTargetChanged"
+        );
+        assert_eq!(
+            start_error(CallError::Rejected("agent_cancelled".into())).name,
+            "ForkCancelled"
         );
         let child = Child {
             workspace_id: Uuid::from_u128(1),

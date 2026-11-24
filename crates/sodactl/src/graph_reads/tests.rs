@@ -78,6 +78,38 @@ fn distinguishes_canonical_ids_prefixes_and_argument_errors() {
 }
 
 #[test]
+fn fork_source_rejects_a_prefix_shared_by_a_terminal_and_an_app() {
+    let mut graph = projection();
+    let app = "33333334-3333-4333-8333-333333333333";
+    graph["workspaces"][0]["tabs"][0]["panes"][2]["pane_id"] = json!(app);
+    let graph = Projection::decode(graph).unwrap();
+    let prefix = IdSelector::parse("3333").unwrap();
+    assert_eq!(
+        graph
+            .terminal(&prefix, PaneSelection::AllPanes)
+            .unwrap_err()
+            .name,
+        "AgentTargetAmbiguous"
+    );
+    assert_eq!(
+        graph
+            .terminal(&prefix, PaneSelection::Terminals)
+            .unwrap()
+            .pane_id()
+            .to_string(),
+        TARGET
+    );
+    let exact = IdSelector::parse(app).unwrap();
+    assert_eq!(
+        graph
+            .terminal(&exact, PaneSelection::AllPanes)
+            .unwrap_err()
+            .message,
+        "the selected pane is not a terminal"
+    );
+}
+
+#[test]
 fn show_keeps_stopped_terminal_endpoints_and_escapes_table_labels() {
     let settings_raw = settings();
     let projection_raw = projection();

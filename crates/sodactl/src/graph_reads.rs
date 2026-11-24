@@ -20,7 +20,9 @@ use tokio::time::Instant;
 
 mod wire;
 
-use wire::{History, Id, Link, MAX_HISTORY, PaneKind, Projection, Settings, Workspace};
+use wire::{
+    History, Id, Link, MAX_HISTORY, PaneKind, PaneSelection, Projection, Settings, Workspace,
+};
 
 const USAGE: &str = "Usage: sodactl graph show [--json] --url URL [--ca-file ABS]\n       sodactl graph history [LINE] [--limit N] [--json] --url URL [--ca-file ABS]";
 const READ_TIME: Duration = Duration::from_secs(10);
@@ -316,7 +318,19 @@ pub(super) async fn current_terminal(
     selector: &IdSelector,
     deadline: Instant,
 ) -> Result<sodashitsu_agent_observation::Request, Failure> {
-    projection(socket, deadline).await?.terminal(selector)
+    projection(socket, deadline)
+        .await?
+        .terminal(selector, PaneSelection::Terminals)
+}
+
+pub(super) async fn current_fork_source(
+    socket: &mut Socket,
+    selector: &IdSelector,
+    deadline: Instant,
+) -> Result<sodashitsu_agent_observation::Request, Failure> {
+    projection(socket, deadline)
+        .await?
+        .terminal(selector, PaneSelection::AllPanes)
 }
 
 async fn settings(socket: &mut Socket, deadline: Instant) -> Result<Settings, Failure> {

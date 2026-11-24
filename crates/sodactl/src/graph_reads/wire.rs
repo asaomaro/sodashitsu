@@ -100,6 +100,12 @@ struct Subagents {
     count_incomplete: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum PaneSelection {
+    Terminals,
+    AllPanes,
+}
+
 // The ordinary management projection has the same shape and limits as the Vue graph.
 impl Projection {
     pub(super) fn decode(value: Value) -> Option<Self> {
@@ -133,13 +139,21 @@ impl Projection {
         ids.is_disjoint(&groups).then_some(projection)
     }
 
-    pub(super) fn terminal(&self, selector: &IdSelector) -> Result<AgentRequest, Failure> {
+    pub(super) fn terminal(
+        &self,
+        selector: &IdSelector,
+        selection: PaneSelection,
+    ) -> Result<AgentRequest, Failure> {
         let mut matches = self.workspaces.iter().flat_map(|workspace| {
             workspace
                 .tabs
                 .iter()
                 .flat_map(|tab| &tab.panes)
-                .filter(|pane| pane.kind == PaneKind::Terminal && selector.matches(pane.pane_id.0))
+                .filter(|pane| {
+                    (matches!(selection, PaneSelection::AllPanes)
+                        || pane.kind == PaneKind::Terminal)
+                        && selector.matches(pane.pane_id.0)
+                })
                 .map(|pane| (workspace.workspace_id, pane))
         });
         let error = |name, message: &str| Failure {
@@ -156,7 +170,18 @@ impl Projection {
         if matches.next().is_some() {
             return Err(error(
                 "AgentTargetAmbiguous",
-                "more than one current local terminal matches TARGET",
+                match selection {
+                    PaneSelection::Terminals => {
+                        "more than one current local terminal matches TARGET"
+                    }
+                    PaneSelection::AllPanes => "more than one current local pane matches TARGET",
+                },
+            ));
+        }
+        if pane.kind != PaneKind::Terminal {
+            return Err(error(
+                "AgentTargetUnavailable",
+                "the selected pane is not a terminal",
             ));
         }
         let run = pane
