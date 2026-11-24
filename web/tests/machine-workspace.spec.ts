@@ -107,6 +107,8 @@ test('the served Vue workspace sends terminal input through the selected machine
     });
     let localWire: WebSocketRoute | undefined;
     let connections = 0, machineSubscriptions = 0;
+    let retiredFork: { operation_id: string; workspace_id: string; pane_id: string; run_id: string } | undefined;
+    let forkNoticeReads = 0;
     let releaseMachineRetry: (() => void) | undefined;
     const limitRegistrations = new Map<WebSocketRoute, string>();
     await page.routeWebSocket('**/api/v1/ws', route => {
@@ -116,6 +118,30 @@ test('the served Vue workspace sends terminal input through the selected machine
       let limitRequest: number | undefined;
       route.onMessage(message => {
         const packet = JSON.parse(String(message));
+        if (retiredFork && typeof packet.method === 'string' && packet.method.startsWith('agent_fork_')) {
+          const { operation_id, ...child } = retiredFork;
+          const git = { repo_root: ready.localProject, repo_name: 'local-project', suggested_branch: 'worktree/notice',
+            dirty_count: 0, branch_exists: null, target_occupied: null, target_path: null, checkout_revision: null };
+          const preview = { status: 'available', session_head: 'aabbcc11', preview_id: child.run_id };
+          const target = `${ready.localProject}/browser-notice`;
+          switch (packet.method) {
+            case 'agent_fork_preview': route.send(JSON.stringify({ id: packet.id, result: preview })); return;
+            case 'agent_fork_worktree_preview': {
+              if (packet.params.branch) Object.assign(git, { branch_exists: false, target_occupied: false,
+                target_path: target, checkout_revision: 'A'.repeat(43) });
+              route.send(JSON.stringify({ id: packet.id, result: { ...preview, git } })); return;
+            }
+            case 'agent_fork_worktree_start':
+              expect(packet.params.first_notice).toBe(true);
+              route.send(JSON.stringify({ id: packet.id, result: { status: 'checkout_created', operation_id,
+                worktree_path: target, fork: { status: 'launched', operation_id, child } } })); return;
+            case 'agent_fork_status':
+              route.send(JSON.stringify({ id: packet.id, result: { status: 'ready', operation_id, child } })); return;
+            case 'agent_fork_notice_status':
+              forkNoticeReads++;
+              route.send(JSON.stringify({ id: packet.id, result: { status: 'waiting', operation_id, child } })); return;
+          }
+        }
         if (packet.method === 'graph_limit_watch') limitRequest = packet.id;
         if (packet.method === 'machines_subscribe') {
           machineSubscriptions++;
@@ -483,12 +509,37 @@ test('the served Vue workspace sends terminal input through the selected machine
     await page.keyboard.press('Escape');
     await expect(sibling.getByRole('button')).not.toHaveAttribute('aria-current', 'true');
 
+    // Isolate the fork result from the real machine transport. The transition
+    // below still replaces the live WorkspaceSession over the OpenSSH fixture.
+    await expect(page.locator('.connection')).toHaveText('接続済み');
+    const startLocalPane = page.locator('.terminal-toolbar').getByRole('button', { name: '起動', exact: true });
+    const stopLocalPane = page.locator('.terminal-toolbar').getByRole('button', { name: '停止', exact: true });
+    await expect(startLocalPane.or(stopLocalPane)).toBeEnabled();
+    if (await startLocalPane.count() !== 0) await startLocalPane.click();
+    retiredFork = { operation_id: randomUUID(), workspace_id: randomUUID(), pane_id: randomUUID(), run_id: randomUUID() };
+    const fork = page.getByRole('dialog', { name: '会話を分岐', exact: true });
+    await page.locator('[data-fork-opener]').click();
+    await expect(fork.locator('[data-fork-stage]')).toHaveAttribute('data-fork-stage', 'available');
+    await fork.getByRole('radio', { name: '新しいworktree' }).check();
+    await expect(fork.locator('[data-fork-stage]')).toHaveAttribute('data-fork-stage', 'worktree_available');
+    await fork.getByRole('checkbox', { name: /^最初の知らせを送る/ }).check();
+    await fork.locator('[data-fork-confirm]').click();
+    await expect(fork.locator('[data-fork-stage]')).toHaveAttribute('data-fork-stage', 'ready');
+    await expect(fork.locator('[data-fork-notice]')).toHaveAttribute('data-fork-notice', 'waiting');
+    await expect.poll(() => forkNoticeReads).toBeGreaterThan(0);
+    await fork.getByRole('button', { name: '閉じる', exact: true }).click();
+
     await pickerOpener.click();
     await expect(machines.locator('option', { hasText: 'private native B' })).toBeEnabled();
     await machines.selectOption(ready.machine);
     await apply.press('Enter');
     await picker.getByRole('button', { name: '結果確認を保留して切り替える' }).press('Enter');
     await expect(pickerOpener).toHaveText(/private native B/);
+    const forkResult = page.locator('.notice').filter({ hasText: 'このPCで最初の知らせの状態を確認できませんでした。' });
+    await expect(forkResult).toHaveCount(1);
+    await forkResult.getByRole('button', { name: 'メッセージを閉じる' }).click();
+    await expect(forkResult).toHaveCount(0);
+    retiredFork = undefined;
     await pickerOpener.click();
     await picker.getByText('確認を保留した操作', { exact: true }).click();
     expect(saveRequests).toHaveLength(1);

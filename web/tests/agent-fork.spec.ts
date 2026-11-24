@@ -15,7 +15,7 @@ const graphCard = (page: Page, pane: string) => graph(page).locator(`button[data
 const cli = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
 const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 
-async function fixture(page: Page, soda: Harness) {
+async function fixture(page: Page, soda: Harness, recordNotice = false) {
   const bin = join(soda.directory, 'launch');
   const origin = join(soda.directory, 'origin');
   const child = join(soda.directory, 'child');
@@ -26,12 +26,18 @@ async function fixture(page: Page, soda: Harness) {
     await chmod(path, 0o700);
   }
   const childScript = join(child, 'terminal.py');
+  const noticeBytes = join(child, 'notice.bytes');
   await writeFile(childScript, String.raw`
 import os
+from pathlib import Path
 import signal
 import sys
+import tty
 
 lines = ['Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Enter to confirm · Esc to cancel']
+record = ${recordNotice ? `Path(${JSON.stringify(noticeBytes)})` : 'None'}
+if record is not None:
+    record.touch()
 
 def draw(*_):
     row = max(1, os.get_terminal_size().lines - len(lines) - 3)
@@ -44,9 +50,24 @@ signal.signal(signal.SIGWINCH, draw)
 draw()
 assert sys.stdin.readline() == 'ready\n'
 lines = ['────────────────', '❯ ', '────────────────', '? for shortcuts']
+if record is not None:
+    tty.setraw(0)
+    print('\x1b[?2004h', end='', flush=True)
 draw()
-for line in sys.stdin:
-    print('\x1b[1;1H\x1b[2KCHILD_INPUT:' + line.rstrip(), flush=True)
+if record is None:
+    for line in sys.stdin:
+        print('\x1b[1;1H\x1b[2KCHILD_INPUT:' + line.rstrip(), flush=True)
+else:
+    pending = bytearray()
+    with record.open('ab', buffering=0) as observed:
+        while data := os.read(0, 4096):
+            observed.write(data)
+            pending.extend(data)
+            while b'\r' in pending:
+                line, _, suffix = pending.partition(b'\r')
+                pending = bytearray(suffix)
+                marker = 'CHILD_NOTICE_RECEIVED' if line.startswith(b'\x1b[200~') else 'CHILD_INPUT:' + line.decode()
+                print('\x1b[1;1H\x1b[2K' + marker, end='', flush=True)
 `);
   await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec ${quote(assigned)} ${quote(childScript)} "$@"\n`, { mode: 0o700 });
   const originScript = join(origin, 'report.py');
@@ -79,7 +100,7 @@ for line in sys.stdin:
   await create(page, soda);
   const session = randomUUID();
   const report = () => command(page, [parent, originScript, cli, session].map(quote).join(' '), 'FORK_ORIGIN_REPORTED');
-  return { session, report };
+  return { session, report, noticeBytes };
 }
 
 test('local fork previews without writes, then opens the exact blocked child and observes normal input', async ({ page, soda }) => {
@@ -705,6 +726,8 @@ const branchField = (page: Page) => dialog(page).getByRole('textbox', { name: '�
 const confirmFork = (page: Page) => dialog(page).locator('[data-fork-confirm]');
 const createdPath = (page: Page) => dialog(page).locator('[data-fork-path="created"] code');
 const plannedPath = (page: Page) => dialog(page).locator('[data-fork-path="planned"] code');
+const noticeChoice = (page: Page) => dialog(page).getByRole('checkbox', { name: /^最初の知らせを送る/ });
+const firstNotice = (page: Page) => dialog(page).locator('[data-fork-notice]');
 
 async function openWorktreeFork(page: Page): Promise<void> {
   await opener(page).click();
@@ -732,11 +755,15 @@ test('worktree fork confirms a real Git checkout and opens the exact child termi
   await expect(dialog(page)).toBeVisible();
   await expect(branch).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(noticeChoice(page)).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(confirmFork(page)).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(dialog(page).getByRole('button', { name: '閉じる' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(confirmFork(page)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(noticeChoice(page)).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(branch).toBeFocused();
   await branch.fill('browser/new');
@@ -753,6 +780,8 @@ test('worktree fork confirms a real Git checkout and opens the exact child termi
   const starts = wire.sent.filter(message => message.method === 'agent_fork_worktree_start');
   expect(starts).toHaveLength(1);
   expect(starts[0]!.params).toMatchObject({ pane_id: origin, branch: 'browser/new' });
+  expect(starts[0]!.params).not.toHaveProperty('first_notice');
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'off');
   const receipt = wire.received.find(message => message.id === starts[0]!.id)?.result as {
     fork: { child: { workspace_id: string; pane_id: string; run_id: string } };
   };
@@ -780,6 +809,195 @@ test('worktree fork confirms a real Git checkout and opens the exact child termi
   await expect(output(page)).toContainText('FORK_ORIGIN_REPORTED');
   await expect(input(page)).toBeFocused();
   await command(page, 'WORKTREE_ORIGIN', 'ORIGIN_INPUT:WORKTREE_ORIGIN');
+  expect(wire.sent.filter(message => message.method === 'agent_fork_notice_status')).toHaveLength(0);
+});
+
+test('a selected worktree notice waits for approval and finishes after opening its real terminal', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await initWorktreeOrigin(soda);
+  const wire = frames(page);
+  let finalNotice: (() => void) | undefined;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const server = route.connectToServer();
+    let noticeId: number | undefined;
+    route.onMessage(raw => {
+      const request = JSON.parse(String(raw));
+      if (request.method === 'agent_fork_notice_status') noticeId = request.id;
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const reply = JSON.parse(String(raw));
+      if (reply.id === noticeId && reply.result?.status === 'sent' && finalNotice === undefined) {
+        finalNotice = () => route.send(raw);
+        return;
+      }
+      route.send(raw);
+    });
+  });
+  const { report, noticeBytes } = await fixture(page, soda, true);
+  const origin = (await activePane(page).getAttribute('data-pane-id'))!;
+  await report();
+  await openWorktreeFork(page);
+  await expect(noticeChoice(page)).not.toBeChecked();
+  await branchField(page).fill('browser/notice');
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'worktree_available');
+  await noticeChoice(page).check();
+  await confirmFork(page).click();
+  await expect(noticeChoice(page)).toBeDisabled();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'waiting');
+  expect(await readFile(noticeBytes)).toHaveLength(0);
+  const starts = wire.sent.filter(row => row.method === 'agent_fork_worktree_start');
+  expect(starts).toHaveLength(1);
+  expect(starts[0]!.params).toMatchObject({ pane_id: origin, branch: 'browser/notice', first_notice: true });
+  const receipt = wire.received.find(row => row.id === starts[0]!.id)!.result as {
+    operation_id: string; worktree_path: string; fork: { child: { pane_id: string; workspace_id: string; run_id: string } };
+  };
+  const child = receipt.fork.child;
+  const reads = wire.sent.filter(row => row.method === 'agent_fork_notice_status');
+  expect(reads).not.toHaveLength(0);
+  for (const read of reads) expect(read.params).toEqual({ operation_id: receipt.operation_id, ...child });
+  await dialog(page).locator('[data-fork-child]').click();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', child.pane_id);
+  await expect(output(page)).toContainText('Do you want to proceed?');
+  await input(page).pressSequentially('ready', { delay: 8 });
+  await input(page).press('Enter');
+  await expect(output(page)).toContainText('CHILD_NOTICE_RECEIVED');
+  const written = await readFile(noticeBytes, 'utf8');
+  expect(written).toMatch(/^\x1b\[200~.*\x1b\[201~\r$/u);
+  expect(written).toContain(`作業フォルダは \`${receipt.worktree_path}\``);
+  expect(written).toContain(`元のフォルダ \`${soda.project}\``);
+  await expect.poll(() => !!finalNotice).toBe(true);
+  await opener(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'ready');
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'waiting');
+  await dialog(page).getByRole('button', { name: '閉じる', exact: true }).click();
+  finalNotice!();
+  await expect(page.locator('.notice')).toContainText('最初の知らせを送りました。');
+  await expect(page.locator('.notice')).toContainText('分岐先の準備が完了しました。');
+  expect((await page.locator('.notice').innerText()).match(/最初の知らせを送りました。/g)).toHaveLength(1);
+  await command(page, 'NOTICE_MANUAL', 'CHILD_INPUT:NOTICE_MANUAL');
+  expect(await readFile(noticeBytes, 'utf8')).toBe(written + 'NOTICE_MANUAL\r');
+  await page.locator('.workspace-list button').filter({ hasText: origin.slice(0, 8) }).click();
+  await openWorktreeFork(page);
+  await expect(noticeChoice(page)).not.toBeChecked();
+  expect(wire.sent.filter(row => row.method === 'agent_fork_worktree_start')).toHaveLength(1);
+});
+
+test('a worktree notice retires its delayed reply when the browser reconnects', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await initWorktreeOrigin(soda);
+  await page.addInitScript(() => {
+    const NativeSocket = window.WebSocket;
+    const sockets: WebSocket[] = [];
+    Object.defineProperty(window, '__firstNoticeSockets', { value: sockets });
+    window.WebSocket = class extends NativeSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (this.url.endsWith('/api/v1/ws')) sockets.push(this);
+      }
+    };
+  });
+  let late: string | undefined, disconnect: (() => void) | undefined;
+  let starts = 0, reads = 0;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const server = route.connectToServer();
+    let noticeId: number | undefined;
+    route.onMessage(raw => {
+      const request = JSON.parse(String(raw));
+      if (request.method === 'agent_fork_worktree_start') starts++;
+      if (request.method === 'agent_fork_notice_status') {
+        reads++;
+        if (reads === 1) {
+          route.send(JSON.stringify({ id: request.id, error: { code: 'busy' } }));
+          return;
+        }
+        noticeId = request.id;
+      }
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const reply = JSON.parse(String(raw));
+      if (reply.id === noticeId && reply.result?.status === 'waiting' && !late) {
+        late = JSON.stringify({ ...reply, result: { ...reply.result, status: 'sent' } });
+        disconnect = () => { void route.close({ code: 1012 }); };
+        return;
+      }
+      route.send(raw);
+    });
+  });
+  const { report, noticeBytes } = await fixture(page, soda, true);
+  await report();
+  await openWorktreeFork(page);
+  await noticeChoice(page).check();
+  await confirmFork(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'waiting');
+  await expect.poll(() => !!late).toBe(true);
+  disconnect!();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.locator('.connection')).toHaveText('接続済み');
+  await expect(page.locator('.notice')).toContainText('最初の知らせの状態を確認できませんでした。');
+  await page.evaluate(async message => {
+    const sockets = (window as Window & { __firstNoticeSockets?: WebSocket[] }).__firstNoticeSockets;
+    const closed = sockets?.find(socket => socket.readyState === WebSocket.CLOSED);
+    if (!closed || sockets?.at(-1)?.readyState !== WebSocket.OPEN) throw new Error('expected distinct management sockets');
+    closed.dispatchEvent(new MessageEvent('message', { data: message }));
+    await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  }, late!);
+  await expect(page.locator('.notice')).not.toContainText('最初の知らせを送りました。');
+  await expect(output(page)).toContainText('FORK_ORIGIN_REPORTED');
+  await input(page).focus();
+  await command(page, 'NOTICE_SOURCE_ACTIVE', 'ORIGIN_INPUT:NOTICE_SOURCE_ACTIVE');
+  expect(starts).toBe(1);
+  expect(reads).toBe(2);
+  expect(await readFile(noticeBytes)).toHaveLength(0);
+});
+
+test('the first notice deadline retires pending reads while keeping the ready child', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await initWorktreeOrigin(soda);
+  await page.clock.install();
+  let release: (() => void) | undefined;
+  let reads = 0;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const server = route.connectToServer();
+    let readiness: number | undefined, notification: number | undefined;
+    route.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.method === 'agent_fork_status') readiness = message.id;
+      if (message.method === 'agent_fork_notice_status') { notification = message.id; reads++; }
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const reply = JSON.parse(String(raw));
+      if (reply.id === readiness && reply.result) {
+        route.send(JSON.stringify({ ...reply, result: { ...reply.result, status: 'ready' } }));
+        return;
+      }
+      if (reply.id === notification && reply.result?.status === 'waiting' && !release) {
+        release = () => route.send(JSON.stringify({ ...reply, result: { ...reply.result, status: 'sent' } }));
+        return;
+      }
+      route.send(raw);
+    });
+  });
+  const { report } = await fixture(page, soda);
+  await report();
+  await openWorktreeFork(page);
+  await noticeChoice(page).check();
+  await confirmFork(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'ready');
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'waiting');
+  await expect.poll(() => !!release).toBe(true);
+  await page.clock.fastForward(660_000);
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'unavailable');
+  release!();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'ready');
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'unavailable');
+  await expect(dialog(page).locator('[data-fork-child]')).toBeEnabled();
+  await expect(page.locator('.connection')).toHaveText('接続済み');
+  expect(reads).toBe(1);
 });
 
 test('worktree fork disables stale previews and detects Git branch and checkout conflicts', async ({ page, soda }) => {
