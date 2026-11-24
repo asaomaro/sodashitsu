@@ -12,8 +12,9 @@ const props = defineProps<{
   disabled: boolean;
   moving: boolean;
   recovering: boolean;
+  passiveLoading: boolean;
 }>();
-const emit = defineEmits<{ select: [location: GraphLocation]; move: [intent: GraphMovement] }>();
+const emit = defineEmits<{ select: [location: GraphLocation]; move: [intent: GraphMovement]; draft: [active: boolean] }>();
 const surface = ref<HTMLDivElement>();
 const view = shallowRef<GraphViewport>({ zoom: 1, panX: 0, panY: 0 });
 const cards = computed(() => props.arrangement.workspaces.flatMap(workspace => workspace.tabs.flatMap(tab => tab.panes.flatMap(pane => {
@@ -35,6 +36,8 @@ const layout = computed(() => ({
 const drag = usePointerDrag();
 const preview = shallowRef<ReadonlyMap<UUID, GraphPosition>>(new Map());
 const pending = shallowRef<ReadonlyMap<UUID, GraphPosition>>(new Map());
+watch(() => preview.value.size > 0, active => emit('draft', active), { flush: 'sync' });
+onBeforeUnmount(() => emit('draft', false));
 let arrowTimer: ReturnType<typeof setTimeout> | undefined;
 let suppressClick = false;
 const arrows = {
@@ -231,7 +234,8 @@ onBeforeUnmount(() => {
           <h3 @pointerdown.stop="beginDrag($event, undefined, workspace.workspace_id)">{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
         </section>
         <GraphPaneCard v-for="{ pane, point, location } in cards" :key="pane.pane_id"
-          class="placement-card" :pane="pane" :disabled="disabled && !moving" :aria-disabled="moving || undefined"
+          class="placement-card" :pane="pane" :disabled="disabled && !moving && !passiveLoading"
+          :aria-disabled="moving || passiveLoading || undefined"
           :style="{ left: `${displayed(point).x}px`, top: `${displayed(point).y}px`, width: `${GRAPH_NODE_WIDTH}px`, height: `${GRAPH_NODE_HEIGHT}px` }"
           @pointerdown.stop="beginDrag($event, pane.pane_id)" @keydown="nudge($event, pane.pane_id)"
           @click="choose($event, location)" @focus="drag.active() || reveal(pane.pane_id)" />

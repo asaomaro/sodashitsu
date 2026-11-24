@@ -107,10 +107,13 @@ let openingToast: UUID | null = null;
 let notificationPageHidden = false;
 const graphOpen = ref(false), graphLoading = ref(false), graphChecking = ref(false), graphError = ref('');
 const graphMoving = ref(false), graphRecovering = ref(false), graphRevisionHint = ref(-1);
+const graphDraftActive = ref(false), graphReadbackPending = ref(false), graphRevisionUnavailable = ref(false);
+const graphPassiveLoading = ref(false);
 const graphPlacement = shallowRef<GraphArrangement>();
 const graphFallback = shallowRef<readonly GraphWorkspace[]>([]);
 const graphRows = computed(() => graphPlacement.value?.workspaces ?? graphFallback.value);
 let graphRevision = -1;
+let stopGraphRevisionWatch: (() => void) | undefined;
 const graphOpener = ref<HTMLButtonElement>(), graphDialog = ref<InstanceType<typeof LocalGraph>>();
 let graphGeneration = 0;
 const otherDialogOpen = computed(() => notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
@@ -842,22 +845,32 @@ function adoptGraphArrangement(placement: GraphArrangement): boolean {
   graphPlacement.value = placement;
   return true;
 }
-async function refreshGraph(): Promise<void> {
+function readGraphArrangement(current: () => boolean): Promise<GraphArrangement> {
+  graphReadbackPending.value = false;
+  return client.localGraphArrangement(current);
+}
+
+async function refreshGraph(minimum?: number): Promise<void> {
   const epoch = client.appGeneration;
   if (!graphOpen.value || !graphScope(epoch) || graphMoving.value) return;
   const generation = ++graphGeneration;
   const current = () => graphCurrent(epoch, generation);
   graphChecking.value = false;
+  graphPassiveLoading.value = minimum !== undefined && graphPlacement.value !== undefined;
   graphLoading.value = true;
   graphError.value = '';
-  graphFallback.value = [];
+  if (minimum === undefined) graphFallback.value = [];
   try {
-    const placement = await client.localGraphArrangement(current);
-    if (current() && !adoptGraphArrangement(placement)) {
+    const placement = await readGraphArrangement(current);
+    if (current() && (placement.revision < (minimum ?? 0) || !adoptGraphArrangement(placement))) {
       graphError.value = '古い配置を破棄しました。更新してください。';
     }
   } catch (error) {
     if (!current() || graphAuthLost(error, current)) return;
+    if (minimum !== undefined && graphPlacement.value) {
+      graphError.value = '確定した配置を確認できませんでした。更新してください。';
+      return;
+    }
     try {
       const rows = await client.graphLocal(current);
       if (current()) {
@@ -873,17 +886,21 @@ async function refreshGraph(): Promise<void> {
       }
     }
   } finally {
-    if (current()) graphLoading.value = false;
+    if (current()) {
+      graphPassiveLoading.value = false;
+      graphLoading.value = false;
+    }
   }
 }
 function graphSettingsRevision(revision: number): void {
   if (revision > graphRevision) graphRevisionHint.value = Math.max(graphRevisionHint.value, revision);
 }
-watch([graphMoving, graphLoading, graphChecking, graphRevisionHint], () => {
-  if (!graphPlacement.value || graphMoving.value || graphLoading.value || graphChecking.value
-      || graphRevisionHint.value <= graphRevision) return;
+watch([graphMoving, graphLoading, graphChecking, graphDraftActive, graphRevisionHint, graphReadbackPending], () => {
+  if (!graphOpen.value || graphMoving.value || graphLoading.value || graphChecking.value || graphDraftActive.value) return;
+  if (!graphReadbackPending.value && graphRevisionHint.value <= graphRevision) return;
+  const minimum = Math.max(graphRevision, graphRevisionHint.value);
   graphRevisionHint.value = -1;
-  void refreshGraph();
+  void refreshGraph(minimum);
 });
 
 function graphAuthLost(error: unknown, current: () => boolean): boolean {
@@ -907,7 +924,7 @@ async function moveGraph(intent: GraphMovement): Promise<void> {
   const reread = async (): Promise<GraphArrangement | undefined> => {
     graphRecovering.value = true;
     try {
-      const latest = await client.localGraphArrangement(current);
+      const latest = await readGraphArrangement(current);
       if (current() && adoptGraphArrangement(latest)) return latest;
     } catch (error) {
       graphAuthLost(error, current);
@@ -993,17 +1010,45 @@ function openGraph(): void {
   if (!graphScope(client.appGeneration) || pending.value || modal.value !== null || managementOpen.value) return;
   client.discardInput();
   graphOpen.value = true;
-  refreshGraph();
+  void refreshGraph();
+  watchGraphRevision();
+}
+
+function watchGraphRevision(): void {
+  const epoch = client.appGeneration;
+  const current = () => graphScope(epoch) && graphOpen.value;
+  stopGraphRevisionWatch?.();
+  stopGraphRevisionWatch = client.watchGraphRevision(current, update => {
+    if (!current()) return;
+    if (update.kind === 'authentication_required') {
+      closeGraph(false);
+      return;
+    }
+    graphRevisionUnavailable.value = update.kind === 'unavailable';
+    if (update.kind === 'readback_required') graphReadbackPending.value = true;
+    if (update.kind === 'current') graphSettingsRevision(update.revision);
+  });
+}
+
+function refreshGraphManually(): void {
+  void refreshGraph();
+  if (graphRevisionUnavailable.value) watchGraphRevision();
 }
 function closeGraph(returnFocus = true): void {
   if (!graphOpen.value) return;
   const generation = ++graphGeneration, epoch = client.appGeneration;
   client.discardInput();
   graphOpen.value = false;
+  stopGraphRevisionWatch?.();
+  stopGraphRevisionWatch = undefined;
   graphChecking.value = false;
   graphLoading.value = false;
+  graphPassiveLoading.value = false;
   graphMoving.value = false;
   graphRecovering.value = false;
+  graphDraftActive.value = false;
+  graphReadbackPending.value = false;
+  graphRevisionUnavailable.value = false;
   graphRevisionHint.value = -1;
   graphPlacement.value = undefined;
   graphFallback.value = [];
@@ -1085,10 +1130,11 @@ onBeforeUnmount(() => { void retire(); });
   <div v-else class="app-shell">
     <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
     <LocalGraph v-if="graphOpen" ref="graphDialog" :workspaces="graphRows" :arrangement="graphPlacement" :loading="graphLoading" :checking="graphChecking"
-      :error="graphError" :moving="graphMoving" :recovering="graphRecovering"
+      :error="graphError" :moving="graphMoving" :recovering="graphRecovering" :passive-loading="graphPassiveLoading"
+      :revision-unavailable="graphRevisionUnavailable"
       :link-connection="graphLinkConnection" :limit-notices="graphLimitNotices"
-      @refresh="refreshGraph" @close="closeGraph()" @select="selectGraphPane"
-      @move="moveGraph" @settings-revision="graphSettingsRevision" />
+      @refresh="refreshGraphManually" @close="closeGraph()" @select="selectGraphPane"
+      @move="moveGraph" @draft="active => graphDraftActive = active" @settings-revision="graphSettingsRevision" />
     <GraphLimitNotices v-else :rows="graphLimitNotices" />
 
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>

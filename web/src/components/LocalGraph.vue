@@ -19,7 +19,9 @@ const props = defineProps<{
   checking: boolean;
   moving: boolean;
   recovering: boolean;
+  passiveLoading: boolean;
   error: string;
+  revisionUnavailable: boolean;
   linkConnection: () => GraphLinkConnection;
   limitNotices: readonly GraphLimitNoticeRow[];
 }>();
@@ -28,6 +30,7 @@ const emit = defineEmits<{
   close: [];
   select: [location: GraphLocation];
   move: [intent: GraphMovement];
+  draft: [active: boolean];
   settingsRevision: [revision: number];
 }>();
 const dialog = ref<HTMLDialogElement>(), refresh = ref<HTMLButtonElement>();
@@ -277,7 +280,7 @@ onBeforeUnmount(() => {
     <header class="graph-heading">
       <h2 id="local-graph-title">連携グラフ</h2>
       <div>
-        <button ref="linksButton" type="button" :aria-expanded="!!links" :disabled="loading || checking || moving"
+        <button ref="linksButton" type="button" :aria-expanded="!!links" :disabled="(loading && !passiveLoading) || checking || moving"
           @click="links ? requestClose() : openLinks()">線の管理</button>
         <button ref="refresh" type="button" :disabled="moving" @click="reload">更新</button>
         <button type="button" class="quiet" @click="requestClose">閉じる</button>
@@ -285,11 +288,12 @@ onBeforeUnmount(() => {
     </header>
     <GraphLimitNotices :rows="limitNotices" />
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="loading || checking" role="status">{{ checking ? '移動先を確認中' : '読み込み中' }}</p>
+    <p v-if="(loading && !passiveLoading) || checking" role="status">{{ checking ? '移動先を確認中' : '読み込み中' }}</p>
     <p v-else-if="moving" role="status">{{ recovering ? '確定した配置を確認中' : '配置を保存中' }}</p>
     <p v-else-if="!error && !workspaces.length" role="status">ペインがありません。</p>
     <p v-if="edgeError" role="status">連携線の現在の設定を読み込めませんでした。</p>
     <p v-if="watchError" role="status">配送結果を受信できません。更新してください。</p>
+    <p v-if="revisionUnavailable" role="status">別の画面の変更を受信できません。更新してください。</p>
 
     <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks"
       :history-scope="historyScope" @settings="adoptSettings" @settings-started="panelSettingsStarted"
@@ -297,15 +301,17 @@ onBeforeUnmount(() => {
 
     <div ref="surface" class="graph-canvas">
       <GraphPlacementCanvas v-if="placement" ref="canvas" :arrangement="placement" :disabled="blocked"
-        :moving="moving" :recovering="recovering"
-        @select="location => emit('select', location)" @move="intent => emit('move', intent)" />
+        :moving="moving" :recovering="recovering" :passive-loading="passiveLoading"
+        @select="location => emit('select', location)" @move="intent => emit('move', intent)"
+        @draft="active => emit('draft', active)" />
       <section v-for="workspace in listed" :key="workspace.workspace_id" class="graph-workspace">
         <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
         <section v-for="tab in workspace.tabs" :key="tab.tab_id" class="graph-tab">
           <h4>{{ tab.label || tab.tab_id.slice(0, 8) }}</h4>
           <ul class="graph-panes">
             <li v-for="row in tab.panes" :key="row.pane_id">
-              <GraphPaneCard :pane="row" :disabled="blocked && !moving" :aria-disabled="moving || undefined"
+              <GraphPaneCard :pane="row" :disabled="blocked && !moving && !passiveLoading"
+                :aria-disabled="moving || passiveLoading || undefined"
                 @click="!blocked && emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })" />
             </li>
           </ul>

@@ -127,7 +127,8 @@ test('draws distinct links at real pane borders and follows viewport, tab order 
 
   const checkBorders = async () => {
     await expect.poll(() => forward.evaluate(edge => {
-      const canvas = edge.closest('.graph-canvas')!;
+      const canvas = edge.closest('.graph-canvas');
+      if (!canvas) return false;
       const origin = canvas.getBoundingClientRect();
       const pane = (id: string | null) => canvas.querySelector(`button[data-graph-pane="${id}"]`)?.getBoundingClientRect();
       const source = pane(edge.getAttribute('data-graph-from'));
@@ -1669,7 +1670,9 @@ test('placement rereads two real connection conflicts and never replays an unkno
     });
     remote.onMessage(message => {
       if (typeof message === 'string') {
-        const answer = JSON.parse(message) as { id?: number; result?: { revision?: number } };
+        const answer = JSON.parse(message) as { id?: number; event?: string; result?: { revision?: number } };
+        // Hold the editor's revision hints to exercise an intentionally stale request.
+        if (answer.event === 'graph_settings_changed') return;
         const method = answer.id === undefined ? undefined : commands.get(answer.id);
         if (answer.id !== undefined) commands.delete(answer.id);
         if (method === 'graph_arrangement_get' && answer.result?.revision !== undefined)

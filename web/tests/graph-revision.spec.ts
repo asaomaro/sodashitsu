@@ -1,0 +1,175 @@
+import { expect, type Page } from '@playwright/test';
+import { activePane, create, frames, input, login, output, test, type Harness } from './harness';
+
+const openButton = (page: Page) => page.getByRole('button', { name: '連携グラフ', exact: true });
+const graph = (page: Page) => page.getByRole('dialog', { name: '連携グラフ', exact: true });
+const linkedEdge = (page: Page) => graph(page).locator('[data-graph-edge]');
+const linkPanel = (page: Page) => graph(page).getByRole('region', { name: '線の管理', exact: true });
+const command = (page: Page, name: string) => linkPanel(page).getByRole('button', { name, exact: true });
+const card = (page: Page, id: string) => graph(page).locator(`button[data-graph-pane="${id}"]`);
+const arrangements = (wire: ReturnType<typeof frames>) =>
+  wire.sent.filter(frame => frame.method === 'graph_arrangement_get');
+const revisionEvents = (wire: ReturnType<typeof frames>) =>
+  wire.received.filter(frame => frame.event === 'graph_settings_changed');
+
+async function initialize(editor: Page, soda: Harness): Promise<string> {
+  await login(editor, soda);
+  await create(editor, soda, '/bin/sh');
+  const id = (await activePane(editor).getAttribute('data-pane-id'))!;
+  await editor.getByRole('button', { name: '＋ タブ追加', exact: true }).click();
+  await editor.getByRole('button', { name: '作成して起動', exact: true }).click();
+  await expect(input(editor)).toBeFocused();
+  await openButton(editor).click();
+  await graph(editor).getByRole('button', { name: '線の管理', exact: true }).click();
+  await command(editor, '線を追加').click();
+  await command(editor, '線を保存').click();
+  await expect(linkedEdge(editor)).toHaveAttribute('data-graph-paused', 'false');
+  return id;
+}
+
+async function x(page: Page, id: string): Promise<number> {
+  return card(page, id).evaluate(element => parseFloat((element as HTMLElement).style.left));
+}
+
+test('two open graphs share confirmed moves and lines while keeping a draft and ordinary PTY input', async ({ page, browser, soda }) => {
+  const editorWire = frames(page);
+  const id = await initialize(page, soda);
+  const observerContext = await browser.newContext();
+  try {
+    const observer = await observerContext.newPage();
+    const observerWire = frames(observer);
+    await login(observer, soda);
+    await openButton(observer).click();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+    await graph(observer).getByRole('button', { name: '線の管理', exact: true }).click();
+    await command(observer, '編集').click();
+    const draft = linkPanel(observer).getByLabel('送る文面', { exact: true });
+    await draft.fill('保存していない別画面の下書き');
+    await expect(draft).toBeFocused();
+    const firstReads = arrangements(observerWire).length;
+
+    await command(page, '全体を一時停止').click();
+    await expect(command(page, '全体を再開')).toBeEnabled();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
+    await expect(draft).toHaveValue('保存していない別画面の下書き');
+    await expect(draft).toBeFocused();
+    expect(arrangements(observerWire)).toHaveLength(firstReads + 1);
+    expect(revisionEvents(observerWire)).toHaveLength(1);
+
+    await command(page, '線の管理を閉じる').click();
+    await expect(card(page, id)).toBeEnabled();
+    const original = await x(observer, id);
+    const ownReads = arrangements(editorWire).length;
+    await card(page, id).press('ArrowRight');
+    await expect.poll(() => x(observer, id)).toBe(original + 20);
+    await expect(card(page, id)).not.toHaveAttribute('aria-disabled', 'true');
+    expect(arrangements(editorWire)).toHaveLength(ownReads);
+    expect(arrangements(observerWire)).toHaveLength(firstReads + 2);
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('保存していない別画面の下書き');
+
+    await observer.keyboard.press('Escape');
+    await observer.getByRole('button', { name: '変更を破棄する', exact: true }).click();
+    await expect(draft).toHaveCount(0);
+    await command(observer, '線の管理を閉じる').click();
+    await graph(observer).getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(graph(observer)).toHaveCount(0);
+    await expect.poll(() => observerWire.sent.filter(frame => frame.method === 'graph_settings_unwatch').length).toBe(1);
+    await input(observer).click();
+    await input(observer).pressSequentially("printf 'GRAPH_%s\\n' REVISION");
+    await input(observer).press('Enter');
+    await expect(output(observer)).toContainText('GRAPH_REVISION');
+    expect(arrangements(observerWire)).toHaveLength(firstReads + 2);
+  } finally {
+    await observerContext.close();
+  }
+});
+
+test('an incoming confirmed revision waits for the visible drag draft to finish', async ({ page, browser, soda }) => {
+  const id = await initialize(page, soda);
+  const observerContext = await browser.newContext();
+  try {
+    const observer = await observerContext.newPage();
+    const wire = frames(observer);
+    await login(observer, soda);
+    await openButton(observer).click();
+    const node = card(observer, id);
+    await expect(node).toBeEnabled();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+    await expect.poll(() => wire.sent.filter(frame => frame.method === 'graph_settings_watch').length).toBe(1);
+    const reads = arrangements(wire).length;
+    const original = await x(observer, id);
+    const center = (await node.boundingBox())!;
+    await observer.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
+    await observer.mouse.down();
+    await observer.mouse.move(center.x + center.width / 2 + 55, center.y + center.height / 2, { steps: 4 });
+    await expect.poll(() => x(observer, id)).toBeGreaterThan(original);
+    const preview = await x(observer, id);
+
+    await command(page, '全体を一時停止').click();
+    await expect.poll(() => revisionEvents(wire).length).toBe(1);
+    expect(arrangements(wire)).toHaveLength(reads);
+    expect(await x(observer, id)).toBe(preview);
+    await observer.keyboard.press('Escape');
+    await observer.mouse.up();
+
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
+    await expect.poll(() => x(observer, id)).toBe(original);
+    expect(arrangements(wire)).toHaveLength(reads + 1);
+    expect(wire.sent.filter(frame => frame.method === 'graph_arrangement_move')).toHaveLength(0);
+    await expect(node).toBeFocused();
+  } finally {
+    await observerContext.close();
+  }
+});
+
+test('a deferred readback remains due after confirmation of the same revision', async ({ page, soda }) => {
+  const wire = frames(page);
+  await page.addInitScript(() => {
+    const sockets: WebSocket[] = [];
+    Object.defineProperty(window, 'graphRevisionTestSockets', { value: sockets });
+    const Socket = window.WebSocket;
+    window.WebSocket = class extends Socket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        sockets.push(this);
+      }
+    };
+  });
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const id = (await activePane(page).getAttribute('data-pane-id'))!;
+  await openButton(page).click();
+  const node = card(page, id);
+  await expect(node).toBeEnabled();
+  const subscription = () => {
+    const request = wire.sent.find(frame => frame.method === 'graph_settings_watch');
+    const reply = request && wire.received.find(frame => frame.id === request.id);
+    return reply?.result as { subscription_id: string; state: { kind: string; revision: number } } | undefined;
+  };
+  await expect.poll(() => subscription()?.state.kind).toBe('current');
+  const start = subscription()!;
+  const oldReads = arrangements(wire).length, oldX = await x(page, id);
+  const center = (await node.boundingBox())!;
+  await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(center.x + center.width / 2 + 50, center.y + center.height / 2, { steps: 4 });
+  await expect.poll(() => x(page, id)).toBeGreaterThan(oldX);
+  const event = { event: 'graph_settings_changed', subscription_id: start.subscription_id };
+  // Exercise the browser's current socket handler with a deterministic pair
+  // that the real server can coalesce before this screen receives it.
+  await page.evaluate(async packets => {
+    const sockets = (window as unknown as { graphRevisionTestSockets: WebSocket[] }).graphRevisionTestSockets;
+    const socket = sockets.at(-1)!;
+    if (!socket.onmessage) throw new Error('missing graph socket handler');
+    for (const packet of packets) socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(packet) }));
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }, [{ ...event, state: { kind: 'readback_required' } }, { ...event, state: start.state }]);
+  expect(arrangements(wire)).toHaveLength(oldReads);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(() => x(page, id)).toBe(oldX);
+  await expect.poll(() => arrangements(wire).length).toBe(oldReads + 1);
+  expect(wire.sent.filter(frame => frame.method === 'graph_arrangement_move')).toHaveLength(0);
+  await expect(node).toBeFocused();
+});
