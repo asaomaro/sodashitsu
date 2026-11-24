@@ -3,7 +3,7 @@
 - [x] T1。確認・開始の対象をGitの物理位置と実際のコミットに固定する。元の実作業ディレクトリ、共通メタデータ、ブランチと作成先を照合する。独立点検対象。
       AC: AC1, AC2
       対象: crates/server/src/runtime/git_history、ws/agent_fork
-- [ ] T2。既存の有界Gitワーカー、プライベートな作成先、作成に限った権限と回収を実装する。Gitの確認済み効果と途中の結果を区別する。独立点検対象。
+- [x] T2。既存の有界Gitワーカー、プライベートな作成先、作成に限った権限と回収を実装する。Gitの確認済み効果と途中の結果を区別する。独立点検対象。
       AC: AC1, AC2, AC3
       依存: T1
       対象: crates/server/src/runtime/git_history、crates/persist
