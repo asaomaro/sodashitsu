@@ -7,7 +7,7 @@
       AC: AC1, AC3
       依存: T1
       対象: crates/tui/src/input.rs、crates/tui/src/interactive.rs、crates/tui/src/view/tab.rsと分岐画面
-- [ ] T3。候補と開始、作成先の表示、旧runを除いた専用workspaceへの移動、子の準備と結果を結ぶ。独立点検対象。
+- [x] T3。候補と開始、作成先の表示、旧runを除いた専用workspaceへの移動、子の準備と結果を結ぶ。独立点検対象。
       AC: AC1, AC2, AC3
       依存: T2
       対象: crates/tui/src/view/tab/agent_fork.rsと関連表示・結果の経路
