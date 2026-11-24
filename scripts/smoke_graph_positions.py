@@ -47,7 +47,7 @@ def run(binary, root):
         assert layout(second, 2) == expected(1, positions)
 
         # Both sockets start with the same confirmed revision.
-        attempts = [(a, (-31.375, 400.125)), (b, (6.875, -9.625))]
+        attempts = [(a, (-31.375, 400.125)), (b, (600.875, -9.625))]
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(update, screen, 3, 1, [move(pane, *point)])
                        for screen, (pane, point) in zip((first, second), attempts)]

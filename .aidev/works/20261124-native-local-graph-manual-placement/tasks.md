@@ -8,7 +8,7 @@
       対象 `crates/server/src/runtime/{mod.rs,panes/{hub,mod}.rs,ws.rs,ws/graph.rs,ws/graph/tests.rs,ws/graph/tests/{arrangement_tests,manual_placement_tests,positions_tests}.rs,bridge/service_tests/graph_links.rs}` と必要な既存の試験制御。 `cargo test --locked -p sodashitsu-server --lib graph_manual_placement`、 `runtime::ws::graph::tests` と `runtime::bridge::service_tests::graph_links`。 [現在の確定順](architecture.md#既存処理の境界)
       依存: T1
       AC: AC1, AC2, AC3, AC4
-- [ ] T3。固定配布Linux版の二つの通常管理接続と実PTY・CLIで、直接指定の重なりと補正、相対位置、古い改訂、現在の別接続・通常再起動を確認する。自動点を既存配置から外す負の対照と直接指定の位置検査を外す負の対照を検出する。ファイルを復元し固定外部で再ビルドする。 `aidev smoke` と独立最終レビューを記録する。
+- [x] T3。固定配布Linux版の二つの通常管理接続と実PTY・CLIで、直接指定の重なりと補正、相対位置、古い改訂、現在の別接続・通常再起動を確認する。自動点を既存配置から外す負の対照と直接指定の位置検査を外す負の対照を検出する。ファイルを復元し固定外部で再ビルドする。 `aidev smoke` と独立最終レビューを記録する。
       対象 `scripts/{smoke,smoke_graph_manual_placement.py,smoke_graph_positions.py}` とこの作業の記録。 `./scripts/smoke --graph-manual-placement`、 `--graph-arrangement`、 `--graph-positions`、 `./scripts/aidev smoke`。 [回帰の論点](research.md#位置検査を入れるときの回帰)
       依存: T2
       AC: AC1, AC2, AC3, AC4
