@@ -87,6 +87,8 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report: agent_report::Reports,
     #[cfg(target_os = "linux")]
+    report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
+    #[cfg(target_os = "linux")]
     lineage_parent: Option<pane_invocation::Target>,
     #[cfg(target_os = "linux")]
     notices: NoticeState,
@@ -116,6 +118,8 @@ impl Slot {
             capability: None,
             #[cfg(target_os = "linux")]
             report: agent_report::Reports::default(),
+            #[cfg(target_os = "linux")]
+            report_origin: None,
             #[cfg(target_os = "linux")]
             lineage_parent: None,
             #[cfg(target_os = "linux")]
@@ -166,6 +170,7 @@ impl Slot {
 
     #[cfg(target_os = "linux")]
     fn revoke_report(&mut self) {
+        self.report_origin = None;
         if let Some(generation) = self.report_generation.take() {
             generation.close();
         }
@@ -1825,6 +1830,7 @@ impl State {
                     && self.clients.status() == Status::Running
                 {
                     let deadline = authenticated.deadline();
+                    let report_origin = authenticated.report_origin();
                     let request = authenticated.into_request();
                     let result =
                         if matches!(request.operation, pane_invocation::Operation::Split { .. }) {
@@ -1833,7 +1839,7 @@ impl State {
                                 Err(error) => Reply::Rejected(error),
                             }
                         } else {
-                            self.invoke(request)
+                            self.invoke(request, report_origin)
                         };
                     let lineage = match result {
                         Reply::ReportAccepted(child) => {
@@ -1951,7 +1957,11 @@ impl State {
         }
     }
     #[cfg(target_os = "linux")]
-    fn invoke(&mut self, request: pane_invocation::Request) -> Reply {
+    fn invoke(
+        &mut self,
+        request: pane_invocation::Request,
+        report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
+    ) -> Reply {
         let pending_summary = match &request.operation {
             pane_invocation::Operation::AgentReport(agent_report::Event::Start {
                 engine,
@@ -2028,6 +2038,13 @@ impl State {
                             }
                     );
                 if slot.report.apply(event) {
+                    if let Some(origin) = report_origin.filter(|origin| {
+                        slot.handle
+                            .as_ref()
+                            .is_some_and(|handle| origin.is_foreground(&handle.directory_probe()))
+                    }) {
+                        slot.report_origin = Some(origin);
+                    }
                     slot.prompt_session_changed |= replaces_session;
                     if clears_waiting {
                         slot.notices.retire_waiting();
@@ -2493,13 +2510,19 @@ impl State {
                 ReportKind::Parent => ReportSnapshot::Parent(slot.report.parent().clone()),
                 ReportKind::Subagents => ReportSnapshot::Subagents(slot.report.children()),
                 ReportKind::WorkBinding => {
-                    let run = slot.handle.as_ref().ok_or(Failure::Changed)?.binding_run();
+                    let handle = slot.handle.as_ref().ok_or(Failure::Changed)?;
+                    let run = handle.binding_run();
+                    let origin = slot
+                        .report_origin
+                        .clone()
+                        .map(|origin| (origin, handle.directory_probe()));
                     let generation = slot.report_generation.get_or_insert_with(Arc::default);
                     ReportSnapshot::WorkBinding(BindingScope::new(
                         job.target.clone(),
                         run,
                         Arc::downgrade(generation),
                         slot.report.parent().clone(),
+                        origin,
                     ))
                 }
             })

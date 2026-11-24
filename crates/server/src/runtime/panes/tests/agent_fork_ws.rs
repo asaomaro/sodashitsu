@@ -1,0 +1,199 @@
+use super::{pane_question_ws::Socket, *};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use std::fs;
+
+const METHOD: &str = "agent_fork_preview";
+const SESSION: &str = "16be46e5-4d88-4d13-9685-75acd51861ae";
+
+async fn input(screen: &mut Socket, pane: Uuid, run: Uuid, text: &str) {
+    let reply = screen
+        .call(
+            "pane_input",
+            Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(text)})),
+        )
+        .await;
+    assert_eq!(reply["result"]["accepted_bytes"], text.len(), "{reply}");
+}
+
+async fn wait_for_file(path: &std::path::Path) {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while !path.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fork_preview_reads_only_the_current_local_run_and_report() {
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let response = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/sh"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created: Value = response.json().await.unwrap();
+    let workspace = created["workspace_id"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
+    let original = f.server.shared.panes.current().unwrap();
+    let pane = original
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|entry| entry.id == workspace)
+        .unwrap()
+        .tabs[0]
+        .panes[0]
+        .id;
+    let (address, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    let run = claim.target.run_id;
+    let params = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+
+    let mut forged = params.clone();
+    forged["session_id"] = json!(SESSION);
+    let invalid = screen.call(METHOD, Some(forged)).await;
+    assert_eq!(invalid["error"]["code"], "invalid_request", "{invalid}");
+    let mut forged = params.clone();
+    forged["run_id"] = json!(Uuid::new_v4());
+    assert!(
+        screen
+            .call(METHOD, Some(forged))
+            .await
+            .get("error")
+            .is_some()
+    );
+    let absent = screen.call(METHOD, Some(params.clone())).await;
+    assert_eq!(
+        absent["result"],
+        json!({"status":"unavailable","reason":"no_session_id"})
+    );
+
+    claim.operation = start(Engine::Claude, A_SESSION);
+    assert_eq!(
+        invoke(&address, &claim).await,
+        Reply::ReportAccepted(claim.target)
+    );
+    let invalid_report = screen.call(METHOD, Some(params.clone())).await;
+    assert_eq!(
+        invalid_report["result"],
+        json!({"status":"unavailable","reason":"bad_session_id"})
+    );
+    claim.operation = start(Engine::Claude, SESSION);
+    assert_eq!(
+        invoke(&address, &claim).await,
+        Reply::ReportAccepted(claim.target)
+    );
+    let absent_agent = screen.call(METHOD, Some(params.clone())).await;
+    assert_eq!(
+        absent_agent["result"],
+        json!({"status":"unavailable","reason":"no_agent"})
+    );
+
+    let fixture_dir = f.root.join("foreground");
+    fs::create_dir(&fixture_dir).unwrap();
+    let claude = fixture_dir.join("claude");
+    fs::copy("/usr/bin/python3", &claude).unwrap();
+    let script = fixture_dir.join("fixture.py");
+    fs::write(
+        &script,
+        r#"import os
+import pathlib
+import socket
+import sys
+
+claim, marker = sys.argv[1:]
+pathlib.Path(marker).with_suffix('.pgid').write_text(str(os.getpgrp()))
+if claim != '-':
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+        peer.connect('\0' + os.environ['SODA_PANE_SOCKET'])
+        peer.sendall(pathlib.Path(claim).read_bytes())
+        reply = peer.makefile('rb').readline()
+    pathlib.Path(marker).write_bytes(reply)
+else:
+    pathlib.Path(marker).touch()
+sys.stdin.readline()
+"#,
+    )
+    .unwrap();
+    let claim_path = fixture_dir.join("claim");
+    fs::write(&claim_path, claim.encode()).unwrap();
+    let first_marker = fixture_dir.join("first");
+    let second_marker = fixture_dir.join("second");
+    let start = |claim: &std::path::Path, marker: &std::path::Path| {
+        format!(
+            "{} {} {} {}",
+            claude.display(),
+            script.display(),
+            claim.display(),
+            marker.display()
+        )
+    };
+    // One outer job keeps the same foreground group across both Claude processes.
+    let sequence = format!(
+        "/bin/sh -c '{}; {}; :'\n",
+        start(&claim_path, &first_marker),
+        start(std::path::Path::new("-"), &second_marker),
+    );
+    input(&mut screen, pane, run, &sequence).await;
+    wait_for_file(&first_marker).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&first_marker).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let available = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let result = screen.call(METHOD, Some(params.clone())).await;
+            if result["result"]["status"] == "available" {
+                break result;
+            }
+            assert!(
+                result["result"]["reason"] == "no_agent" || result["error"]["code"] == "capacity",
+                "{result}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        available["result"],
+        json!({"status":"available","session_head":"16be46e5"})
+    );
+    assert!(!available.to_string().contains(SESSION));
+    input(&mut screen, pane, run, "fork-stop\n").await;
+    wait_for_file(&second_marker).await;
+    assert_eq!(
+        fs::read(first_marker.with_extension("pgid")).unwrap(),
+        fs::read(second_marker.with_extension("pgid")).unwrap()
+    );
+    let result = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let result = screen.call(METHOD, Some(params.clone())).await;
+            if result["error"]["code"] != "capacity" {
+                break result;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        result["result"],
+        json!({"status":"unavailable","reason":"reported_agent_changed"})
+    );
+    assert!(Arc::ptr_eq(
+        &original,
+        &f.server.shared.panes.current().unwrap()
+    ));
+    screen.close().await;
+    f.finish().await;
+}

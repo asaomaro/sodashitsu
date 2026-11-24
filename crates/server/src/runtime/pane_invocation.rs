@@ -1,7 +1,8 @@
 //! Kernel-authenticated local connections to a particular running pane.
 use super::{Error, Result, Shared, lifecycle::Status};
-use sodashitsu_protocol::pane_invocation::{
-    Failure, LINE_BYTES, Operation, Reply, Request, socket_name,
+use sodashitsu_protocol::{
+    agent_report::{Engine, Event},
+    pane_invocation::{Failure, LINE_BYTES, Operation, Reply, Request, socket_name},
 };
 use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
@@ -27,9 +28,22 @@ const DEADLINE: Duration = Duration::from_secs(2);
 pub(super) struct Authenticated {
     request: Request,
     deadline: Instant,
+    report_origin: Option<Arc<ReportOrigin>>,
 }
 
 impl Authenticated {
+    fn new(request: Request, deadline: Instant) -> Self {
+        Self {
+            request,
+            deadline,
+            report_origin: None,
+        }
+    }
+
+    pub(super) fn report_origin(&self) -> Option<Arc<ReportOrigin>> {
+        self.report_origin.clone()
+    }
+
     pub(super) fn request(&self) -> &Request {
         &self.request
     }
@@ -48,7 +62,43 @@ impl Authenticated {
 
     #[cfg(test)]
     pub(super) fn for_test(request: Request, deadline: Instant) -> Self {
-        Self { request, deadline }
+        Self::new(request, deadline)
+    }
+}
+
+/// The agent selected from the authenticated hook peer's terminal ancestry.
+/// The descriptor follows that process even if its PID or group is recycled.
+pub(super) struct ReportOrigin {
+    group: u32,
+    agent: rustix::process::Pid,
+    process: std::os::fd::OwnedFd,
+}
+
+impl ReportOrigin {
+    fn capture(peer: u32, deadline: std::time::Instant) -> Option<Arc<Self>> {
+        let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
+        let observed = sodashitsu_agent_observation::reporting_process(
+            ancestry,
+            sodashitsu_agent_observation::Kind::Claude,
+        )?;
+        Some(Arc::new(Self {
+            group: observed.process_group(),
+            agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
+            process: observed.pin_process(deadline).ok()?,
+        }))
+    }
+
+    pub(super) fn is_foreground(&self, probe: &sodashitsu_pty::ObservationProbe) -> bool {
+        use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+        use std::os::fd::AsFd;
+
+        probe.has_foreground_job(self.group)
+            && rustix::process::getpgid(Some(self.agent))
+                .is_ok_and(|group| group.as_raw_pid() as u32 == self.group)
+            && poll(
+                &mut [PollFd::new(self.process.as_fd(), PollFlags::POLLIN)],
+                PollTimeout::ZERO,
+            ) == Ok(0)
     }
 }
 
@@ -168,27 +218,27 @@ async fn connection(
     };
     let request = match Request::parse(&line) {
         Some(request) if matches!(request.operation, Operation::ApprovalReply(_)) => {
-            let authenticated = Authenticated { request, deadline };
+            let authenticated = Authenticated::new(request, deadline);
             approval_reply::serve(shared, reader, outbound, authenticated).await;
             return;
         }
         Some(request) if matches!(request.operation, Operation::Ask) => {
-            let authenticated = Authenticated { request, deadline };
+            let authenticated = Authenticated::new(request, deadline);
             question::serve(shared, reader, outbound, authenticated, initial).await;
             return;
         }
         Some(request) if request.operation.is_operator_project() => {
-            let authenticated = Authenticated { request, deadline };
+            let authenticated = Authenticated::new(request, deadline);
             project_read::serve(shared, reader, outbound, authenticated, initial).await;
             return;
         }
         Some(request) if matches!(&request.operation, Operation::Preview(_)) => {
-            let authenticated = Authenticated { request, deadline };
+            let authenticated = Authenticated::new(request, deadline);
             preview::serve(shared, reader, outbound, authenticated, initial).await;
             return;
         }
         Some(request) if matches!(&request.operation, Operation::PreviewOpen(_)) => {
-            let authenticated = Authenticated { request, deadline };
+            let authenticated = Authenticated::new(request, deadline);
             preview::serve_open(
                 shared,
                 reader,
@@ -206,7 +256,7 @@ async fn connection(
                 ..
             },
         ) => {
-            let authenticated = Authenticated { request, deadline };
+            let authenticated = Authenticated::new(request, deadline);
             display::serve(
                 shared,
                 reader,
@@ -224,7 +274,35 @@ async fn connection(
     let exchange = async {
         let result = match request {
             Some(request) => {
-                let authenticated = Authenticated { request, deadline };
+                let mut authenticated = Authenticated::new(request, deadline);
+                let _initial = if matches!(
+                    &authenticated.request.operation,
+                    Operation::AgentReport(Event::Start {
+                        engine: Engine::Claude,
+                        ..
+                    })
+                ) && let Some(peer) = outbound
+                    .as_ref()
+                    .peer_cred()
+                    .ok()
+                    .and_then(|peer| peer.pid())
+                    .and_then(|pid| u32::try_from(pid).ok())
+                {
+                    let proof_deadline = deadline
+                        .into_std()
+                        .min(std::time::Instant::now() + Duration::from_millis(200));
+                    let Ok((origin, permit)) = tokio::task::spawn_blocking(move || {
+                        (ReportOrigin::capture(peer, proof_deadline), initial)
+                    })
+                    .await
+                    else {
+                        return;
+                    };
+                    authenticated.report_origin = origin;
+                    permit
+                } else {
+                    initial
+                };
                 tokio::select! { biased;
                     _ = reader.read_u8() => return,
                     result = shared.panes.current_invocation(authenticated) => result,

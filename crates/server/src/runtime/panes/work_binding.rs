@@ -2,7 +2,9 @@
 use super::owner::BindingRun;
 use crate::runtime::agents::{Failure, Result, Target};
 use crate::runtime::lifecycle::{ConnectionGrant, RunSendGate};
+use crate::runtime::pane_invocation::ReportOrigin;
 use sodashitsu_protocol::agent_report::State;
+use sodashitsu_pty::ObservationProbe;
 use std::sync::{Arc, Weak};
 
 #[derive(Clone)]
@@ -11,6 +13,7 @@ pub(in crate::runtime) struct BindingScope {
     run: BindingRun,
     generation: Weak<RunSendGate>,
     report: State,
+    report_origin: Option<(Arc<ReportOrigin>, ObservationProbe)>,
 }
 
 impl BindingScope {
@@ -19,12 +22,14 @@ impl BindingScope {
         run: BindingRun,
         generation: Weak<RunSendGate>,
         report: State,
+        report_origin: Option<(Arc<ReportOrigin>, ObservationProbe)>,
     ) -> Self {
         Self {
             target,
             run,
             generation,
             report,
+            report_origin,
         }
     }
 
@@ -97,6 +102,12 @@ impl BindingScope {
 
     pub(in crate::runtime) fn check_report(&self) -> Result<&State> {
         self.target.with_current(|| self.check_live_report())
+    }
+
+    pub(in crate::runtime) fn matches_reported_foreground(&self) -> bool {
+        self.report_origin
+            .as_ref()
+            .is_some_and(|(origin, probe)| origin.is_foreground(probe))
     }
 
     pub(in crate::runtime) async fn run_ended(&self) {

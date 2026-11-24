@@ -47,6 +47,12 @@ impl ObservationProbe {
         }
         Ok(ForegroundStamp(pid as u32))
     }
+
+    /// A distinct foreground group identifies one job. The root shell group
+    /// may run several commands without changing groups when job control is off.
+    pub fn has_foreground_job(&self, group: u32) -> bool {
+        group != self.pid && self.foreground() == Ok(ForegroundStamp(group))
+    }
     fn capture_foreground(&self, budget: &mut proc::Budget<'_>) -> Result<OwnedForeground> {
         budget.check()?;
         let root = match self.root.get() {
@@ -189,6 +195,38 @@ struct OwnedForeground {
     found: BTreeMap<u32, Arc<proc::Process>>,
 }
 
+/// Observe only the terminal job ancestry of a PID obtained from a local
+/// socket's authenticated peer credentials. The caller owns the time budget.
+pub fn reporter_ancestry(peer: u32, deadline: Instant) -> Result<Vec<ProcessObservation>> {
+    let closed = AtomicBool::new(false);
+    let mut budget = proc::Budget::new(deadline, &closed);
+    let mut process = Arc::new(proc::Process::open(peer, &mut budget)?);
+    let peer = process.stat;
+    let mut ancestors = Vec::new();
+    loop {
+        if !peer.same_terminal(&process.stat) || process.stat.pgrp != peer.pgrp {
+            return Err(E::Changed);
+        }
+        let names = process.names(&mut budget)?;
+        ancestors.push(ProcessObservation {
+            process: process.clone(),
+            names,
+            image: None,
+        });
+        if process.stat.pid == peer.pgrp {
+            break;
+        }
+        if ancestors.len() >= proc::DEPTH_LIMIT || process.stat.ppid == 0 {
+            return Err(E::Limit);
+        }
+        process = Arc::new(proc::Process::open(process.stat.ppid, &mut budget)?);
+    }
+    for member in &ancestors {
+        member.process.check(&mut budget)?;
+    }
+    Ok(ancestors)
+}
+
 pub struct ObservationSample {
     foreground: ForegroundStamp,
     root: Arc<proc::Root>,
@@ -285,6 +323,21 @@ impl ProcessObservation {
     }
     pub fn parent_pid(&self) -> u32 {
         self.process.stat.ppid
+    }
+    pub fn process_group(&self) -> u32 {
+        self.process.stat.pgrp
+    }
+    pub fn pin_process(&self, deadline: Instant) -> Result<std::os::fd::OwnedFd> {
+        use rustix::process::{Pid, PidfdFlags, pidfd_open};
+        let pid = i32::try_from(self.pid())
+            .ok()
+            .and_then(Pid::from_raw)
+            .ok_or(E::Changed)?;
+        let descriptor = pidfd_open(pid, PidfdFlags::empty()).map_err(|_| E::Unavailable)?;
+        let closed = AtomicBool::new(false);
+        self.process
+            .check(&mut proc::Budget::new(deadline, &closed))?;
+        Ok(descriptor)
     }
     pub fn same_process(&self, other: &Self) -> bool {
         self.process.identity == other.process.identity && self.process.stat == other.process.stat

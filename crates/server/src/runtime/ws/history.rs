@@ -6,6 +6,7 @@ use crate::runtime::{
     bridge::realm::{Actor, WeakActor},
     lifecycle::{ConnectionGrant, RunSendGate},
     operator_requests::resume::{self, ResumeError},
+    panes::BindingScope,
 };
 use sodashitsu_machines::control::Role;
 use sodashitsu_protocol::agent_history::{ListRequest, ResumeRequest};
@@ -33,6 +34,7 @@ struct Prepared {
     connection: ConnectionGrant,
     attachment: Option<WeakActor>,
     deadline: Option<Instant>,
+    checked_report: Option<(BindingScope, bool)>,
 }
 
 pub(super) struct Reply {
@@ -43,6 +45,7 @@ pub(super) struct Reply {
 enum Action {
     List(ListRequest, Instant),
     Resume(ResumeRequest, Instant, Arc<RunSendGate>),
+    ForkPreview(sodashitsu_agent_observation::Request, Instant),
 }
 
 pub(super) fn start(
@@ -77,18 +80,30 @@ pub(super) fn start(
                 Some(admission),
             )
         }
+        Method::AgentForkPreview => {
+            if shared.actor.is_some() {
+                return Err((id, Failure::Unauthorized));
+            }
+            let params = request.params.ok_or((id, Failure::Invalid))?;
+            let params = sodashitsu_agent_observation::Request::parse_value(params)
+                .map_err(|_| (id, Failure::Invalid))?;
+            (Action::ForkPreview(params, agent_usage::deadline()), None)
+        }
         _ => return Err((id, Failure::Invalid)),
     };
     let connection = lease
         .grant(&shared.auth)
         .map_err(|error| (id, agents::runtime(error)))?;
+    if matches!(action, Action::ForkPreview(..)) && !connection.is_normal_for(&shared.clients) {
+        return Err((id, Failure::Unauthorized));
+    }
     let credential = lease.secret();
     let attachment = shared.actor.as_ref().map(Actor::downgrade);
     let shared = shared.clone();
     let (mut send, receive) = oneshot::channel();
     tokio::spawn(async move {
         let operation = async {
-            let (encoded, deadline) = match action {
+            let (encoded, deadline, checked_report) = match action {
                 Action::List(params, deadline) => {
                     let catalogue = tokio::time::timeout_at(
                         deadline.into(),
@@ -103,7 +118,7 @@ pub(super) fn start(
                     let encoded = catalogue
                         .encode(id, &params)
                         .map_err(|_| Failure::Internal)?;
-                    (encoded, Some(deadline))
+                    (encoded, Some(deadline), None)
                 }
                 Action::Resume(params, deadline, admission) => {
                     let caller = shared.agents.caller(credential)?;
@@ -138,7 +153,22 @@ pub(super) fn start(
                         FRAME_BYTES,
                     )
                     .map_err(|_| Failure::Internal)?;
-                    (encoded, None)
+                    (encoded, None, None)
+                }
+                Action::ForkPreview(params, deadline) => {
+                    let (scope, preview) = tokio::time::timeout_at(
+                        deadline.into(),
+                        super::agent_fork::preview(&shared, credential, params),
+                    )
+                    .await
+                    .map_err(|_| Failure::Cancelled)??;
+                    let encoded = encode(&json!({"id":id,"result":preview}), FRAME_BYTES)
+                        .map_err(|_| Failure::Internal)?;
+                    (
+                        encoded,
+                        Some(deadline),
+                        Some((scope, preview.requires_foreground())),
+                    )
                 }
             };
             Ok(Prepared {
@@ -146,6 +176,7 @@ pub(super) fn start(
                 connection,
                 attachment,
                 deadline,
+                checked_report,
             })
         };
         let result = tokio::select! { biased;
@@ -200,22 +231,32 @@ pub(super) async fn deliver(
     if let Some(deadline) = prepared.deadline {
         shared.agent_usage.before_publication(deadline).await;
     }
-    match prepared
-        .connection
-        .publish_with_attachment(prepared.attachment.as_ref(), || {
-            if prepared
-                .deadline
-                .is_some_and(|deadline| Instant::now() >= deadline)
-            {
-                return Err(Failure::Cancelled);
-            }
-            Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))
-        }) {
-        Ok(Ok(Ok(()))) => flush(socket, lease).await,
-        Ok(Ok(Err(_))) => Err(()),
-        Ok(Err(error)) => conversation::reject(reply.id, error, socket, shared, lease).await,
-        Err(error) => {
-            conversation::reject(reply.id, agents::runtime(error), socket, shared, lease).await
+    let send = || {
+        if prepared
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return Err(Failure::Cancelled);
         }
+        Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))
+    };
+    let result = if let Some((scope, requires_foreground)) = prepared.checked_report {
+        scope.publish_report(&prepared.connection, None, || {
+            if requires_foreground && !scope.matches_reported_foreground() {
+                return Err(Failure::Changed);
+            }
+            send()
+        })
+    } else {
+        prepared
+            .connection
+            .publish_with_attachment(prepared.attachment.as_ref(), send)
+            .map_err(agents::runtime)
+            .and_then(|result| result)
+    };
+    match result {
+        Ok(Ok(())) => flush(socket, lease).await,
+        Ok(Err(_)) => Err(()),
+        Err(error) => conversation::reject(reply.id, error, socket, shared, lease).await,
     }
 }

@@ -54,7 +54,7 @@ sodashitsu-management-client = { workspace = true, optional = true }
 rustls-native-certs = { version = "=0.8.5", optional = true }
 url = { version = "=2.5.8", optional = true }
 nix = { version = "=0.31.3", features = ["fs", "user", "signal", "process", "poll"], optional = true }
-rustix = { version = "=1.1.6", features = ["fs"], optional = true }
+rustix = { version = "=1.1.6", features = ["fs", "process"], optional = true }
 tempfile = { version = "=3.27.0", optional = true }
 toml = { version = "=1.2.1", optional = true }
 

@@ -12,6 +12,19 @@ pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
 pub use tracker::{GraphState, Observation, Tracker};
 
+/// Use the same process selection as live observation on an authenticated
+/// terminal peer's ancestry. Returns no process for an ambiguous or other agent.
+#[cfg(target_os = "linux")]
+pub fn reporting_process(
+    ancestry: Vec<sodashitsu_pty::ProcessObservation>,
+    expected: Kind,
+) -> Option<sodashitsu_pty::ProcessObservation> {
+    match process::select(ancestry) {
+        process::Selection::Selected(kind, process) if kind == expected => Some(process),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Invalid,

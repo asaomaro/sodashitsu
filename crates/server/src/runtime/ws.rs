@@ -22,6 +22,8 @@ use std::{
 };
 use uuid::Uuid;
 #[cfg(target_os = "linux")]
+mod agent_fork;
+#[cfg(target_os = "linux")]
 mod agent_keys;
 #[cfg(target_os = "linux")]
 mod clipboard;
@@ -214,6 +216,8 @@ enum Method {
     AgentSessions,
     #[cfg(target_os = "linux")]
     AgentResume,
+    #[cfg(target_os = "linux")]
+    AgentForkPreview,
     #[cfg(target_os = "linux")]
     PreviewRegister,
     #[cfg(target_os = "linux")]
@@ -1894,7 +1898,10 @@ pub(super) async fn run(
                     continue;
                 }
                 #[cfg(target_os = "linux")]
-                if matches!(request.method, Method::AgentSessions | Method::AgentResume) {
+                if matches!(
+                    request.method,
+                    Method::AgentSessions | Method::AgentResume | Method::AgentForkPreview
+                ) {
                     match history::start(request, &history, &shared, &lease) {
                         Ok(pending) => history = Some(pending),
                         Err((id, error)) => {
