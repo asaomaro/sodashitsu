@@ -1,7 +1,11 @@
+#[cfg(target_os = "linux")]
+use super::AuthenticatedJob;
 use super::{PaneRun, State, now};
 use crate::runtime::{Error, Result};
 use sodashitsu_domain::{Change, Edit, EditError, SessionDocument};
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 impl State {
@@ -44,6 +48,8 @@ impl State {
                 &mut publication,
                 #[cfg(target_os = "linux")]
                 None,
+                #[cfg(target_os = "linux")]
+                None,
             )
             .await;
         super::super::AppReport {
@@ -64,8 +70,20 @@ impl State {
         expected: Arc<SessionDocument>,
         change: Change,
         source: super::fork_child::ForkSource,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<serde_json::Value> {
-        self.apply_change_inner(expected, change, &mut None, Some(source))
+        self.apply_change_inner(expected, change, &mut None, Some(source), Some(live))
+            .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn apply_fork_cleanup(
+        &mut self,
+        expected: Arc<SessionDocument>,
+        change: Change,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<serde_json::Value> {
+        self.apply_change_inner(expected, change, &mut None, None, Some(live))
             .await
     }
 
@@ -75,6 +93,7 @@ impl State {
         change: Change,
         actual: &mut Option<super::Publication>,
         #[cfg(target_os = "linux")] fork: Option<super::fork_child::ForkSource>,
+        #[cfg(target_os = "linux")] mut live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
     ) -> Result<serde_json::Value> {
         super::super::preflight(&change.document).map_err(|_| Error::InvalidInput)?;
         // A Change currently adds at most one pane. Allocate its run IDs before OS IO.
@@ -93,18 +112,18 @@ impl State {
             #[cfg(target_os = "linux")]
             let started = if let Some(source) = fork.as_ref() {
                 let spec = self.interactive_spawn(pane, &run)?;
-                let prepared =
-                    super::owner::prepare_start(self.spawns.clone(), self.render_budget.clone())
-                        .await?;
+                let live = live.as_deref_mut().ok_or(Error::Internal)?;
+                let prepare =
+                    super::owner::prepare_start(self.spawns.clone(), self.render_budget.clone());
+                let prepared = self.graph_io(live, prepare).await?;
                 let authority = source.clone();
-                prepared
-                    .activate_fork(
-                        spec,
-                        self.files.clone(),
-                        source.directory.clone(),
-                        move || authority.check(),
-                    )
-                    .await
+                let activate = prepared.activate_fork(
+                    spec,
+                    self.files.clone(),
+                    source.directory.clone(),
+                    move || authority.check(),
+                );
+                self.graph_io(live, activate).await
             } else {
                 self.launch(pane, &run).await
             };
@@ -152,7 +171,32 @@ impl State {
             rollback(&mut launched).await?;
             return Err(Error::ShutdownIncomplete);
         }
-        let publication = match self.publish(expected, change.document.clone()).await {
+        #[cfg(target_os = "linux")]
+        let saved = if let Some(live) = live {
+            match fork.as_ref().map_or(Ok(()), |source| source.check()) {
+                Ok(()) => {
+                    let source = self.source.clone();
+                    let files = self.files.clone();
+                    let clients = self.clients.clone();
+                    let save = Self::publish_domain(
+                        &source,
+                        &files,
+                        &clients,
+                        expected,
+                        change.document.clone(),
+                        false,
+                        None,
+                    );
+                    self.graph_io(live, save).await
+                }
+                Err(error) => Err(error),
+            }
+        } else {
+            self.publish(expected, change.document.clone()).await
+        };
+        #[cfg(not(target_os = "linux"))]
+        let saved = self.publish(expected, change.document.clone()).await;
+        let publication = match saved {
             Ok(report) => report,
             Err(error) => {
                 rollback(&mut launched).await?;

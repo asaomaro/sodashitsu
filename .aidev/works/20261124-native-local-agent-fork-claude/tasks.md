@@ -15,7 +15,7 @@
       AC: AC2, AC3
       依存: T1, T2, T3
       対象: crates/server/src/runtime/panes、crates/pty、crates/server/src/runtime/ws
-- [ ] T5。固定配布バイナリと実PTY、現行資格と普通の入力、古い会話・誤った場所の負の対照を記録する。aidev smokeと差分全体の独立最終レビューを行う。
+- [x] T5。固定配布バイナリと実PTY、現行資格と普通の入力、古い会話・誤った場所の負の対照を記録する。aidev smokeと差分全体の独立最終レビューを行う。
       AC: AC1, AC2, AC3, AC4
       依存: T4
       対象: crates/server/src/runtime、scripts、docs

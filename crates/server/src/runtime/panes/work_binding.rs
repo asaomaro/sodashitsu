@@ -37,6 +37,11 @@ impl BindingScope {
         self.target.with_current(|| self.check_live_run())
     }
 
+    #[cfg(test)]
+    pub(super) fn take_fork_receipt_omission(&self) -> bool {
+        self.run.take_fork_receipt_omission()
+    }
+
     pub(in crate::runtime) fn publish_run<T>(
         &self,
         connection: &ConnectionGrant,

@@ -18,7 +18,7 @@ mod graph_sampling;
 mod graph_worktrees;
 mod hub;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkSource};
+pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkReservation, ForkSource};
 #[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "linux")]
@@ -277,6 +277,7 @@ enum Job {
     DiscardForkChild {
         pane: Uuid,
         run: Uuid,
+        routing: hub::operator_jobs::PublicationRouting,
         reply: oneshot::Sender<Result<bool>>,
     },
     #[cfg(target_os = "linux")]

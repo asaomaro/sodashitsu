@@ -1,6 +1,8 @@
 //! Open the normal split at a verified source directory. Only the newly
 //! created run may be used to submit the eventual launch.
-use super::{ConnectionGrant, RunSendGate, State};
+use super::{
+    AuthenticatedJob, ConnectionGrant, RunSendGate, State, operator_jobs::PublicationRouting,
+};
 use crate::runtime::{Error, Result, panes::BindingScope};
 use sodashitsu_domain::{Direction, Edit, EditOutcome};
 use sodashitsu_pty::{
@@ -14,18 +16,29 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 const MAX_FORKS: usize = 4;
 static FORK_SOURCES: Mutex<BTreeSet<Uuid>> = Mutex::new(BTreeSet::new());
 
-struct Reservation {
+pub(in crate::runtime) struct ForkReservation {
     pane: Uuid,
     id: Uuid,
 }
 
-impl Drop for Reservation {
+impl ForkReservation {
+    pub(in crate::runtime) fn acquire(pane: Uuid) -> Result<Arc<Self>> {
+        let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        let mut sources = FORK_SOURCES.lock().map_err(|_| Error::Internal)?;
+        if sources.len() >= MAX_FORKS || !sources.insert(pane) {
+            return Err(Error::Busy);
+        }
+        Ok(Arc::new(Self { pane, id }))
+    }
+}
+
+impl Drop for ForkReservation {
     fn drop(&mut self) {
         FORK_SOURCES
             .lock()
@@ -41,7 +54,7 @@ pub(in crate::runtime) struct ForkSource {
     pub cancellation: Arc<RunSendGate>,
     pub directory: Arc<ProcessDirectory>,
     pub deadline: Instant,
-    reservation: Arc<Reservation>,
+    reservation: Arc<ForkReservation>,
 }
 
 impl ForkSource {
@@ -51,12 +64,10 @@ impl ForkSource {
         cancellation: Arc<RunSendGate>,
         directory: Arc<ProcessDirectory>,
         deadline: Instant,
+        reservation: Arc<ForkReservation>,
     ) -> Result<Self> {
-        let pane = scope.observation_request().pane_id();
-        let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
-        let mut sources = FORK_SOURCES.lock().map_err(|_| Error::Internal)?;
-        if sources.len() >= MAX_FORKS || !sources.insert(pane) {
-            return Err(Error::Busy);
+        if scope.observation_request().pane_id() != reservation.pane {
+            return Err(Error::Conflict);
         }
         Ok(Self {
             scope,
@@ -64,7 +75,7 @@ impl ForkSource {
             cancellation,
             directory,
             deadline,
-            reservation: Arc::new(Reservation { pane, id }),
+            reservation,
         })
     }
 
@@ -139,6 +150,7 @@ impl ForkWrite {
                         .while_open(|| {
                             (Instant::now() < self.deadline()
                                 && !self.child_used()
+                                && self.probe.has_root_foreground()
                                 && self.source.scope.matches_reported_foreground())
                             .then(write)
                         })
@@ -173,6 +185,7 @@ impl ForkWrite {
 
 pub(in crate::runtime::panes) struct Job {
     pub(in crate::runtime::panes) source: ForkSource,
+    pub(in crate::runtime::panes) routing: PublicationRouting,
     pub(in crate::runtime::panes) reply: oneshot::Sender<Result<ForkChild>>,
 }
 
@@ -182,9 +195,13 @@ impl super::super::Hub {
         source: ForkSource,
     ) -> Result<ForkChild> {
         let (reply, result) = oneshot::channel();
-        self.send
-            .try_send(super::Job::ForkChild(Job { source, reply }))
-            .map_err(super::super::queue_error)?;
+        PublicationRouting::enqueue(&self.send, &self.operator_publications, |routing| {
+            super::Job::ForkChild(Job {
+                source,
+                routing,
+                reply,
+            })
+        })?;
         result.await.map_err(|_| Error::OutcomeUnknown)?
     }
 
@@ -193,19 +210,25 @@ impl super::super::Hub {
         child: &ForkChild,
     ) -> Result<bool> {
         let (reply, result) = oneshot::channel();
-        self.send
-            .try_send(super::Job::DiscardForkChild {
+        PublicationRouting::enqueue(&self.send, &self.operator_publications, |routing| {
+            super::Job::DiscardForkChild {
                 pane: child.pane_id,
                 run: child.run_id,
+                routing,
                 reply,
-            })
-            .map_err(super::super::queue_error)?;
+            }
+        })?;
         result.await.map_err(|_| Error::OutcomeUnknown)?
     }
 }
 
 impl State {
-    pub(super) async fn discard_empty_fork_child(&mut self, pane: Uuid, run: Uuid) -> Result<bool> {
+    pub(super) async fn discard_empty_fork_child(
+        &mut self,
+        pane: Uuid,
+        run: Uuid,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<bool> {
         let Some(slot) = self.slots.get(&pane) else {
             return Ok(true);
         };
@@ -217,10 +240,16 @@ impl State {
         {
             return Ok(false);
         }
-        self.edit(Edit::ClosePane { pane_id: pane }).await?;
+        let snapshot = self.current()?;
+        let change = Self::plan_edit(&snapshot, Edit::ClosePane { pane_id: pane })?;
+        self.apply_fork_cleanup(snapshot, change, live).await?;
         Ok(true)
     }
-    pub(super) async fn create_fork_child(&mut self, source: ForkSource) -> Result<ForkChild> {
+    pub(super) async fn create_fork_child(
+        &mut self,
+        source: ForkSource,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<ForkChild> {
         if !source.connection.is_normal_for(&self.clients) {
             return Err(Error::Unauthorized);
         }
@@ -274,7 +303,8 @@ impl State {
             return Err(Error::Internal);
         };
         source.check()?;
-        self.apply_fork_split(snapshot, change, source).await?;
+        self.apply_fork_split(snapshot, change, source, live)
+            .await?;
         let child = self.slots.get(&pane_id).ok_or(Error::OutcomeUnknown)?;
         let handle = child.handle.as_ref().ok_or(Error::OutcomeUnknown)?;
         Ok(ForkChild {
@@ -297,6 +327,8 @@ impl ForkChild {
         launcher: InitialLaunch,
         search: OsString,
     ) -> Result<InputWrite> {
+        #[cfg(test)]
+        let omit_receipt = source.scope.take_fork_receipt_omission();
         let (reply, receive) = oneshot::channel();
         let authority = Arc::new(ForkWrite {
             source,
@@ -313,7 +345,12 @@ impl ForkChild {
             reply,
         })?;
         let pending = receive.await.map_err(|_| Error::OutcomeUnknown)??;
-        Ok(pending.wait().await)
+        let result = pending.wait().await;
+        #[cfg(test)]
+        if omit_receipt && matches!(result, InputWrite::Written(_)) {
+            return Err(Error::OutcomeUnknown);
+        }
+        Ok(result)
     }
 
     pub(in crate::runtime) async fn wait_for_shell(&self, source: &ForkSource) -> Result<u64> {

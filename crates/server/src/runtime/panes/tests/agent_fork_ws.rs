@@ -31,7 +31,7 @@ async fn wait_for_file(path: &std::path::Path) {
 async fn fork_preview_reads_only_the_current_local_run_and_report() {
     use crate::runtime::{
         lifecycle::RunSendGate,
-        panes::{ForkChild, ForkSource},
+        panes::{ForkChild, ForkReservation, ForkSource},
     };
 
     let f = AgentHttpFixture::new().await;
@@ -145,13 +145,26 @@ def change_conversation_and_directory():
     os.chdir(marker.with_name('new-agent-place'))
     marker.with_name('move-complete').touch()
 
-if claim != '-':
+if marker.name == 'replacement':
+    os.chdir(marker.parent)
+    report(claim, marker)
+    while True:
+        time.sleep(.01)
+elif claim != '-':
     os.chdir(marker.parent / 'agent-place')
     report(claim, marker)
     threading.Thread(target=change_conversation_and_directory, daemon=True).start()
 else:
     marker.touch()
-sys.stdin.readline()
+for line in sys.stdin:
+    if line == 'start-replacement\n':
+        marker.with_name('replacement-trigger').touch()
+    elif line == 'fork-stop\n':
+        break
+    else:
+        recorded = marker.with_name('origin-input.tmp')
+        recorded.write_text(line)
+        recorded.rename(marker.with_name('origin-input'))
 "#,
     )
     .unwrap();
@@ -159,20 +172,39 @@ sys.stdin.readline()
     fs::write(&claim_path, claim.encode()).unwrap();
     let first_marker = fixture_dir.join("first");
     let second_marker = fixture_dir.join("second");
-    let start = |claim: &std::path::Path, marker: &std::path::Path| {
-        format!(
-            "{} {} {} {}",
-            claude.display(),
-            script.display(),
-            claim.display(),
-            marker.display()
-        )
-    };
-    // One outer job keeps the same foreground group across both Claude processes.
+    let coordinator = fixture_dir.join("coordinate.py");
+    fs::write(
+        &coordinator,
+        r#"from pathlib import Path
+import subprocess
+import sys
+import time
+
+actor, script, claim, first, second = sys.argv[1:]
+first = Path(first)
+with subprocess.Popen([actor, script, claim, first]) as original:
+    while original.poll() is None and not first.with_name('replacement-trigger').exists():
+        time.sleep(.01)
+    if original.poll() is None:
+        with subprocess.Popen(
+            [actor, script, first.with_name('replacement-claim'), first.with_name('replacement')],
+            stdin=subprocess.DEVNULL,
+        ) as replacement:
+            original.wait()
+            replacement.terminate()
+subprocess.run([actor, script, '-', second], check=True)
+"#,
+    )
+    .unwrap();
+    // A single foreground job runs the reporting processes as siblings.
     let sequence = format!(
-        "/bin/sh -c '{}; {}; :'\n",
-        start(&claim_path, &first_marker),
-        start(std::path::Path::new("-"), &second_marker),
+        "/usr/bin/python3 {} {} {} {} {} {}\n",
+        coordinator.display(),
+        claude.display(),
+        script.display(),
+        claim_path.display(),
+        first_marker.display(),
+        second_marker.display(),
     );
     input(&mut screen, pane, run, &sequence).await;
     wait_for_file(&first_marker).await;
@@ -224,16 +256,17 @@ sys.stdin.readline()
     let cancellation = Arc::new(RunSendGate::default());
     let place = Arc::new(place);
     let source = ForkSource::new(
-        scope.clone(),
+        scope,
         connection.clone(),
-        cancellation.clone(),
-        place.clone(),
+        cancellation,
+        place,
         deadline,
+        ForkReservation::acquire(pane).unwrap(),
     )
     .unwrap();
     assert!(!source.operation_id().is_nil());
     assert!(matches!(
-        ForkSource::new(scope, connection, cancellation, place, deadline),
+        ForkReservation::acquire(pane),
         Err(crate::runtime::Error::Busy)
     ));
     let child: ForkChild = shared
@@ -249,16 +282,21 @@ sys.stdin.readline()
     let graph = screen.call("graph_links_get", None).await;
     assert_eq!(graph["result"]["links"], json!([]));
     drop(source);
+    input(&mut screen, child.pane_id, child.run_id, ":\n").await;
+    assert!(!shared.panes.discard_empty_fork_child(&child).await.unwrap());
 
     let bin = f.root.join("launch'bin");
     fs::create_dir(&bin).unwrap();
     let launched_marker = f.root.join("launched-argv");
+    let writing_marker = f.root.join("launched-argv.tmp");
     let executable = bin.join("claude");
     fs::write(
         &executable,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\" > '{}'\n",
-            launched_marker.display()
+            "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\" > '{}'\n/bin/mv '{}' '{}'\n",
+            writing_marker.display(),
+            writing_marker.display(),
+            launched_marker.display(),
         ),
     )
     .unwrap();
@@ -279,6 +317,16 @@ sys.stdin.readline()
         .await
         .unwrap()
         .unwrap();
+    let mut peer = Socket::open(&f, &f.cookie).await;
+    let duplicate = peer.call(LAUNCH, Some(params.clone())).await;
+    assert_eq!(duplicate["error"]["code"], "capacity", "{duplicate}");
+    input(&mut peer, pane, run, "input-while-saving\n").await;
+    let origin_input = fixture_dir.join("origin-input");
+    wait_for_file(&origin_input).await;
+    assert_eq!(
+        fs::read_to_string(origin_input).unwrap(),
+        "input-while-saving\n"
+    );
     // The initial lookup already used SESSION. The same process sends a
     // SessionStart with source=clear while its fork child is being prepared.
     fs::write(fixture_dir.join("clear-trigger"), "").unwrap();
@@ -319,6 +367,30 @@ sys.stdin.readline()
     .await;
     wait_for_file(&shell_returned).await;
 
+    fs::remove_file(&launched_marker).unwrap();
+    shared
+        .panes
+        .graph_owner_for_test(pane)
+        .await
+        .unwrap()
+        .omit_next_fork_receipt();
+    let uncertain = screen.call(LAUNCH, Some(params.clone())).await;
+    assert_eq!(
+        uncertain["result"]["status"], "outcome_unknown",
+        "{uncertain}"
+    );
+    let uncertain_pane: Uuid =
+        serde_json::from_value(uncertain["result"]["child"]["pane_id"].clone()).unwrap();
+    let uncertain_run: Uuid =
+        serde_json::from_value(uncertain["result"]["child"]["run_id"].clone()).unwrap();
+    wait_for_file(&launched_marker).await;
+    assert!(
+        fs::read_to_string(&launched_marker)
+            .unwrap()
+            .contains(CLEARED_SESSION)
+    );
+    input(&mut screen, uncertain_pane, uncertain_run, ":\n").await;
+
     let next_directory = fixture_dir.join("new-agent-place");
     fs::create_dir(&next_directory).unwrap();
     fs::remove_file(&launched_marker).unwrap();
@@ -352,6 +424,27 @@ sys.stdin.readline()
         unavailable["result"],
         json!({"status":"unavailable","reason":"working_directory_unavailable"})
     );
+    let caller = shared.agents.caller(f.secret()).unwrap();
+    let target = shared.agents.bind(caller, request).unwrap();
+    let prior = shared.panes.binding_scope(target).await.unwrap();
+    assert!(prior.matches_reported_foreground());
+    fs::write(fixture_dir.join("replacement-claim"), claim.encode()).unwrap();
+    input(&mut peer, pane, run, "start-replacement\n").await;
+    let replacement = fixture_dir.join("replacement");
+    wait_for_file(&replacement).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&replacement).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    assert_eq!(
+        fs::read(first_marker.with_extension("pgid")).unwrap(),
+        fs::read(replacement.with_extension("pgid")).unwrap()
+    );
+    assert!(prior.matches_reported_foreground());
+    assert!(matches!(
+        prior.publish_report_to_run(&connection, child.run_id, &child.run, || Ok(())),
+        Err(crate::runtime::agents::Failure::Changed)
+    ));
     input(&mut screen, pane, run, "fork-stop\n").await;
     wait_for_file(&second_marker).await;
     assert_eq!(
@@ -373,6 +466,50 @@ sys.stdin.readline()
         result["result"],
         json!({"status":"unavailable","reason":"reported_agent_changed"})
     );
+    claim.operation = end(Engine::Claude, CLEARED_SESSION);
+    assert_eq!(
+        invoke(&address, &claim).await,
+        Reply::ReportAccepted(claim.target)
+    );
+    let ended = screen.call(LAUNCH, Some(params.clone())).await;
+    assert_eq!(
+        ended["result"],
+        json!({"status":"unavailable","reason":"no_session_id"})
+    );
+    let status_url = format!("{}/api/v1/panes/{pane}", f.server.url());
+    let stopped = f
+        .client
+        .post(format!("{status_url}/stop"))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &screen.id)
+        .header("soda-run-id", run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), StatusCode::OK);
+    let restarted = f
+        .client
+        .post(format!("{status_url}/start"))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(restarted.status(), StatusCode::OK);
+    let status: Value = f
+        .client
+        .get(format!("{status_url}/status"))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_ne!(status["run_id"], json!(run));
+    let replaced = screen.call(LAUNCH, Some(params)).await;
+    assert!(replaced.get("error").is_some(), "{replaced}");
+    assert!(!launched_marker.exists());
+    peer.close().await;
     screen.close().await;
     f.finish().await;
 }

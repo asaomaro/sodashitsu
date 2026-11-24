@@ -87,6 +87,10 @@ impl ObservationProbe {
     pub fn has_foreground_job(&self, group: u32) -> bool {
         group != self.pid && self.foreground() == Ok(ForegroundStamp(group))
     }
+
+    pub fn has_root_foreground(&self) -> bool {
+        self.foreground() == Ok(ForegroundStamp(self.pid))
+    }
     fn capture_foreground(&self, budget: &mut proc::Budget<'_>) -> Result<OwnedForeground> {
         budget.check()?;
         let root = match self.root.get() {

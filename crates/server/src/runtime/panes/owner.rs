@@ -343,6 +343,13 @@ impl BindingRun {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
+    #[cfg(test)]
+    pub(super) fn take_fork_receipt_omission(&self) -> bool {
+        self.activity
+            .omit_fork_receipt
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+    }
+
     pub(super) fn fork_input(&self, input: super::hub::fork_child::ForkInput) -> Result<()> {
         self.control
             .upgrade()
@@ -450,6 +457,12 @@ impl GraphOwnerProbe {
     pub fn omit_next_graph_receipt(&self) {
         self.activity
             .omit_graph_receipt
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn omit_next_fork_receipt(&self) {
+        self.activity
+            .omit_fork_receipt
             .store(true, std::sync::atomic::Ordering::Release);
     }
 

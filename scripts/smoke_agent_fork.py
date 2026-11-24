@@ -25,6 +25,35 @@ def ready(path):
     raise AssertionError(f"terminal fixture did not publish {path.name}")
 
 
+def send_fork(socket, request_id, params):
+    socket.send(1, json.dumps({
+        "id": request_id, "method": "agent_fork_start", "params": params,
+    }).encode())
+
+
+def fork_reply(socket, request_id):
+    while True:
+        opcode, payload = socket.frame()
+        assert opcode == 1, ("agent_fork_start", "WebSocket closed", opcode)
+        reply = json.loads(payload)
+        if reply.get("id") == request_id:
+            assert "result" in reply, reply
+            return reply["result"]
+
+
+def panes(socket):
+    return socket.state()["snapshot"]["workspaces"][0]["tabs"][0]["panes"]
+
+
+def wait_for_count(socket, count):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if len(panes(socket)) == count:
+            return
+        time.sleep(.02)
+    raise AssertionError(f"expected {count} terminals after the fork changed state")
+
+
 def exercise(root, cli):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
@@ -37,6 +66,16 @@ def exercise(root, cli):
         + f"printf '%s\\n' \"$PWD\" \"$@\" > {shlex.quote(str(result))}\n"
     )
     entry.chmod(0o700)
+    hold = root / "hold-child-shell"
+    held = root / "child-shell-held"
+    shell = launch_dir / "sh"
+    shell.write_text(
+        "#!/bin/sh\n"
+        + f'if [ "$PWD" = {shlex.quote(str(place))} ] && [ -f {shlex.quote(str(hold))} ]; then\n'
+        + f"  printf held > {shlex.quote(str(held))}\n"
+        + '  exec /bin/sleep 60\nfi\nexec /bin/sh "$@"\n'
+    )
+    shell.chmod(0o700)
 
     actor_dir = root / "actor"
     actor_dir.mkdir()
@@ -67,7 +106,7 @@ for line in sys.stdin:
 
     with server(root, search_path=f"{launch_dir}{os.pathsep}{os.defpath}") as (url, token), ExitStack() as stack:
         cookie = login(url, token)
-        created = call(url, "/api/v1/workspaces", {"cwd": str(root), "shell": "/bin/sh"},
+        created = call(url, "/api/v1/workspaces", {"cwd": str(root), "shell": str(shell)},
                        cookie=cookie, expected=201)[1]
         workspace, pane = created["workspace_id"], created["pane_id"]
         run = call(url, f"/api/v1/panes/{pane}/status", cookie=cookie)[1]["run_id"]
@@ -87,19 +126,11 @@ for line in sys.stdin:
 
         rejected = observer.request(6, "agent_fork_preview", {**params, "session_id": session})
         assert rejected.get("error", {}).get("code") == "invalid_request"
-        panes = observer.state()["snapshot"]["workspaces"][0]["tabs"][0]["panes"]
-        assert [terminal["id"] for terminal in panes] == [pane]
+        assert [terminal["id"] for terminal in panes(observer)] == [pane]
         print("ok agent fork: real hook and strict management preview")
 
-        observer.send(1, json.dumps({"id": 7, "method": "agent_fork_start", "params": params}).encode())
-        while True:
-            opcode, payload = observer.frame()
-            assert opcode == 1, ("agent_fork_start", "WebSocket closed", opcode)
-            reply = json.loads(payload)
-            if reply.get("id") == 7:
-                break
-        assert "result" in reply, reply
-        started = reply["result"]
+        send_fork(observer, 7, params)
+        started = fork_reply(observer, 7)
         assert started["status"] == "launched" and uuid.UUID(started["operation_id"]).int != 0
         child = started["child"]
         assert child["workspace_id"] == workspace and child["pane_id"] != pane and child["run_id"] != run
@@ -116,11 +147,36 @@ for line in sys.stdin:
         assert ready(returned) == "ready"
         print("ok agent fork: same physical directory and fixed argv, both terminals remain usable")
 
+        result.unlink()
+        hold.touch()
+        fork_cookie = login(url, token)
+        revoked = setup_screen(stack, url, fork_cookie)
+        send_fork(revoked, 4, params)
+        assert ready(held) == "held"
+        wait_for_count(observer, 3)
+        call(url, "/api/v1/logout", cookie=fork_cookie, method="POST")
+        revoked.closed()
+        call(url, f"/api/v1/panes/{pane}/status", cookie=fork_cookie, expected=401)
+        wait_for_count(observer, 2)
+        assert not result.exists()
+        print("ok agent fork: logout during shell preparation prevents launch and reclaims the unused child")
+
+        held.unlink()
+        observer.socket.settimeout(24)
+        send_fork(observer, 9, params)
+        assert ready(held) == "held"
+        expired = fork_reply(observer, 9)
+        assert expired["status"] == "shell_not_ready", expired
+        assert expired["child"]["pane_id"] in [terminal["id"] for terminal in panes(observer)]
+        assert not result.exists()
+        observer.socket.settimeout(6)
+        print("ok agent fork: shell readiness deadline retains the exact child without launching")
+
         place.rmdir()
-        count = len(observer.state()["snapshot"]["workspaces"][0]["tabs"][0]["panes"])
-        rejected = observer.request(9, "agent_fork_start", params)["result"]
+        count = len(panes(observer))
+        rejected = observer.request(10, "agent_fork_start", params)["result"]
         assert rejected == {"status": "unavailable", "reason": "working_directory_unavailable"}
-        assert len(observer.state()["snapshot"]["workspaces"][0]["tabs"][0]["panes"]) == count
+        assert len(panes(observer)) == count
         print("ok agent fork: removed physical directory does not create a terminal")
 
 

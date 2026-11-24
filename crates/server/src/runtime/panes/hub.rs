@@ -856,7 +856,7 @@ impl State {
             tokio::select! {
                 biased;
                 result = &mut operation => return result,
-                Some(terminal) = live.recv() => self.authenticated_job(terminal).await,
+                Some(terminal) = live.recv() => Box::pin(self.authenticated_job(terminal)).await,
             }
         }
     }
@@ -1680,16 +1680,25 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
-            Job::ForkChild(job) => {
+            Job::ForkChild(mut job) => {
                 if !job.reply.is_closed() {
-                    let result = self.create_fork_child(job.source).await;
+                    let result = self.create_fork_child(job.source, _live).await;
                     let _ = job.reply.send(result);
                 }
+                let admitted = job.routing.release(Some(_live), 4);
+                self.drain_graph_publication(_live, admitted).await;
             }
             #[cfg(target_os = "linux")]
-            Job::DiscardForkChild { pane, run, reply } => {
-                let result = self.discard_empty_fork_child(pane, run).await;
+            Job::DiscardForkChild {
+                pane,
+                run,
+                mut routing,
+                reply,
+            } => {
+                let result = self.discard_empty_fork_child(pane, run, _live).await;
                 let _ = reply.send(result);
+                let admitted = routing.release(Some(_live), 4);
+                self.drain_graph_publication(_live, admitted).await;
             }
             #[cfg(all(test, target_os = "linux"))]
             Job::GraphOwnerForTest(pane, reply) => {
@@ -2058,6 +2067,15 @@ impl State {
                             .as_ref()
                             .is_some_and(|handle| origin.is_foreground(&handle.directory_probe()))
                     }) {
+                        if slot
+                            .report_origin
+                            .as_ref()
+                            .is_some_and(|previous| !origin.same_process(previous))
+                        {
+                            // The same conversation can be reported by a replacement process.
+                            // No already-borrowed physical proof can authorize its old origin.
+                            slot.revoke_report();
+                        }
                         slot.report_origin = Some(origin);
                     }
                     slot.prompt_session_changed |= replaces_session;

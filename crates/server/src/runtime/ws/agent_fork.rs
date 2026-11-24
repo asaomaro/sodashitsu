@@ -6,7 +6,7 @@ use crate::{
         Error,
         agents::{self, Failure},
         lifecycle::{ConnectionGrant, RunSendGate},
-        panes::{BindingScope, ForkChild, ForkSource},
+        panes::{BindingScope, ForkChild, ForkReservation, ForkSource},
     },
 };
 use serde::Serialize;
@@ -224,6 +224,7 @@ pub(super) async fn launch(
     connection: ConnectionGrant,
     cancellation: Arc<RunSendGate>,
     deadline: Instant,
+    reservation: Arc<ForkReservation>,
 ) -> agents::Result<Launch> {
     let (scope, current) =
         inspect_for_launch(&shared, secret.clone(), request, &cancellation, deadline).await?;
@@ -237,6 +238,7 @@ pub(super) async fn launch(
         cancellation,
         Arc::new(current.directory),
         deadline,
+        reservation,
     )
     .map_err(agents::runtime)?;
     let operation_id = source.operation_id();
