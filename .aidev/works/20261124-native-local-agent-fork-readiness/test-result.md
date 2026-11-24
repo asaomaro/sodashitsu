@@ -45,3 +45,10 @@ smoke: fail (exit 1)
 opcode,data=self.frame();assert opcode==1
 AssertionError
 ```
+
+外部worktreeからの再実行で、回収中に状態を20回/秒以上で読むフィクスチャが通常管理接続の上限に達し得ることを確認した。製品のレート制限は維持し、試験の管理要求を250ms間隔にした。
+
+```text
+AssertionError: ('agent_fork_start', 'unexpected WebSocket frame', 8, b'\x03\xf0closed')
+smoke: fail (exit 1)
+```

@@ -15,6 +15,8 @@ import uuid
 from smoke_graph_lineage import attach
 from smoke_operator_requests import call, login, server, setup_screen
 
+MANAGEMENT_POLL_INTERVAL = .25
+
 
 def ready(path):
     deadline = time.monotonic() + 5
@@ -54,7 +56,7 @@ def wait_for_count(socket, count):
     while time.monotonic() < deadline:
         if len(panes(socket)) == count:
             return
-        time.sleep(.02)
+        time.sleep(MANAGEMENT_POLL_INTERVAL)
     raise AssertionError(f"expected {count} terminals after the fork changed state")
 
 
@@ -98,7 +100,7 @@ def read_readiness(socket, query, stage):
         if last["status"] == stage:
             return
         assert last["status"] in ("detecting", "detected", "awaiting_input"), last
-        time.sleep(.14)
+        time.sleep(MANAGEMENT_POLL_INTERVAL)
     raise AssertionError((method, stage, last))
 
 
@@ -235,7 +237,7 @@ for line in sys.stdin:
             if reply.get("error", {}).get("code") != "capacity":
                 break
             assert time.monotonic() < retry_until, reply
-            time.sleep(.05)
+            time.sleep(MANAGEMENT_POLL_INTERVAL)
         assert "result" in reply, reply
         assert ready(held) == "held"
         expired = reply["result"]
