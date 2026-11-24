@@ -351,6 +351,15 @@ for line in sys.stdin:
     fi
     exit 0
     ;;
+  --agent-fork-web)
+    if [ "$(uname -s)" = Linux ]; then
+      pnpm --dir web build
+      "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+      SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" \
+        pnpm --dir web exec playwright test --config playwright.config.ts agent-fork.spec.ts
+    fi
+    exit 0
+    ;;
   --agent-session-export)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     python3 scripts/smoke_agent_export.py "$soda_target/release/soda" "$soda_target/release/sodactl"
