@@ -60,10 +60,6 @@ impl Progress {
         }
     }
 
-    pub(super) fn status(&self) -> Status {
-        self.status
-    }
-
     pub(super) fn deadline(&self) -> Instant {
         self.deadline
     }
@@ -140,7 +136,7 @@ mod tests {
         let start = Instant::now();
         let mut progress = Progress::new(start);
         let idle = || found(1, Kind::Claude, Evidence::ScreenIdle);
-        assert_eq!(progress.status(), Status::Detecting);
+        assert_eq!(progress.status, Status::Detecting);
         assert_eq!(progress.observe(start, idle()), Status::Detected);
         assert_eq!(
             progress.observe(

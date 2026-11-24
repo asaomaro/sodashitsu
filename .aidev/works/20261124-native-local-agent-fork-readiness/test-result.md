@@ -14,3 +14,17 @@
 ok agent fork: real hook and strict management preview
 AssertionError: ('agent_fork_status', 'WebSocket closed', 8)
 ```
+
+## 配布版の起動状況
+
+固定 `87f528ac` で隔離した配布版の6項目とRustの対象・周辺15件を通過した。実PTYで開始応答後に元の管理接続を閉じ、別の通常接続に切り替えた。子に確認入力待ちが出た段階で `awaiting_input`。通常のPTYキーを送った後、800ms以上空けて同じ実体のidleが確認されると `ready`。元の入力、子のシェル復帰、起動再送がないことを確認した。固定CLIフィクスチャの検知・画面であり、実Claude Codeで起動した実績はこの確認に含まれない。
+
+Rustでは、照会応答を止めて資格を失効させると準備結果を受け取れず、別の管理接続が残った。実PTYから得たrunの識別を使い、同時4件・記録64件・終了後5分で期限を確認した。
+
+```text
+ok agent fork readiness: a new management socket observes blocked and stable idle after real PTY input
+test result: ok. 15 passed; 0 failed
+smoke: pass (exit 0)
+```
+
+外部worktreeの生ログは `/tmp/soda-fork-readiness-acceptance.VGmpl2/exact.log`。このビルドに出ていたテストのみが使うgetterを削除し、テストは同じ状態のフィールドを直接確認する。
