@@ -10,7 +10,7 @@ import sys
 import tempfile
 import uuid
 
-from smoke_agent_fork import readiness_command, ready
+from smoke_agent_fork import git_at, readiness_command, ready
 from smoke_graph_lineage import attach
 from smoke_operator_requests import call, login, server
 from smoke_terminal_default_launch import outer
@@ -19,12 +19,165 @@ from smoke_terminal_tab_navigation import document, started
 from smoke_terminal_viewer import fixture, resize, screen as outer_screen
 
 
-def exercise(root, soda, cli):
+def verify_worktree(root, project, terminal, url, cookie, daemon, pane, run,
+                    at, start, attrs, receipt, accepted, returned, hold, held, session):
+    def workspaces():
+        return document(url, cookie)["workspaces"]
+
+    def key(value):
+        os.write(terminal.fd, value)
+
+    def open_branch(at, session):
+        key(b"\x02F")
+        at = terminal.until(f"Fork Claude {session[:8]} from {pane[:8]}".encode(), at)
+        at = terminal.until(b"W worktree", at)
+        key(b"W")
+        at = terminal.until(b"Worktree fork from Claude", at)
+        at = terminal.until(b"Branch: worktree/", at)
+        return terminal.until(b"Enter checks branch", at)
+
+    def replace_branch(text):
+        key(b"\x15\x1b[200~" + text.encode() + b"\x1b[201~")
+
+    def verified_branch(at, branch):
+        replace_branch(branch)
+        at = terminal.until(f"Branch: {branch}".encode(), at)
+        key(b"\r\r")
+        at = terminal.until(b"Enter creates worktree", at)
+        path = root / "state/worktrees/project" / branch.replace("/", "-")
+        at = terminal.until(str(path).encode(), at)
+        assert not path.exists()
+        return at, path
+
+    resize(terminal.fd, 124, 31)
+    at = terminal.until(b"FORK_TUI_ORIGIN", at)
+    at = terminal.until(b"\x1b[?25h", at)
+    at = open_branch(at, session)
+    replace_branch("日本語")
+    at = terminal.until("Branch: 日本語".encode(), at)
+    key(b"\x7f")
+    at = terminal.until("Branch: 日本".encode(), at)
+    replace_branch("bad\nbranch")
+    at = terminal.until(b"Enter a single valid branch name", at)
+    replace_branch("prefix/nested")
+    at = terminal.until(b"Branch: prefix/nested", at)
+    key(b"\r")
+    at = terminal.until(b"conflicts with the hierarchy of existing branches", at)
+    replace_branch("registered")
+    at = terminal.until(b"Branch: registered", at)
+    key(b"\r")
+    at = terminal.until(b"destination is already occupied", at)
+    key(b"\x1b")
+    at = terminal.until(b"FORK_TUI_ORIGIN", at)
+    at = terminal.until(b"\x1b[?25h", at)
+    assert len(workspaces()) == 1 and not receipt.exists()
+    key(b"ORIGIN_BEFORE_FORK\r")
+    assert ready(receipt) == "ORIGIN_BEFORE_FORK\n"
+    print("ok TUI worktree: Unicode editing, rejected multiline paste, Git conflicts and Escape stay local", flush=True)
+
+    at = open_branch(at, session)
+    at, stale = verified_branch(at, "tui/stale")
+    changed = str(uuid.uuid4())
+    clear = f"clear {changed}\n".encode()
+    with ExitStack() as screens:
+        control = attach(screens, url, cookie, pane, run)
+        assert control.input(pane, run, clear)["accepted_bytes"] == len(clear)
+    fixture.until((root / "changed").is_file)
+    key(b"\r")
+    at = terminal.until(b"The selected fork source has changed", at)
+    at = terminal.until(b"\x1b[?25h", at)
+    assert not stale.exists() and len(workspaces()) == 1
+    session = changed
+    print("ok TUI worktree: changing a live conversation invalidates a confirmed branch", flush=True)
+
+    at = open_branch(at, session)
+    at, target = verified_branch(at, "tui/new")
+    at = terminal.until(b"Uncommitted changes stay in the origin: 1", at)
+    assert len(workspaces()) == 1
+    key(b"\r\r")
+    at = terminal.until(b"Starting worktree fork", at)
+    fixture.until(lambda: len(workspaces()) == 2)
+    created = next(workspace for workspace in workspaces() if workspace["cwd"] == str(target))
+    child = created["tabs"][0]["panes"][0]["id"]
+    child_run = call(url, f"/api/v1/panes/{child}/status", cookie=cookie)[1]["run_id"]
+    assert child_run != run
+    at = terminal.until(f"input {child[:8]}".encode(), at)
+    at = terminal.until(b"Do you want to proceed?", at)
+    at = terminal.until(b"\x1b[?25h", at)
+    for attempt in range(6):
+        key(b"ready\r")
+        try:
+            fixture.until(accepted.is_file, timeout=.4)
+            break
+        except AssertionError:
+            if attempt == 5:
+                raise
+    at = terminal.until(b"Fork child is ready", at)
+    assert git_at(target, "branch", "--show-current").strip() == b"tui/new"
+    assert git_at(target, "rev-parse", "HEAD") == git_at(project, "rev-parse", "HEAD")
+    assert (target / "tracked").read_text() == "committed"
+    assert (project / "tracked").read_text() == "dirty"
+    assert ready(receipt) == "ORIGIN_BEFORE_FORK\n"
+    key(b"return\r")
+    fixture.until(returned.is_file)
+    key(b"printf ok > child-received\r")
+    fixture.until((target / "child-received").is_file)
+    assert not (project / "child-received").exists()
+    assert (target / "child-received").read_text() == "ok"
+    assert len(workspaces()) == 2
+    print("ok TUI worktree: one Git checkout and exact child in a dedicated workspace accepts normal input", flush=True)
+
+    key(b"\x02u")
+    at = terminal.until(b"Choose workspace", at)
+    at = terminal.until(b"1. project", at)
+    key(b"1")
+    at = terminal.until(f"input {pane[:8]}".encode(), at)
+    at = terminal.until(b"FORK_TUI_ORIGIN", at)
+    at = terminal.until(b"\x1b[?25h", at)
+    git_at(project, "config", "filter.review.smudge", "/usr/bin/git")
+    git_at(project, "config", "filter.review.required", "true")
+    at = open_branch(at, session)
+    at, unconfirmed = verified_branch(at, "tui/filter")
+    key(b"\r")
+    at = terminal.until(b"Git checkout could not be confirmed", at)
+    at = terminal.until(str(unconfirmed).encode(), at)
+    at = terminal.until(b"FORK_TUI_ORIGIN", at)
+    at = terminal.until(b"\x1b[?25h", at)
+    assert git_at(project, "show-ref", "--verify", "refs/heads/tui/filter")
+    assert len(workspaces()) == 2
+    git_at(project, "config", "--unset", "filter.review.required")
+    git_at(project, "config", "--unset", "filter.review.smudge")
+    print("ok TUI worktree: partial Git checkout reports its planned path and restores the origin", flush=True)
+
+    hold.touch()
+    at = open_branch(at, session)
+    at, disconnected = verified_branch(at, "tui/disconnect")
+    key(b"\r")
+    at = terminal.until(b"Starting worktree fork", at)
+    assert ready(held) == "held"
+    assert git_at(disconnected, "branch", "--show-current").strip() == b"tui/disconnect"
+    daemon.kill()
+    at = terminal.until(b"Fork outcome unknown; inspect the panes", at)
+    terminal.until(str(disconnected).encode(), at)
+    restored(terminal, start, attrs, 1, owned=True)
+    print("ok TUI worktree: a lost start retains the planned path and restores the outer terminal", flush=True)
+
+
+def exercise(root, soda, cli, worktree=False):
     launch = root / "launch"
     actor = root / "actor"
     project = root / "project"
     for folder in (launch, actor, project):
         folder.mkdir(mode=0o700)
+    if worktree:
+        git_at(project, "init", "-qb", "main")
+        (project / "tracked").write_text("committed")
+        (project / ".gitattributes").write_text("tracked filter=review\n")
+        git_at(project, "add", ".")
+        git_at(project, "commit", "-qm", "seed")
+        (project / "tracked").write_text("dirty")
+        git_at(project, "branch", "prefix")
+        git_at(project, "pack-refs", "--all")
     wrapper = launch / "claude"
     wrapper.write_text("#!/bin/sh\n" + readiness_command(root))
     wrapper.chmod(0o700)
@@ -77,6 +230,12 @@ for line in sys.stdin:
     env = {"PATH": search, "HOME": str(root), "LANG": "C.UTF-8", "TERM": "xterm-256color",
            "XDG_STATE_HOME": str(root)}
     with server(root, search_path=search, observe_disconnect=True) as (url, token, daemon), ExitStack() as stack:
+        if worktree:
+            registered = root / "state/worktrees/project/registered"
+            registered.parent.parent.mkdir(mode=0o700)
+            registered.parent.mkdir(mode=0o700)
+            git_at(project, "worktree", "add", "--detach", str(registered))
+            registered.rename(root / "moved-worktree")
         cookie = login(url, token)
         created = call(url, "/api/v1/workspaces", {"cwd": str(project), "shell": str(shell)},
                        cookie=cookie, expected=201)[1]
@@ -107,6 +266,10 @@ for line in sys.stdin:
             at = terminal.until(b"FORK_TUI_ORIGIN", at)
             at = terminal.until(b"\x1b[?25h", at)
             print("ok TUI fork: the no-session reason is visible in a 48-column real terminal", flush=True)
+            if worktree:
+                verify_worktree(root, project, terminal, url, cookie, daemon, pane, run,
+                                at, start, attrs, receipt, accepted, returned, hold, held, session)
+                return
 
             key(terminal, b"\x02F")
             at = terminal.until(heading, at)
@@ -195,5 +358,7 @@ for line in sys.stdin:
 
 if __name__ == "__main__":
     soda, cli = [str(Path(arg).resolve(strict=True)) for arg in sys.argv[1:3]]
+    flags = sys.argv[3:]
+    assert flags in ([], ["--worktree"])
     with tempfile.TemporaryDirectory(prefix="soda-tui-fork-") as directory:
-        exercise(Path(directory), soda, cli)
+        exercise(Path(directory), soda, cli, flags == ["--worktree"])
