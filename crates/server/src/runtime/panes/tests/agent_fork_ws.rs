@@ -585,6 +585,8 @@ subprocess.run([actor, script, '-', second], check=True)
     assert_eq!(retired["result"]["status"], "failed");
     assert_eq!(retired["result"]["reason"], "child_changed");
 
+    let known_origins = peer.call("graph_fork_origins_get", None).await["result"].clone();
+    assert!(known_origins["origins"].is_array());
     fs::remove_file(&launched_marker).unwrap();
     shared
         .panes
@@ -621,6 +623,10 @@ subprocess.run([actor, script, '-', second], check=True)
             .contains(CLEARED_SESSION)
     );
     input(&mut screen, uncertain_pane, uncertain_run, ":\n").await;
+    assert_eq!(
+        peer.call("graph_fork_origins_get", None).await["result"],
+        known_origins
+    );
 
     let before = shared.panes.current().unwrap();
     let mut stale_preview = params.clone();

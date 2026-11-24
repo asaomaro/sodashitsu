@@ -82,8 +82,7 @@ impl State {
         else {
             return Ok(());
         };
-        self.persist_graph_settings(candidate, bytes, Some(runs), live)
-            .await
+        self.persist_fork_origin(candidate, bytes, runs, live).await
     }
 
     fn lineage_run_pair(&self, child: Target, parent: Target) -> Option<[Arc<RunSendGate>; 2]> {

@@ -304,6 +304,8 @@ def verify_worktree_start(root, place, stack, observer, params, url, token, cook
     expected = state / place.name / "worktree-smoke"
     assert result["worktree_path"] == str(expected)
     child = result["fork"]["child"]
+    origins = {"revision": 1, "origins": [{"source_pane_id": params["pane_id"], "child_pane_id": child["pane_id"]}]}
+    assert observer.request(31, "graph_fork_origins_get")["result"] == origins
     assert all(child[field] != params[field] for field in ("workspace_id", "pane_id", "run_id"))
     assert ready(argv).splitlines() == [str(expected), "--resume", session, "--fork-session"]
     assert git_at(expected, "rev-parse", "HEAD") == current_head
@@ -372,6 +374,7 @@ def verify_worktree_start(root, place, stack, observer, params, url, token, cook
     path = state / place.name / "worktree-revoked"
     assert git_at(path, "branch", "--show-current").decode().strip() == denied_branch
     assert not argv.exists(), "revoked fork ran a child command"
+    assert observer.request(32, "graph_fork_origins_get")["result"] == origins
     print("ok worktree fork: logout after Git creation retains the checkout and reclaims the unused terminal")
 
     (root / "hold-child-shell").unlink()
@@ -385,6 +388,7 @@ def verify_worktree_start(root, place, stack, observer, params, url, token, cook
     assert git_at(place, "show-ref", "--verify", f"refs/heads/{failed_branch}")
     assert (place / "tracked").read_text() == "modified" and (place / ".git/index").read_bytes() == index
     assert len(observer.state()["snapshot"]["workspaces"]) == 2 and not argv.exists()
+    assert observer.request(33, "graph_fork_origins_get")["result"] == origins
     print("ok worktree fork: a required external filter cannot run and the retained Git path is reported")
 
 
@@ -559,7 +563,7 @@ def graph_revision(observer, subscription, revision):
             assert opcode != 8, "graph watch connection closed"
 
 
-def verify_fork_origins(root, place, stack, observer, params, url, token, cookie, preview, in_worktree):
+def verify_fork_origins(place, stack, observer, params, url, token, cookie, preview, argv, session, in_worktree):
     peer = setup_screen(stack, url, login(url, token))
     assert observer.request(11, "graph_fork_origins_get")["result"] == {"revision": 0, "origins": []}
     first = observer.request(10, "graph_settings_watch")["result"]
@@ -587,11 +591,14 @@ def verify_fork_origins(root, place, stack, observer, params, url, token, cookie
     assert observer.request(13, "graph_fork_origins_get")["result"] == {"revision": 0, "origins": []}
     control.send(1, json.dumps({"id": 17, "method": method, "params": start_fields}).encode())
     actual = fork_reply(control, 17, method)["result"]
+    cwd = str(place)
     if in_worktree:
         assert actual["status"] == "checkout_created", actual
         assert git_at(Path(actual["worktree_path"]), "branch", "--show-current").strip() == branch.encode()
+        cwd = actual["worktree_path"]
         actual = actual["fork"]
     assert actual["status"] == "launched", actual
+    assert ready(argv).splitlines() == [cwd, "--resume", session, "--fork-session"]
     child = actual["child"]
     assert child["pane_id"] != params["pane_id"] and child["run_id"] != params["run_id"]
     graph_revision(observer, first, 1)
@@ -699,8 +706,8 @@ for line in sys.stdin:
         print("ok agent fork: real hook and strict management preview")
 
         if worktree_mode in ("--fork-origins", "--fork-origins-worktree"):
-            return verify_fork_origins(root, place, stack, observer, params, url, token, cookie,
-                                       preview, worktree_mode == "--fork-origins-worktree")
+            return verify_fork_origins(place, stack, observer, params, url, token, cookie,
+                                       preview, result, session, worktree_mode == "--fork-origins-worktree")
 
         if worktree_mode == "--worktree-preview":
             verify_worktree_preview(root, place, observer, parent, params, preview, origin_input)

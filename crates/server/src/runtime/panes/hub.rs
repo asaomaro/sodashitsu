@@ -367,15 +367,31 @@ impl State {
         &mut self,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<()> {
-        if self.graph_links.is_none() {
+        let fork_readback = self.fork_origin_readback_needed();
+        if self.graph_links.is_none() || fork_readback {
             let files = self.files.clone();
             let document = self
                 .graph_io(live, files.load_graph_links())
                 .await?
                 .unwrap_or_default();
-            self.publish_graph_links(Some(document));
+            if fork_readback
+                && self
+                    .graph_links
+                    .as_ref()
+                    .is_some_and(|previous| previous.same_settings_except_fork_origins(&document))
+            {
+                self.publish_fork_origin_document(document);
+            } else {
+                self.publish_graph_links(Some(document));
+            }
         }
         Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn fork_origin_readback_needed(&self) -> bool {
+        self.graph_links.is_some()
+            && *self.graph_revision.borrow() == GraphRevision::ReadbackRequired
     }
 
     #[cfg(target_os = "linux")]
@@ -725,6 +741,33 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    async fn persist_fork_origin(
+        &mut self,
+        candidate: graph_links::Document,
+        bytes: Vec<u8>,
+        runs: [Arc<RunSendGate>; 2],
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        let files = self.files.clone();
+        match self
+            .graph_io(live, files.save_graph_links(bytes, Some(runs)))
+            .await
+        {
+            Ok(()) => {
+                self.publish_fork_origin_document(candidate);
+                Ok(())
+            }
+            Err(error) => {
+                if error == Error::OutcomeUnknown {
+                    // Both possible durable documents carry the same operative rules.
+                    self.publish_graph_revision(GraphRevision::ReadbackRequired);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     async fn local_graph_history(
         &mut self,
         grant: ConnectionGrant,
@@ -760,6 +803,18 @@ impl State {
             });
         let previous = std::mem::replace(&mut self.graph_links, document);
         self.reconcile_graph_delivery(previous.as_ref());
+        self.publish_graph_revision(revision);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn publish_fork_origin_document(&mut self, document: graph_links::Document) {
+        let revision = document.revision();
+        self.graph_links = Some(document);
+        self.publish_graph_revision(GraphRevision::Current { revision });
+    }
+
+    #[cfg(target_os = "linux")]
+    fn publish_graph_revision(&self, revision: GraphRevision) {
         self.graph_revision.send_if_modified(|current| {
             if *current == revision {
                 return false;

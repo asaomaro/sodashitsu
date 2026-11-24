@@ -470,7 +470,10 @@ impl State {
     ) {
         let result = match persistence {
             Persistence::Reserve(material, kind) => {
-                if flight.scope.with_current(|| ()).is_some() {
+                let readback = self.readback_fork_origin_before_delivery(live).await;
+                if let Err(error) = readback {
+                    Err(error)
+                } else if flight.scope.with_current(|| ()).is_some() {
                     self.admit_graph_delivery(&mut flight, material, kind, live)
                         .await
                 } else {
@@ -479,7 +482,12 @@ impl State {
                 }
             }
             Persistence::Refund => {
-                if let Some(reservation) = flight.reservation.take()
+                let reservation = flight.reservation.take();
+                if self
+                    .readback_fork_origin_before_delivery(live)
+                    .await
+                    .is_ok()
+                    && let Some(reservation) = reservation
                     && let Some(document) = &self.graph_links
                     && let Ok(Some((next, bytes))) = document.release_unwritten(reservation)
                 {
@@ -497,6 +505,16 @@ impl State {
             }
             Ok(None) | Err(_) => self.finish_or_refund(flight, InputWrite::Unwritten),
         }
+    }
+
+    async fn readback_fork_origin_before_delivery(
+        &mut self,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        if self.fork_origin_readback_needed() {
+            self.ensure_graph_links(live).await?;
+        }
+        Ok(())
     }
 
     fn prepare_graph_source(&self, flight: &Flight) -> Result<Waiting> {

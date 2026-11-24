@@ -36,6 +36,14 @@ pub struct ForkOrigins<'a> {
 }
 
 impl Document {
+    pub fn same_settings_except_fork_origins(&self, other: &Self) -> bool {
+        self.schema_version == other.schema_version
+            && self.paused == other.paused
+            && self.links == other.links
+            && self.positions == other.positions
+            && self.automatic_positions == other.automatic_positions
+    }
+
     pub fn fork_origins(&self, terminals: &HashSet<Uuid>) -> ForkOrigins<'_> {
         ForkOrigins {
             revision: self.revision,

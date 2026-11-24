@@ -348,3 +348,68 @@ async fn fork_origin_reloads_a_confirmed_write_when_the_storage_receipt_is_lost(
     drop(graph);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fork_origin_readback_preserves_delivery_and_its_existing_subscription() {
+    use crate::runtime::test_graph_pty::CODEX_IDLE;
+    use sodashitsu_agent_observation::Evidence;
+
+    let fixture = AgentHttpFixture::new().await;
+    let child = split(&fixture).await;
+    let (mut control, _) = connected(&fixture).await;
+    let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut control).await;
+    send(&mut control, edit(2, 0, vec![json!({
+        "op":"add","from":from,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":"delivery survives annotation","output_lines":null,"when_busy":"wait"}
+    })])).await;
+    let settings = reply(&mut control, 2).await;
+    let link = settings["result"]["links"][0]["id"].clone();
+    graph_screen_input(&mut control, from, run, CODEX_IDLE).await;
+    graph_screen_ready(&fixture, from, Evidence::ScreenIdle).await;
+    graph_screen_ready(&fixture, to, Evidence::ScreenIdle).await;
+    let (mut events, _) = connected(&fixture).await;
+    let subscription = graph_result_watch(&mut events, 1).await;
+    let (mut revision, _) = connected(&fixture).await;
+    let watch = request(&mut revision, 1, "graph_settings_watch", None).await;
+    assert_eq!(
+        watch["result"]["state"],
+        json!({"kind":"current","revision":1})
+    );
+
+    fixture.server.shared.files.reject_next_graph_save(true);
+    enqueue_fork_origin(&fixture, child);
+    loop {
+        let event = receive(&mut revision).await;
+        if event["event"] == "graph_settings_changed" {
+            assert_eq!(event["state"], json!({"kind":"readback_required"}));
+            break;
+        }
+    }
+
+    no_graph_result(&mut events).await;
+    // The delivery performs a durable reservation before any explicit settings read.
+    graph_web_completion(&fixture, &mut control, from, run, to).await;
+    let sent = next_graph_result(&mut events, "graph_fired", &subscription).await;
+    assert_eq!(sent["run"]["link_id"], link);
+    assert_eq!(sent["run"]["result"], "sent");
+    assert_eq!(sent["run"]["text"], "delivery survives annotation");
+    let expected = b"\x1b[200~delivery survives annotation\x1b[201~\r";
+    timeout(WAIT, async {
+        loop {
+            let received = std::fs::read(&recorded).unwrap_or_default();
+            assert!(expected.starts_with(&received), "{received:?}");
+            if received == expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        read_fork_origins(&mut control, 10).await["origins"],
+        json!([{"source_pane_id":fixture.pane,"child_pane_id":child.pane_id}])
+    );
+    drop((control, events, revision));
+    fixture.finish().await;
+}
