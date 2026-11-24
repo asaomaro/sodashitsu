@@ -7,7 +7,7 @@
       AC: AC1, AC2, AC3
       依存: T1
       対象: crates/server/src/runtime/git_history、crates/persist
-- [ ] T3。元会話の確認値とGitの作成を、通常管理WebSocket、専用workspace、既存のシェル準備・コマンド・準備状況に結ぶ。作成済みの場所と操作結果を公開する。独立点検対象。
+- [x] T3。元会話の確認値とGitの作成を、通常管理WebSocket、専用workspace、既存のシェル準備・コマンド・準備状況に結ぶ。作成済みの場所と操作結果を公開する。独立点検対象。
       AC: AC1, AC2, AC3
       依存: T2
       対象: crates/server/src/runtime/ws、panes
