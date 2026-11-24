@@ -59,3 +59,7 @@ smoke: fail (exit 1)
 AssertionError: {'child': {...}, 'operation_id': '...', 'reason': 'child_changed', 'status': 'failed'}
 smoke: fail (exit 1)
 ```
+
+## 確定対象
+
+外部作業ツリーの固定 `c817b983` で、配布版の実PTY起動・準備状態を3回確認し、3回とも6項目が通過した。Rustの対象・周辺16件も通過した。現在のrunが生きているときの観測の一時失効を再確認にし、同じ観測結果でも実行終了後は子の変更とする回帰を含む。生ログと配布物のSHA256は `/tmp/soda-fork-readiness-acceptance.VGmpl2/exact-r5.log`。旧配布対照では確認要求がWebSocketのclose code 1008で終了した（`/tmp/soda-fork-readiness-final-negative.log`）。

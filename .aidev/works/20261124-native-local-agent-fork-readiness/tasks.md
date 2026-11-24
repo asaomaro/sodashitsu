@@ -11,7 +11,7 @@
       AC: AC1, AC3
       依存: T2
       対象: crates/server/src/runtime/ws
-- [ ] T4。固定配布物と実PTYで確認する。起動、観測、通常入力、負の対照、aidev smokeと全体の独立レビューを記録する。
+- [x] T4。固定配布物と実PTYで確認する。起動、観測、通常入力、負の対照、aidev smokeと全体の独立レビューを記録する。
       AC: AC1, AC2, AC3, AC4
       依存: T3
       対象: scripts、docs
