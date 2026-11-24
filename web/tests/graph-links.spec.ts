@@ -19,6 +19,16 @@ const prompt = (page: Page) => panel(page).getByLabel('送る文面', { exact: t
 const save = (page: Page) => button(page, '線を保存').click();
 const add = (page: Page) => button(page, '線を追加').click();
 const edit = (page: Page, kind = 'トリガ') => row(page, kind).getByRole('button', { name: '編集', exact: true }).click();
+async function initialPlacementRevision(wire: ReturnType<typeof frames>): Promise<number> {
+  const revision = () => {
+    const request = wire.sent.find(frame => frame.method === 'graph_arrangement_get');
+    const reply = request && wire.received.find(frame => frame.id === request.id);
+    return (reply?.result as { revision?: number } | undefined)?.revision;
+  };
+  await expect.poll(revision).toEqual(expect.any(Number));
+  return revision()!;
+}
+
 const refresh = async (page: Page) => {
   await button(page, '線を更新').click();
   await expect(button(page, '線を更新')).toBeEnabled();
@@ -694,12 +704,13 @@ test('withdraws untransmitted preflight and preserves pending draft until the us
   const delay = await delayGraphReplies(page);
   await twoPanes(page, soda);
   await open(page);
+  const base = await initialPlacementRevision(wire);
   await add(page);
   await prompt(page).fill('未送信の下書き {output}');
   const wait = delay.hold('graph_links_get');
   await save(page);
   const held = await wait;
-  expect(held.message.result?.revision).toBe(0);
+  expect(held.message.result?.revision).toBe(base);
   await page.keyboard.press('Escape');
   const confirm = page.getByRole('dialog', { name: '変更を破棄しますか？' });
   await expect(confirm.getByRole('button', { name: '戻る', exact: true })).toBeFocused();
@@ -728,12 +739,13 @@ test('reads committed state on the same and a new physical socket without replay
   const delay = await delayGraphReplies(page);
   await twoPanes(page, soda);
   await open(page);
+  const base = await initialPlacementRevision(wire);
   const owner = delay.sockets();
   await add(page);
   let pending = delay.hold('graph_links_update');
   await save(page);
   const same = await pending;
-  expect(same.message.result?.revision).toBe(1);
+  expect(same.message.result?.revision).toBe(base + 1);
   const priorReads = reads(wire).length;
   await page.keyboard.press('Escape');
   await expect(toggle(page)).toBeFocused();
@@ -752,7 +764,7 @@ test('reads committed state on the same and a new physical socket without replay
   pending = delay.hold('graph_links_update');
   await save(page);
   const past = await pending;
-  expect(past.message.result?.revision).toBe(2);
+  expect(past.message.result?.revision).toBe(base + 2);
   await past.close();
   await expect(graph(page)).toHaveCount(0);
   await expect(opener(page)).toBeEnabled();
@@ -768,13 +780,14 @@ test('an endpoint closed between the settings read and topology refresh disappea
   const delay = await delayGraphReplies(page);
   const { second } = await twoPanes(page, soda);
   await open(page);
+  const base = await initialPlacementRevision(wire);
   await addTrigger(page);
   await add(page);
   await expect(panel(page).getByRole('combobox', { name: '先の端末', exact: true }).locator(`option[value="${second}"]`)).toHaveCount(1);
   const pending = delay.hold('graph_links_get');
   await button(page, '線を更新').click();
   const old = await pending;
-  expect(old.message.result?.revision).toBe(1);
+  expect(old.message.result?.revision).toBe(base + 1);
   const response = await page.request.post(soda.url + '/api/v1/workspace-operations', {
     headers: { Origin: soda.url },
     data: { op: 'close_pane', pane_id: second },

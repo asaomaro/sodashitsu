@@ -25,3 +25,8 @@
       対象 web/src/{graph-history,client}.ts、web/src/components/WorkspaceSession.vue、web/tests/{client.test.ts,graph-local.spec.ts}、配布資産
       依存: T5
       AC: AC3, AC4
+
+- [x] T7。固定配布版で失敗した既存Chromium 3件の基準を、初回の自動配置後にブラウザーが受け取った確定改訂に合わせる。更新なし、線追加後一改訂、二回目の更新後さらに一改訂という検査を維持する。固定外部で全29シナリオを再実行する。
+      対象 web/tests/graph-links.spec.ts、検証記録
+      依存: T6
+      AC: AC3, AC4
