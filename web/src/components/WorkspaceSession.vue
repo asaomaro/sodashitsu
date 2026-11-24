@@ -459,7 +459,12 @@ async function openForkChild(): Promise<void> {
   const attempt = forkAttempt.value, child = forkDisplay.value?.child;
   if (!attempt || !child || forkOpeningChild.value || !forkChildPresent(child)) return;
   const owner = attempt.owner;
-  const valid = () => ready.value && owner.connection() && forkChildPresent(child);
+  const valid = () => {
+    const status = statuses.get(child.pane_id);
+    return ready.value && owner.connection() && forkChildPresent(child) &&
+      (!status || status.run_id === child.run_id && status.status === 'running');
+  };
+  const before = selectionRequest;
   const viewing = () => valid() && forkOwner.value === owner && forkAttempt.value === attempt;
   forkOpeningChild.value = true;
   try {
@@ -468,9 +473,24 @@ async function openForkChild(): Promise<void> {
       return;
     }
     await closeFork(false);
-    if (!valid() || managementOpen.value) return;
-    const chosen = await selectWorkspace(child.workspace_id, false, child.pane_id, false, valid);
-    if (chosen && valid() && status.value?.run_id === child.run_id) terminal.value?.focus();
+    if (selectionRequest !== before || managementOpen.value || !valid()) return;
+    const previous = selected.value;
+    const request = before + 1;
+    const chosen = await choose(child.pane_id, false, true, false, undefined, valid);
+    const ownsChoice = () => selectionRequest === request && selected.value === child.pane_id && owner.connection();
+    if (!ownsChoice()) return;
+    const confirmed = chosen && status.value?.run_id === child.run_id &&
+      await client.currentForkChild(child, () => valid() && ownsChoice()).catch(() => false);
+    if (!ownsChoice()) return;
+    if (confirmed && valid() && !managementOpen.value) terminal.value?.focus();
+    else if (!confirmed) {
+      notice.value = '分岐先の実行が変わりました。';
+      const fallback = previous === child.pane_id && forkChildPresent(owner.pane) ? owner.pane.pane_id : previous;
+      if (fallback !== child.pane_id && (fallback === null || items.value.some(item => item.pane.id === fallback))) {
+        await choose(fallback, false, false, false);
+      }
+      if (!managementOpen.value) focusUI();
+    }
   } catch {
     if (viewing()) forkDisplay.value = { stage: 'child_unavailable', message: '分岐先の端末を確認できませんでした。', child, error: true };
   } finally {
@@ -904,7 +924,7 @@ async function start(){
   if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&(!remote||epoch===client.appGeneration))terminal.value?.focus();
  }
 }
-function inputBlocked(){return managementOpen.value||modal.value||pending.value||!ready.value||retiring.value;}
+function inputBlocked(){return managementOpen.value||modal.value||pending.value||forkOpeningChild.value||!ready.value||retiring.value;}
 function input(pane:UUID,bytes:Uint8Array,guard?:()=>boolean){if(inputBlocked())return;try{client.input(pane,bytes,guard);}catch(error){client.report(error);}}
 function clipboardImage(pane:UUID,request:ClipboardImageInput){
   if(inputBlocked())return;
