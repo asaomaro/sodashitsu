@@ -7,7 +7,7 @@
       AC: AC1, AC2, AC3
       依存: T1
       対象: crates/sodactl
-- [ ] T3。固定CLI・サーバーと実PTYで通常入口の成功・失敗・期限・旧CLIの対照を確認する。aidev smoke、説明と差分全体の独立最終レビューを行う。
+- [x] T3。固定CLI・サーバーと実PTYで通常入口の成功・失敗・期限・旧CLIの対照を確認する。aidev smoke、説明と差分全体の独立最終レビューを行う。
       AC: AC1, AC2, AC3, AC4
       依存: T2
       対象: scripts、docs
