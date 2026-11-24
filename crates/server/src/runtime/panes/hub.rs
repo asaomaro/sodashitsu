@@ -75,6 +75,22 @@ struct ReservedProjectInvocation {
         tokio::sync::watch::Receiver<crate::runtime::operator_requests::project_read::Readiness>,
 }
 
+#[cfg(target_os = "linux")]
+struct ReportGeneration {
+    gate: Arc<RunSendGate>,
+    revision: Uuid,
+}
+
+#[cfg(target_os = "linux")]
+impl Default for ReportGeneration {
+    fn default() -> Self {
+        Self {
+            gate: Arc::default(),
+            revision: Uuid::new_v4(),
+        }
+    }
+}
+
 struct Slot {
     stop_pending: bool,
     #[cfg(target_os = "linux")]
@@ -96,7 +112,7 @@ struct Slot {
     #[cfg(target_os = "linux")]
     notices: NoticeState,
     #[cfg(target_os = "linux")]
-    report_generation: Option<Arc<RunSendGate>>,
+    report_generation: Option<ReportGeneration>,
     #[cfg(target_os = "linux")]
     prompt_session_changed: bool,
     #[cfg(target_os = "linux")]
@@ -175,7 +191,7 @@ impl Slot {
     fn revoke_report(&mut self) {
         self.report_origin = None;
         if let Some(generation) = self.report_generation.take() {
-            generation.close();
+            generation.gate.close();
         }
     }
 
@@ -2549,11 +2565,14 @@ impl State {
                         .report_origin
                         .clone()
                         .map(|origin| (origin, handle.directory_probe()));
-                    let generation = slot.report_generation.get_or_insert_with(Arc::default);
+                    let generation = slot
+                        .report_generation
+                        .get_or_insert_with(ReportGeneration::default);
                     ReportSnapshot::WorkBinding(BindingScope::new(
                         job.target.clone(),
                         run,
-                        Arc::downgrade(generation),
+                        Arc::downgrade(&generation.gate),
+                        generation.revision,
                         slot.report.parent().clone(),
                         origin,
                     ))

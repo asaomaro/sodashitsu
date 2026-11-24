@@ -52,12 +52,18 @@ import subprocess
 import sys
 
 cli, session = sys.argv[1:]
-subprocess.run([cli, 'agent', 'report-hook', '--engine', 'claude'],
-               input=json.dumps({'hook_event_name': 'SessionStart', 'session_id': session, 'source': 'startup'}),
-               text=True, check=True, capture_output=True)
+def report(session, source):
+    subprocess.run([cli, 'agent', 'report-hook', '--engine', 'claude'],
+                   input=json.dumps({'hook_event_name': 'SessionStart', 'session_id': session, 'source': source}),
+                   text=True, check=True, capture_output=True)
+report(session, 'startup')
 print('FORK_ORIGIN_REPORTED', flush=True)
 for line in sys.stdin:
-    print('ORIGIN_INPUT:' + line.rstrip(), flush=True)
+    if line.startswith('clear '):
+        report(line.split()[1], 'clear')
+        print('FORK_SESSION_CHANGED', flush=True)
+    else:
+        print('ORIGIN_INPUT:' + line.rstrip(), flush=True)
 `);
   await soda.stop();
   await soda.start({
@@ -185,4 +191,130 @@ test('a fork pane whose run changes during navigation does not keep the selectio
   await expect(page.locator('.notice')).toContainText('分岐先の実行が変わりました。');
   await expect(activePane(page)).toHaveAttribute('data-pane-id', parent!);
   expect(checks).toBeGreaterThanOrEqual(2);
+});
+
+test('a malformed start receipt preserves the unknown fork result after the transport retires', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  let starts = 0;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const server = route.connectToServer();
+    let active: number | undefined;
+    route.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.method === 'agent_fork_start') { starts++; active = message.id; }
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (active !== undefined && active === message.id && message.result?.status === 'launched') {
+        message.result.child.run_id = message.result.child.pane_id;
+        route.send(JSON.stringify(message));
+      } else {
+        route.send(raw);
+      }
+    });
+  });
+  const { report } = await fixture(page, soda);
+  await report();
+  await opener(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+  await dialog(page).locator('[data-fork-confirm]').click();
+  await expect(page.locator('.connection')).toHaveAttribute('data-phase', 'protocol_error');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.locator('.notice')).toContainText('分岐の結果を確認できませんでした。');
+  expect(starts).toBe(1);
+  expect((await state(page, soda)).snapshot.workspaces[0]!.tabs[0]!.panes).toHaveLength(2);
+});
+
+test('the same run reporting a new conversation cannot use an earlier fork confirmation', async ({ page, browser, soda }) => {
+  test.setTimeout(60_000);
+  const { session, report } = await fixture(page, soda);
+  await report();
+  await opener(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+  await expect(dialog(page).locator('code')).toHaveText(session.slice(0, 8));
+  const another = await browser.newContext();
+  try {
+    const peer = await another.newPage();
+    await login(peer, soda);
+    await expect(output(peer)).toContainText('FORK_ORIGIN_REPORTED');
+    await input(peer).focus();
+    const changed = randomUUID();
+    await command(peer, `clear ${changed}`, 'FORK_SESSION_CHANGED');
+    await dialog(page).locator('[data-fork-confirm]').click();
+    await expect(stage(page)).toContainText('確認した会話が変わりました。');
+    expect((await state(page, soda)).snapshot.workspaces[0]!.tabs[0]!.panes).toHaveLength(1);
+    await page.keyboard.press('Escape');
+    await opener(page).click();
+    await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+    await expect(dialog(page).locator('code')).toHaveText(changed.slice(0, 8));
+  } finally {
+    await another.close();
+  }
+});
+
+async function blockedChild(page: Page, soda: Harness): Promise<string> {
+  const { report } = await fixture(page, soda);
+  await report();
+  await opener(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+  await dialog(page).locator('[data-fork-confirm]').click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
+  return (await dialog(page).locator('code').allTextContents()).at(-1)!;
+}
+
+async function holdChildRead(page: Page, child: string, ordinal: number) {
+  let checking!: () => void, release!: () => void, done!: () => void, count = 0;
+  const checked = new Promise<void>(resolve => { checking = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const finished = new Promise<void>(resolve => { done = resolve; });
+  await page.route(`**/api/v1/panes/${child}/status`, async route => {
+    if (++count !== ordinal) { await route.continue(); return; }
+    try {
+      const response = await route.fetch();
+      checking();
+      await held;
+      await route.fulfill({response}).catch(() => {});
+    } finally { done(); }
+  });
+  return { checked, release, finished };
+}
+
+test('a retired child lookup immediately releases terminal input on the new connection', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  let disconnect!: () => Promise<void>;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    route.connectToServer();
+    disconnect = () => route.close({code: 1012});
+  });
+  const child = await blockedChild(page, soda);
+  const pending = await holdChildRead(page, child, 1);
+  try {
+    await dialog(page).locator('[data-fork-child]').click();
+    await pending.checked;
+    await disconnect();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('.connection')).toHaveText('接続済み');
+    await expect(output(page)).toContainText('FORK_ORIGIN_REPORTED');
+    await input(page).focus();
+    await command(page, 'AFTER_RECONNECT', 'ORIGIN_INPUT:AFTER_RECONNECT');
+  } finally { pending.release(); }
+});
+
+test('a late child lookup does not take focus away from a control the user selected', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const child = await blockedChild(page, soda);
+  const pending = await holdChildRead(page, child, 2);
+  try {
+    await dialog(page).locator('[data-fork-child]').click();
+    await pending.checked;
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', child);
+    const reconnect = page.getByRole('button', {name: '再接続', exact: true});
+    await reconnect.focus();
+    pending.release();
+    await pending.finished;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(reconnect).toBeFocused();
+  } finally { pending.release(); }
 });

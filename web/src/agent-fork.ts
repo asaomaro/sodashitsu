@@ -24,7 +24,7 @@ export type ForkUnavailableReason = typeof unavailableReasons[number];
 export type ForkFailureReason = typeof failureReasons[number];
 type Unavailable = { status: 'unavailable'; reason: ForkUnavailableReason };
 
-export type ForkPreview = { status: 'available'; session_head: string } | Unavailable;
+export type ForkPreview = { status: 'available'; session_head: string; preview_id: UUID } | Unavailable;
 export type ForkLaunch = Unavailable
   | (ForkOperation & { status: 'launched' | 'shell_not_ready' })
   | { status: 'cancelled' | 'outcome_unknown'; operation_id: UUID; child: ForkPane | null };
@@ -61,9 +61,10 @@ export function forkPreview(value: unknown): ForkPreview {
   switch (statusOf(value)) {
     case 'unavailable': return unavailable(value);
     case 'available': {
-      const session_head = text(object(value, ['status', 'session_head']).session_head, 8);
+      const row = object(value, ['status', 'session_head', 'preview_id']);
+      const session_head = text(row.session_head, 8);
       if (!/^[0-9a-f]{8}$/.test(session_head)) throw new ProtocolError();
-      return { status: 'available', session_head };
+      return { status: 'available', session_head, preview_id: uuid(row.preview_id) };
     }
     default: throw new ProtocolError();
   }

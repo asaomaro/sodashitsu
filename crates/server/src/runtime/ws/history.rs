@@ -53,7 +53,7 @@ enum Action {
     Resume(ResumeRequest, Instant, Arc<RunSendGate>),
     ForkPreview(sodashitsu_agent_observation::Request, Instant),
     ForkStart(
-        sodashitsu_agent_observation::Request,
+        super::agent_fork::LaunchRequest,
         Instant,
         Arc<RunSendGate>,
         Arc<ForkReservation>,
@@ -105,13 +105,15 @@ pub(super) fn start(
         }
         method @ (Method::AgentForkPreview | Method::AgentForkStart) => {
             let params = request.params.ok_or((id, Failure::Invalid))?;
-            let params = sodashitsu_agent_observation::Request::parse_value(params)
-                .map_err(|_| (id, Failure::Invalid))?;
             if matches!(method, Method::AgentForkPreview) {
+                let params = sodashitsu_agent_observation::Request::parse_value(params)
+                    .map_err(|_| (id, Failure::Invalid))?;
                 (Action::ForkPreview(params, agent_usage::deadline()), None)
             } else {
+                let params =
+                    super::agent_fork::LaunchRequest::parse(params).map_err(|error| (id, error))?;
                 let admission = Arc::new(RunSendGate::default());
-                let reservation = ForkReservation::acquire(params.pane_id())
+                let reservation = ForkReservation::acquire(params.target.pane_id())
                     .map_err(|error| (id, agents::runtime(error)))?;
                 (
                     Action::ForkStart(

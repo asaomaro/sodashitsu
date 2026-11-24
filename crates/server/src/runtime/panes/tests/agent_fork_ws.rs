@@ -228,9 +228,12 @@ subprocess.run([actor, script, '-', second], check=True)
     })
     .await
     .unwrap();
+    let preview_id: Uuid =
+        serde_json::from_value(available["result"]["preview_id"].clone()).unwrap();
+    assert!(!preview_id.is_nil());
     assert_eq!(
         available["result"],
-        json!({"status":"available","session_head":"16be46e5"})
+        json!({"status":"available","session_head":"16be46e5","preview_id":preview_id})
     );
     assert!(!available.to_string().contains(SESSION));
     assert!(Arc::ptr_eq(
@@ -510,6 +513,13 @@ subprocess.run([actor, script, '-', second], check=True)
             .contains(CLEARED_SESSION)
     );
     input(&mut screen, uncertain_pane, uncertain_run, ":\n").await;
+
+    let before = shared.panes.current().unwrap();
+    let mut stale_preview = params.clone();
+    stale_preview["preview_id"] = json!(preview_id);
+    let rejected = screen.call(LAUNCH, Some(stale_preview)).await;
+    assert_eq!(rejected["error"]["code"], "agent_changed", "{rejected}");
+    assert!(Arc::ptr_eq(&before, &shared.panes.current().unwrap()));
 
     let next_directory = fixture_dir.join("new-agent-place");
     fs::create_dir(&next_directory).unwrap();

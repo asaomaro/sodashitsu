@@ -1789,9 +1789,10 @@ export class Client {
     }
   }
 
-  startFork(pane: ForkPane, beforeSend: () => boolean, current: () => boolean, sent: () => void): Promise<ForkLaunch> {
+  startFork(pane: ForkPane, previewId: UUID, beforeSend: () => boolean, current: () => boolean, sent: () => void): Promise<ForkLaunch> {
     const origin = forkPane(pane);
-    return this.forkControl('agent_fork_start', origin, reply => forkLaunch(reply, origin), beforeSend, current, sent);
+    return this.forkControl('agent_fork_start', { ...origin, preview_id: uuid(previewId) },
+      reply => forkLaunch(reply, origin), beforeSend, current, sent);
   }
 
   forkStatus(operation: ForkOperation, current: () => boolean): Promise<ForkProgress> {
@@ -1800,11 +1801,11 @@ export class Client {
       reply => forkProgress(reply, expected), current, current);
   }
 
-  async currentForkChild(child: ForkPane, current: () => boolean): Promise<boolean> {
+  async currentForkChild(child: ForkPane, current: () => boolean, cancelled?: Promise<void>): Promise<boolean> {
     const sameConnection = this.localManagementConnection();
     const target = forkPane(child);
     if (!sameConnection() || !current()) return false;
-    const status = paneStatus(await this.http(`/api/v1/panes/${target.pane_id}/status`, {}, undefined, {readOnly: true}));
+    const status = paneStatus(await this.http(`/api/v1/panes/${target.pane_id}/status`, {}, cancelled, {readOnly: true}));
     if (status.pane_id !== target.pane_id) throw new ProtocolError();
     return sameConnection() && current() && status.status === 'running' && status.run_id === target.run_id;
   }

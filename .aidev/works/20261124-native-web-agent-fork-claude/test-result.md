@@ -51,3 +51,12 @@ Received string:    "画面の更新を検証できませんでした。再接�
 ```
 
 生ログは `/tmp/soda-web-fork-acceptance.RaJ8oV/malformed-before.log`。
+
+同じ実PTYでClaudeの報告を `SessionStart(source=clear)` に切り替えた負の対照では、古い確認で次の会話の子が開始された。
+
+```text
+Expected substring: "確認した会話が変わりました。"
+Received string:    "分岐先の端末で確認入力を待っています。"
+```
+
+生ログは `/tmp/soda-web-fork-acceptance.RaJ8oV/stale-preview-before.log`。既存の報告失効gateと同じ範囲に公開用のUUIDを付け、確認した会話だけが開始できるようにした。

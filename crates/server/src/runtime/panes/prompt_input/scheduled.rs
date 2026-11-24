@@ -256,7 +256,8 @@ impl State {
         let binding = slot.handle.as_ref().ok_or(Error::Conflict)?.binding_run();
         let report = slot
             .report_generation
-            .get_or_insert_with(Arc::default)
+            .get_or_insert_with(Default::default)
+            .gate
             .clone();
         Ok(ScheduledTarget {
             location,

@@ -54,9 +54,15 @@ impl Options {
 
 async fn start(socket: &mut Socket, source: Child) -> Result<(Uuid, Child), Failure> {
     let now = Instant::now();
-    let receipt = agent_fork::start(socket, source, now + SEND_TIME, now + START_REPLY_TIME)
-        .await
-        .map_err(start_error)?;
+    let receipt = agent_fork::start(
+        socket,
+        source,
+        None,
+        now + SEND_TIME,
+        now + START_REPLY_TIME,
+    )
+    .await
+    .map_err(start_error)?;
     interpret_start(receipt)
 }
 

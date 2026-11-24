@@ -104,10 +104,12 @@ interface ForkAttempt {
   timer?: ReturnType<typeof setTimeout>;
 }
 interface ForkView { stage: string; message: string; error?: boolean; child?: ForkPane }
+interface ForkNavigation { owner: ForkOwner; cancel: () => void; cancelled: Promise<void> }
 const forkOwner = shallowRef<ForkOwner>(), forkAttempt = shallowRef<ForkAttempt>();
 const forkPreview = shallowRef<ForkPreview>(), forkDisplay = shallowRef<ForkView>();
 const forkOpener = ref<HTMLButtonElement>(), forkDialog = ref<InstanceType<typeof AgentForkDialog>>();
-const forkOpeningChild = ref(false);
+const forkNavigation = shallowRef<ForkNavigation>();
+const forkRetirementNotice = ref('');
 const questionView = shallowRef<QuestionView>({ rows: [], selected: null, form: null, busy: false, feedback: null });
 const notificationOpen = ref(false);
 const notificationView = shallowRef<NotificationView>(emptyNotificationView);
@@ -317,6 +319,7 @@ function currentForkSource(owner: ForkOwner): boolean {
 
 function canOpenFork(): boolean {
   return !remote && ready.value && !pending.value && !modal.value && !managementOpen.value && !summaryOwner.value &&
+    !forkNavigation.value &&
     (!!forkAttempt.value || current.value?.pane.content.kind === 'terminal' && status.value?.status === 'running' && !!status.value.run_id);
 }
 
@@ -356,11 +359,17 @@ function releaseFork(attempt: ForkAttempt): void {
   if (forkAttempt.value === attempt) forkAttempt.value = undefined;
 }
 
-async function closeFork(restoreFocus = true): Promise<void> {
+function cancelForkNavigation(navigation: ForkNavigation): void {
+  navigation.cancel();
+  if (forkNavigation.value === navigation) forkNavigation.value = undefined;
+}
+
+async function closeFork(restoreFocus = true, keepNavigation = false): Promise<void> {
   const owner = forkOwner.value, attempt = forkAttempt.value;
   if (!owner) return;
   const active = document.activeElement;
   const hadFocus = forkDialog.value?.ownsFocus();
+  if (!keepNavigation && forkNavigation.value?.owner === owner) cancelForkNavigation(forkNavigation.value);
   if (attempt && (!attempt.sent || !attempt.active)) releaseFork(attempt);
   forkOwner.value = undefined;
   await nextTick();
@@ -396,8 +405,10 @@ function readForkProgress(attempt: ForkAttempt, operation: ForkOperation): void 
     unavailable();
     return;
   }
-  void client.forkStatus(operation, current).then(progress => {
+  const inTime = () => current() && performance.now() < attempt.deadline;
+  void client.forkStatus(operation, inTime).then(progress => {
     if (!current()) return;
+    if (!inTime()) { unavailable(); return; }
     const result = {
       stage: progress.status, message: forkProgressMessage(progress), child: operation.child, error: progress.status === 'failed',
     };
@@ -410,14 +421,15 @@ function readForkProgress(attempt: ForkAttempt, operation: ForkOperation): void 
 }
 
 async function confirmFork(): Promise<void> {
-  const owner = forkOwner.value;
-  if (!owner || !currentForkSource(owner) || forkPreview.value?.status !== 'available' || forkAttempt.value) return;
+  const owner = forkOwner.value, preview = forkPreview.value;
+  if (!owner || !currentForkSource(owner) || preview?.status !== 'available' || forkAttempt.value) return;
   const attempt: ForkAttempt = { owner, sent: false, active: true, deadline: 0 };
   forkAttempt.value = attempt;
   forkDisplay.value = { stage: 'sending', message: '分岐を開始しています。' };
   const current = () => currentForkAttempt(attempt);
   try {
-    const reply = await client.startFork(owner.pane, () => currentForkSource(owner), current, () => { attempt.sent = true; });
+    const reply = await client.startFork(owner.pane, preview.preview_id, () => currentForkSource(owner),
+      current, () => { attempt.sent = true; });
     if (!current()) return;
     switch (reply.status) {
       case 'launched':
@@ -444,6 +456,7 @@ async function confirmFork(): Promise<void> {
     finishFork(attempt, {
       stage: uncertain ? 'outcome_unknown' : 'rejected', error: true,
       message: uncertain ? forkUnknown : code === 'agent_cancelled' ? '分岐は起動前に取り消されました。'
+        : code === 'agent_changed' ? '確認した会話が変わりました。分岐する会話を確かめ直してください。'
         : code === 'capacity' || code === 'busy' ? '他の分岐が進行中か、操作が混み合っています。'
         : '分岐を開始できませんでした。現在の端末と接続を確認してください。',
     });
@@ -457,52 +470,59 @@ function forkChildPresent(child: ForkPane): boolean {
 
 async function openForkChild(): Promise<void> {
   const attempt = forkAttempt.value, child = forkDisplay.value?.child;
-  if (!attempt || !child || forkOpeningChild.value || !forkChildPresent(child)) return;
+  if (!attempt || !child || forkNavigation.value || !forkChildPresent(child)) return;
   const owner = attempt.owner;
+  let cancel!: () => void;
+  const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+  const navigation = { owner, cancel, cancelled };
+  const sameNavigation = () => forkNavigation.value === navigation && ready.value && owner.connection();
   const valid = () => {
     const status = statuses.get(child.pane_id);
-    return ready.value && owner.connection() && forkChildPresent(child) &&
+    return sameNavigation() && forkChildPresent(child) &&
       (!status || status.run_id === child.run_id && status.status === 'running');
   };
   const before = selectionRequest;
-  const viewing = () => ready.value && owner.connection() && forkOwner.value === owner && forkAttempt.value === attempt;
-  forkOpeningChild.value = true;
+  const viewing = () => sameNavigation() && forkOwner.value === owner && forkAttempt.value === attempt;
+  forkNavigation.value = navigation;
   try {
-    if (!await client.currentForkChild(child, () => viewing() && valid())) {
+    if (!await client.currentForkChild(child, () => viewing() && valid(), cancelled)) {
       if (viewing()) forkDisplay.value = { stage: 'child_changed', message: '分岐先の実行が変わりました。', child, error: true };
       return;
     }
-    await closeFork(false);
+    await closeFork(false, true);
     if (selectionRequest !== before || managementOpen.value || !valid()) return;
     const previous = selected.value;
     const request = before + 1;
+    const focusBefore = focusRevision;
     const chosen = await choose(child.pane_id, false, true, false, undefined, valid);
-    const ownsChoice = () => selectionRequest === request && selected.value === child.pane_id && owner.connection();
+    const ownsChoice = () => selectionRequest === request && selected.value === child.pane_id && sameNavigation();
     if (!ownsChoice()) return;
     const confirmed = chosen && status.value?.run_id === child.run_id &&
-      await client.currentForkChild(child, () => valid() && ownsChoice()).catch(() => false);
+      await client.currentForkChild(child, () => valid() && ownsChoice(), cancelled).catch(() => false);
     if (!ownsChoice()) return;
-    if (confirmed && valid() && !managementOpen.value) terminal.value?.focus();
+    if (confirmed && valid() && !managementOpen.value && focusRevision === focusBefore) terminal.value?.focus();
     else if (!confirmed) {
       notice.value = '分岐先の実行が変わりました。';
       const fallback = previous === child.pane_id && forkChildPresent(owner.pane) ? owner.pane.pane_id : previous;
       if (fallback !== child.pane_id && (fallback === null || items.value.some(item => item.pane.id === fallback))) {
         await choose(fallback, false, false, false);
       }
-      if (!managementOpen.value) focusUI();
+      if (sameNavigation() && !managementOpen.value && focusRevision === focusBefore) focusUI();
     }
   } catch {
     if (viewing()) forkDisplay.value = { stage: 'child_unavailable', message: '分岐先の端末を確認できませんでした。', child, error: true };
   } finally {
-    forkOpeningChild.value = false;
+    cancelForkNavigation(navigation);
   }
 }
 
 watch(() => [ready.value, selected.value, status.value, current.value, forkOwner.value] as const, () => {
   const owner = forkOwner.value, attempt = forkAttempt.value;
+  const navigation = forkNavigation.value;
+  if (navigation && (!ready.value || !navigation.owner.connection())) cancelForkNavigation(navigation);
   if (attempt && !currentForkAttempt(attempt)) {
     if (attempt.sent && attempt.active) {
-      notice.value = forkDisplay.value?.child
+      forkRetirementNotice.value = forkDisplay.value?.child
         ? '接続が変わり、分岐先の準備状況を確認できませんでした。' : forkUnknown;
     }
     releaseFork(attempt);
@@ -823,7 +843,7 @@ function reconnect(){
  if(selected.value)reconnectFocus={pane:selected.value,revision:focusRevision};
  void client.start();
 }
-async function login(token:string){loginBusy.value=true;notice.value='';try{await client.login(token);}catch(error){client.report(error);}finally{loginBusy.value=false;}}
+async function login(token:string){loginBusy.value=true;notice.value='';forkRetirementNotice.value='';try{await client.login(token);}catch(error){client.report(error);}finally{loginBusy.value=false;}}
 async function logout(){
  if (remote) { emit('logout'); return; }
  try{await client.logout();}catch(error){client.report(error);}
@@ -924,7 +944,7 @@ async function start(){
   if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&(!remote||epoch===client.appGeneration))terminal.value?.focus();
  }
 }
-function inputBlocked(){return managementOpen.value||modal.value||pending.value||forkOpeningChild.value||!ready.value||retiring.value;}
+function inputBlocked(){return managementOpen.value||modal.value||pending.value||!!forkNavigation.value||!ready.value||retiring.value;}
 function input(pane:UUID,bytes:Uint8Array,guard?:()=>boolean){if(inputBlocked())return;try{client.input(pane,bytes,guard);}catch(error){client.report(error);}}
 function clipboardImage(pane:UUID,request:ClipboardImageInput){
   if(inputBlocked())return;
@@ -1386,7 +1406,7 @@ onBeforeUnmount(() => { void retire(); });
       @move="moveGraph" @draft="active => graphDraftActive = active" @settings-revision="graphSettingsRevision" />
     <GraphLimitNotices v-else :rows="graphLimitNotices" />
 
-    <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
+    <div v-if="(notice||forkRetirementNotice)&&!modal" class="notice" role="alert"><span>{{forkRetirementNotice}} {{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''; forkRetirementNotice=''">×</button></div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>
     <div class="workspace-body">
       <aside class="sidebar"><div class="section-label">ワークスペース</div><button ref="createButton" class="create-workspace" :disabled="!ready||pending" @click="openModal('create')">＋ 新規作成</button>
@@ -1432,7 +1452,7 @@ onBeforeUnmount(() => { void retire(); });
       :session="forkPreview?.status === 'available' ? forkPreview.session_head : undefined"
       :stage="forkDisplay.stage" :message="forkDisplay.message" :error="!!forkDisplay.error" :child="forkDisplay.child"
       :can-start="!forkAttempt && forkPreview?.status === 'available'"
-      :can-open-child="!!forkDisplay.child && forkChildPresent(forkDisplay.child) && !forkOpeningChild"
+      :can-open-child="!!forkDisplay.child && forkChildPresent(forkDisplay.child) && !forkNavigation"
       @close="closeFork()" @start="confirmFork" @child="openForkChild" />
     <WorkInspection v-if="work" :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" :remote="remote" @close="workOpen=false" />
     <WorkspaceFiles v-if="files && fileOps" :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" @choose-machine="chooseMachineFromFiles" />

@@ -12,6 +12,7 @@ pub(in crate::runtime) struct BindingScope {
     target: Target,
     run: BindingRun,
     generation: Weak<RunSendGate>,
+    report_revision: uuid::Uuid,
     report: State,
     report_origin: Option<(Arc<ReportOrigin>, ObservationProbe)>,
 }
@@ -21,6 +22,7 @@ impl BindingScope {
         target: Target,
         run: BindingRun,
         generation: Weak<RunSendGate>,
+        report_revision: uuid::Uuid,
         report: State,
         report_origin: Option<(Arc<ReportOrigin>, ObservationProbe)>,
     ) -> Self {
@@ -28,6 +30,7 @@ impl BindingScope {
             target,
             run,
             generation,
+            report_revision,
             report,
             report_origin,
         }
@@ -214,6 +217,10 @@ impl BindingScope {
 
     pub(in crate::runtime) fn observation_request(&self) -> sodashitsu_agent_observation::Request {
         self.target.request()
+    }
+
+    pub(in crate::runtime) fn report_revision(&self) -> uuid::Uuid {
+        self.report_revision
     }
 
     pub(in crate::runtime) fn check_snapshot(

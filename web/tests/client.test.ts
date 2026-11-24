@@ -77,9 +77,9 @@ const forkOperation = {
 };
 
 it('rejects non-current fork response shapes and wrong child identities', () => {
-  expect(forkPreview({status: 'available', session_head: 'aabbcc11'})).toEqual({status: 'available', session_head: 'aabbcc11'});
-  for (const value of [{status: 'available', session_head: 'AABBCC11'},
-    {status: 'unavailable', reason: {no_agent: null}}, {status: 'available', session_head: '12345678', child: {}}]) {
+  expect(forkPreview({status: 'available', session_head: 'aabbcc11', preview_id: C})).toEqual({status: 'available', session_head: 'aabbcc11', preview_id: C});
+  for (const value of [{status: 'available', session_head: 'AABBCC11', preview_id: C},
+    {status: 'unavailable', reason: {no_agent: null}}, {status: 'available', session_head: '12345678', preview_id: C, child: {}}]) {
     expect(() => forkPreview(value)).toThrow(ProtocolError);
   }
   const receipt = { status: 'launched', ...forkOperation };
@@ -111,7 +111,7 @@ it('guards a queued fork by current source but keeps a sent fork associated with
   const sent = vi.fn();
   let release!: () => void;
   f.setSleep(() => new Promise<void>(resolve => { release = resolve; }));
-  const cancelled = f.c.startFork(forkSource, () => selected, sameConnection, sent).catch(error => error);
+  const cancelled = f.c.startFork(forkSource, C, () => selected, sameConnection, sent).catch(error => error);
   await tick();
   selected = false;
   release();
@@ -121,11 +121,11 @@ it('guards a queued fork by current source but keeps a sent fork associated with
 
   f.setSleep(async () => {});
   selected = true;
-  const started = f.c.startFork(forkSource, () => selected, sameConnection, sent);
+  const started = f.c.startFork(forkSource, C, () => selected, sameConnection, sent);
   await tick();
   expect(pending).toHaveLength(1);
   const start = pending[0]!;
-  expect(start).toMatchObject({method: 'agent_fork_start', params: forkSource});
+  expect(start).toMatchObject({method: 'agent_fork_start', params: {...forkSource, preview_id: C}});
   expect(sent).toHaveBeenCalledOnce();
   selected = false;
   await f.c.refreshState();
@@ -154,7 +154,7 @@ it('retries only a busy, read-only fork preview while its source and socket are 
     if (command.method !== 'agent_fork_preview') { original(command); return; }
     previewRequests.push(command);
     queueMicrotask(() => {
-      if (previewRequests.length === 2) socket.reply(command.id, {status: 'available', session_head: 'aabbcc11'});
+      if (previewRequests.length === 2) socket.reply(command.id, {status: 'available', session_head: 'aabbcc11', preview_id: C});
       else socket.frame({id: command.id, error: {code: 'capacity'}});
     });
   };
@@ -164,7 +164,7 @@ it('retries only a busy, read-only fork preview while its source and socket are 
     sleeps.push(ms);
     if (ms === 300 && expire) selected = false;
   });
-  await expect(f.c.previewFork(forkSource, () => selected)).resolves.toEqual({status: 'available', session_head: 'aabbcc11'});
+  await expect(f.c.previewFork(forkSource, () => selected)).resolves.toEqual({status: 'available', session_head: 'aabbcc11', preview_id: C});
   expect(sleeps.filter(ms => ms === 300)).toHaveLength(1);
   expect(previewRequests).toHaveLength(2);
   expire = true;

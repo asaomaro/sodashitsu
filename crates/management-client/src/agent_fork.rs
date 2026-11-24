@@ -81,6 +81,8 @@ pub enum Unavailable {
 pub enum Preview {
     Available {
         session_head: String,
+        #[serde(deserialize_with = "id")]
+        preview_id: Uuid,
     },
     Unavailable {
         #[serde(deserialize_with = "tag")]
@@ -91,7 +93,7 @@ pub enum Preview {
 impl Preview {
     fn decode(value: Value) -> Option<Self> {
         let preview = serde_json::from_value(value).ok()?;
-        if let Self::Available { session_head } = &preview
+        if let Self::Available { session_head, .. } = &preview
             && (session_head.len() != 8
                 || !session_head
                     .bytes()
@@ -235,15 +237,20 @@ pub async fn preview<Io: AsyncRead + AsyncWrite + Unpin>(
 pub async fn start<Io: AsyncRead + AsyncWrite + Unpin>(
     socket: &mut Socket<Io>,
     source: Location,
+    preview_id: Option<Uuid>,
     send_by: Instant,
     reply_by: Instant,
 ) -> Result<Start, CallError> {
-    if !source.valid() {
+    if !source.valid() || preview_id.is_some_and(|id| id.is_nil()) {
         return Err(CallError::Unsent);
     }
     socket.check_before_send()?;
+    let mut params = json!(source);
+    if let Some(preview_id) = preview_id {
+        params["preview_id"] = json!(preview_id);
+    }
     let value = socket
-        .call_with_start(Method::AgentForkStart, json!(source), send_by, reply_by)
+        .call_with_start(Method::AgentForkStart, params, send_by, reply_by)
         .await?
         .ok_or(CallError::Unsent)?;
     Start::decode(value, source).ok_or(CallError::InvalidReply)
@@ -308,8 +315,18 @@ mod tests {
             )
             .is_none()
         );
-        assert!(Preview::decode(json!({"status":"available","session_head":"abcd1234"})).is_some());
-        assert!(Preview::decode(json!({"status":"available","session_head":"ABCD1234"})).is_none());
+        assert!(
+            Preview::decode(
+                json!({"status":"available","session_head":"abcd1234","preview_id":id(9)})
+            )
+            .is_some()
+        );
+        assert!(
+            Preview::decode(
+                json!({"status":"available","session_head":"ABCD1234","preview_id":id(9)})
+            )
+            .is_none()
+        );
         assert!(
             Start::decode(
                 json!({"status":"unavailable","reason":{"no_session_id":null}}),

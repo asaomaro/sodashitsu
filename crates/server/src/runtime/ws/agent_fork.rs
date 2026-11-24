@@ -29,8 +29,38 @@ static DIRECTORY_SLOTS: Semaphore = Semaphore::const_new(4);
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(super) enum Preview {
-    Available { session_head: String },
-    Unavailable { reason: Reason },
+    Available {
+        session_head: String,
+        preview_id: Uuid,
+    },
+    Unavailable {
+        reason: Reason,
+    },
+}
+
+pub(super) struct LaunchRequest {
+    pub(super) target: Request,
+    preview_id: Option<Uuid>,
+}
+
+impl LaunchRequest {
+    pub(super) fn parse(value: serde_json::Value) -> agents::Result<Self> {
+        let serde_json::Value::Object(mut fields) = value else {
+            return Err(Failure::Invalid);
+        };
+        let preview_id = fields
+            .remove("preview_id")
+            .map(|value| {
+                value
+                    .as_str()
+                    .and_then(sodashitsu_protocol::pane_invocation::parse_id)
+                    .ok_or(Failure::Invalid)
+            })
+            .transpose()?;
+        let target = Request::parse_value(serde_json::Value::Object(fields))
+            .map_err(|_| Failure::Invalid)?;
+        Ok(Self { target, preview_id })
+    }
 }
 
 impl Preview {
@@ -112,6 +142,7 @@ pub(super) async fn preview(
     let preview = match current {
         Ok(current) => Preview::Available {
             session_head: current.session.hyphenated().to_string()[..8].to_owned(),
+            preview_id: scope.report_revision(),
         },
         Err(reason) => Preview::Unavailable { reason },
     };
@@ -222,15 +253,23 @@ async fn inspect_process(
 pub(super) async fn launch(
     shared: Arc<Shared>,
     secret: Secret,
-    request: Request,
+    launch: LaunchRequest,
     connection: ConnectionGrant,
     cancellation: Arc<RunSendGate>,
     deadline: Instant,
     reservation: Arc<ForkReservation>,
 ) -> agents::Result<Launch> {
+    let request = launch.target;
     let monitor_secret = secret.clone();
     let (scope, current) =
         inspect_for_launch(&shared, secret.clone(), request, &cancellation, deadline).await?;
+    let report_revision = scope.report_revision();
+    if launch
+        .preview_id
+        .is_some_and(|preview_id| preview_id != report_revision)
+    {
+        return Err(Failure::Changed);
+    }
     let current = match current {
         Ok(current) => current,
         Err(reason) => return Ok(Launch::Unavailable { reason }),
@@ -297,7 +336,8 @@ pub(super) async fn launch(
                 .await
                 .ok()?;
         let current = current.ok()?;
-        if !current.directory.same_directory(&source.directory)
+        if launch.preview_id.is_some() && scope.report_revision() != report_revision
+            || !current.directory.same_directory(&source.directory)
             || !scope.reported_origin()?.same_process(&origin)
         {
             return None;

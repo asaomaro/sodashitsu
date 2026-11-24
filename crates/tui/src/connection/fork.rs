@@ -41,11 +41,16 @@ impl Connection {
         reply
     }
 
-    pub(crate) async fn start(&mut self, source: Location) -> Result<Start, CallError> {
+    pub(crate) async fn start(
+        &mut self,
+        source: Location,
+        preview_id: Uuid,
+    ) -> Result<Start, CallError> {
         let now = Instant::now();
         agent_fork::start(
             &mut self.socket,
             source,
+            Some(preview_id),
             now + Duration::from_secs(2),
             now + Duration::from_secs(25),
         )

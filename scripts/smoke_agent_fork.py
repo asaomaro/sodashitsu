@@ -243,16 +243,17 @@ for line in sys.stdin:
                               str(origin_input), session]).encode() + b"\n"
         assert parent.input(pane, run, command)["accepted_bytes"] == len(command)
         assert ready(marker) == "accepted"
-        assert observer.request(5, "agent_fork_preview", params)["result"] == {
-            "status": "available", "session_head": session[:8],
-        }
+        preview = observer.request(5, "agent_fork_preview", params)["result"]
+        assert set(preview) == {"status", "session_head", "preview_id"}
+        assert preview["status"] == "available" and preview["session_head"] == session[:8]
+        assert uuid.UUID(preview["preview_id"]).int != 0
 
         rejected = observer.request(6, "agent_fork_preview", {**params, "session_id": session})
         assert rejected.get("error", {}).get("code") == "invalid_request"
         assert [terminal["id"] for terminal in panes(observer)] == [pane]
         print("ok agent fork: real hook and strict management preview")
 
-        send_fork(observer, 7, params)
+        send_fork(observer, 7, {**params, "preview_id": preview["preview_id"]})
         reply = fork_reply(observer, 7)
         assert "result" in reply, reply
         started = reply["result"]

@@ -200,7 +200,7 @@ readyのURLからRustに埋め込まれたVue画面を利用できる。現在�
 
 Linuxのローカル端末を選び、操舵室の「会話を分岐…」を開きます。元の会話と行き先を確認し、「分岐する」を押すと子ペインが開きます。子が確認入力を待つときは「分岐先の端末を開く」から操作できます。確認画面を閉じても、同じ管理接続で準備の結果を通知します。
 
-Linuxの通常管理WebSocketでは、`agent_fork_preview` と `agent_fork_start` に元の `workspace_id`、`pane_id`、`run_id` を送れます。確認は、現在のClaudeが報告した会話の短いIDまたは利用できない理由を返します。[Claude Codeのフック設定](agent-reports.md#claude-code)
+Linuxの通常管理WebSocketでは、`agent_fork_preview` と `agent_fork_start` に元の `workspace_id`、`pane_id`、`run_id` を送れます。確認は、現在のClaudeが報告した会話の短いIDと `preview_id`、または利用できない理由を返します。開始時に `preview_id` を送ると、同じ会話の報告と実体を確認した場合に分岐します。確認なしで開始するCLIは現在の報告に基づきます。[Claude Codeのフック設定](agent-reports.md#claude-code)
 
 開始は同じ実ディレクトリに子ペインを分割し、子シェルが準備できたら `--resume` と `--fork-session` で会話を分岐します。`launched` はコマンドが子PTYへ届いた状態です。Claudeの起動状況は子ペインで確認できます。`shell_not_ready` では子を開いたままにします。`cancelled` は送信前の中止で、子が残った場合はIDも返ります。`outcome_unknown` では新しいペインの状態を確認してから次の操作を行ってください。
 
