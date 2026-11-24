@@ -1,4 +1,8 @@
 //! Management for a local fork from the process that reported its conversation.
+#[cfg(test)]
+#[path = "agent_fork/readiness/progress.rs"]
+mod readiness_progress;
+
 use super::Shared;
 use crate::{
     auth::Secret,
