@@ -72,6 +72,7 @@ pub(super) struct ReportOrigin {
     group: u32,
     agent: rustix::process::Pid,
     process: std::os::fd::OwnedFd,
+    observed: sodashitsu_pty::ProcessObservation,
 }
 
 impl ReportOrigin {
@@ -85,7 +86,15 @@ impl ReportOrigin {
             group: observed.process_group(),
             agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
             process: observed.pin_process(deadline).ok()?,
+            observed,
         }))
+    }
+
+    pub(super) fn directory(
+        &self,
+        deadline: std::time::Instant,
+    ) -> Option<sodashitsu_pty::ProcessDirectory> {
+        self.observed.pin_directory(deadline).ok()
     }
 
     pub(super) fn is_foreground(&self, probe: &sodashitsu_pty::ObservationProbe) -> bool {

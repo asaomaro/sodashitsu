@@ -339,8 +339,50 @@ impl ProcessObservation {
             .check(&mut proc::Budget::new(deadline, &closed))?;
         Ok(descriptor)
     }
+    /// Hold the actual process directory and verify the public path still
+    /// reaches that inode before using the path to launch another terminal.
+    pub fn pin_directory(&self, deadline: Instant) -> Result<ProcessDirectory> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        let path = self.process.working_directory(&mut budget)?;
+        let descriptor = self.process.open_working_directory(&mut budget)?;
+        let actual = rustix::fs::fstat(&descriptor).map_err(|_| E::Unavailable)?;
+        let evidence = ProcessDirectory {
+            path,
+            identity: (actual.st_dev, actual.st_ino),
+            _descriptor: descriptor,
+        };
+        if !evidence.matches_path() {
+            return Err(E::Changed);
+        }
+        self.process.check(&mut budget)?;
+        let refreshed = self.process.open_working_directory(&mut budget)?;
+        let actual = rustix::fs::fstat(&refreshed).map_err(|_| E::Unavailable)?;
+        if (actual.st_dev, actual.st_ino) != evidence.identity {
+            return Err(E::Changed);
+        }
+        budget.check()?;
+        Ok(evidence)
+    }
     pub fn same_process(&self, other: &Self) -> bool {
         self.process.identity == other.process.identity && self.process.stat == other.process.stat
+    }
+}
+
+pub struct ProcessDirectory {
+    path: std::path::PathBuf,
+    identity: (u64, u64),
+    _descriptor: std::os::fd::OwnedFd,
+}
+
+impl ProcessDirectory {
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    pub fn matches_path(&self) -> bool {
+        rustix::fs::stat(&self.path)
+            .is_ok_and(|named| (named.st_dev, named.st_ino) == self.identity)
     }
 }
 

@@ -110,6 +110,12 @@ impl BindingScope {
             .is_some_and(|(origin, probe)| origin.is_foreground(probe))
     }
 
+    pub(in crate::runtime) fn reported_origin(&self) -> Option<Arc<ReportOrigin>> {
+        self.report_origin
+            .as_ref()
+            .and_then(|(origin, probe)| origin.is_foreground(probe).then(|| origin.clone()))
+    }
+
     pub(in crate::runtime) async fn run_ended(&self) {
         self.run.ended().await;
     }

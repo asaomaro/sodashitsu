@@ -336,6 +336,17 @@ impl Process {
         Ok(path)
     }
 
+    pub fn open_working_directory(&self, budget: &mut Budget<'_>) -> Result<OwnedFd> {
+        budget.check()?;
+        fs::openat(
+            &self.dir,
+            "cwd",
+            OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| E::Unavailable)
+    }
+
     pub fn names(&self, budget: &mut Budget<'_>) -> Result<Names> {
         budget.check()?;
         let mut link = [0u8; FILE_BYTES + 1];

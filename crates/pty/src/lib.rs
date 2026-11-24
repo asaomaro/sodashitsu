@@ -10,7 +10,8 @@ mod linux;
 pub use linux::{
     ExitObserver, OutputStamp, PendingInput, ProjectDirectoryGuard, Pty, ReadyFd,
     observation::{
-        ObservationProbe, ObservationSample, ProcessImage, ProcessObservation, reporter_ancestry,
+        ObservationProbe, ObservationSample, ProcessDirectory, ProcessImage, ProcessObservation,
+        reporter_ancestry,
     },
 };
 #[cfg(not(all(feature = "process", target_os = "linux")))]

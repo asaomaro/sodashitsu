@@ -100,6 +100,8 @@ async fn fork_preview_reads_only_the_current_local_run_and_report() {
 
     let fixture_dir = f.root.join("foreground");
     fs::create_dir(&fixture_dir).unwrap();
+    let directory = fixture_dir.join("agent-place");
+    fs::create_dir(&directory).unwrap();
     let claude = fixture_dir.join("claude");
     fs::copy("/usr/bin/python3", &claude).unwrap();
     let script = fixture_dir.join("fixture.py");
@@ -113,6 +115,7 @@ import sys
 claim, marker = sys.argv[1:]
 pathlib.Path(marker).with_suffix('.pgid').write_text(str(os.getpgrp()))
 if claim != '-':
+    os.chdir(pathlib.Path(marker).parent / 'agent-place')
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
         peer.connect('\0' + os.environ['SODA_PANE_SOCKET'])
         peer.sendall(pathlib.Path(claim).read_bytes())
@@ -169,6 +172,22 @@ sys.stdin.readline()
         json!({"status":"available","session_head":"16be46e5"})
     );
     assert!(!available.to_string().contains(SESSION));
+    fs::remove_dir(&directory).unwrap();
+    let unavailable = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let result = screen.call(METHOD, Some(params.clone())).await;
+            if result["error"]["code"] != "capacity" {
+                break result;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        unavailable["result"],
+        json!({"status":"unavailable","reason":"working_directory_unavailable"})
+    );
     input(&mut screen, pane, run, "fork-stop\n").await;
     wait_for_file(&second_marker).await;
     assert_eq!(

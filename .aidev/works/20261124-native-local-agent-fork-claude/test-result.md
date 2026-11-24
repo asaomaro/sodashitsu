@@ -10,3 +10,7 @@
 test runtime::panes::hub::topology::tests::reports::fork_ws::fork_preview_reads_only_the_current_local_run_and_report ... ok
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1320 filtered out; finished in 4.49s
 ```
+
+## 報告したプロセスの実際の作業場所
+
+通常管理WebSocketから可否を取得した。元のシェルが存在するまま、Claudeの実プロセスだけが入ったディレクトリを消すと、可否が `working_directory_unavailable` に変わった。別の場所やシェルの作業場所へ暗黙に落ちない。続けて同じグループに未報告の別プロセスを立ち上げる対照も通過した。生ログは `/tmp/soda-fork-preview-directory.log`。

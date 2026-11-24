@@ -158,7 +158,7 @@ pub(super) fn start(
                 Action::ForkPreview(params, deadline) => {
                     let (scope, preview) = tokio::time::timeout_at(
                         deadline.into(),
-                        super::agent_fork::preview(&shared, credential, params),
+                        super::agent_fork::preview(&shared, credential, params, deadline),
                     )
                     .await
                     .map_err(|_| Failure::Cancelled)??;
