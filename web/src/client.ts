@@ -1,8 +1,9 @@
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
   summarySourceChanged, summarySubscription, type ConversationSource, type ConversationSummary, type SummaryCatalog,
   type SummaryEngine, type SummaryPane, type SummarySettings } from './agent-summary';
-import { forkLaunch, forkPane, forkPreview, forkProgress,
-  type ForkLaunch, type ForkOperation, type ForkPane, type ForkPreview, type ForkProgress } from './agent-fork';
+import { forkLaunch, forkPane, forkPreview, forkProgress, forkWorktreeLaunch, forkWorktreePreview, worktreeBranch, worktreeRevision,
+  type ForkCheckout, type ForkLaunch, type ForkOperation, type ForkPane, type ForkPreview, type ForkProgress,
+  type ForkWorktreeLaunch, type ForkWorktreePreview } from './agent-fork';
 import { previewAccepted, previewApps, previewBinding, previewEndpoint, previewFlag, previewHelperProbe,
   previewHelperProof, previewName, previewOffers, previewRegistered, previewRemoteView, previewTarget,
   previewView, type PreviewApp, type PreviewEndpoint, type PreviewHelperMethod, type PreviewHelperProbe,
@@ -667,6 +668,7 @@ export class Client {
       || method === 'graph_arrangement_get' || method === 'graph_arrangement_move'
       || method === 'graph_limit_watch'
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
+      || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
       || (method === 'state_read' && current !== undefined)
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
@@ -678,6 +680,7 @@ export class Client {
       beforeSend?.();
       const timeout = method === 'agent_summary' ? 156_000
         : method === 'agent_fork_start' ? 25_000
+        : method === 'agent_fork_worktree_start' ? 38_000
         : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
         : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
       const reply = this.request(method, params, apply, current, timeout, afterSend, onSlowReply);
@@ -1776,11 +1779,22 @@ export class Client {
   }
 
   async previewFork(pane: ForkPane, current: () => boolean): Promise<ForkPreview> {
-    const target = forkPane(pane), sameConnection = this.localManagementConnection();
+    return this.readForkPreview('agent_fork_preview', forkPane(pane), forkPreview, current);
+  }
+
+  async previewForkWorktree(pane: ForkPane, branch: string | undefined, current: () => boolean): Promise<ForkWorktreePreview> {
+    const target = forkPane(pane);
+    const params = branch === undefined ? target : { ...target, branch: worktreeBranch(branch) };
+    return this.readForkPreview('agent_fork_worktree_preview', params, value => forkWorktreePreview(value, branch), current);
+  }
+
+  private async readForkPreview<T>(method: string, params: unknown, decode: (reply: unknown) => T,
+    current: () => boolean): Promise<T> {
+    const sameConnection = this.localManagementConnection();
     const valid = () => sameConnection() && current();
     for (let retries = 2; ; retries--) {
       try {
-        return await this.forkControl('agent_fork_preview', target, forkPreview, valid, valid);
+        return await this.forkControl(method, params, decode, valid, valid);
       } catch (error) {
         if (!(error instanceof OperationError) || error.code !== 'capacity' || !retries || !valid()) throw error;
         // The read-only preview shares the server's per-run observation interval.
@@ -1793,6 +1807,16 @@ export class Client {
     const origin = forkPane(pane);
     return this.forkControl('agent_fork_start', { ...origin, preview_id: uuid(previewId) },
       reply => forkLaunch(reply, origin), beforeSend, current, sent);
+  }
+
+  async startForkWorktree(pane: ForkPane, previewId: UUID, checkout: ForkCheckout, beforeSend: () => boolean,
+    current: () => boolean, sent: () => void): Promise<ForkWorktreeLaunch> {
+    if (checkout.branch_exists || checkout.target_occupied) throw new OperationError('stale_connection');
+    const origin = forkPane(pane), path = checkout.target_path;
+    const params = { ...origin, preview_id: uuid(previewId), branch: worktreeBranch(checkout.branch),
+      checkout_revision: worktreeRevision(checkout.checkout_revision) };
+    return this.forkControl('agent_fork_worktree_start', params, reply => forkWorktreeLaunch(reply, origin, path),
+      beforeSend, current, sent);
   }
 
   forkStatus(operation: ForkOperation, current: () => boolean): Promise<ForkProgress> {

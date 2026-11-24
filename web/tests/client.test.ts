@@ -11,7 +11,7 @@ import { extensionCandidate, extensionRecord, extensionRow } from './extension-f
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 import { previewHelperProbe } from '../src/preview';
 import { graphArrangement, localGraph } from '../src/agent-graph';
-import { forkLaunch, forkPreview, forkProgress } from '../src/agent-fork';
+import { forkLaunch, forkPreview, forkProgress, forkWorktreeLaunch, forkWorktreePreview } from '../src/agent-fork';
 import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-history';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState, type GraphRevisionUpdate } from '../src/graph-revision';
 import { clipboardChunkBytes } from '../src/clipboard-image';
@@ -98,6 +98,66 @@ it('rejects non-current fork response shapes and wrong child identities', () => 
     {...ready, status: 'failed'}, {...ready, status: 'failed', reason: 'unknown'}]) {
     expect(() => forkProgress(value, forkOperation)).toThrow(ProtocolError);
   }
+});
+
+const worktreeBranch = 'feature/new';
+const worktreePath = '/soda/worktrees/repo/feature-new';
+const worktreeRevision = 'A'.repeat(43);
+const worktreeGit = { repo_root: '/repo', repo_name: 'repo', suggested_branch: 'worktree/quiet-valley-1234', dirty_count: 0,
+  branch_exists: false, target_occupied: false, target_path: worktreePath, checkout_revision: worktreeRevision };
+const worktreePreview = { status: 'available', session_head: 'aabbcc11', preview_id: C, git: worktreeGit };
+const worktreeChild = { ...forkOperation.child, workspace_id: T };
+const worktreeReceipt = { status: 'checkout_created', operation_id: C, worktree_path: worktreePath,
+  fork: { status: 'launched', operation_id: C, child: worktreeChild } };
+
+it('checks worktree preview modes, strict Git reasons and receipt identities', () => {
+  const suggested = { ...worktreePreview, git: { ...worktreeGit, branch_exists: null, target_occupied: null,
+    target_path: null, checkout_revision: null, dirty_count: null } };
+  expect(forkWorktreePreview(suggested)).toMatchObject({ checkout: null, dirty_count: null });
+  expect(forkWorktreePreview(worktreePreview, worktreeBranch)).toMatchObject({ dirty_count: 0,
+    checkout: { branch: worktreeBranch, target_path: worktreePath } });
+  expect(() => forkWorktreePreview(worktreePreview)).toThrow(ProtocolError);
+  expect(() => forkWorktreePreview(suggested, worktreeBranch)).toThrow(ProtocolError);
+  expect(() => forkWorktreePreview({status: 'unavailable', reason: 'branch_exists'}, worktreeBranch)).toThrow(ProtocolError);
+  expect(() => forkWorktreePreview({ ...worktreePreview, git: { ...worktreeGit, checkout_revision: 'B'.repeat(43) } }, worktreeBranch))
+    .toThrow(ProtocolError);
+  expect(forkWorktreeLaunch(worktreeReceipt, forkSource, worktreePath)).toEqual(worktreeReceipt);
+  for (const changed of [
+    { ...worktreeReceipt, worktree_path: '/other' },
+    { ...worktreeReceipt, fork: { ...worktreeReceipt.fork, operation_id: R } },
+    { ...worktreeReceipt, fork: { ...worktreeReceipt.fork, child: forkOperation.child } },
+    { ...worktreeReceipt, fork: { ...worktreeReceipt.fork, child: { ...worktreeChild, run_id: W } } },
+  ]) expect(() => forkWorktreeLaunch(changed, forkSource, worktreePath)).toThrow(ProtocolError);
+});
+
+it('sends only the current worktree preview and never retransmits a started checkout', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, normal = socket.handler;
+  const requests: Sent[] = [];
+  socket.handler = request => request.method.startsWith('agent_fork_worktree_') ? requests.push(request) : normal(request);
+  let selected = true;
+  const preview = f.c.previewForkWorktree(forkSource, worktreeBranch, () => selected);
+  await tick();
+  expect(requests[0]).toMatchObject({ method: 'agent_fork_worktree_preview', params: { ...forkSource, branch: worktreeBranch } });
+  socket.reply(requests[0]!.id, worktreePreview);
+  const checked = await preview;
+  if (checked.status !== 'available' || !checked.checkout) throw new Error('expected explicit branch preview');
+  const sent = vi.fn();
+  const connection = f.c.localManagementConnection();
+  const receipt = f.c.startForkWorktree(forkSource, checked.preview_id, checked.checkout, () => selected, connection, sent);
+  await tick();
+  expect(requests[1]).toMatchObject({ method: 'agent_fork_worktree_start', params: { ...forkSource, preview_id: C,
+    branch: worktreeBranch, checkout_revision: worktreeRevision } });
+  expect(sent).toHaveBeenCalledOnce();
+  selected = false;
+  socket.reply(requests[1]!.id, worktreeReceipt);
+  expect(await receipt).toEqual(worktreeReceipt);
+  await expect(f.c.startForkWorktree(forkSource, checked.preview_id, checked.checkout, () => selected, connection, sent))
+    .rejects.toMatchObject({ code: 'stale_connection' });
+  expect(requests).toHaveLength(2);
+  expect(sent).toHaveBeenCalledOnce();
+  f.c.dispose();
 });
 
 it('guards a queued fork by current source but keeps a sent fork associated with the physical connection', async () => {

@@ -1,4 +1,4 @@
-import { object, ProtocolError, text, uuid, type UUID } from './protocol';
+import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
 
 export interface ForkPane {
   workspace_id: UUID;
@@ -19,9 +19,16 @@ const failureReasons = [
   'detection_timeout', 'readiness_timeout', 'agent_changed', 'wrong_engine',
   'child_changed', 'authentication_lost', 'capacity', 'server_stopping',
 ] as const;
+const gitInspectionReasons = [
+  'not_git_repository', 'no_head', 'invalid_branch', 'branch_name_conflict', 'git_unavailable', 'git_read_failed',
+] as const;
+const gitCheckoutReasons = [
+  ...gitInspectionReasons, 'changed', 'branch_exists', 'target_occupied', 'repository_busy',
+] as const;
 
 export type ForkUnavailableReason = typeof unavailableReasons[number];
 export type ForkFailureReason = typeof failureReasons[number];
+export type ForkGitReason = typeof gitCheckoutReasons[number];
 type Unavailable = { status: 'unavailable'; reason: ForkUnavailableReason };
 
 export type ForkPreview = { status: 'available'; session_head: string; preview_id: UUID } | Unavailable;
@@ -30,6 +37,23 @@ export type ForkLaunch = Unavailable
   | { status: 'cancelled' | 'outcome_unknown'; operation_id: UUID; child: ForkPane | null };
 export type ForkProgress = { status: 'detecting' | 'detected' | 'awaiting_input' | 'ready' }
   | { status: 'failed'; reason: ForkFailureReason };
+
+export interface ForkCheckout {
+  branch: string;
+  branch_exists: boolean;
+  target_occupied: boolean;
+  target_path: string;
+  checkout_revision: string;
+}
+
+export type ForkWorktreePreview =
+  | { status: 'available'; session_head: string; preview_id: UUID; suggested_branch: string;
+      dirty_count: number | null; checkout: ForkCheckout | null }
+  | { status: 'unavailable'; reason: ForkUnavailableReason | typeof gitInspectionReasons[number] };
+
+export type ForkWorktreeLaunch = Unavailable | { status: 'checkout_rejected'; reason: ForkGitReason }
+  | { status: 'checkout_unconfirmed' | 'checkout_not_started'; operation_id: UUID; worktree_path: string }
+  | { status: 'checkout_created'; operation_id: UUID; worktree_path: string; fork: ForkLaunch };
 
 export function forkPane(value: unknown): ForkPane {
   const row = object(value, ['workspace_id', 'pane_id', 'run_id']);
@@ -57,34 +81,108 @@ function unavailable(value: unknown): Unavailable {
   return { status: 'unavailable', reason: reasonOf(reason, unavailableReasons) };
 }
 
+function forkSessionHead(value: unknown): string {
+  const head = text(value, 8);
+  if (!/^[0-9a-f]{8}$/.test(head)) throw new ProtocolError();
+  return head;
+}
+
 export function forkPreview(value: unknown): ForkPreview {
   switch (statusOf(value)) {
     case 'unavailable': return unavailable(value);
     case 'available': {
       const row = object(value, ['status', 'session_head', 'preview_id']);
-      const session_head = text(row.session_head, 8);
-      if (!/^[0-9a-f]{8}$/.test(session_head)) throw new ProtocolError();
-      return { status: 'available', session_head, preview_id: uuid(row.preview_id) };
+      return { status: 'available', session_head: forkSessionHead(row.session_head), preview_id: uuid(row.preview_id) };
     }
     default: throw new ProtocolError();
   }
 }
 
 export function forkLaunch(value: unknown, origin: ForkPane): ForkLaunch {
+  return launch(value, origin);
+}
+
+function launch(value: unknown, origin: ForkPane, worktreeOperation?: UUID): ForkLaunch {
   const status = statusOf(value);
   if (status === 'unavailable') return unavailable(value);
   const row = object(value, ['status', 'operation_id', 'child']);
   const operation_id = uuid(row.operation_id);
   const child = row.child === null ? null : forkPane(row.child);
   const ids = [origin.workspace_id, origin.pane_id, origin.run_id, operation_id];
+  if (worktreeOperation && worktreeOperation !== operation_id) throw new ProtocolError();
   if (child) {
-    if (child.workspace_id !== origin.workspace_id) throw new ProtocolError();
     ids.push(child.pane_id, child.run_id);
+    if (worktreeOperation) ids.push(child.workspace_id);
+    else if (child.workspace_id !== origin.workspace_id) throw new ProtocolError();
   }
   if (new Set(ids).size !== ids.length) throw new ProtocolError();
   if (status === 'cancelled' || status === 'outcome_unknown') return { status, operation_id, child };
   if (child && (status === 'launched' || status === 'shell_not_ready')) return { status, operation_id, child };
   throw new ProtocolError();
+}
+
+export function worktreeBranch(value: unknown): string {
+  const branch = text(value, 128);
+  if (!branch || branch.startsWith('-') || branch.includes('\0')) throw new ProtocolError();
+  return branch;
+}
+
+function worktreePath(value: unknown): string {
+  const path = text(value);
+  if (!path.startsWith('/') || path.includes('\0')) throw new ProtocolError();
+  return path;
+}
+
+export function worktreeRevision(value: unknown): string {
+  const revision = text(value, 43);
+  if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(revision)) throw new ProtocolError();
+  return revision;
+}
+
+export function forkWorktreePreview(value: unknown, branch?: string): ForkWorktreePreview {
+  const status = statusOf(value);
+  if (status === 'unavailable') {
+    const { reason } = object(value, ['status', 'reason']);
+    return { status, reason: reasonOf(reason, [...unavailableReasons, ...gitInspectionReasons]) };
+  }
+  if (status !== 'available') throw new ProtocolError();
+  const row = object(value, ['status', 'session_head', 'preview_id', 'git']);
+  const git = object(row.git, ['repo_root', 'repo_name', 'suggested_branch', 'dirty_count',
+    'branch_exists', 'target_occupied', 'target_path', 'checkout_revision']);
+  worktreePath(git.repo_root);
+  const repoName = text(git.repo_name, 255);
+  if (!repoName || repoName.includes('/') || repoName.includes('\0')) throw new ProtocolError();
+  let checkout: ForkCheckout | null = null;
+  if (branch === undefined) {
+    if ([git.branch_exists, git.target_occupied, git.target_path, git.checkout_revision].some(item => item !== null)) {
+      throw new ProtocolError();
+    }
+  } else {
+    if (typeof git.branch_exists !== 'boolean' || typeof git.target_occupied !== 'boolean') throw new ProtocolError();
+    checkout = { branch: worktreeBranch(branch), branch_exists: git.branch_exists, target_occupied: git.target_occupied,
+      target_path: worktreePath(git.target_path), checkout_revision: worktreeRevision(git.checkout_revision) };
+  }
+  return { status, session_head: forkSessionHead(row.session_head), preview_id: uuid(row.preview_id),
+    suggested_branch: worktreeBranch(git.suggested_branch),
+    dirty_count: git.dirty_count === null ? null : integer(git.dirty_count, 0, Number.MAX_SAFE_INTEGER), checkout };
+}
+
+export function forkWorktreeLaunch(value: unknown, origin: ForkPane, plannedPath: string): ForkWorktreeLaunch {
+  const status = statusOf(value);
+  if (status === 'unavailable') return unavailable(value);
+  if (status === 'checkout_rejected') {
+    const { reason } = object(value, ['status', 'reason']);
+    return { status, reason: reasonOf(reason, gitCheckoutReasons) };
+  }
+  if (status !== 'checkout_unconfirmed' && status !== 'checkout_not_started' && status !== 'checkout_created') {
+    throw new ProtocolError();
+  }
+  const fields = ['status', 'operation_id', 'worktree_path'];
+  const row = object(value, status === 'checkout_created' ? [...fields, 'fork'] : fields);
+  const operation_id = uuid(row.operation_id), worktree_path = worktreePath(row.worktree_path);
+  if (Object.values(origin).includes(operation_id) || worktree_path !== plannedPath) throw new ProtocolError();
+  if (status === 'checkout_created') return { status, operation_id, worktree_path, fork: launch(row.fork, origin, operation_id) };
+  return { status, operation_id, worktree_path };
 }
 
 export function forkProgress(value: unknown, expected: ForkOperation): ForkProgress {
