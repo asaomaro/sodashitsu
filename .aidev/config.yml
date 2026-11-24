@@ -53,6 +53,7 @@ smokeCommands:
   - ./scripts/smoke --agent-conversation
   - ./scripts/smoke --agent-fork-cli
   - ./scripts/smoke --agent-fork-web
+  - ./scripts/smoke --agent-fork-tui
   - ./scripts/smoke --agent-session-history
   - ./scripts/smoke --agent-session-export
   - ./scripts/smoke --agent-session-import
