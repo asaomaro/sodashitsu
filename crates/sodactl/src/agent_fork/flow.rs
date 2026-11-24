@@ -7,6 +7,7 @@ use crate::{
 use serde::Serialize;
 use sodashitsu_management_client::agent_fork::{
     self, Location as Child, Stage, Start, Unavailable,
+    worktree::{self, GitReason, Preview, PreviewReason, Receipt},
 };
 use std::time::Duration;
 use tokio::time::Instant;
@@ -15,6 +16,7 @@ use uuid::Uuid;
 const READ_TIME: Duration = Duration::from_secs(10);
 const SEND_TIME: Duration = Duration::from_secs(2);
 const START_REPLY_TIME: Duration = Duration::from_secs(25);
+const WORKTREE_START_REPLY_TIME: Duration = Duration::from_secs(38);
 const POLL_INTERVAL: Duration = Duration::from_millis(350);
 
 #[derive(Serialize)]
@@ -22,6 +24,8 @@ pub(super) struct Confirmed {
     pub operation_id: Uuid,
     pub child: Child,
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree_path: Option<String>,
 }
 
 impl Options {
@@ -37,9 +41,22 @@ impl Options {
         .await?;
         let source = Child::new(source.workspace_id(), source.pane_id(), source.run_id())
             .ok_or_else(not_sent)?;
-        let (operation_id, child) = start(&mut socket, source).await?;
+        let (operation_id, child, worktree_path) = match self.worktree {
+            Some(branch) => {
+                let (id, child, path) = start_worktree(&mut socket, source, &branch).await?;
+                (id, child, Some(path))
+            }
+            None => {
+                let (id, child) = start(&mut socket, source).await?;
+                (id, child, None)
+            }
+        };
         let status = if let Some(wait) = self.wait {
-            wait_ready(&mut socket, operation_id, child, wait).await?;
+            wait_ready(&mut socket, operation_id, child, wait)
+                .await
+                .map_err(|error| {
+                    with_worktree_path(error, "created worktree", worktree_path.as_deref())
+                })?;
             "ready"
         } else {
             "launched"
@@ -48,8 +65,140 @@ impl Options {
             operation_id,
             child,
             status,
+            worktree_path,
         })
     }
+}
+
+async fn start_worktree(
+    socket: &mut Socket,
+    source: Child,
+    branch: &str,
+) -> Result<(Uuid, Child, String), Failure> {
+    let deadline = Instant::now() + READ_TIME;
+    let mut preview = worktree::preview(socket, source, branch, deadline).await;
+    for _ in 0..2 {
+        if !matches!(&preview, Err(CallError::Rejected(code)) if code == "capacity")
+            || Instant::now() + POLL_INTERVAL >= deadline
+        {
+            break;
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+        preview = worktree::preview(socket, source, branch, deadline).await;
+    }
+    let (preview_id, git) = match preview.map_err(preview_error)? {
+        Preview::Available {
+            preview_id, git, ..
+        } => (preview_id, git),
+        Preview::Unavailable {
+            reason: PreviewReason::Agent(reason),
+        } => {
+            return Err(failure("ForkUnavailable", unavailable(reason)));
+        }
+        Preview::Unavailable {
+            reason: PreviewReason::Git(reason),
+        } => {
+            return Err(worktree_rejected(reason));
+        }
+    };
+    if git.branch_exists {
+        return Err(worktree_rejected(GitReason::BranchExists));
+    }
+    if git.target_occupied {
+        return Err(with_worktree_path(
+            worktree_rejected(GitReason::TargetOccupied),
+            "planned worktree",
+            Some(&git.target_path),
+        ));
+    }
+    let planned = git.target_path.clone();
+    let now = Instant::now();
+    let receipt = worktree::start(
+        socket,
+        source,
+        branch,
+        preview_id,
+        git,
+        now + SEND_TIME,
+        now + WORKTREE_START_REPLY_TIME,
+    )
+    .await
+    .map_err(|error| with_worktree_path(start_error(error), "planned worktree", Some(&planned)))?;
+    match receipt {
+        Receipt::Unavailable { reason } => Err(failure("ForkUnavailable", unavailable(reason))),
+        Receipt::CheckoutRejected { reason } => Err(worktree_rejected(reason)),
+        Receipt::CheckoutNotStarted {
+            operation_id,
+            worktree_path,
+        } => Err(with_worktree_path(
+            at_child(
+                "ForkWorktreeNotStarted",
+                "Git did not start the checkout",
+                operation_id,
+                None,
+            ),
+            "planned worktree",
+            Some(&worktree_path),
+        )),
+        Receipt::CheckoutUnconfirmed {
+            operation_id,
+            worktree_path,
+        } => Err(with_worktree_path(
+            at_child(
+                "ForkWorktreeUnconfirmed",
+                "the Git checkout outcome could not be confirmed",
+                operation_id,
+                None,
+            ),
+            "planned worktree",
+            Some(&worktree_path),
+        )),
+        Receipt::CheckoutCreated {
+            worktree_path,
+            fork,
+            ..
+        } => {
+            let (id, child) = interpret_start(fork).map_err(|error| {
+                with_worktree_path(error, "created worktree", Some(&worktree_path))
+            })?;
+            Ok((id, child, worktree_path))
+        }
+    }
+}
+
+fn preview_error(error: CallError) -> Failure {
+    match error {
+        CallError::Transport | CallError::InvalidReply => failure(
+            "ForkPreviewUnavailable",
+            "the worktree could not be confirmed",
+        ),
+        other => start_error(other),
+    }
+}
+
+fn worktree_rejected(reason: GitReason) -> Failure {
+    let message = match reason {
+        GitReason::NotGitRepository => "the selected terminal is outside a Git worktree",
+        GitReason::NoHead => "the Git worktree has no commit to fork from",
+        GitReason::InvalidBranch => "the branch name is invalid",
+        GitReason::BranchNameConflict => {
+            "the branch conflicts with the hierarchy of existing branches"
+        }
+        GitReason::GitUnavailable => "Git is unavailable on the server",
+        GitReason::GitReadFailed => "the server could not inspect or prepare the Git checkout",
+        GitReason::Changed => "the Git source or the planned checkout changed",
+        GitReason::BranchExists => "the branch already exists",
+        GitReason::TargetOccupied => "the worktree destination is already occupied",
+        GitReason::RepositoryBusy => "another checkout is being prepared for this repository",
+    };
+    failure("ForkWorktreeRejected", message)
+}
+
+fn with_worktree_path(mut error: Failure, state: &str, path: Option<&str>) -> Failure {
+    if let Some(path) = path {
+        error.message.push_str(&format!(" [{state} {path:?}]"));
+    }
+    error
 }
 
 async fn start(socket: &mut Socket, source: Child) -> Result<(Uuid, Child), Failure> {

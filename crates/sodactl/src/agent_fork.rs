@@ -10,13 +10,14 @@ use std::{
 
 mod flow;
 
-const USAGE: &str = "Usage: sodactl agent fork TARGET --url URL [--ca-file ABS] [--no-wait] [--timeout MS] [--json]";
+const USAGE: &str = "Usage: sodactl agent fork TARGET --url URL [--worktree BRANCH] [--ca-file ABS] [--no-wait] [--timeout MS] [--json]";
 const DEFAULT_WAIT: Duration = Duration::from_secs(11 * 60);
 
 struct Options {
     selector: IdSelector,
     url: Url,
     ca_file: Option<PathBuf>,
+    worktree: Option<String>,
     wait: Option<Duration>,
     json: bool,
 }
@@ -27,6 +28,7 @@ impl Options {
         let mut selector = None;
         let mut url = None;
         let mut ca = None;
+        let mut worktree = None;
         let mut timeout = None;
         let mut no_wait = false;
         let mut json = false;
@@ -35,6 +37,16 @@ impl Options {
             match arg.to_str() {
                 Some("--no-wait") if !no_wait => no_wait = true,
                 Some("--json") if !json => json = true,
+                Some("--worktree") if worktree.is_none() => {
+                    let branch = args
+                        .next()
+                        .and_then(|value| value.to_str())
+                        .filter(|value| {
+                            sodashitsu_management_client::agent_fork::worktree::valid_branch(value)
+                        })
+                        .ok_or_else(|| Failure::input("--worktree requires a branch name"))?;
+                    worktree = Some(branch.to_owned());
+                }
                 Some("--url") if url.is_none() => {
                     url = Some(
                         args.next()
@@ -75,6 +87,7 @@ impl Options {
             selector,
             url,
             ca_file,
+            worktree,
             wait: (!no_wait).then_some(timeout.unwrap_or(DEFAULT_WAIT)),
             json,
         })
@@ -112,6 +125,9 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
             result.child.run_id,
         )
         .map_err(Failure::io)?;
+        if let Some(path) = &result.worktree_path {
+            writeln!(stdout, "worktree {path:?}").map_err(Failure::io)?;
+        }
     }
     stdout.flush().map_err(Failure::io)
 }
@@ -129,12 +145,20 @@ mod tests {
         let options = parse(&["abcd", "--url", url]).unwrap();
         assert_eq!(options.url.as_str(), "http://127.0.0.1:1/");
         assert!(options.ca_file.is_none());
+        assert!(options.worktree.is_none());
         assert!(options.selector.matches(Uuid::from_u128(0xabcd << 112)));
         assert_eq!(options.wait, Some(DEFAULT_WAIT));
         assert!(!options.json);
         let options = parse(&["--json", "--url", url, "abcd", "--no-wait"]).unwrap();
         assert_eq!(options.wait, None);
         assert!(options.json);
+        assert_eq!(
+            parse(&["abcd", "--url", url, "--worktree", "worktree/new"])
+                .unwrap()
+                .worktree
+                .as_deref(),
+            Some("worktree/new"),
+        );
         assert_eq!(
             parse(&["abcd", "--timeout", "0", "--url", url])
                 .unwrap()
@@ -147,6 +171,16 @@ mod tests {
             vec!["abcd", "--timeout", "+5", "--url", url],
             vec!["abcd", "--session-id", "abcd", "--url", url],
             vec!["abcd", "--no-wait", "--no-wait", "--url", url],
+            vec![
+                "abcd",
+                "--worktree",
+                "one",
+                "--worktree",
+                "two",
+                "--url",
+                url,
+            ],
+            vec!["abcd", "--worktree", "--json", "--url", url],
             vec!["abcd", "--url", "http://192.0.2.25"],
             vec!["abcd", "--url", url, "--ca-file", "relative.pem"],
             vec!["abcd", "bcde", "--url", url],
