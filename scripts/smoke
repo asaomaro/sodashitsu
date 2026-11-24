@@ -339,13 +339,13 @@ for line in sys.stdin:
     python3 scripts/smoke_agent_conversation.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
-  --agent-fork|--agent-fork-readiness)
+  --agent-fork|--agent-fork-readiness|--agent-fork-cli)
     if [ "$(uname -s)" = Linux ]; then
-      if [ "$1" = --agent-fork-readiness ]; then
-        set -- --readiness
-      else
-        set --
-      fi
+      case "$1" in
+        --agent-fork-readiness) set -- --readiness ;;
+        --agent-fork-cli) set -- --cli-fork ;;
+        *) set -- ;;
+      esac
       "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
       PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$@"
     fi

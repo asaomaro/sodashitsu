@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -104,7 +105,78 @@ def read_readiness(socket, query, stage):
     raise AssertionError((method, stage, last))
 
 
-def exercise(root, cli, check_readiness):
+def wait_for_cli_child(observer, previous, process, expected):
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        added = {item["id"] for item in panes(observer)} - previous
+        if added:
+            assert len(added) == 1, added
+            return added.pop()
+        if process.poll():
+            _, stderr = process.communicate()
+            if expected != "timeout" or json.loads(stderr)["error"]["name"] != "ForkWaitTimeout":
+                raise AssertionError(f"fork CLI exited before creating a terminal: {stderr.strip()}")
+        time.sleep(MANAGEMENT_POLL_INTERVAL)
+    raise AssertionError("fork CLI did not create a terminal")
+
+
+def verify_cli(stack, cli, url, token, cookie, observer, workspace, pane):
+    def command(target, *flags):
+        return [cli, "agent", "fork", target, "--url", url, "--json", *flags]
+
+    def environment(selected_cookie):
+        return {"PATH": os.defpath, "SODA_SESSION": selected_cookie.split("=", 1)[1]}
+
+    for expected, flags in [
+        ("ready", []),
+        ("launched", ["--no-wait"]),
+        ("timeout", ["--timeout", "0"]),
+    ]:
+        previous = {item["id"] for item in panes(observer)}
+        with subprocess.Popen(command(pane[:8], *flags), env=environment(cookie), text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                child = wait_for_cli_child(observer, previous, process, expected)
+                child_run = call(url, f"/api/v1/panes/{child}/status", cookie=cookie)[1]["run_id"]
+                terminal = attach(stack, url, cookie, child, child_run)
+                while "Do you want to proceed?" not in terminal.text():
+                    terminal.event()
+                if expected == "ready":
+                    assert process.poll() is None, "default wait finished while the child was blocked"
+                    assert terminal.input(child, child_run, b"ready\n")["accepted_bytes"] == 6
+                stdout, stderr = process.communicate(timeout=10)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+        if expected == "timeout":
+            assert process.returncode == 1 and not stdout
+            error = json.loads(stderr)["error"]
+            assert error["name"] == "ForkWaitTimeout", error
+            assert all(value in error["message"] for value in (workspace, child, child_run)), error
+        else:
+            assert process.returncode == 0 and not stderr, (stdout, stderr)
+            reply = json.loads(stdout)
+            assert reply["status"] == expected and uuid.UUID(reply["operation_id"]).int != 0
+            assert reply["child"] == {"workspace_id": workspace, "pane_id": child, "run_id": child_run}
+        if expected != "ready":
+            assert terminal.input(child, child_run, b"ready\n")["accepted_bytes"] == 6
+        assert terminal.input(child, child_run, b"return\n")["accepted_bytes"] == 7
+        assert {item["id"] for item in panes(observer)} == previous | {child}
+        print(f"ok fork CLI: {expected} reports the exact child from a unique pane prefix")
+
+    denied_cookie = login(url, token)
+    call(url, "/api/v1/logout", cookie=denied_cookie, method="POST")
+    previous = {item["id"] for item in panes(observer)}
+    denied = subprocess.run(command(pane, "--no-wait"), env=environment(denied_cookie), text=True,
+                            capture_output=True, timeout=8)
+    assert denied.returncode == 1 and not denied.stdout
+    assert json.loads(denied.stderr)["error"]["name"] == "Unauthorized", denied.stderr
+    assert {item["id"] for item in panes(observer)} == previous
+    print("ok fork CLI: an expired session cannot start a child")
+
+
+def exercise(root, cli, check_readiness, check_cli):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
     place = root / "actor directory"
@@ -247,6 +319,10 @@ for line in sys.stdin:
         observer.socket.settimeout(6)
         print("ok agent fork: shell readiness deadline retains the exact child without launching")
 
+        if check_cli:
+            hold.unlink()
+            verify_cli(stack, cli, url, token, cookie, observer, workspace, pane)
+
         place.rmdir()
         count = len(panes(observer))
         rejected = observer.request(10, "agent_fork_start", params)["result"]
@@ -256,6 +332,7 @@ for line in sys.stdin:
 
 
 if __name__ == "__main__":
-    assert sys.argv[3:] in ([], ["--readiness"]), "pass the paths to soda and sodactl, optionally --readiness"
+    mode = sys.argv[3:]
+    assert mode in ([], ["--readiness"], ["--cli-fork"]), "pass soda and sodactl, optionally --readiness or --cli-fork"
     with tempfile.TemporaryDirectory(prefix="soda-agent-fork-") as directory:
-        exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True), len(sys.argv) == 4)
+        exercise(Path(directory), Path(sys.argv[2]).resolve(strict=True), bool(mode), mode == ["--cli-fork"])

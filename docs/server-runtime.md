@@ -204,6 +204,14 @@ Linuxの通常管理WebSocketでは、`agent_fork_preview` と `agent_fork_start
 
 `launched` の操作UUIDと子の `workspace_id`、`pane_id`、`run_id` を `agent_fork_status` に送ると、検知中（`detecting`）、検知済み（`detected`）、確認入力待ち（`awaiting_input`）、準備完了（`ready`）、または理由付きの `failed` を取得できます。確認は同じ子への起動コマンドを再送しません。通常管理接続を開き直しても、記録が保持されている間は照会できます。
 
+通常管理セッションの `SODA_SESSION` を使うと、CLIからもLinuxのローカルにあるClaude Codeの会話を同じ作業ディレクトリで分岐できます。対象は元のpaneのUUID、または4文字以上で一意になるUUIDの先頭部分です。
+
+```sh
+sodactl agent fork TARGET --url http://127.0.0.1:4173 --json
+```
+
+既定では起動後に子の準備完了を最大11分待ちます。確認プロンプトが表示された場合は、子の端末で応答してください。`--timeout MS` で待ち時間を変更でき、`--no-wait` を付けると、起動が確認された時点で操作と子のUUIDを取得できます。子を確認した後に待ち時間を超えた場合、エラーにも子のUUIDが含まれます。
+
 ## タブとペイン構造の操作
 
 認証済み `POST /api/v1/workspace-operations` にJSONを送る。各操作は現在の保存状態へ直列適用し、成功は200。共通で `op` が必須、UUIDは小文字の完全なnonnil表記のみ、未知fieldは拒否する。既存のCookie/Host/Origin/body8KiB制限を使用する。
