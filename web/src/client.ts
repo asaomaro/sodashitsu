@@ -1,8 +1,8 @@
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
   summarySourceChanged, summarySubscription, type ConversationSource, type ConversationSummary, type SummaryCatalog,
   type SummaryEngine, type SummaryPane, type SummarySettings } from './agent-summary';
-import { forkLaunch, forkPane, forkPreview, forkProgress, forkWorktreeLaunch, forkWorktreePreview, worktreeBranch, worktreeRevision,
-  type ForkCheckout, type ForkLaunch, type ForkOperation, type ForkPane, type ForkPreview, type ForkProgress,
+import { forkLaunch, forkNotice, forkPane, forkPreview, forkProgress, forkWorktreeLaunch, forkWorktreePreview, worktreeBranch, worktreeRevision,
+  type ForkCheckout, type ForkLaunch, type ForkNotice, type ForkOperation, type ForkPane, type ForkPreview, type ForkProgress,
   type ForkWorktreeLaunch, type ForkWorktreePreview } from './agent-fork';
 import { previewAccepted, previewApps, previewBinding, previewEndpoint, previewFlag, previewHelperProbe,
   previewHelperProof, previewName, previewOffers, previewRegistered, previewRemoteView, previewTarget,
@@ -631,7 +631,8 @@ export class Client {
         }
         this.pending.delete(id);
         const stale = current !== undefined && !current();
-        if (stale || method === 'graph_limit_watch' || method === 'graph_fork_origins_get') {
+        if (stale || method === 'graph_limit_watch' || method === 'graph_fork_origins_get'
+          || method === 'agent_fork_status' || method === 'agent_fork_notice_status') {
           // Monotonic request IDs let retired requests ignore their late replies.
           if (this.expiredRequests.size >= 64) {
             const oldest = this.expiredRequests.values().next().value;
@@ -669,6 +670,7 @@ export class Client {
       || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' || method === 'graph_fork_origins_get'
       || method === 'graph_limit_watch'
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
+      || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
       || (method === 'state_read' && current !== undefined)
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
@@ -1811,19 +1813,29 @@ export class Client {
   }
 
   async startForkWorktree(pane: ForkPane, previewId: UUID, checkout: ForkCheckout, beforeSend: () => boolean,
-    current: () => boolean, sent: () => void): Promise<ForkWorktreeLaunch> {
+    current: () => boolean, sent: () => void, firstNotice = false): Promise<ForkWorktreeLaunch> {
     if (checkout.branch_exists || checkout.target_occupied) throw new OperationError('stale_connection');
     const origin = forkPane(pane), path = checkout.target_path;
     const params = { ...origin, preview_id: uuid(previewId), branch: worktreeBranch(checkout.branch),
-      checkout_revision: worktreeRevision(checkout.checkout_revision) };
+      checkout_revision: worktreeRevision(checkout.checkout_revision), ...(firstNotice ? { first_notice: true } : {}) };
     return this.forkControl('agent_fork_worktree_start', params, reply => forkWorktreeLaunch(reply, origin, path),
       beforeSend, current, sent);
   }
 
   forkStatus(operation: ForkOperation, current: () => boolean): Promise<ForkProgress> {
+    return this.readForkOperation('agent_fork_status', operation, forkProgress, current);
+  }
+
+  forkNoticeStatus(operation: ForkOperation, current: () => boolean): Promise<ForkNotice> {
+    return this.readForkOperation('agent_fork_notice_status', operation, forkNotice, current);
+  }
+
+  private async readForkOperation<T>(method: string, operation: ForkOperation,
+    decode: (value: unknown, expected: ForkOperation) => T, current: () => boolean): Promise<T> {
     const expected = { operation_id: uuid(operation.operation_id), child: forkPane(operation.child) };
-    return this.forkControl('agent_fork_status', { operation_id: expected.operation_id, ...expected.child },
-      reply => forkProgress(reply, expected), current, current);
+    const reply = await this.forkControl(method, { operation_id: expected.operation_id, ...expected.child },
+      value => value, current, current);
+    return decode(reply, expected);
   }
 
   async currentForkChild(child: ForkPane, current: () => boolean, cancelled?: Promise<void>): Promise<boolean> {

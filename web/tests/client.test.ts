@@ -11,7 +11,7 @@ import { extensionCandidate, extensionRecord, extensionRow } from './extension-f
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 import { previewHelperProbe } from '../src/preview';
 import { graphArrangement, localGraph } from '../src/agent-graph';
-import { forkLaunch, forkPreview, forkProgress, forkWorktreeLaunch, forkWorktreePreview } from '../src/agent-fork';
+import { forkLaunch, forkNotice, forkPreview, forkProgress, forkWorktreeLaunch, forkWorktreePreview } from '../src/agent-fork';
 import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-history';
 import { graphForkOrigins } from '../src/graph-fork-origins';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState, type GraphRevisionUpdate } from '../src/graph-revision';
@@ -150,6 +150,7 @@ it('sends only the current worktree preview and never retransmits a started chec
   await tick();
   expect(requests[1]).toMatchObject({ method: 'agent_fork_worktree_start', params: { ...forkSource, preview_id: C,
     branch: worktreeBranch, checkout_revision: worktreeRevision } });
+  expect(requests[1]!.params).not.toHaveProperty('first_notice');
   expect(sent).toHaveBeenCalledOnce();
   selected = false;
   socket.reply(requests[1]!.id, worktreeReceipt);
@@ -159,6 +160,85 @@ it('sends only the current worktree preview and never retransmits a started chec
   expect(requests).toHaveLength(2);
   expect(sent).toHaveBeenCalledOnce();
   f.c.dispose();
+});
+
+it('requests a selected first notice and reads only the exact recorded worktree operation', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, normal = socket.handler;
+  const requests: Sent[] = [];
+  socket.handler = request => request.method.startsWith('agent_fork_') ? requests.push(request) : normal(request);
+  const checked = forkWorktreePreview(worktreePreview, worktreeBranch);
+  if (checked.status !== 'available' || !checked.checkout) throw new Error('expected explicit branch preview');
+  const current = f.c.localManagementConnection();
+  const receipt = f.c.startForkWorktree(forkSource, checked.preview_id, checked.checkout, current, current, vi.fn(), true);
+  await tick();
+  expect(requests[0]).toMatchObject({ method: 'agent_fork_worktree_start', params: { ...forkSource, first_notice: true } });
+  socket.reply(requests[0]!.id, worktreeReceipt);
+  expect(await receipt).toEqual(worktreeReceipt);
+
+  const operation = { operation_id: C, child: worktreeChild };
+  const status = f.c.forkNoticeStatus(operation, current);
+  await tick();
+  expect(requests[1]).toMatchObject({ method: 'agent_fork_notice_status', params: { operation_id: C, ...worktreeChild } });
+  socket.reply(requests[1]!.id, { ...operation, status: 'skipped', reason: 'unsafe_path' });
+  expect(await status).toEqual({ status: 'skipped', reason: 'unsafe_path' });
+  for (const status of ['off', 'waiting', 'sent', 'partial', 'outcome_unknown']) {
+    expect(forkNotice({ ...operation, status }, operation)).toEqual({ status });
+  }
+  for (const wrong of [
+    { ...operation, status: 'sent', reason: 'not_written' },
+    { ...operation, operation_id: T, status: 'sent' },
+    { ...operation, child: forkOperation.child, status: 'sent' },
+    { ...operation, child: { ...worktreeChild, run_id: R }, status: 'sent' },
+    { ...operation, status: 'skipped', reason: 'unknown' },
+    { ...operation, status: 'waiting', text: 'private' },
+  ]) expect(() => forkNotice(wrong, operation)).toThrow(ProtocolError);
+});
+
+it.each(['notice', 'readiness'] as const)('isolates invalid and delayed %s replies from the connection and other reads', async kind => {
+  vi.useFakeTimers();
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, normal = socket.handler;
+  const requests: Sent[] = [];
+  socket.handler = request => request.method.startsWith('agent_fork_') ? requests.push(request) : normal(request);
+  const current = f.c.localManagementConnection();
+  const notice = (valid: () => boolean) => f.c.forkNoticeStatus(forkOperation, valid);
+  const readiness = (valid: () => boolean) => f.c.forkStatus(forkOperation, valid);
+  const affected = kind === 'notice' ? notice : readiness;
+  const other = kind === 'notice' ? readiness : notice;
+  const affectedStatus = kind === 'notice' ? 'sent' : 'ready';
+  const otherStatus = kind === 'notice' ? 'ready' : 'sent';
+  const status = other(current);
+  const invalid = affected(current).catch(error => error);
+  await tick();
+  const methods = ['agent_fork_status', 'agent_fork_notice_status'];
+  expect(requests.map(row => row.method)).toEqual(kind === 'notice' ? methods : [...methods].reverse());
+  socket.reply(requests[1]!.id, { ...forkOperation, status: affectedStatus, reason: 'unexpected' });
+  expect(await invalid).toBeInstanceOf(ProtocolError);
+  socket.reply(requests[0]!.id, { ...forkOperation, status: otherStatus });
+  expect(await status).toEqual({ status: otherStatus });
+
+  const timedOut = affected(current).catch(error => error);
+  await tick();
+  await vi.advanceTimersByTimeAsync(5100);
+  expect(await timedOut).toMatchObject({ code: 'unavailable' });
+  socket.reply(requests[2]!.id, { ...forkOperation, status: affectedStatus });
+  const next = other(current);
+  await tick();
+  socket.reply(requests[3]!.id, { ...forkOperation, status: otherStatus });
+  expect(await next).toEqual({ status: otherStatus });
+  expect(current()).toBe(true);
+  expect(socket.readyState).toBe(1);
+
+  let owns = true;
+  const retired = affected(() => owns).catch(error => error);
+  await tick();
+  owns = false;
+  socket.reply(requests[4]!.id, { ...forkOperation, status: affectedStatus });
+  expect(await retired).toMatchObject({ code: 'stale_connection' });
+  expect(requests).toHaveLength(5);
 });
 
 it('guards a queued fork by current source but keeps a sent fork associated with the physical connection', async () => {

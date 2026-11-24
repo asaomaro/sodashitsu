@@ -19,6 +19,10 @@ const failureReasons = [
   'detection_timeout', 'readiness_timeout', 'agent_changed', 'wrong_engine',
   'child_changed', 'authentication_lost', 'capacity', 'server_stopping',
 ] as const;
+const noticeSkipReasons = [
+  'unsafe_path', 'capacity', 'detection_timeout', 'readiness_timeout', 'agent_changed',
+  'wrong_engine', 'child_changed', 'authority_lost', 'server_stopping', 'not_written',
+] as const;
 const gitInspectionReasons = [
   'not_git_repository', 'no_head', 'invalid_branch', 'branch_name_conflict', 'git_unavailable', 'git_read_failed',
 ] as const;
@@ -37,6 +41,9 @@ export type ForkLaunch = Unavailable
   | { status: 'cancelled' | 'outcome_unknown'; operation_id: UUID; child: ForkPane | null };
 export type ForkProgress = { status: 'detecting' | 'detected' | 'awaiting_input' | 'ready' }
   | { status: 'failed'; reason: ForkFailureReason };
+export type ForkNoticeSkipReason = typeof noticeSkipReasons[number];
+export type ForkNotice = { status: 'off' | 'waiting' | 'sent' | 'partial' | 'outcome_unknown' }
+  | { status: 'skipped'; reason: ForkNoticeSkipReason };
 
 export interface ForkCheckout {
   branch: string;
@@ -187,11 +194,7 @@ export function forkWorktreeLaunch(value: unknown, origin: ForkPane, plannedPath
 
 export function forkProgress(value: unknown, expected: ForkOperation): ForkProgress {
   const status = statusOf(value);
-  const fields = ['status', 'operation_id', 'child'];
-  const row = object(value, status === 'failed' ? [...fields, 'reason'] : fields);
-  if (uuid(row.operation_id) !== expected.operation_id || !sameForkPane(forkPane(row.child), expected.child)) {
-    throw new ProtocolError();
-  }
+  const row = forkStatusRow(value, expected, status === 'failed');
   switch (status) {
     case 'detecting':
     case 'detected':
@@ -200,4 +203,27 @@ export function forkProgress(value: unknown, expected: ForkOperation): ForkProgr
     case 'failed': return { status, reason: reasonOf(row.reason, failureReasons) };
     default: throw new ProtocolError();
   }
+}
+
+export function forkNotice(value: unknown, expected: ForkOperation): ForkNotice {
+  const status = statusOf(value);
+  const row = forkStatusRow(value, expected, status === 'skipped');
+  switch (status) {
+    case 'off':
+    case 'waiting':
+    case 'sent':
+    case 'partial':
+    case 'outcome_unknown': return { status };
+    case 'skipped': return { status, reason: reasonOf(row.reason, noticeSkipReasons) };
+    default: throw new ProtocolError();
+  }
+}
+
+function forkStatusRow(value: unknown, expected: ForkOperation, hasReason: boolean) {
+  const fields = ['status', 'operation_id', 'child'];
+  const row = object(value, hasReason ? [...fields, 'reason'] : fields);
+  if (uuid(row.operation_id) !== expected.operation_id || !sameForkPane(forkPane(row.child), expected.child)) {
+    throw new ProtocolError();
+  }
+  return row;
 }
