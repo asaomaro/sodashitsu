@@ -20,6 +20,8 @@ const MAX_OPERATIONS: usize = 64;
 const MAX_PROMPT_BYTES: usize = 8 * 1024;
 const MAX_EXECUTIONS: u16 = 100;
 const MAX_REVISION: u64 = (1 << 53) - 1;
+const LINEAGE_LIMIT: u16 = 10;
+const LINEAGE_APPROVAL_LINES: u16 = 40;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum Error {
@@ -410,6 +412,50 @@ impl Document {
     /// Prepare both the typed replacement and the bounded bytes to write.
     pub fn apply(&self, patch: Patch, terminals: &HashSet<Uuid>) -> Result<(Self, Vec<u8>)> {
         self.apply_for_nodes(patch, terminals, terminals)
+    }
+
+    /// Add the eligible child-to-parent lines in one revision of the current graph.
+    pub fn apply_lineage(
+        &self,
+        child: Uuid,
+        parent: Uuid,
+        terminals: &HashSet<Uuid>,
+        nodes: &HashSet<Uuid>,
+    ) -> Result<Option<(Self, Vec<u8>)>> {
+        if child == parent || !terminals.contains(&child) || !terminals.contains(&parent) {
+            return Ok(None);
+        }
+        let rules = [
+            Rule::Supervise {},
+            Rule::Approval {
+                mode: ApprovalMode::Notify,
+                output_lines: LINEAGE_APPROVAL_LINES,
+            },
+        ];
+        let operations = rules
+            .into_iter()
+            .filter(|rule| {
+                !self.links.iter().any(|link| {
+                    link.present(terminals)
+                        && link.rule.kind() == rule.kind()
+                        && (link.from == child || (link.from == parent && link.to == child))
+                })
+            })
+            .map(|rule| Operation::Add {
+                from: child,
+                to: parent,
+                rule,
+                limit: LINEAGE_LIMIT,
+            })
+            .collect::<Vec<_>>();
+        if operations.is_empty() {
+            return Ok(None);
+        }
+        let patch = Patch {
+            base_revision: self.revision,
+            operations,
+        };
+        self.apply_for_nodes(patch, terminals, nodes).map(Some)
     }
 
     /// Terminals can be link endpoints while every current node can have a position.

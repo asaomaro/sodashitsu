@@ -34,6 +34,123 @@ fn patch(revision: u64, operations: &[Value]) -> Patch {
 }
 
 #[test]
+fn lineage_adds_both_default_lines_in_one_revision() {
+    let terminals = terminals();
+    let app = id(5);
+    let mut nodes = terminals.clone();
+    nodes.insert(app);
+    let (current, _) = Document::default()
+        .apply_for_nodes(
+            patch(
+                0,
+                &[
+                    move_node(app, 40.0, 80.0),
+                    json!({"op":"pause_all","paused":true}),
+                ],
+            ),
+            &terminals,
+            &nodes,
+        )
+        .unwrap();
+    let (next, bytes) = current
+        .apply_lineage(id(1), id(2), &terminals, &nodes)
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.revision(), 2);
+    assert_eq!(Document::parse(&bytes), Ok(next.clone()));
+    assert_eq!(next.positions, current.positions);
+    assert!(next.paused);
+    assert_eq!(next.links.len(), 2);
+    for link in &next.links {
+        assert_eq!((link.from, link.to, link.limit), (id(1), id(2), 10));
+    }
+    assert_eq!(next.links[0].rule, Rule::Supervise {});
+    assert_eq!(
+        next.links[1].rule,
+        Rule::Approval {
+            mode: ApprovalMode::Notify,
+            output_lines: 40,
+        }
+    );
+    assert_eq!(
+        next.apply_lineage(id(1), id(2), &terminals, &nodes),
+        Ok(None)
+    );
+}
+
+#[test]
+fn lineage_preserves_an_existing_parent_and_an_inverse_line_by_kind() {
+    let terminals = terminals();
+    let (manual, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[
+                    add(id(1), id(3), json!({"kind":"supervise"})),
+                    add(id(2), id(1), approval(7)),
+                ],
+            ),
+            &terminals,
+        )
+        .unwrap();
+    assert_eq!(
+        manual.apply_lineage(id(1), id(2), &terminals, &terminals),
+        Ok(None)
+    );
+    let (partial, _) = Document::default()
+        .apply(patch(0, &[add(id(2), id(1), approval(7))]), &terminals)
+        .unwrap();
+    let (next, _) = partial
+        .apply_lineage(id(1), id(2), &terminals, &terminals)
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.links[0], partial.links[0]);
+    assert_eq!(next.links[1].rule, Rule::Supervise {});
+    assert_eq!((next.links[1].from, next.links[1].to), (id(1), id(2)));
+    assert_eq!(
+        next.apply_lineage(id(1), id(5), &terminals, &terminals),
+        Ok(None)
+    );
+    assert_eq!(
+        next.apply_lineage(id(1), id(1), &terminals, &terminals),
+        Ok(None)
+    );
+}
+
+#[test]
+fn lineage_does_not_use_the_last_available_link_for_a_two_line_plan() {
+    let mut terminals = terminals();
+    let mut full = Document::default();
+    let rule = Rule::Trigger {
+        on: Transition::Done,
+        prompt: "complete".into(),
+        output_lines: None,
+        when_busy: Busy::Wait,
+    };
+    for index in 0..MAX_LINKS - 1 {
+        let from = id(10 + (index / 23) as u128);
+        let to = id(40 + (index % 23) as u128);
+        terminals.extend([from, to]);
+        full.links.push(Link {
+            id: id(1000 + index as u128),
+            from,
+            to,
+            rule: rule.clone(),
+            limit: 1,
+            paused: false,
+            usage: Usage::default(),
+        });
+    }
+    full.validate().unwrap();
+    assert_eq!(
+        full.apply_lineage(id(1), id(2), &terminals, &terminals),
+        Err(Error::Limit)
+    );
+    assert_eq!(full.revision(), 0);
+    assert_eq!(full.links.len(), MAX_LINKS - 1);
+}
+
+#[test]
 fn positions_round_trip_separately_from_links_and_preserve_unedited_nodes() {
     let (terminal, peer, app) = (id(1), id(2), id(9));
     let terminals = HashSet::from([terminal, peer]);
