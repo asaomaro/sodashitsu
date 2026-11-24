@@ -263,7 +263,7 @@ def verify_worktree_preview(root, place, observer, parent, params, preview, orig
     print("ok worktree preview: physical cwd, unborn HEAD, refs, path and slug collisions, dirty count, no writes, real PTY input")
 
 
-def verify_worktree_start(root, place, stack, observer, parent, params, url, token, cookie, argv, origin_input, session):
+def verify_worktree_start(root, place, stack, observer, params, url, token, cookie, argv, origin_input, session):
     method = "agent_fork_worktree_start"
     branch = "worktree/Smoke"
     git_at(place, "init", "-qb", "main")
@@ -282,9 +282,9 @@ def verify_worktree_start(root, place, stack, observer, parent, params, url, tok
     state = root / "state/worktrees"
     observer.socket.settimeout(22)
 
-    def start(preview):
+    def start(preview, selected_branch=branch):
         return observer.request(22, method, {
-            **params, "branch": branch, "preview_id": preview["preview_id"],
+            **params, "branch": selected_branch, "preview_id": preview["preview_id"],
             "checkout_revision": preview["git"]["checkout_revision"],
         })
 
@@ -325,6 +325,7 @@ def verify_worktree_start(root, place, stack, observer, parent, params, url, tok
     read_readiness(observer, search, "ready")
     assert terminal.input(child["pane_id"], child["run_id"], b"return\n")["accepted_bytes"] == 7
     text = b"WORKTREE_SOURCE_STILL_LIVE\n"
+    parent = attach(stack, url, cookie, params["pane_id"], params["run_id"])
     assert parent.input(params["pane_id"], params["run_id"], text)["accepted_bytes"] == len(text)
     assert ready(origin_input) == text.decode()
     print("ok worktree fork: Git checkout, separate workspace and child PTY, fixed argv, child readiness and origin input")
@@ -368,6 +369,19 @@ def verify_worktree_start(root, place, stack, observer, parent, params, url, tok
     assert git_at(path, "branch", "--show-current").decode().strip() == denied_branch
     assert not argv.exists(), "revoked fork ran a child command"
     print("ok worktree fork: logout after Git creation retains the checkout and reclaims the unused terminal")
+
+    (root / "hold-child-shell").unlink()
+    git_at(place, "config", "filter.review.required", "true")
+    failed_branch = "worktree/Filter"
+    filtered = read_worktree(observer, params, branch=failed_branch)["result"]
+    failure = start(filtered, failed_branch)["result"]
+    assert failure["status"] == "checkout_unconfirmed", failure
+    assert failure["worktree_path"] == str(state / place.name / "worktree-filter")
+    assert uuid.UUID(failure["operation_id"]).int != 0
+    assert git_at(place, "show-ref", "--verify", f"refs/heads/{failed_branch}")
+    assert (place / "tracked").read_text() == "modified" and (place / ".git/index").read_bytes() == index
+    assert len(observer.state()["snapshot"]["workspaces"]) == 2 and not argv.exists()
+    print("ok worktree fork: a required external filter cannot run and the retained Git path is reported")
 
 
 def exercise(root, cli, check_readiness, check_cli, worktree_mode):
@@ -453,7 +467,7 @@ for line in sys.stdin:
             verify_worktree_preview(root, place, observer, parent, params, preview, origin_input)
             return
         if worktree_mode == "--worktree-start":
-            verify_worktree_start(root, place, stack, observer, parent, params, url, token, cookie, result, origin_input, session)
+            verify_worktree_start(root, place, stack, observer, params, url, token, cookie, result, origin_input, session)
             return
 
         send_fork(observer, 7, {**params, "preview_id": preview["preview_id"]})
