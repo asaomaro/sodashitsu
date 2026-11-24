@@ -52,3 +52,10 @@ AssertionError
 AssertionError: ('agent_fork_start', 'unexpected WebSocket frame', 8, b'\x03\xf0closed')
 smoke: fail (exit 1)
 ```
+
+通信の間隔を変えた固定試験で、起動直後に子の観測が一時的に無効になり、子のrunが生きているのに終了として扱う問題が出た。通常の観測の取得時に暫定的な `stale` が起こる。子の終了・交換は実runの証明で判定し、観測中の一時的不一致は再観測する。
+
+```text
+AssertionError: {'child': {...}, 'operation_id': '...', 'reason': 'child_changed', 'status': 'failed'}
+smoke: fail (exit 1)
+```

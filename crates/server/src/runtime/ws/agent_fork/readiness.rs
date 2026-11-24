@@ -268,7 +268,7 @@ impl Registry {
                 _ = tokio::time::sleep_until(progress.deadline().into()) => Ok(Observation::Inconclusive),
                 sample = async {
                     tokio::time::sleep_until(next_sample.into()).await;
-                    observe(&shared, &caller, child.request).await
+                    observe(&shared, &caller, &child).await
                 } => sample,
             };
             let now = Instant::now();
@@ -296,8 +296,9 @@ fn expire(entries: &mut BTreeMap<Uuid, Entry>, now: Instant) {
 async fn observe(
     shared: &Shared,
     caller: &CallerGrant,
-    request: Request,
+    child: &Child,
 ) -> Result<Observation, Reason> {
+    let request = child.request;
     let sample = async {
         let target = shared.agents.bind(caller.clone(), request)?;
         shared
@@ -309,7 +310,9 @@ async fn observe(
     let sample = match sample {
         Ok(sample) => sample,
         Err(Failure::Unauthorized) => return Err(Reason::AuthenticationLost),
-        Err(Failure::Changed | Failure::NotFound) => return Err(Reason::ChildChanged),
+        Err(Failure::Changed | Failure::NotFound) if !child.run.is_current() => {
+            return Err(Reason::ChildChanged);
+        }
         Err(Failure::Cancelled) => return Err(Reason::ServerStopping),
         Err(_) => return Ok(Observation::Inconclusive),
     };
@@ -319,9 +322,36 @@ async fn observe(
     if let Some(agent) = sample.agent() {
         return Ok(Observation::Agent(agent));
     }
-    match sample.status() {
-        SampleStatus::NotRunning | SampleStatus::Stale => Err(Reason::ChildChanged),
+    no_agent_observation(sample.status(), child.run.is_current())
+}
+
+fn no_agent_observation(status: SampleStatus, current_run: bool) -> Result<Observation, Reason> {
+    match status {
+        SampleStatus::NotRunning | SampleStatus::Stale if !current_run => Err(Reason::ChildChanged),
         SampleStatus::Unrecognized => Ok(Observation::Absent),
         _ => Ok(Observation::Inconclusive),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fork_readiness_rechecks_an_inconclusive_sample_on_the_same_live_run() {
+        for status in [SampleStatus::Stale, SampleStatus::NotRunning] {
+            assert!(matches!(
+                no_agent_observation(status, true),
+                Ok(Observation::Inconclusive)
+            ));
+            assert!(matches!(
+                no_agent_observation(status, false),
+                Err(Reason::ChildChanged)
+            ));
+        }
+        assert!(matches!(
+            no_agent_observation(SampleStatus::Unrecognized, true),
+            Ok(Observation::Absent)
+        ));
     }
 }
