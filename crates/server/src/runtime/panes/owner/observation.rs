@@ -210,7 +210,7 @@ struct DeliveryPin {
 }
 #[cfg(target_os = "linux")]
 #[derive(Clone)]
-pub(in crate::runtime::panes) struct PinnedActor {
+pub(in crate::runtime) struct PinnedActor {
     probe: ObservationProbe,
     foreground: ForegroundStamp,
     pub image: ProcessImage,
@@ -722,6 +722,8 @@ impl Observation {
         });
         #[cfg(target_os = "linux")]
         let mut previous_pin = None;
+        #[cfg(target_os = "linux")]
+        let mut previous_fork_pin = None;
         let result = pending.target.with_current(|| {
             if closing || *stop.borrow() || reply.is_closed() {
                 return Err(Failure::Cancelled);
@@ -741,10 +743,31 @@ impl Observation {
                     let Some(candidate) = &mut candidate else {
                         return Ok(value);
                     };
+                    let input = pending.target.fork_input_record();
+                    let fresh = input.and_then(|_| candidate.fresh_input_proof());
                     let mut identity = identity.lock().map_err(|_| Failure::Internal)?;
                     let agent = candidate
                         .associate_readiness(&mut identity)
                         .map_err(|_| Failure::Internal)?;
+                    if let Some(input) = input {
+                        let next = agent
+                            .zip(fresh)
+                            .map(|(agent, (foreground, image, expires))| {
+                                (
+                                    agent.id(),
+                                    PinnedActor {
+                                        probe: self.probe.clone(),
+                                        foreground,
+                                        image,
+                                        expires,
+                                    },
+                                )
+                            });
+                        previous_fork_pin = std::mem::replace(
+                            &mut *input.lock().map_err(|_| Failure::Internal)?,
+                            next,
+                        );
+                    }
                     return Reply::new(
                         pending.target.request(),
                         pending.observed_at,
@@ -807,6 +830,8 @@ impl Observation {
         });
         // The scalar DTO is adopted under Source's current guard. Wake the receiver only
         // after releasing it, as required by Source's no-notification-under-lock contract.
+        #[cfg(target_os = "linux")]
+        drop(previous_fork_pin);
         let observed = matches!(&result, Ok(value) if value.status() == Status::Observed);
         #[cfg(target_os = "linux")]
         if pending.graph_generation != self.activity.graph_generation() {

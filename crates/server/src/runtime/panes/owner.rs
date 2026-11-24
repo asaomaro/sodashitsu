@@ -25,7 +25,7 @@ use tokio::{
 };
 mod observation;
 #[cfg(target_os = "linux")]
-pub(super) use observation::PinnedActor;
+pub(in crate::runtime) use observation::PinnedActor;
 
 pub(super) struct FinalPane {
     pub terminal: Option<LiveSession>,
@@ -152,6 +152,7 @@ pub(super) enum PromptAuthority {
         text: Arc<str>,
         deadline: Instant,
         manual_input: u64,
+        proof: PinnedActor,
     },
 }
 
@@ -396,6 +397,7 @@ impl BindingRun {
         &self,
         grant: ConnectionGrant,
         actor: super::PromptActor,
+        proof: PinnedActor,
         manual_input: u64,
         text: Arc<str>,
         deadline: Instant,
@@ -405,7 +407,7 @@ impl BindingRun {
         };
         let deadline = deadline.min(Instant::now() + super::hub::prompt_input::WRITE_TIME);
         if Instant::now() >= deadline
-            || grant.check().is_err()
+            || grant.publish(|| ()).is_err()
             || !self.is_current()
             || manual_input != self.manual_input_generation()
         {
@@ -422,6 +424,7 @@ impl BindingRun {
                 text,
                 deadline,
                 manual_input,
+                proof,
             },
             current: current.clone(),
             notice: None,
@@ -1570,16 +1573,24 @@ impl PromptVerification {
                 let foreground = match &input.observed {
                     Some(actor) if terminal.next_deadline().is_none() => {
                         if protected.is_some()
-                            && !Screen::capture_visible(terminal)
-                                .is_ok_and(|screen| editable_composer(actor.kind, &screen))
+                            && !Screen::capture_visible(terminal).is_ok_and(|screen| {
+                                editable_composer(actor.kind, &screen)
+                                    && (!matches!(input.scope, PromptAuthority::ForkNotice { .. })
+                                        || detect(actor.kind, &screen) == Evidence::ScreenIdle)
+                            })
                         {
                             return Err(Error::Conflict);
                         }
-                        let observed = match input.scope.graph_scope() {
-                            Some(scope) => {
-                                observation.graph_idle_actor(scope, actor.kind, terminal)
+                        let observed = match &input.scope {
+                            PromptAuthority::ForkNotice { proof, .. } => {
+                                proof.current().then(|| proof.clone())
                             }
-                            None => observation.idle_actor(actor.id, actor.kind, terminal),
+                            _ => match input.scope.graph_scope() {
+                                Some(scope) => {
+                                    observation.graph_idle_actor(scope, actor.kind, terminal)
+                                }
+                                None => observation.idle_actor(actor.id, actor.kind, terminal),
+                            },
                         }
                         .ok_or(Error::Conflict)?;
                         let guarded = if protected.is_some() {

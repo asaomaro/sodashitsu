@@ -1,7 +1,7 @@
 use super::*;
 #[cfg(target_os = "linux")]
 use crate::runtime::panes::{
-    GraphEndpoint, GraphSelection, GraphWrite, PromptScope, SupervisionWrite,
+    GraphEndpoint, GraphSelection, GraphWrite, PinnedActor, PromptScope, SupervisionWrite,
 };
 use crate::{
     auth::{AuthService, Secret},
@@ -19,6 +19,11 @@ use sodashitsu_domain::{PaneContent, SessionDocument};
 use std::sync::Arc;
 #[cfg(target_os = "linux")]
 use std::sync::{Mutex, Weak};
+#[cfg(target_os = "linux")]
+use uuid::Uuid;
+
+#[cfg(target_os = "linux")]
+type ForkInput = Arc<Mutex<Option<(Uuid, PinnedActor)>>>;
 
 /// This native runtime's actual auth/source/resources, never deserialized from a request.
 pub(in crate::runtime) struct Context {
@@ -52,6 +57,38 @@ pub(in crate::runtime) struct ForkReader {
     owner: crate::auth::Verifier,
     request: Request,
     identity: Arc<Mutex<ReadinessIdentity>>,
+    input: Option<ForkInput>,
+}
+
+#[cfg(target_os = "linux")]
+impl ForkReader {
+    pub(in crate::runtime) fn has_input(&self, agent: Uuid) -> bool {
+        self.input
+            .as_ref()
+            .and_then(|input| input.lock().ok())
+            .is_some_and(|input| {
+                input.as_ref().is_some_and(|(id, actor)| {
+                    *id == agent && std::time::Instant::now() < actor.expires
+                })
+            })
+    }
+
+    pub(in crate::runtime) fn take_input(
+        &self,
+        agent: Uuid,
+    ) -> Option<crate::runtime::panes::PinnedActor> {
+        self.input
+            .as_ref()?
+            .lock()
+            .ok()?
+            .take()
+            .filter(|(id, _)| *id == agent)
+            .map(|(_, actor)| actor)
+    }
+
+    pub(in crate::runtime) fn release_input(&mut self) {
+        self.input = None;
+    }
 }
 
 impl Context {
@@ -196,7 +233,19 @@ impl Context {
             owner,
             request,
             identity: Arc::default(),
+            input: None,
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn fork_input_reader(
+        self: &Arc<Self>,
+        secret: &Secret,
+        request: Request,
+    ) -> Result<ForkReader> {
+        let mut reader = self.fork_reader(secret, request)?;
+        reader.input = Some(Arc::default());
+        Ok(reader)
     }
 
     #[cfg(target_os = "linux")]
@@ -332,7 +381,8 @@ impl Target {
             TargetAuthority::Scheduled(_)
             | TargetAuthority::GraphInput(..)
             | TargetAuthority::SupervisionInput(_) => true,
-            TargetAuthority::Graph(_) | TargetAuthority::ForkRead(_) => false,
+            TargetAuthority::ForkRead(reader) => reader.input.is_some(),
+            TargetAuthority::Graph(_) => false,
         }
     }
 
@@ -348,6 +398,16 @@ impl Target {
     pub(in crate::runtime) fn fork_read_identity(&self) -> Option<&Mutex<ReadinessIdentity>> {
         match &self.authority {
             TargetAuthority::ForkRead(reader) => Some(&reader.identity),
+            _ => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn fork_input_record(
+        &self,
+    ) -> Option<&Mutex<Option<(Uuid, crate::runtime::panes::PinnedActor)>>> {
+        match &self.authority {
+            TargetAuthority::ForkRead(reader) => reader.input.as_deref(),
             _ => None,
         }
     }

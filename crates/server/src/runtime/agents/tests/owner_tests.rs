@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::{
     lifecycle::ClientLease,
-    panes::{BindingRun, GraphSettingsRequest, Hub, Operation, PromptActor},
+    panes::{BindingRun, GraphSettingsRequest, Hub, Operation, PinnedActor, PromptActor},
 };
 use sodashitsu_agent_observation::{Reply, Status as AgentStatus};
 use uuid::Uuid;
@@ -135,28 +135,30 @@ impl Live {
     }
 }
 
-async fn first_notice_owner() -> (Live, BindingRun, PromptActor, PathBuf) {
+async fn first_notice_owner() -> (Live, BindingRun, PromptActor, PinnedActor, PathBuf) {
     use sodashitsu_agent_observation::{Evidence, Kind};
     let fixture = Fixture::new().await;
     let (launcher, recorded) =
         crate::runtime::test_graph_pty::recording_claude(&fixture.path.join("notice"));
     let live = Live::launch(fixture, launcher).await;
-    let agent = tokio::time::timeout(Duration::from_secs(7), async {
+    let reader = live
+        .f
+        .context
+        .fork_input_reader(&live.f.session, live.request())
+        .unwrap();
+    let (agent, proof) = tokio::time::timeout(Duration::from_secs(7), async {
         loop {
-            let target = live
-                .f
-                .context
-                .bind_held(live.f.caller(), live.request())
-                .unwrap();
-            let held = live.f.context.admit(target).unwrap();
-            if let Ok(reply) = live.hub.observe_agent(held).await
+            let target = live.f.context.bind_fork_read(&reader).unwrap();
+            let admission = live.f.context.admit(target).unwrap();
+            if let Ok(reply) = live.hub.observe_agent(admission).await
                 && let Some(agent) = reply.agent()
                 && agent.kind() == Kind::Claude
                 && agent.evidence() == Evidence::ScreenIdle
+                && let Some(proof) = reader.take_input(agent.id())
             {
-                break agent;
+                break (agent, proof);
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(260)).await;
         }
     })
     .await
@@ -172,13 +174,13 @@ async fn first_notice_owner() -> (Live, BindingRun, PromptActor, PathBuf) {
         kind: Kind::Claude,
         context: live.f.context.clone(),
     };
-    (live, run, actor, recorded)
+    (live, run, actor, proof, recorded)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn first_notice_owner_guards_the_real_pty_before_paste_and_enter() {
     use sodashitsu_pty::InputWrite;
-    let (live, run, actor, recorded) = first_notice_owner().await;
+    let (live, run, actor, proof, recorded) = first_notice_owner().await;
     let manual_input = run.manual_input_generation();
     let expired = live
         .f
@@ -196,6 +198,7 @@ async fn first_notice_owner_guards_the_real_pty_before_paste_and_enter() {
                 kind: actor.kind,
                 context: actor.context.clone(),
             },
+            proof.clone(),
             manual_input,
             Arc::from("never write"),
             deadline
@@ -210,6 +213,7 @@ async fn first_notice_owner_guards_the_real_pty_before_paste_and_enter() {
         run.fork_notice(
             grant,
             actor,
+            proof,
             manual_input,
             Arc::from("notice body"),
             deadline,
@@ -229,7 +233,7 @@ async fn first_notice_owner_guards_the_real_pty_before_paste_and_enter() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn first_notice_owner_does_not_write_after_manual_input_is_accepted_before_queueing() {
     use sodashitsu_pty::InputWrite;
-    let (live, run, actor, recorded) = first_notice_owner().await;
+    let (live, run, actor, proof, recorded) = first_notice_owner().await;
     let manual_input = run.manual_input_generation();
     live.input(b"manual").await;
     received_prefix(&recorded, b"manual").await;
@@ -239,6 +243,7 @@ async fn first_notice_owner_does_not_write_after_manual_input_is_accepted_before
         run.fork_notice(
             grant,
             actor,
+            proof,
             manual_input,
             Arc::from("notice body"),
             deadline
@@ -251,10 +256,59 @@ async fn first_notice_owner_does_not_write_after_manual_input_is_accepted_before
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_notice_owner_rejects_a_filled_composer_after_the_idle_proof() {
+    use sodashitsu_pty::InputWrite;
+    let (live, run, actor, proof, recorded) = first_notice_owner().await;
+    let manual_input = run.manual_input_generation();
+    let write = recorded.with_file_name("next-screen");
+    fs::write(
+        &write,
+        concat!(
+            "\x1b[2J\x1b[21;1H────────────────\x1b[22;1H❯\u{a0}prefilled composer",
+            "\x1b[23;1H────────────────\x1b[24;1H? for shortcuts\x1b[22;20H",
+        ),
+    )
+    .unwrap();
+    fs::rename(write, recorded.with_file_name("screen")).unwrap();
+    tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            let pane = live
+                .hub
+                .call(live.f.session.clone(), Operation::Info(live.f.pane))
+                .await
+                .unwrap();
+            if pane.to_string().contains("prefilled composer") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(run.manual_input_generation(), manual_input);
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    assert_eq!(
+        run.fork_notice(
+            grant,
+            actor,
+            proof,
+            manual_input,
+            Arc::from("notice body"),
+            deadline
+        )
+        .await,
+        InputWrite::Unwritten
+    );
+    assert!(fs::read(&recorded).unwrap_or_default().is_empty());
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn first_notice_owner_leaves_enter_unwritten_when_the_connection_or_run_ends() {
     use sodashitsu_pty::InputWrite;
     for end_run in [false, true] {
-        let (live, run, actor, recorded) = first_notice_owner().await;
+        let (live, run, actor, proof, recorded) = first_notice_owner().await;
         let initiating = live
             .f
             .clients
@@ -267,6 +321,7 @@ async fn first_notice_owner_leaves_enter_unwritten_when_the_connection_or_run_en
             run.fork_notice(
                 grant,
                 actor,
+                proof,
                 manual_input,
                 Arc::from("notice body"),
                 deadline,
@@ -296,7 +351,7 @@ async fn first_notice_owner_leaves_enter_unwritten_when_the_connection_or_run_en
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn first_notice_owner_reports_missing_confirmation_after_one_physical_write() {
     use sodashitsu_pty::InputWrite;
-    let (live, run, actor, recorded) = first_notice_owner().await;
+    let (live, run, actor, proof, recorded) = first_notice_owner().await;
     let manual_input = run.manual_input_generation();
     live.hub
         .graph_owner_for_test(live.f.pane)
@@ -309,6 +364,7 @@ async fn first_notice_owner_reports_missing_confirmation_after_one_physical_writ
         run.fork_notice(
             grant,
             actor,
+            proof,
             manual_input,
             Arc::from("notice body"),
             deadline
@@ -458,6 +514,56 @@ async fn fork_readiness_keeps_physical_identity_across_an_ordinary_stale_sample_
     );
     l.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_notice_keeps_the_same_process_after_a_stale_input_sample_without_touching_login() {
+    let live = Live::new(true).await;
+    let reader = live
+        .f
+        .context
+        .fork_input_reader(&live.f.session, live.request())
+        .unwrap();
+    let first_seen = live
+        .f
+        .auth
+        .session_last_seen_for_test(&live.f.session)
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let first = live.observe_fork(&reader).await.agent().unwrap();
+    assert!(reader.take_input(first.id()).is_some());
+    assert_eq!(
+        live.f.auth.session_last_seen_for_test(&live.f.session),
+        Some(first_seen)
+    );
+
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let (gate, release) = Gate::new();
+    live.f.context.resources.gate(gate.clone());
+    let target = live.f.context.bind_fork_read(&reader).unwrap();
+    let admission = live.f.context.admit(target).unwrap();
+    let hub = live.hub.clone();
+    let observing = tokio::spawn(async move { hub.observe_agent(admission).await });
+    gate.entered().await;
+    live.input(b"physical observation changed\n").await;
+    release.send(()).unwrap();
+    assert_eq!(value(observing).await.status(), AgentStatus::Stale);
+
+    let after_input = live
+        .f
+        .auth
+        .session_last_seen_for_test(&live.f.session)
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let second = live.observe_fork(&reader).await.agent().unwrap();
+    assert_eq!(second.id(), first.id());
+    assert!(reader.take_input(second.id()).is_some());
+    assert_eq!(
+        live.f.auth.session_last_seen_for_test(&live.f.session),
+        Some(after_input)
+    );
+    live.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn observer_abort_does_not_release_actual_io_and_followup_is_busy_until_settlement() {
     let l = Live::new(true).await;

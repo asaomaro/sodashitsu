@@ -6,13 +6,15 @@ use crate::{
     auth::Secret,
     runtime::{
         agents::{self, Failure, ForkReader},
-        panes::BindingRun,
+        lifecycle::ConnectionGrant,
+        panes::{BindingRun, PromptActor},
     },
 };
 use progress::{Observation, Progress, Reason, Status};
 use serde::Serialize;
-use sodashitsu_agent_observation::{Request, Status as SampleStatus};
+use sodashitsu_agent_observation::{Kind, Request, State, Status as SampleStatus};
 use sodashitsu_protocol::pane_invocation::parse_id;
+use sodashitsu_pty::InputWrite;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -36,6 +38,19 @@ struct Entry {
     status: Status,
     notice: notice::Plan,
     finished: Option<Instant>,
+}
+
+impl Entry {
+    fn finish_when_settled(&mut self, now: Instant) {
+        if self.status.terminal()
+            && !matches!(
+                self.notice,
+                notice::Plan::Waiting(_) | notice::Plan::Sending
+            )
+        {
+            self.finished = Some(now);
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -91,6 +106,7 @@ impl Registry {
         operation_id: Uuid,
         child: &ForkChild,
         notice: notice::Plan,
+        notice_grant: Option<ConnectionGrant>,
     ) {
         let Ok(request) = Request::new(child.workspace_id, child.pane_id, child.run_id) else {
             return;
@@ -104,7 +120,7 @@ impl Registry {
             let registry = self.clone();
             tokio::spawn(async move {
                 registry
-                    .monitor(shared, secret, operation_id, child, started)
+                    .monitor(shared, secret, operation_id, child, started, notice_grant)
                     .await;
             });
         }
@@ -166,7 +182,32 @@ impl Registry {
             && entry.finished.is_none()
         {
             entry.status = status;
-            entry.finished = status.terminal().then_some(now);
+            entry.finish_when_settled(now);
+        }
+    }
+
+    fn begin_notice(&self, operation: Uuid) -> Option<Arc<str>> {
+        let mut entries = self.entries.lock().ok()?;
+        let entry = entries.get_mut(&operation)?;
+        if let notice::Plan::Waiting(text) = &entry.notice {
+            let text = text.clone();
+            entry.notice = notice::Plan::Sending;
+            Some(text)
+        } else {
+            None
+        }
+    }
+
+    fn finish_notice(&self, operation: Uuid, outcome: notice::Plan) {
+        if let Ok(mut entries) = self.entries.lock()
+            && let Some(entry) = entries.get_mut(&operation)
+            && matches!(
+                entry.notice,
+                notice::Plan::Waiting(_) | notice::Plan::Sending
+            )
+        {
+            entry.notice = outcome;
+            entry.finish_when_settled(Instant::now());
         }
     }
 
@@ -190,6 +231,7 @@ impl Registry {
             .unwrap(),
             run: fork_child.run.clone(),
         };
+        Self::check_notice_lifetime_for_test(&child);
         let registry = Self::default();
         let now = Instant::now();
         for id in 1..=MAX_ACTIVE {
@@ -241,6 +283,62 @@ impl Registry {
         expire(&mut entries, now + RETENTION);
         assert_eq!(entries.len(), MAX_ACTIVE);
         assert!(entries.values().all(|entry| entry.finished.is_none()));
+    }
+
+    #[cfg(test)]
+    fn check_notice_lifetime_for_test(child: &Child) {
+        let registry = Self::default();
+        let now = Instant::now();
+        for (number, status, outcome) in [
+            (100, "partial", notice::Plan::Partial),
+            (101, "outcome_unknown", notice::Plan::OutcomeUnknown),
+        ] {
+            let operation_id = Uuid::from_u128(number);
+            assert!(registry.insert(
+                operation_id,
+                child.clone(),
+                notice::Plan::Waiting(Arc::from("one notice")),
+                now
+            ));
+            let query = StatusRequest {
+                operation_id,
+                child: child.request,
+            };
+            registry.update(operation_id, now, Status::Ready);
+            assert!(
+                registry.entries.lock().unwrap()[&operation_id]
+                    .finished
+                    .is_none()
+            );
+            assert_eq!(
+                registry.begin_notice(operation_id).as_deref(),
+                Some("one notice")
+            );
+            assert!(registry.begin_notice(operation_id).is_none());
+            registry.finish_notice(operation_id, outcome);
+            registry.finish_notice(operation_id, notice::Plan::Sent);
+            assert!(
+                registry.entries.lock().unwrap()[&operation_id]
+                    .finished
+                    .is_some()
+            );
+            let encoded = serde_json::to_value(registry.lookup_notice(query).unwrap()).unwrap();
+            assert_eq!(encoded["status"], status);
+            assert!(encoded.get("text").is_none());
+            let wrong = StatusRequest {
+                operation_id,
+                child: Request::new(
+                    child.request.workspace_id(),
+                    child.request.pane_id(),
+                    Uuid::from_u128(number + 100),
+                )
+                .unwrap(),
+            };
+            assert!(matches!(
+                registry.lookup_notice(wrong),
+                Err(Failure::NotFound)
+            ));
+        }
     }
 
     pub(in crate::runtime::ws) fn lookup(
@@ -300,11 +398,20 @@ impl Registry {
         operation: Uuid,
         child: Child,
         started: Instant,
+        mut notice_grant: Option<ConnectionGrant>,
     ) {
         let mut progress = Progress::new(started);
+        if notice_grant.is_some() {
+            progress.wait_for_notice();
+        }
         let mut next_sample = started;
         let mut shutdown = shared.clients.subscribe();
-        let reader = match shared.agents.fork_reader(&secret, child.request) {
+        let reader = if notice_grant.is_some() {
+            shared.agents.fork_input_reader(&secret, child.request)
+        } else {
+            shared.agents.fork_reader(&secret, child.request)
+        };
+        let mut reader = match reader {
             Ok(reader) => reader,
             Err(error) => {
                 let reason = if error == Failure::Cancelled {
@@ -313,31 +420,112 @@ impl Registry {
                     Reason::AuthenticationLost
                 };
                 self.update(operation, Instant::now(), Status::Failed { reason });
+                self.finish_notice(operation, notice::Plan::Skipped(notice_reason(reason)));
                 return;
             }
         };
         drop(secret);
         loop {
-            let observed = tokio::select! {
+            if notice_grant
+                .as_ref()
+                .is_some_and(|grant| grant.publish(|| ()).is_err())
+            {
+                self.finish_notice(
+                    operation,
+                    notice::Plan::Skipped(notice::Reason::AuthorityLost),
+                );
+                notice_grant = None;
+                reader.release_input();
+                progress.abandon_notice();
+            }
+            let (observed, manual_input) = tokio::select! {
                 biased;
-                _ = child.run.ended() => Err(Reason::ChildChanged),
-                _ = shutdown.changed() => Err(Reason::ServerStopping),
-                _ = tokio::time::sleep_until(progress.deadline().into()) => Ok(Observation::Inconclusive),
+                _ = child.run.ended() => (Err(Reason::ChildChanged), None),
+                _ = shutdown.changed() => (Err(Reason::ServerStopping), None),
+                _ = tokio::time::sleep_until(progress.deadline().into()) => (Ok(Observation::Inconclusive), None),
                 sample = async {
                     tokio::time::sleep_until(next_sample.into()).await;
-                    observe(&shared, &reader, &child).await
+                    let generation = notice_grant.as_ref().map(|_| child.run.manual_input_generation());
+                    (observe(&shared, &reader, &child, notice_grant.is_some()).await, generation)
                 } => sample,
             };
             let now = Instant::now();
+            if let Some(manual_input) = manual_input {
+                progress.notice_sample(manual_input);
+            }
             let status = match observed {
                 Ok(observation) => progress.observe(now, observation),
                 Err(reason) => Status::Failed { reason },
             };
             self.update(operation, now, status);
-            if status.terminal() {
-                return;
+            match status {
+                Status::Failed { reason } => {
+                    self.finish_notice(operation, notice::Plan::Skipped(notice_reason(reason)));
+                    return;
+                }
+                Status::Ready => {
+                    if let Some(grant) = notice_grant
+                        && let Some(agent_id) = progress.agent_id()
+                        && let Some(manual_input) = manual_input
+                        && let Some(text) = self.begin_notice(operation)
+                    {
+                        let actor = PromptActor {
+                            id: agent_id,
+                            kind: Kind::Claude,
+                            context: shared.agents.clone(),
+                        };
+                        let receipt = if let Some(proof) = reader.take_input(agent_id) {
+                            child
+                                .run
+                                .fork_notice(
+                                    grant.clone(),
+                                    actor,
+                                    proof,
+                                    manual_input,
+                                    text,
+                                    progress.deadline(),
+                                )
+                                .await
+                        } else {
+                            InputWrite::Unwritten
+                        };
+                        self.finish_notice(operation, notice_outcome(receipt, &grant, &child.run));
+                    }
+                    return;
+                }
+                _ => {}
             }
             next_sample = now + SAMPLE_INTERVAL;
+        }
+    }
+}
+
+fn notice_reason(reason: Reason) -> notice::Reason {
+    match reason {
+        Reason::DetectionTimeout => notice::Reason::DetectionTimeout,
+        Reason::ReadinessTimeout => notice::Reason::ReadinessTimeout,
+        Reason::AgentChanged => notice::Reason::AgentChanged,
+        Reason::WrongEngine => notice::Reason::WrongEngine,
+        Reason::ChildChanged => notice::Reason::ChildChanged,
+        Reason::AuthenticationLost => notice::Reason::AuthorityLost,
+        Reason::Capacity => notice::Reason::Capacity,
+        Reason::ServerStopping => notice::Reason::ServerStopping,
+    }
+}
+
+fn notice_outcome(receipt: InputWrite, grant: &ConnectionGrant, run: &BindingRun) -> notice::Plan {
+    match receipt {
+        InputWrite::Written(bytes) if bytes > 0 => notice::Plan::Sent,
+        InputWrite::Partial(_) => notice::Plan::Partial,
+        InputWrite::Unknown => notice::Plan::OutcomeUnknown,
+        InputWrite::Written(_) | InputWrite::Unwritten => {
+            notice::Plan::Skipped(if grant.publish(|| ()).is_err() {
+                notice::Reason::AuthorityLost
+            } else if !run.is_current() {
+                notice::Reason::ChildChanged
+            } else {
+                notice::Reason::NotWritten
+            })
         }
     }
 }
@@ -354,6 +542,7 @@ async fn observe(
     shared: &Shared,
     reader: &ForkReader,
     child: &Child,
+    for_notice: bool,
 ) -> Result<Observation, Reason> {
     let request = child.request;
     let sample = async {
@@ -377,6 +566,9 @@ async fn observe(
         return Ok(Observation::Inconclusive);
     }
     if let Some(agent) = sample.agent() {
+        if for_notice && agent.state() == State::Idle && !reader.has_input(agent.id()) {
+            return Ok(Observation::Inconclusive);
+        }
         return Ok(Observation::Agent(agent));
     }
     no_agent_observation(sample.status(), child.run.is_current())

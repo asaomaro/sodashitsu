@@ -9,6 +9,10 @@ pub(super) enum Plan {
     Off,
     Skipped(Reason),
     Waiting(Arc<str>),
+    Sending,
+    Sent,
+    Partial,
+    OutcomeUnknown,
 }
 
 #[derive(Serialize)]
@@ -17,6 +21,9 @@ pub(super) enum Status {
     Off,
     Waiting,
     Skipped { reason: Reason },
+    Sent,
+    Partial,
+    OutcomeUnknown,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -24,6 +31,14 @@ pub(super) enum Status {
 pub(super) enum Reason {
     UnsafePath,
     Capacity,
+    DetectionTimeout,
+    ReadinessTimeout,
+    AgentChanged,
+    WrongEngine,
+    ChildChanged,
+    AuthorityLost,
+    ServerStopping,
+    NotWritten,
 }
 
 impl Plan {
@@ -43,7 +58,10 @@ impl Plan {
         match self {
             Self::Off => Status::Off,
             Self::Skipped(reason) => Status::Skipped { reason: *reason },
-            Self::Waiting(_) => Status::Waiting,
+            Self::Waiting(_) | Self::Sending => Status::Waiting,
+            Self::Sent => Status::Sent,
+            Self::Partial => Status::Partial,
+            Self::OutcomeUnknown => Status::OutcomeUnknown,
         }
     }
 }

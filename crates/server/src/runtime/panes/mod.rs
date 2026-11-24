@@ -152,7 +152,7 @@ use super::{
 };
 use crate::auth::{AuthService, Secret};
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use owner::{BindingRun, GraphSelection};
+pub(in crate::runtime) use owner::{BindingRun, GraphSelection, PinnedActor};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
 use std::{path::Path, sync::Arc};

@@ -6,6 +6,7 @@ use uuid::Uuid;
 // Same-directory fork timing from AgentForkRunner.ts in the fixed TypeScript source.
 const DETECT_TIMEOUT: Duration = Duration::from_secs(30);
 const READY_TIMEOUT: Duration = Duration::from_secs(120);
+const NOTICE_TIMEOUT: Duration = Duration::from_secs(600);
 const IDLE_SETTLE: Duration = Duration::from_millis(800);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -48,6 +49,8 @@ pub(super) struct Progress {
     agent: Option<Uuid>,
     idle_since: Option<Instant>,
     deadline: Instant,
+    ready_timeout: Duration,
+    manual_input: Option<u64>,
 }
 
 impl Progress {
@@ -57,11 +60,35 @@ impl Progress {
             agent: None,
             idle_since: None,
             deadline: now + DETECT_TIMEOUT,
+            ready_timeout: READY_TIMEOUT,
+            manual_input: None,
         }
     }
 
     pub(super) fn deadline(&self) -> Instant {
         self.deadline
+    }
+
+    pub(super) fn wait_for_notice(&mut self) {
+        self.ready_timeout = NOTICE_TIMEOUT;
+    }
+
+    pub(super) fn abandon_notice(&mut self) {
+        if self.ready_timeout == NOTICE_TIMEOUT && self.agent.is_some() {
+            self.deadline -= NOTICE_TIMEOUT - READY_TIMEOUT;
+        }
+        self.ready_timeout = READY_TIMEOUT;
+    }
+
+    pub(super) fn agent_id(&self) -> Option<Uuid> {
+        self.agent
+    }
+
+    pub(super) fn notice_sample(&mut self, manual_input: u64) {
+        if self.manual_input != Some(manual_input) {
+            self.manual_input = Some(manual_input);
+            self.idle_since = None;
+        }
     }
 
     pub(super) fn observe(&mut self, now: Instant, observation: Observation) -> Status {
@@ -92,7 +119,7 @@ impl Progress {
             Some(_) => {}
             None => {
                 self.agent = Some(agent.id());
-                self.deadline = now + READY_TIMEOUT;
+                self.deadline = now + self.ready_timeout;
             }
         }
         self.status = match agent.state() {
@@ -203,5 +230,48 @@ mod tests {
                 Status::Failed { reason: expected }
             );
         }
+    }
+
+    #[test]
+    fn first_notice_has_a_fixed_post_detection_deadline_and_no_extension_after_cancellation() {
+        let start = Instant::now();
+        let detected = start + Duration::from_secs(4);
+        let blocked = || found(1, Kind::Claude, Evidence::ScreenBlocked);
+        let mut progress = Progress::new(start);
+        progress.wait_for_notice();
+        assert_eq!(progress.deadline(), start + DETECT_TIMEOUT);
+        assert_eq!(progress.observe(detected, blocked()), Status::AwaitingInput);
+        assert_eq!(progress.deadline(), detected + NOTICE_TIMEOUT);
+        assert_eq!(
+            progress.observe(detected + READY_TIMEOUT, blocked()),
+            Status::AwaitingInput
+        );
+        assert_eq!(progress.deadline(), detected + NOTICE_TIMEOUT);
+        progress.abandon_notice();
+        assert_eq!(progress.deadline(), detected + READY_TIMEOUT);
+        assert_eq!(
+            progress.observe(detected + READY_TIMEOUT, blocked()),
+            Status::Failed {
+                reason: Reason::ReadinessTimeout
+            }
+        );
+    }
+
+    #[test]
+    fn first_notice_starts_a_new_idle_dwell_after_manual_input() {
+        let start = Instant::now();
+        let mut progress = Progress::new(start);
+        progress.wait_for_notice();
+        let idle = || found(1, Kind::Claude, Evidence::ScreenIdle);
+        progress.notice_sample(4);
+        assert_eq!(progress.observe(start, idle()), Status::Detected);
+        progress.notice_sample(8);
+        let second = start + IDLE_SETTLE;
+        assert_eq!(progress.observe(second, idle()), Status::Detected);
+        progress.notice_sample(8);
+        assert_eq!(
+            progress.observe(second + IDLE_SETTLE, idle()),
+            Status::Ready
+        );
     }
 }

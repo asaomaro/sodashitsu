@@ -41,14 +41,24 @@ fn recording_composer(folder: &Path, process: &str, idle: &str) -> (PathBuf, Pat
         &fixture,
         format!("idle = {}\n", serde_json::to_string(idle).unwrap())
             + r#"import os
+import select
 import sys
 import tty
+from pathlib import Path
 
 tty.setraw(0)
 os.write(1, b"\x1b[?2004h" + idle.encode())
+control = Path(sys.argv[1]).with_name('screen') if Path(sys.executable).name == 'claude' else None
 with open(sys.argv[1], "wb", buffering=0) as received:
-    while data := os.read(0, 1):
-        received.write(data)
+    while True:
+        if control is not None and control.exists():
+            os.write(1, control.read_bytes())
+            control.unlink()
+        if select.select([0], [], [], 0.01 if control is not None else None)[0]:
+            data = os.read(0, 1)
+            if not data:
+                break
+            received.write(data)
 "#,
     )
     .unwrap();

@@ -595,6 +595,7 @@ async fn launch_child(
     note: notice::Plan,
 ) -> agents::Result<Launch> {
     let monitor_secret = secret.clone();
+    let notice_grant = matches!(note, notice::Plan::Waiting(_)).then(|| source.connection.clone());
     let deadline = source.deadline;
     let operation_id = source.operation_id();
     let search = shared.operator_requests.launch_path();
@@ -674,6 +675,7 @@ async fn launch_child(
                 operation_id,
                 &child,
                 note,
+                notice_grant,
             );
             if let Ok(target) = Request::new(child.workspace_id, child.pane_id, child.run_id) {
                 let _ = shared.panes.queue_fork_origin(request, target);
