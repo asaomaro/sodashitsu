@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import signal
 import sys
 import tempfile
 import uuid
@@ -49,10 +50,9 @@ def verify_worktree(root, project, terminal, url, cookie, daemon, pane, run,
         assert not path.exists()
         return at, path
 
-    resize(terminal.fd, 124, 31)
-    at = terminal.until(b"FORK_TUI_ORIGIN", at)
-    at = terminal.until(b"\x1b[?25h", at)
     at = open_branch(at, session)
+    resize(terminal.fd, 124, 31)
+    at = terminal.until(b"Enter checks branch", at)
     replace_branch("日本語")
     at = terminal.until("Branch: 日本語".encode(), at)
     key(b"\x7f")
@@ -93,6 +93,18 @@ def verify_worktree(root, project, terminal, url, cookie, daemon, pane, run,
     at = open_branch(at, session)
     at, target = verified_branch(at, "tui/new")
     at = terminal.until(b"Uncommitted changes stay in the origin: 1", at)
+    resize(terminal.fd, 48, 3)
+    at = terminal.until(b"Resize to show Git details", at)
+    key(b"\r")
+    at = terminal.until(b"Resize to show Git details", at)
+    assert not target.exists() and len(workspaces()) == 1
+    resize(terminal.fd, 48, 5)
+    at = terminal.until(b"PageDown for Git details", at)
+    key(b"\x1b[6~")
+    at = terminal.until(b"Enter creates worktree", at)
+    at = terminal.until(b"Uncommitted changes stay in the origin: 1", at)
+    resize(terminal.fd, 124, 31)
+    at = terminal.until(str(target).encode(), at)
     assert len(workspaces()) == 1
     key(b"\r\r")
     at = terminal.until(b"Starting worktree fork", at)
@@ -125,7 +137,7 @@ def verify_worktree(root, project, terminal, url, cookie, daemon, pane, run,
     assert not (project / "child-received").exists()
     assert (target / "child-received").read_text() == "ok"
     assert len(workspaces()) == 2
-    print("ok TUI worktree: one Git checkout and exact child in a dedicated workspace accepts normal input", flush=True)
+    print("ok TUI worktree: resize and paged Git review preserve one checkout and input to the exact child", flush=True)
 
     key(b"\x02u")
     at = terminal.until(b"Choose workspace", at)
@@ -148,6 +160,42 @@ def verify_worktree(root, project, terminal, url, cookie, daemon, pane, run,
     git_at(project, "config", "--unset", "filter.review.required")
     git_at(project, "config", "--unset", "filter.review.smudge")
     print("ok TUI worktree: partial Git checkout reports its planned path and restores the origin", flush=True)
+
+    delay = root / "delay-worktree-shell"
+    delayed = root / "worktree-shell-delayed"
+    at = open_branch(at, session)
+    at, changed_child_path = verified_branch(at, "tui/replaced-child")
+    delay.touch()
+    key(b"\r")
+    at = terminal.until(b"Starting worktree fork", at)
+    assert ready(delayed) == "held"
+    viewer = int(ready(root / "viewer.pid"))
+    os.kill(viewer, signal.SIGSTOP)
+    try:
+        delay.unlink()
+        fixture.until(lambda: len(workspaces()) == 3)
+        workspace = next(row for row in workspaces() if row["cwd"] == str(changed_child_path))
+        other_child = workspace["tabs"][0]["panes"][0]["id"]
+        child_status_path = f"/api/v1/panes/{other_child}/status"
+        retired_run = call(url, child_status_path, cookie=cookie)[1]["run_id"]
+        with ExitStack() as screens:
+            observed = attach(screens, url, cookie, other_child, retired_run)
+            while "Do you want to proceed?" not in observed.text():
+                observed.event()
+            call(url, f"/api/v1/panes/{other_child}/stop", cookie=cookie, method="POST",
+                 connection=observed.connection, run=retired_run)
+        call(url, f"/api/v1/panes/{other_child}/start", cookie=cookie, method="POST")
+        assert call(url, child_status_path, cookie=cookie)[1]["run_id"] != retired_run
+        key(b"RETIRED_CHILD_INPUT\r")
+    finally:
+        os.kill(viewer, signal.SIGCONT)
+    at = terminal.until(b"Fork launched; child changed", at, forbidden=f"input {other_child[:8]}".encode())
+    at = terminal.until(b"FORK_TUI_ORIGIN", at)
+    at = terminal.until(b"\x1b[?25h", at)
+    assert ready(receipt) == "ORIGIN_BEFORE_FORK\n"
+    key(b"ORIGIN_AFTER_REPLACEMENT\r")
+    fixture.until(lambda: ready(receipt) == "ORIGIN_AFTER_REPLACEMENT\n")
+    print("ok TUI worktree: a replaced child run is never selected and the exact origin is restored", flush=True)
 
     hold.touch()
     at = open_branch(at, session)
@@ -183,12 +231,19 @@ def exercise(root, soda, cli, worktree=False):
     wrapper.chmod(0o700)
     hold = root / "hold-shell"
     held = root / "shell-held"
+    delay = root / "delay-worktree-shell"
+    delayed = root / "worktree-shell-delayed"
     shell = launch / "sh"
     shell.write_text(
         "#!/bin/sh\n"
         + f"if [ -f {shlex.quote(str(hold))} ]; then\n"
         + f"  printf held > {shlex.quote(str(held))}\n"
-        + "  exec /bin/sleep 8\nfi\nexec /bin/sh \"$@\"\n"
+        + "  exec /bin/sleep 8\nfi\n"
+        + f"if [ -f {shlex.quote(str(delay))} ]; then\n"
+        + f"  printf held > {shlex.quote(str(delayed))}\n"
+        + "  retries=100\n"
+        + f"  while [ -f {shlex.quote(str(delay))} ] && [ \"$retries\" -gt 0 ]; do\n"
+        + "    retries=$((retries - 1))\n    sleep .05\n  done\nfi\nexec /bin/sh \"$@\"\n"
     )
     shell.chmod(0o700)
     accepted = root / "child-ready-input"

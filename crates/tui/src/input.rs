@@ -57,6 +57,8 @@ pub(crate) enum BranchKey {
     Right,
     Home,
     End,
+    PageUp,
+    PageDown,
     Clear,
     Invalid,
     Confirm,
@@ -482,6 +484,8 @@ fn branch_key(key: &[u8]) -> Option<BranchKey> {
         b"\x1b[C" | b"\x1bOC" => BranchKey::Right,
         b"\x1b[H" | b"\x1bOH" | b"\x1b[1~" | b"\x1b[7~" => BranchKey::Home,
         b"\x1b[F" | b"\x1bOF" | b"\x1b[4~" | b"\x1b[8~" => BranchKey::End,
+        b"\x1b[5~" => BranchKey::PageUp,
+        b"\x1b[6~" => BranchKey::PageDown,
         _ => {
             let text = std::str::from_utf8(key).ok()?;
             if text.chars().any(char::is_control) {

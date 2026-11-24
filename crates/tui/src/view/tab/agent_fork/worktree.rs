@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     connection::{self, fork::WorktreePreview},
-    screen::{CursorMode, clear_and_heading, pane_text, position},
+    screen::{CursorMode, Size, clear_and_heading, pane_text, position},
     tab_layout::Area,
     view::{FORK_OUTCOME_UNKNOWN, tab::WorktreeOrigin},
 };
@@ -31,6 +31,52 @@ pub(super) fn at_path(message: &'static str, path: &str, created: bool) -> Cow<'
         "Planned path"
     };
     Cow::Owned(format!("{message} / {label}: {path:?}"))
+}
+
+struct Details {
+    visible: Vec<String>,
+    more: bool,
+    page: usize,
+}
+
+impl Details {
+    fn new(git: &GitPreview, size: Size, page: usize) -> Self {
+        let rows = size.rows.saturating_sub(3);
+        if rows == 0 || size.columns < 8 {
+            return Self {
+                visible: Vec::new(),
+                more: true,
+                page: 0,
+            };
+        }
+        let heading = format!("Planned path: {}", git.target_path.escape_debug());
+        let dirty = git.dirty_count.map_or_else(
+            || "Uncommitted changes: unknown".into(),
+            |count| format!("Uncommitted changes stay in the origin: {count}"),
+        );
+        let mut lines = wrap_cells(&heading, size.columns);
+        lines.extend(wrap_cells(&dirty, size.columns));
+        let last = (lines.len() - 1) / rows;
+        let page = page.min(last);
+        Self {
+            visible: lines.into_iter().skip(page * rows).take(rows).collect(),
+            more: page < last,
+            page,
+        }
+    }
+
+    fn status<'a>(&self, message: &'a str) -> &'a str {
+        if message != CONFIRM {
+            return message;
+        }
+        if self.visible.is_empty() {
+            return "Resize to show Git details";
+        }
+        if self.more {
+            return "PageDown for Git details; Esc cancels";
+        }
+        message
+    }
 }
 
 impl Viewer<'_> {
@@ -78,14 +124,21 @@ impl Viewer<'_> {
 
         let mut checked: Option<(Uuid, GitPreview)> = None;
         let mut message = EDIT;
+        let mut page = 0;
+        let mut previous_size = None;
         loop {
+            let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+            if previous_size.replace((size.columns, size.rows)) != Some((size.columns, size.rows)) {
+                page = 0;
+            }
+            let details = checked
+                .as_ref()
+                .map(|(_, git)| Details::new(git, size, page));
+            if let Some(details) = &details {
+                page = details.page;
+            }
             if let Some(exit) = self
-                .paint_branch(
-                    &session,
-                    &draft,
-                    message,
-                    checked.as_ref().map(|(_, git)| git),
-                )
+                .paint_branch(size, &session, &draft, message, details.as_ref())
                 .await?
             {
                 return Ok(Some(exit));
@@ -112,6 +165,7 @@ impl Viewer<'_> {
                     Edit::Cancel => return self.resume_paused_tab().await,
                     Edit::Changed => {
                         checked = None;
+                        page = 0;
                         message = if draft.branch().is_some() {
                             EDIT
                         } else {
@@ -120,6 +174,14 @@ impl Viewer<'_> {
                     }
                     Edit::Confirm => {
                         confirm = true;
+                        break;
+                    }
+                    Edit::NextPage => {
+                        page += 1;
+                        break;
+                    }
+                    Edit::PreviousPage => {
+                        page = page.saturating_sub(1);
                         break;
                     }
                     Edit::Moved => (),
@@ -132,13 +194,22 @@ impl Viewer<'_> {
                 message = INVALID;
                 continue;
             };
-            if let Some((id, git)) = checked.take() {
-                if !git.branch_exists && !git.target_occupied {
-                    return self
-                        .start_worktree(source, branch, id, git, connection, heartbeat)
-                        .await;
+            if message == CONFIRM {
+                let current_size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                if (current_size.columns, current_size.rows) != (size.columns, size.rows)
+                    || details
+                        .as_ref()
+                        .is_none_or(|details| details.status(message) != CONFIRM)
+                {
+                    continue;
                 }
+                let (id, git) = checked.take().ok_or(connection::Error::Protocol)?;
+                return self
+                    .start_worktree(source, branch, id, git, connection, heartbeat)
+                    .await;
             }
+            checked = None;
+            page = 0;
             if let Some(exit) = self
                 .paint_fork("Checking branch and planned path", "Esc cancels")
                 .await?
@@ -183,12 +254,12 @@ impl Viewer<'_> {
 
     async fn paint_branch(
         &mut self,
+        size: Size,
         session: &str,
         draft: &Draft,
         message: &str,
-        git: Option<&GitPreview>,
+        details: Option<&Details>,
     ) -> Result<Option<Exit>, Error> {
-        let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
         let mut frame = clear_and_heading(
             size,
             &format!("Worktree fork from Claude {session}"),
@@ -212,22 +283,15 @@ impl Viewer<'_> {
             );
         }
         if size.rows > 2 {
-            pane_text(&mut frame, projected(2), message);
+            pane_text(
+                &mut frame,
+                projected(2),
+                details.map_or(message, |details| details.status(message)),
+            );
         }
-        if let Some(git) = git {
-            if size.rows > 3 {
-                pane_text(
-                    &mut frame,
-                    projected(3),
-                    &format!("Planned path: {}", git.target_path),
-                );
-            }
-            if size.rows > 4 {
-                let dirty = git.dirty_count.map_or_else(
-                    || "Uncommitted changes: unknown".into(),
-                    |count| format!("Uncommitted changes stay in the origin: {count}"),
-                );
-                pane_text(&mut frame, projected(4), &dirty);
+        if let Some(details) = details {
+            for (row, line) in details.visible.iter().enumerate() {
+                pane_text(&mut frame, projected(3 + row), line);
             }
         }
         if matches!(self.cursor_mode, CursorMode::Terminal) && size.rows > 1 && visible > 0 {
@@ -258,7 +322,7 @@ impl Viewer<'_> {
     ) -> Result<Option<Exit>, Error> {
         let path = git.target_path.clone();
         if let Some(exit) = self
-            .paint_fork("Starting worktree fork", &format!("Planned path: {path}"))
+            .paint_fork("Starting worktree fork", &format!("Planned path: {path:?}"))
             .await?
         {
             return Ok(Some(exit));
@@ -392,6 +456,25 @@ fn visible_start(before: &str, columns: usize) -> usize {
     0
 }
 
+fn wrap_cells(text: &str, columns: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut width = 0;
+    for character in text.chars() {
+        let Some(cells) = character.width() else {
+            continue;
+        };
+        if width + cells > columns {
+            lines.push(std::mem::take(&mut line));
+            width = 0;
+        }
+        line.push(character);
+        width += cells;
+    }
+    lines.push(line);
+    lines
+}
+
 fn preview_reason(reason: PreviewReason) -> &'static str {
     match reason {
         PreviewReason::Agent(reason) => unavailable(reason),
@@ -423,6 +506,10 @@ mod tests {
     #[test]
     fn path_on_exit_is_escaped_and_branch_view_does_not_split_a_character() {
         assert_eq!(visible_start("long/名前", 3), "long/名".len());
+        assert_eq!(
+            wrap_cells("path/名前/suffix", 7),
+            ["path/名", "前/suff", "ix"]
+        );
         let message = at_path("Git checkout", "/tmp/fork\x1b[2J\nname", false);
         assert!(message.contains("Planned path:"));
         assert!(!message.chars().any(char::is_control));

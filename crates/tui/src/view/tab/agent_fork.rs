@@ -162,7 +162,7 @@ impl Viewer<'_> {
             if let Some(exit) = self
                 .paint_fork(
                     &heading,
-                    "Same directory: Enter confirms, Esc cancels, W worktree",
+                    "Same directory: Enter confirms, Esc cancels\nW worktree",
                 )
                 .await?
             {
@@ -199,16 +199,16 @@ impl Viewer<'_> {
     async fn paint_fork(&mut self, label: &str, hint: &str) -> Result<Option<Exit>, Error> {
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
         let mut frame = clear_and_heading(size, label, self.cursor_mode);
-        if size.rows > 1 {
+        for (row, line) in hint.lines().take(size.rows.saturating_sub(1)).enumerate() {
             pane_heading(
                 &mut frame,
                 Area {
                     column: 0,
-                    row: 1,
+                    row: 1 + row,
                     width: size.columns,
                     height: 1,
                 },
-                hint,
+                line,
             );
         }
         self.signals.fork_key = None;

@@ -12,6 +12,8 @@ pub(super) struct Draft {
 pub(super) enum Edit {
     Changed,
     Moved,
+    PreviousPage,
+    NextPage,
     Confirm,
     Cancel,
 }
@@ -54,6 +56,8 @@ impl Draft {
         match key {
             BranchKey::Confirm => return Edit::Confirm,
             BranchKey::Cancel => return Edit::Cancel,
+            BranchKey::PageUp => return Edit::PreviousPage,
+            BranchKey::PageDown => return Edit::NextPage,
             BranchKey::Left | BranchKey::Right | BranchKey::Home | BranchKey::End => {
                 self.cursor = match key {
                     BranchKey::Left => left,
