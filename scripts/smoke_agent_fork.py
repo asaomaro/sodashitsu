@@ -695,18 +695,19 @@ def worktree_notice_repository(place):
     return repository
 
 
+def captured_notice_bytes(record, suffix):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        captured = record.read_bytes()
+        if captured.endswith(suffix):
+            return captured
+        time.sleep(MANAGEMENT_POLL_INTERVAL)
+    raise AssertionError(("missing PTY input", captured))
+
+
 def verify_worktree_notice(root, place, stack, observer, params, url, token, cookie):
     repository = worktree_notice_repository(place)
     method = "agent_fork_notice_status"
-
-    def capture(record, suffix):
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
-            captured = record.read_bytes()
-            if captured.endswith(suffix):
-                return captured
-            time.sleep(MANAGEMENT_POLL_INTERVAL)
-        raise AssertionError(("missing PTY input", captured))
 
     def read_notice(query, expected):
         deadline = time.monotonic() + 7
@@ -780,7 +781,7 @@ def verify_worktree_notice(root, place, stack, observer, params, url, token, coo
         read_readiness(observer, query, "ready")
         if branch == "notice-selected":
             read_notice(query, "sent")
-            captured = capture(record, b"\x1b[201~\r")
+            captured = captured_notice_bytes(record, b"\x1b[201~\r")
             assert captured.startswith(b"\x1b[200~"), captured
             text = captured.removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~\r").decode()
             assert f"作業フォルダは `{checkout}`" in text
@@ -790,7 +791,7 @@ def verify_worktree_notice(root, place, stack, observer, params, url, token, coo
             captured = b""
         terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
         assert terminal.input(child["pane_id"], child["run_id"], b"manual")["accepted_bytes"] == 6
-        assert capture(record, b"manual") == captured + b"manual"
+        assert captured_notice_bytes(record, b"manual") == captured + b"manual"
         call(url, f"/api/v1/workspaces/{child['workspace_id']}", cookie=cookie, method="DELETE")
         read_notice(query, expected)
         print(f"ok worktree first notice: {branch} after real Git, permissions and terminal input")
@@ -886,8 +887,8 @@ def verify_cli_worktree_notice(root, place, stack, observer, pane, cli, url, coo
                     if gate is not None:
                         assert gate.held.wait(6), tap.commands
                         if mode == "sent":
+                            captured_notice_bytes(record, b"\x1b[201~\r")
                             assert process.poll() is None, "CLI accepted readiness without waiting for the notice"
-                            assert record.read_bytes().endswith(b"\x1b[201~\r")
                             gate.release.set()
                     stdout, stderr = process.communicate(timeout=12)
                 finally:
@@ -926,7 +927,7 @@ def verify_cli_worktree_notice(root, place, stack, observer, pane, cli, url, coo
                         expected["first_notice"] = {"status": "sent" if mode == "sent" else "unavailable"}
                     assert json.loads(stdout) == expected, stdout
             if mode in ("sent", "text"):
-                written = record.read_bytes()
+                written = captured_notice_bytes(record, b"\x1b[201~\r")
                 assert written.startswith(b"\x1b[200~") and written.endswith(b"\x1b[201~\r"), written
                 assert written.count(b"\x1b[200~") == 1
                 assert f"`{checkout}`".encode() in written and f"`{repository}`".encode() in written

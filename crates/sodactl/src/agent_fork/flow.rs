@@ -358,6 +358,76 @@ async fn wait_notice(
     }
 }
 
+#[cfg(test)]
+mod notice_tests {
+    use super::*;
+    use crate::ws_client::tests::{pair, welcome};
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::{Value, json};
+    use tokio_tungstenite::tungstenite::Message;
+
+    #[tokio::test]
+    async fn notice_wait_retries_rpc_capacity_but_preserves_terminal_results() {
+        let id = Uuid::from_u128;
+        let operation = id(1);
+        let child = Child::new(id(2), id(3), id(4)).unwrap();
+        for (status, reason, temporary_errors) in [
+            ("skipped", Some("capacity"), &["busy", "capacity"][..]),
+            ("partial", None, &[][..]),
+            ("outcome_unknown", None, &[][..]),
+        ] {
+            let mut expected = json!({"status":status});
+            if let Some(reason) = reason {
+                expected["reason"] = json!(reason);
+            }
+            let (socket, peer) = pair(true, welcome(), async move |mut peer| {
+                let mut replies = temporary_errors
+                    .iter()
+                    .map(|code| json!({"error":{"code":code}}))
+                    .collect::<Vec<_>>();
+                let mut notice = json!({"operation_id":operation,"child":child,"status":status});
+                if let Some(reason) = reason {
+                    notice["reason"] = json!(reason);
+                }
+                replies.push(json!({"result":notice}));
+                for (index, mut reply) in replies.into_iter().enumerate() {
+                    let request = peer.next().await.unwrap().unwrap().into_text().unwrap();
+                    assert_eq!(
+                        serde_json::from_str::<Value>(&request).unwrap(),
+                        json!({
+                            "id":index+1,"method":"agent_fork_notice_status","params":{
+                                "operation_id":operation,"workspace_id":child.workspace_id,
+                                "pane_id":child.pane_id,"run_id":child.run_id,
+                            },
+                        })
+                    );
+                    reply["id"] = json!(index + 1);
+                    peer.send(Message::Text(reply.to_string().into()))
+                        .await
+                        .unwrap();
+                }
+                assert!(
+                    peer.next()
+                        .await
+                        .is_none_or(|frame| !matches!(frame, Ok(Message::Text(_))))
+                );
+            })
+            .await;
+            let mut socket = socket.unwrap();
+            let notice = wait_notice(
+                &mut socket,
+                operation,
+                child,
+                Instant::now() + Duration::from_secs(3),
+            )
+            .await;
+            drop(socket);
+            peer.await.unwrap();
+            assert_eq!(serde_json::to_value(notice).unwrap(), expected);
+        }
+    }
+}
+
 fn wait_timeout(operation: Uuid, child: Child, last: Option<Stage>) -> Failure {
     let message = if last == Some(Stage::AwaitingInput) {
         "timed out while the child was waiting for terminal input"
