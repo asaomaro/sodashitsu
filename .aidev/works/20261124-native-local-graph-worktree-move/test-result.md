@@ -42,3 +42,5 @@ test result: ok. 88 passed; 0 failed
 ```
 
 ログは `/tmp/soda-worktree-move-member-closed-negative.log` と `/tmp/soda-worktree-move-domain-r2.log`。
+
+修正版の固定 `5e909d79` を別worktreeでビルドし、型と埋め込み資産の一致、対象のVue単体144件、実Chromium3件を再検証した。配布版の外枠、個別枠とカードの通常経路の3件が通り、aidev smokeは成功した。ログは `/tmp/soda-worktree-move-acceptance.HIBUSt/review-exact.log`。
