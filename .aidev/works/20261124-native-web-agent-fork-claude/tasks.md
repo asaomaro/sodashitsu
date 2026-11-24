@@ -7,7 +7,7 @@
       AC: AC1, AC2, AC3, AC4
       依存: T1
       対象: WorkspaceSession.vue、分岐ダイアログと状態制御
-- [ ] T3。配布資産を再生成し、固定版の実Chromiumと実PTYの成功・取消・切断・旧配布対照を確認する。説明と差分全体の独立最終レビューを行う。
+- [x] T3。配布資産を再生成し、固定版の実Chromiumと実PTYの成功・取消・切断・旧配布対照を確認する。説明と差分全体の独立最終レビューを行う。
       AC: AC1, AC2, AC3, AC4
       依存: T2
       対象: web/tests、scripts、docs
