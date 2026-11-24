@@ -34,11 +34,15 @@ def send_fork(socket, request_id, params):
 def fork_reply(socket, request_id, method="agent_fork_start"):
     while True:
         opcode, payload = socket.frame()
-        assert opcode == 1, (method, "WebSocket closed", opcode)
+        if opcode == 9:
+            socket.send(10, payload)
+            continue
+        if opcode == 10:
+            continue
+        assert opcode == 1, (method, "unexpected WebSocket frame", opcode, payload[:64])
         reply = json.loads(payload)
         if reply.get("id") == request_id:
-            assert "result" in reply, reply
-            return reply["result"]
+            return reply
 
 
 def panes(socket):
@@ -86,7 +90,9 @@ def read_readiness(socket, query, stage):
     last = None
     while time.monotonic() < deadline:
         socket.send(1, json.dumps({"id": 11, "method": method, "params": query}).encode())
-        last = fork_reply(socket, 11, method)
+        reply = fork_reply(socket, 11, method)
+        assert "result" in reply, reply
+        last = reply["result"]
         assert last["operation_id"] == query["operation_id"]
         assert last["child"] == {key: value for key, value in query.items() if key != "operation_id"}
         if last["status"] == stage:
@@ -173,7 +179,9 @@ for line in sys.stdin:
         print("ok agent fork: real hook and strict management preview")
 
         send_fork(observer, 7, params)
-        started = fork_reply(observer, 7)
+        reply = fork_reply(observer, 7)
+        assert "result" in reply, reply
+        started = reply["result"]
         assert started["status"] == "launched" and uuid.UUID(started["operation_id"]).int != 0
         child = started["child"]
         assert child["workspace_id"] == workspace and child["pane_id"] != pane and child["run_id"] != run
@@ -220,9 +228,17 @@ for line in sys.stdin:
 
         held.unlink()
         observer.socket.settimeout(24)
-        send_fork(observer, 9, params)
+        retry_until = time.monotonic() + 3
+        while True:
+            send_fork(observer, 9, params)
+            reply = fork_reply(observer, 9)
+            if reply.get("error", {}).get("code") != "capacity":
+                break
+            assert time.monotonic() < retry_until, reply
+            time.sleep(.05)
+        assert "result" in reply, reply
         assert ready(held) == "held"
-        expired = fork_reply(observer, 9)
+        expired = reply["result"]
         assert expired["status"] == "shell_not_ready", expired
         assert expired["child"]["pane_id"] in [terminal["id"] for terminal in panes(observer)]
         assert not result.exists()

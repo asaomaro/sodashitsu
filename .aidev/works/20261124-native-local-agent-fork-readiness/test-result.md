@@ -28,3 +28,20 @@ smoke: pass (exit 0)
 ```
 
 外部worktreeの生ログは `/tmp/soda-fork-readiness-acceptance.VGmpl2/exact.log`。このビルドに出ていたテストのみが使うgetterを削除し、テストは同じ状態のフィールドを直接確認する。
+
+getter除去後の再試験では準備完了、端末入力、ログアウトの回収まで通った。回収が画面に反映された直後に次を送るフィクスチャが、前操作の後始末の予約解放より先に着く場合があった。
+
+```text
+ok agent fork: logout during shell preparation prevents launch and reclaims the unused child
+AssertionError: terminal fixture did not publish child-shell-held
+smoke: fail (exit 1)
+```
+
+次の開始の応答を先に読み、サーバーが `capacity` と明示した場合だけ短時間試験側で待つ。開始の不明結果は再送しない。
+
+続く試験では共用の簡易クライアントがテキスト以外のフレームで終了した。分岐の待機試験は、開始応答を待つ間にpingを処理できる読取りを使う。
+
+```text
+opcode,data=self.frame();assert opcode==1
+AssertionError
+```
