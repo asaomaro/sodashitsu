@@ -1,7 +1,7 @@
 schema: 11
 slug: native-local-agent-lineage-split
 current: tasks
-approved: [requirements, research, design, architecture, tasks]
+approved: [research, design, architecture, tasks, requirements]
 mode: autonomous
 profile: full
 humanGates: []
