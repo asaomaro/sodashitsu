@@ -128,6 +128,7 @@ if authorization:
     assert rows == 40, rows
 banner = '\x1b[2;1HAuthorization required' if authorization else ''
 os.write(1, ('\x1b[?2004h\x1b[2J' + banner + composer).encode())
+record.with_suffix('.ready').touch()
 with record.open('ab', buffering=0) as recorded:
     while True:
         if authorization and record.with_suffix('.clear').exists():

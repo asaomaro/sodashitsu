@@ -364,6 +364,9 @@ for line in sys.stdin:
     if [ "$(uname -s)" = Linux ]; then
       "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
       PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+      for soda_fork_mode in --worktree --first-notice --first-notice-off --first-notice-display --first-notice-cut --first-notice-exit; do
+        PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$soda_fork_mode"
+      done
     fi
     exit 0
     ;;

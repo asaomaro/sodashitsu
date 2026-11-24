@@ -107,14 +107,15 @@ printf '\r\nRESTORED_READ_%s\r\n' "$response"
 class ManagementTap(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
-    def __init__(self, origin):
+    def __init__(self, origin, address=("127.0.0.1", 0), handler=None):
         self.origin = urllib.parse.urlsplit(origin)
         self.commands = []
+        self.physical_commands = []
         self.gate = None
         self.http_gate = None
         self.confirm_gate = None
         self.idle_timeout = 8
-        super().__init__(("127.0.0.1", 0), ManagementHandler)
+        super().__init__(address, handler or ManagementHandler)
 
     @property
     def url(self):
@@ -158,6 +159,7 @@ class ManagementTap(socketserver.ThreadingTCPServer):
 
 class FrameGate:
     block_following = True
+    connection = None
 
     def __init__(self, cut, suppress_following):
         self.cut = cut
@@ -241,12 +243,23 @@ class ManagementHandler(socketserver.BaseRequestHandler):
     def request_seen(self, start, headers):
         pass
 
+    def response_seen(self, packet):
+        pass
+
+    @contextmanager
+    def open_upstream(self, local):
+        origin = self.server.origin
+        with socket.create_connection((origin.hostname, origin.port), timeout=4) as upstream:
+            yield upstream
+
     def handle(self):
         local = self.request
         origin = self.server.origin
         local.settimeout(4)
         try:
-            with socket.create_connection((origin.hostname, origin.port), timeout=4) as upstream:
+            with self.open_upstream(local) as upstream:
+                if upstream is None:
+                    return
                 request = bytearray()
                 while b"\r\n\r\n" not in request:
                     chunk = local.recv(4096)
@@ -311,6 +324,7 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                         requests.extend(chunk)
                         commands = list(buffered_text_frames(requests))
                         self.server.commands.extend(commands)
+                        self.server.physical_commands.extend((self.client_address, packet) for packet in commands)
                         gate = self.server.confirm_gate
                         if gate and any(gate.takes(command) for command in commands):
                             self.server.confirm_gate = None
@@ -350,8 +364,9 @@ class ManagementHandler(socketserver.BaseRequestHandler):
         offset = 0
         for packet in buffered_text_frames(frames):
             end = len(before) - len(frames)
+            self.response_seen(packet)
             gate = self.server.gate
-            if gate and gate.takes(packet):
+            if gate and gate.connection in (None, self.client_address) and gate.takes(packet):
                 self.server.gate = None
                 gate.held.set()
                 return gate, before[offset:end]
@@ -366,8 +381,8 @@ class ManagementHandler(socketserver.BaseRequestHandler):
 
 
 @contextmanager
-def management_tap(origin):
-    with ManagementTap(origin) as tap:
+def management_tap(origin, tap_factory=ManagementTap):
+    with tap_factory(origin) as tap:
         serving = threading.Thread(target=tap.serve_forever, daemon=True)
         serving.start()
         try:
