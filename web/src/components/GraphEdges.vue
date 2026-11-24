@@ -11,6 +11,7 @@ import type { UUID } from '../protocol';
 
 const props = defineProps<{
   surface?: HTMLElement;
+  layout?: object;
   workspaces: readonly GraphWorkspace[];
   settings?: GraphLinks;
   highlights: ReadonlyMap<UUID, GraphRun['result']>;
@@ -38,11 +39,13 @@ const rectangles = shallowRef(new Map<UUID, GraphRect>());
 let observer: ResizeObserver | undefined;
 let frame: number | undefined;
 let layoutGeneration = 0;
+let scheduleMeasure: (() => void) | undefined;
 
 function disconnect(): void {
   layoutGeneration++;
   observer?.disconnect();
   observer = undefined;
+  scheduleMeasure = undefined;
   if (frame !== undefined) {
     cancelAnimationFrame(frame);
     frame = undefined;
@@ -85,6 +88,7 @@ function observeLayout(): void {
     observer.observe(surface);
     for (const node of nodes.values()) observer.observe(node);
   }
+  scheduleMeasure = schedule;
   schedule();
 }
 
@@ -112,6 +116,7 @@ const edges = computed(() => {
 });
 
 watch([() => props.surface, links], observeLayout, { flush: 'post', immediate: true });
+watch(() => props.layout, () => scheduleMeasure?.(), { flush: 'post' });
 onBeforeUnmount(disconnect);
 </script>
 

@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import GraphLinksPanel, { type GraphLinkConnection } from './GraphLinksPanel.vue';
 import GraphEdges from './GraphEdges.vue';
+import GraphPaneCard from './GraphPaneCard.vue';
+import GraphPlacementCanvas from './GraphPlacementCanvas.vue';
 import GraphLimitNotices from './GraphLimitNotices.vue';
 import type { GraphLimitNoticeRow } from '../graph-limit-notice';
-import type { GraphLocation, GraphPane, GraphWorkspace } from '../agent-graph';
+import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-graph';
 import type { GraphLinks } from '../graph-links';
 import type { GraphRun, GraphRunUpdate } from '../graph-history';
 import type { UUID } from '../protocol';
 
 const props = defineProps<{
   workspaces: readonly GraphWorkspace[];
+  arrangement?: GraphArrangement;
   loading: boolean;
   checking: boolean;
   error: string;
@@ -42,10 +45,34 @@ let limitRefreshObsolete = false;
 let latestRevision = -1;
 let runRevision = 0;
 let needsHistoryRecovery = false;
-const names = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot CLI' };
+const wide = ref(false);
+let viewport: MediaQueryList | undefined;
+const placement = computed(() => wide.value && props.arrangement?.positions.size ? props.arrangement : undefined);
+const listed = computed(() => {
+  const arrangement = placement.value;
+  if (!arrangement) return props.workspaces;
+  return props.workspaces.flatMap(workspace => {
+    const tabs = workspace.tabs.flatMap(tab => {
+      const panes = tab.panes.filter(pane => arrangement.unplaced.has(pane.pane_id));
+      return panes.length ? [{ ...tab, panes }] : [];
+    });
+    return tabs.length ? [{ ...workspace, tabs }] : [];
+  });
+});
+const blocked = computed(() => props.loading || props.checking || !!links.value);
 
-function caption(row: GraphPane): string {
-  return row.label || row.pane_id.slice(0, 8);
+function viewportChanged(event: MediaQueryListEvent): void {
+  const current = document.activeElement as HTMLElement | null;
+  const focused = current?.dataset.graphPane;
+  wide.value = !event.matches;
+  if (focused && dialog.value?.contains(current)) {
+    void nextTick(() => {
+      if (current?.isConnected) return;
+      const node = dialog.value?.querySelector<HTMLButtonElement>(`button[data-graph-pane="${focused}"]`);
+      if (node) node.focus({ preventScroll: true });
+      else focusRefresh();
+    });
+  }
 }
 
 function focusRefresh(): void {
@@ -202,6 +229,9 @@ function reload(): void {
 
 defineExpose({ focusRefresh });
 onMounted(() => {
+  viewport = window.matchMedia('(max-width: 680px)');
+  wide.value = !viewport.matches;
+  viewport.addEventListener('change', viewportChanged);
   dialog.value?.showModal();
   focusRefresh();
   void fetchSettings();
@@ -209,6 +239,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   live = false;
+  viewport?.removeEventListener('change', viewportChanged);
   stopWatching?.();
   clearHighlights();
 });
@@ -236,22 +267,18 @@ onBeforeUnmount(() => {
       :history-scope="historyScope" @settings="adoptSettings" @settings-started="panelSettingsStarted"
       @invalidated="invalidateSettings" />
 
-    <div ref="surface" class="graph-canvas">
-      <GraphEdges :surface="surface" :workspaces="workspaces" :settings="edgeSettings" :highlights="highlights" />
-      <section v-for="workspace in workspaces" :key="workspace.workspace_id" class="graph-workspace">
+    <GraphPlacementCanvas v-if="placement" :arrangement="placement" :disabled="blocked"
+      :settings="edgeSettings" :highlights="highlights" @select="location => emit('select', location)" />
+    <div v-if="listed.length" ref="surface" class="graph-canvas">
+      <GraphEdges :surface="surface" :workspaces="listed" :settings="edgeSettings" :highlights="highlights" />
+      <section v-for="workspace in listed" :key="workspace.workspace_id" class="graph-workspace">
         <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
         <section v-for="tab in workspace.tabs" :key="tab.tab_id" class="graph-tab">
           <h4>{{ tab.label || tab.tab_id.slice(0, 8) }}</h4>
           <ul class="graph-panes">
             <li v-for="row in tab.panes" :key="row.pane_id">
-              <button type="button" class="graph-pane" :data-graph-pane="row.pane_id" :disabled="loading || checking || !!links"
-                @click="emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })">
-                <strong>{{ caption(row) }}</strong>
-                <small v-if="row.label">{{ row.pane_id.slice(0, 8) }}</small>
-                <span>{{ row.kind === 'app' ? 'アプリ' : row.run_id ? '稼働中' : '停止中' }}</span>
-                <span v-if="row.agent">{{ names[row.agent] }}</span>
-                <span v-if="row.subagents">サブエージェント {{ row.subagents.count }} 件<span v-if="row.subagents.count_incomplete">（一部）</span></span>
-              </button>
+              <GraphPaneCard :pane="row" :disabled="blocked"
+                @click="emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })" />
             </li>
           </ul>
         </section>
@@ -280,15 +307,5 @@ onBeforeUnmount(() => {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-.graph-pane {
-  display: flex;
-  flex-direction: column;
-  gap: .25rem;
-  width: 100%;
-  height: 100%;
-  min-height: 2.5rem;
-  overflow-wrap: anywhere;
-  text-align: left;
 }
 </style>

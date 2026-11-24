@@ -238,3 +238,40 @@ test('a known placement read failure leaves the list usable, and an auth error r
   await expect(graph(page)).toHaveCount(0);
   expect(reads()).toBe(fallbackReads);
 });
+
+test('the graph draws server coordinates and keeps card focus across the narrow layout', async ({ page, soda }) => {
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const pane = (await activePane(page).getAttribute('data-pane-id'))!;
+  await openButton(page).click();
+  const frame = graph(page).locator('[data-graph-workspace]');
+  await expect(frame).toBeVisible();
+  const node = card(page, pane);
+  await expect(node).toBeVisible();
+  const cardAtStart = (await node.boundingBox())!;
+  const frameAtStart = (await frame.boundingBox())!;
+  expect(cardAtStart.width).toBe(200);
+  expect(cardAtStart.height).toBe(80);
+  expect(cardAtStart.x - frameAtStart.x).toBe(20);
+  expect(cardAtStart.y - frameAtStart.y).toBe(40);
+
+  const anchor = { x: cardAtStart.x + 50, y: cardAtStart.y + 30 };
+  await page.mouse.move(anchor.x, anchor.y);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -30);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await node.boundingBox())!.width).toBeGreaterThan(220);
+  const zoomed = (await node.boundingBox())!;
+  expect((anchor.x - zoomed.x) / zoomed.width).toBeCloseTo(.25, 2);
+  expect((anchor.y - zoomed.y) / zoomed.height).toBeCloseTo(.375, 2);
+  await graph(page).getByRole('button', { name: '全体を表示' }).click();
+  await expect.poll(async () => (await node.boundingBox())!.width).toBe(200);
+
+  await node.focus();
+  await page.setViewportSize({ width: 400, height: 850 });
+  await expect(frame).toHaveCount(0);
+  await expect(node).toBeFocused();
+  await node.press('Enter');
+  await expect(graph(page)).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+});
