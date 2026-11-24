@@ -13,7 +13,7 @@ use super::{
 };
 #[cfg(target_os = "linux")]
 use super::{
-    GraphSettingsRequest,
+    GraphRevision, GraphSettingsRequest,
     graph_delivery::{GraphDelivery, LIMIT_EVENT_CAPACITY, LimitEvent},
     graph_history::RunEvent,
     graph_sampling::{self, GraphSampling},
@@ -258,6 +258,8 @@ pub(super) struct State {
     slots: BTreeMap<Uuid, Slot>,
     #[cfg(target_os = "linux")]
     graph_links: Option<graph_links::Document>,
+    #[cfg(target_os = "linux")]
+    pub(super) graph_revision: tokio::sync::watch::Sender<GraphRevision>,
     #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
     #[cfg(target_os = "linux")]
@@ -574,8 +576,22 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn publish_graph_links(&mut self, document: Option<graph_links::Document>) {
+        let revision = document
+            .as_ref()
+            .map_or(GraphRevision::ReadbackRequired, |saved| {
+                GraphRevision::Current {
+                    revision: saved.revision(),
+                }
+            });
         let previous = std::mem::replace(&mut self.graph_links, document);
         self.reconcile_graph_delivery(previous.as_ref());
+        self.graph_revision.send_if_modified(|current| {
+            if *current == revision {
+                return false;
+            }
+            *current = revision;
+            true
+        });
     }
 
     #[cfg(target_os = "linux")]
@@ -732,6 +748,8 @@ impl State {
             slots,
             #[cfg(target_os = "linux")]
             graph_links: None,
+            #[cfg(target_os = "linux")]
+            graph_revision: tokio::sync::watch::channel(GraphRevision::Unread).0,
             #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
             #[cfg(target_os = "linux")]
@@ -2555,3 +2573,6 @@ fn check_invocation_capability(
     }
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod revision_state_tests;

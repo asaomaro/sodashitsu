@@ -380,6 +380,10 @@ impl Document {
         Ok(document)
     }
 
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub fn view(&self, terminals: &HashSet<Uuid>) -> View<'_> {
         View {
             revision: self.revision,

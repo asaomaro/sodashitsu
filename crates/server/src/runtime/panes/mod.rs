@@ -494,6 +494,15 @@ pub(in crate::runtime) struct AppReport {
     pub cleanup_incomplete: bool,
     pub published: bool,
 }
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum GraphRevision {
+    Unread,
+    Current { revision: u64 },
+    ReadbackRequired,
+}
+
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
     #[cfg(target_os = "linux")]
