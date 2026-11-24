@@ -35,3 +35,8 @@
       対象 web/tests/graph-links.spec.ts、検証記録
       依存: T7
       AC: AC3, AC4
+
+- [x] T9。狭幅になる途中の旧SVGと切替後のカードが揃うまで端点の観測を繰り返す。待ち時間に固定値を加えず、両端点が実カードの境界にある条件を維持する。
+      対象 web/tests/graph-links.spec.ts、検証記録
+      依存: T8
+      AC: AC4

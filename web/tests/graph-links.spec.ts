@@ -129,7 +129,10 @@ test('draws distinct links at real pane borders and follows viewport, tab order 
     await expect.poll(() => forward.evaluate(edge => {
       const canvas = edge.closest('.graph-canvas')!;
       const origin = canvas.getBoundingClientRect();
-      const pane = (id: string | null) => canvas.querySelector(`button[data-graph-pane="${id}"]`)!.getBoundingClientRect();
+      const pane = (id: string | null) => canvas.querySelector(`button[data-graph-pane="${id}"]`)?.getBoundingClientRect();
+      const source = pane(edge.getAttribute('data-graph-from'));
+      const target = pane(edge.getAttribute('data-graph-to'));
+      if (!source || !target) return false;
       const start = (edge.querySelector('.shaft') as SVGPathElement).getPointAtLength(0);
       const tip = (edge.querySelector('.head') as SVGPathElement).getPointAtLength(0);
       function onBorder(point: DOMPoint, node: DOMRect): boolean {
@@ -137,8 +140,7 @@ test('draws distinct links at real pane borders and follows viewport, tab order 
         const distances = [x - node.left, node.right - x, y - node.top, node.bottom - y];
         return Math.abs(Math.min(...distances)) < 1;
       }
-      return onBorder(start, pane(edge.getAttribute('data-graph-from'))) &&
-        onBorder(tip, pane(edge.getAttribute('data-graph-to')));
+      return onBorder(start, source) && onBorder(tip, target);
     })).toBe(true);
   };
   await checkBorders();

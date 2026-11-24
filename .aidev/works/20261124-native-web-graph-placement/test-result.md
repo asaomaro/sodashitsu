@@ -98,3 +98,14 @@ bd2286090820d48f558b8e8ed5952285c938ecdc3f79ef9ef3638052ae0f2efa  /workspaces/so
 066c008b57701b8b7325124ae51380f7f5d32b7635f019451c4cfcf8e00ed88d  web/dist/assets/app.css
 smoke: pass (exit 0)
 ```
+
+## 独立レビュー修正後の最初の固定版
+
+配置から一覧に切り替える瞬間に旧SVGが残り、座標の試験が新しいカードのDOM要素を取得する前に終了した。両カードが描画されるまで再観測し、端点が境界上にある条件を維持する。
+
+```text
+    Error: locator.evaluate: TypeError: Cannot read properties of null (reading 'getBoundingClientRect')
+  1 failed
+  30 passed (3.6m)
+smoke: fail (exit 1)
+```
