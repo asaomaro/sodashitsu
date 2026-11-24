@@ -450,7 +450,9 @@ impl BindingRun {
                 Err(_) => InputWrite::Unknown,
             }
         };
-        match tokio::time::timeout_at(deadline.into(), completed).await {
+        // The PTY stops at deadline. Allow its tracked write to return the accepted prefix.
+        const RECEIPT_GRACE: Duration = Duration::from_millis(250);
+        match tokio::time::timeout_at((deadline + RECEIPT_GRACE).into(), completed).await {
             Ok(outcome) => outcome,
             Err(_) => {
                 current.revoke();

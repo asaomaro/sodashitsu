@@ -450,7 +450,17 @@ impl Registry {
                 } => sample,
             };
             let now = Instant::now();
-            if let Some(manual_input) = manual_input {
+            if manual_input.is_some()
+                && !progress.notice_target_can_be_confirmed(child.run.manual_input_generation())
+            {
+                self.finish_notice(
+                    operation,
+                    notice::Plan::Skipped(notice::Reason::AgentChanged),
+                );
+                notice_grant = None;
+                reader.release_input();
+                progress.abandon_notice();
+            } else if let Some(manual_input) = manual_input {
                 progress.notice_sample(manual_input);
             }
             let status = match observed {
@@ -566,10 +576,9 @@ async fn observe(
         return Ok(Observation::Inconclusive);
     }
     if let Some(agent) = sample.agent() {
-        if for_notice && agent.state() == State::Idle && !reader.has_input(agent.id()) {
-            return Ok(Observation::Inconclusive);
-        }
-        return Ok(Observation::Agent(agent));
+        let input_ready =
+            !for_notice || agent.state() != State::Idle || reader.has_input(agent.id());
+        return Ok(Observation::Agent { agent, input_ready });
     }
     no_agent_observation(sample.status(), child.run.is_current())
 }

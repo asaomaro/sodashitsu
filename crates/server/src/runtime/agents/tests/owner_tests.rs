@@ -349,6 +349,44 @@ async fn first_notice_owner_leaves_enter_unwritten_when_the_connection_or_run_en
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_notice_owner_reports_a_partial_receipt_after_the_physical_deadline() {
+    use sodashitsu_pty::InputWrite;
+    let (live, run, actor, proof, recorded) = first_notice_owner().await;
+    let (entered, release) = live
+        .hub
+        .graph_owner_for_test(live.f.pane)
+        .await
+        .unwrap()
+        .pause_next_graph_receipt(false);
+    let manual_input = run.manual_input_generation();
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_millis(1800);
+    let writing = tokio::spawn(async move {
+        run.fork_notice(
+            grant,
+            actor,
+            proof,
+            manual_input,
+            Arc::from("notice body"),
+            deadline,
+        )
+        .await
+    });
+    let body = b"\x1b[200~notice body\x1b[201~";
+    entered.await.unwrap();
+    received_prefix(&recorded, body).await;
+    live.input(b"manual").await;
+    tokio::time::sleep_until((deadline + Duration::from_millis(50)).into()).await;
+    release.send(()).unwrap();
+    assert_eq!(writing.await.unwrap(), InputWrite::Partial(body.len()));
+    assert_eq!(
+        fs::read(&recorded).unwrap(),
+        [body.as_slice(), b"manual"].concat()
+    );
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn first_notice_owner_reports_missing_confirmation_after_one_physical_write() {
     use sodashitsu_pty::InputWrite;
     let (live, run, actor, proof, recorded) = first_notice_owner().await;
@@ -517,7 +555,7 @@ async fn fork_readiness_keeps_physical_identity_across_an_ordinary_stale_sample_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn first_notice_keeps_the_same_process_after_a_stale_input_sample_without_touching_login() {
-    let live = Live::new(true).await;
+    let (live, _, _, _, _) = first_notice_owner().await;
     let reader = live
         .f
         .context
@@ -528,7 +566,7 @@ async fn first_notice_keeps_the_same_process_after_a_stale_input_sample_without_
         .auth
         .session_last_seen_for_test(&live.f.session)
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(5)).await;
+    tokio::time::sleep(Duration::from_millis(260)).await;
     let first = live.observe_fork(&reader).await.agent().unwrap();
     assert!(reader.take_input(first.id()).is_some());
     assert_eq!(

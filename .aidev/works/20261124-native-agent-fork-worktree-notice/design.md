@@ -10,6 +10,8 @@
 
 本文を貼る直前とEnterの直前は、ペインの既存 `PromptInput` と `ConnectionGrant`、現在の `BindingRun` で確認する。現在の入力欄を画面で確かめる既存の `editable_composer` と、前面・PTYの世代、途中の画面と通常入力による取り消しを使う。貼り付けのモードは同じ所有者の端末から取る。書き込みに一度進んだ後は、途中の取消や結果がわからない場合も繰り返さない。出所は `owner::PromptVerification` と `lifecycle::ConnectionGrant.publish`。 [既存の貼り付けと認可](research.md)
 
+最初のClaudeを識別する前に手動入力を受理した場合は、通知を打ち切り、通常の準備確認を続ける。Claudeを識別できる画面でも認証表示が入力欄と同居していれば通知を待機させる。PTYの物理期限を保ったまま、受理済みの範囲を報告する応答だけ最大250ミリ秒待つ。
+
 ## 確認結果
 
 通常管理の `agent_fork_notice_status` が操作IDと、開始時に記録した子のworkspace・pane・runを照合する。有効な通常管理接続は、旧runが終わった後や開始接続が切れた後も、記録された組を指定して保持期間内の状態を照会できる。書き込みの認可には引き続き開始時の現在接続と子のrunが必要になる。作成結果と既存の準備状況とは別に、`off`、`waiting`、`skipped`、`sent`、`partial`、`outcome_unknown` を公開する。`skipped` はパス・期限・実行交代・接続失効の区別を持つ。貼り付けとEnterの両方を受けた場合だけ `sent`。一定時間で古い記録を破棄する既存の登録枠を使う。要求の形と保持期間は `readiness::StatusRequest.parse` と `expire` を起点にする。 [既存の状態照会](research.md)

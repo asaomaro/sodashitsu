@@ -93,10 +93,19 @@ def notice_command(root):
     directory.mkdir()
     binary = directory / "claude"
     fixture = directory / "terminal.py"
+    replacement = directory / "replacement.py"
     shutil.copy2("/usr/bin/python3", binary)
+    replacement.write_text(r'''
+import os
+import sys
+
+assert sys.stdin.readline() == 'replace\n'
+os.execv(sys.argv[1], sys.argv[1:])
+''')
     fixture.write_text(r'''
 import os
 from pathlib import Path
+import select
 import sys
 import tty
 
@@ -109,15 +118,31 @@ os.write(1, (
 ).encode())
 assert sys.stdin.readline() == 'ready\n'
 tty.setraw(0)
-os.write(1, (
-    '\x1b[?2004h\x1b[2J\x1b[21;1H────────────────\x1b[22;1H❯ '
+composer = (
+    '\x1b[21;1H────────────────\x1b[22;1H❯ '
     '\x1b[23;1H────────────────\x1b[24;3H? for shortcuts\x1b[22;3H'
-).encode())
+)
+authorization = 'notice-selected' in Path.cwd().name
+banner = '\x1b[18;1HAuthorization required' if authorization else ''
+os.write(1, ('\x1b[?2004h\x1b[2J' + banner + composer).encode())
 with record.open('ab', buffering=0) as recorded:
-    while data := os.read(0, 1024):
-        recorded.write(data)
+    while True:
+        if authorization and record.with_suffix('.clear').exists():
+            os.write(1, ('\x1b[2J' + composer).encode())
+            authorization = False
+        if select.select([0], [], [], .1)[0]:
+            data = os.read(0, 1024)
+            if not data:
+                break
+            recorded.write(data)
 ''')
-    return f'exec {shlex.join([str(binary), str(fixture), str(directory)])} "$@"\n'
+    command = shlex.join([str(binary), str(fixture), str(directory)])
+    return (
+        'case "$PWD" in\n'
+        f'  *notice-replaced*) exec /usr/bin/python3 {shlex.quote(str(replacement))} {command} "$@" ;;\n'
+        f'  *) exec {command} "$@" ;;\n'
+        'esac\n'
+    )
 
 
 def read_readiness(socket, query, stage):
@@ -687,7 +712,13 @@ def verify_worktree_notice(root, place, stack, observer, params, url, token, coo
             time.sleep(MANAGEMENT_POLL_INTERVAL)
         raise AssertionError(("first notice", expected, result))
 
-    for branch, notice in [("notice-selected", True), ("notice-off", False), ("notice-disconnected", True)]:
+    branches = {
+        "notice-selected": (True, "sent"),
+        "notice-off": (False, "off"),
+        "notice-disconnected": (True, "skipped"),
+        "notice-replaced": (True, "skipped"),
+    }
+    for branch, (notice, expected) in branches.items():
         control = setup_screen(stack, url, login(url, token))
         preview = read_worktree(control, params, branch=branch)["result"]
         start = {**params, "preview_id": preview["preview_id"], "branch": branch,
@@ -699,8 +730,15 @@ def verify_worktree_notice(root, place, stack, observer, params, url, token, coo
         child = result["fork"]["child"]
         query = {"operation_id": result["operation_id"], **child}
         terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
-        read_readiness(observer, query, "awaiting_input")
         read_notice(query, "waiting" if notice else "off")
+        if branch == "notice-replaced":
+            read_readiness(observer, query, "detecting")
+            assert terminal.input(child["pane_id"], child["run_id"], b"replace\n")["accepted_bytes"] == 8
+            terminal.close()
+            ending = read_notice(query, "skipped")
+            assert ending["reason"] == "agent_changed", ending
+            terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+        read_readiness(observer, query, "awaiting_input")
         wrong = observer.request(29, method, {**query, "run_id": str(uuid.uuid4())})
         assert wrong.get("error", {}).get("code") == "agent_not_found", wrong
         checkout = Path(result["worktree_path"])
@@ -716,6 +754,12 @@ def verify_worktree_notice(root, place, stack, observer, params, url, token, coo
 
         assert terminal.input(child["pane_id"], child["run_id"], b"ready\n")["accepted_bytes"] == 6
         terminal.close()
+        if branch == "notice-selected":
+            read_readiness(observer, query, "detected")
+            time.sleep(2.25)
+            assert observer.request(31, method, query)["result"]["status"] == "waiting"
+            assert record.read_bytes() == b"", "wrote notice bytes while authorization was visible"
+            record.with_suffix(".clear").touch()
         read_readiness(observer, query, "ready")
         if branch == "notice-selected":
             read_notice(query, "sent")
@@ -725,13 +769,13 @@ def verify_worktree_notice(root, place, stack, observer, params, url, token, coo
             assert f"作業フォルダは `{checkout}`" in text
             assert f"元のフォルダ `{repository}`" in text and str(place) not in text
         else:
-            read_notice(query, "off" if branch == "notice-off" else "skipped")
+            read_notice(query, expected)
             captured = b""
         terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
         assert terminal.input(child["pane_id"], child["run_id"], b"manual")["accepted_bytes"] == 6
         assert capture(record, b"manual") == captured + b"manual"
         call(url, f"/api/v1/workspaces/{child['workspace_id']}", cookie=cookie, method="DELETE")
-        read_notice(query, {"notice-selected": "sent", "notice-off": "off", "notice-disconnected": "skipped"}[branch])
+        read_notice(query, expected)
         print(f"ok worktree first notice: {branch} after real Git, permissions and terminal input")
 
 

@@ -39,7 +39,7 @@ pub(super) enum Reason {
 }
 
 pub(super) enum Observation {
-    Agent(Agent),
+    Agent { agent: Agent, input_ready: bool },
     Absent,
     Inconclusive,
 }
@@ -84,6 +84,11 @@ impl Progress {
         self.agent
     }
 
+    pub(super) fn notice_target_can_be_confirmed(&self, manual_input: u64) -> bool {
+        // The fork launch write itself requires an untouched terminal.
+        self.agent.is_some() || manual_input == 0
+    }
+
     pub(super) fn notice_sample(&mut self, manual_input: u64) {
         if self.manual_input != Some(manual_input) {
             self.manual_input = Some(manual_input);
@@ -103,8 +108,8 @@ impl Progress {
             };
             return self.stop(reason);
         }
-        let agent = match observation {
-            Observation::Agent(agent) => agent,
+        let (agent, input_ready) = match observation {
+            Observation::Agent { agent, input_ready } => (agent, input_ready),
             Observation::Absent if self.agent.is_some() => return self.stop(Reason::AgentChanged),
             Observation::Absent | Observation::Inconclusive => {
                 self.idle_since = None;
@@ -123,7 +128,7 @@ impl Progress {
             }
         }
         self.status = match agent.state() {
-            State::Idle => {
+            State::Idle if input_ready => {
                 let since = *self.idle_since.get_or_insert(now);
                 if now.saturating_duration_since(since) >= IDLE_SETTLE {
                     Status::Ready
@@ -155,7 +160,10 @@ mod tests {
     use sodashitsu_agent_observation::Evidence;
 
     fn found(id: u128, kind: Kind, evidence: Evidence) -> Observation {
-        Observation::Agent(Agent::new(Uuid::from_u128(id), kind, evidence).unwrap())
+        Observation::Agent {
+            agent: Agent::new(Uuid::from_u128(id), kind, evidence).unwrap(),
+            input_ready: true,
+        }
     }
 
     #[test]
@@ -263,7 +271,7 @@ mod tests {
         let mut progress = Progress::new(start);
         progress.wait_for_notice();
         let idle = || found(1, Kind::Claude, Evidence::ScreenIdle);
-        progress.notice_sample(4);
+        progress.notice_sample(0);
         assert_eq!(progress.observe(start, idle()), Status::Detected);
         progress.notice_sample(8);
         let second = start + IDLE_SETTLE;
@@ -273,5 +281,31 @@ mod tests {
             progress.observe(second + IDLE_SETTLE, idle()),
             Status::Ready
         );
+    }
+
+    #[test]
+    fn first_notice_requires_an_untouched_run_until_the_first_agent_is_identified() {
+        let mut progress = Progress::new(Instant::now());
+        progress.wait_for_notice();
+        assert!(progress.notice_target_can_be_confirmed(0));
+        assert!(!progress.notice_target_can_be_confirmed(1));
+    }
+
+    #[test]
+    fn first_notice_tracks_the_agent_while_waiting_for_an_editable_composer() {
+        let start = Instant::now();
+        let mut progress = Progress::new(start);
+        progress.wait_for_notice();
+        let uneditable = || Observation::Agent {
+            agent: Agent::new(Uuid::from_u128(1), Kind::Claude, Evidence::ScreenIdle).unwrap(),
+            input_ready: false,
+        };
+        assert_eq!(progress.observe(start, uneditable()), Status::Detected);
+        assert_eq!(progress.agent_id(), Some(Uuid::from_u128(1)));
+        let next = start + IDLE_SETTLE;
+        assert_eq!(progress.observe(next, uneditable()), Status::Detected);
+        let idle = || found(1, Kind::Claude, Evidence::ScreenIdle);
+        assert_eq!(progress.observe(next, idle()), Status::Detected);
+        assert_eq!(progress.observe(next + IDLE_SETTLE, idle()), Status::Ready);
     }
 }

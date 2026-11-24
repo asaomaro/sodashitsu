@@ -2,7 +2,7 @@ use crate::runtime::agents::{self, Admission, Failure, Read, Target};
 #[cfg(target_os = "linux")]
 use crate::runtime::lifecycle::RunSendGate;
 #[cfg(target_os = "linux")]
-use sodashitsu_agent_observation::{Evidence, Kind, detect};
+use sodashitsu_agent_observation::{Evidence, Kind, detect, editable_composer};
 use sodashitsu_agent_observation::{Reply, Screen, Status, Tracker};
 use sodashitsu_persist::operation::Cancellation;
 #[cfg(target_os = "linux")]
@@ -744,13 +744,19 @@ impl Observation {
                         return Ok(value);
                     };
                     let input = pending.target.fork_input_record();
-                    let fresh = input.and_then(|_| candidate.fresh_input_proof());
                     let mut identity = identity.lock().map_err(|_| Failure::Internal)?;
+                    let fresh = input.and_then(|_| candidate.fresh_input_proof());
                     let agent = candidate
                         .associate_readiness(&mut identity)
                         .map_err(|_| Failure::Internal)?;
                     if let Some(input) = input {
                         let next = agent
+                            .filter(|agent| {
+                                agent.evidence() == Evidence::ScreenIdle
+                                    && pending.screen.as_ref().is_some_and(|screen| {
+                                        editable_composer(agent.kind(), screen)
+                                    })
+                            })
                             .zip(fresh)
                             .map(|(agent, (foreground, image, expires))| {
                                 (
