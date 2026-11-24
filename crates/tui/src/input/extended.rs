@@ -94,7 +94,7 @@ impl ExtendedKey {
                     | 'O'
                     | '0'..='9'
             ) | (SHIFT, '\t' | 'o' | 'O')
-                | (CONTROL, 'b' | 'B' | 'v' | 'V')
+                | (CONTROL, 'b' | 'B' | 'n' | 'N' | 'v' | 'V')
         )
     }
 }

@@ -542,6 +542,14 @@ mod tests {
                 BranchKey::Confirm,
             ]
         );
+        for toggle in [b"\x0e\r".as_slice(), b"\x1b[110;5u\r".as_slice()] {
+            assert!(matches!(
+                input.read(toggle),
+                Some(LocalAction::ForkBranch(keys)) if keys == [BranchKey::ToggleNotice, BranchKey::Confirm]
+            ));
+        }
+        assert!(matches!(input.read(b"\x1b[200~\x0e\x1b[201~"),
+            Some(LocalAction::ForkBranch(keys)) if keys == [BranchKey::Insert("\x0e".into())]));
         assert!(input.take().is_none());
         assert!(input.read(b"\x1b").is_none());
         let escape = input.decoder.expire(input.decoder.deadline().unwrap());

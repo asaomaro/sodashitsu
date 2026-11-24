@@ -14,6 +14,7 @@ pub(super) enum Edit {
     Moved,
     PreviousPage,
     NextPage,
+    ToggleNotice,
     Confirm,
     Cancel,
 }
@@ -58,6 +59,7 @@ impl Draft {
             BranchKey::Cancel => return Edit::Cancel,
             BranchKey::PageUp => return Edit::PreviousPage,
             BranchKey::PageDown => return Edit::NextPage,
+            BranchKey::ToggleNotice => return Edit::ToggleNotice,
             BranchKey::Left | BranchKey::Right | BranchKey::Home | BranchKey::End => {
                 self.cursor = match key {
                     BranchKey::Left => left,
@@ -111,6 +113,8 @@ mod tests {
         assert_eq!(draft.cursor(), '新'.len_utf8());
         assert_eq!(draft.edit(BranchKey::Delete), Edit::Changed);
         draft.edit(BranchKey::Insert("画面".into()));
+        assert_eq!(draft.branch(), Some("新画面/branch"));
+        assert_eq!(draft.edit(BranchKey::ToggleNotice), Edit::ToggleNotice);
         assert_eq!(draft.branch(), Some("新画面/branch"));
         for invalid in ["line\nline".into(), "\x1b[2J".into(), "x".repeat(128)] {
             draft.edit(BranchKey::Insert(invalid));

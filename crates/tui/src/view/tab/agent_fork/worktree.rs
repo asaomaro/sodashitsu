@@ -41,7 +41,7 @@ struct Details {
 
 impl Details {
     fn new(git: &GitPreview, size: Size, page: usize) -> Self {
-        let rows = size.rows.saturating_sub(3);
+        let rows = size.rows.saturating_sub(4);
         if rows == 0 || size.columns < 8 {
             return Self {
                 visible: Vec::new(),
@@ -123,6 +123,7 @@ impl Viewer<'_> {
         };
 
         let mut checked: Option<(Uuid, GitPreview)> = None;
+        let mut first_notice = false;
         let mut message = EDIT;
         let mut page = 0;
         let mut previous_size = None;
@@ -138,7 +139,14 @@ impl Viewer<'_> {
                 page = details.page;
             }
             if let Some(exit) = self
-                .paint_branch(size, &session, &draft, message, details.as_ref())
+                .paint_branch(
+                    size,
+                    &session,
+                    &draft,
+                    message,
+                    details.as_ref(),
+                    first_notice,
+                )
                 .await?
             {
                 return Ok(Some(exit));
@@ -184,6 +192,15 @@ impl Viewer<'_> {
                         page = page.saturating_sub(1);
                         break;
                     }
+                    Edit::ToggleNotice => {
+                        first_notice = !first_notice;
+                        // Re-enter the overlay only after its new choice has reached the terminal.
+                        if let Some(input) = self.signals.input.as_mut() {
+                            input.suspend_input();
+                        }
+                        self.signals.fork_branch_keys.clear();
+                        break;
+                    }
                     Edit::Moved => (),
                 }
             }
@@ -203,9 +220,9 @@ impl Viewer<'_> {
                 {
                     continue;
                 }
-                let (id, git) = checked.take().ok_or(connection::Error::Protocol)?;
+                let checked = checked.take().ok_or(connection::Error::Protocol)?;
                 return self
-                    .start_worktree(source, branch, id, git, connection, heartbeat)
+                    .start_worktree(source, branch, checked, first_notice, connection, heartbeat)
                     .await;
             }
             checked = None;
@@ -259,6 +276,7 @@ impl Viewer<'_> {
         draft: &Draft,
         message: &str,
         details: Option<&Details>,
+        first_notice: bool,
     ) -> Result<Option<Exit>, Error> {
         let mut frame = clear_and_heading(
             size,
@@ -289,9 +307,20 @@ impl Viewer<'_> {
                 details.map_or(message, |details| details.status(message)),
             );
         }
+        if size.rows > 3 {
+            pane_text(
+                &mut frame,
+                projected(3),
+                if first_notice {
+                    "[x] First notice (Ctrl+N)"
+                } else {
+                    "[ ] First notice (Ctrl+N)"
+                },
+            );
+        }
         if let Some(details) = details {
             for (row, line) in details.visible.iter().enumerate() {
-                pane_text(&mut frame, projected(3 + row), line);
+                pane_text(&mut frame, projected(4 + row), line);
             }
         }
         if matches!(self.cursor_mode, CursorMode::Terminal) && size.rows > 1 && visible > 0 {
@@ -315,11 +344,12 @@ impl Viewer<'_> {
         &mut self,
         source: Location,
         branch: &str,
-        preview_id: Uuid,
-        git: GitPreview,
+        checked: (Uuid, GitPreview),
+        first_notice: bool,
         mut connection: Connection,
         heartbeat: &mut Interval,
     ) -> Result<Option<Exit>, Error> {
+        let (preview_id, git) = checked;
         let path = git.target_path.clone();
         if let Some(exit) = self
             .paint_fork("Starting worktree fork", &format!("Planned path: {path:?}"))
@@ -332,7 +362,7 @@ impl Viewer<'_> {
             .wait_fork(
                 heartbeat,
                 false,
-                connection.start_worktree(source, branch, preview_id, git),
+                connection.start_worktree(source, branch, preview_id, git, first_notice),
             )
             .await?;
         let message = match result {

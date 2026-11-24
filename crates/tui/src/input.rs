@@ -60,6 +60,7 @@ pub(crate) enum BranchKey {
     PageUp,
     PageDown,
     Clear,
+    ToggleNotice,
     Invalid,
     Confirm,
     Cancel,
@@ -478,6 +479,7 @@ fn branch_key(key: &[u8]) -> Option<BranchKey> {
     Some(match key {
         b"\r" | b"\n" | b"\x1bOM" => BranchKey::Confirm,
         [0x08 | 0x7f] => BranchKey::Backspace,
+        [0x0e] => BranchKey::ToggleNotice,
         [0x15] => BranchKey::Clear,
         b"\x1b[3~" => BranchKey::Delete,
         b"\x1b[D" | b"\x1bOD" => BranchKey::Left,
