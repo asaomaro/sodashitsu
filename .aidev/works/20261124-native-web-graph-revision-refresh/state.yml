@@ -1,10 +1,11 @@
 schema: 11
 slug: native-web-graph-revision-refresh
-current: coding
-approved: [requirements, research, design, architecture, tasks, test, coding]
+current: deliver
+approved: [requirements, research, design, architecture, tasks, test, coding, review, deliver]
 mode: autonomous
 profile: full
 humanGates: []
 maxSendBacks: 3
 dependsOn: [20261124-native-local-graph-revision-watch, 20261124-native-web-graph-placement]
 harnessRev: 197e65302d9d
+harnessRevDelivered: 197e65302d9d

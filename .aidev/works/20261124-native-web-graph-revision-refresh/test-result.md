@@ -192,6 +192,28 @@ smoke: pass (exit 0)
 
 固定候補 `da968f61` の配布バイナリへ新しい試験だけを適用した。ブラウザーで初回配置を失敗させ、実サーバーの一覧応答を保留したまま現役購読の不明通知を届けた。一覧応答を解放しても配置の画面が復帰せず、8秒後に失敗した。ログは `/tmp/soda-vue-revision-refresh-acceptance.rCKrJd/list-inflight-negative.log`。
 
+```text
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('dialog', { name: '連携グラフ', exact: true }).locator('.placement-viewport')
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+```
+
 試験の厳密な型検査は前候補の `findLast` が現行の対象ライブラリにないことも報告した。既存の対象ライブラリで使える処理に替え、読み取る最新の改訂は同じにした。
 
 厳密な Vue 型検査と配布資産のビルドは通過した。
+
+## 一覧待ちの読戻しを含む固定版の検証
+
+固定候補 `9edef83e` を外部worktreeで厳密に型検査し、生成したVueの配布資産と登録済み資産が同じであることを照合した。同じ候補の配布サーバーでWeb単体161件、実Chromium47件、計208件が通過した。実一覧の応答を保留している間の結果不明の読戻しも実Chromiumで復帰した。通常PTY、ドラッグ、線の下書き、フォーカス、旧購読の順序を含めて再検証した。
+
+```text
+      Tests  161 passed (161)
+  47 passed (5.1m)
+69e1e8ceb7e743cfc7f70e62c75f7616015e3f78f968e5e48a57cb3d1b78bb90  soda
+e216d6a8c066f1f3aba8e24bbab816fb0fe8d31d49f4c364a3afbdcc15c08eb6  web/dist/assets/app.js
+53f71dad1bf79a4870c27db69b4288abf1c0ad6b506e2a3c0cdea35dcd762056  web/dist/assets/app.css
+smoke: pass (exit 0)
+```
