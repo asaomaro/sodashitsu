@@ -4,11 +4,12 @@ use super::{
     graph_identity::{identify_at, metadata_path, query},
     io_failure,
     process::Tool,
+    repository::Repository,
     worktree,
 };
 use serde::Serialize;
 use sodashitsu_persist::{
-    file::{DirectoryPolicy, ParentDir},
+    file::{DirectoryPolicy, Identity, ParentDir},
     operation::Context,
 };
 use sodashitsu_workspace_files::git_worktree::Changes;
@@ -24,11 +25,15 @@ pub(in crate::runtime) enum Unavailable {
     NotGitRepository,
     NoHead,
     InvalidBranch,
+    GitUnavailable,
+    GitReadFailed,
 }
 
 #[derive(Serialize)]
 pub(in crate::runtime) struct Details {
     pub repo_root: PathBuf,
+    #[serde(skip)]
+    pub(super) repo_identity: Identity,
     pub repo_name: String,
     pub suggested_branch: String,
     branch_exists: Option<bool>,
@@ -119,19 +124,17 @@ fn target_occupied(context: &Context, base: &Path, name: &str, target: &Path) ->
 
 pub(super) fn read(
     context: &Context,
-    cwd: &Path,
+    cwd: &ParentDir<'_>,
     state_root: &Path,
     branch: Option<&str>,
     seed: u64,
     git: Option<&Tool>,
 ) -> Result<std::result::Result<Details, Unavailable>> {
     let git = git.ok_or(Failure::MissingGit)?.path();
-    let cwd = ParentDir::open_with_policy(context, cwd, DirectoryPolicy::project())
-        .map_err(io_failure)?;
     let (status, output) = query(
         context,
         git,
-        &cwd,
+        cwd,
         "rev-parse",
         &["--is-inside-work-tree"],
         true,
@@ -146,13 +149,13 @@ pub(super) fn read(
         }
         _ => return Err(Failure::Failed),
     }
-    let Some(identity) = identify_at(context, git, &cwd)? else {
+    let Some(identity) = identify_at(context, git, cwd)? else {
         return Ok(Err(Unavailable::NoHead));
     };
     let (status, output) = query(
         context,
         git,
-        &cwd,
+        cwd,
         "rev-parse",
         &["--path-format=absolute", "--show-toplevel"],
         false,
@@ -164,9 +167,12 @@ pub(super) fn read(
     if !cwd.path().starts_with(&repo_root) || repo_root.to_str().is_none() {
         return Err(Failure::Failed);
     }
+    let root = ParentDir::open_with_policy(context, &repo_root, DirectoryPolicy::project())
+        .map_err(io_failure)?;
     let repo_name = repo_name(&identity.common)?;
     let mut details = Details {
         repo_root,
+        repo_identity: root.identity(),
         repo_name,
         suggested_branch: suggested_branch(seed),
         branch_exists: None,
@@ -179,7 +185,7 @@ pub(super) fn read(
             return Ok(Err(Unavailable::InvalidBranch));
         }
         let reference = format!("refs/heads/{branch}");
-        let (status, _) = query(context, git, &cwd, "check-ref-format", &[&reference], false)?;
+        let (status, _) = query(context, git, cwd, "check-ref-format", &[&reference], false)?;
         match status.code() {
             Some(0) => {}
             Some(1) => return Ok(Err(Unavailable::InvalidBranch)),
@@ -188,7 +194,7 @@ pub(super) fn read(
         let (status, output) = query(
             context,
             git,
-            &cwd,
+            cwd,
             "show-ref",
             &["--verify", "--quiet", &reference],
             true,
@@ -208,19 +214,32 @@ pub(super) fn read(
         )?);
         details.target_path = Some(target);
     }
-    cwd.verify_current(context).map_err(io_failure)?;
+    root.verify_current(context).map_err(io_failure)?;
     Ok(Ok(details))
 }
 
 pub(super) fn dirty_count(
     context: &Context,
     root: &Path,
+    expected: Identity,
     git: Option<&Tool>,
 ) -> Result<Option<usize>> {
-    worktree::status(context, root, git, |changes| {
-        Ok(match changes {
-            Changes::NotRepository => None,
-            Changes::Changed(entries) => Some(entries.len()),
-        })
+    let root = ParentDir::open_with_policy(context, root, DirectoryPolicy::project())
+        .map_err(io_failure)?;
+    if root.identity() != expected {
+        return Err(Failure::Changed);
+    }
+    let repository = Repository::find_pinned(context, root)?;
+    if !repository
+        .target()
+        .is_some_and(|(_, relative)| relative.is_none())
+    {
+        return Ok(None);
+    }
+    let changes = worktree::status_in_repository(context, &repository, git)?;
+    repository.recheck(context)?;
+    Ok(match changes {
+        Changes::NotRepository => None,
+        Changes::Changed(entries) => Some(entries.len()),
     })
 }

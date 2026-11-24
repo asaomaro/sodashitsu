@@ -9,6 +9,8 @@ mod repository;
 mod worktree;
 
 pub(super) use broker::{Broker, deadline};
+#[cfg(target_os = "linux")]
+pub(super) use fork_preview::{Details as ForkDetails, Unavailable as ForkUnavailable};
 
 use sodashitsu_persist::{Kind, file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::History;

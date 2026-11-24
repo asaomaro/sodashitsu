@@ -431,6 +431,10 @@ impl ProcessDirectory {
         self.identity == other.identity
     }
 
+    pub fn matches_identity(&self, device: u64, inode: u64) -> bool {
+        self.identity == (device, inode)
+    }
+
     pub fn spawn_guard(
         &self,
     ) -> std::result::Result<crate::ProjectDirectoryGuard, crate::StartError> {

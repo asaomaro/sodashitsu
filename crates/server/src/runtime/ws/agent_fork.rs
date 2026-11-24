@@ -7,6 +7,7 @@ use crate::{
     runtime::{
         Error,
         agents::{self, Failure},
+        git_history::{ForkDetails, ForkUnavailable},
         lifecycle::{ConnectionGrant, RunSendGate},
         panes::{BindingScope, ForkChild, ForkReservation, ForkSource},
     },
@@ -19,7 +20,7 @@ use sodashitsu_tasks::{Cancellation, InitialLaunch};
 use std::{
     path::Path,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -61,6 +62,53 @@ impl LaunchRequest {
             .map_err(|_| Failure::Invalid)?;
         Ok(Self { target, preview_id })
     }
+}
+
+pub(super) struct WorktreePreviewRequest {
+    target: Request,
+    branch: Option<String>,
+}
+
+impl WorktreePreviewRequest {
+    pub(super) fn parse(value: serde_json::Value) -> agents::Result<Self> {
+        let serde_json::Value::Object(mut fields) = value else {
+            return Err(Failure::Invalid);
+        };
+        let branch = fields
+            .remove("branch")
+            .map(|value| match value {
+                serde_json::Value::String(branch)
+                    if branch.len() <= 128 && !branch.contains('\0') =>
+                {
+                    Ok(branch)
+                }
+                _ => Err(Failure::Invalid),
+            })
+            .transpose()?;
+        let target = Request::parse_value(serde_json::Value::Object(fields))
+            .map_err(|_| Failure::Invalid)?;
+        Ok(Self { target, branch })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub(super) enum WorktreePreview {
+    Available {
+        session_head: String,
+        preview_id: Uuid,
+        git: ForkDetails,
+    },
+    Unavailable {
+        reason: WorktreeReason,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum WorktreeReason {
+    Source(Reason),
+    Git(ForkUnavailable),
 }
 
 impl Preview {
@@ -147,6 +195,68 @@ pub(super) async fn preview(
         Err(reason) => Preview::Unavailable { reason },
     };
     Ok((scope, preview))
+}
+
+pub(super) async fn preview_worktree(
+    shared: &Shared,
+    secret: Secret,
+    request: WorktreePreviewRequest,
+    deadline: Instant,
+) -> agents::Result<(BindingScope, WorktreePreview, bool)> {
+    let (scope, current) = inspect(shared, secret, request.target, deadline).await?;
+    let current = match current {
+        Ok(current) => current,
+        Err(reason) => {
+            return Ok((
+                scope,
+                WorktreePreview::Unavailable {
+                    reason: WorktreeReason::Source(reason),
+                },
+                false,
+            ));
+        }
+    };
+    let origin = scope.reported_origin().ok_or(Failure::Changed)?;
+    let directory = Arc::new(current.directory);
+    let seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let estimate = shared
+        .git_history
+        .fork_preview(
+            directory.clone(),
+            shared.files.directory().to_owned(),
+            request.branch,
+            seed,
+            deadline,
+        )
+        .await?;
+    scope.check_report()?;
+    let permit = DIRECTORY_SLOTS.try_acquire().map_err(|_| Failure::Busy)?;
+    let same = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        origin
+            .directory(deadline)
+            .is_some_and(|now| directory.same_directory(&now) && now.matches_path())
+    })
+    .await
+    .map_err(|_| Failure::Internal)?;
+    if !same {
+        return Err(Failure::Changed);
+    }
+    scope.check_report()?;
+    let preview = match estimate {
+        Ok(git) => WorktreePreview::Available {
+            session_head: current.session.hyphenated().to_string()[..8].to_owned(),
+            preview_id: scope.report_revision(),
+            git,
+        },
+        Err(reason) => WorktreePreview::Unavailable {
+            reason: WorktreeReason::Git(reason),
+        },
+    };
+    Ok((scope, preview, true))
 }
 
 async fn inspect(

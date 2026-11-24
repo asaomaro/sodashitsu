@@ -3,6 +3,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::{fs, os::unix::fs::PermissionsExt};
 
 const METHOD: &str = "agent_fork_preview";
+const WORKTREE: &str = "agent_fork_worktree_preview";
 const LAUNCH: &str = "agent_fork_start";
 const STATUS: &str = "agent_fork_status";
 const SESSION: &str = "16be46e5-4d88-4d13-9685-75acd51861ae";
@@ -26,6 +27,20 @@ async fn wait_for_file(path: &std::path::Path) {
     })
     .await
     .unwrap();
+}
+
+async fn preview_worktree(screen: &mut Socket, params: Value) -> Value {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            let reply = screen.call(WORKTREE, Some(params.clone())).await;
+            if reply["error"]["code"] != "capacity" {
+                return reply;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    })
+    .await
+    .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -241,7 +256,100 @@ subprocess.run([actor, script, '-', second], check=True)
         &f.server.shared.panes.current().unwrap()
     ));
 
+    let mut worktree = params.clone();
+    worktree["branch"] = json!("feature/Claude");
+    let mut wrong_path = worktree.clone();
+    wrong_path["cwd"] = json!(f.root);
+    let rejected = screen.call(WORKTREE, Some(wrong_path)).await;
+    assert_eq!(rejected["error"]["code"], "invalid_request");
+    let outside_git = preview_worktree(&mut screen, worktree.clone()).await;
+    assert_eq!(
+        outside_git["result"],
+        json!({"status":"unavailable","reason":"not_git_repository"}),
+        "{outside_git}"
+    );
+    let git = crate::runtime::git_history::tests::fixture_git;
+    git(&directory, &["init", "-q", "-b", "main"]);
+    git(&directory, &["commit", "-qm", "seed", "--allow-empty"]);
+    fs::write(directory.join("new-file"), "uncommitted").unwrap();
+    let inspected = preview_worktree(&mut screen, worktree).await;
+    assert_eq!(inspected["result"]["status"], "available", "{inspected}");
+    assert_eq!(inspected["result"]["preview_id"], preview_id.to_string());
+    assert_eq!(inspected["result"]["session_head"], "16be46e5");
+    assert_eq!(
+        inspected["result"]["git"]["repo_root"],
+        directory.to_str().unwrap()
+    );
+    assert_eq!(inspected["result"]["git"]["repo_name"], "agent-place");
+    assert_eq!(inspected["result"]["git"]["dirty_count"], 1);
+    assert_eq!(inspected["result"]["git"]["branch_exists"], false);
+    assert_eq!(inspected["result"]["git"]["target_occupied"], false);
+    assert!(!f.server.shared.files.directory().join("worktrees").exists());
+    assert!(Arc::ptr_eq(
+        &original,
+        &f.server.shared.panes.current().unwrap()
+    ));
+
     let shared = &f.server.shared;
+    let mut worktree_observer = Socket::open(&f, &f.cookie).await;
+    let (git_running, git_resume) = shared
+        .git_history
+        .pause_next_project_git_child(std::path::PathBuf::from("/usr/bin/git"));
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let waiting = worktree_observer
+        .send_call(WORKTREE, Some(params.clone()))
+        .await;
+    tokio::time::timeout(Duration::from_secs(2), git_running)
+        .await
+        .unwrap()
+        .unwrap();
+    input(&mut screen, pane, run, "WORKTREE_WHILE_GIT_IS_RUNNING\n").await;
+    let marker = fixture_dir.join("origin-input");
+    wait_for_file(&marker).await;
+    assert_eq!(
+        fs::read_to_string(&marker).unwrap(),
+        "WORKTREE_WHILE_GIT_IS_RUNNING\n"
+    );
+    fs::remove_file(marker).unwrap();
+    assert!(Arc::ptr_eq(&original, &shared.panes.current().unwrap()));
+    git_resume.send(()).unwrap();
+    let after_git = worktree_observer.reply(waiting).await;
+    assert_eq!(after_git["result"]["status"], "available", "{after_git}");
+
+    let new_login = f
+        .client
+        .post(format!("{}/api/v1/login", f.server.url()))
+        .json(&json!({"token":f.token.expose()}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(new_login.status(), StatusCode::OK);
+    let short_lived = new_login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let mut expired_worktree = Socket::open(&f, short_lived).await;
+    let publication = shared.agent_usage.publication_fixture();
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let pending = expired_worktree
+        .send_call(WORKTREE, Some(params.clone()))
+        .await;
+    tokio::time::timeout(Duration::from_secs(2), publication.ready.notified())
+        .await
+        .unwrap();
+    let logout = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", short_lived)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    publication.resume.notify_one();
+    expired_worktree.closed_without_reply(pending).await;
+
     let caller = shared.agents.caller(f.secret()).unwrap();
     let request = sodashitsu_agent_observation::Request::new(workspace, pane, run).unwrap();
     let target = shared.agents.bind(caller, request).unwrap();

@@ -29,6 +29,13 @@ use std::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
+#[cfg(target_os = "linux")]
+use super::fork_preview;
+#[cfg(target_os = "linux")]
+use crate::runtime::agents;
+#[cfg(target_os = "linux")]
+use sodashitsu_pty::ProcessDirectory;
+
 const CAPACITY: u32 = 2;
 const DEADLINE: Duration = Duration::from_secs(8);
 
@@ -260,6 +267,104 @@ impl Broker {
             .map_err(|_| crate::runtime::Error::ShutdownIncomplete)?;
         self.slots.close();
         Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn fork_preview(
+        self: &Arc<Self>,
+        directory: Arc<ProcessDirectory>,
+        state_dir: PathBuf,
+        branch: Option<String>,
+        seed: u64,
+        deadline: Instant,
+    ) -> agents::Result<std::result::Result<fork_preview::Details, fork_preview::Unavailable>> {
+        let slot = Arc::new(self.reserve_project_git().map_err(agents::runtime)?);
+        let mut details = match self
+            .fork_read(slot.clone(), deadline, move |context, git| {
+                use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+
+                let cwd = ParentDir::open_with_policy(
+                    context,
+                    directory.path(),
+                    DirectoryPolicy::project(),
+                )
+                .map_err(io_failure)?;
+                let identity = cwd.identity();
+                if !directory.matches_identity(identity.device, identity.inode) {
+                    return Err(Failure::Changed);
+                }
+                let result =
+                    fork_preview::read(context, &cwd, &state_dir, branch.as_deref(), seed, git);
+                if matches!(result, Err(Failure::Cleanup)) {
+                    return result;
+                }
+                cwd.verify_current(context).map_err(io_failure)?;
+                result
+            })
+            .await
+        {
+            Ok(Ok(details)) => details,
+            Ok(Err(reason)) => return Ok(Err(reason)),
+            Err(Failure::Changed) => return Err(agents::Failure::Changed),
+            Err(Failure::Cancelled) => return Err(agents::Failure::Cancelled),
+            Err(Failure::Scope(files::Failure::Busy)) => return Err(agents::Failure::Busy),
+            Err(Failure::MissingGit) => return Ok(Err(fork_preview::Unavailable::GitUnavailable)),
+            Err(_) => return Ok(Err(fork_preview::Unavailable::GitReadFailed)),
+        };
+
+        let root = details.repo_root.clone();
+        let root_identity = details.repo_identity;
+        let status_by = deadline.min(Instant::now() + Duration::from_secs(2));
+        details.dirty_count = match self
+            .fork_read(slot, status_by, move |context, git| {
+                fork_preview::dirty_count(context, &root, root_identity, git)
+            })
+            .await
+        {
+            Ok(count) => count,
+            Err(Failure::Cleanup) => return Err(agents::Failure::Internal),
+            Err(Failure::Changed) => return Err(agents::Failure::Changed),
+            Err(_) => None,
+        };
+        Ok(Ok(details))
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn fork_read<T: Send + 'static>(
+        &self,
+        slot: Arc<ProjectGit>,
+        deadline: Instant,
+        read: impl FnOnce(&Context, Option<&Tool>) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let operation = self
+            .pool
+            .start(remaining, move |context| {
+                let git = slot.broker.git.as_ref();
+                #[cfg(test)]
+                let git = slot.tool.as_ref().or(git);
+                let result = read(context, git);
+                if matches!(result, Err(Failure::Cleanup)) {
+                    slot.broker.clients.fault();
+                }
+                Ok(result)
+            })
+            .map_err(|error| match error.kind {
+                Kind::PoolFull => Failure::Scope(files::Failure::Busy),
+                Kind::InvalidTimeout => Failure::Cancelled,
+                _ => io_failure(error),
+            })?;
+        match operation.wait().await {
+            Outcome::Finished(result) => result.map_err(io_failure)?,
+            Outcome::TimedOut(cancellation) | Outcome::Cancelled(cancellation) => {
+                cancellation.settled().await;
+                Err(Failure::Cancelled)
+            }
+            Outcome::CommitInProgress(pending) => {
+                let _ = pending.wait().await;
+                Err(Failure::Failed)
+            }
+        }
     }
 
     fn scope(&self, caller: &CallerGrant, binding: &files::InspectionBinding) -> Result<()> {

@@ -52,6 +52,7 @@ enum Action {
     List(ListRequest, Instant),
     Resume(ResumeRequest, Instant, Arc<RunSendGate>),
     ForkPreview(sodashitsu_agent_observation::Request, Instant),
+    ForkWorktreePreview(super::agent_fork::WorktreePreviewRequest, Instant),
     ForkStart(
         super::agent_fork::LaunchRequest,
         Instant,
@@ -83,7 +84,10 @@ pub(super) fn start(
         .map_err(|error| (id, agents::runtime(error)))?;
     if matches!(
         request.method,
-        Method::AgentForkPreview | Method::AgentForkStart | Method::AgentForkStatus
+        Method::AgentForkPreview
+            | Method::AgentForkWorktreePreview
+            | Method::AgentForkStart
+            | Method::AgentForkStatus
     ) && (shared.actor.is_some() || !connection.is_normal_for(&shared.clients))
     {
         return Err((id, Failure::Unauthorized));
@@ -130,6 +134,15 @@ pub(super) fn start(
             let params = request.params.ok_or((id, Failure::Invalid))?;
             let params = ForkStatusRequest::parse(params).map_err(|error| (id, error))?;
             (Action::ForkStatus(params, agent_usage::deadline()), None)
+        }
+        Method::AgentForkWorktreePreview => {
+            let params = request.params.ok_or((id, Failure::Invalid))?;
+            let params = super::agent_fork::WorktreePreviewRequest::parse(params)
+                .map_err(|error| (id, error))?;
+            (
+                Action::ForkWorktreePreview(params, agent_usage::deadline()),
+                None,
+            )
         }
         _ => return Err((id, Failure::Invalid)),
     };
@@ -207,6 +220,21 @@ pub(super) fn start(
                             scope,
                             preview.requires_foreground(),
                         )),
+                    )
+                }
+                Action::ForkWorktreePreview(params, deadline) => {
+                    let (scope, preview, requires_foreground) = tokio::time::timeout_at(
+                        deadline.into(),
+                        super::agent_fork::preview_worktree(&shared, credential, params, deadline),
+                    )
+                    .await
+                    .map_err(|_| Failure::Cancelled)??;
+                    let encoded = encode(&json!({"id":id,"result":preview}), FRAME_BYTES)
+                        .map_err(|_| Failure::Internal)?;
+                    (
+                        encoded,
+                        Some(deadline),
+                        Some(PublicationScope::Report(scope, requires_foreground)),
                     )
                 }
                 Action::ForkStart(params, deadline, admission, reservation) => {

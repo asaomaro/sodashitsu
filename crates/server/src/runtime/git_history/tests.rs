@@ -108,9 +108,11 @@ async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
     worker(move |context| {
         let tool = Tool::system(PathBuf::from(GIT));
         let read = |cwd: &Path, branch| {
-            fork_preview::read(context, cwd, &state_at, branch, 9, Some(&tool)).unwrap()
+            let cwd = sodashitsu_workspace_files::open_project(context, cwd).unwrap();
+            fork_preview::read(context, &cwd, &state_at, branch, 9, Some(&tool)).unwrap()
         };
-        let row = serde_json::to_value(read(&nested, Some("feature/X")).ok().unwrap()).unwrap();
+        let main_details = read(&nested, Some("feature/X")).ok().unwrap();
+        let row = serde_json::to_value(&main_details).unwrap();
         assert_eq!(row["repo_root"], main_at.to_str().unwrap());
         assert_eq!(row["repo_name"], "real-repo");
         assert_eq!(row["suggested_branch"], "worktree/calm-cloud-0009");
@@ -125,14 +127,19 @@ async fn fork_worktree_preview_reads_real_git_and_checks_checkout_collisions() {
         assert_eq!(row["target_occupied"], false);
         assert!(!state_at.join("worktrees").exists());
         assert_eq!(
-            fork_preview::dirty_count(context, &main_at, Some(&tool)),
+            fork_preview::dirty_count(context, &main_at, main_details.repo_identity, Some(&tool)),
             Ok(Some(2))
         );
         assert!(!matches!(
-            fork_preview::dirty_count(context, &linked, Some(&tool)),
+            fork_preview::dirty_count(context, &linked, main_details.repo_identity, Some(&tool)),
             Ok(Some(_))
         ));
-        let row = serde_json::to_value(read(&linked, Some("main")).ok().unwrap()).unwrap();
+        let linked_details = read(&linked, Some("main")).ok().unwrap();
+        assert!(!matches!(
+            fork_preview::dirty_count(context, &linked, linked_details.repo_identity, Some(&tool)),
+            Ok(Some(_))
+        ));
+        let row = serde_json::to_value(linked_details).unwrap();
         assert_eq!(row["repo_root"], linked.to_str().unwrap());
         assert_eq!(row["repo_name"], "real-repo");
         assert_eq!(row["branch_exists"], true);
