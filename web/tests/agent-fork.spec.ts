@@ -351,6 +351,7 @@ test('a connection cut during final child verification leaves the original selec
     await disconnect();
     await expect(page.locator('.connection')).toHaveText('接続済み');
     await expect(activePane(page)).toHaveAttribute('data-pane-id', parent);
+    await expect(output(page)).toContainText('FORK_ORIGIN_REPORTED');
     await input(page).focus();
     await command(page, 'AFTER_PROVISIONAL_CUT', 'ORIGIN_INPUT:AFTER_PROVISIONAL_CUT');
   } finally { pending.release(); }
