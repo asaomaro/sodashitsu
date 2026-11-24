@@ -235,6 +235,10 @@ Linuxの通常管理WebSocketで `agent_fork_worktree_preview` に元の `worksp
 
 Gitを一度も起動できず、予定した場所を知らせる場合は `checkout_not_started` を返します。作成先を準備している途中で中断した場合は、空のディレクトリが残ることがあります。同じパスが使用中と報告されたら、現在の作成先を確認してから再試行してください。
 
+作業場所を分岐先のClaude Codeへ知らせるには、`agent_fork_worktree_start` に `first_notice: true` を加えます。通知は確定したworktreeの場所と元のリポジトリを伝えます。初期値は `false` です。子が確認を待っている間は送信せず、同じClaude Codeの入力欄を確認してから本文とEnterを一度送ります。子や開始した接続が変わった場合、その通知を打ち切ります。
+
+通知の状態は通常管理の `agent_fork_notice_status` に、分岐の操作UUIDと記録済みの子の `workspace_id`、`pane_id`、`run_id` を渡して取得します。`off`、`waiting`、理由を持つ `skipped`、`sent`、`partial`、`outcome_unknown` を返します。子が終了した後や開始した接続を開き直した後も、保持期間内は記録を照会できます。
+
 CLIでは `sodactl agent fork TARGET --worktree BRANCH --url URL --json` を使います。現在の会話とGitの候補を点検してから開始し、出力に `worktree_path` を含めます。`--no-wait` と `--timeout MS` は同じ場所への分岐と共通です。Gitの作成が済んで子の起動や準備を確認できない場合、診断にも作成先が出ます。
 
 Web画面では、ローカルのClaude Code端末を選び、［会話を分岐…］で［新しいworktree］を選びます。候補のブランチ名を変更すると、作成先と競合を確認し直します。分岐の状況には作成先または予定パスが出ます。［分岐先の端末を開く］を押すと、確認済みの子の端末に移ります。

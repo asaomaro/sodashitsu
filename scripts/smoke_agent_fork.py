@@ -88,6 +88,38 @@ assert sys.stdin.readline() == 'return\n'
     return f'exec {shlex.join([str(binary), str(fixture)])} "$@"\n'
 
 
+def notice_command(root):
+    directory = root / "notice-fixture"
+    directory.mkdir()
+    binary = directory / "claude"
+    fixture = directory / "terminal.py"
+    shutil.copy2("/usr/bin/python3", binary)
+    fixture.write_text(r'''
+import os
+from pathlib import Path
+import sys
+import tty
+
+record = Path(sys.argv[1]) / (Path.cwd().name + '.input')
+record.touch()
+os.write(1, (
+    '\x1b[2J\x1b[20;1HDo you want to proceed?'
+    '\x1b[21;1H❯ 1. Yes\x1b[22;1H  2. No'
+    '\x1b[23;1HEnter to confirm · Esc to cancel\x1b[21;3H'
+).encode())
+assert sys.stdin.readline() == 'ready\n'
+tty.setraw(0)
+os.write(1, (
+    '\x1b[?2004h\x1b[2J\x1b[21;1H────────────────\x1b[22;1H❯ '
+    '\x1b[23;1H────────────────\x1b[24;3H? for shortcuts\x1b[22;3H'
+).encode())
+with record.open('ab', buffering=0) as recorded:
+    while data := os.read(0, 1024):
+        recorded.write(data)
+''')
+    return f'exec {shlex.join([str(binary), str(fixture), str(directory)])} "$@"\n'
+
+
 def read_readiness(socket, query, stage):
     method = "agent_fork_status"
     deadline = time.monotonic() + 7
@@ -626,17 +658,95 @@ def verify_origin_after_restart(root, observation, in_worktree):
         print("ok fork annotations: a normal restart retains the annotation and removing a terminal hides it")
 
 
+def verify_worktree_notice(root, place, stack, observer, params, url, token, cookie):
+    repository = place.parent
+    git_at(repository, "init", "-qb", "main")
+    (place / "tracked").write_text("isolated fixture")
+    git_at(repository, "add", "nested/tracked")
+    git_at(repository, "commit", "-qm", "initial")
+    method = "agent_fork_notice_status"
+
+    def capture(record, suffix):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            captured = record.read_bytes()
+            if captured.endswith(suffix):
+                return captured
+            time.sleep(MANAGEMENT_POLL_INTERVAL)
+        raise AssertionError(("missing PTY input", captured))
+
+    def read_notice(query, expected):
+        deadline = time.monotonic() + 7
+        while time.monotonic() < deadline:
+            result = observer.request(30, method, query)["result"]
+            assert result["operation_id"] == query["operation_id"]
+            assert result["child"] == {key: value for key, value in query.items() if key != "operation_id"}
+            if result["status"] == expected:
+                return result
+            assert result["status"] == "waiting", result
+            time.sleep(MANAGEMENT_POLL_INTERVAL)
+        raise AssertionError(("first notice", expected, result))
+
+    for branch, notice in [("notice-selected", True), ("notice-off", False), ("notice-disconnected", True)]:
+        control = setup_screen(stack, url, login(url, token))
+        preview = read_worktree(control, params, branch=branch)["result"]
+        start = {**params, "preview_id": preview["preview_id"], "branch": branch,
+                 "checkout_revision": preview["git"]["checkout_revision"]}
+        if notice:
+            start["first_notice"] = True
+        result = control.request(17, "agent_fork_worktree_start", start)["result"]
+        assert result["status"] == "checkout_created" and result["fork"]["status"] == "launched", result
+        child = result["fork"]["child"]
+        query = {"operation_id": result["operation_id"], **child}
+        terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+        read_readiness(observer, query, "awaiting_input")
+        read_notice(query, "waiting" if notice else "off")
+        wrong = observer.request(29, method, {**query, "run_id": str(uuid.uuid4())})
+        assert wrong.get("error", {}).get("code") == "agent_not_found", wrong
+        checkout = Path(result["worktree_path"])
+        record = root / "notice-fixture" / (checkout.name + ".input")
+        assert record.read_bytes() == b"", "wrote notice bytes while the child was asking for permission"
+
+        if branch == "notice-disconnected":
+            control.close()
+            ending = read_notice(query, "skipped")
+            assert ending["reason"] == "authority_lost", ending
+            replacement = setup_screen(stack, url, login(url, token))
+            assert replacement.request(41, method, query)["result"] == ending
+
+        assert terminal.input(child["pane_id"], child["run_id"], b"ready\n")["accepted_bytes"] == 6
+        terminal.close()
+        read_readiness(observer, query, "ready")
+        if branch == "notice-selected":
+            read_notice(query, "sent")
+            captured = capture(record, b"\x1b[201~\r")
+            assert captured.startswith(b"\x1b[200~"), captured
+            text = captured.removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~\r").decode()
+            assert f"作業フォルダは `{checkout}`" in text
+            assert f"元のフォルダ `{repository}`" in text and str(place) not in text
+        else:
+            read_notice(query, "off" if branch == "notice-off" else "skipped")
+            captured = b""
+        terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+        assert terminal.input(child["pane_id"], child["run_id"], b"manual")["accepted_bytes"] == 6
+        assert capture(record, b"manual") == captured + b"manual"
+        call(url, f"/api/v1/workspaces/{child['workspace_id']}", cookie=cookie, method="DELETE")
+        read_notice(query, {"notice-selected": "sent", "notice-off": "off", "notice-disconnected": "skipped"}[branch])
+        print(f"ok worktree first notice: {branch} after real Git, permissions and terminal input")
+
+
 def exercise(root, cli, check_readiness, check_cli, worktree_mode):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
-    place = root / "actor directory"
-    place.mkdir()
+    place = root / "notice repository" / "nested" if worktree_mode == "--worktree-notice" else root / "actor directory"
+    place.mkdir(parents=True)
     entry = launch_dir / "claude"
     result = root / "argv-and-cwd"
     entry.write_text(
         "#!/bin/sh\n"
         + f"printf '%s\\n' \"$PWD\" \"$@\" > {shlex.quote(str(result))}\n"
-        + (readiness_command(root) if check_readiness else "")
+        + (notice_command(root) if worktree_mode == "--worktree-notice"
+           else readiness_command(root) if check_readiness else "")
     )
     entry.chmod(0o700)
     hold = root / "hold-child-shell"
@@ -714,6 +824,9 @@ for line in sys.stdin:
             return
         if worktree_mode == "--worktree-start":
             verify_worktree_start(root, place, stack, observer, params, url, token, cookie, result, origin_input, session)
+            return
+        if worktree_mode == "--worktree-notice":
+            verify_worktree_notice(root, place, stack, observer, params, url, token, cookie)
             return
         if worktree_mode == "--cli-worktree":
             verify_cli_worktree(root, place, stack, observer, pane, cli, url, token, cookie)
@@ -802,7 +915,7 @@ if __name__ == "__main__":
     mode = sys.argv[3:]
     flags = mode[0] if mode else None
     assert flags in (None, "--readiness", "--cli-fork", "--worktree-preview", "--worktree-start",
-                     "--cli-worktree", "--fork-origins", "--fork-origins-worktree") and len(mode) <= 1
+                     "--cli-worktree", "--fork-origins", "--fork-origins-worktree", "--worktree-notice") and len(mode) <= 1
     with tempfile.TemporaryDirectory(prefix="soda-agent-fork-") as directory:
         root = Path(directory)
         observation = exercise(root, Path(sys.argv[2]).resolve(strict=True),
