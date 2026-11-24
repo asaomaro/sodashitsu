@@ -686,12 +686,17 @@ def verify_origin_after_restart(root, observation, in_worktree):
         print("ok fork annotations: a normal restart retains the annotation and removing a terminal hides it")
 
 
-def verify_worktree_notice(root, place, stack, observer, params, url, token, cookie):
+def worktree_notice_repository(place):
     repository = place.parent
     git_at(repository, "init", "-qb", "main")
     (place / "tracked").write_text("isolated fixture")
     git_at(repository, "add", "nested/tracked")
     git_at(repository, "commit", "-qm", "initial")
+    return repository
+
+
+def verify_worktree_notice(root, place, stack, observer, params, url, token, cookie):
+    repository = worktree_notice_repository(place)
     method = "agent_fork_notice_status"
 
     def capture(record, suffix):
@@ -791,17 +796,183 @@ def verify_worktree_notice(root, place, stack, observer, params, url, token, coo
         print(f"ok worktree first notice: {branch} after real Git, permissions and terminal input")
 
 
+def verify_cli_worktree_notice(root, place, stack, observer, pane, cli, url, cookie):
+    from smoke_terminal_viewer import FrameGate, management_tap
+
+    repository = worktree_notice_repository(place)
+    env = {"PATH": os.defpath, "SODA_SESSION": cookie.split("=", 1)[1]}
+    start_method = "agent_fork_worktree_start"
+    readiness_method = "agent_fork_status"
+    notice_method = "agent_fork_notice_status"
+    legacy = os.environ.get("SODA_TEST_LEGACY_SODACTL")
+
+    def command(executable, endpoint, *flags):
+        return [executable, "agent", "fork", pane[:8], "--url", endpoint, *flags]
+
+    rejected = [["--first-notice"], ["--worktree", "cli-invalid", "--first-notice", "--no-wait"]]
+    with management_tap(url) as tap:
+        for flags in rejected:
+            result = subprocess.run(command(cli, tap.url, *flags), env=env, capture_output=True, timeout=8)
+            assert result.returncode == 2 and not result.stdout and not tap.commands
+        if legacy:
+            result = subprocess.run(command(legacy, tap.url, "--worktree", "cli-legacy", "--first-notice"),
+                                    env=env, capture_output=True, timeout=8)
+            assert result.returncode == 2 and not result.stdout and not tap.commands
+            print("ok CLI worktree first notice: fixed old CLI rejected opt-in before sending a request")
+
+    class ReadGate(FrameGate):
+        def __init__(self, requests, method, wanted, cut):
+            super().__init__(cut=cut, suppress_following=False)
+            self.requests = requests
+            self.method = method
+            self.wanted = wanted
+            self.response = None
+            if cut:
+                self.release.set()
+
+        def takes(self, packet):
+            result = packet.get("result", {})
+            matched = (self.wanted is None or result.get("status") == self.wanted) and bool(result) and any(
+                row.get("method") == self.method and row.get("id") == packet.get("id") for row in self.requests
+            )
+            if matched:
+                self.response = result
+            return matched
+
+    for mode in ("sent", "off", "status-cut", "deadline", "readiness-cut", "text"):
+        branch = "cli-" + mode
+        checkout = root / "state/worktrees" / repository.name / branch
+        flags = ["--worktree", branch]
+        if mode != "text":
+            flags.append("--json")
+        if mode != "off":
+            flags.append("--first-notice")
+        if mode == "deadline":
+            flags.extend(["--timeout", "5000"])
+        with management_tap(url) as tap:
+            interception = {
+                "sent": (notice_method, "sent", False),
+                "status-cut": (notice_method, None, True),
+                "deadline": (notice_method, None, False),
+                "readiness-cut": (readiness_method, "awaiting_input", True),
+            }.get(mode)
+            gate = ReadGate(tap.commands, *interception) if interception is not None else None
+            if gate:
+                tap.gate = gate
+            with subprocess.Popen(command(cli, tap.url, *flags), env=env, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                try:
+                    stop = time.monotonic() + 10
+                    while True:
+                        workspaces = observer.state()["snapshot"]["workspaces"]
+                        matched = next((row for row in workspaces if row["cwd"] == str(checkout)), None)
+                        if matched is not None:
+                            break
+                        assert process.poll() is None and time.monotonic() < stop, tap.commands
+                        time.sleep(MANAGEMENT_POLL_INTERVAL)
+                    child = matched["tabs"][0]["panes"][0]["id"]
+                    run = call(url, f"/api/v1/panes/{child}/status", cookie=cookie)[1]["run_id"]
+                    location = {"workspace_id": matched["id"], "pane_id": child, "run_id": run}
+                    terminal = attach(stack, url, cookie, child, run)
+                    while "Do you want to proceed?" not in terminal.text():
+                        terminal.event()
+                    record = root / "notice-fixture" / (checkout.name + ".input")
+                    assert record.read_bytes() == b""
+                    if mode != "readiness-cut":
+                        assert process.poll() is None
+                        assert terminal.input(child, run, b"ready\n")["accepted_bytes"] == 6
+                    terminal.close()
+
+                    if gate is not None:
+                        assert gate.held.wait(6), tap.commands
+                        if mode == "sent":
+                            assert process.poll() is None, "CLI accepted readiness without waiting for the notice"
+                            assert record.read_bytes().endswith(b"\x1b[201~\r")
+                            gate.release.set()
+                    stdout, stderr = process.communicate(timeout=12)
+                finally:
+                    if gate is not None:
+                        gate.release.set()
+                    if process.poll() is None:
+                        process.kill()
+                        process.communicate()
+
+            starts = [row for row in tap.commands if row.get("method") == start_method]
+            assert len(starts) == 1 and starts[0]["params"]["branch"] == branch, tap.commands
+            if mode == "off":
+                assert "first_notice" not in starts[0]["params"]
+            else:
+                assert starts[0]["params"]["first_notice"] is True
+            query = next(row["params"] for row in tap.commands if row.get("method") == readiness_method)
+            assert query == {"operation_id": query["operation_id"], **location}, query
+            reads = [row["params"] for row in tap.commands if row.get("method") == notice_method]
+            if mode in ("off", "readiness-cut"):
+                assert not reads and record.read_bytes() == b""
+            else:
+                assert reads and all(read == query for read in reads), reads
+            if mode == "readiness-cut":
+                assert process.returncode == 1 and not stdout, (stdout, stderr)
+                error = json.loads(stderr)["error"]
+                assert error["name"] == "ForkStatusUnavailable", error
+                assert all(value in error["message"] for value in (str(checkout), *query.values())), error
+            else:
+                assert process.returncode == 0 and not stderr, (stdout, stderr)
+                expected = {"operation_id": query["operation_id"], "child": location,
+                            "status": "ready", "worktree_path": str(checkout)}
+                if mode == "text":
+                    assert str(checkout) in stdout and "first notice: sent\n" in stdout, stdout
+                else:
+                    if mode != "off":
+                        expected["first_notice"] = {"status": "sent" if mode == "sent" else "unavailable"}
+                    assert json.loads(stdout) == expected, stdout
+            if mode in ("sent", "text"):
+                written = record.read_bytes()
+                assert written.startswith(b"\x1b[200~") and written.endswith(b"\x1b[201~\r"), written
+                assert written.count(b"\x1b[200~") == 1
+                assert f"`{checkout}`".encode() in written and f"`{repository}`".encode() in written
+            assert git_at(checkout, "branch", "--show-current").decode().strip() == branch
+            call(url, f"/api/v1/workspaces/{location['workspace_id']}", cookie=cookie, method="DELETE")
+            print(f"ok CLI worktree first notice: {mode} retained the same start and checkout")
+
+    launcher = root / "stand-in 'bin" / "claude"
+    hidden = launcher.with_name("unavailable")
+    launcher.rename(hidden)
+    try:
+        with management_tap(url) as tap:
+            gate = ReadGate(tap.commands, start_method, "checkout_created", False)
+            gate.release.set()
+            tap.gate = gate
+            branch = "cli-executable-missing"
+            result = subprocess.run(command(cli, tap.url, "--worktree", branch, "--json", "--first-notice"),
+                                    env=env, text=True, capture_output=True, timeout=12)
+            assert result.returncode == 1 and not result.stdout, (result.returncode, result.stdout, result.stderr)
+            assert gate.response and gate.response["fork"] == {
+                "status": "unavailable", "reason": "executable_unavailable",
+            }, gate.response
+            assert sum(row["method"] == start_method for row in tap.commands) == 1
+            assert not any(row["method"] == notice_method for row in tap.commands)
+            error = json.loads(result.stderr)["error"]
+            assert error["name"] == "ForkUnavailable", error
+            assert gate.response["worktree_path"] in error["message"], error
+            assert gate.response["operation_id"] in error["message"], error
+            assert git_at(gate.response["worktree_path"], "branch", "--show-current").decode().strip() == branch
+            print("ok CLI worktree first notice: missing executable reports the confirmed checkout and operation")
+    finally:
+        hidden.rename(launcher)
+
+
 def exercise(root, cli, check_readiness, check_cli, worktree_mode):
     launch_dir = root / "stand-in 'bin"
     launch_dir.mkdir()
-    place = root / "notice repository" / "nested" if worktree_mode == "--worktree-notice" else root / "actor directory"
+    for_notice = worktree_mode in ("--worktree-notice", "--cli-worktree-notice")
+    place = root / "notice repository" / "nested" if for_notice else root / "actor directory"
     place.mkdir(parents=True)
     entry = launch_dir / "claude"
     result = root / "argv-and-cwd"
     entry.write_text(
         "#!/bin/sh\n"
         + f"printf '%s\\n' \"$PWD\" \"$@\" > {shlex.quote(str(result))}\n"
-        + (notice_command(root) if worktree_mode == "--worktree-notice"
+        + (notice_command(root) if for_notice
            else readiness_command(root) if check_readiness else "")
     )
     entry.chmod(0o700)
@@ -887,6 +1058,9 @@ for line in sys.stdin:
         if worktree_mode == "--cli-worktree":
             verify_cli_worktree(root, place, stack, observer, pane, cli, url, token, cookie)
             return
+        if worktree_mode == "--cli-worktree-notice":
+            verify_cli_worktree_notice(root, place, stack, observer, pane, cli, url, cookie)
+            return
 
         send_fork(observer, 7, {**params, "preview_id": preview["preview_id"]})
         reply = fork_reply(observer, 7)
@@ -971,7 +1145,8 @@ if __name__ == "__main__":
     mode = sys.argv[3:]
     flags = mode[0] if mode else None
     assert flags in (None, "--readiness", "--cli-fork", "--worktree-preview", "--worktree-start",
-                     "--cli-worktree", "--fork-origins", "--fork-origins-worktree", "--worktree-notice") and len(mode) <= 1
+                     "--cli-worktree", "--fork-origins", "--fork-origins-worktree", "--worktree-notice",
+                     "--cli-worktree-notice") and len(mode) <= 1
     with tempfile.TemporaryDirectory(prefix="soda-agent-fork-") as directory:
         root = Path(directory)
         observation = exercise(root, Path(sys.argv[2]).resolve(strict=True),
