@@ -309,7 +309,7 @@ test('a late child lookup does not take focus away from a control the user selec
     await dialog(page).locator('[data-fork-child]').click();
     await pending.checked;
     await expect(dialog(page)).toHaveCount(0);
-    await expect(activePane(page)).toHaveAttribute('data-pane-id', child);
+    await expect(activePane(page)).not.toHaveAttribute('data-pane-id', child);
     const reconnect = page.getByRole('button', {name: '再接続', exact: true});
     await reconnect.focus();
     pending.release();
@@ -327,7 +327,7 @@ test('choosing another pane releases input while the old child lookup is pending
   try {
     await dialog(page).locator('[data-fork-child]').click();
     await pending.checked;
-    await expect(activePane(page)).toHaveAttribute('data-pane-id', child);
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', parent);
     await page.locator(`.pane-surface[data-pane-id="${parent}"] .pane-heading button`).click();
     await expect(activePane(page)).toHaveAttribute('data-pane-id', parent);
     await input(page).focus();
@@ -335,7 +335,7 @@ test('choosing another pane releases input while the old child lookup is pending
   } finally { pending.release(); }
 });
 
-test('a cut connection restores the source of a provisionally selected child', async ({ page, soda }) => {
+test('a connection cut during final child verification leaves the original selection', async ({ page, soda }) => {
   test.setTimeout(60_000);
   let disconnect!: () => Promise<void>;
   await page.routeWebSocket('**/api/v1/ws', route => {
@@ -348,11 +348,36 @@ test('a cut connection restores the source of a provisionally selected child', a
   try {
     await dialog(page).locator('[data-fork-child]').click();
     await pending.checked;
-    await expect(activePane(page)).toHaveAttribute('data-pane-id', child);
     await disconnect();
     await expect(page.locator('.connection')).toHaveText('接続済み');
     await expect(activePane(page)).toHaveAttribute('data-pane-id', parent);
     await input(page).focus();
     await command(page, 'AFTER_PROVISIONAL_CUT', 'ORIGIN_INPUT:AFTER_PROVISIONAL_CUT');
+  } finally { pending.release(); }
+});
+
+test('a removed source and reconnect never select an unchecked fork child', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  let disconnect!: () => Promise<void>;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    route.connectToServer();
+    disconnect = () => route.close({code: 1012});
+  });
+  const child = await blockedChild(page, soda);
+  const parent = (await activePane(page).getAttribute('data-pane-id'))!;
+  const pending = await holdChildRead(page, child, 2);
+  try {
+    await dialog(page).locator('[data-fork-child]').click();
+    await pending.checked;
+    const response = await page.request.post(soda.url + '/api/v1/workspace-operations',
+      { data: {op: 'close_pane', pane_id: parent}, headers: {Origin: soda.url} });
+    expect(response.status()).toBe(200);
+    await disconnect();
+    await expect(page.locator('.connection')).toHaveText('接続済み');
+    await expect(activePane(page)).toHaveCount(0);
+    await expect.poll(async () => (await state(page, soda)).snapshot.workspaces[0]!.tabs[0]!.focused_pane_id)
+      .toBe(child);
+    await page.locator('.workspace-list button').filter({hasText: child.slice(0, 8)}).click();
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', child);
   } finally { pending.release(); }
 });
