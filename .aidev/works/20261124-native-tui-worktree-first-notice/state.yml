@@ -1,10 +1,11 @@
 schema: 11
 slug: native-tui-worktree-first-notice
-current: coding
-approved: [requirements, research, design, tasks]
+current: deliver
+approved: [requirements, research, design, tasks, coding, test, review, deliver]
 mode: autonomous
 profile: full
 humanGates: []
 maxSendBacks: 3
 dependsOn: [20261124-native-cli-worktree-first-notice]
 harnessRev: 197e65302d9d
+harnessRevDelivered: 197e65302d9d

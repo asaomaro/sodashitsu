@@ -69,3 +69,11 @@ AssertionError: (['input c569678d / Sodashitsu tab 55933ee5', '> c569678d active
 clipboard cancellation observed a live start connection
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 98 filtered out; finished in 0.00s
 ```
+
+固定候補 `ebfc93f5` のRustテスト99件と登録スモーク8本が通った。通常操作の7本に加えて、閉じたのが表示用の接続だけであること、再接続後は別の接続で子ペインの表示ACKが届くこと、開始済みの通知を再照会せず表示することを確認した。
+
+```text
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+ok TUI first notice: receipt survives a display disconnect before the result can be drawn
+smoke: pass (exit 0, 8 本)
+```
