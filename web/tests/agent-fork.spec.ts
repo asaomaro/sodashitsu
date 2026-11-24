@@ -489,8 +489,18 @@ test('worktree fork confirms a real Git checkout and opens the exact child termi
   await openWorktreeFork(page);
   const branch = branchField(page), sentInput = wire.bytes();
   await branch.focus();
-  await branch.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  expect(await branch.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Escape', isComposing: true, bubbles: true, cancelable: true,
+  })))).toBe(false);
   await expect(dialog(page)).toBeVisible();
+  await expect(branch).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirmFork(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog(page).getByRole('button', { name: '閉じる' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(confirmFork(page)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(branch).toBeFocused();
   await branch.fill('browser/new');
   await expect(confirmFork(page)).toBeDisabled();
@@ -574,6 +584,9 @@ test('worktree fork disables stale previews and detects Git branch and checkout 
   await expect(confirmFork(page)).toBeDisabled();
   await expect(branch).toHaveValue('occupied/nested');
   await expect(stage(page)).toContainText('階層が衝突');
+  await branch.fill('occupied');
+  await expect(stage(page)).toContainText('そのブランチ名は既に使われています');
+  await expect(confirmFork(page)).toBeDisabled();
   await branch.fill('registered');
   await expect(stage(page)).toContainText('予定したworktreeの場所は既に使われています');
   await expect(confirmFork(page)).toBeDisabled();
@@ -584,12 +597,57 @@ test('worktree fork disables stale previews and detects Git branch and checkout 
   expect((await state(page, soda)).snapshot.workspaces).toHaveLength(1);
 });
 
-for (const cutReceipt of [false, true]) {
-  test(`worktree fork ${cutReceipt ? 'keeps the planned path after connection loss without replay' : 'reports the path when Git creation cannot be confirmed'}`, async ({ page, soda }) => {
+test('worktree fork requires a Git repository with a commit', async ({ page, soda }) => {
+  const { report } = await fixture(page, soda);
+  await report();
+  const selectWorktree = async () => {
+    await opener(page).click();
+    await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+    await dialog(page).getByRole('radio', { name: '新しいworktree' }).check();
+  };
+  await selectWorktree();
+  await expect(stage(page)).toContainText('現在の作業場所はGitリポジトリの中にありません');
+  await expect(confirmFork(page)).toBeDisabled();
+  await page.keyboard.press('Escape');
+  fixtureGit(soda, soda.project, 'init', '-qb', 'main');
+  await selectWorktree();
+  await expect(stage(page)).toContainText('分岐元にコミットがありません');
+  await expect(confirmFork(page)).toBeDisabled();
+});
+
+test('worktree fork refuses to create Git state after the live conversation changes', async ({ page, browser, soda }) => {
+  test.setTimeout(60_000);
+  await initWorktreeOrigin(soda);
+  const wire = frames(page), { report } = await fixture(page, soda);
+  await report();
+  await openWorktreeFork(page);
+  await branchField(page).fill('browser/obsolete');
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'worktree_available');
+  const other = await browser.newContext();
+  try {
+    const peer = await other.newPage();
+    await login(peer, soda);
+    await expect(output(peer)).toContainText('FORK_ORIGIN_REPORTED');
+    await command(peer, `clear ${randomUUID()}`, 'FORK_SESSION_CHANGED');
+    await confirmFork(page).click();
+    await expect(stage(page)).toContainText('確認した会話が変わりました');
+    expect(wire.sent.filter(row => row.method === 'agent_fork_worktree_start')).toHaveLength(1);
+    expect(fixtureGit(soda, soda.project, 'for-each-ref', '--format=%(refname)', 'refs/heads')).toBe('refs/heads/main');
+    expect((await state(page, soda)).snapshot.workspaces).toHaveLength(1);
+  } finally { await other.close(); }
+});
+
+for (const [kind, description] of [
+  ['partial', 'reports the path when Git creation cannot be confirmed'],
+  ['disconnect', 'keeps the planned path when reopened before connection loss'],
+  ['expire', 'keeps the pending path across authentication loss and login'],
+] as const) {
+  test(`worktree fork ${description}`, async ({ page, soda }) => {
     test.setTimeout(60_000);
-    await initWorktreeOrigin(soda, !cutReceipt);
-    const status = cutReceipt ? 'checkout_created' : 'checkout_unconfirmed';
+    await initWorktreeOrigin(soda, kind === 'partial');
+    const status = kind === 'partial' ? 'checkout_unconfirmed' : 'checkout_created';
     let starts = 0, seen = false;
+    let disconnect: (() => void) | undefined;
     await page.routeWebSocket('**/api/v1/ws', route => {
       const server = route.connectToServer();
       let request: number | undefined;
@@ -602,7 +660,8 @@ for (const cutReceipt of [false, true]) {
         const message = JSON.parse(String(raw));
         if (request !== undefined && request === message.id && message.result?.status === status) {
           seen = true;
-          if (cutReceipt) { void route.close({ code: 1012 }); return; }
+          if (kind === 'disconnect') disconnect = () => { void route.close({ code: 1012 }); };
+          if (kind !== 'partial') return;
         }
         route.send(raw);
       });
@@ -614,7 +673,22 @@ for (const cutReceipt of [false, true]) {
     await expect(stage(page)).toHaveAttribute('data-fork-stage', 'worktree_available');
     const path = join(soda.directory, 'state/worktrees/project/browser-result');
     await confirmFork(page).click();
-    if (cutReceipt) {
+    if (kind !== 'partial') {
+      await expect.poll(() => seen).toBe(true);
+      if (kind === 'disconnect') {
+        await dialog(page).getByRole('button', { name: '閉じる' }).click();
+        await expect(dialog(page)).toHaveCount(0);
+        await opener(page).click();
+        await expect(stage(page)).toHaveAttribute('data-fork-stage', 'sending');
+        await expect(plannedPath(page)).toHaveText(path);
+        disconnect!();
+      } else {
+        const response = await page.request.post(soda.url + '/api/v1/logout', { headers: { Origin: soda.url } });
+        expect(response.ok()).toBe(true);
+        await expect(page.getByLabel('ログイントークン')).toBeVisible();
+        await page.getByLabel('ログイントークン').fill(soda.token);
+        await page.getByRole('button', { name: 'ログイン', exact: true }).click();
+      }
       await expect(dialog(page)).toHaveCount(0);
       await expect(page.locator('.connection')).toHaveText('接続済み');
       await expect(page.locator('.notice')).toContainText('分岐の結果を確認できませんでした。');
@@ -627,6 +701,6 @@ for (const cutReceipt of [false, true]) {
     expect(seen).toBe(true);
     expect(starts).toBe(1);
     expect(fixtureGit(soda, soda.project, 'show-ref', '--verify', 'refs/heads/browser/result')).toContain('refs/heads/browser/result');
-    expect((await state(page, soda)).snapshot.workspaces).toHaveLength(cutReceipt ? 2 : 1);
+    expect((await state(page, soda)).snapshot.workspaces).toHaveLength(kind === 'partial' ? 1 : 2);
   });
 }

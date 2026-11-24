@@ -568,7 +568,7 @@ async function confirmFork(): Promise<void> {
   if (mode === 'worktree' ? !checkout : preview?.status !== 'available') return;
   const attempt: ForkAttempt = { owner, sent: false, active: true, deadline: 0, plannedPath: checkout?.target_path };
   forkAttempt.value = attempt;
-  forkDisplay.value = { stage: 'sending', message: '分岐を開始しています。' };
+  forkDisplay.value = { stage: 'sending', message: '分岐を開始しています。', path: attemptForkPath(attempt) };
   const current = () => currentForkAttempt(attempt);
   const beforeSend = () => currentForkSource(owner) && revision === forkPreviewRevision;
   const sent = () => { attempt.sent = true; };
@@ -993,7 +993,7 @@ function reconnect(){
  if(selected.value)reconnectFocus={pane:selected.value,revision:focusRevision};
  void client.start();
 }
-async function login(token:string){loginBusy.value=true;notice.value='';forkRetirementNotice.value='';try{await client.login(token);}catch(error){client.report(error);}finally{loginBusy.value=false;}}
+async function login(token:string){loginBusy.value=true;notice.value='';try{await client.login(token);}catch(error){client.report(error);}finally{loginBusy.value=false;}}
 async function logout(){
  if (remote) { emit('logout'); return; }
  try{await client.logout();}catch(error){client.report(error);}
