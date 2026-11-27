@@ -12,6 +12,8 @@ import type { ClipboardImageInput } from '../clipboard-image';
 import { droppedFileMessage, type DroppedFileInput } from '../dropped-file';
 import PaneLayout from './PaneLayout.vue';
 import ScheduleManager from './ScheduleManager.vue';
+import PastSessions from './PastSessions.vue';
+import type { HistoryChild, HistorySession } from '../agent-history';
 import { ResizeScheduler } from '../resize';
 import WorkspaceTabs from './WorkspaceTabs.vue';
 import ExtensionManager from './ExtensionManager.vue';
@@ -167,6 +169,16 @@ let openingToast: UUID | null = null;
 let notificationPageHidden = false;
 const scheduleOpen = ref(false), scheduleOpener = ref<HTMLButtonElement>();
 function closeSchedule() { scheduleOpen.value = false; void nextTick(() => scheduleOpener.value?.focus()); }
+const historyOpen = ref(false), historyOpener = ref<HTMLButtonElement>();
+const historyNavigation = ref(false);
+let historyGeneration = 0;
+let historyProjectRevision = 0;
+let historyProject: { workspace: UUID; path: string | null } | null = null;
+function closeHistory(restore = true) {
+  historyGeneration++;
+  historyOpen.value = false;
+  if (restore) void nextTick(() => { if (usable(historyOpener.value ?? null)) historyOpener.value?.focus(); });
+}
 const graphOpen = ref(false), graphLoading = ref(false), graphChecking = ref(false), graphError = ref('');
 const graphMoving = ref(false), graphRecovering = ref(false), graphRevisionHint = ref(-1);
 const graphDraftActive = ref(false), graphReadbackPending = ref(false), graphRevisionUnavailable = ref(false);
@@ -185,7 +197,7 @@ let stopGraphRevisionWatch: (() => void) | undefined;
 const graphOpener = ref<HTMLButtonElement>(), graphDialog = ref<InstanceType<typeof LocalGraph>>();
 let graphGeneration = 0;
 const otherDialogOpen = computed(() => notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
-  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || !!forkOwner.value);
+  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || historyOpen.value || !!forkOwner.value);
 const questionDialogOpen = computed(() => questionView.value.selected !== null);
 const localDialogOpen = computed(() => otherDialogOpen.value || questionDialogOpen.value);
 const managementOpen = computed(() => props.controlsBlocked || localDialogOpen.value);
@@ -219,6 +231,7 @@ const client: Client = new Client({
     machinesUnavailable: () => emit('machinesUnavailable'),
   }),
   phase: value => {
+    if (value !== 'ready' && historyOpen.value) closeHistory(false);
     phase.value = value;
     if (value === 'ready') questions?.start();
     else questions?.reset();
@@ -228,6 +241,13 @@ const client: Client = new Client({
     emit('phase', value);
   },
   state: value => {
+    if (historyProject) {
+      const workspace = value.snapshot.workspaces.find(row => row.id === historyProject!.workspace);
+      if (!workspace || workspace.project_dir !== historyProject.path) {
+        historyProjectRevision++;
+        historyProject = workspace ? { workspace: workspace.id, path: workspace.project_dir } : null;
+      }
+    }
     if (remote && retainedRuns.size) {
       const panes = new Set(value.snapshot.workspaces.flatMap(workspace => workspace.tabs.flatMap(tab =>
         tab.panes.filter(pane => pane.content.kind === 'terminal').map(pane => pane.id))));
@@ -327,6 +347,76 @@ const liveGraphForkOrigins = computed(() => {
 });
 const current=computed(()=>items.value.find(item=>item.pane.id===selected.value));
 const ready=computed(()=>phase.value==='ready' && !retiring.value);
+const canResumeHistory = computed(() => !remote && ready.value && current.value?.pane.content.kind === 'terminal' &&
+  status.value?.status === 'running' && !!status.value.run_id);
+async function resumeHistory(row: HistorySession, rowCurrent: () => boolean): Promise<void> {
+  const item = current.value, run = status.value?.run_id;
+  if (!item || !run || !canResumeHistory.value || historyNavigation.value || !historyOpen.value || !rowCurrent()) throw new OperationError('stale_connection');
+  const source = { workspace_id: item.workspace.id, pane_id: item.pane.id, run_id: run };
+  const connection = client.localManagementConnection(), selection = selectionRevision, initialRequest = selectionRequest;
+  const owner = historyGeneration, previous = selected.value, project = item.workspace.project_dir;
+  historyProject = { workspace: item.workspace.id, path: project };
+  const projectRevision = historyProjectRevision;
+  let child: HistoryChild | undefined, internal = false, sent = false, selectedChild = false;
+  historyNavigation.value = true;
+  const valid = () => {
+    const origin = items.value.find(value => value.workspace.id === source.workspace_id && value.pane.id === source.pane_id && value.pane.content.kind === 'terminal');
+    const sourceStatus = statuses.get(source.pane_id);
+    return historyOpen.value && historyGeneration === owner && rowCurrent() && connection() && ready.value &&
+      selectionRevision === selection + (internal ? 1 : 0) && selectionRequest === initialRequest + (internal ? 1 : 0) &&
+      (selected.value === previous || internal && selected.value === child?.pane_id) && !!origin &&
+      origin.workspace.project_dir === project && historyProjectRevision === projectRevision &&
+      (!sourceStatus || sourceStatus.status === 'running' && sourceStatus.run_id === source.run_id);
+  };
+  const childPresent = () => !!child && items.value.some(value => value.workspace.id === child!.workspace_id && value.tab.id === child!.tab_id && value.pane.id === child!.pane_id && value.pane.content.kind === 'terminal');
+  try {
+    child = await client.agentResume(source, row, valid, valid, () => { sent = true; });
+    const deadline = performance.now() + 5000;
+    while (valid() && !childPresent() && performance.now() < deadline) {
+      await client.refreshState(valid);
+      if (!childPresent()) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (!valid() || !child || !childPresent()) throw new OperationError('stale_connection');
+    const target = { workspace_id: child.workspace_id, pane_id: child.pane_id, run_id: child.run_id };
+    if (!await client.currentForkChild(source, valid) || !await client.currentForkChild(target, valid)) throw new OperationError('stale_connection');
+    unconfirmedForkChild = child.pane_id;
+    internal = true;
+    const confirm = () => child ? client.currentForkChild(target, valid).catch(() => false) : Promise.resolve(false);
+    const chosen = await choose(child.pane_id, false, true, false, undefined, valid, () => { selectedChild = true; }, confirm);
+    if (!chosen || !valid() || status.value?.run_id !== child.run_id || status.value.status !== 'running' || !await client.currentForkChild(source, valid) || !await confirm() || !valid()) throw new OperationError('stale_connection');
+    closeHistory(false);
+    await nextTick();
+    const closeFocus = focusRevision, focusTarget = document.activeElement;
+    const finalValid = () => {
+      const origin = items.value.find(value => value.workspace.id === source.workspace_id && value.pane.id === source.pane_id && value.pane.content.kind === 'terminal');
+      return !!child && connection() && ready.value && historyGeneration === owner + 1 && selectionRevision === selection + 1 &&
+        selectionRequest === initialRequest + 1 && selected.value === child.pane_id && childPresent() && !!origin &&
+        origin.workspace.project_dir === project && historyProjectRevision === projectRevision &&
+        status.value?.status === 'running' && status.value.run_id === child.run_id;
+    };
+    if (!finalValid() || !await client.currentForkChild(source, finalValid) || !await client.currentForkChild(target, finalValid) || !finalValid()) {
+      notice.value = '再開先の端末を確認できませんでした。';
+      throw new OperationError('stale_connection');
+    }
+    unconfirmedForkChild = undefined;
+    if (focusRevision === closeFocus && document.activeElement === focusTarget &&
+      (focusTarget === historyOpener.value || focusTarget === document.body) && !managementOpen.value) terminal.value?.focus();
+  } catch (error) {
+    if (sent && error instanceof OperationError && error.code === 'outcome_unknown') {
+      notice.value = '再開の結果を確認できませんでした。端末の構成を確認してください。';
+      if (ready.value) void client.refreshState().catch(() => {});
+    }
+    throw error;
+  } finally {
+    if (selectedChild && child && selected.value === child.pane_id && unconfirmedForkChild === child.pane_id && selectionRevision === selection + 1 && selectionRequest === initialRequest + 1) {
+      selected.value = previous;
+      if (previous) void client.view(terminalVisible.value, terminalVisible.value.includes(previous) ? previous : null);
+    }
+    if (child && unconfirmedForkChild === child.pane_id) unconfirmedForkChild = undefined;
+    historyProject = null;
+    historyNavigation.value = false;
+  }
+}
 function canSummarize(): boolean {
   return agentsSupported && ready.value && current.value?.pane.content.kind === 'terminal' &&
     status.value?.status === 'running' && !!status.value.run_id;
@@ -1190,7 +1280,7 @@ async function start(){
   if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&(!remote||epoch===client.appGeneration))terminal.value?.focus();
  }
 }
-function inputBlocked(){return managementOpen.value||modal.value||pending.value||!!forkNavigation.value||
+function inputBlocked(){return managementOpen.value||modal.value||pending.value||!!forkNavigation.value||historyNavigation.value||
  selected.value===unconfirmedForkChild||!ready.value||retiring.value;}
 function input(pane:UUID,bytes:Uint8Array,guard?:()=>boolean){if(inputBlocked())return;try{client.input(pane,bytes,guard);}catch(error){client.report(error);}}
 function clipboardImage(pane:UUID,request:ClipboardImageInput){
@@ -1691,7 +1781,8 @@ onBeforeUnmount(() => { void retire(); });
 <template>
   <LoginView v-if="!remote && phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="scheduleOpener" class="quiet" data-schedule-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="scheduleOpen=true">処理の予約</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="!remote" ref="forkOpener" type="button" class="quiet" data-fork-opener :disabled="!canOpenFork()" @click="openFork">{{forkAttempt?.active?'分岐の状況':'会話を分岐…'}}</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="historyOpener" class="quiet" data-history-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="historyOpen=true">セッション履歴</button><button v-if="!remote" ref="scheduleOpener" class="quiet" data-schedule-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="scheduleOpen=true">処理の予約</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="!remote" ref="forkOpener" type="button" class="quiet" data-fork-opener :disabled="!canOpenFork()" @click="openFork">{{forkAttempt?.active?'分岐の状況':'会話を分岐…'}}</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
+    <PastSessions v-if="historyOpen && !remote" :client="client" :can-resume="!!canResumeHistory" :resume="resumeHistory" @close="closeHistory()" />
     <ScheduleManager v-if="scheduleOpen && !remote" :client="client" :phase="phase" @close="closeSchedule" />
     <LocalGraph v-if="graphOpen" ref="graphDialog" :workspaces="graphRows" :arrangement="graphPlacement" :loading="graphLoading" :checking="graphChecking"
       :error="graphError" :moving="graphMoving" :recovering="graphRecovering" :passive-loading="graphPassiveLoading"

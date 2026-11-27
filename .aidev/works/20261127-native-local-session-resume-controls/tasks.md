@@ -19,7 +19,7 @@
       依存: なし
       AC: AC1, AC2, AC3
       点検: 検索語は復号後200 UTF-16単位まで。JSONで1単位が最大6バイトになるため、現行WSの符号化済み要求全体に2 KiBの別枠を適用する。根拠は `crates/protocol/src/agent_history.rs:41`、`crates/server/src/runtime/ws/history.rs:16`、`runtime/ws.rs:1516`。実WSの `runtime/panes/tests/agent_history_ws.rs:55` でエスケープした200単位の受理と201単位の拒否を確認する。1 MiBの一覧応答、現行の種類と完全な記録ID、未送信・拒否・受領不明と旧接続、再開要求が一回であることも独立点検する。
-- [ ] T2: 配布Vueに一覧・検索と別ペイン再開を結線する。
+- [x] T2: 配布Vueに一覧・検索と別ペイン再開を結線する。
       対象: `web/src/components/WorkspaceSession.vue` と履歴の新規コンポーネント、`web/tests`。根拠 R1〜R4。
       依存: T1
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
