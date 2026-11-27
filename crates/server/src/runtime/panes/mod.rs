@@ -1174,6 +1174,23 @@ impl Hub {
             _ => Err(super::agents::Failure::Internal),
         }
     }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn fork_binding_scope(
+        &self,
+        target: super::agents::Target,
+    ) -> super::agents::Result<BindingScope> {
+        if !target.is_fork_read() {
+            return Err(super::agents::Failure::Unauthorized);
+        }
+        match self
+            .read_report_job(target, ReportKind::WorkBinding)
+            .await?
+        {
+            ReportSnapshot::WorkBinding(scope) => Ok(scope),
+            _ => Err(super::agents::Failure::Internal),
+        }
+    }
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn watch_summary_id(
         &self,

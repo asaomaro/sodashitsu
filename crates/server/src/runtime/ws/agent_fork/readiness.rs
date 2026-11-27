@@ -7,7 +7,7 @@ use crate::{
     runtime::{
         agents::{self, Failure, ForkReader},
         lifecycle::ConnectionGrant,
-        panes::{BindingRun, PromptActor},
+        panes::{BindingRun, BindingScope, PromptActor},
     },
 };
 use progress::{Observation, Progress, Reason, Status};
@@ -109,6 +109,7 @@ impl Registry {
         kind: Kind,
         notice: notice::Plan,
         notice_grant: Option<ConnectionGrant>,
+        source_session: Option<Uuid>,
     ) {
         let Ok(request) = Request::new(child.workspace_id, child.pane_id, child.run_id) else {
             return;
@@ -123,7 +124,15 @@ impl Registry {
             let registry = self.clone();
             tokio::spawn(async move {
                 registry
-                    .monitor(shared, secret, operation_id, child, started, notice_grant)
+                    .monitor(
+                        shared,
+                        secret,
+                        operation_id,
+                        child,
+                        started,
+                        notice_grant,
+                        source_session,
+                    )
                     .await;
             });
         }
@@ -403,6 +412,7 @@ impl Registry {
         child: Child,
         started: Instant,
         mut notice_grant: Option<ConnectionGrant>,
+        source_session: Option<Uuid>,
     ) {
         let mut progress = Progress::new(started, child.kind);
         if notice_grant.is_some() {
@@ -442,18 +452,29 @@ impl Registry {
                 reader.release_input();
                 progress.abandon_notice();
             }
-            let (observed, manual_input) = tokio::select! {
+            let (observed, manual_input, report) = tokio::select! {
                 biased;
-                _ = child.run.ended() => (Err(Reason::ChildChanged), None),
-                _ = shutdown.changed() => (Err(Reason::ServerStopping), None),
-                _ = tokio::time::sleep_until(progress.deadline().into()) => (Ok(Observation::Inconclusive), None),
+                _ = child.run.ended() => (Err(Reason::ChildChanged), None, None),
+                _ = shutdown.changed() => (Err(Reason::ServerStopping), None, None),
+                _ = tokio::time::sleep_until(progress.deadline().into()) => (Ok(Observation::Inconclusive), None, None),
                 sample = async {
                     tokio::time::sleep_until(next_sample.into()).await;
                     let generation = notice_grant.as_ref().map(|_| child.run.manual_input_generation());
-                    (observe(&shared, &reader, &child, notice_grant.is_some()).await, generation)
+                    let mut sample = observe(&shared, &reader, &child, notice_grant.is_some()).await;
+                    let report = if notice_grant.is_some() {
+                        if let (Some(source), Ok(Observation::Agent { agent, input_ready })) = (source_session, &mut sample) {
+                            let scope = codex_report(&shared, &reader, agent.id(), source).await;
+                            *input_ready &= scope.is_some();
+                            scope
+                        } else { None }
+                    } else { None };
+                    (sample, generation, report)
                 } => sample,
             };
             let now = Instant::now();
+            if source_session.is_some() && notice_grant.is_some() {
+                progress.notice_report(report.as_ref().map(BindingScope::report_revision));
+            }
             if manual_input.is_some()
                 && !progress.notice_target_can_be_confirmed(child.run.manual_input_generation())
             {
@@ -485,19 +506,20 @@ impl Registry {
                     {
                         let actor = PromptActor {
                             id: agent_id,
-                            kind: Kind::Claude,
+                            kind: child.kind,
                             context: shared.agents.clone(),
                         };
                         let receipt = if let Some(proof) = reader.take_input(agent_id) {
                             child
                                 .run
-                                .fork_notice(
+                                .fork_notice_with_report(
                                     grant.clone(),
                                     actor,
                                     proof,
                                     manual_input,
                                     text,
                                     progress.deadline(),
+                                    report,
                                 )
                                 .await
                         } else {
@@ -550,6 +572,25 @@ fn expire(entries: &mut BTreeMap<Uuid, Entry>, now: Instant) {
             .finished
             .is_none_or(|finished| now.saturating_duration_since(finished) < RETENTION)
     });
+}
+
+async fn codex_report(
+    shared: &Shared,
+    reader: &ForkReader,
+    agent: Uuid,
+    source: Uuid,
+) -> Option<BindingScope> {
+    let actor = reader.input_actor(agent)?;
+    let target = shared.agents.bind_fork_read(reader).ok()?;
+    let scope = shared.panes.fork_binding_scope(target).await.ok()?;
+    let (engine, session) = super::reported_session(scope.check_report().ok()?).ok()?;
+    if engine != sodashitsu_protocol::agent_report::Engine::Codex
+        || session == source
+        || !scope.matches_reported_actor(&actor)
+    {
+        return None;
+    }
+    Some(scope)
 }
 
 async fn observe(

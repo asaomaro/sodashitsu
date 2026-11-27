@@ -409,6 +409,10 @@ impl ProcessObservation {
     pub fn same_process(&self, other: &Self) -> bool {
         self.process.identity == other.process.identity && self.process.stat == other.process.stat
     }
+
+    pub fn matches_image(&self, image: &ProcessImage) -> bool {
+        self.process.identity == image.process.identity && self.process.stat == image.process.stat
+    }
 }
 
 pub struct ProcessDirectory {

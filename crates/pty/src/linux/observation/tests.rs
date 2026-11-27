@@ -95,12 +95,17 @@ async fn actual_owned_shell_has_pinned_stable_identity_without_caller_pid_or_arg
     until(&mut pty, "T2_READY> ").await;
     let probe = pty.observation_probe();
     let first = sample(&probe);
-    let second = sample(&probe);
+    let mut second = sample(&probe);
     assert_eq!(first.foreground(), second.foreground());
     assert!(first.same_run_root(&second));
     assert_eq!(first.processes().len(), 1);
     assert_eq!(first.processes()[0].pid(), pty.pid());
     assert!(first.processes()[0].same_process(&second.processes()[0]));
+    second
+        .pin_images(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let image = second.into_processes()[0].take_input_image().unwrap();
+    assert!(first.processes()[0].matches_image(&image));
     assert_eq!(first.processes()[0].argv0_name(), Some("sh"));
     assert!(first.captured_at() <= Instant::now());
     finish(&mut pty).await;
@@ -126,13 +131,18 @@ async fn actual_foreground_job_is_bound_to_owned_root_and_returns_to_shell() {
     })
     .await
     .unwrap();
-    let child = sample(&probe);
+    let mut child = sample(&probe);
     assert_ne!(child.foreground(), shell.foreground());
     assert!(child.same_run_root(&shell));
     assert_eq!(child.processes().len(), 1);
     assert_eq!(child.processes()[0].executable_name(), Some("sleep"));
     assert_eq!(child.processes()[0].parent_pid(), pty.pid());
     assert!(!child.processes()[0].same_process(&shell.processes()[0]));
+    child
+        .pin_images(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let image = child.into_processes()[0].take_input_image().unwrap();
+    assert!(!shell.processes()[0].matches_image(&image));
     until(&mut pty, "T2_READY> ").await;
     let returned = sample(&probe);
     assert_eq!(returned.foreground(), shell.foreground());
@@ -181,6 +191,7 @@ async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
 
     let foreground = before.foreground();
     let old_image = before.into_processes()[0].take_input_image().unwrap();
+    assert!(!after.processes()[0].matches_image(&old_image));
     let receipt = pty
         .try_write_split_tracked_when(
             b"old image",

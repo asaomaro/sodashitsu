@@ -178,7 +178,7 @@ struct Pending {
     reply: Option<agents::ObservationReply>,
     screen: Option<Screen>,
     #[cfg(target_os = "linux")]
-    fork_input_ready: bool,
+    fork_input_ready: [bool; 2],
     foreground: ForegroundStamp,
     revision: u64,
     captured: Instant,
@@ -220,7 +220,7 @@ pub(in crate::runtime) struct PinnedActor {
 }
 #[cfg(target_os = "linux")]
 impl PinnedActor {
-    pub(in crate::runtime::panes) fn current(&self) -> bool {
+    pub(in crate::runtime) fn current(&self) -> bool {
         self.probe
             .foreground()
             .is_ok_and(|current| current == self.foreground)
@@ -467,9 +467,16 @@ impl Observation {
         };
         let target = job.admission.target().clone();
         #[cfg(target_os = "linux")]
-        let fork_input_ready = target.fork_input_record().is_some()
-            && Screen::capture_visible(terminal)
-                .is_ok_and(|screen| editable_composer(Kind::Claude, &screen));
+        let fork_input_ready = target
+            .fork_input_record()
+            .and_then(|_| {
+                let screen = Screen::capture_visible(terminal).ok()?;
+                Some([
+                    editable_composer(Kind::Claude, &screen),
+                    editable_composer(Kind::Codex, &screen),
+                ])
+            })
+            .unwrap_or([false; 2]);
         let deadline = captured + agents::IO_TIMEOUT;
         match job.admission.start(self.probe.clone(), deadline) {
             Err(error) => {
@@ -760,9 +767,12 @@ impl Observation {
                     if let Some(input) = input {
                         let next = agent
                             .filter(|agent| {
-                                agent.kind() == Kind::Claude
-                                    && agent.evidence() == Evidence::ScreenIdle
-                                    && pending.fork_input_ready
+                                agent.evidence() == Evidence::ScreenIdle
+                                    && match agent.kind() {
+                                        Kind::Claude => pending.fork_input_ready[0],
+                                        Kind::Codex => pending.fork_input_ready[1],
+                                        _ => false,
+                                    }
                             })
                             .zip(fresh)
                             .map(|(agent, (foreground, image, expires))| {

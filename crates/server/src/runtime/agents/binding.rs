@@ -62,6 +62,15 @@ pub(in crate::runtime) struct ForkReader {
 
 #[cfg(target_os = "linux")]
 impl ForkReader {
+    pub(in crate::runtime) fn input_actor(&self, agent: Uuid) -> Option<PinnedActor> {
+        self.input
+            .as_ref()?
+            .lock()
+            .ok()?
+            .as_ref()
+            .filter(|(id, actor)| *id == agent && std::time::Instant::now() < actor.expires)
+            .map(|(_, actor)| actor.clone())
+    }
     pub(in crate::runtime) fn has_input(&self, agent: Uuid) -> bool {
         self.input
             .as_ref()

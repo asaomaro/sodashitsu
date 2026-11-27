@@ -52,6 +52,7 @@ pub(super) struct Progress {
     deadline: Instant,
     ready_timeout: Duration,
     manual_input: Option<u64>,
+    report_revision: Option<Uuid>,
 }
 
 impl Progress {
@@ -64,6 +65,7 @@ impl Progress {
             deadline: now + DETECT_TIMEOUT,
             ready_timeout: READY_TIMEOUT,
             manual_input: None,
+            report_revision: None,
         }
     }
 
@@ -94,6 +96,13 @@ impl Progress {
     pub(super) fn notice_sample(&mut self, manual_input: u64) {
         if self.manual_input != Some(manual_input) {
             self.manual_input = Some(manual_input);
+            self.idle_since = None;
+        }
+    }
+
+    pub(super) fn notice_report(&mut self, revision: Option<Uuid>) {
+        if self.report_revision != revision {
+            self.report_revision = revision;
             self.idle_since = None;
         }
     }
@@ -181,6 +190,35 @@ mod tests {
             Status::Failed {
                 reason: Reason::WrongEngine
             }
+        );
+    }
+
+    #[test]
+    fn notice_report_generation_restarts_the_idle_dwell() {
+        let now = Instant::now();
+        let mut progress = Progress::new(now, Kind::Codex);
+        progress.wait_for_notice();
+        let idle = || found(1, Kind::Codex, Evidence::ScreenIdle);
+        progress.notice_report(Some(Uuid::from_u128(2)));
+        assert_eq!(progress.observe(now, idle()), Status::Detected);
+        progress.notice_report(Some(Uuid::from_u128(3)));
+        assert_eq!(
+            progress.observe(now + IDLE_SETTLE, idle()),
+            Status::Detected
+        );
+        progress.notice_report(None);
+        assert_eq!(
+            progress.observe(now + IDLE_SETTLE * 2, Observation::Inconclusive),
+            Status::Detected
+        );
+        progress.notice_report(Some(Uuid::from_u128(3)));
+        assert_eq!(
+            progress.observe(now + IDLE_SETTLE * 3, idle()),
+            Status::Detected
+        );
+        assert_eq!(
+            progress.observe(now + IDLE_SETTLE * 4, idle()),
+            Status::Ready
         );
     }
 

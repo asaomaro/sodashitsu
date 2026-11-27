@@ -716,10 +716,10 @@ async fn launch_child(
             )
             .ok()?
         };
-        Some((scope, command))
+        Some((scope, command, current.session))
     }
     .await;
-    let Some((scope, command)) = latest else {
+    let Some((scope, command, launched_session)) = latest else {
         return Ok(cancelled(&shared, operation_id, &child).await);
     };
     source.scope = scope;
@@ -737,6 +737,7 @@ async fn launch_child(
                 engine.into(),
                 note,
                 notice_grant,
+                (engine == Engine::Codex).then_some(launched_session),
             );
             if let Ok(target) = Request::new(child.workspace_id, child.pane_id, child.run_id) {
                 let _ = shared.panes.queue_fork_origin(request, target);

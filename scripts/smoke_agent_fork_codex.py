@@ -13,7 +13,7 @@ import tempfile
 import time
 import uuid
 
-from smoke_agent_fork import git_at, panes, read_readiness, read_worktree, ready, send_fork, wait_for_count
+from smoke_agent_fork import captured_notice_bytes, git_at, panes, read_readiness, read_worktree, ready, send_fork, wait_for_count
 from smoke_graph_lineage import attach
 from smoke_operator_requests import call, login, server, setup_screen
 from smoke_terminal_default_launch import outer
@@ -21,7 +21,7 @@ from smoke_terminal_tab_navigation import started
 from smoke_terminal_viewer import FrameGate, management_tap, resize
 
 
-def fixture(root, cli):
+def fixture(root, cli, notice=False):
     programs = root / "program 'files"
     programs.mkdir()
     actors = root / "actors"
@@ -65,11 +65,17 @@ import os
 from pathlib import Path
 import signal
 import sys
+import select
+import subprocess
+import tty
 
-record, *arguments = sys.argv[1:]
+record, cli, notice, *arguments = sys.argv[1:]
 record = Path(record)
 pending = record.with_suffix('.tmp')
 pending.write_text(json.dumps([os.getcwd(), arguments]))
+record.with_suffix('.pid').write_text(str(os.getpid()))
+if notice == 'yes':
+    record.with_suffix('.bytes').touch()
 pending.rename(record)
 blocked = True
 def draw(*_):
@@ -81,19 +87,43 @@ def draw(*_):
                 f'\x1b[{rows - 2};1HPress enter to confirm or esc to cancel\x1b[{rows - 4};3H')
     else:
         data = f'\x1b[2J\x1b[{rows - 2};1H› \x1b[{rows - 1};1H? for shortcuts\x1b[{rows - 2};3H'
+    if notice == 'yes' and not blocked:
+        data = '\x1b[?2004h' + data
     os.write(1, data.encode())
 signal.signal(signal.SIGWINCH, draw)
+if notice == 'yes':
+    os.write(1, b'\x1b[?1049h')
 draw()
 assert sys.stdin.readline() == 'ready\n'
 record.with_suffix('.accepted').write_text('ready')
 blocked = False
 draw()
+if notice == 'yes':
+    tty.setraw(0)
+    captured = record.with_suffix('.bytes')
+    captured.touch()
+    reported = None
+    while True:
+        marker = record.with_suffix('.session')
+        if marker.exists() and marker.read_text() != reported:
+            reported = marker.read_text()
+            subprocess.run([cli, 'agent', 'report-hook', '--engine', 'codex'],
+                input=json.dumps({'hook_event_name': 'SessionStart', 'session_id': reported, 'source': 'startup'}),
+                text=True, check=True, capture_output=True)
+            record.with_suffix('.reported').write_text(reported)
+        if select.select([0], [], [], .1)[0]:
+            data = os.read(0, 4096)
+            if not data:
+                break
+            with captured.open('ab') as out:
+                out.write(data)
+    sys.exit()
 for line in sys.stdin:
     record.with_suffix('.input').write_text(line)
 """)
     launcher = programs / "codex"
     launcher.write_text("#!/bin/sh\nexec " + shlex.join(
-        [str(codex), str(child), str(root / "child-argv")]
+        [str(codex), str(child), str(root / "child-argv"), cli, "yes" if notice else "no"]
     ) + ' "$@"\n')
     launcher.chmod(0o700)
 
@@ -310,6 +340,112 @@ def exercise_worktree(root, cli, expect_rejected=False):
         print("ok Codex worktree: shared preview, stale cwd/session/Git rejection, checkout root argv, dirty origin and one child", flush=True)
 
 
+
+def exercise_worktree_notice(root, cli):
+    repo = root / "repository"
+    repo.mkdir()
+    git_at(repo, "init", "-qb", "main")
+    git_at(repo, "commit", "-qm", "seed", "--allow-empty")
+    search, parent_command = fixture(root, cli, notice=True)
+    session = str(uuid.uuid4())
+    with server(root, search_path=search) as (url, token), ExitStack() as stack:
+        cookie = login(url, token)
+        created = call(url, "/api/v1/workspaces", {"cwd": str(repo), "shell": "/bin/sh"},
+                       cookie=cookie, expected=201)[1]
+        pane = created["pane_id"]
+        run = run_id(url, cookie, pane)
+        source = {"workspace_id": created["workspace_id"], "pane_id": pane, "run_id": run}
+        parent = attach(stack, url, cookie, pane, run)
+        manager = setup_screen(stack, url, cookie)
+        guarded_input(parent, pane, run, parent_command(repo, session))
+        ready(root / "parent.reported")
+        current_preview(manager, source)
+        for branch, enabled in (("notice-selected", True), ("notice-off", False), ("notice-disconnected", True)):
+            preview = read_worktree(manager, source, branch=branch)["result"]
+            params = {**source, "branch": branch, "preview_id": preview["preview_id"],
+                      "checkout_revision": preview["git"]["checkout_revision"]}
+            if enabled:
+                params["first_notice"] = True
+            control = setup_screen(stack, url, login(url, token))
+            result = control.request(28, "agent_fork_worktree_start", params)["result"]
+            assert result["status"] == "checkout_created" and result["fork"]["status"] == "launched", result
+            child = result["fork"]["child"]
+            query = {"operation_id": result["operation_id"], **child}
+            checkout = Path(result["worktree_path"])
+            terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+            read_readiness(manager, query, "awaiting_input")
+            record = root / "child-argv"
+            assert json.loads(ready(record)) == [str(checkout), ["fork", session, "--cd", str(checkout)]]
+            pid = int(ready(record.with_suffix('.pid')))
+            assert manager.request(30, "agent_fork_notice_status", query)["result"]["status"] == ("waiting" if enabled else "off")
+            captured = record.with_suffix('.bytes')
+            terminal.close()
+            time.sleep(2.25)
+            assert captured.read_bytes() == b""
+            assert manager.request(30, "agent_fork_notice_status", query)["result"]["status"] == ("waiting" if enabled else "off")
+            terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+            guarded_input(terminal, child["pane_id"], child["run_id"], "ready")
+            ready(record.with_suffix('.accepted'))
+            while '? for shortcuts' not in terminal.text():
+                terminal.event()
+            terminal.close()
+            read_readiness(manager, query, 'detected' if enabled else 'ready')
+            # No report and then the inherited UUID must not authorize a notice.
+            for identifier in (None, session):
+                if identifier:
+                    record.with_suffix('.session').write_text(identifier)
+                    assert ready(record.with_suffix('.reported')) == identifier
+                time.sleep(2.25)
+                assert captured.read_bytes() == b""
+                assert manager.request(30, "agent_fork_notice_status", query)["result"]["status"] == ("waiting" if enabled else "off")
+            if branch == "notice-disconnected":
+                control.close()
+                deadline = time.monotonic() + 7
+                while True:
+                    status = manager.request(30, "agent_fork_notice_status", query)["result"]
+                    if status["status"] == "skipped":
+                        break
+                    assert status["status"] == "waiting" and time.monotonic() < deadline, status
+                    time.sleep(.1)
+                assert status["reason"] == "authority_lost", status
+            replacement = str(uuid.uuid4())
+            record.with_suffix('.reported').unlink()
+            record.with_suffix('.session').write_text(replacement)
+            assert ready(record.with_suffix('.reported')) == replacement
+            try:
+                read_readiness(manager, query, "ready")
+            except AssertionError as error:
+                raise AssertionError((error.args, replacement, terminal.text(), manager.request(72, "agent_fork_preview", child))) from None
+            deadline = time.monotonic() + 10
+            while enabled and branch != "notice-disconnected":
+                status = manager.request(30, "agent_fork_notice_status", query)["result"]
+                if status["status"] == "sent":
+                    break
+                assert status["status"] == "waiting" and time.monotonic() < deadline, status
+                time.sleep(.1)
+            if enabled and branch != "notice-disconnected":
+                data = captured_notice_bytes(captured, b"\x1b[201~\r")
+                assert data.startswith(b"\x1b[200~") and data.count(b"\x1b[200~") == 1 and data.count(b"\x1b[201~\r") == 1, data
+                text = data[6:-7].decode()
+                assert f"作業フォルダは `{checkout}`" in text and f"元のフォルダ `{repo}`" in text
+            else:
+                time.sleep(2.25)
+                assert captured.read_bytes() == b""
+                expected = "skipped" if branch == "notice-disconnected" else "off"
+                assert manager.request(30, "agent_fork_notice_status", query)["result"]["status"] == expected
+                data = b""
+            os.kill(pid, 0)
+            assert int(record.with_suffix('.pid').read_text()) == pid
+            assert git_at(checkout, "branch", "--show-current").strip() == branch.encode()
+            assert git_at(checkout, "rev-parse", "HEAD") == git_at(repo, "rev-parse", "HEAD")
+            terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+            assert terminal.input(child["pane_id"], child["run_id"], b"manual")["accepted_bytes"] == 6
+            assert captured_notice_bytes(captured, b"manual") == data + b"manual"
+            call(url, f"/api/v1/workspaces/{child['workspace_id']}", cookie=cookie, method="DELETE")
+            for suffix in ("", ".pid", ".accepted", ".bytes", ".session", ".reported"):
+                record.with_suffix(suffix).unlink(missing_ok=True)
+            print(f"ok Codex worktree notice: {branch}, real hook, Git and PTY", flush=True)
+
 def exercise(root, cli, expect_rejected=False):
     place = root / "working 'directory"
     place.mkdir()
@@ -453,9 +589,11 @@ def exercise(root, cli, expect_rejected=False):
 if __name__ == "__main__":
     cli = str(Path(sys.argv[2]).resolve(strict=True))
     flags = sys.argv[3:]
-    assert flags in ([], ["--expected-previous-rejection"], ["--expected-previous-worktree-rejection"], ["--clients"])
+    assert flags in ([], ["--expected-previous-rejection"], ["--expected-previous-worktree-rejection"], ["--clients"], ["--worktree-notice"])
     with tempfile.TemporaryDirectory(prefix="soda-codex-fork-") as directory:
-        if flags == ["--clients"]:
+        if flags == ["--worktree-notice"]:
+            exercise_worktree_notice(Path(directory), cli)
+        elif flags == ["--clients"]:
             exercise_clients(Path(directory), str(Path(sys.argv[1]).resolve(strict=True)), cli)
         elif flags == ["--expected-previous-worktree-rejection"]:
             exercise_worktree(Path(directory), cli, True)

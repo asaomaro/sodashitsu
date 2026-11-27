@@ -124,6 +124,11 @@ impl BindingScope {
             .and_then(|(origin, probe)| origin.is_foreground(probe).then(|| origin.clone()))
     }
 
+    pub(in crate::runtime) fn matches_reported_actor(&self, actor: &super::PinnedActor) -> bool {
+        self.reported_origin()
+            .is_some_and(|origin| actor.current() && origin.matches_image(&actor.image))
+    }
+
     pub(in crate::runtime) async fn run_ended(&self) {
         self.run.ended().await;
     }

@@ -20,7 +20,7 @@
       依存: なし
       AC: AC1, AC2
       点検: 元の現行性とGitの確認、作成後の既知パスと結果不明、予約から物理起動までを独立点検する。実GitとPTYで固定引数、元状態の保持、競合と作成・起動回数を観測する。
-- [ ] T2: 子の新しい会話報告を、最初の知らせの一回配送に結びつける。
+- [x] T2: 子の新しい会話報告を、最初の知らせの一回配送に結びつける。
       対象: `runtime/ws/agent_fork/readiness.rs`、`runtime/agents/binding.rs` の `ForkReader`、`runtime/panes/work_binding.rs`、`runtime/pane_invocation.rs`、`runtime/panes/owner.rs` と `owner/observation.rs`、`crates/pty/src/linux/observation.rs`。根拠 R1、R4、R5。
       依存: T1
       AC: AC3

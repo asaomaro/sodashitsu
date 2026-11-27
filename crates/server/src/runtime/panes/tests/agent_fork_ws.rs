@@ -673,6 +673,18 @@ subprocess.run([actor, script, '-', second], check=True)
     let target = shared.agents.bind(caller, request).unwrap();
     let prior = shared.panes.binding_scope(target).await.unwrap();
     assert!(prior.matches_reported_foreground());
+    let reader = shared
+        .agents
+        .fork_input_reader(&f.secret(), request)
+        .unwrap();
+    let target = shared.agents.bind_fork_read(&reader).unwrap();
+    let fork_report = shared.panes.fork_binding_scope(target).await.unwrap();
+    assert_eq!(fork_report.report_revision(), prior.report_revision());
+    assert!(
+        fork_report
+            .publish_report(&connection, None, || Ok(()))
+            .is_ok()
+    );
     fs::write(fixture_dir.join("replacement-claim"), claim.encode()).unwrap();
     input(&mut peer, pane, run, "start-replacement\n").await;
     let replacement = fixture_dir.join("replacement");
@@ -686,6 +698,16 @@ subprocess.run([actor, script, '-', second], check=True)
         fs::read(replacement.with_extension("pgid")).unwrap()
     );
     assert!(prior.matches_reported_foreground());
+    let mut written = false;
+    assert!(
+        fork_report
+            .publish_report(&connection, None, || {
+                written = true;
+                Ok(())
+            })
+            .is_err()
+    );
+    assert!(!written, "retired child report must not authorize a write");
     assert!(matches!(
         prior.publish_report_to_run(&connection, child.run_id, &child.run, || Ok(())),
         Err(crate::runtime::agents::Failure::Changed)

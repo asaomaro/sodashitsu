@@ -98,6 +98,10 @@ impl ReportOrigin {
         self.observed.same_process(&other.observed)
     }
 
+    pub(super) fn matches_image(&self, image: &sodashitsu_pty::ProcessImage) -> bool {
+        self.observed.matches_image(image)
+    }
+
     pub(super) fn is_foreground(&self, probe: &sodashitsu_pty::ObservationProbe) -> bool {
         use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
         use std::os::fd::AsFd;

@@ -153,6 +153,7 @@ pub(super) enum PromptAuthority {
         deadline: Instant,
         manual_input: u64,
         proof: PinnedActor,
+        report: Option<super::BindingScope>,
     },
 }
 
@@ -174,7 +175,14 @@ impl PromptAuthority {
     ) -> bool {
         match self {
             Self::Operator(_) => true,
-            Self::ForkNotice { .. } => actor.is_some_and(|actor| actor.kind == Kind::Claude),
+            Self::ForkNotice { report, .. } => actor.is_some_and(|actor| {
+                actor.kind
+                    == if report.is_some() {
+                        Kind::Codex
+                    } else {
+                        Kind::Claude
+                    }
+            }),
             Self::Supervision { scope, .. } => {
                 actor.is_some_and(|actor| actor.id == scope.actor())
                     && scope
@@ -242,18 +250,34 @@ impl PromptAuthority {
                 run,
                 deadline,
                 manual_input,
+                report,
+                proof,
                 ..
-            } => grant
-                .publish(|| {
-                    run.while_current(|| {
-                        (Instant::now() < *deadline
-                            && *manual_input == run.manual_input_generation())
-                        .then(write)
-                    })
-                    .flatten()
-                })
-                .ok()
-                .flatten(),
+            } => {
+                if let Some(report) = report {
+                    report
+                        .publish_report(grant, None, || {
+                            Ok((Instant::now() < *deadline
+                                && *manual_input == run.manual_input_generation()
+                                && report.matches_reported_actor(proof))
+                            .then(write))
+                        })
+                        .ok()
+                        .flatten()
+                } else {
+                    grant
+                        .publish(|| {
+                            run.while_current(|| {
+                                (Instant::now() < *deadline
+                                    && *manual_input == run.manual_input_generation())
+                                .then(write)
+                            })
+                            .flatten()
+                        })
+                        .ok()
+                        .flatten()
+                }
+            }
         }
     }
 
@@ -393,6 +417,7 @@ impl BindingRun {
             .map_err(control_error)
     }
 
+    #[cfg(test)]
     pub(in crate::runtime) async fn fork_notice(
         &self,
         grant: ConnectionGrant,
@@ -401,6 +426,20 @@ impl BindingRun {
         manual_input: u64,
         text: Arc<str>,
         deadline: Instant,
+    ) -> InputWrite {
+        self.fork_notice_with_report(grant, actor, proof, manual_input, text, deadline, None)
+            .await
+    }
+
+    pub(in crate::runtime) async fn fork_notice_with_report(
+        &self,
+        grant: ConnectionGrant,
+        actor: super::PromptActor,
+        proof: PinnedActor,
+        manual_input: u64,
+        text: Arc<str>,
+        deadline: Instant,
+        report: Option<super::BindingScope>,
     ) -> InputWrite {
         let Some(control) = self.control.upgrade() else {
             return InputWrite::Unwritten;
@@ -425,6 +464,7 @@ impl BindingRun {
                 deadline,
                 manual_input,
                 proof,
+                report,
             },
             current: current.clone(),
             notice: None,
