@@ -73,6 +73,8 @@ pub(crate) enum HistoryKey {
     Open,
     Up,
     Down,
+    Left,
+    Right,
     Resume,
     Cancel,
 }
@@ -497,6 +499,8 @@ fn route_key(
         return match key {
             b"\x1b[A" | b"\x1bOA" => Some(Action::History(HistoryKey::Up)),
             b"\x1b[B" | b"\x1bOB" => Some(Action::History(HistoryKey::Down)),
+            b"\x1b[D" | b"\x1bOD" => Some(Action::History(HistoryKey::Left)),
+            b"\x1b[C" | b"\x1bOC" => Some(Action::History(HistoryKey::Right)),
             b" " => Some(Action::History(HistoryKey::Resume)),
             _ => None,
         };

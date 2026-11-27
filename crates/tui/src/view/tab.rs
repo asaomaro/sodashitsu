@@ -87,6 +87,7 @@ pub(super) async fn run(
         pending_fork_notice: None,
         worktree_entry: None,
         resume_transition: None,
+        history_return_pending: false,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -165,6 +166,7 @@ struct Viewer<'a> {
     pending_fork_notice: Option<Cow<'static, str>>,
     worktree_entry: Option<WorktreeOrigin>,
     resume_transition: Option<history::Transition>,
+    history_return_pending: bool,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -408,6 +410,7 @@ impl Viewer<'_> {
             && self.signals.waiting_key.is_none()
             && self.signals.history_key.is_none()
             && self.resume_transition.is_none()
+            && !self.history_return_pending
             && self.signals.fork_key.is_none()
             && self.signals.schedule_keys.is_empty()
             && self.signals.edit_tab.is_none()
@@ -492,6 +495,19 @@ impl Viewer<'_> {
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prefer_socket = false;
         loop {
+            if self.history_return_pending
+                && (self.active.is_none()
+                    || self
+                        .signals
+                        .input
+                        .as_ref()
+                        .is_none_or(Interactive::is_ready))
+            {
+                self.history_return_pending = false;
+                if let Some(exit) = self.redraw().await? {
+                    return Ok(exit);
+                }
+            }
             if self.overlay_restore_by.is_some() {
                 self.resume_input()?;
             }
@@ -838,6 +854,12 @@ impl Viewer<'_> {
 
     fn heading(&self) -> String {
         let tab = self.connection.selection.scope.tab;
+        if self.history_return_pending {
+            return format!(
+                "Restoring terminal / Sodashitsu tab {}",
+                &tab.simple().to_string()[..8]
+            );
+        }
         let count = self.connection.waiting_count();
         let priority = self
             .signals
@@ -889,10 +911,15 @@ impl Viewer<'_> {
     }
 
     fn highlight_cursor(&self, pane: Uuid) -> bool {
-        self.active == Some(pane) && matches!(self.cursor_mode, CursorMode::Cell)
+        !self.history_return_pending
+            && self.active == Some(pane)
+            && matches!(self.cursor_mode, CursorMode::Cell)
     }
 
     fn place_painted_cursor(&self, output: &mut String) {
+        if self.history_return_pending {
+            return;
+        }
         let Some(active) = self.active else {
             return;
         };
@@ -1763,7 +1790,7 @@ impl Viewer<'_> {
             self.highlight_cursor(entry.pane),
         )?;
         if self.native_cursor() {
-            if self.active == Some(entry.pane) {
+            if self.active == Some(entry.pane) && !self.history_return_pending {
                 pane_cursor(&mut output, snapshot, entry.area);
             } else {
                 // Updating a background pane also moved the outer hardware cursor.
@@ -1833,18 +1860,24 @@ impl Viewer<'_> {
                     .as_ref()
                     .is_some_and(history::Transition::valid);
             if valid {
-                self.focus_after_draw = Some(child.pane_id);
+                // AddTab already committed the child's focus. A second write here
+                // could overwrite a selection made by another client in the meantime.
+                self.focus_after_draw = None;
                 if let Some(transition) = self.resume_transition.as_mut() {
                     transition.selected = true;
                 }
             } else {
-                self.resume_transition = None;
-                self.active = None;
-                self.require_pane_choice = true;
+                let origin = self
+                    .resume_transition
+                    .take()
+                    .expect("resume transition")
+                    .origin;
                 self.focus_after_draw = None;
-                self.fork_notice(Some(Cow::Borrowed(
+                return Box::pin(self.restore_history_uncertain(
+                    origin,
                     "Resume launched; child selection not confirmed",
-                )));
+                ))
+                .await;
             }
         }
         if self
@@ -1852,13 +1885,17 @@ impl Viewer<'_> {
             .as_ref()
             .is_some_and(|transition| !transition.valid())
         {
-            self.resume_transition = None;
-            self.active = None;
-            self.require_pane_choice = true;
+            let origin = self
+                .resume_transition
+                .take()
+                .expect("resume transition")
+                .origin;
             self.focus_after_draw = None;
-            self.fork_notice(Some(Cow::Borrowed(
+            return Box::pin(self.restore_history_uncertain(
+                origin,
                 "Resume launched; child selection not confirmed",
-            )));
+            ))
+            .await;
         }
         if let Some(pane) = self.focus_after_draw {
             let endpoint = self.endpoint;
@@ -1932,12 +1969,16 @@ impl Viewer<'_> {
                 true
             }
             Some(_) => {
-                self.active = None;
-                self.require_pane_choice = true;
-                self.fork_notice(Some(Cow::Borrowed(
+                let origin = self
+                    .resume_transition
+                    .take()
+                    .expect("resume transition")
+                    .origin;
+                return Box::pin(self.restore_history_uncertain(
+                    origin,
                     "Resume launched; child selection not confirmed",
-                )));
-                false
+                ))
+                .await;
             }
             None => false,
         };

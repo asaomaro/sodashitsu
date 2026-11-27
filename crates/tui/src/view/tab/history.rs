@@ -8,6 +8,7 @@ use unicode_width::UnicodeWidthChar;
 pub(super) struct HistoryView {
     pub rows: Vec<Session>,
     selected: usize,
+    path_page: usize,
     partial: bool,
     pub error: Option<&'static str>,
     pub loading: bool,
@@ -17,6 +18,7 @@ impl HistoryView {
         Self {
             rows: Vec::new(),
             selected: 0,
+            path_page: 0,
             partial: false,
             error: None,
             loading: true,
@@ -25,6 +27,7 @@ impl HistoryView {
     pub fn accept(&mut self, catalogue: Catalogue) {
         self.rows = catalogue.sessions;
         self.selected = 0;
+        self.path_page = 0;
         self.partial = catalogue.partial;
         self.error = None;
         self.loading = false;
@@ -32,19 +35,42 @@ impl HistoryView {
     pub fn clear(&mut self, error: &'static str) {
         self.rows.clear();
         self.selected = 0;
+        self.path_page = 0;
+        self.partial = false;
         self.loading = false;
         self.error = Some(error);
     }
     pub fn selected(&self) -> Option<&Session> {
         self.rows.get(self.selected)
     }
-    pub fn key(&mut self, key: HistoryKey) {
+    pub fn key(&mut self, key: HistoryKey, columns: usize) {
+        let selected = self.selected;
+        if let Some(row) = self.selected() {
+            self.path_page = self.path_page.min(
+                path_pages(row.cwd.as_deref(), columns)
+                    .len()
+                    .saturating_sub(1),
+            );
+        }
         match key {
             HistoryKey::Up => self.selected = self.selected.saturating_sub(1),
             HistoryKey::Down => {
                 self.selected = (self.selected + 1).min(self.rows.len().saturating_sub(1))
             }
+            HistoryKey::Left => {
+                if let Some(row) = self.selected() {
+                    let count = path_pages(row.cwd.as_deref(), columns).len();
+                    self.path_page = self
+                        .path_page
+                        .saturating_add(1)
+                        .min(count.saturating_sub(1));
+                }
+            }
+            HistoryKey::Right => self.path_page = self.path_page.saturating_sub(1),
             _ => (),
+        }
+        if selected != self.selected {
+            self.path_page = 0;
         }
     }
     pub fn frame(&self, size: Size, cursor: CursorMode, can_resume: bool) -> String {
@@ -52,9 +78,9 @@ impl HistoryView {
         let mut lines = Vec::new();
         lines.push(
             if can_resume {
-                "Up/Down select · Space resume · Esc close"
+                "↑↓ pick ←→ cwd Space resume Esc"
             } else {
-                "Up/Down select · no current terminal · Esc close"
+                "↑↓ pick ←→ cwd Esc (no terminal)"
             }
             .to_owned(),
         );
@@ -69,6 +95,18 @@ impl HistoryView {
         }
         if !self.loading && self.error.is_none() && self.rows.is_empty() {
             lines.push("No sessions".to_owned());
+        }
+        // Keep one row for the selection on short screens. Details precede the
+        // list so they remain visible when there are many results.
+        if let Some(row) = self.selected()
+            && size.rows >= lines.len() + 4
+        {
+            lines.push(path_detail(
+                row.cwd.as_deref(),
+                size.columns,
+                self.path_page,
+            ));
+            lines.push(time_detail(row.updated_at));
         }
         let visible = size.rows.saturating_sub(lines.len() + 1);
         let start = self.selected.saturating_sub(visible.saturating_sub(1));
@@ -102,6 +140,72 @@ impl HistoryView {
     }
 }
 
+fn path_pages(path: Option<&str>, columns: usize) -> Vec<String> {
+    let text: String = path
+        .unwrap_or("(unknown)")
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let available = columns.saturating_sub(5);
+    if text
+        .chars()
+        .filter_map(UnicodeWidthChar::width)
+        .sum::<usize>()
+        <= available
+    {
+        return vec![text];
+    }
+    // One marker on either side shows whether more of the path is hidden.
+    let width = available.saturating_sub(2).max(2);
+    let mut pages = Vec::new();
+    let mut current = Vec::new();
+    let mut used = 0;
+    for c in text.chars().rev() {
+        let Some(w) = c.width() else { continue };
+        if used + w > width && !current.is_empty() {
+            current.reverse();
+            pages.push(current.drain(..).collect());
+            used = 0;
+        }
+        current.push(c);
+        used += w;
+    }
+    if !current.is_empty() {
+        current.reverse();
+        pages.push(current.into_iter().collect());
+    }
+    if pages.is_empty() {
+        pages.push(String::new());
+    }
+    pages
+}
+
+fn path_detail(path: Option<&str>, columns: usize, page: usize) -> String {
+    let pages = path_pages(path, columns);
+    if pages.len() == 1 {
+        return format!("Cwd: {}", pages[0]);
+    }
+    let page = page.min(pages.len() - 1);
+    let before = if page + 1 < pages.len() { "…" } else { " " };
+    let after = if page > 0 { "…" } else { " " };
+    format!("Cwd: {before}{}{after}", pages[page])
+}
+
+fn time_detail(millis: i64) -> String {
+    let Ok(timestamp) = jiff::Timestamp::from_millisecond(millis) else {
+        return "UTC: (unavailable)".to_owned();
+    };
+    let date = timestamp.to_zoned(jiff::tz::TimeZone::UTC).datetime();
+    format!(
+        "UTC: {:04}-{:02}-{:02} {:02}:{:02}",
+        date.year(),
+        date.month(),
+        date.day(),
+        date.hour(),
+        date.minute()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +225,7 @@ mod tests {
         assert!(view.selected().is_some());
         view.clear("disconnected");
         assert!(view.selected().is_none());
+        assert!(!view.partial);
     }
     #[test]
     fn changed_project_cannot_be_restored_by_changing_it_back() {
@@ -179,6 +284,158 @@ mod tests {
     }
 
     #[test]
+    fn child_focus_then_explicit_return_to_original_is_not_overwritten() {
+        use sodashitsu_domain::{Edit, EditOutcome, Focus, SessionDocument, Snapshot, Workspace};
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let workspace_id = workspace.id;
+        let tab_id = workspace.tabs[0].id;
+        let pane_id = workspace.tabs[0].panes[0].id;
+        let original_focus = Focus {
+            workspace_id,
+            tab_id,
+            pane_id,
+        };
+        let original = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            groups: vec![],
+            focus: Some(original_focus.clone()),
+        })
+        .unwrap();
+        let mut guard = Guard::new(&original, workspace_id, tab_id, pane_id).unwrap();
+        // Repeated baseline notifications before AddTab do not cancel the operation.
+        guard.observe(original.clone());
+        assert!(guard.valid_for(None));
+        let added = original
+            .plan(
+                Edit::AddTab {
+                    workspace_id,
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
+                },
+                1,
+            )
+            .unwrap();
+        let EditOutcome::Tab {
+            tab_id: child_tab,
+            pane_id: child_pane,
+        } = added.outcome
+        else {
+            panic!("new tab");
+        };
+        let child = sodashitsu_management_client::agent_history::Child {
+            workspace_id,
+            tab_id: child_tab,
+            pane_id: child_pane,
+            run_id: uuid::Uuid::from_u128(99),
+        };
+        assert_eq!(
+            added.document.snapshot().focus.as_ref().unwrap().pane_id,
+            child_pane
+        );
+        guard.observe(added.document.clone());
+        assert!(guard.valid_for(Some(child)));
+        let mut changed = added.document.snapshot().clone();
+        changed.workspaces[0].active_tab_id = tab_id;
+        changed.focus = Some(original_focus);
+        guard.observe(SessionDocument::new(changed).unwrap());
+        assert!(!guard.valid_for(Some(child)));
+    }
+
+    #[test]
+    fn narrow_view_keeps_selected_title_path_tail_and_utc_time() {
+        let mut view = HistoryView::loading();
+        view.accept(Catalogue {
+            sessions: vec![Session {
+                kind: "codex".into(),
+                session_id: "session".into(),
+                title: "long title ".repeat(12),
+                cwd: Some("/home/person/very-long-project/日本語/target-directory".into()),
+                updated_at: 1795842927123,
+            }],
+            partial: false,
+        });
+        let frame = view.frame(
+            Size {
+                columns: 32,
+                rows: 6,
+            },
+            CursorMode::Cell,
+            true,
+        );
+        assert!(frame.contains("↑↓ pick ←→ cwd Space resume Esc"));
+        assert!(frame.contains("> codex  long title"));
+        assert!(frame.contains("Cwd: …"));
+        assert!(frame.contains("target-directory"));
+        assert!(frame.contains("UTC: 2026-11-28 05:15"));
+        view.rows.push(Session {
+            kind: "claude".into(),
+            session_id: "another".into(),
+            title: "second".into(),
+            cwd: Some("/other/selected-end".into()),
+            updated_at: 0,
+        });
+        view.key(HistoryKey::Down, 32);
+        let next = view.frame(
+            Size {
+                columns: 32,
+                rows: 6,
+            },
+            CursorMode::Cell,
+            true,
+        );
+        assert!(next.contains("> claude  second"));
+        assert!(next.contains("Cwd: /other/selected-end"));
+        assert!(next.contains("UTC: 1970-01-01 00:00"));
+        assert!(!next.contains("target-directory"));
+    }
+
+    #[test]
+    fn path_pages_distinguish_equal_tails_and_return_to_tail() {
+        let first = "/ROOT_ALPHA/this-is-the-same-long-tail";
+        let second = "/ROOT_BRAVO/this-is-the-same-long-tail";
+        let mut view = HistoryView::loading();
+        view.accept(Catalogue {
+            sessions: [first, second]
+                .into_iter()
+                .map(|cwd| Session {
+                    kind: "codex".into(),
+                    session_id: "id".into(),
+                    title: "title".into(),
+                    cwd: Some(cwd.into()),
+                    updated_at: 0,
+                })
+                .collect(),
+            partial: false,
+        });
+        let size = Size {
+            columns: 32,
+            rows: 8,
+        };
+        let render = |v: &HistoryView| v.frame(size, CursorMode::Cell, true);
+        assert!(render(&view).contains("same-long-tail"));
+        assert_eq!(
+            path_pages(Some(first), 32)
+                .iter()
+                .rev()
+                .cloned()
+                .collect::<String>(),
+            first
+        );
+        view.key(HistoryKey::Left, 32);
+        view.key(HistoryKey::Left, 32);
+        assert!(render(&view).contains("ROOT_ALPHA"));
+        view.key(HistoryKey::Down, 32);
+        assert!(render(&view).contains("same-long-tail"));
+        view.key(HistoryKey::Left, 32);
+        view.key(HistoryKey::Left, 32);
+        assert!(render(&view).contains("ROOT_BRAVO"));
+        view.key(HistoryKey::Right, 32);
+        view.key(HistoryKey::Right, 32);
+        assert!(render(&view).contains("same-long-tail"));
+    }
+
+    #[test]
     fn display_treats_session_fields_as_text() {
         let mut view = HistoryView::loading();
         view.accept(Catalogue {
@@ -186,7 +443,7 @@ mod tests {
                 kind: "codex".into(),
                 session_id: "id".into(),
                 title: "bad\x1b[2J".into(),
-                cwd: None,
+                cwd: Some("/safe\x1b[31m/tail".into()),
                 updated_at: 0,
             }],
             partial: false,
@@ -200,6 +457,7 @@ mod tests {
             false,
         );
         assert!(!frame.contains("bad\x1b"));
+        assert!(!frame.contains("safe\x1b"));
     }
 }
 
@@ -262,7 +520,8 @@ impl Guard {
             self.invalid = true;
         }
         let focus = document.snapshot().focus.clone();
-        if focus != self.initial_focus && self.focus_changes.last() != Some(&focus) {
+        let previous = self.focus_changes.last().unwrap_or(&self.initial_focus);
+        if &focus != previous {
             if self.focus_changes.len() == 64 {
                 self.invalid = true;
             } else {
@@ -296,6 +555,7 @@ pub(super) struct Transition {
     pub guard: std::sync::Arc<std::sync::Mutex<Guard>>,
     pub source: sodashitsu_management_client::agent_fork::Location,
     pub child: sodashitsu_management_client::agent_history::Child,
+    pub origin: crate::navigation::TabScope,
     pub watch: tokio::task::JoinHandle<()>,
     pub selected: bool,
 }
@@ -408,7 +668,7 @@ impl Viewer<'_> {
                 view.clear("Could not connect to history");
                 return self.finish_history_error(view).await;
             }
-            Wait::Cancelled => return self.resume_paused_tab().await,
+            Wait::Cancelled => return self.resume_history_paused_tab().await,
             Wait::Exit(exit) => return Ok(Some(exit)),
         };
         let mut ignored = |_| {};
@@ -421,7 +681,7 @@ impl Viewer<'_> {
                 view.clear("Could not load history");
                 return self.finish_history_error(view).await;
             }
-            Wait::Cancelled => return self.resume_paused_tab().await,
+            Wait::Cancelled => return self.resume_history_paused_tab().await,
             Wait::Exit(exit) => return Ok(Some(exit)),
         }
         let mut repaint = true;
@@ -445,13 +705,13 @@ impl Viewer<'_> {
                 }
             }
             match self.signals.history_key.take() {
-                Some(HistoryKey::Cancel) => return self.resume_paused_tab().await,
-                Some(HistoryKey::Up) => {
-                    view.key(HistoryKey::Up);
-                    repaint = true;
-                }
-                Some(HistoryKey::Down) => {
-                    view.key(HistoryKey::Down);
+                Some(HistoryKey::Cancel) => return self.resume_history_paused_tab().await,
+                Some(
+                    key
+                    @ (HistoryKey::Up | HistoryKey::Down | HistoryKey::Left | HistoryKey::Right),
+                ) => {
+                    let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                    view.key(key, size.columns);
                     repaint = true;
                 }
                 Some(HistoryKey::Resume) => {
@@ -471,7 +731,7 @@ impl Viewer<'_> {
                         .await?
                     {
                         Wait::Reply(Ok(state)) => state,
-                        Wait::Cancelled => return self.resume_paused_tab().await,
+                        Wait::Cancelled => return self.resume_history_paused_tab().await,
                         Wait::Exit(exit) => return Ok(Some(exit)),
                         _ => {
                             view.clear("Could not confirm current terminal");
@@ -556,6 +816,7 @@ impl Viewer<'_> {
                         guard,
                         source,
                         child,
+                        origin: scope,
                         watch,
                         selected: false,
                     };
@@ -581,7 +842,7 @@ impl Viewer<'_> {
                     let Some(child_location) =
                         Location::new(child.workspace_id, child.pane_id, child.run_id)
                     else {
-                        return self.resume_paused_tab().await;
+                        return self.resume_history_paused_tab().await;
                     };
                     let child_scope = crate::navigation::TabScope {
                         workspace: child.workspace_id,
@@ -732,7 +993,7 @@ impl Viewer<'_> {
         }
     }
 
-    async fn restore_history_uncertain(
+    pub(super) async fn restore_history_uncertain(
         &mut self,
         scope: crate::navigation::TabScope,
         message: &'static str,
@@ -759,6 +1020,11 @@ impl Viewer<'_> {
         Ok(exit)
     }
 
+    async fn resume_history_paused_tab(&mut self) -> Result<Option<Exit>, Error> {
+        self.history_return_pending = true;
+        self.resume_paused_tab().await
+    }
+
     async fn finish_history_error(&mut self, view: HistoryView) -> Result<Option<Exit>, Error> {
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
         if let Some(exit) = self
@@ -774,7 +1040,7 @@ impl Viewer<'_> {
                 _ => (),
             }
             if self.signals.history_key.take() == Some(HistoryKey::Cancel) {
-                return self.resume_paused_tab().await;
+                return self.resume_history_paused_tab().await;
             }
         }
     }

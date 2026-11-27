@@ -561,6 +561,16 @@ mod tests {
             input.read(b"\x1b[B"),
             Some(LocalAction::History(HistoryKey::Down))
         ));
+        for (sequence, expected) in [
+            (b"\x1b[D".as_slice(), HistoryKey::Left),
+            (b"\x1bOD".as_slice(), HistoryKey::Left),
+            (b"\x1b[C".as_slice(), HistoryKey::Right),
+            (b"\x1bOC".as_slice(), HistoryKey::Right),
+        ] {
+            assert!(
+                matches!(input.read(sequence), Some(LocalAction::History(key)) if key == expected)
+            );
+        }
         assert!(matches!(
             input.read(b" "),
             Some(LocalAction::History(HistoryKey::Resume))
