@@ -529,6 +529,21 @@ def exercise_worktree_notice_client(root, soda, cli, tui=False):
                 captured = record.with_suffix(".bytes")
                 assert captured.read_bytes() == b""
                 assert process is None or process.poll() is None
+                if not tui:
+                    deadline = time.monotonic() + 10
+                    while True:
+                        queries = [row["params"] for row in tap.commands
+                                   if row.get("method") == "agent_fork_status"
+                                   and all(row.get("params", {}).get(key) == value for key, value in child.items())]
+                        if queries:
+                            query = queries[0]
+                            assert set(query) == {"operation_id", *child}
+                            break
+                        assert process.poll() is None and time.monotonic() < deadline, tap.commands
+                        time.sleep(.1)
+                    child_terminal.close()
+                    read_readiness(manager, query, "awaiting_input")
+                    child_terminal = attach(stack, url, cookie, child_pane, child_run)
                 guarded_input(child_terminal, child_pane, child_run, "ready")
                 child_terminal.close()
                 ready(record.with_suffix(".accepted"))

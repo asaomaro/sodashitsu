@@ -39,3 +39,24 @@ AssertionError
     assert captured.read_bytes() == b""
 AssertionError
 ```
+
+## 失敗の証跡 · 確定候補のスモーク初回
+
+確定候補 `8c2d7073` でCLIのworktree通知が届かず、後続2件は実行されなかった。同じ候補のCLI単独再実行と未実行2件の単独実行は通過した。初回の入口は承認画面が見えただけで入力しており、監視側の子識別を確認できていなかった。
+
+```text
+$ python3 /tmp/sodashitsu-codex-smoke-8c2d7073/scripts/smoke_agent_fork_codex.py /workspaces/sodashiitsu-rust/target/release/soda /workspaces/sodashiitsu-rust/target/release/sodactl --cli-worktree-notice
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-codex-smoke-8c2d7073/scripts/smoke_agent_fork_codex.py", line 710, in <module>
+    exercise_worktree_notice_client(Path(directory), str(Path(sys.argv[1]).resolve(strict=True)), cli, flags == ["--tui-worktree-notice"])
+  File "/tmp/sodashitsu-codex-smoke-8c2d7073/scripts/smoke_agent_fork_codex.py", line 540, in exercise_worktree_notice_client
+    data = captured_notice_bytes(captured, b"\x1b[201~\r")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-codex-smoke-8c2d7073/scripts/smoke_agent_fork.py", line 706, in captured_notice_bytes
+    raise AssertionError(("missing PTY input", captured))
+AssertionError: ('missing PTY input', b'')
+smoke: fail (exit 1, 6 本)
+aidev smoke exit: 4
+```
+
+CLIスモークの承認入力は、実CLIが照会した操作と子の組を使い、サーバーの `awaiting_input` を別接続で観測してから送るように修正した。固定製品バイナリでCLIを2回連続、TUIを1回実行し、通知本文・Enterと通常入力をそれぞれ確認した。
