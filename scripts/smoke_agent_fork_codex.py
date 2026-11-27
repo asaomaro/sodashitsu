@@ -117,6 +117,10 @@ if notice == 'yes':
                 break
             with captured.open('ab') as out:
                 out.write(data)
+            if 'notice-partial' in os.getcwd() and b'\x1b[201~' in captured.read_bytes() and not blocked:
+                blocked = True
+                draw()
+                record.with_suffix('.blocked').write_text(str(os.getpid()))
     sys.exit()
 for line in sys.stdin:
     record.with_suffix('.input').write_text(line)
@@ -339,7 +343,7 @@ def exercise_worktree(root, cli, expect_rejected=False):
 
 
 
-def exercise_worktree_notice(root, cli):
+def exercise_worktree_notice(root, cli, partial=False):
     repo = root / "repository"
     repo.mkdir()
     git_at(repo, "init", "-qb", "main")
@@ -358,7 +362,8 @@ def exercise_worktree_notice(root, cli):
         guarded_input(parent, pane, run, parent_command(repo, session))
         ready(root / "parent.reported")
         current_preview(manager, source)
-        for branch, enabled in (("notice-selected", True), ("notice-off", False), ("notice-disconnected", True)):
+        branches = (("notice-partial", True),) if partial else (("notice-selected", True), ("notice-off", False), ("notice-disconnected", True))
+        for branch, enabled in branches:
             preview = read_worktree(manager, source, branch=branch)["result"]
             params = {**source, "branch": branch, "preview_id": preview["preview_id"],
                       "checkout_revision": preview["git"]["checkout_revision"]}
@@ -417,14 +422,25 @@ def exercise_worktree_notice(root, cli):
             deadline = time.monotonic() + 10
             while enabled and branch != "notice-disconnected":
                 status = manager.request(30, "agent_fork_notice_status", query)["result"]
-                if status["status"] == "sent":
+                if status["status"] == ("partial" if partial else "sent"):
                     break
                 assert status["status"] == "waiting" and time.monotonic() < deadline, status
                 time.sleep(.1)
             if enabled and branch != "notice-disconnected":
-                data = captured_notice_bytes(captured, b"\x1b[201~\r")
-                assert data.startswith(b"\x1b[200~") and data.count(b"\x1b[200~") == 1 and data.count(b"\x1b[201~\r") == 1, data
-                text = data[6:-7].decode()
+                suffix = b"\x1b[201~" if partial else b"\x1b[201~\r"
+                data = captured_notice_bytes(captured, suffix)
+                assert data.startswith(b"\x1b[200~") and data.count(b"\x1b[200~") == 1 and data.count(suffix) == 1, data
+                if partial:
+                    assert int(ready(record.with_suffix(".blocked"))) == pid
+                    terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+                    while "Would you like to run the following command?" not in terminal.text():
+                        terminal.event()
+                    terminal.close()
+                    for _ in range(4):
+                        time.sleep(.6)
+                        assert manager.request(30, "agent_fork_notice_status", query)["result"]["status"] == "partial"
+                        assert captured.read_bytes() == data and b"\r" not in data
+                text = data[6:-len(suffix)].decode()
                 assert f"作業フォルダは `{checkout}`" in text and f"元のフォルダ `{repo}`" in text
             else:
                 time.sleep(2.25)
@@ -440,7 +456,7 @@ def exercise_worktree_notice(root, cli):
             assert terminal.input(child["pane_id"], child["run_id"], b"manual")["accepted_bytes"] == 6
             assert captured_notice_bytes(captured, b"manual") == data + b"manual"
             call(url, f"/api/v1/workspaces/{child['workspace_id']}", cookie=cookie, method="DELETE")
-            for suffix in ("", ".pid", ".accepted", ".bytes", ".session", ".reported"):
+            for suffix in ("", ".pid", ".accepted", ".bytes", ".session", ".reported", ".blocked"):
                 record.with_suffix(suffix).unlink(missing_ok=True)
             print(f"ok Codex worktree notice: {branch}, real hook, Git and PTY", flush=True)
 
@@ -688,12 +704,12 @@ def exercise(root, cli, expect_rejected=False):
 if __name__ == "__main__":
     cli = str(Path(sys.argv[2]).resolve(strict=True))
     flags = sys.argv[3:]
-    assert flags in ([], ["--expected-previous-rejection"], ["--expected-previous-worktree-rejection"], ["--clients"], ["--worktree-notice"], ["--cli-worktree-notice"], ["--tui-worktree-notice"])
+    assert flags in ([], ["--expected-previous-rejection"], ["--expected-previous-worktree-rejection"], ["--clients"], ["--worktree-notice"], ["--worktree-notice-partial"], ["--cli-worktree-notice"], ["--tui-worktree-notice"])
     with tempfile.TemporaryDirectory(prefix="soda-codex-fork-") as directory:
         if flags in (["--cli-worktree-notice"], ["--tui-worktree-notice"]):
             exercise_worktree_notice_client(Path(directory), str(Path(sys.argv[1]).resolve(strict=True)), cli, flags == ["--tui-worktree-notice"])
-        elif flags == ["--worktree-notice"]:
-            exercise_worktree_notice(Path(directory), cli)
+        elif flags in (["--worktree-notice"], ["--worktree-notice-partial"]):
+            exercise_worktree_notice(Path(directory), cli, flags == ["--worktree-notice-partial"])
         elif flags == ["--clients"]:
             exercise_clients(Path(directory), str(Path(sys.argv[1]).resolve(strict=True)), cli)
         elif flags == ["--expected-previous-worktree-rejection"]:

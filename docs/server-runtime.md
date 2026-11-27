@@ -202,9 +202,9 @@ readyのURLからRustに埋め込まれたVue画面を利用できる。現在�
 
 Linuxのローカル端末を選び、操舵室の「会話を分岐…」を開きます。元の会話と行き先を確認し、「分岐する」を押すと子ペインが開きます。子が確認入力を待つときは「分岐先の端末を開く」から操作できます。確認画面を閉じても、同じ管理接続で準備の結果を通知します。
 
-Linuxの通常管理WebSocketでは、`agent_fork_preview` と `agent_fork_start` に元の `workspace_id`、`pane_id`、`run_id` を送れます。確認は、現在のClaude CodeまたはCodexが報告した会話の種類 `engine`、短いIDと `preview_id`、または利用できない理由を返します。開始時に `preview_id` を送ると、同じ会話の報告と実体を確認した場合に分岐します。Codexの開始には確認IDが必須です。CLIも確認後にそのIDを送ります。[Claude Codeのフック設定](agent-reports.md#claude-code)
+Linuxの通常管理WebSocketでは、`agent_fork_preview` と `agent_fork_start` に元の `workspace_id`、`pane_id`、`run_id` を送れます。確認は、現在のClaude CodeまたはCodexが報告した会話の種類 `engine`、短いIDと `preview_id`、または利用できない理由を返します。開始時に `preview_id` を送ると、同じ会話の報告と実体を確認した場合に分岐します。Codexの開始には確認IDが必須です。CLIも確認後にそのIDを送ります。[Claude Codeのフック設定](agent-reports.md#claude-code)・[Codexのフック設定](agent-reports.md#codex)
 
-開始は同じ実ディレクトリに子ペインを分割し、子シェルが準備できたらClaude Codeには `--resume` と `--fork-session`、Codexには `fork UUID --cd DIR` を渡して会話を分岐します。Codexではworktreeと最初の知らせは選べません。`launched` はコマンドが子PTYへ届いた状態です。Claudeの起動状況は子ペインで確認できます。`shell_not_ready` では子を開いたままにします。`cancelled` は送信前の中止で、子が残った場合はIDも返ります。`outcome_unknown` では新しいペインの状態を確認してから次の操作を行ってください。
+開始は同じ実ディレクトリに子ペインを分割し、子シェルが準備できたらClaude Codeには `--resume` と `--fork-session`、Codexには `fork UUID --cd DIR` を渡して会話を分岐します。`launched` はコマンドが子PTYへ届いた状態です。起動状況は子ペインで確認できます。`shell_not_ready` では子を開いたままにします。`cancelled` は送信前の中止で、子が残った場合はIDも返ります。`outcome_unknown` では新しいペインの状態を確認してから次の操作を行ってください。
 
 `launched` の操作UUIDと子の `workspace_id`、`pane_id`、`run_id` を `agent_fork_status` に送ると、検知中（`detecting`）、検知済み（`detected`）、確認入力待ち（`awaiting_input`）、準備完了（`ready`）、または理由付きの `failed` を取得できます。確認は同じ子への起動コマンドを再送しません。通常管理接続を開き直しても、記録が保持されている間は照会できます。
 
@@ -218,9 +218,9 @@ sodactl agent fork TARGET --url http://127.0.0.1:4173 --json
 
 Linuxの端末版 `soda` では、現在のペインで `Ctrl+B` に続けて大文字の `F` を押すと、同じ作業ディレクトリへの分岐を確認できます。Enterで分岐、Escで開始前の確認を閉じます。起動が確認できると分岐先へ移り、子の確認入力を通常どおり送れます。
 
-### Claude CodeのGit worktree分岐先の事前確認
+### Claude CodeとCodexのGit worktree分岐先の事前確認
 
-Linuxの通常管理WebSocketで `agent_fork_worktree_preview` に元の `workspace_id`、`pane_id`、`run_id` と任意の `branch` を送ります。現在のClaudeの実作業ディレクトリからGitを調べ、`available` では短い会話IDと報告を識別する `preview_id`、Gitの情報を返します。
+Linuxの通常管理WebSocketで `agent_fork_worktree_preview` に元の `workspace_id`、`pane_id`、`run_id` と任意の `branch` を送ります。現在のClaude CodeまたはCodexの実作業ディレクトリからGitを調べ、`available` では短い会話IDと報告を識別する `preview_id`、Gitの情報を返します。
 
 - `repo_root` は元のworktreeの根です。`repo_name` はGitの共通メタデータから決め、同じリポジトリのworktree間で共通です。`suggested_branch` は `worktree/…` の候補名です。
 - `branch` を指定すると同名のローカルブランチの有無を `branch_exists`、予定する場所を `target_path`、その場所が既に使われているかを `target_occupied` で返します。未指定の場合、この3項目はnullです。
@@ -231,13 +231,15 @@ Linuxの通常管理WebSocketで `agent_fork_worktree_preview` に元の `worksp
 
 作成を始めるには、同じ通常管理WebSocketで `agent_fork_worktree_start` に元の三つのUUID、`branch`、確認時の `preview_id` と `checkout_revision` を送ります。会話・作業場所・HEADが変わった場合は再確認してください。既存のブランチや使用中の作成先は拒否します。
 
+元の会話がリポジトリのサブディレクトリで動いていても、新しいワークスペースは作成したworktreeのルートで開きます。Codexにはそのルートを `--cd` で渡します。元の未コミット変更は元の場所に残ります。
+
 作成が確認できた応答は `checkout_created` で、`worktree_path` と、子を起動したかを示す `fork` を返します。子側の `launched`、`shell_not_ready`、`cancelled`、`outcome_unknown` は同じ場所への分岐と同じ意味です。作成済みのブランチとworktreeは接続が切れたり子を起動できなかったりした場合も残ります。Gitの効果が確定できなかった場合は予定した場所を `checkout_unconfirmed` で返します。
 
 Gitを一度も起動できず、予定した場所を知らせる場合は `checkout_not_started` を返します。作成先を準備している途中で中断した場合は、空のディレクトリが残ることがあります。同じパスが使用中と報告されたら、現在の作成先を確認してから再試行してください。
 
-作業場所を分岐先のClaude Codeへ知らせるには、`agent_fork_worktree_start` に `first_notice: true` を加えます。通知は確定したworktreeの場所と元のリポジトリを伝えます。初期値は `false` です。確認や認証の表示が消え、同じClaude Codeの空の入力欄を確認してから本文とEnterを一度送ります。子のClaude Codeを初めて識別する前に手動入力があった場合や、子や開始した接続が変わった場合は、その通知を打ち切ります。
+作業場所を分岐先のClaude CodeまたはCodexへ知らせるには、`agent_fork_worktree_start` に `first_notice: true` を加えます。通知は確定したworktreeの場所と元のリポジトリを伝えます。初期値は `false` です。確認や認証の表示が消え、同じ子の空の入力欄が安定してから本文とEnterを一度送ります。Codexでは、さらに子の現行プロセスから元と異なる会話UUIDの報告が必要です。子を初めて識別する前に手動入力があった場合や、子や開始した接続が変わった場合は、その通知を打ち切ります。
 
-通知の状態は通常管理の `agent_fork_notice_status` に、分岐の操作UUIDと記録済みの子の `workspace_id`、`pane_id`、`run_id` を渡して取得します。`off`、`waiting`、理由を持つ `skipped`、`sent`、`partial`、`outcome_unknown` を返します。子が終了した後や開始した接続を開き直した後も、保持期間内は記録を照会できます。
+通知の状態は通常管理の `agent_fork_notice_status` に、分岐の操作UUIDと記録済みの子の `workspace_id`、`pane_id`、`run_id` を渡して取得します。`off`、`waiting`、理由を持つ `skipped`、`sent`、`partial`、`outcome_unknown` を返します。子が終了した後や開始した接続を開き直した後も、保持期間内は記録を照会できます。通知の結果が部分的または不明でも、自動で再送しません。
 
 CLIでは `sodactl agent fork TARGET --worktree BRANCH --url URL --json` を使います。現在の会話とGitの候補を点検してから開始し、出力に `worktree_path` を含めます。`--no-wait` と `--timeout MS` は同じ場所への分岐と共通です。Gitの作成が済んで子の起動や準備を確認できない場合、診断にも作成先が出ます。
 
@@ -245,7 +247,7 @@ CLIで最初の知らせを送るには、`--worktree BRANCH --first-notice` を
 
 端末版で最初の知らせを送る手順は、会話分岐の操作を参照してください。 [端末版の会話分岐](tui.md#claude-codeとcodexの会話を分岐する)
 
-Web画面では、ローカルのClaude Code端末を選び、［会話を分岐…］で［新しいworktree］を選びます。候補のブランチ名を変更すると、作成先と競合を確認し直します。分岐の状況には作成先または予定パスが出ます。［分岐先の端末を開く］を押すと、確認済みの子の端末に移ります。
+Web画面では、LinuxのローカルのClaude CodeまたはCodex端末を選び、［会話を分岐…］で［新しいworktree］を選びます。候補のブランチ名を変更すると、作成先と競合を確認し直します。分岐の状況には作成先または予定パスが出ます。［分岐先の端末を開く］を押すと、確認済みの子の端末に移ります。
 
 新しいworktreeで［最初の知らせを送る］を選ぶと、分岐先に元のフォルダのファイルを変更しないよう伝えます。チェックはダイアログを開くたびに外れた状態で始まります。通知の結果は分岐先の準備と別に表示されます。ダイアログを閉じたり子の端末を開いたりしても、同じ接続で追跡し、最後は画面に結果を出します。接続が切れたり接続先のPCを切り替えたりして結果を受け取れなかった場合は、その旨を表示します。
 

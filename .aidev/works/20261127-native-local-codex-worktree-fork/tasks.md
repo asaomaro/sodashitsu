@@ -30,7 +30,7 @@
       依存: T1, T2
       AC: AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 確認ID、開始接続、子run、フォーカスと通知の追跡を独立点検する。既存の通常入口と通知の初期オフを維持する。
-- [ ] T4: 配布版の実入口の検証と利用手順を登録する。
+- [x] T4: 配布版の実入口の検証と利用手順を登録する。
       対象: `scripts/smoke`、`scripts/smoke_agent_fork_codex.py`、`scripts/smoke_terminal_agent_fork.py`、`web/tests/agent-fork.spec.ts`、`docs/server-runtime.md`、`docs/tui.md`。
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

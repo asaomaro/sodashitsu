@@ -2181,3 +2181,51 @@ async fn graph_approval_waiting_for_a_working_target_is_cancelled_by_source_reso
     assert_eq!(approval_slots(&live, to), 0);
     live.finish().await;
 }
+
+// The PTY still reports its physical write internally; the owner-to-caller
+// receipt is deliberately withheld. Unknown describes that lost confirmation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_notice_unknown_receipt_preserves_body_or_body_and_enter_without_replay() {
+    use sodashitsu_pty::InputWrite;
+    let body = b"\x1b[200~notice body\x1b[201~";
+    let complete = b"\x1b[200~notice body\x1b[201~\r";
+    for stop_after_body in [true, false] {
+        let (live, run, actor, proof, recorded) = first_notice_owner().await;
+        let (entered, release) = live
+            .hub
+            .graph_owner_for_test(live.f.pane)
+            .await
+            .unwrap()
+            .pause_next_graph_receipt(false);
+        let initiating = live
+            .f
+            .clients
+            .register(&live.f.auth, live.f.session.clone())
+            .unwrap();
+        let grant = initiating.grant(&live.f.auth).unwrap();
+        let manual_input = run.manual_input_generation();
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        let writing = tokio::spawn(async move {
+            run.fork_notice(
+                grant,
+                actor,
+                proof,
+                manual_input,
+                Arc::from("notice body"),
+                deadline,
+            )
+            .await
+        });
+        entered.await.unwrap();
+        let expected: &[u8] = if stop_after_body { body } else { complete };
+        received_prefix(&recorded, expected).await;
+        // For the first case this revokes Enter; for the second both writes
+        // are already visible before the connection is closed.
+        drop(initiating);
+        assert_eq!(writing.await.unwrap(), InputWrite::Unknown);
+        release.send(()).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(fs::read(&recorded).unwrap(), expected);
+        live.finish().await;
+    }
+}

@@ -350,6 +350,10 @@ for line in sys.stdin:
       PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$@"
       if [ "$#" -eq 0 ]; then
         PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork_codex.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+      elif [ "$1" = --cli-fork ]; then
+        for soda_fork_mode in --worktree-notice --worktree-notice-partial --cli-worktree-notice; do
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork_codex.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$soda_fork_mode"
+        done
       fi
     fi
     exit 0
@@ -368,6 +372,7 @@ for line in sys.stdin:
       "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
       PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl"
       PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork_codex.py "$soda_target/release/soda" "$soda_target/release/sodactl" --clients
+      PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork_codex.py "$soda_target/release/soda" "$soda_target/release/sodactl" --tui-worktree-notice
       for soda_fork_mode in --worktree --first-notice --first-notice-off --first-notice-display --first-notice-reconnect --first-notice-cut --first-notice-exit; do
         PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$soda_fork_mode"
       done
