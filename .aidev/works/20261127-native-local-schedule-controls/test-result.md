@@ -132,3 +132,5 @@ Traceback (most recent call last):
            ^^^^^
 AssertionError: outer PTY did not display b'Finished: 2026-11-27T17:41:46.069Z'
 ```
+
+- 修正後の確定候補 `06705c5b` の隔離worktreeからaidev smokeを再実行し、実TTY、実シェル、実PTYとフックの復旧、実Chromium 3件の4本がすべて通過した。Chromiumは同一依存のCLIを直接呼び、依存確認のシンボリックリンク警告は出なかった。
