@@ -7,14 +7,18 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
 import uuid
 
-from smoke_agent_fork import git_at, panes, read_readiness, ready
+from smoke_agent_fork import git_at, panes, read_readiness, ready, send_fork, wait_for_count
 from smoke_graph_lineage import attach
 from smoke_operator_requests import call, login, server, setup_screen
+from smoke_terminal_default_launch import outer
+from smoke_terminal_tab_navigation import started
+from smoke_terminal_viewer import FrameGate, management_tap, resize
 
 
 def fixture(root, cli):
@@ -59,6 +63,7 @@ for line in sys.stdin:
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 
 record, *arguments = sys.argv[1:]
@@ -66,15 +71,23 @@ record = Path(record)
 pending = record.with_suffix('.tmp')
 pending.write_text(json.dumps([os.getcwd(), arguments]))
 pending.rename(record)
-rows = os.get_terminal_size(1).lines
-os.write(1, (
-    f'\x1b[2J\x1b[{rows - 5};1HWould you like to run the following command?'
-    f'\x1b[{rows - 4};1H› 1. Yes, proceed (y)'
-    f'\x1b[{rows - 3};1H  2. No, and tell Codex what to do differently (esc)'
-    f'\x1b[{rows - 2};1HPress enter to confirm or esc to cancel\x1b[{rows - 4};3H'
-).encode())
+blocked = True
+def draw(*_):
+    rows = os.get_terminal_size(1).lines
+    if blocked:
+        data = (f'\x1b[2J\x1b[{rows - 5};1HWould you like to run the following command?'
+                f'\x1b[{rows - 4};1H› 1. Yes, proceed (y)'
+                f'\x1b[{rows - 3};1H  2. No, and tell Codex what to do differently (esc)'
+                f'\x1b[{rows - 2};1HPress enter to confirm or esc to cancel\x1b[{rows - 4};3H')
+    else:
+        data = f'\x1b[2J\x1b[{rows - 2};1H› \x1b[{rows - 1};1H? for shortcuts\x1b[{rows - 2};3H'
+    os.write(1, data.encode())
+signal.signal(signal.SIGWINCH, draw)
+draw()
 assert sys.stdin.readline() == 'ready\n'
-os.write(1, f'\x1b[2J\x1b[{rows - 2};1H› \x1b[{rows - 1};1H? for shortcuts\x1b[{rows - 2};3H'.encode())
+record.with_suffix('.accepted').write_text('ready')
+blocked = False
+draw()
 for line in sys.stdin:
     record.with_suffix('.input').write_text(line)
 """)
@@ -116,6 +129,93 @@ def run_id(url, cookie, pane):
     return call(url, f"/api/v1/panes/{pane}/status", cookie=cookie)[1]["run_id"]
 
 
+def exercise_clients(root, soda, cli):
+    place = root / "working 'directory"
+    place.mkdir()
+    search, parent_command = fixture(root, cli)
+    session = str(uuid.uuid4())
+    with server(root, search_path=search) as (url, token), ExitStack() as stack:
+        cookie = login(url, token)
+        created = call(url, "/api/v1/workspaces", {"cwd": str(place), "shell": "/bin/sh"},
+                       cookie=cookie, expected=201)[1]
+        pane = created["pane_id"]
+        run = run_id(url, cookie, pane)
+        parent = attach(stack, url, cookie, pane, run)
+        manager = setup_screen(stack, url, cookie)
+        guarded_input(parent, pane, run, parent_command(place, session))
+        assert ready(root / "parent.reported") == "reported"
+        current_preview(manager, {"workspace_id": created["workspace_id"], "pane_id": pane, "run_id": run})
+        # The CLI performs its own preview; allow the preceding read-only probe to retire.
+        time.sleep(.5)
+        env = {"PATH": os.defpath, "SODA_SESSION": cookie.split("=", 1)[1]}
+        result = subprocess.run([cli, "agent", "fork", pane[:8], "--url", url, "--json", "--no-wait"],
+                                env=env, capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        receipt = json.loads(result.stdout)
+        assert receipt["status"] == "launched"
+        child = receipt["child"]
+        assert child["workspace_id"] == created["workspace_id"] and child["pane_id"] != pane
+        assert run_id(url, cookie, child["pane_id"]) == child["run_id"]
+        target = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+        while "Would you like to run the following command?" not in target.text():
+            target.event()
+        assert json.loads(ready(root / "child-argv")) == [str(place), ["fork", session, "--cd", str(place)]]
+        guarded_input(target, child["pane_id"], child["run_id"], "ready")
+        guarded_input(target, child["pane_id"], child["run_id"], "CLI_CHILD_INPUT")
+        assert ready(root / "child-argv.input") == "CLI_CHILD_INPUT\n"
+        print("ok Codex CLI: confirmed same-directory child and normal input", flush=True)
+
+        env = {"PATH": search, "HOME": str(root), "LANG": "C.UTF-8", "TERM": "xterm-256color",
+               "XDG_STATE_HOME": str(root)}
+        with outer(soda, ["--state-dir", str(root / "state")], root / "viewer.pid", place, env) as (terminal, _):
+            os.write(terminal.fd, b"\n")
+            at = started(terminal, b"CODEX_FORK_ORIGIN")
+            at = terminal.until(b"\x1b[?25h", at)
+            os.write(terminal.fd, b"\x02\x1b[Z")
+            at = terminal.until(f"input {pane[:8]}".encode(), at)
+            resize(terminal.fd, 124, 31)
+            at = terminal.until(b"\x1b[?25h", at)
+            os.write(terminal.fd, b"\x02F")
+            try:
+                at = terminal.until(f"Fork Codex {session[:8]} from {pane[:8]}".encode(), at)
+            except AssertionError:
+                raise AssertionError(terminal.data[-4000:]) from None
+            at = terminal.until(b"Same directory: Enter confirms, Esc cancels", at)
+            os.write(terminal.fd, b"W")
+            time.sleep(.2)  # Let the ignored key pass through the outer terminal before Enter.
+            os.write(terminal.fd, b"\r")
+            try:
+                at = terminal.until(b"Starting the fork", at)
+            except AssertionError:
+                raise AssertionError(terminal.data[-4000:]) from None
+            deadline = time.monotonic() + 10
+            while len(panes(manager)) != 3:
+                assert time.monotonic() < deadline
+                time.sleep(.1)
+            added = {item["id"] for item in panes(manager)} - {pane, child["pane_id"]}
+            assert len(added) == 1
+            tui_child = added.pop()
+            tui_run = run_id(url, cookie, tui_child)
+            at = terminal.until(f"input {tui_child[:8]}".encode(), at)
+            at = terminal.until(b"Would you like to run", at)
+            assert json.loads(ready(root / "child-argv")) == [str(place), ["fork", session, "--cd", str(place)]]
+            at = terminal.until(b"\x1b[?25h", at)
+            (root / "child-argv.accepted").unlink()
+            deadline = time.monotonic() + 5
+            while not (root / "child-argv.accepted").exists():
+                assert time.monotonic() < deadline
+                os.write(terminal.fd, b"ready\r")
+                time.sleep(.4)
+            at = terminal.until(b"Fork child is ready", at)
+            os.write(terminal.fd, b"TUI_CHILD_INPUT\r")
+            deadline = time.monotonic() + 5
+            while (root / "child-argv.input").read_text() != "TUI_CHILD_INPUT\n":
+                assert time.monotonic() < deadline
+                time.sleep(.05)
+            assert run_id(url, cookie, tui_child) == tui_run
+            print("ok Codex TUI: worktree key ignored, exact child selected and normal input", flush=True)
+
+
 def exercise(root, cli, expect_rejected=False):
     place = root / "working 'directory"
     place.mkdir()
@@ -128,10 +228,16 @@ def exercise(root, cli, expect_rejected=False):
     git_at(moved, "init", "-qb", "main")
     git_at(moved, "commit", "-qm", "seed", "--allow-empty")
     search, parent_command = fixture(root, cli)
+    hold = root / "hold-shell"
+    held = root / "shell-held"
+    shell = root / "sh"
+    shell.write_text("#!/bin/sh\n" + f"if [ -f {shlex.quote(str(hold))} ]; then\n"
+                     + f"  printf held > {shlex.quote(str(held))}\n  exec /bin/sleep 10\nfi\nexec /bin/sh \"$@\"\n")
+    shell.chmod(0o700)
     session = str(uuid.uuid4())
     with server(root, search_path=search) as (url, token), ExitStack() as stack:
         cookie = login(url, token)
-        created = call(url, "/api/v1/workspaces", {"cwd": str(root), "shell": "/bin/sh"},
+        created = call(url, "/api/v1/workspaces", {"cwd": str(root), "shell": str(shell)},
                        cookie=cookie, expected=201)[1]
         pane = created["pane_id"]
         run = run_id(url, cookie, pane)
@@ -149,6 +255,17 @@ def exercise(root, cli, expect_rejected=False):
         earlier = current_preview(manager, source)
         assert earlier["session_head"] == session[:8]
         changed = root / "parent.changed"
+        guarded_input(parent, pane, run, {"session": "not-a-uuid"})
+        assert json.loads(ready(changed)) == {"session": "not-a-uuid"}
+        invalid = manager.request(12, "agent_fork_preview", source)
+        assert invalid["result"] == {"status": "unavailable", "reason": "bad_session_id"}, invalid
+        assert len(panes(manager)) == 1
+        print("ok Codex fork: invalid reported conversation UUID is rejected without a child", flush=True)
+        changed.unlink()
+        guarded_input(parent, pane, run, {"session": session})
+        assert json.loads(ready(changed)) == {"session": session}
+        earlier = current_preview(manager, source)
+        changed.unlink()
         guarded_input(parent, pane, run, {"cwd": str(oversized)})
         assert json.loads(ready(changed)) == {"cwd": str(oversized)}
         quoted = current_preview(manager, source)
@@ -164,6 +281,15 @@ def exercise(root, cli, expect_rejected=False):
         assert rejected["error"]["code"] == "agent_changed", rejected
         rejected = manager.request(15, "agent_fork_start", source)
         assert rejected["error"]["code"] == "invalid_request", rejected
+        changed.unlink()
+        replacement = str(uuid.uuid4())
+        guarded_input(parent, pane, run, {"session": replacement})
+        assert json.loads(ready(changed)) == {"session": replacement}
+        rejected = manager.request(15, "agent_fork_start", {**source, "preview_id": current["preview_id"]})
+        assert rejected["error"]["code"] == "agent_changed", rejected
+        session = replacement
+        current = current_preview(manager, source)
+        assert current["session_head"] == session[:8]
         for method, extra in [
             ("agent_fork_worktree_preview", {}),
             ("agent_fork_worktree_start", {"preview_id": current["preview_id"],
@@ -198,10 +324,49 @@ def exercise(root, cli, expect_rejected=False):
         print("ok Codex fork: physical cwd revisions, strict checkout rejection, quoted argv, readiness and real child input",
               flush=True)
 
+        (root / "child-argv").unlink()
+        hold.touch()
+        revoked_cookie = login(url, token)
+        revoked = setup_screen(stack, url, revoked_cookie)
+        send_fork(revoked, 21, {**source, "preview_id": current["preview_id"]})
+        assert ready(held) == "held"
+        wait_for_count(manager, 3)
+        call(url, "/api/v1/logout", cookie=revoked_cookie, method="POST")
+        revoked.closed()
+        wait_for_count(manager, 2)
+        assert not (root / "child-argv").exists()
+        hold.unlink()
+        print("ok Codex fork: revoked start connection reclaims child before launch", flush=True)
+
+        class CutReply(FrameGate):
+            def __init__(self, requests):
+                super().__init__(cut=True, suppress_following=False)
+                self.requests = requests
+                self.release.set()
+
+            def takes(self, packet):
+                return "result" in packet and any(row.get("method") == "agent_fork_start"
+                    and row.get("id") == packet.get("id") for row in self.requests)
+
+        with management_tap(url) as tap:
+            gate = CutReply(tap.commands)
+            tap.gate = gate
+            result = subprocess.run([cli, "agent", "fork", pane[:8], "--url", tap.url, "--json", "--no-wait"],
+                                    env={"PATH": os.defpath, "SODA_SESSION": cookie.split("=", 1)[1]},
+                                    text=True, capture_output=True, timeout=30)
+            assert gate.held.is_set(), tap.commands
+            assert result.returncode == 1 and not result.stdout, (result.stdout, result.stderr)
+            assert json.loads(result.stderr)["error"]["name"] == "ForkOutcomeUnknown", result.stderr
+            assert sum(row.get("method") == "agent_fork_start" for row in tap.commands) == 1
+        print("ok Codex CLI: lost start reply reports unknown without a second start", flush=True)
+
 
 if __name__ == "__main__":
     cli = str(Path(sys.argv[2]).resolve(strict=True))
     flags = sys.argv[3:]
-    assert flags in ([], ["--expected-previous-rejection"])
+    assert flags in ([], ["--expected-previous-rejection"], ["--clients"])
     with tempfile.TemporaryDirectory(prefix="soda-codex-fork-") as directory:
-        exercise(Path(directory), cli, bool(flags))
+        if flags == ["--clients"]:
+            exercise_clients(Path(directory), str(Path(sys.argv[1]).resolve(strict=True)), cli)
+        else:
+            exercise(Path(directory), cli, bool(flags))

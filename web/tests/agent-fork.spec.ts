@@ -15,12 +15,12 @@ const graphCard = (page: Page, pane: string) => graph(page).locator(`button[data
 const cli = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
 const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 
-async function fixture(page: Page, soda: Harness, recordNotice = false) {
+async function fixture(page: Page, soda: Harness, recordNotice = false, engine: 'claude' | 'codex' = 'claude') {
   const bin = join(soda.directory, 'launch');
   const origin = join(soda.directory, 'origin');
   const child = join(soda.directory, 'child');
   for (const path of [bin, origin, child]) await mkdir(path, { mode: 0o700 });
-  const parent = join(origin, 'claude'), assigned = join(child, 'claude');
+  const parent = join(origin, engine), assigned = join(child, engine);
   for (const path of [parent, assigned]) {
     await copyFile('/usr/bin/python3', path);
     await chmod(path, 0o700);
@@ -34,7 +34,7 @@ import signal
 import sys
 import tty
 
-lines = ['Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Enter to confirm · Esc to cancel']
+lines = ${engine === 'codex' ? "['Would you like to run the following command?', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', 'Press enter to confirm or esc to cancel']" : "['Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Enter to confirm · Esc to cancel']"}
 record = ${recordNotice ? `Path(${JSON.stringify(noticeBytes)})` : 'None'}
 if record is not None:
     record.touch()
@@ -43,13 +43,13 @@ def draw(*_):
     row = max(1, os.get_terminal_size().lines - len(lines) - 3)
     sys.stdout.write('\x1b[2J\x1b[H' + ''.join(
         f'\x1b[{row + index};1H{text}' for index, text in enumerate(lines)
-    ) + f'\x1b[{row + 1};3H')
+    ) + f'\x1b[{row + ${engine === 'codex' ? '(1 if len(lines) > 2 else 0)' : '1'}};3H')
     sys.stdout.flush()
 
 signal.signal(signal.SIGWINCH, draw)
 draw()
 assert sys.stdin.readline() == 'ready\n'
-lines = ['────────────────', '❯ ', '────────────────', '? for shortcuts']
+lines = ${engine === 'codex' ? "['› ', '? for shortcuts']" : "['────────────────', '❯ ', '────────────────', '? for shortcuts']"}
 if record is not None:
     tty.setraw(0)
     print('\x1b[?2004h', end='', flush=True)
@@ -69,7 +69,7 @@ else:
                 marker = 'CHILD_NOTICE_RECEIVED' if line.startswith(b'\x1b[200~') else 'CHILD_INPUT:' + line.decode()
                 print('\x1b[1;1H\x1b[2K' + marker, end='', flush=True)
 `);
-  await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec ${quote(assigned)} ${quote(childScript)} "$@"\n`, { mode: 0o700 });
+  await writeFile(join(bin, engine), `#!/bin/sh\nexec ${quote(assigned)} ${quote(childScript)} "$@"\n`, { mode: 0o700 });
   const originScript = join(origin, 'report.py');
   await writeFile(originScript, `
 import json
@@ -78,7 +78,7 @@ import sys
 
 cli, session = sys.argv[1:]
 def report(session, source):
-    subprocess.run([cli, 'agent', 'report-hook', '--engine', 'claude'],
+    subprocess.run([cli, 'agent', 'report-hook', '--engine', '${engine}'],
                    input=json.dumps({'hook_event_name': 'SessionStart', 'session_id': session, 'source': source}),
                    text=True, check=True, capture_output=True)
 report(session, 'startup')
@@ -102,6 +102,31 @@ for line in sys.stdin:
   const report = () => command(page, [parent, originScript, cli, session].map(quote).join(' '), 'FORK_ORIGIN_REPORTED');
   return { session, report, noticeBytes };
 }
+
+test('Codex same-directory fork opens the confirmed child and accepts normal input', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const wire = frames(page);
+  const { session, report } = await fixture(page, soda, false, 'codex');
+  await report();
+  await opener(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
+  await expect(stage(page)).toContainText('Codex');
+  await expect(dialog(page).locator('code')).toHaveText(session.slice(0, 8));
+  await expect(dialog(page).getByRole('radio', { name: '新しいworktree' })).toHaveCount(0);
+  await dialog(page).locator('[data-fork-confirm]').click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
+  const starts = wire.sent.filter(item => item.method === 'agent_fork_start');
+  expect(starts).toHaveLength(1);
+  expect(wire.sent.filter(item => item.method.startsWith('agent_fork_worktree_'))).toHaveLength(0);
+  const receipt = wire.received.find(item => item.id === starts[0]!.id)?.result as { child: { pane_id: string; run_id: string } };
+  await dialog(page).locator('[data-fork-child]').click();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', receipt.child.pane_id);
+  await expect(output(page)).toContainText('Would you like to run the following command?');
+  await input(page).pressSequentially('ready');
+  await input(page).press('Enter');
+  await expect(page.locator('.notice')).toContainText('分岐先の準備が完了しました。');
+  await command(page, 'CODEX_BROWSER_INPUT', 'CHILD_INPUT:CODEX_BROWSER_INPUT');
+});
 
 test('local fork previews without writes, then opens the exact blocked child and observes normal input', async ({ page, soda }) => {
   test.setTimeout(60_000);

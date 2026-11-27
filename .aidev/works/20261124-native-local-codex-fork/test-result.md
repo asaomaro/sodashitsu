@@ -78,3 +78,11 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 80 filtered out;
 
 error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
+
+## 配布版の結合検証
+
+- Codexの管理WebSocket、CLI、Chromium、Linux端末の各入口で、実PTYの確認、対象の子への移動と通常入力を確認した。子に届いた起動引数と引用符入りの作業場所を照合した。
+- ChromiumではCodexのworktree導線が表示されず、管理WebSocketからの直接要求でも子とGitの変更は0件だった。端末版では同じ場所の確認だけが表示され、Wを入力してもworktreeへ進まず、次の確認で同じ場所の子を開いた。W入力そのものを受理したことを示す独立したACKは取得できない。
+- Claude Codeの既存の同じ場所、worktree、最初の知らせの回帰試験を実行した。CLIの確認が容量不足を受けた場合の回帰は修正し、対象のCLI外部スモークで再確認した。
+- 不正な会話UUIDを `bad_session_id` で拒否した。子シェルの準備中に開始接続の資格を失効させると、コマンドを実行せず子を回収した。CLIの開始応答を切断すると `ForkOutcomeUnknown` を返し、開始要求は1回だった。
+- 同じrun内の会話UUIDの交代と古い確認の拒否はCodexの実PTYで確認した。物理報告プロセスと子runの交代は、エンジン共通経路のPTY検証と既存の子run交代試験で確認した。

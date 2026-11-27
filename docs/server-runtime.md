@@ -198,17 +198,17 @@ readyのURLからRustに埋め込まれたVue画面を利用できる。現在�
 
 外枠の見出しをドラッグすると、グループ内のペインを相対位置を保ったまま一括移動できます。Altを押すと細かく動かせ、Escで取り消せます。確定すると現在の所属と位置を確認し、別の画面にも反映します。一括移動には全ペインの配置が必要で、上限は64件です。
 
-### 同じ作業場所へのClaude Codeの会話分岐
+### 同じ作業場所へのClaude CodeとCodexの会話分岐
 
 Linuxのローカル端末を選び、操舵室の「会話を分岐…」を開きます。元の会話と行き先を確認し、「分岐する」を押すと子ペインが開きます。子が確認入力を待つときは「分岐先の端末を開く」から操作できます。確認画面を閉じても、同じ管理接続で準備の結果を通知します。
 
-Linuxの通常管理WebSocketでは、`agent_fork_preview` と `agent_fork_start` に元の `workspace_id`、`pane_id`、`run_id` を送れます。確認は、現在のClaudeが報告した会話の短いIDと `preview_id`、または利用できない理由を返します。開始時に `preview_id` を送ると、同じ会話の報告と実体を確認した場合に分岐します。確認なしで開始するCLIは現在の報告に基づきます。[Claude Codeのフック設定](agent-reports.md#claude-code)
+Linuxの通常管理WebSocketでは、`agent_fork_preview` と `agent_fork_start` に元の `workspace_id`、`pane_id`、`run_id` を送れます。確認は、現在のClaude CodeまたはCodexが報告した会話の種類 `engine`、短いIDと `preview_id`、または利用できない理由を返します。開始時に `preview_id` を送ると、同じ会話の報告と実体を確認した場合に分岐します。Codexの開始には確認IDが必須です。CLIも確認後にそのIDを送ります。[Claude Codeのフック設定](agent-reports.md#claude-code)
 
-開始は同じ実ディレクトリに子ペインを分割し、子シェルが準備できたら `--resume` と `--fork-session` で会話を分岐します。`launched` はコマンドが子PTYへ届いた状態です。Claudeの起動状況は子ペインで確認できます。`shell_not_ready` では子を開いたままにします。`cancelled` は送信前の中止で、子が残った場合はIDも返ります。`outcome_unknown` では新しいペインの状態を確認してから次の操作を行ってください。
+開始は同じ実ディレクトリに子ペインを分割し、子シェルが準備できたらClaude Codeには `--resume` と `--fork-session`、Codexには `fork UUID --cd DIR` を渡して会話を分岐します。Codexではworktreeと最初の知らせは選べません。`launched` はコマンドが子PTYへ届いた状態です。Claudeの起動状況は子ペインで確認できます。`shell_not_ready` では子を開いたままにします。`cancelled` は送信前の中止で、子が残った場合はIDも返ります。`outcome_unknown` では新しいペインの状態を確認してから次の操作を行ってください。
 
 `launched` の操作UUIDと子の `workspace_id`、`pane_id`、`run_id` を `agent_fork_status` に送ると、検知中（`detecting`）、検知済み（`detected`）、確認入力待ち（`awaiting_input`）、準備完了（`ready`）、または理由付きの `failed` を取得できます。確認は同じ子への起動コマンドを再送しません。通常管理接続を開き直しても、記録が保持されている間は照会できます。
 
-通常管理セッションの `SODA_SESSION` を使うと、CLIからもLinuxのローカルにあるClaude Codeの会話を同じ作業ディレクトリで分岐できます。対象は元のpaneのUUID、または4文字以上で一意になるUUIDの先頭部分です。
+通常管理セッションの `SODA_SESSION` を使うと、CLIからもLinuxのローカルにあるClaude CodeまたはCodexの会話を同じ作業ディレクトリで分岐できます。対象は元のpaneのUUID、または4文字以上で一意になるUUIDの先頭部分です。
 
 ```sh
 sodactl agent fork TARGET --url http://127.0.0.1:4173 --json
@@ -243,7 +243,7 @@ CLIでは `sodactl agent fork TARGET --worktree BRANCH --url URL --json` を使�
 
 CLIで最初の知らせを送るには、`--worktree BRANCH --first-notice` を指定します。準備状況に続いて通知結果を同じ接続で確認するため、`--no-wait` とは併用できません。起動確認から最長11分待機します。`--timeout MS` で短くできます。準備完了時の `--json` は `first_notice` に `status` と見送り理由がある場合の `reason` を追加します。通知結果の `outcome_unknown` は書込み結果が不明であること、`unavailable` はCLIで状態を確認できなかったことを示します。終了コードは分岐先の準備確認の結果を表します。
 
-端末版で最初の知らせを送る手順は、会話分岐の操作を参照してください。 [端末版の会話分岐](tui.md#claude-codeの会話を分岐する)
+端末版で最初の知らせを送る手順は、会話分岐の操作を参照してください。 [端末版の会話分岐](tui.md#claude-codeとcodexの会話を分岐する)
 
 Web画面では、ローカルのClaude Code端末を選び、［会話を分岐…］で［新しいworktree］を選びます。候補のブランチ名を変更すると、作成先と競合を確認し直します。分岐の状況には作成先または予定パスが出ます。［分岐先の端末を開く］を押すと、確認済みの子の端末に移ります。
 

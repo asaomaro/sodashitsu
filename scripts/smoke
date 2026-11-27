@@ -348,6 +348,9 @@ for line in sys.stdin:
       esac
       "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
       PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$@"
+      if [ "$#" -eq 0 ]; then
+        PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork_codex.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+      fi
     fi
     exit 0
     ;;
@@ -364,6 +367,7 @@ for line in sys.stdin:
     if [ "$(uname -s)" = Linux ]; then
       "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
       PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+      PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_agent_fork_codex.py "$soda_target/release/soda" "$soda_target/release/sodactl" --clients
       for soda_fork_mode in --worktree --first-notice --first-notice-off --first-notice-display --first-notice-reconnect --first-notice-cut --first-notice-exit; do
         PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_agent_fork.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$soda_fork_mode"
       done
