@@ -38,6 +38,7 @@ pub(crate) enum Action {
     Fork(ForkKey),
     ForkBranch(BranchKey),
     Schedule(ScheduleKey),
+    History(HistoryKey),
     EditTab(TabEdit),
 }
 
@@ -64,6 +65,15 @@ pub(crate) enum BranchKey {
     ToggleNotice,
     Invalid,
     Confirm,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HistoryKey {
+    Open,
+    Up,
+    Down,
+    Resume,
     Cancel,
 }
 
@@ -119,6 +129,7 @@ pub(crate) enum Overlay {
     Fork,
     ForkBranch,
     Schedule,
+    History,
 }
 
 impl Action {
@@ -391,6 +402,7 @@ fn route_key(
             Overlay::Fork => Action::Fork(ForkKey::Cancel),
             Overlay::ForkBranch => Action::ForkBranch(BranchKey::Cancel),
             Overlay::Schedule => Action::Schedule(ScheduleKey::Cancel),
+            Overlay::History => Action::History(HistoryKey::Cancel),
             Overlay::None => unreachable!("no overlay"),
         });
     }
@@ -401,7 +413,11 @@ fn route_key(
             }
             if matches!(
                 overlay,
-                Overlay::Question | Overlay::Waiting | Overlay::ForkBranch | Overlay::Schedule
+                Overlay::Question
+                    | Overlay::Waiting
+                    | Overlay::ForkBranch
+                    | Overlay::Schedule
+                    | Overlay::History
             ) {
                 return (key == b"q").then_some(Action::Quit);
             }
@@ -420,6 +436,7 @@ fn route_key(
                 b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
                 b"F" if tab_action_allowed => Some(Action::Fork(ForkKey::Open)),
                 b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
+                b"H" if tab_action_allowed => Some(Action::History(HistoryKey::Open)),
                 b"z" if tab_action_allowed => Some(Action::EditTab(TabEdit::Zoom)),
                 b"v" if tab_action_allowed => {
                     Some(Action::EditTab(TabEdit::Split(Direction::Right)))
@@ -470,6 +487,17 @@ fn route_key(
             (true, key) if question_key(key) == Some(QuestionKey::Confirm) => {
                 Some(Action::Fork(ForkKey::Confirm))
             }
+            _ => None,
+        };
+    }
+    if overlay == Overlay::History {
+        if !local || !eligible {
+            return None;
+        }
+        return match key {
+            b"\x1b[A" | b"\x1bOA" => Some(Action::History(HistoryKey::Up)),
+            b"\x1b[B" | b"\x1bOB" => Some(Action::History(HistoryKey::Down)),
+            b" " => Some(Action::History(HistoryKey::Resume)),
             _ => None,
         };
     }

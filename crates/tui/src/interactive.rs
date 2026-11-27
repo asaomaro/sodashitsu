@@ -2,8 +2,8 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
-        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, Overlay, PASTE_OVERHEAD, QuestionKey,
-        ScheduleKey, WaitingKey, WorkspaceKey,
+        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, HistoryKey, Overlay, PASTE_OVERHEAD,
+        QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -46,6 +46,7 @@ pub(crate) enum LocalAction {
     Fork(ForkKey),
     ForkBranch(Vec<BranchKey>),
     Schedule(Vec<ScheduleKey>),
+    History(HistoryKey),
     EditTab(TabEdit),
 }
 
@@ -202,6 +203,12 @@ impl Interactive {
             return (!keys.is_empty()).then_some(LocalAction::ForkBranch(keys));
         }
         for action in actions {
+            if let Action::History(key) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::History(key));
+                }
+                continue;
+            }
             if let Action::Schedule(key) = action {
                 if self.workspace_tabs {
                     return Some(LocalAction::Schedule(vec![key]));
@@ -263,6 +270,7 @@ impl Interactive {
                 Action::Fork(_) => unreachable!("local fork action was consumed"),
                 Action::ForkBranch(_) => unreachable!("branch action outside its overlay"),
                 Action::Schedule(_) => unreachable!("schedule action already consumed"),
+                Action::History(_) => unreachable!("history action already consumed"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -536,6 +544,28 @@ mod tests {
             input.route(escape),
             Some(LocalAction::Fork(ForkKey::Cancel))
         ));
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn history_overlay_routes_keys_and_never_pastes_into_pane() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(matches!(
+            input.read(b"\x02H"),
+            Some(LocalAction::History(HistoryKey::Open))
+        ));
+        input.begin_overlay(Overlay::History, 0);
+        assert!(matches!(
+            input.read(b"\x1b[B"),
+            Some(LocalAction::History(HistoryKey::Down))
+        ));
+        assert!(matches!(
+            input.read(b" "),
+            Some(LocalAction::History(HistoryKey::Resume))
+        ));
+        assert!(input.read(b"\x1b[200~unsafe\ntext\x1b[201~").is_none());
         assert!(input.take().is_none());
     }
 

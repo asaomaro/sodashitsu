@@ -8,7 +8,9 @@ use crate::{
         self, Endpoint, KEEPALIVE_INTERVAL, TabScope,
         tab::{DecisionDisplay, Question, Stamp, TabConnection, TabEvent},
     },
-    input::{BranchKey, ForkKey, Overlay, QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey},
+    input::{
+        BranchKey, ForkKey, HistoryKey, Overlay, QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey,
+    },
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
@@ -40,6 +42,7 @@ use uuid::Uuid;
 
 mod questions;
 use questions::QuestionView;
+mod history;
 mod schedule;
 mod waiting;
 use waiting::WaitingView;
@@ -83,6 +86,7 @@ pub(super) async fn run(
         fork_result_to_display: None,
         pending_fork_notice: None,
         worktree_entry: None,
+        resume_transition: None,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -99,6 +103,7 @@ pub(super) async fn run(
             fork_key: None,
             fork_branch_keys: Vec::new(),
             schedule_keys: Vec::new(),
+            history_key: None,
             edit_tab: None,
             restore_by: None,
         },
@@ -106,6 +111,12 @@ pub(super) async fn run(
     }
     .drive()
     .await
+}
+
+fn history_queue_safe(queue: &VecDeque<TabEvent>) -> bool {
+    queue
+        .iter()
+        .all(|event| matches!(event, TabEvent::WaitingChanged | TabEvent::QuestionChanged))
 }
 
 fn overlay_heartbeat() -> Interval {
@@ -153,6 +164,7 @@ struct Viewer<'a> {
     fork_result_to_display: Option<Cow<'static, str>>,
     pending_fork_notice: Option<Cow<'static, str>>,
     worktree_entry: Option<WorktreeOrigin>,
+    resume_transition: Option<history::Transition>,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -184,6 +196,7 @@ struct Signals {
     fork_key: Option<ForkKey>,
     fork_branch_keys: Vec<BranchKey>,
     schedule_keys: Vec<ScheduleKey>,
+    history_key: Option<HistoryKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
 }
@@ -238,6 +251,15 @@ impl Signals {
             Some(LocalAction::Fork(key)) => {
                 self.fork_key = Some(key);
                 if key == ForkKey::Open
+                    && let Some(input) = self.input.as_mut()
+                {
+                    input.suspend_input();
+                }
+                None
+            }
+            Some(LocalAction::History(key)) => {
+                self.history_key = Some(key);
+                if key == HistoryKey::Open
                     && let Some(input) = self.input.as_mut()
                 {
                     input.suspend_input();
@@ -384,6 +406,8 @@ impl Viewer<'_> {
             && self.signals.tab_move.is_none()
             && self.signals.workspace_key.is_none()
             && self.signals.waiting_key.is_none()
+            && self.signals.history_key.is_none()
+            && self.resume_transition.is_none()
             && self.signals.fork_key.is_none()
             && self.signals.schedule_keys.is_empty()
             && self.signals.edit_tab.is_none()
@@ -517,6 +541,22 @@ impl Viewer<'_> {
                     .is_some()
             {
                 if let Some(exit) = self.show_fork().await? {
+                    return Ok(exit);
+                }
+                continue;
+            }
+            if self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self
+                    .signals
+                    .history_key
+                    .take_if(|key| *key == HistoryKey::Open)
+                    .is_some()
+            {
+                if let Some(exit) = self.show_history().await? {
                     return Ok(exit);
                 }
                 continue;
@@ -1597,6 +1637,7 @@ impl Viewer<'_> {
             || self.signals.tab_move.is_some()
             || self.signals.workspace_key.is_some()
             || self.signals.waiting_key.is_some()
+            || self.signals.history_key.is_some()
             || self.signals.fork_key.is_some()
             || !self.signals.schedule_keys.is_empty()
             || self.signals.edit_tab.is_some()
@@ -1767,6 +1808,58 @@ impl Viewer<'_> {
         if self.signals.restore_by.is_none() || !self.connection.is_settled() {
             return Ok(None);
         }
+        if let Some(transition) = self
+            .resume_transition
+            .as_ref()
+            .filter(|transition| !transition.selected)
+        {
+            let source = transition.source;
+            let child = transition.child;
+            let valid = transition.valid()
+                && self.active.is_none()
+                && self.connection.selection.scope.workspace == child.workspace_id
+                && self.connection.selection.scope.tab == child.tab_id
+                && self
+                    .connection
+                    .targets()
+                    .any(|target| target.pane_id == child.pane_id && target.run_id == child.run_id)
+                && self
+                    .endpoint
+                    .verify_history_source(source, self.session)
+                    .await
+                    .unwrap_or(false)
+                && self
+                    .resume_transition
+                    .as_ref()
+                    .is_some_and(history::Transition::valid);
+            if valid {
+                self.focus_after_draw = Some(child.pane_id);
+                if let Some(transition) = self.resume_transition.as_mut() {
+                    transition.selected = true;
+                }
+            } else {
+                self.resume_transition = None;
+                self.active = None;
+                self.require_pane_choice = true;
+                self.focus_after_draw = None;
+                self.fork_notice(Some(Cow::Borrowed(
+                    "Resume launched; child selection not confirmed",
+                )));
+            }
+        }
+        if self
+            .resume_transition
+            .as_ref()
+            .is_some_and(|transition| !transition.valid())
+        {
+            self.resume_transition = None;
+            self.active = None;
+            self.require_pane_choice = true;
+            self.focus_after_draw = None;
+            self.fork_notice(Some(Cow::Borrowed(
+                "Resume launched; child selection not confirmed",
+            )));
+        }
         if let Some(pane) = self.focus_after_draw {
             let endpoint = self.endpoint;
             let session = self.session;
@@ -1793,9 +1886,68 @@ impl Viewer<'_> {
             self.focus_after_draw = None;
             self.focus_waiting_notice = None;
         }
+        let final_runs_current = if let Some(transition) = self.resume_transition.as_ref() {
+            let source = transition.source;
+            let child = transition.child;
+            let child = sodashitsu_management_client::agent_fork::Location::new(
+                child.workspace_id,
+                child.pane_id,
+                child.run_id,
+            );
+            transition.valid()
+                && history_queue_safe(&self.queued)
+                && self
+                    .panes
+                    .values()
+                    .all(|pane| !pane.projection.has_pending())
+                && self
+                    .endpoint
+                    .verify_history_source(source, self.session)
+                    .await
+                    .unwrap_or(false)
+                && match child {
+                    Some(child) => self
+                        .endpoint
+                        .verify_history_source(child, self.session)
+                        .await
+                        .unwrap_or(false),
+                    None => false,
+                }
+                && self
+                    .resume_transition
+                    .as_ref()
+                    .is_some_and(history::Transition::valid)
+                && history_queue_safe(&self.queued)
+                && self
+                    .panes
+                    .values()
+                    .all(|pane| !pane.projection.has_pending())
+        } else {
+            true
+        };
+        let show_resumed = match self.resume_transition.as_ref() {
+            Some(transition) if final_runs_current && transition.valid() && transition.selected => {
+                self.active = Some(transition.child.pane_id);
+                self.require_pane_choice = false;
+                true
+            }
+            Some(_) => {
+                self.active = None;
+                self.require_pane_choice = true;
+                self.fork_notice(Some(Cow::Borrowed(
+                    "Resume launched; child selection not confirmed",
+                )));
+                false
+            }
+            None => false,
+        };
+        self.resume_transition = None;
         self.signals.restore_by = None;
         self.worktree_entry = None;
         self.resume_input()?;
+        if show_resumed {
+            return self.redraw().await;
+        }
         Ok(None)
     }
 
@@ -1853,6 +2005,18 @@ mod tests {
     use super::*;
     use std::cell::Cell;
     use tokio::sync::oneshot;
+
+    #[test]
+    fn history_admission_rejects_queued_run_events() {
+        let mut queue = VecDeque::new();
+        assert!(history_queue_safe(&queue));
+        queue.push_back(TabEvent::QuestionChanged);
+        assert!(history_queue_safe(&queue));
+        queue.push_back(TabEvent::InputReply(
+            tokio_tungstenite::tungstenite::Utf8Bytes::from_static("{}"),
+        ));
+        assert!(!history_queue_safe(&queue));
+    }
 
     #[tokio::test]
     async fn ack_waits_for_the_cursor_tail_of_the_same_frame() {

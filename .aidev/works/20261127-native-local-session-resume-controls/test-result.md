@@ -63,3 +63,9 @@ Error: expect(locator).toBeFocused() failed
       105 |       try {
         at /workspaces/sodashiitsu-rust/web/tests/agent-history.spec.ts:102:29
 ```
+
+## T3 · Linux実TTY
+
+固定releaseの `soda` と `sodactl` のビルド、対象書式、TUIライブラリ114件が通過した。実TTYでClaudeは現在のPJ、CodexはPJ未設定時の元の起動場所を選んだ。別タブの実子でIDと引数を確認し、フォーカス移動後の通常入力と元タブへの復帰後の通常入力をそれぞれ確認した。実行ログは `/tmp/soda-resume-t3-main-{fmt,tests,build,tty}.log`。
+
+初回の隔離試験で実際の別タブ作成に対し同一タブを前提に照合していたことと、子の状態反映前に初回入力を受け得ることを確認した。応答の新タブと物理接続を照合し、必要な状態とフォーカスの反映後に入力を有効化した。元タブへ戻る試験も端末の描画と管理APIのフォーカスの双方を待つよう修正した。

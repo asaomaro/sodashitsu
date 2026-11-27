@@ -24,7 +24,7 @@
       依存: T1
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 旧検索応答、画面寿命、基準run・PJ・認証の交代と子の確定位置、狭い画面、通常の端末入力とフォーカスを独立点検する。
-- [ ] T3: 通常のLinux端末版に一覧・選択と別ペイン再開を結線する。
+- [x] T3: 通常のLinux端末版に一覧・選択と別ペイン再開を結線する。
       対象: `crates/tui/src/view.rs`、`view/tab.rs`、`view/tab/agent_fork.rs` の既存復帰処理、`input.rs`、`connection.rs`。根拠 R1〜R4。
       依存: T1
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
