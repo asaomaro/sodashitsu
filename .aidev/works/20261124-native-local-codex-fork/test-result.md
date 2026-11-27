@@ -41,3 +41,40 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 79 filtered out;
 ## CLI・Vue・端末版の結線
 
 - 配布入口のコードをTerra mediumで結線した。CLI対象1件、端末版の分岐5件、Vueクライアント149件、Vue型検査とRust書式検査が通過した。Vue全体664件は確認応答の検査を追加する前に通過し、追加後に対象のクライアントを再実行した。
+
+## 配布スモークの失敗記録
+
+Claude CodeのCLI回帰試験で、同じ場所の確認を追加した後に、準備待ちの観測と確認が重なり、CLIが起動前に終了した。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py", line 1154, in <module>
+    observation = exercise(root, Path(sys.argv[2]).resolve(strict=True),
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py", line 1136, in exercise
+    verify_cli(stack, cli, url, token, cookie, observer, workspace, pane)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py", line 201, in verify_cli
+    child = wait_for_cli_child(observer, previous, process, expected)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py", line 180, in wait_for_cli_child
+    raise AssertionError(f"fork CLI exited before creating a terminal: {stderr.strip()}")
+AssertionError: fork CLI exited before creating a terminal: {"error":{"message":"the terminal or fork service is busy","name":"ForkBusy"}}
+```
+
+確認を再照会する処理だけを外した負の対照でも、同じ `ForkBusy` が再現した。
+
+```text
+---- agent_fork::flow::notice_tests::same_directory_retries_only_the_read_only_capacity_reply stdout ----
+
+thread 'agent_fork::flow::notice_tests::same_directory_retries_only_the_read_only_capacity_reply' (798839) panicked at crates/sodactl/src/agent_fork/flow.rs:415:53:
+called `Result::unwrap()` on an `Err` value: Failure { name: "ForkBusy", code: 1, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    agent_fork::flow::notice_tests::same_directory_retries_only_the_read_only_capacity_reply
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 80 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```

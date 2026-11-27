@@ -239,15 +239,24 @@ fn with_worktree_path(mut error: Failure, state: &str, path: Option<&str>) -> Fa
 }
 
 async fn start(socket: &mut Socket, source: Child) -> Result<(Uuid, Child), Failure> {
-    let preview_id = match agent_fork::preview(socket, source, Instant::now() + READ_TIME)
-        .await
-        .map_err(|error| match error {
-            CallError::Rejected(_) => start_error(error),
-            _ => failure(
-                "ForkPreviewUnavailable",
-                "the current conversation could not be confirmed",
-            ),
-        })? {
+    let deadline = Instant::now() + READ_TIME;
+    let mut preview = agent_fork::preview(socket, source, deadline).await;
+    for _ in 0..2 {
+        if !matches!(&preview, Err(CallError::Rejected(code)) if code == "capacity")
+            || Instant::now() + POLL_INTERVAL >= deadline
+        {
+            break;
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+        preview = agent_fork::preview(socket, source, deadline).await;
+    }
+    let preview_id = match preview.map_err(|error| match error {
+        CallError::Rejected(_) => start_error(error),
+        _ => failure(
+            "ForkPreviewUnavailable",
+            "the current conversation could not be confirmed",
+        ),
+    })? {
         agent_fork::Preview::Available { preview_id, .. } => preview_id,
         agent_fork::Preview::Unavailable { reason } => {
             return Err(failure("ForkUnavailable", unavailable(reason)));
@@ -379,6 +388,34 @@ mod notice_tests {
     use futures_util::{SinkExt, StreamExt};
     use serde_json::{Value, json};
     use tokio_tungstenite::tungstenite::Message;
+
+    #[tokio::test]
+    async fn same_directory_retries_only_the_read_only_capacity_reply() {
+        let id = Uuid::from_u128;
+        let source = Child::new(id(1), id(2), id(3)).unwrap();
+        let child = Child::new(id(1), id(4), id(5)).unwrap();
+        let (socket, peer) = pair(true, welcome(), async move |mut peer| {
+            for index in 1..=2 {
+                let request = peer.next().await.unwrap().unwrap().into_text().unwrap();
+                assert_eq!(serde_json::from_str::<Value>(&request).unwrap(),
+                    json!({"id":index,"method":"agent_fork_preview","params":source}));
+                let reply = if index == 1 { json!({"id":index,"error":{"code":"capacity"}}) }
+                    else { json!({"id":index,"result":{"status":"available","engine":"codex",
+                        "session_head":"aabbcc11","preview_id":id(6)}}) };
+                peer.send(Message::Text(reply.to_string().into())).await.unwrap();
+            }
+            let request = peer.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&request).unwrap(),
+                json!({"id":3,"method":"agent_fork_start","params":{"workspace_id":source.workspace_id,
+                    "pane_id":source.pane_id,"run_id":source.run_id,"preview_id":id(6)}}));
+            peer.send(Message::Text(json!({"id":3,"result":{"status":"launched",
+                "operation_id":id(7),"child":child}}).to_string().into())).await.unwrap();
+        }).await;
+        let mut socket = socket.unwrap();
+        assert_eq!(start(&mut socket, source).await.unwrap(), (id(7), child));
+        drop(socket);
+        peer.await.unwrap();
+    }
 
     #[tokio::test]
     async fn same_directory_start_uses_the_confirmed_preview_for_both_engines() {
