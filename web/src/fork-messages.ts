@@ -51,9 +51,9 @@ export type ForkNoticeView = ForkNotice | { status: 'unavailable' };
 const noticeReasons: Record<ForkNoticeSkipReason, string> = {
   unsafe_path: 'パスに通知できない文字があるか、長すぎます',
   capacity: '通知の待機枠が埋まっています',
-  detection_timeout: '分岐先のClaude Codeを期限内に確認できませんでした',
+  detection_timeout: '分岐先のエージェントを期限内に確認できませんでした',
   readiness_timeout: '安全な入力欄を期限内に確認できませんでした',
-  agent_changed: '通知先のClaude Codeが変わったか、確定する前に端末へ入力がありました',
+  agent_changed: '通知先のエージェントが変わったか、確定する前に端末へ入力がありました',
   wrong_engine: '分岐先で別のエージェントを検知しました',
   child_changed: '分岐先の実行が変わりました',
   authority_lost: '開始時の接続が切れたか、認証が失効しました',

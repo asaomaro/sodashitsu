@@ -171,7 +171,7 @@ fn notice_reason(reason: NoticeSkip) -> &'static str {
     match reason {
         NoticeSkip::UnsafePath => "the worktree or source path could not be included safely",
         NoticeSkip::Capacity => "the notice service is busy",
-        NoticeSkip::DetectionTimeout => "Claude Code was not detected before the deadline",
+        NoticeSkip::DetectionTimeout => "The agent was not detected before the deadline",
         NoticeSkip::ReadinessTimeout => "the child input field was not ready before the deadline",
         NoticeSkip::AgentChanged => {
             "the agent changed or input was received before it was identified"

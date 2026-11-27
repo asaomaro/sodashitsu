@@ -235,7 +235,10 @@ impl Viewer<'_> {
                 "Claude",
                 "Same directory: Enter confirms, Esc cancels\nW worktree",
             ),
-            Engine::Codex => ("Codex", "Same directory: Enter confirms, Esc cancels"),
+            Engine::Codex => (
+                "Codex",
+                "Same directory: Enter confirms, Esc cancels\nW worktree",
+            ),
         };
         let heading = format!(
             "Fork {label} {session_head} from {:.8}",
@@ -262,9 +265,9 @@ impl Viewer<'_> {
                             .start_fork(source, preview_id, connection, &mut heartbeat)
                             .await;
                     }
-                    Some(ForkKey::Worktree) if engine == Engine::Claude => {
+                    Some(ForkKey::Worktree) => {
                         return self
-                            .show_worktree(source, preview_id, connection, &mut heartbeat)
+                            .show_worktree(source, preview_id, engine, connection, &mut heartbeat)
                             .await;
                     }
                     _ => (),

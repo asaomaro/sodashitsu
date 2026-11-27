@@ -84,6 +84,7 @@ impl Viewer<'_> {
         &mut self,
         source: Location,
         source_preview: Uuid,
+        engine: sodashitsu_protocol::agent_report::Engine,
         mut connection: Connection,
         heartbeat: &mut Interval,
     ) -> Result<Option<Exit>, Error> {
@@ -142,6 +143,7 @@ impl Viewer<'_> {
                 .paint_branch(
                     size,
                     &session,
+                    engine,
                     &draft,
                     message,
                     details.as_ref(),
@@ -273,14 +275,19 @@ impl Viewer<'_> {
         &mut self,
         size: Size,
         session: &str,
+        engine: sodashitsu_protocol::agent_report::Engine,
         draft: &Draft,
         message: &str,
         details: Option<&Details>,
         first_notice: bool,
     ) -> Result<Option<Exit>, Error> {
+        let label = match engine {
+            sodashitsu_protocol::agent_report::Engine::Claude => "Claude",
+            sodashitsu_protocol::agent_report::Engine::Codex => "Codex",
+        };
         let mut frame = clear_and_heading(
             size,
-            &format!("Worktree fork from Claude {session}"),
+            &format!("Worktree fork from {label} {session}"),
             self.cursor_mode,
         );
         let prefix = "Branch: ";

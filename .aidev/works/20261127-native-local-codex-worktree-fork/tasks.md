@@ -25,7 +25,7 @@
       依存: T1
       AC: AC3
       点検: 報告と物理プロセスの一致、両書込み境界の寿命と権限、結果の一回確定を独立点検する。承認中、新UUIDの未受信・誤報告、書込み間の交代と部分受理を実PTYで確認する。本文とEnterのそれぞれで物理受領が不明になる条件を作り、`outcome_unknown` が確定し、再照会・再接続後の追加書込みが0回であることを実PTYで確認する。
-- [ ] T3: 既存のCLI・Vue・端末版にCodexのworktree選択と結果を結線する。
+- [x] T3: 既存のCLI・Vue・端末版にCodexのworktree選択と結果を結線する。
       対象: `crates/management-client/src/agent_fork/worktree.rs`、`crates/sodactl/src/agent_fork/flow.rs`、`web/src/components/WorkspaceSession.vue`、`web/src/components/AgentForkDialog.vue`、`crates/tui/src/view/tab/agent_fork.rs` と `agent_fork/worktree.rs`。根拠 R2、R5。
       依存: T1, T2
       AC: AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

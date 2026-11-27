@@ -211,8 +211,6 @@ def exercise_clients(root, soda, cli):
             except AssertionError:
                 raise AssertionError(terminal.data[-4000:]) from None
             at = terminal.until(b"Same directory: Enter confirms, Esc cancels", at)
-            os.write(terminal.fd, b"W")
-            time.sleep(.2)  # Let the ignored key pass through the outer terminal before Enter.
             os.write(terminal.fd, b"\r")
             try:
                 at = terminal.until(b"Starting the fork", at)
@@ -243,7 +241,7 @@ def exercise_clients(root, soda, cli):
                 assert time.monotonic() < deadline
                 time.sleep(.05)
             assert run_id(url, cookie, tui_child) == tui_run
-            print("ok Codex TUI: worktree key ignored, exact child selected and normal input", flush=True)
+            print("ok Codex TUI: same-directory fork selects exact child and accepts normal input", flush=True)
 
 
 def exercise_worktree(root, cli, expect_rejected=False):
@@ -446,6 +444,107 @@ def exercise_worktree_notice(root, cli):
                 record.with_suffix(suffix).unlink(missing_ok=True)
             print(f"ok Codex worktree notice: {branch}, real hook, Git and PTY", flush=True)
 
+
+def exercise_worktree_notice_client(root, soda, cli, tui=False):
+    repo = root / "project"
+    repo.mkdir()
+    git_at(repo, "init", "-qb", "main")
+    git_at(repo, "commit", "-qm", "seed", "--allow-empty")
+    search, parent_command = fixture(root, cli, notice=True)
+    session = str(uuid.uuid4())
+    branch = "tui/notice" if tui else "cli/notice"
+    checkout = root / "state/worktrees/project" / branch.replace("/", "-")
+    with server(root, search_path=search) as (url, token), ExitStack() as stack:
+        cookie = login(url, token)
+        created = call(url, "/api/v1/workspaces", {"cwd": str(repo), "shell": "/bin/sh"}, cookie=cookie, expected=201)[1]
+        pane = created["pane_id"]
+        run = run_id(url, cookie, pane)
+        parent = attach(stack, url, cookie, pane, run)
+        manager = setup_screen(stack, url, cookie)
+        guarded_input(parent, pane, run, parent_command(repo, session))
+        ready(root / "parent.reported")
+        current_preview(manager, {"workspace_id": created["workspace_id"], "pane_id": pane, "run_id": run})
+        process = None
+        terminal = None
+        with management_tap(url) as tap:
+            if tui:
+                env = {"PATH": search, "HOME": str(root), "LANG": "C.UTF-8", "TERM": "xterm-256color", "XDG_STATE_HOME": str(root)}
+                terminal, _ = stack.enter_context(outer(soda, ["--state-dir", str(root / "state")], root / "viewer.pid", repo, env))
+                os.write(terminal.fd, b"\n")
+                at = started(terminal, b"CODEX_FORK_ORIGIN")
+                at = terminal.until(b"\x1b[?25h", at)
+                os.write(terminal.fd, b"\x02F")
+                at = terminal.until(f"Fork Codex {session[:8]} from {pane[:8]}".encode(), at)
+                at = terminal.until(b"W worktree", at)
+                os.write(terminal.fd, b"W")
+                at = terminal.until(b"[ ] First notice (Ctrl+N)", at)
+                os.write(terminal.fd, b"\x15\x1b[200~" + branch.encode() + b"\x1b[201~")
+                at = terminal.until(f"Branch: {branch}".encode(), at)
+                os.write(terminal.fd, b"\r")
+                at = terminal.until(b"Enter creates worktree", at)
+                os.write(terminal.fd, b"\x0e")
+                at = terminal.until(b"[x] First notice (Ctrl+N)", at)
+                at = terminal.until(b"\x1b[?25h", at)
+                os.write(terminal.fd, b"\r")
+                at = terminal.until(b"Starting worktree fork", at)
+            else:
+                env = {"PATH": os.defpath, "SODA_SESSION": cookie.split("=", 1)[1]}
+                process = subprocess.Popen([cli, "agent", "fork", pane[:8], "--url", tap.url, "--worktree", branch, "--first-notice", "--json"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                deadline = time.monotonic() + 15
+                while True:
+                    workspaces = manager.state()["snapshot"]["workspaces"]
+                    match = next((row for row in workspaces if row["cwd"] == str(checkout)), None)
+                    if match:
+                        break
+                    assert (process is None or process.poll() is None) and time.monotonic() < deadline
+                    time.sleep(.1)
+                child_pane = match["tabs"][0]["panes"][0]["id"]
+                child_run = run_id(url, cookie, child_pane)
+                child = {"workspace_id": match["id"], "pane_id": child_pane, "run_id": child_run}
+                if tui:
+                    at = terminal.until(f"input {child_pane[:8]}".encode(), at)
+                    at = terminal.until(b"Would you like to run the following command?", at)
+                child_terminal = attach(stack, url, cookie, child_pane, child_run)
+                while "Would you like to run the following command?" not in child_terminal.text():
+                    child_terminal.event()
+                record = root / "child-argv"
+                assert json.loads(ready(record)) == [str(checkout), ["fork", session, "--cd", str(checkout)]]
+                captured = record.with_suffix(".bytes")
+                assert captured.read_bytes() == b""
+                assert process is None or process.poll() is None
+                guarded_input(child_terminal, child_pane, child_run, "ready")
+                child_terminal.close()
+                ready(record.with_suffix(".accepted"))
+                time.sleep(1.5)
+                assert captured.read_bytes() == b""
+                replacement = str(uuid.uuid4())
+                record.with_suffix(".session").write_text(replacement)
+                assert ready(record.with_suffix(".reported")) == replacement
+                data = captured_notice_bytes(captured, b"\x1b[201~\r")
+                assert data.startswith(b"\x1b[200~") and data.count(b"\x1b[200~") == 1 and data.count(b"\x1b[201~\r") == 1, data
+                assert f"`{checkout}`".encode() in data and f"`{repo}`".encode() in data
+                if tui:
+                    at = terminal.until(b"First notice sent", at)
+                else:
+                    stdout, stderr = process.communicate(timeout=15)
+                    assert process.returncode == 0 and not stderr, (stdout, stderr)
+                    receipt = json.loads(stdout)
+                    assert receipt["child"] == child and receipt["status"] == "ready" and receipt["worktree_path"] == str(checkout)
+                    assert receipt["first_notice"] == {"status": "sent"}, receipt
+                    starts = [row for row in tap.commands if row.get("method") == "agent_fork_worktree_start"]
+                    assert len(starts) == 1 and starts[0]["params"]["first_notice"] is True and starts[0]["params"]["branch"] == branch
+                assert git_at(checkout, "branch", "--show-current").strip() == branch.encode()
+                assert git_at(checkout, "rev-parse", "HEAD") == git_at(repo, "rev-parse", "HEAD")
+                child_terminal = attach(stack, url, cookie, child_pane, child_run)
+                assert child_terminal.input(child_pane, child_run, b"manual")["accepted_bytes"] == 6
+                assert captured_notice_bytes(captured, b"manual") == data + b"manual"
+                print(f"ok Codex {'TUI' if tui else 'CLI'} worktree notice: exact child, checkout, sent once and input", flush=True)
+            finally:
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.communicate()
+
 def exercise(root, cli, expect_rejected=False):
     place = root / "working 'directory"
     place.mkdir()
@@ -589,9 +688,11 @@ def exercise(root, cli, expect_rejected=False):
 if __name__ == "__main__":
     cli = str(Path(sys.argv[2]).resolve(strict=True))
     flags = sys.argv[3:]
-    assert flags in ([], ["--expected-previous-rejection"], ["--expected-previous-worktree-rejection"], ["--clients"], ["--worktree-notice"])
+    assert flags in ([], ["--expected-previous-rejection"], ["--expected-previous-worktree-rejection"], ["--clients"], ["--worktree-notice"], ["--cli-worktree-notice"], ["--tui-worktree-notice"])
     with tempfile.TemporaryDirectory(prefix="soda-codex-fork-") as directory:
-        if flags == ["--worktree-notice"]:
+        if flags in (["--cli-worktree-notice"], ["--tui-worktree-notice"]):
+            exercise_worktree_notice_client(Path(directory), str(Path(sys.argv[1]).resolve(strict=True)), cli, flags == ["--tui-worktree-notice"])
+        elif flags == ["--worktree-notice"]:
             exercise_worktree_notice(Path(directory), cli)
         elif flags == ["--clients"]:
             exercise_clients(Path(directory), str(Path(sys.argv[1]).resolve(strict=True)), cli)

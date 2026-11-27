@@ -138,7 +138,7 @@ const forkWorktreePreview = shallowRef<ForkWorktreePreview>();
 let forkPreviewRevision = 0, forkPreviewTimer: ReturnType<typeof setTimeout> | undefined;
 const checkedWorktree = computed(() => forkWorktreePreview.value?.status === 'available' ? forkWorktreePreview.value : undefined);
 const forkCanChooseWorktree = computed(() => forkMode.value === 'worktree'
-  || (forkPreview.value?.status === 'available' && forkPreview.value.engine === 'claude'));
+  || (forkPreview.value?.status === 'available'));
 const forkCanStart = computed(() => {
   if (forkAttempt.value) return false;
   if (forkMode.value === 'same') return forkPreview.value?.status === 'available';

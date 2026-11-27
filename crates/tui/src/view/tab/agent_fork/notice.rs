@@ -41,7 +41,7 @@ pub(super) fn with_result(context: Cow<'static, str>, notice: Notice) -> Cow<'st
         message.push_str(match reason {
             NoticeSkip::UnsafePath => "paths could not be included safely",
             NoticeSkip::Capacity => "notice service busy",
-            NoticeSkip::DetectionTimeout => "Claude Code detection timed out",
+            NoticeSkip::DetectionTimeout => "Agent detection timed out",
             NoticeSkip::ReadinessTimeout => "safe input timed out",
             NoticeSkip::AgentChanged => "agent changed or used too early",
             NoticeSkip::WrongEngine => "different agent detected",

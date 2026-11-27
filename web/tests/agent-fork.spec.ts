@@ -49,10 +49,18 @@ def draw(*_):
 signal.signal(signal.SIGWINCH, draw)
 draw()
 assert sys.stdin.readline() == 'ready\n'
+${recordNotice && engine === 'codex' ? `
+import json
+import subprocess
+import uuid
+subprocess.run([${JSON.stringify(cli)}, 'agent', 'report-hook', '--engine', 'codex'],
+    input=json.dumps({'hook_event_name': 'SessionStart', 'session_id': str(uuid.uuid4()), 'source': 'startup'}),
+    text=True, check=True, capture_output=True)
+` : ''}
 lines = ${engine === 'codex' ? "['› ', '? for shortcuts']" : "['────────────────', '❯ ', '────────────────', '? for shortcuts']"}
 if record is not None:
     tty.setraw(0)
-    print('\x1b[?2004h', end='', flush=True)
+    print('${engine === 'codex' ? '\x1b[?1049h' : ''}\x1b[?2004h', end='', flush=True)
 draw()
 if record is None:
     for line in sys.stdin:
@@ -112,12 +120,12 @@ test('Codex same-directory fork opens the confirmed child and accepts normal inp
   await expect(stage(page)).toHaveAttribute('data-fork-stage', 'available');
   await expect(stage(page)).toContainText('Codex');
   await expect(dialog(page).locator('code')).toHaveText(session.slice(0, 8));
-  await expect(dialog(page).getByRole('radio', { name: '新しいworktree' })).toHaveCount(0);
+  await expect(dialog(page).getByRole('radio', { name: '新しいworktree' })).toBeVisible();
   await dialog(page).locator('[data-fork-confirm]').click();
   await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
   const starts = wire.sent.filter(item => item.method === 'agent_fork_start');
   expect(starts).toHaveLength(1);
-  expect(wire.sent.filter(item => item.method.startsWith('agent_fork_worktree_'))).toHaveLength(0);
+  expect(wire.sent.filter(item => typeof item.method === 'string' && item.method.startsWith('agent_fork_worktree_'))).toHaveLength(0);
   const receipt = wire.received.find(item => item.id === starts[0]!.id)?.result as { child: { pane_id: string; run_id: string } };
   await dialog(page).locator('[data-fork-child]').click();
   await expect(activePane(page)).toHaveAttribute('data-pane-id', receipt.child.pane_id);
@@ -836,6 +844,43 @@ test('worktree fork confirms a real Git checkout and opens the exact child termi
   await expect(input(page)).toBeFocused();
   await command(page, 'WORKTREE_ORIGIN', 'ORIGIN_INPUT:WORKTREE_ORIGIN');
   expect(wire.sent.filter(message => message.method === 'agent_fork_notice_status')).toHaveLength(0);
+});
+
+test('Codex worktree sends the selected first notice to the confirmed child', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await initWorktreeOrigin(soda);
+  const wire = frames(page);
+  const { report, noticeBytes } = await fixture(page, soda, true, 'codex');
+  const origin = (await activePane(page).getAttribute('data-pane-id'))!;
+  await report();
+  await openWorktreeFork(page);
+  await branchField(page).fill('browser/codex-notice');
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'worktree_available');
+  await expect(noticeChoice(page)).not.toBeChecked();
+  await noticeChoice(page).check();
+  await confirmFork(page).click();
+  await expect(stage(page)).toHaveAttribute('data-fork-stage', 'awaiting_input');
+  await expect(firstNotice(page)).toHaveAttribute('data-fork-notice', 'waiting');
+  expect(await readFile(noticeBytes)).toHaveLength(0);
+  const starts = wire.sent.filter(row => row.method === 'agent_fork_worktree_start');
+  expect(starts).toHaveLength(1);
+  expect(starts[0]!.params).toMatchObject({ pane_id: origin, branch: 'browser/codex-notice', first_notice: true });
+  const receipt = wire.received.find(row => row.id === starts[0]!.id)!.result as {
+    worktree_path: string; fork: { child: { pane_id: string } };
+  };
+  await dialog(page).locator('[data-fork-child]').click();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', receipt.fork.child.pane_id);
+  await expect(output(page)).toContainText('Would you like to run the following command?');
+  await input(page).pressSequentially('ready', { delay: 8 });
+  await input(page).press('Enter');
+  await expect.poll(async () => await readFile(noticeBytes, 'utf8'), { timeout: 25_000 }).toMatch(/\r$/u);
+  const written = await readFile(noticeBytes, 'utf8');
+  expect(written.match(/\r/g)).toHaveLength(1);
+  expect(written).toContain(`作業フォルダは \`${receipt.worktree_path}\``);
+  expect(written).toContain(`元のフォルダ \`${soda.project}\``);
+  await expect(page.locator('.notice')).toContainText('最初の知らせを送りました。');
+  await command(page, 'CODEX_WORKTREE_MANUAL', 'CHILD_INPUT:CODEX_WORKTREE_MANUAL');
+  expect(await readFile(noticeBytes, 'utf8')).toBe(written + 'CODEX_WORKTREE_MANUAL\r');
 });
 
 test('a selected worktree notice waits for approval and finishes after opening its real terminal', async ({ page, soda }) => {
