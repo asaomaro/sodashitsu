@@ -118,3 +118,244 @@ assertion `left == right` failed
   left: Ok(())
  right: Err(Conflict)
 ```
+
+### 固定候補 `4ae2e140` の受け入れ
+
+固定コミットと実行物の対象ソースを照合し、別worktreeから9本の `aidev smoke` が通過した。同じ版のRust配布物と埋め込みVueを使った。通常のChromiumスイートは11件が成功し、GUI依存の1件は先行する隔離GTKとChromiumの結合起動で別に成功した。既存スモークの設定は実行後に元の内容へ戻した。実Codexに依存する4つの専用入口は、通常のプロジェクト既定スモークでも外部CLIの準備を必須にしないため、個別の指定で起動する。
+
+- AC1 合格（Linuxローカル、Codex 0.172.0の `--no-daemon`）。実Codexの同じ会話・turnで通知1件を配信した。既定の共有デーモンでは同じ前面の証明を確立できず、完了通知を出さない。共有デーモン用の完了確認は親T8.17に残す。実PTYで画面が確認できない場合と、受理結果が来る前後での取消・run交代・枠と鮮度の制御を検証した。
+- AC2 合格。配布Vueの実Chromiumとブラウザー許可を使い、隠れた対象、再接続同期、画面内・OS通知、先送りと履歴を検証した。OSの配信デーモンはこの検証の範囲外。
+- AC3 合格。実SSHへ入力待ちだけを投影し、完了の直接操作と変更イベントを遮断した。通常接続の共有判断、複数画面、同一UUID、再起動後の復元と入力後の解消を検証した。ブラウザー履歴の期限と件数は関連単体で確認した。
+- AC4 合格。実Codexで同じrunのContinuedを受理してから保留したWebの成功応答を公開した。元の選択と物理フォーカスが続き、PTY入力と共有判断の要求は0件。正常時は実TTY・GTKで同じrunを開き、通常入力した。GTKの引渡し前後での旧応答・run交代の検証には既存の入力待ちを使った。
+- AC-I1〜AC-I4 合格。実Chromium、外側TTY、GTKの一覧から履歴や対象を操作し、閉鎖と移動後の実入力、失効時の抑止を確認した。
+
+起動確認の生出力。
+
+```text
+Detached SHA: 4ae2e140aaee68587eb1d67e2ff5e63399690eae path: /tmp/soda-notification-followup-fixed-lpogj3bw/checkout
+3edda3f033a2b2620b24671dd5bf3f1e29d61e6991ee7d9aad4251e61e498cd8  /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda
+6b039db531292bbb7df9280e2cafab9bf13525f3c507bf177d99da27da313dcd  /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl
+92c3edae519005a364b210eb062400acde52be1b76b3219e23172756915015f8  /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda-desktop-assistant
+7b61633fdac55ea2db5b4c6b2695bcab28ea946376d0a9def812fbf60cdb0d94  /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda-desktop-webview
+d47e94111852b65bc172b45a8caf58054af8925e3ecef52d999ac11c346a9fd8  /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/examples/workspace_tab_smoke
+bf34c10cead6a66198edd06a48bbb6f1f90ff75396d0fe7c69fb3faa3554b54d  /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/web/dist/assets/app.js
+smoke: 20261127-native-local-notification-followup
+$ env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/scripts/smoke_ssh_notification_projection.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl /home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex
+Codex 0.172.0: completed exactly once for the same workspace, pane, and run
+attached projection live/current/subscribe/state and direct rejection OK
+$ env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/scripts/smoke_ssh_notification_projection.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl /home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --tty
+Codex 0.172.0: completed exactly once for the same workspace, pane, and run
+TUI: opened the completed notification and typed into its original Codex run
+$ env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/scripts/smoke_ssh_notification_projection.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl /home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --web
+Codex 0.172.0: completed exactly once for the same workspace, pane, and run
+ok real Codex Completed retired before stale confirmation; no selection, focus, input or decision
+$ env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/scripts/smoke_ssh_notification_projection.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl /home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --gtk /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda-desktop-assistant /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda-desktop-webview
+dbus-daemon[3]: Cannot setup inotify for '/root/.local/share/dbus-1/services'; error 'Permission denied'
+dbus-run-session: ignoring unknown child process 77
+dbus-run-session: ignoring unknown child process 76
+dbus-run-session: ignoring unknown child process 140
+dbus-run-session: ignoring unknown child process 139
+dbus-run-session: ignoring unknown child process 206
+Codex 0.172.0: completed exactly once for the same workspace, pane, and run
+dbus-daemon[3]: [session uid=0 pid=3] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=4 comm="/usr/bin/python3 /tmp/soda-notification-followup-f" label="kernel")
+dbus-daemon[3]: [session uid=0 pid=3] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[288]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=4 comm="/usr/bin/python3 /tmp/soda-notification-followup-f" label="kernel")
+dbus-daemon[288]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[3]: [session uid=0 pid=3] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=290 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[3]: [session uid=0 pid=3] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 308
+ok Completed exact UUID opened in GTK WebView and typed into original Codex run
+dbus-run-session: ignoring unknown child process 257
+dbus-run-session: ignoring unknown child process 17
+dbus-run-session: ignoring unknown child process 310
+dbus-run-session: ignoring unknown child process 317
+dbus-run-session: ignoring unknown child process 426
+$ env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/scripts/smoke_terminal_waiting_list.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl
+ok live labels and a background update kept the same list, and physical restoration fenced old input
+ok Enter selected the same real waiting run across tabs and again within the selected tab
+ok a retired wait could not activate an old row and retained the same displayed run
+ok an explicit tab kept its scope and ordinary input
+$ env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/scripts/smoke_terminal_waiting_decisions.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/examples/workspace_tab_smoke
+ok real default TUI and another authenticated screen each deferred and resolved an exact notice, narrow IDs and input fences held
+ok idle reconnect retained decisions; a lost receipt kept d/r disabled, another screen still updated the same live view, and ordinary input recovered
+ok the three exact waiting decisions persisted across a real server restart
+$ env PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/scripts/smoke_desktop_notice_open.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda-desktop-assistant /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda-desktop-webview
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/soda-notification-followup-f" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[18]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/soda-notification-followup-f" label="kernel")
+dbus-daemon[18]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=33 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 51
+dbus-run-session: ignoring unknown child process 60
+dbus-run-session: ignoring unknown child process 169
+dbus-run-session: ignoring unknown child process 271
+dbus-run-session: ignoring unknown child process 278
+dbus-run-session: ignoring unknown child process 386
+ok GTK opened waiting and deferred rows on demand with exact IDs and an independent login; either window closed without the other
+ok late confirmation started no WebView after resolution, PTY input, a new run, a replaced socket or GTK closure
+ok a revoked session started no WebView, and GTK reported a missing or unsuccessfully exited companion
+$ env PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/scripts/smoke_desktop_notice_browser.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda-desktop-assistant
+dbus-daemon[151088]: Cannot setup inotify for '/root/.local/share/dbus-1/services'; error 'Permission denied'
+
+Running 1 test using 1 worker
+
+(node:151165) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/notifications.spec.ts:1071:1 › served Vue decisions update the native GTK notification window
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.0' (uid=0 pid=151203 comm="/home/asaomaro/.cache/ms-playwright/chromium-1243/" label="kernel")
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.portal.Documents' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.a11y.Bus' requested by ':1.2' (uid=0 pid=151203 comm="/home/asaomaro/.cache/ms-playwright/chromium-1243/" label="kernel")
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.3' (uid=0 pid=151294 comm="/usr/libexec/xdg-document-portal" label="kernel")
+dbus-daemon[151088]: [session uid=0 pid=151088] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[151088]: [session uid=0 pid=151088] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[151088]: [session uid=0 pid=151088] Successfully activated service 'org.freedesktop.portal.Documents'
+Ignoring invalid max threads value 4294967295 > max (100000).
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.202: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.202: The preferred method to match portal implementations to desktop environments is to use the portals.conf(5) configuration file
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151321): Gtk-WARNING **: 08:41:28.214: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.237: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.238: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151335): Gtk-WARNING **: 08:41:28.248: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.251: Failed to create file chooser proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.251: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.251: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151351): Gtk-WARNING **: 08:41:28.264: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.266: Failed to create app chooser proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.266: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.266: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151358): Gtk-WARNING **: 08:41:28.277: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.280: Failed to create print proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.280: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.280: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151364): Gtk-WARNING **: 08:41:28.294: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.297: Failed to create notification proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.297: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.297: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151366): Gtk-WARNING **: 08:41:28.311: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.313: Failed to create inhibit proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.313: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.313: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151368): Gtk-WARNING **: 08:41:28.327: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.330: Failed to create access proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.330: No skeleton to export
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151375): Gtk-WARNING **: 08:41:28.345: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151377): Gtk-WARNING **: 08:41:28.358: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.360: Failed to create access proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.360: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.380: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151380): Gtk-WARNING **: 08:41:28.392: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.394: Failed to create account proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.394: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.394: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151382): Gtk-WARNING **: 08:41:28.405: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.407: Failed to create email proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.407: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.407: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=0 pid=151287 comm="/usr/libexec/xdg-desktop-portal" label="kernel")
+
+(xdg-desktop-portal-gtk:151384): Gtk-WARNING **: 08:41:28.416: cannot open display: :0
+dbus-daemon[151088]: [session uid=0 pid=151088] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.418: Failed to create dynamic_launcher proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:151287): xdg-desktop-portal-WARNING **: 08:41:28.418: No skeleton to export
+dbus-daemon[151088]: [session uid=0 pid=151088] Successfully activated service 'org.freedesktop.portal.Desktop'
+dbus-daemon[151443]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=0 pid=151442 comm="/usr/bin/python3 /tmp/soda-notification-followup-f" label="kernel")
+dbus-daemon[151088]: [session uid=0 pid=151088] Activating service name='org.gtk.vfs.Daemon' requested by ':1.8' (uid=0 pid=151441 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[151443]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[151088]: [session uid=0 pid=151088] Successfully activated service 'org.gtk.vfs.Daemon'
+  1 passed (6.1s)
+A connection to the bus can't be made
+$ cd /tmp/soda-notification-followup-fixed-lpogj3bw/checkout/web && env SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/soda SODA_TEST_SODACTL_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/release-4ae2e140/sodactl SODA_TEST_CODEX=/home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.config.ts notifications.spec.ts
+
+Running 12 tests using 1 worker
+
+(node:151585) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/12] tests/notifications.spec.ts:123:1 › served Vue shares a durable decision and cannot revive it from an older browser reply
+[2/12] tests/notifications.spec.ts:225:1 › served Vue switches notification authority across the real OpenSSH scope
+[3/12] tests/notifications.spec.ts:396:1 › served Vue rejects a buffered decision after the same pane starts a replacement run
+[4/12] tests/notifications.spec.ts:432:1 › served Vue ignores an old live event when selecting the same workspace again
+[5/12] tests/notifications.spec.ts:488:1 › served Vue never replays a held decision into a newly authenticated connection
+[6/12] tests/notifications.spec.ts:526:1 › served Vue keeps the same connection after an old notification subscription times out
+[7/12] tests/notifications.spec.ts:705:1 › served Vue delivers new waiting reports according to pane visibility and browser permission
+[8/12] tests/notifications.spec.ts:840:1 › served Vue caps both waiting-notification routes and isolates an old watch on the same socket
+[9/12] tests/notifications.spec.ts:974:1 › served Vue restores deferred history without redelivery after reload
+[10/12] tests/notifications.spec.ts:1005:3 › served Vue rejects an invalidated notice after final confirmation with another tab zoomed
+[11/12] tests/notifications.spec.ts:1005:3 › served Vue opens the current notice after final confirmation with another tab zoomed
+[12/12] tests/notifications.spec.ts:1071:1 › served Vue decisions update the native GTK notification window
+  1 skipped
+  11 passed (1.5m)
+smoke: pass (exit 0, 9 本)
+```
