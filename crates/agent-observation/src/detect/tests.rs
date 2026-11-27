@@ -409,6 +409,28 @@ fn current_codex_composer_requires_dimmed_placeholder_and_native_footer() {
 }
 
 #[test]
+fn codex_agent_navigation_footer_keeps_empty_composer_guards() {
+    let mut terminal = current_composer(Kind::Codex);
+    feed(
+        &mut terminal,
+        "\x1b[25;1H\x1b[2K  ← for agents · ? for shortcuts\x1b[22;3H",
+    );
+    let screen = Screen::capture(&terminal).unwrap();
+    assert_eq!(detect(Kind::Codex, &screen), Evidence::ScreenIdle);
+    assert!(editable_composer(Kind::Codex, &screen));
+    feed(
+        &mut terminal,
+        "\x1b[25;1H\x1b[2K  ← for agent · ? for shortcuts\x1b[22;3H",
+    );
+    assert_eq!(evidence(Kind::Codex, &terminal), Evidence::None);
+    feed(
+        &mut terminal,
+        "\x1b[25;1H\x1b[2K  ← for agents · ? for shortcuts\x1b[22;3Htyped\x1b[22;3H",
+    );
+    assert_eq!(evidence(Kind::Codex, &terminal), Evidence::None);
+}
+
+#[test]
 fn current_claude_auto_mode_requires_its_empty_prompt_and_footer_together() {
     let mut t = current_composer(Kind::Claude);
     assert_eq!(evidence(Kind::Claude, &t), Evidence::ScreenIdle);

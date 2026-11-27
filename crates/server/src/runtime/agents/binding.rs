@@ -1,7 +1,8 @@
 use super::*;
 #[cfg(target_os = "linux")]
 use crate::runtime::panes::{
-    GraphEndpoint, GraphSelection, GraphWrite, PinnedActor, PromptScope, SupervisionWrite,
+    CompletionScope, GraphEndpoint, GraphSelection, GraphWrite, PinnedActor, PromptScope,
+    SupervisionWrite,
 };
 use crate::{
     auth::{AuthService, Secret},
@@ -42,6 +43,8 @@ enum TargetAuthority {
     ForkRead(ForkReader),
     #[cfg(target_os = "linux")]
     Scheduled(Arc<PromptScope>),
+    #[cfg(target_os = "linux")]
+    Completion(Arc<CompletionScope>),
     #[cfg(target_os = "linux")]
     Graph(GraphSelection),
     #[cfg(target_os = "linux")]
@@ -102,6 +105,12 @@ impl ForkReader {
 
 impl Context {
     #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn pause_next_read_for_test(
+        &self,
+    ) -> (Arc<super::tests::Gate>, std::sync::mpsc::Sender<()>) {
+        self.resources.pause_next_read()
+    }
+    #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) fn physical_reads_for_test(&self) -> usize {
         self.resources.reads()
     }
@@ -118,6 +127,28 @@ impl Context {
                 .is_none()
         );
         gate
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn pause_completion_adoption_for_test(
+        &self,
+    ) -> Arc<super::AdoptionGate> {
+        let gate = super::AdoptionGate::new();
+        assert!(
+            self.resources
+                .completion_adoption
+                .lock()
+                .unwrap()
+                .replace(gate.clone())
+                .is_none()
+        );
+        gate
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) async fn before_completion_adoption_for_test(&self) {
+        let gate = self.resources.completion_adoption.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.wait().await;
+        }
     }
 
     #[cfg(all(test, target_os = "linux"))]
@@ -143,6 +174,15 @@ impl Context {
         deadline: std::time::Instant,
     ) -> Option<std::time::Instant> {
         self.resources.confirm_image(image, deadline).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn confirm_completion_image(
+        &self,
+        image: sodashitsu_pty::ProcessImage,
+        deadline: std::time::Instant,
+    ) -> Option<std::time::Instant> {
+        self.resources.confirm_image_once(image, deadline).await
     }
 
     #[cfg(target_os = "linux")]
@@ -349,6 +389,14 @@ impl Context {
         let lease = self.resources.reserve(target.is_graph_observation())?;
         Ok(Admission::new(target, lease))
     }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_completion(
+        self: &Arc<Self>,
+        scope: Arc<CompletionScope>,
+        request: Request,
+    ) -> Result<Target> {
+        self.bind_with(TargetAuthority::Completion(scope), request)
+    }
 }
 #[derive(Clone)]
 pub(in crate::runtime) struct Target {
@@ -391,13 +439,31 @@ impl Target {
             | TargetAuthority::GraphInput(..)
             | TargetAuthority::SupervisionInput(_) => true,
             TargetAuthority::ForkRead(reader) => reader.input.is_some(),
-            TargetAuthority::Graph(_) => false,
+            TargetAuthority::Graph(_) | TargetAuthority::Completion(_) => false,
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn needs_image(&self) -> bool {
+        self.for_input() || matches!(self.authority, TargetAuthority::Completion(_))
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn completion(&self) -> Option<&Arc<CompletionScope>> {
+        match &self.authority {
+            TargetAuthority::Completion(scope) => Some(scope),
+            _ => None,
         }
     }
 
     pub(in crate::runtime) fn is_fork_read(&self) -> bool {
         #[cfg(target_os = "linux")]
         if matches!(&self.authority, TargetAuthority::ForkRead(_)) {
+            return true;
+        }
+        false
+    }
+    pub(in crate::runtime) fn is_completion(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if matches!(&self.authority, TargetAuthority::Completion(_)) {
             return true;
         }
         false
@@ -511,7 +577,9 @@ impl Target {
         #[cfg(target_os = "linux")]
         if matches!(
             self.authority,
-            TargetAuthority::Scheduled(_) | TargetAuthority::Graph(_)
+            TargetAuthority::Scheduled(_)
+                | TargetAuthority::Graph(_)
+                | TargetAuthority::Completion(_)
         ) {
             if self.context.resources.stopping() {
                 return Err(Failure::Cancelled);
@@ -521,8 +589,12 @@ impl Target {
                 .source
                 .observe_workspace(self.request.workspace_id(), self.epoch, |document| {
                     self.check_snapshot(document)?;
-                    self.check_authority()?;
-                    operation()
+                    if let TargetAuthority::Completion(scope) = &self.authority {
+                        scope.with_current(operation).ok_or(Failure::Changed)?
+                    } else {
+                        self.check_authority()?;
+                        operation()
+                    }
                 })
                 .map_err(runtime)?;
         }
@@ -584,6 +656,8 @@ impl Target {
                     .then_some(())
                     .ok_or(Failure::Unauthorized)
             }
+            #[cfg(target_os = "linux")]
+            TargetAuthority::Completion(scope) => scope.with_current(|| ()).ok_or(Failure::Changed),
         }
     }
 }

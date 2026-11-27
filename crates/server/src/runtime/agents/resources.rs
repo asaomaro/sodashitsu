@@ -32,6 +32,8 @@ pub(in crate::runtime) struct Resources {
     reads: std::sync::atomic::AtomicUsize,
     #[cfg(all(test, target_os = "linux"))]
     pub(super) adoption: Mutex<Option<Arc<super::tests::AdoptionGate>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) completion_adoption: Mutex<Option<Arc<super::tests::AdoptionGate>>>,
 }
 pub(super) struct Lease {
     _permit: OwnedSemaphorePermit,
@@ -43,6 +45,12 @@ pub(in crate::runtime) struct Admission {
     lease: Arc<Lease>,
 }
 impl Resources {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn pause_next_read(&self) -> (Arc<super::tests::Gate>, std::sync::mpsc::Sender<()>) {
+        let (gate, release) = super::tests::Gate::new();
+        assert!(self.gate.lock().unwrap().replace(gate.clone()).is_none());
+        (gate, release)
+    }
     pub(super) fn new(files: Arc<StateFiles>, clients: Arc<Clients>) -> Result<Arc<Self>> {
         Ok(Arc::new(Self {
             files,
@@ -62,6 +70,8 @@ impl Resources {
             reads: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(all(test, target_os = "linux"))]
             adoption: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            completion_adoption: Mutex::new(None),
         }))
     }
     pub(in crate::runtime) fn stopping(&self) -> bool {
@@ -104,6 +114,24 @@ impl Resources {
         deadline: Instant,
     ) -> Option<Instant> {
         self.confirm_images([image], deadline).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn confirm_image_once(
+        self: &Arc<Self>,
+        image: sodashitsu_pty::ProcessImage,
+        deadline: Instant,
+    ) -> Option<Instant> {
+        let Some(timeout) = deadline.checked_duration_since(Instant::now()) else {
+            return None;
+        };
+        let Ok(work) = self.start_image_check([image], timeout) else {
+            return None;
+        };
+        match work.wait().await {
+            Outcome::Finished(Ok(Some(at))) if Instant::now() < deadline => Some(at),
+            _ => None,
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -267,7 +295,7 @@ impl Admission {
                         let sample = probe.sample(deadline);
                         #[cfg(target_os = "linux")]
                         let sample = sample.and_then(|mut sample| {
-                            if binding.for_input() {
+                            if binding.needs_image() {
                                 sample.pin_images(deadline)?;
                             }
                             Ok(sample)

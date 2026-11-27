@@ -15,7 +15,7 @@
       依存: なし
       AC: AC1
       点検: Submitted・Stopped・Continuedでpeerの物理前面と同じrun・会話・turnを照合する。報告の重複・別プロセス、認証済みの現行turnのContinuedによる候補の即時取消と公開済み通知への失効要求を独立点検する。Continuedの独立した物理証明が取れない場合も、同じturnの候補取消と失効要求が行われることを確認する。公開済みUUIDの実際の失効はT3が所有する。Claude待機と従来の報告経路も確認する。
-- [ ] T2: 固定実Codexの計測を根拠に、一回の有界PTY確認から完了を確定する。
+- [x] T2: 固定実Codexの計測を根拠に、一回の有界PTY確認から完了を確定する。
       対象: `crates/server/src/runtime/panes/prompt_input.rs`、`panes/owner/observation.rs`、`runtime/agents/resources.rs`、`scripts/smoke_machine_operator_real_input.py`。根拠 R4、設計「一回の実PTY確認」。
       依存: T1
       AC: AC1, AC4

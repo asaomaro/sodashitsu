@@ -114,6 +114,8 @@ struct Slot {
         super::notifications::CompletionCandidate<Arc<super::super::pane_invocation::ReportOrigin>>,
     >,
     #[cfg(target_os = "linux")]
+    completion_check: Option<Arc<super::CompletionScope>>,
+    #[cfg(target_os = "linux")]
     lineage_parent: Option<pane_invocation::Target>,
     #[cfg(target_os = "linux")]
     notices: NoticeState,
@@ -149,6 +151,8 @@ impl Slot {
             completion_start: None,
             #[cfg(target_os = "linux")]
             completion_candidate: None,
+            #[cfg(target_os = "linux")]
+            completion_check: None,
             #[cfg(target_os = "linux")]
             lineage_parent: None,
             #[cfg(target_os = "linux")]
@@ -202,8 +206,16 @@ impl Slot {
         self.report_origin = None;
         self.completion_start = None;
         self.completion_candidate = None;
+        self.cancel_completion();
         if let Some(generation) = self.report_generation.take() {
             generation.gate.close();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn cancel_completion(&mut self) {
+        if let Some(scope) = self.completion_check.take() {
+            scope.cancel();
         }
     }
 
@@ -299,6 +311,12 @@ impl Slot {
 }
 pub(super) struct State {
     stops: tokio::task::JoinSet<()>,
+    #[cfg(target_os = "linux")]
+    completion_flights: tokio::task::JoinSet<(
+        Uuid,
+        Arc<super::CompletionScope>,
+        Option<std::time::Instant>,
+    )>,
     source: Source,
     files: Arc<StateFiles>,
     auth: AuthService,
@@ -935,6 +953,128 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    fn completion_deadline(&self) -> Option<tokio::time::Instant> {
+        self.slots
+            .values()
+            .filter_map(|slot| slot.completion_check.as_ref())
+            .filter_map(|scope| {
+                if scope.is_ready() {
+                    None
+                } else if scope.started.load(std::sync::atomic::Ordering::Acquire) {
+                    Some(scope.deadline.into())
+                } else {
+                    Some(scope.due.into())
+                }
+            })
+            .min()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn completion_tick(&mut self) {
+        use std::sync::atomic::Ordering;
+        let now = std::time::Instant::now();
+        let panes: Vec<_> = self
+            .slots
+            .iter()
+            .filter_map(|(pane, slot)| {
+                let scope = slot.completion_check.as_ref()?;
+                (!scope.is_ready()
+                    && (now >= scope.deadline
+                        || (!scope.started.load(Ordering::Acquire) && now >= scope.due)))
+                    .then_some(*pane)
+            })
+            .collect();
+        for pane in panes {
+            let Some(slot) = self.slots.get_mut(&pane) else {
+                continue;
+            };
+            let Some(scope) = slot.completion_check.clone() else {
+                continue;
+            };
+            if now >= scope.deadline {
+                slot.cancel_completion();
+                continue;
+            }
+            if scope.started.swap(true, Ordering::AcqRel) {
+                continue;
+            }
+            let Some(run) = slot.run_id.filter(|run| slot.active_run(*run)) else {
+                slot.cancel_completion();
+                continue;
+            };
+            let Ok(document) = self.current() else {
+                continue;
+            };
+            let Ok(workspace) = Self::workspace_for_pane(&document, pane) else {
+                continue;
+            };
+            let Ok(request) = sodashitsu_agent_observation::Request::new(workspace, pane, run)
+            else {
+                continue;
+            };
+            let Ok(admission) = self
+                .agents
+                .bind_completion(scope.clone(), request)
+                .and_then(|target| self.agents.admit(target))
+            else {
+                continue;
+            };
+            let Some(owner) = self.slots.get(&pane).and_then(|slot| slot.handle.as_ref()) else {
+                continue;
+            };
+            let (reply, receive) = tokio::sync::oneshot::channel();
+            owner.observe_agent(crate::runtime::agents::Job {
+                admission,
+                reply: crate::runtime::agents::ObservationReply::Caller(reply),
+            });
+            let agents = self.agents.clone();
+            self.completion_flights.spawn(async move {
+                let observed = receive.await.is_ok_and(|result| result.is_ok());
+                let confirmed = if observed {
+                    match scope.image_for_confirmation() {
+                        Some(image) => {
+                            agents
+                                .confirm_completion_image(image, scope.deadline())
+                                .await
+                        }
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                #[cfg(all(test, target_os = "linux"))]
+                if confirmed.is_some() {
+                    agents.before_completion_adoption_for_test().await;
+                }
+                (pane, scope, confirmed)
+            });
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn completion_settled(
+        &mut self,
+        pane: Uuid,
+        scope: Arc<super::CompletionScope>,
+        verified: Option<std::time::Instant>,
+    ) {
+        let Some(slot) = self.slots.get_mut(&pane) else {
+            return;
+        };
+        if !slot
+            .completion_check
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &scope))
+        {
+            return;
+        }
+        if !verified.is_some_and(|at| scope.settle(at)) {
+            slot.cancel_completion();
+        }
+        // T3 consumes this settled candidate here, after the Hub's final recheck.
+    }
+
+    #[cfg(target_os = "linux")]
     async fn graph_io<T>(
         &mut self,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
@@ -982,6 +1122,8 @@ impl State {
         }
         Ok(Self {
             stops: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            completion_flights: tokio::task::JoinSet::new(),
             source,
             files,
             auth,
@@ -1732,6 +1874,7 @@ impl State {
                     slot.report.clear_input_waiting();
                     slot.notices.retire_waiting();
                     slot.completion_candidate = None;
+                    slot.cancel_completion();
                 }
                 Ok(json!({"accepted_bytes":accepted}))
             }
@@ -1944,6 +2087,15 @@ impl State {
                         .get(&pane)
                         .and_then(|slot| slot.completion_candidate.as_ref())
                         .map(|candidate| candidate.stopped),
+                );
+            }
+            #[cfg(all(test, target_os = "linux"))]
+            Job::CompletionReadyForTest(pane, reply) => {
+                let _ = reply.send(
+                    self.slots
+                        .get(&pane)
+                        .and_then(|slot| slot.completion_check.as_ref())
+                        .is_some_and(|scope| scope.is_ready()),
                 );
             }
             #[cfg(target_os = "linux")]
@@ -2182,8 +2334,16 @@ impl State {
                 if slot.report.apply(event) {
                     if clears_waiting {
                         slot.completion_candidate = None;
+                        slot.cancel_completion();
                     }
                     if let Some((session, turn, activity)) = turn {
+                        if matches!(
+                            activity,
+                            agent_report::CodexTurnActivity::Submitted
+                                | agent_report::CodexTurnActivity::Continued
+                        ) {
+                            slot.cancel_completion();
+                        }
                         let proof = report_origin
                             .as_ref()
                             .filter(|origin| {
@@ -2205,6 +2365,19 @@ impl State {
                             proof,
                             |a, b| a.same_process(b),
                         );
+                        if activity == agent_report::CodexTurnActivity::Stopped
+                            && let Some(candidate) = slot
+                                .completion_candidate
+                                .as_ref()
+                                .filter(|candidate| candidate.stopped)
+                            && let Some(handle) = slot.handle.as_ref()
+                        {
+                            slot.completion_check = Some(super::CompletionScope::new(
+                                handle.binding_run(),
+                                handle.directory_probe(),
+                                candidate.proof().clone(),
+                            ));
+                        }
                     }
                     if is_start {
                         let origin = report_origin.filter(|origin| {
@@ -2817,6 +2990,10 @@ pub(super) async fn run(
     }
     while state.clients.status() == Status::Running {
         #[cfg(target_os = "linux")]
+        let completion_deadline = state.completion_deadline();
+        #[cfg(not(target_os = "linux"))]
+        let completion_deadline: Option<tokio::time::Instant> = None;
+        #[cfg(target_os = "linux")]
         let graph_deadline = if state.graph_flight.is_none() {
             state.graph_sampling.deadline(tokio::time::Instant::now())
         } else {
@@ -2845,6 +3022,14 @@ pub(super) async fn run(
         let flight = graph_jobs::completed(&mut state.graph_flight);
         #[cfg(not(target_os = "linux"))]
         let flight = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
+        let has_completion_flights = !state.completion_flights.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_completion_flights = false;
+        #[cfg(target_os = "linux")]
+        let completion_result = state.completion_flights.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let completion_result = std::future::pending::<()>();
         tokio::select! {
             biased;
             _ = status.changed() => {}
@@ -2852,6 +3037,16 @@ pub(super) async fn run(
                 if matches!(result, Some(Err(_))) {
                     state.clients.fault();
                 }
+            }
+            result = completion_result, if has_completion_flights => {
+                #[cfg(target_os = "linux")]
+                match result {
+                    Some(Ok((pane, scope, observed))) => state.completion_settled(pane, scope, observed),
+                    Some(Err(_)) => state.clients.fault(),
+                    None => {},
+                }
+                #[cfg(not(target_os = "linux"))]
+                let _ = result;
             }
             result = graph_result => {
                 #[cfg(target_os = "linux")]
@@ -2875,6 +3070,10 @@ pub(super) async fn run(
             _ = wait_for_graph_sample(graph_deadline), if graph_deadline.is_some() => {
                 #[cfg(target_os = "linux")]
                 state.graph_sample();
+            }
+            _ = wait_for_graph_sample(completion_deadline), if completion_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                state.completion_tick();
             }
             job = receive.recv() => {
                 let Some(job) = job else { break; };

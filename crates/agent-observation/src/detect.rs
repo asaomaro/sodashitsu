@@ -208,6 +208,7 @@ fn codex_prompt(s: &Screen) -> Option<usize> {
     }
 }
 fn codex_footer(model: &str, controls: &str) -> bool {
+    let controls = controls.strip_prefix("← for agents · ").unwrap_or(controls);
     codex_model_footer(model)
         && controls
             .strip_prefix("? for shortcuts")

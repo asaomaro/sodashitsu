@@ -430,7 +430,8 @@ impl Observation {
         }
         let target = job.admission.target();
         let graph = target.is_graph_observation();
-        let ordinary = !graph && !target.is_graph_input() && !target.is_fork_read();
+        let ordinary =
+            !graph && !target.is_graph_input() && !target.is_fork_read() && !target.is_completion();
         #[cfg(target_os = "linux")]
         if let Some(selection) = target.graph_owner_selection()
             && !self.is_graph_owner(selection)
@@ -467,17 +468,28 @@ impl Observation {
         };
         let target = job.admission.target().clone();
         #[cfg(target_os = "linux")]
-        let fork_input_ready = target
-            .fork_input_record()
-            .and_then(|_| {
-                let screen = Screen::capture_visible(terminal).ok()?;
-                Some([
-                    editable_composer(Kind::Claude, &screen),
-                    editable_composer(Kind::Codex, &screen),
-                ])
-            })
-            .unwrap_or([false; 2]);
-        let deadline = captured + agents::IO_TIMEOUT;
+        let fork_input_ready = if target.completion().is_some() {
+            screen
+                .as_ref()
+                .map(|screen| [false, editable_composer(Kind::Codex, screen)])
+                .unwrap_or([false; 2])
+        } else {
+            target
+                .fork_input_record()
+                .and_then(|_| {
+                    let screen = Screen::capture_visible(terminal).ok()?;
+                    Some([
+                        editable_composer(Kind::Claude, &screen),
+                        editable_composer(Kind::Codex, &screen),
+                    ])
+                })
+                .unwrap_or([false; 2])
+        };
+        let mut deadline = captured + agents::IO_TIMEOUT;
+        #[cfg(target_os = "linux")]
+        if let Some(scope) = target.completion() {
+            deadline = deadline.min(scope.deadline());
+        }
         match job.admission.start(self.probe.clone(), deadline) {
             Err(error) => {
                 #[cfg(target_os = "linux")]
@@ -546,7 +558,7 @@ impl Observation {
             self.clear();
             return Err(Failure::Changed);
         }
-        if self.tracker.is_none() {
+        if self.tracker.is_none() && !admission.target().is_completion() {
             self.tracker =
                 Some(Tracker::new(run, self.probe.clone()).map_err(|_| Failure::Internal)?);
             self.run = Some(run);
@@ -563,13 +575,21 @@ impl Observation {
         };
         #[cfg(target_os = "linux")]
         {
-            if self.sync_graph_generation(generation)
+            if !admission.target().is_completion()
+                && self.sync_graph_generation(generation)
                 && generation.enabled()
                 && let Some(tracker) = &mut self.tracker
             {
                 tracker.track_graph_for_new_capture();
             }
         }
+        #[cfg(target_os = "linux")]
+        let screen = if admission.target().completion().is_some() {
+            Screen::capture_visible(terminal).ok()
+        } else {
+            Screen::capture_observation(terminal).ok()
+        };
+        #[cfg(not(target_os = "linux"))]
         let screen = Screen::capture_observation(terminal).ok();
         Ok(Capture::Ready(
             active,
@@ -616,7 +636,10 @@ impl Observation {
         if invalidate {
             let target = &self.pending.as_ref().unwrap().target;
             let graph = target.is_graph_observation();
-            let ordinary = !graph && !target.is_graph_input() && !target.is_fork_read();
+            let ordinary = !graph
+                && !target.is_graph_input()
+                && !target.is_fork_read()
+                && !target.is_completion();
             #[cfg(target_os = "linux")]
             if graph {
                 self.abandon_graph_observation(target.graph_scope_lost());
@@ -659,7 +682,10 @@ impl Observation {
         }
         let graph = pending.target.is_graph_observation();
         let graph_input = pending.target.is_graph_input();
-        let ordinary = !graph && !graph_input && !pending.target.is_fork_read();
+        let ordinary = !graph
+            && !graph_input
+            && !pending.target.is_fork_read()
+            && !pending.target.is_completion();
         let Some(reply) = pending.reply.take() else {
             if ordinary {
                 self.clear();
@@ -693,13 +719,22 @@ impl Observation {
                     #[cfg(target_os = "linux")]
                     {
                         let generation = self.activity.graph_generation();
-                        if pending.graph_generation != generation {
+                        if !pending.target.is_completion() && pending.graph_generation != generation
+                        {
                             // Leave the next scope disabled until its own capture starts.
                             // The already captured observation still serves its regular reply.
                             self.retire_graph_generation();
                         }
                     }
-                    let tracker = self.tracker.as_mut().ok_or(Failure::Internal)?;
+                    let mut isolated_tracker;
+                    let tracker = if pending.target.is_completion() {
+                        isolated_tracker =
+                            Tracker::new(pending.target.request().run_id(), self.probe.clone())
+                                .map_err(|_| Failure::Internal)?;
+                        &mut isolated_tracker
+                    } else {
+                        self.tracker.as_mut().ok_or(Failure::Internal)?
+                    };
                     let prepared = tracker
                         .prepare(
                             pending.target.request().run_id(),
@@ -753,6 +788,20 @@ impl Observation {
                 .map_err(|_| Failure::Internal)
             } else {
                 let value = prepared?;
+                #[cfg(target_os = "linux")]
+                if let Some(scope) = pending.target.completion() {
+                    if pending.fork_input_ready[1]
+                        && value.agent().is_some_and(|agent| {
+                            agent.kind() == Kind::Codex && agent.evidence() == Evidence::ScreenIdle
+                        })
+                        && let Some((_, image, _)) = candidate
+                            .as_ref()
+                            .and_then(|prepared| prepared.fresh_input_proof())
+                    {
+                        scope.accept_image(image);
+                    }
+                    return Ok(value);
+                }
                 #[cfg(target_os = "linux")]
                 if let Some(identity) = pending.target.fork_read_identity() {
                     let Some(candidate) = &mut candidate else {
@@ -857,7 +906,9 @@ impl Observation {
         drop(previous_fork_pin);
         let observed = matches!(&result, Ok(value) if value.status() == Status::Observed);
         #[cfg(target_os = "linux")]
-        if pending.graph_generation != self.activity.graph_generation() {
+        if !pending.target.is_completion()
+            && pending.graph_generation != self.activity.graph_generation()
+        {
             self.retire_graph_generation();
         }
         #[cfg(target_os = "linux")]

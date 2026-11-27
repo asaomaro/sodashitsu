@@ -17,6 +17,87 @@ use std::{
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
+pub(in crate::runtime) struct CompletionScope {
+    pub(super) due: Instant,
+    pub(super) deadline: Instant,
+    pub(super) started: AtomicBool,
+    settled: AtomicBool,
+    gate: RunSendGate,
+    run: BindingRun,
+    probe: sodashitsu_pty::ObservationProbe,
+    origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,
+    ready: Mutex<Option<sodashitsu_pty::ProcessImage>>,
+}
+
+impl CompletionScope {
+    pub(in crate::runtime) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+    pub(super) fn is_ready(&self) -> bool {
+        self.settled.load(Ordering::Acquire)
+    }
+    pub(super) fn settle(&self, verified: Instant) -> bool {
+        self.with_current(|| {
+            if Instant::now()
+                .checked_duration_since(verified)
+                .is_none_or(|age| age >= sodashitsu_pty::INPUT_PROOF_FRESHNESS)
+            {
+                return false;
+            }
+            if !self.ready.lock().is_ok_and(|ready| ready.is_some()) {
+                return false;
+            }
+            self.settled.store(true, Ordering::Release);
+            true
+        })
+        .unwrap_or(false)
+    }
+    pub(super) fn image_for_confirmation(&self) -> Option<sodashitsu_pty::ProcessImage> {
+        self.with_current(|| self.ready.lock().ok()?.clone())
+            .flatten()
+    }
+    pub(super) fn new(
+        run: BindingRun,
+        probe: sodashitsu_pty::ObservationProbe,
+        origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,
+    ) -> Arc<Self> {
+        let now = Instant::now();
+        Arc::new(Self {
+            due: now + std::time::Duration::from_millis(450),
+            deadline: now + std::time::Duration::from_millis(1500),
+            started: AtomicBool::new(false),
+            settled: AtomicBool::new(false),
+            gate: RunSendGate::default(),
+            run,
+            probe,
+            origin,
+            ready: Mutex::new(None),
+        })
+    }
+    pub(super) fn cancel(&self) {
+        self.gate.close();
+    }
+    pub(in crate::runtime) fn with_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        let _gate = self.gate.lock_open()?;
+        let _run = self.run.lock_current()?;
+        (Instant::now() < self.deadline && self.origin.is_foreground(&self.probe)).then(f)
+    }
+    pub(in crate::runtime) fn accept_image(&self, image: sodashitsu_pty::ProcessImage) -> bool {
+        if !self.origin.matches_image(&image)
+            || !self.origin.is_foreground(&self.probe)
+            || Instant::now() >= self.deadline
+        {
+            return false;
+        }
+        self.ready
+            .lock()
+            .map(|mut ready| {
+                *ready = Some(image);
+            })
+            .is_ok()
+    }
+}
+
 // One accepted turn per physical pane run. The proof is retained for the
 // one-shot PTY confirmation; report acceptance itself never depends on it.
 pub(super) struct CompletionCandidate<P> {
@@ -27,6 +108,9 @@ pub(super) struct CompletionCandidate<P> {
 }
 
 impl<P> CompletionCandidate<P> {
+    pub(super) fn proof(&self) -> &P {
+        &self.proof
+    }
     pub(super) fn accepted(
         slot: &mut Option<Self>,
         session: &sodashitsu_protocol::agent_report::SessionId,

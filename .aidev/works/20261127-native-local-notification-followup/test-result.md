@@ -7,3 +7,33 @@
 - 候補のプロセス証明が異なる場合は確定せず、同一turnの継続だけが候補を消す単体試験が通過した。 `/tmp/native-local-t1-candidate.log`
 - 実PTYの最初のfixtureはCodex相当のプロセスがPTYのルートと同じgroupとなり、認証済みの報告だけが受理され候補は作られなかった。通常のジョブ制御下で別の前面groupに置き、製品のガードを変えずに通過した。作業終了時は試験用接続を解放してから再現試験のサーバーを閉じる。
 - 対象クレートの書式検査と差分検査が通過した。全依存を含む書式検査は作業範囲外のvendored例・テストの欠落と書式差で止まる。T1単独で物理証明を外した製品対照は実行していない。固定配布候補の負の対照はT6で行う。
+
+## T2 · 実CodexのStop受理と入力欄の計測
+
+実Codex 0.172.0を、外部経路のないloopback・PID名前空間、専用設定、認証情報なしの固定モデルfixtureで実行した。サーバーの `Reports::apply` が同じrunと公式turnのStopを受理した時点から、現在の実PTYの同じ画面で `ScreenIdle` と空の編集可能な入力欄を初めて同時に観測した時点までを、単調時計で記録した。前面のPID・開始・process groupを前後で照合した。
+
+旧判定の固定隔離版では、約6秒間の20回で一度も条件を満たさなかった。Codexの画面に `← for agents · ? for shortcuts` と右側の警告が出ており、既存のフッター判定が先頭から一致しなかった。隔離コピーの判定にこの接頭辞だけを追加すると5/5件で条件を観測した。最初の真の観測は7.842〜333.339ms。試験のサンプリング粒度は約300msで、各値は確認時刻の上限を表す。製品にはこの計測用の反復観測を追加しない。
+
+```text
+{"trial": 1, "stop_report": "ReportAccepted", "same_run": true, "same_foreground_process": true, "same_official_turn": true, "ready": "ScreenIdle and editable_composer on one visible snapshot", "lower_ms": 0, "upper_ms": 333.339, "observer_successes": 2, "observer_429": 0, "sampling_seconds": 0.3}
+{"trial": 2, "stop_report": "ReportAccepted", "same_run": true, "same_foreground_process": true, "same_official_turn": true, "ready": "ScreenIdle and editable_composer on one visible snapshot", "lower_ms": 0, "upper_ms": 313.539, "observer_successes": 2, "observer_429": 0, "sampling_seconds": 0.3}
+{"trial": 3, "stop_report": "ReportAccepted", "same_run": true, "same_foreground_process": true, "same_official_turn": true, "ready": "ScreenIdle and editable_composer on one visible snapshot", "lower_ms": 0, "upper_ms": 7.842, "observer_successes": 1, "observer_429": 0, "sampling_seconds": 0.3}
+{"trial": 4, "stop_report": "ReportAccepted", "same_run": true, "same_foreground_process": true, "same_official_turn": true, "ready": "ScreenIdle and editable_composer on one visible snapshot", "lower_ms": 0, "upper_ms": 11.963, "observer_successes": 1, "observer_429": 0, "sampling_seconds": 0.3}
+{"trial": 5, "stop_report": "ReportAccepted", "same_run": true, "same_foreground_process": true, "same_official_turn": true, "ready": "ScreenIdle and editable_composer on one visible snapshot", "lower_ms": 0, "upper_ms": 28.76, "observer_successes": 1, "observer_429": 0, "sampling_seconds": 0.3}
+```
+
+途中試行は、前試行の追加モデル要求が共有キューに残ったことと、公式フックの別出力がまだ書き終わっていなかったことで中断した。試験側でpaneごとに印を照合し、出力完了を期限付きで待つよう変更して、5件の一連の試行を実行した。生ログ `/tmp/soda-stop-measure-prefix-run3.log`。最終試行後に隔離したCodexプロセスの残留はなかった。
+
+### 実Codexの報告元
+
+固定T1 `e2f42e47` の隔離コピーで、実Codex 0.172.0の通常起動2件と `--no-daemon` 2件を別々に調べた。Start、Submitted、Stoppedは既存の報告経路で受理されたが、4件とも候補は0だった。内部記録ではTTYを持たないフックのpeerは `reporter_ancestry` で失敗し、分類・pin・前面照合へ進まなかった。通常起動ではフックと前面Codexの間に別のTTYなしCodexデーモンがあり、`--no-daemon` の場合は直接または同じフックのシェルを介して前面Codexが親にいた。
+
+受理されたStopと画面の空欄だけでは、物理報告元を確認したことにはならない。既存の物理照合を弱めず、必要な範囲で別の完了専用照合を検討する。 [OpenAIの共有デーモン実装](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md) 生ログ `/tmp/soda-stop-t1-{ancestry,nodaemon,stage}.log`。
+
+隔離したT1コピーに完了専用の親子照合を試作した。実Codex 0.172.0の `--no-daemon` で2/2件がSubmitted候補からStopped候補を作成し、旧報告元の照合は候補なしのままだった。既定の共有デーモンでは2/2件とも完了候補なしだった。通常のPTY、実配布相当の `sodactl`、同じ前面runを使い、別ネットワークとPID名前空間内だけで計測した。試作生ログ `/tmp/soda-stop-t1-prototype-{nodaemon,daemon}.log`。この試作の結果は、配布版での最終通知の成立を示すものではない。
+
+### T2の製品経路
+
+Rustの実PTY対象4件と新しいフッターの判定1件が通過した。Stopを受理して450ms後の画面取得は1回。Continuedが取得前または物理ワーカー保留中に届く場合は未採用で、取得後も再試行は増えなかった。同じPIDで別の実行ファイルにexecした場合は、有界な実行像だけの最終検査で拒否した。その検査の保留中に実runをStop/Startした場合は新しいrunを確認し、旧結果は採用されなかった。検査後の応答を既存の鮮度上限より長く保留した場合も採用せず、画面は追加取得しなかった。T2は候補を確定するところまでなので、通常利用者への通知はT3以降で検証する。
+
+実画面の接頭辞、暗いプレースホルダー、カーソルと警告の条件、不完全なフッターの拒否を同時に確認した。対象クレートの書式検査・差分検査も通過した。生ログ `/tmp/native-local-t2-r2-{scheduled,detector}.log`。固定候補での実CLI統合と製品条件を外した負の対照はT6に残る。

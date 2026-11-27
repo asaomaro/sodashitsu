@@ -23,6 +23,9 @@ show_blocker()
 paste = False
 with open("received", "ab", buffering=0) as received:
     while True:
+        if Path("replace-image").exists():
+            Path("replace-image-pid").write_text(str(os.getpid()))
+            os.execv("/usr/bin/sleep", ["sleep", "60"])
         if Path("report-request").exists():
             data = Path("report-request").read_bytes()
             Path("report-request").unlink()

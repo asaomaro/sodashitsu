@@ -23,7 +23,7 @@ pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkReservation, ForkSou
 mod notifications;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use notifications::{
-    NotificationRequest, ObservedLiveNotices, ObservedNotice, WorkspaceChanges,
+    CompletionScope, NotificationRequest, ObservedLiveNotices, ObservedNotice, WorkspaceChanges,
 };
 mod source;
 pub(super) use source::Source;
@@ -340,6 +340,8 @@ enum Job {
     ),
     #[cfg(all(test, target_os = "linux"))]
     CompletionCandidateForTest(Uuid, oneshot::Sender<Option<bool>>),
+    #[cfg(all(test, target_os = "linux"))]
+    CompletionReadyForTest(Uuid, oneshot::Sender<bool>),
     #[cfg(all(test, target_os = "linux"))]
     InternalStop(uuid::Uuid, oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
@@ -1269,6 +1271,14 @@ impl Hub {
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::CompletionCandidateForTest(pane, reply))
+            .unwrap();
+        receive.await.unwrap()
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) async fn completion_ready_for_test(&self, pane: Uuid) -> bool {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::CompletionReadyForTest(pane, reply))
             .unwrap();
         receive.await.unwrap()
     }

@@ -72,6 +72,8 @@ async fn unproven_turn_is_accepted_without_creating_a_completion_candidate() {
 async fn physical_foreground_reports_create_candidate_and_unproven_continuation_cancels_it() {
     use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
     let fixture = Fixture::new().await;
+    let context = fixture.panes().agent_context();
+    let initial_reads = context.physical_reads_for_test();
     let session = SessionId::parse("physical-session").unwrap();
     let send_physical = |event| {
         let mut request = Request::status(
@@ -135,6 +137,9 @@ async fn physical_foreground_reports_create_candidate_and_unproven_continuation_
             .await,
         None
     );
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(context.physical_reads_for_test(), initial_reads);
+    fixture.show_composer().await;
     for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
         send_physical(Event::CodexTurn {
             session: session.clone(),
@@ -149,6 +154,26 @@ async fn physical_foreground_reports_create_candidate_and_unproven_continuation_
             .completion_candidate_for_test(fixture.pane)
             .await,
         Some(true)
+    );
+    tokio::time::timeout(WAIT, async {
+        while !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 1);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 1);
+    assert!(
+        fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
     );
     let shared = &fixture.http.server.shared;
     let secret = fixture.http.secret();
@@ -172,6 +197,168 @@ async fn physical_foreground_reports_create_candidate_and_unproven_continuation_
             .await,
         None
     );
+    drop(lease);
+    let (gate, release) = context.pause_next_read_for_test();
+    for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
+        send_physical(Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("held").unwrap(),
+            activity,
+        });
+        response().await;
+    }
+    gate.entered().await;
+    fixture
+        .report(&session, "held", CodexTurnActivity::Continued)
+        .await;
+    release.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(
+        !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+    );
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 1);
+    fixture.show_composer().await;
+    let delayed = context.pause_completion_adoption_for_test();
+    for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
+        send_physical(Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("expired").unwrap(),
+            activity,
+        });
+        response().await;
+    }
+    delayed.entered().await;
+    tokio::time::sleep(sodashitsu_pty::INPUT_PROOF_FRESHNESS + Duration::from_millis(30)).await;
+    delayed.release();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+    );
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 2);
+    let (image_gate, image_release) = context.pause_next_image_check_for_test();
+    for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
+        send_physical(Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("exec").unwrap(),
+            activity,
+        });
+        response().await;
+    }
+    image_gate.entered().await;
+    fs::write(fixture.directory.join("replace-image"), "").unwrap();
+    let pid_file = fixture.directory.join("replace-image-pid");
+    until(|| pid_file.exists()).await;
+    let pid: u32 = fs::read_to_string(pid_file).unwrap().parse().unwrap();
+    until(|| fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe.ends_with("sleep")))
+        .await;
+    image_release.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(
+        !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+    );
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 3);
+    fixture.http.finish().await;
+}
+
+#[tokio::test]
+async fn replaced_run_cannot_adopt_a_held_completion_image() {
+    use sodashitsu_protocol::pane_invocation::{
+        Capability, Operation as Invocation, Reply, Request as InvocationRequest,
+    };
+    let fixture = Fixture::new().await;
+    fixture.show_composer().await;
+    let context = fixture.panes().agent_context();
+    let initial_reads = context.physical_reads_for_test();
+    let (gate, release) = context.pause_next_image_check_for_test();
+    let session = SessionId::parse("replace-session").unwrap();
+    for event in [
+        Event::Start {
+            engine: Engine::Codex,
+            session: session.clone(),
+            source: EventSource::Startup,
+        },
+        Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("turn").unwrap(),
+            activity: CodexTurnActivity::Submitted,
+        },
+        Event::CodexTurn {
+            session,
+            turn: TurnId::parse("turn").unwrap(),
+            activity: CodexTurnActivity::Stopped,
+        },
+    ] {
+        let mut request = InvocationRequest::status(
+            fixture.reporter.target,
+            Capability::new(*fixture.reporter.capability.bytes()),
+        );
+        request.operation = Invocation::AgentReport(event);
+        fs::write(fixture.directory.join("report-pending"), request.encode()).unwrap();
+        fs::rename(
+            fixture.directory.join("report-pending"),
+            fixture.directory.join("report-request"),
+        )
+        .unwrap();
+        let path = fixture.directory.join("report-response");
+        until(|| path.exists()).await;
+        assert_eq!(
+            Reply::parse(&fs::read(&path).unwrap()).unwrap(),
+            Reply::ReportAccepted(fixture.reporter.target)
+        );
+        fs::remove_file(path).unwrap();
+    }
+    gate.entered().await;
+    let shared = &fixture.http.server.shared;
+    let secret = fixture.http.secret();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    shared
+        .panes
+        .call(
+            secret.clone(),
+            crate::runtime::panes::Operation::Stop(fixture.pane, fixture.run, grant),
+        )
+        .await
+        .unwrap();
+    shared
+        .panes
+        .call(
+            secret.clone(),
+            crate::runtime::panes::Operation::Start(fixture.pane),
+        )
+        .await
+        .unwrap();
+    let status = shared
+        .panes
+        .call(
+            secret,
+            crate::runtime::panes::Operation::Status(fixture.pane),
+        )
+        .await
+        .unwrap();
+    let new_run = Uuid::parse_str(status["run_id"].as_str().unwrap()).unwrap();
+    assert_ne!(new_run, fixture.run);
+    release.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    assert!(
+        !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+    );
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 1);
     drop(lease);
     fixture.http.finish().await;
 }
