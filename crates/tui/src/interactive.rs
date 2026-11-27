@@ -3,7 +3,7 @@ use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
         Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, Overlay, PASTE_OVERHEAD, QuestionKey,
-        WaitingKey, WorkspaceKey,
+        ScheduleKey, WaitingKey, WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -45,6 +45,7 @@ pub(crate) enum LocalAction {
     Waiting(WaitingKey),
     Fork(ForkKey),
     ForkBranch(Vec<BranchKey>),
+    Schedule(Vec<ScheduleKey>),
     EditTab(TabEdit),
 }
 
@@ -171,6 +172,21 @@ impl Interactive {
         if actions.contains(&Action::Quit) {
             return Some(LocalAction::Quit);
         }
+        if self.decoder.schedule_editing() {
+            let keys: Vec<_> = actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    Action::Schedule(key) => Some(key),
+                    Action::Paste(bytes) => Some(
+                        String::from_utf8(bytes)
+                            .map_or(ScheduleKey::InvalidPaste, ScheduleKey::Paste),
+                    ),
+                    Action::PasteLimit | Action::PasteInvalid => Some(ScheduleKey::InvalidPaste),
+                    _ => None,
+                })
+                .collect();
+            return (!keys.is_empty()).then_some(LocalAction::Schedule(keys));
+        }
         if self.decoder.branch_editing() {
             let keys: Vec<_> = actions
                 .into_iter()
@@ -186,6 +202,12 @@ impl Interactive {
             return (!keys.is_empty()).then_some(LocalAction::ForkBranch(keys));
         }
         for action in actions {
+            if let Action::Schedule(key) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::Schedule(vec![key]));
+                }
+                continue;
+            }
             if let Action::Workspace(key) = action {
                 if self.workspace_tabs {
                     return Some(LocalAction::Workspace(key));
@@ -240,6 +262,7 @@ impl Interactive {
                 Action::Waiting(_) => unreachable!("local waiting action was consumed"),
                 Action::Fork(_) => unreachable!("local fork action was consumed"),
                 Action::ForkBranch(_) => unreachable!("branch action outside its overlay"),
+                Action::Schedule(_) => unreachable!("schedule action already consumed"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -513,6 +536,29 @@ mod tests {
             input.route(escape),
             Some(LocalAction::Fork(ForkKey::Cancel))
         ));
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn schedule_overlay_keeps_keys_and_multiline_paste_out_of_pane() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(
+            matches!(input.read(b"\x02S"), Some(LocalAction::Schedule(keys)) if keys == [ScheduleKey::Open])
+        );
+        input.begin_overlay(Overlay::Schedule, 0);
+        let Some(LocalAction::Schedule(keys)) = input.read(b"x\x1b[200~one\ntwo\x1b[201~\r") else {
+            panic!("schedule input");
+        };
+        assert_eq!(
+            keys,
+            [
+                ScheduleKey::Key(b"x".to_vec()),
+                ScheduleKey::Paste("one\ntwo".into()),
+                ScheduleKey::Key(b"\r".to_vec())
+            ]
+        );
         assert!(input.take().is_none());
     }
 

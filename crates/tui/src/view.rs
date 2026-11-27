@@ -936,6 +936,7 @@ impl Controls<'_> {
             | LocalAction::Waiting(_)
             | LocalAction::Fork(_)
             | LocalAction::ForkBranch(_)
+            | LocalAction::Schedule(_)
             | LocalAction::EditTab(_)
             | LocalAction::FocusDirection(_) => None,
             LocalAction::Cycle(direction) => {

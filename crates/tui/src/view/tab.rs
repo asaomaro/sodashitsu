@@ -8,7 +8,7 @@ use crate::{
         self, Endpoint, KEEPALIVE_INTERVAL, TabScope,
         tab::{DecisionDisplay, Question, Stamp, TabConnection, TabEvent},
     },
-    input::{BranchKey, ForkKey, Overlay, QuestionKey, WaitingKey, WorkspaceKey},
+    input::{BranchKey, ForkKey, Overlay, QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey},
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
@@ -40,6 +40,7 @@ use uuid::Uuid;
 
 mod questions;
 use questions::QuestionView;
+mod schedule;
 mod waiting;
 use waiting::WaitingView;
 mod agent_fork;
@@ -97,6 +98,7 @@ pub(super) async fn run(
             waiting_key: None,
             fork_key: None,
             fork_branch_keys: Vec::new(),
+            schedule_keys: Vec::new(),
             edit_tab: None,
             restore_by: None,
         },
@@ -181,6 +183,7 @@ struct Signals {
     waiting_key: Option<WaitingKey>,
     fork_key: Option<ForkKey>,
     fork_branch_keys: Vec<BranchKey>,
+    schedule_keys: Vec<ScheduleKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
 }
@@ -239,6 +242,15 @@ impl Signals {
                 {
                     input.suspend_input();
                 }
+                None
+            }
+            Some(LocalAction::Schedule(keys)) => {
+                if keys.iter().any(|key| matches!(key, ScheduleKey::Open))
+                    && let Some(input) = self.input.as_mut()
+                {
+                    input.suspend_input();
+                }
+                self.schedule_keys.extend(keys);
                 None
             }
             Some(LocalAction::ForkBranch(keys)) => {
@@ -373,6 +385,7 @@ impl Viewer<'_> {
             && self.signals.workspace_key.is_none()
             && self.signals.waiting_key.is_none()
             && self.signals.fork_key.is_none()
+            && self.signals.schedule_keys.is_empty()
             && self.signals.edit_tab.is_none()
             && !self.signals.quit_prefix
             && self.connection.is_settled()
@@ -504,6 +517,23 @@ impl Viewer<'_> {
                     .is_some()
             {
                 if let Some(exit) = self.show_fork().await? {
+                    return Ok(exit);
+                }
+                continue;
+            }
+            if self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self
+                    .signals
+                    .schedule_keys
+                    .iter()
+                    .any(|key| matches!(key, ScheduleKey::Open))
+            {
+                self.signals.schedule_keys.clear();
+                if let Some(exit) = self.show_schedule().await? {
                     return Ok(exit);
                 }
                 continue;
@@ -1060,6 +1090,174 @@ impl Viewer<'_> {
         self.resume_paused_tab().await
     }
 
+    async fn show_schedule(&mut self) -> Result<Option<Exit>, Error> {
+        use crate::connection::schedules::Change;
+        use schedule::{
+            Intent, ScheduleView, data,
+            worker::{self, Command, Event},
+        };
+        use sodashitsu_schedules::{Document, Draft, Id};
+        use tokio::sync::mpsc;
+        if let Some(exit) = self.pause_for_overlay().await? {
+            return Ok(Some(exit));
+        }
+        let (commands, command_rx) = mpsc::channel(2);
+        let (event_tx, mut events) = mpsc::channel(2);
+        tokio::spawn(worker::run(
+            self.endpoint,
+            self.session.to_owned(),
+            command_rx,
+            event_tx,
+        ));
+        let mut screen = ScheduleView::new();
+        let mut document: Option<Document> = None;
+        let mut heartbeat = overlay_heartbeat();
+        let mut repaint = true;
+        let mut painted = false;
+        let mut busy = false;
+        let mut pending_save = None;
+        let mut connected = false;
+        let mut events_open = true;
+        loop {
+            if repaint {
+                let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                let frame = screen.frame(size, self.cursor_mode);
+                let exit = if painted {
+                    self.write(&frame, None).await?
+                } else {
+                    self.write_overlay(&frame, Overlay::Schedule).await?
+                };
+                if let Some(exit) = exit {
+                    return Ok(Some(exit));
+                }
+                painted = true;
+                repaint = false;
+            }
+            tokio::select! {
+                event = events.recv(), if events_open => match event {
+                    Some(Event::Snapshot(next, targets)) => { connected = true; if screen.error == "Schedule connection unavailable; reconnecting" { screen.error.clear(); } data::apply_targets(&mut screen, targets); data::apply_document(&mut screen, &next); document = Some(next); repaint = true; }
+                    Some(Event::Changed(result, run)) => {
+                        busy = false;
+                        let completed_save = pending_save.take();
+                        match result {
+                            Ok(id) => { if screen.error == "Sending…" { screen.error.clear(); } screen.saved_if_generation(completed_save); if run { screen.show_history_if_list(id.uuid()); } },
+                            Err(error) => screen.error = format!("Schedule operation: {error:?}"),
+                        }
+                        repaint = true;
+                    },
+                    Some(Event::Disconnected) => { connected = false; if !screen.error.contains("OutcomeUnknown") { screen.error = "Schedule connection unavailable; reconnecting".into(); } repaint = true; },
+                    None => { events_open = false; connected = false; screen.error = "Schedule connection unavailable".into(); repaint = true; }
+                },
+                event = self.paused_overlay_event(&mut heartbeat) => match event? {
+                    OverlayEvent::Exit(exit) => return Ok(Some(exit)),
+                    OverlayEvent::Redraw | OverlayEvent::WaitingChanged => repaint = true,
+                    OverlayEvent::Activity => (),
+                }
+            }
+            let keys = std::mem::take(&mut self.signals.schedule_keys);
+            for key in keys {
+                let Some(intent) = screen.key(key) else {
+                    repaint = true;
+                    continue;
+                };
+                let save_generation = if matches!(&intent, Intent::Save(_)) {
+                    screen.save_generation()
+                } else {
+                    None
+                };
+                let action = match intent {
+                    Intent::Close => {
+                        let _ = commands.try_send(Command::Close);
+                        return self.resume_paused_tab().await;
+                    }
+                    Intent::Refresh => {
+                        let _ = commands.try_send(Command::Refresh);
+                        continue;
+                    }
+                    Intent::New => {
+                        match data::editor(
+                            None,
+                            self.active,
+                            self.connection.selection.scope.workspace,
+                            &screen.agents,
+                        ) {
+                            Ok(draft) => screen.edit(draft),
+                            Err(error) => screen.error = error.into(),
+                        };
+                        repaint = true;
+                        continue;
+                    }
+                    Intent::Edit(id) => {
+                        if let Some(job) = document
+                            .as_ref()
+                            .and_then(|d| Id::new(id).ok().and_then(|id| d.job(id)))
+                        {
+                            match data::editor(
+                                Some((job.id(), job.draft())),
+                                self.active,
+                                self.connection.selection.scope.workspace,
+                                &screen.agents,
+                            ) {
+                                Ok(draft) => screen.edit(draft),
+                                Err(error) => screen.error = error.into(),
+                            }
+                        };
+                        repaint = true;
+                        continue;
+                    }
+                    Intent::Save(draft) => {
+                        let targets = if draft.agent {
+                            &screen.agents
+                        } else {
+                            &screen.workspaces
+                        };
+                        match data::definition(&draft, targets) {
+                            Ok(definition) => match draft.id.and_then(|id| Id::new(id).ok()) {
+                                Some(id) => Some(Change::Update(id, definition)),
+                                None => Some(Change::Create(definition)),
+                            },
+                            Err(error) => {
+                                screen.error = error.into();
+                                None
+                            }
+                        }
+                    }
+                    Intent::Toggle(id) => document
+                        .as_ref()
+                        .and_then(|d| Id::new(id).ok().and_then(|id| d.job(id)))
+                        .and_then(|job| {
+                            let d = job.draft();
+                            Draft::new(
+                                d.label().to_owned(),
+                                !d.enabled(),
+                                d.trigger(),
+                                d.action().clone(),
+                                u32::try_from(d.timeout().as_secs()).ok()?,
+                            )
+                            .ok()
+                            .map(|value| Change::Update(job.id(), value))
+                        }),
+                    Intent::Run(id) => Id::new(id).ok().map(Change::Run),
+                    Intent::Delete(id) => Id::new(id).ok().map(Change::Delete),
+                };
+                if action.is_some() && !connected {
+                    screen.error = "Schedule connection unavailable".into();
+                }
+                if let Some(action) = action
+                    && !busy
+                    && connected
+                {
+                    if commands.try_send(Command::Change(action)).is_ok() {
+                        busy = true;
+                        pending_save = save_generation;
+                        screen.error = "Sending…".into();
+                    }
+                }
+                repaint = true;
+            }
+        }
+    }
+
     async fn show_waiting(&mut self) -> Result<Option<Exit>, Error> {
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
@@ -1400,6 +1598,7 @@ impl Viewer<'_> {
             || self.signals.workspace_key.is_some()
             || self.signals.waiting_key.is_some()
             || self.signals.fork_key.is_some()
+            || !self.signals.schedule_keys.is_empty()
             || self.signals.edit_tab.is_some()
             || self.signals.restore_by.is_some()
         {

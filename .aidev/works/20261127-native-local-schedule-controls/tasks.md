@@ -24,7 +24,7 @@
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 送信済み状態、更新中の下書き、接続切替と古い応答の境界を独立点検する。既存のフォーカスと狭い画面を実Chromeで確認する。
-- [ ] T3: 通常のLinux端末版に同じ予約一覧・編集・実行・履歴を結線する。
+- [x] T3: 通常のLinux端末版に同じ予約一覧・編集・実行・履歴を結線する。
       対象: `crates/tui/src/view.rs`、`view/tab.rs`、`connection.rs`、`crates/tui/src/input.rs`、`docs/tui.md`。根拠 R1〜R5。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

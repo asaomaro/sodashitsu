@@ -37,6 +37,7 @@ pub(crate) enum Action {
     Waiting(WaitingKey),
     Fork(ForkKey),
     ForkBranch(BranchKey),
+    Schedule(ScheduleKey),
     EditTab(TabEdit),
 }
 
@@ -63,6 +64,15 @@ pub(crate) enum BranchKey {
     ToggleNotice,
     Invalid,
     Confirm,
+    Cancel,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ScheduleKey {
+    Open,
+    Key(Vec<u8>),
+    Paste(String),
+    InvalidPaste,
     Cancel,
 }
 
@@ -108,6 +118,7 @@ pub(crate) enum Overlay {
     Waiting,
     Fork,
     ForkBranch,
+    Schedule,
 }
 
 impl Action {
@@ -187,6 +198,10 @@ impl Decoder {
 
     pub(crate) fn overlay_open(&self) -> bool {
         self.overlay != Overlay::None
+    }
+
+    pub(crate) fn schedule_editing(&self) -> bool {
+        self.overlay == Overlay::Schedule
     }
 
     pub(crate) fn branch_editing(&self) -> bool {
@@ -375,6 +390,7 @@ fn route_key(
             Overlay::Waiting => Action::Waiting(WaitingKey::Cancel),
             Overlay::Fork => Action::Fork(ForkKey::Cancel),
             Overlay::ForkBranch => Action::ForkBranch(BranchKey::Cancel),
+            Overlay::Schedule => Action::Schedule(ScheduleKey::Cancel),
             Overlay::None => unreachable!("no overlay"),
         });
     }
@@ -385,7 +401,7 @@ fn route_key(
             }
             if matches!(
                 overlay,
-                Overlay::Question | Overlay::Waiting | Overlay::ForkBranch
+                Overlay::Question | Overlay::Waiting | Overlay::ForkBranch | Overlay::Schedule
             ) {
                 return (key == b"q").then_some(Action::Quit);
             }
@@ -403,6 +419,7 @@ fn route_key(
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
                 b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
                 b"F" if tab_action_allowed => Some(Action::Fork(ForkKey::Open)),
+                b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
                 b"z" if tab_action_allowed => Some(Action::EditTab(TabEdit::Zoom)),
                 b"v" if tab_action_allowed => {
                     Some(Action::EditTab(TabEdit::Split(Direction::Right)))
@@ -455,6 +472,9 @@ fn route_key(
             }
             _ => None,
         };
+    }
+    if overlay == Overlay::Schedule {
+        return (local && eligible).then(|| Action::Schedule(ScheduleKey::Key(key.to_vec())));
     }
     if overlay == Overlay::ForkBranch {
         return (local && eligible)
