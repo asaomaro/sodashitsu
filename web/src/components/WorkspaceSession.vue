@@ -52,6 +52,8 @@ import type { DisplayOperationView } from '../display-operations';
 import PaneQuestions from './PaneQuestions.vue';
 import WorkspaceNotifications from './WorkspaceNotifications.vue';
 import NotificationToasts from './NotificationToasts.vue';
+import TerminalPane from './TerminalPane.vue';
+import { NotificationHistory, type HistoryRow } from '../notification-history';
 import {
   browserNotifications, defaultNotificationSettings, NotificationDelivery,
   type DesktopPermission, type NotificationSettings,
@@ -95,6 +97,8 @@ const displayProblem=ref<string|null>(null);
 const displayRows=shallowRef<readonly DisplayView[]>([]),displayOperations=shallowRef<readonly DisplayOperationView[]>([]);
 const appRevision=ref(0),appCatalog=shallowRef<AppCatalog|null>(null),appRecords=shallowRef<readonly AppOperationView[]>([]),appOpen=ref(false),appManager=ref<InstanceType<typeof AppManager>>();
 const pageVisible=ref(document.visibilityState==='visible');
+const windowFocusRevision = ref(0);
+function windowFocused() { windowFocusRevision.value++; refreshNotificationPermission(); }
 const retiring = ref(false);
 const extensionOpen=ref(false),registrationOpen=ref(false),displaySettingsOpen=ref(false);
 const filesOpen=ref(false),filesRevision=ref(0);
@@ -159,6 +163,14 @@ const notificationOpen = ref(false);
 const notificationView = shallowRef<NotificationView>(emptyNotificationView);
 const notificationToasts = shallowRef<readonly Notice[]>([]);
 const notificationOpener = ref<HTMLButtonElement>();
+const notificationHistoryRows = shallowRef<readonly HistoryRow[]>([]);
+const paintedNotificationRuns = shallowReactive(new Map<UUID, UUID>());
+const notificationHistory = new NotificationHistory(rows => { notificationHistoryRows.value = rows; },
+  (() => { try { return localStorage; } catch { return null; } })());
+const notificationProvisional = shallowRef<Notice | null>(null);
+const notificationStage = ref<InstanceType<typeof TerminalPane>>();
+let notificationMove = 0;
+const notificationCommitting = ref<number | null>(null);
 const notificationSettingsKey = 'sodashitsu:notification-delivery';
 const notificationSettings = shallowRef(readNotificationSettings());
 const desktopNotifications = browserNotifications(window, props.previewMachine);
@@ -231,7 +243,10 @@ const client: Client = new Client({
     machinesUnavailable: () => emit('machinesUnavailable'),
   }),
   phase: value => {
-    if (value !== 'ready' && historyOpen.value) closeHistory(false);
+    if (value !== 'ready') {
+      paintedNotificationRuns.clear();
+      if (historyOpen.value) closeHistory(false);
+    }
     phase.value = value;
     if (value === 'ready') questions?.start();
     else questions?.reset();
@@ -281,18 +296,23 @@ const client: Client = new Client({
     const view = views.get(pane);
     if (!view) return false;
     titles.set(pane, snapshot.header.metadata.title);
-    return view.apply(snapshot);
+    const painted = await view.apply(snapshot);
+    if (painted && views.get(pane) === view && view.ready) paintedNotificationRuns.set(pane, snapshot.header.run_id);
+    return painted;
   },
 }, props.environment);
 client.enableGraphLimitNotices();
 const delivery = new NotificationDelivery(desktopNotifications, () => ({
   foreground: document.visibilityState === 'visible' && document.hasFocus(),
   visiblePanes: terminalVisible.value,
-}), notificationLabel, openDeliveredPane, showToasts);
+}), notificationLabel, openDeliveredPane, showToasts,
+  row => notificationHistory.add(row, notificationLabel(row)),
+  row => { void notifications.decide(row, 'deferred'); });
 delivery.configure(notificationSettings.value);
 const notifications = new NotificationScreen(client, value => {
   notificationView.value = value;
   if (!notificationPageHidden) delivery.update(value);
+  notificationHistory.reconcile(value);
 });
 const questions = questionsSupported ? new QuestionScreen(client, view => { questionView.value = view; }) : null;
 const loadQuestionMedia = (item: PendingQuestion, id: number, signal: AbortSignal) =>
@@ -382,7 +402,7 @@ async function resumeHistory(row: HistorySession, rowCurrent: () => boolean): Pr
     unconfirmedForkChild = child.pane_id;
     internal = true;
     const confirm = () => child ? client.currentForkChild(target, valid).catch(() => false) : Promise.resolve(false);
-    const chosen = await choose(child.pane_id, false, true, false, undefined, valid, () => { selectedChild = true; }, confirm);
+    const chosen = await choose(child.pane_id, false, true, false, valid, () => { selectedChild = true; }, confirm);
     if (!chosen || !valid() || status.value?.run_id !== child.run_id || status.value.status !== 'running' || !await client.currentForkChild(source, valid) || !await confirm() || !valid()) throw new OperationError('stale_connection');
     closeHistory(false);
     await nextTick();
@@ -825,7 +845,7 @@ async function openForkChild(): Promise<void> {
     const ownsChoice = () => selectionRequest === request && sameNavigation();
     const confirm = () => client.currentForkChild(child, () => valid() && ownsChoice(), cancelled).catch(() => false);
     const installed = () => { navigation.provisional = navigation.previous !== child.pane_id; };
-    const chosen = await choose(child.pane_id, false, true, false, undefined, valid, installed, confirm);
+    const chosen = await choose(child.pane_id, false, true, false, valid, installed, confirm);
     if (!ownsChoice()) return;
     if (chosen && valid() && status.value?.run_id === child.run_id) {
       unconfirmedForkChild = undefined;
@@ -861,6 +881,7 @@ watch(() => [ready.value, selected.value, status.value, current.value, forkOwner
 }, { flush: 'sync' });
 
 watch([() => current.value?.workspace.id ?? null, ready], ([workspace, connected]) => {
+  notificationHistory.select(props.previewMachine ?? 'local', workspace);
   notifications.select(workspace, client.appGeneration, connected);
 }, { immediate: true, flush: 'sync' });
 
@@ -934,41 +955,75 @@ function showToasts(toasts: readonly Notice[]): void {
 function openNotificationPane(notice: Notice): void {
   if (!ready.value || !notifications.canOpen(notice)) return;
   notificationOpen.value = false;
-  void nextTick(() => {
-    if (notifications.canOpen(notice)) void choose(notice.pane_id);
-  });
+  void nextTick(() => openNotificationTarget(notice, false, () => true, () => true));
 }
 
 const deliveryBlocked = computed(() => !ready.value || pending.value || modal.value !== null ||
   managementOpen.value || !!summaryOwner.value);
 
-async function openDeliveredPane(
-  notice: Notice, fromDesktop: boolean, ownsRoute: () => boolean, commit: () => boolean,
+async function openNotificationTarget(
+  notice: Notice, fromDesktop: boolean, ownsRoute: () => boolean, commitRoute: () => boolean,
 ): Promise<void> {
-  const request = selectionRequest;
-  const stillWaiting = () => {
-    const status = statuses.get(notice.pane_id);
-    return ownsRoute() && !deliveryBlocked.value &&
-      (!status || status.status === 'running' && status.run_id === notice.run_id) &&
-      notifications.canOpen(notice) && notificationView.value.waiting.some(row => sameNotice(row, notice));
-  };
-  const confirm = async (check: () => boolean) => {
-    try { return check() && await client.currentNotification(notice, check) && check(); }
-    catch { return false; }
-  };
-  const current = () => request === selectionRequest && stillWaiting();
-  if (!await confirm(current) || !current()) return;
-  await choose(notice.pane_id, true, true, true, {
-    run: notice.run_id,
-    current: stillWaiting,
-    confirm,
-    commit: () => {
-      openingToast = notice.notice_id;
-      try { return commit(); }
-      finally { openingToast = null; }
-    },
-    selected: () => { if (fromDesktop) window.focus(); },
-  });
+  const move = ++notificationMove, selection = selectionRevision, request = selectionRequest;
+  const previous = selected.value, previousZoom = notificationZoom.value, connection = remote ? client.summaryConnection() : client.localManagementConnection();
+  let committing = false, completed = false;
+  const current = () => move === notificationMove && connection() && (committing || ownsRoute()) && ready.value &&
+    !deliveryBlocked.value && (committing
+      ? (selected.value === previous || selected.value === notice.pane_id) && selectionRevision === selection + 1 && selectionRequest === request + 1
+        || selected.value === previous && selectionRevision === selection && selectionRequest === request
+      : selected.value === previous && selectionRevision === selection && selectionRequest === request) &&
+    notifications.canOpen(notice) && [...notificationView.value.waiting, ...notificationView.value.deferred].some(row => sameNotice(row, notice));
+  const target = items.value.find(row => row.workspace.id === notice.workspace_id && row.pane.id === notice.pane_id && row.pane.content.kind === 'terminal');
+  if (!target || !current()) return;
+  notificationProvisional.value = notice;
+  await nextTick();
+  let lease: Awaited<ReturnType<Client['prepareNotification']>> | undefined;
+  try {
+    lease = await client.prepareNotification(notice, current, async snapshot => {
+      const stage = notificationStage.value;
+      if (!stage || !current() || snapshot.header.pane_id !== notice.pane_id || snapshot.header.run_id !== notice.run_id) return false;
+      await stage.apply(snapshot);
+      return stage === notificationStage.value && current() && !!stage.ready;
+    });
+    if (!current() || !await client.confirmNotification(notice, current) || !current()) return;
+    // The final decision, selection and view ownership change occur in one turn.
+    committing = true;
+    if (!lease.promote()) return;
+    openingToast = notice.notice_id;
+    const routeCommitted = commitRoute();
+    openingToast = null;
+    if (!routeCommitted) return;
+    notificationCommitting.value = move;
+    const focus = focusRevision;
+    const expectedRequest = request + 1, expectedSelection = selection + 1;
+    const committed = () => connection() && ready.value && selectionRequest === expectedRequest &&
+      selectionRevision === expectedSelection && selected.value === notice.pane_id && notifications.canOpen(notice);
+    const moved = await choose(notice.pane_id, false, true, false, current, undefined, undefined, true);
+    if (!moved || !committed() || status.value?.status !== 'running' || status.value.run_id !== notice.run_id) return;
+    completed = true;
+    notificationHistory.remove(notice);
+    if (fromDesktop) window.focus();
+    if (notificationCommitting.value === move) notificationCommitting.value = null;
+    await nextTick();
+    if (committed()) {
+      void notifications.decide(notice, 'resolved');
+      if (!managementOpen.value && focusRevision === focus) terminal.value?.focus();
+    }
+  } catch { /* A stale or unavailable target does not move focus or input. */ }
+  finally {
+    lease?.release();
+    if (committing && !completed && selected.value === notice.pane_id && selectionRevision === selection + 1 && selectionRequest === request + 1) {
+      notificationZoom.value = previousZoom;
+      selected.value = previous;
+      void client.view(terminalVisible.value, previous && terminalVisible.value.includes(previous) ? previous : null).catch(() => {});
+    }
+    if (notificationCommitting.value === move) notificationCommitting.value = null;
+    if (move === notificationMove) notificationProvisional.value = null;
+  }
+}
+
+function openDeliveredPane(notice: Notice, fromDesktop: boolean, current: () => boolean, commit: () => boolean): Promise<void> {
+  return openNotificationTarget(notice, fromDesktop, current, commit);
 }
 
 const canOpenQuestions = computed(() => ready.value && pageVisible.value && !otherDialogOpen.value &&
@@ -977,10 +1032,22 @@ watch([() => questionView.value.rows, canOpenQuestions], () => {
   const id = questions?.suggestion;
   if (id && canOpenQuestions.value) chooseQuestion(id);
 }, { flush: 'post' });
-const visible=computed(()=>current.value?(current.value.tab.zoomed_pane_id?[current.value.tab.zoomed_pane_id]:layoutPanes(current.value.tab.layout)):[]);
+const notificationZoom = ref<{ tab: UUID; pane: UUID; shared: UUID } | null>(null);
+const visibleZoom = computed(() => {
+  const tab = current.value?.tab, override = notificationZoom.value;
+  return tab && override?.tab === tab.id && tab.zoomed_pane_id === override.shared ? override.pane : tab?.zoomed_pane_id ?? null;
+});
+const visible=computed(()=>current.value?(visibleZoom.value?[visibleZoom.value]:layoutPanes(current.value.tab.layout)):[]);
 const visibleKey=computed(()=>visible.value.join(','));
 const terminalVisible=computed(()=>visible.value.filter(id=>paneOf(id)?.content.kind==='terminal'));
 const terminalVisibleKey=computed(()=>terminalVisible.value.join(','));
+watch(() => [terminalVisibleKey.value, pageVisible.value, windowFocusRevision.value, notificationHistoryRows.value, ...paintedNotificationRuns.entries(), ...[...statuses.values()].map(value => `${value.pane_id}/${value.run_id}/${value.status}`)] as const, () => {
+  if (document.visibilityState !== 'visible' || !document.hasFocus() || !ready.value) return;
+  for (const row of notificationHistoryRows.value) {
+    const status = statuses.get(row.notice.pane_id);
+    if (row.notice.kind === 'completed' && terminalVisible.value.includes(row.notice.pane_id) && status?.status === 'running' && status.run_id === row.notice.run_id && paintedNotificationRuns.get(row.notice.pane_id) === row.notice.run_id && views.get(row.notice.pane_id)?.ready) notificationHistory.remove(row.notice);
+  }
+}, { flush: 'post' });
 const tabViews=computed(()=>remote ? [] : current.value?.tab.views.filter(v=>v.target==='tab')??[]);
 const displayAnchors=computed(()=>[...new Set([...visible.value,...tabViews.value.map(v=>v.pane_id)])]);
 const catalogVisible=computed(()=>appOpen.value||visible.value.some(id=>paneOf(id)?.content.kind==='app')||!!current.value?.tab.views.some(v=>v.target==='tab'||visible.value.includes(v.pane_id))||!!modal.value&&['close_tab','close_pane'].includes(modal.value)&&protectedTab(target.value?.tab??null));
@@ -1006,9 +1073,9 @@ watch(()=>[pendingViewClose.value,appRevision.value,appOpen.value,current.value?
 function guardedTarget(t:Target){return protectedTab(t.tab);}
 watch(appCatalog,catalog=>{const t=target.value;if(t&&catalog&&catalog.workspace_id===t.workspace&&t.appRevision===null&&modal.value&&['close_pane','close_tab'].includes(modal.value))target.value={...t,appRevision:catalog.source_revision,appEpoch:client.appGeneration};});
 function layoutPanes(node:Layout):UUID[]{return node.kind==='pane'?[node.pane_id]:[...layoutPanes(node.first),...layoutPanes(node.second)];}
-const displayLayout=computed<Layout|null>(()=>current.value?(current.value.tab.zoomed_pane_id?{kind:'pane',pane_id:current.value.tab.zoomed_pane_id}:current.value.tab.layout):null);
+const displayLayout=computed<Layout|null>(()=>current.value?(visibleZoom.value?{kind:'pane',pane_id:visibleZoom.value}:current.value.tab.layout):null);
 function paneOf(id:UUID){return current.value?.tab.panes.find(pane=>pane.id===id);}
-function registerView(id:UUID,view:unknown){if(view)views.set(id,view as InstanceType<typeof PaneView>);else views.delete(id);}
+function registerView(id:UUID,view:unknown){if(view)views.set(id,view as InstanceType<typeof PaneView>);else { views.delete(id); paintedNotificationRuns.delete(id); }}
 watch(()=>[visibleKey.value,phase.value,...[...statuses].map(([pane,status])=>pane+'/'+status.run_id+'/'+status.status)].join('|'),()=>{
  const owners=new Map<UUID,UUID>();if(ready.value)for(const pane of terminalVisible.value){const status=statuses.get(pane);if(status?.run_id&&status.status==='running')owners.set(pane,status.run_id);}resizeQueue.view(owners);
 });
@@ -1060,14 +1127,7 @@ function focusUI(){
  if(usable(createButton.value??null))createButton.value!.focus();else if(usable(tab))tab.focus();else document.querySelector<HTMLElement>('.app-shell button:not(:disabled),.app-shell select:not(:disabled)')?.focus();
 }
 function restoreOpener(){if(usable(opener))opener.focus();else focusUI();}
-interface PaneOpenCheck {
-  run: UUID;
-  current: () => boolean;
-  confirm: (check: () => boolean) => Promise<boolean>;
-  commit: () => boolean;
-  selected: () => void;
-}
-async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,notification?:PaneOpenCheck, scope?:()=>boolean, beforeReady?:()=>void, confirmSelection?:()=>Promise<boolean>):Promise<boolean>{
+async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,scope?:()=>boolean, beforeReady?:()=>void, confirmSelection?:()=>Promise<boolean>, localNotificationZoom=false):Promise<boolean>{
  const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest,focusBefore=focusRevision;
  const navigation=forkNavigation.value;
  if(navigation&&navigation.request!==request)cancelForkNavigation(navigation);
@@ -1077,7 +1137,7 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,n
  try{
   if (scope && !currentScope()) return false;
   if(pane&&!items.value.some(item=>item.pane.id===pane)){
-   if(notification||scope)return false;
+   if(scope)return false;
    await client.refreshState();
   }
   if(request!==selectionRequest || scope && !currentScope())return false;
@@ -1088,7 +1148,7 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,n
   }
   if(pane&&!item)throw new OperationError('not_found');
   if (item && user) workspaceUnavailable.value = false;
-  if(item?.tab.zoomed_pane_id&&item.tab.zoomed_pane_id!==pane){
+  if(item?.tab.zoomed_pane_id&&item.tab.zoomed_pane_id!==pane&&!localNotificationZoom){
    if(!user){pane=item.tab.zoomed_pane_id;item=items.value.find(item=>item.pane.id===pane);}
    else{
     if (scope && !currentScope()) return false;
@@ -1096,22 +1156,20 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,n
     if (scope && !currentScope()) return false;
     await client.refreshState(scope ? currentScope : undefined);
     if(request!==selectionRequest)return false;
-    if(notification&&!await notification.confirm(() => currentRequest() && notification.current()))return false;
    }
   }
   if (confirmSelection && !await confirmSelection()) return false;
   if (scope && !currentScope()) return false;
-  if(notification&&(!currentRequest()||!notification.current()||!notification.commit()))return false;
   if (user && !confirmSelection) unconfirmedForkChild = undefined;
+  notificationZoom.value = localNotificationZoom && item?.tab.zoomed_pane_id && pane && item.tab.zoomed_pane_id !== pane
+    ? { tab: item.tab.id, pane, shared: item.tab.zoomed_pane_id } : null;
   selected.value=pane;
-  notification?.selected();
   requestedView=terminalVisibleKey.value+'/'+(pane??'');
   const shown=client.view(terminalVisible.value,pane&&terminalVisible.value.includes(pane)?pane:null);
   if(currentScope())beforeReady?.();
   await shown;await nextTick();
   const accepted=ready.value&&currentScope();
-  if(accepted&&focusTerminal&&!managementOpen.value&&focusBefore===focusRevision&&
-    (!notification||status.value?.run_id===notification.run))terminal.value?.focus();
+  if(accepted&&focusTerminal&&!managementOpen.value&&focusBefore===focusRevision)terminal.value?.focus();
   return accepted;
  }catch(error){
   if (scope && !currentScope()) return false;
@@ -1280,7 +1338,7 @@ async function start(){
   if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&(!remote||epoch===client.appGeneration))terminal.value?.focus();
  }
 }
-function inputBlocked(){return managementOpen.value||modal.value||pending.value||!!forkNavigation.value||historyNavigation.value||
+function inputBlocked(){return managementOpen.value||modal.value||pending.value||!!forkNavigation.value||historyNavigation.value||notificationCommitting.value!==null||
  selected.value===unconfirmedForkChild||!ready.value||retiring.value;}
 function input(pane:UUID,bytes:Uint8Array,guard?:()=>boolean){if(inputBlocked())return;try{client.input(pane,bytes,guard);}catch(error){client.report(error);}}
 function clipboardImage(pane:UUID,request:ClipboardImageInput){
@@ -1304,10 +1362,10 @@ function droppedFile(pane:UUID,request:DroppedFileInput){
     && focusRevision===focusAtDrop&&terminalVisible.value.includes(pane)&&statuses.get(pane)?.run_id===request.run;
   let settle!:(chosen:boolean)=>void;
   const chosen=new Promise<boolean>(resolve=>{settle=resolve;});
-  void choose(pane,true,true,false,undefined,current,()=>admit(chosen)).then(settle);
+  void choose(pane,true,true,false,current,()=>admit(chosen)).then(settle);
 }
 async function resizeSplit(split:UUID,ratio:number){if(pending.value||!ready.value)return;pending.value=true;try{await client.edit({op:'resize_split',split_id:split,ratio});}catch(error){client.report(error);}finally{pending.value=false;}}
-async function zoom(){const c=current.value;if(!c||pending.value||!ready.value)return;const pane=c.pane.id,revision=selectionRevision,focusBefore=focusRevision,trigger=document.activeElement as HTMLElement;pending.value=true;try{await client.edit({op:'zoom_pane',pane_id:pane,enabled:c.tab.zoomed_pane_id===null});}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&usable(trigger))trigger.focus();}}
+async function zoom(){notificationZoom.value=null;const c=current.value;if(!c||pending.value||!ready.value)return;const pane=c.pane.id,revision=selectionRevision,focusBefore=focusRevision,trigger=document.activeElement as HTMLElement;pending.value=true;try{await client.edit({op:'zoom_pane',pane_id:pane,enabled:c.tab.zoomed_pane_id===null});}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&usable(trigger))trigger.focus();}}
 const focusChanged=()=>{focusRevision++;};
 const visibilityChanged = () => {
   pageVisible.value = document.visibilityState === 'visible';
@@ -1335,7 +1393,7 @@ function retire(): Promise<void> {
   retiring.value = true;
   invalidateForkPreview();
   window.removeEventListener('beforeunload', beforeUnload);
-  window.removeEventListener('focus', refreshNotificationPermission);
+  window.removeEventListener('focus', windowFocused);
   window.removeEventListener('storage', notificationStorageChanged);
   window.removeEventListener('pagehide', hideNotificationPage);
   window.removeEventListener('pageshow', showNotificationPage);
@@ -1410,7 +1468,7 @@ async function selectWorkspace(id: UUID, discard: boolean, explicitPane: UUID | 
   if (current.value?.workspace.id === id && (!explicitPane || current.value.pane.id === explicitPane)) return true;
   workspaceUnavailable.value = false;
   const previous = selected.value, request = selectionRequest + 1;
-  const accepted = await choose(pane, focus, explicitPane !== null, false, undefined, scope);
+  const accepted = await choose(pane, focus, explicitPane !== null, false, scope);
   const selectedWorkspace = accepted && current.value?.workspace.id === id;
   if (selectedWorkspace && discard) fileOps?.clearDocument();
   if (!selectedWorkspace && (!scope || scope()) && !retiring.value && request === selectionRequest && selected.value === pane &&
@@ -1768,7 +1826,7 @@ defineExpose({ protection, retire, resume, suspend, selectWorkspace, setMachineO
   reopenFiles: () => { if (!retiring.value && filesSupported) filesOpen.value = true; } });
 onMounted(()=>{
   window.addEventListener('beforeunload',beforeUnload);
-  window.addEventListener('focus', refreshNotificationPermission);
+  window.addEventListener('focus', windowFocused);
   window.addEventListener('storage', notificationStorageChanged);
   window.addEventListener('pagehide', hideNotificationPage);
   window.addEventListener('pageshow', showNotificationPage);
@@ -1829,7 +1887,10 @@ onBeforeUnmount(() => { void retire(); });
         </section>
       </main>
     </div>
-    <WorkspaceNotifications :open="notificationOpen" :view="notificationView" :label="notificationLabel"
+    <div v-if="notificationProvisional" aria-hidden="true" inert style="position:fixed;left:-10000px;top:0;width:800px;height:600px;overflow:hidden">
+      <TerminalPane ref="notificationStage" :enabled="false" :blocked="true" :resizable="false" />
+    </div>
+    <WorkspaceNotifications :open="notificationOpen" :view="notificationView" :history="notificationHistoryRows" :label="notificationLabel"
       :settings="notificationSettings" :permission="desktopPermission" :permission-pending="permissionPending"
       @setting="setNotificationSetting" @request-permission="requestNotificationPermission"
       @close="notificationOpen=false" @open-pane="openNotificationPane" @decide="(row, status) => notifications.decide(row, status)" />

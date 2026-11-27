@@ -2548,3 +2548,74 @@ it('session history rejects stale sends and never retries a resume after connect
   await expect(resume).rejects.toMatchObject({code:'outcome_unknown'});
   expect(requests.filter(request => request.method === 'agent_resume')).toHaveLength(1);
 });
+
+it('prepares an exact notice run without moving input, and retires it when confirmation becomes stale', async () => {
+  const f = fixture(); await f.ready(); const socket = multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
+  const original = socket.handler, confirms: Sent[] = [];
+  socket.handler = request => request.method === 'notification_confirm_open' ? confirms.push(request) : original(request);
+  let current = true, provisional = 0;
+  const lease = await f.c.prepareNotification(notice, () => current, async () => { provisional++; return true; });
+  expect(provisional).toBe(1);
+  expect(f.c.status?.pane_id).toBe(P);
+  f.c.input(P, new Uint8Array([65]));
+  expect(() => f.c.input(Q, new Uint8Array([66]))).toThrow(OperationError);
+  const confirmation = f.c.confirmNotification(notice, () => current).catch(error => error);
+  await tick(); expect(confirms).toHaveLength(1);
+  current = false;
+  socket.reply(confirms[0]!.id, { notice: { notice_id: C, kind: 'waiting' } });
+  expect(await confirmation).toMatchObject({ code: 'stale_connection' });
+  expect(lease.promote()).toBe(false); lease.release(); await tick();
+  expect(f.c.status?.pane_id).toBe(P);
+  expect(socket.sent.filter(item => item.method === 'pane_input').map(item => item.params?.pane_id)).toEqual([P]);
+});
+
+it('hands a confirmed provisional paint to the selected pane before allowing input', async () => {
+  const f = fixture(); await f.ready(); const socket = multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
+  const original = socket.handler;
+  socket.handler = request => request.method === 'notification_confirm_open'
+    ? queueMicrotask(() => socket.reply(request.id, { notice: { notice_id: C, kind: 'waiting' } })) : original(request);
+  const lease = await f.c.prepareNotification(notice, () => true, async () => true);
+  expect(await f.c.confirmNotification(notice, () => true)).toBe(true);
+  expect(lease.promote()).toBe(true);
+  await f.c.view([Q], Q);
+  f.c.input(Q, new Uint8Array([66])); await tick();
+  expect(socket.sent.filter(item => item.method === 'pane_input').at(-1)?.params?.pane_id).toBe(Q);
+  lease.release();
+});
+
+it('repaints the latest provisional delta before the selected run may receive input', async () => {
+  const f = fixture(); await f.ready(); const socket = multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
+  const rendered: string[] = []; let finishPaint!: () => void;
+  f.hooks.render = async snapshot => {
+    rendered.push(snapshot.header.sequence);
+    if (rendered.length === 1) await new Promise<void>(resolve => { finishPaint = resolve; });
+    return true;
+  };
+  const stage = vi.fn(async () => true);
+  const lease = await f.c.prepareNotification(notice, () => true, stage);
+  expect(lease.promote()).toBe(true);
+  const switching = f.c.view([Q], Q);
+  await vi.waitFor(() => expect(rendered).toEqual(['1']));
+  socket.frame({ ...header('2','1'), pane_id: Q });
+  socket.frame({ ...rows([], '2'), pane_id: Q });
+  socket.frame({ ...commit('2'), pane_id: Q });
+  await vi.waitFor(() => expect(stage).toHaveBeenCalledTimes(2));
+  expect(() => f.c.input(Q, new Uint8Array([66]))).toThrow(OperationError);
+  finishPaint(); await switching;
+  expect(rendered).toEqual(['1','2']);
+  f.c.input(Q, new Uint8Array([66])); await tick();
+  expect(socket.sent.filter(item => item.method === 'pane_input').at(-1)?.params?.pane_id).toBe(Q);
+  lease.release();
+});

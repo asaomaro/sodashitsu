@@ -103,11 +103,10 @@ describe('waiting notification delivery', () => {
     expect(h.openPane).not.toHaveBeenCalled();
     h.delivery.closeToast(replacement);
     expect(h.shown()).toEqual([]);
-    expect(h.popups[1].close).not.toHaveBeenCalled();
+    expect(h.popups[1].close).toHaveBeenCalledTimes(1);
     h.popups[1].click();
     await Promise.resolve();
-    expect(h.openPane).toHaveBeenCalledWith(replacement, true, expect.any(Function), expect.any(Function));
-    expect(h.popups[1].close).toHaveBeenCalledTimes(1);
+    expect(h.openPane).not.toHaveBeenCalled();
   });
 
   it('does not navigate when the validated route has since closed', async () => {

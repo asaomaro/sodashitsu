@@ -11,7 +11,8 @@ export interface Notice {
   readonly pane_id: UUID;
   readonly run_id: UUID;
   readonly notice_id: UUID;
-  readonly kind: 'waiting';
+  readonly kind: 'waiting' | 'completed';
+  readonly occurred_at?: number;
 }
 
 export type DecisionStatus = 'deferred' | 'resolved';
@@ -46,21 +47,24 @@ function revision(value: unknown, allowZero = false): bigint {
   return parsed;
 }
 
-function waiting(entry: Record<string, unknown>): Notice {
-  if (entry.kind !== 'waiting') throw new ProtocolError();
+function notice(value: unknown, fields: readonly string[]): Notice {
+  const source = value as Record<string, unknown>;
+  const completed = source?.kind === 'completed';
+  const hasTime = !!source && Object.hasOwn(source, 'occurred_at');
+  if (completed && !hasTime) throw new ProtocolError();
+  const entry = object(value, hasTime ? [...fields, 'occurred_at'] : fields);
+  if (entry.kind !== 'waiting' && entry.kind !== 'completed') throw new ProtocolError();
   return {
-    workspace_id: uuid(entry.workspace_id),
-    pane_id: uuid(entry.pane_id),
-    run_id: uuid(entry.run_id),
-    notice_id: uuid(entry.notice_id),
-    kind: 'waiting',
+    workspace_id: uuid(entry.workspace_id), pane_id: uuid(entry.pane_id), run_id: uuid(entry.run_id),
+    notice_id: uuid(entry.notice_id), kind: entry.kind,
+    ...(hasTime ? { occurred_at: integer(entry.occurred_at, 0, Number.MAX_SAFE_INTEGER) } : {}),
   };
 }
 
 function record(value: unknown): NoticeDecision {
-  const entry = object(value, [...noticeFields, 'status', 'at']);
-  if (entry.status !== 'deferred' && entry.status !== 'resolved') throw new ProtocolError();
-  return { ...waiting(entry), status: entry.status, at: integer(entry.at, 0, Number.MAX_SAFE_INTEGER) };
+  const entry = value as Record<string, unknown>;
+  if (entry?.status !== 'deferred' && entry?.status !== 'resolved') throw new ProtocolError();
+  return { ...notice(value, [...noticeFields, 'status', 'at']), status: entry.status, at: integer(entry.at, 0, Number.MAX_SAFE_INTEGER) };
 }
 
 function rows<T extends Notice>(value: unknown, max: number, read: (row: unknown) => T): T[] {
@@ -78,7 +82,7 @@ export function liveNotices(value: unknown, isEvent = false): LiveNotices {
   const keys = ['workspace_id', 'watch_id', 'revision', 'notices'];
   const entry = object(value, isEvent ? ['event', ...keys] : keys);
   const workspace = uuid(entry.workspace_id);
-  const notices = rows(entry.notices, MAX_LIVE, value => waiting(object(value, noticeFields)));
+  const notices = rows(entry.notices, MAX_LIVE, value => notice(value, noticeFields));
   const panes = new Set<UUID>();
   for (const row of notices) {
     if (row.workspace_id !== workspace || panes.has(row.pane_id)) throw new ProtocolError();
@@ -96,9 +100,14 @@ export function sharedDecisions(value: unknown, isEvent = false): SharedDecision
 export function currentNoticeMatches(value: unknown, expected: Notice): boolean {
   const raw = object(value, ['notice']).notice;
   if (raw === null) return false;
-  const notice = object(raw, ['notice_id', 'kind']);
-  if (notice.kind !== 'waiting') throw new ProtocolError();
-  return uuid(notice.notice_id) === expected.notice_id;
+  const source = raw as Record<string, unknown>;
+  const hasTime = !!source && Object.hasOwn(source, 'occurred_at');
+  if (source?.kind === 'completed' && !hasTime) throw new ProtocolError();
+  const actual = object(raw, hasTime ? ['notice_id', 'kind', 'occurred_at'] : ['notice_id', 'kind']);
+  if (actual.kind !== 'waiting' && actual.kind !== 'completed') throw new ProtocolError();
+  if (hasTime) integer(actual.occurred_at, 0, Number.MAX_SAFE_INTEGER);
+  return uuid(actual.notice_id) === expected.notice_id && actual.kind === expected.kind &&
+    actual.occurred_at === expected.occurred_at;
 }
 
 export function notificationReceipt(value: unknown, request: Decision): DecisionReceipt {
@@ -266,7 +275,8 @@ export class NotificationScreen {
 
   canOpen(row: Notice): boolean {
     const current = this.selection;
-    return current !== null && this.currentNotice(current, row);
+    return current !== null && current.liveInitial && current.sharedInitial && !current.unavailable &&
+      this.currentNotice(current, row) && this.decision(current, row)?.status !== 'resolved';
   }
 
   private accepts(current: Selection | null, row: Notice): current is Selection {

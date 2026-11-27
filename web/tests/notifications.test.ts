@@ -197,3 +197,12 @@ describe('notification screen', () => {
     expect(view).toMatchObject({ waiting: [], deferred: [], pending: null, feedback: null });
   });
 });
+
+it('accepts completed and timestamped waiting notices without weakening the old wire shape', () => {
+  const envelope = { workspace_id: row.workspace_id, watch_id: id(5), revision: '1' };
+  const completed = { ...row, kind: 'completed', occurred_at: 42 };
+  expect(liveNotices({ ...envelope, notices: [completed] }).notices[0]).toEqual(completed);
+  expect(liveNotices({ ...envelope, notices: [{ ...row, occurred_at: 41 }] }).notices[0].occurred_at).toBe(41);
+  expect(() => liveNotices({ ...envelope, notices: [{ ...row, kind: 'completed' }] })).toThrow();
+  expect(() => liveNotices({ ...envelope, notices: [{ ...row, occurred_at: -1 }] })).toThrow();
+});

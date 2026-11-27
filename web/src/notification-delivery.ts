@@ -29,7 +29,7 @@ export function browserNotifications(window: Window & typeof globalThis, machine
     show(notice, label, open, closed) {
       if (permission() !== 'granted') return null;
       try {
-        const popup = new window.Notification('ペインで入力を待っています', {
+        const popup = new window.Notification(notice.kind === 'completed' ? 'ペインの作業が完了しました' : 'ペインで入力を待っています', {
           body: label, tag: `sodashitsu:${machine ?? 'local'}:${notice.pane_id}`,
         });
         popup.onclick = open;
@@ -71,6 +71,8 @@ export class NotificationDelivery {
       notice: Notice, fromDesktop: boolean, current: () => boolean, commit: () => boolean,
     ) => void | Promise<void>,
     private readonly observe: (toasts: readonly Notice[]) => void,
+    private readonly archive: (notice: Notice) => void = () => {},
+    private readonly defer: (notice: Notice) => void = () => {},
   ) {}
 
   configure(settings: NotificationSettings): void {
@@ -82,7 +84,7 @@ export class NotificationDelivery {
     const permission = this.desktop.permission();
     let changed = false;
     for (const entry of this.entries.values()) {
-      if (!this.settings.toast && entry.toast) { entry.toast = false; changed = true; }
+      if (!this.settings.toast && entry.toast) { this.archive(entry.notice); entry.toast = false; changed = true; }
       if (!this.settings.desktop || permission !== 'granted') this.stopDesktop(entry);
       this.prune(entry);
     }
@@ -109,10 +111,12 @@ export class NotificationDelivery {
         if (screen.foreground && screen.visiblePanes.includes(notice.pane_id)) continue;
         const toast = this.settings.toast;
         const desktop = !screen.foreground && this.settings.desktop && permission === 'granted';
+        if (!toast) this.archive(notice);
         if (!toast && !desktop) continue;
         if (this.entries.size === MAX_DELIVERIES) {
           const oldest = this.entries.values().next().value!;
           changed = oldest.toast || changed;
+          this.archive(oldest.notice);
           this.remove(oldest);
         }
         const entry: Delivery = { notice, toast, opening: false, closeDesktop: null };
@@ -134,8 +138,9 @@ export class NotificationDelivery {
   closeToast(notice: Notice): void {
     const entry = this.entries.get(notice.pane_id);
     if (!entry?.toast || !sameNotice(notice, entry.notice)) return;
-    entry.toast = false;
-    this.prune(entry);
+    this.archive(entry.notice);
+    this.remove(entry);
+    this.defer(entry.notice);
     this.publish();
   }
 

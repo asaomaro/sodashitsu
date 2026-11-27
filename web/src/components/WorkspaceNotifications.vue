@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue';
+import { computed, nextTick, ref, useId, watch } from 'vue';
+import type { HistoryRow } from '../notification-history';
 import type { DesktopPermission, NotificationSettings } from '../notification-delivery';
 import type { DecisionStatus, Notice, NotificationView } from '../notifications';
 
 const props = defineProps<{
   open: boolean;
   view: NotificationView;
+  history: readonly HistoryRow[];
   label: (notice: Notice) => string;
   settings: NotificationSettings;
   permission: DesktopPermission;
@@ -20,6 +22,9 @@ const emit = defineEmits<{
 }>();
 const dialog = ref<HTMLDialogElement>();
 const title = useId();
+const history = computed(() => props.history.filter(row => !props.view.deferred.some(item => item.notice_id === row.notice.notice_id)));
+const waiting = computed(() => props.view.waiting.filter(row => !history.value.some(item => item.notice.notice_id === row.notice_id)));
+function when(at: number) { return new Date(at).toLocaleString(); }
 const permissionLabels: Record<DesktopPermission, string> = {
   default: 'ブラウザーで許可が必要です。',
   granted: 'ブラウザーで許可されています。',
@@ -68,12 +73,12 @@ watch(() => props.open, async open => {
     <template v-else>
       <p v-if="view.feedback" role="alert">{{ feedback[view.feedback] }}</p>
       <p v-if="view.pending" role="status">判断を保存中…</p>
-      <p v-if="view.waiting.length === 0 && view.deferred.length === 0" role="status">対応を待っている通知はありません。</p>
-      <section v-if="view.waiting.length" aria-label="入力待ち">
-        <h3>入力待ち</h3>
+      <p v-if="waiting.length === 0 && view.deferred.length === 0 && history.length === 0" role="status">対応を待っている通知はありません。</p>
+      <section v-if="waiting.length" aria-label="現在の通知">
+        <h3>現在の通知</h3>
         <ul>
-          <li v-for="row in view.waiting" :key="row.notice_id" :data-notice-id="row.notice_id">
-            <button type="button" class="notification-pane quiet" @click="emit('openPane', row)">{{ label(row) }}</button>
+          <li v-for="row in waiting" :key="row.notice_id" :data-notice-id="row.notice_id">
+            <button type="button" class="notification-pane quiet" @click="emit('openPane', row)">{{ label(row) }} · {{ row.kind === 'completed' ? '完了' : '入力待ち' }}</button>
             <div class="notification-actions">
               <button type="button" class="quiet" :disabled="view.pending !== null" @click="emit('decide', row, 'deferred')">先送り</button>
               <button type="button" :disabled="view.pending !== null" @click="emit('decide', row, 'resolved')">対応済み</button>
@@ -85,7 +90,7 @@ watch(() => props.open, async open => {
         <h3>先送りした通知</h3>
         <ul>
           <li v-for="row in view.deferred" :key="row.notice_id" :data-notice-id="row.notice_id">
-            <button type="button" class="notification-pane quiet" @click="emit('openPane', row)">{{ label(row) }}</button>
+            <button type="button" class="notification-pane quiet" @click="emit('openPane', row)">{{ label(row) }} · {{ row.kind === 'completed' ? '完了' : '入力待ち' }} · {{ row.occurred_at === undefined ? '発生時刻不明' : when(row.occurred_at) }}</button>
             <div class="notification-actions">
               <button type="button" :disabled="view.pending !== null" @click="emit('decide', row, 'resolved')">対応済み</button>
             </div>
@@ -93,6 +98,15 @@ watch(() => props.open, async open => {
         </ul>
       </section>
     </template>
+      <section v-if="history.length" aria-label="見送り履歴">
+        <h3>見送り履歴</h3>
+        <ul><li v-for="item in history" :key="item.notice.notice_id" :data-notice-id="item.notice.notice_id">
+          <button type="button" class="notification-pane quiet" :disabled="view.phase !== 'ready'" @click="emit('openPane', item.notice)">
+            {{ item.label }} · {{ item.notice.kind === 'completed' ? '完了' : '入力待ち' }} · {{ when(item.at) }}
+          </button>
+          <button type="button" :disabled="view.phase !== 'ready' || view.pending !== null" @click="emit('decide', item.notice, 'resolved')">対応済み</button>
+        </li></ul>
+      </section>
   </dialog>
 </template>
 

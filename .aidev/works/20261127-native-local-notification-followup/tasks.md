@@ -25,7 +25,7 @@
       依存: T1, T2
       AC: AC1, AC3, AC4
       点検: アタッチで全live・current・confirm_open・共有state/subscribe/changed・updateを待機に限定する。T1の失効要求を受け、公開済みの該当UUIDの操作ゲートと公開を実際に失効させる。ローカルの現在確認・開く操作・判断更新では、要求時の物理前面を採用済み報告元と照合し、公開・保存確定時にも確認する。実プロセスの終了・交代が確定した場合は該当UUIDを失効させ、一時的に証明できない場合は履歴を保持したまま操作を停止する。同じUUIDの失効、後着の先送り、旧runと認証失効を含め、これらの実装と省略時の挙動を独立点検する。
-- [ ] T4: 配布Vueで通知を見送り、あとから機器・workspace別の履歴で対応できるようにする。
+- [x] T4: 配布Vueで通知を見送り、あとから機器・workspace別の履歴で対応できるようにする。
       対象: `web/src/client.ts`、`notifications.ts`、`notification-delivery.ts`、`components/NotificationToasts.vue`、`components/WorkspaceNotifications.vue` と `WorkspaceSession.vue`、`web/tests/notifications.spec.ts`。根拠 R1〜R4。
       依存: T3
       AC: AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4

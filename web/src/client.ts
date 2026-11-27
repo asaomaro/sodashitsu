@@ -118,6 +118,8 @@ interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
   draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
   cancelled: Promise<void>; cancel: () => void;
+  provisional?: { readonly token: object; readonly render: (snapshot: Snapshot) => Promise<boolean>; readonly current: () => boolean };
+  handover?: { readonly render: (snapshot: Snapshot) => Promise<boolean>; readonly current: () => boolean };
 }
 interface GraphLimitWatch {
   readonly epoch: number;
@@ -600,14 +602,23 @@ export class Client {
     }
     if (snapshot) {
       let timer: ReturnType<typeof setTimeout> | undefined, painted: boolean;
-      try { painted = await Promise.race([this.hooks.render(snapshot), entry.cancelled.then(() => false), new Promise<never>((_, reject) => {
+      try { painted = await Promise.race([entry.handover ? entry.handover.render(snapshot)
+        : entry.provisional && !this.visible.has(value.pane_id) ? entry.provisional.render(snapshot)
+        : this.hooks.render(snapshot), entry.cancelled.then(() => false), new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new ProtocolError()), 2500);
       })]); } finally { if (timer) clearTimeout(timer); }
       if (epoch !== this.epoch || entry.draining || this.entries.get(value.pane_id) !== entry) return;
       // A destroyed component is not a successful paint. Visible failures close
       // the connection rather than leaving an unacknowledged pane accepting keys.
+      if (!painted && (entry.provisional && !entry.provisional.current() || entry.handover && !entry.handover.current())) {
+        entry.provisional = undefined; entry.handover = undefined; entry.draining = true; entry.cancel(); entry.settle();
+        this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
+        void this.reconcile().catch(() => {});
+        return;
+      }
       if (!painted) throw new ProtocolError();
-      entry.painted = true; entry.settle();
+      if (!entry.handover) entry.painted = true;
+      entry.settle();
       this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
       if (this.displayPane === value.pane_id) this.displayPane = null;
       this.attempt = 0;
@@ -680,7 +691,7 @@ export class Client {
     const helperOperation = method.startsWith('preview_helper_');
     const releaseAfterSend = helperOperation || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
-      || method === 'notification_update' || method === 'notification_current' || method === 'agent_summary' || method === 'agent_summary_cached'
+      || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
@@ -914,6 +925,63 @@ export class Client {
     }, () => this.checkNotificationScope(current), current);
     return matches;
   }
+  async confirmNotification(notice: Notice, current: () => boolean): Promise<boolean> {
+    const { workspace_id, pane_id, run_id, notice_id } = notice;
+    let matches = false;
+    await this.control('notification_confirm_open', { workspace_id, pane_id, run_id, notice_id }, result => {
+      matches = currentNoticeMatches(result, notice);
+    }, () => this.checkNotificationScope(current), current);
+    return matches && current();
+  }
+
+  /** One isolated subscription and paint, without changing active input ownership. */
+  async prepareNotification(notice: Notice, current: () => boolean,
+    render: (snapshot: Snapshot) => Promise<boolean>): Promise<{ promote: () => boolean; release: () => void }> {
+    const connection = this.env.binding ? this.summaryConnection() : this.localManagementConnection();
+    const valid = () => connection() && current();
+    if (!valid()) throw new OperationError('stale_connection');
+    const pane = notice.pane_id, token = {};
+    let existing = this.entries.get(pane);
+    if (existing?.draining) {
+      await this.reconcile();
+      if (!valid()) throw new OperationError('stale_connection');
+      existing = this.entries.get(pane);
+    }
+    if (existing) {
+      if (!existing.painted || existing.draining || existing.status?.status !== 'running' || existing.status.run_id !== notice.run_id) throw new OperationError('stale_connection');
+      return { promote: () => valid() && this.entries.get(pane) === existing && existing.painted && existing.status?.run_id === notice.run_id,
+        release: () => {} };
+    }
+    if (this.entries.size >= 64) throw new OperationError('observation_limit');
+    let settle!: () => void, cancel!: () => void;
+    const ready = new Promise<void>(resolve => { settle = resolve; });
+    const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+    const entry: Entry = { model: new TerminalModel(), status: null, subscribed: false, draining: false, painted: false,
+      failed: false, ready, settle, cancelled, cancel, provisional: { token, render, current: valid } };
+    this.entries.set(pane, entry);
+    const owns = () => valid() && this.entries.get(pane) === entry && entry.provisional?.token === token && !entry.draining;
+    const release = () => {
+      if (this.entries.get(pane) !== entry || entry.provisional?.token !== token && !(entry.handover && !this.visible.has(pane))) return;
+      entry.provisional = undefined; entry.handover = undefined; entry.draining = true; entry.cancel(); entry.settle();
+      if (connection()) void this.reconcile().catch(() => {});
+    };
+    try {
+      const status = paneStatus(await this.http(`/api/v1/panes/${pane}/status`, {}, entry.cancelled, { readOnly: true }));
+      if (!owns() || status.pane_id !== pane || status.status !== 'running' || status.run_id !== notice.run_id) throw new OperationError('stale_connection');
+      entry.status = status; entry.model.expect(pane, notice.run_id);
+      await this.control('pane_subscribe', { pane_id: pane, run_id: notice.run_id,
+        ...(this.hooks.inlineImages ? { inline_images: true } : {}) }, undefined,
+        () => { if (!owns()) throw new OperationError('stale_connection'); entry.subscribed = true; }, owns);
+      await Promise.race([entry.ready, new Promise<never>((_, reject) => setTimeout(() => reject(new OperationError('unavailable')), 5000))]);
+      if (!owns() || !entry.painted || !entry.model.current) throw new OperationError('stale_connection');
+      return { promote: () => {
+        if (!owns() || !entry.painted || !entry.model.current) return false;
+        entry.handover = { render, current: valid }; entry.painted = false; entry.provisional = undefined;
+        return true;
+      }, release };
+    } catch (error) { release(); throw error; }
+  }
+
   async updateDecision(decision: Decision, current: () => boolean): Promise<DecisionReceipt> {
     let receipt!: DecisionReceipt;
     await this.control('notification_update', decision, result => {
@@ -942,7 +1010,7 @@ export class Client {
     this.visible = new Set(panes); this.active = active;
     const revision = ++this.viewRevision, epoch = this.epoch;
     if (previous !== active) this.discardInput();
-    for (const [pane, entry] of this.entries) if (!this.visible.has(pane) || entry.failed) {
+    for (const [pane, entry] of this.entries) if ((!this.visible.has(pane) && !entry.provisional) || entry.failed) {
       entry.draining = true; entry.painted = false; entry.cancel(); entry.settle();
     }
     if (this.phase !== 'ready') return;
@@ -950,21 +1018,41 @@ export class Client {
       do { await this.reconcile(); }
       while (revision === this.viewRevision && epoch === this.epoch && this.needsReconcile());
       const entry = active ? this.entries.get(active) : undefined;
-      if (revision === this.viewRevision && epoch === this.epoch && entry?.status?.run_id) await entry.ready;
+      if (revision === this.viewRevision && epoch === this.epoch && entry?.status?.run_id) {
+        await entry.ready;
+        const handover = entry.handover;
+        if (handover) {
+          this.setStatus(active!, entry.status);
+          const deadline = performance.now() + 2500;
+          for (let attempts = 0; ; attempts++) {
+            const snapshot = entry.model.current, remaining = deadline - performance.now();
+            if (!snapshot || !handover.current() || remaining <= 0 || attempts >= 32) throw new OperationError('stale_connection');
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            let painted: boolean;
+            try { painted = await Promise.race([this.hooks.render({ ...snapshot, reset: true }),
+              new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), remaining); })]); }
+            finally { if (timer) clearTimeout(timer); }
+            if (!painted || !handover.current() || epoch !== this.epoch || revision !== this.viewRevision || this.entries.get(active!) !== entry || entry.handover !== handover) throw new OperationError('stale_connection');
+            if (entry.model.current !== snapshot) continue;
+            entry.handover = undefined; entry.painted = true;
+            break;
+          }
+        }
+      }
     } catch (error) {
       if (error instanceof ProtocolError && epoch === this.epoch) this.protocol(error);
       throw error;
     }
   }
   private needsReconcile(): boolean {
-    return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane)) || [...this.visible].some(pane => !this.entries.has(pane)));
+    return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional) || [...this.visible].some(pane => !this.entries.has(pane)));
   }
   private reconcile(): Promise<void> {
     if (this.reconciliation) return this.reconciliation;
     const epoch = this.epoch;
     const task = (async () => {
       while (epoch === this.epoch && this.phase === 'ready') {
-        const removals = [...this.entries].filter(([pane, entry]) => entry.draining || !this.visible.has(pane));
+        const removals = [...this.entries].filter(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional);
         // Unsubscribe the actual transaction owner first: 64 paced removals
         // take longer than its 3s ACK deadline, even though all are draining.
         const obsolete = removals.find(([pane]) => pane === this.displayPane) ?? removals[0];

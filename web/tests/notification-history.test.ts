@@ -1,0 +1,24 @@
+import { expect, it } from 'vitest';
+import { NotificationHistory, type HistoryRow } from '../src/notification-history';
+import { emptyNotificationView, type Notice } from '../src/notifications';
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const notice = (n: number, workspace = id(1)): Notice => ({ workspace_id: workspace, pane_id: id(n + 10), run_id: id(n + 100), notice_id: id(n + 200), kind: 'completed', occurred_at: n });
+it('retains latest per pane and scope, preserves unknown and prunes verified removal', () => {
+  let rows: readonly HistoryRow[] = [], time = 100;
+  const data = new Map<string, string>();
+  const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } };
+  const history = new NotificationHistory(next => { rows = next; }, storage, () => time);
+  history.select('local', id(1));
+  history.add(notice(1), 'one');
+  history.add({ ...notice(2), pane_id: notice(1).pane_id }, 'replacement');
+  expect(rows.map(row => row.label)).toEqual(['replacement']);
+  history.reconcile({ ...emptyNotificationView, phase: 'disconnected' });
+  expect(rows).toHaveLength(1);
+  history.select('local', id(2)); expect(rows).toHaveLength(0);
+  history.select('local', id(1)); expect(rows).toHaveLength(1);
+  history.reconcile({ ...emptyNotificationView, phase: 'ready' }); expect(rows).toHaveLength(0);
+  for (let n = 1; n <= 52; n++) history.add(notice(n), `${n}`);
+  expect(rows).toHaveLength(50); expect(rows[0]!.at).toBe(52);
+  time += 7 * 24 * 60 * 60 * 1000;
+  history.reconcile({ ...emptyNotificationView, phase: 'disconnected' }); expect(rows).toHaveLength(0);
+});
