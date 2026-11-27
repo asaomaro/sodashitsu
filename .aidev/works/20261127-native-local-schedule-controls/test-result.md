@@ -105,3 +105,30 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 107 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ```
+
+## 確定候補 `028a802d` の判定
+
+- 固定コミットの隔離worktreeから配布用バイナリを使ったaidev smoke 4本が通過した。実TTY、予約サーバーの実シェル、実PTYのフックと復旧、実Chromium 3件を確認した。
+- Chromiumは同じ製品の既存の依存を参照した。pnpmの依存確認では隔離worktreeのシンボリックリンクに警告が出た。テストは3件とも通過した。
+- 要件・設計・タスクの対応は `aidev coverage --strict` の9/9件が通過した。
+
+## 最終レビュー後の端末版の時刻
+
+- 端末版の履歴に、開始と終了・中断・送信結果の確定時刻を別行で表示した。終了コード、状態、出力も区別した。修正版のTUI対象5件、配布ビルド、実TTYが通過した。実行時のAPIのUTCミリ秒から求めた二つの時刻が、編集・削除・通常再起動の後も同じ実行IDの画面に出ることを確認した。
+- 修正前の配布バイナリを隔離して、新しい実TTY試験が終了日時を表示できず失敗することを確認した。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_schedules.py", line 154, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_schedules.py", line 127, in main
+    history(tty, run, label, body, ('T4_RESULT_ONE', 'T4_RESULT_TWO'))
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_schedules.py", line 76, in history
+    tty.until(marker, at, timeout=15)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'Finished: 2026-11-27T17:41:46.069Z'
+```

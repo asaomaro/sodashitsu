@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack
+from datetime import datetime, timezone
 
 if len(sys.argv) != 3:
     raise SystemExit('usage: smoke SODA SODACTL')
@@ -57,10 +58,20 @@ def schedules(tty):
     send_and_see(tty, b'\x02S', b'n new')
 
 
-def history(tty, run_id, label, body, output):
+def timestamp(ms):
+    value = datetime.fromtimestamp(ms // 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    fraction = f"{ms % 1000:03d}".rstrip("0")
+    return value + ("." + fraction if fraction else "") + "Z"
+
+
+def history(tty, run, label, body, output):
+    run_id = run["id"]
     at = send_and_see(tty, b' ', b'History')
     # All of these must occur in the newly rendered history, not in old terminal output.
-    for marker in (label.encode(), run_id.encode(), body[0].encode(),
+    for marker in (label.encode(), run_id.encode(),
+                   ("Finished: " + timestamp(run["state"]["at_ms"])).encode(),
+                   ("Started: " + timestamp(run["started_ms"])).encode(),
+                   body[0].encode(),
                    body[1].encode(), output[0].encode(), output[1].encode()):
         tty.until(marker, at, timeout=15)
 
@@ -113,7 +124,7 @@ def main():
                 send_and_see(tty, b'\x1b[3~', b'Press Delete again')
                 send_and_see(tty, b'\x1b[3~', b'n new')
                 wait_document(url, cookie, lambda d: not d['jobs'], 'delete')
-                history(tty, run_id, label, body, ('T4_RESULT_ONE', 'T4_RESULT_TWO'))
+                history(tty, run, label, body, ('T4_RESULT_ONE', 'T4_RESULT_TWO'))
                 send_and_see(tty, b'\x1b', b'n new')
                 at = send_and_see(tty, b'\x1b', b'input ' + created['pane_id'][:8].encode())
                 tty.until(b'\x1b[?25h', at, timeout=15)
@@ -135,7 +146,7 @@ def main():
             with ExitStack() as stack:
                 tty = viewer(stack, root, created, 'restart')
                 schedules(tty)
-                history(tty, run_id, label, body, ('T4_RESULT_ONE', 'T4_RESULT_TWO'))
+                history(tty, run, label, body, ('T4_RESULT_ONE', 'T4_RESULT_TWO'))
         print('ok TUI shell schedule: create/paste/run/id/edit/delete/restart/history/shell', run_id)
 
 

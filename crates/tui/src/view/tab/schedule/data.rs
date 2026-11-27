@@ -41,10 +41,14 @@ pub(in crate::view::tab) fn apply_document(view: &mut ScheduleView, document: &D
                 RunState::Running {} => "running".to_owned(),
                 RunState::Finished {
                     kind,
+                    at_ms,
                     exit_code,
                     output,
                     ..
-                } => format!("{kind:?} exit={exit_code:?} {output}"),
+                } => format!(
+                    "Finished: {}\nState: {kind:?}\nExit: {exit_code:?}\nOutput: {output}",
+                    schedules::format_time(*at_ms).unwrap_or_default()
+                ),
             };
             let draft = run.draft();
             let action = match draft.action() {
@@ -58,7 +62,7 @@ pub(in crate::view::tab) fn apply_document(view: &mut ScheduleView, document: &D
                 id: run.id().uuid(),
                 label: draft.label().to_owned(),
                 detail: format!(
-                    "{} {action} {state}",
+                    "Started: {}\n{action}\n{state}",
                     schedules::format_time(run.started_ms()).unwrap_or_default()
                 ),
             }
