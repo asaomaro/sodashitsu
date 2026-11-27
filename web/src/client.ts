@@ -237,6 +237,8 @@ export class Client {
   private graphRevisionWatch: GraphRevisionWatch | undefined;
   private installedGraphRevisionWatch: InstalledGraphRevisionWatch | undefined;
   private graphRevisionTransition: { timedOut: boolean } | undefined;
+  private scheduleWatch: { current: () => boolean; connection: () => boolean; changed: (revision: number) => void } | undefined;
+  private scheduleRetire = new Set<() => void>();
   private graphWatchQueue: Promise<void> = Promise.resolve();
   private inputs: InputJob[] = [];
   private inputBytes = 0;
@@ -281,6 +283,8 @@ export class Client {
   }
   private clear(code: string): void {
     this.epoch++;
+    for (const retire of this.scheduleRetire) retire();
+    this.scheduleRetire.clear();
     for (const read of this.displayReads) read.abort(); // Keep permits until real read/cancel settles.
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.welcomeTimer) clearTimeout(this.welcomeTimer);
@@ -296,6 +300,7 @@ export class Client {
     this.graphRevisionWatch = undefined;
     this.installedGraphRevisionWatch = undefined;
     this.graphRevisionTransition = undefined;
+    this.scheduleWatch = undefined;
     this.graphWatchQueue = Promise.resolve();
     for (const [pane, entry] of this.entries) this.release(pane, entry);
     this.reconciliation = null; this.displayPane = null;
@@ -472,6 +477,13 @@ export class Client {
   }
   private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
     const parsed = parseJSON(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'schedules_changed') {
+      const event = object(parsed, ['event', 'revision']);
+      const revision = integer(event.revision, 0, Number.MAX_SAFE_INTEGER);
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      if (this.scheduleWatch?.current()) this.scheduleWatch.changed(revision);
+      return;
+    }
     const graphLimit = graphLimitPacket(parsed, wireBytes);
     if (graphLimit !== null) {
       if (graphLimit !== 'ignored') this.receiveGraphLimit(graphLimit);
@@ -706,6 +718,69 @@ export class Client {
     const epoch = this.epoch, binding = this.env.binding?.();
     return () => epoch === this.epoch && this.phase === 'ready' && binding !== null &&
       binding === this.env.binding?.();
+  }
+
+  scheduleConnection(): () => boolean {
+    const epoch = this.epoch;
+    return () => !this.env.binding && !this.terminalTarget && epoch === this.epoch && this.phase === 'ready' && !!this.connection;
+  }
+
+  async watchSchedules(current: () => boolean, changed: (revision: number) => void): Promise<number> {
+    if (!current() || this.scheduleWatch) throw new OperationError('stale_connection');
+    const watch = { current, connection: this.scheduleConnection(), changed };
+    this.scheduleWatch = watch;
+    try {
+      let revision = 0;
+      await this.control('schedules_subscribe', undefined, value => {
+        revision = integer(object(value, ['revision']).revision, 0, Number.MAX_SAFE_INTEGER);
+      }, () => { if (!current()) throw new OperationError('stale_connection'); }, current);
+      return revision;
+    } catch (error) {
+      if (this.scheduleWatch === watch) this.scheduleWatch = undefined;
+      throw error;
+    }
+  }
+
+  async unwatchSchedules(current: () => boolean): Promise<void> {
+    const watch = this.scheduleWatch;
+    if (!watch || watch.current !== current) return;
+    this.scheduleWatch = undefined;
+    if (!watch.connection()) return;
+    await this.control('schedules_unsubscribe', undefined, value => {
+      if (object(value, ['unsubscribed']).unsubscribed !== true) throw new ProtocolError();
+    }, () => { if (!watch.connection()) throw new OperationError('stale_connection'); }, watch.connection);
+  }
+
+  async scheduleHttp(path: string, init: RequestInit, current: () => boolean, maximum: number, status: number,
+    disposed?: Promise<void>): Promise<unknown> {
+    if (!current()) throw new OperationError('stale_connection');
+    const mutating = init.method !== undefined && init.method !== 'GET';
+    let retire!: () => void;
+    const retired = new Promise<void>(resolve => { retire = resolve; });
+    this.scheduleRetire.add(retire);
+    const cancellation = disposed ? Promise.race([retired, disposed]) : retired;
+    try {
+      const value = await Promise.race([
+        this.http(path, init, cancellation, {
+          maximum, expectedStatus: status, errorMaximum: 8192,
+          error: (httpStatus, raw) => {
+            try {
+              const code = object(object(parseJSON(raw, 8192), ['error']).error, ['code']).code;
+              if (serviceErrors[httpStatus] === code) return httpError(httpStatus, mutating);
+            } catch { /* A malformed error cannot prove rejection. */ }
+            return new OperationError(mutating ? 'outcome_unknown' : 'unavailable');
+          },
+        }),
+        cancellation.then(() => { throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection'); }),
+      ]);
+      if (!current()) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
+      return value;
+    } catch (error) {
+      if (!current() || mutating && error instanceof ProtocolError) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
+      throw error;
+    } finally {
+      this.scheduleRetire.delete(retire);
+    }
   }
 
   private async summaryControl<T>(

@@ -37,6 +37,8 @@ pub use clipboard::{ClipboardTarget, UploadError};
 #[cfg(target_os = "linux")]
 pub(crate) mod fork;
 #[cfg(target_os = "linux")]
+pub(crate) mod schedules;
+#[cfg(target_os = "linux")]
 pub(crate) mod tab;
 
 // Match the existing browser's pacing and stay within the server's 60s idle lease.

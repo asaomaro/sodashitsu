@@ -14,7 +14,7 @@
 
 ## タスク
 
-- [ ] T1: 現行の予約RESTと管理WSを型・時刻・接続の既存経路から利用できるようにする。
+- [x] T1: 現行の予約RESTと管理WSを型・時刻・接続の既存経路から利用できるようにする。
       対象: `crates/server/src/runtime/http/schedules.rs`、`runtime/ws.rs`、`crates/schedules/src/definition.rs` と `state/wire.rs`、`crates/tui/src/connection.rs`、`web/src/client.ts` と `protocol.ts`。根拠 R2〜R5。
       依存: なし
       AC: AC1, AC2, AC4
