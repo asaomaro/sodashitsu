@@ -17,6 +17,89 @@ use std::{
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
+// One accepted turn per physical pane run. The proof is retained for the
+// one-shot PTY confirmation; report acceptance itself never depends on it.
+pub(super) struct CompletionCandidate<P> {
+    session: sodashitsu_protocol::agent_report::SessionId,
+    turn: sodashitsu_protocol::agent_report::TurnId,
+    proof: P,
+    pub(super) stopped: bool,
+}
+
+impl<P> CompletionCandidate<P> {
+    pub(super) fn accepted(
+        slot: &mut Option<Self>,
+        session: &sodashitsu_protocol::agent_report::SessionId,
+        turn: &sodashitsu_protocol::agent_report::TurnId,
+        activity: sodashitsu_protocol::agent_report::CodexTurnActivity,
+        proof: Option<P>,
+        same_process: impl Fn(&P, &P) -> bool,
+    ) {
+        use sodashitsu_protocol::agent_report::CodexTurnActivity;
+        match activity {
+            CodexTurnActivity::Submitted => {
+                *slot = proof.map(|proof| Self {
+                    session: session.clone(),
+                    turn: turn.clone(),
+                    proof,
+                    stopped: false,
+                });
+            }
+            CodexTurnActivity::Stopped => {
+                if let Some(candidate) = slot.as_mut()
+                    && candidate.session == *session
+                    && candidate.turn == *turn
+                    && proof
+                        .as_ref()
+                        .is_some_and(|proof| same_process(&candidate.proof, proof))
+                {
+                    candidate.stopped = true;
+                } else {
+                    *slot = None;
+                }
+            }
+            CodexTurnActivity::Continued => {
+                if slot.as_ref().is_some_and(|candidate| {
+                    candidate.session == *session && candidate.turn == *turn
+                }) {
+                    *slot = None;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod completion_candidate_tests {
+    use super::CompletionCandidate;
+    use sodashitsu_protocol::agent_report::{CodexTurnActivity as Activity, SessionId, TurnId};
+
+    #[test]
+    fn accepted_turn_requires_matching_proof_and_continuation_cancels_without_proof() {
+        let session = SessionId::parse("session").unwrap();
+        let turn = TurnId::parse("turn").unwrap();
+        let other = TurnId::parse("other").unwrap();
+        let mut candidate = None;
+        let apply =
+            |slot: &mut Option<CompletionCandidate<u32>>, turn: &TurnId, activity, proof| {
+                CompletionCandidate::accepted(slot, &session, turn, activity, proof, |a, b| a == b)
+            };
+        apply(&mut candidate, &turn, Activity::Submitted, None);
+        apply(&mut candidate, &turn, Activity::Stopped, Some(1));
+        assert!(candidate.is_none());
+        apply(&mut candidate, &turn, Activity::Submitted, Some(1));
+        apply(&mut candidate, &turn, Activity::Stopped, Some(2));
+        assert!(candidate.is_none());
+        apply(&mut candidate, &turn, Activity::Submitted, Some(1));
+        apply(&mut candidate, &other, Activity::Continued, None);
+        assert!(candidate.is_some());
+        apply(&mut candidate, &turn, Activity::Stopped, Some(1));
+        assert!(candidate.as_ref().unwrap().stopped);
+        apply(&mut candidate, &turn, Activity::Continued, None);
+        assert!(candidate.is_none());
+    }
+}
+
 const _: () =
     assert!(sodashitsu_protocol::notifications::live::MAX_NOTICES == sodashitsu_domain::MAX_PANES);
 

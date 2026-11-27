@@ -108,6 +108,12 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
     #[cfg(target_os = "linux")]
+    completion_start: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
+    #[cfg(target_os = "linux")]
+    completion_candidate: Option<
+        super::notifications::CompletionCandidate<Arc<super::super::pane_invocation::ReportOrigin>>,
+    >,
+    #[cfg(target_os = "linux")]
     lineage_parent: Option<pane_invocation::Target>,
     #[cfg(target_os = "linux")]
     notices: NoticeState,
@@ -139,6 +145,10 @@ impl Slot {
             report: agent_report::Reports::default(),
             #[cfg(target_os = "linux")]
             report_origin: None,
+            #[cfg(target_os = "linux")]
+            completion_start: None,
+            #[cfg(target_os = "linux")]
+            completion_candidate: None,
             #[cfg(target_os = "linux")]
             lineage_parent: None,
             #[cfg(target_os = "linux")]
@@ -190,6 +200,8 @@ impl Slot {
     #[cfg(target_os = "linux")]
     fn revoke_report(&mut self) {
         self.report_origin = None;
+        self.completion_start = None;
+        self.completion_candidate = None;
         if let Some(generation) = self.report_generation.take() {
             generation.gate.close();
         }
@@ -1719,6 +1731,7 @@ impl State {
                     slot.revoke_prompt();
                     slot.report.clear_input_waiting();
                     slot.notices.retire_waiting();
+                    slot.completion_candidate = None;
                 }
                 Ok(json!({"accepted_bytes":accepted}))
             }
@@ -1924,6 +1937,15 @@ impl State {
                         .and_then(|slot| slot.report.input_waiting_at(now)),
                 );
             }
+            #[cfg(all(test, target_os = "linux"))]
+            Job::CompletionCandidateForTest(pane, reply) => {
+                let _ = reply.send(
+                    self.slots
+                        .get(&pane)
+                        .and_then(|slot| slot.completion_candidate.as_ref())
+                        .map(|candidate| candidate.stopped),
+                );
+            }
             #[cfg(target_os = "linux")]
             Job::PromptRead(job) => self.prompt_read(job),
             #[cfg(target_os = "linux")]
@@ -2115,6 +2137,15 @@ impl State {
                     gate.close();
                 }
                 let changes_parent = slot.report.changes_parent(&event);
+                let is_start = matches!(event, agent_report::Event::Start { .. });
+                let turn = match &event {
+                    agent_report::Event::CodexTurn {
+                        session,
+                        turn,
+                        activity,
+                    } => Some((session.clone(), turn.clone(), *activity)),
+                    _ => None,
+                };
                 let sees_waiting = matches!(
                     event,
                     agent_report::Event::InputActivity {
@@ -2149,21 +2180,50 @@ impl State {
                             }
                     );
                 if slot.report.apply(event) {
-                    if let Some(origin) = report_origin.filter(|origin| {
-                        slot.handle
+                    if clears_waiting {
+                        slot.completion_candidate = None;
+                    }
+                    if let Some((session, turn, activity)) = turn {
+                        let proof = report_origin
                             .as_ref()
-                            .is_some_and(|handle| origin.is_foreground(&handle.directory_probe()))
-                    }) {
-                        if slot
-                            .report_origin
-                            .as_ref()
-                            .is_some_and(|previous| !origin.same_process(previous))
-                        {
-                            // The same conversation can be reported by a replacement process.
-                            // No already-borrowed physical proof can authorize its old origin.
-                            slot.revoke_report();
+                            .filter(|origin| {
+                                slot.handle.as_ref().is_some_and(|handle| {
+                                    let probe = handle.directory_probe();
+                                    origin.is_foreground(&probe)
+                                        && slot.completion_start.as_ref().is_some_and(|start| {
+                                            start.is_foreground(&probe)
+                                                && origin.same_process(start)
+                                        })
+                                })
+                            })
+                            .cloned();
+                        super::notifications::CompletionCandidate::accepted(
+                            &mut slot.completion_candidate,
+                            &session,
+                            &turn,
+                            activity,
+                            proof,
+                            |a, b| a.same_process(b),
+                        );
+                    }
+                    if is_start {
+                        let origin = report_origin.filter(|origin| {
+                            slot.handle.as_ref().is_some_and(|handle| {
+                                origin.is_foreground(&handle.directory_probe())
+                            })
+                        });
+                        if let Some(origin) = &origin {
+                            if slot
+                                .report_origin
+                                .as_ref()
+                                .is_some_and(|previous| !origin.same_process(previous))
+                            {
+                                // No borrowed proof can authorize a replacement process.
+                                slot.revoke_report();
+                            }
+                            slot.report_origin = Some(origin.clone());
                         }
-                        slot.report_origin = Some(origin);
+                        slot.completion_start = origin;
                     }
                     slot.prompt_session_changed |= replaces_session;
                     if clears_waiting {

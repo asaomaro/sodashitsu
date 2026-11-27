@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import select
+import socket
 import tty
 
 tty.setraw(0)
@@ -22,6 +23,20 @@ show_blocker()
 paste = False
 with open("received", "ab", buffering=0) as received:
     while True:
+        if Path("report-request").exists():
+            data = Path("report-request").read_bytes()
+            Path("report-request").unlink()
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+                peer.connect("\0" + os.environ["SODA_PANE_SOCKET"])
+                peer.sendall(data)
+                result = b""
+                while True:
+                    part = peer.recv(4096)
+                    if not part:
+                        break
+                    result += part
+            Path("report-response-pending").write_bytes(result)
+            Path("report-response-pending").replace("report-response")
         if Path("show-composer").exists():
             Path("show-composer").unlink()
             os.write(1, "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H".encode())

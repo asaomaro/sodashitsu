@@ -23,6 +23,28 @@ pub(in crate::runtime) mod test_reporter;
 const CONNECTIONS: usize = 16;
 const PREVIEW_WAITERS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(2);
+const REPORT_PROOF_BUDGET: Duration = Duration::from_millis(200);
+const REPORT_ACCEPT_RESERVE: Duration = Duration::from_millis(250);
+
+async fn bounded_turn_proof<T: Send + 'static>(
+    deadline: Instant,
+    permit: OwnedSemaphorePermit,
+    capture: impl FnOnce(std::time::Instant) -> Option<T> + Send + 'static,
+) -> Option<T> {
+    let proof_deadline =
+        (Instant::now() + REPORT_PROOF_BUDGET).min(deadline.checked_sub(REPORT_ACCEPT_RESERVE)?);
+    if proof_deadline <= Instant::now() {
+        return None;
+    }
+    let worker = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        capture(proof_deadline.into_std())
+    });
+    tokio::time::timeout_at(proof_deadline, worker)
+        .await
+        .ok()?
+        .ok()?
+}
 
 /// The constructor is confined to the socket handler after checking its peer.
 pub(super) struct Authenticated {
@@ -153,6 +175,7 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
     let mut complete = true;
     let display_bodies = Arc::new(Semaphore::new(4));
     let preview_waiting = Arc::new(Semaphore::new(PREVIEW_WAITERS));
+    let turn_proofs = Arc::new(Semaphore::new(4));
     while shared.clients.status() == Status::Running {
         tokio::select! {
             biased;
@@ -170,7 +193,7 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
                 match accepted {
                     Ok((socket, permit)) => {
                         let deadline = Instant::now() + DEADLINE;
-                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, display_bodies.clone(), preview_waiting.clone()));
+                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, display_bodies.clone(), preview_waiting.clone(), turn_proofs.clone()));
                     }
                     Err(_) => {
                         complete = false;
@@ -211,6 +234,7 @@ async fn connection(
     initial: OwnedSemaphorePermit,
     display_bodies: Arc<Semaphore>,
     preview_waiting: Arc<Semaphore>,
+    turn_proofs: Arc<Semaphore>,
 ) {
     let mut status = shared.clients.subscribe();
     if shared.clients.status() != Status::Running {
@@ -289,8 +313,16 @@ async fn connection(
         let result = match request {
             Some(request) => {
                 let mut authenticated = Authenticated::new(request, deadline);
-                let _initial = if let Operation::AgentReport(Event::Start { engine, .. }) =
-                    &authenticated.request.operation
+                let is_turn = matches!(
+                    &authenticated.request.operation,
+                    Operation::AgentReport(Event::CodexTurn { .. })
+                );
+                let engine = match &authenticated.request.operation {
+                    Operation::AgentReport(Event::Start { engine, .. }) => Some(*engine),
+                    Operation::AgentReport(Event::CodexTurn { .. }) => Some(Engine::Codex),
+                    _ => None,
+                };
+                let _initial = if let Some(engine) = engine
                     && let Some(peer) = outbound
                         .as_ref()
                         .peer_cred()
@@ -298,19 +330,29 @@ async fn connection(
                         .and_then(|peer| peer.pid())
                         .and_then(|pid| u32::try_from(pid).ok())
                 {
-                    let engine = *engine;
-                    let proof_deadline = deadline
-                        .into_std()
-                        .min(std::time::Instant::now() + Duration::from_millis(200));
-                    let Ok((origin, permit)) = tokio::task::spawn_blocking(move || {
-                        (ReportOrigin::capture(peer, engine, proof_deadline), initial)
-                    })
-                    .await
-                    else {
-                        return;
-                    };
-                    authenticated.report_origin = origin;
-                    permit
+                    if is_turn {
+                        if let Ok(permit) = turn_proofs.try_acquire_owned() {
+                            authenticated.report_origin =
+                                bounded_turn_proof(deadline, permit, move |proof_deadline| {
+                                    ReportOrigin::capture(peer, engine, proof_deadline)
+                                })
+                                .await;
+                        }
+                        initial
+                    } else {
+                        let proof_deadline = deadline
+                            .into_std()
+                            .min(std::time::Instant::now() + REPORT_PROOF_BUDGET);
+                        let Ok((origin, permit)) = tokio::task::spawn_blocking(move || {
+                            (ReportOrigin::capture(peer, engine, proof_deadline), initial)
+                        })
+                        .await
+                        else {
+                            return;
+                        };
+                        authenticated.report_origin = origin;
+                        permit
+                    }
                 } else {
                     initial
                 };
@@ -340,5 +382,26 @@ mod tests {
         let uid = nix::unistd::geteuid().as_raw();
         assert!(peer_is_owner(&peer, uid));
         assert!(!peer_is_owner(&peer, uid.wrapping_add(1)));
+    }
+
+    #[tokio::test]
+    async fn timed_out_turn_proof_keeps_its_own_budget_until_worker_returns() {
+        let budget = Arc::new(Semaphore::new(1));
+        let permit = budget.clone().try_acquire_owned().unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let proof =
+            bounded_turn_proof(Instant::now() + Duration::from_secs(2), permit, move |_| {
+                wait.recv().unwrap();
+                Some(1)
+            })
+            .await;
+        assert!(proof.is_none());
+        assert!(budget.clone().try_acquire_owned().is_err());
+        release.send(()).unwrap();
+        let permit = tokio::time::timeout(Duration::from_secs(2), budget.acquire())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(permit);
     }
 }

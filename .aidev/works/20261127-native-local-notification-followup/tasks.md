@@ -10,7 +10,7 @@
 
 ## タスク
 
-- [ ] T1: 現行のCodex報告に通知候補の物理的な所有を結び付ける。
+- [x] T1: 現行のCodex報告に通知候補の物理的な所有を結び付ける。
       対象: `crates/protocol/src/agent_report.rs`、`crates/server/src/runtime/pane_invocation.rs`、`runtime/panes/hub.rs` と `panes/notifications.rs`。根拠 R3、R4。
       依存: なし
       AC: AC1

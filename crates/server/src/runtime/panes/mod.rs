@@ -339,6 +339,8 @@ enum Job {
         oneshot::Sender<Option<sodashitsu_protocol::agent_report::WaitingGeneration>>,
     ),
     #[cfg(all(test, target_os = "linux"))]
+    CompletionCandidateForTest(Uuid, oneshot::Sender<Option<bool>>),
+    #[cfg(all(test, target_os = "linux"))]
     InternalStop(uuid::Uuid, oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
     AbortOwner(uuid::Uuid, oneshot::Sender<()>),
@@ -1258,6 +1260,17 @@ impl Hub {
     }
     pub fn current(&self) -> Result<Arc<SessionDocument>> {
         self.source.current()
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) async fn completion_candidate_for_test(
+        &self,
+        pane: Uuid,
+    ) -> Option<bool> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::CompletionCandidateForTest(pane, reply))
+            .unwrap();
+        receive.await.unwrap()
     }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn graph_owner_for_test(

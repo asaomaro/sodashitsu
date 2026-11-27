@@ -14,6 +14,168 @@ use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(7);
 
+#[tokio::test]
+async fn unproven_turn_is_accepted_without_creating_a_completion_candidate() {
+    use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply};
+    let fixture = Fixture::new().await;
+    let session = SessionId::parse("unproven-session").unwrap();
+    fixture.waiting(&session, "turn", true).await;
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        None
+    );
+    let stale_turn = Event::CodexTurn {
+        session: session.clone(),
+        turn: TurnId::parse("old").unwrap(),
+        activity: CodexTurnActivity::Stopped,
+    };
+    assert_eq!(
+        fixture
+            .reporter
+            .invoke(Operation::AgentReport(stale_turn))
+            .await,
+        Reply::Rejected(Failure::StalePane)
+    );
+    let old_reporter = PromptReporter {
+        socket: fixture.reporter.socket.clone(),
+        target: sodashitsu_protocol::pane_invocation::Target {
+            pane_id: fixture.pane,
+            run_id: Uuid::new_v4(),
+        },
+        capability: sodashitsu_protocol::pane_invocation::Capability::new(
+            *fixture.reporter.capability.bytes(),
+        ),
+    };
+    let event = Event::CodexTurn {
+        session,
+        turn: TurnId::parse("turn").unwrap(),
+        activity: CodexTurnActivity::Continued,
+    };
+    assert_eq!(
+        old_reporter.invoke(Operation::AgentReport(event)).await,
+        Reply::Rejected(Failure::StalePane)
+    );
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        None
+    );
+    fixture.http.finish().await;
+}
+
+#[tokio::test]
+async fn physical_foreground_reports_create_candidate_and_unproven_continuation_cancels_it() {
+    use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
+    let fixture = Fixture::new().await;
+    let session = SessionId::parse("physical-session").unwrap();
+    let send_physical = |event| {
+        let mut request = Request::status(
+            fixture.reporter.target,
+            Capability::new(*fixture.reporter.capability.bytes()),
+        );
+        request.operation = Operation::AgentReport(event);
+        fs::write(fixture.directory.join("report-pending"), request.encode()).unwrap();
+        fs::rename(
+            fixture.directory.join("report-pending"),
+            fixture.directory.join("report-request"),
+        )
+        .unwrap();
+    };
+    let response = || async {
+        let path = fixture.directory.join("report-response");
+        until(|| path.exists()).await;
+        let reply = Reply::parse(&fs::read(&path).unwrap()).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(reply, Reply::ReportAccepted(fixture.reporter.target));
+    };
+    send_physical(Event::Start {
+        engine: Engine::Codex,
+        session: session.clone(),
+        source: EventSource::Startup,
+    });
+    response().await;
+    send_physical(Event::CodexTurn {
+        session: session.clone(),
+        turn: TurnId::parse("turn").unwrap(),
+        activity: CodexTurnActivity::Submitted,
+    });
+    response().await;
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        Some(false)
+    );
+    send_physical(Event::CodexTurn {
+        session: session.clone(),
+        turn: TurnId::parse("turn").unwrap(),
+        activity: CodexTurnActivity::Stopped,
+    });
+    response().await;
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        Some(true)
+    );
+    fixture
+        .report(&session, "turn", CodexTurnActivity::Continued)
+        .await;
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        None
+    );
+    for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
+        send_physical(Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("next").unwrap(),
+            activity,
+        });
+        response().await;
+    }
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        Some(true)
+    );
+    let shared = &fixture.http.server.shared;
+    let secret = fixture.http.secret();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    shared
+        .panes
+        .call(
+            secret,
+            crate::runtime::panes::Operation::Input(fixture.pane, fixture.run, grant, vec![b'x']),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        None
+    );
+    drop(lease);
+    fixture.http.finish().await;
+}
+
 pub(in crate::runtime) struct Fixture {
     pub(in crate::runtime) http: AgentHttpFixture,
     pub(in crate::runtime) workspace: Uuid,
@@ -36,7 +198,7 @@ impl Fixture {
         fs::write(
             &shell,
             format!(
-                "#!/bin/sh\nexec '{}' '{}'\n",
+                "#!/bin/bash\nset -m\n'{}' '{}'\n",
                 program.display(),
                 driver.display()
             ),
