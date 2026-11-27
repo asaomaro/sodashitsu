@@ -318,3 +318,104 @@ async fn graph_reads_share_a_socket_and_accept_bounded_results_beyond_default_no
     );
     peer.await.unwrap();
 }
+
+#[tokio::test]
+async fn guarded_resume_observes_queued_state_before_one_shot_send() {
+    let (client, server) = tokio::io::duplex(16384);
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let mut ws = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        ws.send(Message::Text(
+            json!({"event":"welcome","connection_id":"11111111-1111-4111-8111-111111111111"})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        let state = sodashitsu_domain::SessionDocument::empty(1);
+        ws.send(Message::Text(
+            json!({"event":"state_changed","state":state})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        ready_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_millis(150), ws.next())
+            .await
+            .is_err()
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut socket = Socket::from_upgraded(client, deadline).await.unwrap();
+    ready_rx.await.unwrap();
+    let invalid = std::sync::atomic::AtomicBool::new(false);
+    let result = socket
+        .call_with_start_guarded(
+            Method::AgentResume,
+            json!({}),
+            deadline,
+            deadline,
+            &mut |_| invalid.store(true, std::sync::atomic::Ordering::SeqCst),
+            &mut || !invalid.load(std::sync::atomic::Ordering::SeqCst),
+        )
+        .await;
+    assert_eq!(result, Err(CallError::Unsent));
+    assert!(invalid.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(server.await.unwrap(), "guarded RPC must not send a frame");
+}
+
+#[tokio::test]
+async fn state_event_is_observed_during_reply_and_idle_monitor_can_be_cancelled() {
+    let (client, server) = tokio::io::duplex(16384);
+    let server = tokio::spawn(async move {
+        let mut ws = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        ws.send(Message::Text(
+            json!({"event":"welcome","connection_id":"11111111-1111-4111-8111-111111111111"})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        let _ = ws.next().await.unwrap().unwrap();
+        let state = sodashitsu_domain::SessionDocument::empty(1);
+        ws.send(Message::Text(
+            json!({"event":"state_changed","state":state})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        ws.send(Message::Text(
+            json!({"id":1,"result":{"sessions":[],"partial":false}})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        let _ = ws.next().await;
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut socket = Socket::from_upgraded(client, deadline).await.unwrap();
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let result = socket
+        .call_with_start_observe(
+            Method::AgentSessions,
+            json!({}),
+            deadline,
+            deadline,
+            &mut |_| {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            },
+        )
+        .await;
+    assert!(result.unwrap().is_some());
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), socket.next_state())
+            .await
+            .is_err()
+    );
+    assert!(socket.check_before_send().is_ok());
+    drop(socket);
+    server.await.unwrap();
+}

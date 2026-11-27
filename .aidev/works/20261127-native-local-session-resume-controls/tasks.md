@@ -14,7 +14,7 @@
 
 ## タスク
 
-- [ ] T1: 過去会話の現行WebSocket契約をVueとRust管理クライアントにつなぐ。
+- [x] T1: 過去会話の現行WebSocket契約をVueとRust管理クライアントにつなぐ。
       対象: `crates/protocol/src/agent_history.rs`、`crates/server/src/runtime/ws/history.rs`、`crates/management-client/src/lib.rs`、`web/src/client.ts`。根拠 R2〜R4。
       依存: なし
       AC: AC1, AC2, AC3

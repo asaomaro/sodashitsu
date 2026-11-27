@@ -33,6 +33,7 @@ use tokio_tungstenite::{
 };
 
 pub mod agent_fork;
+pub mod agent_history;
 #[cfg(target_os = "linux")]
 pub mod local_tui;
 pub mod loopback;
@@ -61,10 +62,13 @@ pub async fn before_deadline<T>(deadline: Instant, work: impl Future<Output = T>
 
 #[derive(Clone, Copy)]
 pub enum Method {
+    StateRead,
     GraphLinksGet,
     GraphRead,
     GraphHistory,
     AgentSendKeys,
+    AgentSessions,
+    AgentResume,
     AgentForkPreview,
     AgentForkStart,
     AgentForkWorktreePreview,
@@ -84,9 +88,16 @@ pub enum Method {
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
+            Self::StateRead => ("state_read", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphLinksGet => ("graph_links_get", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphRead => ("graph_read", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphHistory => ("graph_history", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
+            Self::AgentSessions => (
+                "agent_sessions",
+                SMALL_REQUEST_BYTES,
+                sodashitsu_protocol::agent_conversation::FRAME_BYTES,
+            ),
+            Self::AgentResume => ("agent_resume", SMALL_REQUEST_BYTES, SMALL_REQUEST_BYTES),
             Self::AgentSendKeys => (
                 agent_keys::METHOD,
                 agent_keys::REQUEST_BYTES,
@@ -144,6 +155,8 @@ impl Method {
     }
     fn max_nodes(self) -> usize {
         match self {
+            Self::AgentSessions => 2048,
+            Self::StateRead => wire::MAX_NODES,
             Self::GraphLinksGet | Self::GraphRead | Self::GraphHistory => wire::MAX_NODES,
             Self::Preview(PreviewMethod::Http(_) | PreviewMethod::AppSocket(_)) => {
                 sodashitsu_protocol::web_preview::http::MAX_NODES
@@ -325,6 +338,37 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
         Ok(())
     }
 
+    /// Drain already-readable state changes before a guarded side effect.
+    pub fn drain_state(
+        &mut self,
+        observe: &mut (impl FnMut(sodashitsu_domain::SessionDocument) + Send + ?Sized),
+    ) -> Result<(), CallError> {
+        if !self.reusable {
+            return Err(CallError::Unsent);
+        }
+        loop {
+            let next = match self.read_ahead.take() {
+                Some(message) => Some(Some(Ok(message))),
+                None => self.ws.next().now_or_never(),
+            };
+            match next {
+                None => return Ok(()),
+                Some(Some(Ok(Message::Text(text)))) => match state_event(&text) {
+                    Ok(Some(state)) => observe(state),
+                    _ => {
+                        self.reusable = false;
+                        return Err(CallError::Unsent);
+                    }
+                },
+                Some(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => {}
+                _ => {
+                    self.reusable = false;
+                    return Err(CallError::Unsent);
+                }
+            }
+        }
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn pause_before_flush(
         &mut self,
@@ -357,14 +401,66 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
         start_by: Instant,
         reply_by: Instant,
     ) -> Result<Option<Value>, CallError> {
+        self.call_inner(method, params, start_by, reply_by, None, None)
+            .await
+    }
+
+    /// Calls one RPC and observes every state event received before its response.
+    pub async fn call_with_start_observe(
+        &mut self,
+        method: Method,
+        params: Value,
+        start_by: Instant,
+        reply_by: Instant,
+        observe: &mut (impl FnMut(sodashitsu_domain::SessionDocument) + Send),
+    ) -> Result<Option<Value>, CallError> {
+        self.call_inner(method, params, start_by, reply_by, Some(observe), None)
+            .await
+    }
+
+    /// Observe queued state immediately before sending and recheck the caller's guard.
+    pub async fn call_with_start_guarded(
+        &mut self,
+        method: Method,
+        params: Value,
+        start_by: Instant,
+        reply_by: Instant,
+        observe: &mut (impl FnMut(sodashitsu_domain::SessionDocument) + Send),
+        before_send: &mut (impl FnMut() -> bool + Send),
+    ) -> Result<Option<Value>, CallError> {
+        self.call_inner(
+            method,
+            params,
+            start_by,
+            reply_by,
+            Some(observe),
+            Some(before_send),
+        )
+        .await
+    }
+
+    async fn call_inner(
+        &mut self,
+        method: Method,
+        params: Value,
+        start_by: Instant,
+        reply_by: Instant,
+        mut observe: Option<&mut (dyn FnMut(sodashitsu_domain::SessionDocument) + Send)>,
+        mut before_send: Option<&mut (dyn FnMut() -> bool + Send)>,
+    ) -> Result<Option<Value>, CallError> {
         if !self.reusable {
             return Err(CallError::Transport);
         }
         let max_nodes = method.max_nodes();
         let (method, request_bytes, reply_bytes) = method.wire();
         let id = self.next;
+        let envelope = if method == "state_read" && params.is_null() {
+            json!({"id":id,"method":method})
+        } else {
+            json!({"id":id,"method":method,"params":params})
+        };
         let text = wire::encode(
-            &json!({"id":id,"method":method,"params":params}),
+            &envelope,
             Limits {
                 output_bytes: request_bytes,
                 max_nodes,
@@ -382,6 +478,12 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
         ready.map_err(|_| CallError::Unsent)?;
         if Instant::now() >= start_by {
             return Ok(None);
+        }
+        if let Some(guard) = before_send.as_deref_mut() {
+            self.drain_state(observe.as_deref_mut().ok_or(CallError::Unsent)?)?;
+            if !guard() || Instant::now() >= start_by {
+                return Err(CallError::Unsent);
+            }
         }
         self.next = id.checked_add(1).ok_or(CallError::Unsent)?;
         // Once tungstenite can buffer this frame, cancellation or a lost reply
@@ -416,6 +518,12 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
                 if Instant::now() >= reply_by {
                     return Err(CallError::Transport);
                 }
+                if let Some(observe) = observe.as_deref_mut()
+                    && let Some(state) = state_event(&text)?
+                {
+                    observe(state);
+                    continue;
+                }
                 if let Some(reply) = parse_reply(&text, id, reply_bytes, max_nodes)? {
                     return Ok(Some(reply));
                 }
@@ -425,6 +533,63 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
         .unwrap_or(Err(CallError::Transport));
         self.reusable = matches!(result, Ok(Some(_)) | Err(CallError::Rejected(_)));
         result
+    }
+
+    /// Wait for one state event or disconnect. Cancelling the wait retains the socket.
+    pub async fn next_state(&mut self) -> Result<sodashitsu_domain::SessionDocument, CallError> {
+        if !self.reusable {
+            return Err(CallError::Transport);
+        }
+        loop {
+            let message = match self.read_ahead.take() {
+                Some(message) => Some(Ok(message)),
+                None => self.ws.next().await,
+            };
+            match message {
+                Some(Ok(Message::Text(text))) => match state_event(&text) {
+                    Ok(Some(state)) => return Ok(state),
+                    _ => {
+                        self.reusable = false;
+                        return Err(CallError::InvalidReply);
+                    }
+                },
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                _ => {
+                    self.reusable = false;
+                    return Err(CallError::Transport);
+                }
+            }
+        }
+    }
+
+    /// Consume state events until this physical connection closes.
+    /// Use after the last RPC; cancelling this future retires the socket.
+    pub async fn wait_closed_observe(
+        &mut self,
+        observe: &mut (impl FnMut(sodashitsu_domain::SessionDocument) + Send),
+    ) -> CallError {
+        if !self.reusable {
+            return CallError::Transport;
+        }
+        loop {
+            match self.next_text().await {
+                Ok(text) => match state_event(&text) {
+                    Ok(Some(state)) => observe(state),
+                    _ => {
+                        self.reusable = false;
+                        return CallError::InvalidReply;
+                    }
+                },
+                Err(error) => {
+                    self.reusable = false;
+                    return error;
+                }
+            }
+        }
+    }
+
+    pub async fn wait_closed(&mut self) -> CallError {
+        self.wait_closed_observe(&mut |_| {}).await
     }
 
     async fn next_text(&mut self) -> Result<Utf8Bytes, CallError> {
@@ -474,6 +639,24 @@ fn parse(text: &str, limit: usize, max_nodes: usize) -> Result<Value, CallError>
         },
     )
     .map_err(|_| CallError::InvalidReply)
+}
+
+fn state_event(text: &str) -> Result<Option<sodashitsu_domain::SessionDocument>, CallError> {
+    let value = parse(text, MESSAGE_BYTES, wire::MAX_NODES)?;
+    let Some(object) = value.as_object() else {
+        return Err(CallError::InvalidReply);
+    };
+    if !object.contains_key("event") {
+        return Ok(None);
+    }
+    if object.len() != 2 || object.get("event").and_then(Value::as_str) != Some("state_changed") {
+        return Err(CallError::InvalidReply);
+    }
+    let state = object.get("state").ok_or(CallError::InvalidReply)?;
+    let bytes = serde_json::to_vec(state).map_err(|_| CallError::InvalidReply)?;
+    sodashitsu_domain::SessionDocument::parse(&bytes)
+        .map(Some)
+        .map_err(|_| CallError::InvalidReply)
 }
 
 fn parse_reply(

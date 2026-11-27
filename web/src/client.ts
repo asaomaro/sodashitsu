@@ -1,3 +1,4 @@
+import { historyCatalogue, historyChild, historyQuery, historyResumeParams, type HistoryCatalogue, type HistoryChild, type HistoryQuery, type HistorySession } from './agent-history';
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
   summarySourceChanged, summarySubscription, type ConversationSource, type ConversationSummary, type SummaryCatalog,
   type SummaryEngine, type SummaryPane, type SummarySettings } from './agent-summary';
@@ -111,6 +112,7 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
   apply?: (result: unknown) => void;
   current?: () => boolean;
+  maxBytes?: number;
 }
 interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
@@ -541,6 +543,9 @@ export class Client {
         throw new ProtocolError();
       }
       this.pending.delete(value.id); clearTimeout(pending.timer);
+      if (pending.maxBytes !== undefined && wireBytes > pending.maxBytes) {
+        const error = new ProtocolError(); pending.reject(error); throw error;
+      }
       if (pending.current && !pending.current()) pending.reject(new OperationError('stale_connection'));
       else if ('error' in value) pending.reject(new OperationError(value.error.code));
       else {
@@ -658,7 +663,8 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer, apply, current });
+      const maxBytes = method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes });
       try {
         this.send({ id, method, ...(params === undefined ? {} : { params }) });
         afterSend?.(id);
@@ -681,6 +687,7 @@ export class Client {
       || method === 'graph_settings_watch' || method === 'graph_settings_unwatch'
       || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' || method === 'graph_fork_origins_get'
       || method === 'graph_limit_watch'
+      || method === 'agent_sessions' || method === 'agent_resume'
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
@@ -694,6 +701,7 @@ export class Client {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
       const timeout = method === 'agent_summary' ? 156_000
+        : method === 'agent_resume' ? 25_000
         : method === 'agent_fork_start' ? 25_000
         : method === 'agent_fork_worktree_start' ? 38_000
         : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
@@ -1854,6 +1862,26 @@ export class Client {
     const epoch = this.epoch, connection = this.connection;
     return () => !this.env.binding && connection !== null && this.connection === connection &&
       this.epoch === epoch && this.phase === 'ready';
+  }
+
+  agentSessions(query: HistoryQuery, current: () => boolean): Promise<HistoryCatalogue> {
+    return this.forkControl('agent_sessions', historyQuery(query), historyCatalogue, current, current);
+  }
+
+  async agentResume(source: ForkPane, session: HistorySession, beforeSend: () => boolean,
+    current: () => boolean, sent: () => void): Promise<HistoryChild> {
+    const params = historyResumeParams(source, session);
+    let dispatched = false;
+    try {
+      return await this.forkControl('agent_resume', params, value => historyChild(value, source), beforeSend, current,
+        () => { dispatched = true; sent(); });
+    } catch (error) {
+      if (dispatched && (error instanceof ProtocolError || error instanceof OperationError &&
+          (error.code === 'stale_connection' || error.code === 'outcome_unknown'))) {
+        throw new OperationError('outcome_unknown');
+      }
+      throw error;
+    }
   }
 
   async previewFork(pane: ForkPane, current: () => boolean): Promise<ForkPreview> {

@@ -2525,3 +2525,26 @@ it('keeps a retired watch denial quiet and reports the current management denial
   expect(current).toHaveBeenCalledExactlyOnceWith({ kind: 'authentication_required' });
   expect(f.c.phase).toBe('ready');
 });
+
+it('session history rejects stale sends and never retries a resume after connection loss', async () => {
+  const f = fixture(); await f.ready();
+  const socket = f.sockets[0]!, normal = socket.handler, requests: Sent[] = [];
+  socket.handler = req => req.method.startsWith('agent_') ? requests.push(req) : normal(req);
+  const current = f.c.localManagementConnection();
+  const list = f.c.agentSessions({query: '\u0001'.repeat(200)}, current);
+  await tick();
+  expect(requests[0]!.method).toBe('agent_sessions');
+  const session = {kind:'codex' as const, session_id:'thread_1', title:'hello', cwd:null, updated_at:1};
+  socket.reply(requests[0]!.id, {sessions:[session], partial:true});
+  expect(await list).toEqual({sessions:[session], partial:true});
+  const sent = vi.fn();
+  await expect(f.c.agentResume(forkSource, session, () => false, current, sent)).rejects.toMatchObject({code:'stale_connection'});
+  expect(requests).toHaveLength(1);
+  const resume = f.c.agentResume(forkSource, session, current, current, sent);
+  await tick();
+  expect(requests[1]).toMatchObject({method:'agent_resume', params:{...forkSource,kind:'codex',session_id:'thread_1'}});
+  expect(sent).toHaveBeenCalledOnce();
+  socket.drop();
+  await expect(resume).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(requests.filter(request => request.method === 'agent_resume')).toHaveLength(1);
+});
