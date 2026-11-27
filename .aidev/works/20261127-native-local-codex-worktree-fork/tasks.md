@@ -15,7 +15,7 @@
 
 ## タスク
 
-- [ ] T1: Codexのworktree確認・Git checkout・子PTYへの起動を結線する。
+- [x] T1: Codexのworktree確認・Git checkout・子PTYへの起動を結線する。
       対象: `crates/server/src/runtime/ws/agent_fork.rs` の `Current::preview_id`、`preview_worktree`、`launch_worktree` と `launch_child`、`runtime/panes/fork_child.rs`、`runtime/panes/tests/agent_fork_ws.rs`。根拠 R1〜R3。
       依存: なし
       AC: AC1, AC2

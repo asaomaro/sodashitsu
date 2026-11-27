@@ -32,12 +32,6 @@ static DIRECTORY_SLOTS: Semaphore = Semaphore::const_new(4);
 // Linux's canonical PTY line buffer includes the terminating newline.
 const MAX_FORK_COMMAND: usize = 4096;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Destination {
-    Directory,
-    Worktree,
-}
-
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(super) enum Preview {
@@ -295,8 +289,7 @@ pub(super) async fn preview(
     request: Request,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, Preview)> {
-    let (scope, current) =
-        inspect(shared, secret, request, Destination::Directory, deadline).await?;
+    let (scope, current) = inspect(shared, secret, request, deadline).await?;
     let preview = match current {
         Ok(current) => Preview::Available {
             session_head: current.session.hyphenated().to_string()[..8].to_owned(),
@@ -314,14 +307,7 @@ pub(super) async fn preview_worktree(
     request: WorktreePreviewRequest,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, WorktreePreview, bool)> {
-    let (scope, current) = inspect(
-        shared,
-        secret,
-        request.target,
-        Destination::Worktree,
-        deadline,
-    )
-    .await?;
+    let (scope, current) = inspect(shared, secret, request.target, deadline).await?;
     let current = match current {
         Ok(current) => current,
         Err(reason) => {
@@ -335,6 +321,7 @@ pub(super) async fn preview_worktree(
         }
     };
     let origin = scope.reported_origin().ok_or(Failure::Changed)?;
+    let preview_id = current.preview_id(&scope);
     let directory = Arc::new(current.directory);
     let seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -367,7 +354,7 @@ pub(super) async fn preview_worktree(
     let preview = match estimate {
         Ok(git) => WorktreePreview::Available {
             session_head: current.session.hyphenated().to_string()[..8].to_owned(),
-            preview_id: scope.report_revision(),
+            preview_id,
             git,
         },
         Err(reason) => WorktreePreview::Unavailable {
@@ -381,7 +368,6 @@ async fn inspect(
     shared: &Shared,
     secret: Secret,
     request: Request,
-    destination: Destination,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, Result<Current, Reason>)> {
     let caller = shared.agents.caller(secret)?;
@@ -389,7 +375,6 @@ async fn inspect(
     let scope = shared.panes.binding_scope(target.clone()).await?;
     let reported = scope.check_report()?;
     let current = match reported_session(reported) {
-        Ok((Engine::Codex, _)) if destination == Destination::Worktree => Err(Reason::WrongEngine),
         Ok((engine, session)) => {
             inspect_process(shared, target, &scope, engine, session, deadline).await?
         }
@@ -403,14 +388,13 @@ async fn inspect_for_launch(
     shared: &Shared,
     secret: Secret,
     request: Request,
-    destination: Destination,
     cancellation: &RunSendGate,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, Result<Current, Reason>)> {
     let retry_until = deadline.min(Instant::now() + agents::IO_TIMEOUT);
     let sample = async {
         loop {
-            match inspect(shared, secret.clone(), request, destination, deadline).await {
+            match inspect(shared, secret.clone(), request, deadline).await {
                 Err(Failure::Busy) if Instant::now() + agents::RUN_INTERVAL < retry_until => {
                     // A preview or a graph sample can use the same run's observation slot.
                     // Wait before a new read, while the launch still has no input to settle.
@@ -506,7 +490,6 @@ pub(super) async fn launch(
         secret.clone(),
         request.clone(),
         launch.preview_id,
-        Destination::Directory,
         connection,
         cancellation,
         deadline,
@@ -522,7 +505,6 @@ pub(super) async fn launch(
         secret,
         request,
         launch.preview_id,
-        Destination::Directory,
         source,
         notice::Plan::Off,
     )
@@ -543,7 +525,6 @@ pub(super) async fn launch_worktree(
         secret.clone(),
         request.target.clone(),
         Some(request.preview_id),
-        Destination::Worktree,
         connection,
         cancellation,
         deadline,
@@ -589,7 +570,6 @@ pub(super) async fn launch_worktree(
         secret,
         request.target,
         Some(request.preview_id),
-        Destination::Worktree,
         source,
         note,
     )
@@ -617,21 +597,13 @@ async fn bind_fork_source(
     secret: Secret,
     request: Request,
     preview_id: Option<Uuid>,
-    destination: Destination,
     connection: ConnectionGrant,
     cancellation: Arc<RunSendGate>,
     deadline: Instant,
     reservation: Arc<ForkReservation>,
 ) -> agents::Result<Result<ForkSource, Reason>> {
-    let (scope, current) = inspect_for_launch(
-        shared,
-        secret,
-        request,
-        destination,
-        &cancellation,
-        deadline,
-    )
-    .await?;
+    let (scope, current) =
+        inspect_for_launch(shared, secret, request, &cancellation, deadline).await?;
     let current = match current {
         Ok(current) => current,
         Err(reason) => return Ok(Err(reason)),
@@ -660,7 +632,6 @@ async fn launch_child(
     secret: Secret,
     request: Request,
     preview_id: Option<Uuid>,
-    destination: Destination,
     mut source: ForkSource,
     note: notice::Plan,
 ) -> agents::Result<Launch> {
@@ -722,16 +693,10 @@ async fn launch_child(
 
     let latest = async {
         let origin = source.scope.reported_origin()?;
-        let (scope, current) = inspect_for_launch(
-            &shared,
-            secret,
-            request,
-            destination,
-            &source.cancellation,
-            deadline,
-        )
-        .await
-        .ok()?;
+        let (scope, current) =
+            inspect_for_launch(&shared, secret, request, &source.cancellation, deadline)
+                .await
+                .ok()?;
         let current = current.ok()?;
         if preview_id.is_some_and(|revision| current.preview_id(&scope) != revision)
             || current.engine != engine

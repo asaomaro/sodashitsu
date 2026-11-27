@@ -13,7 +13,7 @@ import tempfile
 import time
 import uuid
 
-from smoke_agent_fork import git_at, panes, read_readiness, ready, send_fork, wait_for_count
+from smoke_agent_fork import git_at, panes, read_readiness, read_worktree, ready, send_fork, wait_for_count
 from smoke_graph_lineage import attach
 from smoke_operator_requests import call, login, server, setup_screen
 from smoke_terminal_default_launch import outer
@@ -216,6 +216,100 @@ def exercise_clients(root, soda, cli):
             print("ok Codex TUI: worktree key ignored, exact child selected and normal input", flush=True)
 
 
+def exercise_worktree(root, cli, expect_rejected=False):
+    repo = root / "repository 'quoted"
+    repo.mkdir()
+    subdir = repo / "nested 'directory"
+    subdir.mkdir()
+    git_at(repo, "init", "-qb", "main")
+    (repo / "tracked").write_text("committed")
+    git_at(repo, "add", "tracked")
+    git_at(repo, "commit", "-qm", "seed")
+    (repo / "tracked").write_text("dirty")
+    (repo / "untracked").write_text("local")
+    search, parent_command = fixture(root, cli)
+    session = str(uuid.uuid4())
+    with server(root, search_path=search) as (url, token), ExitStack() as stack:
+        cookie = login(url, token)
+        created = call(url, "/api/v1/workspaces", {"cwd": str(root), "shell": "/bin/sh"},
+                       cookie=cookie, expected=201)[1]
+        pane = created["pane_id"]
+        run = run_id(url, cookie, pane)
+        source = {"workspace_id": created["workspace_id"], "pane_id": pane, "run_id": run}
+        parent = attach(stack, url, cookie, pane, run)
+        manager = setup_screen(stack, url, cookie)
+        guarded_input(parent, pane, run, parent_command(subdir, session))
+        assert ready(root / "parent.reported") == "reported"
+        same = current_preview(manager, source)
+        branch = "codex/new"
+        preview = read_worktree(manager, source, branch=branch)["result"]
+        if expect_rejected:
+            assert preview == {"status": "unavailable", "reason": "wrong_engine"}, preview
+            assert len(manager.state()["snapshot"]["workspaces"]) == 1
+            assert git_at(repo, "branch", "--list", branch) == b""
+            print("ok fixed previous distribution rejects Codex worktree without Git or child effects", flush=True)
+            return
+        assert preview["status"] == "available" and preview["preview_id"] == same["preview_id"], preview
+        def start(checked):
+            return manager.request(28, "agent_fork_worktree_start", {**source, "branch": branch,
+                "preview_id": checked["preview_id"], "checkout_revision": checked["git"]["checkout_revision"]})
+        changed = root / "parent.changed"
+        guarded_input(parent, pane, run, {"cwd": str(repo)})
+        assert json.loads(ready(changed)) == {"cwd": str(repo)}
+        assert start(preview)["error"]["code"] == "agent_changed"
+        assert git_at(repo, "branch", "--list", branch) == b""
+        changed.unlink()
+        guarded_input(parent, pane, run, {"cwd": str(subdir)})
+        assert json.loads(ready(changed)) == {"cwd": str(subdir)}
+        changed.unlink()
+        replacement = str(uuid.uuid4())
+        guarded_input(parent, pane, run, {"session": replacement})
+        assert json.loads(ready(changed)) == {"session": replacement}
+        assert start(preview)["error"]["code"] == "agent_changed"
+        assert git_at(repo, "branch", "--list", branch) == b""
+        session = replacement
+        same = current_preview(manager, source)
+        preview = read_worktree(manager, source, branch=branch)["result"]
+        assert preview["preview_id"] == same["preview_id"]
+        git_at(repo, "commit", "-qm", "changed-head", "--allow-empty")
+        index = (repo / ".git/index").read_bytes()
+        stale = start(preview)
+        assert stale.get("result") == {"status": "checkout_rejected", "reason": "changed"}, stale
+        assert git_at(repo, "branch", "--list", branch) == b""
+        assert len(manager.state()["snapshot"]["workspaces"]) == 1
+        current = read_worktree(manager, source, branch=branch)["result"]
+        assert current["preview_id"] == same["preview_id"]
+        result = start(current)["result"]
+        assert result["status"] == "checkout_created" and result["fork"]["status"] == "launched", result
+        child = result["fork"]["child"]
+        target = Path(result["worktree_path"])
+        assert child["workspace_id"] != source["workspace_id"] and child["run_id"] != run
+        workspaces = manager.state()["snapshot"]["workspaces"]
+        assert len(workspaces) == 2
+        assert next(row for row in workspaces if row["id"] == child["workspace_id"])["cwd"] == str(target)
+        assert git_at(target, "branch", "--show-current").strip() == branch.encode()
+        assert git_at(target, "rev-parse", "HEAD") == git_at(repo, "rev-parse", "HEAD")
+        assert (target / "tracked").read_text() == "committed" and not (target / "untracked").exists()
+        assert (repo / "tracked").read_text() == "dirty" and (repo / ".git/index").read_bytes() == index
+        terminal = attach(stack, url, cookie, child["pane_id"], child["run_id"])
+        while "Would you like to run the following command?" not in terminal.text():
+            terminal.event()
+        assert json.loads(ready(root / "child-argv")) == [str(target), ["fork", session, "--cd", str(target)]]
+        query = {"operation_id": result["operation_id"], **child}
+        read_readiness(manager, query, "awaiting_input")
+        guarded_input(terminal, child["pane_id"], child["run_id"], "ready")
+        read_readiness(manager, query, "ready")
+        guarded_input(terminal, child["pane_id"], child["run_id"], "CODEX_WORKTREE_INPUT")
+        assert ready(root / "child-argv.input") == "CODEX_WORKTREE_INPUT\n"
+        origins = manager.request(29, "graph_fork_origins_get")["result"]["origins"]
+        assert origins == [{"source_pane_id": pane, "child_pane_id": child["pane_id"]}]
+        duplicate = read_worktree(manager, source, branch=branch)["result"]
+        assert duplicate["git"]["branch_exists"]
+        assert start(duplicate)["result"] == {"status": "checkout_rejected", "reason": "branch_exists"}
+        assert len(manager.state()["snapshot"]["workspaces"]) == 2
+        print("ok Codex worktree: shared preview, stale cwd/session/Git rejection, checkout root argv, dirty origin and one child", flush=True)
+
+
 def exercise(root, cli, expect_rejected=False):
     place = root / "working 'directory"
     place.mkdir()
@@ -290,13 +384,8 @@ def exercise(root, cli, expect_rejected=False):
         session = replacement
         current = current_preview(manager, source)
         assert current["session_head"] == session[:8]
-        for method, extra in [
-            ("agent_fork_worktree_preview", {}),
-            ("agent_fork_worktree_start", {"preview_id": current["preview_id"],
-                                           "checkout_revision": "A" * 43}),
-        ]:
-            reply = manager.request(16, method, {**source, "branch": "must-not-exist", **extra})
-            assert reply["result"] == {"status": "unavailable", "reason": "wrong_engine"}, reply
+        worktree = read_worktree(manager, source, branch="must-not-exist")["result"]
+        assert worktree["status"] == "available" and worktree["preview_id"] == current["preview_id"]
         assert len(panes(manager)) == 1
         assert not (root / "state/worktrees").exists()
         assert git_at(moved, "branch", "--list", "must-not-exist") == b""
@@ -321,7 +410,7 @@ def exercise(root, cli, expect_rejected=False):
         assert ready(root / "child-argv.input") == "CHILD_AFTER_READY\n"
         edges = manager.request(19, "graph_fork_origins_get")["result"]["origins"]
         assert edges == [{"source_pane_id": pane, "child_pane_id": child["pane_id"]}]
-        print("ok Codex fork: physical cwd revisions, strict checkout rejection, quoted argv, readiness and real child input",
+        print("ok Codex fork: physical cwd revisions, shared preview, quoted argv, readiness and real child input",
               flush=True)
 
         (root / "child-argv").unlink()
@@ -364,9 +453,14 @@ def exercise(root, cli, expect_rejected=False):
 if __name__ == "__main__":
     cli = str(Path(sys.argv[2]).resolve(strict=True))
     flags = sys.argv[3:]
-    assert flags in ([], ["--expected-previous-rejection"], ["--clients"])
+    assert flags in ([], ["--expected-previous-rejection"], ["--expected-previous-worktree-rejection"], ["--clients"])
     with tempfile.TemporaryDirectory(prefix="soda-codex-fork-") as directory:
         if flags == ["--clients"]:
             exercise_clients(Path(directory), str(Path(sys.argv[1]).resolve(strict=True)), cli)
+        elif flags == ["--expected-previous-worktree-rejection"]:
+            exercise_worktree(Path(directory), cli, True)
         else:
             exercise(Path(directory), cli, bool(flags))
+    if not flags:
+        with tempfile.TemporaryDirectory(prefix="soda-codex-worktree-") as directory:
+            exercise_worktree(Path(directory), cli)
