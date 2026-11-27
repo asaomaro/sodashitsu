@@ -55,6 +55,7 @@ smokeCommands:
   - ./scripts/smoke --agent-fork-web
   - ./scripts/smoke --agent-fork-tui
   - ./scripts/smoke --agent-session-history
+  - ./scripts/smoke --agent-session-ui
   - ./scripts/smoke --agent-session-export
   - ./scripts/smoke --agent-session-import
   - ./scripts/smoke --agent-session-install

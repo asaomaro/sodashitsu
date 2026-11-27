@@ -29,7 +29,7 @@
       依存: T1
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 保留の開始とキー隔離、元の接続・runの監視、子の再購読、結果不明時の元の端末と通常入力を独立点検する。
-- [ ] T4: 固定配布物で過去会話の再開を検証できるようにし、利用手順を記録する。
+- [x] T4: 固定配布物で過去会話の再開を検証できるようにし、利用手順を記録する。
       対象: `scripts/smoke`、`scripts/smoke_agent_history.py` の隔離fixture、Webと端末版の新規の配布検証、`docs/tui.md` と `docs/server-runtime.md`。根拠 R1〜R5。
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
