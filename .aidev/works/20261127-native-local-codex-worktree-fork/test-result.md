@@ -60,3 +60,8 @@ aidev smoke exit: 4
 ```
 
 CLIスモークの承認入力は、実CLIが照会した操作と子の組を使い、サーバーの `awaiting_input` を別接続で観測してから送るように修正した。固定製品バイナリでCLIを2回連続、TUIを1回実行し、通知本文・Enterと通常入力をそれぞれ確認した。
+
+## 確定候補 `2d8ae7f3` の判定
+
+- 固定コミットの隔離worktreeから確定配布物を使い、aidev smoke 6本がすべて通過した。管理の同じ場所とGit worktree、通知の選択・未選択・切断、本文後の承認画面、CLIとTUIのworktree通知、CLIとTUIの同じ場所をそれぞれ確認した。
+- 設計・タスクのAC被覆は `aidev coverage --strict` で9/9件だった。
