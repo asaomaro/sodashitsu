@@ -11,6 +11,7 @@ use sodashitsu_management_client::{
     CallError,
     agent_fork::{Location, Notice, Preview, Stage, Start, Unavailable},
 };
+use sodashitsu_protocol::agent_report::Engine;
 use std::{borrow::Cow, future::Future, time::Duration};
 use tokio::{
     task::JoinHandle,
@@ -188,7 +189,7 @@ impl Viewer<'_> {
         }
         let mut heartbeat = overlay_heartbeat();
         if let Some(exit) = self
-            .paint_fork("Checking the current Claude conversation", "Esc cancels")
+            .paint_fork("Checking the current conversation", "Esc cancels")
             .await?
         {
             return Ok(Some(exit));
@@ -203,16 +204,16 @@ impl Viewer<'_> {
             let result = connection.preview(source).await?;
             Ok::<_, CallError>((connection, result))
         };
-        let (connection, session_head, preview_id) =
+        let (connection, session_head, preview_id, engine) =
             match self.wait_fork(&mut heartbeat, true, preview).await? {
                 Wait::Reply(Ok((
                     connection,
                     Preview::Available {
                         session_head,
                         preview_id,
-                        ..
+                        engine,
                     },
-                ))) => (connection, session_head, preview_id),
+                ))) => (connection, session_head, preview_id, engine),
                 Wait::Reply(Ok((_, Preview::Unavailable { reason }))) => {
                     let exit = self.resume_paused_tab().await?;
                     self.fork_notice(Some(Cow::Borrowed(unavailable(reason))));
@@ -221,7 +222,7 @@ impl Viewer<'_> {
                 Wait::Reply(Err(_)) => {
                     let exit = self.resume_paused_tab().await?;
                     self.fork_notice(Some(Cow::Borrowed(
-                        "Could not check the Claude conversation",
+                        "Could not check the current conversation",
                     )));
                     return Ok(exit);
                 }
@@ -229,18 +230,19 @@ impl Viewer<'_> {
                 Wait::Changed => return self.restore_fork_tab(source, None, NOT_STARTED).await,
                 Wait::Exit(exit) => return Ok(Some(exit)),
             };
+        let (label, hint) = match engine {
+            Engine::Claude => (
+                "Claude",
+                "Same directory: Enter confirms, Esc cancels\nW worktree",
+            ),
+            Engine::Codex => ("Codex", "Same directory: Enter confirms, Esc cancels"),
+        };
         let heading = format!(
-            "Fork Claude {session_head} from {:.8}",
-            source.pane_id.simple(),
+            "Fork {label} {session_head} from {:.8}",
+            source.pane_id.simple()
         );
         loop {
-            if let Some(exit) = self
-                .paint_fork(
-                    &heading,
-                    "Same directory: Enter confirms, Esc cancels\nW worktree",
-                )
-                .await?
-            {
+            if let Some(exit) = self.paint_fork(&heading, hint).await? {
                 return Ok(Some(exit));
             }
             loop {
@@ -260,7 +262,7 @@ impl Viewer<'_> {
                             .start_fork(source, preview_id, connection, &mut heartbeat)
                             .await;
                     }
-                    Some(ForkKey::Worktree) => {
+                    Some(ForkKey::Worktree) if engine == Engine::Claude => {
                         return self
                             .show_worktree(source, preview_id, connection, &mut heartbeat)
                             .await;
@@ -456,11 +458,11 @@ fn unavailable(reason: Unavailable) -> &'static str {
         Unavailable::NoSessionId | Unavailable::BadSessionId => {
             "No valid current conversation was reported"
         }
-        Unavailable::WrongEngine | Unavailable::NoAgent => "No supported Claude Code conversation",
+        Unavailable::WrongEngine | Unavailable::NoAgent => "No supported agent conversation",
         Unavailable::ReportedAgentChanged => "The process that reported the conversation changed",
         Unavailable::UnsupportedShell => "This shell cannot run a fork",
         Unavailable::WorkingDirectoryUnavailable => "Could not confirm the current directory",
-        Unavailable::ExecutableUnavailable => "Claude Code could not be opened for the child",
+        Unavailable::ExecutableUnavailable => "Agent executable not found for the child",
     }
 }
 

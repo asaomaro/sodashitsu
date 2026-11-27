@@ -12,6 +12,7 @@ defineProps<{
   child?: ForkPane;
   canOpenChild: boolean;
   canStart: boolean;
+  canChooseWorktree: boolean;
   mode: 'same' | 'worktree';
   branch: string;
   firstNotice: boolean;
@@ -58,7 +59,7 @@ onBeforeUnmount(() => dialog.value?.close());
       <button type="button" @click="emit('close')">閉じる</button>
     </div>
     <p v-if="mode === 'same'">元のペイン {{ source }} と同じ作業ディレクトリで分岐します。</p>
-    <fieldset class="fork-target" :disabled="locked">
+    <fieldset v-if="canChooseWorktree" class="fork-target" :disabled="locked">
       <legend>分岐先</legend>
       <label><input type="radio" name="fork-target" value="same" :checked="mode === 'same'" @change="emit('mode', 'same')" />同じ場所</label>
       <label><input type="radio" name="fork-target" value="worktree" :checked="mode === 'worktree'" @change="emit('mode', 'worktree')" />新しいworktree</label>

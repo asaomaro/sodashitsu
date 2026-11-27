@@ -137,6 +137,8 @@ const forkNoticeLabel = computed(() => {
 const forkWorktreePreview = shallowRef<ForkWorktreePreview>();
 let forkPreviewRevision = 0, forkPreviewTimer: ReturnType<typeof setTimeout> | undefined;
 const checkedWorktree = computed(() => forkWorktreePreview.value?.status === 'available' ? forkWorktreePreview.value : undefined);
+const forkCanChooseWorktree = computed(() => forkMode.value === 'worktree'
+  || (forkPreview.value?.status === 'available' && forkPreview.value.engine === 'claude'));
 const forkCanStart = computed(() => {
   if (forkAttempt.value) return false;
   if (forkMode.value === 'same') return forkPreview.value?.status === 'available';
@@ -405,6 +407,7 @@ function invalidateForkPreview(): number {
 function changeForkMode(mode: ForkMode): void {
   const owner = forkOwner.value;
   if (!owner || !currentForkSource(owner) || forkAttempt.value || forkMode.value === mode) return;
+  if (mode === 'worktree' && !forkCanChooseWorktree.value) return;
   forkMode.value = mode;
   void loadForkPreview(owner, mode, mode === 'worktree' ? forkBranch.value.trim() || undefined : undefined);
 }
@@ -470,7 +473,7 @@ async function loadForkPreview(owner: ForkOwner, mode: ForkMode, branch?: string
     if (!valid()) return;
     forkPreview.value = preview;
     forkDisplay.value = preview.status === 'available'
-      ? { stage: 'available', message: '分岐すると、元の会話とは別のペインで続きを開きます。' }
+      ? { stage: 'available', message: `${preview.engine === 'claude' ? 'Claude Code' : 'Codex'} の会話の続きを別のペインで開きます。` }
       : { stage: 'unavailable', message: forkUnavailable[preview.reason] };
   } catch {
     if (valid()) forkDisplay.value = { stage: 'preview_failed', message: '現在の会話を確認できませんでした。', error: true };
@@ -1743,7 +1746,7 @@ onBeforeUnmount(() => { void retire(); });
     <AgentForkDialog v-if="forkOwner && forkDisplay" ref="forkDialog" :source="forkOwner.label"
       :session="forkMode === 'same' ? (forkPreview?.status === 'available' ? forkPreview.session_head : undefined) : checkedWorktree?.session_head"
       :stage="forkDisplay.stage" :message="forkDisplay.message" :error="!!forkDisplay.error" :child="forkDisplay.child"
-      :can-start="forkCanStart" :mode="forkMode" :branch="forkBranch" :locked="!!forkAttempt"
+      :can-start="forkCanStart" :can-choose-worktree="forkCanChooseWorktree" :mode="forkMode" :branch="forkBranch" :locked="!!forkAttempt"
       :first-notice="forkFirstNotice" :notice="forkNoticeLabel"
       :planned-path="checkedWorktree?.checkout?.target_path" :dirty-count="checkedWorktree?.dirty_count" :path="forkDisplay.path"
       :can-open-child="!!forkDisplay.child && forkChildPresent(forkDisplay.child) && !forkNavigation"

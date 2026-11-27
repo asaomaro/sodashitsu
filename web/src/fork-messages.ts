@@ -4,11 +4,11 @@ export const forkUnavailable: Record<ForkUnavailableReason, string> = {
   no_session_id: '進行中の会話が報告されていません。',
   bad_session_id: '現在の会話IDが無効です。',
   wrong_engine: 'このエージェントは会話の分岐に対応していません。',
-  no_agent: '端末の前面にClaude Codeが見つかりません。',
+  no_agent: '端末の前面に分岐できるエージェントが見つかりません。',
   reported_agent_changed: '会話を報告したエージェントが入れ替わりました。',
   unsupported_shell: 'このシェルは会話の分岐に対応していません。',
   working_directory_unavailable: '現在の作業ディレクトリを確認できません。',
-  executable_unavailable: '分岐先で使うClaude Codeが見つかりません。',
+  executable_unavailable: '分岐先で使うエージェントの実行ファイルを開けません。',
 };
 
 export const forkWorktreeUnavailable: Record<ForkUnavailableReason | ForkGitReason, string> = {
@@ -26,7 +26,7 @@ export const forkWorktreeUnavailable: Record<ForkUnavailableReason | ForkGitReas
 };
 
 const failures: Record<ForkFailureReason, string> = {
-  detection_timeout: '分岐先のClaude Codeを期限内に検知できませんでした。',
+  detection_timeout: '分岐先のエージェントを期限内に検知できませんでした。',
   readiness_timeout: '分岐先の準備が期限内に完了しませんでした。',
   agent_changed: '分岐先のエージェントが変わりました。',
   wrong_engine: '分岐先で別のエージェントが検知されました。',
@@ -39,8 +39,8 @@ const failures: Record<ForkFailureReason, string> = {
 export function forkProgressMessage(progress: ForkProgress): string {
   switch (progress.status) {
     case 'failed': return failures[progress.reason];
-    case 'detecting': return '分岐先でClaude Codeの起動を確認しています。';
-    case 'detected': return '分岐先のClaude Codeが起動しました。準備完了を待っています。';
+    case 'detecting': return '分岐先でエージェントの起動を確認しています。';
+    case 'detected': return '分岐先のエージェントが起動しました。準備完了を待っています。';
     case 'awaiting_input': return '分岐先の端末で確認入力を待っています。';
     case 'ready': return '分岐先の準備が完了しました。';
   }
