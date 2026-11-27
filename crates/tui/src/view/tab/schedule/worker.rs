@@ -86,7 +86,7 @@ pub(in crate::view::tab) async fn run(
                     Some(Command::Refresh) => !snapshot(&mut session, &events).await,
                     Some(Command::Change(change)) => {
                         let run = matches!(change, Change::Run(_));
-                        let result = session.change(change).await.map(|receipt| receipt.id);
+                        let result = session.change(change).await;
                         let disconnected = matches!(result, Err(ScheduleError::OutcomeUnknown | ScheduleError::Unavailable));
                         if events.send(Event::Changed(result, run)).await.is_err() { return; }
                         disconnected || !snapshot(&mut session, &events).await

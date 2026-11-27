@@ -67,6 +67,7 @@ smokeCommands:
   - ./scripts/smoke --extension-operator-requests
   - ./scripts/smoke --schedule-core
   - ./scripts/smoke --schedule-runtime
+  - ./scripts/smoke --schedule-ui
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

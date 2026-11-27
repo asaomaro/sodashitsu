@@ -24,12 +24,6 @@ pub(crate) enum Change {
     Delete(Id),
     Run(Id),
 }
-#[derive(Clone, Copy)]
-pub(crate) struct Receipt {
-    pub id: Id,
-    pub revision: u64,
-}
-
 pub(crate) struct Target {
     pub id: Id,
     pub label: String,
@@ -396,7 +390,7 @@ impl Session {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
-    pub(crate) async fn change(&mut self, change: Change) -> Result<Receipt, ScheduleError> {
+    pub(crate) async fn change(&mut self, change: Change) -> Result<Id, ScheduleError> {
         let (method, path, body, expected, check) = match change {
             Change::Create(d) => (
                 Method::POST,
@@ -459,10 +453,7 @@ impl Session {
             return Err(ScheduleError::OutcomeUnknown);
         }
         self.revisions.require(raw.revision);
-        Ok(Receipt {
-            id,
-            revision: raw.revision,
-        })
+        Ok(id)
     }
     pub(crate) async fn close(mut self) {
         let _ = self
