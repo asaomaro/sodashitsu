@@ -56,3 +56,16 @@ Codexの従来の報告元を取得できない場合だけ、完了専用の有
 - 入力待ちの新規通知に発生時刻を割り当て、重複する報告で同じUUID・時刻となることと、現在のネイティブ保存の時刻なしレコードを読み直せることを関連試験で確認した。同期済みの現行プロトコルからGTKが時刻付き入力待ちと完了を受理する解析試験も通過した。
 - TUI単体117件と書式・差分検査が通過した。実TTYの通常起動では二画面の先送り・対応済み、入力制御を確認した。後半は旧ビルドの補助TUIを使って失敗したため、高度な再接続を固定候補で再実行する。
 - 隔離したXvfb上のGTKとWebKitで、入力待ち・先送りから対象の専用窓を開き、通常入力、解消、run交代、接続交代、ウィンドウ閉鎖、ログアウトと起動エラーを検証した。最初の応答解析では時刻付き通知のクリックが専用窓の起動待ちで止まった。解析を更新した版は成功した。完了通知からの実画面操作はT6で確認する。
+
+### 端末版の通知移動完了を表示する順序
+
+最初の固定範囲では、実TTYで最初の通知移動後に入力見出しを受けてすぐ一覧を開き直すと、移動確定前に処理されず、既存スモークの後半が止まった。
+
+```text
+ok live labels and a background update kept the same list, and physical restoration fenced old input
+  File "scripts/smoke_terminal_waiting_list.py", line 119, in main
+    end = row_drawn(terminal, b"WAIT_RENAMED", end)
+AssertionError: outer PTY did not display b'Waiting for input (1)'
+```
+
+通知の仮移動は復帰中の見出しを使い、ローカル側の通常入力とカーソルは最終確認後に有効にした。修正後の実TTYスモークは全4段階、TUI単体117件、書式と差分の検査が通過した。独立再点検の指摘は0件。

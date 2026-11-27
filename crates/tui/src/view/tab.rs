@@ -89,6 +89,7 @@ pub(super) async fn run(
         worktree_entry: None,
         resume_transition: None,
         history_return_pending: false,
+        waiting_handoff: false,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -169,6 +170,7 @@ struct Viewer<'a> {
     worktree_entry: Option<WorktreeOrigin>,
     resume_transition: Option<history::Transition>,
     history_return_pending: bool,
+    waiting_handoff: bool,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -874,7 +876,7 @@ impl Viewer<'_> {
 
     fn heading(&self) -> String {
         let tab = self.connection.selection.scope.tab;
-        if self.history_return_pending {
+        if self.history_return_pending || self.waiting_handoff {
             return format!(
                 "Restoring terminal / Sodashitsu tab {}",
                 &tab.simple().to_string()[..8]
@@ -934,17 +936,20 @@ impl Viewer<'_> {
     }
 
     fn native_cursor(&self) -> bool {
-        self.active.is_some() && matches!(self.cursor_mode, CursorMode::Terminal)
+        !self.waiting_handoff
+            && self.active.is_some()
+            && matches!(self.cursor_mode, CursorMode::Terminal)
     }
 
     fn highlight_cursor(&self, pane: Uuid) -> bool {
         !self.history_return_pending
+            && !self.waiting_handoff
             && self.active == Some(pane)
             && matches!(self.cursor_mode, CursorMode::Cell)
     }
 
     fn place_painted_cursor(&self, output: &mut String) {
-        if self.history_return_pending {
+        if self.history_return_pending || self.waiting_handoff {
             return;
         }
         let Some(active) = self.active else {
@@ -1445,6 +1450,7 @@ impl Viewer<'_> {
         match replacement.ok_or(connection::Error::Protocol)? {
             Ok(Some(connection)) => {
                 self.focus_waiting_notice = Some(notice);
+                self.waiting_handoff = true;
                 self.waiting_origin = Some(self.connection.selection.scope);
                 self.display_tab(connection, true, false).await
             }
@@ -1818,7 +1824,10 @@ impl Viewer<'_> {
             self.highlight_cursor(entry.pane),
         )?;
         if self.native_cursor() {
-            if self.active == Some(entry.pane) && !self.history_return_pending {
+            if self.active == Some(entry.pane)
+                && !self.history_return_pending
+                && !self.waiting_handoff
+            {
                 pane_cursor(&mut output, snapshot, entry.area);
             } else {
                 // Updating a background pane also moved the outer hardware cursor.
@@ -1953,6 +1962,7 @@ impl Viewer<'_> {
                 {
                     self.focus_after_draw = None;
                     self.focus_waiting_notice = None;
+                    self.waiting_handoff = false;
                     let origin = self
                         .waiting_origin
                         .take()
@@ -1977,6 +1987,7 @@ impl Viewer<'_> {
                 None => return Ok(None),
                 Some(false) => {
                     self.focus_waiting_notice = None;
+                    self.waiting_handoff = false;
                     let origin = self
                         .waiting_origin
                         .take()
@@ -2055,7 +2066,8 @@ impl Viewer<'_> {
         self.signals.restore_by = None;
         self.worktree_entry = None;
         self.resume_input()?;
-        if show_resumed {
+        if show_resumed || self.waiting_handoff {
+            self.waiting_handoff = false;
             return self.redraw().await;
         }
         Ok(None)
