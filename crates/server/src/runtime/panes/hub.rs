@@ -2116,6 +2116,7 @@ impl State {
                 {
                     let deadline = authenticated.deadline();
                     let report_origin = authenticated.report_origin();
+                    let completion_origin = authenticated.completion_origin();
                     let request = authenticated.into_request();
                     let result =
                         if matches!(request.operation, pane_invocation::Operation::Split { .. }) {
@@ -2124,7 +2125,7 @@ impl State {
                                 Err(error) => Reply::Rejected(error),
                             }
                         } else {
-                            self.invoke(request, report_origin)
+                            self.invoke(request, report_origin, completion_origin)
                         };
                     let lineage = match result {
                         Reply::ReportAccepted(child) => {
@@ -2246,6 +2247,7 @@ impl State {
         &mut self,
         request: pane_invocation::Request,
         report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
+        completion_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
     ) -> Reply {
         let pending_summary = match &request.operation {
             pane_invocation::Operation::AgentReport(agent_report::Event::Start {
@@ -2356,6 +2358,18 @@ impl State {
                                         })
                                 })
                             })
+                            .or_else(|| {
+                                completion_origin.as_ref().filter(|origin| {
+                                    slot.handle.as_ref().is_some_and(|handle| {
+                                        let probe = handle.directory_probe();
+                                        origin.is_foreground(&probe)
+                                            && slot.completion_start.as_ref().is_some_and(|start| {
+                                                start.is_foreground(&probe)
+                                                    && origin.same_process(start)
+                                            })
+                                    })
+                                })
+                            })
                             .cloned();
                         super::notifications::CompletionCandidate::accepted(
                             &mut slot.completion_candidate,
@@ -2396,7 +2410,13 @@ impl State {
                             }
                             slot.report_origin = Some(origin.clone());
                         }
-                        slot.completion_start = origin;
+                        slot.completion_start = origin.or_else(|| {
+                            completion_origin.filter(|origin| {
+                                slot.handle.as_ref().is_some_and(|handle| {
+                                    origin.is_foreground(&handle.directory_probe())
+                                })
+                            })
+                        });
                     }
                     slot.prompt_session_changed |= replaces_session;
                     if clears_waiting {

@@ -11,7 +11,7 @@ pub use linux::{
     ExitObserver, OutputStamp, PendingInput, ProjectDirectoryGuard, Pty, ReadyFd,
     observation::{
         ObservationProbe, ObservationSample, ProcessDirectory, ProcessImage, ProcessObservation,
-        posix_shell_name, reporter_ancestry,
+        completion_reporter, posix_shell_name, reporter_ancestry,
     },
 };
 #[cfg(not(all(feature = "process", target_os = "linux")))]

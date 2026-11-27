@@ -93,7 +93,7 @@ pub(super) struct Stat {
     pub ppid: u32,
     pub pgrp: u32,
     pub session: u32,
-    tty: i32,
+    pub tty: i32,
     pub start: u64,
 }
 impl Stat {
@@ -347,6 +347,23 @@ impl Process {
         .map_err(|_| E::Unavailable)
     }
 
+    pub fn arguments(&self, budget: &mut Budget<'_>) -> Result<Vec<Vec<u8>>> {
+        let bytes = content(&self.dir, "cmdline", budget)?;
+        if bytes.is_empty() || !bytes.ends_with(&[0]) {
+            return Err(E::Changed);
+        }
+        let args = bytes[..bytes.len() - 1]
+            .split(|b| *b == 0)
+            .map(|arg| arg.to_vec())
+            .collect::<Vec<_>>();
+        self.check(budget)?;
+        Ok(args)
+    }
+    pub fn executable_matches(&self, path: &std::path::Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path)
+            .is_ok_and(|m| m.dev() == self.identity.exe_dev && m.ino() == self.identity.exe_ino)
+    }
     pub fn names(&self, budget: &mut Budget<'_>) -> Result<Names> {
         budget.check()?;
         let mut link = [0u8; FILE_BYTES + 1];
