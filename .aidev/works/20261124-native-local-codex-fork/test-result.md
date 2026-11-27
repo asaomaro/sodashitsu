@@ -86,3 +86,10 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 - Claude Codeの既存の同じ場所、worktree、最初の知らせの回帰試験を実行した。CLIの確認が容量不足を受けた場合の回帰は修正し、対象のCLI外部スモークで再確認した。
 - 不正な会話UUIDを `bad_session_id` で拒否した。子シェルの準備中に開始接続の資格を失効させると、コマンドを実行せず子を回収した。CLIの開始応答を切断すると `ForkOutcomeUnknown` を返し、開始要求は1回だった。
 - 同じrun内の会話UUIDの交代と古い確認の拒否はCodexの実PTYで確認した。物理報告プロセスと子runの交代は、エンジン共通経路のPTY検証と既存の子run交代試験で確認した。
+
+## 確定候補 `39fbb1fe` の判定
+
+- 隔離したdetached worktreeから、配布用の `soda` と `sodactl` でaidev smoke 2本が通過した。通常管理WebSocketで無効UUID、物理CWDと確認ID、固定引数、準備・入力、資格失効、切断時の開始要求1回を確認した。配布CLI・外側TTYで、同じ場所の子への移動と通常入力を確認した。
+- 配布Vueの実ChromiumはCodexの1件とClaude Codeの3件がそれぞれ通過した。CLIのClaude Code同じ場所の試験と、Linux端末版の同じ場所、worktree、最初の知らせの試験も通過した。
+- 要件と設計・タスクの対応は `aidev coverage --strict` の4/4件が通過した。
+- 同じ確定コミットの隔離worktreeから、Claude CodeのCLIのworktree分岐と最初の知らせの回帰スモークもそれぞれ通過した。
