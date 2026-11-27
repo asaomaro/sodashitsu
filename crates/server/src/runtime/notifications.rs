@@ -176,13 +176,15 @@ impl Writer {
     }
 
     async fn store(&self, request: NotificationRequest, decision: Decision) -> Reply {
-        let notice = self
+        let observed = self
             .panes
             .notification(request)
             .await
-            .map_err(Failure::Target)?
+            .map_err(Failure::Target)?;
+        let notice = observed
             .notice
             .ok_or(Failure::Target(agents::Failure::NotFound))?;
+        let guard = observed.completion.is_some().then_some(observed);
         #[cfg(test)]
         self.gate.wait(Point::AfterAdmission).await;
         let current = self.publish.borrow().clone();
@@ -190,12 +192,13 @@ impl Writer {
             .updated(decision, notice, agents::now().map_err(Failure::Target)?)
             .map_err(|_| Failure::Target(agents::Failure::Internal))?;
         let document = Arc::new(document);
-        match self.files.save_notifications(document.clone()).await {
+        match self.files.save_notifications(document.clone(), guard).await {
             Ok(()) => {
                 let receipt = document.receipt(record);
                 self.publish.send_replace(document);
                 Ok(receipt)
             }
+            Err(Error::Conflict) => Err(Failure::Target(agents::Failure::Changed)),
             Err(Error::OutcomeUnknown) => {
                 self.clients.fault();
                 // This also revokes the requester. Its lost response denotes

@@ -30,6 +30,8 @@ pub(super) struct Activity {
     #[cfg(target_os = "linux")]
     pub(super) manual_input: AtomicU64,
     #[cfg(target_os = "linux")]
+    pub(super) manual_input_gate: std::sync::Mutex<()>,
+    #[cfg(target_os = "linux")]
     graph: AtomicU64,
     #[cfg(target_os = "linux")]
     graph_run: std::sync::OnceLock<(Uuid, Uuid)>,
@@ -262,6 +264,11 @@ impl Observation {
         };
         self.activity.revision.store(next, Ordering::Release);
         true
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn manual_input_gate(&self) -> &std::sync::Mutex<()> {
+        &self.activity.manual_input_gate
     }
 
     #[cfg(target_os = "linux")]

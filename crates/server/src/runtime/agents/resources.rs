@@ -135,6 +135,59 @@ impl Resources {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) async fn completion_image_status(
+        self: &Arc<Self>,
+        image: sodashitsu_pty::ProcessImage,
+        deadline: Instant,
+    ) -> Result<Option<Instant>> {
+        let timeout = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(Failure::Cancelled)?;
+        let lease = self.reserve(false)?;
+        let files = self.files.clone();
+        #[cfg(test)]
+        let before_lookup = self
+            .confirm_before_lookup
+            .lock()
+            .map_err(|_| Failure::Internal)?
+            .take();
+        let work = self
+            .pool
+            .start(timeout.min(IO_TIMEOUT), move |ctx| {
+                let _namespace = files;
+                let mut guard = WorkerGuard {
+                    resources: lease.resources.clone(),
+                    complete: false,
+                };
+                ctx.ensure_live()?;
+                let started = Instant::now();
+                #[cfg(test)]
+                if let Some(before_lookup) = before_lookup {
+                    before_lookup.enter(ctx);
+                }
+                let status = image.executable_status();
+                ctx.ensure_live()?;
+                let result = if started.elapsed() >= sodashitsu_pty::INPUT_PROOF_FRESHNESS {
+                    Err(())
+                } else {
+                    match status {
+                        Ok(true) => Ok(Some(started)),
+                        Ok(false) => Ok(None),
+                        Err(_) => Err(()),
+                    }
+                };
+                guard.complete = true;
+                drop(lease);
+                Ok(result)
+            })
+            .map_err(operation_error)?;
+        match work.wait().await {
+            Outcome::Finished(Ok(Ok(value))) if Instant::now() < deadline => Ok(value),
+            _ => Err(Failure::Cancelled),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) async fn confirm_images<const N: usize>(
         self: &Arc<Self>,
         images: [sodashitsu_pty::ProcessImage; N],

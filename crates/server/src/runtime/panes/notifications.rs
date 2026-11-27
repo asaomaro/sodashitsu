@@ -19,11 +19,15 @@ use uuid::Uuid;
 
 pub(in crate::runtime) struct CompletionScope {
     pub(super) due: Instant,
+    pub(super) occurred_at: u64,
     pub(super) deadline: Instant,
     pub(super) started: AtomicBool,
     settled: AtomicBool,
+    retired: AtomicBool,
+    retirement_changes: Mutex<Option<WorkspaceChanges>>,
     gate: RunSendGate,
     run: BindingRun,
+    manual_input: u64,
     probe: sodashitsu_pty::ObservationProbe,
     origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,
     ready: Mutex<Option<sodashitsu_pty::ProcessImage>>,
@@ -60,28 +64,96 @@ impl CompletionScope {
         run: BindingRun,
         probe: sodashitsu_pty::ObservationProbe,
         origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,
+        occurred_at: u64,
     ) -> Arc<Self> {
         let now = Instant::now();
+        let manual_input = run.manual_input_generation();
         Arc::new(Self {
             due: now + std::time::Duration::from_millis(450),
+            occurred_at,
             deadline: now + std::time::Duration::from_millis(1500),
             started: AtomicBool::new(false),
             settled: AtomicBool::new(false),
+            retired: AtomicBool::new(false),
+            retirement_changes: Mutex::new(None),
             gate: RunSendGate::default(),
             run,
+            manual_input,
             probe,
             origin,
             ready: Mutex::new(None),
         })
     }
+    fn attach_changes(&self, changes: WorkspaceChanges) {
+        if let Ok(mut current) = self.retirement_changes.lock() {
+            *current = Some(changes);
+        }
+    }
+
+    fn retire(&self) {
+        if !self.retired.swap(true, Ordering::AcqRel)
+            && let Ok(changes) = self.retirement_changes.lock()
+            && let Some(changes) = changes.as_ref()
+        {
+            changes.advance();
+        }
+    }
+
     pub(super) fn cancel(&self) {
         self.gate.close();
     }
     pub(in crate::runtime) fn with_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
-        let _gate = self.gate.lock_open()?;
         let _run = self.run.lock_current()?;
-        (Instant::now() < self.deadline && self.origin.is_foreground(&self.probe)).then(f)
+        let _gate = self.gate.lock_open()?;
+        self.run
+            .with_manual_input_generation(self.manual_input, || {
+                (Instant::now() < self.deadline && self.origin.is_foreground(&self.probe)).then(f)
+            })
+            .flatten()
     }
+    /// The caller holds the run gate; manual input and publication are ordered.
+    fn image(&self) -> Option<sodashitsu_pty::ProcessImage> {
+        self.ready.lock().ok()?.clone()
+    }
+
+    pub(in crate::runtime) fn publish_verified<T>(
+        &self,
+        verified: Instant,
+        effect: impl FnOnce() -> T,
+    ) -> agents::Result<T> {
+        self.publish(|| {
+            if Instant::now()
+                .checked_duration_since(verified)
+                .is_none_or(|age| age >= sodashitsu_pty::INPUT_PROOF_FRESHNESS)
+            {
+                Err(agents::Failure::Cancelled)
+            } else {
+                Ok(effect())
+            }
+        })?
+    }
+
+    pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
+        let _gate = self.gate.lock_open().ok_or(agents::Failure::Changed)?;
+        if self.retired.load(Ordering::Acquire) {
+            return Err(agents::Failure::Changed);
+        }
+        let result = self
+            .run
+            .with_manual_input_generation(self.manual_input, || {
+                match self.origin.foreground_status(&self.probe) {
+                    Ok(true) => Ok(effect()),
+                    Ok(false) => Err(agents::Failure::Changed),
+                    Err(_) => Err(agents::Failure::Cancelled),
+                }
+            })
+            .unwrap_or(Err(agents::Failure::Changed));
+        if matches!(result, Err(agents::Failure::Changed)) {
+            self.retire();
+        }
+        result
+    }
+
     pub(in crate::runtime) fn accept_image(&self, image: sodashitsu_pty::ProcessImage) -> bool {
         if !self.origin.matches_image(&image)
             || !self.origin.is_foreground(&self.probe)
@@ -194,6 +266,7 @@ struct Waiting {
     notice: Notice,
     live: Arc<RunSendGate>,
     retired: AtomicBool,
+    proof: Option<Arc<CompletionScope>>,
     changes: WorkspaceChanges,
 }
 
@@ -203,14 +276,42 @@ impl WaitingNotice {
             notice: Notice {
                 notice_id: sodashitsu_domain::new_id().ok()?,
                 kind: Kind::Waiting,
+                occurred_at: None,
             },
             live: Arc::default(),
             retired: AtomicBool::new(false),
+            proof: None,
             changes,
         })))
     }
 
+    fn completed(changes: WorkspaceChanges, proof: Arc<CompletionScope>, at: u64) -> Option<Self> {
+        Some(Self(Arc::new(Waiting {
+            notice: Notice {
+                notice_id: sodashitsu_domain::new_id().ok()?,
+                kind: Kind::Completed,
+                occurred_at: Some(at),
+            },
+            live: Arc::default(),
+            retired: AtomicBool::new(false),
+            proof: Some(proof),
+            changes,
+        })))
+    }
+
+    pub(super) fn proof(&self) -> Option<Arc<CompletionScope>> {
+        self.0.proof.clone()
+    }
+
     pub(super) fn current(&self) -> Option<Notice> {
+        if self
+            .0
+            .proof
+            .as_ref()
+            .is_some_and(|proof| proof.retired.load(Ordering::Acquire))
+        {
+            return None;
+        }
         self.0.live.while_open(|| self.0.notice)
     }
 
@@ -265,6 +366,7 @@ impl WorkspaceChanges {
 pub(super) struct NoticeState {
     waiting: Option<WaitingNotice>,
     empty: Option<Arc<RunSendGate>>,
+    remote_empty: Option<Arc<RunSendGate>>,
     changes: WorkspaceChanges,
 }
 
@@ -273,6 +375,7 @@ impl NoticeState {
         Self {
             waiting: None,
             empty: None,
+            remote_empty: None,
             changes,
         }
     }
@@ -286,12 +389,38 @@ impl NoticeState {
         {
             return;
         }
+        self.retire_waiting();
         if let Some(waiting) = WaitingNotice::new(self.changes.clone()) {
+            if let Some(empty) = self.remote_empty.take() {
+                empty.close();
+            }
             if let Some(empty) = self.empty.take() {
                 empty.close();
             }
             self.waiting = Some(waiting);
             self.changes.advance();
+        }
+    }
+
+    pub(super) fn begin_completed(&mut self, proof: Arc<CompletionScope>, at: u64) {
+        self.retire_waiting();
+        proof.attach_changes(self.changes.clone());
+        if let Some(notice) = WaitingNotice::completed(self.changes.clone(), proof, at) {
+            if let Some(empty) = self.empty.take() {
+                empty.close();
+            }
+            self.waiting = Some(notice);
+            self.changes.advance();
+        }
+    }
+
+    pub(super) fn retire_completed(&mut self) {
+        if self
+            .waiting
+            .as_ref()
+            .is_some_and(|notice| notice.0.proof.is_some())
+        {
+            self.retire_waiting();
         }
     }
 
@@ -303,6 +432,19 @@ impl NoticeState {
 
     pub(super) fn waiting(&self) -> Option<WaitingNotice> {
         self.waiting.clone()
+    }
+
+    pub(super) fn observe_waiting_projection(&mut self) -> (Option<Notice>, Weak<RunSendGate>) {
+        if let Some(waiting) = &self.waiting
+            && waiting.0.proof.is_none()
+            && let Some(notice) = waiting.current()
+        {
+            return (Some(notice), Arc::downgrade(&waiting.0.live));
+        }
+        (
+            None,
+            Arc::downgrade(self.remote_empty.get_or_insert_with(Arc::default)),
+        )
     }
 
     pub(super) fn observe(&mut self) -> (Option<Notice>, Weak<RunSendGate>) {
@@ -321,10 +463,39 @@ impl NoticeState {
 pub(in crate::runtime) struct ObservedNotice {
     pub notice: Option<Notice>,
     pub generation: Weak<RunSendGate>,
+    pub completion: Option<Arc<CompletionScope>>,
+    pub(super) owner: Option<WaitingNotice>,
+    pub verified_at: Option<Instant>,
+    pub admission: Arc<RunSendGate>,
     pub scope: BindingScope,
     pub connection: ConnectionGrant,
     pub actor: Option<WeakActor>,
     pub deadline: Instant,
+}
+
+impl ObservedNotice {
+    pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
+        let generation = self.generation.upgrade().ok_or(agents::Failure::Changed)?;
+        self.scope
+            .publish_run(&self.connection, self.actor.as_ref(), || {
+                let _admission = self
+                    .admission
+                    .lock_open()
+                    .ok_or(agents::Failure::Cancelled)?;
+                if Instant::now() >= self.deadline {
+                    return Err(agents::Failure::Cancelled);
+                }
+                generation
+                    .while_open(|| match &self.completion {
+                        Some(proof) => proof.publish_verified(
+                            self.verified_at.ok_or(agents::Failure::Cancelled)?,
+                            effect,
+                        ),
+                        None => Ok(effect()),
+                    })
+                    .ok_or(agents::Failure::Changed)?
+            })
+    }
 }
 
 pub(in crate::runtime) struct NotificationRequest {
@@ -509,6 +680,21 @@ impl Hub {
             }))
             .map_err(super::queue_error)
             .map_err(agents::runtime)?;
-        receive.await.map_err(|_| agents::runtime(Error::Closed))?
+        let mut observed = receive
+            .await
+            .map_err(|_| agents::runtime(Error::Closed))??;
+        if let Some(proof) = &observed.completion {
+            let image = proof.image().ok_or(agents::Failure::Cancelled)?;
+            match self.agents.completion_image_status(image, deadline).await? {
+                Some(at) => observed.verified_at = Some(at),
+                None => {
+                    if let Some(owner) = &observed.owner {
+                        owner.retire();
+                    }
+                    return Err(agents::Failure::Changed);
+                }
+            }
+        }
+        Ok(observed)
     }
 }

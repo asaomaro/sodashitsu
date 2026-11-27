@@ -30,6 +30,7 @@ pub(super) struct Screen {
     pending: Option<Pending>,
     subscription: Option<Subscription>,
     live: Option<live::Live>,
+    projection: Option<(Snapshot, u64)>,
 }
 
 struct Pending {
@@ -65,6 +66,7 @@ impl Screen {
         self.pending = None;
         self.subscription = None;
         self.live = None;
+        self.projection = None;
     }
 
     pub(super) fn request(
@@ -90,14 +92,20 @@ impl Screen {
         match command {
             Command::State | Command::Subscribe => {
                 let result = agents::now().map_err(Failure::Target).map(|now| {
-                    if matches!(command, Command::Subscribe) {
+                    let snapshot = if matches!(command, Command::Subscribe) {
                         let subscription = self
                             .subscription
                             .get_or_insert_with(|| shared.notifications.subscribe());
                         let snapshot = subscription.borrow_and_update().clone();
-                        return snapshot.state(now);
+                        snapshot
+                    } else {
+                        shared.notifications.snapshot()
+                    };
+                    if shared.actor.is_some() {
+                        self.project(&snapshot, now).0.state(now)
+                    } else {
+                        snapshot.state(now)
                     }
-                    shared.notifications.snapshot().state(now)
                 });
                 Some(Event::Response(id, result))
             }
@@ -122,6 +130,17 @@ impl Screen {
         }
     }
 
+    fn project(&mut self, snapshot: &Snapshot, now: u64) -> (Snapshot, bool) {
+        let view = snapshot.waiting_view(now);
+        let (revision, changed) = match &self.projection {
+            Some((previous, revision)) if *previous == view => (*revision, false),
+            Some((_, revision)) => (revision.saturating_add(1), true),
+            None => (1, true),
+        };
+        self.projection = Some((view.clone(), revision));
+        (view.with_revision(revision), changed)
+    }
+
     pub(super) async fn next(&mut self) -> Event {
         tokio::select! {
             reply = next_reply(&mut self.pending) => reply,
@@ -143,7 +162,18 @@ impl Screen {
             Event::Current(id, notice, opening) => {
                 return current(id, notice, opening, socket, shared, lease).await;
             }
-            Event::Changed(snapshot) => snapshot.event(agents::now().map_err(|_| ())?),
+            Event::Changed(snapshot) => {
+                let now = agents::now().map_err(|_| ())?;
+                if shared.actor.is_some() {
+                    let (view, changed) = self.project(&snapshot, now);
+                    if !changed {
+                        return Ok(());
+                    }
+                    view.event(now)
+                } else {
+                    snapshot.event(now)
+                }
+            }
             Event::Live(current) => {
                 return live::Live::deliver(&mut self.live, current, socket, shared, lease).await;
             }
@@ -266,6 +296,8 @@ async fn current(
     let authority = publication::Authority {
         subject: publication::Subject::Notice {
             generation: observed.generation,
+            completion: observed.completion,
+            verified_at: observed.verified_at,
             opening,
         },
         scope: Arc::new(observed.scope),
@@ -303,4 +335,47 @@ async fn send(
         .map_err(|_| ())??
         .flush(socket, lease)
         .await
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+    use sodashitsu_protocol::notifications::{Decision, Kind, Notice, Status, Target};
+    use uuid::Uuid;
+
+    #[test]
+    fn completion_only_decisions_do_not_change_attached_revision_or_emit() {
+        let target = Target {
+            workspace_id: Uuid::from_u128(1),
+            pane_id: Uuid::from_u128(2),
+            run_id: Uuid::from_u128(3),
+        };
+        let waiting = Notice {
+            notice_id: Uuid::from_u128(4),
+            kind: Kind::Waiting,
+            occurred_at: None,
+        };
+        let decision = |notice: Notice| Decision {
+            target,
+            notice_id: notice.notice_id,
+            status: Status::Deferred,
+        };
+        let (waiting_snapshot, _) = Snapshot::default()
+            .updated(decision(waiting), waiting, 100)
+            .unwrap();
+        let completion = Notice {
+            notice_id: Uuid::from_u128(5),
+            kind: Kind::Completed,
+            occurred_at: Some(101),
+        };
+        let (complete_snapshot, _) = waiting_snapshot
+            .updated(decision(completion), completion, 101)
+            .unwrap();
+        let mut screen = Screen::default();
+        let (before, initial) = screen.project(&waiting_snapshot, 101);
+        let (after, changed) = screen.project(&complete_snapshot, 101);
+        assert!(initial);
+        assert!(!changed);
+        assert_eq!(before.state(101), after.state(101));
+    }
 }

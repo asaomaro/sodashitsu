@@ -182,14 +182,88 @@ async fn physical_foreground_reports_create_candidate_and_unproven_continuation_
         .register(&shared.auth, secret.clone())
         .unwrap();
     let grant = lease.grant(&shared.auth).unwrap();
+    let target = sodashitsu_protocol::notifications::Target {
+        workspace_id: fixture.workspace,
+        pane_id: fixture.pane,
+        run_id: fixture.run,
+    };
+    let request = |expected| crate::runtime::panes::NotificationRequest {
+        target,
+        connection: grant.clone(),
+        session: secret.clone(),
+        actor: None,
+        expected,
+        deadline: Instant::now() + WAIT,
+        admission: Arc::default(),
+    };
+    let observed = shared.panes.notification(request(None)).await.unwrap();
+    let notice = observed.notice.unwrap();
+    assert_eq!(
+        notice.kind,
+        sodashitsu_protocol::notifications::Kind::Completed
+    );
+    assert!(notice.occurred_at.is_some());
+    assert!(observed.publish(|| ()).is_ok());
+
+    let observed = shared
+        .panes
+        .notification(request(Some(notice.notice_id)))
+        .await
+        .unwrap();
+    assert!(observed.publish(|| ()).is_ok());
+    tokio::time::sleep(sodashitsu_pty::INPUT_PROOF_FRESHNESS + Duration::from_millis(20)).await;
+    assert!(observed.publish(|| ()).is_err());
+    let observed = shared
+        .panes
+        .notification(request(Some(notice.notice_id)))
+        .await
+        .unwrap();
+    assert!(observed.publish(|| ()).is_ok());
+    let (admitted, resume) = shared
+        .notifications
+        .pause(crate::runtime::notifications::Point::AfterAdmission);
+    let decision = sodashitsu_protocol::notifications::Decision {
+        target,
+        notice_id: notice.notice_id,
+        status: sodashitsu_protocol::notifications::Status::Resolved,
+    };
+    let receipt = shared
+        .notifications
+        .update(request(Some(notice.notice_id)), decision)
+        .unwrap();
+    admitted.await.unwrap();
     shared
         .panes
         .call(
-            secret,
-            crate::runtime::panes::Operation::Input(fixture.pane, fixture.run, grant, vec![b'x']),
+            secret.clone(),
+            crate::runtime::panes::Operation::Input(
+                fixture.pane,
+                fixture.run,
+                grant.clone(),
+                vec![b'x'],
+            ),
         )
         .await
         .unwrap();
+    resume.send(()).unwrap();
+    assert!(receipt.await.unwrap().is_err());
+    assert!(
+        shared
+            .notifications
+            .snapshot()
+            .state(crate::runtime::agents::now().unwrap())["notices"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(observed.publish(|| ()).is_err());
+    assert!(
+        shared
+            .panes
+            .notification(request(Some(notice.notice_id)))
+            .await
+            .is_err()
+    );
     assert_eq!(
         fixture
             .panes()
@@ -266,6 +340,236 @@ async fn physical_foreground_reports_create_candidate_and_unproven_continuation_
             .await
     );
     assert_eq!(context.physical_reads_for_test(), initial_reads + 3);
+    fixture.http.finish().await;
+}
+
+#[tokio::test]
+async fn completion_live_survives_unavailable_image_check_with_waiting_peer() {
+    use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
+    let fixture = Fixture::new().await;
+    let context = fixture.panes().agent_context();
+    let initial_reads = context.physical_reads_for_test();
+    let session = SessionId::parse("physical-session").unwrap();
+    let send_physical = |event| {
+        let mut request = Request::status(
+            fixture.reporter.target,
+            Capability::new(*fixture.reporter.capability.bytes()),
+        );
+        request.operation = Operation::AgentReport(event);
+        fs::write(fixture.directory.join("report-pending"), request.encode()).unwrap();
+        fs::rename(
+            fixture.directory.join("report-pending"),
+            fixture.directory.join("report-request"),
+        )
+        .unwrap();
+    };
+    let response = || async {
+        let path = fixture.directory.join("report-response");
+        until(|| path.exists()).await;
+        let reply = Reply::parse(&fs::read(&path).unwrap()).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(reply, Reply::ReportAccepted(fixture.reporter.target));
+    };
+    send_physical(Event::Start {
+        engine: Engine::Codex,
+        session: session.clone(),
+        source: EventSource::Startup,
+    });
+    response().await;
+    send_physical(Event::CodexTurn {
+        session: session.clone(),
+        turn: TurnId::parse("turn").unwrap(),
+        activity: CodexTurnActivity::Submitted,
+    });
+    response().await;
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        Some(false)
+    );
+    send_physical(Event::CodexTurn {
+        session: session.clone(),
+        turn: TurnId::parse("turn").unwrap(),
+        activity: CodexTurnActivity::Stopped,
+    });
+    response().await;
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        Some(true)
+    );
+    fixture
+        .report(&session, "turn", CodexTurnActivity::Continued)
+        .await;
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        None
+    );
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(context.physical_reads_for_test(), initial_reads);
+    fixture.show_composer().await;
+    for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
+        send_physical(Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("next").unwrap(),
+            activity,
+        });
+        response().await;
+    }
+    assert_eq!(
+        fixture
+            .panes()
+            .completion_candidate_for_test(fixture.pane)
+            .await,
+        Some(true)
+    );
+    tokio::time::timeout(WAIT, async {
+        while !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 1);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 1);
+    assert!(
+        fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+    );
+    let shared = &fixture.http.server.shared;
+    let secret = fixture.http.secret();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    let target = sodashitsu_protocol::notifications::Target {
+        workspace_id: fixture.workspace,
+        pane_id: fixture.pane,
+        run_id: fixture.run,
+    };
+    let request = |expected| crate::runtime::panes::NotificationRequest {
+        target,
+        connection: grant.clone(),
+        session: secret.clone(),
+        actor: None,
+        expected,
+        deadline: Instant::now() + WAIT,
+        admission: Arc::default(),
+    };
+    let observed = shared.panes.notification(request(None)).await.unwrap();
+    let notice = observed.notice.unwrap();
+    assert_eq!(
+        notice.kind,
+        sodashitsu_protocol::notifications::Kind::Completed
+    );
+    assert!(notice.occurred_at.is_some());
+    assert!(observed.publish(|| ()).is_ok());
+
+    // A stalled physical check must not take an unrelated waiting row or
+    // the existing completion row off the descriptive live subscription.
+    use futures_util::{SinkExt, StreamExt};
+    use sodashitsu_protocol::pane_invocation::SplitDirection;
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+    let Reply::Split(child) = fixture
+        .reporter
+        .invoke(Operation::Split {
+            direction: SplitDirection::Right,
+            session: secret.expose().to_owned(),
+        })
+        .await
+    else {
+        panic!("split failed")
+    };
+    let child_reporter = prompt_reporter(&fixture.http, child.pane_id, child.run_id).await;
+    let child_session = SessionId::parse("waiting-child").unwrap();
+    child_reporter
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: child_session.clone(),
+            source: EventSource::Startup,
+        })
+        .await;
+    child_reporter
+        .send(Event::InputActivity {
+            engine: Engine::Claude,
+            session: child_session,
+            state: sodashitsu_protocol::agent_report::InputActivity::Waiting,
+        })
+        .await;
+    let mut ws_request = format!("ws://{}/api/v1/ws", fixture.http.server.address())
+        .into_client_request()
+        .unwrap();
+    ws_request
+        .headers_mut()
+        .insert("cookie", fixture.http.cookie.parse().unwrap());
+    ws_request
+        .headers_mut()
+        .insert("origin", fixture.http.server.url().parse().unwrap());
+    ws_request
+        .headers_mut()
+        .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(ws_request).await.unwrap();
+    socket.next().await.unwrap().unwrap(); // welcome
+    let (image_gate, image_release) = context.pause_next_image_check_for_test();
+    let panes = shared.panes.clone();
+    let action = request(Some(notice.notice_id));
+    let pending_action = tokio::spawn(async move { panes.notification(action).await });
+    image_gate.entered().await;
+    let watch_id = Uuid::new_v4();
+    socket.send(Message::Text(json!({"id":1,"method":"notification_live_subscribe","params":{"workspace_id":fixture.workspace,"watch_id":watch_id}}).to_string().into())).await.unwrap();
+    let live: Value =
+        serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    let rows = live["result"]["notices"].as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|row| row["kind"] == "completed"
+                && row["notice_id"] == notice.notice_id.to_string())
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row["kind"] == "waiting" && row["pane_id"] == child.pane_id.to_string())
+    );
+    tokio::time::sleep(sodashitsu_pty::INPUT_PROOF_FRESHNESS + Duration::from_millis(20)).await;
+    image_release.send(()).unwrap();
+    assert!(pending_action.await.unwrap().is_err());
+    socket
+        .send(Message::Text(
+            json!({"id":2,"method":"notification_state","params":{}})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let state: Value =
+        serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(state["id"], 2);
+    drop(socket);
+    shared
+        .panes
+        .call(
+            secret.clone(),
+            crate::runtime::panes::Operation::Stop(child.pane_id, child.run_id, grant.clone()),
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    drop(lease);
     fixture.http.finish().await;
 }
 

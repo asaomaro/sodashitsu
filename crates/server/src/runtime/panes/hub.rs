@@ -214,6 +214,7 @@ impl Slot {
 
     #[cfg(target_os = "linux")]
     fn cancel_completion(&mut self) {
+        self.notices.retire_completed();
         if let Some(scope) = self.completion_check.take() {
             scope.cancel();
         }
@@ -1070,8 +1071,17 @@ impl State {
         }
         if !verified.is_some_and(|at| scope.settle(at)) {
             slot.cancel_completion();
+            return;
         }
-        // T3 consumes this settled candidate here, after the Hub's final recheck.
+        if scope
+            .with_current(|| {
+                slot.notices
+                    .begin_completed(scope.clone(), scope.occurred_at)
+            })
+            .is_none()
+        {
+            slot.cancel_completion();
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -2385,11 +2395,13 @@ impl State {
                                 .as_ref()
                                 .filter(|candidate| candidate.stopped)
                             && let Some(handle) = slot.handle.as_ref()
+                            && let Ok(occurred_at) = crate::runtime::agents::now()
                         {
                             slot.completion_check = Some(super::CompletionScope::new(
                                 handle.binding_run(),
                                 handle.directory_probe(),
                                 candidate.proof().clone(),
+                                occurred_at,
                             ));
                         }
                     }
@@ -2423,6 +2435,7 @@ impl State {
                         slot.notices.retire_waiting();
                     }
                     if sees_waiting {
+                        slot.cancel_completion();
                         slot.notices.begin_waiting();
                     }
                     if revokes_prompt {
@@ -2458,29 +2471,52 @@ impl State {
                     .get_mut(&job.target.pane_id)
                     .filter(|slot| slot.active_run(job.target.run_id))
                     .ok_or(Failure::Changed)?;
-                let (notice, generation) = slot.notices.observe();
+                let (notice, generation) = if job.actor.is_some() {
+                    slot.notices.observe_waiting_projection()
+                } else {
+                    slot.notices.observe()
+                };
+                let completion = if job.actor.is_some() {
+                    None
+                } else {
+                    slot.notices.waiting().and_then(|notice| notice.proof())
+                };
+                if let Some(proof) = &completion {
+                    if let Err(error) = proof.publish(|| ()) {
+                        if error == Failure::Changed {
+                            slot.notices.retire_completed();
+                        }
+                        return Err(error);
+                    }
+                }
                 if job
                     .expected
                     .is_some_and(|id| notice.is_none_or(|current| current.notice_id != id))
                 {
                     return Err(Failure::NotFound);
                 }
-                Ok((notice, generation))
+                let owner = completion.as_ref().and_then(|_| slot.notices.waiting());
+                Ok((notice, generation, completion, owner))
             });
-        let _ = job
-            .reply
-            .send(result.map(|(notice, generation)| ObservedNotice {
-                notice,
-                generation,
-                scope: job.scope,
-                connection: job.connection,
-                actor: job.actor,
-                deadline: job.deadline,
-            }));
+        let _ =
+            job.reply.send(
+                result.map(|(notice, generation, completion, owner)| ObservedNotice {
+                    notice,
+                    generation,
+                    completion,
+                    owner,
+                    verified_at: None,
+                    admission: job.admission,
+                    scope: job.scope,
+                    connection: job.connection,
+                    actor: job.actor,
+                    deadline: job.deadline,
+                }),
+            );
     }
 
     #[cfg(target_os = "linux")]
-    fn live_notice_lookup(&self, job: super::notifications::LiveLookup) {
+    fn live_notice_lookup(&mut self, job: super::notifications::LiveLookup) {
         use crate::runtime::agents::{Failure, runtime};
         use sodashitsu_protocol::notifications::{Target, live::LiveNotice};
 
@@ -2507,7 +2543,7 @@ impl State {
                 .flat_map(|workspace| &workspace.tabs)
                 .flat_map(|tab| &tab.panes)
             {
-                let Some(slot) = self.slots.get(&pane.id) else {
+                let Some(slot) = self.slots.get_mut(&pane.id) else {
                     continue;
                 };
                 let Some((run_id, run)) = slot
@@ -2523,6 +2559,21 @@ impl State {
                 let Some(notice) = waiting.current() else {
                     continue;
                 };
+                if let Some(proof) = waiting.proof() {
+                    if !job.connection.is_normal_for(&self.clients) {
+                        continue;
+                    }
+                    match proof.publish(|| ()) {
+                        Ok(()) => {}
+                        Err(Failure::Changed) => {
+                            slot.notices.retire_completed();
+                            continue;
+                        }
+                        // Inconclusive evidence retains the row; action paths
+                        // independently require a fresh physical proof.
+                        Err(_) => {}
+                    }
+                }
                 rows.push(LiveNotice {
                     target: Target {
                         workspace_id: job.workspace,

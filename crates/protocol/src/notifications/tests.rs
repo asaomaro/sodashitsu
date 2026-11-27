@@ -24,6 +24,7 @@ fn update(snapshot: &Snapshot, id: u128, status: Status, at: u64) -> (Snapshot, 
             Notice {
                 notice_id: decision.notice_id,
                 kind: Kind::Waiting,
+                occurred_at: None,
             },
             at,
         )
@@ -269,6 +270,7 @@ fn shared_notification_decisions_require_the_entire_live_identity() {
         notice: Notice {
             notice_id: Uuid::from_u128(4),
             kind: Kind::Waiting,
+            occurred_at: None,
         },
     };
     assert_eq!(snapshot.decision_for(live), Some(Status::Resolved));

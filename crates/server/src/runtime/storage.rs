@@ -940,6 +940,7 @@ impl StateFiles {
     pub(super) async fn save_notifications(
         &self,
         document: Arc<sodashitsu_protocol::notifications::Snapshot>,
+        guard: Option<super::panes::ObservedNotice>,
     ) -> Result<()> {
         let bytes = document.encode().map_err(|_| Error::InvalidState)?;
         let serial = self.writer.clone().lock_owned().await;
@@ -964,7 +965,33 @@ impl StateFiles {
                     {
                         return Err(Error::Persistence);
                     }
-                    let report = write.commit(ctx, None).map_err(|_| Error::Persistence)?;
+                    let report = match guard {
+                        Some(guard) => {
+                            use sodashitsu_persist::{Stage, atomic::CommitMode};
+                            let changed = || {
+                                sodashitsu_persist::Error::new(
+                                    Kind::ConditionChanged,
+                                    Stage::Commit,
+                                )
+                            };
+                            write
+                                .commit_with_publication(
+                                    ctx,
+                                    None,
+                                    CommitMode::Replace,
+                                    || Ok(()),
+                                    |rename| guard.publish(rename).map_err(|_| changed())?,
+                                )
+                                .map_err(|error| {
+                                    if error.kind == Kind::ConditionChanged {
+                                        Error::Conflict
+                                    } else {
+                                        Error::Persistence
+                                    }
+                                })?
+                        }
+                        None => write.commit(ctx, None).map_err(|_| Error::Persistence)?,
+                    };
                     if !report.replaced || report.cleanup_incomplete {
                         return Err(Error::Persistence);
                     }
@@ -984,7 +1011,9 @@ impl StateFiles {
         let report = settle_domain(operation).await;
         match report.effect {
             TargetEffect::Replaced if report.result.is_ok() && !report.cleanup_incomplete => Ok(()),
-            TargetEffect::None if !report.cleanup_incomplete => Err(Error::Persistence),
+            TargetEffect::None if !report.cleanup_incomplete => {
+                Err(report.result.err().unwrap_or(Error::Persistence))
+            }
             _ => Err(Error::OutcomeUnknown),
         }
     }

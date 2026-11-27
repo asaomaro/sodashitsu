@@ -140,6 +140,34 @@ impl ReportOrigin {
         self.observed.matches_image(image)
     }
 
+    /// A false result is positive evidence of retirement; errors are inconclusive.
+    pub(super) fn foreground_status(
+        &self,
+        probe: &sodashitsu_pty::ObservationProbe,
+    ) -> Result<bool> {
+        use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+        use std::os::fd::AsFd;
+
+        match poll(
+            &mut [PollFd::new(self.process.as_fd(), PollFlags::POLLIN)],
+            PollTimeout::ZERO,
+        ) {
+            Ok(0) => {}
+            Ok(_) => return Ok(false),
+            Err(_) => return Err(Error::Internal),
+        }
+        match probe.foreground_job_matches(self.group) {
+            Ok(false) | Err(sodashitsu_pty::ObservationError::Closed) => return Ok(false),
+            Ok(true) => {}
+            Err(_) => return Err(Error::Internal),
+        }
+        match rustix::process::getpgid(Some(self.agent)) {
+            Ok(group) => Ok(group.as_raw_pid() as u32 == self.group),
+            Err(rustix::io::Errno::SRCH) => Ok(false),
+            Err(_) => Err(Error::Internal),
+        }
+    }
+
     pub(super) fn is_foreground(&self, probe: &sodashitsu_pty::ObservationProbe) -> bool {
         use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
         use std::os::fd::AsFd;

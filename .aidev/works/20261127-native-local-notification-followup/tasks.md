@@ -20,7 +20,7 @@
       依存: T1
       AC: AC1, AC4
       点検: 固定実CodexのStop受理から空欄までの計測、同じ物理像、現行wait・read枠、枠超過と回収、待機中・観測受付中の取消と公開前再照合を独立点検する。繰り返し照会は0。
-- [ ] T3: 現在の通知と共有判断をローカルの完了まで結線する。
+- [x] T3: 現在の通知と共有判断をローカルの完了まで結線する。
       対象: `crates/protocol/src/notifications.rs` と `notifications/live.rs`、`crates/server/src/runtime/notifications.rs`、`runtime/ws/notifications.rs` と `notifications/live.rs`。根拠 R2〜R4。
       依存: T1, T2
       AC: AC1, AC3, AC4

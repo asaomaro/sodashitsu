@@ -402,6 +402,15 @@ impl BindingRun {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
+    pub(in crate::runtime) fn with_manual_input_generation<T>(
+        &self,
+        generation: u64,
+        effect: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let _guard = self.activity.manual_input_gate.lock().ok()?;
+        (self.manual_input_generation() == generation).then(effect)
+    }
+
     #[cfg(test)]
     pub(super) fn take_fork_receipt_omission(&self) -> bool {
         self.activity
@@ -2042,11 +2051,14 @@ async fn run(
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
                     Some(Control::Input(grant,bytes,reply))=>{
                         let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
-                            prompt.enqueue_manual(&pty,&bytes).map(|_|bytes.len()).map_err(input_error)
+                            #[cfg(target_os = "linux")]
+                            let _manual = observation.manual_input_gate().lock().unwrap_or_else(|error| error.into_inner());
+                            let result = prompt.enqueue_manual(&pty,&bytes).map(|_|bytes.len()).map_err(input_error);
+                            #[cfg(target_os = "linux")]
+                            if result.is_ok() { observation.mark_manual_input(); }
+                            result
                         };
                         if result.is_ok() {
-                            #[cfg(target_os = "linux")]
-                            observation.mark_manual_input();
                             prompt.reject();
                             if !observation.changed() {
                                 closing = true;

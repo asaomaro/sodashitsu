@@ -49,6 +49,7 @@ fn take_id(fields: &mut Map<String, Value>, key: &str) -> wire::Result<Uuid> {
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Waiting,
+    Completed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -150,6 +151,41 @@ impl Request {
 pub struct Notice {
     pub notice_id: Uuid,
     pub kind: Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occurred_at: Option<u64>,
+}
+
+impl Notice {
+    pub fn valid(&self) -> bool {
+        match (self.kind, self.occurred_at) {
+            (Kind::Waiting, None) => true,
+            (Kind::Completed, Some(at)) => at <= MAX_TIMESTAMP_MS,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn extract(fields: &mut Map<String, Value>, notice_id: Uuid) -> wire::Result<Self> {
+        let kind = match fields.remove("kind").as_ref().and_then(Value::as_str) {
+            Some("waiting") => Kind::Waiting,
+            Some("completed") => Kind::Completed,
+            _ => return Err(wire::Error::InvalidJson),
+        };
+        let occurred_at = match kind {
+            Kind::Waiting => None,
+            Kind::Completed => Some(
+                fields
+                    .remove("occurred_at")
+                    .and_then(|value| value.as_u64())
+                    .filter(|at| *at <= MAX_TIMESTAMP_MS)
+                    .ok_or(wire::Error::InvalidJson)?,
+            ),
+        };
+        Ok(Self {
+            notice_id,
+            kind,
+            occurred_at,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -175,17 +211,13 @@ impl Record {
             .and_then(|value| value.as_u64())
             .filter(|at| *at <= MAX_TIMESTAMP_MS)
             .ok_or(wire::Error::InvalidJson)?;
-        if fields.remove("kind").as_ref().and_then(Value::as_str) != Some("waiting")
-            || !fields.is_empty()
-        {
+        let notice = Notice::extract(&mut fields, notice_id)?;
+        if !fields.is_empty() {
             return Err(wire::Error::InvalidJson);
         }
         Ok(Self {
             target,
-            notice: Notice {
-                notice_id,
-                kind: Kind::Waiting,
-            },
+            notice,
             status,
             at,
         })
@@ -203,13 +235,33 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Per-connection projection for attached clients. Its revision is owned by
+    /// the projection, so hidden completion changes cannot be observed.
+    pub fn waiting_view(&self, now: u64) -> Self {
+        Self {
+            revision: 0,
+            records: self
+                .records
+                .iter()
+                .copied()
+                .filter(|record| record.retained(now) && record.notice.kind == Kind::Waiting)
+                .collect(),
+        }
+    }
+
+    pub fn with_revision(mut self, revision: u64) -> Self {
+        self.revision = revision;
+        self
+    }
+
     pub fn updated(
         &self,
         decision: Decision,
         notice: Notice,
         now: u64,
     ) -> wire::Result<(Self, Record)> {
-        if notice.notice_id != decision.notice_id
+        if !notice.valid()
+            || notice.notice_id != decision.notice_id
             || notice.notice_id.is_nil()
             || decision.target.workspace_id.is_nil()
             || decision.target.pane_id.is_nil()

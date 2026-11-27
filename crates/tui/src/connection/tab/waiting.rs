@@ -157,6 +157,7 @@ mod tests {
             notice: Notice {
                 notice_id: Uuid::from_u128(12),
                 kind: Kind::Waiting,
+                occurred_at: None,
             },
         };
         let snapshot = |selection: Selection, revision, active| {

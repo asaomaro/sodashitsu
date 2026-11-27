@@ -25,6 +25,8 @@ pub(super) enum Subject {
     AgentSummary(Arc<crate::runtime::agent_summary::Authority>),
     Notice {
         generation: Weak<RunSendGate>,
+        completion: Option<Arc<crate::runtime::panes::CompletionScope>>,
+        verified_at: Option<Instant>,
         opening: Option<(
             Arc<crate::runtime::notifications::Broker>,
             sodashitsu_protocol::notifications::live::LiveNotice,
@@ -77,15 +79,26 @@ impl Authority {
             Subject::PreviewStream(proof) => proof.publish(effect)?,
             Subject::Notice {
                 generation,
+                completion,
+                verified_at,
                 opening,
             } => {
                 let generation = generation.upgrade().ok_or(Failure::Changed)?;
                 self.scope
                     .publish_run(&self.connection, self.actor.as_ref(), || {
                         generation
-                            .while_open(|| match opening {
-                                Some((broker, live)) => broker.publish_open(*live, effect)?,
-                                None => effect(),
+                            .while_open(|| {
+                                let send = || match opening {
+                                    Some((broker, live)) => broker.publish_open(*live, effect)?,
+                                    None => effect(),
+                                };
+                                match completion {
+                                    Some(proof) => proof.publish_verified(
+                                        verified_at.ok_or(Failure::Cancelled)?,
+                                        send,
+                                    )?,
+                                    None => send(),
+                                }
                             })
                             .ok_or(Failure::Changed)?
                     })

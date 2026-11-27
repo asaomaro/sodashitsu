@@ -84,6 +84,11 @@ impl ObservationProbe {
 
     /// A distinct foreground group identifies one job. The root shell group
     /// may run several commands without changing groups when job control is off.
+    /// Distinguishes a known different foreground job from an unavailable PTY.
+    pub fn foreground_job_matches(&self, group: u32) -> Result<bool> {
+        Ok(group != self.pid && self.foreground()? == ForegroundStamp(group))
+    }
+
     pub fn has_foreground_job(&self, group: u32) -> bool {
         group != self.pid && self.foreground() == Ok(ForegroundStamp(group))
     }
@@ -430,6 +435,14 @@ impl ProcessImage {
     /// Requires a bounded worker. The lookup can access the image's backing filesystem.
     pub fn executable_matches(&self) -> bool {
         self.process.check_executable().is_ok()
+    }
+
+    pub fn executable_status(&self) -> Result<bool> {
+        match self.process.check_executable() {
+            Ok(()) => Ok(true),
+            Err(E::Changed) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 }
 

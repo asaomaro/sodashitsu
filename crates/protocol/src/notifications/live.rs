@@ -65,7 +65,8 @@ impl Snapshot {
         for live in &notices {
             let target = live.target;
             let id = live.notice.notice_id;
-            if target.workspace_id != selection.workspace_id
+            if !live.notice.valid()
+                || target.workspace_id != selection.workspace_id
                 || target.pane_id.is_nil()
                 || target.run_id.is_nil()
                 || id.is_nil()
@@ -124,18 +125,11 @@ impl Snapshot {
                 };
                 let target = Target::extract(&mut fields)?;
                 let notice_id = take_id(&mut fields, "notice_id")?;
-                if fields.remove("kind").as_ref().and_then(Value::as_str) != Some("waiting")
-                    || !fields.is_empty()
-                {
+                let notice = Notice::extract(&mut fields, notice_id)?;
+                if !fields.is_empty() {
                     return Err(wire::Error::InvalidJson);
                 }
-                Ok(LiveNotice {
-                    target,
-                    notice: Notice {
-                        notice_id,
-                        kind: super::Kind::Waiting,
-                    },
-                })
+                Ok(LiveNotice { target, notice })
             })
             .collect::<wire::Result<Vec<_>>>()?;
         Self::new(selection, revision, notices)
@@ -196,6 +190,7 @@ mod tests {
             notice: Notice {
                 notice_id: Uuid::from_u128(300 + i),
                 kind: Kind::Waiting,
+                occurred_at: None,
             },
         }
     }
@@ -337,5 +332,47 @@ mod tests {
         let mut excess = rows;
         excess.push(waiting(MAX_NOTICES));
         assert!(Snapshot::new(selection(), 1, excess).is_err());
+    }
+}
+
+#[cfg(test)]
+mod completion_wire_tests {
+    use super::*;
+    use crate::notifications::Kind;
+
+    #[test]
+    fn completion_round_trip_requires_a_valid_occurrence_time() {
+        let selection = Selection {
+            workspace_id: Uuid::from_u128(1),
+            watch_id: Uuid::from_u128(2),
+        };
+        let row = LiveNotice {
+            target: Target {
+                workspace_id: selection.workspace_id,
+                pane_id: Uuid::from_u128(3),
+                run_id: Uuid::from_u128(4),
+            },
+            notice: Notice {
+                notice_id: Uuid::from_u128(5),
+                kind: Kind::Completed,
+                occurred_at: Some(123),
+            },
+        };
+        let encoded = Snapshot::new(selection, 1, vec![row]).unwrap().state();
+        assert_eq!(
+            Snapshot::parse(encoded.clone(), false).unwrap().notices(),
+            &[row]
+        );
+        for value in [Value::Null, json!(-1), json!(9007199254740992u64)] {
+            let mut invalid = encoded.clone();
+            invalid["notices"][0]["occurred_at"] = value;
+            assert!(Snapshot::parse(invalid, false).is_err());
+        }
+        let mut missing = encoded;
+        missing["notices"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("occurred_at");
+        assert!(Snapshot::parse(missing, false).is_err());
     }
 }

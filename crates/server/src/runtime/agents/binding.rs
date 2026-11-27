@@ -186,6 +186,17 @@ impl Context {
     }
 
     #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn completion_image_status(
+        &self,
+        image: sodashitsu_pty::ProcessImage,
+        deadline: std::time::Instant,
+    ) -> Result<Option<std::time::Instant>> {
+        self.resources
+            .completion_image_status(image, deadline)
+            .await
+    }
+
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn confirm_images(
         &self,
         images: [sodashitsu_pty::ProcessImage; 2],

@@ -305,6 +305,7 @@ mod tests {
             notice: Notice {
                 notice_id: Uuid::from_u128(id),
                 kind: Kind::Waiting,
+                occurred_at: None,
             },
         }
     }
