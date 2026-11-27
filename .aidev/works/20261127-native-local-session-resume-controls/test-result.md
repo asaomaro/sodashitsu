@@ -178,3 +178,33 @@ AssertionError: outer PTY did not display b'T4_ORIGIN_READY'
 - TUIライブラリ117件、履歴と左右キー隔離の対象9件が通過した。32列で操作案内、長い作業場所の全ページ、同じ末尾と異なる先頭、更新のUTC時刻を確認した。
 - 取消後の第一キーを待ち時間なしで送る実TTYをClaudeとCodexで確認した。両方で同じサーバーの子への通常入力、元への戻りと入力、起動がそれぞれ1回であることを確認した。子が作成された時点のサーバーのフォーカスも照合した。
 - 先行受入済みのreleaseサーバーテストは履歴3件・再開6件が通過した。実WSで履歴の観測枠と資格失効、再開前に記録・PJが変わる場合、close送信中の確定禁止、確定応答喪失と起動枠、実PTYの両エンジンの引数を確認した。Webでの実際の再送回数は別途Chromiumで観測した。
+
+## 固定候補 `bac6f117` の受け入れ
+
+作業フォルダ外の独立worktreeと固定releaseの `soda` ・ `sodactl` でaidev smoke 2本が通過した。Chromiumは実サーバーに接続した7件。実TTYは合成履歴とCLIの隔離fixtureを用いたClaude・Codexの両ケースを通過した。固定結果の生出力を付す。部分一覧・取得エラーはプロトコルの応答を注入して表示を確認した。破棄済み物理WSの旧フレーム再配送と実TTYの個別状態通知の後着は、実機スモークの対象に含まない。
+
+```text
+Detached SHA: bac6f11735ddf50385bab7b0fb18f608c737e204 path: /tmp/soda-session-resume-fixed-zj18l_ac/tree
+smoke: 20261127-native-local-session-resume-controls
+$ env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/soda-session-resume-fixed-zj18l_ac/tree/scripts/smoke_terminal_session_history.py /workspaces/sodashiitsu-rust/target/release/soda /workspaces/sodashiitsu-rust/target/release/sodactl
+ok claude project {'cwd': '/tmp/soda-resume-tty-4ig35e41/project-T4', 'args': ['--resume', 'native-history-same-id'], 'pane': '5232f596-9cb5-41ec-9de8-b92ffd7aa974', 'run': 'f972132e-b61a-431a-ab16-50fde5fa4b76'}
+ok codex base {'cwd': '/tmp/soda-resume-tty-fzxk7uel/base-T4', 'args': ['resume', '11111111-1111-4111-8111-111111111111', '--cd', '/tmp/soda-resume-tty-fzxk7uel/base-T4'], 'pane': 'ad7ee687-d496-473d-910e-593b17490c52', 'run': 'ae248913-7be7-445b-a32d-f505fd1c091f'}
+$ cd /tmp/soda-session-resume-fixed-zj18l_ac/tree/web && env SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/target/release/soda SODA_TEST_SODACTL_BIN=/workspaces/sodashiitsu-rust/target/release/sodactl node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.config.ts agent-history.spec.ts
+
+Running 7 tests using 1 worker
+
+(node:1315623) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/7] tests/agent-history.spec.ts:16:1 › past sessions search and resume into the verified child
+[2/7] tests/agent-history.spec.ts:211:1 › Codex resumes in the configured project and accepts input
+[3/7] tests/agent-history.spec.ts:267:1 › lost resume reply reports unknown and does not start again on reconnect
+[4/7] tests/agent-history.spec.ts:318:1 › a committed reply followed by a connection change cannot move to the old child
+[5/7] tests/agent-history.spec.ts:417:1 › project changes away and back invalidate a pending child navigation
+[6/7] tests/agent-history.spec.ts:535:1 › history clears stale rows across searches and reconnects and shows partial and error states
+[7/7] tests/agent-history.spec.ts:678:1 › closing history after resume is sent does not launch again
+  7 passed (25.0s)
+smoke: pass (exit 0, 2 本)
+Config restored byte-for-byte and clean
+```
