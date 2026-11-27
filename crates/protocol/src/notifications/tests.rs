@@ -310,3 +310,33 @@ fn shared_notification_decisions_require_the_entire_live_identity() {
     };
     assert_eq!(snapshot.decision_for(later), None);
 }
+
+#[test]
+fn waiting_occurrence_is_optional_for_stored_records_and_validated_when_present() {
+    let decision = decision(4, Status::Deferred);
+    let make = |occurred_at| Notice {
+        notice_id: decision.notice_id,
+        kind: Kind::Waiting,
+        occurred_at,
+    };
+    for occurrence in [None, Some(123)] {
+        let (snapshot, record) = Snapshot::default()
+            .updated(decision, make(occurrence), 456)
+            .unwrap();
+        assert_eq!(record.notice.occurred_at, occurrence);
+        assert_eq!(
+            Snapshot::parse(snapshot.encode().unwrap().as_bytes()).unwrap(),
+            snapshot
+        );
+    }
+    assert!(!make(Some(MAX_TIMESTAMP_MS + 1)).valid());
+    let encoded = Snapshot::default()
+        .updated(decision, make(Some(123)), 456)
+        .unwrap()
+        .0
+        .encode()
+        .unwrap();
+    let mut bad: Value = serde_json::from_str(&encoded).unwrap();
+    bad["notices"][0]["occurred_at"] = Value::Null;
+    assert!(Snapshot::parse(serde_json::to_string(&bad).unwrap().as_bytes()).is_err());
+}

@@ -30,3 +30,10 @@ events:
   - { ts: 2026-11-27T19:30:30Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T3, findings: 1 } }
   - { ts: 2026-11-27T19:36:13Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T3, mode: delegated } }
   - { ts: 2026-11-27T19:37:01Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T3, findings: 0 } }
+  - { ts: 2026-11-27T19:42:40Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T4, mode: delegated } }
+  - { ts: 2026-11-27T19:42:40Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T5, mode: delegated } }
+  - { ts: 2026-11-27T19:52:22Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T5, findings: 2 } }
+  - { ts: 2026-11-27T19:52:22Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T5, mode: delegated } }
+  - { ts: 2026-11-27T19:53:17Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T4, findings: 1 } }
+  - { ts: 2026-11-27T19:53:17Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T4, mode: delegated } }
+  - { ts: 2026-11-27T23:20:17Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T5, findings: 0 } }

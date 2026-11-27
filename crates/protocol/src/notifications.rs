@@ -159,7 +159,7 @@ impl Notice {
     pub fn valid(&self) -> bool {
         match (self.kind, self.occurred_at) {
             (Kind::Waiting, None) => true,
-            (Kind::Completed, Some(at)) => at <= MAX_TIMESTAMP_MS,
+            (Kind::Waiting | Kind::Completed, Some(at)) => at <= MAX_TIMESTAMP_MS,
             _ => false,
         }
     }
@@ -171,7 +171,15 @@ impl Notice {
             _ => return Err(wire::Error::InvalidJson),
         };
         let occurred_at = match kind {
-            Kind::Waiting => None,
+            Kind::Waiting => fields
+                .remove("occurred_at")
+                .map(|value| {
+                    value
+                        .as_u64()
+                        .filter(|at| *at <= MAX_TIMESTAMP_MS)
+                        .ok_or(wire::Error::InvalidJson)
+                })
+                .transpose()?,
             Kind::Completed => Some(
                 fields
                     .remove("occurred_at")

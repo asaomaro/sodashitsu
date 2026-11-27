@@ -426,7 +426,15 @@ mod linux {
                 heading.set_margin_top(12);
                 list.add(&heading);
                 add_rows(list, deferred, update, true, launcher);
-                format!("入力待ち {}件", waiting.len())
+                let heading = if waiting
+                    .iter()
+                    .any(|row| row.kind == sodashitsu_protocol::notifications::Kind::Completed)
+                {
+                    "通知"
+                } else {
+                    "入力待ち"
+                };
+                format!("{heading} {}件", waiting.len())
             }
         });
         list.show_all();
@@ -442,8 +450,15 @@ mod linux {
         for row in rows {
             let pane = row.pane_id.as_hyphenated().to_string();
             let run = row.run_id.as_hyphenated().to_string();
-            let label =
-                gtk::Label::new(Some(&format!("ペイン {}  実行 {}", &pane[..8], &run[..8])));
+            let kind = match row.kind {
+                sodashitsu_protocol::notifications::Kind::Waiting => "",
+                sodashitsu_protocol::notifications::Kind::Completed => "完了  ",
+            };
+            let label = gtk::Label::new(Some(&format!(
+                "{kind}ペイン {}  実行 {}",
+                &pane[..8],
+                &run[..8]
+            )));
             label.set_xalign(0.0);
             let item = gtk::Box::new(gtk::Orientation::Vertical, 4);
             item.set_margin_top(6);

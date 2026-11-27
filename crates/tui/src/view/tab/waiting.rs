@@ -3,7 +3,7 @@ use crate::{
     input::Scroll,
     screen::{CursorMode, Size, clear_and_heading, position},
 };
-use sodashitsu_protocol::notifications::{Status, live::LiveNotice};
+use sodashitsu_protocol::notifications::{Kind, Status, live::LiveNotice};
 use unicode_width::UnicodeWidthChar;
 
 pub(super) struct WaitingView {
@@ -56,8 +56,12 @@ impl WaitingView {
         cursor: CursorMode,
     ) -> String {
         let rows = connection.visible_waiting_rows();
-        let mut output =
-            clear_and_heading(size, &format!("Waiting for input ({})", rows.len()), cursor);
+        let heading = if rows.iter().any(|row| row.notice.kind == Kind::Completed) {
+            format!("Notifications ({})", rows.len())
+        } else {
+            format!("Waiting for input ({})", rows.len())
+        };
+        let mut output = clear_and_heading(size, &heading, cursor);
         let index = self.index(&rows);
         if index.is_none() {
             self.selected = None;
@@ -87,8 +91,9 @@ impl WaitingView {
             };
             let name = connection.waiting_label(notice.target.pane_id);
             let deferred = connection.waiting_status(*notice) == Some(Status::Deferred);
+            let completed = notice.notice.kind == Kind::Completed;
             if compact {
-                let row = format!("{mark} {}", &pane[..8]);
+                let row = format!("{mark} {}{}", &pane[..8], if completed { " C" } else { "" });
                 clip(&mut output, &row, size.columns);
                 position(&mut output, 0, line * height + 2);
                 if let Some(label) = name {
@@ -108,12 +113,13 @@ impl WaitingView {
             } else {
                 ""
             };
+            let kind = if completed { " completed" } else { "" };
             let line = match name {
                 Some(label) if label.visible => {
                     let tab = label.tab_id.simple().to_string();
                     let pane_label = label.pane.as_deref().unwrap_or("");
                     format!(
-                        "{mark} {}{decision} tab {} {pane_label} {}",
+                        "{mark} {}{kind}{decision} tab {} {pane_label} {}",
                         &pane[..8],
                         &tab[..8],
                         label.tab
@@ -122,12 +128,12 @@ impl WaitingView {
                 Some(label) => {
                     let tab = label.tab_id.simple().to_string();
                     format!(
-                        "{mark} {}{decision} tab {} (hidden by zoom)",
+                        "{mark} {}{kind}{decision} tab {} (hidden by zoom)",
                         &pane[..8],
                         &tab[..8]
                     )
                 }
-                None => format!("{mark} {}{decision}", &pane[..8]),
+                None => format!("{mark} {}{kind}{decision}", &pane[..8]),
             };
             clip(&mut output, &line, size.columns);
         }

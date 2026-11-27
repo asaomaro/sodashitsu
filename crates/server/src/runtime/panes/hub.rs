@@ -56,7 +56,7 @@ use std::{
     collections::BTreeMap,
     ffi::OsString,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{Semaphore, mpsc};
 use uuid::Uuid;
@@ -1294,15 +1294,25 @@ impl State {
         expected: Arc<SessionDocument>,
         document: SessionDocument,
         operator_launch: bool,
-        #[cfg(target_os = "linux")] focus_gates: Option<[Arc<RunSendGate>; 2]>,
+        #[cfg(target_os = "linux")] focus_gates: Option<(
+            [Arc<RunSendGate>; 2],
+            Option<(Arc<super::CompletionScope>, Instant)>,
+            ConnectionGrant,
+        )>,
     ) -> Result<Publication> {
         let document = Arc::new(document);
         source.prepare_publish(&expected)?;
         #[cfg(target_os = "linux")]
         let guarded = match focus_gates {
-            Some(gates) => Some(
+            Some((gates, completion, connection)) => Some(
                 files
-                    .save_waiting_focus(expected.clone(), document.clone(), gates)
+                    .save_waiting_focus(
+                        expected.clone(),
+                        document.clone(),
+                        gates,
+                        completion,
+                        connection,
+                    )
                     .await?,
             ),
             None => None,
@@ -1520,6 +1530,7 @@ impl State {
         focus: sodashitsu_protocol::local_tui::TabFocus,
         grant: super::super::lifecycle::ConnectionGrant,
         action: super::TerminalTabEdit,
+        confirmed: Option<super::ObservedNotice>,
     ) -> Result<Value> {
         use super::TerminalTabEdit;
         use sodashitsu_domain::Edit;
@@ -1588,7 +1599,22 @@ impl State {
                 })
                 .ok_or(Error::Conflict)?;
             let run = slot.handle.as_ref().ok_or(Error::Conflict)?.binding_run();
-            Some([run.send_gate, waiting.live_gate()])
+            let confirmed = confirmed.ok_or(Error::Conflict)?;
+            if confirmed.notice != waiting.current() {
+                return Err(Error::Conflict);
+            }
+            let completion = match (waiting.proof(), confirmed.completion) {
+                (Some(current), Some(checked)) if Arc::ptr_eq(&current, &checked) => {
+                    Some((current, confirmed.verified_at.ok_or(Error::Conflict)?))
+                }
+                (None, None) => None,
+                _ => return Err(Error::Conflict),
+            };
+            Some((
+                [run.send_gate, waiting.live_gate()],
+                completion,
+                grant.clone(),
+            ))
         } else {
             None
         };
@@ -1702,8 +1728,9 @@ impl State {
                 self.initial_terminal_tab(cwd, shell).await
             }
             #[cfg(target_os = "linux")]
-            Operation::EditTerminalTab(action, focus, grant) => {
-                self.edit_displayed_terminal_tab(focus, grant, action).await
+            Operation::EditTerminalTab(action, focus, grant, confirmed) => {
+                self.edit_displayed_terminal_tab(focus, grant, action, confirmed)
+                    .await
             }
             Operation::Remove(id) => {
                 let expected = self.current()?;

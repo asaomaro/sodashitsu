@@ -82,6 +82,7 @@ pub(super) async fn run(
         presenting: false,
         focus_after_draw: None,
         focus_waiting_notice: None,
+        waiting_origin: None,
         fork_watch: None,
         fork_result_to_display: None,
         pending_fork_notice: None,
@@ -160,7 +161,8 @@ struct Viewer<'a> {
     clipboard: Option<ClipboardUpload>,
     presenting: bool,
     focus_after_draw: Option<Uuid>,
-    focus_waiting_notice: Option<Uuid>,
+    focus_waiting_notice: Option<LiveNotice>,
+    waiting_origin: Option<crate::navigation::TabScope>,
     fork_watch: Option<ForkWatch>,
     fork_result_to_display: Option<Cow<'static, str>>,
     pending_fork_notice: Option<Cow<'static, str>>,
@@ -714,9 +716,13 @@ impl Viewer<'_> {
                     return Err(connection::Error::Protocol.into());
                 }
                 Event::Socket(TabEvent::WaitingChanged) => {
-                    let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
-                    let heading = refresh_heading(size, &self.heading());
-                    self.write(&heading, None).await?
+                    if self.signals.restore_by.is_some() && self.focus_waiting_notice.is_some() {
+                        self.finish_switch().await?
+                    } else {
+                        let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                        let heading = refresh_heading(size, &self.heading());
+                        self.write(&heading, None).await?
+                    }
                 }
                 Event::Socket(TabEvent::InputReply(reply)) => {
                     self.signals
@@ -734,6 +740,13 @@ impl Viewer<'_> {
                         .ok_or(super::connection::Error::Protocol)?;
                     let Some(snapshot) = pane.projection.receive_kind(kind, text.as_bytes())?
                     else {
+                        if self.signals.restore_by.is_some()
+                            && self.focus_waiting_notice.is_some()
+                            && self.queued.is_empty()
+                            && let Some(exit) = self.finish_switch().await?
+                        {
+                            return Ok(exit);
+                        }
                         continue;
                     };
                     if snapshot.failed() {
@@ -755,6 +768,13 @@ impl Viewer<'_> {
                 }
             };
             if let Some(exit) = exit {
+                return Ok(exit);
+            }
+            if self.signals.restore_by.is_some()
+                && self.focus_waiting_notice.is_some()
+                && self.queued.is_empty()
+                && let Some(exit) = self.finish_switch().await?
+            {
                 return Ok(exit);
             }
         }
@@ -875,7 +895,14 @@ impl Viewer<'_> {
             heading.push_str(" / ");
         }
         if count != 0 {
-            heading.push_str(&format!("waiting {count} / "));
+            let completed =
+                self.connection.visible_waiting_rows().iter().any(|row| {
+                    row.notice.kind == sodashitsu_protocol::notifications::Kind::Completed
+                });
+            heading.push_str(&format!(
+                "{} {count} / ",
+                if completed { "notices" } else { "waiting" }
+            ));
         }
         let tab_heading = format!("Sodashitsu tab {}", &tab.simple().to_string()[..8]);
         match self.active {
@@ -1417,7 +1444,8 @@ impl Viewer<'_> {
         }
         match replacement.ok_or(connection::Error::Protocol)? {
             Ok(Some(connection)) => {
-                self.focus_waiting_notice = Some(notice.notice.notice_id);
+                self.focus_waiting_notice = Some(notice);
+                self.waiting_origin = Some(self.connection.selection.scope);
                 self.display_tab(connection, true, false).await
             }
             Ok(None)
@@ -1901,7 +1929,9 @@ impl Viewer<'_> {
             let endpoint = self.endpoint;
             let session = self.session;
             let (connection, mut focus) = self.connection.focus_request(pane)?;
-            focus.waiting_notice_id = self.focus_waiting_notice;
+            focus.waiting_notice_id = self
+                .focus_waiting_notice
+                .map(|notice| notice.notice.notice_id);
             let exit = self
                 .signals
                 .guard(self.terminal, async {
@@ -1916,12 +1946,51 @@ impl Viewer<'_> {
                         result = &mut save => result.map_err(Error::from),
                     }
                 })
-                .await?;
+                .await;
+            let exit = match exit {
+                Err(Error::Connection(connection::Error::TabUnavailable))
+                    if self.focus_waiting_notice.is_some() =>
+                {
+                    self.focus_after_draw = None;
+                    self.focus_waiting_notice = None;
+                    let origin = self
+                        .waiting_origin
+                        .take()
+                        .ok_or(connection::Error::Protocol)?;
+                    return Box::pin(
+                        self.restore_history_uncertain(origin, "Notification no longer current"),
+                    )
+                    .await;
+                }
+                result => result?,
+            };
             if exit.is_some() {
                 return Ok(exit);
             }
             self.focus_after_draw = None;
-            self.focus_waiting_notice = None;
+        }
+        if let Some(notice) = self.focus_waiting_notice {
+            if !self.queued.is_empty() {
+                return Ok(None);
+            }
+            match self.connection.waiting_current(notice) {
+                None => return Ok(None),
+                Some(false) => {
+                    self.focus_waiting_notice = None;
+                    let origin = self
+                        .waiting_origin
+                        .take()
+                        .ok_or(connection::Error::Protocol)?;
+                    return Box::pin(
+                        self.restore_history_uncertain(origin, "Notification no longer current"),
+                    )
+                    .await;
+                }
+                Some(true) => {
+                    self.focus_waiting_notice = None;
+                    self.waiting_origin = None;
+                }
+            }
         }
         let final_runs_current = if let Some(transition) = self.resume_transition.as_ref() {
             let source = transition.source;

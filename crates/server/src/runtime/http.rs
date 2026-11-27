@@ -601,7 +601,7 @@ async fn edit_displayed_terminal_tab(
     body: Bytes,
     edit: super::panes::TerminalTabEdit,
 ) -> Response {
-    let operation = (|| -> super::Result<_> {
+    let operation = async {
         let secret = session(&headers, shared).ok_or(super::Error::Unauthorized)?;
         let connection =
             target(single(&headers, "soda-connection-id").ok_or(super::Error::InvalidInput)?)?;
@@ -613,16 +613,48 @@ async fn edit_displayed_terminal_tab(
         }
         let focus = serde_json::from_slice::<sodashitsu_protocol::local_tui::TabFocus>(&body)
             .map_err(|_| super::Error::InvalidInput)?;
-        Ok((
-            secret,
-            super::panes::Operation::EditTerminalTab(edit, focus, grant),
-        ))
-    })();
+        let confirmed = if let Some(notice_id) = focus.waiting_notice_id {
+            let run_id = focus
+                .runs
+                .iter()
+                .find(|run| run.pane_id == focus.pane_id)
+                .ok_or(super::Error::InvalidInput)?
+                .run_id;
+            let target = sodashitsu_protocol::notifications::Target {
+                workspace_id: focus.workspace_id,
+                pane_id: focus.pane_id,
+                run_id,
+            };
+            let request = super::panes::NotificationRequest {
+                target,
+                connection: grant.clone(),
+                session: secret.clone(),
+                actor: None,
+                expected: Some(notice_id),
+                deadline: std::time::Instant::now() + Duration::from_secs(3),
+                admission: Arc::new(super::lifecycle::RunSendGate::default()),
+            };
+            Some(
+                shared
+                    .panes
+                    .notification(request)
+                    .await
+                    .map_err(|_| super::Error::Conflict)?,
+            )
+        } else {
+            None
+        };
+        shared
+            .panes
+            .call(
+                secret,
+                super::panes::Operation::EditTerminalTab(edit, focus, grant, confirmed),
+            )
+            .await
+    }
+    .await;
     match operation {
-        Ok((secret, operation)) => match shared.panes.call(secret, operation).await {
-            Ok(result) => Json(result).into_response(),
-            Err(error) => operation_error(error),
-        },
+        Ok(result) => Json(result).into_response(),
         Err(error) => operation_error(error),
     }
 }

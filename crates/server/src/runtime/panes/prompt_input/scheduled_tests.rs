@@ -547,6 +547,51 @@ async fn completion_live_survives_unavailable_image_check_with_waiting_peer() {
     tokio::time::sleep(sodashitsu_pty::INPUT_PROOF_FRESHNESS + Duration::from_millis(20)).await;
     image_release.send(()).unwrap();
     assert!(pending_action.await.unwrap().is_err());
+
+    // A report accepted during a held physical check must revoke this same
+    // completed UUID without waiting for the image worker to return.
+    let (image_gate, image_release) = context.pause_next_image_check_for_test();
+    let panes = shared.panes.clone();
+    let action = request(Some(notice.notice_id));
+    let pending_action = tokio::spawn(async move { panes.notification(action).await });
+    image_gate.entered().await;
+    tokio::time::timeout(
+        WAIT,
+        fixture.report(&session, "next", CodexTurnActivity::Continued),
+    )
+    .await
+    .expect("Continued must not wait for the image check");
+    image_release.send(()).unwrap();
+    assert!(
+        pending_action
+            .await
+            .unwrap()
+            .and_then(|candidate| candidate.publish(|| ()))
+            .is_err()
+    );
+    let changed: Value = tokio::time::timeout(WAIT, async {
+        loop {
+            let message = socket.next().await.unwrap().unwrap();
+            let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+            if value["event"] == "notification_live_changed" {
+                break value;
+            }
+        }
+    })
+    .await
+    .expect("live removal must arrive");
+    assert_eq!(changed["watch_id"], watch_id.to_string());
+    let remaining = changed["notices"].as_array().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["kind"], "waiting");
+    assert_eq!(remaining[0]["pane_id"], child.pane_id.to_string());
+    assert!(
+        shared
+            .panes
+            .notification(request(Some(notice.notice_id)))
+            .await
+            .is_err()
+    );
     socket
         .send(Message::Text(
             json!({"id":2,"method":"notification_state","params":{}})

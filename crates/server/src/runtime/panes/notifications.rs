@@ -33,6 +33,11 @@ pub(in crate::runtime) struct CompletionScope {
     ready: Mutex<Option<sodashitsu_pty::ProcessImage>>,
 }
 
+struct FocusGuard<A, B>(A, B);
+impl<A, B> Drop for FocusGuard<A, B> {
+    fn drop(&mut self) {}
+}
+
 impl CompletionScope {
     pub(in crate::runtime) fn deadline(&self) -> Instant {
         self.deadline
@@ -111,8 +116,18 @@ impl CompletionScope {
             })
             .flatten()
     }
+    /// The caller holds the run and notice gates until the focus commit completes.
+    pub(in crate::runtime) fn lock_focus(&self, verified: Instant) -> Option<impl Drop + '_> {
+        let gate = self.gate.lock_open()?;
+        let manual = self.run.lock_manual_input_generation(self.manual_input)?;
+        let fresh = Instant::now().checked_duration_since(verified)?
+            < sodashitsu_pty::INPUT_PROOF_FRESHNESS;
+        (fresh && self.origin.foreground_status(&self.probe).ok() == Some(true))
+            .then_some(FocusGuard(gate, manual))
+    }
+
     /// The caller holds the run gate; manual input and publication are ordered.
-    fn image(&self) -> Option<sodashitsu_pty::ProcessImage> {
+    pub(super) fn image(&self) -> Option<sodashitsu_pty::ProcessImage> {
         self.ready.lock().ok()?.clone()
     }
 
@@ -276,7 +291,7 @@ impl WaitingNotice {
             notice: Notice {
                 notice_id: sodashitsu_domain::new_id().ok()?,
                 kind: Kind::Waiting,
-                occurred_at: None,
+                occurred_at: agents::now().ok().filter(|at| *at <= (1u64 << 53) - 1),
             },
             live: Arc::default(),
             retired: AtomicBool::new(false),
@@ -696,5 +711,27 @@ impl Hub {
             }
         }
         Ok(observed)
+    }
+}
+
+#[cfg(test)]
+mod waiting_occurrence_tests {
+    use super::*;
+
+    #[test]
+    fn repeated_waiting_report_preserves_first_id_and_occurrence() {
+        let changes = NoticeChanges::default().workspace(Uuid::from_u128(1));
+        let mut state = NoticeState::new(changes);
+        state.begin_waiting();
+        let first = state.waiting().unwrap().current().unwrap();
+        assert!(first.occurred_at.is_some());
+        state.begin_waiting();
+        assert_eq!(state.waiting().unwrap().current(), Some(first));
+        state.retire_waiting();
+        state.begin_waiting();
+        assert_ne!(
+            state.waiting().unwrap().current().unwrap().notice_id,
+            first.notice_id
+        );
     }
 }

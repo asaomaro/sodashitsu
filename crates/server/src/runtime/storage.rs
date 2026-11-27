@@ -16,7 +16,7 @@ use sodashitsu_persist::{
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -1139,9 +1139,16 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
         gates: [Arc<RunSendGate>; 2],
+        completion: Option<(Arc<super::panes::CompletionScope>, Instant)>,
+        connection: super::lifecycle::ConnectionGrant,
     ) -> Result<DomainSave> {
-        self.save_domain_with_policy(expected, document, true, Some(gates))
-            .await
+        self.save_domain_with_policy(
+            expected,
+            document,
+            true,
+            Some((gates, completion, connection)),
+        )
+        .await
     }
 
     fn verify_domain(&self, ctx: &Context, expected: &SessionDocument) -> Result<()> {
@@ -1189,7 +1196,11 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
         keep_when_unchanged: bool,
-        #[cfg(target_os = "linux")] focus_gates: Option<[Arc<RunSendGate>; 2]>,
+        #[cfg(target_os = "linux")] focus_gates: Option<(
+            [Arc<RunSendGate>; 2],
+            Option<(Arc<super::panes::CompletionScope>, Instant)>,
+            super::lifecycle::ConnectionGrant,
+        )>,
     ) -> Result<DomainSave> {
         let bytes = document.to_json().map_err(|_| Error::InvalidState)?;
         // No work is accepted before this exclusion/admission. After pool.start,
@@ -1223,9 +1234,7 @@ impl StateFiles {
                         let _ = gate.entered.send(());
                         let _ = gate.release.recv();
                     }
-                    #[cfg(target_os = "linux")]
-                    let mut focus_locks = None;
-                    let committed = write.commit_with_final_check(
+                    let committed = write.commit_with_publication(
                         ctx,
                         None,
                         sodashitsu_persist::atomic::CommitMode::Replace,
@@ -1237,27 +1246,32 @@ impl StateFiles {
                             }
                             Ok(())
                         },
-                        || {
+                        |rename| {
                             #[cfg(target_os = "linux")]
-                            if let Some([run, notice]) = &focus_gates {
+                            if let Some(([run, notice], completion, connection)) = &focus_gates {
                                 let changed = || {
                                     sodashitsu_persist::Error::new(
                                         Kind::ConditionChanged,
                                         sodashitsu_persist::Stage::Commit,
                                     )
                                 };
-                                // The PTY owner uses this same run-then-notice order.
-                                // Keep both alive through the atomic replacement.
-                                focus_locks = Some((
-                                    run.lock_open().ok_or_else(changed)?,
-                                    notice.lock_open().ok_or_else(changed)?,
-                                ));
+                                let commit = || {
+                                    // The owner uses run, notice, proof, then manual-input order.
+                                    let _run = run.lock_open().ok_or_else(changed)?;
+                                    let _notice = notice.lock_open().ok_or_else(changed)?;
+                                    let _proof = match completion {
+                                        Some((proof, verified)) => {
+                                            Some(proof.lock_focus(*verified).ok_or_else(changed)?)
+                                        }
+                                        None => None,
+                                    };
+                                    rename()
+                                };
+                                return connection.publish(commit).map_err(|_| changed())?;
                             }
-                            Ok(())
+                            rename()
                         },
                     );
-                    #[cfg(target_os = "linux")]
-                    drop(focus_locks);
                     committed.map_err(|error| {
                         #[cfg(target_os = "linux")]
                         if focus_gates.is_some() && error.kind == Kind::ConditionChanged {
@@ -1377,7 +1391,37 @@ mod tests {
     #[tokio::test]
     async fn waiting_focus_does_not_commit_after_the_run_or_notice_has_ended() {
         for ended in 0..2 {
-            let (temp, files, initial) = domain_fixture().await;
+            use crate::auth::{Command, Reply};
+            use crate::runtime::{Config, Server, auth_command};
+            let path = std::env::temp_dir().join(format!(
+                "soda-focus-gate-{}",
+                sodashitsu_domain::new_id().unwrap()
+            ));
+            let temp = DomainFixture(path.clone());
+            let mut server = Server::start(Config {
+                state_dir: path,
+                listen: "127.0.0.1:0".parse().unwrap(),
+                tls: None,
+            })
+            .await
+            .unwrap();
+            let token = server.take_initial_token().unwrap();
+            let Reply::Login {
+                session_id: Some(secret),
+            } = auth_command(&server.shared.auth, Command::Login { token })
+                .await
+                .unwrap()
+            else {
+                panic!("login")
+            };
+            let lease = server
+                .shared
+                .clients
+                .register(&server.shared.auth, secret)
+                .unwrap();
+            let grant = lease.grant(&server.shared.auth).unwrap();
+            let files = server.shared.files.clone();
+            let initial = server.shared.panes.source().current().unwrap();
             let next = Arc::new(SessionDocument::empty(1));
             let (prepared, release) = files.pause_next_domain_prepared();
             let gates = [
@@ -1386,10 +1430,12 @@ mod tests {
             ];
             let retiring = gates[ended].clone();
             let (owned, before, proposed) = (files.clone(), initial.clone(), next.clone());
-            let save =
-                tokio::spawn(
-                    async move { owned.save_waiting_focus(before, proposed, gates).await },
-                );
+            let saved_grant = grant.clone();
+            let save = tokio::spawn(async move {
+                owned
+                    .save_waiting_focus(before, proposed, gates, None, saved_grant)
+                    .await
+            });
             prepared.await.unwrap();
             retiring.close();
             release.send(()).unwrap();
@@ -1407,12 +1453,103 @@ mod tests {
                 Arc::new(RunSendGate::default()),
             ];
             let retried = files
-                .save_waiting_focus(initial, next.clone(), gates)
+                .save_waiting_focus(initial, next.clone(), gates, None, grant)
                 .await
                 .unwrap();
             assert_eq!(retried.result, Ok(()));
             assert_eq!(retried.effect, TargetEffect::Replaced);
             assert_eq!(saved(), *next);
+        }
+    }
+
+    #[tokio::test]
+    async fn waiting_focus_does_not_commit_after_disconnect_or_logout() {
+        use crate::auth::{Command, Reply};
+        use crate::runtime::{Config, Server, auth_command};
+        for logout in [false, true] {
+            let path = std::env::temp_dir().join(format!(
+                "soda-focus-auth-{}",
+                sodashitsu_domain::new_id().unwrap()
+            ));
+            let temp = DomainFixture(path.clone());
+            let mut server = Server::start(Config {
+                state_dir: path,
+                listen: "127.0.0.1:0".parse().unwrap(),
+                tls: None,
+            })
+            .await
+            .unwrap();
+            let token = server.take_initial_token().unwrap();
+            let Reply::Login {
+                session_id: Some(secret),
+            } = auth_command(&server.shared.auth, Command::Login { token })
+                .await
+                .unwrap()
+            else {
+                panic!("login")
+            };
+            let lease = server
+                .shared
+                .clients
+                .register(&server.shared.auth, secret.clone())
+                .unwrap();
+            let grant = server
+                .shared
+                .clients
+                .connection(&server.shared.auth, secret.clone(), lease.id())
+                .unwrap();
+            let files = server.shared.files.clone();
+            let initial = server.shared.panes.source().current().unwrap();
+            let next = Arc::new(SessionDocument::empty(1));
+            let (prepared, release) = files.pause_next_domain_prepared();
+            let gates = [
+                Arc::new(RunSendGate::default()),
+                Arc::new(RunSendGate::default()),
+            ];
+            let before = initial.clone();
+            let save = tokio::spawn(async move {
+                files
+                    .save_waiting_focus(before, next, gates, None, grant)
+                    .await
+            });
+            prepared.await.unwrap();
+            let logout_task = if logout {
+                let auth = server.shared.auth.clone();
+                let revoked = secret.clone();
+                let task = tokio::spawn(async move {
+                    auth_command(
+                        &auth,
+                        Command::Logout {
+                            session_id: revoked,
+                        },
+                    )
+                    .await
+                    .unwrap()
+                });
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while server.shared.auth.verify_session(Some(&secret)) {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .unwrap();
+                Some(task)
+            } else {
+                drop(lease);
+                None
+            };
+            release.send(()).unwrap();
+            let report = save.await.unwrap().unwrap();
+            if let Some(task) = logout_task {
+                task.await.unwrap();
+            }
+            assert_eq!(report.result, Err(Error::Conflict));
+            assert_eq!(report.effect, TargetEffect::None);
+            assert_eq!(
+                SessionDocument::parse(&std::fs::read(temp.0.join("session.json")).unwrap())
+                    .unwrap(),
+                *initial
+            );
         }
     }
 

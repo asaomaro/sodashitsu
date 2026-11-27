@@ -187,6 +187,7 @@ pub(super) enum Operation {
         TerminalTabEdit,
         sodashitsu_protocol::local_tui::TabFocus,
         ConnectionGrant,
+        Option<ObservedNotice>,
     ),
     Remove(Uuid),
     Edit(sodashitsu_domain::Edit),

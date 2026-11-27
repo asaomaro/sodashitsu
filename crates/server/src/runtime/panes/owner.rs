@@ -402,6 +402,14 @@ impl BindingRun {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
+    pub(in crate::runtime) fn lock_manual_input_generation(
+        &self,
+        generation: u64,
+    ) -> Option<impl Drop + '_> {
+        let guard = self.activity.manual_input_gate.lock().ok()?;
+        (self.manual_input_generation() == generation).then_some(guard)
+    }
+
     pub(in crate::runtime) fn with_manual_input_generation<T>(
         &self,
         generation: u64,

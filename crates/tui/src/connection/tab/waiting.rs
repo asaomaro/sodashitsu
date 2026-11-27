@@ -70,6 +70,10 @@ impl Waiting {
         }
     }
 
+    pub(super) fn is_active(&self) -> bool {
+        matches!(self.state, State::Active(_))
+    }
+
     pub(super) fn can_start(&self) -> bool {
         matches!(self.state, State::Ready)
     }

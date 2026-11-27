@@ -30,7 +30,7 @@
       依存: T3
       AC: AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4
       点検: 対象となる正確なrunの購読・描画を、選択・フォーカス・入力を確定せずに仮準備する。準備後に同じ物理管理WSで最後の `notification_confirm_open` を送り、受理済みの失効を先に反映し、応答と通知・run・選択・接続を照合してから選択・フォーカス・入力を確定する。発生時刻、現在性不明と真の除去、既知・未見で再接続初期同期の再配送0、共有判断と画面内履歴の区別、現行設定と許可、旧応答の破棄を独立点検する。
-- [ ] T5: 通常TUIとGTKで既存の通知一覧・共有判断・対象移動を完了通知にも使えるようにする。
+- [x] T5: 通常TUIとGTKで既存の通知一覧・共有判断・対象移動を完了通知にも使えるようにする。
       対象: `crates/tui/src/view/tab/waiting.rs` と `view/tab.rs`、`crates/desktop-assistant/src/notices.rs` と `main.rs`。根拠 R2〜R4。
       依存: T3
       AC: AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4

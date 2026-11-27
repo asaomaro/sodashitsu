@@ -9,7 +9,7 @@ use sodashitsu_management_client::{
 use sodashitsu_protocol::{
     json as wire,
     notifications::{
-        self, Decision, LIMITS, Open, Snapshot as Decisions, Status, Target,
+        self, Decision, Kind, LIMITS, Open, Snapshot as Decisions, Status, Target,
         live::{self, Selection, Snapshot},
     },
     pane_invocation::parse_id,
@@ -100,6 +100,8 @@ pub struct Row {
     pub pane_id: Uuid,
     pub run_id: Uuid,
     pub notice_id: Uuid,
+    pub kind: Kind,
+    pub occurred_at: Option<u64>,
 }
 
 impl Row {
@@ -118,6 +120,8 @@ impl From<live::LiveNotice> for Row {
             pane_id: notice.target.pane_id,
             run_id: notice.target.run_id,
             notice_id: notice.notice.notice_id,
+            kind: notice.notice.kind,
+            occurred_at: notice.notice.occurred_at,
         }
     }
 }
@@ -613,12 +617,24 @@ fn open_notice(value: Value) -> Result<Option<Uuid>, Error> {
     if notice.is_null() {
         return Ok(None);
     }
-    notice
-        .as_object()
-        .filter(|fields| {
-            fields.len() == 2 && fields.get("kind").and_then(Value::as_str) == Some("waiting")
-        })
-        .and_then(|fields| fields.get("notice_id"))
+    let fields = notice.as_object().ok_or(Error::Protocol)?;
+    let kind = fields
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or(Error::Protocol)?;
+    let at = fields.get("occurred_at");
+    let valid_at = at
+        .and_then(Value::as_u64)
+        .is_some_and(|value| value <= (1u64 << 53) - 1);
+    if !matches!(
+        (kind, at, valid_at),
+        ("waiting", None, _) | ("waiting" | "completed", Some(_), true)
+    ) || fields.len() != if at.is_some() { 3 } else { 2 }
+    {
+        return Err(Error::Protocol);
+    }
+    fields
+        .get("notice_id")
         .and_then(Value::as_str)
         .and_then(parse_id)
         .map(Some)
@@ -727,6 +743,26 @@ async fn flush(socket: &mut WebSocket) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn confirm_open_accepts_current_waiting_and_completed_shapes() {
+        let id = uuid::Uuid::from_u128(42);
+        for notice in [
+            serde_json::json!({"notice_id": id, "kind": "waiting"}),
+            serde_json::json!({"notice_id": id, "kind": "waiting", "occurred_at": 123}),
+            serde_json::json!({"notice_id": id, "kind": "completed", "occurred_at": 123}),
+        ] {
+            assert_eq!(
+                super::open_notice(serde_json::json!({"notice": notice})).unwrap(),
+                Some(id)
+            );
+        }
+        assert!(
+            super::open_notice(
+                serde_json::json!({"notice": {"notice_id": id, "kind": "completed"}})
+            )
+            .is_err()
+        );
+    }
     use super::*;
     use sodashitsu_management_client::PROTOCOL;
     use sodashitsu_protocol::notifications::{Kind, Notice, Target, live::LiveNotice};

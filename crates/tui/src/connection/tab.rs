@@ -586,6 +586,14 @@ impl TabConnection {
         Ok(true)
     }
 
+    pub(crate) fn waiting_current(&self, notice: LiveNotice) -> Option<bool> {
+        let waiting = self.waiting.as_ref()?;
+        waiting.is_active().then(|| {
+            waiting.rows().contains(&notice)
+                && waiting.decisions.status(notice) != Some(Status::Resolved)
+        })
+    }
+
     pub(crate) fn waiting_count(&self) -> usize {
         self.waiting.as_ref().map_or(0, Waiting::count)
     }
