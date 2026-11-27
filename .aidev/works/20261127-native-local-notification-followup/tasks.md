@@ -35,7 +35,7 @@
       依存: T3
       AC: AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4
       点検: confirm_open、TUIの入力許可までの通知/run照合、GTKの引渡し前の通知失効と引渡し後のrun交代、入力待ちの既存操作を独立点検する。
-- [ ] T6: 固定配布版の結合試験を登録し、利用手順と親へ渡す証跡を残す。
+- [x] T6: 固定配布版の結合試験を登録し、利用手順と親へ渡す証跡を残す。
       対象: `scripts/smoke`、`scripts/smoke_notification_state.py`、`scripts/smoke_terminal_waiting_decisions.py`、`scripts/smoke_desktop_notice_open.py` と配布Vueの通知試験、`docs/agent-reports.md` と `docs/tui.md`。根拠 R1〜R5。
       依存: T1, T2, T3, T4, T5
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4

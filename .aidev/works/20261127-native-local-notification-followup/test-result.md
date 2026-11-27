@@ -86,3 +86,35 @@ Received: inactive
 型検査、配布Vueのビルド、書式・差分検査が通過した。履歴の期限・上限、暫定購読中の入力拒否、描画中に続きが届いたときの更新は対象単体でも検証した。
 
 最終差分のWeb単体テストは48ファイル、676件が通過した。
+
+## T6 · 配布版の結合試験と負の対照
+
+実行入口を `scripts/smoke --notification-codex-{ssh,tty,gtk,web}` に登録した。Codex 0.172.0とloopbackの試験モデルを使い、ユーザー、ネットワーク、PID、マウントを隔離する。4種類とも同じ実エンジンの起動と公式フックを使う。固定候補の通過と件数は下に記録する。
+
+### 負の対照
+
+通知サーバーと保存ガードの確定差分 `ff45d63d` を別worktreeで組み立てた。3ファイルで独立した条件だけを外し、対応する試験を別々に実行した。すべて試験失敗による終了101だった。その後の端末版の見出し修正はこの3ファイルを変えていない。
+
+物理報告元の一致を外した対照は、別の証明で停止を受理した候補を検出した。
+
+```text
+test runtime::panes::notifications::completion_candidate_tests::accepted_turn_requires_matching_proof_and_continuation_cancels_without_proof ... FAILED
+assertion failed: candidate.is_none()
+```
+
+公開済みUUIDでContinuedの取消だけを飛ばした対照は、同じrunの通知がすでに使えなくなっているべき場面で操作結果を公開した。
+
+```text
+test runtime::panes::hub::prompt_input::scheduled::tests::completion_live_survives_unavailable_image_check_with_waiting_peer ... FAILED
+assertion failed: pending_action.await.unwrap().and_then(|candidate|
+            candidate.publish(|| ())).is_err()
+```
+
+原子的なフォーカス保存時のrun照合を外した対照は、古いrunで保存が確定した。
+
+```text
+test runtime::storage::tests::waiting_focus_does_not_commit_after_the_run_or_notice_has_ended ... FAILED
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Conflict)
+```

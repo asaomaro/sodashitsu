@@ -654,6 +654,24 @@ for line in sys.stdin:
     )
     exit 0
     ;;
+  --notification-codex-ssh|--notification-codex-tty|--notification-codex-gtk|--notification-codex-web)
+    soda_surface=${1#--notification-codex-}
+    soda_codex=${SODA_TEST_CODEX:-$(command -v codex || true)}
+    case "$soda_codex" in
+      /*) test -x "$soda_codex" || exit 1 ;;
+      *) echo 'notification smoke: set SODA_TEST_CODEX to the Codex 0.172.0 executable' >&2; exit 1 ;;
+    esac
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    soda_python=python3
+    set -- "$soda_target/release/soda" "$soda_target/release/sodactl" "$soda_codex" "--$soda_surface"
+    if [ "$soda_surface" = gtk ]; then
+      soda_python=${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}
+      "$soda_cargo" build --release --locked --quiet -p sodashitsu-desktop-assistant --features native-ui,native-webview
+      set -- "$@" "$soda_target/release/soda-desktop-assistant" "$soda_target/release/soda-desktop-webview"
+    fi
+    PYTHONDONTWRITEBYTECODE=1 "$soda_python" scripts/smoke_ssh_notification_projection.py "$@"
+    exit 0
+    ;;
   --machine-ssh)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     python3 scripts/smoke_machine_cli.py "$soda_target/release/sodactl"
@@ -1020,5 +1038,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --tui-terminal-view, --tui-local-attach, --tui-terminal-input, --tui-extended-keys, --tui-japanese-ime, --tui-pane-cycle, --tui-tab-view, --tui-tab-input, --tui-tab-cursor, --tui-tab-reconnect, --tui-tab-clipboard-x11, --tui-tab-clipboard-wayland, --tui-reconnect, --tui-clipboard-x11, --tui-clipboard-wayland, --voice-python-worker, --voice-alsa-playback, --desktop-notices, --desktop-notice-decisions, --desktop-notice-open, --desktop-portrait, --desktop-connection-settings, --desktop-conversation, --desktop-webview, --desktop-agent-webview, --desktop-webview-clipboard-x11, --desktop-webview-clipboard-wayland, --desktop-webview-ime, --notification-state, --schedule-agent-runtime, --schedule-ui, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-display, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --agent-copilot-conversation, --agent-conversation, --summary-cache, --summary-runner, --agent-session-ui, --agent-session-history, --agent-session-export, --agent-session-import, --agent-session-install, --agent-session-handoff, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-cli-reads, --agent-cli-keys, --graph-cli-reads, --approval-reply, --supervision-notice, --graph-positions, --graph-arrangement, --graph-manual-placement, --agent-extra-detection, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --tui-terminal-view, --tui-local-attach, --tui-terminal-input, --tui-extended-keys, --tui-japanese-ime, --tui-pane-cycle, --tui-tab-view, --tui-tab-input, --tui-tab-cursor, --tui-tab-reconnect, --tui-tab-clipboard-x11, --tui-tab-clipboard-wayland, --tui-reconnect, --tui-clipboard-x11, --tui-clipboard-wayland, --voice-python-worker, --voice-alsa-playback, --desktop-notices, --desktop-notice-decisions, --desktop-notice-open, --desktop-portrait, --desktop-connection-settings, --desktop-conversation, --desktop-webview, --desktop-agent-webview, --desktop-webview-clipboard-x11, --desktop-webview-clipboard-wayland, --desktop-webview-ime, --notification-state, --schedule-agent-runtime, --schedule-ui, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-display, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --agent-copilot-conversation, --agent-conversation, --summary-cache, --summary-runner, --agent-session-ui, --agent-session-history, --agent-session-export, --agent-session-import, --agent-session-install, --agent-session-handoff, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --notification-codex-ssh, --notification-codex-tty, --notification-codex-gtk, --notification-codex-web, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-cli-reads, --agent-cli-keys, --graph-cli-reads, --approval-reply, --supervision-notice, --graph-positions, --graph-arrangement, --graph-manual-placement, --agent-extra-detection, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac
