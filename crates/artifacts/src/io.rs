@@ -23,6 +23,12 @@ enum Work {
         path: RelativePath,
         expected: Stamp,
     },
+    OpenAbsolute {
+        logical: PathBuf,
+        canonical: PathBuf,
+        expected: Stamp,
+        ctime: (i64, i64),
+    },
     Stat(Arc<SelectedFile>),
     Read {
         file: Arc<SelectedFile>,
@@ -90,6 +96,18 @@ impl Job {
                     &root,
                     &path,
                     expected,
+                    &self.cancel,
+                )?)),
+                Work::OpenAbsolute {
+                    logical,
+                    canonical,
+                    expected,
+                    ctime,
+                } => Value::Opened(Arc::new(SelectedFile::open_absolute(
+                    &logical,
+                    &canonical,
+                    expected,
+                    ctime,
                     &self.cancel,
                 )?)),
                 Work::Stat(file) => Value::Stamp(file.stat(&self.cancel)?),
@@ -209,6 +227,26 @@ impl IoOwner {
                 root,
                 path,
                 expected,
+            })
+            .await?
+        {
+            Value::Opened(file) => Ok(file),
+            _ => Err(Error::Internal),
+        }
+    }
+    pub async fn open_absolute(
+        &self,
+        logical: PathBuf,
+        canonical: PathBuf,
+        expected: Stamp,
+        ctime: (i64, i64),
+    ) -> Result<Arc<SelectedFile>> {
+        match self
+            .call(Work::OpenAbsolute {
+                logical,
+                canonical,
+                expected,
+                ctime,
             })
             .await?
         {

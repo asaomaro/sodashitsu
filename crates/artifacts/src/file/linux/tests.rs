@@ -324,3 +324,35 @@ fn deep_paths_retain_only_root_and_file_descriptors() {
         assert_eq!(selected.read(0, &cancel()).unwrap(), b"safe");
     }
 }
+
+#[test]
+fn absolute_selection_follows_logical_name_but_never_switches_after_selection() {
+    let f = Fixture::new();
+    let expected = f.write("target/a:b\\c", b"original");
+    let target = f.0.join("target/a:b\\c");
+    let logical = f.0.join("alias");
+    symlink(&target, &logical).unwrap();
+    let m = fs::metadata(&target).unwrap();
+    let selected = SelectedFile::open_absolute(
+        &logical,
+        &target,
+        expected,
+        (m.ctime(), m.ctime_nsec()),
+        &cancel(),
+    )
+    .unwrap();
+    assert_eq!(selected.read(0, &cancel()).unwrap(), b"original");
+    fs::remove_file(&logical).unwrap();
+    f.write("other", b"different");
+    symlink(f.0.join("other"), &logical).unwrap();
+    assert_eq!(selected.read(0, &cancel()), Err(Error::Changed));
+}
+
+#[test]
+fn absolute_selection_rejects_fifo_without_opening_it_for_read() {
+    let f = Fixture::new();
+    let path = f.0.join("pipe");
+    nix::unistd::mkfifo(&path, Mode::S_IRWXU).unwrap();
+    let expected = Stamp::new(0, 0, 0, 0, 0).unwrap();
+    assert!(SelectedFile::open_absolute(&path, &path, expected, (0, 0), &cancel()).is_err());
+}

@@ -15,6 +15,8 @@ pub(in crate::runtime) mod preview_origin;
 mod registrations;
 #[cfg(target_os = "linux")]
 mod schedules;
+#[cfg(target_os = "linux")]
+mod terminal_files;
 mod work;
 use super::{Shared, lifecycle::Status, ws};
 use crate::auth::{Command, Reply, Secret};
@@ -49,7 +51,9 @@ pub(super) fn known_bridge_http_error(path: &str, status: StatusCode, code: &str
     if code == fixed_http_error_code(status) {
         return true;
     }
-    if path.starts_with("/api/v1/files/") {
+    if path.starts_with("/api/v1/terminal-files/") {
+        terminal_files::known_bridge_error(status, code)
+    } else if path.starts_with("/api/v1/files/") {
         files::known_bridge_error(status, code)
     } else if path.starts_with("/api/v1/work/") {
         work::known_bridge_error(status, code)
@@ -131,6 +135,28 @@ fn machine_body_limit(_request: &Request) -> Option<usize> {
         None
     }
 }
+fn terminal_file_preflight(request: &Request, shared: &Shared) -> Option<Response> {
+    #[cfg(target_os = "linux")]
+    {
+        terminal_files::preflight(request, shared)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (request, shared);
+        None
+    }
+}
+fn terminal_file_body_limit(request: &Request) -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        terminal_files::body_limit(request)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = request;
+        None
+    }
+}
 fn streamed_pane_upload(request: &Request) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -183,6 +209,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         response
     } else if let Some(response) = agents::preflight(&request, &shared) {
         response
+    } else if let Some(response) = terminal_file_preflight(&request, &shared) {
+        response
     } else if let Some(response) = machine_preflight(&request, &shared) {
         response
     } else if schedule_namespace(&request) {
@@ -206,7 +234,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         #[cfg(target_os = "linux")]
         let machine = machines::sanitize(&response)
             .or_else(|| clipboard_image::sanitize(&response))
-            .or_else(|| dropped_file::sanitize(&response));
+            .or_else(|| dropped_file::sanitize(&response))
+            .or_else(|| terminal_files::sanitize(&response));
         #[cfg(not(target_os = "linux"))]
         let machine: Option<Response> = None;
         machine
@@ -247,6 +276,8 @@ async fn receive_body(request: Request, next: Next) -> Response {
         bytes
     } else if let Some(bytes) = agents::body_limit(&request) {
         bytes
+    } else if let Some(bytes) = terminal_file_body_limit(&request) {
+        bytes
     } else if let Some(bytes) = machine_body_limit(&request) {
         bytes
     } else if let Some(bytes) = apps::body_limit(&request) {
@@ -261,10 +292,24 @@ async fn receive_body(request: Request, next: Next) -> Response {
     bounded_body(request, next, limit).await
 }
 async fn bounded_body(request: Request, next: Next, limit: usize) -> Response {
+    #[cfg(target_os = "linux")]
+    let terminal_file = terminal_files::body_limit(&request).is_some();
     let (parts, body) = request.into_parts();
     match tokio::time::timeout(Duration::from_secs(5), to_bytes(body, limit)).await {
-        Err(_) => failure(StatusCode::GATEWAY_TIMEOUT),
-        Ok(Err(_)) => failure(StatusCode::PAYLOAD_TOO_LARGE),
+        Err(_) => {
+            #[cfg(target_os = "linux")]
+            if terminal_file {
+                return terminal_files::limit_error("timeout");
+            }
+            failure(StatusCode::GATEWAY_TIMEOUT)
+        }
+        Ok(Err(_)) => {
+            #[cfg(target_os = "linux")]
+            if terminal_file {
+                return terminal_files::limit_error("size_limit");
+            }
+            failure(StatusCode::PAYLOAD_TOO_LARGE)
+        }
         Ok(Ok(bytes)) => {
             let request = Request::from_parts(parts, Body::from(bytes));
             match tokio::time::timeout(Duration::from_secs(10), next.run(request)).await {
@@ -953,6 +998,7 @@ pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
 fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = router
+        .merge(terminal_files::routes())
         .merge(machines::routes())
         .merge(clipboard_image::routes())
         .merge(dropped_file::routes())

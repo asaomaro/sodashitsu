@@ -46,6 +46,8 @@ mod questions;
 mod schedules;
 mod storage;
 mod tasks;
+#[cfg(target_os = "linux")]
+mod terminal_files;
 #[cfg(all(test, target_os = "linux"))]
 mod test_graph_pty;
 mod tls;
@@ -149,6 +151,8 @@ struct Shared {
     apps: Arc<apps::Broker>,
     artifacts: Option<Arc<artifacts::Broker>>,
     workspace_files: Arc<files::Broker>,
+    #[cfg(target_os = "linux")]
+    terminal_files: Arc<terminal_files::Service>,
     #[cfg(target_os = "linux")]
     clipboard_images: Arc<clipboard_images::Broker>,
     #[cfg(target_os = "linux")]
@@ -477,6 +481,8 @@ impl Server {
             #[cfg(target_os = "linux")]
             git_history: git_history::Broker::new(clients.clone(), workspace_files.clone()),
             workspace_files,
+            #[cfg(target_os = "linux")]
+            terminal_files: terminal_files::Service::new()?,
             #[cfg(target_os = "linux")]
             clipboard_images,
             #[cfg(target_os = "linux")]

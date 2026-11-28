@@ -15,6 +15,7 @@ pub(in crate::runtime) struct BindingScope {
     report_revision: uuid::Uuid,
     report: State,
     report_origin: Option<(Arc<ReportOrigin>, ObservationProbe)>,
+    directory_probe: ObservationProbe,
 }
 
 impl BindingScope {
@@ -52,6 +53,7 @@ impl BindingScope {
         report_revision: uuid::Uuid,
         report: State,
         report_origin: Option<(Arc<ReportOrigin>, ObservationProbe)>,
+        directory_probe: ObservationProbe,
     ) -> Self {
         Self {
             target,
@@ -60,7 +62,12 @@ impl BindingScope {
             report_revision,
             report,
             report_origin,
+            directory_probe,
         }
+    }
+
+    pub(in crate::runtime) fn directory_probe(&self) -> ObservationProbe {
+        self.directory_probe.clone()
     }
 
     pub(in crate::runtime) fn check_run(&self) -> Result<()> {

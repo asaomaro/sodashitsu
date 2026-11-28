@@ -93,3 +93,19 @@
 - 決定: T1–T4は関連検証とtaskcheck後にlocal commit、T5は結合検証/cross後に最終候補をcommitし、test工程でその固定commitの別worktree smokeを実施して結果を追記する。Web全体unitと変更に関係するRust crateのunit、配布build内typecheckは最終候補で一回にまとめる。
 - 理由・代替案: スモーク前に存在しない最終commitを要求しない。技術層ごとの新しいsubworkや、同じ全体テストの二重実行、無関係crateの再buildは増やさない。
 - 影響: T5のcheckboxは同タスクの結合検証と成果物が揃った時に閉じ、固定commit smokeを含む全ACの受入はtest工程の硬いゲートで判定する。製品修正なら該当タスク差分の検証/独立再点検を行う。
+
+
+## D13：本文上限を候補照合・ローカル起動へ拡大しない
+
+- 背景: T1実装途中のlookupが通常ファイルを一律256MiBで拒否し、既存SelectedFile/Stampを可読性確認に使っていた。designの256MiBはダウンロードの上限であり、元TSの候補照合・openには本文上限がないことをrootがFileAccess/FileOpenerで直接確認済み。
+- 決定: lookupはmetadataと実効OSユーザーの読取権を候補として確認し、本文FDは開かない。256MiB超の通常fileもopen候補にできる。download用prepareとGETで256MiBを検証し、保持FD用Stampを作るのは上限内の通常fileのみ。GETで既存IoOwner/SelectedFileが可読性・実体を再検査する。
+- 理由・代替案: 既存artifact Stampの1GiB制限を全体で緩めたり、本文上限をローカル起動の制限へ転用したりしない。rootがrustix 1.1.6のfs/at.rs::accessatとEACCESSの契約を直接読み、候補のアクセス確認が後段の認可・保持FDに代わらないことを確認した。
+- 影響: designの上限表とarchitectureのlookup責務を明確化し、sparseな上限超ファイルの候補成功・download拒否・open準備成功をT1で確認する。OSでの実起動はT2。未完成コード中にrootが発見・是正した仕様の接続点であり、既存不具合の負対照としては数えない。
+
+
+## D14：URIの補正を認可前に拒否し、実sourceで負対照を取る
+
+- 背景: T1独立第1回は相対file URIの補正1should、root一次読取はraw control除去による同種の別名解釈を確認。最終server正例は関連6件成功、binaryを保存した。
+- 決定: raw scheme・絶対slash・controlを先に検査する。実lookup.rsを#[path]で直接使うscratch rustc test harnessを、同じrelease依存でコンパイルして修正箇所だけを戻す負対照2件失敗、復元cmp後のlookup4件成功を確認した。コピーした別parserやmockは使わない。
+- 理由・代替案: 同じprivate moduleの小修正のために全server LTOを正負で繰り返さず、実sourceの試験を再利用する。正例serverはR1前であることを隠さず記録する。
+- 影響: さらにT1で予定していたprepared期限/軽量終端の410→最古破棄後404を実HTTPで検証するため、期限を前倒しするtest-only入口を加える。この新しい検証とURI修正をまとめて統合serverを一回再buildし、R2が修正差分を点検する。rawログはt1-uri-negative.log/positive.log、復元元はt1-uri-fixed-source.rs。

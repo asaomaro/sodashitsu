@@ -210,3 +210,6 @@ pub mod web_preview;
 pub mod work_binding;
 #[cfg(feature = "json")]
 pub mod work_memory;
+
+#[cfg(feature = "json")]
+pub mod terminal_files;

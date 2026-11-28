@@ -266,6 +266,8 @@ pub(super) async fn run(
                 if matches!(result, Some(Err(_))) { shared.clients.fault(); }
             },
             _=health.tick()=>{
+                #[cfg(target_os = "linux")]
+                shared.terminal_files.prune();
                 if shared.auth.health() != Health::Ready { shared.clients.fault(); }
             },
             _=touch.tick()=>{ let _=shared.auth.submit(Command::PersistTouched); },
@@ -303,6 +305,8 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     drop(local_tui);
     shared.agents.stop();
+    #[cfg(target_os = "linux")]
+    shared.terminal_files.stop();
     // Cleanup owns Shared even when the public shutdown deadline expires.
     let mut drain = tokio::spawn(async move {
         while let Some(result) = connections.join_next().await {
@@ -380,6 +384,8 @@ pub(super) async fn finish_services(
         .shutdown()
         .await
         .map_err(|_| Error::ShutdownIncomplete);
+    #[cfg(target_os = "linux")]
+    let terminal_files = shared.terminal_files.shutdown().await;
     let panes = shared.panes.wait_stopped().await;
     let agents = shared
         .agents
@@ -424,6 +430,8 @@ pub(super) async fn finish_services(
     #[cfg(target_os = "linux")]
     dropped_files?;
     workspace_files?;
+    #[cfg(target_os = "linux")]
+    terminal_files?;
     panes?;
     agents?;
     extensions?;

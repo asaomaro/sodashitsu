@@ -27,7 +27,7 @@
 
 ## タスク
 
-- [ ] T1: 現在の端末が示す候補とドロップ元パスをサーバーで確かめる。DTO、通常shellを含む対象run/cwdの捕捉、候補lookup、アクション台帳と、通常ファイルの保持FDを提供する。
+- [x] T1: 現在の端末が示す候補とドロップ元パスをサーバーで確かめる。DTO、通常shellを含む対象run/cwdの捕捉、候補lookup、アクション台帳と、通常ファイルの保持FDを提供する。
       対象: 新規 `crates/protocol/src/terminal_files.rs`、`crates/server/src/runtime/terminal_files/{mod,lookup}.rs`、`runtime/http/terminal_files.rs` の共通制御。既存 `panes/hub.rs::report_read`、`panes/owner.rs::Handle::directory_probe`、`panes/work_binding.rs::BindingScope::publish_run`、`crates/pty/src/linux/observation.rs::working_directory`、`crates/persist/src/operation.rs::OperationPool::start`、`crates/artifacts/src/{file,io}.rs::SelectedFile/IoOwner`、`runtime/http.rs::bounded_body` / 根拠: research A4, A5, A6, F24
       依存: なし
       AC: AC1, AC3, AC4

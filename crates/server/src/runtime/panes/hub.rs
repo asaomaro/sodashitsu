@@ -2979,6 +2979,7 @@ impl State {
                         generation.revision,
                         slot.report.parent().clone(),
                         origin,
+                        handle.directory_probe(),
                     ))
                 }
             })

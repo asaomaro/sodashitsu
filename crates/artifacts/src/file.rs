@@ -46,13 +46,16 @@ impl fmt::Debug for Cancellation {
 mod linux {
     use super::*;
     use nix::{
-        fcntl::{AtFlags, OFlag, openat},
+        fcntl::{AtFlags, OFlag, open, openat},
         sys::stat::{Mode, fstatat},
     };
     use std::{
         fs::{self, File, Metadata},
         io,
-        os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
+        os::{
+            fd::AsRawFd,
+            unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
+        },
         path::PathBuf,
     };
 
@@ -75,6 +78,7 @@ mod linux {
     }
     pub struct SelectedFile {
         logical_root: PathBuf,
+        absolute_logical: Option<PathBuf>,
         canonical_root: PathBuf,
         root: File,
         root_identity: Identity,
@@ -102,6 +106,15 @@ mod linux {
     }
     fn child(parent: &File, name: &str, directory: bool) -> Result<File> {
         let mut flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+        if directory {
+            flags |= OFlag::O_DIRECTORY;
+        }
+        openat(parent, Path::new(name), flags, Mode::empty())
+            .map(File::from)
+            .map_err(|_| Error::Io)
+    }
+    fn path_child(parent: &File, name: &str, directory: bool) -> Result<File> {
+        let mut flags = OFlag::O_PATH | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
         if directory {
             flags |= OFlag::O_DIRECTORY;
         }
@@ -200,6 +213,7 @@ mod linux {
                     }
                     let selected = Self {
                         logical_root: root.to_owned(),
+                        absolute_logical: None,
                         canonical_root,
                         root: root_file,
                         root_identity,
@@ -216,6 +230,98 @@ mod linux {
             }
             Err(Error::Invalid)
         }
+        /// Open only the already verified absolute target. No path fallback follows the O_PATH FD.
+        pub fn open_absolute(
+            logical: &Path,
+            canonical: &Path,
+            expected: Stamp,
+            expected_ctime: (i64, i64),
+            cancel: &Cancellation,
+        ) -> Result<Self> {
+            cancel.check()?;
+            if !logical.is_absolute()
+                || !canonical.is_absolute()
+                || fs::canonicalize(logical).map_err(|_| Error::Changed)? != canonical
+            {
+                return Err(Error::Changed);
+            }
+            let names: Vec<_> = canonical
+                .components()
+                .map(|c| match c {
+                    std::path::Component::RootDir => Ok(None),
+                    std::path::Component::Normal(n) => n.to_str().map(Some).ok_or(Error::Invalid),
+                    _ => Err(Error::Invalid),
+                })
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
+            if names.is_empty() || names.len() > 128 {
+                return Err(Error::Invalid);
+            }
+            let root = File::from(
+                open(
+                    Path::new("/"),
+                    OFlag::O_PATH | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC,
+                    Mode::empty(),
+                )
+                .map_err(|_| Error::Io)?,
+            );
+            let root_identity = Identity::of(&meta(&root)?);
+            let mut directories = Vec::new();
+            let mut current: Option<File> = None;
+            for name in &names[..names.len() - 1] {
+                cancel.check()?;
+                let parent = current.as_ref().unwrap_or(&root);
+                let next = path_child(parent, name, true)?;
+                let metadata = meta(&next)?;
+                let identity = Identity::of(&metadata);
+                linked_identity(parent, name, identity, true)?;
+                directories.push(Directory {
+                    name: (*name).to_owned(),
+                    identity,
+                });
+                current = Some(next);
+            }
+            let basename = names[names.len() - 1];
+            let parent = current.as_ref().unwrap_or(&root);
+            let pinned = path_child(parent, basename, false)?;
+            let metadata = meta(&pinned)?;
+            if stamp(&metadata)? != expected
+                || (metadata.ctime(), metadata.ctime_nsec()) != expected_ctime
+            {
+                return Err(Error::Changed);
+            }
+            linked_identity(parent, basename, Identity::of(&metadata), false)?;
+            cancel.check()?;
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags((OFlag::O_NONBLOCK | OFlag::O_CLOEXEC).bits())
+                .open(format!("/proc/self/fd/{}", pinned.as_raw_fd()))
+                .map_err(|_| Error::Io)?;
+            let opened = meta(&file)?;
+            if stamp(&opened)? != expected
+                || (opened.ctime(), opened.ctime_nsec()) != expected_ctime
+                || opened.nlink() != metadata.nlink()
+            {
+                return Err(Error::Changed);
+            }
+            let selected = Self {
+                logical_root: PathBuf::from("/"),
+                absolute_logical: Some(logical.to_owned()),
+                canonical_root: PathBuf::from("/"),
+                root,
+                root_identity,
+                directories,
+                basename: basename.to_owned(),
+                file,
+                stamp: expected,
+                ctime: expected_ctime,
+                links: metadata.nlink(),
+            };
+            selected.stat(cancel)?;
+            Ok(selected)
+        }
         pub fn stamp(&self) -> Stamp {
             self.stamp
         }
@@ -226,6 +332,16 @@ mod linux {
         /// Check both the held file and its current project-relative path chain.
         pub fn stat(&self, cancel: &Cancellation) -> Result<Stamp> {
             cancel.check()?;
+            if let Some(logical) = &self.absolute_logical {
+                let mut expected = self.canonical_root.clone();
+                for directory in &self.directories {
+                    expected.push(&directory.name);
+                }
+                expected.push(&self.basename);
+                if fs::canonicalize(logical).map_err(|_| Error::Changed)? != expected {
+                    return Err(Error::Changed);
+                }
+            }
             if fs::canonicalize(&self.logical_root).map_err(|_| Error::Changed)?
                 != self.canonical_root
             {
@@ -240,7 +356,11 @@ mod linux {
                 cancel.check()?;
                 let parent = current_directory.as_ref().unwrap_or(&self.root);
                 linked_identity(parent, &directory.name, directory.identity, true)?;
-                let opened = child(parent, &directory.name, true)?;
+                let opened = if self.absolute_logical.is_some() {
+                    path_child(parent, &directory.name, true)?
+                } else {
+                    child(parent, &directory.name, true)?
+                };
                 let metadata = meta(&opened)?;
                 if !metadata.is_dir() || Identity::of(&metadata) != directory.identity {
                     return Err(Error::Changed);
@@ -307,6 +427,15 @@ pub struct SelectedFile;
 #[cfg(not(target_os = "linux"))]
 impl SelectedFile {
     pub fn open(_: &Path, _: &RelativePath, _: Stamp, _: &Cancellation) -> Result<Self> {
+        Err(Error::Unsupported)
+    }
+    pub fn open_absolute(
+        _: &Path,
+        _: &Path,
+        _: Stamp,
+        _: (i64, i64),
+        _: &Cancellation,
+    ) -> Result<Self> {
         Err(Error::Unsupported)
     }
     pub fn stat(&self, _: &Cancellation) -> Result<Stamp> {

@@ -24,6 +24,10 @@ impl Fixture {
         Self::build(None, None).await
     }
 
+    pub(in crate::runtime) async fn with_shell() -> Self {
+        Self::build_with_program(None, None, "/bin/sh").await
+    }
+
     pub(in crate::runtime) async fn with_project() -> Self {
         Self::build(Some(""), None).await
     }
@@ -105,12 +109,24 @@ impl Fixture {
     }
 
     async fn build(project: Option<&str>, operator_engine: Option<(&str, bool)>) -> Self {
+        Self::build_with_program(project, operator_engine, "/bin/cat").await
+    }
+
+    async fn build_with_program(
+        project: Option<&str>,
+        operator_engine: Option<(&str, bool)>,
+        executable: &str,
+    ) -> Self {
         let root = std::env::temp_dir().join(format!("soda-agent-http-{}", new_id().unwrap()));
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         let state = root.join("state");
         fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
-        let program = root.join("claude");
-        fs::copy("/bin/cat", &program).unwrap();
+        let program = root.join(if executable == "/bin/sh" {
+            "shell"
+        } else {
+            "claude"
+        });
+        fs::copy(executable, &program).unwrap();
         let cwd = project.map_or_else(|| root.clone(), |name| root.join(name));
         fs::create_dir_all(&cwd).unwrap();
         let cwd = cwd.to_str().unwrap();

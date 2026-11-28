@@ -37,3 +37,18 @@
 ## tasks 独立点検 第1回
 
 - [should][conv:-] T5の検証後commitと固定commitを使うスモークの順序が循環する。対応: T5の結合検証/cross→local commit→test工程の固定commit別worktree smoke→結果追記の順を明記した。
+
+
+## タスク点検ログ
+
+### T1 第1回
+
+- [should][conv:-] file:relativeをURL parserが絶対パスに補正し、別の実体を候補として認める。対応: parser前にraw schemeと絶対slashを確認する。実sourceをincludeする小型harnessで同じ回帰試験が修正前に失敗し、修正後に成功することを確認。
+
+### T1 rootの一次ソース照合
+
+- [should][conv:-] URL parserがraw TAB/LF/CRを除去するため、decode後のcontrol検査だけでは別名に補正される。対応: parser前にもC0/C1を拒否。url2.5.8 parser.rs::Input/parse_file（Inputのtrim/iterator、parse_fileのbaseなし分岐）をrootが直接確認。独立点検件数1件には混ぜず、rootが見つけた隣接の不備として記録。
+
+### T1 第2回
+
+CHECK: ok / FINDINGS: 0。URI前処理と回帰試験、期限注入・410から終端枠破棄後404の追加差分をTerra mediumの別contextで点検した。全体crossとfresh finalはT5後に行う。
