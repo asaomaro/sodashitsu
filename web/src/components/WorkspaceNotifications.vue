@@ -9,6 +9,7 @@ const props = defineProps<{
   view: NotificationView;
   history: readonly HistoryRow[];
   label: (notice: Notice) => string;
+  headline: (notice: Notice) => string | undefined;
   settings: NotificationSettings;
   permission: DesktopPermission;
   permissionPending: boolean;
@@ -78,7 +79,7 @@ watch(() => props.open, async open => {
         <h3>現在の通知</h3>
         <ul>
           <li v-for="row in waiting" :key="row.notice_id" :data-notice-id="row.notice_id">
-            <button type="button" class="notification-pane quiet" @click="emit('openPane', row)">{{ label(row) }} · {{ row.kind === 'completed' ? '完了' : '入力待ち' }}</button>
+            <button type="button" class="notification-pane quiet" @click="emit('openPane', row)">{{ label(row) }} <template v-if="headline(row)">· {{ headline(row) }} </template>· {{ row.kind === 'completed' ? '完了' : '入力待ち' }}</button>
             <div class="notification-actions">
               <button type="button" class="quiet" :disabled="view.pending !== null" @click="emit('decide', row, 'deferred')">先送り</button>
               <button type="button" :disabled="view.pending !== null" @click="emit('decide', row, 'resolved')">対応済み</button>
@@ -90,7 +91,7 @@ watch(() => props.open, async open => {
         <h3>先送りした通知</h3>
         <ul>
           <li v-for="row in view.deferred" :key="row.notice_id" :data-notice-id="row.notice_id">
-            <button type="button" class="notification-pane quiet" @click="emit('openPane', row)">{{ label(row) }} · {{ row.kind === 'completed' ? '完了' : '入力待ち' }} · {{ row.occurred_at === undefined ? '発生時刻不明' : when(row.occurred_at) }}</button>
+            <button type="button" class="notification-pane quiet" @click="emit('openPane', row)">{{ label(row) }} <template v-if="headline(row)">· {{ headline(row) }} </template>· {{ row.kind === 'completed' ? '完了' : '入力待ち' }} · {{ row.occurred_at === undefined ? '発生時刻不明' : when(row.occurred_at) }}</button>
             <div class="notification-actions">
               <button type="button" :disabled="view.pending !== null" @click="emit('decide', row, 'resolved')">対応済み</button>
             </div>
@@ -102,7 +103,7 @@ watch(() => props.open, async open => {
         <h3>見送り履歴</h3>
         <ul><li v-for="item in history" :key="item.notice.notice_id" :data-notice-id="item.notice.notice_id">
           <button type="button" class="notification-pane quiet" :disabled="view.phase !== 'ready'" @click="emit('openPane', item.notice)">
-            {{ item.label }} · {{ item.notice.kind === 'completed' ? '完了' : '入力待ち' }} · {{ when(item.at) }}
+            {{ item.label }} <template v-if="headline(item.notice)">· {{ headline(item.notice) }} </template>· {{ item.notice.kind === 'completed' ? '完了' : '入力待ち' }} · {{ when(item.at) }}
           </button>
           <button type="button" :disabled="view.phase !== 'ready' || view.pending !== null" @click="emit('decide', item.notice, 'resolved')">対応済み</button>
         </li></ul>

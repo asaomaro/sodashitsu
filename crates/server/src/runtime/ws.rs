@@ -565,10 +565,14 @@ async fn next_conversation(_pending: &mut Option<ConversationPending>) -> Conver
 
 #[cfg(target_os = "linux")]
 type ConversationSource = conversation::SourceSubscription;
+#[cfg(target_os = "linux")]
+type ConversationSources = conversation::SourceSubscriptions;
 #[cfg(not(target_os = "linux"))]
 type ConversationSource = ();
+#[cfg(not(target_os = "linux"))]
+type ConversationSources = ();
 
-async fn changed_conversation_source(_source: &mut Option<ConversationSource>) -> uuid::Uuid {
+async fn changed_conversation_source(_source: &mut ConversationSources) -> ConversationSource {
     #[cfg(target_os = "linux")]
     return conversation::source_changed(_source).await;
     #[cfg(not(target_os = "linux"))]
@@ -1033,7 +1037,7 @@ pub(super) async fn run(
     let mut graph_runs = graph::runs::Screen::default();
     let mut source_watch: Option<ConversationPending> = None;
     let mut model_catalog: Option<ConversationPending> = None;
-    let mut conversation_source: Option<ConversationSource> = None;
+    let mut conversation_source = ConversationSources::default();
     let mut preview: Option<PreviewPending> = None;
     #[cfg(target_os = "linux")]
     let mut preview_controller = PreviewControllerScreen::new(
@@ -1101,7 +1105,7 @@ pub(super) async fn run(
         AgentKeys(AgentKeysReply),
         GraphLinks(GraphReply),
         GraphResult(GraphResultEvent),
-        ConversationSource(uuid::Uuid),
+        ConversationSource(ConversationSource),
         Preview(PreviewReply),
         PreviewController(PreviewControllerReply),
         Notification(NotificationEvent),
@@ -1310,18 +1314,14 @@ pub(super) async fn run(
                     idle = Instant::now() + idle_timeout;
                 }
             }
-            Event::ConversationSource(id) => {
-                if json_send(
-                    &mut socket,
-                    &shared,
-                    &mut lease,
-                    &json!({"event":"agent_conversation_source_changed","subscription_id":id}),
-                    1024,
-                )
-                .await
-                .is_err()
+            Event::ConversationSource(_source) => {
+                #[cfg(target_os = "linux")]
+                if conversation::send_source_changed(_source, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
                 {
-                    break;
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
                 }
             }
             Event::Preview(_reply) => {

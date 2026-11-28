@@ -27,7 +27,7 @@
       依存: T1
       AC: AC1, AC2, AC3, AC4
       点検: 元担当、会話とPJ、確定設定の束を各境界で確認する。通知と会話の同時枠、待ち満杯・期限・停止と子孫回収、同時再試行、遅着、取得できない資料、応答キュー手前の失効、agent_id、受信済みの通知理由と実際の会話抜粋、固定の五つの節と資料参照を含める。認証・現在性の確認後に結果と同じ資料集合を返し、表示する資料の存在しないIDは拒否する。フック生ペイロードと未取得資料の補完は0。既存会話要約・台帳の書込み0を照合する。
-- [ ] T3: 配布Vueのトーストと履歴に同じ一言を載せ、OSへ一度配信する。
+- [x] T3: 配布Vueのトーストと履歴に同じ一言を載せ、OSへ一度配信する。
       対象: `web/src/notification-delivery.ts`、`web/src/notification-history.ts`、`web/src/components/NotificationToasts.vue`、`WorkspaceNotifications.vue` と `WorkspaceSession.vue`、`web/tests/notifications.spec.ts`。設計R2・R3・R6。
       依存: T2
       AC: AC2, AC3, AC-I5

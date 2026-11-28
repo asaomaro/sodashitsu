@@ -54,6 +54,7 @@ import WorkspaceNotifications from './WorkspaceNotifications.vue';
 import NotificationToasts from './NotificationToasts.vue';
 import TerminalPane from './TerminalPane.vue';
 import { NotificationHistory, type HistoryRow } from '../notification-history';
+import { NotificationSummaries } from '../notification-summary';
 import {
   browserNotifications, defaultNotificationSettings, NotificationDelivery,
   type DesktopPermission, type NotificationSettings,
@@ -98,7 +99,7 @@ const displayRows=shallowRef<readonly DisplayView[]>([]),displayOperations=shall
 const appRevision=ref(0),appCatalog=shallowRef<AppCatalog|null>(null),appRecords=shallowRef<readonly AppOperationView[]>([]),appOpen=ref(false),appManager=ref<InstanceType<typeof AppManager>>();
 const pageVisible=ref(document.visibilityState==='visible');
 const windowFocusRevision = ref(0);
-function windowFocused() { windowFocusRevision.value++; refreshNotificationPermission(); }
+function windowFocused() { windowFocusRevision.value++; delivery.screenChanged(); refreshNotificationPermission(); }
 const retiring = ref(false);
 const extensionOpen=ref(false),registrationOpen=ref(false),displaySettingsOpen=ref(false);
 const filesOpen=ref(false),filesRevision=ref(0);
@@ -227,11 +228,12 @@ const modal=ref<Modal|null>(null),target=ref<Target|null>(null),cwd=ref(''),shel
 let opener:HTMLElement|null=null,selectionRevision=0,selectionRequest=0,focusRevision=0,closedFocusRevision=0;
 const messages:Record<string,string>={view_changed:'表示するペインが変わりました。入力先を確認し、端末を選んでから入力してください。',target_changed:'対象の端末が変わりました。更新された内容を確認し、もう一度確定してください。',invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',clipboard_image_limit:'画像は16 MiBまで貼り付けられます。',clipboard_image_invalid:'画像の形式を確認してください。',clipboard_image_busy:'別の画像を貼り付けています。',clipboard_image_failed:'画像の保存を確認できませんでした。保存先のパスは入力していません。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
 function show(code:string){notice.value=messages[code]??droppedFileMessage(code)??`操作を完了できませんでした（${code}）。`;}
+let notificationSettingsEpoch = 0;
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
   inlineImages: !remote,
-  summarySourceChanged: subscription => summaryView.value?.sourceChanged(subscription),
-  summarySettingsChanged: snapshot => summaryView.value?.settingsChanged(snapshot),
+  summarySourceChanged: subscription => { summaryView.value?.sourceChanged(subscription); notificationSummaries.sourceChanged(subscription); },
+  summarySettingsChanged: snapshot => { summaryView.value?.settingsChanged(snapshot); delivery.cancelDesktop(); notificationSettingsEpoch++; notificationSummaries.setRevision(snapshot.revision, snapshot.settings?.notification_summary === true); syncNotificationSummaries(); },
   notifications: packet => notifications.receive(packet),
   ...(questionsSupported ? { questionsChanged: () => questions?.changed() } : {}),
   ...(remote ? {} : {
@@ -245,10 +247,15 @@ const client: Client = new Client({
   }),
   phase: value => {
     if (value !== 'ready') {
+      notificationSettingsEpoch++; notificationSummaries.setRevision(undefined);
       paintedNotificationRuns.clear();
       if (historyOpen.value) closeHistory(false);
     }
     phase.value = value;
+    if (value === 'ready' && !remote) {
+      const connection = client.localManagementConnection(), epoch = notificationSettingsEpoch;
+      void client.readSummarySettings(connection).then(snapshot => { if (connection() && epoch === notificationSettingsEpoch) { notificationSummaries.setRevision(snapshot.revision, snapshot.settings?.notification_summary === true); syncNotificationSummaries(); } }).catch(() => {});
+    }
     if (value === 'ready') questions?.start();
     else questions?.reset();
     syncFiles();
@@ -257,6 +264,9 @@ const client: Client = new Client({
     emit('phase', value);
   },
   state: value => {
+    const oldProject = state.value?.snapshot.workspaces.find(w => w.id === current.value?.workspace.id)?.project_dir;
+    const newProject = value.snapshot.workspaces.find(w => w.id === current.value?.workspace.id)?.project_dir;
+    if (oldProject !== newProject) { delivery.cancelDesktop(); notificationSummaries.reset(); }
     if (historyProject) {
       const workspace = value.snapshot.workspaces.find(row => row.id === historyProject!.workspace);
       if (!workspace || workspace.project_dir !== historyProject.path) {
@@ -275,11 +285,13 @@ const client: Client = new Client({
     work?.observe(value.snapshot.workspaces);
     syncAgent(value);
     state.value = value;
+    syncNotificationSummaries();
     syncFiles();
     syncWork();
     apps?.refresh();
   },
   status: (pane, value) => {
+    notificationSummaries.runChanged(pane, value?.run_id ?? null);
     if (value) {
       statuses.set(pane, value);
       if (remote && value.run_id) retainedRuns.set(pane, value.run_id);
@@ -308,13 +320,26 @@ const delivery = new NotificationDelivery(desktopNotifications, () => ({
   visiblePanes: terminalVisible.value,
 }), notificationLabel, openDeliveredPane, showToasts,
   row => notificationHistory.add(row, notificationLabel(row)),
-  row => { void notifications.decide(row, 'deferred'); });
+  row => { void notifications.decide(row, 'deferred'); },
+  row => remote ? { status: 'disabled' } : { status: notificationSummaries.status(row), headline: notificationSummaries.get(row) });
 delivery.configure(notificationSettings.value);
 const notifications = new NotificationScreen(client, value => {
   notificationView.value = value;
   if (!notificationPageHidden) delivery.update(value);
   notificationHistory.reconcile(value);
+  syncNotificationSummaries();
 });
+const notificationSummaryRevision = ref(0);
+const notificationSummaries = new NotificationSummaries(client, () => { notificationSummaryRevision.value++; delivery.summaryChanged(); });
+function syncNotificationSummaries(): void {
+  const view = notificationView.value;
+  const rows = notificationOpen.value ? [...delivery.candidates(), ...notificationToasts.value, ...view.waiting, ...view.deferred] : [...delivery.candidates(), ...notificationToasts.value];
+  notificationSummaries.update(rows.filter((row, index) => rows.findIndex(item => sameNotice(item, row)) === index), !remote && view.phase === 'ready' && ready.value);
+}
+watch(notificationOpen, () => syncNotificationSummaries());
+function notificationHeadline(row: Notice): string | undefined {
+  void notificationSummaryRevision.value; return notificationSummaries.get(row);
+}
 const questions = questionsSupported ? new QuestionScreen(client, view => { questionView.value = view; }) : null;
 const loadQuestionMedia = (item: PendingQuestion, id: number, signal: AbortSignal) =>
   questions!.loadMedia(item, id, signal);
@@ -945,6 +970,7 @@ function showToasts(toasts: readonly Notice[]): void {
   const focused = document.activeElement;
   const toast = focused?.closest<HTMLElement>('[data-notification-toast]')?.dataset.notificationToast;
   notificationToasts.value = toasts;
+  syncNotificationSummaries();
   if (!toast || openingToast === toast || toasts.some(row => row.notice_id === toast)) return;
   void nextTick(() => {
     if (retiring.value || (document.activeElement !== focused && document.activeElement !== document.body)) return;
@@ -1370,6 +1396,7 @@ async function zoom(){notificationZoom.value=null;const c=current.value;if(!c||p
 const focusChanged=()=>{focusRevision++;};
 const visibilityChanged = () => {
   pageVisible.value = document.visibilityState === 'visible';
+  delivery.screenChanged();
   if (pageVisible.value) refreshNotificationPermission();
 };
 function hideNotificationPage(): void {
@@ -1865,7 +1892,7 @@ onBeforeUnmount(() => { void retire(); });
         <div class="mobile-picker"><label for="pane-select">ワークスペース・端末</label><select id="pane-select" :value="selected??''" :disabled="!ready" @change="chooseMobilePane"><option value="" disabled>端末を選択</option><option v-for="item in items" :key="item.pane.id" :value="item.pane.id">{{item.workspace.label||item.workspace.cwd}} · {{paneCaption(item.pane)}}</option></select><button :disabled="!ready||pending" @click="openModal('create')">＋ 新規</button></div>
         <WorkspaceTabs v-if="current" :tabs="current.workspace.tabs" :active="current.tab.id" :disabled="!ready" @select="chooseTab" />
         <section :id="current?`panel-${current.tab.id}`:undefined" :role="current?'tabpanel':undefined" :aria-labelledby="current?`tab-${current.tab.id}`:undefined" class="tab-panel">
-        <NotificationToasts :rows="notificationToasts" :label="notificationLabel" :blocked="deliveryBlocked"
+        <NotificationToasts :rows="notificationToasts" :label="notificationLabel" :headline="notificationHeadline" :blocked="deliveryBlocked"
           @open-pane="row => delivery.openToast(row)" @close="row => delivery.closeToast(row)" />
         <div v-if="current" class="workspace-actions" role="group" aria-label="タブとペインの操作">
           <button :disabled="!ready||pending" @click="openModal('add_tab')">＋ タブ追加</button><button class="quiet" :disabled="!ready||pending" @click="openModal('split_right')">右に分割</button><button class="quiet" :disabled="!ready||pending" @click="openModal('split_down')">下に分割</button>
@@ -1891,7 +1918,7 @@ onBeforeUnmount(() => { void retire(); });
     <div v-if="notificationProvisional" aria-hidden="true" inert style="position:fixed;left:-10000px;top:0;width:800px;height:600px;overflow:hidden">
       <TerminalPane ref="notificationStage" :enabled="false" :blocked="true" :resizable="false" />
     </div>
-    <WorkspaceNotifications :open="notificationOpen" :view="notificationView" :history="notificationHistoryRows" :label="notificationLabel"
+    <WorkspaceNotifications :open="notificationOpen" :view="notificationView" :history="notificationHistoryRows" :label="notificationLabel" :headline="notificationHeadline"
       :settings="notificationSettings" :permission="desktopPermission" :permission-pending="permissionPending"
       @setting="setNotificationSetting" @request-permission="requestNotificationPermission"
       @close="notificationOpen=false" @open-pane="openNotificationPane" @decide="(row, status) => notifications.decide(row, status)" />

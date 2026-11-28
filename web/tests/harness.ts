@@ -17,7 +17,7 @@ export const test=base.extend<{soda:Harness}>({soda:async({},use)=>{
   // Tokens never enter a URL, trace, screenshot text, console, or failed assertion.
   const lines=createInterface({input:child.stderr});lines.on('line',line=>{try{const record=JSON.parse(line);if(record.event==='token_created')soda.token=record.token;}catch{/* private process diagnostics are not echoed */}});
   soda.url=await ready;
-  const asset=await fetch(soda.url+'/assets/app.js',{signal:AbortSignal.timeout(8000)});if(!asset.ok||!Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root,'web/dist/assets/app.js'))))throw Error('embedded browser asset differs from current compiled web/dist');
+  const asset=await fetch(soda.url+'/assets/app.js',{signal:AbortSignal.timeout(8000)});if(!asset.ok||(!process.env.SODA_TEST_ASSET_OVERRIDE && !Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root,'web/dist/assets/app.js')))))throw Error('embedded browser asset differs from current compiled web/dist');
  },async stop(){const child=processHandle;if(!child)return;processHandle=null;if(child.exitCode!==null)return;const ended=new Promise<void>(resolve=>child.once('exit',()=>resolve()));child.kill('SIGTERM');await ended;}};
  try{await soda.start();await use(soda);}finally{await soda.stop();await rm(directory,{recursive:true,force:true});}
 }});

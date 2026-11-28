@@ -106,7 +106,7 @@ async fn current_conversation_socket_rejects_missing_and_stale_reports_and_accep
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn current_conversation_source_watch_follows_only_the_current_subscription() {
+async fn current_conversation_source_watches_coexist_and_unwatch_is_local() {
     const WATCH: &str = "agent_conversation_source_watch";
     const UNWATCH: &str = "agent_conversation_source_unwatch";
     let f = fixture().await;
@@ -129,12 +129,18 @@ async fn current_conversation_source_watch_follows_only_the_current_subscription
 
     let second = Uuid::from_u128(2);
     let newest = Uuid::from_u128(3);
-    for subscription in [second, newest] {
+    let ordinary_dialog = Uuid::from_u128(5);
+    for subscription in [second, newest, ordinary_dialog] {
         assert_eq!(
             screen.call(WATCH, Some(watch(subscription))).await["result"],
             json!({"subscription_id":subscription,"source":{"kind":"claude","session_id":A_SESSION}})
         );
     }
+    // Reusing an ID replaces only that ID, without disturbing the other watches.
+    assert_eq!(
+        screen.call(WATCH, Some(watch(newest))).await["result"]["subscription_id"],
+        json!(newest)
+    );
     let mut invalid = watch(Uuid::from_u128(4));
     invalid["run_id"] = json!(Uuid::from_u128(99));
     rejected(screen.call(WATCH, Some(invalid)).await, "agent_changed");
@@ -142,12 +148,22 @@ async fn current_conversation_source_watch_follows_only_the_current_subscription
         screen
             .call(UNWATCH, Some(json!({"subscription_id":second})))
             .await["result"],
-        json!({"removed":false})
+        json!({"removed":true})
     );
     report(&f, B_SESSION).await;
+    let mut observed = vec![screen.value().await, screen.value().await];
+    observed.sort_by_key(|event| event["subscription_id"].as_str().unwrap().to_owned());
     assert_eq!(
-        screen.value().await,
-        json!({"event":"agent_conversation_source_changed","subscription_id":newest})
+        observed,
+        vec![
+            json!({"event":"agent_conversation_source_changed","subscription_id":newest}),
+            json!({"event":"agent_conversation_source_changed","subscription_id":ordinary_dialog}),
+        ]
+    );
+    assert!(
+        timeout(Duration::from_millis(200), screen.value())
+            .await
+            .is_err()
     );
     assert_eq!(
         screen.call(WATCH, Some(watch(first))).await["result"]["source"]["session_id"],

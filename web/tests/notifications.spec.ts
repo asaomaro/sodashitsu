@@ -1153,3 +1153,45 @@ test('served Vue decisions update the native GTK notification window', async ({ 
     await ended;
   }
 });
+
+test('served Vue updates a late summary after one fallback OS notification', async ({ page, soda }) => {
+  test.setTimeout(60000);
+  if (process.env.SODA_TEST_ASSET_OVERRIDE) await page.route('**/assets/app.js', async route => route.fulfill({ contentType: 'application/javascript', body: await readFile(join(root, 'web/dist/assets/app.js')) }));
+  await installReports(soda.project);
+  await observeBrowserNotifications(page);
+  let release = false, requests = 0;
+  await page.routeWebSocket(/\/api\/v1\/ws$/, route => {
+    const server = route.connectToServer();
+    route.onMessage(frame => {
+      const packet = asPacket(frame);
+      if (packet?.method === 'agent_summary_settings_get' && packet.id) {
+        route.send(JSON.stringify({ id: packet.id, result: { revision: '00000000-0000-4000-8000-000000000002', settings: { kind: 'claude', model: '', effort: '', notification_summary: true } } }));
+      } else if (packet?.method === 'agent_conversation_source_watch' && packet.id && packet.params) {
+        route.send(JSON.stringify({ id: packet.id, result: { subscription_id: (packet.params as Record<string, unknown>).subscription_id, source: { kind: 'claude', session_id: 'fixture' } } }));
+      } else if (packet?.method === 'notification_summary' && packet.id && packet.params) {
+        requests++;
+        const actual = wire.received.flatMap(frame => Array.isArray(frame.notices) ? frame.notices as Record<string, unknown>[] : []).find(row => row.notice_id === packet.params?.notice_id);
+        route.send(JSON.stringify({ id: packet.id, result: { ...packet.params, ...actual, kind: 'waiting', agent_id: '00000000-0000-4000-8000-000000000001', revision: '00000000-0000-4000-8000-000000000002', status: release ? 'ready' : 'summarizing', ...(release ? { headline: '遅れて届いた要約' } : {}) } }));
+      } else server.send(frame);
+    });
+    server.onMessage(frame => route.send(frame));
+  });
+  const wire = frames(page);
+  await login(page, soda); await create(page, soda);
+  const first = await selectedPane(page);
+  await command(page, './begin-notice.sh', 'BEGIN-NOTICE-REPORTED');
+  await expect.poll(() => notificationsInBrowser(wire, first)?.notice_id).toBeTruthy();
+  const initial = notificationsInBrowser(wire, first)!;
+  const second = await insertTab(page, soda, initial.workspace_id);
+  await enableDesktop(page); await setForeground(page, false);
+  await runInPane(page, soda, wire, second.pane_id, './begin-notice.sh');
+  await expect(toasts(page)).toHaveCount(1);
+  await expect.poll(() => requests).toBeGreaterThan(0);
+  await expect.poll(async () => (await popupInfo(page)).length, { timeout: 20000 }).toBe(1);
+  release = true;
+  await expect(toasts(page)).toContainText('遅れて届いた要約');
+  expect(await popupInfo(page)).toHaveLength(1);
+  await open(page);
+  await expect(dialog(page)).toContainText('遅れて届いた要約');
+  expect(await page.evaluate(() => localStorage.getItem('sodashitsu:notification-history:v1') ?? '')).not.toContain('遅れて届いた要約');
+});

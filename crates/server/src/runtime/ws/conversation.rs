@@ -150,7 +150,42 @@ pub(super) struct Reply {
 
 pub(super) struct SourceSubscription {
     id: Uuid,
-    scope: Arc<BindingScope>,
+    connection: ConnectionGrant,
+}
+struct SourceEntry {
+    task_id: tokio::task::Id,
+    abort: tokio::task::AbortHandle,
+    connection: ConnectionGrant,
+}
+#[derive(Default)]
+pub(super) struct SourceSubscriptions {
+    entries: std::collections::HashMap<Uuid, SourceEntry>,
+    tasks: tokio::task::JoinSet<Uuid>,
+}
+impl SourceSubscriptions {
+    fn remove(&mut self, id: Uuid) -> bool {
+        if let Some(entry) = self.entries.remove(&id) {
+            entry.abort.abort();
+            true
+        } else {
+            false
+        }
+    }
+    fn insert(&mut self, id: Uuid, scope: Arc<BindingScope>, connection: ConnectionGrant) {
+        self.remove(id);
+        let abort = self.tasks.spawn(async move {
+            scope.report_ended().await;
+            id
+        });
+        self.entries.insert(
+            id,
+            SourceEntry {
+                task_id: abort.id(),
+                abort,
+                connection,
+            },
+        );
+    }
 }
 
 pub(super) fn start(
@@ -415,7 +450,7 @@ pub(super) async fn deliver(
     socket: &mut WebSocket,
     shared: &Shared,
     lease: &mut ClientLease,
-    source: &mut Option<SourceSubscription>,
+    source: &mut SourceSubscriptions,
 ) -> Result<(), ()> {
     let prepared = match reply.result {
         Ok(prepared) => prepared,
@@ -426,10 +461,14 @@ pub(super) async fn deliver(
             return reject_code(reply.id, "outcome_unknown", socket, shared, lease).await;
         }
     };
-    let subscription = prepared.subscription.map(|id| SourceSubscription {
-        id,
-        scope: prepared.scope.clone(),
-    });
+    let subscription = prepared
+        .subscription
+        .map(|id| (id, prepared.scope.clone(), prepared.connection.clone()));
+    if subscription.is_some() {
+        if source.tasks.len() >= sodashitsu_domain::MAX_PANES + 1 {
+            return reject(reply.id, Failure::Busy, socket, shared, lease).await;
+        }
+    }
     #[cfg(test)]
     shared
         .agent_usage
@@ -500,8 +539,8 @@ pub(super) async fn deliver(
             #[cfg(test)]
             shared.agent_usage.before_flush(prepared.deadline).await;
             queued.flush(socket, lease).await?;
-            if let Some(subscription) = subscription {
-                *source = Some(subscription);
+            if let Some((id, scope, connection)) = subscription {
+                source.insert(id, scope, connection);
             }
             Ok(())
         }
@@ -512,20 +551,61 @@ pub(super) async fn deliver(
     outcome
 }
 
-pub(super) async fn source_changed(source: &mut Option<SourceSubscription>) -> Uuid {
-    let Some(current) = source.as_ref() else {
-        return std::future::pending().await;
-    };
-    let id = current.id;
-    current.scope.report_ended().await;
-    source.take();
-    id
+pub(super) async fn source_changed(source: &mut SourceSubscriptions) -> SourceSubscription {
+    loop {
+        let Some(result) = source.tasks.join_next_with_id().await else {
+            return std::future::pending().await;
+        };
+        match result {
+            Ok((task_id, id)) => {
+                if source
+                    .entries
+                    .get(&id)
+                    .is_some_and(|entry| entry.task_id == task_id)
+                {
+                    let entry = source.entries.remove(&id).unwrap();
+                    return SourceSubscription {
+                        id,
+                        connection: entry.connection,
+                    };
+                }
+            }
+            Err(error) => {
+                let task_id = error.id();
+                source.entries.retain(|_, entry| entry.task_id != task_id);
+            }
+        }
+    }
+}
+
+pub(super) async fn send_source_changed(
+    source: SourceSubscription,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> Result<(), ()> {
+    let encoded = encode(
+        &json!({"event":"agent_conversation_source_changed","subscription_id":source.id}),
+        1024,
+    )?;
+    wait_writer(socket, lease).await?;
+    match publication::queue_connection(
+        socket,
+        shared,
+        source.connection,
+        Instant::now() + Duration::from_secs(3),
+        encoded,
+    ) {
+        Ok(Ok(queued)) => queued.flush(socket, lease).await,
+        Ok(Err(_)) => Err(()),
+        Err(_) => Err(()),
+    }
 }
 
 pub(super) async fn withdraw(
     request: Request,
     pending: &mut Option<Pending>,
-    source: &mut Option<SourceSubscription>,
+    source: &mut SourceSubscriptions,
     socket: &mut WebSocket,
     shared: &Shared,
     lease: &mut ClientLease,
@@ -538,7 +618,7 @@ pub(super) async fn withdraw(
         }),
         Method::AgentConversationSourceUnwatch => wire_summary::source_unwatch(params).map(|id| {
             let cancelled = pending.take_if(|pending| pending.subscription == Some(id));
-            let removed = source.take_if(|source| source.id == id).is_some();
+            let removed = source.remove(id);
             (json!({"removed":removed || cancelled.is_some()}), cancelled)
         }),
         _ => unreachable!(),

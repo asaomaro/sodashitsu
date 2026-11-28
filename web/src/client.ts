@@ -698,7 +698,7 @@ export class Client {
     const helperOperation = method.startsWith('preview_helper_');
     const releaseAfterSend = helperOperation || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
-      || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
+      || method === 'notification_summary' || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
@@ -817,6 +817,23 @@ export class Client {
     let result!: T;
     await this.control(method, params, reply => { result = parse(reply); },
       () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+    return result;
+  }
+
+  async readNotificationSummary(notice: Notice, current: () => boolean): Promise<{ status: string; revision: UUID | null; headline?: string }> {
+    const connection = this.localManagementConnection();
+    const valid = () => connection() && current();
+    let result!: { status: string; revision: UUID | null; headline?: string };
+    const { workspace_id, pane_id, run_id, notice_id } = notice;
+    await this.control('notification_summary', { workspace_id, pane_id, run_id, notice_id }, reply => {
+      if (!reply || typeof reply !== 'object' || Array.isArray(reply)) throw new ProtocolError();
+      const row = reply as Record<string, unknown>;
+      if (row.workspace_id !== workspace_id || row.pane_id !== pane_id || row.run_id !== run_id || row.notice_id !== notice_id || row.kind !== notice.kind || row.occurred_at !== notice.occurred_at) throw new ProtocolError();
+      uuid(row.agent_id); if (row.revision !== null) uuid(row.revision);
+      if (!['disabled', 'waiting', 'summarizing', 'ready', 'error'].includes(row.status as string)) throw new ProtocolError();
+      if (row.status === 'ready' && (typeof row.headline !== 'string' || !row.headline || [...row.headline].length > 40 || /[\x00-\x1f\x7f]/.test(row.headline))) throw new ProtocolError();
+      result = { status: row.status as string, revision: row.revision as UUID | null, ...(row.status === 'ready' ? { headline: row.headline as string } : {}) };
+    }, () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
     return result;
   }
 

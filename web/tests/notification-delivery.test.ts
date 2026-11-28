@@ -185,3 +185,53 @@ describe('waiting notification delivery', () => {
     expect(unavailable.show(row, '', open, closed)).toBeNull();
   });
 });
+
+describe('summary delivery deadline', () => {
+  it('delivers the fallback once at 15 seconds and does not redeliver a late headline', () => {
+    vi.useFakeTimers();
+    try {
+      const row = waiting(20), bodies: string[] = [];
+      let result: { status?: string; headline?: string } = { status: 'summarizing' };
+      const delivery = new NotificationDelivery({ permission: () => 'granted', requestPermission: async () => 'granted',
+        show(_notice, label) { bodies.push(label); return () => {}; },
+      }, () => ({ foreground: false, visiblePanes: [] }), () => 'pane', () => {}, () => {}, () => {}, () => {}, () => result);
+      delivery.configure({ toast: true, desktop: true });
+      delivery.update({ ...emptyNotificationView, phase: 'ready' });
+      delivery.update({ ...emptyNotificationView, phase: 'ready', live: [row], waiting: [row] });
+      vi.advanceTimersByTime(14999); expect(bodies).toEqual([]);
+      vi.advanceTimersByTime(1); expect(bodies).toEqual(['pane']);
+      result = { status: 'ready', headline: '完了' }; delivery.summaryChanged();
+      expect(bodies).toEqual(['pane']);
+    } finally { vi.useRealTimers(); }
+  });
+  it('cancels a pending delivery when the window regains focus', () => {
+    vi.useFakeTimers();
+    try {
+      const row = waiting(23), bodies: string[] = []; let foreground = false;
+      const delivery = new NotificationDelivery({ permission: () => 'granted', requestPermission: async () => 'granted',
+        show(_notice, label) { bodies.push(label); return () => {}; },
+      }, () => ({ foreground, visiblePanes: [] }), () => 'pane', () => {}, () => {}, () => {}, () => {}, () => ({ status: 'waiting' }));
+      delivery.configure({ toast: true, desktop: true });
+      delivery.update({ ...emptyNotificationView, phase: 'ready' });
+      delivery.update({ ...emptyNotificationView, phase: 'ready', live: [row], waiting: [row] });
+      foreground = true; delivery.screenChanged(); foreground = false;
+      vi.advanceTimersByTime(15000); expect(bodies).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+  it('uses a ready headline and cancels a stale candidate', () => {
+    vi.useFakeTimers();
+    try {
+      const a = waiting(21), b = waiting(22), bodies: string[] = [];
+      const states = new Map<UUID, { status?: string; headline?: string }>();
+      const delivery = new NotificationDelivery({ permission: () => 'granted', requestPermission: async () => 'granted',
+        show(_notice, label) { bodies.push(label); return () => {}; },
+      }, () => ({ foreground: false, visiblePanes: [] }), () => 'pane', () => {}, () => {}, () => {}, () => {}, row => states.get(row.notice_id) ?? {});
+      delivery.configure({ toast: true, desktop: true });
+      delivery.update({ ...emptyNotificationView, phase: 'ready' });
+      delivery.update({ ...emptyNotificationView, phase: 'ready', live: [a, b], waiting: [a, b] });
+      states.set(a.notice_id, { status: 'ready', headline: '確認待ち' }); states.set(b.notice_id, { status: 'stale' });
+      delivery.summaryChanged(); vi.advanceTimersByTime(15000);
+      expect(bodies).toEqual(['確認待ち\npane']);
+    } finally { vi.useRealTimers(); }
+  });
+});

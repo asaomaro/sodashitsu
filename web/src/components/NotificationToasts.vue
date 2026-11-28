@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import type { Notice } from '../notifications';
 
-defineProps<{ rows: readonly Notice[]; label: (notice: Notice) => string; blocked: boolean }>();
+defineProps<{ rows: readonly Notice[]; label: (notice: Notice) => string; headline: (notice: Notice) => string | undefined; blocked: boolean }>();
 const emit = defineEmits<{ openPane: [notice: Notice]; close: [notice: Notice] }>();
 </script>
 
 <template>
   <ul v-if="rows.length" class="notification-toasts" aria-label="新しい通知">
     <li v-for="row in rows" :key="row.notice_id" :data-notification-toast="row.notice_id" :data-pane-id="row.pane_id">
-      <p role="status"><strong>{{ row.kind === 'completed' ? 'ペインの作業が完了しました' : 'ペインで入力を待っています' }}</strong><br>{{ label(row) }}</p>
+      <p role="status"><strong>{{ row.kind === 'completed' ? 'ペインの作業が完了しました' : 'ペインで入力を待っています' }}</strong><br>{{ label(row) }}<template v-if="headline(row)"><br>{{ headline(row) }}</template></p>
       <div>
         <button type="button" :disabled="blocked" @click="emit('openPane', row)">ペインを開く</button>
         <button type="button" class="quiet" @click="emit('close', row)">閉じる</button>

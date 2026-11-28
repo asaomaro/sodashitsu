@@ -51,6 +51,8 @@ interface Delivery {
   toast: boolean;
   opening: boolean;
   closeDesktop: (() => void) | null;
+  desktopPending: boolean;
+  desktopTimer?: ReturnType<typeof setTimeout>;
 }
 
 interface DeliveryScreen {
@@ -73,6 +75,7 @@ export class NotificationDelivery {
     private readonly observe: (toasts: readonly Notice[]) => void,
     private readonly archive: (notice: Notice) => void = () => {},
     private readonly defer: (notice: Notice) => void = () => {},
+    private readonly summary: (notice: Notice) => { status?: string; headline?: string } = () => ({ status: 'disabled' }),
   ) {}
 
   configure(settings: NotificationSettings): void {
@@ -119,15 +122,43 @@ export class NotificationDelivery {
           this.archive(oldest.notice);
           this.remove(oldest);
         }
-        const entry: Delivery = { notice, toast, opening: false, closeDesktop: null };
+        const entry: Delivery = { notice, toast, opening: false, closeDesktop: null, desktopPending: desktop };
         this.entries.set(notice.pane_id, entry);
-        if (desktop) entry.closeDesktop = this.desktop.show(notice, this.label(notice),
-          () => { void this.open(entry, true); }, () => this.desktopClosed(entry));
+        if (desktop) {
+          entry.desktopTimer = setTimeout(() => this.deliverDesktop(entry), 15000);
+          this.summaryChanged();
+        }
         this.prune(entry);
         changed = toast || changed;
       }
     }
     if (changed) this.publish();
+  }
+
+  screenChanged(): void { if (this.screen().foreground) for (const entry of this.entries.values()) if (entry.desktopPending) { this.stopDesktop(entry); this.prune(entry); } }
+
+  cancelDesktop(): void { for (const entry of this.entries.values()) { this.stopDesktop(entry); this.prune(entry); } }
+
+  candidates(): readonly Notice[] { return [...this.entries.values()].filter(entry => entry.desktopPending).map(entry => entry.notice); }
+
+  summaryChanged(): void {
+    for (const entry of this.entries.values()) {
+      const status = this.summary(entry.notice).status;
+      if (status === 'stale') { this.stopDesktop(entry); this.prune(entry); }
+      else if (entry.desktopPending && (status === 'ready' || status === 'disabled' || status === 'error')) this.deliverDesktop(entry);
+    }
+  }
+
+  private deliverDesktop(entry: Delivery): void {
+    if (!entry.desktopPending || this.entries.get(entry.notice.pane_id) !== entry) return;
+    entry.desktopPending = false; clearTimeout(entry.desktopTimer);
+    const screen = this.screen();
+    if (!screen.foreground && this.settings.desktop && this.desktop.permission() === 'granted') {
+      const headline = this.summary(entry.notice).headline;
+      entry.closeDesktop = this.desktop.show(entry.notice, headline ? `${headline}\n${this.label(entry.notice)}` : this.label(entry.notice),
+        () => { void this.open(entry, true); }, () => this.desktopClosed(entry));
+    }
+    this.prune(entry);
   }
 
   openToast(notice: Notice): void {
@@ -169,6 +200,7 @@ export class NotificationDelivery {
   }
 
   private stopDesktop(entry: Delivery): void {
+    entry.desktopPending = false; clearTimeout(entry.desktopTimer);
     const close = entry.closeDesktop;
     entry.closeDesktop = null;
     close?.();
@@ -181,7 +213,7 @@ export class NotificationDelivery {
   }
 
   private prune(entry: Delivery): void {
-    if (!entry.toast && !entry.closeDesktop) this.entries.delete(entry.notice.pane_id);
+    if (!entry.toast && !entry.closeDesktop && !entry.desktopPending) this.entries.delete(entry.notice.pane_id);
   }
 
   private publish(): void {
