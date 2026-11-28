@@ -9,3 +9,4 @@
 
 - T4の実Chromiumで、別画面による同paneの停止・新run開始後に旧runのGit差分を採用する不具合を確認。T4内で採用と復帰前の現在のpane状態・runの認証済み再照会を追加し、重要な対象境界の修正としてT4の独立taskcheckを実施する。ACとタスク数は変更せず、最終横断点検とfresh reviewも維持する。
 - T4のTUIでも、隔離viewerのみを停止して旧Git成功応答の表示を遅らせ、同paneの新run開始後に再開すると旧差分を採用した。Webと同様、結果採用前の現在のrun照合を最小追加する。Web凍結差分をT4独立第1回、追加Rust修正を第2回で点検し、全体crossとfresh reviewは別に行う。
+- 最終の `cargo fmt -- --check` を妨げていた既存の通知型再公開1行を、意味を変えずrustfmtの改行に整えた。動作変更やテスト追加は行わず、独立styleコミットと全体crossの確認対象にする。

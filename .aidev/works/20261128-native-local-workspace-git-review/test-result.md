@@ -67,3 +67,5 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 125 filtered out
 - **未解決**: 別画面で同じpaneのrunを停止・再起動した後、保持していた実HTTP差分が旧対象のGit画面に採用された（`git-t4-new-run-r1.log`）。Git画面側のrun失効と、交代後の入力を受入済みとしない。TCP経由 `--url` のTUIはlocal入口の対象外であり、管理proxyを用いた遅延検証の試行は成立しなかった（`git-t4-pending-tty*.log`）。通常local TTYでの実HTTP期限・取消は未検証。
 - 上記run交代不具合は、開封時のrunと状態の照合に加え、採用前と閉鎖後のフォーカス復帰前に認証済みpane statusを再確認する修正で対応。旧releaseは実Chromium回帰で旧差分を採用して失敗した負の対照（`git-t4-new-run-r1.log`）。通常Web build後に埋め込んだreleaseでChromium 11件が通過（`git-t4-webfix-browser-final.log`）。新runはrunning・非null・旧runと異なることを照合し、明示再接続後に現行runへの実入力を確認。停止中のpaneでのGit閲覧、遅延する閉鎖時確認の間に別の操作へフォーカスを移した場合も確認した。途中の `git-t4-webfix-browser.log` は再接続前に旧画面で入力しようとして1件失敗した証跡として保持。
 - Web修正後の通常Vitest 50 files / 688 testsも通過（`git-t4-webfix-unit.log`）。通常Web buildとrelease buildの生ログは `git-t4-webfix-final-build.log`、`git-t4-webfix-final-release.log`。
+
+- 全体の `cargo fmt -- --check` は既存通知exportの改行差分を修正後に通過（`.git/aidev-notification-fixtures/git-t4-fmt-check.log`）。`--all` は使っていない。
