@@ -1,6 +1,6 @@
 # テスト結果: 通常TUIの履歴閲覧・選択・コピー
 
-固定正例は candidate-v5 の `soda` SHA-256 `cbf5455b4660cf3f47339aa0f9d3815de75d744cfadd7fbd87e5ef4fe10214b7`。Web配布assetを生成してからRustへ埋め込み、同じ保存バイナリで検証した。負対照2件と各復元正例の組を確認済み。crossは指摘0件。正式test工程は成功。最終独立レビューは次工程。
+固定正例は candidate-v5 の `soda` SHA-256 `cbf5455b4660cf3f47339aa0f9d3815de75d744cfadd7fbd87e5ef4fe10214b7`。Web配布assetを生成してからRustへ埋め込み、同じ保存バイナリで検証した。負対照2件と各復元正例の組を確認済み。crossは指摘0件。正式test工程は成功。最終独立レビューR2は残指摘0。
 
 ## 完了した検証
 
@@ -48,7 +48,7 @@ AssertionError: return-fence input leaked into PTY
 | AC3 | pass。キー検索・ドラッグ・ダブルクリックで実clipboardの完全bytesを確認。無選択・取消・上限・許可拒否は番兵保持。OSCのゼロ/部分/完了、取消と復元は制御PTYの実行済み対照。 |
 | AC4 | pass。実マウスでBrowse/アプリ要求の所有を確認。本文/レール/見出し、down/up順序、古いepoch/座標/TTL/queueの不適格化はViewer/Interactive/Decoderのfixtureで確認。 |
 | AC5 | pass。通常/代替・機器・物理WS・run交代のGUI、同Target/別realm/新世代のViewer fixture、復帰write入口停止と実PTYの旧入力0/新入力1、通常/Signalのmode/termios復元とPTY継続。新ACKを止めたとは主張しない。 |
-| AC6 | test部分pass。固定TSアンカー照合・release locked・隔離SSH・両負対照と同じ保存正例・文書・3タスクlocal commit・cross0。コミット済み別worktreeの起動確認は下記に追記し、最終独立reviewは次工程で実施する。 |
+| AC6 | test部分pass。固定TSアンカー照合・release locked・隔離SSH・両負対照と同じ保存正例・文書・3タスクlocal commit・cross0。コミット済み別worktreeの起動確認は下記に追記し、最終独立reviewも追加回帰記録のR1指摘を解消し、R2で残指摘0。 |
 | AC-I1 | pass。通常入口とCtrl+B [、q、状態別Esc、Ctrl+B qを実GUIで操作し、端末を復元。 |
 | AC-I2 | pass。検索/選択/取消/コピーの実表示と実clipboard。選択末尾のカーソルが反転を相殺することを考慮した表示確認と、完全bytesの照合を分けた。 |
 | AC-I3 | pass。縮小した外側表示でも開閉・移動・選択が可能。復帰した同runの実PTYに新入力が届いた。 |

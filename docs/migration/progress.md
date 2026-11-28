@@ -117,3 +117,6 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **端末vendorの既知7試験と継続検証入口を整えた。** OSC6件とタイトル1件を現行契約の境界・終端・順序の試験へ更新し、製品ロジックは変更していない。通常入口でVTE 55/35/57件・kernel150件、各失敗/skip/絞り込み0。既存の関連端末21件と偽Cargo7ケース、固定commit `5a2d433a` の外部worktree起動も成功。fresh final指摘0。全体45/67（67.2%）、部分19、未受入3は変えない。 [検証](../../.aidev/works/20261128-native-terminal-vendor-tests/test-result.md)
 
 **LinuxのSixel画像CLIを受け入れた。** 固定候補`5b3db263`でローカルWeb・実OpenSSH先Web・X11専用窓に実Chafaの画像と文字を表示し、履歴、入力、focus/selection、別の接続やrunとの分離を確認した。有界な2回の走査で必要な画像だけを確保し、未完・取消・期限と上限超過から復帰する。実セル寸法は初回と同じ行列でもWebから届ける。1039論理検証（vendorの構成重複や再実行は除外）、負対照2、作業外の通常起動、独立最終指摘0。正式な常駐資源比較は今回実施していない。T13.01には独立TUI・他OSなどが残り、全体45/67（67.2%）、部分19、未受入3を維持。 [範囲と検証](../../.aidev/works/20261128-native-sixel-cli-images/test-result.md)
+
+
+**T9.02・T9.03・T13.01のLinuxKitty通常TUIの履歴閲覧・選択・コピーを受け入れた。** T1 `15a084e0`、T2 `2e3de77d`、T3 `9fe7d87c`、追加回帰記録 `512e709e` と固定v5で、実OpenSSH/Kitty/clipboard/PTYの一連操作を確認した。295 unique、全角padと早期復帰の2変異、タスク点検の3個別release負対照とカーソルのrelease不検出/checked式対照、同じ保存正例への復元、コミット済み外部worktree起動が成功。cross0、最終独立R1の記録不足must1を解消してR2残指摘0。VTE・OS clipboard helper・他OSや他のTUI操作が残るため、全体45/67（67.2%）、部分19、未受入3は維持する。 [検証](../../.aidev/works/20261128-native-tui-scrollback-copy/test-result.md)
