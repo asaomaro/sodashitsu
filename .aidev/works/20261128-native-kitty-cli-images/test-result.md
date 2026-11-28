@@ -94,3 +94,93 @@ test result: FAILED. 149 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
 1行の透明採取を2行opaque専用の試験に渡した追加実行は入力条件の誤用で失敗した。原ログ `chafa-alpha-fixed.log` を保持し、この実行から透明画像の採否を推論しない。正しいopaque指定の結果は成功で、透明画像のためだけに製品やテストの期待を改変していない。
 
 T1/T2のログ・実行記録・sourceとbinary checksumの持ち運べる控え: `evidence/t1-t2-verification.tar.gz`（SHAと件数は隣のJSON）。実行ファイルと外部Chafaパッケージは含めず、保存済みscratchの固定候補と区別する。
+
+## T3 配布前の静的確認
+
+rootは新PTY fixture、共通Web helperと両spec、専用config、既存machine fixtureのKitty分岐、smoke入口と文書、GTK新scriptを実物で確認した。ビルド前に、現在のnonce/countと採取ファイルの対応、markerと画像commit/ACKのsequence、切断後に新しく開いた物理接続、期限後の最終命令の到達を待つよう試験の同期を修正した。画像の旧状態や、命令送信前から空だった画面を合格根拠にしない。
+
+Webの画像到着とfocusは保持した実CLI最終フレームから、GTKは実サーバーの画像付きcommitを保持して確認する。通常の実TTYを継承した直接Chafa実行も別に残す。GTKのfocusはコンテナーdivと入力textareaを区別し、DOMは位置/selection/sliderの読取補助、画素はGDKで採取する。個々の診断の失敗で元エラーや他のログを失わないようにした。
+
+Chafaの配布前確認はrootで8個のpackage SHA-256に一致、隔離実行ファイルの `--version` が1.14.0。外部ライブラリパスはその子プロセスだけに渡した。保存したチェック返却は `.git/aidev-notification-fixtures/kitty-cli-primary/t3-package-preflight.json`。この節は静的確認と入力条件の確認であり、配布ビルド・E2E/GTKの成功を先取りしない。
+
+## T3 固定配布候補の実行結果
+
+候補は `.git/aidev-notification-fixtures/kitty-t3/candidate-v1/`。rootが実バイナリーとコピーのSHA、Web資産の内包、実行前source SHAを照合した。候補は初回snapshot `5d33f760` とT3差分から構築した。後のGTK修正はテストの入力部品だけで、Rustと配布Vue・資産・候補を変更していない。初回manifestを残し、`final-tests.sha256` に実行時の試験sourceを別記録した。
+
+| 成果物 | SHA-256 |
+| --- | --- |
+| soda | `b56047c5c5fd74c0d7e274cd60200c648dcae65a5449795adbb96a3cf9af907f` |
+| soda-desktop-webview | `cc9568e367859113190394c3cbecfa71c537a8ebd870207bc06e7dec538724e7` |
+| app.js | `4dc26d17d44182abc89cfe3333eb697907d3420cdba181ff1248ee7caffaa89e` |
+| app.css | `1e5f2669c634657c3c0c27281a7b49f074fc51eb8f656d0b09858030d9a4f58e` |
+
+- Web: 53 files / 733 tests成功、型検査と配布build成功。T2の230件はこの733内なので重複しない。
+- Kitty専用Playwright: 4/4成功（1.2分）。通常ローカルの実CLI・画素・文字/部分上書き/消去/通常代替・履歴と同run入力、保持した実出力の最終フレーム/取消/期限後拒否/入力とquery継続、8資産、実OpenSSHで同UUIDのA/B・機器とworkspace切替・新しい物理接続/同run再購読・新run/peer再起動を確認。
+- 同じ候補の既存回帰: ローカルPNG 3/3、SSH PNG 1/1、machine workspace 1/1成功。ブラウザー計9件。
+- X11/WebKitGTK: 新画像scriptと既存固定run専用窓scriptが各exit 0。新scriptは実Chafa raw中心(15,159,239,255)とhostの1016画素、同じ画像commitのpane/run/sequence ACK、`psi`の1回ずつのPTY/WS入力、履歴とlive最下端への復帰、selection/wheel、native閉じる部品と端末のfocus維持、Aの別窓、旧run失効を確認。
+- rootもGTKの `draw.png`、`history.png`、`a-draw.png` を直接閲覧し、DRAW/AFTERの文字と画像の位置、履歴で同じ文字と絵が残り、A/Bの別色であることを確認した。
+
+生の実行ログ/commands/full tool JSON/session/exit、初回と最終source、raw CLI出力とwinsize/色、受信WSと画素は `.git/aidev-notification-fixtures/kitty-t3/` と `kitty-t3-gtk/`。持ち運べる控えは `evidence/t3-distribution-verification.tar.gz` と隣のSHA/件数JSON。候補バイナリーは控えに含めず、scratchに保存している実物と区別する。
+
+### T3の初回失敗と訂正（修正前の生出力）
+
+最初のreleaseコマンドはコンパイル開始前にPATHで失敗。絶対Cargo pathで同じsourceを再実行し成功した。
+
+```text
+/bin/bash: line 1: cargo: command not found
+```
+
+既存ローカルPNGの初回file filterはPlaywrightの絶対pathへ誤って先頭を固定し、test未検出で終了。正しいconfig/filenameで3件を実行し成功した。製品失敗や成功件数には混ぜない。
+
+```text
+
+```
+
+新GTK run1はXvfb未指定でアプリ起動前に失敗（既存抽出物を明示して訂正）。run2はテスト側でfocusを持たないhostを `grab_focus` し失敗。非clickの文字入力だけENTRYへ最小修正し、hostを実際にクリックする操作は維持した。run2の画面・WS・treeをteardown前に保存し、同候補のrun3が成功した。このテスト修正のためのRust再buildや新しい製品差分は無い。
+
+```text
+             ^^^^^^^^^^
+  File "/usr/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_clipboard.py", line 46, in x11
+    assert binary, "Xvfb is required (or set SODA_TEST_XVFB)"
+           ^^^^^^
+AssertionError: Xvfb is required (or set SODA_TEST_XVFB)
+Traceback (most recent call last):
+```
+
+```text
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_agent_kitty.py", line 346, in <module>
+    main(soda, desktop, chafa, libs, evidence)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_agent_kitty.py", line 226, in main
+    physical_type('p', surface[TERMINAL])
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_webview.py", line 59, in physical_type
+    assert node.get_component_iface().grab_focus()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+```
+
+## 受け入れ基準との対応（配布検証後）
+
+| AC | 検証と現状 |
+| --- | --- |
+| AC1 | pass: 実PTYの直接Chafa、同winsize採取のraw色、ChromiumとGDK画素、文字と位置。途中は未表示、実最終命令の解放後に画像を採用。 |
+| AC2 | pass: 上書き/消去/通常代替/履歴と現在画像、同run再購読、A/Bとworkspace/物理/run/peerの変更。 |
+| AC3 | pass: T1の寸法・構文/末尾bit/padding・8枠/PNG符号化・期限/CAN/SUB/reset/EOF/poisonと回復、実PTY ownerの無出力回収。配布Webでも未完中の文字/query/入力・取消/期限後拒否と新CLI回復を確認。外部媒体はT1で拒否し、rootが画像処理に外部ファイル/URL/コマンドを実行する経路がないことを実読確認した。 |
+| AC4 | 配布候補と回帰はpass。別worktree起動とfresh finalは次のtest/review工程で確認する。 |
+| AC-I1 | pass: 通常Webと専用窓の各現在対象、自身の色、離脱/旧runの分離。 |
+| AC-I2 | pass: 完成した現在の実出力だけ採用、未完/拒否は非表示、承認操作を増やさない。 |
+| AC-I3 | pass: Chromium/GTKで履歴の絵を読みlive最下端へ戻り、同runの1回の入力と新出力を確認。 |
+| AC-I4 | pass: 最終実出力/commitを保持して別の既存部品へfocus、画像到着後も保持。GTKの端末focusも維持。 |
+| AC-I5 | pass: 実画像上のselection/マウスとwheel、文字の行と画像、同runの次入力。 |
+
+## 件数と残る検証
+
+重複を除く成功は1004件（Rust256、Web733、描画DOM4、配布ブラウザー9、GTK script2）。RustにはD5前候補のserver関連6件が含まれ、最新配布物の実経路で補っている。既存vendorの7失敗は前述のとおり別記し、global全テストが緑とは主張しない。今回の必要範囲に未解決の実装/実行失敗や環境skipはないが、AC4の外部起動・fresh finalが残るためwork全体の受け入れ完了ではない。
+
+他OS/Wayland、独立TUIの画像描画、Sixel、今回指定外のKitty命令/画像形式は受け入れ範囲外。Chafaの未使用bitを受けるが原画像の意図したalphaを修復しない。期限は既存ParserがGを認識した時から数え、まだ同期rawのままのバイトは既存同期資源の予算に従う。
+
+Codingの追加探索8件は、T2の専用test config等1件、T3 Web側のfixture API/graphics shape 2件、GTK側のrelay/renderer 2件、rootのSession所在・応答所有の所在・実採取のBase64一次調査3件。T1実装担当とowner試験担当は0件として報告された。内部読解と外部一次照合の担当を分け、task数や成功数へ探索件数を混ぜない。

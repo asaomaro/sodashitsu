@@ -1,0 +1,8 @@
+{
+  "archive": "t3-distribution-verification.tar.gz",
+  "sha256": "0ca8446e7edc85a11830948d2d0cd8905698abb1f2eccbdfdf64380d93e23a75",
+  "files": 162,
+  "bytes": 126259,
+  "candidate": "kitty-t3/candidate-v1/manifest.json",
+  "note": "Binaries and built web assets are excluded; manifest, test records, raw CLI data, screenshots, failures and tool metadata are included."
+}

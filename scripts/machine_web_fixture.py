@@ -126,10 +126,11 @@ def git_snapshot(repo, home):
 
 def main():
     signal.signal(signal.SIGTERM, terminate)
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ('--git', '--images')):
-        raise SystemExit('usage: machine_web_fixture.py <soda-binary> [--git|--images]')
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ('--git', '--images', '--kitty')):
+        raise SystemExit('usage: machine_web_fixture.py <soda-binary> [--git|--images|--kitty]')
     git_mode = len(sys.argv) == 3 and sys.argv[2] == '--git'
-    image_mode = len(sys.argv) == 3 and sys.argv[2] == '--images'
+    kitty_mode = len(sys.argv) == 3 and sys.argv[2] == '--kitty'
+    image_mode = len(sys.argv) == 3 and sys.argv[2] in ('--images', '--kitty')
     ssh.binary = str(Path(sys.argv[1]).resolve(strict=True))
     with tempfile.TemporaryDirectory(prefix='soda-machine-web-') as temporary:
         root = Path(temporary)
@@ -156,7 +157,15 @@ def main():
         git_before = ((git_snapshot(project, root), git_snapshot(remote_project, root))
                       if git_mode else None)
         if image_mode:
-            template = Path(__file__).with_name('machine_image_pty.py').read_text()
+            template = Path(__file__).with_name('machine_kitty_pty.py' if kitty_mode else 'machine_image_pty.py').read_text()
+            if kitty_mode:
+                for name in ('SODA_TEST_CHAFA', 'SODA_TEST_CHAFA_LIBS', 'SODA_TEST_KITTY_LOGDIR'):
+                    if not Path(os.environ[name]).is_absolute():
+                        raise ValueError(name + ' must be an absolute path')
+                for placeholder, name in [('FIXTURE_CHAFA', 'SODA_TEST_CHAFA'), ('FIXTURE_LIBS', 'SODA_TEST_CHAFA_LIBS'), ('FIXTURE_LOGDIR', 'SODA_TEST_KITTY_LOGDIR')]:
+                    if "'" in os.environ[name] or '\\' in os.environ[name] or '\n' in os.environ[name]:
+                        raise ValueError(name + ' contains unsupported path characters')
+                    template = template.replace(placeholder, os.environ[name])
             programs = {}
             for side in ('A', 'B'):
                 path = root / f'image-{side}'
@@ -210,7 +219,7 @@ def main():
                              'otherPane': second['pane_id'], 'otherWorkspace': second['workspace_id']}
                     if git_mode:
                         ready['git'] = git_info
-                    if image_mode:
+                    if image_mode and not kitty_mode:
                         ready['images'] = {'localRGBA': [255, 51, 16, 255],
                                            'remoteRGBA': [16, 160, 240, 255],
                                            'localMarker': 'IMAGE_A', 'remoteMarker': 'IMAGE_B'}
