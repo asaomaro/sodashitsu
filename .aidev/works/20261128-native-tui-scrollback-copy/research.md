@@ -72,6 +72,10 @@ Solの設計調査で見つかった差異を主担当が元sourceで直接追�
 
 コピー経路は当面OSC52が対応する外側端末へ絞る方向を主担当が了承した。固定TSにローカルOShelperがある事実はF9のとおりで、同等対応済みとは扱わない。主担当が実xclipのmanを直接読むと既定でbackgroundへforkして選択所有を保持する。wl-clipboardの公式manもbackground所有、seat選択、環境によって待機する場合を説明する。端末コピーの本workで未検証のhelper所有まで受入に含めず、VTE等の非対応端末とローカルhelperは明示的な残範囲とする。[wl-clipboard一次man](https://raw.githubusercontent.com/bugaevc/wl-clipboard/master/data/wl-clipboard.1)（xclipは実行環境の `/usr/share/man/man1/xclip.1.gz`）
 
+### F12 · 現行LocalActionの単一returnを正常マウスへそのまま拡張できない
+
+主担当が `Interactive::route`（interactive.rs:182–328）を再読した。通常の各キーはqueueへ積む一方、ローカル操作は `Some(LocalAction)` を返した時点で同readの残りのActionを処理しない。これは既存のモード境界には適合するが、マウス報告を単一LocalActionとして追加しただけでは通常アプリの押下+解放やキー+マウスの同readを欠落/並べ替えさせ得る。新しい実装では、有限の型付きイベントbatch/継続APIで順序を保ち、破棄するのは閲覧や検索・選択等の境界を越えた残りに限定する。これは未実装の危険箇所であり、現行製品に通常マウス配送があるという主張ではない。[現行のroute](../../../crates/tui/src/interactive.rs) architectureと同read fixtureで対応を確認する。
+
 ## 影響範囲 / 実装アンカー
 
 - A1: `crates/tui/src/projection.rs::{Row,Snapshot,Buffer,RowKey}` — 現在のセル/折返し・履歴の読み出し。行keyの内部解釈は増やさない。F11の必須boolは `crates/terminal/src/render.rs::RenderRow/RenderCache::row`、`web/src/protocol.ts::Row/row` と現行fixtureの同時更新が必要。
