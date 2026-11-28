@@ -644,3 +644,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **端末vendorの既知7試験と継続検証入口を整えた。** OSC6件とタイトル1件を現行契約の境界・終端・順序の試験へ更新し、製品ロジックは変更していない。通常入口でVTE 55/35/57件・kernel150件、各失敗/skip/絞り込み0。既存の関連端末21件と偽Cargo7ケース、固定commit `5a2d433a` の外部worktree起動も成功。fresh final指摘0。全体45/67（67.2%）、部分19、未受入3は変えない。 [検証](../20261128-native-terminal-vendor-tests/test-result.md)
 
 **T13.01のLinux Sixel画像CLIを受け入れた。** 固定候補`5b3db263`の通常ローカル/実SSH Web、X11 WebKitGTK専用窓で実Chafa 1.14.0を確認。vendor構成実行305（論理215）、terminal71、server8、Web735、DOM5、実CLI4、GTK1、負対照2と外部通常入口の起動が成功。最終独立レビューは指摘0。独立TUIと他OSなどが残るため、全体45/67（67.2%）、部分19、未受入3は維持する。 [検証](../20261128-native-sixel-cli-images/test-result.md)
+
+独立TUI画像の次作業`20261128-native-tui-inline-images`は、現行Linuxローカル入口で画像と文字を読んで同runへ入力する範囲。現物で未実装と分かったTUIのSSH機器接続・選択と本文scrollback操作は親の後続対象として残す。画像投影における通常履歴行/代替画面の整合は同画像workで扱う。要件の根拠は同workのdecisions D2。
