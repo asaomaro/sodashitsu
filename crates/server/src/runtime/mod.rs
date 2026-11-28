@@ -172,6 +172,8 @@ struct Shared {
     #[cfg(target_os = "linux")]
     agent_summaries: Arc<agent_summary::Service>,
     #[cfg(target_os = "linux")]
+    summary_settings: agent_summary::settings::SummarySettingsStore,
+    #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
     #[cfg(target_os = "linux")]
     fork_readiness: Arc<ws::ForkReadiness>,
@@ -339,6 +341,10 @@ impl Server {
         #[cfg(target_os = "linux")]
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
+        #[cfg(target_os = "linux")]
+        let summary_settings =
+            agent_summary::settings::SummarySettingsStore::load(files.clone(), clients.clone())
+                .await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
         }
@@ -442,6 +448,8 @@ impl Server {
             agents,
             #[cfg(target_os = "linux")]
             agent_summaries: agent_summary::Service::new(files.directory())?,
+            #[cfg(target_os = "linux")]
+            summary_settings,
             #[cfg(target_os = "linux")]
             agent_usage,
             #[cfg(target_os = "linux")]

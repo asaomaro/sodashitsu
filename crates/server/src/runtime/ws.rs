@@ -55,6 +55,8 @@ pub(super) mod publication;
 #[cfg(target_os = "linux")]
 mod questions;
 #[cfg(target_os = "linux")]
+mod summary_settings;
+#[cfg(target_os = "linux")]
 mod transfer;
 #[cfg(target_os = "linux")]
 pub(super) const QUESTION_RESPONSE_BYTES: usize = questions::RESPOND_BYTES;
@@ -216,6 +218,10 @@ enum Method {
     AgentSummaryModels,
     #[cfg(target_os = "linux")]
     AgentSummaryCancel,
+    #[cfg(target_os = "linux")]
+    AgentSummarySettingsGet,
+    #[cfg(target_os = "linux")]
+    AgentSummarySettingsSet,
     #[cfg(target_os = "linux")]
     AgentSessions,
     #[cfg(target_os = "linux")]
@@ -1017,6 +1023,8 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     let mut agent_keys_pending = None;
     #[cfg(target_os = "linux")]
+    let mut summary_settings = summary_settings::Screen::default();
+    #[cfg(target_os = "linux")]
     let mut graph_links = None;
     #[cfg(target_os = "linux")]
     let mut graph_runs = graph::runs::Screen::default();
@@ -1074,7 +1082,12 @@ pub(super) async fn run(
     type GraphResultEvent = graph::runs::Event;
     #[cfg(not(target_os = "linux"))]
     type GraphResultEvent = ();
+    #[cfg(target_os = "linux")]
+    type SummarySettingsEvent = summary_settings::Event;
+    #[cfg(not(target_os = "linux"))]
+    type SummarySettingsEvent = ();
     enum Event {
+        SummarySettings(SummarySettingsEvent),
         Incoming(Option<Result<Message, axum::Error>>),
         Pane(usize, bool),
         Domain(bool),
@@ -1169,6 +1182,12 @@ pub(super) async fn run(
                 (index,changed)=changed(&mut subscriptions,cursor)=>Event::Pane(index,changed),
                 value=domain.changed()=>Event::Domain(value.is_ok()),
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { summary_settings.next().await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::SummarySettings(value),
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
@@ -1206,6 +1225,16 @@ pub(super) async fn run(
             }}=>event,
         };
         match event {
+            Event::SummarySettings(_value) => {
+                #[cfg(target_os = "linux")]
+                if summary_settings
+                    .deliver(_value, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
             Event::AckTimeout => {
                 code = 1013;
                 break;
@@ -1517,7 +1546,10 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::AgentUsage => super::agent_usage::REQUEST_BYTES,
                     #[cfg(target_os = "linux")]
-                    Method::AgentSummary | Method::AgentSummaryCached => 2048,
+                    Method::AgentSummary
+                    | Method::AgentSummaryCached
+                    | Method::AgentSummarySettingsGet
+                    | Method::AgentSummarySettingsSet => 2048,
                     #[cfg(target_os = "linux")]
                     Method::AgentConversationSourceWatch
                     | Method::AgentConversationSourceUnwatch
@@ -1792,6 +1824,20 @@ pub(super) async fn run(
                     {
                         shared.work_transfer.owner_left(lease.id());
                         return;
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::AgentSummarySettingsGet | Method::AgentSummarySettingsSet
+                ) {
+                    if summary_settings
+                        .request(request, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        break;
                     }
                     continue;
                 }

@@ -1936,6 +1936,28 @@ describe('conversation summary on the current management socket', () => {
     return (method: string) => socket.sent.filter(request => request.method === method).at(-1)!;
   }
 
+  it('reads and saves local summary settings and receives committed changes', async () => {
+    const f = fixture(), changed = vi.fn();
+    f.hooks.summarySettingsChanged = changed;
+    await f.ready();
+    const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_summary_settings_get', 'agent_summary_settings_set');
+    const read = f.c.readSummarySettings(current);
+    await tick();
+    expect(frame('agent_summary_settings_get').params).toEqual({});
+    socket.reply(frame('agent_summary_settings_get').id, { revision: null, settings: null });
+    await expect(read).resolves.toEqual({ revision: null, settings: null });
+    const saved = { ...settings, notification_summary: true };
+    const write = f.c.saveSummarySettings(null, saved, current);
+    await tick();
+    expect(frame('agent_summary_settings_set').params).toEqual({ expected_revision: null, settings: saved });
+    socket.frame({ event: 'agent_summary_settings_changed', revision: C, settings: saved });
+    socket.reply(frame('agent_summary_settings_set').id, { revision: C, settings: saved });
+    await expect(write).resolves.toEqual({ revision: C, settings: saved });
+    await tick();
+    expect(changed).toHaveBeenCalledExactlyOnceWith({ revision: C, settings: saved });
+  });
+
   it('associates the source notification and cached result with the exact request', async () => {
     const f = fixture(true), changed = vi.fn();
     f.hooks.summarySourceChanged = changed;

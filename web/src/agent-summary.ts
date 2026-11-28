@@ -4,6 +4,8 @@ export type SummaryEngine = 'claude' | 'codex';
 export interface SummaryPane { workspace_id: UUID; pane_id: UUID; run_id: UUID }
 export interface ConversationSource { kind: SummaryEngine; session_id: string }
 export interface SummarySettings { kind: SummaryEngine; model: string; effort: string }
+export interface SavedSummarySettings extends SummarySettings { notification_summary: boolean }
+export interface SummarySettingsSnapshot { revision: UUID | null; settings: SavedSummarySettings | null }
 export interface SummaryModel { id: string; label: string; efforts: string[] }
 export interface SummaryCatalog {
   kind: SummaryEngine;
@@ -58,6 +60,32 @@ export function summarySettings(value: unknown): SummarySettings {
   const row = object(value, ['kind', 'model', 'effort']);
   const kind = summaryEngine(row.kind);
   return { kind, model: candidate(row.model), effort: effort(row.effort, kind) };
+}
+
+export function summarySettingsSnapshot(value: unknown): SummarySettingsSnapshot {
+  const row = object(value, ['revision', 'settings']);
+  const revision = row.revision === null ? null : uuid(row.revision);
+  if (row.settings === null) {
+    if (revision !== null) throw new ProtocolError();
+    return { revision, settings: null };
+  }
+  if (revision === null) throw new ProtocolError();
+  const settings = savedSummarySettings(row.settings);
+  return { revision, settings };
+}
+
+export function savedSummarySettings(value: unknown): SavedSummarySettings {
+  const row = object(value, ['kind', 'model', 'effort', 'notification_summary']);
+  if (typeof row.notification_summary !== 'boolean') throw new ProtocolError();
+  return { ...summarySettings({ kind: row.kind, model: row.model, effort: row.effort }),
+    notification_summary: row.notification_summary };
+}
+
+export function summarySettingsChanged(value: unknown): SummarySettingsSnapshot | undefined {
+  const input = value as { event?: unknown } | null;
+  if (input?.event !== 'agent_summary_settings_changed') return;
+  const row = object(value, ['event', 'revision', 'settings']);
+  return summarySettingsSnapshot({ revision: row.revision, settings: row.settings });
 }
 
 export function conversationSource(value: unknown): ConversationSource {

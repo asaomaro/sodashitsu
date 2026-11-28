@@ -7,6 +7,7 @@ use sodashitsu_management_client::{
     loopback::{self, Loopback, WebSocket},
 };
 use sodashitsu_protocol::{
+    agent_summary::SettingsSnapshot,
     json as wire,
     notifications::{
         self, Decision, Kind, LIMITS, Open, Snapshot as Decisions, Status, Target,
@@ -30,6 +31,7 @@ const MAX_RETRY: Duration = Duration::from_secs(30);
 const CONFIRM_TIME: Duration = Duration::from_secs(5);
 const LIVE_ID: u32 = 1;
 const DECISIONS_ID: u32 = 2;
+const SETTINGS_ID: u32 = 3;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum View {
@@ -58,6 +60,7 @@ pub struct Update {
     pub selection: Option<Selection>,
     pub decision_state: DecisionState,
     pub decision_epoch: u32,
+    pub settings: Option<SettingsSnapshot>,
     cleared: Option<Arc<Notify>>,
 }
 
@@ -90,6 +93,7 @@ impl From<View> for Update {
             selection: None,
             decision_state: DecisionState::Ready,
             decision_epoch: 0,
+            settings: None,
             cleared: None,
         }
     }
@@ -224,6 +228,7 @@ async fn watch_connection(
                 DecisionState::Ready
             },
             decision_epoch: 0,
+            settings: None,
             cleared: Some(Arc::clone(&cleared)),
         });
         // Keep the clearing update visible to even a temporarily stalled GUI.
@@ -273,6 +278,17 @@ async fn open(
                     "id": DECISIONS_ID,
                     "method": notifications::SUBSCRIBE,
                     "params": {},
+                })
+                .to_string()
+                .into(),
+            ),
+        )
+        .await?;
+        send(
+            &mut socket,
+            Message::Text(
+                json!({
+                    "id": SETTINGS_ID, "method": "agent_summary_settings_get", "params": {}
                 })
                 .to_string()
                 .into(),
@@ -346,7 +362,7 @@ async fn receive(
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut ping = 0u64;
     let mut waiting = false;
-    let mut issued = DECISIONS_ID;
+    let mut issued = SETTINGS_ID;
     let mut confirmation: Option<Confirmation> = None;
     let mut mutation: Option<Mutation> = None;
     loop {
@@ -501,6 +517,8 @@ struct Feed {
     selection: Selection,
     live: Option<Snapshot>,
     decisions: Option<Decisions>,
+    settings: Option<SettingsSnapshot>,
+    settings_event_seen: bool,
 }
 
 impl Feed {
@@ -509,6 +527,8 @@ impl Feed {
             selection,
             live: None,
             decisions: None,
+            settings: None,
+            settings_event_seen: false,
         }
     }
 
@@ -555,6 +575,16 @@ impl Feed {
                 }
                 self.decisions = Some(snapshot);
             }
+            Packet::SettingsReply(snapshot) => {
+                if self.settings_event_seen {
+                    return Ok(false);
+                }
+                self.settings = Some(snapshot);
+            }
+            Packet::SettingsChanged(snapshot) => {
+                self.settings_event_seen = true;
+                self.settings = Some(snapshot);
+            }
             Packet::ActionReply(_, _) => return Err(Error::Protocol),
             Packet::Other => return Ok(false),
         }
@@ -574,6 +604,7 @@ impl Feed {
             selection: Some(self.selection),
             decision_state,
             decision_epoch,
+            settings: self.settings.clone(),
             cleared: None,
         }
     }
@@ -598,6 +629,8 @@ enum Packet {
     DecisionsReply(Decisions),
     LiveChanged(Snapshot),
     DecisionsChanged(Decisions),
+    SettingsReply(SettingsSnapshot),
+    SettingsChanged(SettingsSnapshot),
     ActionReply(u32, Result<Value, ActionFailure>),
     Other,
 }
@@ -641,6 +674,19 @@ fn open_notice(value: Value) -> Result<Option<Uuid>, Error> {
         .ok_or(Error::Protocol)
 }
 
+fn settings_snapshot(value: Value) -> Option<SettingsSnapshot> {
+    let fields = value.as_object()?;
+    if fields.len() != 2 || !fields.contains_key("revision") || !fields.contains_key("settings") {
+        return None;
+    }
+    let snapshot: SettingsSnapshot = serde_json::from_value(value).ok()?;
+    match (&snapshot.revision, &snapshot.settings) {
+        (None, None) => Some(snapshot),
+        (Some(revision), Some(_)) if !revision.is_nil() => Some(snapshot),
+        _ => None,
+    }
+}
+
 fn packet(text: &str) -> Result<Packet, Error> {
     #[derive(Deserialize)]
     struct Header<'a> {
@@ -650,6 +696,15 @@ fn packet(text: &str) -> Result<Packet, Error> {
     }
     let header: Header<'_> = serde_json::from_str(text).map_err(|_| Error::Protocol)?;
     if let Some(event) = header.event {
+        if event == "agent_summary_settings_changed" {
+            let snapshot = wire::parse(text.as_bytes(), LIMITS)
+                .ok()
+                .and_then(|mut value| {
+                    value.as_object_mut()?.remove("event");
+                    settings_snapshot(value)
+                });
+            return Ok(snapshot.map_or(Packet::Other, Packet::SettingsChanged));
+        }
         return match event {
             live::CHANGED => {
                 let value = wire::parse(text.as_bytes(), LIMITS).map_err(|_| Error::Protocol)?;
@@ -676,11 +731,21 @@ fn packet(text: &str) -> Result<Packet, Error> {
         return Err(Error::Protocol);
     };
     reply.remove("id");
+    if id == SETTINGS_ID {
+        return Ok(if reply.len() == 1 {
+            reply
+                .remove("result")
+                .and_then(settings_snapshot)
+                .map_or(Packet::Other, Packet::SettingsReply)
+        } else {
+            Packet::Other
+        });
+    }
     if reply.len() != 1 {
         return Err(Error::Protocol);
     }
     if let Some(result) = reply.remove("result") {
-        if id > DECISIONS_ID {
+        if id > SETTINGS_ID {
             return Ok(Packet::ActionReply(id, Ok(result)));
         }
         return if id == LIVE_ID {
@@ -702,7 +767,7 @@ fn packet(text: &str) -> Result<Packet, Error> {
     if code == Some("authentication_required") {
         return Err(Error::Unauthorized);
     }
-    if id > DECISIONS_ID
+    if id > SETTINGS_ID
         && let Some(code) = code
     {
         let failure = match code {
@@ -777,6 +842,46 @@ mod tests {
 
     const SESSION: &str = "Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X";
     const WORKSPACE: Uuid = Uuid::from_u128(1);
+    #[test]
+    fn settings_are_strict_and_confirmed_events_win_over_initial_reply() {
+        let valid = json!({"revision": Uuid::from_u128(7), "settings": {
+            "kind": "codex", "model": "model", "effort": "", "notification_summary": true
+        }});
+        assert!(settings_snapshot(json!({"revision": null, "settings": null})).is_some());
+        for invalid in [
+            json!({"settings": null}),
+            json!({"revision": null}),
+            json!({"revision": Uuid::nil(), "settings": valid["settings"]}),
+            json!({"revision": null, "settings": valid["settings"]}),
+            json!({"revision": Uuid::from_u128(7), "settings": null}),
+            json!({"revision": Uuid::from_u128(7), "settings": {"kind":"codex","model":"m","notification_summary":true}}),
+        ] {
+            assert!(settings_snapshot(invalid).is_none());
+        }
+        let selection = Selection {
+            workspace_id: WORKSPACE,
+            watch_id: Uuid::from_u128(9),
+        };
+        let mut feed = Feed::new(selection);
+        let mut event = valid.clone();
+        event["event"] = json!("agent_summary_settings_changed");
+        feed.apply(packet(&event.to_string()).unwrap()).unwrap();
+        feed.apply(
+            packet(
+                &json!({"id": SETTINGS_ID, "result": {"revision":null,"settings":null}})
+                    .to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(feed.settings, settings_snapshot(valid));
+        assert!(Feed::new(selection).settings.is_none());
+        assert!(matches!(
+            packet(&json!({"id":SETTINGS_ID,"result":{}}).to_string()).unwrap(),
+            Packet::Other
+        ));
+    }
+
     type Peer = WebSocketStream<TcpStream>;
 
     async fn peer(listener: &TcpListener) -> (Peer, Selection) {
@@ -806,6 +911,12 @@ mod tests {
         assert_eq!(
             request,
             json!({"id":DECISIONS_ID,"method":notifications::SUBSCRIBE,"params":{}})
+        );
+        let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        let request: Value = serde_json::from_str(&request).unwrap();
+        assert_eq!(
+            request,
+            json!({"id": SETTINGS_ID, "method": "agent_summary_settings_get", "params": {}})
         );
         (socket, selection)
     }

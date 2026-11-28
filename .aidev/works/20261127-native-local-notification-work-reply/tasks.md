@@ -17,7 +17,7 @@
 
 ## タスク
 
-- [ ] T1: 認証済みローカル管理接続で会話要約の設定を確定保存し、VueとGTKへ同じ改訂を渡す。
+- [x] T1: 認証済みローカル管理接続で会話要約の設定を確定保存し、VueとGTKへ同じ改訂を渡す。
       対象: `crates/protocol/src/agent_summary.rs`、`crates/server/src/runtime/ws/conversation.rs`、`runtime/displays/settings.rs`、`runtime/agent_summary/executor.rs`、`web/src/components/ConversationSummary.vue`、`web/src/client.ts`。設計R4・R6。
       依存: なし
       AC: AC1, AC3

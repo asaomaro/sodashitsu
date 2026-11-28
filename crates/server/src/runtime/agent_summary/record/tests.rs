@@ -2,6 +2,22 @@ use super::*;
 use crate::runtime::http::AgentHttpFixture;
 use serde_json::json;
 
+#[test]
+fn saved_settings_use_generation_normalization_and_validation() {
+    let mut saved = sodashitsu_protocol::agent_summary::SavedSettings {
+        kind: "codex".into(),
+        model: "GPT-6".into(),
+        effort: "high".into(),
+        notification_summary: true,
+    };
+    assert_eq!(Settings::from_saved(&saved).unwrap().model, "gpt-6");
+    saved.effort = "invalid".into();
+    assert!(Settings::from_saved(&saved).is_err());
+    saved.effort.clear();
+    saved.model = "../bad model".into();
+    assert!(Settings::from_saved(&saved).is_err());
+}
+
 fn sample() -> Record {
     Record {
         key: Key {

@@ -9,6 +9,53 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
+/// The machine's explicitly saved summary settings. This is distinct from the
+/// per-request generation settings, which may also contain a session id.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedSettings {
+    pub kind: String,
+    pub model: String,
+    pub effort: String,
+    pub notification_summary: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSnapshot {
+    pub revision: Option<Uuid>,
+    pub settings: Option<SavedSettings>,
+}
+
+pub struct SetSettings {
+    pub expected_revision: Option<Uuid>,
+    pub settings: SavedSettings,
+}
+
+impl SetSettings {
+    pub fn parse(value: Value) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            expected_revision: Value,
+            settings: SavedSettings,
+        }
+        let fields: Fields = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
+        let expected_revision = match fields.expected_revision {
+            Value::Null => None,
+            Value::String(value) => Some(parse_id(&value).ok_or(Error::InvalidJson)?),
+            _ => return Err(Error::InvalidJson),
+        };
+        if Engine::parse(&fields.settings.kind).is_none() {
+            return Err(Error::InvalidJson);
+        }
+        Ok(Self {
+            expected_revision,
+            settings: fields.settings,
+        })
+    }
+}
+
 pub struct CatalogRequest {
     pub workspace_id: Uuid,
     pub pane_id: Uuid,
@@ -170,6 +217,33 @@ mod tests {
             "kind":"claude",
             "session_id":"source-123",
         })
+    }
+
+    #[test]
+    fn saved_settings_require_closed_explicit_fields_and_revision() {
+        let request = json!({"expected_revision":null,"settings":{
+            "kind":"codex","model":"gpt-6","effort":"","notification_summary":true
+        }});
+        assert!(SetSettings::parse(request.clone()).is_ok());
+        for (field, value) in [
+            ("expected_revision", json!(Uuid::nil())),
+            ("extra", json!(true)),
+        ] {
+            let mut invalid = request.clone();
+            invalid[field] = value;
+            assert!(SetSettings::parse(invalid).is_err());
+        }
+        let mut missing = request.clone();
+        missing.as_object_mut().unwrap().remove("expected_revision");
+        assert!(SetSettings::parse(missing).is_err());
+        for field in ["kind", "model", "effort", "notification_summary"] {
+            let mut missing = request.clone();
+            missing["settings"].as_object_mut().unwrap().remove(field);
+            assert!(SetSettings::parse(missing).is_err(), "{field}");
+        }
+        let mut invalid = request;
+        invalid["settings"]["kind"] = json!("unknown");
+        assert!(SetSettings::parse(invalid).is_err());
     }
 
     #[test]

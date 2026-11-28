@@ -231,6 +231,7 @@ let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
   inlineImages: !remote,
   summarySourceChanged: subscription => summaryView.value?.sourceChanged(subscription),
+  summarySettingsChanged: snapshot => summaryView.value?.settingsChanged(snapshot),
   notifications: packet => notifications.receive(packet),
   ...(questionsSupported ? { questionsChanged: () => questions?.changed() } : {}),
   ...(remote ? {} : {

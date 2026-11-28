@@ -104,6 +104,60 @@ try {
   await expect(dialog.getByRole('button', { name: '要約を作成' })).toBeEnabled();
   assert.deepEqual(await invocationRows(fixture.a), []);
   await assert.rejects(readFile(join(fixture.a, 'model-queries')), { code: 'ENOENT' });
+  // Local settings use the server revision, including updates from another client.
+  await dialog.getByRole('button', { name: 'モデル設定' }).click();
+  const localModel = dialog.getByLabel('モデル', { exact: true });
+  const notification = dialog.getByLabel('通知の要約を使う');
+  await expect(notification).toBeChecked();
+  await localModel.fill('local-saved-model');
+  await notification.uncheck();
+  await dialog.getByRole('button', { name: '設定を保存' }).click();
+  await expect(dialog.getByText('設定を保存しました。')).toBeVisible();
+  const savedRequest = messages.findLast(row => row.method === 'agent_summary_settings_set');
+  assert.deepEqual(savedRequest.params, { expected_revision: null, settings: {
+    kind: 'claude', model: 'local-saved-model', effort: '', notification_summary: false,
+  } });
+  await dialog.getByRole('button', { name: '閉じる' }).click();
+  await expect(dialog).not.toBeVisible();
+  await open();
+  await dialog.getByRole('button', { name: 'モデル設定' }).click();
+  await expect(localModel).toHaveValue('local-saved-model');
+  await expect(notification).not.toBeChecked();
+  await localModel.fill('local-unsaved-model');
+  const writer = await page.evaluate(async () => {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/ws`, 'soda.v1');
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    const call = (id, method, params) => new Promise((resolve, reject) => {
+      const listener = event => {
+        const frame = JSON.parse(event.data);
+        if (frame.id !== id) return;
+        ws.removeEventListener('message', listener);
+        if (frame.error) reject(new Error(JSON.stringify(frame.error))); else resolve(frame.result);
+      };
+      ws.addEventListener('message', listener);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    const current = await call(1, 'agent_summary_settings_get', {});
+    const settings = { kind: 'claude', model: 'local-other-model', effort: '', notification_summary: true };
+    const updated = await call(2, 'agent_summary_settings_set', { expected_revision: current.revision, settings });
+    ws.close();
+    return { current, updated, settings };
+  });
+  assert.equal(writer.current.settings.model, 'local-saved-model');
+  assert.deepEqual(writer.updated.settings, writer.settings);
+  await expect.poll(() => received.some(row => row.event === 'agent_summary_settings_changed' &&
+    row.revision === writer.updated.revision && row.settings?.model === 'local-other-model')).toBe(true);
+  await expect(dialog.getByText('別の画面で設定が変更されました。編集中の内容を保持しています。')).toBeVisible();
+  await expect(localModel).toHaveValue('local-unsaved-model');
+  await expect(notification).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: '設定を保存' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '現在の設定を読み直す' }).click();
+  await expect(localModel).toHaveValue('local-other-model');
+  await expect(notification).toBeChecked();
+  await dialog.getByRole('button', { name: '閉じる' }).click();
+  await expect(dialog).not.toBeVisible();
+  await open();
+  await expect(dialog.getByText('local-other-model', { exact: false })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: '閉じる' })).toBeFocused();
   await page.keyboard.press('Tab');

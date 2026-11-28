@@ -1,6 +1,6 @@
 import { historyCatalogue, historyChild, historyQuery, historyResumeParams, type HistoryCatalogue, type HistoryChild, type HistoryQuery, type HistorySession } from './agent-history';
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
-  summarySourceChanged, summarySubscription, type ConversationSource, type ConversationSummary, type SummaryCatalog,
+  summarySourceChanged, summarySubscription, summarySettingsSnapshot, summarySettingsChanged, savedSummarySettings, type SavedSummarySettings, type SummarySettingsSnapshot, type ConversationSource, type ConversationSummary, type SummaryCatalog,
   type SummaryEngine, type SummaryPane, type SummarySettings } from './agent-summary';
 import { forkLaunch, forkNotice, forkPane, forkPreview, forkProgress, forkWorktreeLaunch, forkWorktreePreview, worktreeBranch, worktreeRevision,
   type ForkCheckout, type ForkLaunch, type ForkNotice, type ForkOperation, type ForkPane, type ForkPreview, type ForkProgress,
@@ -97,6 +97,7 @@ export interface Hooks {
   graphLimitRetired?: (connection: UUID) => void;
   questionsChanged?: () => void;
   summarySourceChanged?: (subscription: UUID) => void;
+  summarySettingsChanged?: (snapshot: SummarySettingsSnapshot) => void;
   notifications?: (packet: NotificationPacket) => void;
   displays?: (packet: DisplayPacket) => boolean;
   displayReset?: () => void;
@@ -524,6 +525,12 @@ export class Client {
       if (this.machineOverview && this.machineSubscribed) this.hooks.machines(machines);
       return;
     }
+    const settingsChange = summarySettingsChanged(parsed);
+    if (settingsChange) {
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      this.hooks.summarySettingsChanged?.(settingsChange);
+      return;
+    }
     const summarySource = summarySourceChanged(parsed);
     if (summarySource) {
       if (!this.connection || !this.hooks.summarySourceChanged) throw new ProtocolError();
@@ -809,6 +816,26 @@ export class Client {
     const valid = () => connection() && (current?.() ?? true);
     let result!: T;
     await this.control(method, params, reply => { result = parse(reply); },
+      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+    return result;
+  }
+
+  async readSummarySettings(current: () => boolean): Promise<SummarySettingsSnapshot> {
+    const connection = this.localManagementConnection();
+    const valid = () => connection() && current();
+    let result!: SummarySettingsSnapshot;
+    await this.control('agent_summary_settings_get', {}, reply => { result = summarySettingsSnapshot(reply); },
+      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+    return result;
+  }
+
+  async saveSummarySettings(revision: UUID | null, settings: SavedSummarySettings,
+    current: () => boolean): Promise<SummarySettingsSnapshot> {
+    const connection = this.localManagementConnection();
+    const valid = () => connection() && current();
+    let result!: SummarySettingsSnapshot;
+    await this.control('agent_summary_settings_set', { expected_revision: revision === null ? null : uuid(revision),
+      settings: savedSummarySettings(settings) }, reply => { result = summarySettingsSnapshot(reply); },
       () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
     return result;
   }

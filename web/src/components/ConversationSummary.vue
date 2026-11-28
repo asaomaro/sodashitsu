@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { OperationError, type Client } from '../client';
 import { summaryEfforts, summaryEngine, summarySettings, type ConversationSource,
   type ConversationSummary, type SummaryCatalog, type SummaryEngine, type SummaryPane,
-  type SummarySettings } from '../agent-summary';
+  type SummarySettings, type SummarySettingsSnapshot } from '../agent-summary';
 import type { UUID } from '../protocol';
 
 const props = defineProps<{
@@ -18,7 +18,15 @@ const source = shallowRef<ConversationSource | null>();
 const summary = shallowRef<ConversationSummary | null>(null);
 const catalog = shallowRef<SummaryCatalog>();
 const settingsKey = () => `sodashitsu.summary.settings.${props.machine ?? 'local'}`;
-const settings = ref<SummarySettings>(savedSettings() ?? { kind: 'claude', model: '', effort: '' });
+const settings = ref<SummarySettings>((props.machine ? savedSettings() : undefined) ?? { kind: 'claude', model: '', effort: '' });
+const confirmedSettings = ref<SummarySettings>({ kind: 'claude', model: '', effort: '' });
+const notificationSummary = ref(true), settingsReady = ref(!!props.machine), settingsSaving = ref(false);
+let settingsRevision: UUID | null = null, settingsVersion = 0, draftRevision: UUID | null = null;
+const settingsDirty = ref(false), settingsConflict = ref(false);
+function editSettings(): void {
+  if (!settingsDirty.value) draftRevision = settingsRevision;
+  settingsDirty.value = true;
+}
 const settingsOpen = ref(false), modelLoading = ref(false), sourceLoading = ref(true), reading = ref(false);
 const problem = ref(''), settingsProblem = ref(''), composing = ref(false), cancelling = ref(false);
 const generation = shallowRef<AbortController>();
@@ -34,6 +42,15 @@ const validSelection = computed(() => {
   if (unsupportedEffort.value) return false;
   try { summarySettings(settings.value); return true; } catch { return false; }
 });
+const generationSettings = computed(() => props.machine ? settings.value : confirmedSettings.value);
+const validGenerationSelection = computed(() => {
+  if (props.machine) return validSelection.value;
+  const selection = generationSettings.value;
+  try { summarySettings(selection); } catch { return false; }
+  const model = catalog.value?.kind === selection.kind
+    ? catalog.value.models.find(row => row.id === selection.model) : undefined;
+  return !selection.effort || !model || model.efforts.includes(selection.effort);
+});
 
 function savedSettings(): SummarySettings | undefined {
   try {
@@ -41,11 +58,67 @@ function savedSettings(): SummarySettings | undefined {
     if (value !== null) return summarySettings(JSON.parse(value));
   } catch { /* Settings are optional. */ }
 }
-function saveSettings(): void {
+function settingsChanged(snapshot: SummarySettingsSnapshot): void {
+  if (props.machine || !live()) return;
+  settingsVersion++;
+  settingsRevision = snapshot.revision;
+  confirmedSettings.value = snapshot.settings
+    ? { kind: snapshot.settings.kind, model: snapshot.settings.model, effort: snapshot.settings.effort }
+    : { kind: 'claude', model: '', effort: '' };
+  settingsReady.value = true;
+  if (settingsDirty.value) {
+    settingsConflict.value = draftRevision !== snapshot.revision;
+    return;
+  }
+  if (snapshot.settings) {
+    const { notification_summary, ...selection } = snapshot.settings;
+    settings.value = selection;
+    notificationSummary.value = notification_summary;
+  } else {
+    settings.value = { kind: 'claude', model: '', effort: '' };
+    notificationSummary.value = true;
+  }
+  settingsReady.value = true;
+  catalog.value = undefined;
+  if (settingsOpen.value) void queryModels();
+}
+
+async function loadSettings(): Promise<void> {
+  const version = settingsVersion;
   try {
-    localStorage.setItem(settingsKey(), JSON.stringify(summarySettings(settings.value)));
-    settingsProblem.value = '設定を保存しました。';
-  } catch { settingsProblem.value = '設定を保存できませんでした。'; }
+    const snapshot = await props.client.readSummarySettings(live);
+    if (live() && version === settingsVersion) settingsChanged(snapshot);
+  } catch {
+    if (live() && version === settingsVersion) settingsProblem.value = '設定を読み込めませんでした。';
+  }
+}
+
+async function saveSettings(): Promise<void> {
+  if (props.machine) {
+    try {
+      localStorage.setItem(settingsKey(), JSON.stringify(summarySettings(settings.value)));
+      settingsProblem.value = '設定を保存しました。';
+    } catch { settingsProblem.value = '設定を保存できませんでした。'; }
+    return;
+  }
+  if (!settingsReady.value || settingsSaving.value) return;
+  settingsSaving.value = true;
+  const version = settingsVersion;
+  try {
+    const snapshot = await props.client.saveSummarySettings(settingsDirty.value ? draftRevision : settingsRevision,
+      { ...summarySettings(settings.value), notification_summary: notificationSummary.value }, live);
+    if (live() && (version === settingsVersion || settingsRevision === snapshot.revision)) {
+      settingsDirty.value = false;
+      settingsConflict.value = false;
+      settingsChanged(snapshot);
+      settingsProblem.value = '設定を保存しました。';
+    } else if (live()) settingsProblem.value = '保存後に設定が更新されました。現在の設定を確認してください。';
+  } catch {
+    if (live()) {
+      await loadSettings();
+      settingsProblem.value = settingsReady.value ? '設定を保存できませんでした。現在の設定を確認してください。' : '設定を保存できませんでした。設定を読み直してください。';
+    }
+  } finally { settingsSaving.value = false; }
 }
 
 function retireSubscription(): void {
@@ -109,7 +182,7 @@ function sourceChanged(id: UUID): void {
   if (id === subscription && live()) void subscribe();
 }
 function ownsFocus(): boolean { return !!dialog.value?.contains(document.activeElement); }
-defineExpose({ sourceChanged, ownsFocus });
+defineExpose({ sourceChanged, settingsChanged, ownsFocus });
 
 async function queryModels(): Promise<void> {
   if (!live()) return;
@@ -133,6 +206,7 @@ function showSettings(): void {
 }
 
 function selectEngine(event: Event): void {
+  editSettings();
   const kind = summaryEngine((event.target as HTMLSelectElement).value);
   settings.value = { kind, model: '', effort: '' };
   catalog.value = undefined;
@@ -140,20 +214,21 @@ function selectEngine(event: Event): void {
 }
 
 function selectModel(event: Event): void {
+  editSettings();
   settings.value.model = (event.target as HTMLInputElement).value;
   if (!availableEfforts.value.includes(settings.value.effort)) settings.value.effort = '';
 }
 
 async function generate(mode: 'update' | 'rebuild'): Promise<void> {
   const target = source.value, id = subscription;
-  if (!live() || !target || !id || generation.value || reading.value || !validSelection.value) return;
+  if (!live() || !target || !id || generation.value || reading.value || !settingsReady.value || !validGenerationSelection.value) return;
   const job = new AbortController();
   if (dialog.value?.contains(document.activeElement)) heading.value?.focus();
   generation.value = job;
   const selected = () => live() && subscription === id && generation.value === job;
   problem.value = '';
   try {
-    const result = await props.client.generateConversationSummary(props.pane, target, settings.value, mode,
+    const result = await props.client.generateConversationSummary(props.pane, target, generationSettings.value, mode,
       selected, job.signal, () => {
         cancelling.value = true;
         problem.value = '要約が時間内に完了しなかったため、取り消しています。';
@@ -203,6 +278,7 @@ onMounted(() => {
   dialog.value?.show();
   heading.value?.focus();
   void subscribe();
+  if (!props.machine) void loadSettings();
 });
 onBeforeUnmount(() => {
   closed = true;
@@ -223,22 +299,22 @@ onBeforeUnmount(() => {
     <p v-if="sourceLoading" role="status">現在の会話を確認しています。</p>
     <p v-else-if="source === null" role="status">このペインで報告された会話はありません。</p>
     <p v-else-if="source">{{ engineName(source.kind) }} · {{ source.session_id }}</p>
-    <p v-if="source && !settingsOpen">{{ engineName(settings.kind) }} · {{ settings.model || 'CLIの既定モデル' }}
-      · {{ settings.effort || 'CLIの既定の推論設定' }}</p>
+    <p v-if="source && !settingsOpen">{{ engineName(generationSettings.kind) }} · {{ generationSettings.model || 'CLIの既定モデル' }}
+      · {{ generationSettings.effort || 'CLIの既定の推論設定' }}</p>
     <p v-if="problem" role="alert">{{ problem }}</p>
     <p v-if="reading && !sourceLoading" role="status">保存済みの要約を読んでいます。</p>
     <p v-if="generation" role="status">{{ cancelling ? '要約を取り消しています。' : '要約を作成しています。' }}</p>
     <div v-if="source" class="summary-actions">
-      <button type="button" :disabled="!!generation || reading || !validSelection" @click="generate('update')">
+      <button type="button" :disabled="!!generation || reading || !validGenerationSelection || !settingsReady" @click="generate('update')">
         {{ summary ? '要約を更新' : '要約を作成' }}
       </button>
-      <button v-if="summary" type="button" :disabled="!!generation || reading || !validSelection"
+      <button v-if="summary" type="button" :disabled="!!generation || reading || !validGenerationSelection || !settingsReady"
         @click="generate('rebuild')">履歴から再作成</button>
       <button v-if="generation" type="button" :disabled="cancelling" @click="cancel">要約を中止</button>
       <button type="button" class="quiet" :disabled="!!generation || reading" @click="refreshCached()">保存済みを読み直す</button>
       <button type="button" class="quiet" :aria-expanded="settingsOpen" @click="showSettings">モデル設定</button>
     </div>
-    <fieldset v-if="settingsOpen && source" class="summary-settings">
+    <fieldset v-if="settingsOpen && source" class="summary-settings" :disabled="settingsSaving || !settingsReady">
       <legend>要約に使うモデル</legend>
       <div class="summary-setting">
         <label for="summary-engine">エンジン</label>
@@ -257,22 +333,27 @@ onBeforeUnmount(() => {
       </div>
       <div class="summary-setting">
         <label for="summary-effort">推論</label>
-        <select id="summary-effort" v-model="settings.effort">
+        <select id="summary-effort" v-model="settings.effort" @change="editSettings">
           <option value="">CLIの既定値</option>
           <option v-if="unsupportedEffort" :value="settings.effort" disabled>{{ settings.effort }}（保存済み）</option>
           <option v-for="effort in availableEfforts" :key="effort" :value="effort">{{ effort }}</option>
         </select>
       </div>
+      <label v-if="!machine"><input v-model="notificationSummary" type="checkbox" @change="editSettings"> 通知の要約を使う</label>
+      <p v-if="!settingsReady" role="status">保存済みの設定を確認しています。</p>
       <p v-if="modelLoading" role="status">この機器のモデル候補を確認しています。</p>
       <p v-else-if="catalog" role="status">
         {{ catalog.source === 'cli' ? 'この機器のCLIから取得' : catalog.source === 'local-cache' ? 'この機器のローカルキャッシュ' : '候補を取得できませんでした' }}
         · {{ date(catalog.checked_at_ms) }}
       </p>
       <p v-if="unsupportedEffort" role="status">現在のモデルから推論設定を選び直してください。</p>
+      <p v-if="settingsConflict" role="status">別の画面で設定が変更されました。編集中の内容を保持しています。</p>
+      <button v-if="!machine && settingsConflict" type="button" @click="settingsDirty=false; settingsConflict=false; loadSettings()">現在の設定を読み直す</button>
       <p v-if="settingsProblem" role="status">{{ settingsProblem }}</p>
       <button type="button" class="quiet" :disabled="modelLoading" @click="queryModels">候補を再取得</button>
-      <button type="button" :disabled="!validSelection" @click="saveSettings">設定を保存</button>
+      <button type="button" :disabled="!validSelection || !settingsReady || settingsSaving || settingsConflict" @click="saveSettings">設定を保存</button>
     </fieldset>
+    <button v-if="settingsOpen && source && !machine && !settingsReady" type="button" @click="loadSettings">設定を読み直す</button>
     <template v-if="summary">
       <p>{{ engineName(summary.kind) }} · {{ summary.model || 'CLIの既定モデル' }} · {{ date(summary.updated_at_ms) }}</p>
       <p v-if="summary.stale" role="status">要約の後に新しい会話があります。</p>

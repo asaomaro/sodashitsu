@@ -7,6 +7,7 @@ pub(super) use jobs::{Authority, Mode, Plan, Published, Service};
 pub(super) use jobs::{Input, Point};
 pub(super) mod record;
 pub(super) mod sessions;
+pub(super) mod settings;
 
 #[cfg(test)]
 pub(super) fn fixture_process_alive(pid: u32) -> bool {

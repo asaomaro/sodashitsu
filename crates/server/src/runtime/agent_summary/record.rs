@@ -48,6 +48,17 @@ pub(in crate::runtime) struct Settings {
 }
 
 impl Settings {
+    pub(in crate::runtime) fn from_saved(
+        value: &sodashitsu_protocol::agent_summary::SavedSettings,
+    ) -> Result<Self> {
+        Self {
+            engine: Engine::parse(&value.kind).ok_or(Error::InvalidInput)?,
+            model: value.model.clone(),
+            effort: value.effort.clone(),
+        }
+        .normalized()
+    }
+
     pub(in crate::runtime) fn normalized(&self) -> Result<Self> {
         super::executor::normalized(self).map_err(|_| Error::InvalidInput)
     }
