@@ -10,11 +10,19 @@ mod linux {
         notifications::{Status, live::Selection},
         pane_invocation::parse_id,
     };
-    use std::{cell::Cell, ffi::OsStr, future::Future, process::ExitCode, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        collections::HashMap,
+        ffi::OsStr,
+        future::Future,
+        process::ExitCode,
+        rc::Rc,
+    };
     use tokio::sync::{mpsc, oneshot, watch};
     use uuid::Uuid;
 
     mod conversation_window;
+    mod notice_detail_ui;
     mod portrait_window;
     mod screenshot_window;
     mod settings_window;
@@ -182,6 +190,11 @@ mod linux {
         pending: Cell<bool>,
         alive: Cell<bool>,
         latest_action: Cell<u64>,
+        focus_rows: RefCell<HashMap<Uuid, glib::WeakRef<gtk::Button>>>,
+        focus_heading: gtk::Label,
+        headlines: RefCell<HashMap<Uuid, String>>,
+        headline_labels: RefCell<HashMap<Uuid, glib::WeakRef<gtk::Label>>>,
+        headline_epoch: Cell<u64>,
     }
 
     const STALE_NOTICE: &str = "この通知の待機は終了しました。";
@@ -264,9 +277,21 @@ mod linux {
             row: Row,
             action: u64,
         ) -> &'static str {
-            let latest = self.updates.borrow();
-            if !latest.owns(selection, row) {
+            if !self.updates.borrow().owns(selection, row) {
                 return STALE_NOTICE;
+            }
+            self.launch_verified(selection, row, action)
+        }
+
+        // Only called following a freshly validated receipt for the exact tuple.
+        fn launch_verified(
+            self: &Rc<Self>,
+            selection: Selection,
+            row: Row,
+            action: u64,
+        ) -> &'static str {
+            if !matches!(self.updates.borrow().view, View::Connected { .. }) {
+                return CHECK_FAILED;
             }
             let Ok(executable) = std::env::current_exe() else {
                 return LAUNCH_FAILED;
@@ -295,7 +320,6 @@ mod linux {
             );
             launcher.unsetenv("SODA_SESSION");
             let child = launcher.spawn(&argv);
-            drop(latest);
             match child {
                 Ok(child) => {
                     let owner = Rc::downgrade(self);
@@ -330,6 +354,7 @@ mod linux {
         layout.set_border_width(16);
         let status = gtk::Label::new(None);
         status.set_xalign(0.0);
+        status.set_can_focus(true);
         layout.pack_start(&status, false, false, 0);
         let decision_status = gtk::Label::new(None);
         decision_status.set_xalign(0.0);
@@ -356,6 +381,11 @@ mod linux {
             pending: Cell::new(false),
             alive: Cell::new(true),
             latest_action: Cell::new(0),
+            focus_rows: RefCell::new(HashMap::new()),
+            focus_heading: status.clone(),
+            headlines: RefCell::new(HashMap::new()),
+            headline_labels: RefCell::new(HashMap::new()),
+            headline_epoch: Cell::new(0),
         });
 
         let close = gtk::Button::with_label("閉じる");
@@ -374,6 +404,7 @@ mod linux {
         initial.rendered();
         window.show_all();
 
+        notice_detail_ui::follow_headlines(Rc::clone(&launcher));
         let render_launcher = Rc::clone(&launcher);
         let watcher = glib::MainContext::default().spawn_local(async move {
             while updates.changed().await.is_ok() {
@@ -401,6 +432,14 @@ mod linux {
         update: &Update,
         launcher: &Rc<Launcher>,
     ) {
+        launcher.focus_rows.borrow_mut().clear();
+        launcher.headline_labels.borrow_mut().clear();
+        if launcher.headline_epoch.get() != update.source_epoch
+            || !matches!(update.view, View::Connected { .. })
+        {
+            launcher.headlines.borrow_mut().clear();
+            launcher.headline_epoch.set(update.source_epoch);
+        }
         for child in list.children() {
             list.remove(&child);
         }
@@ -460,6 +499,15 @@ mod linux {
                 &run[..8]
             )));
             label.set_xalign(0.0);
+            if !deferred {
+                if let Some(headline) = launcher.headlines.borrow().get(&row.notice_id) {
+                    label.set_label(&format!("{} — {}", label.text(), headline));
+                }
+                launcher
+                    .headline_labels
+                    .borrow_mut()
+                    .insert(row.notice_id, label.downgrade());
+            }
             let item = gtk::Box::new(gtk::Orientation::Vertical, 4);
             item.set_margin_top(6);
             item.set_margin_bottom(6);
@@ -478,6 +526,33 @@ mod linux {
                 let row = *row;
                 open.connect_clicked(move |_| opening.open(selection, row));
                 buttons.pack_start(&open, false, false, 0);
+                if !deferred {
+                    let detail = gtk::Button::with_label("作業要約・返信");
+                    if let Some(accessible) = detail.accessible() {
+                        accessible.set_name(&format!(
+                            "作業要約・返信 {} {}",
+                            &pane[..8],
+                            &run[..8]
+                        ));
+                    }
+                    launcher
+                        .focus_rows
+                        .borrow_mut()
+                        .insert(row.notice_id, detail.downgrade());
+                    let owner = Rc::clone(launcher);
+                    detail.connect_clicked(move |button| {
+                        if let Some(parent) = button.toplevel().and_downcast::<gtk::Window>() {
+                            notice_detail_ui::open(
+                                &parent,
+                                button,
+                                selection,
+                                row,
+                                Rc::clone(&owner),
+                            );
+                        }
+                    });
+                    buttons.pack_start(&detail, false, false, 0);
+                }
                 let epoch = update.decision_epoch;
                 let decisions = [(Status::Deferred, "先送り"), (Status::Resolved, "対応済み")];
                 for (decision, label) in decisions

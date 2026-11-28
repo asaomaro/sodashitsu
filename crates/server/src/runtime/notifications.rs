@@ -3,7 +3,7 @@ use super::{
     Error, Result, agents,
     lifecycle::{Clients, Status},
     panes::{Hub, NotificationRequest},
-    storage::StateFiles,
+    storage::{NotificationGuard, StateFiles},
 };
 use serde_json::Value;
 use sodashitsu_protocol::notifications::{
@@ -40,9 +40,14 @@ impl Failure {
 }
 
 struct Update {
-    request: NotificationRequest,
+    request: UpdateRequest,
     decision: Decision,
     reply: oneshot::Sender<Reply>,
+}
+
+enum UpdateRequest {
+    Normal(NotificationRequest),
+    Reply(Arc<super::panes::NotificationWrite>, std::time::Instant),
 }
 
 pub(super) struct Broker {
@@ -131,7 +136,7 @@ impl Broker {
         let (reply, result) = oneshot::channel();
         self.send
             .try_send(Update {
-                request,
+                request: UpdateRequest::Normal(request),
                 decision,
                 reply,
             })
@@ -141,6 +146,28 @@ impl Broker {
                     mpsc::error::TrySendError::Closed(_) => agents::Failure::Cancelled,
                 })
             })?;
+        Ok(result)
+    }
+
+    pub(super) fn resolve_reply(
+        &self,
+        authority: Arc<super::panes::NotificationWrite>,
+        verified: std::time::Instant,
+    ) -> std::result::Result<oneshot::Receiver<Reply>, Failure> {
+        let live = authority.live();
+        let decision = Decision {
+            target: live.target,
+            notice_id: live.notice.notice_id,
+            status: DecisionStatus::Resolved,
+        };
+        let (reply, result) = oneshot::channel();
+        self.send
+            .try_send(Update {
+                request: UpdateRequest::Reply(authority, verified),
+                decision,
+                reply,
+            })
+            .map_err(|_| Failure::Target(agents::Failure::Busy))?;
         Ok(result)
     }
 
@@ -175,16 +202,34 @@ impl Writer {
         let _ = job.reply.send(result);
     }
 
-    async fn store(&self, request: NotificationRequest, decision: Decision) -> Reply {
-        let observed = self
-            .panes
-            .notification(request)
-            .await
-            .map_err(Failure::Target)?;
-        let notice = observed
-            .notice
-            .ok_or(Failure::Target(agents::Failure::NotFound))?;
-        let guard = observed.completion.is_some().then_some(observed);
+    async fn store(&self, request: UpdateRequest, decision: Decision) -> Reply {
+        let (notice, guard) = match request {
+            UpdateRequest::Normal(request) => {
+                let observed = self
+                    .panes
+                    .notification(request)
+                    .await
+                    .map_err(Failure::Target)?;
+                let notice = observed
+                    .notice
+                    .ok_or(Failure::Target(agents::Failure::NotFound))?;
+                let guard = observed
+                    .completion
+                    .is_some()
+                    .then_some(NotificationGuard::Current(observed));
+                (notice, guard)
+            }
+            UpdateRequest::Reply(authority, verified) => {
+                let live = authority.live();
+                authority
+                    .publish_resolution(verified, || ())
+                    .map_err(Failure::Target)?;
+                (
+                    live.notice,
+                    Some(NotificationGuard::Reply(authority, verified)),
+                )
+            }
+        };
         #[cfg(test)]
         self.gate.wait(Point::AfterAdmission).await;
         let current = self.publish.borrow().clone();

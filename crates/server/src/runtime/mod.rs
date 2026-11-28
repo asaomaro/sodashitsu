@@ -182,6 +182,8 @@ struct Shared {
     #[cfg(target_os = "linux")]
     notifications: Arc<notifications::Broker>,
     #[cfg(target_os = "linux")]
+    notification_reply_receipts: Arc<ws::notifications::reply_receipts::Receipts>,
+    #[cfg(target_os = "linux")]
     preview_controller: Arc<ws::PreviewController>,
     #[cfg(target_os = "linux")]
     schedules: schedules::Broker,
@@ -458,6 +460,8 @@ impl Server {
             questions,
             #[cfg(target_os = "linux")]
             notifications,
+            #[cfg(target_os = "linux")]
+            notification_reply_receipts: Arc::default(),
             #[cfg(target_os = "linux")]
             preview_controller: Arc::default(),
             #[cfg(target_os = "linux")]

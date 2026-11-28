@@ -27,3 +27,6 @@
 - 通知専用の停止点で空欄の確認後に実書込みを止めたサーバーの回帰試験は、同じCodex担当・同じrunの画面を入力不可または入力可能な非空欄へ変えた場合に `Unwritten` と実PTYへの0バイト、画面を変えない対照で `Written` と実際の本文・確定キーを確認した。控えの対象テスト4件、既存PTYの分割書込み4件を確認した。コマンドと生出力 `.git/aidev-notification-fixtures/t4-server-focused-results.txt`。
 - GTKのライブラリ対象19件と実行ファイルの `native-ui` 型検査が通過した。要約無効時も証明済みの担当へ手動返信できるようにし、部分結果の正当な最大8204バイトの扱いを確認した。実操作の追加検証とサーバー・配布Vueとの結合は継続中。
 - T3の実結合で、端末表示の購読解除によるnullをrun停止と誤認して、背景ペインの要約を取り消す不具合を確認した。修正版の対象14件、旧条件を戻した負の対照の失敗と修正版への復元を確認した。最新の配布物を埋め込んだ同一サーバーへ実ChromiumとGTKを同時に接続し、同じ4 UUIDの通知を両方が要求し、実DOMとAT-SPIに同じ一言、モデル起動1回、実PTY入力0を確認した。生出力 `.git/aidev-notification-fixtures/joint-work-summary-hidden-fix.log`。
+- 最新候補で完全・部分の両実PTYシナリオを再実行し、それぞれ同じ認証済みセッションの再接続で正確な控え、異なる資格と改変したIDの拒否、再送による追加0を確認した。生出力 `.git/aidev-notification-fixtures/reply-{receipt,partial}-hidden-fix.log`。
+- 同じ通知を2本の同一セッションのWSから異なる試行IDで同時送信し、応答を読まずに両方を切断した。勝者の控えは再接続からpendingを経てwrittenとなり、敗者の控えは作られなかった。実PTYには勝者の本文と確定キー55バイトだけが届いた。改変試行の再送は追加0、別セッションの照会は拒否した。
+- GTKのモデル無効時の手動返信を実XvfbとAT-SPIで確認した。詳細の見出しのFOCUSED=true、原文の開閉、物理Enter・KP Enterによる編集、明示送信前のPTYと返信要求0、送信後の正確な本文・確定キー1回と「端末に送信済み」を照合した。生出力 `.git/aidev-notification-fixtures/reply-focus-gtk.log`。

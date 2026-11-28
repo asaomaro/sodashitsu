@@ -39,6 +39,11 @@ impl<A, B> Drop for FocusGuard<A, B> {
 }
 
 impl CompletionScope {
+    fn matches_actor(&self, actor: &super::PinnedActor) -> bool {
+        actor.current()
+            && self.origin.matches_image(&actor.image)
+            && self.origin.is_foreground(&self.probe)
+    }
     pub(in crate::runtime) fn deadline(&self) -> Instant {
         self.deadline
     }
@@ -284,6 +289,8 @@ struct Waiting {
     proof: Option<Arc<CompletionScope>>,
     changes: WorkspaceChanges,
     summary_actor: Mutex<Option<(Uuid, Uuid)>>,
+    reply_attempt: Mutex<Option<Uuid>>,
+    reply_gate: Mutex<Option<Weak<RunSendGate>>>,
 }
 
 impl WaitingNotice {
@@ -299,6 +306,8 @@ impl WaitingNotice {
             proof: None,
             changes,
             summary_actor: Mutex::new(None),
+            reply_attempt: Mutex::new(None),
+            reply_gate: Mutex::new(None),
         })))
     }
 
@@ -314,6 +323,8 @@ impl WaitingNotice {
             proof: Some(proof),
             changes,
             summary_actor: Mutex::new(None),
+            reply_attempt: Mutex::new(None),
+            reply_gate: Mutex::new(None),
         })))
     }
 
@@ -337,10 +348,43 @@ impl WaitingNotice {
         self.0.live.clone()
     }
 
-    pub(super) fn retire(&self) {
-        if !self.0.retired.swap(true, Ordering::AcqRel) {
-            self.0.live.close();
+    /// The first actual byte and retirement share the notice gate; closing the
+    /// gate while holding it through `retire` would deadlock.
+    pub(super) fn write_and_retire(
+        &self,
+        write: impl FnOnce() -> std::io::Result<Option<usize>>,
+    ) -> std::io::Result<Option<usize>> {
+        let mut wrote = false;
+        let result = self.0.live.while_open_then_close(|| {
+            if self.0.retired.load(Ordering::Acquire) {
+                return (Ok(None), false);
+            }
+            let result = write();
+            wrote = matches!(result, Ok(Some(bytes)) if bytes > 0);
+            (result, wrote)
+        });
+        if wrote && !self.0.retired.swap(true, Ordering::AcqRel) {
             self.0.changes.advance();
+        }
+        result.unwrap_or(Ok(None))
+    }
+
+    pub(super) fn retire(&self) {
+        let retired = self
+            .0
+            .live
+            .while_open_then_close(|| {
+                let first = !self.0.retired.swap(true, Ordering::AcqRel);
+                (first, true)
+            })
+            .unwrap_or(false);
+        if retired {
+            self.0.changes.advance();
+        }
+        if let Ok(gate) = self.0.reply_gate.lock()
+            && let Some(gate) = gate.as_ref().and_then(Weak::upgrade)
+        {
+            gate.close();
         }
     }
 }
@@ -491,6 +535,342 @@ pub(in crate::runtime) struct ObservedNotice {
     pub deadline: Instant,
 }
 
+/// Authorization owned by a single reply attempt, retained until PTY settlement.
+pub(in crate::runtime) struct NotificationWrite {
+    scope: Arc<BindingScope>,
+    notice: WaitingNotice,
+    live: LiveNotice,
+    broker: Arc<crate::runtime::notifications::Broker>,
+    grant: ConnectionGrant,
+    auth: crate::auth::AuthService,
+    verifier: crate::auth::Verifier,
+    receipts: Arc<crate::runtime::ws::notifications::reply_receipts::Receipts>,
+    target: sodashitsu_protocol::notifications::reply::Target,
+    actor_id: Uuid,
+    kind: sodashitsu_agent_observation::Kind,
+    physical: super::PinnedActor,
+    deadline: Instant,
+    admission: Arc<RunSendGate>,
+    completion: Option<Arc<CompletionScope>>,
+    verified_at: Option<Instant>,
+    manual_input: u64,
+    attempt_gate: Arc<RunSendGate>,
+    wrote: Mutex<bool>,
+    pub(super) already_attempted: AtomicBool,
+}
+
+/// Compact authority retained with a receipt; it owns no socket, credential or text.
+pub(in crate::runtime) struct ReplyBinding {
+    scope: Arc<BindingScope>,
+    physical: super::PinnedActor,
+    kind: sodashitsu_agent_observation::Kind,
+    completion: Option<Arc<CompletionScope>>,
+}
+
+pub(in crate::runtime) enum ReplyAdmission {
+    Accepted,
+    AlreadyAttempted,
+    Rejected(Error),
+    Unknown,
+}
+
+impl ReplyBinding {
+    pub(in crate::runtime) async fn can_open_run(
+        &self,
+        context: &crate::runtime::agents::Context,
+        grant: &ConnectionGrant,
+        deadline: Instant,
+    ) -> bool {
+        let Some(at) = context
+            .confirm_image(self.physical.image.clone(), deadline)
+            .await
+        else {
+            return false;
+        };
+        self.scope
+            .publish_report(grant, None, || {
+                if Instant::now() >= deadline
+                    || at.elapsed() >= sodashitsu_pty::INPUT_PROOF_FRESHNESS
+                {
+                    return Err(agents::Failure::Changed);
+                }
+                let matches = self.scope.matches_reported_actor(&self.physical)
+                    || (!self.scope.has_report_origin()
+                        && self.kind == sodashitsu_agent_observation::Kind::Codex
+                        && self
+                            .completion
+                            .as_ref()
+                            .is_some_and(|proof| proof.matches_actor(&self.physical)));
+                matches.then_some(()).ok_or(agents::Failure::Changed)
+            })
+            .is_ok()
+    }
+}
+
+impl NotificationWrite {
+    pub(super) fn reject_if_attempted(&self) -> bool {
+        let attempted = self
+            .notice
+            .0
+            .reply_attempt
+            .lock()
+            .is_ok_and(|claim| claim.is_some());
+        if attempted {
+            self.already_attempted.store(true, Ordering::Release);
+        }
+        attempted
+    }
+    pub(in crate::runtime) fn live(&self) -> LiveNotice {
+        self.live
+    }
+
+    pub(in crate::runtime) fn publish_resolution<T>(
+        &self,
+        verified: Instant,
+        effect: impl FnOnce() -> T,
+    ) -> agents::Result<T> {
+        self.scope
+            .publish_report_for_session(&self.auth, &self.verifier, || {
+                let _manual = self
+                    .scope
+                    .run()
+                    .lock_manual_input_generation(self.manual_input)
+                    .ok_or(agents::Failure::Changed)?;
+                let _attempt = self
+                    .attempt_gate
+                    .lock_open()
+                    .ok_or(agents::Failure::Changed)?;
+                if verified.elapsed() >= sodashitsu_pty::INPUT_PROOF_FRESHNESS
+                    || !self.matches_physical()
+                {
+                    return Err(agents::Failure::Changed);
+                }
+                Ok(effect())
+            })
+    }
+    pub(in crate::runtime) fn already_attempted(&self) -> bool {
+        self.already_attempted.load(Ordering::Acquire)
+    }
+    pub(super) fn new(
+        observed: &ObservedNotice,
+        target: sodashitsu_protocol::notifications::reply::Target,
+        actor_id: Uuid,
+        kind: sodashitsu_agent_observation::Kind,
+        physical: super::PinnedActor,
+        auth: crate::auth::AuthService,
+        verifier: crate::auth::Verifier,
+        broker: Arc<crate::runtime::notifications::Broker>,
+        receipts: Arc<crate::runtime::ws::notifications::reply_receipts::Receipts>,
+    ) -> agents::Result<Arc<Self>> {
+        let notice = observed.owner.clone().ok_or(agents::Failure::Changed)?;
+        let actual = observed.notice.ok_or(agents::Failure::Changed)?;
+        let request = observed.scope.observation_request();
+        if (request.workspace_id(), request.pane_id(), request.run_id())
+            != (target.workspace_id, target.pane_id, target.run_id)
+        {
+            return Err(agents::Failure::Changed);
+        }
+        match observed.scope.check_report()? {
+            sodashitsu_protocol::agent_report::State::Reported {
+                engine: sodashitsu_protocol::agent_report::ReportedEngine::Core(engine),
+                ..
+            } if sodashitsu_agent_observation::Kind::from(*engine) == kind => {}
+            _ => return Err(agents::Failure::Changed),
+        }
+        let matches_physical = observed.scope.matches_reported_actor(&physical)
+            || (!observed.scope.has_report_origin()
+                && kind == sodashitsu_agent_observation::Kind::Codex
+                && observed
+                    .completion
+                    .as_ref()
+                    .is_some_and(|proof| proof.matches_actor(&physical)));
+        if actual.notice_id != target.notice_id || !matches_physical {
+            return Err(agents::Failure::Changed);
+        }
+        let anchor = notice
+            .0
+            .summary_actor
+            .lock()
+            .map_err(|_| agents::Failure::Internal)?;
+        if *anchor != Some((target.agent_id, observed.scope.report_revision())) {
+            return Err(agents::Failure::Changed);
+        }
+        drop(anchor);
+        let manual_input = observed.scope.run().manual_input_generation();
+        Ok(Arc::new(Self {
+            scope: Arc::new(observed.scope.detach_notice_job()),
+            notice,
+            live: LiveNotice {
+                target: target.notice_target(),
+                notice: actual,
+            },
+            broker,
+            grant: observed.connection.clone(),
+            auth,
+            verifier,
+            receipts,
+            target,
+            actor_id,
+            kind,
+            physical,
+            deadline: observed.deadline,
+            admission: observed.admission.clone(),
+            completion: observed.completion.clone(),
+            verified_at: observed.verified_at,
+            manual_input,
+            attempt_gate: Arc::default(),
+            wrote: Mutex::new(false),
+            already_attempted: AtomicBool::new(false),
+        }))
+    }
+}
+
+impl NotificationWrite {
+    fn matches_physical(&self) -> bool {
+        self.scope.matches_reported_actor(&self.physical)
+            || (!self.scope.has_report_origin()
+                && self.kind == sodashitsu_agent_observation::Kind::Codex
+                && self
+                    .completion
+                    .as_ref()
+                    .is_some_and(|proof| proof.matches_actor(&self.physical)))
+    }
+
+    pub(super) fn current(&self) -> bool {
+        Instant::now() < self.deadline
+            && self.grant.check().is_ok()
+            && self.matches_physical()
+            && self.notice.current() == Some(self.live.notice)
+    }
+
+    pub(super) fn actor(&self, actor: Option<&super::PromptActor>) -> bool {
+        actor.is_some_and(|actor| actor.id == self.actor_id && actor.kind == self.kind)
+    }
+
+    pub(super) fn admit(
+        &self,
+        enqueue: impl FnOnce() -> super::Result<sodashitsu_pty::PendingInput>,
+    ) -> super::Result<sodashitsu_pty::PendingInput> {
+        self.scope
+            .publish_report(&self.grant, None, || {
+                let _admission = self
+                    .admission
+                    .lock_open()
+                    .ok_or(agents::Failure::Cancelled)?;
+                self.notice
+                    .0
+                    .live
+                    .while_open(|| {
+                        let reserve = || {
+                            self.broker.publish_open(self.live, || {
+                                if Instant::now() >= self.deadline
+                                    || self.notice.0.retired.load(Ordering::Acquire)
+                                    || !self.matches_physical()
+                                {
+                                    return Err(Error::Conflict);
+                                }
+                                let mut claim = self
+                                    .notice
+                                    .0
+                                    .reply_attempt
+                                    .lock()
+                                    .map_err(|_| Error::Internal)?;
+                                if claim.is_some() {
+                                    self.already_attempted.store(true, Ordering::Release);
+                                    return Err(Error::Conflict);
+                                }
+                                let mut gate = self
+                                    .notice
+                                    .0
+                                    .reply_gate
+                                    .lock()
+                                    .map_err(|_| Error::Internal)?;
+                                let binding = Arc::new(ReplyBinding {
+                                    scope: self.scope.clone(),
+                                    physical: self.physical.clone(),
+                                    kind: self.kind,
+                                    completion: self.completion.clone(),
+                                });
+                                *claim = Some(self.target.attempt_id);
+                                *gate = Some(Arc::downgrade(&self.attempt_gate));
+                                let result = self.receipts.reserve_and_enqueue(
+                                    self.verifier,
+                                    self.target,
+                                    binding,
+                                    enqueue,
+                                );
+                                if result.is_err() {
+                                    *claim = None;
+                                    *gate = None;
+                                }
+                                result
+                            })
+                        };
+                        if let Some(proof) = &self.completion {
+                            let _focus = proof
+                                .lock_focus(self.verified_at.ok_or(agents::Failure::Changed)?)
+                                .ok_or(agents::Failure::Changed)?;
+                            if self.scope.run().manual_input_generation() != self.manual_input {
+                                return Err(agents::Failure::Changed);
+                            }
+                            reserve()
+                        } else {
+                            let _manual = self
+                                .scope
+                                .run()
+                                .lock_manual_input_generation(self.manual_input)
+                                .ok_or(agents::Failure::Changed)?;
+                            reserve()
+                        }
+                    })
+                    .ok_or(agents::Failure::Changed)?
+            })
+            .unwrap_or(Err(Error::Conflict))
+    }
+
+    pub(super) fn write(
+        &self,
+        step: sodashitsu_pty::InputWriteStep<'_>,
+    ) -> std::io::Result<Option<usize>> {
+        self.scope
+            .publish_report_for_session(&self.auth, &self.verifier, || {
+                let Ok(mut wrote) = self.wrote.lock() else {
+                    return Ok(Ok(None));
+                };
+                let perform = || {
+                    let Some(_manual) = self
+                        .scope
+                        .run()
+                        .lock_manual_input_generation(self.manual_input)
+                    else {
+                        return Ok(None);
+                    };
+                    self.broker
+                        .publish_open(self.live, || {
+                            let Some(_attempt) = self.attempt_gate.lock_open() else {
+                                return Ok(None);
+                            };
+                            if Instant::now() >= self.deadline || !self.matches_physical() {
+                                return Ok(None);
+                            }
+                            step.perform()
+                        })
+                        .unwrap_or(Ok(None))
+                };
+                let result = if *wrote {
+                    perform()
+                } else {
+                    self.notice.write_and_retire(perform)
+                };
+                if matches!(result, Ok(Some(bytes)) if bytes > 0) {
+                    *wrote = true;
+                }
+                Ok(result)
+            })
+            .unwrap_or(Ok(None))
+    }
+}
+
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub(in crate::runtime) struct NoticeSummaryKey {
     pub workspace_id: Uuid,
@@ -512,6 +892,7 @@ pub(in crate::runtime) struct NoticeSummaryAuthority {
     generation: Weak<RunSendGate>,
     completion: Option<Arc<CompletionScope>>,
     actor: super::PinnedActor,
+    kind: sodashitsu_agent_observation::Kind,
     broker: Arc<crate::runtime::notifications::Broker>,
     settings: crate::runtime::agent_summary::settings::SummarySettingsStore,
 }
@@ -540,7 +921,14 @@ impl NoticeSummaryAuthority {
             .notice_actor(agent_id, kind)
             .await
             .ok_or(agents::Failure::Changed)?;
-        if !observed.scope.matches_reported_actor(&actor) {
+        if !observed.scope.matches_reported_actor(&actor)
+            && !(!observed.scope.has_report_origin()
+                && kind == sodashitsu_agent_observation::Kind::Codex
+                && observed
+                    .completion
+                    .as_ref()
+                    .is_some_and(|proof| proof.matches_actor(&actor)))
+        {
             return Err(agents::Failure::Changed);
         }
         let verified = context
@@ -572,6 +960,7 @@ impl NoticeSummaryAuthority {
             generation: observed.generation.clone(),
             completion: observed.completion.clone(),
             actor,
+            kind,
             broker,
             settings,
         };
@@ -671,7 +1060,14 @@ impl NoticeSummaryAuthority {
         let generation = self.generation.upgrade().ok_or(agents::Failure::Changed)?;
         generation
             .while_open(|| {
-                if !self.scope.matches_reported_actor(&self.actor) {
+                if !self.scope.matches_reported_actor(&self.actor)
+                    && !(!self.scope.has_report_origin()
+                        && self.kind == sodashitsu_agent_observation::Kind::Codex
+                        && self
+                            .completion
+                            .as_ref()
+                            .is_some_and(|proof| proof.matches_actor(&self.actor)))
+                {
                     return Err(agents::Failure::Changed);
                 }
                 let live = LiveNotice {
@@ -826,6 +1222,120 @@ impl ObservedLiveNotices {
 }
 
 impl Hub {
+    pub(in crate::runtime) async fn submit_notification_reply(
+        &self,
+        observed: ObservedNotice,
+        target: sodashitsu_protocol::notifications::reply::Target,
+        actor_id: Uuid,
+        kind: sodashitsu_agent_observation::Kind,
+        text: String,
+        auth: crate::auth::AuthService,
+        verifier: crate::auth::Verifier,
+        broker: Arc<crate::runtime::notifications::Broker>,
+        receipts: Arc<crate::runtime::ws::notifications::reply_receipts::Receipts>,
+    ) -> agents::Result<oneshot::Receiver<ReplyAdmission>> {
+        let (physical, _) = observed
+            .scope
+            .notice_actor(actor_id, kind)
+            .await
+            .ok_or(agents::Failure::Changed)?;
+        self.agents
+            .confirm_image(physical.image.clone(), observed.deadline)
+            .await
+            .ok_or(agents::Failure::Changed)?;
+        let authority = NotificationWrite::new(
+            &observed,
+            target,
+            actor_id,
+            kind,
+            physical.clone(),
+            auth,
+            verifier,
+            broker,
+            receipts.clone(),
+        )?;
+        let deadline = observed.deadline.min(physical.expires);
+        let context = self.agents.clone();
+        let image = physical.image.clone();
+        let verify = async move {
+            context
+                .confirm_image(image, deadline)
+                .await
+                .map(|_| ())
+                .ok_or(Error::Conflict)
+        };
+        let text: Arc<str> = Arc::from(text);
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.push(b'\r');
+        let (reply, receive) = oneshot::channel();
+        let input = super::owner::PromptInput {
+            scope: super::owner::PromptAuthority::Notification {
+                authority: authority.clone(),
+                text,
+            },
+            current: Arc::default(),
+            notice: None,
+            observed: Some(super::PromptActor {
+                id: actor_id,
+                kind,
+                context: self.agents.clone(),
+            }),
+            bytes,
+            deadline,
+            verify: Box::pin(verify),
+            reply,
+        };
+        observed
+            .scope
+            .run()
+            .notification_input(input)
+            .map_err(agents::runtime)?;
+        let (result_send, result_receive) = oneshot::channel();
+        let resolution_context = self.agents.clone();
+        let resolution_image = physical.image.clone();
+        let resolution_broker = authority.broker.clone();
+        tokio::spawn(async move {
+            use sodashitsu_protocol::notifications::reply::State;
+            use sodashitsu_pty::InputWrite;
+            match receive.await {
+                Ok(Ok(pending)) => {
+                    let expected = pending.expected_bytes();
+                    let _ = result_send.send(ReplyAdmission::Accepted);
+                    let (state, bytes) = match pending.wait().await {
+                        InputWrite::Written(n) if n == expected => (State::Written, None),
+                        InputWrite::Unwritten | InputWrite::Written(0) => (State::Unwritten, None),
+                        InputWrite::Partial(n) if n > 0 && n < expected => {
+                            (State::Partial, Some(n))
+                        }
+                        _ => (State::Unknown, None),
+                    };
+                    receipts.settle(target, state, bytes);
+                    if state == State::Written {
+                        let deadline = Instant::now() + std::time::Duration::from_secs(4);
+                        if let Some(verified) = resolution_context
+                            .confirm_image(resolution_image, deadline)
+                            .await
+                            && let Ok(done) = resolution_broker.resolve_reply(authority, verified)
+                        {
+                            let _ = done.await;
+                        }
+                    }
+                }
+                Ok(Err(_)) if authority.already_attempted() => {
+                    let _ = result_send.send(ReplyAdmission::AlreadyAttempted);
+                }
+                Ok(Err(error)) => {
+                    let _ = result_send.send(ReplyAdmission::Rejected(error));
+                }
+                Err(_) => {
+                    receipts.settle(target, State::Unknown, None);
+                    let _ = result_send.send(ReplyAdmission::Unknown);
+                }
+            }
+        });
+        Ok(result_receive)
+    }
+
     pub(in crate::runtime) fn notice_changes(&self, workspace: Uuid) -> WorkspaceChanges {
         self.notice_changes.workspace(workspace)
     }
@@ -955,5 +1465,21 @@ mod waiting_occurrence_tests {
             state.waiting().unwrap().current().unwrap().notice_id,
             first.notice_id
         );
+    }
+
+    #[test]
+    fn external_retirement_revokes_attempt_after_self_retirement() {
+        let changes = NoticeChanges::default().workspace(Uuid::from_u128(1));
+        let notice = WaitingNotice::new(changes).unwrap();
+        let attempt = Arc::new(RunSendGate::default());
+        *notice.0.reply_gate.lock().unwrap() = Some(Arc::downgrade(&attempt));
+        assert_eq!(notice.write_and_retire(|| Ok(None)).unwrap(), None);
+        assert_eq!(notice.write_and_retire(|| Ok(Some(0))).unwrap(), Some(0));
+        assert!(notice.current().is_some());
+        assert_eq!(notice.write_and_retire(|| Ok(Some(6))).unwrap(), Some(6));
+        assert!(notice.current().is_none());
+        assert!(attempt.while_open(|| ()).is_some());
+        notice.retire();
+        assert!(attempt.while_open(|| ()).is_none());
     }
 }

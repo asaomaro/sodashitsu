@@ -14,6 +14,213 @@ use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(7);
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn notification_reply_rejects_changed_screen_before_first_byte() {
+    for mode in [0, 1, 2] {
+        notification_reply_changed_screen_case(mode).await;
+    }
+}
+
+async fn notification_reply_changed_screen_case(mode: u8) {
+    use crate::runtime::panes::{NoticeSummaryAuthority, NotificationRequest, ReplyAdmission};
+    use sodashitsu_protocol::{
+        notifications::{Target, reply},
+        pane_invocation::{Capability, Operation, Reply, Request},
+    };
+    use std::sync::Arc;
+
+    let fixture = Fixture::new().await;
+    fixture.show_composer().await;
+    fixture.enable_bracketed_paste().await;
+    let session = SessionId::parse("physical-notification-test").unwrap();
+    for event in [
+        Event::Start {
+            engine: Engine::Codex,
+            session: session.clone(),
+            source: EventSource::Startup,
+        },
+        Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("turn").unwrap(),
+            activity: CodexTurnActivity::Submitted,
+        },
+        Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("turn").unwrap(),
+            activity: CodexTurnActivity::Stopped,
+        },
+    ] {
+        let mut request = Request::status(
+            fixture.reporter.target,
+            Capability::new(*fixture.reporter.capability.bytes()),
+        );
+        request.operation = Operation::AgentReport(event);
+        fs::write(fixture.directory.join("report-pending"), request.encode()).unwrap();
+        fs::rename(
+            fixture.directory.join("report-pending"),
+            fixture.directory.join("report-request"),
+        )
+        .unwrap();
+        let path = fixture.directory.join("report-response");
+        until(|| path.exists()).await;
+        assert_eq!(
+            Reply::parse(&fs::read(&path).unwrap()).unwrap(),
+            Reply::ReportAccepted(fixture.reporter.target)
+        );
+        fs::remove_file(path).unwrap();
+    }
+    let shared = &fixture.http.server.shared;
+    let secret = fixture.http.secret();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let connection = lease.grant(&shared.auth).unwrap();
+    let target = Target {
+        workspace_id: fixture.workspace,
+        pane_id: fixture.pane,
+        run_id: fixture.run,
+    };
+    let deadline = Instant::now() + WAIT;
+    let observed = tokio::time::timeout(WAIT, async {
+        loop {
+            let result = shared
+                .panes
+                .notification(NotificationRequest {
+                    target,
+                    connection: connection.clone(),
+                    session: secret.clone(),
+                    actor: None,
+                    expected: None,
+                    deadline,
+                    admission: Arc::default(),
+                })
+                .await;
+            if let Ok(observed) = result
+                && observed.notice.is_some()
+            {
+                break observed;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let location =
+        sodashitsu_agent_observation::Request::new(fixture.workspace, fixture.pane, fixture.run)
+            .unwrap();
+    let observed_actor = tokio::time::timeout(WAIT, async {
+        loop {
+            let caller = shared.agents.caller(secret.clone()).unwrap();
+            let target = shared
+                .agents
+                .bind_notice_observation(caller, location)
+                .unwrap();
+            if let Ok(admission) = shared.agents.admit(target)
+                && let Ok(reply) = shared.panes.observe_agent(admission).await
+                && reply.agent().is_some()
+            {
+                break reply;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let actor = observed_actor.agent().unwrap();
+    let observed = shared
+        .panes
+        .notification(NotificationRequest {
+            target,
+            connection: connection.clone(),
+            session: secret.clone(),
+            actor: None,
+            expected: Some(observed.notice.unwrap().notice_id),
+            deadline,
+            admission: Arc::default(),
+        })
+        .await
+        .unwrap();
+    let settings = shared.summary_settings.get(&connection).unwrap();
+    let (summary, _) = NoticeSummaryAuthority::new(
+        &observed,
+        target,
+        actor.id(),
+        actor.kind(),
+        shared.notifications.clone(),
+        shared.summary_settings.clone(),
+        settings.revision,
+        &shared.agents,
+    )
+    .await
+    .unwrap();
+    let attempt = reply::Target {
+        workspace_id: fixture.workspace,
+        pane_id: fixture.pane,
+        run_id: fixture.run,
+        notice_id: observed.notice.unwrap().notice_id,
+        agent_id: summary.agent_id(),
+        attempt_id: Uuid::new_v4(),
+    };
+    let owner = fixture
+        .panes()
+        .graph_owner_for_test(fixture.pane)
+        .await
+        .unwrap();
+    let (ready, release) = owner.pause_next_graph_receipt(false);
+    let receipts: Arc<crate::runtime::ws::notifications::reply_receipts::Receipts> = Arc::default();
+    let result = shared
+        .panes
+        .submit_notification_reply(
+            observed,
+            attempt,
+            actor.id(),
+            actor.kind(),
+            "test reply".into(),
+            shared.auth.clone(),
+            crate::auth::verifier(&secret),
+            shared.notifications.clone(),
+            receipts.clone(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(result.await.unwrap(), ReplyAdmission::Accepted));
+    tokio::time::timeout(WAIT, ready).await.unwrap().unwrap();
+    if mode == 0 {
+        fixture.show_blocker().await;
+    } else if mode == 1 {
+        fixture.redraw_body().await;
+    }
+    release.send(()).unwrap();
+    tokio::time::timeout(WAIT, async {
+        loop {
+            if receipts
+                .read(crate::auth::verifier(&secret), attempt)
+                .is_some_and(|r| {
+                    if mode == 2 {
+                        matches!(r.state, reply::State::Written)
+                    } else {
+                        matches!(r.state, reply::State::Unwritten)
+                    }
+                })
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let received = fs::read(fixture.directory.join("received")).unwrap();
+    if mode == 2 {
+        assert_eq!(received, b"\x1b[200~test reply\x1b[201~\r");
+    } else {
+        assert!(received.is_empty(), "mode {mode}: {received:?}");
+    }
+    drop(lease);
+    fixture.http.finish().await;
+}
+
 #[tokio::test]
 async fn unproven_turn_is_accepted_without_creating_a_completion_candidate() {
     use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply};

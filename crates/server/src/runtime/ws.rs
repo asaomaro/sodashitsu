@@ -36,7 +36,7 @@ mod graph;
 #[cfg(target_os = "linux")]
 mod history;
 #[cfg(target_os = "linux")]
-mod notifications;
+pub(super) mod notifications;
 #[cfg(target_os = "linux")]
 mod preview;
 #[cfg(all(test, target_os = "linux"))]
@@ -313,6 +313,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     NotificationSummary,
     #[cfg(target_os = "linux")]
+    NotificationReply,
+    #[cfg(target_os = "linux")]
+    NotificationReplyStatus,
+    #[cfg(target_os = "linux")]
     WorkExportStart,
     #[cfg(target_os = "linux")]
     WorkExportRead,
@@ -390,6 +394,8 @@ impl Method {
             Self::NotificationUpdate => Notice::Update,
             Self::NotificationLiveSubscribe => return Some(ScreenMethod::Live),
             Self::NotificationSummary => return Some(ScreenMethod::Summary),
+            Self::NotificationReply => return Some(ScreenMethod::Reply),
+            Self::NotificationReplyStatus => return Some(ScreenMethod::ReplyStatus),
             _ => return None,
         }))
     }
@@ -1554,6 +1560,10 @@ pub(super) async fn run(
                     | Method::AgentSummarySettingsGet
                     | Method::AgentSummarySettingsSet
                     | Method::NotificationSummary => 2048,
+                    #[cfg(target_os = "linux")]
+                    Method::NotificationReplyStatus => 2048,
+                    #[cfg(target_os = "linux")]
+                    Method::NotificationReply => 48 * 1024,
                     #[cfg(target_os = "linux")]
                     Method::AgentConversationSourceWatch
                     | Method::AgentConversationSourceUnwatch

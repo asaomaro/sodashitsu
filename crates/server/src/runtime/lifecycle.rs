@@ -33,6 +33,26 @@ impl RunSendGate {
         Some(poll())
     }
 
+    /// Atomically perform a nonblocking operation and optionally retire this gate.
+    pub(in crate::runtime) fn while_open_then_close<T>(
+        &self,
+        poll: impl FnOnce() -> (T, bool),
+    ) -> Option<T> {
+        let mut closed = self.closed.lock().ok()?;
+        if *closed {
+            return None;
+        }
+        let (result, retire) = poll();
+        if retire {
+            *closed = true;
+        }
+        drop(closed);
+        if retire {
+            self.changed.notify_waiters();
+        }
+        Some(result)
+    }
+
     #[cfg(test)]
     pub(in crate::runtime) fn locked_for_test(&self) -> bool {
         matches!(

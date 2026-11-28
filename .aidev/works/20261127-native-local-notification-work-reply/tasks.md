@@ -32,7 +32,7 @@
       依存: T2
       AC: AC2, AC3, AC-I5
       点検: OS条件成立から15秒での代替と現行行の一言へ遅着更新、別経路・通知・改訂・物理接続からの古い応答と、描画済み見出しの消去、許可・前面・開く操作、OS通知の重複0を確認する。
-- [ ] T4: GTKで通知の詳細を確認し、編集した返信を同じ元担当へ一度送る。
+- [x] T4: GTKで通知の詳細を確認し、編集した返信を同じ元担当へ一度送る。
       対象: `crates/desktop-assistant/src/notices.rs` と `main.rs`、`crates/protocol/src/notifications.rs`、`crates/server/src/runtime/ws/notifications.rs`、`runtime/notifications.rs`、`runtime/panes/notifications.rs`、`crates/server/src/runtime/panes/owner.rs:452` の `BindingRun::fork_notice_with_report`、`runtime/panes/prompt_input/scheduled.rs`、`runtime/lifecycle.rs` の `ConnectionGrant::same_session`。設計R2・R3・R5・R6。
       依存: T2
       AC: AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

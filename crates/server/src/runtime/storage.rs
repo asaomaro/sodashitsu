@@ -26,6 +26,11 @@ const SCHEDULE_FILE: &str = "schedules.json";
 const NOTIFICATIONS_FILE: &str = "notifications.json";
 #[cfg(target_os = "linux")]
 const GRAPH_LINKS_FILE: &str = "graph-links.json";
+#[cfg(target_os = "linux")]
+pub(super) enum NotificationGuard {
+    Current(super::panes::ObservedNotice),
+    Reply(Arc<super::panes::NotificationWrite>, Instant),
+}
 struct ServerLease {
     directory: PathBuf,
     identity: Identity,
@@ -951,7 +956,7 @@ impl StateFiles {
     pub(super) async fn save_notifications(
         &self,
         document: Arc<sodashitsu_protocol::notifications::Snapshot>,
-        guard: Option<super::panes::ObservedNotice>,
+        guard: Option<NotificationGuard>,
     ) -> Result<()> {
         let bytes = document.encode().map_err(|_| Error::InvalidState)?;
         let serial = self.writer.clone().lock_owned().await;
@@ -991,7 +996,14 @@ impl StateFiles {
                                     None,
                                     CommitMode::Replace,
                                     || Ok(()),
-                                    |rename| guard.publish(rename).map_err(|_| changed())?,
+                                    |rename| match guard {
+                                        NotificationGuard::Current(guard) => {
+                                            guard.publish(rename).map_err(|_| changed())?
+                                        }
+                                        NotificationGuard::Reply(guard, verified) => guard
+                                            .publish_resolution(verified, rename)
+                                            .map_err(|_| changed())?,
+                                    },
                                 )
                                 .map_err(|error| {
                                     if error.kind == Kind::ConditionChanged {

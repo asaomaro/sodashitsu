@@ -1,4 +1,5 @@
 //! Current waiting notices and their lookup on one local workspace connection.
+pub mod detail;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,6 +23,9 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
+
+pub const MAX_HEADLINE_WATCHES: usize = sodashitsu_domain::MAX_PANES;
+const MAX_SOURCE_WATCHES: usize = MAX_HEADLINE_WATCHES + 1;
 
 const OPEN_TIME: Duration = Duration::from_secs(10);
 const WRITE_TIME: Duration = Duration::from_secs(3);
@@ -61,6 +65,8 @@ pub struct Update {
     pub decision_state: DecisionState,
     pub decision_epoch: u32,
     pub settings: Option<SettingsSnapshot>,
+    /// Changes whenever the selected source publishes an invalidation.
+    pub source_epoch: u64,
     cleared: Option<Arc<Notify>>,
 }
 
@@ -94,6 +100,7 @@ impl From<View> for Update {
             decision_state: DecisionState::Ready,
             decision_epoch: 0,
             settings: None,
+            source_epoch: 0,
             cleared: None,
         }
     }
@@ -106,6 +113,11 @@ pub struct Row {
     pub notice_id: Uuid,
     pub kind: Kind,
     pub occurred_at: Option<u64>,
+}
+
+/// Select only current rows that can each retain a source subscription.
+pub fn headline_rows(rows: &[Row]) -> impl Iterator<Item = Row> + '_ {
+    rows.iter().take(MAX_HEADLINE_WATCHES).copied()
 }
 
 impl Row {
@@ -153,6 +165,8 @@ pub struct DecisionRequest {
 pub enum Action {
     Open(OpenRequest),
     Decide(DecisionRequest),
+    Detail(detail::Request),
+    BackgroundDetail(detail::Request),
 }
 
 pub async fn follow(
@@ -229,6 +243,7 @@ async fn watch_connection(
             },
             decision_epoch: 0,
             settings: None,
+            source_epoch: 0,
             cleared: Some(Arc::clone(&cleared)),
         });
         // Keep the clearing update visible to even a temporarily stalled GUI.
@@ -365,6 +380,8 @@ async fn receive(
     let mut issued = SETTINGS_ID;
     let mut confirmation: Option<Confirmation> = None;
     let mut mutation: Option<Mutation> = None;
+    let mut detail_pending: Option<(u32, detail::Request, Instant, u64)> = None;
+    let mut background_pending: Option<(u32, detail::Request, Instant, u64)> = None;
     loop {
         tokio::select! {
             biased;
@@ -377,6 +394,18 @@ async fn receive(
                     return error;
                 }
                 waiting = true;
+            }
+            _ = wait_until(detail_pending.as_ref().map(|pending| pending.2)) => {
+                if let Some((_, request, _, _)) = detail_pending.take() {
+                    if let detail::Operation::WatchSource { subscription_id } = request.operation { feed.source_watches.remove(&subscription_id); }
+                    let _ = request.response.send(Err(detail::Failure::Uncertain));
+                }
+            }
+            _ = wait_until(background_pending.as_ref().map(|pending| pending.2)) => {
+                if let Some((_, request, _, _)) = background_pending.take() {
+                    if let detail::Operation::WatchSource { subscription_id } = request.operation { feed.source_watches.remove(&subscription_id); }
+                    let _ = request.response.send(Err(detail::Failure::Uncertain));
+                }
             }
             _ = wait_until(confirmation.as_ref().map(|pending| pending.deadline)) => {
                 if let Some(pending) = confirmation.take() {
@@ -395,7 +424,21 @@ async fn receive(
                     match packet(&text) {
                         Ok(Packet::ActionReply(id, reply)) => {
                             if id > issued { return Error::Protocol; }
-                            if confirmation.as_ref().is_some_and(|pending| pending.id == id) {
+                            if detail_pending.as_ref().is_some_and(|pending| pending.0 == id) || background_pending.as_ref().is_some_and(|pending| pending.0 == id) {
+                                let pending = if detail_pending.as_ref().is_some_and(|pending| pending.0 == id) { &mut detail_pending } else { &mut background_pending };
+                                let (_, request, _, source_epoch) = pending.take().expect("matching detail");
+                                let status = matches!(request.operation, detail::Operation::Status { .. } | detail::Operation::UnwatchSource { .. });
+                                let writing = matches!(request.operation, detail::Operation::Reply { .. });
+                                let result = if !status && (source_epoch != feed.source_epoch || !updates.borrow().owns(request.selection, request.row)) {
+                                    Err(if writing { detail::Failure::Uncertain } else { detail::Failure::Stale })
+                                } else { reply.and_then(|value| request.validate(value).map_err(|_| ActionFailure::Uncertain)).map_err(|error| match error {
+                                    ActionFailure::Stale => detail::Failure::Stale,
+                                    ActionFailure::Rejected => detail::Failure::Rejected,
+                                    ActionFailure::Uncertain => detail::Failure::Uncertain,
+                                }) };
+                                if result.is_err() { if let detail::Operation::WatchSource { subscription_id } = request.operation { feed.source_watches.remove(&subscription_id); } }
+                                let _ = request.response.send(result);
+                            } else if confirmation.as_ref().is_some_and(|pending| pending.id == id) {
                                 let pending = confirmation.take().expect("matching confirmation");
                                 let result = if !pending.owned || Instant::now() >= pending.deadline {
                                     OpenCheck::Stale
@@ -470,7 +513,27 @@ async fn receive(
                 let Some(action) = action else { *actions = None; continue; };
                 let Some(id) = issued.checked_add(1) else { return Error::Protocol; };
                 let deadline = Instant::now() + CONFIRM_TIME;
+                let is_background = matches!(&action, Action::BackgroundDetail(_));
                 let outgoing = match action {
+                    Action::Detail(request) | Action::BackgroundDetail(request) => {
+                        let status = matches!(request.operation, detail::Operation::Status { .. } | detail::Operation::UnwatchSource { .. });
+                        if !status && !updates.borrow().owns(request.selection, request.row) {
+                            let _ = request.response.send(Err(detail::Failure::Stale)); continue;
+                        }
+                        let slot = if is_background { &mut background_pending } else { &mut detail_pending };
+                        if slot.is_some() { let _ = request.response.send(Err(detail::Failure::Rejected)); continue; }
+                        let frame = match request.frame(id) { Ok(frame) => frame, Err(error) => { let _ = request.response.send(Err(error)); continue; } };
+                        match request.operation {
+                            detail::Operation::WatchSource { subscription_id } => {
+                                if feed.source_watches.len() >= MAX_SOURCE_WATCHES { let _ = request.response.send(Err(detail::Failure::Rejected)); continue; }
+                                feed.source_watches.insert(subscription_id, request.row);
+                            }
+                            detail::Operation::UnwatchSource { subscription_id } => { feed.source_watches.remove(&subscription_id); }
+                            _ => {}
+                        }
+                        *slot = Some((id, request, deadline, feed.source_epoch));
+                        frame
+                    }
                     Action::Open(request) => {
                         if !updates.borrow().owns(request.selection, request.row) {
                             let _ = request.reply.send(OpenCheck::Stale);
@@ -519,6 +582,8 @@ struct Feed {
     decisions: Option<Decisions>,
     settings: Option<SettingsSnapshot>,
     settings_event_seen: bool,
+    source_epoch: u64,
+    source_watches: std::collections::HashMap<Uuid, Row>,
 }
 
 impl Feed {
@@ -529,6 +594,8 @@ impl Feed {
             decisions: None,
             settings: None,
             settings_event_seen: false,
+            source_epoch: 0,
+            source_watches: std::collections::HashMap::new(),
         }
     }
 
@@ -564,6 +631,7 @@ impl Feed {
                     return Ok(false);
                 }
                 self.live = Some(snapshot);
+                self.source_epoch = self.source_epoch.wrapping_add(1);
             }
             Packet::DecisionsChanged(snapshot) => {
                 if !self
@@ -574,16 +642,25 @@ impl Feed {
                     return Ok(false);
                 }
                 self.decisions = Some(snapshot);
+                self.source_epoch = self.source_epoch.wrapping_add(1);
             }
             Packet::SettingsReply(snapshot) => {
                 if self.settings_event_seen {
                     return Ok(false);
                 }
                 self.settings = Some(snapshot);
+                self.source_epoch = self.source_epoch.wrapping_add(1);
             }
             Packet::SettingsChanged(snapshot) => {
                 self.settings_event_seen = true;
+                self.source_epoch = self.source_epoch.wrapping_add(1);
                 self.settings = Some(snapshot);
+            }
+            Packet::SourceChanged(id) => {
+                if self.source_watches.remove(&id).is_none() {
+                    return Ok(false);
+                }
+                self.source_epoch = self.source_epoch.wrapping_add(1);
             }
             Packet::ActionReply(_, _) => return Err(Error::Protocol),
             Packet::Other => return Ok(false),
@@ -605,6 +682,7 @@ impl Feed {
             decision_state,
             decision_epoch,
             settings: self.settings.clone(),
+            source_epoch: self.source_epoch,
             cleared: None,
         }
     }
@@ -632,6 +710,7 @@ enum Packet {
     SettingsReply(SettingsSnapshot),
     SettingsChanged(SettingsSnapshot),
     ActionReply(u32, Result<Value, ActionFailure>),
+    SourceChanged(Uuid),
     Other,
 }
 
@@ -704,6 +783,14 @@ fn packet(text: &str) -> Result<Packet, Error> {
                     settings_snapshot(value)
                 });
             return Ok(snapshot.map_or(Packet::Other, Packet::SettingsChanged));
+        }
+        if event == "agent_conversation_source_changed" {
+            let value = wire::parse(text.as_bytes(), LIMITS).map_err(|_| Error::Protocol)?;
+            return Ok(value
+                .get("subscription_id")
+                .and_then(Value::as_str)
+                .and_then(parse_id)
+                .map_or(Packet::Other, Packet::SourceChanged));
         }
         return match event {
             live::CHANGED => {
@@ -839,6 +926,55 @@ mod tests {
             http::{HeaderValue, StatusCode, header},
         },
     };
+
+    #[test]
+    fn source_watch_capacity_covers_every_pane_and_one_detail() {
+        let rows: Vec<_> = (1..=65)
+            .map(|n| Row {
+                pane_id: Uuid::from_u128(n),
+                run_id: Uuid::from_u128(n),
+                notice_id: Uuid::from_u128(n),
+                kind: Kind::Waiting,
+                occurred_at: None,
+            })
+            .collect();
+        let selected: Vec<_> = headline_rows(&rows).collect();
+        assert_eq!(selected.len(), 64);
+        assert_eq!(selected[63].notice_id, Uuid::from_u128(64));
+        assert!(selected.len() < MAX_SOURCE_WATCHES);
+    }
+
+    #[test]
+    fn independent_source_watches_invalidate_only_on_known_events() {
+        let selection = Selection {
+            workspace_id: Uuid::from_u128(1),
+            watch_id: Uuid::from_u128(2),
+        };
+        let mut feed = Feed::new(selection);
+        let row = Row {
+            pane_id: Uuid::from_u128(3),
+            run_id: Uuid::from_u128(4),
+            notice_id: Uuid::from_u128(5),
+            kind: Kind::Waiting,
+            occurred_at: None,
+        };
+        let a = Uuid::from_u128(6);
+        let b = Uuid::from_u128(7);
+        feed.source_watches.insert(a, row);
+        feed.source_watches.insert(b, row);
+        assert_eq!(feed.source_epoch, 0);
+        assert!(
+            !feed
+                .apply(Packet::SourceChanged(Uuid::from_u128(8)))
+                .unwrap()
+        );
+        assert_eq!(feed.source_epoch, 0);
+        feed.apply(Packet::SourceChanged(a)).unwrap();
+        assert_eq!(feed.source_epoch, 1);
+        assert!(feed.source_watches.contains_key(&b));
+        feed.apply(Packet::SourceChanged(b)).unwrap();
+        assert_eq!(feed.source_epoch, 2);
+    }
 
     const SESSION: &str = "Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X";
     const WORKSPACE: Uuid = Uuid::from_u128(1);

@@ -161,6 +161,10 @@ pub(super) enum PromptAuthority {
         proof: PinnedActor,
         report: Option<super::BindingScope>,
     },
+    Notification {
+        authority: Arc<super::notifications::NotificationWrite>,
+        text: Arc<str>,
+    },
 }
 
 #[cfg(target_os = "linux")]
@@ -181,6 +185,7 @@ impl PromptAuthority {
     ) -> bool {
         match self {
             Self::Operator(_) => true,
+            Self::Notification { authority, .. } => authority.actor(actor),
             Self::ForkNotice { report, .. } => actor.is_some_and(|actor| {
                 actor.kind
                     == if report.is_some() {
@@ -208,7 +213,10 @@ impl PromptAuthority {
 
     fn graph_source(&self) -> Option<&observation::PinnedActor> {
         match self {
-            Self::Operator(_) | Self::Supervision { .. } | Self::ForkNotice { .. } => None,
+            Self::Operator(_)
+            | Self::Supervision { .. }
+            | Self::ForkNotice { .. }
+            | Self::Notification { .. } => None,
             Self::Graph { source, .. } => Some(source),
         }
     }
@@ -225,7 +233,10 @@ impl PromptAuthority {
 
     fn graph_scope(&self) -> Option<&Arc<super::GraphWrite>> {
         match self {
-            Self::Operator(_) | Self::Supervision { .. } | Self::ForkNotice { .. } => None,
+            Self::Operator(_)
+            | Self::Supervision { .. }
+            | Self::ForkNotice { .. }
+            | Self::Notification { .. } => None,
             Self::Graph { scope, .. } => Some(scope),
         }
     }
@@ -235,7 +246,8 @@ impl PromptAuthority {
             Self::Operator(scope) => scope.scheduled_text(),
             Self::Graph { text, .. }
             | Self::Supervision { text, .. }
-            | Self::ForkNotice { text, .. } => Some(text),
+            | Self::ForkNotice { text, .. }
+            | Self::Notification { text, .. } => Some(text),
         }
     }
 
@@ -249,6 +261,7 @@ impl PromptAuthority {
     fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Operator(scope) => scope.with_current(write),
+            Self::Notification { authority, .. } => authority.current().then(write),
             Self::Graph { scope, .. } => scope.write_if_current(write),
             Self::Supervision { scope, .. } => scope.with_current(write),
             Self::ForkNotice {
@@ -449,6 +462,14 @@ impl BindingRun {
             .upgrade()
             .ok_or(Error::Closed)?
             .try_send(Control::ForkInput(input))
+            .map_err(control_error)
+    }
+
+    pub(super) fn notification_input(&self, input: PromptInput) -> Result<()> {
+        self.control
+            .upgrade()
+            .ok_or(Error::Closed)?
+            .try_send(Control::PromptInput(input))
             .map_err(control_error)
     }
 
@@ -1611,6 +1632,11 @@ impl PromptVerification {
                 input.current.revoke();
             }
             let result = proof.and_then(|()| {
+                if let PromptAuthority::Notification { authority, .. } = &input.scope
+                    && authority.reject_if_attempted()
+                {
+                    return Err(Error::Conflict);
+                }
                 if input.reply.is_closed()
                     || *stop.borrow()
                     || Instant::now() >= input.deadline
@@ -1681,6 +1707,12 @@ impl PromptVerification {
                         let context = actor.context.clone();
                         let image = observed.image.clone();
                         let source = input.scope.graph_source().cloned();
+                        #[cfg(test)]
+                        let notification_pause =
+                            matches!(input.scope, PromptAuthority::Notification { .. })
+                                .then(|| observation.take_graph_receipt_pause())
+                                .flatten()
+                                .map(|pause| Arc::new(std::sync::Mutex::new(Some(pause))));
                         let expires = source
                             .as_ref()
                             .map_or(input.deadline.min(observed.expires), |source| {
@@ -1690,7 +1722,16 @@ impl PromptVerification {
                             let context = context.clone();
                             let image = image.clone();
                             let source = source.clone();
+                            #[cfg(test)]
+                            let pause = notification_pause
+                                .as_ref()
+                                .and_then(|pause| pause.lock().ok()?.take());
                             async move {
+                                #[cfg(test)]
+                                if let Some(pause) = pause {
+                                    let _ = pause.ready.send(());
+                                    let _ = pause.release.await;
+                                }
                                 let destination = context.confirm_image(image, expires);
                                 let Some(source) = source else {
                                     return destination.await;
@@ -1719,45 +1760,62 @@ impl PromptVerification {
                 let scope = input.scope.clone();
                 let notice = input.notice.clone();
                 let stopped = stop.clone();
-                pty.try_write_split_tracked_when(
-                    body,
-                    PROMPT_ENTER,
-                    PROMPT_SUBMIT_DELAY,
-                    deadline,
-                    input.current.clone(),
-                    move |step| {
-                        let stopped = stopped.borrow();
-                        if *stopped {
-                            return Ok(None);
-                        }
-                        scope
-                            .with_current(|| {
-                                if foreground
+                let admission = input.scope.clone();
+                let enqueue = || {
+                    pty.try_write_split_tracked_when(
+                        body,
+                        PROMPT_ENTER,
+                        PROMPT_SUBMIT_DELAY,
+                        deadline,
+                        input.current.clone(),
+                        move |step| {
+                            let stopped = stopped.borrow();
+                            if *stopped {
+                                return Ok(None);
+                            }
+                            if let PromptAuthority::Notification { authority, .. } = &scope {
+                                return if foreground
                                     .as_ref()
-                                    .is_none_or(observation::PinnedActor::current)
-                                    && scope
-                                        .graph_source()
-                                        .is_none_or(observation::PinnedActor::current)
+                                    .is_some_and(observation::PinnedActor::current)
                                 {
-                                    scope
-                                        .with_source_output(|| {
-                                            let written = step.perform()?;
-                                            if written.is_some_and(|bytes| bytes > 0)
-                                                && let Some(notice) = &notice
-                                            {
-                                                notice.retire();
-                                            }
-                                            Ok(written)
-                                        })
-                                        .unwrap_or(Ok(None))
+                                    authority.write(step)
                                 } else {
                                     Ok(None)
-                                }
-                            })
-                            .unwrap_or(Ok(None))
-                    },
-                )
-                .map_err(input_error)
+                                };
+                            }
+                            scope
+                                .with_current(|| {
+                                    if foreground
+                                        .as_ref()
+                                        .is_none_or(observation::PinnedActor::current)
+                                        && scope
+                                            .graph_source()
+                                            .is_none_or(observation::PinnedActor::current)
+                                    {
+                                        scope
+                                            .with_source_output(|| {
+                                                let written = step.perform()?;
+                                                if written.is_some_and(|bytes| bytes > 0)
+                                                    && let Some(notice) = &notice
+                                                {
+                                                    notice.retire();
+                                                }
+                                                Ok(written)
+                                            })
+                                            .unwrap_or(Ok(None))
+                                    } else {
+                                        Ok(None)
+                                    }
+                                })
+                                .unwrap_or(Ok(None))
+                        },
+                    )
+                    .map_err(input_error)
+                };
+                match &admission {
+                    PromptAuthority::Notification { authority, .. } => authority.admit(enqueue),
+                    _ => enqueue(),
+                }
             });
             let accepted = result.is_ok();
             if accepted {

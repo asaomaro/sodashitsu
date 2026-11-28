@@ -151,6 +151,10 @@ impl BindingScope {
             .and_then(|(origin, probe)| origin.is_foreground(probe).then(|| origin.clone()))
     }
 
+    pub(in crate::runtime) fn has_report_origin(&self) -> bool {
+        self.report_origin.is_some()
+    }
+
     pub(in crate::runtime) fn matches_reported_actor(&self, actor: &super::PinnedActor) -> bool {
         self.reported_origin()
             .is_some_and(|origin| actor.current() && origin.matches_image(&actor.image))
@@ -184,6 +188,24 @@ impl BindingScope {
                     generation.while_open(send).ok_or(Failure::Changed)?
                 })
                 .map_err(crate::runtime::agents::runtime)?
+        })
+    }
+
+    /// Continue accepted work using its authenticated session, independent of
+    /// the original socket lease. Lock order matches `publish_report`.
+    pub(in crate::runtime) fn publish_report_for_session<T>(
+        &self,
+        auth: &crate::auth::AuthService,
+        verifier: &crate::auth::Verifier,
+        send: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.target.with_current(|| {
+            auth.with_current_session_owner(verifier, || {
+                let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
+                let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+                generation.while_open(send).ok_or(Failure::Changed)?
+            })
+            .ok_or(Failure::Unauthorized)?
         })
     }
 
@@ -253,6 +275,10 @@ impl BindingScope {
 
     pub(in crate::runtime) fn report_revision(&self) -> uuid::Uuid {
         self.report_revision
+    }
+
+    pub(super) fn run(&self) -> &BindingRun {
+        &self.run
     }
 
     #[cfg(test)]

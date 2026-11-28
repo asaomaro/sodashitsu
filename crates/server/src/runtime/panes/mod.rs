@@ -23,7 +23,7 @@ pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkReservation, ForkSou
 mod notifications;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use notifications::{
-    CompletionScope, NoticeSummaryAuthority, NoticeSummaryKey, NotificationRequest, ObservedLiveNotices, ObservedNotice, WorkspaceChanges,
+    CompletionScope, NoticeSummaryAuthority, NoticeSummaryKey, NotificationRequest, NotificationWrite, ObservedLiveNotices, ObservedNotice, ReplyAdmission, ReplyBinding, WorkspaceChanges,
 };
 mod source;
 pub(super) use source::Source;

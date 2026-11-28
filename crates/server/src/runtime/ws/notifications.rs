@@ -17,6 +17,8 @@ use std::{
 use tokio::sync::oneshot;
 
 mod live;
+mod reply;
+pub(in crate::runtime) mod reply_receipts;
 mod summary;
 
 const DEADLINE: Duration = Duration::from_secs(4);
@@ -25,12 +27,15 @@ pub(super) enum ScreenMethod {
     Shared(Method),
     Live,
     Summary,
+    Reply,
+    ReplyStatus,
 }
 
 #[derive(Default)]
 pub(super) struct Screen {
     pending: Option<Pending>,
     summary_pending: Option<Pending>,
+    reply_pending: Option<Pending>,
     subscription: Option<Subscription>,
     live: Option<live::Live>,
     projection: Option<(Snapshot, u64)>,
@@ -49,6 +54,7 @@ enum Receive {
         opening: Option<Open>,
     },
     Summary(oneshot::Receiver<agents::Result<summary::ResultValue>>),
+    Reply(oneshot::Receiver<agents::Result<Value>>),
 }
 
 impl Drop for Pending {
@@ -70,6 +76,7 @@ impl Screen {
     pub(super) fn clear(&mut self) {
         self.pending = None;
         self.summary_pending = None;
+        self.reply_pending = None;
         self.subscription = None;
         self.live = None;
         self.projection = None;
@@ -101,6 +108,28 @@ impl Screen {
                         self.summary_pending = Some(Pending {
                             id,
                             receive: Receive::Summary(receive),
+                            admission,
+                        });
+                        return None;
+                    }
+                    Err(error) => return Some(Event::Response(id, Err(Failure::Target(error)))),
+                }
+            }
+            ScreenMethod::Reply | ScreenMethod::ReplyStatus => {
+                let id = request.id;
+                if self.reply_pending.is_some() {
+                    return Some(Event::Response(
+                        id,
+                        Err(Failure::Target(agents::Failure::Busy)),
+                    ));
+                }
+                let admission = Arc::new(RunSendGate::default());
+                let status = matches!(method, ScreenMethod::ReplyStatus);
+                match reply::start(request, status, shared, lease, admission.clone()) {
+                    Ok(receive) => {
+                        self.reply_pending = Some(Pending {
+                            id,
+                            receive: Receive::Reply(receive),
                             admission,
                         });
                         return None;
@@ -175,6 +204,7 @@ impl Screen {
         tokio::select! {
             reply = next_reply(&mut self.pending) => reply,
             reply = next_reply(&mut self.summary_pending) => reply,
+            reply = next_reply(&mut self.reply_pending) => reply,
             snapshot = next_snapshot(&mut self.subscription) => snapshot,
             current = live::Live::next(&mut self.live) => current,
         }
@@ -285,6 +315,13 @@ async fn next_reply(pending: &mut Option<Pending>) -> Event {
             Ok(value) => Event::Summary(id, value),
             Err(error) => Event::Response(id, Err(Failure::Target(error))),
         },
+        Receive::Reply(receive) => Event::Response(
+            id,
+            receive
+                .await
+                .unwrap_or(Err(agents::Failure::Cancelled))
+                .map_err(Failure::Target),
+        ),
     };
     *pending = None;
     event
