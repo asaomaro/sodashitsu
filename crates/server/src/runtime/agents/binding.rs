@@ -35,6 +35,8 @@ pub(in crate::runtime) struct Context {
 }
 #[derive(Clone)]
 enum TargetAuthority {
+    #[cfg(target_os = "linux")]
+    NoticeJob,
     Session {
         caller: CallerGrant,
         held: bool,
@@ -268,6 +270,21 @@ impl Context {
         )
     }
 
+    /// Read-only ordinary observation with an image pin for notification proof.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_notice_observation(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: Request,
+    ) -> Result<Target> {
+        if caller.session().is_bridge() {
+            return Err(Failure::Unauthorized);
+        }
+        let mut target = self.bind(caller, request)?;
+        target.notice_image = true;
+        Ok(target)
+    }
+
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_held(
         self: &Arc<Self>,
@@ -388,6 +405,8 @@ impl Context {
             request,
             epoch,
             content,
+            #[cfg(target_os = "linux")]
+            notice_image: false,
         };
         target.check()?;
         Ok(target)
@@ -416,8 +435,30 @@ pub(in crate::runtime) struct Target {
     request: Request,
     epoch: u64,
     content: PaneContent,
+    #[cfg(target_os = "linux")]
+    notice_image: bool,
 }
 impl Target {
+    /// Only for an already authenticated notification job. Its independent
+    /// owner must additionally hold the report and notice gates.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn detach_notice_job(&self) -> Self {
+        let mut target = self.clone();
+        target.authority = TargetAuthority::NoticeJob;
+        target
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn notice_workspace_ended(&self) {
+        let mut changes = self.context.source.changed();
+        loop {
+            if self.with_current(|| Ok(())).is_err() {
+                return;
+            }
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    }
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn is_local_session(&self) -> bool {
         matches!(&self.authority, TargetAuthority::Session { caller, .. }
@@ -450,12 +491,16 @@ impl Target {
             | TargetAuthority::GraphInput(..)
             | TargetAuthority::SupervisionInput(_) => true,
             TargetAuthority::ForkRead(reader) => reader.input.is_some(),
-            TargetAuthority::Graph(_) | TargetAuthority::Completion(_) => false,
+            TargetAuthority::Graph(_)
+            | TargetAuthority::Completion(_)
+            | TargetAuthority::NoticeJob => false,
         }
     }
     #[cfg(target_os = "linux")]
     pub(super) fn needs_image(&self) -> bool {
-        self.for_input() || matches!(self.authority, TargetAuthority::Completion(_))
+        self.notice_image
+            || self.for_input()
+            || matches!(self.authority, TargetAuthority::Completion(_))
     }
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn completion(&self) -> Option<&Arc<CompletionScope>> {
@@ -591,6 +636,7 @@ impl Target {
             TargetAuthority::Scheduled(_)
                 | TargetAuthority::Graph(_)
                 | TargetAuthority::Completion(_)
+                | TargetAuthority::NoticeJob
         ) {
             if self.context.resources.stopping() {
                 return Err(Failure::Cancelled);
@@ -649,6 +695,10 @@ impl Target {
 
     fn check_authority(&self) -> Result<()> {
         match &self.authority {
+            #[cfg(target_os = "linux")]
+            TargetAuthority::NoticeJob => (!self.context.resources.stopping())
+                .then_some(())
+                .ok_or(Failure::Cancelled),
             TargetAuthority::Session { caller, held } => self.context.check(caller, *held),
             #[cfg(target_os = "linux")]
             TargetAuthority::ForkRead(reader) => self.context.check_fork_owner(&reader.owner),

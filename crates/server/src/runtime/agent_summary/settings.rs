@@ -15,10 +15,7 @@ use sodashitsu_persist::{
 use sodashitsu_protocol::agent_summary::{SavedSettings, SetSettings, SettingsSnapshot};
 use std::{
     path::Path,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -129,7 +126,7 @@ pub(in crate::runtime) struct SummarySettingsStore {
     send: mpsc::Sender<Job>,
     latest: watch::Sender<SettingsSnapshot>,
     clients: Arc<Clients>,
-    available: Arc<AtomicBool>,
+    available: watch::Sender<bool>,
 }
 impl SummarySettingsStore {
     pub async fn load(files: Arc<StateFiles>, clients: Arc<Clients>) -> Result<Self> {
@@ -149,7 +146,7 @@ impl SummarySettingsStore {
         let (latest, _) = watch::channel(snapshot(&disk));
         let (send, mut recv) = mpsc::channel::<Job>(8);
         let published = latest.clone();
-        let available = Arc::new(AtomicBool::new(true));
+        let (available, _) = watch::channel(true);
         let worker_available = available.clone();
         tokio::spawn(async move {
             let mut disk = disk;
@@ -164,7 +161,7 @@ impl SummarySettingsStore {
                 )
                 .await;
                 let _ = job.reply.send(result);
-                if !worker_available.load(Ordering::Acquire) {
+                if !*worker_available.borrow() {
                     break;
                 }
             }
@@ -177,43 +174,86 @@ impl SummarySettingsStore {
         })
     }
     pub fn get(&self, grant: &ConnectionGrant) -> Result<SettingsSnapshot> {
-        self.check(grant)?;
-        grant.publish(|| self.latest.borrow().clone())
+        self.check_kind(grant)?;
+        grant.publish(|| self.while_available(|| Ok(self.latest.borrow().clone())))?
     }
     pub fn subscribe(&self, grant: &ConnectionGrant) -> Result<watch::Receiver<SettingsSnapshot>> {
-        self.check(grant)?;
-        grant.publish(|| self.latest.subscribe())
+        self.check_kind(grant)?;
+        grant.publish(|| self.while_available(|| Ok(self.latest.subscribe())))?
     }
-    fn check(&self, grant: &ConnectionGrant) -> Result<()> {
+    // Used inside the caller's authorization and notice gates. Keep both
+    // watches stable through the synchronous publication.
+    pub(in crate::runtime) fn publish_revision<T>(
+        &self,
+        revision: Option<Uuid>,
+        effect: impl FnOnce() -> T,
+    ) -> Result<T> {
+        self.while_available(|| {
+            let current = self.latest.borrow();
+            if current.revision != revision {
+                return Err(Error::Conflict);
+            }
+            Ok(effect())
+        })
+    }
+
+    pub(in crate::runtime) async fn revision_ended(&self, revision: Uuid) {
+        let mut available = self.available.subscribe();
+        let mut latest = self.latest.subscribe();
+        loop {
+            if !*available.borrow_and_update()
+                || latest.borrow_and_update().revision != Some(revision)
+            {
+                return;
+            }
+            tokio::select! {
+                changed = available.changed() => {
+                    if changed.is_err() { return; }
+                }
+                changed = latest.changed() => {
+                    if changed.is_err() { return; }
+                }
+            }
+        }
+    }
+
+    fn check_kind(&self, grant: &ConnectionGrant) -> Result<()> {
         if !grant.is_normal_for(&self.clients) {
             return Err(Error::Unauthorized);
         }
-        grant.check()?;
-        if !self.available.load(Ordering::Acquire) {
+        Ok(())
+    }
+
+    fn while_available<T>(&self, effect: impl FnOnce() -> Result<T>) -> Result<T> {
+        let available = self.available.borrow();
+        if !*available {
             return Err(Error::Unavailable);
         }
-        Ok(())
+        effect()
     }
     pub fn change(
         &self,
         grant: ConnectionGrant,
         change: SetSettings,
     ) -> Result<oneshot::Receiver<Result<SettingsSnapshot>>> {
-        self.check(&grant)?;
+        self.check_kind(&grant)?;
+        grant.check()?;
         if !valid(&change.settings) || change.expected_revision.is_some_and(|v| v.is_nil()) {
             return Err(Error::InvalidState);
         }
         let (reply, receive) = oneshot::channel();
-        self.send
-            .try_send(Job {
-                grant,
-                change,
-                reply,
-            })
-            .map_err(|e| match e {
-                mpsc::error::TrySendError::Full(_) => Error::Busy,
-                mpsc::error::TrySendError::Closed(_) => Error::Closed,
-            })?;
+        self.while_available(|| {
+            self.send
+                .try_send(Job {
+                    grant,
+                    change,
+                    reply,
+                })
+                .map_err(|e| match e {
+                    mpsc::error::TrySendError::Full(_) => Error::Busy,
+                    mpsc::error::TrySendError::Closed(_) => Error::Closed,
+                })
+        })?;
         Ok(receive)
     }
     async fn execute(
@@ -222,7 +262,7 @@ impl SummarySettingsStore {
         disk: &mut Option<Disk>,
         grant: ConnectionGrant,
         change: SetSettings,
-        available: &AtomicBool,
+        available: &watch::Sender<bool>,
     ) -> Result<SettingsSnapshot> {
         grant.check()?;
         if snapshot(disk).revision != change.expected_revision {
@@ -346,7 +386,7 @@ impl SummarySettingsStore {
                 }
             }
             _ => {
-                available.store(false, Ordering::Release);
+                available.send_replace(false);
             }
         }
         Err(Error::Persistence)
@@ -356,6 +396,63 @@ impl SummarySettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_a_confirmed_available_revision_can_publish() {
+        let (send, _requests) = mpsc::channel(1);
+        let revision = Uuid::new_v4();
+        let replacement = Uuid::new_v4();
+        let settings = |revision| SettingsSnapshot {
+            revision: Some(revision),
+            settings: Some(SavedSettings {
+                kind: "claude".into(),
+                model: String::new(),
+                effort: String::new(),
+                notification_summary: true,
+            }),
+        };
+        let (latest, _) = watch::channel(settings(revision));
+        let (available, _) = watch::channel(true);
+        let store = SummarySettingsStore {
+            send,
+            latest,
+            clients: Clients::new(),
+            available,
+        };
+
+        assert_eq!(store.publish_revision(Some(revision), || 42).unwrap(), 42);
+        let first = store.revision_ended(revision);
+        tokio::pin!(first);
+        tokio::select! { biased;
+            () = &mut first => panic!("current revision ended"),
+            () = async {} => {},
+        }
+        store.latest.send_replace(settings(replacement));
+        tokio::time::timeout(Duration::from_secs(1), first)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store.publish_revision(Some(revision), || panic!("stale revision published")),
+            Err(Error::Conflict)
+        ));
+
+        let second = store.revision_ended(replacement);
+        tokio::pin!(second);
+        tokio::select! { biased;
+            () = &mut second => panic!("available revision ended"),
+            () = async {} => {},
+        }
+        store.available.send_replace(false);
+        tokio::time::timeout(Duration::from_secs(1), second)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store.publish_revision(Some(replacement), || panic!(
+                "unavailable settings published"
+            )),
+            Err(Error::Unavailable)
+        ));
+    }
 
     #[test]
     fn saved_values_must_be_valid_and_canonical() {

@@ -46,11 +46,13 @@ async fn notification_hub_attests_only_the_current_pty_waiting_event() {
             admission: std::sync::Arc::default(),
         };
         async move {
-            shared
-                .panes
-                .notification(request)
-                .await
-                .map(|view| view.notice)
+            shared.panes.notification(request).await.map(|view| {
+                assert_eq!(
+                    view.owner.as_ref().and_then(|owner| owner.current()),
+                    view.notice
+                );
+                view.notice
+            })
         }
     };
     let observe = |target, expected| qualify(target, expected, secret.clone());

@@ -23,7 +23,7 @@ pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkReservation, ForkSou
 mod notifications;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use notifications::{
-    CompletionScope, NotificationRequest, ObservedLiveNotices, ObservedNotice, WorkspaceChanges,
+    CompletionScope, NoticeSummaryAuthority, NoticeSummaryKey, NotificationRequest, ObservedLiveNotices, ObservedNotice, WorkspaceChanges,
 };
 mod source;
 pub(super) use source::Source;
@@ -370,7 +370,7 @@ enum Job {
     SummarySpawn {
         command: std::process::Command,
         dedicated: Option<super::agent_summary::record::Key>,
-        authority: Arc<super::agent_summary::Authority>,
+        authority: super::agent_summary::SpawnAuthority,
         waiting: tokio::sync::watch::Receiver<()>,
         deadline: std::time::Instant,
         reply: oneshot::Sender<Result<(std::process::Child, std::time::Instant)>>,
@@ -1216,7 +1216,7 @@ impl Hub {
         &self,
         command: std::process::Command,
         dedicated: Option<super::agent_summary::record::Key>,
-        authority: Arc<super::agent_summary::Authority>,
+        authority: super::agent_summary::SpawnAuthority,
         waiting: tokio::sync::watch::Receiver<()>,
         deadline: std::time::Instant,
     ) -> Result<(std::process::Child, std::time::Instant)> {

@@ -38,6 +38,56 @@ impl Sources {
         }
     }
 
+    /// Read a bounded suffix of a verified conversation, without changing its cursor.
+    pub fn notification_excerpt(
+        &self,
+        context: &Context,
+        engine: ReportedEngine,
+        session: &SessionId,
+    ) -> Result<Option<conversation::NotificationExcerpt>> {
+        const SUFFIX_BYTES: u64 = 1024 * 1024;
+        let (mut result, partial) = self.with_conversation_record(
+            context,
+            engine,
+            session,
+            FILE_BYTES,
+            |search, record| {
+                if engine == ReportedEngine::Copilot
+                    && !copilot::matching_header(context, &record.file, session)?
+                {
+                    if !record.still_named(context, search)? {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
+                    return Ok(None);
+                }
+                let size = record.file.metadata().len;
+                let offset = size.saturating_sub(SUFFIX_BYTES);
+                let starts_at_line =
+                    offset == 0 || record.file.read_window_stable(context, offset - 1, 1)? == b"\n";
+                let bytes =
+                    record
+                        .file
+                        .read_window_stable(context, offset, (size - offset) as usize)?;
+                let excerpt = conversation::notification_excerpt(
+                    engine,
+                    session,
+                    offset,
+                    size,
+                    starts_at_line,
+                    &bytes,
+                );
+                if !record.still_named(context, search)? {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                Ok(Some(excerpt))
+            },
+        )?;
+        if let Some(Some(excerpt)) = &mut result {
+            excerpt.partial |= partial;
+        }
+        Ok(result.flatten())
+    }
+
     fn read_page(
         &self,
         context: &Context,

@@ -232,3 +232,44 @@ fn keeps_the_first_unfitted_message_for_the_next_real_wire_frame() {
     .unwrap();
     assert!(packet.len() < FRAME_BYTES);
 }
+
+#[test]
+fn notification_suffix_limits_and_reports_missing_lines() {
+    let session = SessionId::parse("test-session").unwrap();
+    let mut data = Vec::new();
+    for i in 0..14 {
+        let text = if i == 13 {
+            "あ".repeat(651)
+        } else {
+            format!("message {i}")
+        };
+        let value =
+            serde_json::json!({"type":"response_item", "payload":{"role":"user", "content":text}});
+        data.extend_from_slice(value.to_string().as_bytes());
+        data.push(b'\n');
+    }
+    data.extend_from_slice(b"unfinished");
+    let excerpt = super::notification_excerpt(
+        Engine::Codex.into(),
+        &session,
+        0,
+        data.len() as u64,
+        true,
+        &data,
+    );
+    assert_eq!(excerpt.messages.len(), 12);
+    assert_eq!(excerpt.messages[0].message.text, "message 2");
+    assert_eq!(excerpt.messages[11].message.text.chars().count(), 650);
+    assert!(excerpt.messages[11].truncated);
+    assert!(excerpt.partial);
+    assert!(excerpt.earlier_omitted);
+    let excerpt = super::notification_excerpt(
+        Engine::Codex.into(),
+        &session,
+        10,
+        data.len() as u64,
+        false,
+        &data[10..],
+    );
+    assert!(excerpt.partial && excerpt.earlier_omitted);
+}

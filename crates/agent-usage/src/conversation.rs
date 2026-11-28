@@ -138,6 +138,75 @@ fn record(
     ))
 }
 
+/// Bounded evidence extracted from complete lines at the end of a record.
+#[derive(Debug)]
+pub struct NotificationExcerpt {
+    pub messages: Vec<ExcerptMessage>,
+    pub partial: bool,
+    pub earlier_omitted: bool,
+    pub observed_size: u64,
+}
+
+#[derive(Debug)]
+pub struct ExcerptMessage {
+    pub message: Message,
+    pub truncated: bool,
+}
+
+pub(crate) fn notification_excerpt(
+    engine: ReportedEngine,
+    session: &SessionId,
+    offset: u64,
+    size: u64,
+    starts_at_line: bool,
+    bytes: &[u8],
+) -> NotificationExcerpt {
+    let mut partial = false;
+    let mut earlier_omitted = offset > 0;
+    let start = if !starts_at_line {
+        partial = true;
+        bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(bytes.len(), |i| i + 1)
+    } else {
+        0
+    };
+    let mut position = offset + start as u64;
+    let mut messages = std::collections::VecDeque::new();
+    for raw in bytes[start..].split_inclusive(|b| *b == b'\n') {
+        let Some(line) = raw.strip_suffix(b"\n") else {
+            partial = true;
+            break;
+        };
+        if let Some(value) = parse_line(line) {
+            if let Some((mut message, projected_truncated)) =
+                record(&value, engine, session, position)
+            {
+                let end = message.text.char_indices().nth(650).map(|(i, _)| i);
+                let truncated = projected_truncated || end.is_some();
+                if let Some(end) = end {
+                    message.text.truncate(end);
+                }
+                messages.push_back(ExcerptMessage { message, truncated });
+                if messages.len() > 12 {
+                    messages.pop_front();
+                    earlier_omitted = true;
+                }
+            }
+        } else {
+            partial = true;
+        }
+        position += raw.len() as u64;
+    }
+    NotificationExcerpt {
+        messages: messages.into(),
+        partial,
+        earlier_omitted,
+        observed_size: size,
+    }
+}
+
 fn unfinished_at_eof(window_end: u64, size: u64, remaining: &[u8]) -> bool {
     window_end == size && !remaining.is_empty() && !remaining.contains(&b'\n')
 }

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 pub mod live;
+pub mod summary;
 
 pub const SUBSCRIBE: &str = "notification_subscribe";
 pub const CHANGED: &str = "notification_changed";

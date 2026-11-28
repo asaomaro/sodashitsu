@@ -23,6 +23,11 @@ pub(super) enum Subject {
     Run,
     AgentReport,
     AgentSummary(Arc<crate::runtime::agent_summary::Authority>),
+    NoticeSummary(
+        Arc<crate::runtime::panes::NoticeSummaryAuthority>,
+        crate::runtime::panes::ObservedNotice,
+        Instant,
+    ),
     Notice {
         generation: Weak<RunSendGate>,
         completion: Option<Arc<crate::runtime::panes::CompletionScope>>,
@@ -66,6 +71,9 @@ impl Authority {
             }
             Subject::AgentSummary(authority) => {
                 authority.publish(effect).map_err(agents::runtime)?
+            }
+            Subject::NoticeSummary(authority, observed, verified) => {
+                authority.publish_request(observed, *verified, effect)?
             }
             Subject::PreviewViewer(viewer) => viewer.publish_remote(
                 &self.connection,

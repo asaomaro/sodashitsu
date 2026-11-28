@@ -311,6 +311,8 @@ enum Method {
     NotificationUpdate,
     NotificationLiveSubscribe,
     #[cfg(target_os = "linux")]
+    NotificationSummary,
+    #[cfg(target_os = "linux")]
     WorkExportStart,
     #[cfg(target_os = "linux")]
     WorkExportRead,
@@ -387,6 +389,7 @@ impl Method {
             Self::NotificationSubscribe => Notice::Subscribe,
             Self::NotificationUpdate => Notice::Update,
             Self::NotificationLiveSubscribe => return Some(ScreenMethod::Live),
+            Self::NotificationSummary => return Some(ScreenMethod::Summary),
             _ => return None,
         }))
     }
@@ -1549,7 +1552,8 @@ pub(super) async fn run(
                     Method::AgentSummary
                     | Method::AgentSummaryCached
                     | Method::AgentSummarySettingsGet
-                    | Method::AgentSummarySettingsSet => 2048,
+                    | Method::AgentSummarySettingsSet
+                    | Method::NotificationSummary => 2048,
                     #[cfg(target_os = "linux")]
                     Method::AgentConversationSourceWatch
                     | Method::AgentConversationSourceUnwatch

@@ -22,7 +22,7 @@
       依存: なし
       AC: AC1, AC3
       点検: 二つの通常接続、確定前後、書込み応答喪失から読戻し、未知schema・不正値、既存のリモート設定とローカルの既存要約操作、認証とアタッチ。
-- [ ] T2: 同じ現行通知に一回の読み取り専用作業要約を共有する。
+- [x] T2: 同じ現行通知に一回の読み取り専用作業要約を共有する。
       対象: `crates/server/src/runtime/agent_summary/jobs.rs`、`executor.rs`、`crates/server/src/runtime/agent_usage.rs:170` の `read_summary_record`、`crates/agent-usage/src/source/conversation.rs`、`runtime/panes/notifications.rs`、`runtime/ws/notifications.rs` と `publication.rs`。設計R1・R3・R4。
       依存: T1
       AC: AC1, AC2, AC3, AC4

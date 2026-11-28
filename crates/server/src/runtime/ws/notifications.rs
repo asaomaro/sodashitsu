@@ -17,17 +17,20 @@ use std::{
 use tokio::sync::oneshot;
 
 mod live;
+mod summary;
 
 const DEADLINE: Duration = Duration::from_secs(4);
 
 pub(super) enum ScreenMethod {
     Shared(Method),
     Live,
+    Summary,
 }
 
 #[derive(Default)]
 pub(super) struct Screen {
     pending: Option<Pending>,
+    summary_pending: Option<Pending>,
     subscription: Option<Subscription>,
     live: Option<live::Live>,
     projection: Option<(Snapshot, u64)>,
@@ -45,6 +48,7 @@ enum Receive {
         receive: oneshot::Receiver<agents::Result<ObservedNotice>>,
         opening: Option<Open>,
     },
+    Summary(oneshot::Receiver<agents::Result<summary::ResultValue>>),
 }
 
 impl Drop for Pending {
@@ -56,6 +60,7 @@ impl Drop for Pending {
 pub(super) enum Event {
     Response(u32, Reply),
     Current(u32, ObservedNotice, Option<Open>),
+    Summary(u32, summary::ResultValue),
     Changed(Arc<Snapshot>),
     Live(agents::Result<ObservedLiveNotices>),
     End,
@@ -64,6 +69,7 @@ pub(super) enum Event {
 impl Screen {
     pub(super) fn clear(&mut self) {
         self.pending = None;
+        self.summary_pending = None;
         self.subscription = None;
         self.live = None;
         self.projection = None;
@@ -76,8 +82,32 @@ impl Screen {
         shared: &Arc<Shared>,
         lease: &ClientLease,
     ) -> Option<Event> {
-        let ScreenMethod::Shared(method) = method else {
-            return live::Live::subscribe(&mut self.live, request, shared, lease);
+        let method = match method {
+            ScreenMethod::Shared(method) => method,
+            ScreenMethod::Live => {
+                return live::Live::subscribe(&mut self.live, request, shared, lease);
+            }
+            ScreenMethod::Summary => {
+                let id = request.id;
+                if self.summary_pending.is_some() {
+                    return Some(Event::Response(
+                        id,
+                        Err(Failure::Target(agents::Failure::Busy)),
+                    ));
+                }
+                let admission = Arc::new(RunSendGate::default());
+                match summary::start(request, shared, lease, admission.clone()) {
+                    Ok(receive) => {
+                        self.summary_pending = Some(Pending {
+                            id,
+                            receive: Receive::Summary(receive),
+                            admission,
+                        });
+                        return None;
+                    }
+                    Err(error) => return Some(Event::Response(id, Err(Failure::Target(error)))),
+                }
+            }
         };
         let id = request.id;
         let command = match Command::parse(method, request.params.unwrap_or_else(|| json!({}))) {
@@ -144,6 +174,7 @@ impl Screen {
     pub(super) async fn next(&mut self) -> Event {
         tokio::select! {
             reply = next_reply(&mut self.pending) => reply,
+            reply = next_reply(&mut self.summary_pending) => reply,
             snapshot = next_snapshot(&mut self.subscription) => snapshot,
             current = live::Live::next(&mut self.live) => current,
         }
@@ -161,6 +192,9 @@ impl Screen {
             Event::Response(id, Err(error)) => json!({"id":id,"error":{"code":error.code()}}),
             Event::Current(id, notice, opening) => {
                 return current(id, notice, opening, socket, shared, lease).await;
+            }
+            Event::Summary(id, value) => {
+                return summary::deliver(id, value, socket, shared, lease).await;
             }
             Event::Changed(snapshot) => {
                 let now = agents::now().map_err(|_| ())?;
@@ -246,6 +280,11 @@ async fn next_reply(pending: &mut Option<Pending>) -> Event {
                 Err(error) => Event::Response(id, Err(Failure::Target(error))),
             }
         }
+        Receive::Summary(receive) => match receive.await.unwrap_or(Err(agents::Failure::Cancelled))
+        {
+            Ok(value) => Event::Summary(id, value),
+            Err(error) => Event::Response(id, Err(Failure::Target(error))),
+        },
     };
     *pending = None;
     event

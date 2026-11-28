@@ -18,6 +18,33 @@ pub(in crate::runtime) struct BindingScope {
 }
 
 impl BindingScope {
+    pub(in crate::runtime) fn detach_notice_job(&self) -> Self {
+        let mut scope = self.clone();
+        scope.target = self.target.detach_notice_job();
+        scope
+    }
+    pub(in crate::runtime) async fn notice_workspace_ended(&self) {
+        self.target.notice_workspace_ended().await;
+    }
+
+    pub(in crate::runtime) async fn notice_actor(
+        &self,
+        id: uuid::Uuid,
+        kind: sodashitsu_agent_observation::Kind,
+    ) -> Option<(super::PinnedActor, Arc<RunSendGate>)> {
+        self.run.notice_actor(id, kind).await
+    }
+
+    pub(in crate::runtime) fn publish_notice_job<T>(
+        &self,
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.target.with_current(|| {
+            let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
+            let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+            generation.while_open(effect).ok_or(Failure::Changed)?
+        })
+    }
     pub(super) fn new(
         target: Target,
         run: BindingRun,

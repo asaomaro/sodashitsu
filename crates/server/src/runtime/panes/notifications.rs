@@ -283,6 +283,7 @@ struct Waiting {
     retired: AtomicBool,
     proof: Option<Arc<CompletionScope>>,
     changes: WorkspaceChanges,
+    summary_actor: Mutex<Option<(Uuid, Uuid)>>,
 }
 
 impl WaitingNotice {
@@ -297,6 +298,7 @@ impl WaitingNotice {
             retired: AtomicBool::new(false),
             proof: None,
             changes,
+            summary_actor: Mutex::new(None),
         })))
     }
 
@@ -311,6 +313,7 @@ impl WaitingNotice {
             retired: AtomicBool::new(false),
             proof: Some(proof),
             changes,
+            summary_actor: Mutex::new(None),
         })))
     }
 
@@ -486,6 +489,225 @@ pub(in crate::runtime) struct ObservedNotice {
     pub connection: ConnectionGrant,
     pub actor: Option<WeakActor>,
     pub deadline: Instant,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+pub(in crate::runtime) struct NoticeSummaryKey {
+    pub workspace_id: Uuid,
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+    pub notice_id: Uuid,
+    pub workspace_epoch: u64,
+    pub report_revision: Uuid,
+    pub agent_id: Uuid,
+    pub settings_revision: Option<Uuid>,
+}
+
+/// Job ownership deliberately contains neither a socket grant nor its session.
+#[derive(Clone)]
+pub(in crate::runtime) struct NoticeSummaryAuthority {
+    key: NoticeSummaryKey,
+    notice: Notice,
+    scope: Arc<BindingScope>,
+    generation: Weak<RunSendGate>,
+    completion: Option<Arc<CompletionScope>>,
+    actor: super::PinnedActor,
+    broker: Arc<crate::runtime::notifications::Broker>,
+    settings: crate::runtime::agent_summary::settings::SummarySettingsStore,
+}
+
+impl NoticeSummaryAuthority {
+    pub(in crate::runtime) async fn new(
+        observed: &ObservedNotice,
+        target: Target,
+        agent_id: Uuid,
+        kind: sodashitsu_agent_observation::Kind,
+        broker: Arc<crate::runtime::notifications::Broker>,
+        settings: crate::runtime::agent_summary::settings::SummarySettingsStore,
+        settings_revision: Option<Uuid>,
+        context: &crate::runtime::agents::Context,
+    ) -> agents::Result<(Self, Instant)> {
+        let notice = observed.notice.ok_or(agents::Failure::Changed)?;
+        match observed.scope.check_report()? {
+            sodashitsu_protocol::agent_report::State::Reported {
+                engine: sodashitsu_protocol::agent_report::ReportedEngine::Core(engine),
+                ..
+            } if sodashitsu_agent_observation::Kind::from(*engine) == kind => {}
+            _ => return Err(agents::Failure::Changed),
+        }
+        let (actor, _) = observed
+            .scope
+            .notice_actor(agent_id, kind)
+            .await
+            .ok_or(agents::Failure::Changed)?;
+        if !observed.scope.matches_reported_actor(&actor) {
+            return Err(agents::Failure::Changed);
+        }
+        let verified = context
+            .confirm_image(actor.image.clone(), observed.deadline)
+            .await
+            .ok_or(agents::Failure::Changed)?;
+        if Instant::now()
+            .checked_duration_since(verified)
+            .is_none_or(|age| age >= sodashitsu_pty::INPUT_PROOF_FRESHNESS)
+        {
+            return Err(agents::Failure::Cancelled);
+        }
+        let owner = observed.owner.as_ref().ok_or(agents::Failure::Changed)?;
+        let revision = observed.scope.report_revision();
+        let key = NoticeSummaryKey {
+            workspace_id: target.workspace_id,
+            pane_id: target.pane_id,
+            run_id: target.run_id,
+            notice_id: notice.notice_id,
+            workspace_epoch: observed.scope.workspace_epoch(),
+            report_revision: revision,
+            agent_id,
+            settings_revision,
+        };
+        let mut value = Self {
+            key,
+            notice,
+            scope: Arc::new(observed.scope.detach_notice_job()),
+            generation: observed.generation.clone(),
+            completion: observed.completion.clone(),
+            actor,
+            broker,
+            settings,
+        };
+        // T4 must use this notice-bound UUID and freshly verify the same image
+        // before admitting any real input; tracker IDs alone expire.
+        let stable_id = value.publish_request(observed, verified, || {
+            let mut pin = owner
+                .0
+                .summary_actor
+                .lock()
+                .map_err(|_| agents::Failure::Internal)?;
+            match *pin {
+                Some((id, old_revision)) if old_revision == revision => Ok(id),
+                Some(_) => Err(agents::Failure::Changed),
+                None => {
+                    *pin = Some((agent_id, revision));
+                    Ok(agent_id)
+                }
+            }
+        })??;
+        value.key.agent_id = stable_id;
+        Ok((value, verified))
+    }
+    pub(in crate::runtime) fn image(&self) -> sodashitsu_pty::ProcessImage {
+        self.actor.image.clone()
+    }
+    pub(in crate::runtime) fn publish_verified<T>(
+        &self,
+        verified: Instant,
+        effect: impl FnOnce() -> T,
+    ) -> agents::Result<T> {
+        self.publish(|| {
+            if Instant::now()
+                .checked_duration_since(verified)
+                .is_none_or(|age| age >= sodashitsu_pty::INPUT_PROOF_FRESHNESS)
+            {
+                return Err(agents::Failure::Cancelled);
+            }
+            Ok(effect())
+        })?
+    }
+    pub(in crate::runtime) fn publish_request<T>(
+        &self,
+        observed: &ObservedNotice,
+        physical_at: Instant,
+        effect: impl FnOnce() -> T,
+    ) -> agents::Result<T> {
+        if observed.notice != Some(self.notice)
+            || observed.scope.report_revision() != self.key.report_revision
+            || observed.scope.workspace_epoch() != self.key.workspace_epoch
+            || !Weak::ptr_eq(&observed.generation, &self.generation)
+            || match (&observed.completion, &self.completion) {
+                (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+                (None, None) => false,
+                _ => true,
+            }
+        {
+            return Err(agents::Failure::Changed);
+        }
+        self.scope
+            .publish_report(&observed.connection, observed.actor.as_ref(), || {
+                self.publish_inner(|| {
+                    if Instant::now() >= observed.deadline
+                        || Instant::now()
+                            .checked_duration_since(physical_at)
+                            .is_none_or(|age| age >= sodashitsu_pty::INPUT_PROOF_FRESHNESS)
+                        || observed.completion.is_some()
+                            && observed.verified_at.is_none_or(|at| {
+                                Instant::now()
+                                    .checked_duration_since(at)
+                                    .is_none_or(|age| age >= sodashitsu_pty::INPUT_PROOF_FRESHNESS)
+                            })
+                    {
+                        return Err(agents::Failure::Cancelled);
+                    }
+                    Ok(effect())
+                })?
+            })
+    }
+    pub(in crate::runtime) fn key(&self) -> &NoticeSummaryKey {
+        &self.key
+    }
+    pub(in crate::runtime) fn scope(&self) -> &Arc<BindingScope> {
+        &self.scope
+    }
+    pub(in crate::runtime) fn notice(&self) -> Notice {
+        self.notice
+    }
+    pub(in crate::runtime) fn agent_id(&self) -> Uuid {
+        self.key.agent_id
+    }
+
+    pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
+        self.scope.publish_notice_job(|| self.publish_inner(effect))
+    }
+    fn publish_inner<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
+        let generation = self.generation.upgrade().ok_or(agents::Failure::Changed)?;
+        generation
+            .while_open(|| {
+                if !self.scope.matches_reported_actor(&self.actor) {
+                    return Err(agents::Failure::Changed);
+                }
+                let live = LiveNotice {
+                    target: Target {
+                        workspace_id: self.key.workspace_id,
+                        pane_id: self.key.pane_id,
+                        run_id: self.key.run_id,
+                    },
+                    notice: self.notice,
+                };
+                let send = || {
+                    self.broker.publish_open(live, || {
+                        self.settings
+                            .publish_revision(self.key.settings_revision, effect)
+                            .map_err(agents::runtime)
+                    })?
+                };
+                match &self.completion {
+                    Some(proof) => proof.publish(send)?,
+                    None => send(),
+                }
+            })
+            .ok_or(agents::Failure::Changed)?
+    }
+
+    pub(in crate::runtime) async fn ended(&self) {
+        let generation = self.generation.upgrade();
+        let mut decisions = self.broker.subscribe();
+        tokio::select! {
+            _ = self.scope.report_ended() => {},
+            _ = self.scope.notice_workspace_ended() => {},
+            _ = async { if let Some(gate) = generation { gate.ended().await } } => {},
+            _ = async { if let Some(revision) = self.key.settings_revision { self.settings.revision_ended(revision).await } else { std::future::pending::<()>().await } } => {},
+            _ = async { loop { if self.publish(|| ()).is_err() { break; } if decisions.changed().await.is_err() { break; } } } => {},
+        }
+    }
 }
 
 impl ObservedNotice {

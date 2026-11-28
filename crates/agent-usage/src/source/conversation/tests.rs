@@ -207,3 +207,59 @@ async fn returns_a_reusable_cursor_at_two_gib_and_rejects_an_over_limit_file() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn notification_excerpt_reads_only_verified_complete_suffix() {
+    let home = Temporary::new();
+    let path = project(&home, "project").join("conversation.jsonl");
+    let mut content = vec![b'x'; 1024 * 1024 + 10];
+    content.push(b'\n');
+    content.extend_from_slice(claude_row("末尾").as_bytes());
+    content.extend_from_slice(b"unfinished");
+    fs::write(&path, content).unwrap();
+    let roots = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let session = SessionId::parse("conversation").unwrap();
+        let excerpt = roots
+            .notification_excerpt(context, Engine::Claude.into(), &session)?
+            .unwrap();
+        assert_eq!(excerpt.messages.len(), 1);
+        assert_eq!(excerpt.messages[0].message.text, "末尾");
+        assert!(excerpt.partial && excerpt.earlier_omitted);
+        assert!(
+            roots
+                .notification_excerpt(
+                    context,
+                    Engine::Claude.into(),
+                    &SessionId::parse("missing").unwrap()
+                )?
+                .is_none()
+        );
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn notification_excerpt_rejects_replaced_record() {
+    let home = Temporary::new();
+    let directory = project(&home, "project");
+    let path = directory.join("conversation.jsonl");
+    fs::write(&path, claude_row("old")).unwrap();
+    let roots = Sources::new(Some(home.0.clone()), None, None);
+    roots.after_conversation_open_for_test(move |_| {
+        let replacement = directory.join("replacement");
+        fs::write(&replacement, claude_row("new")).unwrap();
+        fs::rename(replacement, path).unwrap();
+    });
+    run(move |context| {
+        let result = roots.notification_excerpt(
+            context,
+            Engine::Claude.into(),
+            &SessionId::parse("conversation").unwrap(),
+        );
+        assert_eq!(result.unwrap_err().kind, Kind::IdentityChanged);
+        Ok(())
+    })
+    .await;
+}

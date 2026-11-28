@@ -43,6 +43,12 @@ enum Control {
     PauseReadForTest(bool, oneshot::Sender<()>),
     Agent(crate::runtime::agents::Job),
     #[cfg(target_os = "linux")]
+    NoticeActor(
+        uuid::Uuid,
+        Kind,
+        oneshot::Sender<Option<(PinnedActor, Arc<RunSendGate>)>>,
+    ),
+    #[cfg(target_os = "linux")]
     GraphTail(GraphTail),
     #[cfg(target_os = "linux")]
     AgentKeys(AgentKeyInput),
@@ -392,6 +398,18 @@ pub(in crate::runtime) struct BindingRun {
 }
 #[cfg(target_os = "linux")]
 impl BindingRun {
+    pub(super) async fn notice_actor(
+        &self,
+        id: uuid::Uuid,
+        kind: Kind,
+    ) -> Option<(PinnedActor, Arc<RunSendGate>)> {
+        let (reply, receive) = oneshot::channel();
+        self.control
+            .upgrade()?
+            .try_send(Control::NoticeActor(id, kind, reply))
+            .ok()?;
+        receive.await.ok().flatten()
+    }
     pub(super) fn manual_input(&self) -> bool {
         self.manual_input_generation() != 0
     }
@@ -2047,6 +2065,10 @@ async fn run(
                         let _ = reply.send(observation.graph_actor(&scope, endpoint, kind));
                     },
                     #[cfg(target_os = "linux")]
+                    Some(Control::NoticeActor(id, kind, reply)) => {
+                        let _ = reply.send(observation.key_actor(id, kind));
+                    },
+                    #[cfg(target_os = "linux")]
                     Some(Control::ApprovalReply(input)) => {
                         if prompt.start_approval_reply(input, &pty, &terminal, pending.is_empty(), &observation) && !observation.changed() {
                             closing = true;
@@ -2124,6 +2146,10 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::ApprovalPin(_, _, reply) => {
+                let _ = reply.send(None);
+            }
+            #[cfg(target_os = "linux")]
+            Control::NoticeActor(_, _, reply) => {
                 let _ = reply.send(None);
             }
             #[cfg(target_os = "linux")]

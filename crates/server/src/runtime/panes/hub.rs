@@ -2503,11 +2503,14 @@ impl State {
                 } else {
                     slot.notices.observe()
                 };
-                let completion = if job.actor.is_some() {
-                    None
+                let owner = if job.actor.is_none() && notice.is_some() {
+                    slot.notices
+                        .waiting()
+                        .filter(|owner| owner.current() == notice)
                 } else {
-                    slot.notices.waiting().and_then(|notice| notice.proof())
+                    None
                 };
+                let completion = owner.as_ref().and_then(|owner| owner.proof());
                 if let Some(proof) = &completion {
                     if let Err(error) = proof.publish(|| ()) {
                         if error == Failure::Changed {
@@ -2522,7 +2525,6 @@ impl State {
                 {
                     return Err(Failure::NotFound);
                 }
-                let owner = completion.as_ref().and_then(|_| slot.notices.waiting());
                 Ok((notice, generation, completion, owner))
             });
         let _ =

@@ -848,17 +848,28 @@ impl StateFiles {
         &self,
         key: SummaryKey,
     ) -> Result<Option<SummaryRecord>> {
+        self.load_summary_record_with_check(key, |_| Ok(())).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_summary_record_with_check(
+        &self,
+        key: SummaryKey,
+        check: impl FnOnce(&Context) -> Result<()> + Send + 'static,
+    ) -> Result<Option<SummaryRecord>> {
         let files = self.clone();
         let operation = self
             .pool
             .start(IO_TIMEOUT, move |context| {
-                Ok(files
-                    .read(context, &key.filename(), SUMMARY_FILE_LIMIT)
-                    .and_then(|bytes| {
-                        bytes
-                            .map(|bytes| SummaryRecord::parse(&bytes, &key))
-                            .transpose()
-                    }))
+                Ok(check(context).and_then(|()| {
+                    files
+                        .read(context, &key.filename(), SUMMARY_FILE_LIMIT)
+                        .and_then(|bytes| {
+                            bytes
+                                .map(|bytes| SummaryRecord::parse(&bytes, &key))
+                                .transpose()
+                        })
+                }))
             })
             .map_err(|_| Error::Persistence)?;
         settle(operation).await
