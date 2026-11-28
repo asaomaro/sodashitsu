@@ -243,3 +243,83 @@ async fn four_in_flight_chunks_are_acknowledged_in_order() {
     drop((ws, c));
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn closed_remote_worker_reports_deadline_or_storage_for_part_and_finish() {
+    use crate::runtime::dropped_files::{Failure, Stop};
+    use axum::body::Bytes;
+    use sodashitsu_protocol::dropped_file::remote::Begin;
+    use std::time::Instant;
+
+    let f = Fixture::new().await;
+    let peer = f.peer().await;
+    let link = id();
+    let realm = f
+        .realms
+        .open(&peer.proof, link, Role::TerminalClient)
+        .unwrap();
+    let actor = f.realms.actor(link, realm.realm_id).unwrap();
+    let secret = actor.secret().unwrap();
+    let shared = f.shared();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    for expired in [true, false] {
+        for finish in [false, true] {
+            shared.dropped_files.override_worker_deadlines(
+                if expired {
+                    Duration::from_secs(5)
+                } else {
+                    Duration::from_millis(50)
+                },
+                Duration::from_secs(2),
+            );
+            let deadline = Instant::now()
+                + if expired {
+                    Duration::from_millis(100)
+                } else {
+                    Duration::from_secs(5)
+                };
+            let request = Begin::parse(begin(&f, id(), if finish { 0 } else { 1 })).unwrap();
+            let mut save = shared
+                .dropped_files
+                .admit_remote(
+                    secret.clone(),
+                    grant.clone(),
+                    &actor,
+                    &shared.agents,
+                    request,
+                    deadline,
+                    Stop::new(),
+                )
+                .await
+                .unwrap();
+            let mut input = save.take_input().unwrap();
+            let mut completion = save.completion();
+            timeout(Duration::from_secs(4), completion.settled())
+                .await
+                .unwrap()
+                .unwrap();
+            let result = if finish {
+                input.finish().await
+            } else {
+                input.part(Bytes::from_static(b"x")).await
+            };
+            assert_eq!(
+                result,
+                Err(if expired {
+                    Failure::Timeout
+                } else {
+                    Failure::Storage
+                }),
+                "expired={expired} finish={finish}"
+            );
+            drop((input, save));
+        }
+    }
+    f.realms.close(link, realm.realm_id).unwrap();
+    drop((lease, actor, shared, peer));
+    f.finish().await;
+}

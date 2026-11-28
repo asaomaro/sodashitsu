@@ -80,9 +80,9 @@ function paintLines(snapshot:Snapshot,order:BufferOrder,start:number,end:number)
   }
   return output;
 }
-function modes(snapshot:Snapshot):string {
+function modes(snapshot:Snapshot, focusChanged:boolean):string {
   const input=snapshot.header.input;
-  const settings:[number,boolean][]=[[1,input.application_cursor],[2004,input.bracketed_paste],[1004,input.focus_reporting],[1000,input.mouse_click],[1002,input.mouse_drag],[1003,input.mouse_motion],[1006,input.mouse_sgr],[1007,input.alternate_scroll],[25,snapshot.header.cursor.visible]];
+  const settings:[number,boolean][]=[[1,input.application_cursor],[2004,input.bracketed_paste],...(focusChanged?[[1004,input.focus_reporting] as [number,boolean]]:[]),[1000,input.mouse_click],[1002,input.mouse_drag],[1003,input.mouse_motion],[1006,input.mouse_sgr],[1007,input.alternate_scroll],[25,snapshot.header.cursor.visible]];
   // All mouse protocols are reset before enabling the current one; they are mutually exclusive in the widget.
   let result=CSI+'?1000l'+CSI+'?1002l'+CSI+'?1003l'+CSI+'?1006l';
   for(const [code,enabled] of settings)if(enabled||![1000,1002,1003,1006].includes(code))result+=`${CSI}?${code}${enabled?'h':'l'}`;
@@ -143,7 +143,8 @@ export class NativeDisplay {
     }
     if(full&&h.alternate_active)output+=CSI+'?47h'+paintLines(snapshot,h.alternate,0,h.rows);
     const active=h.alternate_active?h.alternate:h.normal;
-    output+=CSI+'0m'+position(Math.min(active.cursor[0],h.cols-1),active.cursor[1])+modes(snapshot);
+    // Re-enabling 1004 on every repaint makes xterm report focus on every frame.
+    output+=CSI+'0m'+position(Math.min(active.cursor[0],h.cols-1),active.cursor[1])+modes(snapshot,full||old?.header.input.focus_reporting!==h.input.focus_reporting);
     await new Promise<void>(resolve=>this.term.write(output,resolve));
     if(this.disposed)return;this.previous=snapshot;
     if(!h.alternate_active){if(atBottom)this.term.scrollToBottom();else this.term.scrollToLine(Math.max(0,viewport-dropped));}

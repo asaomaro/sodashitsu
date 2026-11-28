@@ -110,3 +110,41 @@
 - **決定**：進行中の追加ドロップは元の操作を変えずに拒否する。実Vueの遅い保存応答下で、元の取消・結果が残ることを回帰試験と負対照で確認する。
 - **理由・代替案**：入力列の一転送制約と画面上の操作所有を一致させ、既存送信を操作不能にしない。
 - **影響**：taskcheckは規定の2巡で止め、最小修正の実装・検証後にT4へ進む。この修正はcrossと新規最終レビューで改めて確認し、T3の再点検が0件だったと記録しない。
+
+## D16：T4は同じ受入タスクのまま検証ファイルを分担
+
+- **背景**：配布物のlocal/SSHの実転送と、OS chooserの実キー・フォーカス確認は異なる試験準備が必要。T3はb702e032で着地した。
+- **決定**：同じT4内でheadlessのlocal/SSH結合とnative chooserをTerraへ分担し、触る試験ファイルを分ける。Web/Rustの配布binaryの最初のbuildは結合担当だけが行い、両担当が同じ固定候補を使う。
+- **理由・代替案**：workや受入タスクを増やさず、独立な検証の準備だけを重ねる。製品修正が必要ならrootへ連絡して対象ファイルの所有を先に調整する。
+- **影響**：最終crossとfresh reviewは差分全体を一回単位で行う。rootのOS準備probeではLinux X11/GTKの実 chooserでEscape取消とAlt+O確定、change/cancelがwindow focusより先に来ることを観測した。Playwrightのfocus模擬は無効化し、テスト用ブラウザだけのenvでGTK X11へ固定する。製品自体の受入ではなくT4の検証準備として扱う。
+
+## D17：実OS検証で再現した余分なfocus報告を修正
+
+- **背景**：focus_reporting/kitty有効の実OS chooserで、picker開始前の通常blurを除いても、確定時に余分なESC[IがPTYへ流れた。echoを止めた因果分離でも同期focus由来1件を再現し、echo有効では再描画に伴い増幅した。
+- **決定**：TerminalPaneの当該owned復帰中だけfocus報告を抑止し、NativeDisplayは1004を値変更またはterm.reset後だけ再設定する。通常DOM focus/blurとmode再有効化を保持する。
+- **理由・代替案**：root直読の `terminal.ts::modes/apply` は各snapshotで1004hを出し、同梱xterm `src/common/InputHandler.ts:1935-1939` は同じtrue再設定にもfocus要求を生成する。PTYのechoを止めて見えなくする方法は受入に使わない。
+- **影響**：native担当TerraがTerminalPaneとterminal.ts/対応unitを所有。T4の製品修正としてtaskcheckし、修正前actualbinaryの失敗ログを保持、echo有効の実OSで新binaryを無差替え再確認する。現在binaryの未変更transport検証は並行継続する。
+
+
+## D18：実OS修正の負対照を旧生成物で再記録
+
+- **背景**：D17の修正前actual binary失敗は当時のツール出力にあり、生ログファイルには未保存だった。
+- **決定**：現在の配布候補を変えず、T3でコミットされた旧生成物だけを専用負対照コピーから配信して実OS回帰を再現し、生ログを保存する。通常specは内包asset一致・無差替えを保つ。
+- **理由・代替案**：現在の結合検証とbinaryを壊さず、同じbackendと実OS操作で修正前UIの余分な入力を検出できる。欠けた当初ログを再構成したと扱わない。
+- **影響**：test-resultにactual negative出力と現在source/dist/binaryの前後一致を記録する。試験peerのTCP_NODELAY比較は別の性能条件として進め、製品のbridge上限を緩めない。
+
+
+## D19：大容量試験で見つけた期限終了の失敗理由を保存する
+
+- **背景**：SSH256MiB試験で20秒近傍の終了時に保存失敗表示を観測。rootの原文照合と独立調査で、StreamInputのPart/Complete送信がworker終了で閉じると、Remote ownerの期限・失効を見ずStorage固定で返す経路を確認した。今回のwire時刻との照合も継続する。
+- **決定**：送信失敗時に既存ownerの認可理由を確認し、期限・失効を優先、有効な所有のまま閉じた場合はStorageを保つ。短い期限の実worker回帰と負対照で確認しT4第2回taskcheck対象にする。
+- **理由・代替案**：期限を延ばしたり一般のStorageをTimeoutに置換せず、既存の所有判定を再利用して失敗の理由を失わない。エンコード方式はisolated Chromium比較で既存helperの方が遅かったため変更しない。
+- **影響**：T4にingressとその試験の最小差分を含む。現在の配布候補は性能計測終了まで保持し、製品修正を統合後一度buildする。試験peer NODELAYはtest-only条件として区別し、製品bridgeのcredit64KiBと本文上限を緩めない。
+
+
+## D20：Clientの期限後rejectにも同じ保持終了を適用する
+
+- **背景**：D19の確認中、Clientのcatchはtimer callbackより先に期限後のrejectを処理すると、prefixなしの場合にtimeout処理を経ず失敗表示で終了し得ることを原文確認した。
+- **決定**：catch冒頭でもmonotonic期限を再確認して既存expireDroppedFileを呼ぶ。prefixなし・ありの両方を、timerを実行せずclockだけ進めた回帰と負対照で確認する。
+- **理由・代替案**：入力の保持終了の判断を通知timerの実行順に依存させず、同じ取消・入力解放と無貼付を使う。新しいtimer/queueは増やさない。
+- **影響**：T4第2回の独立点検はD19とこの差分で0件。途中のRust検証に指定外debug compileが使われたため中断し既存releaseへ切替える。余分なbuild時間と生成物が生じた事実を記録し、未依頼の削除はしない。

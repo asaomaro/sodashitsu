@@ -2192,6 +2192,32 @@ it('aborts expired uploads at the capture deadline, releasing same-owner keys wi
   expect(f.fetches.filter(x=>x.path.endsWith(fileURL))).toHaveLength(1);
 });
 
+it.each([false, true])('expires a rejected upload after its deadline before the timer callback (saved prefix %s)', async prefix => {
+  let now = 100;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  try {
+    const f = fixture(); await f.selected();
+    const socket = f.sockets[0]!;
+    let reject!: (error: Error) => void, count = 0;
+    f.setHttp(() => ++count === 1 && prefix ? Response.json({path:savedFile}, {status:201}) : new Promise((_resolve, fail) => { reject = fail; }));
+    const progress: string[] = [];
+    const request = dropped();
+    f.c.inputDroppedFile(P, { ...request, files: prefix ? [request.files[0]!, new File(['two'], 'two.txt')] : request.files,
+      progress: state => progress.push(state) });
+    f.c.input(P, Uint8Array.of(107));
+    await tick(); await tick();
+    expect(count).toBe(prefix ? 2 : 1);
+    now += 20_000; // Advance the clock without running the scheduled timeout callback.
+    reject(new Error('upload failed'));
+    await tick(); await tick();
+    expect(f.notices).toContain('dropped_file_timeout');
+    expect(progress).toContain('timeout');
+    expect(progress).not.toContain('partial');
+    expect(progress).not.toContain('failed');
+    expect(fileBytes(socket)).toEqual(['k']);
+  } finally { clock.mockRestore(); }
+});
+
 it('retires a queued upload at its deadline even before preceding keys are acknowledged', async () => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'performance']});
   const f = fixture(); await f.selected();

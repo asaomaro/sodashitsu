@@ -121,3 +121,207 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
   1 failed
     tests/terminal-dropped-file.spec.ts:120:1 › a second drop preserves the first upload cancellation and ignores its late result
 ```
+
+
+## T4: 配布物と実PTYの結合検証（実施中）
+
+- 現在の固定配布候補: `target/release/soda` SHA-256 `bc70fa81f48a418d60b0d017fec4f40501cb5f96d432f4014ca8929b9dc37afe`、内包 `app.js` SHA-256 `b0a00a6afe898f44a74166895a4162827f41c7e9c2d76e7a0dd526e1824188a0`。Web build・release server buildはexit 0。Web全体は50 files / 696 passed。T3の695件を重複計上しない。生ログ `file-t4-final-web-build.log`、`file-t4-final-web-unit.log`、`file-t4-final-server-build.log`。
+- 同候補でlocal/SSHのflowは13 passed / 2 large opt-in skipped / 1 fixture failure。切替後のlocal描画待ちが不足したfixtureを修正し、該当1件は再実行でpassed。追加した同じpaneの実run再起動も1 passed。生ログ `file-t4-final-flow.log`、`file-t4-switch-fixed.log`、`file-t4-final-run-change.log`。全件を再実行して全成功したという記録にはしない。skipした大容量2件は合格に含めない。
+- SSHは実 `/usr/bin/ssh` → 隔離Paramiko受け口 → 実B bridge/server/PTY。known prefix、未確定commitの約5秒RPC期限、late応答無視・再送なし、machine切替後の旧path/key破棄をブラウザー送受信とPTYで確認。ParamikoをOpenSSH sshdと呼ばない。
+- 通常のtext/image/key paste回帰は同候補で10 passed。生ログ `file-t4-final-clipboard.log`。
+- 実OS chooserは `SODA_NATIVE_PICKER=1 pnpm --dir web exec playwright test native-file-picker.spec.ts` で1 passed（8.7秒）。Linux X11/GTK Chromium子プロセスだけの環境で、Playwrightのfocus模擬・chooser interceptを無効化し、実キーでEscape取消、確定・同一ファイル再選択・空ファイル、chooser中の物理server終了と遅延確定を確認。echo・focus reporting・kitty有効で通常blur/focusの報告を保持する。内包asset一致を検査し差替えなし。生ログ `native-picker-final.log`。
+- 大容量SSHのmetadata-only観測は20,937msで取消、259 chunk送信、無貼付と待機期限通知。256MiB完了はまだ未達であり合格としない。`file-t4-final-ssh-large-diagnostic.log`。旧Node中継で全chunkを記録した計測は負荷が偏るため正式性能値にしない。速い条件・制限条件とプロセス群別メモリーの評価は継続中。
+
+
+### 実OS focus報告の負対照
+
+最初に見つけた旧binaryでの失敗はツール出力だけで、生ログファイルが保存されていなかった。そのため現在source/dist/binaryを変更せず、T3コミット `b702e032` の生成済み旧 `app.js`（SHA-256 `d5d10924a53aba5bf35c87d24eb90fc09997920be7d1718dea8db8299fa40e1b`）を負対照専用コピーのrouteで配信し直した。通常native specは無差替えのまま。
+
+`SODA_NATIVE_PICKER=1 SODA_NATIVE_PICKER_NEGATIVE=1 pnpm --dir web exec playwright test --config ../.git/aidev-notification-fixtures/native-picker-negative.config.mjs` はexit 1 / 1 failed。echo・1004・kitty有効の実OS chooser確定後、先頭1回・末尾2回の余分なESC[Iを検出した。生ログ `native-picker-negative.log`:
+
+```text
+
+Running 1 test using 1 worker
+
+(node:1065061) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/native-picker-negative.spec.ts:12:1 › native chooser cancellation, repeated and empty selection use the real terminal
+  1) tests/native-picker-negative.spec.ts:12:1 › native chooser cancellation, repeated and empty selection use the real terminal
+
+    Error: terminal input bytes: 1b5b49272f746d702f736f64612d62726f777365722d6532652d3579733963532f73746174652f64726f707065642d66696c65732f736f64612d64726f702d65383766366139612d313839362d343164632d626531662d6339356631633366363064302f5069636b657246696c652e74787427201b5b491b5b49
+
+    expect(received).toMatch(expected)
+
+    Expected pattern: /^'[^']+' $/
+    Received string:  "'/tmp/soda-browser-e2e-5ys9cS/state/dropped-files/soda-drop-e87f6a9a-1896-41dc-be1f-c95f1c3f60d0/PickerFile.txt' "
+
+      72 |       await expect(activePane(page)).toContainText('貼り付けました');
+      73 |       const emitted = wire.bytes().subarray(operationStart).toString();
+    > 74 |       expect(emitted, `terminal input bytes: ${Buffer.from(emitted).toString('hex')}`).toMatch(/^'[^']+' $/);
+         |                                                                                        ^
+      75 |       const savedPath = emitted.slice(1, -2);
+      76 |       expect(await readFile(savedPath)).toEqual(await readFile(path));
+      77 |       expect(emitted).toBe(quote(savedPath));
+        at /workspaces/sodashiitsu-rust/web/tests/native-picker-negative.spec.ts:74:88
+
+    Error Context: test-results/native-picker-negative-nat-69805-ction-use-the-real-terminal/error-context.md
+
+
+  1 failed
+    tests/native-picker-negative.spec.ts:12:1 › native chooser cancellation, repeated and empty selection use the real terminal
+```
+
+通常source2ファイル、dist app.js、binary、通常native specのSHA-256は前後一致。旧assetを使う負対照を配布物の合格検証に含めない。負対照コピーとconfigは `.git/aidev-notification-fixtures/native-picker-negative.spec.ts` と同 `native-picker-negative.config.mjs` に保持する。
+
+
+### SSHの期限表示で発見した失敗（修正中）
+
+同候補・実native WS、試験Paramiko受け口だけ `SODA_TEST_TCP_NODELAY=1` の単回256MiBでは20,947ms、812 chunk/ACK、ACK中央値73ms/p95 120ms、無貼付。default単回は20,933ms、276 chunk/ACK、中央値284ms/p95 342ms。両者は他作業と並行しており負荷未統制、TCP条件が速度に影響する示唆としてのみ扱う。256MiB完了を示す値ではない。前者は保存失敗表示になり試験失敗、生ログ `file-t4-ssh-nodelay.log`:
+
+```text
+[1/1] tests/machine-file-transfer.spec.ts:356:1 › SSH 256 MiB disk file observes completion or the 20 second boundary
+tests/machine-file-transfer.spec.ts:356:1 › SSH 256 MiB disk file observes completion or the 20 second boundary
+SSH 256 MiB no path; cancel observed 20947 ms after picker, 812 chunks, 812 ACKs, ACK median 73 ms, p95 120 ms; notice: ファイルをサーバーへ保存できませんでした。
+×
+
+  1) tests/machine-file-transfer.spec.ts:356:1 › SSH 256 MiB disk file observes completion or the 20 second boundary
+
+    Error: expect(received).toMatch(expected)
+
+    Expected pattern: /待ち時間|確認できません/
+    Received string:  "ファイルをサーバーへ保存できませんでした。
+    ×"
+
+      455 |       latencies.sort((a,b) => a-b);
+      456 |       console.log(`SSH 256 MiB no path; cancel observed ${observedMs} ms after picker, ${chunks} chunks, ${latencies.length} ACKs, ACK median ${latencies[Math.floor(latencies.length/2)]} ms, p95 ${latencies[Math.floor(latencies.length*.95)]} ms; notice: ${notice}`);
+    > 457 |       expect(notice).toMatch(/待ち時間|確認できません/);
+          |                      ^
+      458 |     }
+      459 |   } catch (error) {
+      460 |     failed = true;
+        at /workspaces/sodashiitsu-rust/web/tests/machine-file-transfer.spec.ts:457:22
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/machine-file-transfer-SSH--08fc6-n-or-the-20-second-boundary/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/machine-file-transfer-SSH--08fc6-n-or-the-20-second-boundary/error-context.md
+
+
+  1 failed
+    tests/machine-file-transfer.spec.ts:356:1 › SSH 256 MiB disk file observes completion or the 20 second boundary
+```
+
+D19に従い閉じた入力の失敗理由を修正中。base64 helper再利用のisolated microbenchmarkは出力一致、scalar平均5.79ms/chunk、blocks平均8.65ms/chunkで、速度改善根拠がなく変更しない。`native-encoding-bench.log` に原値を保持する。
+
+
+### 転送性能と参考メモリー（修正前の固定候補）
+
+| 経路・試験条件 | 容量 | 確定から実PTY貼付 | 確認 |
+|---|---:|---:|---|
+| local、実disk file | 256MiB | 2,742ms | 全SHA-256を転送時間の外で比較 |
+| SSH、Paramiko既定TCP | 16MiB | 4,900ms | 実B保存とPTY貼付、全SHA-256一致 |
+| SSH、試験受け口だけNODELAY | 64MiB | 4,884ms | 256 chunk/ACK、中央値45ms/p95 58ms、全SHA-256一致 |
+
+単回値であり、未統制の並行作業を含む。生ログ `file-t4-large-measured.log`、`file-t4-ssh-16-default.log`、`file-t4-ssh-64-nodelay.log`。小容量実完了・容量境界と20秒停止を別々に確かめたもので、SSH256MiBの完了性能を推定して受け入れない。
+
+明示ACK遅延の隔離fixtureで、2026-11-28 05:01:45.667/05:01:50.679 UTCの2点、fixture process treeだけ `/proc/*/smaps_rollup` を採取した。Linuxの表示単位kB（1024bytes）、同時刻厳密保証・ピーク値ではない。A server PSS20,346/RSS34,468、B server PSS14,846→14,654/RSS28,924→28,732、bridge PSS3,032/RSS9,040、実ssh PSS3,947/RSS8,648。raw `file-t4-ssh-throttle-memory.log` に親PID・役割・cmdとbrowser各processも保存。browser rendererはPSS218,857→249,809/RSS268,600→299,552で、Playwrightのproxy観測負荷も含むため製品常駐量やバッファ上限の証明としない。
+
+本workの有限バッファ判定は4 decoded chunk窓と2×64KiB独立Part、上限付きJSON、共有単一保存permitのコード・境界試験を根拠とする。正式なidle/load別のOS・CPU・memory比較は親の性能受入へ残す。
+
+
+### T4で追加した失効と制限の確認
+
+- 明示ACK遅延600ms、試験受け口NODELAYの64MiBは20,334msで取消、122 chunk、パス0、同runの保留キーを解放して後続入力が継続。`file-t4-ssh-throttle-final.log`、1 passed。個別5秒RPC期限を先に踏む1500msの初期fixtureは期待不一致だったため、保持期限を検証できる条件へ調整した。NODELAYでの同1500ms再試行は中断（exit130）、合格に含めない。
+- 非対応capabilityは公開machine open応答から当該capだけを除く試験proxyで実ブラウザー確認。対応外理由、選択入口なし、drop既定抑止、file RPC/local POSTなし、URL維持、`file-t4-unsupported.log`、1 passed。
+- begin ACK前の取消は `web/tests/client.test.ts` の `cancels before remote begin ACK...` と実B bridge `begin_can_be_cancelled_without_waiting_for_ack` を根拠とする。物理接続失効はpicker ownerのsocket drop unit・既存input disconnect unitに加え、実OS chooser中の実server終了でlate選択を拒否する実証がある。SSH転送途中そのものの物理切断はブラウザーE2E未実施、所有判定とbridge切断の既存試験で補い、実施済みと偽記しない。
+- 指定外debug lib buildを中断（exit130）、releaseへ切替。`target/debug` 全体221GiBは既存分を含み、今回の増分は不明。削除していない。
+
+
+### T4期限修正の検証
+
+- Webの期限後reject修正を含むbuildはexit 0、全体50 files / 698 passed。生ログ `file-t4-expiry-web-build.log`、`file-t4-expiry-web-unit.log`。現在dist app.js SHA-256 `c9fe6427b23820b5f2e09de075e517f9c9fe3e1d38d901f1d38772ca5b32abc8`、app.css `58384bf4a9672a8f26ee816e39fdcded53eae7b5f3f603e93be0093e56bbffbc`。旧698未満のunitを重複計上しない。
+- 修正済みRustの実worker閉鎖回帰は1 test / 4 cases passed。期限切れ/有効ownerをPart/Completeの各送信で確かめた。生ログ `stream-owner-positive.log`。同じコンパイル済みテストbinaryを負対照build完了前に保存し、rootが `dropped_file` filterで関連23 tests / 0 failedを確認した。`stream-owner-positive-all.log`、保存binary SHA-256 `ab724c10903e57913c0d945c347826e2357562313d37289a8d693698a02b3826`。新回帰が同binaryでも成功することを含めて固定候補を識別し、既存22件への影響を再コンパイル無しで確認した。全server1390件を実行したと扱わない。
+- Clientのcatch追加一行だけを反転した負対照はprefixなし・ありの2 failed。復元後cmp一致、同2件passed、client全162件もpassed（全698に包含）。生ログ `client-deadline-negative.log`、`client-deadline-positive.log`、`client-deadline-full.log`。実出力:
+
+```text
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (162 tests | 2 failed | 160 skipped) 65ms
+   × expires a rejected upload after its deadline before the timer callback (saved prefix false) 55ms
+   × expires a rejected upload after its deadline before the timer callback (saved prefix true) 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > expires a rejected upload after its deadline before the timer callback (saved prefix false)
+AssertionError: expected [ 'outcome_unknown' ] to include 'dropped_file_timeout'
+ ❯ tests/client.test.ts:2213:23
+    2211|     reject(new Error('upload failed'));
+    2212|     await tick(); await tick();
+    2213|     expect(f.notices).toContain('dropped_file_timeout');
+       |                       ^
+    2214|     expect(progress).toContain('timeout');
+    2215|     expect(progress).not.toContain('partial');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/client.test.ts > expires a rejected upload after its deadline before the timer callback (saved prefix true)
+AssertionError: expected [ 'sending', 'partial', 'timeout' ] to not include 'partial'
+ ❯ tests/client.test.ts:2215:26
+    2213|     expect(f.notices).toContain('dropped_file_timeout');
+    2214|     expect(progress).toContain('timeout');
+    2215|     expect(progress).not.toContain('partial');
+       |                          ^
+    2216|     expect(progress).not.toContain('failed');
+    2217|     expect(fileBytes(socket)).toEqual(['k']);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 160 skipped (162)
+   Start at  14:03:47
+   Duration  1.09s (transform 82%, import 11%, tests 7%)
+
+```
+
+
+RustはPart/Completeのsend失敗分類2箇所だけをStorage固定へ戻してreleaseで再build。実workerの期限終了後Part回帰が0 passed / 1 failed（exit101）、TimeoutとStorageの違いで失敗した。生ログ `stream-owner-negative.log`:
+
+```text
+running 1 test
+
+thread 'runtime::bridge::service_tests::dropped_file::closed_remote_worker_reports_deadline_or_storage_for_part_and_finish' (1238679) panicked at crates/server/src/runtime/bridge/service_tests/dropped_file.rs:310:13:
+assertion `left == right` failed: expired=true finish=false
+  left: Err(Storage)
+ right: Err(Timeout)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::bridge::service_tests::dropped_file::closed_remote_worker_reports_deadline_or_storage_for_part_and_finish ... FAILED
+
+failures:
+
+failures:
+    runtime::bridge::service_tests::dropped_file::closed_remote_worker_reports_deadline_or_storage_for_part_and_finish
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1389 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+負対照後のingress原本cmp、5ファイルのSHA-256照合はすべて一致。rootも独立にT4第2回点検へ渡したsnapshot全文と5ファイルをbyte比較して一致を確認した。`stream-owner-fixed-sha256.log` に記録。最初のpositiveテストbinaryも保存されているため、負対照で置き換わったtarget側test binaryを修正版と誤って再利用しない。配布binは復元済み修正版sourceから別途buildする。
+
+
+### 最終配布候補
+
+期限分類とClient catchを含むrelease server buildはexit 0。`soda` SHA-256 `4fe8480c6a547886ea6509deb0312df62fe8d2539933781f59307db0f0901cb4`、dist app.js `c9fe6427b23820b5f2e09de075e517f9c9fe3e1d38d901f1d38772ca5b32abc8`。生ログ `file-t4-expiry-server-build.log`。ここからSSH切断と期限表示を無差替えで最終検証する。既存positive unitの固定sourceと同一であり、負対照のStorage固定sourceではないことをrootがbyte比較で確認した。
+
+
+最終配布候補の実SSH browser WS物理切断→再接続は1 passed。実Bに保存済み2件は残り、遅いcommit応答と保留キーは新接続へ流れず、新規LIVEだけが同runへ入力された。local HTTP fallbackなし。生ログ `file-t4-final-socket.log`。先述の未実施だった転送中SSH切断の穴はこの実証で閉じた。
+
+同候補・試験受け口NODELAYで256MiBは15,895msで実PTY貼付まで完了、1024 chunk/ACK、ACK中央値46ms/p95 65ms、全SHA-256一致。生ログ `file-t4-expiry-ssh256.log`。この実行では20秒通知の再現はなく、大容量完了の実証として区別する。過去の並行build下の計測とは負荷未統制なので、期限処理の修正が速度を改善したとは結論しない。明示的な遅延条件で最終候補の期限処理を別途確認する。
+
+
+最終候補の明示遅延再確認は1 passed。64MiB/ACK600ms遅延/NODELAY、20,215msで期限通知・パス0・同run保留キー解放、126 chunks。20,048msの実RPC `run_changed` を受けても期限表示を保つ。生ログ `file-t4-expiry-throttle.log`。T4の実装・結合検証を完了し、crossへ進む。

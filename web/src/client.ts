@@ -1468,6 +1468,7 @@ export class Client {
           catch { file.partial = true; file.request.progress?.('partial'); break; }
           paths.push(path);
         } catch (error) {
+          if (performance.now() >= file.deadline) this.expireDroppedFile(job);
           if (signal.aborted || error instanceof OperationError && ['input_discarded','stale_connection','run_changed','authentication_required'].includes(error.code)) throw new OperationError('input_discarded');
           this.report(error instanceof ProtocolError ? new OperationError('outcome_unknown') : error);
           file.partial = true; file.request.progress?.('partial'); break;

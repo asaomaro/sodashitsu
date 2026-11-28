@@ -203,6 +203,7 @@ impl Saved {
 /// Dropping the transport cancels input, while the broker supervisor owns settlement.
 pub(in crate::runtime) struct StreamInput {
     send: Option<mpsc::Sender<Part>>,
+    owner: Owner,
     declared: u64,
     received: u64,
     progress: watch::Sender<Option<Instant>>,
@@ -225,7 +226,7 @@ impl StreamInput {
             .ok_or(Failure::Changed)?
             .send(Part::Bytes(independent))
             .await
-            .map_err(|_| Failure::Storage)?;
+            .map_err(|_| self.owner.publish(|| ()).err().unwrap_or(Failure::Storage))?;
         self.received = next;
         self.progress.send_replace(Some(Instant::now()));
         Ok(())
@@ -237,7 +238,7 @@ impl StreamInput {
         let send = self.send.take().ok_or(Failure::Changed)?;
         send.send(Part::Complete)
             .await
-            .map_err(|_| Failure::Storage)?;
+            .map_err(|_| self.owner.publish(|| ()).err().unwrap_or(Failure::Storage))?;
         self.progress.send_replace(None);
         Ok(())
     }
@@ -561,6 +562,7 @@ impl Broker {
         Ok(StreamingSave {
             input: Some(StreamInput {
                 send: Some(send),
+                owner: owner.clone(),
                 declared: length,
                 received: 0,
                 progress: progress.clone(),

@@ -17,7 +17,7 @@ let keyTextSent:string|null=null,compositionFinishing=false;
 let clipboardScope=new AbortController(),fileDropScope=new AbortController();
 const fileButton=ref<HTMLButtonElement>(),cancelButton=ref<HTMLButtonElement>(),fileState=ref('');
 type Picker = { input:HTMLInputElement; run:string; started:number; blurred:boolean; returned:boolean; result:File[]|null|undefined; invalid:boolean; owner:()=>boolean; operation:number };
-let fileCancel:AbortController|null=null, picker: Picker|null=null, fileOperation=0, focusRevision=0;
+let fileCancel:AbortController|null=null, picker: Picker|null=null, fileOperation=0, focusRevision=0, restoringPickerFocus=false;
 const fileOwned=()=>document.activeElement===term?.textarea||document.activeElement===cancelButton.value;
 function progress(state:string, operation:number, owner:(()=>boolean)|null, run:string){
   if(operation!==fileOperation)return;
@@ -47,7 +47,7 @@ function finishPicker(){
   const p=picker;if(!p||p.invalid||p.result===undefined||p.blurred&&!p.returned)return;
   picker=null;p.input.remove();
   if(!p.owner()||p.operation!==fileOperation||!props.enabled||props.blocked||!snapshot||snapshot.header.run_id!==p.run||!document.hasFocus())return;
-  if(p.result?.length){focus();submitFiles(p.result,performance.now(),p.owner);}
+  if(p.result?.length){try{restoringPickerFocus=true;focus();}finally{restoringPickerFocus=false;}submitFiles(p.result,performance.now(),p.owner);}
   else {fileState.value='ファイル選択を取り消しました。';if(document.activeElement===fileButton.value||document.activeElement===document.body)fileButton.value?.focus();}
 }
 function openPicker(){
@@ -147,7 +147,7 @@ onMounted(async()=>{
     if(encoded===null)return true;
     event.preventDefault();event.stopPropagation();if(encoded)send(encoded);return false;
   });
-  const data=term.onData(value=>{if(!snapshot)return;if(compositionFinishing)compositionFinishing=false;if(!composition&&!/[\x00-\x1f\x7f-\x9f]/u.test(value))keyTextSent=value;if((value==='\x1b[I'||value==='\x1b[O')&&props.enabled&&!props.blocked){if(picker||document.activeElement===fileButton.value||document.activeElement===cancelButton.value)return;emit('input',new TextEncoder().encode(value));return;}send(textInput(value,snapshot.header.input));});
+  const data=term.onData(value=>{if(!snapshot)return;if(compositionFinishing)compositionFinishing=false;if(!composition&&!/[\x00-\x1f\x7f-\x9f]/u.test(value))keyTextSent=value;if((value==='\x1b[I'||value==='\x1b[O')&&props.enabled&&!props.blocked){if(picker||restoringPickerFocus||document.activeElement===fileButton.value||document.activeElement===cancelButton.value)return;emit('input',new TextEncoder().encode(value));return;}send(textInput(value,snapshot.header.input));});
   const binary=term.onBinary(value=>{if(allowed())emit('input',Uint8Array.from(value,c=>c.charCodeAt(0)&255));});
   handlers.push(()=>data.dispose(),()=>binary.dispose());
   // xterm's screen-reader mode leaves text-only input events to the host. Its key

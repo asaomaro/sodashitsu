@@ -144,10 +144,29 @@ fn stop_between_claim_and_rename_and_after_rename_start() {
 
 #[tokio::test]
 async fn streaming_input_checks_length_and_copies_a_bounded_part() {
+    let f = crate::runtime::http::AgentHttpFixture::new().await;
+    let secret = f.secret();
+    let shared = f.server.shared.clone();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let connection = lease.grant(&shared.auth).unwrap();
+    let run = shared
+        .panes
+        .upload_run(secret, f.pane, f.run, connection.clone())
+        .await
+        .unwrap();
+    let owner = Owner::Local {
+        connection,
+        run,
+        stop: Stop::new(),
+    };
     let (send, mut receive) = mpsc::channel(QUEUE_CHUNKS);
     let (progress, _) = watch::channel(Some(Instant::now()));
     let mut input = StreamInput {
         send: Some(send),
+        owner,
         declared: 3,
         received: 0,
         progress,
@@ -162,6 +181,8 @@ async fn streaming_input_checks_length_and_copies_a_bounded_part() {
     assert!(matches!(receive.recv().await, Some(Part::Bytes(bytes)) if bytes == "abc"));
     assert!(matches!(receive.recv().await, Some(Part::Complete)));
     assert_eq!(input.finish().await, Err(Failure::Changed));
+    drop((input, lease, shared));
+    f.finish().await;
 }
 
 #[tokio::test]

@@ -65,6 +65,7 @@ smokeCommands:
   - ./scripts/smoke --operator-launch
   - ./scripts/smoke --pane-questions
   - ./scripts/smoke --pane-questions-web
+  - ./scripts/smoke --web-file-transfer
   - ./scripts/smoke --terminal-clipboard-image
   - ./scripts/smoke --extension-operator-requests
   - ./scripts/smoke --schedule-core

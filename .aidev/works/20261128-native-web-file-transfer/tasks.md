@@ -48,9 +48,9 @@ AC欄は [requirements.md](requirements.md) の「完了条件」（AC1〜AC5）
       検証: 有界束と貼付予算、欠番なく予約したIDと遅延応答、貼付送信時のtimer／取消終了、選択とowned focusの失効、20秒・明示取消での同じrunへの解放を局所試験する。
       点検: taskcheck。接続、描画runと入力・フォーカスの所有。
 
-- [ ] T4: 隔離環境で配布ChromiumからローカルとSSH先の実PTYまで検証し、利用案内と再実行できるスモーク入口を整える。
-      対象: `web/tests/{terminal-dropped-file,machine-clipboard,terminal-clipboard}.spec.ts`（既存E2Eの起点）、`scripts/machine_question_fixture.py::main`、`scripts/smoke_machine_ssh.py::ssh_environment/Peer.serve`、`scripts/smoke` と `.aidev/config.yml::smokeCommands`、`docs/web.md` と `docs/machine-bridge.md` / 根拠: research A9, F18, F19, F20
+- [x] T4: 隔離環境で配布ChromiumからローカルとSSH先の実PTYまで検証し、利用案内と再実行できるスモーク入口を整える。
+      対象: `web/tests/{terminal-dropped-file,machine-clipboard,terminal-clipboard}.spec.ts`（既存E2Eの起点）、新規 `web/tests/machine-file-transfer.spec.ts` と `web/tests/native-file-picker.spec.ts`、native picker用の検証helper、`scripts/machine_question_fixture.py::main`、`scripts/smoke_machine_ssh.py::ssh_environment/Peer.serve`、`scripts/smoke` と `.aidev/config.yml::smokeCommands`、`docs/web.md` と `docs/machine-bridge.md`、実OS検証で発見した `web/src/components/TerminalPane.vue` の所有focus復帰および `web/src/terminal.ts::NativeDisplay.apply/modes` の1004再適用と対応unit、`crates/server/src/runtime/dropped_files/ingress.rs::StreamInput` の閉じた送信で期限・失効理由を保持する修正と対応試験 / 根拠: research A8, A9, F18, F19, F20
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       検証: 実OpenSSHクライアントと隔離Paramiko受け口、実Bのbridge/server、実PTYを使う。配布assetと保存バイトを確認し、ブラウザーで全フローと回帰・性能を観測する。スモークを既存のランナーに登録する。
-      点検: テスト・スモーク入口・文書の差分はcross。結合検証で実装を修正する場合は修正先の該当タスクを独立点検する。
+      点検: テスト・スモーク入口・文書の差分はcross。実OS検証で発見したfocus復帰・1004再適用の製品修正と、閉じたPart/Complete送信の期限・失効分類修正はT4の実装差分として独立taskcheckを掛ける。T3の追加drop修正はcrossとfresh最終レビューで確認する。

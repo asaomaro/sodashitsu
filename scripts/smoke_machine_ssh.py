@@ -565,6 +565,8 @@ class Peer:
         while not self.stop.is_set():
             try:
                 sock, _ = self.listener.accept()
+                if os.environ.get('SODA_TEST_TCP_NODELAY') == '1':
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             except socket.timeout:
                 continue
             except OSError:
