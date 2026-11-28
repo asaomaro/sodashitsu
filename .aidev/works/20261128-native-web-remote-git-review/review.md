@@ -39,3 +39,13 @@ CHECK: ok / FINDINGS: 0。独立Terra medium contextで、任意の同一接続c
 - T3 R2: CHECK: ok / FINDINGS: 0。App/current binding getter、computed能力、owner、エラー失効を含む固定差分を独立点検。rootの復元cmp3件は個別exit0、関連unit178件とDOM14件成功を確認しT3を完了とする。
 
 - cross R1: CHECK: ok / FINDINGS: 0。四POSTの制約・actor/caller・OPEN/stream退役・B子回収と、Web初回/再接続capabilities・現在binding・結果/focusを横断点検。D11の初期cap採取順の修正を含む。T4全利用試験成功、root source/asset照合を確認。最後のfresh finalはtest通過後に別コンテキストで実施する。
+
+## 最終独立レビュー R1
+
+- must 0 / should 0 / nit 1。実装担当と異なるfresh contextのTerra mediumがbase `0eb42332` からfixed product `2c94f8b5` 全差分を確認。要件・所有・取消・画面復帰・規約・内部証拠を点検し、製品コードの実欠陥は検出しなかった。一次資料はrootの直接照合で補う。
+- [nit][conv:-] architecture.md:51 がBの追加明示監視を実在するものとして記述し、D8の撤去判断と不一致。既存IO→handler終了→broker取消/回収へ更新しD8を参照する。対応: rootが文書のみ最小修正し、差分の再点検へ渡す。
+
+## 最終独立レビュー R2（文書修正差分）
+
+- must 0 / should 0 / nit 0。R1の取消経路の文書指摘は解消。文書だけの修正につきテストを重複実行しない。通算must0/should0/nit1、未解消0。
+- root: coverage --strictはAC10件・tasks4件・gap0、要求の通常ログインWebで選択BのGitを読み同じ端末へ戻る価値を、実SSH/Git/PTYと配布DOMで確認した。一次ソース・固定TSとの直接照合はresearchとroot scratch記録に対応。移行/互換処理や別Git runnerは追加していない。レビュー補助は複数ownerと取消の制御フローを跨ぐためwalkthrough.mdを添付する。

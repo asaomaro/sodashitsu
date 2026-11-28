@@ -48,7 +48,7 @@ sequenceDiagram
 ## 処理フロー / シーケンス
 
 - AでOPENが未決定の間にobserverが閉じても、発行済みのOPENの応答はrelay jobが引き取る。成功時はHTTPデータ送信前にstreamを閉じ、失敗時も既存のOPEN失敗時のdrainを確認する。active中は `abort_unsent` → stream drop → `retired` または `physical_drained`。結果のoneshotが閉じても、この確認までjobの枠は残す。
-- Bの明示監視はwaker登録後、muxのロック内でclosing・チャネル消滅・物理終了を短く読む。方向別HalfCloseとincoming EOFでは継続する。ロックを解いてからhandlerを落とすので、brokerの `reply.closed()` がcancelを起こせる。brokerはOperationPoolのwaitとsettledを終えてからGit枠を戻す。HTTP側の待機終了やAのチャネル退役を、Bの子回収完了の根拠にはしない。
+- Bは既存IOで完全取消を扱い、追加の明示監視は使わない。方向別HalfCloseでは通常の応答を維持し、Aの `abort_unsent` → stream dropによる完全取消ではHTTP handlerの受け手が消え、brokerの `reply.closed()` がcancelを起こす。brokerはOperationPoolのwaitとsettledを終えてからGit枠を戻す。HTTP側の待機終了やAのチャネル退役を、Bの子回収完了の根拠にはしない。実mux・実子の確認と監視撤去の根拠は [D8](decisions.md#d8-正しい完全取消では既存ioが子を回収するため監視追加を撤回する) に記録した。
 - PJ/ownerの再検査は既存のSource → files recordsの順を保つ。actorとmuxの現在性は短い確認とし、brokerのPJ検査・IO・awaitをそれらのロック下で行わない。 `with_attachment` を使う箇所からactorのwatch検査へ再入しない。Webでは受信結果をstate / status確認まで保留し、閉鎖時の遅延確認でも別のフォーカスへ移ったら復帰処理を止める。 [既存のロック順](../../../crates/server/src/runtime/files/inspection.rs#L30) [actorの再入制約](../../../crates/server/src/runtime/bridge/dispatch.rs#L287)
 
 ## 設計判断

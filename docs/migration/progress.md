@@ -107,3 +107,6 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 
 
 **T13.01のLinux local/SSH端末ファイルリンクと元パスの利用を受け入れた。** 製品修正 `71b0cc48`、試験修正固定候補 `a0548e45`。配布Webの通常端末と専用窓でnativeセル・OSC8・数値名の候補を選び、同じPCでファイル/ディレクトリを開くか、SSH先の通常ファイルをブラウザーへ保存できる。読める元URIを同じ入力FIFOへ引用して渡し、読めないdirectoryやURIのみの不明な対象は貼らない。Web723・関連server38、累積の重複を除く2408検証ケース、C3 local8/SSH6/保持1、実TLS/OpenSSH、作業外固定smoke2コマンド(local2/SSH1)成功。最終独立R1の2shouldは負対照と是正後検証で解消、R2の残指摘0件。15 ignored等の未検証は記録に保持。T13.01には他画像表示先や他OS/TUIの未完範囲が残るため、全体45/67項目（67.2%）を維持。 [検証](../../.aidev/works/20261128-native-web-terminal-file-links/test-result.md)
+
+
+**LinuxのWebで選択したSSH先のGit閲覧を受け入れた。** 固定product `2c94f8b5` の配布Vue・実OpenSSH・Git・PTYで四POST、部分プロジェクト、両モードの差分、接続/PJ/run交代と古い結果の破棄、同run端末への復帰を確認した。関連server138・wire11・Web725・DOM15、配布remote8/local12/既存machine1、TUI6を記録し、重複を除く916ケース/シナリオと固定commit外部起動2本が成功。全serverの一括再実行ではない。初回suspend時の既存機能初期化の退行は負対照と是正後検証で解消。cross指摘0、最終独立レビューの文書nit1は是正して再点検0。要求間の同一パス実体の連続性と観測外のPJ往復は保証外。他OS・遠隔TUI・Git書込みは残る対象外で、全体45/67項目（67.2%）を維持。 [利用手順](../workspace-git.md) [検証](../../.aidev/works/20261128-native-web-remote-git-review/test-result.md)

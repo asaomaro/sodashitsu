@@ -72,3 +72,9 @@
 - 新規transportの受理直後にgetterから初期capabilitiesを採取し、その後のcurrentScope判定・suspendを経て初期化へ渡す。Gitは既存ready/current bindingの検査で操作を遮断し、成功したrebindでは現在getterから更新する。全クライアントの動的再構築へ広げず、元の初期化と所有境界を保持する。
 - T3のtaskcheckはR2上限に達しているためR3を追加しない。この修正と新たな初期中断DOM負対照をcross/fresh finalへ含める。配布asset/binaryは保存済み旧候補と分けて固定し直す。Rustロジック・CLIは変更しないため、成立済みの同じRust/TUI検証はコード対応を確認して再利用する。
 - local git-integrationの別失敗は`getByRole('status')`が接続表示と転送上限表示の2件を拾うstrict locator衝突。接続表示`.connection`へ試験だけ訂正し、失敗した利用シナリオを再実行する。
+
+## D12: ローカル履歴を保ったまま着地し、次の利用単位へ進む
+
+- ユーザーの既存指示に従いT1 aee0b718、T2 c89f4d18、T3 c6d73f35、T4 2c94f8b5をlocal commitとして保持する。履歴改変・途中push/PRは行わず、全移行完了時に履歴をそのままpushする。tracker noneかつこのworkにbacklog刻印はなく、Git範囲を親台帳と進捗記録へ同期する。
+- 粗い全体集計は45/67、19部分受入・3未受入を維持。既存受入T8.04のLinux SSH Web利用を広げたが、他OSや他の未完領域を完了扱いにしない。
+- 最終点検は通算must0/should0/nit1、未解消0。複数ownerの制御フローを説明するwalkthrough.mdを追加し、文書nit修正後もproduct/assets/binaryは変更しない。固定commit外部smoke用worktreeは保全する。次は既存セル指定PNGをSSH先Webで読み同じ端末へ戻る一連操作を、約4taskのfull/autonomous workとして進める。

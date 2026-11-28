@@ -183,7 +183,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T8.01 | ワークスペースのファイル一覧・検索・閲覧・編集、最小Vue | 受入済 | [検証](../20261117-native-workspace-files/test-result.md) |
 | T8.02 | 現行の作業先調査と候補選択、作業先の固定・解除 | 受入済 | [検証1](../20261117-native-work-inspection/test-result.md) [検証2](../20261118-native-work-binding/test-result.md) |
 | T8.03 | 通常ログインの作業メモと版付き保存 | 受入済 | [検証](../20261118-native-work-memory/test-result.md) |
-| T8.04 | 通常ログインのGit履歴、状態、未コミット差分、コミット差分 | 受入済 | [検証1](../20261118-native-workspace-git-history/test-result.md) [検証2](../20261118-native-workspace-git-working-tree/test-result.md) [検証3](../20261118-native-workspace-git-commit-diff/test-result.md) |
+| T8.04 | 通常ログインのGit履歴、状態、未コミット差分、コミット差分 | 受入済 | [検証1](../20261118-native-workspace-git-history/test-result.md) [検証2](../20261118-native-workspace-git-working-tree/test-result.md) [検証3](../20261118-native-workspace-git-commit-diff/test-result.md) Linuxの通常ログインWebで選択SSH先の四読取りと同run端末復帰も受入。 [SSH検証](../20261128-native-web-remote-git-review/test-result.md) |
 | T8.05 | エージェント観測、Claude Code・Codex会話報告、Claude Codeのサブエージェント報告 | 受入済 | [検証1](../20261117-native-agent-observation/test-result.md) [検証2](../20261118-native-agent-reports/test-result.md) [検証3](../20261118-native-subagent-reports/test-result.md) |
 | T8.06 | Claude Code・Codexのペイン別利用状況 | 受入済 | [検証](../20261118-native-agent-usage/test-result.md) |
 | T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 受入済 | Claude Code・Codexの現在の本文を通常ログインと実SSHで取得し、会話・run・接続の切替で旧本文を止めることを確認した。履歴の検索と新規ペインでの再開、会話の書き出しと、転送先の設定済みPJでの受取り・保存と、Claude Code・Codexの標準履歴への登録を受入。配布CLIで転送・受領・履歴登録と、run・PJ・物理接続の途中変更を検証した。表示はT9・T13。 [本文](../20261120-native-agent-conversation/test-result.md) [履歴と再開](../20261120-native-agent-session-history/test-result.md) [書き出し](../20261120-native-agent-session-export/test-result.md) [受取り・PJ保存](../20261121-native-agent-session-import/test-result.md) [標準履歴への登録](../20261121-native-agent-session-install/test-result.md) [CLI](../20261121-native-agent-session-transfer-cli/test-result.md) |
@@ -631,3 +631,6 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 
 
 **T13.01のLinux local/SSH端末ファイルリンクと元パスの利用を受け入れた。** 製品修正 `71b0cc48`、試験修正固定候補 `a0548e45`。配布Webの通常端末と専用窓でnativeセル・OSC8・数値名の候補を選び、同じPCでファイル/ディレクトリを開くか、SSH先の通常ファイルをブラウザーへ保存できる。読める元URIを同じ入力FIFOへ引用して渡し、読めないdirectoryやURIのみの不明な対象は貼らない。Web723・関連server38、累積の重複を除く2408検証ケース、C3 local8/SSH6/保持1、実TLS/OpenSSH、作業外固定smoke2コマンド(local2/SSH1)成功。最終独立R1の2shouldは負対照と是正後検証で解消、R2の残指摘0件。15 ignored等の未検証は記録に保持。T13.01には他画像表示先や他OS/TUIの未完範囲が残るため、全体45/67項目（67.2%）を維持。 [検証](../20261128-native-web-terminal-file-links/test-result.md)
+
+
+**LinuxのWebで選択したSSH先のGit閲覧を受け入れた。** 固定product `2c94f8b5` の配布Vue・実OpenSSH・Git・PTYで四POST、部分プロジェクト、両モードの差分、接続/PJ/run交代と古い結果の破棄、同run端末への復帰を確認した。関連server138・wire11・Web725・DOM15、配布remote8/local12/既存machine1、TUI6を記録し、重複を除く916ケース/シナリオと固定commit外部起動2本が成功。全serverの一括再実行ではない。初回suspend時の既存機能初期化の退行は負対照と是正後検証で解消。cross指摘0、最終独立レビューの文書nit1は是正して再点検0。要求間の同一パス実体の連続性と観測外のPJ往復は保証外。他OS・遠隔TUI・Git書込みは残る対象外で、全体45/67項目（67.2%）を維持。 [検証](../20261128-native-web-remote-git-review/test-result.md)

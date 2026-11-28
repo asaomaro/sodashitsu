@@ -311,3 +311,54 @@ Error: element(s) not found
 - Bの要求内PJ epochとWebが観測した変更は保護するが、両方の観測区間外のPJ往復や、同パスの実体の要求間連続性は保証しない（D2）。
 - 対象はLinuxの通常ログインWebのSSH読取り。他OS/遠隔TUI/Git書込みと正式資源比較はこのworkの受入対象外。関連Rustを再利用し全serverの再実行はしていない。
 - 起動確認とfresh finalは次工程に残る。途中の失敗・不明なexitは成功へ読み替えない。
+
+## 起動確認（smoke）
+
+固定product commit `2c94f8b5` を `/workspaces/sodashiitsu-rust-remote-git-smoke-2c94f8b5` へdetached checkout。依存は既存web/node_modulesのsymlinkを使い、新規全量targetやbuildは作らない。保存済み最終soda/sodactlを絶対pathに指定し、committed fixture/specとassetsを使って2コマンド（実SSH四POSTと狭幅キー/貼付/同run入力）を実行した。`aidev smoke` exit0、外部worktreeのtracked diffはexit0。依存確認時にsymlinkを実directoryとして扱えないpnpm警告が出たが、実際の2ブラウザー試験とaidevの終了はいずれも成功した。全体testを重複実行せず、起動して使える状態だけを確認した。
+
+`.aidev/config.yml`はこの実行中だけ対象2本に絞り、終了後にbyte復元。canonical SHA256 `1039c7db379dadd2de12a8ffcc832751f57e8b2325421d3f7386075b2b5cdbed`、rootの復元後hash一致・git diff exit0。新しい再検証入口 `./scripts/smoke --web-remote-git` はcanonical smokeCommandsへ登録済み。
+
+```text
+smoke: 20261128-native-web-remote-git-review
+$ env SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-git-t4-final/soda SODA_TEST_SODACTL_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-git-t4-final/sodactl pnpm --dir /workspaces/sodashiitsu-rust-remote-git-smoke-2c94f8b5/web exec playwright test --config playwright.machine.config.ts machine-git.spec.ts --grep pinned --output /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-git-t4-final/external-pinned-output
+✓ Lockfile passes supply-chain policies (verified 11d ago)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashiitsu-rust-remote-git-
+      smoke-2c94f8b5/web/node_modules": workspace hoist directory is not a
+      real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+(node:2236505) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-git.spec.ts:37:1 › partial and root Git read the selected B through four pinned POSTs
+  1 passed (22.5s)
+$ env SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-git-t4-final/soda SODA_TEST_SODACTL_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-git-t4-final/sodactl pnpm --dir /workspaces/sodashiitsu-rust-remote-git-smoke-2c94f8b5/web exec playwright test --config playwright.machine.config.ts machine-git.spec.ts --grep narrow --output /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-git-t4-final/external-narrow-output
+✓ Lockfile passes supply-chain policies (verified 11d ago)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashiitsu-rust-remote-git-
+      smoke-2c94f8b5/web/node_modules": workspace hoist directory is not a
+      real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+(node:2237408) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-git.spec.ts:45:1 › narrow keyboard, paste and scroll stay in dialog then return to same run
+  1 passed (20.2s)
+smoke: pass (exit 0, 2 本)
+```
+
+AC5の固定commit外部起動確認をpassとする。AC1〜AC5/AC-I1〜AC-I5は全てpass。対象内の未解消失敗は0。上記の設計上の境界と対象外は維持し、fresh finalはreview工程へ引き継ぐ。916の集計に同じシナリオのsmoke再実行2本を重複加算しない。
