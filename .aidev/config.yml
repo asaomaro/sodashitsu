@@ -45,6 +45,7 @@ smokeCommands:
   - ./scripts/smoke --agent-reports
   - ./scripts/smoke --subagent-reports
   - ./scripts/smoke --work-binding
+  - ./scripts/smoke --git-ui
   - ./scripts/smoke --git-history
   - ./scripts/smoke --git-commit-diff
   - ./scripts/smoke --git-working-tree

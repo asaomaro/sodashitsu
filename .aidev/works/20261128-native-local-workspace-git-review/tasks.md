@@ -36,7 +36,7 @@
       依存: T1
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 実行を継続しているタブで取得中の管理接続を処理し、対象変更後に旧結果を出さない。キーと貼り付けの隔離、現行描画と確認後の通常入力、run交代後の入力先を確認する。
-- [ ] T4: 配布物のWebと端末版を実Gitで検証できるようにし、使い方を記録する。
+- [x] T4: 配布物のWebと端末版を実Gitで検証できるようにし、使い方を記録する。
       対象: `web/src/client.ts`・`web/src/components/WorkspaceSession.vue`・`WorkspaceGit.vue`、`crates/tui/src/connection/git.rs`・`crates/tui/src/view/tab/git.rs` の結合時に発見した現在のrun照合修正、`scripts/smoke`・`.aidev/config.yml`、`scripts/smoke_git_history.py` と `scripts/smoke_terminal_schedules.py` の隔離起動・TTY手順、新規ChromiumとTTY試験、`docs/workspace-git.md`・`docs/tui.md`。根拠 research A4。
       依存: T2, T3
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

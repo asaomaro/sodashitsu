@@ -62,10 +62,45 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 125 filtered out
 - 隔離した実Gitと実TTYで、マージの親と第一親差分、同名のステージ削除と未追跡、貼付の入力隔離、cursor復帰後の同じpaneへの実入力を確認。index・refs・作業ファイルの前後一致も検査。生ログ `git-t4-tty.log`。
 - 同じreleaseから配信されたVueの実Chromiumで、狭幅のマージと親、同名の削除と未追跡、MMの両モード、4種類のブラウザ発POST、端末の入力復帰、未保存編集の続行と破棄を確認。実HTTP応答を遅らせて再選択した場合の旧差分の不採用、PJ未設定と非リポジトリの区別も確認。生ログ `git-t4-browser-final.log`、`git-t4-unset.log`。既存の `git-t4-browser.log` も保持。
 - `--git-ui` をスモーク入口として登録。全unitの重複実行はせず、Web build・release build・実TTY・実Chromiumを実行する。
-- この記録の実測だけでは、部分PJ、空履歴・上限、未追跡空ファイル、ディレクトリ不可、長いパスのスクロール、全体差分、狭幅TTY、編集の保存、PJ付替・切断・run交代後の応答および現行runの入力、Rust実HTTPの期限・取消・接続更新を網羅していない。既存producer smokeやT2/T3 unitの結果と区別し、未検証として残す。
+- この時点では部分PJや遅延・交代などの結合検証が残っていた。後続の実測と限界は以下に記す。
 - 追加実測: 狭幅80×24のTTYは修正した観測条件で通過（`git-t4-narrow-tty-r1.log`。初回 `git-t4-narrow-tty.log` は横スクロール後の全親IDが同時に見えるとのテスト仮定が失敗）。部分PJ、全体差分、保存後のGit、実HTTP遅延中のPJ付替と切断はChromiumで通過（`git-t4-partial-whole.log`、`git-t4-save-disconnect.log`、`git-t4-project-change.log`）。
-- **未解決**: 別画面で同じpaneのrunを停止・再起動した後、保持していた実HTTP差分が旧対象のGit画面に採用された（`git-t4-new-run-r1.log`）。Git画面側のrun失効と、交代後の入力を受入済みとしない。TCP経由 `--url` のTUIはlocal入口の対象外であり、管理proxyを用いた遅延検証の試行は成立しなかった（`git-t4-pending-tty*.log`）。通常local TTYでの実HTTP期限・取消は未検証。
+- **当時の発見（後続で修正）**: 別画面で同じpaneのrunを停止・再起動した後、保持していた実HTTP差分が旧対象のGit画面に採用された（`git-t4-new-run-r1.log`）。この時点ではGit画面側のrun失効と交代後の入力は未受入だった。TCP経由 `--url` のTUIはlocal入口の対象外であり、管理proxyを用いた遅延検証の試行は成立しなかった（`git-t4-pending-tty*.log`）。後続で通常local TTYの実HTTP期限・取消を検証した。
 - 上記run交代不具合は、開封時のrunと状態の照合に加え、採用前と閉鎖後のフォーカス復帰前に認証済みpane statusを再確認する修正で対応。旧releaseは実Chromium回帰で旧差分を採用して失敗した負の対照（`git-t4-new-run-r1.log`）。通常Web build後に埋め込んだreleaseでChromium 11件が通過（`git-t4-webfix-browser-final.log`）。新runはrunning・非null・旧runと異なることを照合し、明示再接続後に現行runへの実入力を確認。停止中のpaneでのGit閲覧、遅延する閉鎖時確認の間に別の操作へフォーカスを移した場合も確認した。途中の `git-t4-webfix-browser.log` は再接続前に旧画面で入力しようとして1件失敗した証跡として保持。
 - Web修正後の通常Vitest 50 files / 688 testsも通過（`git-t4-webfix-unit.log`）。通常Web buildとrelease buildの生ログは `git-t4-webfix-final-build.log`、`git-t4-webfix-final-release.log`。
 
 - 全体の `cargo fmt -- --check` は既存通知exportの改行差分を修正後に通過（`.git/aidev-notification-fixtures/git-t4-fmt-check.log`）。`--all` は使っていない。
+
+### T4: TUIのrun照合と入力の直接観測
+
+- 最新Rust修正後のTUI全体は127件通過。生ログ `.git/aidev-notification-fixtures/git-t4-tui-edge-all.log`。
+- 修正releaseの4実TTY試験はすべて通過。生ログ `.git/aidev-notification-fixtures/git-t4-tui-edge-stale_run-fixed.log`、`git-t4-tui-edge-input_probe-fixed.log`、`git-t4-tui-edge-run_change-fixed.log`、`git-t4-tui-edge-pending-fixed.log`。
+- Git設定FIFOとfixture viewerだけの停止・再開により、旧成功HTTPが生成された後に同paneを新runへ交代させた。修正前binaryで同じ回帰試験は旧差分の描画により失敗（`git-t4-tui-edge-stale-negative.log`）、修正後は失効表示となり旧差分を描画しない。原文:
+
+```text
+AssertionError: outer PTY rendered b'+RUN_COMMIT' before restoration
+```
+
+- repo外のprivate receivedファイルへ実PTY受信を記録。Git閲覧中のキー・貼り付け・ホイールを送っても0バイト、閉鎖後は指定markerだけが受信された。
+- 実Git待機の取消と期限切れで、子processの終了も確認。期限応答直後には再収容が完了していないことがあり、終了を条件付きで最大5秒待つ。即時消滅を仮定したfixtureの失敗は `git-t4-tui-edge-pending-r3.log` に保持し、修正後 `git-t4-tui-edge-pending-r4.log` が通過。
+- run交代後の入力は、別タブから元タブを明示再選択し、対象paneとcursor描画後にbackoffしてから現在runの実PTY出力を必須判定した。描画直後の投入が失敗した初回も `git-t4-tui-edge-run-r1.log` に保持する。
+- 限界: 停止paneを使うTUIの実TTY検証は未実施（状態の200停止・404区別、Noneから新run、認証・通信失敗はunitで確認）。TUIは各成功読取りの採用前にrunを照合するが、読取りのない間に既表示本文をrun交代直後に消去するためのpollingは追加していない。閉鎖時は現在のrunを再接続で確認し、異なる場合に自動入力へ戻さない。
+
+### 受け入れ条件と証拠の対応
+
+実画面の結果、既存producer試験、DTO・表示分岐の検査を区別する。`git-t4-final-smoke-partial-keyboard.log` は通常buildした配布Vueを埋め込むreleaseと隔離実Git、通常TTY 6シナリオ、Chromium 12シナリオの入口の結果である。Web関連の既存操作は `git-t4-final-browser-existing.log`（2件）と `git-t4-final-files-existing.log`（2件）でも確認した。以下の生ログは `.git/aidev-notification-fixtures/` にある。
+
+| 条件 | 証拠と範囲 |
+| --- | --- |
+| AC1 履歴 | 実Chromiumと実TTYでマージの二親・参照・第一親差分・一覧への復帰を確認。空履歴、150件上限、ルート・空コミットは既存実Git producer smoke `git-baseline-working-tree.log` と `scripts/smoke_git_history.py`、両クライアントのDTO・表示分岐で照合した。空・上限を両画面の実Gitで反復したわけではない。 |
+| AC2 変更 | 実ChromiumでMMの両モード、同名D/??、全体と単一、部分PJを確認。実TTYで同名D/??を別選択。空の未追跡とディレクトリ不可はWeb実Chromium fixture `git-t2-r1-browser.log` とTUI表示テスト、producer契約と照合。 |
+| AC3 失効・異常 | 実ChromiumでPJ未設定・非repo、再選択、PJ付替、切断、run交代の旧応答を確認。実TTYで実HTTP取消・期限・PJ付替、旧runの遅延成功応答の不採用を確認。非対応・上限等のproducer契約は既存実Git smokeと型・表示分岐で照合し、両画面で全エラーを反復していない。 |
+| AC4 配布物 | 狭幅Chromium、80×24 TTY、実Gitの比較を確認。TTY fixtureはindex・refs・全作業ファイル、Web fixtureはindex・refs・対象ファイルを前後比較。Web未保存編集の続行・破棄・保存後にGitを開いた。部分PJは実Chromiumと通常TTYで相対パス、差分と範囲外の除外を確認。TTYはリポジトリ全体のindex・refs・作業ファイルも前後比較した（`git-t4-tty-partial-r1.log`）。 |
+| AC-I1 開閉 | 実Chromiumと実TTYの通常入口から一覧・差分・戻る・閉鎖・端末復帰を観測。 |
+| AC-I2 選択・取消 | 実画面で行とモードを選択し、遅延HTTP中の戻る・対象変更を確認。閉鎖・切断後の不採用は実ChromiumとTUI実HTTP fixture、世代の詳細は対象unitで確認。 |
+| AC-I3 キーボード | 実TTYでprefix・選択・水平移動・決定・Esc・復帰を確認。実Chromiumでは端末からCtrl+Shift+MとShift+TabでGit入口へ移り、行・差分スクロール・戻る・モード・閉鎖・端末入力までキーのみで確認（`git-t4-browser-keyboard-r2.log`）。長いパスを実画面で横スクロールする専用実測はない。 |
+| AC-I4 フォーカス | Chromiumで見出し・通常runへの復帰、遅延確認中の別フォーカス維持、run交代後の再接続と現行run入力を確認。TTYはrun交代後に別タブから再選択して現在の描画と実入力を確認。 |
+| AC-I5 通常入力 | 実TTYの独立したraw PTY受信記録で閲覧中のキー・貼付・ホイールは0バイト、閉鎖後のmarkerだけを受信。Webは実ブラウザの送信フレームと復帰後の画面出力を確認。 |
+
+停止paneのTUI実TTY、両画面での全異常・上限の繰り返し、長いパス専用の実画面スクロールは未実測。TUIで読取りがない間の既表示本文はrun交代の即時通知では消去されないという製品上の限界は上記のとおり。
+
+- 部分PJとWebキー操作の追加検証: `git-t4-tty-partial-r1.log`、`git-t4-browser-keyboard-r2.log`。初回はfixture作成時のインデント誤り、Webは端末内でTabを押したため入口へ移らず失敗した（`git-t4-tty-partial.log`、`git-t4-browser-keyboard.log`、`git-t4-browser-keyboard-r1.log`）。通常の端末操作からUIへ出るキーを使って再試行し通過した。

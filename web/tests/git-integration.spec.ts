@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
-import {test,frames,input,output,login,create,state,status} from './harness';
+import {test,frames,input,output,login,create,state,status,tabTo} from './harness';
 import {configuredFiles,fileDialog,privateFiles,readNotes,settleSave} from './files-harness';
 
 test.beforeEach(async({soda})=>privateFiles(soda));
@@ -66,4 +66,8 @@ test('stopped pane can inspect Git without a running process',async({page,soda})
 });
 test('delayed focus verification cannot steal a later focus',async({page,soda})=>{
  await configuredFiles(page,soda);await fixture(soda.project);await fileDialog(page).getByRole('button',{name:'閉じる'}).click();await page.getByRole('button',{name:'Git',exact:true}).click();const d=page.getByRole('dialog',{name:'プロジェクトの Git'});await expect(d.getByRole('button',{name:/MERGE_MARK/})).toBeVisible();let release!:()=>void,entered!:()=>void;const held=new Promise<void>(r=>{release=r;}),started=new Promise<void>(r=>{entered=r;});await page.route('**/api/v1/panes/*/status',async route=>{const response=await route.fetch();entered();await held;try{await route.fulfill({response});}catch{}});try{await d.getByRole('button',{name:'閉じる'}).click();await started;const other=page.getByRole('button',{name:'通知',exact:true});await other.focus();await expect(other).toBeFocused();release();await expect(other).toBeFocused();}finally{release();}
+});
+
+test('keyboard alone opens Git, selects, scrolls, changes mode and returns to terminal',async({page,soda})=>{
+ await configuredFiles(page,soda);await fixture(soda.project);await fileDialog(page).getByRole('button',{name:'閉じる'}).click();const opener=page.getByRole('button',{name:'Git',exact:true});await page.keyboard.press('Control+Shift+M');for(let i=0;i<40&&!await opener.evaluate(e=>document.activeElement===e);i++)await page.keyboard.press('Shift+Tab');await expect(opener).toBeFocused();await page.keyboard.press('Enter');const d=page.getByRole('dialog',{name:'プロジェクトの Git'});await expect(d.getByRole('heading')).toBeFocused();const merge=d.getByRole('button',{name:/MERGE_MARK/});await tabTo(page,merge);await page.keyboard.press('Enter');const patch=d.locator('pre');await expect(patch).toContainText('+SIDE_MARK');await tabTo(page,patch);await page.keyboard.press('PageDown');await tabTo(page,d.getByRole('button',{name:'一覧に戻る'}));await page.keyboard.press('Enter');await tabTo(page,d.getByRole('button',{name:'変更',exact:true}));await page.keyboard.press('Enter');await tabTo(page,d.getByRole('button',{name:'ステージ済み'}));await page.keyboard.press('Enter');const deleted=d.getByRole('button',{name:/D\s+notes\.txt/});await tabTo(page,deleted);await page.keyboard.press('Enter');await expect(d.locator('pre')).toContainText('-first');await page.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(input(page)).toBeFocused();await page.keyboard.type('printf KEYBOARD_RETURN');await page.keyboard.press('Enter');await expect(output(page)).toContainText('KEYBOARD_RETURN');
 });
