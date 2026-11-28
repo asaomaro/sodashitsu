@@ -2,6 +2,8 @@
 
 最終レビュー第1回の二指摘によりcodingへ戻した。以下のC2結果は履歴として保持する。数字のみの区切り付きパスとディレクトリ権限を是正したC3の局所回帰・配布確認・固定コミットsmokeが揃うまでは、最終受入は保留する（D26）。
 
+C3の製品修正は `71b0cc48`、通知の観測先だけを直した試験修正は `a0548e45`。両コミット間の `crates/`・`web/src/`・`web/dist/` は同一で、C3 binaryをそのまま固定smokeへ使う。最終判定は末尾のC3受入記録を参照。
+
 ## T1: 候補照合・操作準備・保持FD
 
 - server関連: `cargo test --release --locked -p sodashitsu-server --lib terminal_files` — 8 passed。raw `terminal-files-t1-final.log`。通常/bin/shの隔離PTYからの相対cwd、URI/FileList一致と不一致、256MiB超の用途別準備、所有WSの8枠、別WS取消拒否、grant失効、prepared期限の410と終端最古破棄後404、停止後の実収束までのlookup枠保持を確認。
@@ -663,3 +665,53 @@ Running 1 test using 1 worker
   1 passed (23.7s)
 ```
 
+
+## C3最終受入（a0548e45固定、製品71b0cc48）
+
+- Web全unit 723件・build/typecheck成功。release server同じ保存binaryのterminal_file38件とrelay7件ほか関連範囲成功。以前に確認した無関係の全server/coreを重ねて流していない。C2の集計2405に新unit3件を加え、重複を除く累積成功は2408件。内訳Web723・server1417・core253・ブラウザー15。serverの15 ignoredと実OS blocking syscall等の未検証条件はC2記録どおり保持し、全数一括greenとは主張しない。
+- C3実Chromiumのlocal8件（初回7件成功＋是正した通知ケース1件成功）、既存hold1件、SSH6件成功。数字だけの ./123 の現在cwdでの選択、mode000 directoryの候補除外とURI-only dropの通知・入力0を追加確認。SSH同名別内容、旧physical/auth/run、実ブラウザー保存と取消も同じ配布物で成功。
+- C3 release soda SHA256 `3729f6c3b8423932e624461cd7df6b67e2724e27bc66499ba4ac6d5e948634aa`、sodactl `fb0ad03373351adb65859a8ea1ad770ae52f241720333d42ffb79f2b706df1da`、保存server-test `1d8100158d96fab12efb2830d0d694b5c59c58bb461207bc430f0dbefae817ba`。保存先 `t5-c3-rust-{soda,sodactl,server-test}` と `terminal-files-71b0cc48/`。実配信app.jsはharnessが現在distとのbyte一致を検査し、固定worktreeのapp.js SHA `51b7fce06c5456bbd2cd8deea66b0de91389c8c194ceadadeceed6b9f1ca4468` も一致。
+- AC1/AC3/AC4はD26の二修正と新しい実観測でpass、他のAC2/AC5・AC-I1〜5は同じC3配布経路のlocal/SSH/holdとTLS結果でpass。設計・tasksの被覆は10/10、gap0。最終独立再レビューは次工程。
+
+### TLSとOpenSSHの実プロセス確認
+
+```text
+TLS fixed and empty body: bytes, headers, final sent observed
+TLS backpressure: explicit cancel interrupted the response
+TLS backpressure: owner WebSocket closure interrupted old transfer
+TLS backpressure: pane run stop interrupted transfer and replacement run started
+TLS backpressure: server stop returned and interrupted accepted transfer
+terminal-file TLS process smoke passed
+OpenSSH header wait: unverified cancel HTTP 503 result {'error': {'code': 'machine_unavailable'}} in 5.00s; GET not successful
+OpenSSH header wait: owned target resumed and all processes drained
+```
+
+### 固定コミット別worktreeのaidev smoke
+
+```text
+smoke: 20261128-native-web-terminal-file-links
+$ cd /workspaces/sodashiitsu-rust-terminal-links-smoke-a0548e45/web && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/terminal-files-71b0cc48/soda node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.file-links.config.ts --grep 'visible relative|unreadable files are excluded'
+
+Running 2 tests using 1 worker
+
+(node:1896567) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/terminal-file-links.spec.ts:80:1 › visible relative, diff, positioned, OSC 8 and wide wrapped paths resolve without treating an HTTP URL as a file
+[2/2] tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened
+  2 passed (6.0s)
+$ cd /workspaces/sodashiitsu-rust-terminal-links-smoke-a0548e45/web && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/terminal-files-71b0cc48/soda node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.machine.config.ts machine-terminal-file-links.spec.ts --output test-results-file-links-c3-smoke --grep 'SSH link downloads the selected B file'
+
+Running 1 test using 1 worker
+
+(node:1896952) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-terminal-file-links.spec.ts:58:1 › SSH link downloads the selected B file through the pinned channel, and drops copy into the B FIFO
+  1 passed (23.3s)
+smoke: pass (exit 0, 2 本)
+```
+
+固定worktree `/workspaces/sodashiitsu-rust-terminal-links-smoke-a0548e45` のHEADはa0548e4503ba0c55e1897c31c007de61ad3af144。前後とも追跡ファイル差分なし。node_modulesは元作業場への検証用symlink。root aidev smokeは2コマンド・local2/SSH1件成功。root configは実行後cmp一致、SHA `28ea8ca899797706e3d54751da190982e4726b5a5f0fb28cf573011416fd8d0a` に復元。生出力の行末空白はそのまま保持するためdiff --checkの文書警告になるが、製品コードの空白エラーはない。

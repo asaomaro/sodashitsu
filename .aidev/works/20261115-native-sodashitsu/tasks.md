@@ -628,3 +628,6 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 
 
 **T13.01のLinux local/SSH端末へのファイル転送を受け入れた。** 固定product候補 `6eacae9a`、配布Chromium/実OpenSSH/B/PTY、実OS chooser、256MiBの保存バイトと引用・入力順、20秒/明示取消、応答喪失・切替・物理再接続を確認した。関連Web698・server23、既知の重複を除く検証766ケースと作業外smoke2件、cross/fresh final指摘0件。SSH256MiB単回15.895秒、明示遅延では20.215秒で無貼付/保留キー解放。端末リンク・元パス解決と他画像表示先は未完のため、全体45/67項目（67.2%）を維持。 [検証](../20261128-native-web-file-transfer/test-result.md)
+
+
+**T13.01のLinux local/SSH端末ファイルリンクと元パスの利用を受け入れた。** 製品修正 `71b0cc48`、試験修正固定候補 `a0548e45`。配布Webの通常端末と専用窓でnativeセル・OSC8・数値名の候補を選び、同じPCでファイル/ディレクトリを開くか、SSH先の通常ファイルをブラウザーへ保存できる。読める元URIを同じ入力FIFOへ引用して渡し、読めないdirectoryやURIのみの不明な対象は貼らない。Web723・関連server38、累積の重複を除く2408検証ケース、C3 local8/SSH6/保持1、実TLS/OpenSSH、作業外固定smoke2コマンド(local2/SSH1)成功。最終独立R1の2shouldは負対照と是正後検証で解消、R2の残指摘0件。15 ignored等の未検証は記録に保持。T13.01には他画像表示先や他OS/TUIの未完範囲が残るため、全体45/67項目（67.2%）を維持。 [検証](../20261128-native-web-terminal-file-links/test-result.md)

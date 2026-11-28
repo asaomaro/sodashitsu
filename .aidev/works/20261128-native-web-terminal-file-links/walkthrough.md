@@ -11,4 +11,4 @@
 
 ## 検証の読み方
 
-`test-result.md` は初回の失敗、負対照、復元、最終候補C2のSHAと成功範囲を分けている。異なる成功caseは2405件で、全てを一回のコマンドでgreenにしたという意味ではない。serverの15 ignoredやOS・実syscall同時停止・正式性能測定などの未検証は隠さない。C2でlocal8・SSH6・20秒保持1、TLS/OpenSSHプロセスと保存実体を確認した。固定commitの別worktreeによる起動smokeと、別contextの最終reviewを経てlocal deliverする。全移行が終わるまでpush/PRを行わない。
+`test-result.md` は初回の失敗、負対照、復元、C2と最終C3のSHA・成功範囲を分けている。最終レビューの数字パス・ディレクトリ権限の二点をD26で修正し、C3の異なる成功caseは2408件。全てを一回のコマンドでgreenにしたという意味ではない。serverの15 ignoredやOS・実syscall同時停止・正式性能測定などの未検証は隠さない。C3でlocal8・SSH6・20秒保持1、TLS/OpenSSHプロセスと保存実体を確認した。固定a0548e45の別worktreeによる起動smoke（local2/SSH1）も成功した。別contextの最終再reviewを経てlocal deliverする。全移行が終わるまでpush/PRを行わない。

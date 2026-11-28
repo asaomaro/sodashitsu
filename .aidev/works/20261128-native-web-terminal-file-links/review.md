@@ -119,3 +119,7 @@ must 0 / should 2 / nit 0。実装・taskcheckを行っていないfresh Terra m
 ### cross 第2回
 
 CHECK: ok / FINDINGS: 0。D26の修正後、共通lookupからresolve・prepare・open再検査・URIのみの元パスへ渡る権限条件と、nativeセル候補からVue選択へ渡る数値パスを独立Terra medium contextで確認した。実装担当とは別context。外部一次資料の照合は委譲せず、既指摘の再掲・範囲拡張を行っていない。最終レビュー第2回とC3配布検証は別途行う。
+
+## 最終独立レビュー 第2回
+
+must 0 / should 0 / nit 0。第1回と同じ独立Terra mediumレビュアーが、前回二点の解消と16f94f15以降の修正差分のmust/shouldを確認した。区切り付き数値パスの候補化、実効ユーザーのdirectory read/search検査、負対照・復元、実ブラウザーの通知観測先の是正を確認。今回の差分に新たな指摘なし。C3配布受入と固定a0548e45別worktreeのsmokeも成功。未解決のmust/shouldなし。work通算はmust0/should2/nit0として承認する。
