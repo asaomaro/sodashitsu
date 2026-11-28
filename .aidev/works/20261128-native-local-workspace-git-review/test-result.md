@@ -104,3 +104,87 @@ AssertionError: outer PTY rendered b'+RUN_COMMIT' before restoration
 停止paneのTUI実TTY、両画面での全異常・上限の繰り返し、長いパス専用の実画面スクロールは未実測。TUIで読取りがない間の既表示本文はrun交代の即時通知では消去されないという製品上の限界は上記のとおり。
 
 - 部分PJとWebキー操作の追加検証: `git-t4-tty-partial-r1.log`、`git-t4-browser-keyboard-r2.log`。初回はfixture作成時のインデント誤り、Webは端末内でTabを押したため入口へ移らず失敗した（`git-t4-tty-partial.log`、`git-t4-browser-keyboard.log`、`git-t4-browser-keyboard-r1.log`）。通常の端末操作からUIへ出るキーを使って再試行し通過した。
+
+## 最終test判定
+
+- 必須9条件は上の対応表の実測・既存producer・型と表示分岐の証拠でpass。停止paneのTUI実TTYなどの未実測と製品の制約は残し、全移行の完了を意味しない。
+- 集計はWeb単体688、TUI単体127、配布Chromium12、関連既存Chromium4、Git画面fixture4、通常/部分PJとedgeの実TTY6を各一度数えて841 passed / 0 failed。修正前の失敗と再実行を合算しない。
+
+## 起動確認（固定候補、作業フォルダ外）
+
+- product固定候補: `ccab30ad`、detached worktree `/workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad`。候補と同一のproduct sourceからビルドされたsodaのSHA-256は `08378ad08c543a68f718ac7ee596f7eacd438ec19c387a0598730338f13cbb86`。作業フォルダのproduct差分が空であることも確認した。
+- fixtureと配布Browserは固定worktreeのコードから実行し、Browser harnessで配信assetと同候補のweb/distのbyte一致を検査した。既存の全単体テストは再実行していない。
+- この固定起動確認の間だけaidev configを対象8コマンドへ切り替え、`scripts/aidev smoke`で実行した。終了後に元config bytesへ復元しdiffが空であることを確認。生ログ `.git/aidev-notification-fixtures/git-fixed-ccab30ad-smoke.log`。
+
+```text
+smoke: 20261128-native-local-workspace-git-review
+$ cd /workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad && PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_git.py /workspaces/sodashiitsu-rust/target/release/soda
+PASS merge/parents, history selection, worktree diff, paste isolation, same pane restored
+$ cd /workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad && PYTHONDONTWRITEBYTECODE=1 SODA_GIT_PROJECT_SUBDIR=1 python3 scripts/smoke_terminal_git.py /workspaces/sodashiitsu-rust/target/release/soda
+PASS merge/parents, history selection, worktree diff, paste isolation, same pane restored; partial project excluded outside files
+$ cd /workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad && PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_git_pending.py /workspaces/sodashiitsu-rust/target/release/soda
+PASS pending actual Git HTTP cancelled by back; later current diff succeeds
+deadline display: b'\x1b[?25l\x1b[0m\x1b[2J\x1b[1;1HGit\x1b[2;1Hh history  c changes  \xe2\x86\x91\xe2\x86\x93 select/scroll  \xe2\x86\x90\xe2\x86\x92 pan\x1b[3;1HEnter diff  a all  s unstaged  r refresh  Esc back/close\x1b[4;1HLoading\xe2\x80\xa6\x1b[?25l\x1b[0m\x1b[2J\x1b[1;1HGit\x1b[2;1Hh history  c changes  \xe2\x86\x91\xe2\x86\x93 select/scroll  \xe2\x86\x90\xe2\x86\x92 pan\x1b[3;1HEnter diff  a all  s unstaged  r refresh  Esc back/close\x1b[4;1HGit request: Rejected("file_timeout")'
+PASS actual Git HTTP deadline returned to TUI
+PASS management WS project change while HTTP pending; old diff absent and new project reopens
+$ cd /workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad && PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_git_run_change.py /workspaces/sodashiitsu-rust/target/release/soda
+PASS run changed; reselected existing tab; current drawing and input restored; paste isolated
+$ cd /workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad && PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_git_stale_run.py /workspaces/sodashiitsu-rust/target/release/soda
+PASS old successful response rejected after run changed
+$ cd /workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad && PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_git_input_probe.py /workspaces/sodashiitsu-rust/target/release/soda
+PASS raw PTY received zero Git keys/paste/wheel; after close received exact marker
+$ cd /workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad && PYTHONDONTWRITEBYTECODE=1 pnpm --dir web exec playwright test --config playwright.config.ts git-integration.spec.ts
+✓ Lockfile passes supply-chain policies (verified 11d ago)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashiitsu-rust-git-review-
+      smoke-ccab30ad/web/node_modules": workspace hoist directory is not a
+      real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 12 tests using 1 worker
+
+(node:744534) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/12] tests/git-integration.spec.ts:20:1 › release Git view reads real merge and status without changing Git or leaking input
+[2/12] tests/git-integration.spec.ts:28:1 › unsaved editor requires a decision before opening Git
+[3/12] tests/git-integration.spec.ts:31:1 › delayed actual diff is discarded after reselection and close
+[4/12] tests/git-integration.spec.ts:38:1 › unset project and non-repository remain distinct
+[5/12] tests/git-integration.spec.ts:43:1 › project change invalidates an actual delayed HTTP response
+[6/12] tests/git-integration.spec.ts:48:1 › saved editor can close and open Git
+[7/12] tests/git-integration.spec.ts:51:1 › disconnect invalidates an actual delayed HTTP response
+[8/12] tests/git-integration.spec.ts:56:1 › partial project uses relative paths and filters real Git changes
+[9/12] tests/git-integration.spec.ts:60:1 › new run invalidates delayed Git and retains current terminal input
+[10/12] tests/git-integration.spec.ts:64:1 › stopped pane can inspect Git without a running process
+[11/12] tests/git-integration.spec.ts:67:1 › delayed focus verification cannot steal a later focus
+[12/12] tests/git-integration.spec.ts:71:1 › keyboard alone opens Git, selects, scrolls, changes mode and returns to terminal
+  12 passed (38.3s)
+$ cd /workspaces/sodashiitsu-rust-git-review-smoke-ccab30ad && PYTHONDONTWRITEBYTECODE=1 pnpm --dir web exec playwright test --config git-playwright.config.ts
+✓ Lockfile passes supply-chain policies (verified 11d ago)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashiitsu-rust-git-review-
+      smoke-ccab30ad/web/node_modules": workspace hoist directory is not a
+      real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 4 tests using 1 worker
+
+(node:746375) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/git-ui.spec.ts:7:1 › history selection survives back, changes distinguish same path and directory
+[2/4] tests/git-ui.spec.ts:8:1 › late response after target change is discarded and cannot steal focus
+[3/4] tests/git-ui.spec.ts:10:1 › same path rows are selectable only in their status column
+[4/4] tests/git-ui.spec.ts:11:1 › empty untracked text is distinct from an empty patch
+  4 passed (2.4s)
+smoke: pass (exit 0, 8 本)
+
+```
