@@ -101,3 +101,6 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **接続先Bの拡張から、操作元に起動した担当への追加指示を受け付ける。** 実Rust・NodeとOpenSSHで、別アプリの拒否、同名の再要求と照会に対する受付IDの保持を確認した。隔離配布用 `0f8bb8b` のRust189件、Node SDK14件、実SSH1件と独立再レビューの指摘0件。Aへの配信と端末入力は後続で接続する。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-prompt-queue/test-result.md)
 
 **追加指示を元の物理接続で一回引き渡す専用経路を受け入れた。** 受け付けた64 KiBの本文と指示IDを相関し、応答未読で切断した後の再取得を拒否した。配布用 `9c642f7` はRust138件・Node SDK14件・実プロセス2件。PJの再照合とrunの診断伏字を修正した `79c8507` は対象Rust32件・Node SDK14件・実OpenSSHと通常ブリッジ、独立再レビューの指摘0件。Aの端末への実入力と確定結果を後続で接続する。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-prompt-transfer/test-result.md)
+
+
+**LinuxのWebからローカル・SSH端末へ複数ファイルを渡せる。** 通常端末とエージェント端末のドロップ、実OSの選択・取消・同一ファイル再選択、8件/合計256MiB、現在のrunへの一括引用貼付を受け入れた。固定候補 `6eacae9a` の配布Chromiumと実OpenSSH/B/PTY、作業外smoke、最終独立レビューを通過。20秒・明示取消では保存済み分も貼らず、同じ対象の保留入力だけを解放する。SSH256MiBの単回完了は15.895秒、明示遅延は20.215秒で安全停止。正式な常駐資源比較は未測定。T13.01の端末リンク・元パス解決・他画像表示先は残り、全体45/67（67.2%）のまま。 [利用手順](../web.md#端末へファイルを渡す) [検証](../../.aidev/works/20261128-native-web-file-transfer/test-result.md)

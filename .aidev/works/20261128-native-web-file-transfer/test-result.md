@@ -325,3 +325,62 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 
 
 最終候補の明示遅延再確認は1 passed。64MiB/ACK600ms遅延/NODELAY、20,215msで期限通知・パス0・同run保留キー解放、126 chunks。20,048msの実RPC `run_changed` を受けても期限表示を保つ。生ログ `file-t4-expiry-throttle.log`。T4の実装・結合検証を完了し、crossへ進む。
+
+
+## 受け入れ基準ごとの判定
+
+| 基準 | 判定 | 根拠 |
+|---|---|---|
+| AC1 | pass | 配布Chromiumのlocal/SSH複数・空/日本語/引用符/同名、Bの実保存バイト、folder/不正drop/URL不移動 |
+| AC2 | pass | 引用列・一回pane_input・末尾空白・前後keys・Enterなし・実bracketed mode、known/unknown後続失敗とcommit late無再送 |
+| AC3 | pass | scope/run/物理応答unitと実SSH machine切替・物理socket close再接続、local同pane再起動、実OS chooser中のserver終了 |
+| AC4 | pass | 束境界、4chunk/2Part/単一permit、pause中ping/cancel、実256MiB local/SSH完了、明示600ms遅延で20秒無貼付/keys解放、実settlement回収 |
+| AC5 | pass | embedded asset byte一致・実Chromium/OpenSSH/Paramiko/B/PTY、上記失効とnormal clipboard10件、境界unit、保管/限界の案内 |
+| AC-I1 | pass | picker/drop/進行/完了/failedと対応外理由、pane外・不正dropで送信/通常ナビゲーションなし |
+| AC-I2 | pass | OS chooser Escape取消とlate確定拒否、追加dropでも元cancel保持、明示取消と20秒の既知prefix全破棄、途中failureとの差 |
+| AC-I3 | pass | CtrlShiftM→Tab→Enter/Spaceと実OSキーで取消/確定/同一再選択、通常PTY入力まで |
+| AC-I4 | pass | owner/revision unit、追加drop browser、実OS確定復帰・別操作を遅い結果で奪わない、正規FocusOut/Inを各一回維持 |
+| AC-I5 | pass | 同一有界input列、native chooserで余分ESC[Iなし（負対照は失敗）、期限後keys解放と普通入力/画像text paste回帰 |
+
+正式testの合格件数は重複を除く766ケース（Web698、server関連23、protocol4、machine wire10、file-transfer E2E20、native chooser1、clipboard E2E10）。複数候補で積み上げた結果であり、同一コマンドで766件を一度に実行したという意味ではない。反転による意図的失敗、中間fixture失敗、skip、同じケースの繰返し・size条件比較・smoke再確認はこの合計へ追加しない。配布物が異なる実行と最終候補での再確認は上記の各記録で区別する。
+
+## 未検証の穴（対象外・環境制約）
+
+- Windows/macOS、別OS/OSアカウント/実外部SSH機、TUI OS drop、file link/open/download/元パス解決はこのworkの受入対象外。SSH peerはテスト用Paramikoであり実OpenSSH sshdではない。
+- native chooserはLinux X11/GTK条件。Wayland portalを含む全desktop組合せの確認は未実施。
+- 正式なidle/load・OS別CPU/PSS/RSS/peak比較は親の性能受入へ継承。ここにある単回転送時間/2点memoryは参考条件付き実測であり、常駐資源の比較試験を代替しない。
+- 最大256MiBの20秒完了は回線/負荷に依存し保証しない。期限時の無貼付・入力解放は容量上限と独立して確認した。
+
+
+## 起動確認（コミット済み候補・作業フォルダ外）
+
+product固定commit `6eacae9a`、detached worktree `/workspaces/sodashiitsu-rust-file-transfer-smoke-6eacae9a`。rootのproduct差分が空・同commitのassetが一致し、同product sourceから作ったSHA `4fe8480c6a547886ea6509deb0312df62fe8d2539933781f59307db0f0901cb4` の保存binaryを使用。別targetを全量buildせず、既存node_modulesをsymlinkして隔離state/portでlocal複数・実SSH複数の最初の使える状態まで検証した。
+
+aidev configをこの固定起動確認用の対象コマンドに一時限定し `aidev smoke` を実施、finallyで元bytesへ戻し一致確認。通常configには `scripts/smoke --web-file-transfer` の再実行入口を登録済み。全unitを再実行していない。pnpmの自動依存確認はsymlinkを実directoryと認めずwarningを出したが、保存済み依存を使ったChromiumの実2件は実行され合格、smoke exit0。依存の新規install成功とは扱わない。生ログ `file-transfer-fixed-6eacae9a-smoke.log`:
+
+```text
+smoke: 20261128-native-web-file-transfer
+$ cd /workspaces/sodashiitsu-rust-file-transfer-smoke-6eacae9a && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/file-transfer-6eacae9a/soda pnpm --dir web exec playwright test terminal-dropped-file.spec.ts machine-file-transfer.spec.ts --grep 'files reach the selected SSH run|multiple local files preserve'
+✓ Lockfile passes supply-chain policies (verified 11d ago)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashiitsu-rust-file-
+      transfer-smoke-6eacae9a/web/node_modules": workspace hoist directory is
+      not a real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 2 tests using 1 worker
+
+(node:1251697) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/machine-file-transfer.spec.ts:24:1 › files reach the selected SSH run in order with exact bytes
+[2/2] tests/terminal-dropped-file.spec.ts:120:1 › multiple local files preserve order, bytes and one non-executing paste
+  2 passed (23.1s)
+smoke: pass (exit 0)
+```
+
+config復元後のbytesは起動前と一致。固定worktreeは検証用に保持し削除していない。
