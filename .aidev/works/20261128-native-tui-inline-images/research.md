@@ -43,6 +43,11 @@ Rust の基準は `1b011edd`。主担当が固定 TypeScript と外側端末の�
 
 VTE の試行には、X11 用名前空間を使わずマウントに失敗した実行と、隔離 HOME により Python の依存が見えなかった実行がある。既存 fixture に Python パスを渡した後の観測を表に使った。失敗した起動の記録も索引の場所に残した。
 
+### Xterm 390 の画像保持枠の追加確認（Q3）
+
+- F11 · 主担当が確認した固定版の `graphics.h` では `MAX_GRAPHICS` は 16。`graphics.c` の `get_new_graphic`（763 行付近）は通常・代替バッファで共有する枠の未使用枠を優先し、満杯なら `charrow` が最小の有効画像の枠を再利用する。`erase_graphic`（1215 行付近）と `pixelarea_clear_displayed_graphics`（1800 行付近）は画素を消去しても画像を無効にせず、枠を解放しない。private color registers は色の定義を分離する。保持枠には再利用されうる通常画面の画像も含まれる。 [Xterm 390 の `graphics.h`](https://raw.githubusercontent.com/ThomasDickey/xterm-snapshots/xterm-390/graphics.h) [Xterm 390 の `graphics.c`](https://raw.githubusercontent.com/ThomasDickey/xterm-snapshots/xterm-390/graphics.c)
+- F12 · 実製品 R4 は Kitty の 6 シナリオと Xterm の明示ペイン入力・閲覧・分割タブを通過した。Xterm の通常起動では長い操作の終了後に呼び出し元の赤画像が失われ、試験は失敗した。別の隔離 Xterm 390 で Sodashitsu を起動せず、通常画面の赤画像 144 画素と代替画面の青画像 144 画素を作り、描画と消去を反復した。通常画面へ戻ったとき、代替画面での送信 1 回では赤 144・青 0・緑の文字 226 画素、20 回では赤 0・青 0・緑の文字 226 画素だった。短い試行での画像保持と、反復描画での枠の再利用を確認した。 [R4 と端末単独対照](test-result.md#実端末-r4-と-xterm-の保持枠固定-v3) [判断 D12](decisions.md#d12--xterm390-の-sixel-は既定で有効にせず制約を明示して選ぶ)
+
 ### 固定 TypeScript の参照結果（Q4）
 
 - F10 · SHA `176b20258b2082fa92b70abebc07e08e3023caef` の `packages/tui/src/image/terminalImages.ts` と `kittyOutput.ts` は、環境・明示設定での形式選択、tmux 下での無効化、Kitty PNG の分割転送と絶対位置による描画を行う。旧実装は画面上の全配置・全画像に対する消去を使う。`packages/tui/src/app/TuiApp.ts`（960–1015、1790–1875、1950–2035、2076–2105 行）は overlay での非表示と再描画を扱い、画像が全体で収まる場合だけ描く。Sixel/iTerm2 では文字側の再描画も行う。`packages/client-core/src/imageCodec.ts:175–224` の Sixel 出力は固定パレット、最大 640×480、最近傍の再サンプリングを使い、旧アプリは寸法の既定値 9×17 を持つ。出所とハッシュは証跡索引を参照。外側端末の所有・実寸・部分表示に関する今回の要件は、新しい TUI の実装で満たす。
@@ -55,6 +60,7 @@ VTE の試行には、X11 用名前空間を使わずマウントに失敗した
 ## 実現性 / リスク
 
 - Kitty PNG と Xterm Sixel は Linux X11 の実画面で検証可能な候補。Xterm の `allowWindowOps` は fixture の観測条件であり、利用者の端末の既定を保証しない。名称や環境変数だけで互換端末の描画・消去を一般化すると、画像や呼び出し元の内容を壊すおそれがある。根拠は F7〜F10。
+- Xterm 390 の通常画面の画像は、必要な Sixel モードを満たす場合でも代替画面の反復描画で失われうる。既定では Xterm を文字表示とし、利用者が Sixel を明示した場合は端末の保持枠の制限を示す。実端末では非枯渇時の画像保持と、長い操作後の文字復元・代替画面の画像消去を観測する。根拠は F11・F12 と D12。
 - 画像は最大 64 ペインに保持されうる。圧縮資産、復号済み画素、一時バッファ、書き込み量の積はワイヤサイズだけで抑えられない。画像の位置にはペイン境界で切れた部分や上書きで欠けたスパンがある。端末の全画像配置や縦横比調整だけでは、現在の可視セルに対応する描画を保証できない。根拠は F1、F3、F5、F8〜F10。
 - TTY の timeout、停止や選択の途中でも、画像コマンドの一部が既に外側端末に届きうる。単純に文字画面を再描画しても外側の画像資産や配置が残る場合がある。画面の所有、書き込み結果、消去と復元が必要な箇所を選定形式ごとに確かめる。根拠は F4、F6〜F10。
 
@@ -92,3 +98,5 @@ VTE の試行には、X11 用名前空間を使わずマウントに失敗した
 ### 証跡索引
 
 実画面表のファイル名は証跡アーカイブのルートからの相対パス。調査時の元記録は `.git/aidev-notification-fixtures/tui-images-primary/` にある。`fixed-source-hashes.json` は参照した TypeScript の固定 revision とハッシュ、`external-source-index.json` は Kitty 仕様・Xterm 実装の URL とハッシュ、`kitty-buffers-source-index.json` は Kitty の画面・画像実装の URL とハッシュ、`package-index.json` は抽出パッケージの出所・サイズ・SHA256。`root-internal-preflight.md`、`root-external-findings.md`、`internal-anchors.md` に直接確認した箇所と試行の経緯を記録した。 [証跡の説明](evidence/research-observations.README.md) [調査記録一式](evidence/research-observations.tar.gz)
+
+F11・F12 の追加確認は、一次ソースの URL と SHA-256、端末単独対照の実行条件・画素数・画面を証跡にまとめた。製品 R4 の元記録は `.git/aidev-notification-fixtures/tui-images-verification/gui-v3-r4/` にある。 [保持枠の証跡](evidence/xterm-slot-observations.README.md)
