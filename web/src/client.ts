@@ -1,3 +1,4 @@
+import {GIT_REPLY_BYTES,gitJSON,gitRequest,gitHistory,gitChanges,gitDiff,gitErrorCode,type GitHistory,type GitChanges,type GitDiff,type GitMode} from './git';
 import { historyCatalogue, historyChild, historyQuery, historyResumeParams, type HistoryCatalogue, type HistoryChild, type HistoryQuery, type HistorySession } from './agent-history';
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
   summarySourceChanged, summarySubscription, summarySettingsSnapshot, summarySettingsChanged, savedSummarySettings, type SavedSummarySettings, type SummarySettingsSnapshot, type ConversationSource, type ConversationSummary, type SummaryCatalog,
@@ -1862,6 +1863,15 @@ export class Client {
     const result=await decode(raw);
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
   }
+  private async gitRead(kind:string,body:string,cancelled?:Promise<void>):Promise<unknown> {
+    this.requireReady();const epoch=this.epoch;
+    const result=await this.http(`/api/v1/files/git-${kind}`,{method:'POST',headers:{'Content-Type':'application/json'},body},cancelled,{maximum:GIT_REPLY_BYTES,readOnly:true,parse:gitJSON,expectedStatus:200,errorMaximum:FILE_SMALL_BYTES,busyCode:'file_busy',error:(status,raw)=>new OperationError(gitErrorCode(status,raw))});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
+  }
+  async gitHistory(workspace:UUID,cancelled?:Promise<void>):Promise<GitHistory> {const id=uuid(workspace);return gitHistory(await this.gitRead('history',gitRequest(id,null),cancelled),id);}
+  async gitChanges(workspace:UUID,cancelled?:Promise<void>):Promise<GitChanges> {const id=uuid(workspace);return gitChanges(await this.gitRead('status',gitRequest(id,null),cancelled),id);}
+  async gitCommitDiff(workspace:UUID,commit:string,path:string|null,cancelled?:Promise<void>):Promise<GitDiff> {const id=uuid(workspace);return gitDiff(await this.gitRead('commit-diff',gitRequest(id,path,commit),cancelled),id,'commit',commit,path);}
+  async gitWorktreeDiff(workspace:UUID,mode:GitMode,path:string|null,cancelled?:Promise<void>):Promise<GitDiff> {const id=uuid(workspace);return gitDiff(await this.gitRead('worktree-diff',gitRequest(id,path,undefined,mode),cancelled),id,'worktree',mode,path);}
   async fileScope(workspace:UUID,cancelled?:Promise<void>):Promise<FileScope> {
     const id=uuid(workspace),result=await this.fileObservation({kind:'scope',workspace_id:id},fileScope,cancelled);
     if(result.workspace_id!==id)throw new ProtocolError();return result;

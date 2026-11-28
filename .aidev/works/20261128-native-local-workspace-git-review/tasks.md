@@ -21,7 +21,7 @@
 
 ## タスク
 
-- [ ] T1: 現行Gitの四つの読取りをWebクライアントと端末版の接続に加える。
+- [x] T1: 現行Gitの四つの読取りをWebクライアントと端末版の接続に加える。
       対象: `web/src/client.ts:1858` とGit応答を読む新規モジュール、`crates/tui/src/connection.rs:444` とGit読取りの新規モジュール、`crates/protocol/src/git_history.rs`・`git_diff.rs` と `crates/workspace-files/src/git_worktree.rs` の現行型。根拠 research A1〜A3。
       依存: なし
       AC: AC1, AC2, AC3

@@ -3303,6 +3303,7 @@ dependencies = [
  "sodashitsu-pty",
  "sodashitsu-schedules",
  "sodashitsu-terminal",
+ "sodashitsu-workspace-files",
  "tokio",
  "tokio-tungstenite",
  "unicode-width",

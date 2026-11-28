@@ -37,6 +37,8 @@ pub use clipboard::{ClipboardTarget, UploadError};
 #[cfg(target_os = "linux")]
 pub(crate) mod fork;
 #[cfg(target_os = "linux")]
+pub(crate) mod git;
+#[cfg(target_os = "linux")]
 pub(crate) mod history;
 #[cfg(target_os = "linux")]
 pub(crate) mod schedules;

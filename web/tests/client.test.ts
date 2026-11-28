@@ -2641,3 +2641,14 @@ it('repaints the latest provisional delta before the selected run may receive in
   expect(socket.sent.filter(item => item.method === 'pane_input').at(-1)?.params?.pane_id).toBe(Q);
   lease.release();
 });
+
+describe('current Git transport',()=>{
+ it('sends authenticated read requests and rejects retired generations and cancellation',async()=>{
+  const f=fixture();await f.ready();const oid='a'.repeat(40),base={version:1,workspace_id:W};
+  f.setHttp(path=>Response.json(path.endsWith('git-history')?{...base,status:'history',commits:[],truncated:false}:path.endsWith('git-status')?{...base,status:'changes',files:[]}:path.endsWith('git-commit-diff')?{...base,commit_id:oid,status:'diff',patch:''}:{...base,mode:'unstaged',status:'untracked',patch:'hello'}));
+  await f.c.gitHistory(W);await f.c.gitChanges(W);await f.c.gitCommitDiff(W,oid,null);await f.c.gitWorktreeDiff(W,'unstaged','file');
+  const requests=f.fetches.filter(r=>r.path.includes('/git-'));expect(requests).toHaveLength(4);for(const r of requests)expect(r.init).toMatchObject({method:'POST',credentials:'same-origin',cache:'no-store'});
+  let finish!:(r:Response)=>void;f.setHttp(()=>new Promise(resolve=>{finish=resolve;}));const pending=f.c.gitHistory(W);const observed=expect(pending).rejects.toEqual(new OperationError('stale_connection'));await tick();f.c.dispose();finish(Response.json({...base,status:'history',commits:[],truncated:false}));await observed;
+  const next=fixture();await next.ready();let cancel!:()=>void,aborted=false;const cancellation=new Promise<void>(r=>{cancel=r;});next.setHttp((_path,init)=>new Promise((_resolve,reject)=>{init!.signal!.addEventListener('abort',()=>{aborted=true;reject(new DOMException('cancelled','AbortError'));});}));const reading=next.c.gitHistory(W,cancellation);const rejected=expect(reading).rejects.toEqual(new OperationError('unavailable'));await tick();cancel();await rejected;expect(aborted).toBe(true);
+ });
+});
