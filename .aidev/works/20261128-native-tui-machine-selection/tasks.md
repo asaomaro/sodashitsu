@@ -31,7 +31,7 @@
       検証: 一つの Terminal で `Ctrl+B m` の一覧・ページ追従・取消・`Ctrl+B q` を、pane 入力不可の待機・切断中にも処理する。候補失敗は候補だけを捨てて Live の元宛先を復帰し、旧投影を解体済みなら新購読・描画・ACK を必須にする。元が Disconnected、または一覧中に元 B の失効・不一致・結果不明を観測した場合はその切断状態へ戻す。稼働中 B の自動復旧の開始・再試行は構造設計の分類と期限を使う。手元の同一 run、空のままの A、新しい run がある A の扱いを確認する。画像・キー・遅延 clipboard・補助状態を切替で解除し、遠隔タブ内 focus は画面内だけに適用する。private 保存・ズーム・分割・履歴・fork・Git・予約・通知・質問・画像貼付けは helper 起動前に利用不可とする。A/B 同一 pane/run UUID を与える Viewer の fixture で、旧 clipboard、入力保留、projection/ACK が接続先の交換を越えないことを確認する。
       点検: taskcheck。単一read batchを直接与えるfixtureでの残りと待機中の入力、取消時の元状態、初回投影/ACK、画像・補助結果の所有、外側 TTY の復元を確認する。
 
-- [ ] T3: 通常起動と実 OpenSSH・実 TTY で一連の操作を検証し、smoke と利用手順へつなぐ。
+- [x] T3: 通常起動と実 OpenSSH・実 TTY で一連の操作を検証し、smoke と利用手順へつなぐ。
       対象: 新規 `scripts/smoke_terminal_machine_selection.py`、`scripts/smoke` の先頭 case に入る `--tui-machine-selection` と使用法、`.aidev/config.yml::smokeCommands`、`docs/tui.md` とこの work の証跡。参照は `scripts/smoke_machine_ssh.py::{server,catalog,ssh_environment}` の登録・接続設定、`scripts/smoke_terminal_default_launch.py::{outer,enter,leave}` と `scripts/smoke_terminal_local_attach.py::active_without_tcp` の通常 Unix 起動、`scripts/smoke_terminal_inline_images.py::{default_scenario,pixels,press,resize_window}` の実 Kitty と X11 操作、`scripts/smoke_terminal_input.py::{create_pane,restored}` と `scripts/smoke_terminal_tab_reconnect.py::{disconnect,hold_final_output}` / 根拠は調査「影響範囲と実装アンカー」、設計の AC 対応。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
