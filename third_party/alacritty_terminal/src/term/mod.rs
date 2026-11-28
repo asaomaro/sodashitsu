@@ -3458,11 +3458,22 @@ mod tests {
         assert_eq!(term.title, Some("Test".into()));
         assert!(term.title_stack.is_empty());
 
-        // Title stack doesn't grow infinitely.
-        for _ in 0..4097 {
+        // The history retains the newest 32 titles, evicting the oldest.
+        for n in 0..32 {
+            term.set_title(Some(format!("Title {n}")));
             term.push_title();
         }
-        assert_eq!(term.title_stack.len(), 4096);
+        assert_eq!(term.title_stack.len(), 32);
+        term.set_title(Some("Title 32".into()));
+        term.push_title();
+        assert_eq!(term.title_stack.len(), 32);
+        for n in (1..=32).rev() {
+            term.pop_title();
+            assert_eq!(term.title, Some(format!("Title {n}")));
+        }
+        assert!(term.title_stack.is_empty());
+        term.pop_title();
+        assert_eq!(term.title, Some("Title 1".into()));
 
         // Title and title stack reset when terminal state is reset.
         term.push_title();

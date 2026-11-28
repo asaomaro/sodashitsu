@@ -23,7 +23,7 @@
 
 ## タスク
 
-- [ ] T1: OSC 6件とタイトル履歴1件を、承認済みの境界・終端・順序を検知する単体試験へ更新する。
+- [x] T1: OSC 6件とタイトル履歴1件を、承認済みの境界・終端・順序を検知する単体試験へ更新する。
       対象: `third_party/vte/src/lib.rs::tests::{parse_osc_max_params,exceed_max_buffer_size,exceed_fixed_osc_buffer_size,osc_c0_st_terminated,osc_containing_string_terminator,fixed_size_osc_containing_string_terminator}` と `third_party/alacritty_terminal/src/term/mod.rs::tests::window_title` / 根拠は research A1・A2、design「単体試験の観測」
       依存: なし
       AC: AC1, AC2

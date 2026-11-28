@@ -1022,20 +1022,28 @@ mod tests {
 
     #[test]
     fn parse_osc_max_params() {
-        let params = ";".repeat(params::MAX_PARAMS + 1);
-        let input = format!("\x1b]{}\x1b", &params[..]).into_bytes();
-        let mut dispatcher = Dispatcher::default();
-        let mut parser = Parser::new();
+        for (terminator, bell) in [(b"\x07".as_slice(), true), (b"\x1b\\".as_slice(), false)] {
+            let mut parser = Parser::new();
+            let mut dispatcher = Dispatcher::default();
+            let fields: Vec<Vec<u8>> = (0..16).map(|n| format!("{n}").into_bytes()).collect();
+            let valid = (0..16).map(|n| format!("{n}")).collect::<Vec<_>>().join(";");
+            parser.advance(&mut dispatcher, b"\x1b]");
+            parser.advance(&mut dispatcher, valid.as_bytes());
+            parser.advance(&mut dispatcher, terminator);
+            assert_eq!(dispatcher.dispatched, vec![Sequence::Osc(fields, bell)]);
+            dispatcher.dispatched.clear();
 
-        parser.advance(&mut dispatcher, &input);
-
-        assert_eq!(dispatcher.dispatched.len(), 1);
-        match &dispatcher.dispatched[0] {
-            Sequence::Osc(params, _) => {
-                assert_eq!(params.len(), MAX_OSC_PARAMS);
-                assert!(params.iter().all(Vec::is_empty));
-            },
-            _ => panic!("expected osc sequence"),
+            parser.advance(&mut dispatcher, b"\x1b]");
+            parser.advance(&mut dispatcher, valid.as_bytes());
+            parser.advance(&mut dispatcher, b";16");
+            parser.advance(&mut dispatcher, terminator);
+            assert!(dispatcher.dispatched.is_empty());
+            parser.advance(&mut dispatcher, b"\x1b]2;ok");
+            parser.advance(&mut dispatcher, terminator);
+            assert_eq!(
+                dispatcher.dispatched,
+                vec![Sequence::Osc(vec![b"2".to_vec(), b"ok".to_vec()], bell)]
+            );
         }
     }
 
@@ -1056,16 +1064,34 @@ mod tests {
 
     #[test]
     fn osc_c0_st_terminated() {
-        const INPUT: &[u8] = b"\x1b]11;ff/00/ff\x1b\\";
         let mut dispatcher = Dispatcher::default();
         let mut parser = Parser::new();
+        parser.advance(&mut dispatcher, b"\x1b]11;ff/00/ff\x1b");
+        assert!(dispatcher.dispatched.is_empty());
+        parser.advance(&mut dispatcher, b"\\");
+        assert_eq!(
+            dispatcher.dispatched,
+            vec![Sequence::Osc(vec![b"11".to_vec(), b"ff/00/ff".to_vec()], false)]
+        );
 
-        parser.advance(&mut dispatcher, INPUT);
-
-        assert_eq!(dispatcher.dispatched.len(), 2);
-        match &dispatcher.dispatched[0] {
-            Sequence::Osc(_, false) => (),
-            _ => panic!("expected osc with ST terminator"),
+        for cancel in [
+            b"\x18".as_slice(),
+            b"\x1a".as_slice(),
+            b"\x1b[0m".as_slice(),
+        ] {
+            dispatcher.dispatched.clear();
+            parser.advance(&mut dispatcher, b"\x1b]2;discard");
+            parser.advance(&mut dispatcher, cancel);
+            parser.advance(&mut dispatcher, b"\x1b]2;ok\x07");
+            let osc_sequences: Vec<_> = dispatcher
+                .dispatched
+                .iter()
+                .filter(|s| matches!(s, Sequence::Osc(..)))
+                .collect();
+            assert_eq!(
+                osc_sequences,
+                vec![&Sequence::Osc(vec![b"2".to_vec(), b"ok".to_vec()], true)]
+            );
         }
     }
 
@@ -1089,53 +1115,57 @@ mod tests {
 
     #[test]
     fn osc_containing_string_terminator() {
-        const INPUT: &[u8] = b"\x1b]2;\xe6\x9c\xab\x1b\\";
         let mut dispatcher = Dispatcher::default();
         let mut parser = Parser::new();
+        for part in [
+            b"\x1b]2;\xe6".as_slice(),
+            b"\x9c".as_slice(),
+            b"\xab\x1b".as_slice(),
+        ] {
+            parser.advance(&mut dispatcher, part);
+            assert!(dispatcher.dispatched.is_empty());
+        }
+        parser.advance(&mut dispatcher, b"\\");
+        assert_eq!(
+            dispatcher.dispatched,
+            vec![Sequence::Osc(vec![b"2".to_vec(), "末".as_bytes().to_vec()], false)]
+        );
+    }
 
-        parser.advance(&mut dispatcher, INPUT);
+    fn check_osc_capacity<const N: usize>(mut parser: Parser<N>, capacity: usize) {
+        for (terminator, bell) in [(b"\x07".as_slice(), true), (b"\x1b\\".as_slice(), false)] {
+            let mut dispatcher = Dispatcher::default();
+            let payload = vec![b'a'; capacity - 3];
+            parser.advance(&mut dispatcher, b"\x1b]52;");
+            parser.advance(&mut dispatcher, &payload);
+            parser.advance(&mut dispatcher, terminator);
+            assert_eq!(
+                dispatcher.dispatched,
+                vec![Sequence::Osc(vec![b"52".to_vec(), payload.clone()], bell)]
+            );
+            dispatcher.dispatched.clear();
 
-        assert_eq!(dispatcher.dispatched.len(), 2);
-        match &dispatcher.dispatched[0] {
-            Sequence::Osc(params, _) => {
-                assert_eq!(params[1], &INPUT[4..(INPUT.len() - 2)]);
-            },
-            _ => panic!("expected osc sequence"),
+            parser.advance(&mut dispatcher, b"\x1b]52;");
+            parser.advance(&mut dispatcher, &payload);
+            parser.advance(&mut dispatcher, b"a");
+            parser.advance(&mut dispatcher, terminator);
+            assert!(dispatcher.dispatched.is_empty());
+            parser.advance(&mut dispatcher, b"\x1b]2;ok");
+            parser.advance(&mut dispatcher, terminator);
+            assert_eq!(
+                dispatcher.dispatched,
+                vec![Sequence::Osc(vec![b"2".to_vec(), b"ok".to_vec()], bell)]
+            );
         }
     }
 
     #[test]
     fn exceed_max_buffer_size() {
-        const NUM_BYTES: usize = MAX_OSC_RAW + 100;
-        const INPUT_START: &[u8] = b"\x1b]52;s";
-        const INPUT_END: &[u8] = b"\x07";
-
-        let mut dispatcher = Dispatcher::default();
-        let mut parser = Parser::new();
-
-        // Create valid OSC escape
-        parser.advance(&mut dispatcher, INPUT_START);
-
-        // Exceed max buffer size
-        parser.advance(&mut dispatcher, &[b'a'; NUM_BYTES]);
-
-        // Terminate escape for dispatch
-        parser.advance(&mut dispatcher, INPUT_END);
-
-        assert_eq!(dispatcher.dispatched.len(), 1);
-        match &dispatcher.dispatched[0] {
-            Sequence::Osc(params, _) => {
-                assert_eq!(params.len(), 2);
-                assert_eq!(params[0], b"52");
-
-                #[cfg(feature = "std")]
-                assert_eq!(params[1].len(), NUM_BYTES + INPUT_END.len());
-
-                #[cfg(not(feature = "std"))]
-                assert_eq!(params[1].len(), MAX_OSC_RAW - params[0].len());
-            },
-            _ => panic!("expected osc sequence"),
-        }
+        #[cfg(feature = "std")]
+        const CAPACITY: usize = 65_536;
+        #[cfg(not(feature = "std"))]
+        const CAPACITY: usize = 1_024;
+        check_osc_capacity(Parser::new(), CAPACITY);
     }
 
     #[test]
@@ -1420,59 +1450,32 @@ mod tests {
     #[cfg(not(feature = "std"))]
     #[test]
     fn exceed_fixed_osc_buffer_size() {
-        const OSC_BUFFER_SIZE: usize = 32;
-        const NUM_BYTES: usize = OSC_BUFFER_SIZE + 100;
-        const INPUT_START: &[u8] = b"\x1b]52;";
-        const INPUT_END: &[u8] = b"\x07";
-
-        let mut dispatcher = Dispatcher::default();
-        let mut parser: Parser<OSC_BUFFER_SIZE> = Parser::new_with_size();
-
-        // Create valid OSC escape
-        parser.advance(&mut dispatcher, INPUT_START);
-
-        // Exceed max buffer size
-        parser.advance(&mut dispatcher, &[b'a'; NUM_BYTES]);
-
-        // Terminate escape for dispatch
-        parser.advance(&mut dispatcher, INPUT_END);
-
-        assert_eq!(dispatcher.dispatched.len(), 1);
-        match &dispatcher.dispatched[0] {
-            Sequence::Osc(params, _) => {
-                assert_eq!(params.len(), 2);
-                assert_eq!(params[0], b"52");
-                assert_eq!(params[1].len(), OSC_BUFFER_SIZE - params[0].len());
-                for item in params[1].iter() {
-                    assert_eq!(*item, b'a');
-                }
-            },
-            _ => panic!("expected osc sequence"),
-        }
+        check_osc_capacity(Parser::<32>::new_with_size(), 32);
     }
 
     #[cfg(not(feature = "std"))]
     #[test]
     fn fixed_size_osc_containing_string_terminator() {
-        const INPUT_START: &[u8] = b"\x1b]2;";
-        const INPUT_MIDDLE: &[u8] = b"s\xe6\x9c\xab";
-        const INPUT_END: &[u8] = b"\x1b\\";
-
-        let mut dispatcher = Dispatcher::default();
-        let mut parser: Parser<5> = Parser::new_with_size();
-
-        parser.advance(&mut dispatcher, INPUT_START);
-        parser.advance(&mut dispatcher, INPUT_MIDDLE);
-        parser.advance(&mut dispatcher, INPUT_END);
-
-        assert_eq!(dispatcher.dispatched.len(), 2);
-        match &dispatcher.dispatched[0] {
-            Sequence::Osc(params, false) => {
-                assert_eq!(params[0], b"2");
-                assert_eq!(params[1], INPUT_MIDDLE);
-            },
-            _ => panic!("expected osc sequence"),
+        fn check<const N: usize>(mut parser: Parser<N>, accepted: bool) {
+            let mut dispatcher = Dispatcher::default();
+            for part in [
+                b"\x1b]2;s\xe6".as_slice(),
+                b"\x9c".as_slice(),
+                b"\xab\x1b".as_slice(),
+            ] {
+                parser.advance(&mut dispatcher, part);
+                assert!(dispatcher.dispatched.is_empty());
+            }
+            parser.advance(&mut dispatcher, b"\\");
+            let expected = if accepted {
+                vec![Sequence::Osc(vec![b"2".to_vec(), "s末".as_bytes().to_vec()], false)]
+            } else {
+                vec![]
+            };
+            assert_eq!(dispatcher.dispatched, expected);
         }
+        check(Parser::<5>::new_with_size(), false);
+        check(Parser::<6>::new_with_size(), true);
     }
 
     #[test]
