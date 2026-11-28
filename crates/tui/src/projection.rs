@@ -286,11 +286,17 @@ pub(crate) struct Row {
     text: String,
     cells: Vec<u16>,
     pub(crate) styles: Vec<StyleSpan>,
-    #[serde(rename = "wrapped")]
-    _wrapped: bool,
+    wrapped: bool,
+    wide_wrap_pad: bool,
 }
 
 impl Row {
+    pub(crate) fn wrapped(&self) -> bool {
+        self.wrapped
+    }
+    pub(crate) fn wide_wrap_pad(&self) -> bool {
+        self.wide_wrap_pad
+    }
     pub(crate) fn columns(&self) -> impl Iterator<Item = (usize, &str)> {
         self.cells.iter().scan(0, |offset, packed| {
             let start = *offset;
@@ -321,6 +327,9 @@ impl Row {
             }
             previous_width = width;
             offset = end;
+        }
+        if self.wide_wrap_pad && (!self.wrapped || self.columns().last() != Some((1, " "))) {
+            return Err(Error::Invalid);
         }
         if offset != self.text.len()
             || self
@@ -438,6 +447,12 @@ struct Pending {
     snapshot_bytes: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BufferKind {
+    Normal,
+    Alternate,
+}
+
 pub struct Snapshot {
     pub(crate) header: Box<Begin>,
     rows: HashMap<RowKey, RetainedRow>,
@@ -471,6 +486,14 @@ impl Snapshot {
     }
     pub fn failed(&self) -> bool {
         self.failed
+    }
+
+    pub(crate) fn buffer_kind(&self) -> BufferKind {
+        if self.header.alternate_active {
+            BufferKind::Alternate
+        } else {
+            BufferKind::Normal
+        }
     }
 
     pub(crate) fn buffer(&self) -> &Buffer {

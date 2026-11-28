@@ -114,27 +114,169 @@ pub(crate) fn workspace_picker(
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(crate) enum Viewport<'a> {
+    Live { rail: bool },
+    Browse(crate::scrollback::BrowseDraw<'a>),
+}
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BodyHit {
+    Body { row: usize, col: usize },
+    Rail { row: usize },
+}
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BodyGeometry {
+    pub(crate) body: Area,
+    pub(crate) rail: Option<Area>,
+    pub(crate) first_row: usize,
+    pub(crate) first_col: usize,
+    pub(crate) rows: usize,
+    pub(crate) columns: usize,
+    pub(crate) thumb_top: usize,
+    pub(crate) thumb_len: usize,
+}
+#[cfg(target_os = "linux")]
+impl BodyGeometry {
+    pub(crate) fn hit(&self, x: usize, y: usize) -> Option<BodyHit> {
+        if let Some(r) = self.rail {
+            if x >= r.column && x < r.column + r.width && y >= r.row && y < r.row + r.height {
+                return Some(BodyHit::Rail { row: y - r.row });
+            }
+        }
+        let a = self.body;
+        if x >= a.column && x < a.column + self.columns && y >= a.row && y < a.row + self.rows {
+            Some(BodyHit::Body {
+                row: self.first_row + y - a.row,
+                col: self.first_col + x - a.column,
+            })
+        } else {
+            None
+        }
+    }
+}
+#[cfg(target_os = "linux")]
 pub(crate) struct VisibleBody<'a> {
     pub(crate) snapshot: &'a Snapshot,
     pub(crate) area: Area,
     pub(crate) columns: usize,
     pub(crate) rows: &'a [RowKey],
     pub(crate) cursor: Option<(usize, usize)>,
+    pub(crate) left: usize,
+    pub(crate) selection: Option<&'a crate::scrollback::SelectionProof>,
+    geometry: BodyGeometry,
+    browse: bool,
 }
-
 #[cfg(target_os = "linux")]
-pub(crate) fn visible_body(snapshot: &Snapshot, area: Area) -> VisibleBody<'_> {
-    let columns = area.width.min(snapshot.header.cols);
-    let (start, rows) = viewport(snapshot.buffer(), area.height);
-    VisibleBody {
-        snapshot,
-        area,
-        columns,
-        rows: &rows[..rows.len().min(area.height)],
-        cursor: visible_cursor(snapshot, columns, area.height, start),
+impl VisibleBody<'_> {
+    pub(crate) fn geometry(&self) -> BodyGeometry {
+        self.geometry
     }
 }
-
+#[cfg(target_os = "linux")]
+pub(crate) fn visible_body(snapshot: &Snapshot, area: Area) -> VisibleBody<'_> {
+    visible_body_with_viewport(snapshot, area, Viewport::Live { rail: false })
+}
+#[cfg(target_os = "linux")]
+pub(crate) fn visible_body_with_viewport<'a>(
+    snapshot: &'a Snapshot,
+    area: Area,
+    viewport: Viewport<'a>,
+) -> VisibleBody<'a> {
+    let buffer = snapshot.buffer();
+    let total = buffer.lines.len();
+    let rail_enabled = area.width > 1
+        && buffer.history > 0
+        && snapshot.buffer_kind() == crate::projection::BufferKind::Normal
+        && match viewport {
+            Viewport::Live { rail } => rail,
+            Viewport::Browse(_) => true,
+        };
+    let body_area = Area {
+        width: area.width - usize::from(rail_enabled),
+        ..area
+    };
+    let rail = rail_enabled.then_some(Area {
+        column: area.column + body_area.width,
+        width: 1,
+        ..area
+    });
+    let (top, left, cursor, selection, browse) = match viewport {
+        Viewport::Live { .. } => {
+            let (live, _) = viewport_live(buffer, area.height);
+            let top = buffer.history + live;
+            (
+                top,
+                0,
+                visible_cursor(
+                    snapshot,
+                    body_area.width.min(snapshot.header.cols),
+                    area.height,
+                    live,
+                ),
+                None,
+                false,
+            )
+        }
+        Viewport::Browse(draw) => {
+            let top = draw.top.min(total.saturating_sub(area.height));
+            let left = draw.left.min(snapshot.header.cols.saturating_sub(1));
+            let cursor = draw.cursor.and_then(|(row, col)| {
+                (row >= top
+                    && row < top + area.height
+                    && col >= left
+                    && col < left + body_area.width)
+                    .then(|| (col - left, row - top))
+            });
+            (top, left, cursor, draw.selection, true)
+        }
+    };
+    let columns = body_area
+        .width
+        .min(snapshot.header.cols.saturating_sub(left));
+    let rows = &buffer.lines[top..total.min(top.saturating_add(area.height))];
+    let thumb_len = if total == 0 || area.height == 0 {
+        0
+    } else {
+        (area
+            .height
+            .saturating_mul(total.min(area.height))
+            .saturating_add(total / 2)
+            / total)
+            .clamp(1, area.height)
+    };
+    let max_top = total.saturating_sub(area.height);
+    let thumb_top = if max_top == 0 {
+        0
+    } else {
+        top.min(max_top)
+            .saturating_mul(area.height - thumb_len)
+            .saturating_add(max_top / 2)
+            / max_top
+    };
+    let geometry = BodyGeometry {
+        body: body_area,
+        rail,
+        first_row: top,
+        first_col: left,
+        rows: rows.len(),
+        columns,
+        thumb_top,
+        thumb_len,
+    };
+    VisibleBody {
+        snapshot,
+        area: body_area,
+        columns,
+        rows,
+        cursor,
+        left,
+        selection,
+        geometry,
+        browse,
+    }
+}
 #[cfg(target_os = "linux")]
 pub(crate) fn pane_body(
     output: &mut String,
@@ -145,7 +287,6 @@ pub(crate) fn pane_body(
     if !area.can_show_content() {
         return Err(Error::Invalid);
     }
-    let header = &snapshot.header;
     let body = visible_body(
         snapshot,
         Area {
@@ -154,25 +295,65 @@ pub(crate) fn pane_body(
             ..area
         },
     );
-    let columns = body.columns;
-    let height = body.area.height;
-    let cursor = if highlight_cursor { body.cursor } else { None };
-    let mut rows = body.rows.iter();
-    for index in 0..height {
+    pane_body_visible(output, &body, highlight_cursor)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_body_visible(
+    output: &mut String,
+    body: &VisibleBody<'_>,
+    highlight_cursor: bool,
+) -> Result<(), Error> {
+    for index in 0..body.area.height {
         output.push_str("\x1b[0m");
-        position(output, area.column, area.row + 1 + index);
-        // Erase only this pane's columns, preserving its neighbors on the same row.
-        let _ = write!(output, "\x1b[{}X", area.width);
-        if let Some(key) = rows.next() {
-            let row = snapshot.row(key).ok_or(Error::Invalid)?;
-            paint_row(output, row, header, columns, cursor_on_row(cursor, index));
+        position(output, body.area.column, body.area.row + index);
+        let _ = write!(output, "\x1b[{}X", body.area.width);
+        if let Some(key) = body.rows.get(index) {
+            let row = body.snapshot.row(key).ok_or(Error::Invalid)?;
+            let cursor = if highlight_cursor || body.browse {
+                cursor_on_row(body.cursor, index).map(|c| c + body.left)
+            } else {
+                None
+            };
+            paint_row_range(
+                output,
+                row,
+                &body.snapshot.header,
+                body.left,
+                body.columns,
+                cursor,
+                body.selection.map(|p| (p, key)),
+            );
         }
         if output.len() > DRAW_BYTES {
             return Err(Error::Limit);
         }
     }
+    if let Some(rail) = body.geometry.rail {
+        for i in 0..rail.height {
+            position(output, rail.column, rail.row + i);
+            output.push_str(
+                if i >= body.geometry.thumb_top
+                    && i < body.geometry.thumb_top + body.geometry.thumb_len
+                {
+                    "█"
+                } else {
+                    "│"
+                },
+            );
+        }
+    }
     output.push_str("\x1b[0m");
     Ok(())
+}
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_cursor_visible(output: &mut String, body: &VisibleBody<'_>) {
+    if !body.browse {
+        if let Some((x, y)) = body.cursor {
+            position(output, body.area.column + x, body.area.row + y);
+            output.push_str("\x1b[?25h");
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -223,7 +404,7 @@ pub fn paint(
     let (columns, height, visible, cursor) = {
         let columns = size.columns.min(header.cols);
         let height = size.rows.saturating_sub(1);
-        let (start, visible) = viewport(snapshot.buffer(), height);
+        let (start, visible) = viewport_live(snapshot.buffer(), height);
         (
             columns,
             height,
@@ -273,7 +454,7 @@ fn cursor_on_row(cursor: Option<(usize, usize)>, row: usize) -> Option<usize> {
         .map(|(x, _)| x)
 }
 
-fn viewport(buffer: &Buffer, height: usize) -> (usize, &[RowKey]) {
+fn viewport_live(buffer: &Buffer, height: usize) -> (usize, &[RowKey]) {
     let rows = &buffer.lines[buffer.history..];
     let start = (buffer.cursor.1 + 1).saturating_sub(height).min(rows.len());
     (start, &rows[start..])
@@ -290,18 +471,44 @@ fn paint_row(
     columns: usize,
     cursor: Option<usize>,
 ) {
+    paint_row_range(output, row, header, 0, columns, cursor, None);
+}
+
+fn paint_row_range(
+    output: &mut String,
+    row: &Row,
+    header: &Begin,
+    left: usize,
+    columns: usize,
+    cursor: Option<usize>,
+    selection: Option<(&crate::scrollback::SelectionProof, &RowKey)>,
+) {
     let mut spans = row.styles.iter().peekable();
     let mut style = row.styles[0].style;
     let mut applied = None;
-    for (column, (width, text)) in row.columns().take(columns).enumerate() {
+    let right = left.saturating_add(columns);
+    let selected = selection.and_then(|(proof, key)| proof.row_range(key));
+    for (column, (width, text)) in row.columns().enumerate() {
         if let Some(span) = spans.next_if(|span| span.column == column) {
             style = span.style;
+        }
+        if column >= right {
+            break;
         }
         if width == 0 {
             continue;
         }
+        if column + width <= left {
+            continue;
+        }
         let mut cell_style = style;
-        if cursor.is_some_and(|cursor_column| (column..column + width).contains(&cursor_column)) {
+        if selected
+            .as_ref()
+            .is_some_and(|range| column <= *range.end() && column + width > *range.start())
+        {
+            cell_style.inverse = !cell_style.inverse;
+        }
+        if cursor.is_some_and(|c| (column..column + width).contains(&c)) {
             cell_style.inverse = !cell_style.inverse;
             cell_style.hidden = false;
         }
@@ -309,8 +516,7 @@ fn paint_row(
             sgr(output, header, cell_style);
             applied = Some(cell_style);
         }
-        // Tabs in the projection are a single filled cell, not a control sequence.
-        if column + width > columns {
+        if column < left || column + width > right {
             output.push(' ');
         } else if let Some(combining) = text.strip_prefix('\t') {
             output.push(' ');

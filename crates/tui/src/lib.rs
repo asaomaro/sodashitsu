@@ -13,6 +13,7 @@ mod interactive;
 mod navigation;
 pub mod projection;
 pub mod screen;
+pub(crate) mod scrollback;
 #[cfg(target_os = "linux")]
 mod tab_layout;
 #[cfg(target_os = "linux")]

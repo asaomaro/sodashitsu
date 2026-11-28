@@ -20,6 +20,14 @@ describe('current native transaction',()=>{
     expect(second.reset).toBe(false);expect(second.rows.size).toBe(2);expect(second.rows.has('normal')).toBe(false);
     expect(second.rows.get('alternate')).toBe(first.rows.get('alternate'));
   });
+  it('requires consistent current row metadata',()=>{
+    const row=nativeRow('normal');
+    const missing:Record<string,unknown>={...row};delete missing.wide_wrap_pad;
+    for(const bad of [missing,{...row,wide_wrap_pad:'false'},{...row,wide_wrap_pad:true},{...row,wrapped:true,wide_wrap_pad:true}]) {
+      const m=model();apply(m,header());expect(()=>apply(m,rows([bad as unknown as typeof row]))).toThrow(ProtocolError);
+    }
+    const m=model();apply(m,header());expect(()=>apply(m,rows([{...row,text:'a ',wrapped:true,wide_wrap_pad:true}]))).not.toThrow();
+  });
   it('retains exact UTF8 combining, wide and spacer column boundaries',()=>{
     const m=model();apply(m,header());
     const wide={...nativeRow('normal'),text:'界\u0301',cells:[22,0]};

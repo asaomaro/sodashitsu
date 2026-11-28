@@ -8,7 +8,7 @@ const encoder=new TextEncoder();
 function row(key:string,parts:Part[],wrapped=false):Row {
   let text='',column=0,last:string|null|undefined=undefined;const packed:number[]=[],styles:Row['styles'][number][]=[];
   for(const part of parts){const width=part.width??1,uri=part.uri??null;if(uri!==last){styles.push({column,style,hyperlink:uri});last=uri;}text+=part.text;packed.push((encoder.encode(part.text).length<<2)|width);column++;if(width===2){packed.push(0);column++;}}
-  return {key,text,cells:packed,styles,wrapped};
+  return {key,text,cells:packed,styles,wrapped,wide_wrap_pad:false};
 }
 const chars=(text:string,uri:string|null=null):Part[]=>[...text].map(text=>({text,uri}));
 function snapshot(rows:Row[],alternate=false):Snapshot {

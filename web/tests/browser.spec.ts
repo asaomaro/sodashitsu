@@ -500,3 +500,31 @@ test('restored app content has no terminal renderer or terminal subscriptions',a
  await page.getByRole('button',{name:'ペインを閉じる',exact:true}).click();await page.getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect(page.locator('.pane-surface')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'アプリ/ビュー',exact:true})).toBeEnabled();await page.getByRole('button',{name:'アプリ/ビュー',exact:true}).click();const results=page.getByRole('dialog',{name:'アプリ/ビュー',exact:true});await expect(results.locator('[data-app-operation]')).toHaveCount(1);await results.getByRole('button',{name:'結果を確認',exact:true}).click();await expect(results).toContainText('処理の反映: 反映済み');
 });
+
+test('current row metadata is required by the embedded parser after real server rendering',async({page,soda})=>{
+ let mutation: 'missing'|'type'|'contradiction'|null=null; let changed=0; const observed:boolean[]=[];
+ await page.routeWebSocket('**/api/v1/ws',route=>{
+  const server=route.connectToServer(); route.onMessage(message=>server.send(message));
+  server.onMessage(message=>{
+   const frame=JSON.parse(String(message));
+   if(frame.event==='terminal_rows' && frame.rows.length){
+    observed.push(frame.rows.every((r:Record<string,unknown>)=>typeof r.wide_wrap_pad==='boolean'));
+    if(mutation){ const kind=mutation; mutation=null; changed++; const row=frame.rows[0];
+     if(kind==='missing')delete row.wide_wrap_pad;
+     else if(kind==='type')row.wide_wrap_pad='false';
+     else {row.wide_wrap_pad=true;row.wrapped=false;}
+     route.send(JSON.stringify(frame));return;
+    }
+   }
+   route.send(message);
+  });
+ });
+ await login(page,soda);await create(page,soda);await command(page,"printf '%s%s\\n' METADATA_ VISIBLE",'METADATA_VISIBLE');
+ await expect.poll(()=>observed.length).toBeGreaterThan(0);expect(observed.every(Boolean)).toBe(true);
+ for(const kind of ['missing','type','contradiction'] as const){
+  await input(page).focus();await expect(input(page)).toBeFocused();mutation=kind;await page.keyboard.press('x');await expect(page.getByRole('banner').getByRole('status')).toHaveText('更新エラー');
+  await expect(page.getByRole('alert')).toContainText('画面の更新を検証できませんでした');
+  await page.getByRole('button',{name:'再接続',exact:true}).click();await expect(page.getByRole('banner').getByRole('status')).toHaveText('接続済み');await expect(input(page)).toBeFocused();await input(page).press('Control+U');
+ }
+ expect(changed).toBe(3);await input(page).press('Control+U');await command(page,"printf '%s%s\\n' METADATA_ RECOVERED",'METADATA_RECOVERED');
+});

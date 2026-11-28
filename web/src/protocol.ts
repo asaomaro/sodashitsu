@@ -20,6 +20,7 @@ export interface Row {
   readonly key: string; readonly text: string; readonly cells: readonly number[];
   readonly styles: readonly { column: number; style: Style; hyperlink: string | null }[];
   readonly wrapped: boolean;
+  readonly wide_wrap_pad: boolean;
 }
 export interface Limits { min_columns: number; max_columns: number; max_rows: number; visible_cells: number; allocated_cells: number; scrollback: number }
 export interface HostPalette { foreground: RGB; background: RGB; cursor: RGB; ansi: readonly RGB[] }
@@ -255,8 +256,8 @@ export function* cells(row: Row): Generator<{text:string;width:number;column:num
   if(offset!==row.text.length)fail();
 }
 function row(value:unknown,cols:number):Row {
-  const o=object(value,['key','text','cells','styles','wrapped']);const key=text(o.key,64);if(!key)fail();
-  text(o.text,FRAME);boolean(o.wrapped);
+  const o=object(value,['key','text','cells','styles','wrapped','wide_wrap_pad']);const key=text(o.key,64);if(!key)fail();
+  text(o.text,FRAME);boolean(o.wrapped);boolean(o.wide_wrap_pad);
   const widths=tuple(o.cells,cols);for(const packed of widths){integer(packed,0,65535);if(((packed as number)&3)===3)fail();}
   const spans=array(o.styles,cols);if(!spans.length)fail();let previous=-1;
   for(const item of spans){const span=object(item,['column','style','hyperlink']);const col=integer(span.column,0,cols-1);if(col<=previous||previous===-1&&col!==0)fail();previous=col;style(span.style);nullable(span.hyperlink,v=>text(v,65536));}
@@ -267,6 +268,7 @@ function row(value:unknown,cols:number):Row {
     if(cell.width===0&&(cell.column===0||(result.cells[cell.column-1]!&3)!==2))fail();
     if(/[\x00-\x08\x0a-\x1f\x7f-\x9f]/u.test(cell.text))fail();
   }
+  if(result.wide_wrap_pad && (!result.wrapped || [...cells(result)].at(-1)?.text !== ' ' || (result.cells.at(-1)! & 3) !== 1))fail();
   return result;
 }
 interface Pending {header:Begin;fresh:Map<string,Row>;needed:Set<string>;bytes:number;started:number;retained:number}

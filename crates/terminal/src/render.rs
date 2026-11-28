@@ -212,6 +212,7 @@ pub struct RenderRow {
     pub cells: Vec<u16>,
     pub styles: Vec<StyleSpan>,
     pub wrapped: bool,
+    pub wide_wrap_pad: bool,
     #[serde(skip)]
     graphics: Option<Box<images::GraphicsRow>>,
     #[serde(skip)]
@@ -622,6 +623,13 @@ impl RenderCache {
             cells,
             styles,
             wrapped: buffer.wrapped(y).unwrap_or(false),
+            wide_wrap_pad: buffer.cell(y, buffer.columns() - 1).is_some_and(|cell| {
+                cell.0
+                    .flags()
+                    .contains(Flags::WRAPLINE | Flags::LEADING_WIDE_CHAR_SPACER)
+                    && cell.character() == ' '
+                    && cell.zero_width().next().is_none()
+            }),
             graphics: if has_images {
                 images::GraphicsRow::capture(buffer, y, &self.budget.graphics)
             } else {

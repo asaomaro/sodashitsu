@@ -15,6 +15,13 @@ fn send<'a>(projection: &'a mut Projection, packet: &Value) -> Result<Option<&'a
     projection.receive(&serde_json::to_vec(packet).unwrap())
 }
 
+fn send_row_batches(projection: &mut Projection, rows: &Value) {
+    for chunk in rows["rows"].as_array().unwrap().chunks(32) {
+        let batch = json!({"event":"terminal_rows", "pane_id":rows["pane_id"], "run_id":rows["run_id"], "sequence":rows["sequence"], "rows":chunk});
+        send(projection, &batch).unwrap();
+    }
+}
+
 fn fixture() -> (LiveSession, RenderCache) {
     let terminal = LiveSession::new(
         LiveConfig {
@@ -659,6 +666,27 @@ fn graphics_plan_requires_complete_visible_cells_and_preserves_wide_text() {
         let plan = graphics::plan(GraphicsMode::Kitty, &[clipped], &[9]);
         assert!(plan.kitty_ids.is_empty());
         assert!(plan.marks[0].heading);
+        let draw = crate::scrollback::BrowseDraw {
+            top: 0,
+            left: 1,
+            cursor: Some((0, 1)),
+            selection: None,
+        };
+        let body = crate::screen::visible_body_with_viewport(
+            snapshot,
+            area,
+            crate::screen::Viewport::Browse(draw),
+        );
+        assert_eq!(body.geometry().first_col, 1);
+        assert_eq!(
+            body.geometry().hit(area.column, area.row),
+            Some(crate::screen::BodyHit::Body { row: 0, col: 1 })
+        );
+        let plan = graphics::plan(GraphicsMode::Kitty, &[body], &[9]);
+        assert!(plan.kitty_ids.is_empty());
+        if complete {
+            assert!(plan.marks[0].heading);
+        }
     }
 }
 
@@ -900,4 +928,718 @@ fn missing_graphics_clears_previously_drawable_image() {
     assert!(marker.output.is_empty());
     assert!(marker.marks[0].cells.is_empty() && !marker.marks[0].heading);
     assert_eq!(budget.test_used().0, 0);
+}
+
+#[test]
+fn current_row_metadata_is_required_and_consistent() {
+    let (terminal, mut cache) = fixture();
+    let [begin, rows, _] = capture(&terminal, &mut cache, 1, None);
+    for change in 0..4 {
+        let mut bad = rows.clone();
+        let row = bad["rows"][0].as_object_mut().unwrap();
+        match change {
+            0 => {
+                row.remove("wide_wrap_pad");
+            }
+            1 => {
+                row.insert("wide_wrap_pad".into(), json!("false"));
+            }
+            2 => {
+                row.insert("wide_wrap_pad".into(), json!(true));
+            }
+            _ => {
+                row.insert("wide_wrap_pad".into(), json!(true));
+                row.insert("wrapped".into(), json!(true));
+                row.insert("text".into(), json!("       x"));
+            }
+        }
+        let mut projection = Projection::new(OWNER);
+        send(&mut projection, &begin).unwrap();
+        assert!(send(&mut projection, &bad).is_err());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn scrollback_selection_copy_wrap_unicode_search_and_stale_keys() {
+    use crate::scrollback::{
+        Browse, BrowseCommand, BrowseEffect, Direction, SearchCommand, SearchStep, SelectUnit,
+    };
+    let mut terminal = LiveSession::new(
+        LiveConfig {
+            cols: 4,
+            rows: 3,
+            scrollback: 8,
+            ..LiveConfig::default()
+        },
+        QueryContext::default(),
+        ResponseRole::Owner,
+    )
+    .unwrap();
+    terminal.feed("abc界\r\ne\u{301}Z".as_bytes()).unwrap();
+    let mut cache = RenderCache::default();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let mut browse = Browse::open(snapshot, 0, 0, 4, 3);
+    browse.apply(
+        snapshot,
+        4,
+        3,
+        BrowseCommand::SelectRange {
+            from: (1, 1),
+            to: (0, 0),
+            unit: SelectUnit::Character,
+        },
+    );
+    let candidate = browse.copy_text(snapshot).unwrap();
+    assert_eq!(candidate.text, "abc界");
+    assert!(browse.validates_copy(snapshot, &candidate.proof));
+    browse.apply(
+        snapshot,
+        4,
+        3,
+        BrowseCommand::Search(SearchCommand::Start(Direction::Forward)),
+    );
+    browse.apply(
+        snapshot,
+        4,
+        3,
+        BrowseCommand::Search(SearchCommand::Insert("C界".into())),
+    );
+    let BrowseEffect::Search(mut search) = browse.apply(snapshot, 4, 3, BrowseCommand::Confirm)
+    else {
+        panic!("search job")
+    };
+    let range = loop {
+        match search.step(snapshot) {
+            SearchStep::More => {}
+            SearchStep::Found(range) => break range,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(browse.accept_match(snapshot, range));
+    assert_eq!(browse.copy_text(snapshot).unwrap().text, "c界");
+    terminal.feed(b"\x1b[1;1HX").unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 2, Some(1));
+    // Delta contains only rows not already retained by the projection.
+    let old: std::collections::HashSet<_> = projection
+        .current()
+        .unwrap()
+        .buffer()
+        .lines
+        .iter()
+        .chain(&projection.current().unwrap().header.alternate.lines)
+        .cloned()
+        .collect();
+    let mut rows = rows;
+    rows["rows"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| !old.contains(&serde_json::from_value::<RowKey>(r["key"].clone()).unwrap()));
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    browse.reconcile(snapshot, 4, 3);
+    assert!(!browse.validates_copy(snapshot, &candidate.proof));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn browse_geometry_uses_same_rows_for_hits_and_graphics() {
+    use crate::scrollback::{Browse, BrowseCommand};
+    use crate::{
+        screen::{BodyHit, Viewport, visible_body_with_viewport},
+        tab_layout::Area,
+    };
+    let (mut terminal, mut cache) = fixture();
+    terminal
+        .feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive")
+        .unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let mut browse = Browse::open(snapshot, 0, 0, 4, 2);
+    browse.apply(snapshot, 4, 2, BrowseCommand::ScrollTo { top: 0 });
+    let body = visible_body_with_viewport(
+        snapshot,
+        Area {
+            column: 2,
+            row: 3,
+            width: 5,
+            height: 2,
+        },
+        Viewport::Browse(browse.view(snapshot)),
+    );
+    let g = body.geometry();
+    assert_eq!(g.hit(2, 3), Some(BodyHit::Body { row: 0, col: 0 }));
+    assert_eq!(g.hit(6, 3), Some(BodyHit::Rail { row: 0 }));
+    assert_eq!(body.rows[0], snapshot.buffer().lines[g.first_row]);
+    let mut out = String::new();
+    crate::screen::pane_body_visible(&mut out, &body, true).unwrap();
+    assert!(out.contains("one"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn selection_rejects_changed_intermediate_row_and_clamps_top_after_resize() {
+    use crate::scrollback::{Browse, BrowseCommand, SelectUnit};
+    let (mut terminal, mut cache) = fixture();
+    terminal
+        .feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive")
+        .unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let mut browse = Browse::open(snapshot, 0, 0, 8, 2);
+    browse.apply(
+        snapshot,
+        8,
+        2,
+        BrowseCommand::SelectRange {
+            from: (0, 0),
+            to: (3, 2),
+            unit: SelectUnit::Character,
+        },
+    );
+    let candidate = browse.copy_text(snapshot).unwrap();
+    terminal.feed(b"\x1b[1;1HX").unwrap();
+    let [begin, mut rows, commit] = capture(&terminal, &mut cache, 2, Some(1));
+    let old: std::collections::HashSet<_> = projection
+        .current()
+        .unwrap()
+        .buffer()
+        .lines
+        .iter()
+        .chain(&projection.current().unwrap().header.alternate.lines)
+        .cloned()
+        .collect();
+    rows["rows"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| !old.contains(&serde_json::from_value::<RowKey>(r["key"].clone()).unwrap()));
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    browse.reconcile(snapshot, 8, 10);
+    assert!(!browse.validates_copy(snapshot, &candidate.proof));
+    assert_eq!(browse.view(snapshot).top, 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn selection_limit_does_not_allow_a_partial_copy() {
+    use crate::scrollback::{Browse, BrowseCommand, CopyError, SelectUnit};
+    let mut terminal = LiveSession::new(
+        LiveConfig {
+            cols: 4,
+            rows: 2,
+            scrollback: 5000,
+            ..LiveConfig::default()
+        },
+        QueryContext::default(),
+        ResponseRole::Owner,
+    )
+    .unwrap();
+    for _ in 0..4100 {
+        terminal.feed(b"a\r\n").unwrap();
+    }
+    let mut cache = RenderCache::default();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send_row_batches(&mut projection, &rows);
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let mut browse = Browse::open(snapshot, 0, 0, 4, 2);
+    browse.apply(
+        snapshot,
+        4,
+        2,
+        BrowseCommand::SelectRange {
+            from: (0, 0),
+            to: (4096, 0),
+            unit: SelectUnit::Character,
+        },
+    );
+    assert!(matches!(browse.copy_text(snapshot), Err(CopyError::Limit)));
+    browse.apply(
+        snapshot,
+        4,
+        2,
+        BrowseCommand::SelectRange {
+            from: (0, 0),
+            to: (4095, 0),
+            unit: SelectUnit::Character,
+        },
+    );
+    assert!(browse.copy_text(snapshot).is_ok());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn copy_and_search_stop_at_their_independent_budgets() {
+    use crate::scrollback::{
+        Browse, BrowseCommand, BrowseEffect, CopyError, Direction, SearchCommand, SearchStep,
+        SelectUnit,
+    };
+    let mut terminal = LiveSession::new(
+        LiveConfig {
+            cols: 4096,
+            rows: 2,
+            scrollback: 270,
+            ..LiveConfig::default()
+        },
+        QueryContext::default(),
+        ResponseRole::Owner,
+    )
+    .unwrap();
+    let line = format!("{}\r\n", "a".repeat(4096));
+    for _ in 0..260 {
+        terminal.feed(line.as_bytes()).unwrap();
+    }
+    let mut cache = RenderCache::default();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send_row_batches(&mut projection, &rows);
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let mut browse = Browse::open(snapshot, 0, 0, 80, 2);
+    browse.apply(
+        snapshot,
+        80,
+        2,
+        BrowseCommand::SelectRange {
+            from: (0, 0),
+            to: (16, 4095),
+            unit: SelectUnit::Character,
+        },
+    );
+    assert!(matches!(browse.copy_text(snapshot), Err(CopyError::Limit)));
+    browse.apply(
+        snapshot,
+        80,
+        2,
+        BrowseCommand::Search(SearchCommand::Start(Direction::Forward)),
+    );
+    browse.apply(
+        snapshot,
+        80,
+        2,
+        BrowseCommand::Search(SearchCommand::Insert("z".into())),
+    );
+    let BrowseEffect::Search(mut job) = browse.apply(snapshot, 80, 2, BrowseCommand::Confirm)
+    else {
+        panic!("search")
+    };
+    let mut steps = 0;
+    loop {
+        steps += 1;
+        match job.step(snapshot) {
+            SearchStep::More => {}
+            SearchStep::Limit => break,
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(steps > 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn search_repeats_in_both_directions_and_wraps() {
+    use crate::scrollback::{
+        Browse, BrowseCommand, BrowseEffect, Direction, SearchCommand, SearchStep, SelectUnit,
+    };
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed(b"one ONE").unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let mut browse = Browse::open(snapshot, 0, 0, 8, 4);
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::SelectRange {
+            from: (0, 0),
+            to: (0, 0),
+            unit: SelectUnit::Character,
+        },
+    );
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Search(SearchCommand::Start(Direction::Forward)),
+    );
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Search(SearchCommand::Insert("one".into())),
+    );
+    fn finish(snapshot: &Snapshot, browse: &mut Browse, effect: BrowseEffect) -> String {
+        let BrowseEffect::Search(mut job) = effect else {
+            panic!("search")
+        };
+        let range = loop {
+            match job.step(snapshot) {
+                SearchStep::More => {}
+                SearchStep::Found(r) => break r,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(browse.accept_match(snapshot, range));
+        browse.copy_text(snapshot).unwrap().text
+    }
+    let effect = browse.apply(snapshot, 8, 4, BrowseCommand::Confirm);
+    assert_eq!(finish(snapshot, &mut browse, effect), "ONE");
+    let effect = browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Search(SearchCommand::Repeat { reverse: false }),
+    );
+    assert_eq!(finish(snapshot, &mut browse, effect), "one");
+    let effect = browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Search(SearchCommand::Repeat { reverse: true }),
+    );
+    assert_eq!(finish(snapshot, &mut browse, effect), "ONE");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn copy_distinguishes_padding_real_space_and_combining_glyphs() {
+    use crate::scrollback::{Browse, BrowseCommand, SelectUnit};
+    fn copy(input: &str, end: (usize, usize)) -> String {
+        let mut terminal = LiveSession::new(
+            LiveConfig {
+                cols: 4,
+                rows: 3,
+                scrollback: 8,
+                ..LiveConfig::default()
+            },
+            QueryContext::default(),
+            ResponseRole::Owner,
+        )
+        .unwrap();
+        terminal.feed(input.as_bytes()).unwrap();
+        let mut cache = RenderCache::default();
+        let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+        let mut projection = Projection::new(OWNER);
+        send(&mut projection, &begin).unwrap();
+        send(&mut projection, &rows).unwrap();
+        send(&mut projection, &commit).unwrap();
+        let snapshot = projection.current().unwrap();
+        let mut browse = Browse::open(snapshot, 0, 0, 4, 3);
+        browse.apply(
+            snapshot,
+            4,
+            3,
+            BrowseCommand::SelectRange {
+                from: (0, 0),
+                to: end,
+                unit: SelectUnit::Character,
+            },
+        );
+        browse.copy_text(snapshot).unwrap().text
+    }
+    assert_eq!(copy("abc界", (1, 1)), "abc界");
+    assert_eq!(copy("abc 界", (1, 0)), "abc 界");
+    assert_eq!(copy("界e\u{301}\r\nZ", (1, 0)), "界e\u{301}\nZ");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn search_wraps_back_to_a_single_match() {
+    use crate::scrollback::{
+        Browse, BrowseCommand, BrowseEffect, Direction, SearchCommand, SearchStep, SelectUnit,
+    };
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed(b"only").unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let mut browse = Browse::open(snapshot, 0, 0, 8, 4);
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::SelectRange {
+            from: (0, 0),
+            to: (0, 0),
+            unit: SelectUnit::Character,
+        },
+    );
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Search(SearchCommand::Start(Direction::Forward)),
+    );
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Search(SearchCommand::Insert("only".into())),
+    );
+    let BrowseEffect::Search(mut job) = browse.apply(snapshot, 8, 4, BrowseCommand::Confirm) else {
+        panic!("search")
+    };
+    let range = loop {
+        match job.step(snapshot) {
+            SearchStep::More => {}
+            SearchStep::Found(r) => break r,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(browse.accept_match(snapshot, range));
+    assert_eq!(browse.copy_text(snapshot).unwrap().text, "only");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn graphics_browse_horizontal_clip_uses_source_and_destination_columns() {
+    use crate::{
+        graphics::{self, GraphicsMode},
+        screen::{Viewport, visible_body_with_viewport},
+        scrollback::BrowseDraw,
+        tab_layout::Area,
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[255, 0, 0, 255]).unwrap();
+        writer.finish().unwrap();
+    }
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed(b"1\r\n2\r\n3\r\n4\r\n5").unwrap();
+    let [begin, rows, mut commit] = capture(&terminal, &mut cache, 1, None);
+    commit["graphics"] = json!({"assets":[{"id":"1","cols":2,"rows":1,"data":STANDARD.encode(&png)}],
+        "rows":[{"key":begin["normal"]["lines"][0],"spans":[{"image":"1","column":2,"length":2,"x":0,"y":0}]}]});
+    let mut projection =
+        Projection::with_graphics(OWNER, Arc::new(graphics::GraphicsBudget::new()));
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    let snapshot = send(&mut projection, &commit).unwrap().unwrap();
+    let area = Area {
+        column: 7,
+        row: 3,
+        width: 4,
+        height: 2,
+    };
+    let make_body = |left| {
+        visible_body_with_viewport(
+            snapshot,
+            area,
+            Viewport::Browse(BrowseDraw {
+                top: 0,
+                left,
+                cursor: None,
+                selection: None,
+            }),
+        )
+    };
+
+    // Both image cells are visible: source x=0 is at destination column 7.
+    let full = graphics::plan(GraphicsMode::Kitty, &[make_body(2)], &[9]);
+    assert_eq!(full.kitty_ids, [9]);
+    assert!(full.output.contains("\x1b[4;8H"));
+    assert!(full.marks[0].cells.is_empty());
+
+    // The viewport starts at the second source cell (x=1), so no full image
+    // is sent and its remaining blank cell is marked at destination column 7.
+    let left = graphics::plan(GraphicsMode::Kitty, &[make_body(3)], &[9]);
+    assert!(left.kitty_ids.is_empty());
+    assert_eq!(left.marks[0].cells, [(7, 3)]);
+
+    // At the other edge only source x=0 is visible at destination column 9.
+    let right = graphics::plan(GraphicsMode::Kitty, &[make_body(0)], &[9]);
+    assert!(right.kitty_ids.is_empty());
+    assert_eq!(right.marks[0].cells, [(9, 3)]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_trailing_tab_is_trimmed_for_copy_search_and_line_end() {
+    use crate::scrollback::{
+        Browse, BrowseCommand, BrowseEffect, Direction, MoveUnit, SearchCommand, SearchStep,
+        SelectUnit,
+    };
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed(b"A\t\r\nZ").unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let row = snapshot.row(&snapshot.buffer().lines[0]).unwrap();
+    assert_eq!(row.columns().nth(1), Some((1, "\t")));
+    let mut browse = Browse::open(snapshot, 0, 0, 8, 4);
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::SelectRange {
+            from: (0, 0),
+            to: (1, 0),
+            unit: SelectUnit::Character,
+        },
+    );
+    assert_eq!(browse.copy_text(snapshot).unwrap().text, "A\nZ");
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::SelectRange {
+            from: (0, 0),
+            to: (0, 0),
+            unit: SelectUnit::Character,
+        },
+    );
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Move {
+            unit: MoveUnit::LineEnd,
+            direction: Direction::Forward,
+        },
+    );
+    assert_eq!(browse.view(snapshot).cursor, Some((0, 0)));
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Search(SearchCommand::Start(Direction::Forward)),
+    );
+    browse.apply(
+        snapshot,
+        8,
+        4,
+        BrowseCommand::Search(SearchCommand::Insert("A ".into())),
+    );
+    let BrowseEffect::Search(mut job) = browse.apply(snapshot, 8, 4, BrowseCommand::Confirm) else {
+        panic!("search")
+    };
+    loop {
+        match job.step(snapshot) {
+            SearchStep::More => {}
+            SearchStep::NoMatch => break,
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn rail_requires_normal_history_and_browse_cursor_outside_view_is_safe() {
+    use crate::{
+        screen::{BodyHit, Viewport, pane_cursor_visible, visible_body_with_viewport},
+        scrollback::BrowseDraw,
+        tab_layout::Area,
+    };
+    fn inspect(terminal: &LiveSession, expect_rail: bool) {
+        let mut cache = RenderCache::default();
+        let [begin, rows, commit] = capture(terminal, &mut cache, 1, None);
+        let mut projection = Projection::new(OWNER);
+        send(&mut projection, &begin).unwrap();
+        send(&mut projection, &rows).unwrap();
+        send(&mut projection, &commit).unwrap();
+        let snapshot = projection.current().unwrap();
+        let area = Area {
+            column: 2,
+            row: 3,
+            width: 8,
+            height: 2,
+        };
+        for viewport in [
+            Viewport::Live { rail: true },
+            Viewport::Browse(BrowseDraw {
+                top: 0,
+                left: 0,
+                cursor: None,
+                selection: None,
+            }),
+        ] {
+            let body = visible_body_with_viewport(snapshot, area, viewport);
+            assert_eq!(body.geometry().rail.is_some(), expect_rail);
+            assert_eq!(body.geometry().body.width, if expect_rail { 7 } else { 8 });
+            if !expect_rail {
+                assert!(matches!(
+                    body.geometry().hit(9, 3),
+                    Some(BodyHit::Body { col: 7, .. })
+                ));
+            }
+        }
+        let body = visible_body_with_viewport(
+            snapshot,
+            Area { width: 1, ..area },
+            Viewport::Live { rail: true },
+        );
+        assert!(body.geometry().rail.is_none());
+        assert_eq!(body.geometry().body.width, 1);
+    }
+    let (mut terminal, _) = fixture();
+    inspect(&terminal, false);
+    terminal.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n6").unwrap();
+    inspect(&terminal, true);
+    let mut cache = RenderCache::default();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut projection = Projection::new(OWNER);
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let snapshot = projection.current().unwrap();
+    let area = Area {
+        column: 2,
+        row: 3,
+        width: 8,
+        height: 4,
+    };
+    let draw = BrowseDraw {
+        top: 1,
+        left: 2,
+        cursor: Some((0, 0)),
+        selection: None,
+    };
+    let body = visible_body_with_viewport(snapshot, area, Viewport::Browse(draw));
+    assert_eq!(body.geometry().thumb_len, 3);
+    assert_eq!(body.geometry().thumb_top, 1);
+    assert!(body.cursor.is_none());
+    let mut cursor = String::new();
+    pane_cursor_visible(&mut cursor, &body);
+    assert!(cursor.is_empty());
+    assert_eq!(
+        body.geometry().hit(2, 3),
+        Some(BodyHit::Body { row: 1, col: 2 })
+    );
+    terminal.feed(b"\x1b[?1049hALT").unwrap();
+    inspect(&terminal, false);
 }

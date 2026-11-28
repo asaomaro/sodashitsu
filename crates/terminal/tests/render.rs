@@ -397,3 +397,26 @@ fn partial_wide_cell_edits_project_blank_halves_without_invalid_column_pairs() {
         );
     }
 }
+
+#[test]
+fn current_row_metadata_distinguishes_wide_wrap_padding_from_real_space() {
+    fn first(input: &str) -> (bool, bool) {
+        let mut terminal = LiveSession::new(
+            LiveConfig {
+                cols: 4,
+                rows: 2,
+                scrollback: 8,
+                ..LiveConfig::default()
+            },
+            QueryContext::default(),
+            ResponseRole::Owner,
+        )
+        .unwrap();
+        terminal.feed(input.as_bytes()).unwrap();
+        let snapshot = RenderCache::default().capture(&terminal).unwrap();
+        let row = &snapshot.normal.lines[0];
+        (row.wrapped, row.wide_wrap_pad)
+    }
+    assert_eq!(first("abc界"), (true, true));
+    assert_eq!(first("abc 界"), (true, false));
+}

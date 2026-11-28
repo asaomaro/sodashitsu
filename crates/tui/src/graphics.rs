@@ -508,21 +508,23 @@ pub(crate) fn plan(
                 for (row, key) in body.rows.iter().enumerate() {
                     if let Some(grow) = by_key.get(key) {
                         for span in grow.spans.iter().filter(|s| id(&s.image) == Some(asset.id)) {
-                            if span.column >= body.columns {
+                            let start = span.column.max(body.left);
+                            let end = (span.column + span.length).min(body.left + body.columns);
+                            if start >= end {
                                 continue;
                             }
-                            let len = span.length.min(body.columns - span.column);
+                            let shift = start - span.column;
+                            let col = start - body.left;
+                            let len = end - start;
+                            let source_x = span.x + shift;
                             let origin = (
-                                span.column as isize - span.x as isize,
+                                col as isize - source_x as isize,
                                 row as isize - span.y as isize,
                             );
-                            groups.entry(origin).or_default().push((
-                                span.column,
-                                row,
-                                len,
-                                span.x,
-                                span.y,
-                            ));
+                            groups
+                                .entry(origin)
+                                .or_default()
+                                .push((col, row, len, source_x, span.y));
                         }
                     }
                 }
@@ -612,12 +614,16 @@ pub(crate) fn plan(
                         let empty = spans.iter().find_map(|&(col, row, len, _, _)| {
                             let key = body.rows.get(row)?;
                             let text = body.snapshot.row(key)?;
-                            text.columns().enumerate().skip(col).take(len).find_map(
-                                |(x, (width, text))| {
-                                    (width == 1 && text == " ")
-                                        .then_some((body.area.column + x, body.area.row + row))
-                                },
-                            )
+                            text.columns()
+                                .enumerate()
+                                .skip(col + body.left)
+                                .take(len)
+                                .find_map(|(x, (width, text))| {
+                                    (width == 1 && text == " ").then_some((
+                                        body.area.column + x - body.left,
+                                        body.area.row + row,
+                                    ))
+                                })
                         });
                         if let Some(cell) = empty {
                             marks.cells.push(cell);
