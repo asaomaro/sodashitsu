@@ -78,12 +78,12 @@ test('closing during delayed prepare cancels the original action without opening
 });
 
 test('visible relative, diff, positioned, OSC 8 and wide wrapped paths resolve without treating an HTTP URL as a file',async({page,soda})=>{
- await isolated(soda);await writeFile(join(soda.project,'notes.txt'),'contents');await writeFile(join(soda.project,'幅広.txt'),'wide');
+ await isolated(soda);await writeFile(join(soda.project,'notes.txt'),'contents');await writeFile(join(soda.project,'幅広.txt'),'wide');await writeFile(join(soda.project,'123'),'numeric');
  await login(page,soda);await create(page,soda);await locality(page,'remote');
  const uri=pathToFileURL(join(soda.project,'notes.txt')).href, homeRelative='~/'+relative(process.env.HOME!,join(soda.project,'notes.txt'));
- const script=`printf '\\033[2J\\033[H'; printf '%s\\n' './notes.txt:4:2' 'a/notes.txt' ${quote(homeRelative)} 'https://example.com/not-a-file.txt'; printf '\\033]8;;%s\\033\\\\%s\\033]8;;\\033\\\\\\n' ${quote(uri)} 'OSC_LINK'; printf '%200s%s\\n' '' './幅広.txt'; printf 'READY_%s\\n' DONE`;
+ const script=`printf '\\033[2J\\033[H'; printf '%s\\n' './notes.txt:4:2' './123' 'a/notes.txt' ${quote(homeRelative)} 'https://example.com/not-a-file.txt'; printf '\\033]8;;%s\\033\\\\%s\\033]8;;\\033\\\\\\n' ${quote(uri)} 'OSC_LINK'; printf '%200s%s\\n' '' './幅広.txt'; printf 'READY_%s\\n' DONE`;
  await writeFile(join(soda.project,'emit-fixture.sh'),script+'\n');await command(page,'sh ./emit-fixture.sh','READY_DONE');await expect(output(page)).toContainText('./notes.txt:4:2');await expect(output(page)).toContainText('幅広.txt');const dialog=await showLinks(page);const select=dialog.getByLabel('候補');
- await expect(select.locator('option',{hasText:'./notes.txt:4:2'})).toHaveCount(1);await expect(select.locator('option',{hasText:'a/notes.txt'})).toHaveCount(1);await expect(select.locator('option',{hasText:homeRelative})).toHaveCount(1);await expect(select.locator('option',{hasText:'OSC_LINK'})).toHaveCount(1);await expect(select.locator('option',{hasText:'./幅広.txt'})).toHaveCount(1);await expect(select.locator('option',{hasText:'https://example.com'})).toHaveCount(0);
+ await expect(select.locator('option',{hasText:'./notes.txt:4:2'})).toHaveCount(1);await expect(select.locator('option',{hasText:'./123'})).toHaveCount(1);await expect(select.locator('option',{hasText:'a/notes.txt'})).toHaveCount(1);await expect(select.locator('option',{hasText:homeRelative})).toHaveCount(1);await expect(select.locator('option',{hasText:'OSC_LINK'})).toHaveCount(1);await expect(select.locator('option',{hasText:'./幅広.txt'})).toHaveCount(1);await expect(select.locator('option',{hasText:'https://example.com'})).toHaveCount(0);
  await dialog.getByRole('button',{name:'閉じる'}).click();
 });
 
@@ -118,11 +118,12 @@ test('a new painted terminal frame invalidates a held prepare and cancels its ol
 });
 
 test('unreadable files are excluded while readable files outside the project can be opened',async({page,soda})=>{
- const log=await isolated(soda),denied=join(soda.directory,'private.txt'),allowed=join(soda.directory,'outside.txt');await writeFile(denied,'private');await chmod(denied,0);await writeFile(allowed,'outside');
+ const log=await isolated(soda),denied=join(soda.directory,'private.txt'),deniedDir=join(soda.directory,'private-dir'),allowed=join(soda.directory,'outside.txt');await writeFile(denied,'private');await chmod(denied,0);await mkdir(deniedDir);await chmod(deniedDir,0);await writeFile(allowed,'outside');
  await login(page,soda);await create(page,soda);await locality(page,'local');
- const script=`printf '\\033[2J\\033[H'; printf '%s\\n' ${quote(denied)} ${quote(allowed)}; printf 'READY_%s\\n' PERMISSIONS`;
+ const script=`printf '\\033[2J\\033[H'; printf '%s\\n' ${quote(denied)} ${quote(deniedDir)} ${quote(allowed)}; printf 'READY_%s\\n' PERMISSIONS`;
  await writeFile(join(soda.project,'permissions-fixture.sh'),script+'\n');await command(page,'sh ./permissions-fixture.sh','READY_PERMISSIONS');await expect(output(page)).toContainText(denied);await expect(output(page)).toContainText(allowed);
  let actions=0;page.on('request',request=>{if(/\/terminal-files\/(prepare|open|download)(?:\/|$)/.test(new URL(request.url()).pathname))actions++;});let downloads=0;page.on('download',()=>downloads++);
- const dialog=await showLinks(page),select=dialog.getByLabel('候補');await expect(select.locator('option',{hasText:allowed})).toHaveCount(1);await expect(select.locator('option',{hasText:denied})).toHaveCount(0);expect(actions).toBe(0);expect(downloads).toBe(0);expect(await readFile(log,'utf8').catch(()=>'' )).toBe('');
+ const dialog=await showLinks(page),select=dialog.getByLabel('候補');await expect(select.locator('option',{hasText:allowed})).toHaveCount(1);await expect(select.locator('option',{hasText:denied})).toHaveCount(0);await expect(select.locator('option',{hasText:deniedDir})).toHaveCount(0);expect(actions).toBe(0);expect(downloads).toBe(0);expect(await readFile(log,'utf8').catch(()=>'' )).toBe('');
  await selectLink(dialog,allowed);await dialog.getByRole('button',{name:'開く',exact:true}).click();await expect.poll(async()=>await readFile(log,'utf8').catch(()=>'' )).toBe(allowed+'\n');expect(downloads).toBe(0);await dialog.getByRole('button',{name:'閉じる'}).click();
+ const wire=frames(page),before=wire.bytes().length;await uriDrop(activePane(page).locator('.terminal-host'),[pathToFileURL(deniedDir).href]);await expect(page.getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。')).toBeVisible();expect(wire.bytes().length).toBe(before);
 });

@@ -1,5 +1,7 @@
 # テスト結果: 端末のファイルを開き、取得し、元の場所を使う
 
+最終レビュー第1回の二指摘によりcodingへ戻した。以下のC2結果は履歴として保持する。数字のみの区切り付きパスとディレクトリ権限を是正したC3の局所回帰・配布確認・固定コミットsmokeが揃うまでは、最終受入は保留する（D26）。
+
 ## T1: 候補照合・操作準備・保持FD
 
 - server関連: `cargo test --release --locked -p sodashitsu-server --lib terminal_files` — 8 passed。raw `terminal-files-t1-final.log`。通常/bin/shの隔離PTYからの相対cwd、URI/FileList一致と不一致、256MiB超の用途別準備、所有WSの8枠、別WS取消拒否、grant失効、prepared期限の410と終端最古破棄後404、停止後の実収束までのlookup枠保持を確認。
@@ -408,3 +410,111 @@ Received: 0
 - local単体ではペイン選択切替中の遅延取消を独立には再現していない。同じClientの選択失効unit、local paint/閉じるとSSH先選択切替の実観測を組み合わせた根拠とし、全組合せの実機検証とはしない。
 - 正式なOS別CPU/PSS/RSS/peakとidle/load比較は親の性能受入へ継承する。256MiB保存成功とソースの有界設計を正式なメモリー測定の代わりにしない。
 - `./scripts/smoke --web-terminal-file-links` を将来の再受入入口として登録しshell構文check済み。既に実行済みの同一全体試験を重ねるためのfull smoke実行は行わない。test工程では次の固定commit・別worktreeによる限定起動smokeを実施する。
+
+## 起動確認: 固定commitを別worktreeで実行
+
+固定product commit **16f94f15**、detached worktree `/workspaces/sodashiitsu-rust-terminal-links-smoke-16f94f15`。そのcheckoutの追跡差分が空で、app.js SHA256 `941ae0f13e9f35b28af50cd67c09b4aed79895b99a7dbacfe11950d86c291edb`、app.css `9f7468a4c28a7cd714c83d5d3050e02c11ee5410d86cf4f574712cfb1323e095` がC2と一致した。同product source/assetの保存済みsoda（SHA 9dc4f40b…）とsodactlを使い、新しい全量targetは作っていない。node_modulesは既存依存へsymlinkし、依存installを反復しないため保存済みPlaywright CLIをNodeから実行した。
+
+通常aidev smoke configをこの固定起動確認の2コマンドだけへ一時限定し、rootの `aidev smoke` がCLI経由で記録した。finallyで元bytesへ戻しcmp一致、復元SHAも記録。既に受入した全unit/E2Eを重ねず、権限とPJ外のlocal open、実SSHのB download/copyから最初に使える状態までを確認した。生出力 `t5-fixed-16f94f15-smoke.log`:
+
+```text
+smoke: 20261128-native-web-terminal-file-links
+$ cd /workspaces/sodashiitsu-rust-terminal-links-smoke-16f94f15/web && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/terminal-files-16f94f15/soda node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.file-links.config.ts --grep 'unreadable files are excluded'
+
+Running 1 test using 1 worker
+
+(node:1850481) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/1] tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened
+  1 passed (3.1s)
+$ cd /workspaces/sodashiitsu-rust-terminal-links-smoke-16f94f15/web && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/terminal-files-16f94f15/soda node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.machine.config.ts --output test-results-file-links-smoke --grep 'SSH link downloads the selected B file'
+
+Running 1 test using 1 worker
+
+(node:1850686) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/1] tests/machine-terminal-file-links.spec.ts:58:1 › SSH link downloads the selected B file through the pinned channel, and drops copy into the B FIFO
+  1 passed (22.4s)
+smoke: pass (exit 0, 2 本)
+restored smoke config sha256 28ea8ca899797706e3d54751da190982e4726b5a5f0fb28cf573011416fd8d0a
+```
+
+起動確認後もworktreeの追跡差分は空。この2件は2405の成功数へ重複加算しない。最終fresh reviewが残る。
+
+## C3: 最終レビュー修正の負対照と復元
+
+二点とも追加した回帰試験を残し、実際の製品ソースの修正条件だけを旧条件へ戻して失敗を確認した。Rustはlookup.rsを直接includeする既存release依存の小harnessであり、別の模擬ロジックではない。UID1000で実OS権限を使用し、ディレクトリmode000/0400/0100/0500を検査する。rootでもread_dirと子metadataによる実OS結果を比較し、黙って成功扱いのreturnは入れない。
+
+### 数字のみの区切り付きパス
+
+```text
+$ vitest run tests/terminal-file-links.test.ts
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/terminal-file-links.test.ts (10 tests | 1 failed) 26ms
+   × accepts numeric paths with separators but rejects bare numeric versions and words 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/terminal-file-links.test.ts > accepts numeric paths with separators but rejects bare numeric versions and words
+AssertionError: expected [ 'version1.2.3', 'README.md' ] to deeply equal [ './123', '/123', '123/456', …(3) ]
+
+- Expected
++ Received
+
+  [
+-   "./123",
+-   "/123",
+-   "123/456",
+-   "123\\456",
+    "version1.2.3",
+    "README.md",
+  ]
+
+ ❯ tests/terminal-file-links.test.ts:27:68
+     25| it('accepts numeric paths with separators but rejects bare numeric ver…
+     26|   const s=snapshot([row('a',chars('./123 /123 123/456 123\\456 version…
+     27|   expect(fileCandidates(s,0).candidates.map(v=>v.candidate.value)).toE…
+       |                                                                    ^
+     28| });
+     29| it('maps native wide, combining and wrapped cells to exclusive buffer …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+   Start at  17:48:01
+   Duration  239ms (transform 64%, tests 20%, import 14%, worker 2%)
+
+```
+
+### ディレクトリのread/search
+
+```text
+$ t5-c3-rust-negative directory_requires_read_and_search_permission --nocapture
+
+running 1 test
+
+thread 'runtime::lookup::tests::directory_requires_read_and_search_permission' (1868903) panicked at /workspaces/sodashiitsu-rust/crates/server/src/runtime/terminal_files/lookup.rs:262:17:
+assertion `left == right` failed: mode 0
+  left: true
+ right: false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::lookup::tests::directory_requires_read_and_search_permission ... FAILED
+
+failures:
+
+failures:
+    runtime::lookup::tests::directory_requires_read_and_search_permission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+```
+
+それぞれ固定ソースへ復元後cmp exit0。Rust正対照harness6件成功、Web全unit53ファイル723件成功。rawは `t5-c3-rust-{negative,positive,cmp}.log` と `t5-c3-ui-{negative,cmp,unit,build}.log`。Web build（vue-tsc・vite・display asset生成）成功。app.js SHA256 `51b7fce06c5456bbd2cd8deea66b0de91389c8c194ceadadeceed6b9f1ca4468`。同じ名前を使った初回scratchログは担当間で衝突したため正式根拠にせず、担当名を付けて負対照・復元を取り直した。C3の実配布起動・ブラウザー検証はこの後に行う。
+
+C3の保存済みrelease server test binaryでは単数 `terminal_file` フィルター38件成功（C2の36件に新規回帰2件）。A relay7件、locality1件も成功。同じ試験の複数フィルター・小harnessの成功は重複加算しない。raw `t5-c3-rust-terminal-file.log`、`t5-c3-rust-relay.log`、`t5-c3-rust-locality.log`。Rust担当が禁止されている `cargo fmt --all -- --check` を誤実行したがcheckのみで所有外の変更なしをrootも確認した。以後は既定 `cargo fmt -- --check` か所有ファイルのrustfmtだけを使う。配布buildは進行中。

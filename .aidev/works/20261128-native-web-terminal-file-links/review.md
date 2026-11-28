@@ -106,3 +106,16 @@ CHECK: ok / FINDINGS: 0。D23/D24の最小製品是正、対になる回帰、�
 ### cross 第1回
 
 CHECK: ok / FINDINGS: 0。全5タスクを跨ぐ対象/run/WS/物理bind、lookupと保持FD、open受付、direct/A/B最終flushと取消、Vueの操作世代、同じ入力FIFO・元パスとコピー、配布物と実観測のつながりを独立contextで点検した。タスク内の既修正を再掲せず、外部一次照合はrootの記録を前提とした。最終の差分全体レビューは固定commit smoke後に別contextで行う。
+
+## 最終独立レビュー 第1回
+
+must 0 / should 2 / nit 0。実装・taskcheckを行っていないfresh Terra medium contextで差分全体を点検した。
+
+- [should][conv:-] `web/src/terminal-file-links.ts:92` の英字/非ASCII必須条件により、実在する `/123`・`./123` が候補から外れる。AC1とD21の区切り付きパスに不一致。rootが固定TSからのヒューリスティックと現要件の差を確認し、区切り付き数値名を扱い、平文バージョン番号の除外は維持する修正へ戻す。
+- [should][conv:-] `crates/server/src/runtime/terminal_files/lookup.rs:133` は通常fileだけ可読権を検査し、mode000のdirectoryを候補・open/URI-only元パスとして受理する。rootもcanonicalize/statだけでは到達できる親下の最終directoryの権限を証明しないことを確認。directoryには実OSユーザーのread/searchを検査する。
+
+修正前の負対照、生出力と復元、修正後の配布候補を検証し、第2回はこの2点と修正差分のmust/shouldに絞る。既に成功したC2の記録は歴史として保持し、C3の合格に読み替えない。
+
+### cross 第2回
+
+CHECK: ok / FINDINGS: 0。D26の修正後、共通lookupからresolve・prepare・open再検査・URIのみの元パスへ渡る権限条件と、nativeセル候補からVue選択へ渡る数値パスを独立Terra medium contextで確認した。実装担当とは別context。外部一次資料の照合は委譲せず、既指摘の再掲・範囲拡張を行っていない。最終レビュー第2回とC3配布検証は別途行う。

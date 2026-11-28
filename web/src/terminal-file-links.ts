@@ -89,7 +89,7 @@ export function fileCandidates(snapshot:Snapshot,bufferRow:number):NativeFileCan
     if(!nextUrl.done&&start<nextUrl.value.index+nextUrl.value[0].length&&start+token.length>nextUrl.value.index)continue;
     const stripped=token.replace(/\.+$/u,'');const trimmed=stripped!==token&&stripped!==''&&!/[\\/]$/u.test(stripped);
     if(trimmed)token=stripped;
-    if(!/[A-Za-z\u0080-\uffff]/u.test(token)||(!/[\\/]/u.test(token)&&!EXTENSION_RE.test(token))||encoder.encode(token).length>4096)continue;
+    if((!/[\\/]/u.test(token)&&(!/[A-Za-z\u0080-\uffff]/u.test(token)||!EXTENSION_RE.test(token)))||encoder.encode(token).length>4096)continue;
     let end=start+token.length;const p=trimmed?null:position(text.slice(end));if(p)end+=p.length;
     if(overlapsExplicit(start,end))continue;
     const cellRange=range(segments,start,end);if(!cellRange)continue;

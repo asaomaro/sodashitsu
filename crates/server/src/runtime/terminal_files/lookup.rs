@@ -130,14 +130,18 @@ fn inspect(path: PathBuf, deadline: std::time::Instant) -> Result<Resolved, &'st
     if !file && !metadata.is_dir() {
         return Err("unsupported_kind");
     }
-    if file
-        && nix::unistd::faccessat(
-            nix::fcntl::AT_FDCWD,
-            &canonical,
-            nix::unistd::AccessFlags::R_OK,
-            nix::fcntl::AtFlags::AT_EACCESS,
-        )
-        .is_err()
+    let access = if file {
+        nix::unistd::AccessFlags::R_OK
+    } else {
+        nix::unistd::AccessFlags::R_OK | nix::unistd::AccessFlags::X_OK
+    };
+    if nix::unistd::faccessat(
+        nix::fcntl::AT_FDCWD,
+        &canonical,
+        access,
+        nix::fcntl::AtFlags::AT_EACCESS,
+    )
+    .is_err()
     {
         return Err("unavailable");
     }
@@ -214,6 +218,7 @@ pub(super) fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
     fn candidate(kind: CandidateKind, value: &str) -> Candidate {
         Candidate {
@@ -229,6 +234,62 @@ mod tests {
             "testhost",
             Instant::now() + Duration::from_secs(5),
         )
+    }
+    #[test]
+    fn directory_requires_read_and_search_permission() {
+        let parent = tempfile::tempdir().unwrap();
+        let path = parent.path().join("directory");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("child"), b"data").unwrap();
+        let name = path.to_str().unwrap();
+        for (mode, ordinary_expected) in [
+            (0o000, false),
+            (0o400, false),
+            (0o100, false),
+            (0o500, true),
+        ] {
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            let expected = fs::read_dir(&path).is_ok() && fs::metadata(path.join("child")).is_ok();
+            if !nix::unistd::Uid::effective().is_root() {
+                assert_eq!(expected, ordinary_expected, "mode {mode:o}");
+            }
+            for kind in [CandidateKind::Path, CandidateKind::FileUri] {
+                let value = if matches!(kind, CandidateKind::FileUri) {
+                    format!("file:{name}")
+                } else {
+                    name.to_owned()
+                };
+                assert_eq!(
+                    get(&candidate(kind, &value), None).is_ok(),
+                    expected,
+                    "mode {mode:o}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn executable_file_still_requires_only_read_permission() {
+        let parent = tempfile::tempdir().unwrap();
+        let path = parent.path().join("file");
+        fs::write(&path, b"data").unwrap();
+        for (mode, ordinary_expected) in
+            [(0o000, false), (0o100, false), (0o400, true), (0o500, true)]
+        {
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            let expected = fs::File::open(&path).is_ok();
+            if !nix::unistd::Uid::effective().is_root() {
+                assert_eq!(expected, ordinary_expected, "mode {mode:o}");
+            }
+            assert_eq!(
+                get(
+                    &candidate(CandidateKind::Path, path.to_str().unwrap()),
+                    None
+                )
+                .is_ok(),
+                expected,
+                "mode {mode:o}"
+            );
+        }
     }
     #[test]
     fn cwd_diff_fallback_and_absolute_paths() {

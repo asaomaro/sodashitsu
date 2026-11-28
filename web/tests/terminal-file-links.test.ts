@@ -22,6 +22,10 @@ it('finds paths, suffix positions and excludes URLs without expanding diff prefi
   expect(found[0]!.position).toEqual({line:12,column:3});expect(found[1]!.position).toEqual({line:4,column:2});
   expect(found[0]!.label).toBe('src/main.rs:12:3');
 });
+it('accepts numeric paths with separators but rejects bare numeric versions and words',()=>{
+  const s=snapshot([row('a',chars('./123 /123 123/456 123\\456 version1.2.3 1.2.3 README README.md'))]);
+  expect(fileCandidates(s,0).candidates.map(v=>v.candidate.value)).toEqual(['./123','/123','123/456','123\\456','version1.2.3','README.md']);
+});
 it('maps native wide, combining and wrapped cells to exclusive buffer coordinates',()=>{
   const a=row('a',[{text:'界',width:2},{text:' '},...chars('src/')],true);
   const b=row('b',[{text:'é'},...chars('x.ts:9')]);

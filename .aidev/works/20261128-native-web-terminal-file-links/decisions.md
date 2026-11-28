@@ -190,3 +190,10 @@
 - 決定: codingのunplanned_lookupsは5件と記録する。実装アンカーに不足した探索は、muxの実driver join、認証/actorのgate再入、表示設定コンポーネントの所在、既存local TUI失敗、既存通知時刻の期待値の五つ。通常のアンカー内の読解・fixture同期・既に特定済みのprepareFile読解は加算しない。
 - 理由・代替案: sourceの読取回数や全rg回数を件数にせず、アンカーが足りず新しい境界を探索した事象に限定する。追加先と理由はD17/D19/D20/D23に残す。
 - 影響: T5をlocal commit後、固定commitを別worktreeで起動smokeし、全unitを反復しない。再受入入口は登録するが、実行済みのfull smokeを重ねず限定した実startupをaidev smokeで確認する。最後は実装していないfresh contextで差分全体を点検する。
+
+## D26：最終レビューの候補とディレクトリ権限の二点を修正する
+
+- 背景: fresh final第1回はmust0/should2。数字だけの区切り付きパスが抽出されず、最終ディレクトリのread/search権限も検査されていなかった。C2の成功結果ではこの二点を受け入れられない。
+- 決定: 区切り付き候補は英字を必須にせず、区切りなしの拡張子候補には従来の英字/非ASCII条件を残す。lookup共通入口で通常ファイルは実効ユーザーのR_OK、ディレクトリはR_OK|X_OKを検査し、resolve・prepare・open再照合とURIのみの元パスに同じ条件を適用する。ディレクトリの検索権を通常ファイルの実行拒否と混同しない。
+- 理由・代替案: AC1/AC3/AC4とD21を満たす最小修正であり、version文字列の候補化、mode bitsだけによる権限推定、ディレクトリの再帰取得は追加しない。二つの編集範囲はTS候補/ブラウザー試験とRust lookup/unitに分離してTerra mediumへ委譲する。
+- 影響: codingへ差し戻しtest承認も取り消した。修正前の実製品ソースを使う負対照・復元cmp・修正後の局所試験を保存し、凍結したWeb buildを含むC3配布物で関連経路と固定commit smokeを確認する。T1/T4のtaskcheckは既に各2回で上限のため増やさず、修正差分の独立点検とcross、最終第2回でこの二点を確認する。既に成功した無関係の全体Rust試験は反復しない。
