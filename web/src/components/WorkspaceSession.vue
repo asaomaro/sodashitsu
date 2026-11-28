@@ -291,7 +291,7 @@ const client: Client = new Client({
     apps?.refresh();
   },
   status: (pane, value) => {
-    notificationSummaries.runChanged(pane, value?.run_id ?? null);
+    notificationSummaries.observeStatus(pane, value);
     if (value) {
       statuses.set(pane, value);
       if (remote && value.run_id) retainedRuns.set(pane, value.run_id);

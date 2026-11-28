@@ -62,3 +62,23 @@ it('admits and summarizes the 64th displayed notification', async () => {
     expect(read).toHaveBeenCalledTimes(64);
   } finally { summaries.reset(); }
 });
+
+
+it('retains a background notification when the terminal view unsubscribes, but rejects a stopped run', async () => {
+  let finish!: (value: { status: string; revision: string | null; headline: string }) => void;
+  const notice: Notice = { workspace_id: crypto.randomUUID(), pane_id: crypto.randomUUID(), run_id: crypto.randomUUID(), notice_id: crypto.randomUUID(), kind: 'waiting' };
+  const client = { localManagementConnection: () => () => true,
+    watchSummarySource: async () => ({ kind: 'claude', session_id: 's' }), unwatchSummarySource: async () => {},
+    readNotificationSummary: () => new Promise(resolve => { finish = resolve; }) } as unknown as Client;
+  const summaries = new NotificationSummaries(client, () => {});
+  try {
+    summaries.setRevision(null, true); summaries.update([notice], true);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    summaries.observeStatus(notice.pane_id, null);
+    finish({ status: 'ready', revision: null, headline: '背景の作業' });
+    await vi.waitFor(() => expect(summaries.get(notice)).toBe('背景の作業'));
+    summaries.observeStatus(notice.pane_id, { run_id: null });
+    expect(summaries.get(notice)).toBeUndefined();
+    expect(summaries.status(notice)).toBe('stale');
+  } finally { summaries.reset(); }
+});

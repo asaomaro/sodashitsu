@@ -1,6 +1,6 @@
 import { OperationError, type Client } from './client';
 import { sameNotice, type Notice } from './notifications';
-import type { UUID } from './protocol';
+import type { PaneStatus, UUID } from './protocol';
 
 const staleCodes = new Set(['notification_changed', 'notification_not_found', 'agent_changed', 'run_changed', 'stale_connection', 'authentication_required', 'unauthorized', 'forbidden', 'not_found']);
 
@@ -25,7 +25,12 @@ export class NotificationSummaries {
       if (this.enabled) this.enqueue(e); else { e.status = 'disabled'; this.changed(); }
     }
   }
-  runChanged(pane: UUID, run: UUID | null): void { for (const e of this.entries.values()) if (e.notice.pane_id === pane && e.notice.run_id !== run) this.invalidate(e); }
+  observeStatus(pane: UUID, status: Pick<PaneStatus, 'run_id'> | null): void {
+    // A null status also means the terminal view was unsubscribed; only a status
+    // received from the server proves that the run changed or stopped.
+    if (!status) return;
+    for (const e of this.entries.values()) if (e.notice.pane_id === pane && e.notice.run_id !== status.run_id) this.invalidate(e);
+  }
   sourceChanged(watch: UUID): void { const e = [...this.entries.values()].find(e => e.watch === watch); if (e) this.invalidate(e); }
   private invalidate(e: Entry): void { e.headline = undefined; e.status = 'stale'; clearTimeout(e.timer); this.changed(); }
   reset(): void { for (const e of this.entries.values()) this.remove(e); }
