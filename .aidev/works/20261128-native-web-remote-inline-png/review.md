@@ -13,3 +13,5 @@
 - T3/root原因確認(D6): 履歴の頭部除去時にwidgetのbaseYとnative historyが1行ずれることを実snapshot replayで再現。T2を再開。これは画像の配置・履歴復元に影響する製品不具合として扱い、test前提の修正と区別する。独立T2R1の0件を後から書き換えず、変更差分をR2へ渡す。
 
 - T2 R2(D6): CHECK: ok / FINDINGS: 0。別の新規contextのTerra mediumがNativeDisplayの新規履歴照合規則全体、public xterm・通常/代替・容量trim、実capture回帰と実xterm selectionを独立点検。productionと既存render契約の整合に残指摘なし。rootも履歴条件・原始replay値・負対照・復元cmpを確認した。T2を再完了とする。
+
+- cross R1: CHECK: ok / FINDINGS: 0。実装と別の新規contextのTerra mediumが、Bの有界optinからWeb描画/current、画像資産とACK/取消、D6の行対応、実SSH fixtureと配布asset/恒久入口を横断点検。candidate app.jsのSHA一致も独立照合。T3の最終一連操作と関連回帰の契約に残指摘なし。

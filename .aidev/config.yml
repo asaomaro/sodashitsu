@@ -68,6 +68,7 @@ smokeCommands:
   - ./scripts/smoke --web-file-transfer
   - ./scripts/smoke --web-terminal-file-links
   - ./scripts/smoke --web-remote-git
+  - ./scripts/smoke --web-remote-inline-png
   - ./scripts/smoke --terminal-clipboard-image
   - ./scripts/smoke --extension-operator-requests
   - ./scripts/smoke --schedule-core

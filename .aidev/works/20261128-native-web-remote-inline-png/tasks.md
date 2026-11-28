@@ -37,7 +37,7 @@ BのPTYで確定した画像を既存の端末購読に含め、通常のSSH中�
       検証: 通常と仮購読のオプトイン、通常・仮・引継ぎの描画と可視面への引継ぎ再描画で、旧binding・entry・run・期限・表示先を拒否する。描画開始前の失効で既受理画像を保持し、文字描画待ち中の失効では最新applyの場合だけ旧画像をclearすること、新applyは旧clearの影響を受けないことを確認する。初回同期採用後に既存rAFが同じ受理済み画像を扱い、破棄済みcomponentへ描かないこと、画像無し・asset置換・unmountでBlobが解放されることを回帰試験で確認する。画像無しで既存の描画・入力・ACKと仮描画の精算が続くことも確認する。
       点検: taskcheck。3描画経路の現在確認、引継ぎと期限、awaitの前後、rAFとBlob寿命、既存表示・入力の継続。
 
-- [ ] T3: 固定配布Webで実SSH先の画像を読み、履歴から同じ端末に戻れることを確認して再検証入口を残す。
+- [x] T3: 固定配布Webで実SSH先の画像を読み、履歴から同じ端末に戻れることを確認して再検証入口を残す。
       対象: `scripts/machine_web_fixture.py::{main,RestartablePeer}`、`scripts/smoke_machine_ssh.py`、新規 `web/tests/machine-terminal-inline-images.spec.ts`、`web/tests/{machine-workspace,terminal-inline-images}.spec.ts` の通常ログイン・picker・PTYと `pixel`、`web/playwright.machine.config.ts::testMatch`、`scripts/smoke` の `--web-remote-git` に沿う画像用入口、`.aidev/config.yml::smokeCommands`、`docs/web.md` の端末利用手順 / 根拠は research「実現性と検証時の注意」と実装アンカーの4行目、design「試験と配布確認」
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

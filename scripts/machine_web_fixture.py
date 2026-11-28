@@ -126,9 +126,10 @@ def git_snapshot(repo, home):
 
 def main():
     signal.signal(signal.SIGTERM, terminate)
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != '--git'):
-        raise SystemExit('usage: machine_web_fixture.py <soda-binary> [--git]')
-    git_mode = len(sys.argv) == 3
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ('--git', '--images')):
+        raise SystemExit('usage: machine_web_fixture.py <soda-binary> [--git|--images]')
+    git_mode = len(sys.argv) == 3 and sys.argv[2] == '--git'
+    image_mode = len(sys.argv) == 3 and sys.argv[2] == '--images'
     ssh.binary = str(Path(sys.argv[1]).resolve(strict=True))
     with tempfile.TemporaryDirectory(prefix='soda-machine-web-') as temporary:
         root = Path(temporary)
@@ -154,6 +155,14 @@ def main():
         git_info = prepare_git(project, remote_project, root, other) if git_mode else None
         git_before = ((git_snapshot(project, root), git_snapshot(remote_project, root))
                       if git_mode else None)
+        if image_mode:
+            template = Path(__file__).with_name('machine_image_pty.py').read_text()
+            programs = {}
+            for side in ('A', 'B'):
+                path = root / f'image-{side}'
+                path.write_text(template.replace('FIXTURE_SIDE', side))
+                os.chmod(path, 0o500)
+                programs[side] = (path, path.read_bytes())
         bstate = root / 'B'
         with ExitStack() as b_session:
             _b, burl, token = b_session.enter_context(ssh.server(bstate, env, root))
@@ -161,7 +170,7 @@ def main():
             assert status == 200
             cookie = headers['set-cookie'].split(';')[0]
             status, _, created = ssh.http(burl, 'POST', '/api/v1/workspaces',
-                                          {'cwd': str(root), 'shell': '/bin/sh'}, cookie)
+                                          {'cwd': str(root), 'shell': str(programs['B'][0]) if image_mode else '/bin/sh'}, cookie)
             assert status == 201
             pane = created['pane_id']
             workspace = created['workspace_id']
@@ -181,6 +190,10 @@ def main():
                 local = next(entry for entry in snapshot['workspaces'] if entry['id'] == workspace)
                 local['label'] = 'local duplicate UUID fixture'
                 local['project_dir'] = str(project)
+                if image_mode:
+                    local_pane = next(p for tab in local['tabs'] for p in tab['panes'] if p['id'] == pane)
+                    assert local_pane['content']['kind'] == 'terminal'
+                    local_pane['content']['shell'] = str(programs['A'][0])
                 sibling = next(entry for entry in snapshot['workspaces'] if entry['id'] != workspace)
                 sibling['label'] = 'local sibling fixture'
                 snapshot['focus'] = {'workspace_id': workspace, 'tab_id': local['active_tab_id'], 'pane_id': pane}
@@ -197,6 +210,10 @@ def main():
                              'otherPane': second['pane_id'], 'otherWorkspace': second['workspace_id']}
                     if git_mode:
                         ready['git'] = git_info
+                    if image_mode:
+                        ready['images'] = {'localRGBA': [255, 51, 16, 255],
+                                           'remoteRGBA': [16, 160, 240, 255],
+                                           'localMarker': 'IMAGE_A', 'remoteMarker': 'IMAGE_B'}
                     print(json.dumps(ready), flush=True)
                     for line in sys.stdin:
                         command = line.strip()
@@ -212,7 +229,21 @@ def main():
                             peer.transports[-1].close()
                             ssh.until(lambda: len(peer.traces) > count and peer.traces[-1].hello or peer.errors, 15)
                             assert not peer.errors
-                        elif command == 'restart-peer':
+                            if image_mode:
+                                print(json.dumps({'event': 'image-disconnected', 'status': 'succeeded'}), flush=True)
+                        elif image_mode and command == 'restart-image-peer':
+                            count = len(peer.traces)
+                            old_instance = peer.expected_instance()
+                            ssh.stop_a(_b)
+                            b_session.close()
+                            _b, burl, _ = b_session.enter_context(ssh.server(bstate, env, root))
+                            instance = peer.expected_instance()
+                            assert instance != old_instance
+                            ssh.until(lambda: len(peer.traces) > count and peer.traces[-1].hello or peer.errors, 20)
+                            assert not peer.errors
+                            print(json.dumps({'event': 'image-peer-restarted', 'status': 'succeeded',
+                                              'instance': instance}), flush=True)
+                        elif command == 'restart-peer' and not image_mode:
                             count = len(peer.traces)
                             b_session.close()
                             state_file = bstate / 'session.json'
@@ -240,6 +271,12 @@ def main():
                     if git_mode:
                         assert git_snapshot(project, root) == git_before[0], 'A Git worktree or metadata changed'
                         assert git_snapshot(remote_project, root) == git_before[1], 'B Git worktree or metadata changed'
+                    elif image_mode:
+                        assert draft.read_text() == 'private local original\n'
+                        assert receipt_file.read_text() == 'private receipt original\n'
+                        assert (remote_project / 'draft.txt').read_text() == 'shared-name file from B\nremote comparison text\n'
+                        for path, original in programs.values():
+                            assert path.read_bytes() == original and path.stat().st_mode & 0o777 == 0o500
                     else:
                         assert draft.read_text() == 'private local original\n'
                         assert receipt_file.read_text() == 'private receipt intentionally saved'
@@ -248,6 +285,8 @@ def main():
                 assert not peer.errors
             finally:
                 peer.close()
+                if image_mode and _b.poll() is None:
+                    ssh.stop_a(_b)
 
 
 if __name__ == '__main__':

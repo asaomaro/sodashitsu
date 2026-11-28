@@ -659,3 +659,133 @@ AssertionError: expected 4 to be 3 // Object.is equality
 
 exit 1
 ```
+
+## T3 D6修正後の固定配布候補v2
+
+- source `87dfe282dfdbeed2a51350c94c2e98d2bff86b88` から、Web全53files/732 passed、型検査含むWebbuild0、release server build0。T2の229件を含むため加算しない。全assetコピー・hash/cmp0。
+- `.git/aidev-notification-fixtures/remote-inline-png-t3-candidate-v2/` に新候補を保存し、旧候補を保持。soda SHA256 `39156f32083a0e320240d125b69e75c7b3a522acf72a9e7db1773c2d4c8c232d`、app.js SHA256 `2824c2fcd7927de4f38c3637531396eb6ef996ca16d24d548197b23b371d7f2a`（root再計算照合）、CLI `fb0ad03373351adb65859a8ea1ad770ae52f241720333d42ffb79f2b706df1da`。正確commands/raw/個別exit/metadataも同dir。
+- T1のRust製品sourceは変えていないため固定release unit4件は引き継ぐ。旧候補で成功した既存8 browser casesは旧baselineとして残し、NativeDisplay修正後のv2で新remote一連操作と既存8件を検証する。
+
+## v2 ローカル画像回帰の初回失敗
+
+3件中2件成功、最初のcaseは画像の可視/opacityを確認した後のboundingBoxがnullとなりpointer操作前に失敗。TerminalImagesが描画時にtileを置換することを踏まえ、test側で現在tileの実寸を明示待機する。nullを成功にはしない。製品を変更せず、該当caseを修正後に再確認する。raw/JSON/個別exit/screenshotは `.git/aidev-notification-fixtures/remote-inline-png-t3-regression-v2/local-png.*` とlocal-png-output。
+
+```text
+
+Running 3 tests using 1 worker
+
+(node:2413712) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/terminal-inline-images.spec.ts:66:1 › painted PNG follows a committed PTY, survives same-run subscription and leaves no image in another run
+  1) tests/terminal-inline-images.spec.ts:66:1 › painted PNG follows a committed PTY, survives same-run subscription and leaves no image in another run 
+
+    TypeError: Cannot read properties of null (reading 'x')
+
+      85 |   await expect(activePane(page).locator('.xterm-cursor').first()).toBeVisible();
+      86 |   const box = (await tiles(page).first().boundingBox())!;
+    > 87 |   await page.mouse.move(box.x + 1, box.y + box.height / 2);
+         |                             ^
+      88 |   await page.mouse.down();
+      89 |   await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 4 });
+      90 |   await page.mouse.up();
+        at /workspaces/sodashiitsu-rust/web/tests/terminal-inline-images.spec.ts:87:29
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-regression-v2/local-png-output/terminal-inline-images-pai-fa504-ves-no-image-in-another-run/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-regression-v2/local-png-output/terminal-inline-images-pai-fa504-ves-no-image-in-another-run/error-context.md
+
+
+(node:2413966) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/3] tests/terminal-inline-images.spec.ts:128:1 › the ninth image leaves eight painted tiles and terminal input remains usable
+[3/3] tests/terminal-inline-images.spec.ts:139:1 › scrollback brings image tiles back with their underlying text rows
+  1 failed
+    tests/terminal-inline-images.spec.ts:66:1 › painted PNG follows a committed PTY, survives same-run subscription and leaves no image in another run 
+  2 passed (10.6s)
+
+exit 1
+```
+
+## v2 遠隔履歴試験のfixture前提修正
+
+A/Bの画像・scope・位置・選択・部分上書き/消去・代替画面まで成功後、履歴の画像2枚待ちが失敗。sがrow1からCRLFで画像row2へscroll文字を上書きしていた。seq11のgraphics全体は存在し、ALT側画像だけが残る一方、normal.linesに対応する画像行は0だった（担当の「graphics自体なし」という前報をrootがrawと照合して訂正）。sは画像より下のrow4へ移ってから出力するようtest fixtureだけ修正。py_compileと隔離実PTYはexit0、counter/色/ALT/画像上限を維持。
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  locator('.pane-surface:visible .terminal-image-tile')
+    Expected: 2
+    Received: 0
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveCount" locator('.pane-surface:visible .terminal-image-tile') with timeout 8000ms
+      - waiting for locator('.pane-surface:visible .terminal-image-tile')
+        20 × locator resolved to 0 elements
+           - unexpected value "0"
+
+
+      168 |     await input(page).click();
+      169 |     for(let i=0;i<20 && !(await output(page).allTextContents()).join('').includes(ready.images.remoteMarker);i++) await input(page).press('Shift+PageUp');
+    > 170 |     await expect(output(page)).toContainText(ready.images.remoteMarker);await expect(tiles(page)).toHaveCount(2);
+          |                                                                                                   ^
+      171 |     await expect.poll(()=>pixel(page,tiles(page).first()).catch(()=>[])).toEqual(ready.images.remoteRGBA);
+      172 |     expect((await bar.boundingBox())!.y).toBeLessThan(liveThumb.y);
+      173 |     for(let i=0;i<20 && !(await output(page).allTextContents()).join('').includes('SCROLL_END_B');i++) await input(page).press('Shift+PageDown');
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:170:99
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-v2-r1-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-v2-r1-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-v2-r1-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## v2 遠隔操作の初回全通過と関連回帰
+
+- `remote-v2-r2` は1 runner / 1 passed、約1.1分、exit0。A/B同UUIDの画像/文字/セル位置、他workspace、選択/部分上書き/消去、通常/代替/履歴、同run実入力、実SSH物理再接続、reload初回取引、invalid PNGとfresh runの第9画像、新run、Bの実停止/再起動、実commitを保留したfocus、外部要求0を通過。論理シナリオをrunner件数へ加算しない。
+- SCROLL_ENDが可視でも末尾確定とは限らないため、入力前に既存live()でslider末尾を確認するtest前提を追加し、最終specを同candidateで確認中。productionや候補は変えない。
+- v2既存回帰は8 unique成功: localPNG3（初回の成功2と座標の実寸待ちを修正後の該当1）、通常SSH端末1、通知3、固定agent窓1。後二者は共有描画current契約の引継ぎ・失効・同run入力・別窓の現在描画を確認。全有効case exit0、skip0。raw/各exit/JSON/metadataとsource/candidate対応は `.git/aidev-notification-fixtures/remote-inline-png-t3-regression-v2/summary.json` と各log。旧candidateの結果を重複加算しない。
+
+## v2 最終specの配布実SSH確認
+
+- 最終 `remote-v2-r3` は1 runner / 1 passed / 0 failed / 0 skipped、約1.1分、exit0。入力前のライブ位置確認を含む最終spec/fixtureを凍結。candidate/sourceは上記v2のまま、製品変更なし。r2の同じcaseと重複加算しない。
+- `remote-v2-r3.{log,exit,json}`、`remote-v2-r3-output/*/trace.zip`、`browser-events-v2-r3.json` を同UI-runs dirへ保存。exact command・候補対応・AC別の論理操作とフレーム件数は `evidence.md`。
+- ブラウザーが受けた接続とcommit/ACKから、同B/runの物理接続交代と、B実停止/再起動後の新scope/新runを別々に確認した。最終focus試験も元の実commitを保留して戻しており、偽の成功フレームではない。外部HTTP画像要求0。
+
+## 受け入れ基準の最新判定
+
+| 基準 | 判定と根拠 |
+| --- | --- |
+| AC1 | pass。配布v2実OpenSSH/PTY、同UUIDのA/Bを正規pickerで切替え、B実RGBAとrow2/column3を確認。 |
+| AC2 | pass。上書き・消去・通常/代替・履歴キー、同run再購読/reload/実物理再接続、新runとB実restartを観測。 |
+| AC3 | pass。T1実actor/誤run/role/ACK非応答/realm回収・別端末、T2の旧描画/current/rAF/Blobの負対照、v2の接続とrun交代。 |
+| AC4 | pass。省略/false文字購読、画像付きcommitが64KiB超で有界中継、既存フレーム/取引の文字縮退、不正PNGと第9画像後の文字・実入力、外部画像要求0。 |
+| AC5 | 配布v2と関連回帰はpass。外部固定commit起動とfresh finalは後続で完了させる。 |
+| AC-I1 | pass。A/B/別workspaceの正規選択と画像分離、別runの画像0。 |
+| AC-I2 | pass。現在の確定だけ採用し、通常/仮/handover/可視引継ぎと失効を局所回帰で確認。追加画像承認なし。 |
+| AC-I3 | pass。既存ShiftPage履歴、末尾復帰、B同runへのiが1回の実入力と新しい受信文字になる。 |
+| AC-I4 | pass。実commitを一時保留し操作ボタンへfocus、解放後に実画像を描いてもfocusを維持。 |
+| AC-I5 | pass。画像上の実選択・部分上書き後のセル幅/画素・実wheel/履歴と同run入力。通常容量trimでは実xtermの選択維持も確認。 |
+
+## 重複を除いた検証件数
+
+現時点で合計749件: Rust関連4、全Web単体732、DOM4、配布E2E9（新remote1＋既存local3/machine1/通知3/固定agent窓1）。同caseの再試行や旧候補の成功、候補内で複数回行う操作は加算しない。実行過程の失敗は上記rawのまま保持し、749件を「一度も失敗がなかった」とは扱わない。Rust全serverや他OS全体の成功は主張しない。

@@ -83,7 +83,10 @@ test('painted PNG follows a committed PTY, survives same-run subscription and le
   await expect(tiles(page).last()).toHaveCSS('opacity', '0.55');
   await expect(tiles(page).first()).toHaveCSS('opacity', '1');
   await expect(activePane(page).locator('.xterm-cursor').first()).toBeVisible();
-  const box = (await tiles(page).first().boundingBox())!;
+  const measured: { box: Awaited<ReturnType<Locator['boundingBox']>> } = { box: null };
+  await expect.poll(async () => { measured.box = await tiles(page).first().boundingBox(); return measured.box !== null; }).toBe(true);
+  const box = measured.box;
+  if (!box) throw new Error('painted image tile has no bounding box');
   await page.mouse.move(box.x + 1, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 4 });
