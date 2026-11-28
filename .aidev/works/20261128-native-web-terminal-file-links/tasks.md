@@ -48,7 +48,7 @@
       検証: 小型JSONと専用GETの許可、物理pin・Bの対象とWS、異なる対象での取消拒否、ヘッダー待ち・部分本文・B送出後A最終flush前の各取消を試す。空本文のヘッダーflush、固定長と中断、TLS後の公開HTTP guard、Bのmux最終flush、IO・idle・全体期限、停止と実収束を観測する。A側中断とB側送出結果を区別し、通常ファイルは本文の全量確保なしでattachmentになることを関連試験で確認する。
       点検: taskcheck。直接・A・Bの認可、書き込み・flush、取消、輸送結果、停止と枠の所有。
 
-- [ ] T4: Vueで端末の候補を選んで開くか取得し、手元の元パスまたはコピーを現在の端末へ渡す。通常端末と専用窓に同じ操作をつなぐ。
+- [x] T4: Vueで端末の候補を選んで開くか取得し、手元の元パスまたはコピーを現在の端末へ渡す。通常端末と専用窓に同じ操作をつなぐ。
       対象: 新規 `web/src/terminal-file-links.ts`。既存 `web/src/terminal.ts::NativeDisplay/safeLink`、`protocol.ts::cells/Row`、`client.ts::inputDroppedFile/prepareFile/pump`、`dropped-file.ts::droppedFilePaste`、`machine-scope.ts::MachineTransport`、`main.ts` のdrop guard、`web/src/components/{TerminalPane,PaneView,WorkspaceSession,AgentTerminalWindow}.vue` / 根拠: research A1, A3, A7, A9, F22
       依存: T2, T3
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

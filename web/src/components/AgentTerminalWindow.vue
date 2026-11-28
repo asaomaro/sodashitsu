@@ -161,7 +161,7 @@ onBeforeUnmount(() => {
       <span v-if="!invalid" class="connection" :data-phase="phase" role="status">{{ connectionLabel[phase] }}</span>
     </header>
     <p v-if="invalid || error" class="notice" role="alert">{{ invalid || error }}</p>
-    <TerminalPane v-if="active" ref="terminal" enabled resizable :blocked="false" clipboard-images dropped-files :file-owner="fileOwner"
+    <TerminalPane v-if="active" ref="terminal" enabled resizable :blocked="false" clipboard-images dropped-files :file-owner="fileOwner" :terminal-files="run=>target ? client.terminalFiles(target.pane_id,run) : null"
       @input="input" @clipboard-image="paste" @dropped-file="drop" @resize="resize" @notice="show" />
   </main>
 </template>

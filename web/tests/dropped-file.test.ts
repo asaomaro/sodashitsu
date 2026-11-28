@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   droppedFileError, droppedFileLimit, droppedFileName, droppedFilePaste,
-  droppedFilePath, droppedFileReplyBytes, fileDrag, fileFocusRestorable, readDroppedFile, validateDroppedFiles,
+  droppedFilePath, droppedFileReplyBytes, fileDrag, fileFocusRestorable, readDroppedFile, readTerminalDrop, fileUrisFromTransfer, hasFileUri, validateDroppedFiles,
 } from '../src/dropped-file';
 import { ProtocolError, type InputModes } from '../src/protocol';
 
@@ -36,6 +36,19 @@ describe('native dropped file envelopes', () => {
     expect(readDroppedFile(transfer([]))).toEqual({ code: 'dropped_file_invalid' });
     expect(readDroppedFile(transfer([typedEmpty, ordinary]))).toEqual({ files: [typedEmpty, ordinary] });
     expect(readDroppedFile(transfer([ordinary], ['file', 'directory']))).toEqual({ code: 'dropped_file_invalid' });
+  });
+
+  it('keeps URI bytes intact and defers the copy limit until after original-path matching', () => {
+    const big = new File(['x'], 'large'); Object.defineProperty(big,'size',{value:droppedFileLimit + 1});
+    const input = { ...transfer([big]), getData: () => '# comment\r\nfile:///tmp/large\t\r\n', types:['Files','text/uri-list'] } as unknown as DataTransfer;
+    expect(fileUrisFromTransfer(input)).toEqual(['file:///tmp/large\t']);
+    expect(readTerminalDrop(input)).toEqual({files:[big],fileUris:['file:///tmp/large\t']});
+    const mixed = { ...input, getData: () => 'file:///tmp/a\nhttps://example.test/x\n' } as unknown as DataTransfer;
+    expect(fileUrisFromTransfer(mixed)).toEqual([]);
+    expect(hasFileUri(mixed)).toBe(true);
+    expect(readTerminalDrop(mixed)).toEqual({code:'dropped_file_limit'});
+    const only = { types:['text/uri-list'], files:[], items:[], getData: () => 'file:///tmp/dir\n' } as unknown as DataTransfer;
+    expect(readTerminalDrop(only)).toEqual({fileUris:['file:///tmp/dir']});
   });
 
   it('bounds declared browser file size without reading the file and encodes at most 512 name bytes', () => {

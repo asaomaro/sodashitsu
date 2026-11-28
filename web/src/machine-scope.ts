@@ -7,6 +7,7 @@ const workspaceWrites = new Set(['/api/v1/workspaces', '/api/v1/workspace-operat
 const fileReads = new Set(['/api/v1/files/scope', '/api/v1/files/list', '/api/v1/files/read', '/api/v1/files/search']);
 const workReads = new Set(['/api/v1/work/inspect', '/api/v1/work/read']);
 const agentRead = '/api/v1/agents/observe';
+const terminalFiles = new Set(['/api/v1/terminal-files/resolve', '/api/v1/terminal-files/prepare', '/api/v1/terminal-files/status', '/api/v1/terminal-files/cancel']);
 
 function canonicalId(value: string | undefined): boolean {
   try { return value !== undefined && uuid(value) === value; } catch { return false; }
@@ -19,6 +20,7 @@ export function machineHttpAllowed(method: string, path: string, capabilities: r
     if (fileReads.has(path)) return capabilities.includes('files-read-v1');
     if (workReads.has(path)) return capabilities.includes('work-read-v1');
     if (path === agentRead) return capabilities.includes('agent-observe-v1');
+    if (terminalFiles.has(path)) return capabilities.includes('terminal-file-download-v1');
   }
   if (path.length > 512) return false;
   const segments = path.split('/');
@@ -87,6 +89,13 @@ export class MachineTransport {
       fetch: (input: RequestInfo | URL, init?: RequestInit) => this.fetch(fetcher, input, init),
       socket: () => this.socket(connect),
       binding: () => this.#binding,
+      terminalFileSupported: (expected: object) => this.#binding === expected && this.#binding.scope.capabilities.includes('terminal-file-download-v1'),
+      terminalFileDownloadUrl: (expected: object | undefined, id: string) => {
+        const binding = this.binding();
+        if (binding !== expected || !binding.scope.capabilities.includes('terminal-file-download-v1')) throw new OperationError('stale_connection');
+        uuid(id);
+        return `/api/v1/machine-channels/${binding.scope.scope_id}/terminal-file-download/${binding.scope.connection_id}/${id}`;
+      },
       sleep: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
     });
   }

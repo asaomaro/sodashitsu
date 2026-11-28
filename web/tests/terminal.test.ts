@@ -70,3 +70,12 @@ it('discards widget scrollback when the native history shrinks to zero',async()=
   const next=snapshot([kept]);(next as {reset:boolean}).reset=false;
   await display.apply(next);expect(term.buffer.normal.baseY).toBe(0);expect(term.buffer.normal.length).toBe(1);expect(line(term,0)).toBe('bb');
 });
+it('exposes only snapshots whose paint has completed',async()=>{
+  const {display}=fixture();const first=snapshot([nativeRow('a','aa')]);
+  expect(display.paintedSnapshot()).toBeNull();
+  const work=display.apply(first);expect(display.paintedSnapshot()).toBeNull();
+  await work;expect(display.paintedSnapshot()).toBe(first);
+  const second=snapshot([nativeRow('b','bb')]);const next=display.apply(second);
+  expect(display.paintedSnapshot()).toBeNull();await next;expect(display.paintedSnapshot()).toBe(second);
+  display.dispose();expect(display.paintedSnapshot()).toBeNull();
+});

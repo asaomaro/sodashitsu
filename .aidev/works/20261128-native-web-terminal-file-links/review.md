@@ -79,3 +79,17 @@ CHECK: ok / FINDINGS: 0。探索helperの上限/完了の区別、receiptのexpi
 ### T3 第2回
 
 CHECK: ok / FINDINGS: 0。A/directのFetch Metadata修正、Bの認証gate再入修正と維持する認可、取消・期限・実収束の追加差分をTerra mediumの独立contextで点検した。最終release正例と配布版の受入は別途行う。タスクの2巡上限に達したため、全体の不変条件はT5後のcrossとfresh finalへ引き継ぐ。
+
+### T4 第1回
+
+CHECK: ok / FINDINGS: 0。Native候補、Client/FIFO、Vueの未コミット差分を別Terra medium contextで点検した。拡張子なしREADMEについてはD21の明示決定と整合するため指摘は撤回された。
+
+### T4 rootの原典・公開契約照合
+
+- [should][conv:-] 探索側の世代チェックだけでは、旧provideLinksのthen/catchが同じpaintの新行へcallbackを返し得る。例: 未cacheのAが遅延し、cache済みBへ移動した後、AのabortでBを空にする。固定TSのcreateFileLinkProviderはprovider入口のseqでcallbackそのものを抑止する。対応: 実製品のprovider callbackに世代を結び、遅延Promiseの競合を同じアダプターで検証する。
+- [should][conv:-] SSHの非対応capはAPIでunsupported/noRPCとなるが、画面は一般の確認失敗に畳んでいる。対応: 短い対応不可表示へ区別する。
+- strict契約の補強: API担当の自己点検候補を踏まえ、成功パス合計12KiB、直接status/cancelのtransport:null、openの用途別stateを既存validator内で検査する。専用の互換・救済基盤は加えない。上のroot照合と独立R1の件数は混ぜない。
+
+### T4 第2回
+
+CHECK: ok / FINDINGS: 0。providerの旧callback抑止とpaint/close失効、SSH未対応表示、strict API境界と混合URIの全画面drop防止をTerra mediumの別contextで再点検した。T4の2巡は終了。実画面のクリック・フォーカス・保存の受入とタスク横断の不変条件はT5/cross/fresh finalへ進める。

@@ -256,3 +256,45 @@ T3完了時にもTLS確立後の公開HTTP、blocked IOと輸送の複合停止�
 - rootが保存binaryのSHA-256を直接確認: positive `.git/aidev-notification-fixtures/terminal-files-t3-final-positive` は `29c8e2ed950a267ed660b16c8b3ff9e9d78fd508c8daf24bd7ed1a226ee6637f`。B修正後/A未修正のnegative `t3-bfix-afetch-negative-binary` は `26cb9919c075076ff731494f4809c27a2c28dd8a1f3c90ee73be2afffd65962c`。
 - Fetch Metadataの修正後sourceは保存したfixed sourceとcmp一致。fmt check、diff check、独立taskcheck R2は成功。型検査の成功を試験件数に含めず、最終compile開始後はsource/testsを凍結した。
 - T3に対応するサーバー境界を完了した。T4 VueとT5配布結合・cross・固定commit smoke・fresh finalは未完了であり、work全体のACはまだ受け入れない。
+
+## T4: Vueの候補・操作・入力（検証中）
+
+- native候補と描画: `cd web && pnpm exec vitest run tests/terminal-file-links.test.ts tests/terminal.test.ts` — **18 passed**、2ファイル（`t4-native-unit.log`）。原典の候補規則、native幅とUTF16境界、折返し/alternate buffer、OSC8優先、無効URIのplain禁止、上限・途切れ行・描画中snapshot非公開を確認。
+- 探索の直列化: `cd web && pnpm exec vitest run tests/terminal-file-link-controller.test.ts` — **2 passed**。古い探索が実際に終わるまで新しい探索を実行せず、待機中に失効した探索を開始しない実製品controllerの試験。画面のフォーカス・クリック・ブラウザー保存そのものの受入ではない。
+- 相互の型の確認のためT4で限定的に `pnpm typecheck` を実施し、次の型エラーを修正後に成功した。端末の非リアクティブ変数への参照をtemplateから `openVisibleLinks()` へ移した。修正後は同じ差分の単独typecheckを重ねず、T5のbuildに含まれる確認を使う。raw `t4-ui-typecheck.log`（担当の/tmpログをrootが.git内へ保存）。
+
+```text
+$ vue-tsc --noEmit
+src/components/TerminalPane.vue(309,608): error TS2339: Property 'buffer' does not exist on type 'never'.
+src/components/TerminalPane.vue(309,639): error TS2339: Property 'buffer' does not exist on type 'never'.
+[ELIFECYCLE] Command failed with exit code 2.
+```
+
+Client/FIFOの局所検証、T4独立点検、T5の配布結合は継続中。
+
+Client/FIFOの初回局所検証は `cd web && pnpm exec vitest run tests/client.test.ts tests/terminal-file-api.test.ts tests/dropped-file.test.ts tests/machine-scope.test.ts` で **185 passed**（`t4-api-unit.log`）。同時変更を含む結線後の `vue-tsc --noEmit` も成功（`t4-api-typecheck.log`）。単独tscはVue moduleを解決できず失敗したため正式コマンドへ戻した。担当は初期draftのTS2367を修正したが生出力を保存していないと申告した。この初期型エラーはraw証拠が欠けるため、再現済み・負対照済みとは扱わない。現在の正式型検査とunit成功を根拠とする。
+
+T4独立R1は指摘0件。rootが原典とのprovider callback境界の不一致を別途見つけたため修正中。APIの境界補強も同じタスク内でまとめ、修正後の局所unitと独立R2を通してからT4を閉じる。T4 draftの元パスURIではraw trimを除き、manual localの照合をopener infoから独立させた。
+
+### T4 provider競合の負対照と復元
+
+実製品 `LatestProviderResponses` の世代判定だけを外し、同じcontroller試験を実行した。古い成功・古い失敗・paint/close後の応答の3件が失敗した（raw `t4-provider-negative.log`）。模擬の別実装ではなく、TerminalPaneが使うsourceを直接変更した負対照。
+
+```text
+FAIL tests/terminal-file-link-controller.test.ts > xterm provider responses > does not deliver an older resolve after a newer result
+AssertionError: expected [ 'new', 'old' ] to deeply equal [ 'new' ]
+FAIL tests/terminal-file-link-controller.test.ts > xterm provider responses > does not deliver an older reject after a newer result
+AssertionError: expected [ 'new', undefined ] to deeply equal [ 'new' ]
+FAIL tests/terminal-file-link-controller.test.ts > xterm provider responses > suppresses an answer invalidated by a paint or close
+AssertionError: expected [ 'old' ] to deeply equal []
+Tests 3 failed | 2 passed (5)
+```
+
+修正後に `cmp web/src/terminal-file-link-controller.ts .git/aidev-notification-fixtures/t4-provider-fixed.ts` 一致をroot確認し、同じ `pnpm exec vitest run tests/terminal-file-link-controller.test.ts` で **5 passed**（`t4-provider-positive.log`）。型検査の生出力と同様、担当の/tmpからrootが.git内へrawと固定sourceを保存した。
+
+### T4 最終結果: pass（画面と入力の実装境界）
+
+- native関連 **18 passed**、controller **5 passed**、API/Client/FIFO/drop/machine **185 passed**、計 **208件の異なる関連unit**。初回controller2件、API185件の反復成功を重複加算しない。後者の最終rawは `t4-api-r1fix-unit.log`。
+- 元パス257MiBがコピー上限に掛からず同じ入力FIFOの前後を保つこと、全件照合不成立時のコピー、URIだけのディレクトリ、取消時コピーなし、選択変更後の元接続cancel、SSHの固定URLとcap拒否をClient試験で確認した。
+- 最新のClient/Vue結線後に `cd web && pnpm exec vue-tsc --noEmit` 成功（`t4-api-r1fix-typecheck.log`、正常時は出力なし）。Vue templateの初回型エラー、provider競合の負対照は上に残した。diff check、独立R2は指摘0件。
+- T4のコードと局所検証を完了した。実Chromiumの修飾クリック、modal内の実キー・focus、専用窓、native download保存、実SSH/TLS・PTYと停止の結合、全体unitと配布asset照合はT5で実行する。208件だけでAC全体やブラウザー受入を宣言しない。

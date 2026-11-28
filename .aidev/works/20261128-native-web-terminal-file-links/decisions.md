@@ -148,3 +148,17 @@
 - 決定: 専用downloadでWriteSlot登録済みのOwnedIo write/flushは、外側GuardedIoのowner gateに従う。通常チャネル・登録前・読み取りの既存検査は維持する。物理mux側のfenceも現在のactorとguardを検査し、実収束まで保持する。
 - 理由・代替案: 所有検査全体を外したり、認証lockを広く変更したりしない。同じgateの内側からの再入だけを除く。型検査は成功していたため、実muxによる停止の再現と修正後の完了を証拠とする。
 - 影響: B修正後/A Fetch Metadata未修正の中間binaryは30 pass / 1 failで2.32秒に終了し、B専用試験は成功した。A cross-siteの負対照も同じ実行から取得した。T3最終正例とR2は別途実施する。
+
+## D20：T4を同じ利用操作の中で三つの所有範囲に分担する
+
+- 背景: T3は52件の関連試験と独立点検を経てcbc33113へローカルコミットした。Sol mediumが承認済み設計と既存内部コードからT4の最小契約を整理し、rootが原典読取メモと現在のDTO・Vue接続を直接確認した。
+- 決定: Terra mediumの3担当に、native候補と描画済みsnapshot、Client/APIと入力FIFO、Vue操作と親画面を分担する。編集ファイルを重ねず、候補のセル範囲・TerminalFilePort・ブラウザー設定の契約を先に合わせる。T4全体の点検・tasks/state・コミットはrootが行う。
+- 理由・代替案: 別workへの細分化や汎用relay/入力エンジンの作り直しは行わない。既存の表示設定への3択追加は画面担当、元パスとコピーの制限分離はClient担当とし、TerminalPaneの二重の事前サイズ検査も同じ利用経路内で直す。
+- 影響: 共有のstrict DTO処理とbrowser-local設定だけ小さい専用モジュールへ置く。描画元はnative cellsのみ、HTTP(S)の既存導線は維持する。局所unitを各担当が実行し、配布build/typecheck・Web全体unit・実Chromium/OpenSSH/TLSはT5へ集約する。
+
+## D21：「単純なファイル名」は既存の候補規則に従う
+
+- 背景: T4担当から、designの「単純なファイル名」が拡張子のない英単語も拾う指定か確認があった。rootは固定TSのfileLinks.ts::findPathCandidatesとrequirements AC1を再読した。
+- 決定: 区切りを含む語、またはREADME.md/package.jsonのような拡張子らしい終わりを持つ語を候補にする。README単独は候補にしないが、./READMEと明示file URIは扱う。
+- 理由・代替案: 原典が明示する条件を使い、普通の文章の英単語が8件の候補枠を消費する新たな推測規則を加えない。requirementsには拡張子なし単語の自動検出を追加する要求はない。
+- 影響: 候補抽出の境界を局所unitで確認する。サーバーの相対パス解決やファイル名の制限を増やす変更ではない。

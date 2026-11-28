@@ -1,4 +1,5 @@
 import { appJSON } from './apps';
+import type { Locality } from './terminal-file-api';
 import { pasteInput } from './keyboard';
 import { object, ProtocolError, text, uuid, type InputModes, type UUID } from './protocol';
 
@@ -9,7 +10,9 @@ export const droppedFileReplyBytes = 2 * pathBytes + 64;
 const encoder = new TextEncoder();
 
 export interface DroppedFileInput {
-  readonly files: readonly File[];
+  readonly files?: readonly File[];
+  readonly fileUris?: readonly string[];
+  readonly locality?: Locality;
   readonly cancel?: AbortSignal;
   readonly progress?: (state: string) => void;
   readonly run: UUID;
@@ -39,7 +42,7 @@ export function validateDroppedFiles(files: File[]): DropResult {
     return { code: 'dropped_file_limit' };
   return { files };
 }
-export function readDroppedFile(transfer: DataTransfer): DropResult {
+export function readDroppedFile(transfer: DataTransfer, allowLarge = false): DropResult {
   const items = Array.from(transfer.items).filter(item => item.kind === 'file');
   const files: File[] = [];
   if (items.length) {
@@ -59,7 +62,31 @@ export function readDroppedFile(transfer: DataTransfer): DropResult {
       files.push(file);
     }
   }
+  if (allowLarge) { if (!files.length) return { code: 'dropped_file_invalid' }; if (files.length > 8) return { code: 'dropped_file_multiple' }; return { files }; }
   return validateDroppedFiles(files);
+}
+
+export function terminalDrag(transfer: DataTransfer | null): boolean {
+  return !!transfer && (fileDrag(transfer) || Array.from(transfer.types).includes('text/uri-list'));
+}
+export function hasFileUri(transfer: DataTransfer | null): boolean {
+  if (!transfer) return false;
+  try { return transfer.getData('text/uri-list').split(/\r\n|\n/u).some(line => /^file:/iu.test(line)); }
+  catch { return false; }
+}
+export function fileUrisFromTransfer(transfer: DataTransfer | null): string[] {
+  if (!transfer) return [];
+  let value = ''; try { value = transfer.getData('text/uri-list'); } catch { return []; }
+  const lines = value.split(/\r\n|\n/u).filter(line => line.length > 0 && !line.startsWith('#'));
+  return lines.length && lines.every(line => /^file:/iu.test(line)) ? lines : [];
+}
+export type TerminalDropResult = { files?: File[]; fileUris?: string[] } | { code: 'dropped_file_multiple' | 'dropped_file_folder' | 'dropped_file_invalid' | 'dropped_file_limit' };
+export function readTerminalDrop(transfer: DataTransfer): TerminalDropResult {
+  const fileUris = fileUrisFromTransfer(transfer);
+  if (fileUris.length > 8) return { code:'dropped_file_multiple' };
+  if (!fileDrag(transfer)) return fileUris.length ? { fileUris } : { code:'dropped_file_invalid' };
+  const result = readDroppedFile(transfer, fileUris.length > 0);
+  return 'code' in result ? result : { files: result.files, ...(fileUris.length ? { fileUris } : {}) };
 }
 
 export function droppedFileName(name: string): string {

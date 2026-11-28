@@ -3,12 +3,19 @@ import { computed,nextTick,onBeforeUnmount,ref,shallowRef,watch } from 'vue';
 import type { Client,Phase } from '../client';
 import type { DisplayOperations,DisplayOperationView } from '../display-operations';
 import { displayPreferences,type DisplayPreferences } from '../displays';
+import { readTerminalFileLocality, writeTerminalFileLocality, terminalFileLocalityChanged } from '../terminal-file-preferences';
+import type { Locality } from '../terminal-file-api';
 import DisplayOperationStatus from './DisplayOperationStatus.vue';
 const props=defineProps<{client:Pick<Client,'displayPreferences'|'displayGeneration'>;phase:Phase;open:boolean;owner:DisplayOperations;operations:readonly DisplayOperationView[]}>();
 const emit=defineEmits<{close:[]}>();
 const dialog=ref<HTMLDialogElement>(),heading=ref<HTMLElement>(),cancelButton=ref<HTMLButtonElement>(),askButton=ref<HTMLButtonElement>();
 const source=shallowRef<DisplayPreferences|null>(null),draft=ref(false),loading=ref(false),message=ref('');
 const confirmation=shallowRef<{version:string;enabled:boolean;epoch:number}|null>(null);
+const locality=ref<Locality>(readTerminalFileLocality());
+function localityChanged(){locality.value=readTerminalFileLocality();}
+window.addEventListener(terminalFileLocalityChanged,localityChanged);
+window.addEventListener('storage',localityChanged);
+function setLocality(event:Event){writeTerminalFileLocality((event.target as HTMLSelectElement).value as Locality);localityChanged();}
 const ready=computed(()=>props.phase==='ready');
 let generation=0,sourceEpoch=-1,disposed=false,cancelRead:(()=>void)|null=null,opener:HTMLElement|null=null;
 function usable(element:HTMLElement|null):element is HTMLElement{return !!element?.isConnected&&!!element.getClientRects().length&&!element.matches(':disabled');}
@@ -59,11 +66,12 @@ watch(()=>[props.open,props.phase] as const,async([open,phase],previous)=>{
  if(!dialog.value?.open){dialog.value?.showModal();heading.value?.focus();}else if(!dialog.value.contains(document.activeElement))heading.value?.focus();
  if(!wasOpen&&ready.value)void read();
 },{flush:'post',immediate:true});
-onBeforeUnmount(()=>{disposed=true;invalidate();dialog.value?.close();});
+onBeforeUnmount(()=>{window.removeEventListener(terminalFileLocalityChanged,localityChanged);window.removeEventListener('storage',localityChanged);disposed=true;invalidate();dialog.value?.close();});
 </script>
 <template>
  <dialog ref="dialog" class="display-settings" aria-labelledby="display-settings-title" @cancel.prevent="close" @close="closed" @keydown="keyboard" @paste.stop @wheel.stop>
   <div class="extension-header"><h2 id="display-settings-title" ref="heading" tabindex="-1">表示設定</h2><button type="button" class="quiet" @click="close">閉じる</button></div>
+  <label>端末のファイルを開く場所 <select :value="locality" @change="setLocality"><option value="auto">自動判定</option><option value="local">同じマシン</option><option value="remote">別のマシン</option></select></label>
   <p v-if="!ready" role="status">接続の復旧を待っています。変更は再送しません。</p>
   <p v-if="message" role="status">{{message}}</p>
   <p v-if="loading" role="status">現在の設定を取得中…</p>

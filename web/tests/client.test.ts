@@ -2748,3 +2748,59 @@ describe('current Git transport',()=>{
   const next=fixture();await next.ready();let cancel!:()=>void,aborted=false;const cancellation=new Promise<void>(r=>{cancel=r;});next.setHttp((_path,init)=>new Promise((_resolve,reject)=>{init!.signal!.addEventListener('abort',()=>{aborted=true;reject(new DOMException('cancelled','AbortError'));});}));const reading=next.c.gitHistory(W,cancellation);const rejected=expect(reading).rejects.toEqual(new OperationError('unavailable'));await tick();cancel();await rejected;expect(aborted).toBe(true);
  });
 });
+
+it('keeps original URI resolution inside the input FIFO and does not apply the copy limit', async () => {
+  const f=fixture(); await f.selected(); const socket=f.sockets[0]!;
+  const big=new File(['x'],'large.txt'); Object.defineProperty(big,'size',{value:257*1024*1024});
+  const revision='a'.repeat(64); let resolveReply!: (value:Response)=>void;
+  f.setHttp((path,init)=>{
+    if(path.endsWith('/terminal-files/resolve')) { expect(JSON.parse(String(init?.body)).files).toEqual([{name:'large.txt',size:257*1024*1024}]); return new Promise(done=>{resolveReply=done;}); }
+    if(path.endsWith('/terminal-files/info')) throw new Error('manual local must not query info');
+    throw new Error('unexpected copy');
+  });
+  f.c.input(P,Uint8Array.of(76));
+  f.c.inputDroppedFile(P,{...dropped(big),fileUris:['file:///tmp/large.txt'],locality:'local'});
+  f.c.input(P,Uint8Array.of(82)); await tick();
+  expect(fileBytes(socket)).toEqual(['L']);
+  resolveReply(Response.json({results:[{kind:'file',path:'/tmp/large.txt',revision,size:257*1024*1024}]}));
+  await tick(); await tick();
+  expect(fileBytes(socket)).toEqual(['L',"'/tmp/large.txt' ",'R']);
+  expect(f.fetches.some(x=>x.path.endsWith(fileURL))).toBe(false);
+});
+
+it('copies all content after URI mismatch, but URI-only directories need no dummy File', async () => {
+  const f=fixture(); await f.selected(); const socket=f.sockets[0]!;
+  f.setHttp(path=>path.endsWith('/terminal-files/resolve') ? Response.json({error:{code:'drop_mismatch'}},{status:422}) :
+    path.endsWith(fileURL) ? Response.json({path:savedFile},{status:201}) : Response.json({authenticated:true}));
+  f.c.inputDroppedFile(P,{...dropped(),fileUris:['file:///tmp/not-matching'],locality:'local'}); await tick(); await tick();
+  expect(fileBytes(socket)).toEqual(["'"+savedFile+"' "]);
+  f.setHttp(path=>path.endsWith('/terminal-files/resolve') ? Response.json({results:[{kind:'directory',path:'/tmp/dir',revision:'b'.repeat(64)}]}) : Response.json({authenticated:true}));
+  f.c.inputDroppedFile(P,{...dropped(),files:undefined,fileUris:['file:///tmp/dir'],locality:'local'}); await tick(); await tick();
+  expect(fileBytes(socket)).toEqual(["'"+savedFile+"' ","'/tmp/dir' "]);
+});
+
+it('keeps a cancelled action on its original live connection after selection changes', async () => {
+  const f=fixture(); await f.selected(); const port=f.c.terminalFiles(P,R)!;
+  f.setHttp((path,init)=>{
+    expect(path).toBe('/api/v1/terminal-files/cancel');
+    expect((init?.headers as Record<string,string>)['soda-connection-id']).toBe(C);
+    return Response.json({action_id:C,state:'cancelled',code:null,transport:null});
+  });
+  await f.c.view([],null); await tick();
+  expect(port.current()).toBe(false);
+  await expect(port.cancel(C)).resolves.toMatchObject({state:'cancelled'});
+  await expect(port.status(C)).rejects.toMatchObject({code:'stale_connection'});
+});
+
+it('does not copy or paste after original-path resolution is cancelled', async () => {
+  const f=fixture(); await f.selected(); const socket=f.sockets[0]!;
+  let resolveReply!: (value:Response)=>void;
+  f.setHttp(path=>path.endsWith('/terminal-files/resolve') ? new Promise(done=>{resolveReply=done;}) : Response.json({path:savedFile},{status:201}));
+  const cancel=new AbortController();
+  f.c.inputDroppedFile(P,{...dropped(),fileUris:['file:///tmp/file'],locality:'local',cancel:cancel.signal});
+  await tick(); cancel.abort(); await tick();
+  resolveReply(Response.json({results:[{kind:'file',path:'/tmp/file',revision:'a'.repeat(64),size:3}]}));
+  await tick(); await tick();
+  expect(fileBytes(socket)).toEqual([]);
+  expect(f.fetches.some(x=>x.path.endsWith(fileURL))).toBe(false);
+});

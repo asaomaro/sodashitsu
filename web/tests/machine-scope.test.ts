@@ -286,3 +286,18 @@ it('rechecks the newest physical connection when an older recovery completes lat
   expect(attempted).toEqual([id(71), id(73)]);
   expect(adopted).toBe(id(73));
 });
+
+it('pins terminal download URL and does not relay info or open to SSH', async () => {
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+  const enabled={...scope,capabilities:[...scope.capabilities,'terminal-file-download-v1']} as const;
+  const remote=new MachineTransport(enabled,fetcher,()=>socket());
+  const binding=remote.environment.binding!()!;
+  expect(remote.environment.terminalFileSupported!(binding)).toBe(true);
+  expect(remote.environment.terminalFileDownloadUrl!(binding,id(9))).toBe(`/api/v1/machine-channels/${scope.scope_id}/terminal-file-download/${scope.connection_id}/${id(9)}`);
+  await remote.environment.fetch('/api/v1/terminal-files/resolve',{method:'POST'});
+  await expect(remote.environment.fetch('/api/v1/terminal-files/info',{method:'POST'})).rejects.toMatchObject({code:'unsupported'});
+  await expect(remote.environment.fetch('/api/v1/terminal-files/open',{method:'POST'})).rejects.toMatchObject({code:'unsupported'});
+  expect(remote.rebind({...enabled,connection_id:id(99)})).toBe(true);
+  expect(()=>remote.environment.terminalFileDownloadUrl!(binding,id(9))).toThrow();
+  remote.dispose();
+});

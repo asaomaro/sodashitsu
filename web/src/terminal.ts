@@ -90,12 +90,17 @@ function modes(snapshot:Snapshot, focusChanged:boolean):string {
 }
 /** Public widget API only. The application VT stream is never fed to this renderer. */
 export class NativeDisplay {
-  private previous:Snapshot|null=null;private disposed=false;
+  private previous:Snapshot|null=null;private disposed=false;private painting=0;
   private widths=new NativeWidths();
   constructor(readonly term:Terminal) {term.unicode.register(this.widths);term.unicode.activeVersion=this.widths.version;}
   dispose():void {this.disposed=true;this.previous=null;}
+  paintedSnapshot():Snapshot|null {return this.painting?null:this.previous;}
   async apply(snapshot:Snapshot):Promise<void> {
     if(this.disposed)return;
+    this.painting++;
+    try { await this.paint(snapshot); } finally { this.painting--; }
+  }
+  private async paint(snapshot:Snapshot):Promise<void> {
     const h=snapshot.header,old=this.previous;
     const viewport=this.term.buffer.active.viewportY,atBottom=viewport===this.term.buffer.active.baseY;
     this.widths.update(snapshot);this.term.options.theme=theme(snapshot);

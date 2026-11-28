@@ -1,3 +1,4 @@
+import { parseInfo, parseResolve, parsePrepared, parseAction, parseTerminalError, validateCandidates, TerminalFileError, type TerminalFilePort, type Candidate as TerminalCandidate, type ResolveResult, type Locality, type Purpose, type ActionResult, type OpenResult } from './terminal-file-api';
 import {GIT_REPLY_BYTES,gitJSON,gitRequest,gitHistory,gitChanges,gitDiff,gitErrorCode,type GitHistory,type GitChanges,type GitDiff,type GitMode} from './git';
 import { historyCatalogue, historyChild, historyQuery, historyResumeParams, type HistoryCatalogue, type HistoryChild, type HistoryQuery, type HistorySession } from './agent-history';
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
@@ -42,7 +43,7 @@ import {
 } from './clipboard-image';
 import {
   droppedFileError, droppedFileHold, droppedFileLimit, droppedFileName, droppedFilePaste,
-  droppedFilePath, droppedFileReplyBytes, type DroppedFileInput,
+  droppedFilePath, droppedFileReplyBytes, validateDroppedFiles, type DroppedFileInput,
 } from './dropped-file';
 import { graphArrangement, localGraph, type GraphArrangement, type GraphMove, type GraphWorkspace } from './agent-graph';
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
@@ -75,6 +76,8 @@ export interface Environment {
   socket: () => Socket;
   binding?: () => object | null;
   sleep: (ms: number) => Promise<void>;
+  terminalFileDownloadUrl?: (binding: object | undefined, id: UUID) => string;
+  terminalFileSupported?: (binding: object) => boolean;
 }
 export interface PreviewConnection {
   readonly client: Client;
@@ -1222,6 +1225,70 @@ export class Client {
   }
 
   /** Capture the picker target before opening native UI; reconnects and reattachments invalidate it. */
+  terminalFiles(pane: UUID, run: UUID): TerminalFilePort | null {
+    const entry = this.entries.get(pane), connection = this.connection, epoch = this.epoch;
+    const binding = this.env.binding?.(), workspace = this.clipboardWorkspace(pane);
+    if (!connection || binding === null || !workspace || this.phase !== 'ready' || this.active !== pane ||
+        !entry?.painted || entry.draining || entry.status?.status !== 'running' || entry.status.run_id !== run) return null;
+    const remote = binding !== undefined;
+    const sameConnection = () => this.epoch === epoch && this.connection === connection && this.phase === 'ready' &&
+      this.env.binding?.() === binding;
+    const current = () => sameConnection() && this.active === pane && this.entries.get(pane) === entry && entry.painted &&
+      !entry.draining && entry.status?.status === 'running' && entry.status.run_id === run && this.clipboardWorkspace(pane) === workspace;
+    const supported = () => !remote || !!binding && this.env.terminalFileSupported?.(binding) === true;
+    const target = { workspace_id: workspace, pane_id: pane, run_id: run };
+    const request = async <T>(action: string, body: unknown, expected: number, decode: (raw: string) => T,
+      options: { signal?: AbortSignal; oldOwner?: boolean; latePrepare?: boolean } = {}): Promise<T> => {
+      if (!supported()) throw new TerminalFileError('unsupported');
+      if (!(options.oldOwner ? sameConnection() : current())) throw new TerminalFileError('stale_connection');
+      const encoded = JSON.stringify(body);
+      if (new TextEncoder().encode(encoded).length > 32768) throw new TerminalFileError('size_limit');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const abort = () => controller.abort();
+      options.signal?.addEventListener('abort', abort, { once: true });
+      if (options.signal?.aborted) controller.abort();
+      try {
+        const response = await this.env.fetch(`/api/v1/terminal-files/${action}`, { method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
+          headers: { 'content-type':'application/json', 'soda-connection-id':connection }, body:encoded, signal:controller.signal });
+        if (!sameConnection()) { await response.body?.cancel().catch(() => {}); throw new TerminalFileError('outcome_unknown'); }
+        if (!response.headers.get('content-type')?.startsWith('application/json')) throw new ProtocolError();
+        const max = response.ok ? 32768 : 1024, declared = response.headers.get('content-length');
+        if (declared !== null && (!/^(0|[1-9][0-9]*)$/.test(declared) || Number(declared) > max)) throw new ProtocolError();
+        const reader = response.body?.getReader(); if (!reader) throw new ProtocolError();
+        let raw = '', size = 0; const decoder = new TextDecoder('utf-8',{ fatal:true });
+        try { for (;;) { const item = await reader.read(); if (item.done) break; size += item.value.byteLength; if (size > max) throw new ProtocolError(); raw += decoder.decode(item.value,{stream:true}); } raw += decoder.decode(); }
+        finally { await reader.cancel().catch(() => {}); }
+        if (!sameConnection()) throw new TerminalFileError('outcome_unknown');
+        if (!response.ok) {
+          const machine = remote ? relayError(response.status,raw,undefined) : null;
+          if (machine && raw.includes('machine_')) throw new TerminalFileError(machine.code);
+          throw parseTerminalError(response.status,raw) ?? new TerminalFileError('outcome_unknown');
+        }
+        if (response.status !== expected) throw new ProtocolError();
+        const result = decode(raw);
+        if (!options.oldOwner && !options.latePrepare && !current()) throw new TerminalFileError('stale_connection');
+        return result;
+      } catch (error) {
+        if (error instanceof TerminalFileError) throw error;
+        if (error instanceof ProtocolError) throw new TerminalFileError('outcome_unknown');
+        throw new TerminalFileError(controller.signal.aborted ? 'cancelled' : 'outcome_unknown');
+      } finally { clearTimeout(timer); options.signal?.removeEventListener('abort',abort); }
+    };
+    return {
+      remote, current,
+      info: () => remote ? Promise.resolve({auto:'remote',opener:false,download:supported()}) : request('info',{},200,parseInfo),
+      resolve: (candidates, files = null, signal) => { validateCandidates(candidates); return request('resolve',{target,candidates,files},200, raw => parseResolve(raw,candidates.length),{signal}); },
+      prepare: (candidate: TerminalCandidate, resolved: Exclude<ResolveResult,{kind:'unavailable'}>, purpose: Purpose, locality: Locality) => {
+        validateCandidates([candidate]); return request('prepare',{target,candidate,path:resolved.path,revision:resolved.revision,purpose,locality:remote?'remote':locality},201,raw => parsePrepared(raw,resolved.kind),{latePrepare:true});
+      },
+      open: (id, locality) => { if (remote) return Promise.reject(new TerminalFileError('unsupported')); uuid(id); return request('open',{target,action_id:id,locality},202,raw => parseAction(raw,id,true) as OpenResult); },
+      status: id => { uuid(id); return request('status',{target,action_id:id},200,raw => parseAction(raw,id,false,remote) as ActionResult); },
+      cancel: id => { uuid(id); return request('cancel',{target,action_id:id},200,raw => parseAction(raw,id,false,remote) as ActionResult,{oldOwner:true}); },
+      downloadUrl: id => { uuid(id); if (!current()) throw new TerminalFileError('stale_connection'); if (!supported()) throw new TerminalFileError('unsupported'); return remote ? this.env.terminalFileDownloadUrl!(binding,id) : `/api/v1/terminal-files/download/${id}`; },
+    };
+  }
+
   droppedFileOwner(pane: UUID, run: UUID): (() => boolean) | null {
     const entry = this.entries.get(pane), connection = this.connection, epoch = this.epoch;
     const binding = this.env.binding?.(), workspace = this.clipboardWorkspace(pane);
@@ -1233,7 +1300,9 @@ export class Client {
   }
 
   inputDroppedFile(pane: UUID, request: DroppedFileInput): void {
-    if (!request.files.length || request.files.length > 8 || request.files.reduce((n, file) => n + file.size, 0) > droppedFileLimit) throw new OperationError('dropped_file_limit');
+    const files = request.files ?? [], uris = request.fileUris ?? [];
+    if ((!files.length && !uris.length) || files.length > 8 || uris.length > 8) throw new OperationError('dropped_file_limit');
+    if (!uris.length && files.reduce((n, file) => n + file.size, 0) > droppedFileLimit) throw new OperationError('dropped_file_limit');
     const deadline = request.beganAt + droppedFileHold;
     if (performance.now() >= deadline) throw new OperationError('dropped_file_timeout');
     const entry = this.entries.get(pane);
@@ -1447,14 +1516,38 @@ export class Client {
     signal.addEventListener('abort', stop, { once: true });
     const check = () => {
       if (performance.now() >= file.deadline) this.expireDroppedFile(job);
+      if (signal.aborted) throw new OperationError('input_discarded');
       const modes = file.request.modes();
       if (this.inputEntry(job)?.status?.status !== 'running' || !modes) throw new OperationError('input_discarded');
       return modes;
     };
     try {
       if (file.request.selected && !await Promise.race([file.request.selected, cancelled])) throw new OperationError('input_discarded');
+      const items = file.request.files ?? [], uris = file.request.fileUris ?? [];
+      const port = this.terminalFiles(job.pane,job.run);
+      const locality = file.request.locality ?? 'auto';
+      if (uris.length && port && !port.remote && locality !== 'remote') {
+        try {
+          const info = locality === 'auto' ? await Promise.race([port.info(), cancelled]) : null;
+          check();
+          const local = locality === 'local' || locality === 'auto' && info?.auto === 'local';
+          if (local) {
+            const metadata = items.length ? items.map(item => ({name:item.name,size:item.size})) : null;
+            const matches = await Promise.race([port.resolve(uris.map(value => ({kind:'file_uri' as const,value})),metadata,signal), cancelled]);
+            const modes = check();
+            if (matches && matches.length === uris.length && matches.every(item => item.kind !== 'unavailable')) {
+              return droppedFilePaste(matches.map(item => item.path),modes);
+            }
+          }
+        } catch (error) {
+          if (signal.aborted || performance.now() >= file.deadline || !port.current() || error instanceof TerminalFileError && ['cancelled','stale_connection','timeout','authentication_required'].includes(error.code)) throw new OperationError('input_discarded');
+        }
+      }
+      if (!items.length) { file.request.progress?.('failed'); throw new OperationError('dropped_file_path'); }
+      const checked = validateDroppedFiles(Array.from(items));
+      if ('code' in checked) throw new OperationError(checked.code);
       const paths: string[] = [];
-      for (const item of file.request.files) {
+      for (const item of items) {
         check();
         try {
           const path = await Promise.race([file.remote ? this.remoteFile(job, file, item) : this.http(`/api/v1/panes/${job.pane}/dropped-file`, {
