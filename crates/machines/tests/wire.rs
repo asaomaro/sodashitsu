@@ -424,3 +424,31 @@ fn bootstrap_substitution_preserves_global_sequences() {
     assert_eq!(b.push(&attach).unwrap().1.unwrap().sequence(), 1);
     assert_eq!(b.push(&ping).unwrap().1.unwrap().sequence(), 2);
 }
+
+#[test]
+fn terminal_file_channel_has_strict_wire_name_and_capability() {
+    use sodashitsu_machines::control::TERMINAL_FILE_DOWNLOAD_CAPABILITY;
+    let open = Control::Open {
+        request_id: id(2),
+        realm_id: id(3),
+        kind: ChannelKind::TerminalFileDownload,
+    };
+    let bytes = open.encode().unwrap();
+    assert!(
+        std::str::from_utf8(&bytes)
+            .unwrap()
+            .contains("\"kind\":\"terminal-file-download\"")
+    );
+    assert!(matches!(
+        Control::parse(open.kind(), &bytes).unwrap(),
+        Control::Open {
+            kind: ChannelKind::TerminalFileDownload,
+            ..
+        }
+    ));
+    let wrong = std::str::from_utf8(&bytes)
+        .unwrap()
+        .replace("terminal-file-download", "terminal-file-download-v1");
+    assert!(Control::parse(open.kind(), wrong.as_bytes()).is_err());
+    assert!(CAPABILITIES.contains(&TERMINAL_FILE_DOWNLOAD_CAPABILITY));
+}

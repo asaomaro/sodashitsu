@@ -29,6 +29,7 @@ pub enum ChannelKind {
     Ws,
     Summary,
     OperatorRequests,
+    TerminalFileDownload,
 }
 impl ChannelKind {
     pub fn as_str(self) -> &'static str {
@@ -37,6 +38,7 @@ impl ChannelKind {
             Self::Ws => "ws",
             Self::Summary => "summary",
             Self::OperatorRequests => "operator-requests",
+            Self::TerminalFileDownload => "terminal-file-download",
         }
     }
     fn parse(v: &Value) -> Result<Self> {
@@ -45,6 +47,7 @@ impl ChannelKind {
             "ws" => Ok(Self::Ws),
             "summary" => Ok(Self::Summary),
             "operator-requests" => Ok(Self::OperatorRequests),
+            "terminal-file-download" => Ok(Self::TerminalFileDownload),
             _ => Err(Error::Invalid),
         }
     }
@@ -122,7 +125,8 @@ impl ErrorCode {
 pub const OPERATOR_REQUESTS_CAPABILITY: &str = "operator-requests-v1";
 pub const PANE_QUESTIONS_CAPABILITY: &str = "pane-questions-v1";
 pub const DROPPED_FILE_UPLOAD_CAPABILITY: &str = "dropped-file-upload-v1";
-pub const CAPABILITIES: [&str; 8] = [
+pub const TERMINAL_FILE_DOWNLOAD_CAPABILITY: &str = "terminal-file-download-v1";
+pub const CAPABILITIES: [&str; 9] = [
     "workspace-v1",
     "terminal-v1",
     "files-read-v1",
@@ -131,6 +135,7 @@ pub const CAPABILITIES: [&str; 8] = [
     OPERATOR_REQUESTS_CAPABILITY,
     PANE_QUESTIONS_CAPABILITY,
     DROPPED_FILE_UPLOAD_CAPABILITY,
+    TERMINAL_FILE_DOWNLOAD_CAPABILITY,
 ];
 /// Control values can contain private capabilities: intentionally no Debug/Serialize.
 pub enum Control {

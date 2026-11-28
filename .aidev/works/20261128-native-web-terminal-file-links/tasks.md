@@ -41,7 +41,7 @@
       検証: 隔離openerで通常ファイル・検索権付きディレクトリを一度開き、手動localとautoの違い、実行ビット・実行種別・対象差替えを確認する。未受付取消、受付後の応答喪失、2秒時点の非終端、spawn失敗と終了、4枠と停止後の独立回収を分ける。spawn未試行の `open_unavailable` と他の503・失敗を局所試験で区別する。
       点検: taskcheck。受付の境界、外部起動、取消・独立回収と結果分類。
 
-- [ ] T3: 手元とSSH先の通常ファイルを、対象固定の配布HTTPで有界に取得する。A/BのJSON制御、専用GETと物理チャネル、最後の書き込みと取消を結ぶ。
+- [x] T3: 手元とSSH先の通常ファイルを、対象固定の配布HTTPで有界に取得する。A/BのJSON制御、専用GETと物理チャネル、最後の書き込みと取消を結ぶ。
       対象: 新規 `crates/server/src/runtime/terminal_files/download.rs`、`runtime/machines/terminal_file_download.rs`、`runtime/http/terminal_files.rs` の専用GET。既存 `runtime/{transport.rs::serve/HttpDeadline,http/machines/relay.rs,machines/proxy.rs::request_once,bridge/dispatch.rs::admit/serve,bridge/stream.rs::MuxStream,bridge/mux.rs::PhysicalWrite}`、`crates/machines/src/control.rs::ChannelKind/CAPABILITIES`、T1の保持FDと台帳 / 根拠: research A5, A6, A7, F23
       依存: T1
       AC: AC2, AC3, AC-I2, AC-I4

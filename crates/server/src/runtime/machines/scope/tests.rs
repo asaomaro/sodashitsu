@@ -1709,3 +1709,351 @@ async fn preview_binding_pin_rechecks_expiry_at_the_real_mux_boundary() {
     a.finish().await;
     b.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_file_download_relay_uses_remote_scope_and_fixed_length() {
+    use serde_json::{Value, json};
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::with_shell().await;
+    std::fs::write(b.root.join("relay-file.txt"), b"remote file contents").unwrap();
+    std::fs::write(a.root.join("relay-file.txt"), b"different local data").unwrap();
+    let caller = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let service = a.server.shared.machines.get().unwrap();
+    let pin = service
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let socket_url = format!(
+        "ws://{}/api/v1/machine-channels/{}/ws/{}",
+        a.server.address(),
+        pin.id(),
+        pin.connection()
+    );
+    let mut request = socket_url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("cookie", a.cookie.parse().unwrap());
+    request
+        .headers_mut()
+        .insert("origin", a.server.url().parse().unwrap());
+    request
+        .headers_mut()
+        .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let welcome = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    let ws = welcome["connection_id"].as_str().unwrap().to_owned();
+    let target = json!({"workspace_id":b.workspace,"pane_id":b.pane,"run_id":b.run});
+    let candidate = json!({"kind":"path","value":"relay-file.txt"});
+    let post = |action: &str, body: Value| {
+        a.client
+            .post(format!(
+                "{}/api/v1/machine-channels/{}/api/v1/terminal-files/{}",
+                a.server.url(),
+                pin.id(),
+                action
+            ))
+            .header("cookie", &a.cookie)
+            .header("soda-machine-connection-id", pin.connection().to_string())
+            .header("soda-connection-id", &ws)
+            .json(&body)
+    };
+    let response = post(
+        "resolve",
+        json!({"target":target,"candidates":[candidate],"files":null}),
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(response.status(), 200);
+    let resolved: Value = response.json().await.unwrap();
+    let response = post("prepare",json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"download","locality":"remote"})).send().await.unwrap();
+    assert_eq!(response.status(), 201);
+    let action = response.json::<Value>().await.unwrap()["action_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let url = format!(
+        "{}/api/v1/machine-channels/{}/terminal-file-download/{}/{}",
+        a.server.url(),
+        pin.id(),
+        pin.connection(),
+        action
+    );
+    for site in ["cross-site", "same-site", "none"] {
+        let denied = a
+            .client
+            .get(&url)
+            .header("cookie", &a.cookie)
+            .header("sec-fetch-site", site)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), 403, "site={site}");
+        let status: Value = post("status", json!({"target":target,"action_id":action}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(status["state"], "prepared");
+    }
+    let denied = a
+        .client
+        .get(&url)
+        .header("cookie", &a.cookie)
+        .header("sec-fetch-site", "same-origin")
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 403);
+    let status: Value = post("status", json!({"target":target,"action_id":action}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status["state"], "prepared");
+    let response = a
+        .client
+        .get(&url)
+        .header("cookie", &a.cookie)
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-length"], "20");
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/octet-stream"
+    );
+    assert!(!response.headers().contains_key("soda-terminal-file-target"));
+    assert_eq!(
+        response.bytes().await.unwrap().as_ref(),
+        b"remote file contents"
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let response = post("status", json!({"target":target,"action_id":action}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 200);
+            let status: Value = response.json().await.unwrap();
+            if status["state"] == "sent" && status["transport"]["state"] == "sent" {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let response = post("prepare",json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"download","locality":"remote"})).send().await.unwrap();
+    assert_eq!(response.status(), 201);
+    let second = response.json::<Value>().await.unwrap()["action_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let pause = service.terminal_file_download.pause_next_flush();
+    let url = format!(
+        "{}/api/v1/machine-channels/{}/terminal-file-download/{}/{}",
+        a.server.url(),
+        pin.id(),
+        pin.connection(),
+        second
+    );
+    let response = a
+        .client
+        .get(url)
+        .header("cookie", &a.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let receiving = tokio::spawn(async move { response.bytes().await });
+    tokio::time::timeout(Duration::from_secs(5), pause.entered())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let response = post("status", json!({"target":target,"action_id":second}))
+                .send()
+                .await
+                .unwrap();
+            let status: Value = response.json().await.unwrap();
+            if status["state"] == "sent" {
+                assert_eq!(status["transport"]["state"], "streaming");
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(service.terminal_file_download.active_count(), 1);
+    let mut wrong_target = target.clone();
+    wrong_target["pane_id"] = json!(id());
+    let wrong = post("cancel", json!({"target":wrong_target,"action_id":second}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), 409);
+    let wrong_ws = a
+        .client
+        .post(format!(
+            "{}/api/v1/machine-channels/{}/api/v1/terminal-files/cancel",
+            a.server.url(),
+            pin.id()
+        ))
+        .header("cookie", &a.cookie)
+        .header("soda-machine-connection-id", pin.connection().to_string())
+        .header("soda-connection-id", id().to_string())
+        .json(&json!({"target":target,"action_id":second}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong_ws.status(), 409);
+    assert_eq!(service.terminal_file_download.active_count(), 1);
+    let result = post("cancel", json!({"target":target,"action_id":second}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(result.status(), 200);
+    let result: Value = result.json().await.unwrap();
+    assert_eq!(result["state"], "sent");
+    assert_eq!(result["transport"]["state"], "interrupted");
+    pause.release();
+    let _ = receiving.await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while service.terminal_file_download.active_count() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let status = post("status", json!({"target":target,"action_id":second}))
+        .send()
+        .await
+        .unwrap();
+    let status: Value = status.json().await.unwrap();
+    assert_eq!(status["state"], "sent");
+    assert_eq!(status["transport"]["state"], "interrupted");
+    socket.close(None).await.unwrap();
+    link.stop();
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_file_absent_capability_does_not_open_a_channel() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (link, mut wire, mut remote) = raw(id());
+    let service = a.server.shared.machines.get().unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, _) = tokio::join!(
+        service.scopes.open(&grant, &epoch, link.clone()),
+        remote.ready(60_000)
+    );
+    let pin = pin.unwrap();
+    let url = format!(
+        "{}/api/v1/machine-channels/{}/terminal-file-download/{}/{}",
+        a.server.url(),
+        pin.id(),
+        pin.connection(),
+        id()
+    );
+    let response = a
+        .client
+        .get(url)
+        .header("cookie", &a.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(100),
+            crate::runtime::bridge::io::read(&mut remote.socket, &mut remote.decoder)
+        )
+        .await
+        .is_err()
+    );
+    link.stop();
+    drop(remote);
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_file_cross_site_requests_do_not_open_mux_channel() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let ((link, mut wire, mut remote), _) = raw_with_capabilities(
+        id(),
+        vec![
+            "workspace-v1".into(),
+            "terminal-v1".into(),
+            "terminal-file-download-v1".into(),
+        ],
+        |stream| Box::new(stream),
+    );
+    let service = a.server.shared.machines.get().unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, _) = tokio::join!(
+        service.scopes.open(&grant, &epoch, link.clone()),
+        remote.ready(60_000)
+    );
+    let pin = pin.unwrap();
+    let url = format!(
+        "{}/api/v1/machine-channels/{}/terminal-file-download/{}/{}",
+        a.server.url(),
+        pin.id(),
+        pin.connection(),
+        id()
+    );
+    for site in ["cross-site", "same-site", "none"] {
+        let response = a
+            .client
+            .get(&url)
+            .header("cookie", &a.cookie)
+            .header("sec-fetch-site", site)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 403);
+    }
+    let response = a
+        .client
+        .get(&url)
+        .header("cookie", &a.cookie)
+        .header("sec-fetch-site", "same-origin")
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 403);
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(100),
+            crate::runtime::bridge::io::read(&mut remote.socket, &mut remote.decoder)
+        )
+        .await
+        .is_err()
+    );
+    link.stop();
+    drop(remote);
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+}

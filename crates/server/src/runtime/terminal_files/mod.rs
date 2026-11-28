@@ -1,4 +1,5 @@
 //! Terminal-file discovery and short-lived, owner-bound intents.
+mod download;
 mod lookup;
 mod opener;
 use crate::runtime::{
@@ -68,7 +69,24 @@ impl OwnerKey {
 struct Accepted {
     id: Uuid,
     key: OwnerKey,
-    progress: Arc<opener::Progress>,
+    progress: AcceptedProgress,
+}
+enum AcceptedProgress {
+    Open(Arc<opener::Progress>),
+    Download(Arc<crate::runtime::transport::terminal_file::Guard>),
+}
+impl AcceptedProgress {
+    fn current(&self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Self::Open(p) => p.current(),
+            Self::Download(g) => g.snapshot(),
+        }
+    }
+    fn cancel_download(&self) {
+        if let Self::Download(g) = self {
+            g.cancel();
+        }
+    }
 }
 struct Ended {
     id: Uuid,
@@ -164,6 +182,7 @@ pub(super) struct Service {
     running: Mutex<Vec<(Uuid, Cancellation)>>,
     stopping: AtomicBool,
     opener: opener::Opener,
+    downloads: Arc<tokio::sync::Semaphore>,
 }
 impl Service {
     pub fn new() -> Result<Arc<Self>, crate::runtime::Error> {
@@ -175,6 +194,7 @@ impl Service {
             running: Mutex::new(Vec::new()),
             stopping: AtomicBool::new(false),
             opener: opener::Opener::new(),
+            downloads: Arc::new(tokio::sync::Semaphore::new(4)),
         }))
     }
     pub fn stop(&self) {
@@ -182,6 +202,9 @@ impl Service {
         self.opener.stop();
         if let Ok(mut records) = self.records.lock() {
             records.active.clear();
+            for accepted in &records.accepted {
+                accepted.progress.cancel_download();
+            }
         }
         if let Ok(running) = self.running.lock() {
             for (_, cancel) in running.iter() {
@@ -365,6 +388,20 @@ impl Service {
             .unwrap()
             .until = Instant::now() - Duration::from_millis(1);
     }
+    pub(in crate::runtime) fn expired_download_identity(
+        &self,
+        secret: &crate::auth::Secret,
+        id: Uuid,
+    ) -> Option<(Target, Uuid)> {
+        let mut records = self.records.lock().ok()?;
+        records.expire(Instant::now());
+        let verifier = crate::auth::verifier(secret);
+        records
+            .ended
+            .iter()
+            .find(|r| r.id == id && r.verifier == verifier && r.state == "expired")
+            .map(|r| (r.target.clone(), r.connection))
+    }
     pub fn status(
         &self,
         owner: &Owner,
@@ -393,6 +430,9 @@ impl Service {
                     .iter()
                     .find(|r| r.id == id && r.key == OwnerKey::of(owner))
                 {
+                    if cancel {
+                        r.progress.cancel_download();
+                    }
                     return Ok(r.progress.current());
                 }
                 records

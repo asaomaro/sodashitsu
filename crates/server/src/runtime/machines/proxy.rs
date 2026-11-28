@@ -53,6 +53,8 @@ pub(in crate::runtime) struct Reply {
 }
 
 type Outcome = std::result::Result<Reply, Failure>;
+#[derive(Clone, Copy)]
+pub(in crate::runtime) struct RelayDeadline(pub Instant);
 
 use crate::runtime::panes::BindingRun;
 
@@ -247,13 +249,16 @@ impl Relay {
         scope.check(caller)?;
         self.check_service()
     }
-    fn check_service(&self) -> Result<()> {
+    pub(super) fn check_service(&self) -> Result<()> {
         self.store.check_known()?;
         self.manager.check_running()?;
         if *self.stop.borrow() {
             return Err(Error::Closed);
         }
         Ok(())
+    }
+    pub(super) async fn terminal_file_ended(&self, scope: &Scope, caller: &CallerGrant) {
+        let _ = cancelled(self, scope, caller, &Exchange::Http).await;
     }
     pub fn stop(&self) {
         self.stop.send_replace(true);
@@ -305,7 +310,12 @@ impl Relay {
             job.finish(true);
             return Err(Error::Closed);
         }
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = request
+            .extensions()
+            .get::<RelayDeadline>()
+            .map_or(Instant::now() + DEADLINE, |d| {
+                d.0.min(Instant::now() + DEADLINE)
+            });
         let deadline = job
             .project_read_lease
             .as_ref()
@@ -534,6 +544,7 @@ async fn request_once(
         .await
         .map_err(|_| Error::Unavailable)?;
     let path = request.uri().path().to_owned();
+    let terminal_body = request.extensions().get::<Bytes>().cloned();
     let http_mutation = matches!(request.method(), &Method::POST | &Method::DELETE)
         && !matches!(
             path.as_str(),
@@ -544,9 +555,18 @@ async fn request_once(
                 | "/api/v1/work/inspect"
                 | "/api/v1/work/read"
                 | "/api/v1/agents/observe"
+                | "/api/v1/terminal-files/resolve"
+                | "/api/v1/terminal-files/status"
         );
     let (limit, may_mutate) = match exchange {
-        Exchange::Http => (BODY_LIMIT, http_mutation),
+        Exchange::Http => (
+            if terminal_body.is_some() {
+                sodashitsu_protocol::terminal_files::JSON_BYTES
+            } else {
+                BODY_LIMIT
+            },
+            http_mutation,
+        ),
         Exchange::Operator { limit, mutates, .. } => (*limit, *mutates),
     };
     let exchange = async {
@@ -557,7 +577,7 @@ async fn request_once(
         let status = response.status();
         // A private B operation can already have changed state when its
         // normal HTTP handler returns a generic server error.
-        if may_mutate && status.is_server_error() {
+        if may_mutate && status.is_server_error() && terminal_body.is_none() {
             return Err(Error::OutcomeUnknown);
         }
         if !(status.is_success() || status.is_client_error() || status.is_server_error())
@@ -570,7 +590,20 @@ async fn request_once(
         let bytes = to_bytes(Body::new(response.into_body()), limit)
             .await
             .map_err(|_| Error::ObservationLimit)?;
-        response_body(&path, status, json, &bytes)?;
+        if let Some(request) = &terminal_body {
+            if !json
+                || !sodashitsu_protocol::terminal_files::validate_reply(
+                    &path,
+                    status.as_u16(),
+                    request,
+                    &bytes,
+                )
+            {
+                return Err(Error::InvalidInput);
+            }
+        } else {
+            response_body(&path, status, json, &bytes)?;
+        }
         Ok(Reply {
             status,
             body: bytes,

@@ -66,3 +66,16 @@ CHECK: ok / FINDINGS: 0。URI前処理と回帰試験、期限注入・410から
 ### T2 第2回
 
 CHECK: ok / FINDINGS: 0。探索helperの上限/完了の区別、receiptのexpired/failed、試験同期・回収の修正差分を別Terra contextで点検。修正後の統合server試験を通してからT2を閉じる。
+
+### T3 第1回
+
+- [should][conv:-] Aの公開GETがSec-Fetch-Siteを検査せず、cross-site/same-siteでも有効CookieとURLで対象IDを消費し得る。対応: design通り存在時は唯一same-origin、重複/不正値も拒否、欠落時は通常cookieと一回IDで受け付ける。拒否後の未消費を実A/B muxで確認する。
+
+### T3 rootの整合確認
+
+- [should][conv:-] direct GETはnoneも許しており、designの存在時same-originだけという規則と不一致。対応: Aと同時にnoneを除外。通常の同origin anchorを導線とし、URLの直接入力はこの機能の導線に含めない。正式R1件数とは別のroot確認として記録。
+- [must][conv:-] 実muxではGuardedIoの所有gate内でOwnedIo write/flushが同じ認証mutex/watchを取得し停止した。対応: guard登録済み専用downloadの内側の重複検査だけを除き、通常/未登録/読み取りの検査を維持。rootが実ソースを確認し、中間binaryで停止したB試験が成功した。D19とtest-resultに証拠を記録。
+
+### T3 第2回
+
+CHECK: ok / FINDINGS: 0。A/directのFetch Metadata修正、Bの認証gate再入修正と維持する認可、取消・期限・実収束の追加差分をTerra mediumの独立contextで点検した。最終release正例と配布版の受入は別途行う。タスクの2巡上限に達したため、全体の不変条件はT5後のcrossとfresh finalへ引き継ぐ。

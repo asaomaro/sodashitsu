@@ -224,3 +224,35 @@ test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 1391 filtered out; 
 ```
 
 T1・T2は対応するサーバー範囲を検証した。本文/SSH・配布Vue・ブラウザーの保存/フォーカスの受入はT3〜T5が残るため、work全体のACや親移行の進捗率をここでは受入済みにしない。
+
+### T3 初回実行と不具合の再現（検証中）
+
+- `t3-fetch-negative.log` の31件は全体成功ではない。directのFetch Metadata拒否試験が失敗し、実B/A muxの2件が60秒を越えて停止した。試験プロセスだけをSIGINTで終了した。停止した2件は成功数に含めない。
+- 保存した同じbinaryを個別実行した `t3-fetch-direct-negative.log` で、`Sec-Fetch-Site: none` の要求が実際に200となることを確認した（期待400、0 passed / 1 failed）。direct側をsingle same-originだけ許す実装へ修正した。A側も欠落しており、修正前の実muxによる別の負対照を取得中。
+- mux停止は認証所有gate内で `OwnedIo::poll_write/poll_flush` が同じactor/session/watchを再取得する問題。rootがAuthService・Actor・HTTP Guard・OwnedIoの実ソースを照合した。専用downloadでguard登録済みのwrite/flushだけ外側の認可を使い、通常チャネル・未登録時・読み取りの検査は維持する修正を入れた。`t3-bfix-afetch-negative.log` の修正後実行で停止解消を検証中。型検査だけではこの問題を検出できなかった。
+- 上記ログは `.git/aidev-notification-fixtures/`。正対照、独立R2、配布版の受入が済むまでT3を完了扱いしない。
+
+T3中間実行 `t3-bfix-afetch-negative.log` は **30 passed / 1 failed、2.32秒**。B専用muxのactor・単回取得・WS失効試験とdirect修正後の試験は終了した。A未修正の実mux試験だけが次の期待どおり失敗した。初回の停止と同じ試験が修正後に終了したことを確認したが、Aの残りのassertionはこの負対照では実行されていない。
+
+```text
+---- runtime::machines::scope::tests::terminal_file_download_relay_uses_remote_scope_and_fixed_length stdout ----
+assertion `left == right` failed: site=cross-site
+  left: 200
+ right: 403
+test result: FAILED. 30 passed; 1 failed; 0 ignored; 0 measured; 1393 filtered out; finished in 2.32s
+```
+
+T3の境界試験として、GuardedIoの15秒idleと全体期限、空本文と未完了本文、A Managerのヘッダー未確定中の取消・期限・停止後のdrain待機を追加した。未完了本文のshutdown戻り値自体は内側IOの成功を返せるため、試験では必須のfailed/io_failed・sent禁止を判定する。これは製品コードの変更ではない。
+
+既存artifactの実IO deadline試験 `deadline_returns_to_caller_without_claiming_started_work_has_finished` は同じrelease binaryで再実行し **1 passed、5.01秒**（`t3-io-deadline.log`）。download専用の別時計・IO engineは追加しない。
+
+T3完了時にもTLS確立後の公開HTTP、blocked IOと輸送の複合停止、実Chromium/OpenSSHによる配布本文の保存・大容量・HTML非実行はT5の結合受入として残す。Managerだけの試験をヘッダー待ち中の実SSH転送全体の検証とは呼ばない。各層の成功数は、同じ最終binaryの関連filterを実行してから確定する。
+
+### T3 最終結果: pass（サーバー境界）
+
+- `cargo test --release --locked -p sodashitsu-server --lib terminal_file` — **36 passed / 0 failed**、2.34秒。raw `t3-final-positive.log`。最終リンクは3分50秒。実direct HTTPとB/A mux、同名別内容、目的・actor・WS・一回消費、Fetch Metadataと未消費、B sent/A flush前の取消と対象不一致拒否、空本文、backpressure中取消・WS失効、期限・枠の保持を含む。
+- 同じ保存binaryの `runtime::http::machines::relay::tests` — **7 passed**、`runtime::machines::proxy::tests` — **2 passed**、`terminal_locality_uses_normalized_addresses_and_loopback_only` — **1 passed**。raw `t3-{relay-adapter,proxy-adapter,locality}.log`。serverの異なる関連試験は計46件。T1/T2の再実行分を進捗に重複加算しない。
+- protocol `cargo test --release --locked -p sodashitsu-protocol --features json --lib terminal_files` — **3 passed**（`t3-protocol-final.log`）。machines `cargo test --release --locked -p sodashitsu-machines --test wire terminal_file_channel_has_strict_wire_name_and_capability` — **1 passed**（`t3-wire.log`）。artifactsのopaque hold — **1 passed**（`t3-io-hold.log`）、同じrelease binaryの既存実IO deadline — **1 passed**（上記）。T3の関連範囲は計52件。0件filterを成功件数に加算しない。
+- rootが保存binaryのSHA-256を直接確認: positive `.git/aidev-notification-fixtures/terminal-files-t3-final-positive` は `29c8e2ed950a267ed660b16c8b3ff9e9d78fd508c8daf24bd7ed1a226ee6637f`。B修正後/A未修正のnegative `t3-bfix-afetch-negative-binary` は `26cb9919c075076ff731494f4809c27a2c28dd8a1f3c90ee73be2afffd65962c`。
+- Fetch Metadataの修正後sourceは保存したfixed sourceとcmp一致。fmt check、diff check、独立taskcheck R2は成功。型検査の成功を試験件数に含めず、最終compile開始後はsource/testsを凍結した。
+- T3に対応するサーバー境界を完了した。T4 VueとT5配布結合・cross・固定commit smoke・fresh finalは未完了であり、work全体のACはまだ受け入れない。

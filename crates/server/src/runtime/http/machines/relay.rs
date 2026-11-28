@@ -18,13 +18,21 @@ pub(in crate::runtime::http) fn routes() -> Router<Arc<Shared>> {
             "/api/v1/machine-channels/{scope}/ws/{connection}",
             get(websocket),
         )
+        .route(
+            "/api/v1/machine-channels/{scope}/terminal-file-download/{connection}/{action}",
+            any(download),
+        )
         .route("/api/v1/machine-channels/{scope}/{*tail}", any(forward))
         .layer(DefaultBodyLimit::max(proxy::BODY_LIMIT))
 }
 
 pub(in crate::runtime::http) fn body_limit(request: &Request) -> Option<usize> {
     let path = request.uri().path();
-    path.starts_with(PREFIX).then_some(if websocket_path(path) {
+    path.starts_with(PREFIX).then_some(if download_path(path) {
+        0
+    } else if terminal_control_path(path) {
+        sodashitsu_protocol::terminal_files::JSON_BYTES
+    } else if websocket_path(path) {
         0
     } else {
         proxy::BODY_LIMIT
@@ -101,6 +109,128 @@ fn websocket_target(original: &Uri) -> Result<(Uuid, Uuid), Error> {
     Ok((scope, canonical_uuid(connection)?))
 }
 
+fn download_site_allowed(headers: &HeaderMap) -> bool {
+    !headers.contains_key("sec-fetch-site")
+        || single(headers, "sec-fetch-site") == Some("same-origin")
+}
+fn download_path(path: &str) -> bool {
+    path.strip_prefix(PREFIX)
+        .and_then(|s| s.split_once('/'))
+        .is_some_and(|(_, tail)| {
+            tail == "terminal-file-download" || tail.starts_with("terminal-file-download/")
+        })
+}
+fn download_target(uri: &Uri) -> Result<(Uuid, Uuid, Uuid), Error> {
+    let (scope, tail) = scoped_path(uri)?;
+    let mut parts = tail.split('/');
+    if parts.next() != Some("terminal-file-download") {
+        return Err(Error::InvalidInput);
+    }
+    let connection = canonical_uuid(parts.next().ok_or(Error::InvalidInput)?)?;
+    let action = canonical_uuid(parts.next().ok_or(Error::InvalidInput)?)?;
+    if parts.next().is_some() {
+        return Err(Error::InvalidInput);
+    }
+    Ok((scope, connection, action))
+}
+fn admit_download<'a>(
+    shared: &'a Shared,
+    headers: &HeaderMap,
+    uri: &Uri,
+    method: &Method,
+) -> Result<(&'a machines::Handle, CallerGrant, Pin, Uuid), Error> {
+    if *method != Method::GET || headers.contains_key(header::RANGE) {
+        return Err(Error::InvalidInput);
+    }
+    let (caller, service) = authenticate(headers, shared)?;
+    if !proxy::valid_header_budget(headers) {
+        return Err(Error::InvalidInput);
+    }
+    let (scope, physical, action) = download_target(uri)?;
+    let pin = service.pin_current(&caller, scope, physical)?;
+    Ok((service, caller, pin, action))
+}
+async fn download(
+    State(shared): State<Arc<Shared>>,
+    original: Uri,
+    method: Method,
+    headers: HeaderMap,
+    slot: Option<axum::Extension<crate::runtime::transport::terminal_file::WriteSlot>>,
+    deadline: Option<axum::Extension<crate::runtime::transport::HttpDeadline>>,
+    body: Bytes,
+) -> Response {
+    if !download_site_allowed(&headers) {
+        return failure(StatusCode::FORBIDDEN);
+    }
+    scoped_complete(
+        async {
+            if !body.is_empty() {
+                return Err(Error::InvalidInput);
+            }
+            let (service, caller, pin, action) =
+                admit_download(&shared, &headers, &original, &method)?;
+            let slot = slot.ok_or(Error::Unavailable)?.0;
+            let deadline = deadline.ok_or(Error::Unavailable)?.0;
+            machines::terminal_file_download::start(
+                service.terminal_file_download.clone(),
+                service.relay.clone(),
+                pin,
+                caller,
+                action,
+                slot,
+                deadline,
+            )
+            .await
+        }
+        .await,
+    )
+}
+fn terminal_control_path(path: &str) -> bool {
+    path.strip_prefix(PREFIX)
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_, tail)| {
+            matches!(
+                tail,
+                "api/v1/terminal-files/resolve"
+                    | "api/v1/terminal-files/prepare"
+                    | "api/v1/terminal-files/status"
+                    | "api/v1/terminal-files/cancel"
+            )
+        })
+}
+fn validate_terminal_request(path: &str, headers: &HeaderMap, bytes: &[u8]) -> Result<(), Error> {
+    use sodashitsu_protocol::{json as bounded, terminal_files as dto};
+    json_input(headers)?;
+    canonical_uuid(single(headers, "soda-connection-id").ok_or(Error::InvalidInput)?)?;
+    let value = bounded::parse(
+        bytes,
+        bounded::Limits {
+            input_bytes: dto::JSON_BYTES,
+            output_bytes: dto::JSON_BYTES,
+            ..Default::default()
+        },
+    )
+    .map_err(|_| Error::InvalidInput)?;
+    match path {
+        "/api/v1/terminal-files/resolve" => {
+            let _: dto::ResolveRequest =
+                serde_json::from_value(value).map_err(|_| Error::InvalidInput)?;
+        }
+        "/api/v1/terminal-files/prepare" => {
+            let req: dto::PrepareRequest =
+                serde_json::from_value(value).map_err(|_| Error::InvalidInput)?;
+            if req.purpose != dto::Purpose::Download {
+                return Err(Error::InvalidInput);
+            }
+        }
+        "/api/v1/terminal-files/status" | "/api/v1/terminal-files/cancel" => {
+            let _: dto::ActionRequest =
+                serde_json::from_value(value).map_err(|_| Error::InvalidInput)?;
+        }
+        _ => return Err(Error::InvalidInput),
+    }
+    Ok(())
+}
 fn websocket_path(path: &str) -> bool {
     path.strip_prefix(PREFIX)
         .and_then(|rest| rest.split_once('/'))
@@ -140,7 +270,12 @@ pub(in crate::runtime::http) fn preflight(request: &Request, shared: &Shared) ->
     if !request.uri().path().starts_with(PREFIX) {
         return None;
     }
-    let admitted = if websocket_path(request.uri().path()) && request.method() == Method::GET {
+    let admitted = if download_path(request.uri().path()) {
+        if !download_site_allowed(request.headers()) {
+            return Some(failure(StatusCode::FORBIDDEN));
+        }
+        admit_download(shared, request.headers(), request.uri(), request.method()).map(|_| ())
+    } else if websocket_path(request.uri().path()) && request.method() == Method::GET {
         admit_websocket(shared, request.headers(), request.uri()).map(|_| ())
     } else {
         admit(shared, request.headers(), request.uri(), request.method()).map(|_| ())
@@ -224,6 +359,21 @@ pub(super) fn sanitize(response: &Response) -> Option<Response> {
         .map(known)
 }
 
+fn transport_only(
+    service: &machines::Handle,
+    scope: &Pin,
+    caller: &CallerGrant,
+    body: &[u8],
+    transport: (&'static str, Option<&'static str>),
+) -> Result<Response, Error> {
+    scope.check(caller)?;
+    service.store.check_known()?;
+    service.manager.check_running()?;
+    let action: sodashitsu_protocol::terminal_files::ActionRequest =
+        serde_json::from_slice(body).map_err(|_| Error::InvalidInput)?;
+    Ok(Json(json!({"action_id":action.action_id,"state":"unknown","code":null,"transport":{"state":transport.0,"code":transport.1}})).into_response())
+}
+
 async fn forward(
     State(shared): State<Arc<Shared>>,
     original: Uri,
@@ -231,6 +381,7 @@ async fn forward(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    let started = tokio::time::Instant::now();
     scoped_complete(
         async {
             let (service, caller, scope, upstream) = admit(&shared, &headers, &original, &method)?;
@@ -241,8 +392,56 @@ async fn forward(
                 scope.check(&caller)?;
                 return Ok(Json(json!({"authenticated": true})).into_response());
             }
-            let request = request(method, upstream, &headers, body)?;
-            let observer = service.relay.http(scope.clone(), caller.clone(), request)?;
+            if terminal_control_path(original.path()) {
+                if !machines::terminal_file_download::supported(scope.capabilities()) {
+                    return Err(Error::Unsupported);
+                }
+                validate_terminal_request(upstream.path(), &headers, &body)?;
+            }
+            let terminal_body_for_fallback = body.clone();
+            let terminal_body = terminal_control_path(original.path()).then(|| body.clone());
+            let is_cancel = upstream.path() == "/api/v1/terminal-files/cancel";
+            let is_status = upstream.path() == "/api/v1/terminal-files/status";
+            let mut transport = None;
+            if is_cancel || is_status {
+                let action: sodashitsu_protocol::terminal_files::ActionRequest =
+                    serde_json::from_slice(&body).map_err(|_| Error::InvalidInput)?;
+                let ws = canonical_uuid(
+                    single(&headers, "soda-connection-id").ok_or(Error::InvalidInput)?,
+                )?;
+                let key = machines::terminal_file_download::Key::new(
+                    scope.id(),
+                    scope.connection(),
+                    action.action_id,
+                    &caller,
+                );
+                transport = service
+                    .terminal_file_download
+                    .observe(&key, &action.target, ws, is_cancel)
+                    .await?;
+            }
+            let mut request = request(method, upstream, &headers, body)?;
+            if let Some(body) = terminal_body {
+                request.extensions_mut().insert(body);
+            }
+            if is_cancel {
+                request
+                    .extensions_mut()
+                    .insert(proxy::RelayDeadline(started + Duration::from_millis(9500)));
+            }
+            let observer = match service.relay.http(scope.clone(), caller.clone(), request) {
+                Ok(observer) => observer,
+                Err(_) if transport.is_some() => {
+                    return transport_only(
+                        service,
+                        &scope,
+                        &caller,
+                        &terminal_body_for_fallback,
+                        transport.unwrap(),
+                    );
+                }
+                Err(error) => return Err(error),
+            };
             match observer.await {
                 Ok(Ok(reply)) => {
                     if scope.check(&caller).is_err()
@@ -251,10 +450,37 @@ async fn forward(
                     {
                         return Ok(unconfirmed());
                     }
+                    if let Some((state, code)) = transport {
+                        if reply.status == StatusCode::OK && (is_cancel || is_status) {
+                            let mut value: serde_json::Value = serde_json::from_slice(&reply.body)
+                                .map_err(|_| Error::InvalidInput)?;
+                            value["transport"] = json!({"state":state,"code":code});
+                            let bytes = serde_json::to_vec(&value).map_err(|_| Error::Internal)?;
+                            if bytes.len() > sodashitsu_protocol::terminal_files::JSON_BYTES {
+                                return Err(Error::ObservationLimit);
+                            }
+                            return Ok(known(proxy::Reply {
+                                status: reply.status,
+                                body: Bytes::from(bytes),
+                                json: true,
+                            }));
+                        }
+                    }
                     Ok(known(reply))
                 }
-                Ok(Err(proxy::Failure::Before(error))) => Err(error),
-                Ok(Err(proxy::Failure::Unconfirmed)) | Err(_) => Ok(unconfirmed()),
+                Ok(Err(proxy::Failure::Before(error))) if transport.is_none() => Err(error),
+                Ok(Err(_)) | Err(_) => {
+                    if let Some((state, code)) = transport {
+                        return transport_only(
+                            service,
+                            &scope,
+                            &caller,
+                            &terminal_body_for_fallback,
+                            (state, code),
+                        );
+                    }
+                    Ok(unconfirmed())
+                }
             }
         }
         .await,
@@ -265,6 +491,95 @@ async fn forward(
 mod tests {
     use super::*;
 
+    #[test]
+    fn download_fetch_site_is_absent_or_single_same_origin() {
+        let mut headers = HeaderMap::new();
+        assert!(download_site_allowed(&headers));
+        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        assert!(download_site_allowed(&headers));
+        headers.append("sec-fetch-site", "same-origin".parse().unwrap());
+        assert!(!download_site_allowed(&headers));
+        headers.insert(
+            "sec-fetch-site",
+            axum::http::HeaderValue::from_bytes(&[0xff]).unwrap(),
+        );
+        assert!(!download_site_allowed(&headers));
+        for value in ["cross-site", "same-site", "none"] {
+            headers.insert("sec-fetch-site", value.parse().unwrap());
+            assert!(!download_site_allowed(&headers));
+        }
+    }
+    #[test]
+    fn download_url_requires_three_canonical_segments() {
+        let id = sodashitsu_domain::new_id().unwrap();
+        let path = format!("{PREFIX}{id}/terminal-file-download/{id}/{id}");
+        assert_eq!(
+            download_target(&path.parse().unwrap()).unwrap(),
+            (id, id, id)
+        );
+        for bad in [
+            format!("{path}?x=1"),
+            format!("{path}/extra"),
+            format!(
+                "{PREFIX}{id}/terminal-file-download/{id}/{}",
+                id.to_string().to_ascii_uppercase()
+            ),
+        ] {
+            assert!(download_target(&bad.parse().unwrap()).is_err());
+        }
+    }
+    #[test]
+    fn terminal_control_checks_route_body_and_connection() {
+        let scope = sodashitsu_domain::new_id().unwrap();
+        let action = sodashitsu_domain::new_id().unwrap();
+        let target = sodashitsu_domain::new_id().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        headers.insert("soda-connection-id", action.to_string().parse().unwrap());
+        let request = format!(
+            r#"{{"target":{{"workspace_id":"{target}","pane_id":"{target}","run_id":"{target}"}},"action_id":"{action}"}}"#
+        );
+        assert!(
+            validate_terminal_request(
+                "/api/v1/terminal-files/status",
+                &headers,
+                request.as_bytes()
+            )
+            .is_ok()
+        );
+        let duplicate = format!(
+            r#"{{"target":{{"workspace_id":"{target}","pane_id":"{target}","run_id":"{target}"}},"action_id":"{action}","action_id":"{action}"}}"#
+        );
+        assert!(
+            validate_terminal_request(
+                "/api/v1/terminal-files/status",
+                &headers,
+                duplicate.as_bytes()
+            )
+            .is_err()
+        );
+        assert!(terminal_control_path(&format!(
+            "{PREFIX}{scope}/api/v1/terminal-files/status"
+        )));
+        assert!(!terminal_control_path(&format!(
+            "{PREFIX}{scope}/api/v1/terminal-files/open"
+        )));
+        assert!(!terminal_control_path(&format!(
+            "{PREFIX}{scope}/api/v1/terminal-files/download/{action}"
+        )));
+        headers.insert(
+            "soda-connection-id",
+            action.to_string().to_ascii_uppercase().parse().unwrap(),
+        );
+        assert!(
+            validate_terminal_request(
+                "/api/v1/terminal-files/status",
+                &headers,
+                request.as_bytes()
+            )
+            .is_err()
+        );
+    }
     #[test]
     fn websocket_requires_a_canonical_physical_id_path_segment() {
         let scope = sodashitsu_domain::new_id().unwrap();

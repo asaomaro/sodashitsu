@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) mod terminal_file;
 use super::{DRAIN_TIMEOUT, Error, Result, Shared, StopReport, lifecycle::Status};
 use crate::auth::{Command, Health};
 use hyper_util::{
@@ -178,6 +180,38 @@ async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     serve(socket, shared, router, true).await;
 }
 pub(super) async fn serve<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    socket: T,
+    shared: Arc<Shared>,
+    router: axum::Router,
+    keep_alive: bool,
+) {
+    #[cfg(target_os = "linux")]
+    let slot = terminal_file::WriteSlot::default();
+    #[cfg(target_os = "linux")]
+    serve_with_slot(socket, shared, router, keep_alive, slot).await;
+    #[cfg(not(target_os = "linux"))]
+    serve_inner(socket, shared, router, keep_alive).await;
+}
+
+#[cfg(target_os = "linux")]
+pub(super) async fn serve_with_slot<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    socket: T,
+    shared: Arc<Shared>,
+    router: axum::Router,
+    keep_alive: bool,
+    slot: terminal_file::WriteSlot,
+) {
+    let router = router.layer(axum::Extension(slot.clone()));
+    serve_inner(
+        terminal_file::GuardedIo::new(socket, slot),
+        shared,
+        router,
+        keep_alive,
+    )
+    .await;
+}
+
+async fn serve_inner<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: T,
     shared: Arc<Shared>,
     router: axum::Router,

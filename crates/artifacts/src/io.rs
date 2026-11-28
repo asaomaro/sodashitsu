@@ -82,6 +82,7 @@ struct Job {
     cancel: Cancellation,
     reply: oneshot::Sender<Result<Value>>,
     _pending: Pending,
+    _hold: Option<Arc<dyn Send + Sync>>,
 }
 impl Job {
     fn execute(self) {
@@ -194,6 +195,9 @@ impl IoOwner {
         result
     }
     async fn call(&self, work: Work) -> Result<Value> {
+        self.call_owned(work, None).await
+    }
+    async fn call_owned(&self, work: Work, hold: Option<Arc<dyn Send + Sync>>) -> Result<Value> {
         if self.stopping.load(Ordering::Acquire) {
             return Err(Error::Closed);
         }
@@ -206,6 +210,7 @@ impl IoOwner {
             cancel,
             reply,
             _pending: Pending::new(self.counts.clone()),
+            _hold: hold,
         };
         self.send.try_send(job).map_err(|error| match error {
             mpsc::error::TrySendError::Full(_) => Error::Busy,
@@ -251,6 +256,46 @@ impl IoOwner {
             .await?
         {
             Value::Opened(file) => Ok(file),
+            _ => Err(Error::Internal),
+        }
+    }
+    /// Retain caller-owned resources until the blocking open has actually settled.
+    pub async fn open_absolute_owned(
+        &self,
+        logical: PathBuf,
+        canonical: PathBuf,
+        expected: Stamp,
+        ctime: (i64, i64),
+        hold: Arc<dyn Send + Sync>,
+    ) -> Result<Arc<SelectedFile>> {
+        match self
+            .call_owned(
+                Work::OpenAbsolute {
+                    logical,
+                    canonical,
+                    expected,
+                    ctime,
+                },
+                Some(hold),
+            )
+            .await?
+        {
+            Value::Opened(file) => Ok(file),
+            _ => Err(Error::Internal),
+        }
+    }
+    /// Retain caller-owned resources until the blocking read has actually settled.
+    pub async fn read_owned(
+        &self,
+        file: Arc<SelectedFile>,
+        offset: u64,
+        hold: Arc<dyn Send + Sync>,
+    ) -> Result<Vec<u8>> {
+        match self
+            .call_owned(Work::Read { file, offset }, Some(hold))
+            .await?
+        {
+            Value::Bytes(bytes) => Ok(bytes),
             _ => Err(Error::Internal),
         }
     }
@@ -311,14 +356,17 @@ async fn run(
                 }
             },
             job=queue.recv(),if !closing && tasks.len()<limits::IO_ACTIVE=>{
-                let Some(job)=job else {closing=true;continue;};
+                let Some(mut job)=job else {closing=true;continue;};
                 if job.cancel.check().is_err(){let _=job.reply.send(Err(Error::Cancelled));continue;}
                 let Some(id)=next.checked_add(1) else {result=Err(Error::Internal);closing=true;continue;};next=id;
                 active.insert(id,job.cancel.clone());
                 let running=Active::new(counts.clone());
+                let hold = job._hold.take();
                 tasks.spawn(async move {
                     let result=tokio::task::spawn_blocking(move ||job.execute()).await.map_err(|_|Error::Internal);
-                    drop(running);(id,result)
+                    drop(running);
+                    drop(hold);
+                    (id,result)
                 });
             },
         }

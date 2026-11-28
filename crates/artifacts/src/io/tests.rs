@@ -308,3 +308,50 @@ async fn deadline_returns_to_caller_without_claiming_started_work_has_finished()
     wait_for(|| owner.resources().pending == 0 && owner.resources().active == 0).await;
     owner.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn opaque_hold_survives_cancel_until_worker_and_active_slot_settle() {
+    struct Hold {
+        counts: Arc<Counts>,
+        dropped_after_active: Arc<AtomicBool>,
+    }
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            self.dropped_after_active.store(
+                self.counts.active.load(Ordering::Acquire) == 0,
+                Ordering::Release,
+            );
+        }
+    }
+    let owner = IoOwner::new().unwrap();
+    let block = Block::new();
+    let _release = Release(block.clone());
+    let flag = Arc::new(AtomicBool::new(false));
+    let hold = Arc::new(Hold {
+        counts: owner.counts.clone(),
+        dropped_after_active: flag.clone(),
+    });
+    let weak = Arc::downgrade(&hold);
+    let job_owner = owner.clone();
+    let task = tokio::spawn(async move {
+        job_owner
+            .call_owned(
+                Work::Test(Box::new(move |cancel| {
+                    block.wait();
+                    cancel.check()?;
+                    Ok(Value::Bytes(vec![]))
+                })),
+                Some(hold),
+            )
+            .await
+    });
+    wait_for(|| owner.resources().active == 1).await;
+    task.abort();
+    let _ = task.await;
+    assert!(weak.upgrade().is_some());
+    assert!(!flag.load(Ordering::Acquire));
+    _release.0.release();
+    wait_for(|| weak.upgrade().is_none()).await;
+    assert!(flag.load(Ordering::Acquire));
+    owner.shutdown().await.unwrap();
+}

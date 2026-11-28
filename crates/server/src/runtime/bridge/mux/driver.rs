@@ -600,6 +600,7 @@ mod tests {
             changed: Notify::new(),
             timer: Notify::new(),
             status,
+            physical_drained: watch::channel(false).0,
             events,
             nonce: Uuid::from_u128(1),
         });
@@ -684,6 +685,7 @@ mod tests {
             changed: Notify::new(),
             timer: Notify::new(),
             status,
+            physical_drained: watch::channel(false).0,
             events,
             nonce: Uuid::from_u128(1),
         };
@@ -715,6 +717,7 @@ mod tests {
             changed: Notify::new(),
             timer: Notify::new(),
             status,
+            physical_drained: watch::channel(false).0,
             events,
             nonce: Uuid::from_u128(1),
         };

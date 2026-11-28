@@ -22,6 +22,7 @@ mod operator_memory;
 mod operator_skill;
 mod pane_questions;
 mod preview;
+mod terminal_file_download;
 mod transfer_ownership;
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()

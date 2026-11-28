@@ -313,7 +313,7 @@ impl Service {
                             records.accepted.push_back(Accepted {
                                 id,
                                 key: OwnerKey::of(&record.owner),
-                                progress: progress.clone(),
+                                progress: AcceptedProgress::Open(progress.clone()),
                             });
                             Ok(Ok(Instant::now()))
                         })

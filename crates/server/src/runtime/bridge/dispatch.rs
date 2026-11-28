@@ -37,6 +37,11 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
     if kind == ChannelKind::Ws {
         return method == Method::GET && path == "/api/v1/ws";
     }
+    if kind == ChannelKind::TerminalFileDownload {
+        let fields: Vec<_> = path.split('/').collect();
+        return method == Method::GET
+            && matches!(fields.as_slice(), ["", "api", "v1", "terminal-files", "download", id] if canonical_id(id));
+    }
     if kind == ChannelKind::OperatorRequests {
         use sodashitsu_tasks::machine_operator::{
             PATH, project_edit, project_exec, project_git_commit_diff, project_git_history,
@@ -71,6 +76,10 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
                 | "/api/v1/work/inspect"
                 | "/api/v1/work/read"
                 | "/api/v1/agents/observe"
+                | "/api/v1/terminal-files/resolve"
+                | "/api/v1/terminal-files/prepare"
+                | "/api/v1/terminal-files/status"
+                | "/api/v1/terminal-files/cancel"
         )
     {
         return true;
@@ -246,6 +255,19 @@ struct OwnedIo {
     write_cancel: Cancel,
     _permit: OwnedSemaphorePermit,
     _resource: OwnedSemaphorePermit,
+    download_slot: Option<transport::terminal_file::WriteSlot>,
+}
+impl Drop for OwnedIo {
+    fn drop(&mut self) {
+        if self
+            .download_slot
+            .as_ref()
+            .and_then(|slot| slot.get())
+            .is_some_and(|guard| guard.snapshot().0 != "sent")
+        {
+            self.stream.abort_unsent();
+        }
+    }
 }
 fn revoked() -> io::Error {
     io::Error::new(io::ErrorKind::ConnectionReset, "machine realm closed")
@@ -262,19 +284,33 @@ impl AsyncRead for OwnedIo {
         Pin::new(&mut self.stream).poll_read(cx, buffer)
     }
 }
+impl OwnedIo {
+    // GuardedIo already holds the same actor/session/run gates while polling an
+    // admitted download. Re-entering actor.current() (or its watch borrow)
+    // here can deadlock against revocation. Other requests retain their checks.
+    fn download_is_guarded(&self) -> bool {
+        self.download_slot
+            .as_ref()
+            .is_some_and(|slot| slot.get().is_some())
+    }
+}
 impl AsyncWrite for OwnedIo {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        if self.write_cancel.as_mut().poll(cx).is_ready() || !self.actor.current() {
+        if !self.download_is_guarded()
+            && (self.write_cancel.as_mut().poll(cx).is_ready() || !self.actor.current())
+        {
             return Poll::Ready(Err(revoked()));
         }
         Pin::new(&mut self.stream).poll_write(cx, bytes)
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if self.write_cancel.as_mut().poll(cx).is_ready() || !self.actor.current() {
+        if !self.download_is_guarded()
+            && (self.write_cancel.as_mut().poll(cx).is_ready() || !self.actor.current())
+        {
             return Poll::Ready(Err(revoked()));
         }
         Pin::new(&mut self.stream).poll_flush(cx)
@@ -319,6 +355,40 @@ pub(super) async fn serve(
     } else {
         None
     };
+    let slot = transport::terminal_file::WriteSlot::default();
+    let retired = stream.retired();
+    let physical_drained = stream.physical_drained();
+    let fence = if kind == ChannelKind::TerminalFileDownload {
+        let guard_slot = slot.clone();
+        let current_actor = actor.clone();
+        let fence = Arc::new(super::mux::SendFence {
+            check: Box::new({
+                let actor = actor.clone();
+                move || actor.current()
+            }),
+            run_gate: None,
+            physical_write: Some(super::mux::PhysicalWrite {
+                deadline: None,
+                authorize: Box::new(move |poll| {
+                    if !current_actor.current() {
+                        return None;
+                    }
+                    match guard_slot.get() {
+                        Some(guard) => guard.authorize(poll),
+                        None => Some(poll()),
+                    }
+                }),
+            }),
+            #[cfg(test)]
+            after_data_check: None,
+        });
+        if stream.install_send_fence(&fence).is_err() {
+            return;
+        }
+        Some(fence)
+    } else {
+        None
+    };
     let stream = OwnedIo {
         stream,
         read_cancel: cancel(actor.cancelled()),
@@ -326,6 +396,7 @@ pub(super) async fn serve(
         actor: actor.clone(),
         _permit: permit,
         _resource: resource,
+        download_slot: (kind == ChannelKind::TerminalFileDownload).then(|| slot.clone()),
     };
     let shared = Arc::new(Shared {
         actor: Some(actor),
@@ -334,13 +405,21 @@ pub(super) async fn serve(
     });
     // Hyper must preserve Connection: upgrade for a WS handshake. HTTP channels
     // remain one request/response; the WS outer guard requires an actual upgrade.
-    transport::serve(
+    transport::serve_with_slot(
         stream,
         shared.clone(),
         router(shared, kind),
         kind == ChannelKind::Ws,
+        slot.clone(),
     )
     .await;
+    if fence.is_some() {
+        if !retired.await {
+            physical_drained.await;
+        }
+        drop(fence);
+        drop(slot);
+    }
 }
 
 #[cfg(test)]
@@ -450,5 +529,35 @@ mod preview_origin_tests {
         stop.send(()).unwrap();
         service.await.unwrap();
         fixture.finish().await;
+    }
+}
+
+#[cfg(test)]
+mod terminal_file_path_tests {
+    use super::*;
+    #[test]
+    fn dedicated_download_only_accepts_canonical_get() {
+        let path = "/api/v1/terminal-files/download/8b12cae0-77bb-4a3b-a51d-d45ba8d59870";
+        assert!(path_allowed(
+            &Method::GET,
+            path,
+            ChannelKind::TerminalFileDownload
+        ));
+        assert!(!path_allowed(
+            &Method::HEAD,
+            path,
+            ChannelKind::TerminalFileDownload
+        ));
+        assert!(!path_allowed(&Method::GET, path, ChannelKind::Http));
+        assert!(!path_allowed(
+            &Method::GET,
+            &path.replace("8b12cae0", "8B12CAE0"),
+            ChannelKind::TerminalFileDownload
+        ));
+        assert!(!path_allowed(
+            &Method::GET,
+            "/api/v1/terminal-files/download/00000000-0000-0000-0000-000000000000",
+            ChannelKind::TerminalFileDownload
+        ));
     }
 }

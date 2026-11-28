@@ -88,6 +88,7 @@ pub(super) struct Shared {
     pub(super) changed: Notify,
     pub(super) timer: Notify,
     status: watch::Sender<Option<Error>>,
+    pub(super) physical_drained: watch::Sender<bool>,
     events: mpsc::Sender<Incoming>,
     nonce: Uuid,
 }
@@ -357,6 +358,7 @@ pub(in crate::runtime) fn start(
     }
     let (events, receiver) = mpsc::channel(IN_CONTROLS);
     let (status, _) = watch::channel(None);
+    let (physical_drained, _) = watch::channel(false);
     let now = Instant::now();
     let shared = Arc::new(Shared {
         state: Mutex::new(State {
@@ -373,10 +375,18 @@ pub(in crate::runtime) fn start(
         changed: Notify::new(),
         timer: Notify::new(),
         status,
+        physical_drained,
         events,
         nonce,
     });
-    let task = tokio::spawn(driver::run(socket, shared.clone(), decoder, encoder));
+    let driver_shared = shared.clone();
+    let task = tokio::spawn(async move {
+        let result = driver::run(socket, driver_shared.clone(), decoder, encoder).await;
+        if result.physical_joined {
+            driver_shared.physical_drained.send_replace(true);
+        }
+        result
+    });
     Ok((
         Handle(shared.clone()),
         Owner {

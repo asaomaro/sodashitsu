@@ -106,6 +106,21 @@ impl MuxStream {
             }
         })
     }
+    pub(in crate::runtime) fn physical_drained(
+        &self,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static + use<> {
+        let mut drained = self.shared.physical_drained.subscribe();
+        async move {
+            loop {
+                if *drained.borrow_and_update() {
+                    return;
+                }
+                if drained.changed().await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
     pub(in crate::runtime) fn peer_status(&self) -> PeerStatus {
         PeerStatus {
             shared: self.shared.clone(),

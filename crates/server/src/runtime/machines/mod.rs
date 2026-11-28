@@ -7,6 +7,7 @@ mod operations;
 pub(super) mod proxy;
 pub(super) mod scope;
 mod ssh;
+pub(super) mod terminal_file_download;
 use super::{Error, Result, caller::CallerGrant, lifecycle::Clients, storage::StateFiles};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -20,6 +21,7 @@ pub(super) struct Handle {
     pub operations: operations::Handle,
     pub relay: Arc<proxy::Relay>,
     pub metadata: Arc<metadata::Metadata>,
+    pub terminal_file_download: Arc<terminal_file_download::Manager>,
 }
 impl Handle {
     pub fn pin_current(
@@ -44,9 +46,11 @@ pub(super) struct Owner {
     operations: operations::Owner,
     relay: Arc<proxy::Relay>,
     metadata: Arc<metadata::Metadata>,
+    terminal_file_download: Arc<terminal_file_download::Manager>,
 }
 impl Owner {
     pub fn stop(&self) {
+        self.terminal_file_download.stop();
         self.operations.stop();
         self.relay.stop();
         self.metadata.stop();
@@ -55,6 +59,7 @@ impl Owner {
     }
     pub async fn drained(&self) -> bool {
         self.stop();
+        self.terminal_file_download.drain().await;
         let operations = self.operations.wait().await;
         let manager = self.manager.wait().await;
         let scopes = self.scopes.wait().await;
@@ -99,6 +104,7 @@ pub(super) async fn start(
             }
         };
     let relay = proxy::Relay::new(clients, store.clone(), manager.clone());
+    let terminal_file_download = Arc::new(terminal_file_download::Manager::default());
     let metadata = metadata::Metadata::start(runtime, store.clone(), manager.clone());
     Ok((
         Handle {
@@ -109,6 +115,7 @@ pub(super) async fn start(
             operations,
             relay: relay.clone(),
             metadata: metadata.clone(),
+            terminal_file_download: terminal_file_download.clone(),
         },
         Owner {
             store,
@@ -117,6 +124,7 @@ pub(super) async fn start(
             operations: operations_owner,
             relay,
             metadata,
+            terminal_file_download,
         },
     ))
 }

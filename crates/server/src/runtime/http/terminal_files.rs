@@ -1,7 +1,10 @@
 //! Authenticated, owner-bound terminal file control requests.
 use super::*;
 use crate::runtime::terminal_files::Owner;
-use axum::{extract::DefaultBodyLimit, http::Method};
+use axum::{
+    extract::DefaultBodyLimit,
+    http::{HeaderValue, Method},
+};
 use sodashitsu_protocol::terminal_files as dto;
 use std::io::{self, Write};
 
@@ -19,6 +22,7 @@ fn known(path: &str) -> bool {
 }
 pub(super) fn routes() -> Router<Arc<Shared>> {
     Router::new()
+        .route("/api/v1/terminal-files/download/{id}", get(download))
         .route("/api/v1/terminal-files/{action}", post(handle))
         .layer(DefaultBodyLimit::max(dto::JSON_BYTES))
 }
@@ -55,6 +59,30 @@ fn grant(
 }
 pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
     let path = request.uri().path();
+    if path.starts_with("/api/v1/terminal-files/download/") {
+        if !authenticated(request.headers(), shared) {
+            return Some(failure(StatusCode::UNAUTHORIZED));
+        }
+        if request.method() != Method::GET {
+            let mut response = failure(StatusCode::METHOD_NOT_ALLOWED);
+            response
+                .headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET"));
+            return Some(response);
+        }
+        if request.headers().contains_key(header::RANGE)
+            || request.headers().contains_key(header::TRANSFER_ENCODING)
+            || single(request.headers(), "content-length").is_some_and(|v| v != "0")
+            || (request.headers().contains_key("content-length")
+                && single(request.headers(), "content-length").is_none())
+            || single(request.headers(), "sec-fetch-site").is_some_and(|v| v != "same-origin")
+            || (request.headers().contains_key("sec-fetch-site")
+                && single(request.headers(), "sec-fetch-site").is_none())
+        {
+            return Some(failure(StatusCode::BAD_REQUEST));
+        }
+        return None;
+    }
     if path != "/api/v1/terminal-files" && !path.starts_with(PREFIX) {
         return None;
     }
@@ -82,6 +110,13 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
     None
 }
 pub(super) fn body_limit(request: &Request) -> Option<usize> {
+    if request
+        .uri()
+        .path()
+        .starts_with("/api/v1/terminal-files/download/")
+    {
+        return Some(0);
+    }
     known(request.uri().path()).then_some(dto::JSON_BYTES)
 }
 #[derive(Clone, Copy)]
@@ -206,6 +241,78 @@ fn is_local(locality: dto::Locality, auto: &str) -> bool {
         dto::Locality::Remote => false,
         dto::Locality::Auto => auto == "local",
     }
+}
+async fn download(
+    State(shared): State<Arc<Shared>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    axum::Extension(slot): axum::Extension<crate::runtime::transport::terminal_file::WriteSlot>,
+    deadline: Option<axum::Extension<crate::runtime::transport::HttpDeadline>>,
+    body: Bytes,
+) -> Response {
+    let result = async {
+        if !body.is_empty() {
+            return Err(failure(StatusCode::BAD_REQUEST));
+        }
+        let id = target(&id).map_err(operation_error)?;
+        let secret = session(&headers, &shared).ok_or_else(|| failure(StatusCode::UNAUTHORIZED))?;
+        let response = match shared
+            .terminal_files
+            .admit_download(secret.clone(), shared.actor.as_ref(), id, slot)
+            .await
+        {
+            Ok(response) => response,
+            Err("not_found") => {
+                if let Some((target, connection_id)) =
+                    shared.terminal_files.expired_download_identity(&secret, id)
+                {
+                    let connection = shared
+                        .clients
+                        .connection(&shared.auth, secret.clone(), connection_id)
+                        .map_err(|_| error("not_found"))?;
+                    let caller = shared
+                        .agents
+                        .caller(secret.clone())
+                        .map_err(|_| error("not_found"))?;
+                    let request = sodashitsu_agent_observation::Request::new(
+                        target.workspace_id,
+                        target.pane_id,
+                        target.run_id,
+                    )
+                    .map_err(|_| error("not_found"))?;
+                    let bound = shared
+                        .agents
+                        .bind(caller, request)
+                        .map_err(|_| error("not_found"))?;
+                    let scope = shared
+                        .panes
+                        .conversation_scope(bound, shared.actor.as_ref())
+                        .await
+                        .map_err(|_| error("not_found"))?;
+                    let actor = shared.actor.as_ref().map(|a| a.downgrade());
+                    scope
+                        .publish_run(&connection, actor.as_ref(), || Ok(()))
+                        .map_err(|_| error("not_found"))?;
+                    if shared
+                        .terminal_files
+                        .expired_download_identity(&secret, id)
+                        .is_some()
+                    {
+                        return Err(error("expired"));
+                    }
+                    return Err(error("not_found"));
+                }
+                return Err(error("not_found"));
+            }
+            Err(code) => return Err(error(code)),
+        };
+        if let Some(axum::Extension(deadline)) = deadline {
+            deadline.allow_admitted_upload(Duration::from_secs(180));
+        }
+        Ok(response)
+    }
+    .await;
+    result.unwrap_or_else(|e: Response| e)
 }
 async fn handle(
     State(shared): State<Arc<Shared>>,
@@ -1062,6 +1169,298 @@ mod tests {
         .await
         .unwrap();
         drop(lease);
+        f.finish().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn download_is_once_only_attachment_and_rejects_non_get_before_consumption() {
+        let f = crate::runtime::http::AgentHttpFixture::with_shell().await;
+        let name = "作品.html";
+        let data = b"<script>throw new Error('not a document')</script>";
+        std::fs::write(f.root.join(name), data).unwrap();
+        let lease = f
+            .server
+            .shared
+            .clients
+            .register(&f.server.shared.auth, f.secret())
+            .unwrap();
+        let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+        let candidate = json!({"kind":"path","value":name});
+        let post = |action: &str, body: serde_json::Value| {
+            f.client
+                .post(format!(
+                    "{}/api/v1/terminal-files/{}",
+                    f.server.url(),
+                    action
+                ))
+                .header("cookie", &f.cookie)
+                .header("soda-connection-id", lease.id().to_string())
+                .json(&body)
+        };
+        let resolved = post(
+            "resolve",
+            json!({"target":target,"candidates":[candidate],"files":null}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+        let response = post("prepare", json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"download","locality":"remote"})).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let id = response.json::<serde_json::Value>().await.unwrap()["action_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let url = format!("{}/api/v1/terminal-files/download/{id}", f.server.url());
+        assert_eq!(
+            f.client
+                .head(&url)
+                .header("cookie", &f.cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        assert_eq!(
+            f.client
+                .get(&url)
+                .header("cookie", &f.cookie)
+                .header("range", "bytes=0-1")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            f.client
+                .get(&url)
+                .header("cookie", &f.cookie)
+                .header("sec-fetch-site", "cross-site")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            f.client
+                .get(&url)
+                .header("cookie", &f.cookie)
+                .header("sec-fetch-site", "none")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let response = f
+            .client
+            .get(&url)
+            .header("cookie", &f.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/octet-stream"
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_SECURITY_POLICY],
+            "sandbox; default-src 'none'"
+        );
+        assert_eq!(
+            dto::attachment_name(
+                response.headers()[header::CONTENT_DISPOSITION]
+                    .to_str()
+                    .unwrap()
+            )
+            .as_deref(),
+            Some(name)
+        );
+        assert_eq!(response.bytes().await.unwrap().as_ref(), data);
+        assert_ne!(
+            f.client
+                .get(&url)
+                .header("cookie", &f.cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        std::fs::write(f.root.join("empty"), b"").unwrap();
+        let empty_candidate = json!({"kind":"path","value":"empty"});
+        let empty = post(
+            "resolve",
+            json!({"target":target,"candidates":[empty_candidate],"files":null}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+        let response = post("prepare", json!({"target":target,"candidate":empty_candidate,"path":empty["results"][0]["path"],"revision":empty["results"][0]["revision"],"purpose":"download","locality":"remote"})).send().await.unwrap();
+        let empty_id = response.json::<serde_json::Value>().await.unwrap()["action_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let empty_url = format!(
+            "{}/api/v1/terminal-files/download/{empty_id}",
+            f.server.url()
+        );
+        let empty_response = f
+            .client
+            .get(empty_url)
+            .header("cookie", &f.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(empty_response.status(), StatusCode::OK);
+        assert_eq!(empty_response.headers()[header::CONTENT_LENGTH], "0");
+        assert!(empty_response.bytes().await.unwrap().is_empty());
+        let response = post("prepare", json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"download","locality":"remote"})).send().await.unwrap();
+        let stale = response.json::<serde_json::Value>().await.unwrap()["action_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        std::fs::write(f.root.join(name), b"replacement").unwrap();
+        let stale_url = format!("{}/api/v1/terminal-files/download/{stale}", f.server.url());
+        assert_eq!(
+            f.client
+                .get(stale_url)
+                .header("cookie", &f.cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let state = post("status", json!({"target":target,"action_id":stale}))
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        assert_eq!(state["state"], "failed");
+        assert_eq!(state["code"], "changed");
+        let resolved = post(
+            "resolve",
+            json!({"target":target,"candidates":[candidate],"files":null}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+        let response = post("prepare", json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"download","locality":"remote"})).send().await.unwrap();
+        let expired = response.json::<serde_json::Value>().await.unwrap()["action_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        f.server
+            .shared
+            .terminal_files
+            .expire_for_test(uuid::Uuid::parse_str(&expired).unwrap());
+        let expired_url = format!(
+            "{}/api/v1/terminal-files/download/{expired}",
+            f.server.url()
+        );
+        assert_eq!(
+            f.client
+                .get(expired_url)
+                .header("cookie", &f.cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::GONE
+        );
+        drop(lease);
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn download_cancel_stops_a_backpressured_response() {
+        let f = crate::runtime::http::AgentHttpFixture::with_shell().await;
+        let file = std::fs::File::create(f.root.join("large.bin")).unwrap();
+        file.set_len(64 * 1024 * 1024).unwrap();
+        let lease = f
+            .server
+            .shared
+            .clients
+            .register(&f.server.shared.auth, f.secret())
+            .unwrap();
+        let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+        let candidate = json!({"kind":"path","value":"large.bin"});
+        let post = |action: &str, body: serde_json::Value| {
+            f.client
+                .post(format!(
+                    "{}/api/v1/terminal-files/{}",
+                    f.server.url(),
+                    action
+                ))
+                .header("cookie", &f.cookie)
+                .header("soda-connection-id", lease.id().to_string())
+                .json(&body)
+        };
+        let resolved = post(
+            "resolve",
+            json!({"target":target,"candidates":[candidate],"files":null}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+        let response = post("prepare", json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"download","locality":"remote"})).send().await.unwrap();
+        let id = response.json::<serde_json::Value>().await.unwrap()["action_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let url = format!("{}/api/v1/terminal-files/download/{id}", f.server.url());
+        let response = f
+            .client
+            .get(url)
+            .header("cookie", &f.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let status = post("cancel", json!({"target":target,"action_id":id}))
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        assert_eq!(status["state"], "interrupted");
+        assert!(response.bytes().await.is_err());
+        let prepared = post("prepare", json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"download","locality":"remote"})).send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+        let id = prepared["action_id"].as_str().unwrap();
+        let url = format!("{}/api/v1/terminal-files/download/{id}", f.server.url());
+        let response = f
+            .client
+            .get(url)
+            .header("cookie", &f.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        drop(lease);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), response.bytes())
+                .await
+                .unwrap()
+                .is_err()
+        );
         f.finish().await;
     }
 }

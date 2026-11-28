@@ -125,3 +125,26 @@
 - 決定: 32KiB超・128要素を越えて未探索が残る場合・期限切れは一般unavailableへ保ち、最後まで検査した不在だけをfalse/open_unavailableとする。実製品が呼ぶ小さい探索helperを分離し、同じsourceを直接使う負対照と正例で確かめる。
 - 理由・代替案: 上限を全体で緩めたり、実際に存在するか未確認の状態でダウンロードへ切り替えたりしない。sourceをコピーした別実装やmockを証拠にしない。
 - 影響: R1前server正例を保存し、時計の境界試験の追加と同修正をまとめた最終統合buildを行う。以降compile中はtestsもsource凍結し、無駄なserver LTOの反復を避ける。R2で修正差分を独立再確認する。
+
+
+## D17：T3のIO保持と物理収束の通知を既存部品へ補う
+
+- 背景: T3は対象/直接B、A中継、HTTP/mux境界の3担当でファイルを分ける。rootが既存IoOwnerとMuxStream/driverを直接確認し、callerのreply/drop、Shared.close、retiredのfalseは実IO収束の証明にならないことを確認した。
+- 決定: IoOwnerのjobにopaque keepaliveを渡せる小拡張を加え、実OS処理と後始末、Active/Pending枠返却の後までdownload permit/ownerを保持する。既存artifactはNone経路のまま、coreからserver/PTY型への依存は作らない。Muxは実reader/writer joinとflow/meta/control破棄後のphysical_joinedをwatchで伝え、retired false時もB fence/slotを実drainまで保持する。
+- 理由・代替案: IOエンジンや新しいSSH実装を作らず、既存PhysicalWrite callbackをHTTP GuardとB muxで共有する。取消/失効時はguardのwakerを起こす。run_ended/WS cancellation/auth invalidations/actor ended、AのPin::endedを使い、監視はguard終了で閉じる。
+- 影響: 同じT3の中でshared guard・厳格JSON/attachment validatorを早期共有し、cargoは主担当一つに集約。統合途中は既存release targetのcargo check --release --lockedで型を確認し、checkを試験件数に含めない。全sourceとtests凍結後のrelease test、taskcheckと最終配布受入は別に通す。
+
+
+## D18：公開downloadのFetch Metadata検査を直接/Aで揃える
+
+- 背景: T3独立R1はAのSec-Fetch-Site未検査1should。対象担当からdirect側がnoneも許容していると報告があり、rootがdesign149のsame-origin限定との不一致を確認した。
+- 決定: 両公開GETとも、存在時は唯一same-originだけを許す。cross-site/same-site/none・重複・不正値はID消費前に拒否。不在は通常cookieと現行所有・一回IDで扱う。通常の同origin anchorを導線とし、URL直接入力を新たな対応範囲にしない。
+- 理由・代替案: Aだけを緩めず、仕様の同じ公開境界を統一する。実A/B/HTTP依存の負対照を取り、不自然なmock/検査のためだけの構造抽出をしない。
+- 影響: 新しい同testsを追加した状態でA検査未実装/direct none許容の修正前実integrationを一回buildして失敗を確認、最小修正とsource復元cmp後のpositiveを一回buildする。R2は修正sourceに掛け、source/testsはcompile開始後凍結する。
+
+## D19：Bの書き込みで同じ認証所有gateを再取得しない
+
+- 背景: 初回の実B/A mux試験が停止した。rootがAuthServiceのwith_current_session_owner/verify_session、Actorのwith_attachment/current、GuardedIoとOwnedIoを直接確認し、認証mutexとwatchの再取得を特定した。
+- 決定: 専用downloadでWriteSlot登録済みのOwnedIo write/flushは、外側GuardedIoのowner gateに従う。通常チャネル・登録前・読み取りの既存検査は維持する。物理mux側のfenceも現在のactorとguardを検査し、実収束まで保持する。
+- 理由・代替案: 所有検査全体を外したり、認証lockを広く変更したりしない。同じgateの内側からの再入だけを除く。型検査は成功していたため、実muxによる停止の再現と修正後の完了を証拠とする。
+- 影響: B修正後/A Fetch Metadata未修正の中間binaryは30 pass / 1 failで2.32秒に終了し、B専用試験は成功した。A cross-siteの負対照も同じ実行から取得した。T3最終正例とR2は別途実施する。
