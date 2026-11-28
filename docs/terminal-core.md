@@ -3,9 +3,12 @@
 `sodashitsu-terminal`は有限診断Sessionと継続入力LiveSessionを持つnative端末状態libraryです。実PTY結合probeは確認済み、製品serverのPTY ownerへ接続済みで、current WSのsemantic描画配信へ接続済みで、基本Vue adapterへ接続済みで、全機能UI/TUIは後続です。旧幅profile/table、xterm専用Params/Mirror callback/opt-in、旧metadata/path/固定query再現とaliasを削除しました。標準UTF8/VT、通常native reflow/WRAPLINE、unicode-widthを直接使います。
 
 ```sh
-cargo test --locked -p sodashitsu-terminal
+cargo test --release --locked -p sodashitsu-terminal
 ./scripts/smoke --terminal
+./scripts/smoke --terminal-vendor
 ```
+
+`--terminal-vendor` は Python 3.11 以上を使い、VTE の std/ANSI・no_std core・no_std/ANSI と kernel の既定機能（serde を含む）の単体試験を順に全件実行します。一時 workspace が現在の checkout のソースを参照し、既存の `CARGO_TARGET_DIR`（未指定時は checkout の `target`）を共有します。依存の取得が不要な環境では `CARGO_NET_OFFLINE=true` を指定できます。固定 lock は Kitty 画像検証時の隔離 workspace の lock に由来し、毎回 root lock の package identity と照合します。依存変更で一致しなくなった場合は隔離 workspace で lock を手動再生成し、root lock と照合して4構成を実行してから fixture を更新してください。
 
 Configはcols/rows/scrollback/limits。Session::new/new_with_context、write、resize、borrowed view、checkpoint/restore/resetを提供します。checkpointは同じparserへ再生するprivate journalで、製品保存形式ではありません。保持するcheckpointのメモリはcaller側にも残ります。finite facadeの累計journalを継続liveへ接続しません。
 

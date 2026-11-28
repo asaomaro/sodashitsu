@@ -30,7 +30,7 @@
       検証: 両タスクの凍結後、通常入口の全 vendor 単体群で既存7件が成功し、想定した境界・取消後の復帰・最古項目の除去を観測する。必要な製品側の既存試験も同じ担当が実行する。
       点検: cross。試験差分のため個別 taskcheck は省く。
 
-- [ ] T2: 固定 lock で vendor 単体群を実行する入口と手順を追加し、異常系と通常端末の既存試験を確認する。
+- [x] T2: 固定 lock で vendor 単体群を実行する入口と手順を追加し、異常系と通常端末の既存試験を確認する。
       対象: `scripts/smoke` の Cargo/target 解決と `--terminal` 隣の分岐・使用法、新規 `scripts/smoke_terminal_vendor.py`、新規 `fixtures/terminal-vendor/Cargo.lock`、`.aidev/config.yml::smokeCommands` の `--terminal-vendor` 登録、`docs/terminal-core.md` の端末検証手順（既存 `cargo test` を `--release --locked` に揃え、入口を追加）。依存の参照は root `Cargo.lock` と `third_party/{vte,alacritty_terminal}/Cargo.toml` の lib/feature/依存定義、前作業の照合済み scratch lock。既存試験は `crates/terminal/tests/{native_parser,native_engine}.rs` と `crates/terminal/src/live.rs::tests::{inline_png_*,kitty_*}` / 根拠は research A3、design「検証入口とデータ」「異常系と検証手順」
       依存: なし
       AC: AC3, AC4
