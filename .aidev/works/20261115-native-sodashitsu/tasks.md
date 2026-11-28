@@ -639,3 +639,6 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 
 
 **T13.01の実Chafa画像CLIを受け入れた。** Linuxの通常ローカル/SSH Webと固定runのX11 WebKit窓で、直接RGBAの分割、実rawに合う画素、文字/履歴/次入力、現在対象とfocus/selectionを確認した。固定候補はsource `18837a4e` と配布資産 `a60caf3b`、試験のbbox同期修正 `594bb450`。1004 uniqueと外部worktreeの起動pass、fresh finalと文書再点検は指摘0。既存vendorの7失敗は変更前と照合して別backlogへ記録し、globalallgreenとは扱わない。Sixel/独立TUI/他のKitty命令が残るため全体45/67（67.2%）、部分19、未受入3を維持する。 [検証](../20261128-native-kitty-cli-images/test-result.md)
+
+
+**端末vendorの既知7試験と継続検証入口を整えた。** OSC6件とタイトル1件を現行契約の境界・終端・順序の試験へ更新し、製品ロジックは変更していない。通常入口でVTE 55/35/57件・kernel150件、各失敗/skip/絞り込み0。既存の関連端末21件と偽Cargo7ケース、固定commit `5a2d433a` の外部worktree起動も成功。fresh final指摘0。全体45/67（67.2%）、部分19、未受入3は変えない。 [検証](../20261128-native-terminal-vendor-tests/test-result.md)

@@ -1,7 +1,7 @@
 schema: 11
 slug: native-terminal-vendor-tests
-current: coding
-approved: [requirements, research, design, tasks, coding]
+current: deliver
+approved: [requirements, research, design, tasks, coding, test, review, deliver]
 mode: autonomous
 profile: full
 humanGates: []
@@ -10,3 +10,4 @@ dependsOn: [20261128-native-kitty-cli-images]
 harnessRev: 197e65302d9d
 backlog: native-terminal-verification.md
 backlogItem: VTE vendor単体試験の既存OSC 6件を現行の有界入力・終端仕様と照合し、期待値または製品の問題を修正する。Kitty追加前7e5c96ccのcore/ansiでも同じ6件が失敗し、今回の追加による退行ではない。（出典: .aidev/works/20261128-native-kitty-cli-images/test-result.md）
+harnessRevDelivered: 197e65302d9d

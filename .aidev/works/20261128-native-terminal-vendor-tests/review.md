@@ -17,3 +17,9 @@
 - T2実入口の異常系検証: lock identity不一致はrunnerが拒否したが、その前にscripts/smoke既存の共通cargo buildが1回起動するとfake Cargoで検出。root静的点検およびT2 R1はこの呼出順を見落とした。実Cargoは未起動。分岐を最初のcaseへ移して再点検・同異常系で確認する。 [conv:-]
 
 - T2 R2 / cross R2: 共通build前へ新分岐を移した差分と実行の整合を再点検。各CHECK: ok / FINDINGS: 0。rootも開始から終了までの呼出経路を直読し、fake異常系と実Cargoの再実行を許可した。
+
+## 最終レビュー R1
+
+- 実装・点検担当と別の新鮮なコンテキストのTerra mediumが、要件・目的・全差分・内部ソースと検証証跡を確認。CHECK: ok / FINDINGS: 0。must 0、should 0、nit 0。rootもAC4/4の被覆、実試験集計、外部worktreeのsmoke成功とconfig復元を直接確認した。
+- 差分は既存試験と単一の手続き的検証入口で、製品モジュールの責務移動や複雑な状態遷移は無い。別walkthroughは不要と判断した。
+- 人間によるPRレビューは未実施。利用者の指示に従いlocal commitで継続し、全移行完了までpush/PRを行わない。

@@ -112,3 +112,6 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **LinuxのWebで選択したSSH先のGit閲覧を受け入れた。** 固定product `2c94f8b5` の配布Vue・実OpenSSH・Git・PTYで四POST、部分プロジェクト、両モードの差分、接続/PJ/run交代と古い結果の破棄、同run端末への復帰を確認した。関連server138・wire11・Web725・DOM15、配布remote8/local12/既存machine1、TUI6を記録し、重複を除く916ケース/シナリオと固定commit外部起動2本が成功。全serverの一括再実行ではない。初回suspend時の既存機能初期化の退行は負対照と是正後検証で解消。cross指摘0、最終独立レビューの文書nit1は是正して再点検0。要求間の同一パス実体の連続性と観測外のPJ往復は保証外。他OS・遠隔TUI・Git書込みは残る対象外で、全体45/67項目（67.2%）を維持。 [利用手順](../workspace-git.md) [検証](../../.aidev/works/20261128-native-web-remote-git-review/test-result.md)
 
 **T13.01のLinux WebのSSH先端末内PNGを受け入れた。** 固定候補の配布Vueと実PTY/OpenSSHで、同UUIDのA/Bの画素とセル位置、履歴/上書き/通常代替、同runの入力・再購読・実物理再接続、別runとB実停止/再起動後の分離、8資産/不正入力後の文字、focus維持を確認した。履歴頭部削除時のwidget行数ずれを修正し、production条件を戻す負対照と自然な容量trimの選択維持を確認した。固定コミット `6fbc42c3` の外部smokeと749 unique検証が成功し、fresh final R1は指摘0。Kitty/Sixel、独立TUIなどは残り、全体45/67（67.2%）、部分19、未受入3を維持する。 [検証](../../.aidev/works/20261128-native-web-remote-inline-png/test-result.md)
+
+
+**端末vendorの既知7試験と継続検証入口を整えた。** OSC6件とタイトル1件を現行契約の境界・終端・順序の試験へ更新し、製品ロジックは変更していない。通常入口でVTE 55/35/57件・kernel150件、各失敗/skip/絞り込み0。既存の関連端末21件と偽Cargo7ケース、固定commit `5a2d433a` の外部worktree起動も成功。fresh final指摘0。全体45/67（67.2%）、部分19、未受入3は変えない。 [検証](../../.aidev/works/20261128-native-terminal-vendor-tests/test-result.md)
