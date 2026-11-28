@@ -506,6 +506,10 @@ pub trait Timeout: Default {
 /// XXX Should probably not provide default impls for everything, but it makes
 /// writing specific handler impls for tests far easier.
 pub trait Handler {
+    fn kitty_apc_start(&mut self) {}
+    fn kitty_apc_put(&mut self, _: u8) {}
+    fn kitty_apc_end(&mut self) {}
+    fn kitty_apc_abort(&mut self) {}
     /// OSC to set window title.
     fn set_title(&mut self, _: Option<String>) {}
     fn set_title_with_control(&mut self, title: Option<String>, _: bool) {
@@ -1321,6 +1325,11 @@ where
     T: Timeout,
 {
     #[inline]
+    fn kitty_apc_start(&mut self) { self.handler.kitty_apc_start(); }
+    fn kitty_apc_put(&mut self, byte: u8) { self.handler.kitty_apc_put(byte); }
+    fn kitty_apc_end(&mut self) { self.handler.kitty_apc_end(); }
+    fn kitty_apc_abort(&mut self) { self.handler.kitty_apc_abort(); }
+
     fn print(&mut self, c: char) {
         self.handler.input(c);
         self.state.preceding_char = Some(c);
@@ -1328,6 +1337,7 @@ where
 
     #[inline]
     fn execute(&mut self, byte: u8) {
+        if byte == 0x18 || byte == 0x1a { self.handler.kitty_apc_abort(); }
         match byte {
             C0::HT => self.handler.put_tab(1),
             C0::BS => self.handler.backspace(),

@@ -62,18 +62,23 @@ impl LiveSession {
         if bytes.len() > self.max_chunk_bytes {
             return Err(Error::ChunkBudget);
         }
-        self.flush_expired(Instant::now())?;
+        let now = Instant::now();
+        self.expire_graphics(now);
+        self.flush_expired(now)?;
         self.session.advance_input(bytes);
         self.session.healthy()
     }
     /// End the byte stream, applying a synchronized update even before its deadline.
     /// Unterminated OSC/DCS are not committed by ending synchronized rendering.
     pub fn finish_input(&mut self) -> Result<(), Error> {
-        self.session.healthy()?;
-        if self.next_deadline().is_some() {
-            self.session.parser.stop_sync(&mut self.session.term);
-        }
-        self.session.healthy()
+        let result = self.session.healthy().and_then(|()| {
+            if self.next_deadline().is_some() {
+                self.session.parser.stop_sync(&mut self.session.term);
+            }
+            self.session.healthy()
+        });
+        self.session.term.cancel_graphics();
+        result
     }
     /// Validate a paired host resize before changing the real PTY.
     pub fn validate_resize(&self, cols: usize, rows: usize) -> Result<(), Error> {
@@ -91,6 +96,12 @@ impl LiveSession {
     pub fn update_context(&mut self, context: QueryContext) -> Result<(), Error> {
         self.session.healthy()?;
         self.session.apply_context(context)
+    }
+    pub fn graphics_deadline(&self) -> Option<Instant> {
+        self.session.term.graphics_deadline()
+    }
+    pub fn expire_graphics(&mut self, now: Instant) {
+        self.session.term.expire_graphics(now);
     }
     /// Drive this deadline from the owner event loop, including while output is idle.
     pub fn next_deadline(&self) -> Option<Instant> {
@@ -305,6 +316,175 @@ mod tests {
             tile_coordinates(session.view().active(), 0, 0),
             Some((10, 0, 0))
         );
+    }
+
+    #[test]
+    fn kitty_split_rgba_and_cursor() {
+        let mut session = session(5, 3, 4);
+        write(
+            &mut session,
+            "\x1b[2;2H\x1b_Ga=T,f=32,s=1,v=1,c=2,r=2,m=1;\x1b\\",
+        );
+        assert!(session.graphics_deadline().is_some());
+        assert!(session.next_deadline().is_none());
+        write(&mut session, "\x1b_Gm=1;/wCAQA==\x1b");
+        assert!(!session.session.term.has_inline_images());
+        write(&mut session, "\\\x1b_Gm=0;\x1b\\");
+        assert!(session.graphics_deadline().is_none());
+        let view = session.view().active();
+        assert_eq!(view.cursor(), (3, 2));
+        assert_eq!(tile_coordinates(view, 1, 1), Some((1, 0, 0)));
+        assert_eq!(tile_coordinates(view, 2, 2), Some((1, 1, 1)));
+    }
+
+    #[test]
+    fn kitty_abort_expiry_and_recovery() {
+        let mut session = session(10, 3, 4);
+        let start = "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1;\x1b\\";
+        let finish = "\x1b_Gm=0;/wCAQA==\x1b\\";
+        for cancel in ["\x18", "\x1a", "\x1bc"] {
+            write(&mut session, start);
+            write(&mut session, cancel);
+            write(&mut session, finish);
+            assert!(!session.session.term.has_inline_images());
+        }
+        write(&mut session, start);
+        write(&mut session, "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=0;");
+        let deadline = session.graphics_deadline().unwrap();
+        session.expire_graphics(deadline);
+        write(&mut session, "/wCAQA==\x1b\\X");
+        assert!(session.graphics_deadline().is_none());
+        assert!(!session.session.term.has_inline_images());
+        write(&mut session, "\x1b_Ga=T,s=1,v=1,c=1,r=1;/wCAQA==\x1b\\");
+        assert!(session.session.term.has_inline_images());
+        write(&mut session, start);
+        session.finish_input().unwrap();
+        assert!(session.graphics_deadline().is_none());
+    }
+
+    #[test]
+    fn kitty_eof_cleans_poison_and_flushes_healthy_sync() {
+        let mut live = session(12, 3, 8);
+        write(&mut live, "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1\x1b\\");
+        write(&mut live, "\x1b[?2026hvisible");
+        assert!(live.next_deadline().is_some());
+        live.finish_input().unwrap();
+        assert!(live.graphics_deadline().is_none());
+        assert_eq!(live.view().active().cell(0, 0).unwrap().character(), 'v');
+        write(&mut live, "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1\x1b\\");
+        assert_eq!(live.feed(&b"\x1b[5n".repeat(1500)), Err(Error::Poisoned));
+        assert!(live.graphics_deadline().is_some());
+        assert_eq!(live.finish_input(), Err(Error::Poisoned));
+        assert!(live.graphics_deadline().is_none());
+    }
+
+    #[test]
+    fn kitty_shares_asset_slots_and_releases_erased_cells() {
+        let mut live = session(12, 3, 8);
+        let kitty = "\x1b_Ga=T,s=1,v=1,c=1,r=1;/wCAQA==\x1b\\";
+        for col in 1..=7 {
+            write(&mut live, &format!("\x1b[1;{col}H{kitty}"));
+        }
+        write(&mut live, "\x1b[1;8H");
+        write(&mut live, &image(1, 1, PNG, 70, "\x07"));
+        write(&mut live, "\x1b[1;9H");
+        write(&mut live, kitty);
+        assert_eq!(tile_coordinates(live.view().active(), 0, 8), None);
+        write(&mut live, "\x1b[1;1H\x1b[1X\x1b[1;9H");
+        write(&mut live, kitty);
+        assert_eq!(
+            tile_coordinates(live.view().active(), 0, 8),
+            Some((9, 0, 0))
+        );
+    }
+
+    #[test]
+    fn kitty_rejects_malformed_frames_then_resumes_text_and_valid_image() {
+        let mut live = session(12, 3, 8);
+        for bad in [
+            "\x1b_Ga=T,s=1,v=1,c=1,r=1;AAAA\x1b\\",
+            "\x1b_Ga=T,s=1,v=1,c=1,r=1;/wCAQ===\x1b\\",
+            "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1\x1b\\\x1b_Gm=0;/wCAQA==AAAA\x1b\\",
+            "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1\x1b\\\x1b_Gm=1;AAAA\x1b[0m",
+        ] {
+            write(&mut live, bad);
+            assert!(live.graphics_deadline().is_none());
+            assert!(!live.session.term.has_inline_images());
+        }
+        write(&mut live, "X\x1b_Ga=T,s=1,v=1,c=1,r=1;/wCAQA==\x1b\\Y");
+        assert_eq!(live.view().active().cell(0, 0).unwrap().character(), 'X');
+        assert!(live.session.term.has_inline_images());
+        assert_eq!(live.view().active().cell(0, 2).unwrap().character(), 'Y');
+    }
+
+    #[test]
+    fn kitty_sync_buffer_defers_start_and_does_not_extend_existing_deadline() {
+        let start = "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1\x1b\\";
+        let mut live = session(12, 3, 8);
+        write(&mut live, "\x1b[?2026h");
+        write(&mut live, start);
+        assert!(live.graphics_deadline().is_none());
+        write(&mut live, "\x1b[?2026l");
+        assert!(live.graphics_deadline().is_some());
+        live.finish_input().unwrap();
+        assert!(live.graphics_deadline().is_none());
+        write(&mut live, start);
+        let deadline = live.graphics_deadline().unwrap();
+        write(&mut live, "\x1b[?2026h\x1b_Gm=0;/wCAQA==\x1b\\");
+        live.expire_graphics(deadline);
+        write(&mut live, "\x1b[?2026l");
+        assert!(!live.session.term.has_inline_images());
+        write(&mut live, "\x1b_Ga=T,s=1,v=1,c=1,r=1;/wCAQA==\x1b\\");
+        assert!(live.session.term.has_inline_images());
+    }
+
+    #[test]
+    #[ignore = "requires the separately captured Chafa PTY fixture"]
+    fn captured_chafa_split_image() {
+        let fixture = std::env::var_os("SODA_KITTY_FIXTURE").unwrap();
+        let bytes = std::fs::read(fixture).unwrap();
+        let mut live = session(12, 4, 8);
+        for chunk in bytes.chunks(127) {
+            live.feed(chunk).unwrap();
+        }
+        assert!(live.graphics_deadline().is_none());
+        let view = live.view().active();
+        assert_eq!(tile_coordinates(view, 0, 0), Some((1, 0, 0)));
+        assert_eq!(tile_coordinates(view, 1, 3), Some((1, 3, 1)));
+        assert_eq!(view.cursor(), (4, 2));
+    }
+
+    #[test]
+    fn kitty_right_bottom_and_pending_wrap_position_next_text() {
+        let kitty = "\x1b_Ga=T,s=1,v=1,c=3,r=2;/wCAQA==\x1b\\";
+        for (prefix, expected_cursor, expected_history, first, last) in [
+            ("\x1b[1;4H", (4, 1), 0, (0, 3), (1, 4)),
+            ("\x1b[3;4H", (4, 2), 1, (1, 3), (2, 4)),
+        ] {
+            let mut live = session(5, 3, 4);
+            write(&mut live, prefix);
+            write(&mut live, kitty);
+            let view = live.view().active();
+            assert_eq!(view.cursor(), expected_cursor);
+            assert_eq!(view.history_lines(), expected_history);
+            assert_eq!(tile_coordinates(view, first.0, first.1), Some((1, 0, 0)));
+            assert_eq!(tile_coordinates(view, last.0, last.1), Some((1, 1, 1)));
+            write(&mut live, "Z");
+            assert_eq!(
+                live.view()
+                    .active()
+                    .cell(expected_cursor.1 as i32, 4)
+                    .unwrap()
+                    .character(),
+                'Z'
+            );
+        }
+        let mut live = session(5, 3, 4);
+        write(&mut live, "ABCDE");
+        write(&mut live, "\x1b_Ga=T,s=1,v=1,c=1,r=1;/wCAQA==\x1b\\Z");
+        let view = live.view().active();
+        assert_eq!(view.cell(0, 4).unwrap().character(), 'Z');
+        assert_eq!(view.cell(1, 0).unwrap().character(), ' ');
     }
 
     #[test]

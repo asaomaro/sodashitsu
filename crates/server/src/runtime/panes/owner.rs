@@ -40,6 +40,8 @@ enum Control {
     #[cfg(all(test, target_os = "linux"))]
     GraphForTest(oneshot::Sender<Option<sodashitsu_agent_observation::GraphState>>),
     #[cfg(all(test, target_os = "linux"))]
+    GraphicsForTest(oneshot::Sender<(Option<Instant>, Option<Instant>)>),
+    #[cfg(all(test, target_os = "linux"))]
     PauseReadForTest(bool, oneshot::Sender<()>),
     Agent(crate::runtime::agents::Job),
     #[cfg(target_os = "linux")]
@@ -1951,6 +1953,7 @@ async fn run(
         }
         let now = Instant::now();
         observation.tick(now, closing);
+        terminal.expire_graphics(now);
         #[cfg(all(test, target_os = "linux"))]
         if let Some(reply) = internal_stop.take() {
             // Inject the pre-select internal-stop boundary. Delay the OS signal until
@@ -2047,6 +2050,7 @@ async fn run(
             let retry = (!pending.is_empty()).then_some(now + Duration::from_millis(1));
             [
                 terminal.next_deadline(),
+                terminal.graphics_deadline(),
                 retry,
                 publisher.deadline(),
                 observation.deadline(),
@@ -2072,7 +2076,8 @@ async fn run(
                 let Some(chunk)=chunk else {
                     prompt.reject();
                     controls.close();
-                    if !terminal.is_poisoned() && terminal.finish_input().is_err() {
+                    let poisoned = terminal.is_poisoned();
+                    if terminal.finish_input().is_err() && !poisoned && error.is_none() {
                         error=Some("terminal_resource_limit");
                     }
                     break;
@@ -2090,6 +2095,8 @@ async fn run(
                     Some(Control::InternalStop(reply))=>{internal_stop=Some(reply);},
                     #[cfg(all(test, target_os = "linux"))]
                     Some(Control::GraphForTest(reply))=>{let _=reply.send(observation.graph_for_test());},
+                    #[cfg(all(test, target_os = "linux"))]
+                    Some(Control::GraphicsForTest(reply))=>{let _=reply.send((terminal.graphics_deadline(), terminal.next_deadline()));},
                     #[cfg(all(test, target_os = "linux"))]
                     Some(Control::PauseReadForTest(pause, reply))=>{
                         if pause { pty.pause(); } else { pty.resume(); }
@@ -2188,6 +2195,10 @@ async fn run(
             #[cfg(all(test, target_os = "linux"))]
             Control::GraphForTest(reply) => {
                 let _ = reply.send(None);
+            }
+            #[cfg(all(test, target_os = "linux"))]
+            Control::GraphicsForTest(reply) => {
+                drop(reply);
             }
             #[cfg(all(test, target_os = "linux"))]
             Control::PauseReadForTest(_, _) => {}
@@ -2469,6 +2480,149 @@ mod tests {
         std::fs::remove_dir_all(path).unwrap();
         assert!(held);
         assert!(gate_closed_before_finish);
+    }
+
+    // Run the actual owner and PTY with a terminal whose input was accepted before
+    // EOF. This exposes the terminal retained by FinalPane after the owner exits.
+    async fn finish_with_terminal(terminal: LiveSession) -> FinalPane {
+        let mut child = spec();
+        child.args = vec!["-c".into(), "exit 0".into()];
+        let pty = Pty::spawn(child, Limits::default()).unwrap();
+        let observer = pty.exit_observer();
+        let (_send, receiver) = mpsc::channel(8);
+        let (finished, _completed) = watch::channel(None);
+        let (_stop_send, stop) = watch::channel(false);
+        let mut controls = OwnerControls {
+            receiver,
+            finished,
+            send_gate: Arc::new(RunSendGate::default()),
+        };
+        tokio::time::timeout(
+            Duration::from_secs(4),
+            run(
+                pty,
+                terminal,
+                observer,
+                &mut controls,
+                stop,
+                RenderBudget::default(),
+                Arc::new(observation::Activity::default()),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn owner_eof_flushes_sync_and_discards_incomplete_graphics() {
+        let mut terminal = LiveSession::new(
+            LiveConfig::default(),
+            QueryContext::default(),
+            ResponseRole::Owner,
+        )
+        .unwrap();
+        assert!(terminal.graphics_deadline().is_none());
+        terminal
+            .feed(b"\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1\x1b\\\x1b[?2026hvisible")
+            .unwrap();
+        assert!(terminal.graphics_deadline().is_some());
+        assert!(terminal.next_deadline().is_some());
+        let final_pane = finish_with_terminal(terminal).await;
+        assert_eq!(final_pane.error, None);
+        let terminal = final_pane.terminal.unwrap();
+        assert!(terminal.graphics_deadline().is_none());
+        assert!(terminal.next_deadline().is_none());
+        assert_eq!(
+            terminal.view().active().cell(0, 0).unwrap().character(),
+            'v'
+        );
+    }
+
+    #[tokio::test]
+    async fn owner_eof_discards_incomplete_graphics_even_when_poisoned() {
+        let mut terminal = LiveSession::new(
+            LiveConfig::default(),
+            QueryContext::default(),
+            ResponseRole::Owner,
+        )
+        .unwrap();
+        terminal
+            .feed(b"\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1\x1b\\")
+            .unwrap();
+        assert!(terminal.feed(&b"\x1b[5n".repeat(1500)).is_err());
+        assert!(terminal.is_poisoned());
+        assert!(terminal.graphics_deadline().is_some());
+        let final_pane = finish_with_terminal(terminal).await;
+        assert_eq!(final_pane.error, Some("terminal_resource_limit"));
+        let terminal = final_pane.terminal.unwrap();
+        assert!(terminal.is_poisoned());
+        assert!(terminal.graphics_deadline().is_none());
+    }
+
+    #[tokio::test]
+    async fn owner_reclaims_idle_graphics_at_its_deadline() {
+        let mut child = spec();
+        child.args = vec![
+            "-c".into(),
+            "printf '\\033_Ga=T,s=1,v=1,c=1,r=1,m=1\\033\\\\'; sleep 30".into(),
+        ];
+        let pty = Pty::spawn(child, Limits::default()).unwrap();
+        let observer = pty.exit_observer();
+        let (send, receiver) = mpsc::channel(8);
+        let (finished, _completed) = watch::channel(None);
+        let (stop_send, stop) = watch::channel(false);
+        let mut controls = OwnerControls {
+            receiver,
+            finished,
+            send_gate: Arc::new(RunSendGate::default()),
+        };
+        let terminal = LiveSession::new(
+            LiveConfig::default(),
+            QueryContext::default(),
+            ResponseRole::Owner,
+        )
+        .unwrap();
+        assert!(terminal.graphics_deadline().is_none());
+        let owner = tokio::spawn(async move {
+            run(
+                pty,
+                terminal,
+                observer,
+                &mut controls,
+                stop,
+                RenderBudget::default(),
+                Arc::new(observation::Activity::default()),
+            )
+            .await
+        });
+        let deadline = tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let (reply, received) = oneshot::channel();
+                send.send(Control::GraphicsForTest(reply)).await.unwrap();
+                let (graphics, sync) = received.await.unwrap();
+                assert!(sync.is_none());
+                if let Some(deadline) = graphics {
+                    break deadline;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep_until((deadline + Duration::from_millis(200)).into()).await;
+        let (reply, received) = oneshot::channel();
+        send.send(Control::GraphicsForTest(reply)).await.unwrap();
+        let (graphics, sync) = received.await.unwrap();
+        let _ = stop_send.send(true);
+        let final_pane = tokio::time::timeout(Duration::from_secs(4), owner)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(final_pane.error, None);
+        assert!(graphics.is_none(), "owner did not wake to reclaim graphics");
+        assert!(sync.is_none());
     }
 }
 

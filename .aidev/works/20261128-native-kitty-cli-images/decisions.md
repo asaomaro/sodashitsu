@@ -28,3 +28,17 @@
 - 決定: 10秒はGを既存Parserが認識してTermへ渡した時から固定する。未解析の同期rawには既存同期資源を適用し、既開始画像の期限は同期の保持や継続再生で延長しない。
 - 理由 / 代替案: 画像資源の有界所有に必要な時刻を明確化する。受信時刻をraw区間へ関連付けて再生へ移送する仕組みや二重lexerは追加せず、既存VT順・no_std・同期描画を維持する。
 - 影響: design/architectureの認識時刻を明記。T1で同期中は未認識Gに画像期限が無いこと、再生時の開始、既開始転送の期限後継続拒否と回復、EOFの完全画像反映と未完回収を確認する。T3の通常実Chafa受け入れは変更しない。調査メモは `.git/aidev-notification-fixtures/kitty-cli-primary/sync-deadline-decision.md`。
+
+## D5: Kitty本文の未使用pad bitだけを許容し、文字とpaddingの検査を維持する
+
+- 背景: T1の実Chafa採取テストで画像が不採用になった。単純な正規Base64ケースは通過。rootの追加一次照合とSol mediumの内部設定検討で、実CLIの非canonical pad bitとRust decoderの既定検査が原因と確認した（research追記）。
+- 決定: Kitty直接RGBA本文に限り、標準alphabet・4倍数長・正確なpaddingを保ったまま未使用末尾bitの非0を受ける。受信rawをそのままPNGへ変換し、元PNGの意図した画素の補正やCLI/version判定を追加しない。
+- 理由 / 代替案: RFCのdecoder選択範囲で実CLI受け入れを満たす。旧JSのquirkや移行処理ではなく、今回の入力契約を明確化する。Base64全体の寛容化やChafaの出力の書き換えは行わない。
+- 影響: designの「厳密」を具体化し、T1のdecode1箇所と小さな検証を追加。初回候補の固定binary/red採取を保存して正負を対応させ、修正差分を独立再点検する。T3配布候補は修正後のソースから構築する。
+
+## D6: vendor単体試験の既存fixture初期化だけを追従する
+
+- 背景: T1のkernel単体試験のbuildで `term/cell/storage.rs:305` の既存 `CellExtra` initializerが既存 `inline_image` fieldを欠きE0063になった。rootは `cell.rs::CellExtra` と `storage.rs::tests::extra` の実物で、製品変更でなくtestの追従漏れと確認した。
+- 決定: 実物の当該test initializerだけに `inline_image: None` を足し、kernel単体試験を実行する。独自scratch sourceのfixtureだけを直して合格としない。元のbuild失敗ログを残す。
+- 理由 / 代替案: 今回必要なkernel単体検証を直接実行できるようにする最小修正。製品のセル所有やunsafe実装を変更しない。
+- 影響: T1対象にtest helperを1箇所追加。T1の独立点検は既に規定2roundを終えたため追加roundを作らず、rootの静的確認とwork全体のcross/fresh finalでこのtest差分も点検する。製品変更でないため本件だけの負対照buildは行わない。

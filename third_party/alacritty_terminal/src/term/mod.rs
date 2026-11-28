@@ -29,6 +29,7 @@ use crate::vte::ansi::{
 pub mod cell;
 pub mod color;
 mod inline_image;
+mod kitty_graphics;
 pub mod search;
 
 pub use self::inline_image::{InlineImage, InlineImageTile};
@@ -292,6 +293,7 @@ pub struct Term<T> {
     /// primary grid. Otherwise it is the alternate screen buffer.
     inactive_grid: Grid<Cell>,
     inline_images: InlineImages,
+    kitty_graphics: kitty_graphics::KittyGraphics,
 
     /// Index into `charsets`, pointing to what ASCII is currently being mapped to.
     active_charset: CharsetIndex,
@@ -434,6 +436,7 @@ impl<T> Term<T> {
         Term {
             inactive_grid,
             inline_images: InlineImages::default(),
+            kitty_graphics: Default::default(),
             scroll_region,
             event_proxy,
             damage,
@@ -455,6 +458,10 @@ impl<T> Term<T> {
             mode: Default::default(),
         }
     }
+
+    pub fn graphics_deadline(&self) -> Option<std::time::Instant> { self.kitty_graphics.deadline() }
+    pub fn expire_graphics(&mut self, now: std::time::Instant) { self.kitty_graphics.expire(now); }
+    pub fn cancel_graphics(&mut self) { self.kitty_graphics.cancel(); }
 
     pub fn has_inline_images(&self) -> bool {
         self.inline_images.has_live()
@@ -1101,17 +1108,8 @@ impl<T> Dimensions for Term<T> {
     }
 }
 
-impl<T: EventListener> Handler for Term<T> {
-    fn inline_image(&mut self, fields: &[&[u8]]) {
-        if !self.inline_images.admit_slot() {
-            // Cached, unreachable rows may still hold a reference after scrollback removal.
-            self.grid.discard_cached_rows();
-            self.inactive_grid.discard_cached_rows();
-            if !self.inline_images.admit_slot() {
-                return;
-            }
-        }
-        let Some(image) = self.inline_images.insert(fields) else { return };
+impl<T: EventListener> Term<T> {
+    fn place_inline_image(&mut self, image: std::sync::Arc<InlineImage>, advance: bool) {
         let left = self.grid.cursor.point.column.0;
         let right = (left + image.cols).min(self.columns());
         self.grid.cursor.input_needs_wrap = false;
@@ -1129,6 +1127,35 @@ impl<T: EventListener> Handler for Term<T> {
                 });
             }
             self.damage.damage_line(line.0 as usize, left, right - 1);
+        }
+        if advance { self.move_forward(image.cols); }
+    }
+}
+
+impl<T: EventListener> Handler for Term<T> {
+    fn inline_image(&mut self, fields: &[&[u8]]) {
+        if !self.inline_images.admit_slot() {
+            // Cached, unreachable rows may still hold a reference after scrollback removal.
+            self.grid.discard_cached_rows();
+            self.inactive_grid.discard_cached_rows();
+            if !self.inline_images.admit_slot() {
+                return;
+            }
+        }
+        let Some(image) = self.inline_images.insert(fields) else { return };
+        self.place_inline_image(image, false);
+    }
+    fn kitty_apc_start(&mut self) { self.kitty_graphics.start(); }
+    fn kitty_apc_put(&mut self, byte: u8) { self.kitty_graphics.put(byte); }
+    fn kitty_apc_abort(&mut self) { self.kitty_graphics.cancel(); }
+    fn kitty_apc_end(&mut self) {
+        let Some(done) = self.kitty_graphics.end() else { return };
+        if !self.inline_images.admit_slot() {
+            self.grid.discard_cached_rows(); self.inactive_grid.discard_cached_rows();
+            if !self.inline_images.admit_slot() { return; }
+        }
+        if let Some(image) = self.inline_images.insert_png(&done.png, done.cols, done.rows) {
+            self.place_inline_image(image, true);
         }
     }
 
@@ -1980,6 +2007,7 @@ impl<T: EventListener> Handler for Term<T> {
     /// Reset all important fields in the term struct.
     #[inline]
     fn reset_state(&mut self) {
+        self.kitty_graphics.cancel();
         self.report_color_scheme = false;
         self.colors = Default::default();
         self.event_proxy.send_event(Event::TerminalReset);

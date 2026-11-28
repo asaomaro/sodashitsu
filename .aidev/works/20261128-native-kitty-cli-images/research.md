@@ -80,3 +80,10 @@
 rootが `crates/server/src/runtime/panes/owner.rs` の全 `next_deadline` 利用箇所を直接読んだ。`next_deadline` は現在sync期限を表し、1389のgraph/input current、1578のreview_output、1677のforeground判定、1883のgraphmaterialで同期画面が確定していないこととして使う。1968〜1988の期限flushは `prompt.changing_screen` と描画/観測更新へ結び、2049の配列ではownerの次の待機期限になる。画像の未完期限を既存メソッドへそのまま足すと、未完画像だけで通常の画面/入力のreadinessを変えてしまう。
 
 画像の保留を回収する期限と、既存の同期描画の不確定を分離する必要がある。既存sync判定を維持した別のgraphics期限をownerの待機へ加える、画像回収だけでは画面/観測変更を発生させない、EOFはsync flush後に画像/APC保留を捨てることをdesignへ申し送る。新しい周期pollや別所有ループを加える必要はない。これは設計時の追加読解で分かった既存契約であり、まだコード変更していない。
+
+## 実採取のBase64末尾ビット（T1でrootが追加照合）
+
+- 固定PTY採取 `kitty-opaque-pty-output.bin` はSHA-256 `6d4a0ec01e82d2caa2dc987b2182e77955a55cba47d0948fd6cb0c45a5b125b2`。13 APC中11本文のうち先頭10個（各512 raw bytes）の末尾 `/w+f7/P=` は、同じrawを再符号化した `/w+f7/M=` と異なる。低2bitが非0でRust `base64=0.22.1` のSTANDARDが拒否する。Pythonの `validate=True` は文字集合とpaddingの検査であり、末尾pad bitの正規性まで保証しない。先の「厳密」の説明はこの意味に限る。
+- rootは [RFC 4648 §3.5](https://www.rfc-editor.org/rfc/rfc4648#section-3.5) を直読。encoderにはpad bitを0にする要件があるが、decoderの非0拒否は選択できる。[Chafa 1.14.0のbase64実装](https://github.com/hpjansson/chafa/blob/1.14.0/chafa/internal/chafa-base64.c#L97) の2 byte端処理も直読した。保存原典SHA-256 `beb3fd667e0e8c9395c4048da132bb7bab756107f0336e4ea0b35ab1506558e4`。元画像の意図した値を逆算して修復せず、受信時に通常のBase64として得られるrawを採用する。採取のchunk末尾alpha243と通常中央alpha255もこのrawのまま扱う。
+- rootが固定依存 `base64-0.22.1/src/engine/general_purpose/mod.rs:246–310` を直読。`GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true)` は `DecodePaddingMode::RequireCanonical` と標準alphabetを保ち、最後の出力外bitの検査だけを緩める。Kitty本文にだけ適用し、既存OSC 1337や他プロトコルのdecodeは変えない。
+- 証跡は `.git/aidev-notification-fixtures/kitty-cli-primary/{chafa-pad-bit-primary.json,chafa-1.14.0-base64.c,chafa-pad-bit-decision.md}`。実採取の初回失敗はtest-resultに修正前の生ログを保持。元APCと同rawのcanonical APCの等価、欠損/過剰/途中padding、異alphabet/空白の拒否を局所検証する。

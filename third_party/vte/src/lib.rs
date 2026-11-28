@@ -48,7 +48,7 @@ const MAX_OSC_RAW: usize = 1024;
 const MAX_OSC_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
-enum PendingString { Osc, Dcs }
+enum PendingString { Osc, Dcs, Kitty }
 
 /// Parser for raw _VTE_ protocol which delegates actions to a [`Perform`]
 ///
@@ -73,6 +73,8 @@ pub struct Parser<const OSC_RAW_BUF_SIZE: usize = MAX_OSC_RAW> {
     osc_overflow: bool,
     osc_ignored_control: bool,
     pending_string: Option<PendingString>,
+    apc_first: bool,
+    kitty_apc: bool,
     ignoring: bool,
     partial_utf8: [u8; 4],
     partial_utf8_len: usize,
@@ -180,6 +182,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 match pending {
                     PendingString::Osc => self.osc_end(performer, byte),
                     PendingString::Dcs => performer.unhook(),
+                    PendingString::Kitty => performer.kitty_apc_end(),
                 }
                 self.state = State::Ground;
                 return;
@@ -188,6 +191,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             match pending {
                 PendingString::Osc => self.clear_osc(),
                 PendingString::Dcs => performer.unhook(),
+                PendingString::Kitty => performer.kitty_apc_abort(),
             }
             // The ESC started a new sequence instead of completing ST.
         }
@@ -204,7 +208,17 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             State::Escape => self.advance_esc(performer, byte),
             State::EscapeIntermediate => self.advance_esc_intermediate(performer, byte),
             State::OscString => self.advance_osc_string(performer, byte),
-            State::SosPmApcString => self.anywhere(performer, byte),
+            State::SosPmApcString => {
+                if self.apc_first && byte == b'G' {
+                    self.apc_first = false; self.kitty_apc = true; performer.kitty_apc_start();
+                } else if self.kitty_apc {
+                    match byte {
+                        0x1b => { self.kitty_apc = false; self.pending_string = Some(PendingString::Kitty); self.reset_params(); self.state = State::Escape; },
+                        0x18 | 0x1a => { self.kitty_apc = false; performer.kitty_apc_abort(); performer.execute(byte); self.state = State::Ground; },
+                        _ => performer.kitty_apc_put(byte),
+                    }
+                } else { self.apc_first = false; self.anywhere(performer, byte); }
+            },
             State::Ground => unreachable!(),
         }
     }
@@ -382,7 +396,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 performer.esc_dispatch(self.intermediates(), self.ignoring, byte);
                 self.state = State::Ground
             },
-            0x58 => self.state = State::SosPmApcString,
+            0x58 => { self.apc_first = false; self.state = State::SosPmApcString; },
             0x59..=0x5A => {
                 performer.esc_dispatch(self.intermediates(), self.ignoring, byte);
                 self.state = State::Ground
@@ -399,7 +413,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 self.clear_osc();
                 self.state = State::OscString
             },
-            0x5E..=0x5F => self.state = State::SosPmApcString,
+            0x5E..=0x5F => { self.apc_first = byte == 0x5f; self.state = State::SosPmApcString; },
             0x60..=0x7E => {
                 performer.esc_dispatch(self.intermediates(), self.ignoring, byte);
                 self.state = State::Ground
@@ -802,6 +816,10 @@ enum State {
 /// referenced if something isn't clear. If the site disappears at some point in
 /// the future, consider checking archive.org.
 pub trait Perform {
+    fn kitty_apc_start(&mut self) {}
+    fn kitty_apc_put(&mut self, _: u8) {}
+    fn kitty_apc_end(&mut self) {}
+    fn kitty_apc_abort(&mut self) {}
     /// Draw a character to the screen and update states.
     fn print(&mut self, _c: char) {}
 
@@ -948,6 +966,26 @@ mod tests {
         fn execute(&mut self, byte: u8) {
             self.dispatched.push(Sequence::Execute(byte));
         }
+    }
+
+    #[test]
+    fn kitty_lifecycle_is_byte_split_safe_and_other_strings_remain_ignored() {
+        #[derive(Default)]
+        struct Events(Vec<u8>);
+        impl Perform for Events {
+            fn kitty_apc_start(&mut self) { self.0.push(b'S'); }
+            fn kitty_apc_put(&mut self, b: u8) { self.0.push(b); }
+            fn kitty_apc_end(&mut self) { self.0.push(b'E'); }
+            fn kitty_apc_abort(&mut self) { self.0.push(b'A'); }
+            fn execute(&mut self, b: u8) { self.0.push(b); }
+            fn print(&mut self, c: char) { self.0.push(c as u8); }
+        }
+        let mut parser = Parser::new();
+        let mut events = Events::default();
+        for byte in b"\x1b_Xignored\x1b\\\x1b^Gignored\x1b\\\x1bXGignored\x1b\\\x1b_Gabc\x1b\\\x1b_Gd\x1b[0mZ\x1b_Ge\x18Q" {
+            parser.advance(&mut events, &[*byte]);
+        }
+        assert_eq!(events.0, b"SabcESdAZSeA\x18Q");
     }
 
     #[test]

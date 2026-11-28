@@ -44,6 +44,14 @@ impl InlineImages {
         self.images.iter().any(|image| image.strong_count() != 0)
     }
 
+    pub(super) fn insert_png(&mut self, png: &[u8], cols: usize, rows: usize) -> Option<Arc<InlineImage>> {
+        let id = self.last_id.checked_add(1)?;
+        let image = Arc::new(InlineImage { id, cols, rows, base64: STANDARD.encode(png) });
+        self.last_id = id;
+        self.images.push(Arc::downgrade(&image));
+        Some(image)
+    }
+
     pub(super) fn insert(&mut self, fields: &[&[u8]]) -> Option<Arc<InlineImage>> {
         let mut fields = fields.iter().copied();
         let first = fields.next()?.strip_prefix(b"File=")?;

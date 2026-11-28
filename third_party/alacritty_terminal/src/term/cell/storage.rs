@@ -303,6 +303,7 @@ mod tests {
 
     fn extra() -> CellExtra {
         CellExtra {
+            inline_image: None,
             zerowidth: vec!['\u{301}'],
             underline_color: Some(Color::Spec(Rgb { r: 1, g: 2, b: 3 })),
             hyperlink: Some(Hyperlink::new(
