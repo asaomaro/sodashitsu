@@ -9,7 +9,9 @@ const PREFIX: &str = "/api/v1/terminal-files/";
 fn known(path: &str) -> bool {
     matches!(
         path,
-        "/api/v1/terminal-files/resolve"
+        "/api/v1/terminal-files/info"
+            | "/api/v1/terminal-files/open"
+            | "/api/v1/terminal-files/resolve"
             | "/api/v1/terminal-files/prepare"
             | "/api/v1/terminal-files/status"
             | "/api/v1/terminal-files/cancel"
@@ -55,6 +57,14 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
     let path = request.uri().path();
     if path != "/api/v1/terminal-files" && !path.starts_with(PREFIX) {
         return None;
+    }
+    if shared.actor.is_some()
+        && matches!(
+            path,
+            "/api/v1/terminal-files/info" | "/api/v1/terminal-files/open"
+        )
+    {
+        return Some(error("not_found"));
     }
     if let Err(error) = grant(request.headers(), shared) {
         return Some(error);
@@ -190,14 +200,65 @@ fn candidates_valid(candidates: &[dto::Candidate]) -> bool {
                     }
         })
 }
+fn is_local(locality: dto::Locality, auto: &str) -> bool {
+    match locality {
+        dto::Locality::Local => true,
+        dto::Locality::Remote => false,
+        dto::Locality::Auto => auto == "local",
+    }
+}
 async fn handle(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
     Path(action): Path<String>,
+    peer: Option<axum::Extension<super::preview_origin::AcceptedPeer>>,
     body: Bytes,
 ) -> Response {
     let result = async {
         match action.as_str() {
+            "info" => {
+                if shared.actor.is_some() {
+                    return Err(error("not_found"));
+                }
+                let (_, connection) = grant(&headers, &shared)?;
+                let _: dto::InfoRequest = parse(&headers, &body)?;
+                connection.check().map_err(operation_error)?;
+                let auto = peer
+                    .map(|axum::Extension(peer)| peer.terminal_file_auto())
+                    .unwrap_or("unknown");
+                Ok(encode(
+                    &dto::InfoResponse {
+                        auto,
+                        opener: shared.terminal_files.opener_available().map_err(error)?,
+                        download: true,
+                    },
+                    StatusCode::OK,
+                ))
+            }
+            "open" => {
+                if shared.actor.is_some() {
+                    return Err(error("not_found"));
+                }
+                let req: dto::OpenRequest = parse(&headers, &body)?;
+                let auto = peer
+                    .map(|axum::Extension(peer)| peer.terminal_file_auto())
+                    .unwrap_or("unknown");
+                let local = is_local(req.locality, auto);
+                let owner = owner(&shared, &headers, req.target).await?;
+                let (state, code) = shared
+                    .terminal_files
+                    .open(owner, req.action_id, req.locality, local)
+                    .await
+                    .map_err(error)?;
+                Ok(encode(
+                    &dto::OpenResponse {
+                        action_id: req.action_id,
+                        state,
+                        code,
+                    },
+                    StatusCode::ACCEPTED,
+                ))
+            }
             "resolve" => {
                 let req: dto::ResolveRequest = parse(&headers, &body)?;
                 if !candidates_valid(&req.candidates) {
@@ -301,7 +362,7 @@ async fn handle(
             "status" | "cancel" => {
                 let req: dto::ActionRequest = parse(&headers, &body)?;
                 let owner = owner(&shared, &headers, req.target).await?;
-                let state = shared
+                let (state, code) = shared
                     .terminal_files
                     .status(&owner, req.action_id, action == "cancel")
                     .map_err(error)?;
@@ -312,7 +373,7 @@ async fn handle(
                     &dto::ActionResponse {
                         action_id: req.action_id,
                         state,
-                        code: None,
+                        code,
                         transport: None,
                     },
                     StatusCode::OK,
@@ -345,6 +406,14 @@ mod tests {
         assert_eq!(encode(&vec!["ok"], StatusCode::OK).status(), StatusCode::OK);
     }
     #[test]
+    fn locality_override_and_unknown_auto() {
+        assert!(is_local(dto::Locality::Auto, "local"));
+        assert!(!is_local(dto::Locality::Auto, "remote"));
+        assert!(!is_local(dto::Locality::Auto, "unknown"));
+        assert!(is_local(dto::Locality::Local, "remote"));
+        assert!(!is_local(dto::Locality::Remote, "local"));
+    }
+    #[test]
     fn candidate_count_and_byte_limits() {
         let candidate = dto::Candidate {
             kind: dto::CandidateKind::Path,
@@ -360,6 +429,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn owner_bound_prepare_quota_and_cancel() {
         let f = crate::runtime::http::AgentHttpFixture::with_shell().await;
+        f.server
+            .shared
+            .terminal_files
+            .set_opener_for_test(f.root.join("unused-opener"));
         std::fs::write(f.root.join("file.txt"), b"content").unwrap();
         let lease = f
             .server
@@ -386,6 +459,21 @@ mod tests {
                 .header("soda-connection-id", id.to_string())
                 .json(&body)
         };
+        let info = call("info", lease.id(), json!({})).send().await.unwrap();
+        assert_eq!(info.status(), StatusCode::OK);
+        let info: serde_json::Value = info.json().await.unwrap();
+        assert_eq!(info["auto"], "local");
+        assert!(info["opener"].is_boolean());
+        assert_eq!(info["download"], true);
+        assert_eq!(info.as_object().unwrap().len(), 3);
+        assert_eq!(
+            call("info", lease.id(), json!({"extra":true}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
         let response = call(
             "resolve",
             lease.id(),
@@ -486,6 +574,18 @@ mod tests {
         f.server.shared.terminal_files.expire_for_test(expired_id);
         let expired = json!({"target":target,"action_id":ids[1]});
         assert_eq!(
+            call(
+                "open",
+                lease.id(),
+                json!({"target":target,"action_id":ids[1],"locality":"local"})
+            )
+            .send()
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::GONE
+        );
+        assert_eq!(
             call("status", lease.id(), expired.clone())
                 .send()
                 .await
@@ -536,6 +636,18 @@ mod tests {
             );
         }
         assert_eq!(
+            call(
+                "open",
+                lease.id(),
+                json!({"target":target,"action_id":ids[1],"locality":"local"})
+            )
+            .send()
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
             call("status", lease.id(), expired)
                 .send()
                 .await
@@ -554,6 +666,402 @@ mod tests {
             StatusCode::UNAUTHORIZED
         );
         drop(other);
+        f.finish().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn open_http_uses_owned_opener_once() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = crate::runtime::http::AgentHttpFixture::with_shell().await;
+        let file = f.root.join("document.txt");
+        std::fs::write(&file, b"content").unwrap();
+        let log = f.root.join("opener-argv");
+        let script = f.root.join("opener");
+        let group = f.root.join("opener-group");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\nprintf '%s ' \"$$\" > '{}'\nps -o pgid= -p \"$$\" >> '{}'\n", log.display(), group.display(), group.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        f.server.shared.terminal_files.set_opener_for_test(script);
+        let lease = f
+            .server
+            .shared
+            .clients
+            .register(&f.server.shared.auth, f.secret())
+            .unwrap();
+        let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+        let candidate = json!({"kind":"path","value":"document.txt"});
+        let call = |action: &str, body: serde_json::Value| {
+            f.client
+                .post(format!(
+                    "{}/api/v1/terminal-files/{}",
+                    f.server.url(),
+                    action
+                ))
+                .header("cookie", &f.cookie)
+                .header("soda-connection-id", lease.id().to_string())
+                .json(&body)
+        };
+        let resolved = call(
+            "resolve",
+            json!({"target":target,"candidates":[candidate],"files":null}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+        let prepare = json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"open","locality":"local"});
+        let response = call("prepare", prepare).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let id = response.json::<serde_json::Value>().await.unwrap()["action_id"].clone();
+        let wrong = call(
+            "open",
+            json!({"target":target,"action_id":id,"locality":"remote"}),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(!log.exists());
+        let request = json!({"target":target,"action_id":id,"locality":"local"});
+        let response = call("open", request.clone()).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let result = response.json::<serde_json::Value>().await.unwrap();
+        assert_eq!(result["state"], "handed_off");
+        assert!(result["code"].is_null());
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            format!("{}\n", file.display())
+        );
+        assert_ne!(
+            call("open", request).send().await.unwrap().status(),
+            StatusCode::ACCEPTED
+        );
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+        let process = std::fs::read_to_string(group).unwrap();
+        let numbers: Vec<i32> = process
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        assert_eq!(numbers.len(), 2);
+        assert_eq!(numbers[0], numbers[1]);
+        assert_ne!(numbers[1], nix::unistd::getpgrp().as_raw());
+        // A missing executable fails only after acceptance, with a typed result.
+        f.server
+            .shared
+            .terminal_files
+            .set_opener_for_test(f.root.join("missing-opener"));
+        let prepare = json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"open","locality":"local"});
+        let response = call("prepare", prepare).send().await.unwrap();
+        let failed_id = response.json::<serde_json::Value>().await.unwrap()["action_id"].clone();
+        let response = call(
+            "open",
+            json!({"target":target,"action_id":failed_id,"locality":"local"}),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let failed: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(failed["state"], "failed");
+        assert_eq!(failed["code"], "open_failed");
+        f.server
+            .shared
+            .terminal_files
+            .set_opener_for_test(f.root.join("opener"));
+        for name in ["executable.txt", "danger.Desktop"] {
+            let path = f.root.join(name);
+            std::fs::write(&path, b"test").unwrap();
+            if name == "executable.txt" {
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let candidate = json!({"kind":"path","value":name});
+            let resolved = call(
+                "resolve",
+                json!({"target":target,"candidates":[candidate],"files":null}),
+            )
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+            let response = call("prepare", json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"open","locality":"local"})).send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::CREATED);
+            let id = response.json::<serde_json::Value>().await.unwrap()["action_id"].clone();
+            let response = call(
+                "open",
+                json!({"target":target,"action_id":id,"locality":"local"}),
+            )
+            .send()
+            .await
+            .unwrap();
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(
+                response.json::<serde_json::Value>().await.unwrap()["error"]["code"],
+                "open_refused"
+            );
+            let status = call("status", json!({"target":target,"action_id":id}))
+                .send()
+                .await
+                .unwrap()
+                .json::<serde_json::Value>()
+                .await
+                .unwrap();
+            assert_eq!(status["state"], "failed");
+            assert_eq!(status["code"], "open_refused");
+        }
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+        drop(lease);
+        f.finish().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancellation_around_acceptance_preserves_owned_effect() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = crate::runtime::http::AgentHttpFixture::with_shell().await;
+        std::fs::write(f.root.join("document"), b"x").unwrap();
+        let log = f.root.join("opened");
+        let script = f.root.join("opener");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nprintf 'opened\\n' >> '{}'\n", log.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        f.server.shared.terminal_files.set_opener_for_test(script);
+        let lease = f
+            .server
+            .shared
+            .clients
+            .register(&f.server.shared.auth, f.secret())
+            .unwrap();
+        let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+        let candidate = json!({"kind":"path","value":"document"});
+        let url = format!("{}/api/v1/terminal-files/", f.server.url());
+        let client = f.client.clone();
+        let cookie = f.cookie.clone();
+        let connection = lease.id().to_string();
+        let call = |action: &str, body: serde_json::Value| {
+            client
+                .post(format!("{url}{action}"))
+                .header("cookie", &cookie)
+                .header("soda-connection-id", &connection)
+                .json(&body)
+        };
+        let resolved = call(
+            "resolve",
+            json!({"target":target,"candidates":[candidate],"files":null}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+        let prepare = json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"open","locality":"local"});
+        let response = call("prepare", prepare.clone()).send().await.unwrap();
+        let first = response.json::<serde_json::Value>().await.unwrap()["action_id"].clone();
+        let (entered, release) = f.server.shared.terminal_files.pause_opener_for_test(false);
+        let pending = tokio::spawn(
+            call(
+                "open",
+                json!({"target":target,"action_id":first,"locality":"local"}),
+            )
+            .send(),
+        );
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::task::spawn_blocking(move || entered.recv()),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        let cancelled = call("cancel", json!({"target":target,"action_id":first}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cancelled.status(), StatusCode::OK);
+        assert_eq!(
+            cancelled.json::<serde_json::Value>().await.unwrap()["state"],
+            "cancelled"
+        );
+        release.send(()).unwrap();
+        assert_ne!(
+            pending.await.unwrap().unwrap().status(),
+            StatusCode::ACCEPTED
+        );
+        assert!(!log.exists());
+        let response = call("prepare", prepare).send().await.unwrap();
+        let second = response.json::<serde_json::Value>().await.unwrap()["action_id"].clone();
+        let (entered, release) = f.server.shared.terminal_files.pause_opener_for_test(true);
+        let pending = tokio::spawn(
+            call(
+                "open",
+                json!({"target":target,"action_id":second,"locality":"local"}),
+            )
+            .send(),
+        );
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::task::spawn_blocking(move || entered.recv()),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        let observed = tokio::time::timeout(Duration::from_secs(4), pending)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(observed.status(), StatusCode::ACCEPTED);
+        let observed: serde_json::Value = observed.json().await.unwrap();
+        assert_eq!(observed["state"], "accepted");
+        assert!(!log.exists());
+        let cancelled = call("cancel", json!({"target":target,"action_id":second}))
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        assert_eq!(cancelled["state"], "accepted");
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if std::fs::read_to_string(&log).is_ok_and(|s| s == "opened\n") {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(log).unwrap().lines().count(), 1);
+        drop(lease);
+        f.finish().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn four_live_openers_remain_owned_through_stop_and_are_reaped() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = crate::runtime::http::AgentHttpFixture::with_shell().await;
+        std::fs::write(f.root.join("document"), b"x").unwrap();
+        let markers = f.root.join("pids");
+        let release = f.root.join("release");
+        struct ReleaseOnDrop(std::path::PathBuf);
+        impl Drop for ReleaseOnDrop {
+            fn drop(&mut self) {
+                let _ = std::fs::write(&self.0, b"release");
+            }
+        }
+        let _release_guard = ReleaseOnDrop(release.clone());
+        let script = f.root.join("long-opener");
+        std::fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' \"$$\" >> '{}'\nwhile [ ! -f '{}' ]; do sleep 0.05; done\n", markers.display(), release.display())).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        f.server.shared.terminal_files.set_opener_for_test(script);
+        let lease = f
+            .server
+            .shared
+            .clients
+            .register(&f.server.shared.auth, f.secret())
+            .unwrap();
+        let target = json!({"workspace_id": f.workspace, "pane_id": f.pane, "run_id": f.run});
+        let candidate = json!({"kind":"path", "value":"document"});
+        let call = |action: &str, body: serde_json::Value| {
+            f.client
+                .post(format!(
+                    "{}/api/v1/terminal-files/{}",
+                    f.server.url(),
+                    action
+                ))
+                .header("cookie", &f.cookie)
+                .header("soda-connection-id", lease.id().to_string())
+                .json(&body)
+        };
+        let resolved = call(
+            "resolve",
+            json!({"target":target,"candidates":[candidate],"files":null}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+        let prepare = json!({"target":target,"candidate":candidate,"path":resolved["results"][0]["path"],"revision":resolved["results"][0]["revision"],"purpose":"open","locality":"local"});
+        let mut ids = Vec::new();
+        for _ in 0..5 {
+            let r = call("prepare", prepare.clone()).send().await.unwrap();
+            assert_eq!(r.status(), StatusCode::CREATED);
+            ids.push(r.json::<serde_json::Value>().await.unwrap()["action_id"].clone());
+        }
+        let mut requests = Vec::new();
+        for (i, id) in ids[..4].iter().enumerate() {
+            requests.push(tokio::spawn(
+                call(
+                    "open",
+                    json!({"target":target,"action_id":id,"locality":"local"}),
+                )
+                .send(),
+            ));
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if std::fs::read_to_string(&markers).is_ok_and(|s| s.lines().count() > i) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+        let pids: Vec<i32> = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(s) = std::fs::read_to_string(&markers) {
+                    let p: Vec<_> = s.lines().filter_map(|line| line.parse().ok()).collect();
+                    if p.len() == 4 {
+                        break p;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let fifth = call(
+            "open",
+            json!({"target":target,"action_id":ids[4],"locality":"local"}),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(fifth.status(), StatusCode::TOO_MANY_REQUESTS);
+        f.server.shared.terminal_files.stop();
+        for pid in &pids {
+            assert!(nix::sys::signal::kill(nix::unistd::Pid::from_raw(*pid), None).is_ok());
+        }
+        std::fs::write(&release, b"release").unwrap();
+        for pending in requests {
+            let response = pending.await.unwrap().unwrap();
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if pids.iter().all(|pid| {
+                    nix::sys::signal::kill(nix::unistd::Pid::from_raw(*pid), None).is_err()
+                }) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        drop(lease);
         f.finish().await;
     }
 }

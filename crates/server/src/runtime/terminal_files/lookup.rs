@@ -16,6 +16,7 @@ pub(in crate::runtime) struct Resolved {
     pub file: bool,
     pub stamp: Option<sodashitsu_artifacts::Stamp>,
     pub ctime: (i64, i64),
+    pub mode: u32,
 }
 impl Resolved {
     pub fn response(&self) -> ResolveResult {
@@ -181,6 +182,7 @@ fn inspect(path: PathBuf, deadline: std::time::Instant) -> Result<Resolved, &'st
         file,
         stamp,
         ctime,
+        mode: metadata.mode(),
     })
 }
 pub(super) fn resolve(

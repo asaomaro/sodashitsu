@@ -1,5 +1,6 @@
 //! Terminal-file discovery and short-lived, owner-bound intents.
 mod lookup;
+mod opener;
 use crate::runtime::{
     agents, bridge::realm::WeakActor, caller::CallerGrant, lifecycle::ConnectionGrant,
     panes::BindingScope,
@@ -49,22 +50,67 @@ struct Record {
     locality: Locality,
     until: Instant,
 }
+#[derive(Clone, PartialEq, Eq)]
+struct OwnerKey {
+    target: Target,
+    connection: Uuid,
+    verifier: crate::auth::Verifier,
+}
+impl OwnerKey {
+    fn of(owner: &Owner) -> Self {
+        Self {
+            target: owner.target.clone(),
+            connection: owner.connection.id(),
+            verifier: owner.caller.owner(),
+        }
+    }
+}
+struct Accepted {
+    id: Uuid,
+    key: OwnerKey,
+    progress: Arc<opener::Progress>,
+}
 struct Ended {
     id: Uuid,
     target: Target,
     connection: Uuid,
     verifier: crate::auth::Verifier,
     state: &'static str,
+    code: Option<&'static str>,
     until: Instant,
 }
 #[derive(Default)]
 struct Records {
     active: VecDeque<Record>,
+    accepted: VecDeque<Accepted>,
     ended: VecDeque<Ended>,
 }
 impl Records {
+    fn missing(&self, owner: &Owner, id: Uuid) -> &'static str {
+        if self.ended.iter().any(|r| {
+            r.id == id
+                && r.target == owner.target
+                && r.connection == owner.connection.id()
+                && r.verifier == owner.caller.owner()
+                && r.state == "expired"
+        }) {
+            "expired"
+        } else {
+            "not_found"
+        }
+    }
     fn terminal(&mut self, r: Record, state: &'static str, now: Instant) {
-        let ws = r.owner.connection.id();
+        self.push_end(r.id, OwnerKey::of(&r.owner), state, None, now);
+    }
+    fn push_end(
+        &mut self,
+        id: Uuid,
+        key: OwnerKey,
+        state: &'static str,
+        code: Option<&'static str>,
+        now: Instant,
+    ) {
+        let ws = key.connection;
         while self.ended.len() >= 64
             || self.ended.iter().filter(|e| e.connection == ws).count() >= 8
         {
@@ -76,15 +122,29 @@ impl Records {
             self.ended.remove(i);
         }
         self.ended.push_back(Ended {
-            id: r.id,
-            target: r.owner.target,
+            id,
+            target: key.target,
             connection: ws,
-            verifier: r.owner.caller.owner(),
+            verifier: key.verifier,
             state,
+            code,
             until: now + TERMINAL,
         });
     }
+    fn settle(&mut self, now: Instant) {
+        let mut i = 0;
+        while i < self.accepted.len() {
+            let (state, code) = self.accepted[i].progress.current();
+            if state != "accepted" {
+                let accepted = self.accepted.remove(i).unwrap();
+                self.push_end(accepted.id, accepted.key, state, code, now);
+            } else {
+                i += 1;
+            }
+        }
+    }
     fn expire(&mut self, now: Instant) {
+        self.settle(now);
         self.ended.retain(|r| r.until > now);
         let mut i = 0;
         while i < self.active.len() {
@@ -103,6 +163,7 @@ pub(super) struct Service {
     records: Mutex<Records>,
     running: Mutex<Vec<(Uuid, Cancellation)>>,
     stopping: AtomicBool,
+    opener: opener::Opener,
 }
 impl Service {
     pub fn new() -> Result<Arc<Self>, crate::runtime::Error> {
@@ -113,10 +174,12 @@ impl Service {
             records: Mutex::new(Records::default()),
             running: Mutex::new(Vec::new()),
             stopping: AtomicBool::new(false),
+            opener: opener::Opener::new(),
         }))
     }
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::Release);
+        self.opener.stop();
         if let Ok(mut records) = self.records.lock() {
             records.active.clear();
         }
@@ -236,12 +299,17 @@ impl Service {
                 }
                 let now = Instant::now();
                 records.expire(now);
-                if records.active.len() >= 64
+                if records.active.len() + records.accepted.len() >= 64
                     || records
-                        .active
+                        .accepted
                         .iter()
-                        .filter(|r| r.owner.connection.id() == owner.connection.id())
+                        .filter(|r| r.key.connection == owner.connection.id())
                         .count()
+                        + records
+                            .active
+                            .iter()
+                            .filter(|r| r.owner.connection.id() == owner.connection.id())
+                            .count()
                         >= 8
                 {
                     return Err(agents::Failure::Busy);
@@ -266,6 +334,27 @@ impl Service {
                 }
             })
     }
+    fn fail_prepared(&self, owner: &Owner, id: Uuid, code: &'static str) {
+        let _ = owner.publish(|| {
+            let mut records = self.records.lock().map_err(|_| agents::Failure::Internal)?;
+            records.expire(Instant::now());
+            if let Some(i) = records
+                .active
+                .iter()
+                .position(|r| r.id == id && r.owner.same(owner))
+            {
+                let record = records.active.remove(i).unwrap();
+                records.push_end(
+                    id,
+                    OwnerKey::of(&record.owner),
+                    "failed",
+                    Some(code),
+                    Instant::now(),
+                );
+            }
+            Ok(())
+        });
+    }
     #[cfg(test)]
     pub(in crate::runtime) fn expire_for_test(&self, id: Uuid) {
         let mut records = self.records.lock().unwrap();
@@ -281,7 +370,7 @@ impl Service {
         owner: &Owner,
         id: Uuid,
         cancel: bool,
-    ) -> Result<&'static str, &'static str> {
+    ) -> Result<(&'static str, Option<&'static str>), &'static str> {
         owner
             .publish(|| {
                 let mut records = self.records.lock().map_err(|_| agents::Failure::Internal)?;
@@ -295,9 +384,16 @@ impl Service {
                     if cancel {
                         let r = records.active.remove(i).unwrap();
                         records.terminal(r, "cancelled", now);
-                        return Ok("cancelled");
+                        return Ok(("cancelled", None));
                     }
-                    return Ok("prepared");
+                    return Ok(("prepared", None));
+                }
+                if let Some(r) = records
+                    .accepted
+                    .iter()
+                    .find(|r| r.id == id && r.key == OwnerKey::of(owner))
+                {
+                    return Ok(r.progress.current());
                 }
                 records
                     .ended
@@ -308,7 +404,7 @@ impl Service {
                             && r.connection == owner.connection.id()
                             && r.verifier == owner.caller.owner()
                     })
-                    .map(|r| r.state)
+                    .map(|r| (r.state, r.code))
                     .ok_or(agents::Failure::NotFound)
             })
             .map_err(|e| {

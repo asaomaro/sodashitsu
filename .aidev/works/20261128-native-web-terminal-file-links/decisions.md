@@ -109,3 +109,19 @@
 - 決定: raw scheme・絶対slash・controlを先に検査する。実lookup.rsを#[path]で直接使うscratch rustc test harnessを、同じrelease依存でコンパイルして修正箇所だけを戻す負対照2件失敗、復元cmp後のlookup4件成功を確認した。コピーした別parserやmockは使わない。
 - 理由・代替案: 同じprivate moduleの小修正のために全server LTOを正負で繰り返さず、実sourceの試験を再利用する。正例serverはR1前であることを隠さず記録する。
 - 影響: さらにT1で予定していたprepared期限/軽量終端の410→最古破棄後404を実HTTPで検証するため、期限を前倒しするtest-only入口を加える。この新しい検証とURI修正をまとめて統合serverを一回再buildし、R2が修正差分を点検する。rawログはt1-uri-negative.log/positive.log、復元元はt1-uri-fixed-source.rs。
+
+
+## D15：opener検出と2秒観測の実装境界
+
+- 背景: T2の初稿ではPATHへのmetadata/access検査がinfo/openのasync入口で行われ、探索の未確定がbool falseへ縮退していた。rootは固定TS FileOpener.tsを再読し、DISPLAY/WAYLAND・X_OK探索・2秒・detached・suffix・argvの適用点を直接確認した。
+- 決定: 起動時の一時workerでPATH探索を128要素・32KiB・5秒に制限し結果を保持する。探索中/失敗は一般unavailable、判明した不在のみfalse/未spawnのopen_unavailable。HTTP上ではFS走査をしない。起動processはnull stdioと別process groupに置く。
+- 理由・代替案: Nodeの同期accessやunrefだけの所有をそのまま持ち込まず、既存Rustのowned lookup/workerを使う。取消と受付を同じmutexで順序付ける。Childはreaper一つだけが持ち、Progressだけのspawn後2秒timerが終端を一度確定する。子終了側も単調deadlineを見て、timerのスケジュール遅れで期限後の非0をfailedへ巻き戻さない。
+- 影響: openは最大4枠を維持。観測timerも最大4の一時的なもの、探索workerは起動時1個で、追加のopen枠・常駐polling engineは作らない。timer作成失敗はunknownのままreap継続。公開HTTPは受付から2秒、子の観測はspawnから2秒の別時計。実装と境界試験はT2で検証中であり、まだ受入済みとはしない。
+
+
+## D16：探索上限で判定を打ち切った結果を「不在」にしない
+
+- 背景: T2独立第1回はPATH探索の上限到達時に不在と未確定を区別しない1should。rootは修正前にCLI reportを記録した。
+- 決定: 32KiB超・128要素を越えて未探索が残る場合・期限切れは一般unavailableへ保ち、最後まで検査した不在だけをfalse/open_unavailableとする。実製品が呼ぶ小さい探索helperを分離し、同じsourceを直接使う負対照と正例で確かめる。
+- 理由・代替案: 上限を全体で緩めたり、実際に存在するか未確認の状態でダウンロードへ切り替えたりしない。sourceをコピーした別実装やmockを証拠にしない。
+- 影響: R1前server正例を保存し、時計の境界試験の追加と同修正をまとめた最終統合buildを行う。以降compile中はtestsもsource凍結し、無駄なserver LTOの反復を避ける。R2で修正差分を独立再確認する。

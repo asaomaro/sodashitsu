@@ -31,6 +31,16 @@ impl AcceptedPeer {
         })
     }
 
+    pub(in crate::runtime) fn terminal_file_auto(self) -> &'static str {
+        let remote = self.remote.ip().to_canonical();
+        let local = self.local.ip().to_canonical();
+        if remote == local || (remote.is_loopback() && local.is_loopback()) {
+            "local"
+        } else {
+            "remote"
+        }
+    }
+
     pub(super) fn qualifies(self, headers: &HeaderMap, origin: Option<&PreviewOrigin>) -> bool {
         if !self.remote.ip().to_canonical().is_loopback()
             || !self.local.ip().to_canonical().is_loopback()
@@ -140,6 +150,27 @@ mod tests {
         PreviewOrigin::parse(headers.get(header::ORIGIN)?.clone())
     }
 
+    #[test]
+    fn terminal_locality_uses_normalized_addresses_and_loopback_only() {
+        let check = |remote: &str, local: &str| {
+            AcceptedPeer {
+                remote: remote.parse().unwrap(),
+                local: local.parse().unwrap(),
+                tls: false,
+            }
+            .terminal_file_auto()
+        };
+        assert_eq!(check("127.0.0.2:1", "[::1]:2"), "local");
+        assert_eq!(check("[::ffff:192.0.2.7]:1", "192.0.2.7:2"), "local");
+        assert_eq!(check("192.0.2.7:1", "192.0.2.8:2"), "remote");
+        let ip = "fe80::1".parse().unwrap();
+        let scoped = AcceptedPeer {
+            remote: std::net::SocketAddrV6::new(ip, 1, 0, 2).into(),
+            local: std::net::SocketAddrV6::new(ip, 2, 0, 3).into(),
+            tls: false,
+        };
+        assert_eq!(scoped.terminal_file_auto(), "local");
+    }
     #[tokio::test]
     async fn physical_preview_peer_qualifies_only_an_origin_matching_the_listener() {
         for listen in ["127.0.0.1:0", "[::1]:0"] {

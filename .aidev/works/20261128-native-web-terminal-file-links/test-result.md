@@ -64,3 +64,163 @@ T1時点はサーバー部品の検証。AC1/AC3/AC4の対応部分を確認し�
 
 - T1 HTTP fixtureは実PTYと通常shell、内部登録した現在connection grantを用いる。実WebSocketを張る配布Vue/SSHの結合確認はT5に残す。
 - OSで開く処理、専用HTTP/mux streamと最終flush、配布UI、他OS/実機/正式性能測定はT1の合格数に含めない。
+
+
+## T2: 検証履歴
+
+初回のserver関連試験は14 passed / 1 failed。4実子の試験が4件を一度に送ったため、独立したlookup2枠に先に当たり、全4件のPID待ちがtimeoutした。製品側の枠を緩めず、各PID markerを見てから次のopenを開始するfixtureへ修正する。失敗した試験固有のrelease markerを作って子を自然終了させ、panic時も解除するRAIIを追加する。これは全passの正例とは数えない。raw `terminal-files-t2-server.log`。
+
+```
+running 15 tests
+test runtime::http::terminal_files::tests::candidate_count_and_byte_limits ... ok
+test runtime::http::terminal_files::tests::bounded_encoding_and_strict_json ... ok
+test runtime::http::terminal_files::tests::locality_override_and_unknown_auto ... ok
+test runtime::terminal_files::lookup::tests::file_uri_rejects_raw_controls_before_url_normalization ... ok
+test runtime::terminal_files::lookup::tests::cwd_diff_fallback_and_absolute_paths ... ok
+test runtime::terminal_files::lookup::tests::file_uri_authority_escape_and_unc_are_checked ... ok
+test runtime::terminal_files::opener::tests::delayed_timer_cannot_turn_a_post_deadline_failure_into_failed ... ok
+test runtime::terminal_files::lookup::tests::file_uri_rejects_relative_name_even_when_normalization_finds_file ... ok
+test runtime::terminal_files::opener::tests::four_reapers_are_bounded_and_stop_closes_admission ... ok
+test runtime::terminal_files::opener::tests::refuses_executable_and_sensitive_names_on_both_sides_of_symlink ... ok
+test runtime::terminal_files::tests::cancelled_lookup_retains_its_slot_until_worker_really_finishes ... ok
+test runtime::http::terminal_files::tests::cancellation_around_acceptance_preserves_owned_effect ... ok
+test runtime::http::terminal_files::tests::open_http_uses_owned_opener_once ... ok
+test runtime::http::terminal_files::tests::owner_bound_prepare_quota_and_cancel ... ok
+test runtime::http::terminal_files::tests::four_live_openers_remain_owned_through_stop_and_are_reaped ... FAILED
+
+failures:
+
+---- runtime::http::terminal_files::tests::four_live_openers_remain_owned_through_stop_and_are_reaped stdout ----
+
+thread 'runtime::http::terminal_files::tests::four_live_openers_remain_owned_through_stop_and_are_reaped' (1498889) panicked at crates/server/src/runtime/http/terminal_files.rs:976:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::http::terminal_files::tests::four_live_openers_remain_owned_through_stop_and_are_reaped
+
+test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 1391 filtered out; finished in 5.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+PATH探索打切りのR1修正、受付前の確定失敗の状態、expired receiptの410、fixtureの回収を同じ最終候補へまとめて再検証する。この時点のT2は未完了。修正後の結果は次節に記録。
+
+
+### T2 回帰修正の負対照
+
+- PATH探索は実製品から呼ばれる `opener/program_search.rs` を直接#[path]で使うharness。上限判定の修正だけを戻して2 failed、復元後は正常found/absent/headlessも含む3 passed（`t2-search-{negative,positive}.log`）。
+
+```
+running 2 tests
+
+thread 'runtime::opener::program_search::tests::oversized_path_search_is_unknown_instead_of_opener_unavailable' (1507321) panicked at /workspaces/sodashiitsu-rust/crates/server/src/runtime/terminal_files/opener/program_search.rs:35:9:
+assertion `left == right` failed
+  left: Some(None)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::opener::program_search::tests::oversized_path_search_is_unknown_instead_of_opener_unavailable ... FAILED
+
+thread 'runtime::opener::program_search::tests::incomplete_path_search_is_unknown_instead_of_opener_unavailable' (1507320) panicked at /workspaces/sodashiitsu-rust/crates/server/src/runtime/terminal_files/opener/program_search.rs:30:9:
+assertion `left == right` failed
+  left: Some(None)
+ right: None
+test runtime::opener::program_search::tests::incomplete_path_search_is_unknown_instead_of_opener_unavailable ... FAILED
+
+failures:
+
+failures:
+    runtime::opener::program_search::tests::incomplete_path_search_is_unknown_instead_of_opener_unavailable
+    runtime::opener::program_search::tests::oversized_path_search_is_unknown_instead_of_opener_unavailable
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+- 同一ownerの期限openと受付前拒否の状態は実HTTPに依存するため、`Records::missing` のexpired判定と `fail_prepared` の修正だけを同時に戻してscoped release build。別試験で404対410、prepared対failedの2 failed、他16 passedを確認（`t2-receipt-negative.log`）。同じ新試験を使い、APIやfixtureを取り除いてはいない。
+
+```
+running 18 tests
+test runtime::http::terminal_files::tests::candidate_count_and_byte_limits ... ok
+test runtime::http::terminal_files::tests::locality_override_and_unknown_auto ... ok
+test runtime::http::terminal_files::tests::bounded_encoding_and_strict_json ... ok
+test runtime::terminal_files::lookup::tests::cwd_diff_fallback_and_absolute_paths ... ok
+test runtime::terminal_files::lookup::tests::file_uri_authority_escape_and_unc_are_checked ... ok
+test runtime::terminal_files::opener::program_search::tests::oversized_path_search_is_unknown_instead_of_opener_unavailable ... ok
+test runtime::terminal_files::lookup::tests::file_uri_rejects_raw_controls_before_url_normalization ... ok
+test runtime::terminal_files::opener::program_search::tests::complete_search_distinguishes_found_from_absent_and_headless ... ok
+test runtime::terminal_files::opener::tests::delayed_timer_cannot_turn_a_post_deadline_failure_into_failed ... ok
+test runtime::terminal_files::lookup::tests::file_uri_rejects_relative_name_even_when_normalization_finds_file ... ok
+test runtime::terminal_files::opener::program_search::tests::incomplete_path_search_is_unknown_instead_of_opener_unavailable ... ok
+test runtime::terminal_files::opener::tests::four_reapers_are_bounded_and_stop_closes_admission ... ok
+test runtime::terminal_files::opener::tests::refuses_executable_and_sensitive_names_on_both_sides_of_symlink ... ok
+test runtime::terminal_files::tests::cancelled_lookup_retains_its_slot_until_worker_really_finishes ... ok
+test runtime::http::terminal_files::tests::owner_bound_prepare_quota_and_cancel ... FAILED
+test runtime::http::terminal_files::tests::open_http_uses_owned_opener_once ... FAILED
+test runtime::http::terminal_files::tests::four_live_openers_remain_owned_through_stop_and_are_reaped ... ok
+test runtime::http::terminal_files::tests::cancellation_around_acceptance_preserves_owned_effect ... ok
+
+failures:
+
+---- runtime::http::terminal_files::tests::owner_bound_prepare_quota_and_cancel stdout ----
+
+thread 'runtime::http::terminal_files::tests::owner_bound_prepare_quota_and_cancel' (1520400) panicked at crates/server/src/runtime/http/terminal_files.rs:576:9:
+assertion `left == right` failed
+  left: 404
+ right: 410
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::http::terminal_files::tests::open_http_uses_owned_opener_once stdout ----
+
+thread 'runtime::http::terminal_files::tests::open_http_uses_owned_opener_once' (1520399) panicked at crates/server/src/runtime/http/terminal_files.rs:814:13:
+assertion `left == right` failed
+  left: String("prepared")
+ right: "failed"
+
+
+failures:
+    runtime::http::terminal_files::tests::open_http_uses_owned_opener_once
+    runtime::http::terminal_files::tests::owner_bound_prepare_quota_and_cancel
+
+test result: FAILED. 16 passed; 2 failed; 0 ignored; 0 measured; 1391 filtered out; finished in 2.26s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+`mod.rs` は `t2-records-fixed-source.rs` とのcmp一致をroot確認。探索helperも固定sourceとのcmp一致を確認し、復元後の最終positiveでも確認した。
+
+
+### T2 最終結果: pass
+
+- `cargo test --release --locked -p sodashitsu-server --lib terminal_files` — 18 passed / 0 failed。raw `t2-final-positive.log`。
+- 同じ保存binaryから `terminal_locality_uses_normalized_addresses_and_loopback_only` — 1 passed。raw `t2-final-ip-positive.log`。実アドレスのmapped IPv6/zone/loopbackと手動local/remote、未知autoを確認。
+- 計19件にはT1のserver8件も含むため、T1と重複加算しない。PATH用harness3件や負対照16件の成功も最終18件と重複する。
+- 起動argvと1回受付、実行bitとsuffix拒否、spawn失敗、受付前取消→起動0、受付後のHTTP待機中断でも起動1、受付から2秒とspawnから2秒の分離、timer遅延時の観測、実4子の上限・stop後生存・release後reapを確認。全て隔離shell/process/PTYで、実デスクトップと稼働serverは操作しない。
+- 最終保存binary: `.git/aidev-notification-fixtures/terminal-files-t2-final-positive`、root確認SHA-256 `acbebd045a4584514aad52c6e71d1ee644796890dae7ba1d529971ba8af50d89`。source復元cmpとfmt check成功。
+- 独立T2 taskcheckはR1 1件→修正後R2 0件。全体cross/fresh finalはT5後。
+
+```
+running 18 tests
+test runtime::http::terminal_files::tests::candidate_count_and_byte_limits ... ok
+test runtime::http::terminal_files::tests::bounded_encoding_and_strict_json ... ok
+test runtime::http::terminal_files::tests::locality_override_and_unknown_auto ... ok
+test runtime::terminal_files::lookup::tests::cwd_diff_fallback_and_absolute_paths ... ok
+test runtime::terminal_files::lookup::tests::file_uri_rejects_raw_controls_before_url_normalization ... ok
+test runtime::terminal_files::lookup::tests::file_uri_rejects_relative_name_even_when_normalization_finds_file ... ok
+test runtime::terminal_files::opener::program_search::tests::incomplete_path_search_is_unknown_instead_of_opener_unavailable ... ok
+test runtime::terminal_files::opener::program_search::tests::oversized_path_search_is_unknown_instead_of_opener_unavailable ... ok
+test runtime::terminal_files::opener::tests::delayed_timer_cannot_turn_a_post_deadline_failure_into_failed ... ok
+test runtime::terminal_files::lookup::tests::file_uri_authority_escape_and_unc_are_checked ... ok
+test runtime::terminal_files::opener::program_search::tests::complete_search_distinguishes_found_from_absent_and_headless ... ok
+test runtime::terminal_files::opener::tests::refuses_executable_and_sensitive_names_on_both_sides_of_symlink ... ok
+test runtime::terminal_files::opener::tests::four_reapers_are_bounded_and_stop_closes_admission ... ok
+test runtime::terminal_files::tests::cancelled_lookup_retains_its_slot_until_worker_really_finishes ... ok
+test runtime::http::terminal_files::tests::open_http_uses_owned_opener_once ... ok
+test runtime::http::terminal_files::tests::owner_bound_prepare_quota_and_cancel ... ok
+test runtime::http::terminal_files::tests::four_live_openers_remain_owned_through_stop_and_are_reaped ... ok
+test runtime::http::terminal_files::tests::cancellation_around_acceptance_preserves_owned_effect ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 1391 filtered out; finished in 2.28s
+```
+
+T1・T2は対応するサーバー範囲を検証した。本文/SSH・配布Vue・ブラウザーの保存/フォーカスの受入はT3〜T5が残るため、work全体のACや親移行の進捗率をここでは受入済みにしない。

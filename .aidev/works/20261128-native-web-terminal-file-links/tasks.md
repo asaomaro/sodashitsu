@@ -34,7 +34,7 @@
       検証: 実通常PTYのcwd、パス・URI・DTOとserialized応答上限、現在の認証・runを失った候補の拒否、URIと内容の照合、lookup2枠とFD枠の独立、preparedの用途・期限・終端枠、論理名の差替えと通常ファイルFDの読み取り、FIFO等を本文用に開かないことを、該当crate・実PTYの試験で確認する。実行中のlookup取消後も実収束まで枠を保持することを確認する。
       点検: taskcheck。現在の権限、実体の同一性、名前とFD、台帳とIO枠の所有。
 
-- [ ] T2: 同じマシンで対象ファイルとディレクトリを開く。実TCPに基づく自動判定と手動設定、用途検査、ローカルopenerの受付から子回収までを結ぶ。
+- [x] T2: 同じマシンで対象ファイルとディレクトリを開く。実TCPに基づく自動判定と手動設定、用途検査、ローカルopenerの受付から子回収までを結ぶ。
       対象: 新規 `crates/server/src/runtime/terminal_files/opener.rs` と `runtime/http/terminal_files.rs` のinfo/open。既存 `runtime/transport.rs::accepted/connection`、`runtime/http/preview_origin.rs::AcceptedPeer`、`runtime/panes/operator_jobs.rs`、`runtime/panes/owner.rs::activate_owned`、T1のアクション台帳 / 根拠: research A2, A4, A8
       依存: T1
       AC: AC2, AC3, AC-I2, AC-I4

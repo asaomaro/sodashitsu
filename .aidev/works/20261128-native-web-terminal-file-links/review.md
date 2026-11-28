@@ -52,3 +52,17 @@
 ### T1 第2回
 
 CHECK: ok / FINDINGS: 0。URI前処理と回帰試験、期限注入・410から終端枠破棄後404の追加差分をTerra mediumの別contextで点検した。全体crossとfresh finalはT5後に行う。
+
+### T2 第1回
+
+- [should][conv:-] PATHの32KiB/128要素で探索を打ち切っても確定不在を返し、未探索にopenerが存在し得る場合もinfo false/open_unavailableへ落ちる。対応: 上限到達で未完了はunknown/general unavailable、完了した不在のみconfirmed noneにする。実製品の探索helperを直接includeする試験で負対照と復元を取る。
+
+### T2 rootの一次ソース照合とfixture検証
+
+- [should][conv:-] 受付前の実体検査の確定失敗をHTTPで返しても記録がpreparedのまま。対応: 同じowner gateでfailed/codeへ移し、busy/一般unavailableは未受付のまま、cancel/失効は上書きしない。
+- [should][conv:-] openがexpired receipt保持中でもactiveにないため404とする。対応: 同一ownerのexpired保持中410、evict後404へ揃える。
+- [should][conv:-] 4実子fixtureがlookup2枠の拒否とreaper4枠を混同しtimeout、panic時の子解除も必要。対応: 各PID marker後に次を開始し、releaseのRAIIで失敗経路も片付ける。失敗したfixtureの子は専用release markerで終了させた。
+
+### T2 第2回
+
+CHECK: ok / FINDINGS: 0。探索helperの上限/完了の区別、receiptのexpired/failed、試験同期・回収の修正差分を別Terra contextで点検。修正後の統合server試験を通してからT2を閉じる。
