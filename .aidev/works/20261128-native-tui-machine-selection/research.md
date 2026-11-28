@@ -71,6 +71,10 @@
 
 ## design への申し送り
 
+### 主担当の既存製品による到達確認
+
+設計中に主担当が保存済みの正例 v5 を使い、専用一時状態の実サーバー A と private Unix ソケットで UID を検証し、IssueSession の lease を保持して別 HTTP ストリームから機器一覧を取得した。HTTP200、117 bytes、runtime/revision の UUID と空の machines 配列を確認した。製品ソースや Cargo の変更・新規 build は無い。これで F2 の Unix資格→機器一覧の組合せは実測できたが、scope open と実SSH/Bの結合は未検証のまま。[検証用プローブ](evidence/private-catalog-probe.py) [実際の終了と出力](evidence/private-catalog-probe-start.tool.json)
+
 - AC-I1〜I5 は、既存の prefix と overlay の所有・復帰を使い、上下・Enter・Esc と現在行に追従する表示を採ると整理しやすい。番号による即選択と画面高による候補切捨ては今回の相互作用と合わない。機器の起動キーは現行 chord 表と照合して決める。`m` は現行 TUI の該当 match に割り当てが見つからなかった候補。文言、狭い画面、再接続中の選択と終了、段ごとの Esc の挙動は design で確定する。
 - A を選択元と戻り先として保持し、B の選択は machine/scope、物理接続、作業先、描画済み run の順で検査できる。B が変わったときに A の稼働 run へ安全に戻せる記録の持ち方、B の候補取得時点と確定時点の run 照合、失効時の unknown 表示は design で詰める。ローカルの初回タブ作成・設定保存と、B で既存作業先を見る操作のサーバー書込みは区別する。
 - 実装分解の候補は、一つの work 内で「資格と中継経路」「端末選択と入力・画像の所有」「隔離 fixture での結合と操作文書」。既存の機器登録や閲覧者向け認証を別機能として増やす必要は見つかっていない。

@@ -1,0 +1,7 @@
+{
+  "chunk_id": "eee2a0",
+  "wall_time_seconds": 0.174669082,
+  "exit_code": 0,
+  "original_token_count": 68,
+  "output": "{\n  \"private_unix\": true,\n  \"uid_verified\": true,\n  \"local_terminal_lease\": true,\n  \"catalog_http_status\": 200,\n  \"catalog_bytes\": 117,\n  \"machines\": 0,\n  \"real_ssh_tested\": false,\n  \"product_sha256\": \"cdaccdd6e99449d64992c4eaf4412f773361bb42094b4b0c6c70b65df178a7f0\"\n}\n"
+}
