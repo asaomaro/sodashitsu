@@ -25,3 +25,10 @@
 - [should][conv:-] 受付後のchanged/既知IO失敗/進捗期限のstate/codeとopen_failedのコード列挙が欠落。対応: 結果既知の失敗と観測不明を状態表で区別する。
 - [should][conv:-] B sent後のA側interruptedをstatus/cancelから画面へ返す契約がない。対応: Aが所有する輸送結果をB台帳と区別した有界観測として返す。
 - [nit][conv:-] expired記録の早期破棄と410応答の関係が未定義。対応: 保持中410、破棄後404とする。
+
+
+## architecture 独立点検 第1回
+
+- [must][conv:-] 共通poll_shutdown最終flushとBのMuxStream::poll_flushでsent確定点が二つに読める。対応: Bもproduced_allと共通wrapperの最終flushを満たす同じ点に一意化する。
+- [should][conv:-] RelayObservationの「対象の送出結果」がB側観測を保存すると読める。対応: A自身の輸送結果と明記する。
+- [should][conv:-] 取消の図がB送出後だけを描き、ヘッダー確認中と本文中断の分岐が欠ける。対応: ヘッダー待ちと本文転送中を含む図へ最小修正する。

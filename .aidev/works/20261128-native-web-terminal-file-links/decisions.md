@@ -77,3 +77,11 @@
 - 決定: metadata/cwd/候補一括には既存OperationPoolの専用2枠、FD open/stat/readには専用IoOwnerの4枠・待機8を使う。最大6 blocking、lookup待機なし、各5秒。designの資源表を整合させる。
 - 理由・代替案: coreへPTY型やサーバーcallbackを持ち込む拡張より、既存のowned blockingの責務に合う。新しいworker engineは作らない。
 - 影響: architectureで両者の型・寿命・実収束を具体化する。D9の最小修正と併せて次工程とfresh reviewが独立再確認し、designの第3回点検は作らない。
+
+
+## D11：既存FD walkの通常パス分岐と輸送の完了観測を具体化
+
+- 背景: Sol mediumの構造案をrootが実在APIと一次資料で照合し、独立点検第1回はflush確定点1must、A自身の観測/取消図2shouldを指摘。
+- 決定: 一般絶対path分岐だけO_PATHで種別確認後、保持した通常FDからproc経由でread FDを開く。検索権だけの親を扱い、RelativePath経路の契約は変えない。Bと直接/Aは同じproduced_all+輸送最終flush点でsentを確定する。
+- 理由・代替案: device等を本文用openで触るraceや、親の一覧読取権を新たに要求することを避ける。proc不可のとき名前を再openしない。O_PATH/procの動作はrootの原典とuid1000の隔離probeで確認済み。
+- 影響: 製品のFS/所有/flush検証はT1/T3で実施する。観測主体の文言と取消図は構造担当が最小修正し、第2回独立点検へ渡す。

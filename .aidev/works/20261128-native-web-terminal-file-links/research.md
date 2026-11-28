@@ -70,3 +70,7 @@
 ## design中の追加確認
 
 - F22 (Q3/Q4): rootの隔離HTTP/Chromium153.0.8010.12 probeで、利用者のbutton clickから6秒待った後のsame-origin `a[download]` activationがCookie付きGETとなり、attachment/filename*=UTF8の16MiBを64KiB streamとして保存できた。日本語/引用符を含む.html名と全SHA-256一致、元ページURL不変を確認。JS fetch/Blob保持は使わない。`node .git/aidev-notification-fixtures/file-download-browser-probe.mjs`、exit0、raw `file-download-browser-probe.log`（6116ms）。これはAPI実現性の確認であり、製品の認証/SSH relay/大容量/取消の受入ではない。他ブラウザー/全ポリシー条件は未検証。
+
+- F23 (Q3): rootがlock済みHyper 1.12.0のregistry source `src/proto/h1/dispatch.rs::poll_write/poll_inner`、`io.rs::poll_flush/poll_shutdown`、`conn.rs::poll_shutdown` を直接読取。既知Content-Lengthやis_end_streamでBodyを破棄する経路があり、poll_frame(None)の観測を必須とする設計は不可。内部writebufのflush後にinner.poll_shutdownを呼ぶため、close限定の輸送wrapperで全データ生成の印と最終flushを確認できる。connectionのOkだけは処理済みread error経路もあり、sent判定には不十分。製品側 `runtime/bridge/stream.rs::MuxStream::poll_flush` はoutgoing_empty、poll_shutdownはfinish_send後outgoing_eofを待つ。空本文を含むtransport完了の構造設計と実試験へ引き継ぐ。
+
+- F24 (Q3): rootがLinux man-pagesの[open(2) O_PATH](https://man7.org/linux/man-pages/man2/open.2.html)と[proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)を直接確認。O_PATHは本文を開かずfstatでき、親に検索権を要するが一覧の読取権は要しない。procのFD経由で新しい読取FDを開く場合にも対象の読取権を検査する。uid1000の隔離probeで、元名の差替え後も保持した通常FDと読取FDのinode一致/元内容、FIFOのmetadataのみ取得、mode0100の親をO_PATHで辿って子を読む条件を確認（fixture `terminal-file-opath-d2cc3f64-03b3-4b17-aa0c-4f5f815d6aa3`）。製品のread前後/取消/同一実体確認はT1で別途検証する。proc利用不可は失敗とし、名前を再openするfallbackを作らない。
