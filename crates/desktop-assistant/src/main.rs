@@ -354,6 +354,7 @@ mod linux {
         layout.set_border_width(16);
         let status = gtk::Label::new(None);
         status.set_xalign(0.0);
+        status.set_selectable(true);
         status.set_can_focus(true);
         layout.pack_start(&status, false, false, 0);
         let decision_status = gtk::Label::new(None);
