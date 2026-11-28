@@ -1,0 +1,7 @@
+# 独立TUI画像の事前観測
+
+`research-observations.tar.gz`: SHA-256 `a1be9cf8604391e9f507795f45d04ad108cf9859a1ddfdaba56395c25f645a7e`。
+
+主担当による固定TS/原典の読解メモ、内部アンカー、出典/抽出debのversion・SHA、隔離した実Kitty0.32.2とXterm390、非対応VTEの試作観測（画素・応答・スクリーンショット）を保存。これらは実現性の試作であり製品TUIの受入ではない。実行ファイル/debと原典の全文は含めずURL/hashで辿る。試作スクリプトは単回の固定scratchパスとmarkerを使うため、再現時は元証跡を上書きせず、新しいprivate scratchへパスを直して実行する。正式テストは後のcoding/testで新しい隔離fixtureとして作る。
+
+初期のVTE helperのnamespace不足と一時HOME下でのPython依存不足、Xterm色定義だけで選択しなかった最初の入力も失敗/不一致として保持している。詳しくはroot-external-findings.md。ライブラリのAPIやraw終端出力だけを表示成功の根拠にはしていない。
