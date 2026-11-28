@@ -64,9 +64,17 @@ r1/r2の実KittyでOSC52の47bytes（日本語と結合文字を含む）を出�
 
 tmuxには末尾で抜けるかの設定もある。本workは要件の閲覧所有を守るため、末尾へ動かすだけでは終了しない。[tmux一次文書](https://man.openbsd.org/tmux.1)
 
+### F11 · nativeの折返しは行末側で、全角送りの空きは現在の行データで識別不能になる
+
+Solの設計調査で見つかった差異を主担当が元sourceで直接追認した。`BufferView::wrapped`（view.rs:209）は当該行末のWRAPLINEであり、固定TSの「次行のisWrapped」と向きが異なる。kernel（term/mod.rs:1300）は全角を次行へ送る際、LEADING_WIDE_CHAR_SPACER付きの実スペースを書き、wraplineする。`CellRef::width` はこのflagを扱わず幅1、`RenderCache::row` はflagを落としてスペースとして送る。したがって幅4の `abc界` の送り用空きと、`abc 界` の実スペースは、既存のtext/cells/styles/wrappedだけでは同じ行として届き得る。クライアントの次行幅からの推測では正確なコピーを区別できない。 [wrapped](../../../crates/terminal/src/view.rs) [生成](../../../third_party/alacritty_terminal/src/term/mod.rs) [投影](../../../crates/terminal/src/render.rs)
+
+設計への申し送りとして、現行rowへ必須bool `wide_wrap_pad` を加え、native flagを型付きの意味へ変換する案を主担当が了承した。新RPCや履歴保存の追加は不要で、opaque keyの解釈にも依存しない。`web/src/protocol.ts:258` とTUIのstrict row parser、すべての現行fixtureも同時に追随する。省略時false等の後方互換は作らない。これは実行での受入ではなくsource上の情報不足の確認であり、実kernelから両文字列を生成して区別する検証を実装後に行う。
+
+コピー経路は当面OSC52が対応する外側端末へ絞る方向を主担当が了承した。固定TSにローカルOShelperがある事実はF9のとおりで、同等対応済みとは扱わない。主担当が実xclipのmanを直接読むと既定でbackgroundへforkして選択所有を保持する。wl-clipboardの公式manもbackground所有、seat選択、環境によって待機する場合を説明する。端末コピーの本workで未検証のhelper所有まで受入に含めず、VTE等の非対応端末とローカルhelperは明示的な残範囲とする。[wl-clipboard一次man](https://raw.githubusercontent.com/bugaevc/wl-clipboard/master/data/wl-clipboard.1)（xclipは実行環境の `/usr/share/man/man1/xclip.1.gz`）
+
 ## 影響範囲 / 実装アンカー
 
-- A1: `crates/tui/src/projection.rs::{Row,Snapshot,Buffer,RowKey}` — 現在のセル/折返し・履歴の読み出し。row keyの内部解釈や新サーバー形式は増やさない。
+- A1: `crates/tui/src/projection.rs::{Row,Snapshot,Buffer,RowKey}` — 現在のセル/折返し・履歴の読み出し。行keyの内部解釈は増やさない。F11の必須boolは `crates/terminal/src/render.rs::RenderRow/RenderCache::row`、`web/src/protocol.ts::Row/row` と現行fixtureの同時更新が必要。
 - A2: `crates/tui/src/screen.rs::{VisibleBody,visible_body,pane_body,pane_cursor,paint,viewport}`、`graphics.rs::plan` — 本文・選択・カーソル・画像・マウス座標が同じviewportを使う起点。
 - A3: `crates/tui/src/input.rs::{Action,Overlay,Decoder::feed,route_key,token,terminal_report}`、`interactive.rs::{Job,LocalAction,read,route,begin_overlay,suspend_input,ready}` — 閲覧とマウスの入力分類・隔離・再開。
 - A4: `crates/tui/src/view/tab.rs::{Viewer,Signals,drive,present,redraw,resume_input,suspend_for_switch,display_tab}`、`view/tab/machine.rs::{drive,finish_machine_handoff}` — 現在のpane/realm/runへ結び付ける。閲覧・コピーの新しいmoduleは同じ近傍に置ける。

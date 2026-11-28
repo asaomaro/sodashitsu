@@ -11,7 +11,10 @@
     "crates/tui/src/view/tab.rs": "d1e09edce1502cc65406b32dce785a8a86bb6264bdc65315833f4a0b0835f8ae",
     "crates/tui/src/view/tab/machine.rs": "1c7efdeff25ec5aef935b5e4be4fc587bb0845ace67280fe389e40d5e63ee896",
     "crates/terminal/src/render.rs": "ea1dac62d425e3ee3aa33ed8a9b8d56d7fd913b747a9a93a7902cd51c164a91f",
-    "third_party/alacritty_terminal/src/grid/row.rs": "fc90fd850a6f54b32c9aeb017e12e0ff5252e0008d6127d524258c7fe69e071f"
+    "third_party/alacritty_terminal/src/grid/row.rs": "fc90fd850a6f54b32c9aeb017e12e0ff5252e0008d6127d524258c7fe69e071f",
+    "crates/terminal/src/view.rs": "c4c2cabf2d5742f1059cef301a224902180e48f88aed76c987ae1c3d278d98ad",
+    "third_party/alacritty_terminal/src/term/mod.rs": "6d8ed72b36d0a4cefc53dc403d694edce35625c652a222b9bb78978dd087a1dc",
+    "web/src/protocol.ts": "785cdda5b4da17531667168cac450bfc927cb6708fd6c7978f59b10b8e2a085c"
   },
   "ts_head": "176b20258b2082fa92b70abebc07e08e3023caef",
   "ts_sources": {
