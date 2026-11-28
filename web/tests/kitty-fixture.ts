@@ -40,3 +40,13 @@ export async function waitCommit(received:Record<string,any>[],sent:Record<strin
  await expect.poll(()=>!!commit()).toBe(true);
  await expect.poll(()=>sent.some(v=>v.method==='pane_ack'&&v.params?.pane_id===pane&&v.params?.run_id===run&&v.params?.sequence===commit()!.sequence)).toBe(true);
 }
+
+export async function visibleBounds(locator:Locator) {
+  const result:{box:Awaited<ReturnType<Locator['boundingBox']>>}={box:null};
+  await expect.poll(async()=>{
+    result.box=await locator.boundingBox();
+    return !!result.box && result.box.width>0 && result.box.height>0;
+  }).toBe(true);
+  if(!result.box) throw Error('visible element has no bounds');
+  return result.box;
+}

@@ -184,3 +184,53 @@ AssertionError
 他OS/Wayland、独立TUIの画像描画、Sixel、今回指定外のKitty命令/画像形式は受け入れ範囲外。Chafaの未使用bitを受けるが原画像の意図したalphaを修復しない。期限は既存ParserがGを認識した時から数え、まだ同期rawのままのバイトは既存同期資源の予算に従う。
 
 Codingの追加探索8件は、T2の専用test config等1件、T3 Web側のfixture API/graphics shape 2件、GTK側のrelay/renderer 2件、rootのSession所在・応答所有の所在・実採取のBase64一次調査3件。T1実装担当とowner試験担当は0件として報告された。内部読解と外部一次照合の担当を分け、task数や成功数へ探索件数を混ぜない。
+
+## test工程・外部worktreeの初回実行失敗（修正前）
+
+外部 `a60caf3b` worktreeを作り、配布候補を再buildせず一つの実CLI利用を `aidev smoke` から実行した。rootの準備ではcurrentポインター未設定、CLIが扱わない引用形式、grepを完全titleへ誤って先頭固定した3件を訂正した。これらは実app試験の開始前の指定不備で、各原ログとexitを `kitty-final-smoke/` に保持し設定は毎回元bytesへ復元した。
+
+その後に実行した1ケースは、`c`のカーソル更新で画像DOMが置き換わる瞬間の `boundingBox()` がnullになって失敗した。主worktreeの同caseは成功済みだったが、この外部の失敗を無視せず、試験の座標取得を現在の要素が成立するまでpollする修正へ差し戻す。候補のRust/Vueに変更は加えない。
+
+```text
+smoke: 20261128-native-kitty-cli-images
+$ env SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-t3/candidate-v1/soda SODA_TEST_CHAFA=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-cli-primary/extracted/usr/bin/chafa SODA_TEST_CHAFA_LIBS=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-cli-primary/extracted/usr/lib/x86_64-linux-gnu SODA_TEST_KITTY_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-final-smoke/pty node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config /workspaces/sodashiitsu-rust-kitty-cli-smoke-a60caf3b/web/playwright.kitty.config.ts --grep 'real Chafa pixels and text remain owned by the current local run'
+
+Running 1 test using 1 worker
+
+(node:2664693) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] web/tests/terminal-kitty-images.spec.ts:11:1 › real Chafa pixels and text remain owned by the current local run
+  1) web/tests/terminal-kitty-images.spec.ts:11:1 › real Chafa pixels and text remain owned by the current local run
+
+    Error: expect(received).not.toBeNull()
+
+    Received: null
+
+      27 |   await expect.poll(()=>wire.sent.some(v=>v.method==='pane_ack'&&(v.params as any)?.pane_id===pane&&(v.params as any)?.run_id===run&&(v.params as any)?.sequence===commit.sequence)).toBe(true);
+      28 |   await input(page).press('c');await expect(tile.last()).toHaveCSS('opacity','0.55');
+    > 29 |   const box=await tile.first().boundingBox();expect(box).not.toBeNull();
+         |                                                              ^
+      30 |   if(!box)throw Error('image tile has no visible bounds');
+      31 |   await page.mouse.move(box.x+1,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width-1,box.y+box.height/2,{steps:4});await page.mouse.up();
+      32 |   await expect(activePane(page).locator('.xterm-selection div').first()).toBeVisible();
+        at /workspaces/sodashiitsu-rust-kitty-cli-smoke-a60caf3b/web/tests/terminal-kitty-images.spec.ts:29:62
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    web/test-results/terminal-kitty-images-real-355de-ed-by-the-current-local-run/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: web/test-results/terminal-kitty-images-real-355de-ed-by-the-current-local-run/error-context.md
+
+
+  1 failed
+    web/tests/terminal-kitty-images.spec.ts:11:1 › real Chafa pixels and text remain owned by the current local run
+smoke: fail (exit 1)
+```
+
+失敗のteardown前DOM/WSは `kitty-final-smoke/pty/local-failure-*`、Playwright画面は外部worktreeの `web/test-results/`。外部worktreeは保存し、`.aidev/config.yml` はSHA `436b33e8b35b68aa7faa6d9f44503c4361f53bd8e4574abaf630ddd435ae2500` の原本へ復元済み。外部のaidev実行記録によるmetrics差分と、製品source差分は分けて扱う。
+
+表示用コードブロックの行末空白だけを省略している。省略前の完全なstdout/stderrは各raw logと証跡に保持し、エラー本文や判定を要約へ置き換えない。
+
+差し戻し後は `visibleBounds` が現在のLocatorから非ゼロの矩形を得るまでpollする。selection、部分上書き、8画像/画面の同類取得にも適用し、nullを成功とする代替や固定sleepを加えていない。root静的確認・cross R2指摘0、再開codingの追加探索0。修正コミットの外部起動が成功するまでtestを承認しない。

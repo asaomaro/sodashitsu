@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import { activePane, create, frames, input, login, output, status, test } from './harness';
-import { painted, pixel, program, records, waitCommit } from './kitty-fixture';
+import { painted, pixel, program, records, visibleBounds, waitCommit } from './kitty-fixture';
 
 const traces=new WeakMap<object,{direction:string;payload:string}[]>();
 test.beforeEach(async({page})=>{const events:{direction:string;payload:string}[]=[];traces.set(page,events);page.on('websocket',ws=>{ws.on('framesent',e=>events.push({direction:'sent',payload:String(e.payload)}));ws.on('framereceived',e=>events.push({direction:'received',payload:String(e.payload)}));});});
@@ -26,8 +26,7 @@ test('real Chafa pixels and text remain owned by the current local run', async (
   const commit=wire.received.find(v=>v.event==='terminal_commit'&&v.run_id===run&&v.graphics)!;
   await expect.poll(()=>wire.sent.some(v=>v.method==='pane_ack'&&(v.params as any)?.pane_id===pane&&(v.params as any)?.run_id===run&&(v.params as any)?.sequence===commit.sequence)).toBe(true);
   await input(page).press('c');await expect(tile.last()).toHaveCSS('opacity','0.55');
-  const box=await tile.first().boundingBox();expect(box).not.toBeNull();
-  if(!box)throw Error('image tile has no visible bounds');
+  const box=await visibleBounds(tile.first());
   await page.mouse.move(box.x+1,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width-1,box.y+box.height/2,{steps:4});await page.mouse.up();
   await expect(activePane(page).locator('.xterm-selection div').first()).toBeVisible();
   await input(page).click();await expect(activePane(page).locator('.xterm-selection div')).toHaveCount(0);
@@ -42,9 +41,9 @@ test('real Chafa pixels and text remain owned by the current local run', async (
   for(let i=0;i<30 && await remaining()>2;i++) await input(page).press('Shift+PageDown');
   await expect.poll(remaining).toBeLessThan(2);await input(page).press('i');await expect(output(page)).toContainText('LIVE_A_');
   await expect.poll(async()=>(await records(logdir,'A')).filter(v=>v.event==='input'&&v.bytes?.[0]===105).length).toBe(1);
-  await draw();const beforeWidth=(await tile.first().boundingBox())!.width;await input(page).press('x');
-  await expect(output(page)).toContainText('Z');await expect.poll(async()=>{const b=await tile.first().boundingBox();return b?.width??Infinity;}).toBeLessThan(beforeWidth);
-  const afterWidth=(await tile.first().boundingBox())!.width;expect(afterWidth).toBeCloseTo(beforeWidth*0.75,0);await painted(page,tile.first(),logdir,'A',nonce,count);await input(page).press('e');await expect(tile).toHaveCount(0);
+  await draw();const beforeWidth=(await visibleBounds(tile.first())).width;await input(page).press('x');
+  await expect(output(page)).toContainText('Z');await expect.poll(async()=>(await visibleBounds(tile.first())).width).toBeLessThan(beforeWidth);
+  const afterWidth=(await visibleBounds(tile.first())).width;expect(afterWidth).toBeCloseTo(beforeWidth*0.75,0);await painted(page,tile.first(),logdir,'A',nonce,count);await input(page).press('e');await expect(tile).toHaveCount(0);
 });
 
 test('unfinished transfer leaves the same run responsive and cancellation allows real Chafa',async({page,soda})=>{
@@ -73,8 +72,8 @@ test('a fresh run caps assets at eight and remains responsive',async({page,soda}
  await program(script,logdir);const wire=frames(page);await login(page,soda);await create(page,soda,script);await expect(output(page)).toContainText('READY_A_');
  await input(page).press('b');await expect(output(page)).toContainText('BUDGET_A_');const tiles=activePane(page).locator('.terminal-image-tile');await expect(tiles).toHaveCount(8);
  await expect.poll(()=>wire.received.some(v=>v.event==='terminal_commit'&&(v.graphics as any)?.assets?.length===8)).toBe(true);
- const boxes=await Promise.all((await tiles.all()).map(t=>t.boundingBox()));expect(boxes.every(Boolean)).toBe(true);
- const left=boxes[0]!,right=boxes.at(-1)!;const screen=await activePane(page).locator('.xterm-screen').boundingBox();expect(screen).not.toBeNull();if(!screen)throw Error('screen has no bounds');
+ const boxes=await Promise.all(Array.from({length:8},(_,i)=>visibleBounds(tiles.nth(i))));
+ const left=boxes[0],right=boxes[7];const screen=await visibleBounds(activePane(page).locator('.xterm-screen'));
  expect(Math.abs(left.x-screen.x)).toBeLessThan(2);expect(Math.abs(left.y-screen.y-3*left.height)).toBeLessThan(2);
  for(let i=0;i<8;i++){const box=boxes[i]!;expect(Math.abs(box.x-(screen.x+i*left.width))).toBeLessThan(2);expect(Math.abs(box.y-left.y)).toBeLessThan(2);}
  expect(right.x+right.width).toBeLessThanOrEqual(screen.x+8*left.width+2);
