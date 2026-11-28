@@ -17,3 +17,9 @@
 - cross R2: ownerのcfg(test)による無入力回収、新runのnonce集合差分と画面marker、Web/GTKの画像解放前後の選択とfocusを別context Terraで点検。CHECK: ok / FINDINGS: 0。owner追加分の先行read-only点検も同じ担当で指摘0だったが、正式R2はCLI start後の今回差分で実施した。実試験の成功判定とは区別する。
 
 - 実装検証完了: vendor構成実行305、端末71（既存ignoredのfixture別実行1を含む）、server関連8、Web単体735、実DOM5が成功。実CLI Chromium4と実X11 WebKitGTK1も同一製品候補で成功。取消callbackと旧同grid guardを個別に戻した負対照はそれぞれ期待どおり失敗し、sourceのcmp復元と保存正例／同DOM再検証も成功。最終の追加server試験後のcargo fmt checkも成功。正式な外部起動・最終レビューは後工程で行う。
+
+## 最終独立レビュー R1
+
+実装とは別の新規contextのTerra mediumが、d6076065以降の全差分とrequirements/design/architecture、規約、実試験・負対照と固定commit外部起動の記録を点検した。CHECK: ok / FINDINGS: 0、must/should/nitはいずれも0。
+
+2passの構文・確保前予算、DCS取消・期限・poison/EOF、共有Kitty/PNG、contextのmutexとresize世代、実CLI/SSH/GTKの観測、検証入口と文書の範囲を確認。外部原典・固定TSは主担当の直接照合に依拠し、点検側では再調査・重複テストをしていない。Linuxの指定表示先での受入であり、全Sixel仕様・他OS・独立TUI外側出力の受入へ広げない。

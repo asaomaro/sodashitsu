@@ -1,8 +1,8 @@
-# テスト結果 · Sixel画像CLI（検証中）
+# テスト結果 · Sixel画像CLI
 
 ## 実行したもの
 
-実装工程内の検証は下記の範囲で成功した。正式test承認は、コミット済み候補の外部起動確認後に行う。生ログのcode fence内には出力どおりの行末空白を保持している。
+実装工程内の検証は下記の範囲で成功した。固定コミットの外部起動確認も終了0。生ログのcode fence内には出力どおりの行末空白を保持している。
 
 ## 失敗の証跡
 
@@ -94,25 +94,25 @@ SSHのnonce選択はディレクトリの並びを時系列と仮定していた
 
 ## 受け入れ基準ごとの判定
 
-下記「実装工程内の検証結果」にAC1–5の実観測を記載。AC5の正式外部起動は後続。
+AC1–5: pass。下記の実観測と固定コミット5b3db263の外部起動で確認。
 
 ## 起動確認（smoke）
 
-コミット済み候補の外部worktreeでの正式aidev smokeは未実施。
+固定コミット5b3db263の別worktreeで正式aidev smokeが成功。下記に生出力を保持。
 
 ## 未検証の穴
 
-外部起動と最終独立レビューは未完了。GTK、負対照、修正後結合試験は下記のとおり成功した。
+今回の範囲の未検証skipは0。最終独立レビューR1も指摘0で完了。GTK、負対照、修正後結合試験、外部起動はいずれも成功した。
 
 ## 実装工程内の検証結果（候補固定）
 
 
 
-- **AC1**: ローカル Chromium は `t3-positive-v1/smoke.log`、実 OpenSSH 選択先 Chromium は `t3-positive-v2/browser.log`、Linux X11 上の Wry/WebKitGTK は `t3-positive-v2/gtk.exit`（0）と `gtk/observation.json`・`draw.png`・`a-draw.png`。実 Chafa の出力と画素・文字を確認し、PTY の CSI 16 t 応答からセル実寸を得て実行。主担当が GTK の両画像を実見した。`gtk/observation.json` は青の中心 `[15,158,240,255]` と 960 pixels、固定 target・ACK と入力の記録を含む。各表示先で分割した未完了 DCS と完了後の観測を行う。
+- **AC1**: ローカル Chromium は `t3-positive-v1/smoke.log`、実 OpenSSH 選択先 Chromium は `t3-positive-v2/browser.log`、Linux X11 上の Wry/WebKitGTK は `t3-positive-v2/gtk.exit`（0）と `gtk/observation.json`・`draw.png`・`a-draw.png`。実 Chafa の出力と画素・文字を確認し、PTY の CSI 16 t 応答からセル実寸を得て実行。主担当が GTK の両画像を実見した。`gtk/observation.json` は青の中心 `[15,158,240,255]` と 960 pixels、固定 target・ACK と入力の記録を含む。ローカルWebと専用窓では未完了DCSの間に画像がなく、完了後に画像が現れることも観測した。
 - **AC2**: Chromium の表示・文字、画像の選択とフォーカス、履歴・再購読、上書き・消去、同一 run への入力と応答をケースで確認。専用窓では `gtk/selection-after-image.json`、`layout-selection.json`、`history.png`、`observation.json` と画像 commit/ACK を記録。
 - **AC3**: 実 OpenSSH の切替・再接続・run 交代を `t3-positive-v2/browser.log` の machine case で検証。固定窓の target および異なる色の A/B は `gtk/observation.json` と採取 JSON・画像で確認。
 - **AC4**: vendor、terminal、server の関連ケースが構文・期限・取消・入力／画像枠・poison・EOF と正常処理への復帰を検査。Chromium の未完了転送と asset budget ケースも成功。旧同grid guardを復元した負対照は `web-inline-negative.log`（1件失敗、イベント期待1・実際0）と `.exit`、元ソース復元の `web-negative-restore-cmp.exit`（0）、再正例 `web-inline-restored.log`（1件成功）。VTE取消の負対照も終了101で失敗し、cmp復元0・保存正例1件成功と候補SHA不変を確認した。
-- **AC5**: `fmt.log`、`vendor.log`、`terminal.log`、`server-owner.log`、`server-inline.log`、`web-typecheck.log`、`web-unit.log`、`web-build.log`、`web-inline-positive.log`。標準 terminal suite の ignored `live::tests::captured_chafa_split_image` は保存済み positive binary と個別 fixture で実行し `terminal-fixture.log` で1件成功。正式な外部 worktree 起動確認と全差分の独立最終レビュー・修正再レビューは未完了。
+- **AC5**: `fmt.log`、`vendor.log`、`terminal.log`、`server-owner.log`、`server-inline.log`、`web-typecheck.log`、`web-unit.log`、`web-build.log`、`web-inline-positive.log`。標準 terminal suite の ignored `live::tests::captured_chafa_split_image` は保存済み positive binary と個別 fixture で実行し `terminal-fixture.log` で1件成功。正式な外部worktree起動確認は成功。全差分の独立最終レビューR1も指摘0で完了。
 
 ## 件数と試験の来歴
 
@@ -207,3 +207,58 @@ Running 1 test using 1 worker
 ## 証跡の保存と制約
 
 `evidence/coding-verification.tar.gz`に元ログ、終了コード、通信・画素・CLI記録、ソース凍結manifest、各tool返却JSONとバイナリSHAを保存した。実行ファイルそのものはscratchに保持しarchiveには含めない。最初のfmtのtool返却JSONは保存helperのbtoa利用で失われた（logとexitは保持）。Web3コマンドの記録保存自体に使った補助コマンドの返却JSONも未保存。これらを全raw metadata保存済みとは扱わない。追加owner試験後の主担当fmt checkは終了0。
+
+## 起動確認（test工程）
+
+コミット`5b3db263`を`/workspaces/sodashiitsu-rust-sixel-cli-smoke-5b3db263`へdetached checkoutし、同一バイトのVue配布物と保存済み製品候補を使用。rootでaidev smokeを起動し、そのコマンドが外部worktreeの通常入口へ移動する。単体や製品buildは繰り返さず、4つのCLI flowとGTK固定runの起動だけを再確認した。
+
+```text
+smoke: 20261128-native-sixel-cli-images
+$ cd /workspaces/sodashiitsu-rust-sixel-cli-smoke-5b3db263 && env SODA_TEST_FIXED_BIN_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/sixel-verification/candidate-v1 SODA_TEST_CHAFA=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-cli-primary/extracted/usr/bin/chafa SODA_TEST_CHAFA_LIBS=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-cli-primary/extracted/usr/lib/x86_64-linux-gnu SODA_TEST_XVFB=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/gui/usr/bin/Xvfb SODA_TEST_SIXEL_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/sixel-verification/external-smoke/observations ./scripts/smoke --sixel-cli-images
+✓ Lockfile passes supply-chain policies (verified 12d ago)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashiitsu-rust-sixel-cli-
+      smoke-5b3db263/web/node_modules": workspace hoist directory is not a
+      real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 4 tests using 1 worker
+
+(node:2984687) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/machine-terminal-sixel-images.spec.ts:9:1 › real SSH Chafa images belong to the selected machine and run
+[2/4] tests/terminal-sixel-images.spec.ts:11:1 › real Chafa pixels and text remain owned by the current local run
+[3/4] tests/terminal-sixel-images.spec.ts:51:1 › unfinished transfer leaves the same run responsive and cancellation allows real Chafa
+[4/4] tests/terminal-sixel-images.spec.ts:77:1 › Sixel asset budget rejects excess while terminal input continues
+  4 passed (1.3m)
+dbus-daemon[2987404]: Cannot setup inotify for '/root/.local/share/dbus-1/services'; error 'Permission denied'
+dbus-daemon[2987404]: [session uid=0 pid=2987404] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=2987405 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-sixe" label="kernel")
+dbus-daemon[2987404]: [session uid=0 pid=2987404] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[2987420]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=2987405 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-sixe" label="kernel")
+dbus-daemon[2987420]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2987404]: [session uid=0 pid=2987404] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=2987431 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2987404]: [session uid=0 pid=2987404] Successfully activated service 'org.gtk.vfs.Daemon'
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+A connection to the bus can't be made
+smoke: pass (exit 0)
+
+```
+
+終了0、4 browser casesとGTK1 scenario成功。pnpmは依存の事前検査で共有node_modulesのsymlinkをhoistできない警告を出したが、既存依存で試験を続けて成功した。DBus/DRI3の環境警告も保持。証跡集約の最初のhelperは自分で作成したnode_modules symlinkを未追跡ファイルとして検出し停止したため、そのsymlinkだけを実体照合して取り外し、git status空を確認した。製品試験は再実行していない。設定は元bytesへ復元しSHA-256 `001bab3ea57820ae354cdca38df0a29d2e4ad8338e6f5c03450f834cdca88f0f`も一致した。
+
+論理検証件数はvendor215、terminal71、server8、Web735、DOM5、実CLI4、GTK1の計1039。vendor構成の重複、復元後の再確認と外部起動による再実行はこの値に加算しない。Web735は実ランナー集計であり、ログにない個別名の照合まで済んだとは主張しない。
+
+## 最終判定
+
+AC5/5成功、skip0、独立最終レビューR1 must/should/nit 0。T1 `9163c8ee`、T2 `c7fde16a`、T3と外部検証候補 `5b3db263`を個別にローカルコミットした。配布コードの追加変更はなく、最終文書で対応文法と上限を補足した。親の67項目のうちT13.01の一部を閉じた結果であり、全移行の完了ではない。

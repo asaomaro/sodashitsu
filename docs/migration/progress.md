@@ -115,3 +115,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 
 
 **端末vendorの既知7試験と継続検証入口を整えた。** OSC6件とタイトル1件を現行契約の境界・終端・順序の試験へ更新し、製品ロジックは変更していない。通常入口でVTE 55/35/57件・kernel150件、各失敗/skip/絞り込み0。既存の関連端末21件と偽Cargo7ケース、固定commit `5a2d433a` の外部worktree起動も成功。fresh final指摘0。全体45/67（67.2%）、部分19、未受入3は変えない。 [検証](../../.aidev/works/20261128-native-terminal-vendor-tests/test-result.md)
+
+**LinuxのSixel画像CLIを受け入れた。** 固定候補`5b3db263`でローカルWeb・実OpenSSH先Web・X11専用窓に実Chafaの画像と文字を表示し、履歴、入力、focus/selection、別の接続やrunとの分離を確認した。有界な2回の走査で必要な画像だけを確保し、未完・取消・期限と上限超過から復帰する。実セル寸法は初回と同じ行列でもWebから届ける。1039論理検証（vendorの構成重複や再実行は除外）、負対照2、作業外の通常起動、独立最終指摘0。正式な常駐資源比較は今回実施していない。T13.01には独立TUI・他OSなどが残り、全体45/67（67.2%）、部分19、未受入3を維持。 [範囲と検証](../../.aidev/works/20261128-native-sixel-cli-images/test-result.md)
