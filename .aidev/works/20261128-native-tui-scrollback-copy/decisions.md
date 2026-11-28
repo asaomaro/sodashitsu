@@ -60,3 +60,5 @@ Sol mediumのshould3件に対応し、ページ/履歴両端/行選択/scrollbar
 - 決定: 製品の変更やテスト用フックを加えず、Linux x86-64の私設子プロセスだけで、外側TTYへの `LIVE…` を含むwrite syscall入口を停止する。投入した旧キー・ブラケット貼付けbyteを、再開後のTTY readと最後のFIONREAD残量で照合する。描画後のFIONREAD群を抜けた次のsyscall入口で新入力を一度投入し、旧入力0・新入力1を実PTYログで確認する。追跡のwaitpidは私設proxy親が一元管理し、追跡中も出力をKittyへ排出する。
 - 理由 / 代替案: 主担当が実システムのLinux ptrace定義と製品のcurrent-thread実行/TTY入出力を直接確認し、所有子プロセスだけの独立probeでwrite前停止と再開を観測した。Sol mediumの別コンテキストが内部経路と計数/期限を点検した。製品のglobal権限変更、既存稼働PIDへの接続、レジスタやメモリの書換えは不要。既存sequenceのACKを再利用できる仕様を維持し、新しいACK自体を止めたとは主張しない。
 - 影響: T3に計測helperを追加し、密な出力やPTY容量の推定に依存した停止を置き換える。負対照は退出時のsuspendを維持した直後に旧モードを早くreadyへ戻す一条件とし、正例と同じ観測経路で旧入力の実配送が失敗を起こすことを確認する。タイムアウトや無関係な失敗を対照成功に数えない。実製品での観測はこれから行い、未検証を受入済みとしない。
+
+- codingの追加探索3件は、単独TUIのUUID v4依存、必須行フィールドを使う既存terminal-file-links fixture、実復帰writeを計測する専用helperの対象追加。各々D8、tasksのT1アンカー、D9とT3アンカーへ反映した。

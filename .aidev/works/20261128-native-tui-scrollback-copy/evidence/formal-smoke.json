@@ -1,0 +1,695 @@
+{
+  "manifest.json": {
+    "sha256": "4f62a75128fcd05b40d0180d98b274792558c31c851b070d66ad9da7b9af7d20",
+    "text": "{\n  \"head\": \"9fe7d87c722aa4c232325a2ef21ce6ef26bab52a\",\n  \"worktree\": \"/workspaces/sodashiitsu-rust-tui-scrollback-smoke-9fe7d87c\",\n  \"selected_command\": \"cd /workspaces/sodashiitsu-rust-tui-scrollback-smoke-9fe7d87c && ./scripts/smoke --tui-scrollback-copy\",\n  \"candidate_sha256\": \"cbf5455b4660cf3f47339aa0f9d3815de75d744cfadd7fbd87e5ef4fe10214b7\",\n  \"scope\": \"outside committed full normal TUI scrollback/copy local+SSH, actual clipboard and return-input ownership; fixed saved positive, no Cargo\",\n  \"smoke_exit\": 0,\n  \"config_restore_exit\": 0,\n  \"config_restore_sha256\": \"deaf957fb038c1b97d058541489cadb2b5fb9cd31cbee4f084b44d62a66322a8\"\n}\n"
+  },
+  "smoke.exit": {
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "text": "0\n"
+  },
+  "worktree.exit": {
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "text": "0\n"
+  },
+  "config-restore.exit": {
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "text": "0\n"
+  },
+  "runner.py": {
+    "sha256": "030cdde1b246a515f561ab3a2b4852d931607387cbe777c815803c540fc4ad9b",
+    "text": "#!/usr/bin/python3\n\"\"\"Root-only committed outside startup, fixed positive product; restore config.\"\"\"\nimport hashlib\nimport json\nimport os\nfrom pathlib import Path\nimport shlex\nimport subprocess\nimport sys\n\nrepo = Path('/workspaces/sodashiitsu-rust')\ncandidate, output = (Path(x).resolve() for x in sys.argv[1:3])\noutput.mkdir(parents=True, exist_ok=False)\n(output / 'runner.py').write_bytes(Path(__file__).read_bytes())\nhead = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()\noutside = repo.parent / ('sodashiitsu-rust-tui-scrollback-smoke-' + head[:8])\ncommand = ['git', 'worktree', 'add', '--detach', str(outside), head]\nresult = subprocess.run(command, cwd=repo, capture_output=True)\n(output / 'worktree.log').write_bytes(result.stdout + result.stderr)\n(output / 'worktree.exit').write_text(str(result.returncode) + '\\n')\nassert result.returncode == 0\nfreeze_path = repo / '.git/aidev-notification-fixtures/tui-scrollback-primary/fixture-update-v5-gui-r9.json'\nfreeze = json.loads(freeze_path.read_text())\nfor relative, expected in {**freeze['sources'], **freeze['assets']}.items():\n    assert hashlib.sha256((outside / relative).read_bytes()).hexdigest() == expected, relative\nassert hashlib.sha256((candidate / 'soda').read_bytes()).hexdigest() == freeze['binaries']['soda']\nprimary = repo / '.git/aidev-notification-fixtures/tui-images-primary'\nprefix = primary / 'extracted/usr'\ngui_output = output / 'gui'\ngui_output.mkdir()\nenv = dict(os.environ)\nfor key in tuple(env):\n    if not (key.startswith(('SODA_TEST_TUI_MACHINE_', 'SODA_TEST_TUI_SCROLLBACK_')) or key in ('SODA_TUI_IMAGES', 'TMUX', 'STY', 'SODA_SESSION', 'SODA_URL')):\n        continue\n    env.pop(key, None)\nenv.update({\n    'PATH': '/home/asaomaro/.cargo/bin:' + env.get('PATH', ''),\n    'PYTHONDONTWRITEBYTECODE': '1',\n    'SODA_TEST_FIXED_BIN_DIR': str(candidate),\n    'SODA_TEST_KITTY': str(prefix / 'bin/kitty'),\n    'SODA_TEST_XTERM': str(prefix / 'bin/xterm'),\n    'SODA_TEST_XVFB': str(repo / '.git/aidev-notification-fixtures/gui/usr/bin/Xvfb'),\n    'SODA_TEST_TUI_SCROLLBACK_LOGDIR': str(gui_output),\n    'SODA_TEST_GUI_PYTHON': '/usr/bin/python3',\n    'SODA_TEST_PYTHONPATH': '/home/asaomaro/.local/lib/python3.12/site-packages',\n    'TERMINFO': str(prefix / 'share/terminfo'),\n    'XAPPLRESDIR': str(prefix / 'share/X11/app-defaults'),\n})\nconfig = repo / '.aidev/config.yml'\noriginal = config.read_bytes()\nbackup = output / 'config.original.yml'\nbackup.write_bytes(original)\nselected = 'cd ' + shlex.quote(str(outside)) + ' && ./scripts/smoke --tui-scrollback-copy'\n(output / 'selected-command.txt').write_text(selected + '\\n')\nmanifest = {'head': head, 'worktree': str(outside), 'selected_command': selected,\n            'candidate_sha256': hashlib.sha256((candidate / 'soda').read_bytes()).hexdigest(),\n            'scope': 'outside committed full normal TUI scrollback/copy local+SSH, actual clipboard and return-input ownership; fixed saved positive, no Cargo'}\ntry:\n    config.write_text('smokeCommands:\\n  - ' + selected + '\\nsmokeTimeoutSec: 420\\ntracker: none\\n')\n    with (output / 'smoke.log').open('wb') as log:\n        tested = subprocess.run(['./scripts/aidev', 'smoke'], cwd=repo, env=env,\n                                stdout=log, stderr=subprocess.STDOUT)\n    (output / 'smoke.exit').write_text(str(tested.returncode) + '\\n')\n    manifest['smoke_exit'] = tested.returncode\nfinally:\n    config.write_bytes(original)\n    restored = subprocess.run(['cmp', str(config), str(backup)], capture_output=True)\n    (output / 'config-restore.exit').write_text(str(restored.returncode) + '\\n')\n    (output / 'config-restore.log').write_bytes(restored.stdout + restored.stderr)\n    manifest['config_restore_exit'] = restored.returncode\n    manifest['config_restore_sha256'] = hashlib.sha256(config.read_bytes()).hexdigest()\n    (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\\n')\n    assert restored.returncode == 0\nprint((output / 'smoke.log').read_text(errors='replace')[-14000:], flush=True)\nassert tested.returncode == 0\nprint('OK outside startup; config restored; retained', outside, flush=True)\n"
+  },
+  "gui/scrollback-1966463b267a33d6762e5b26/return-trace.json": {
+    "value": {
+      "pid": 119,
+      "exe": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/candidate-v5/soda",
+      "starttime": 8416626,
+      "tty_identity": [
+        60,
+        17,
+        34830
+      ],
+      "arch": 3221225534,
+      "old_hex": "4f4c444b4559663364616230626436613830656337381b5b3230307e4f4c445041535445346464313065626536633038363332631b5b3230317e",
+      "old_len": 58,
+      "fresh_hex": "465245534835643666313939616138323963633936",
+      "fresh_len": 21,
+      "cleanup": null,
+      "phase": "done",
+      "done": true,
+      "error": null,
+      "old_read_hex": "",
+      "last_pending": 58,
+      "fionread_count": 2,
+      "events": [
+        {
+          "event": "header_entry",
+          "monotonic": 84175.051620287,
+          "fd": 10,
+          "requested": 133,
+          "result": null,
+          "hex": "1b5f47613d642c643d492c693d322c713d321b5c1b5b3f32356c1b5b306d1b5b324a1b5b313b314870726976617465206e61746976652042202f203730633532333635202f204374726c2b42206d202f20696e707574206130386531396532202f20536f64617368697473752074616220633335613164371b5b323b31484c495645e280a6",
+          "sha256": "82979c84e0ce8b51d2a3d2278996e37b94e57853066e9f9c6fb951725d8b1c5f"
+        },
+        {
+          "event": "old_arrived",
+          "monotonic": 84175.051781241,
+          "fd": 4,
+          "requested": 58,
+          "result": 58
+        },
+        {
+          "event": "write",
+          "monotonic": 84175.051956832,
+          "fd": 10,
+          "requested": 133,
+          "result": 133,
+          "hex": "1b5f47613d642c643d492c693d322c713d321b5c1b5b3f32356c1b5b306d1b5b324a1b5b313b314870726976617465206e61746976652042202f203730633532333635202f204374726c2b42206d202f20696e707574206130386531396532202f20536f64617368697473752074616220633335613164371b5b323b31484c495645e280a6"
+        },
+        {
+          "event": "write",
+          "monotonic": 84175.052736153,
+          "fd": 10,
+          "requested": 2953,
+          "result": 2953,
+          "hex": "1b5b306d1b5b333b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f484953544f52595f30373420202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b343b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f484953544f52595f30373520202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b353b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f484953544f52595f30373620202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b363b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f484953544f52595f30373720202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b373b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f484953544f52595f30373820202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b383b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f484953544f52595f30373920202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b393b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f43555252454e542020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31303b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31313b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f494d41474520202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31323b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31333b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31343b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31353b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f4e4f524d414c202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31363b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f575241505f50414420202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31373b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878781b5b306d1b5b31383b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346de7958c20202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b31393b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b32303b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d42366533616239303935613438656131375f575241505f53504143452020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b32313b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878781b5b306d1b5b32323b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346de7958c20202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b306d1b5b32333b31481b5b3739581b5b303b33383b323b3234383b3234383b3234323b34383b323b34303b34323b35346d202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020201b5b333b383048e294821b5b343b383048e294821b5b353b383048e294821b5b363b383048e294821b5b373b383048e294821b5b383b383048e294821b5b393b383048e294821b5b31303b383048e294821b5b31313b383048e294821b5b31323b383048e294821b5b31333b383048e294821b5b31343b383048e294821b5b31353b383048e294821b5b31363b383048e294821b5b31373b383048e294821b5b31383b383048e294821b5b31393b383048e296881b5b32303b383048e296881b5b32313b383048e296881b5b32323b383048e296881b5b32333b383048e296881b5b306d"
+        },
+        {
+          "event": "write",
+          "monotonic": 84175.053364459,
+          "fd": 10,
+          "requested": 192,
+          "result": 192,
+          "hex": "1b5b31323b31481b5f47613d542c663d3130302c743d642c693d332c633d342c723d322c7a3d2d312c433d312c713d322c6d3d303b6956424f5277304b47676f414141414e535568455567414141424141414141514341594141414166382f3968414141414a456c45515652346e4f334d4d51304141417a447347676166386f6469443437596742655343674d4a514d4467792f4241574b664169484f435a666c4141414141456c46546b5375516d43431b5c1b5b32333b31481b5b3f323568"
+        },
+        {
+          "event": "fionread",
+          "monotonic": 84175.054273886,
+          "fd": 10,
+          "requested": 21531,
+          "result": 0,
+          "pending": 58
+        },
+        {
+          "event": "fionread",
+          "monotonic": 84175.054616773,
+          "fd": 10,
+          "requested": 21531,
+          "result": 0,
+          "pending": 58
+        },
+        {
+          "event": "next_entry",
+          "monotonic": 84175.054764782,
+          "fd": null,
+          "syscall": 232,
+          "requested": null,
+          "result": null
+        },
+        {
+          "event": "fresh_injected",
+          "monotonic": 84175.054792475,
+          "fd": 3,
+          "requested": 21,
+          "result": 21
+        },
+        {
+          "event": "fresh_arrived",
+          "monotonic": 84175.054914225,
+          "fd": 4,
+          "requested": 79,
+          "result": 79
+        },
+        {
+          "event": "detach",
+          "monotonic": 84175.054972104,
+          "fd": null,
+          "requested": null,
+          "result": 0
+        }
+      ]
+    },
+    "sha256": "c7cb3496dd91a81b2fc20f0d634fccb4d1cb17af4cf57ff77d3aaa64fd6f15da"
+  },
+  "gui/scrollback-1966463b267a33d6762e5b26/observations.json": {
+    "value": {
+      "soda_sha256": "cbf5455b4660cf3f47339aa0f9d3815de75d744cfadd7fbd87e5ef4fe10214b7",
+      "sodactl_sha256": "c94efaf2b2531e854b645b0c02ef14f035475f38bec962158e44d865643d453d",
+      "source_commit": "9fe7d87c722aa4c232325a2ef21ce6ef26bab52a",
+      "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "driver_sha256": "318056a76653172b431018449006c2f89fa6ad815a930e445f01bb01640448ae",
+      "scope": "system OpenSSH client, Paramiko authenticated forwarding, actual soda bridge",
+      "credential_limit": "no independent live A private-lease revocation in this GUI fixture; use server lease test and TUI Unauthorized fixture",
+      "run_ids": "generated by actual servers; full target equality is a separate unit fixture",
+      "local_setup": {
+        "pane_id": "a08e19e2-320c-4776-b18e-33b89f84bdf5",
+        "status_http": 200,
+        "status": "not_running",
+        "run_id": null,
+        "project_exists": true,
+        "program_executable": true,
+        "empty_local": false,
+        "local_wrapper_executable": null,
+        "session_contains_pane": true,
+        "session_contains_local_project": true,
+        "session_contains_remote_project": false,
+        "start_http": 200,
+        "after_start_http": 200,
+        "after_start_status": "running",
+        "after_start_run_id": "528c32e8-c332-43a5-ad4c-d6232b1e6614",
+        "local_received_exists": true,
+        "remote_received_exists": true
+      },
+      "pane": "a08e19e2-320c-4776-b18e-33b89f84bdf5",
+      "local_run": "528c32e8-c332-43a5-ad4c-d6232b1e6614",
+      "remote_run": "b47efe1d-f4a3-4e4a-928b-29dcacb3d490",
+      "nonces": [
+        "A2cfb82a0f951970c",
+        "B6e3ab9095a48ea17"
+      ],
+      "machine": "70c52365-afc0-4d8a-a4d7-fdde5c8b3043",
+      "initial_window_size": [
+        640,
+        400
+      ],
+      "mouse_modes_active": {
+        "9": 0,
+        "1000": 2,
+        "1001": 0,
+        "1002": 2,
+        "1003": 1,
+        "1005": 2,
+        "1006": 1,
+        "1015": 0,
+        "1016": 2
+      },
+      "return_fence_observation": {
+        "delta_hex": "465245534835643666313939616138323963633936",
+        "fresh_hex": "465245534835643666313939616138323963633936",
+        "fresh_count": 1,
+        "old_key_count": 0,
+        "old_paste_count": 0,
+        "local_unchanged": true,
+        "same_run": true,
+        "expected_run": "b47efe1d-f4a3-4e4a-928b-29dcacb3d490",
+        "observed_run": "b47efe1d-f4a3-4e4a-928b-29dcacb3d490"
+      },
+      "tty_restored": true,
+      "product_tty_restored": true,
+      "mouse_modes_before": {
+        "9": 0,
+        "1000": 2,
+        "1001": 0,
+        "1002": 1,
+        "1003": 2,
+        "1005": 2,
+        "1006": 2,
+        "1015": 0,
+        "1016": 1
+      },
+      "mouse_modes_after": {
+        "9": 0,
+        "1000": 2,
+        "1001": 0,
+        "1002": 1,
+        "1003": 2,
+        "1005": 2,
+        "1006": 2,
+        "1015": 0,
+        "1016": 1
+      },
+      "kitty_exit": null,
+      "soda_exit": "0",
+      "pty_input_hex": [
+        "677a616a7069",
+        "676f6563687a1b5b3c33353b34313b33324d1b5b3c303b34313b33324d66647574465245534835643666313939616138323963633936736b67"
+      ],
+      "events": [
+        {
+          "event": "local-initial",
+          "time": 84166.895271016
+        },
+        {
+          "event": "local-ready",
+          "time": 84167.081730812
+        },
+        {
+          "event": "browse-2",
+          "time": 84167.143227324
+        },
+        {
+          "event": "local-search-copy-match",
+          "time": 84167.757042392
+        },
+        {
+          "event": "local-search-copy",
+          "clipboard_hex": "41326366623832613066393531393730635f484953544f52595f303130",
+          "time": 84167.793680406
+        },
+        {
+          "event": "local-search-copy-live",
+          "time": 84167.845826828
+        },
+        {
+          "event": "browse-6",
+          "time": 84167.899846558
+        },
+        {
+          "event": "cancel-selection-start",
+          "time": 84168.154520786
+        },
+        {
+          "event": "cancel-selection-extended",
+          "time": 84168.186467621
+        },
+        {
+          "event": "cancel-selection-cleared",
+          "time": 84168.246280023
+        },
+        {
+          "event": "cancel-browse-closed",
+          "time": 84168.286251677
+        },
+        {
+          "event": "cancel-return",
+          "time": 84168.342150075
+        },
+        {
+          "event": "browse-12",
+          "time": 84168.38457761
+        },
+        {
+          "event": "local-oldest",
+          "time": 84168.443472213
+        },
+        {
+          "event": "local-quit",
+          "time": 84168.500529726
+        },
+        {
+          "event": "local-wheel-browse",
+          "time": 84168.543829604
+        },
+        {
+          "event": "wheel-drag-anchor",
+          "time": 84168.62161463
+        },
+        {
+          "event": "wheel-drag-released",
+          "time": 84168.699512719
+        },
+        {
+          "event": "wheel-browse-closed",
+          "time": 84168.808570281
+        },
+        {
+          "event": "wheel-return",
+          "time": 84168.860506305
+        },
+        {
+          "event": "browse-20",
+          "time": 84168.949187147
+        },
+        {
+          "event": "resize-return",
+          "time": 84169.007687552
+        },
+        {
+          "event": "browse-22",
+          "time": 84169.097871227
+        },
+        {
+          "event": "machine-origin-search-draft",
+          "time": 84169.68462109
+        },
+        {
+          "event": "machine-list-24",
+          "time": 84169.805088449
+        },
+        {
+          "event": "machine-B-selected-25",
+          "time": 84169.897550023
+        },
+        {
+          "event": "workspace-26",
+          "time": 84170.046646833
+        },
+        {
+          "event": "tab-27",
+          "time": 84170.105250249
+        },
+        {
+          "event": "pane-28",
+          "time": 84170.193447854
+        },
+        {
+          "event": "remote-29",
+          "time": 84170.53087116
+        },
+        {
+          "event": "remote-ready",
+          "time": 84170.722765071
+        },
+        {
+          "event": "browse-31",
+          "time": 84170.789367942
+        },
+        {
+          "event": "machine-selection-empty",
+          "time": 84170.866503629
+        },
+        {
+          "event": "machine-selection-browse-closed",
+          "time": 84170.912324131
+        },
+        {
+          "event": "machine-selection-cleared",
+          "time": 84170.964127272
+        },
+        {
+          "event": "browse-35",
+          "time": 84171.026861651
+        },
+        {
+          "event": "remote-double-click-input",
+          "first": 84171.026868023,
+          "second": 84171.081291325
+        },
+        {
+          "event": "remote-double-click",
+          "clipboard_hex": "42366533616239303935613438656131375f494d414745",
+          "time": 84171.157379033
+        },
+        {
+          "event": "double-click-return",
+          "time": 84171.208970404
+        },
+        {
+          "event": "remote-drag-start",
+          "time": 84171.262625446
+        },
+        {
+          "event": "remote-drag-moved",
+          "time": 84171.310586984
+        },
+        {
+          "event": "remote-drag-released",
+          "time": 84171.365190225
+        },
+        {
+          "event": "remote-drag",
+          "clipboard_hex": "42366533616239303935613438656131375f494d414745",
+          "time": 84171.413959095
+        },
+        {
+          "event": "drag-return",
+          "time": 84171.466265374
+        },
+        {
+          "event": "browse-44",
+          "time": 84171.527449732
+        },
+        {
+          "event": "remote-rail-scrolled",
+          "time": 84171.586291782
+        },
+        {
+          "event": "remote-rail-closed",
+          "time": 84171.646728918
+        },
+        {
+          "event": "rail-return",
+          "time": 84171.69872429
+        },
+        {
+          "event": "browse-48",
+          "time": 84171.770316166
+        },
+        {
+          "event": "remote-search-copy-match",
+          "time": 84172.346748743
+        },
+        {
+          "event": "remote-search-copy",
+          "clipboard_hex": "42366533616239303935613438656131375f484953544f52595f303130",
+          "time": 84172.37229349
+        },
+        {
+          "event": "remote-search-copy-live",
+          "time": 84172.424346541
+        },
+        {
+          "event": "browse-52",
+          "time": 84172.827626599
+        },
+        {
+          "event": "mouse-mode-return",
+          "time": 84173.103085633
+        },
+        {
+          "event": "browse-54",
+          "time": 84173.159155272
+        },
+        {
+          "event": "alternate-origin-search-draft",
+          "time": 84173.752034633
+        },
+        {
+          "event": "remote-alternate",
+          "time": 84173.851312992
+        },
+        {
+          "event": "browse-57",
+          "time": 84173.892501681
+        },
+        {
+          "event": "alternate-selection-empty",
+          "time": 84173.931299927
+        },
+        {
+          "event": "alternate-browse-closed",
+          "time": 84173.976744919
+        },
+        {
+          "event": "remote-normal",
+          "time": 84174.037314221
+        },
+        {
+          "event": "alternate-return",
+          "time": 84174.089776404
+        },
+        {
+          "event": "wide-wrap-clipboard-visible",
+          "time": 84174.148511077
+        },
+        {
+          "event": "browse-63",
+          "time": 84174.197982349
+        },
+        {
+          "event": "wide-wrap-clipboard-oldest",
+          "time": 84174.239972139
+        },
+        {
+          "event": "wide-wrap-clipboard-bottom",
+          "time": 84174.281518373
+        },
+        {
+          "event": "wide-wrap-clipboard-last-line",
+          "time": 84174.334799804
+        },
+        {
+          "event": "wide-wrap-clipboard-line-anchor",
+          "time": 84174.387420381
+        },
+        {
+          "event": "wide-wrap-clipboard",
+          "clipboard_hex": "7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878e7958c",
+          "time": 84174.459138711
+        },
+        {
+          "event": "wide-wrap-live",
+          "time": 84174.511310892
+        },
+        {
+          "event": "wide-wrap-space-clipboard-visible",
+          "time": 84174.570981866
+        },
+        {
+          "event": "browse-71",
+          "time": 84174.623301381
+        },
+        {
+          "event": "wide-wrap-space-clipboard-oldest",
+          "time": 84174.7195519
+        },
+        {
+          "event": "wide-wrap-space-clipboard-bottom",
+          "time": 84174.763334732
+        },
+        {
+          "event": "wide-wrap-space-clipboard-last-line",
+          "time": 84174.815134076
+        },
+        {
+          "event": "wide-wrap-space-clipboard-line-anchor",
+          "time": 84174.86235574
+        },
+        {
+          "event": "wide-wrap-space-clipboard",
+          "clipboard_hex": "787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787820e7958c",
+          "time": 84174.93813
+        },
+        {
+          "event": "wide-wrap-space-live",
+          "time": 84174.990698944
+        },
+        {
+          "event": "browse-78",
+          "time": 84175.035261018
+        },
+        {
+          "event": "return-frame",
+          "time": 84175.097498303
+        },
+        {
+          "event": "return-fence-fresh-received",
+          "time": 84175.099528576,
+          "fresh_hex": "465245534835643666313939616138323963633936"
+        },
+        {
+          "event": "trim-newest",
+          "time": 84178.451281258
+        },
+        {
+          "event": "browse-82",
+          "time": 84178.505109482
+        },
+        {
+          "event": "trim-bottom",
+          "time": 84178.547378439
+        },
+        {
+          "event": "trim-selection-anchor",
+          "time": 84178.597065808
+        },
+        {
+          "event": "trim-selection-limit",
+          "time": 84178.639052027
+        },
+        {
+          "event": "trim-copy-limit",
+          "time": 84178.700421591
+        },
+        {
+          "event": "trim-return",
+          "time": 84178.757663586
+        },
+        {
+          "event": "browse-88",
+          "time": 84178.840523059
+        },
+        {
+          "event": "reconnect-origin-search-draft",
+          "time": 84179.411510739
+        },
+        {
+          "event": "same-run-reconnected",
+          "time": 84195.766437756
+        },
+        {
+          "event": "browse-91",
+          "time": 84195.807694846
+        },
+        {
+          "event": "reconnect-selection-empty",
+          "time": 84195.851948558
+        },
+        {
+          "event": "reconnect-browse-closed",
+          "time": 84195.894108401
+        },
+        {
+          "event": "same-run-reconnected-input",
+          "time": 84195.946183765
+        },
+        {
+          "event": "browse-95",
+          "time": 84196.093714467
+        },
+        {
+          "event": "run-origin-search-draft",
+          "time": 84196.664196053
+        },
+        {
+          "event": "run-changed",
+          "time": 84214.11730053
+        },
+        {
+          "event": "machine-list-98",
+          "time": 84215.196966561
+        },
+        {
+          "event": "run-change-local",
+          "time": 84215.489866195
+        },
+        {
+          "event": "machine-list-100",
+          "time": 84215.530765477
+        },
+        {
+          "event": "machine-B-selected-101",
+          "time": 84215.5722653
+        },
+        {
+          "event": "workspace-102",
+          "time": 84215.715279841
+        },
+        {
+          "event": "tab-103",
+          "time": 84215.755112138
+        },
+        {
+          "event": "pane-104",
+          "time": 84215.859268751
+        },
+        {
+          "event": "remote-105",
+          "time": 84216.141701951
+        },
+        {
+          "event": "remote-ready",
+          "time": 84216.338659385
+        },
+        {
+          "event": "caller-restored-and-B-running",
+          "time": 84216.588737
+        }
+      ]
+    },
+    "sha256": "86d99065e2ff2f9e0d4244e3e2b5d7ca327db37dacd2947d3cdc0a070bafa1a0"
+  },
+  "formal-outside-smoke-r1-poll1.tool.json": {
+    "value": {
+      "chunk_id": "6fe899",
+      "wall_time_seconds": 8.290040665,
+      "exit_code": 0,
+      "original_token_count": 288,
+      "output": "smoke: 20261128-native-tui-scrollback-copy\n$ cd /workspaces/sodashiitsu-rust-tui-scrollback-smoke-9fe7d87c && ./scripts/smoke --tui-scrollback-copy\nscrollback evidence: /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/formal-outside-smoke-r1/gui/scrollback-1966463b267a33d6762e5b26\ndbus-run-session: ignoring unknown child process 215\ndbus-run-session: ignoring unknown child process 237\ndbus-run-session: ignoring unknown child process 430\ndbus-run-session: ignoring unknown child process 677\ndbus-run-session: ignoring unknown child process 707\ndbus-run-session: ignoring unknown child process 806\ndbus-run-session: ignoring unknown child process 840\ndbus-run-session: ignoring unknown child process 919\ndbus-run-session: ignoring unknown child process 1009\ndbus-run-session: ignoring unknown child process 2054\ndbus-run-session: ignoring unknown child process 107\nX connection to :92 broken (explicit kill or server shutdown).\ndbus-run-session: ignoring unknown child process 2115\nsmoke: pass (exit 0)\n\nOK outside startup; config restored; retained /workspaces/sodashiitsu-rust-tui-scrollback-smoke-9fe7d87c\n"
+    }
+  },
+  "formal-outside-smoke-r1-start.tool.json": {
+    "value": {
+      "chunk_id": "b1d48a",
+      "wall_time_seconds": 1.00096719,
+      "session_id": 77462,
+      "original_token_count": 0,
+      "output": ""
+    }
+  },
+  "raw_smoke_log": {
+    "sha256": "416e6cfc104de4a8674b3caa550c3f996d055b2bc1df3dec4c8eaa5817219186",
+    "base64": "c21va2U6IDIwMjYxMTI4LW5hdGl2ZS10dWktc2Nyb2xsYmFjay1jb3B5CiQgY2QgL3dvcmtzcGFjZXMvc29kYXNoaWl0c3UtcnVzdC10dWktc2Nyb2xsYmFjay1zbW9rZS05ZmU3ZDg3YyAmJiAuL3NjcmlwdHMvc21va2UgLS10dWktc2Nyb2xsYmFjay1jb3B5CnNjcm9sbGJhY2sgZXZpZGVuY2U6IC93b3Jrc3BhY2VzL3NvZGFzaGlpdHN1LXJ1c3QvLmdpdC9haWRldi1ub3RpZmljYXRpb24tZml4dHVyZXMvdHVpLXNjcm9sbGJhY2stdmVyaWZpY2F0aW9uL2Zvcm1hbC1vdXRzaWRlLXNtb2tlLXIxL2d1aS9zY3JvbGxiYWNrLTE5NjY0NjNiMjY3YTMzZDY3NjJlNWIyNgpkYnVzLXJ1bi1zZXNzaW9uOiBpZ25vcmluZyB1bmtub3duIGNoaWxkIHByb2Nlc3MgMjE1CmRidXMtcnVuLXNlc3Npb246IGlnbm9yaW5nIHVua25vd24gY2hpbGQgcHJvY2VzcyAyMzcKZGJ1cy1ydW4tc2Vzc2lvbjogaWdub3JpbmcgdW5rbm93biBjaGlsZCBwcm9jZXNzIDQzMApkYnVzLXJ1bi1zZXNzaW9uOiBpZ25vcmluZyB1bmtub3duIGNoaWxkIHByb2Nlc3MgNjc3CmRidXMtcnVuLXNlc3Npb246IGlnbm9yaW5nIHVua25vd24gY2hpbGQgcHJvY2VzcyA3MDcKZGJ1cy1ydW4tc2Vzc2lvbjogaWdub3JpbmcgdW5rbm93biBjaGlsZCBwcm9jZXNzIDgwNgpkYnVzLXJ1bi1zZXNzaW9uOiBpZ25vcmluZyB1bmtub3duIGNoaWxkIHByb2Nlc3MgODQwCmRidXMtcnVuLXNlc3Npb246IGlnbm9yaW5nIHVua25vd24gY2hpbGQgcHJvY2VzcyA5MTkKZGJ1cy1ydW4tc2Vzc2lvbjogaWdub3JpbmcgdW5rbm93biBjaGlsZCBwcm9jZXNzIDEwMDkKZGJ1cy1ydW4tc2Vzc2lvbjogaWdub3JpbmcgdW5rbm93biBjaGlsZCBwcm9jZXNzIDIwNTQKZGJ1cy1ydW4tc2Vzc2lvbjogaWdub3JpbmcgdW5rbm93biBjaGlsZCBwcm9jZXNzIDEwNwpYIGNvbm5lY3Rpb24gdG8gOjkyIGJyb2tlbiAoZXhwbGljaXQga2lsbCBvciBzZXJ2ZXIgc2h1dGRvd24pLg0KZGJ1cy1ydW4tc2Vzc2lvbjogaWdub3JpbmcgdW5rbm93biBjaGlsZCBwcm9jZXNzIDIxMTUKc21va2U6IHBhc3MgKGV4aXQgMCkK",
+    "reason": "Preserve exact bytes including CRLF independently of repository text normalization."
+  }
+}

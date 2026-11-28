@@ -1,0 +1,17 @@
+smoke: 20261128-native-tui-scrollback-copy
+$ cd /workspaces/sodashiitsu-rust-tui-scrollback-smoke-9fe7d87c && ./scripts/smoke --tui-scrollback-copy
+scrollback evidence: /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/formal-outside-smoke-r1/gui/scrollback-1966463b267a33d6762e5b26
+dbus-run-session: ignoring unknown child process 215
+dbus-run-session: ignoring unknown child process 237
+dbus-run-session: ignoring unknown child process 430
+dbus-run-session: ignoring unknown child process 677
+dbus-run-session: ignoring unknown child process 707
+dbus-run-session: ignoring unknown child process 806
+dbus-run-session: ignoring unknown child process 840
+dbus-run-session: ignoring unknown child process 919
+dbus-run-session: ignoring unknown child process 1009
+dbus-run-session: ignoring unknown child process 2054
+dbus-run-session: ignoring unknown child process 107
+X connection to :92 broken (explicit kill or server shutdown).
+dbus-run-session: ignoring unknown child process 2115
+smoke: pass (exit 0)

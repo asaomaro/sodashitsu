@@ -1,0 +1,591 @@
+{
+  "scope": "Three release-product regression negatives; cursor release non-detection and exact-source checked-expression alternative. No permanent product/test/fixture changes.",
+  "plan": {
+    "base": "frozen positive source; do not modify live product or state",
+    "items": [
+      {
+        "id": "rail",
+        "patch": "taskcheck-negative-rail.patch",
+        "test_exact": "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "source_sha256": "3627a7aa04551bb7df3c7566c54da0bad86f7df89a4f50b397ae88c477c8cd0a",
+        "expected": "rail.is_some mismatch for no history",
+        "command": [
+          "cargo",
+          "test",
+          "--release",
+          "--locked",
+          "-p",
+          "sodashitsu-tui",
+          "--lib",
+          "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+          "--",
+          "--exact",
+          "--nocapture"
+        ],
+        "restore": "Restore only the patched file from its byte-for-byte saved positive copy; cmp and sha256 against saved source, verify frozen manifest, dist and saved positive binaries; restore shared target product binary and cmp to saved positive; rerun same exact test with same saved positive candidate."
+      },
+      {
+        "id": "cursor",
+        "patch": "taskcheck-negative-cursor.patch",
+        "test_exact": "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "source_sha256": "3627a7aa04551bb7df3c7566c54da0bad86f7df89a4f50b397ae88c477c8cd0a",
+        "expected": "release may pass because then_some evaluates wrapping subtraction and returns None",
+        "command": [
+          "cargo",
+          "test",
+          "--release",
+          "--locked",
+          "-p",
+          "sodashitsu-tui",
+          "--lib",
+          "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+          "--",
+          "--exact",
+          "--nocapture"
+        ],
+        "restore": "Restore only the patched file from its byte-for-byte saved positive copy; cmp and sha256 against saved source, verify frozen manifest, dist and saved positive binaries; restore shared target product binary and cmp to saved positive; rerun same exact test with same saved positive candidate."
+      },
+      {
+        "id": "thumb",
+        "patch": "taskcheck-negative-thumb.patch",
+        "test_exact": "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "source_sha256": "3627a7aa04551bb7df3c7566c54da0bad86f7df89a4f50b397ae88c477c8cd0a",
+        "expected": "thumb_len 2 versus expected 3",
+        "command": [
+          "cargo",
+          "test",
+          "--release",
+          "--locked",
+          "-p",
+          "sodashitsu-tui",
+          "--lib",
+          "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+          "--",
+          "--exact",
+          "--nocapture"
+        ],
+        "restore": "Restore only the patched file from its byte-for-byte saved positive copy; cmp and sha256 against saved source, verify frozen manifest, dist and saved positive binaries; restore shared target product binary and cmp to saved positive; rerun same exact test with same saved positive candidate."
+      },
+      {
+        "id": "alternate",
+        "patch": "taskcheck-negative-alternate.patch",
+        "test_exact": "view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures",
+        "source_sha256": "e4c2e19c77bedd0f9291178567dd9e34bb653181fbec09e4e1d7f4a237fe5747",
+        "expected": "is_boundary rail assertion",
+        "command": [
+          "cargo",
+          "test",
+          "--release",
+          "--locked",
+          "-p",
+          "sodashitsu-tui",
+          "--lib",
+          "view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures",
+          "--",
+          "--exact",
+          "--nocapture"
+        ],
+        "restore": "Restore only the patched file from its byte-for-byte saved positive copy; cmp and sha256 against saved source, verify frozen manifest, dist and saved positive binaries; restore shared target product binary and cmp to saved positive; rerun same exact test with same saved positive candidate."
+      }
+    ],
+    "cursor_checked_probe": {
+      "provenance": "verbatim let cursor closure from current screen.rs; mutant changes only then to then_some; extracted small driver uses top=1,left=2,cursor=(0,0). Compare closure text with source before running.",
+      "positive_source": "taskcheck-cursor-checked-positive.rs",
+      "mutant_source": "taskcheck-cursor-checked-mutant.rs",
+      "compile": [
+        "rustc",
+        "--edition=2024",
+        "-C",
+        "opt-level=3",
+        "-C",
+        "overflow-checks=on",
+        "<source>",
+        "-o",
+        "<private-output>"
+      ],
+      "expectation": "positive exits 0; mutant panics on overflow, nonzero; save raw outputs and codes. Run after release mutant result and record if release fixture passes. This small rustc probe is separate from release product verification."
+    },
+    "execution": "root only; one isolated mutant at a time, preserve unmodified frozen source and release target, record exact output/exit and restore proof before next mutant."
+  },
+  "results": [
+    {
+      "case": "rail",
+      "source": "crates/tui/src/screen.rs",
+      "positive_source_sha256": "3627a7aa04551bb7df3c7566c54da0bad86f7df89a4f50b397ae88c477c8cd0a",
+      "mutant_source_sha256": "2677b828151f2646f71ddbc3a3b50246c37a69d0f9d34538798e5b7c47ddfacd",
+      "mutant_exit": 101,
+      "saved_positive_exit": 0
+    },
+    {
+      "case": "cursor",
+      "source": "crates/tui/src/screen.rs",
+      "positive_source_sha256": "3627a7aa04551bb7df3c7566c54da0bad86f7df89a4f50b397ae88c477c8cd0a",
+      "mutant_source_sha256": "93fcc3cdf07d1ca5fb57a80c58a3c9895d460de124c52ea6a079d5c50685c236",
+      "mutant_exit": 0,
+      "saved_positive_exit": 0
+    },
+    {
+      "case": "thumb",
+      "source": "crates/tui/src/screen.rs",
+      "positive_source_sha256": "3627a7aa04551bb7df3c7566c54da0bad86f7df89a4f50b397ae88c477c8cd0a",
+      "mutant_source_sha256": "17940ef6f0891aa0fd33b54e984243cfe9e357e8abc6ff9b0972aa19c74004af",
+      "mutant_exit": 101,
+      "saved_positive_exit": 0
+    },
+    {
+      "case": "alternate",
+      "source": "crates/tui/src/view/tab.rs",
+      "positive_source_sha256": "e4c2e19c77bedd0f9291178567dd9e34bb653181fbec09e4e1d7f4a237fe5747",
+      "mutant_source_sha256": "0aa9b1f9ad806eef6ab2c9d8d48963b8c7c378c1db221bfa64300e988448eaf2",
+      "mutant_exit": 101,
+      "saved_positive_exit": 0
+    }
+  ],
+  "commands": [
+    {
+      "label": "rail-apply-check",
+      "argv": [
+        "git",
+        "apply",
+        "--check",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-negative-rail.patch"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.008794307708740234
+    },
+    {
+      "label": "rail-apply",
+      "argv": [
+        "git",
+        "apply",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-negative-rail.patch"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.007532596588134766
+    },
+    {
+      "label": "rail-mutant",
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-tui",
+        "--lib",
+        "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "--",
+        "--exact",
+        "--nocapture"
+      ],
+      "exit": 101,
+      "elapsed_seconds": 21.042733907699585
+    },
+    {
+      "label": "rail-restore-cmp",
+      "argv": [
+        "cmp",
+        "/workspaces/sodashiitsu-rust/crates/tui/src/screen.rs",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/taskcheck-regression-negatives-r1/rail-positive-source"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0017690658569335938
+    },
+    {
+      "label": "rail-saved-positive",
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/candidate-v5/artifacts/tui-sodashitsu_tui-a5c47deeab1c1069",
+        "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "--exact",
+        "--nocapture"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0032732486724853516
+    },
+    {
+      "label": "cursor-apply-check",
+      "argv": [
+        "git",
+        "apply",
+        "--check",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-negative-cursor.patch"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.001874685287475586
+    },
+    {
+      "label": "cursor-apply",
+      "argv": [
+        "git",
+        "apply",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-negative-cursor.patch"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.001984119415283203
+    },
+    {
+      "label": "cursor-mutant",
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-tui",
+        "--lib",
+        "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "--",
+        "--exact",
+        "--nocapture"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 21.460219144821167
+    },
+    {
+      "label": "cursor-restore-cmp",
+      "argv": [
+        "cmp",
+        "/workspaces/sodashiitsu-rust/crates/tui/src/screen.rs",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/taskcheck-regression-negatives-r1/cursor-positive-source"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0014722347259521484
+    },
+    {
+      "label": "cursor-saved-positive",
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/candidate-v5/artifacts/tui-sodashitsu_tui-a5c47deeab1c1069",
+        "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "--exact",
+        "--nocapture"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.002579212188720703
+    },
+    {
+      "label": "thumb-apply-check",
+      "argv": [
+        "git",
+        "apply",
+        "--check",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-negative-thumb.patch"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0026328563690185547
+    },
+    {
+      "label": "thumb-apply",
+      "argv": [
+        "git",
+        "apply",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-negative-thumb.patch"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0026950836181640625
+    },
+    {
+      "label": "thumb-mutant",
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-tui",
+        "--lib",
+        "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "--",
+        "--exact",
+        "--nocapture"
+      ],
+      "exit": 101,
+      "elapsed_seconds": 21.429547548294067
+    },
+    {
+      "label": "thumb-restore-cmp",
+      "argv": [
+        "cmp",
+        "/workspaces/sodashiitsu-rust/crates/tui/src/screen.rs",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/taskcheck-regression-negatives-r1/thumb-positive-source"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.001958131790161133
+    },
+    {
+      "label": "thumb-saved-positive",
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/candidate-v5/artifacts/tui-sodashitsu_tui-a5c47deeab1c1069",
+        "projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe",
+        "--exact",
+        "--nocapture"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0032837390899658203
+    },
+    {
+      "label": "alternate-apply-check",
+      "argv": [
+        "git",
+        "apply",
+        "--check",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-negative-alternate.patch"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.002587556838989258
+    },
+    {
+      "label": "alternate-apply",
+      "argv": [
+        "git",
+        "apply",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-negative-alternate.patch"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0028853416442871094
+    },
+    {
+      "label": "alternate-mutant",
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-tui",
+        "--lib",
+        "view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures",
+        "--",
+        "--exact",
+        "--nocapture"
+      ],
+      "exit": 101,
+      "elapsed_seconds": 20.935877561569214
+    },
+    {
+      "label": "alternate-restore-cmp",
+      "argv": [
+        "cmp",
+        "/workspaces/sodashiitsu-rust/crates/tui/src/view/tab.rs",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/taskcheck-regression-negatives-r1/alternate-positive-source"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0017278194427490234
+    },
+    {
+      "label": "alternate-saved-positive",
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/candidate-v5/artifacts/tui-sodashitsu_tui-a5c47deeab1c1069",
+        "view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures",
+        "--exact",
+        "--nocapture"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.005860090255737305
+    },
+    {
+      "label": "cursor-checked-positive-compile",
+      "argv": [
+        "/home/asaomaro/.cargo/bin/rustc",
+        "--edition=2024",
+        "-C",
+        "opt-level=3",
+        "-C",
+        "overflow-checks=on",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-cursor-checked-positive.rs",
+        "-o",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/taskcheck-regression-negatives-r1/cursor-checked-positive"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.29169273376464844
+    },
+    {
+      "label": "cursor-checked-positive",
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/taskcheck-regression-negatives-r1/cursor-checked-positive"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.0014650821685791016
+    },
+    {
+      "label": "cursor-checked-mutant-compile",
+      "argv": [
+        "/home/asaomaro/.cargo/bin/rustc",
+        "--edition=2024",
+        "-C",
+        "opt-level=3",
+        "-C",
+        "overflow-checks=on",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/taskcheck-cursor-checked-mutant.rs",
+        "-o",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/taskcheck-regression-negatives-r1/cursor-checked-mutant"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.2685058116912842
+    },
+    {
+      "label": "cursor-checked-mutant",
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-verification/taskcheck-regression-negatives-r1/cursor-checked-mutant"
+      ],
+      "exit": 101,
+      "elapsed_seconds": 0.001512765884399414
+    }
+  ],
+  "files": {
+    "taskcheck-negative-alternate.patch": {
+      "sha256": "f8ddd91831291ce57c5c8f208eac6047f8a16abceea0af12ec124ba3b74df624",
+      "text": "--- a/crates/tui/src/view/tab.rs\n+++ b/crates/tui/src/view/tab.rs\n@@ -1128,8 +1128,7 @@\n                     return false;\n                 };\n                 let hit = w.geometry.hit(mouse.x, mouse.y);\n-                let app_forward = matches!(hit, Some(crate::screen::BodyHit::Body { .. }))\n-                    && !mouse.modifiers.shift\n+                let app_forward = !mouse.modifiers.shift\n                     && ((w.modes.mouse_click || w.modes.mouse_drag || w.modes.mouse_motion)\n                         || (w.owner.buffer == crate::scrollback::BufferKind::Alternate\n                             && w.modes.alternate_scroll\n"
+    },
+    "taskcheck-negative-cursor.patch": {
+      "sha256": "f7e597a41e5388644981713940ebbf073e4a4279fc47c026df145dcd8fdd6a96",
+      "text": "--- a/crates/tui/src/screen.rs\n+++ b/crates/tui/src/screen.rs\n@@ -227,7 +227,7 @@\n                     && row < top + area.height\n                     && col >= left\n                     && col < left + body_area.width)\n-                    .then(|| (col - left, row - top))\n+                    .then_some((col - left, row - top))\n             });\n             (top, left, cursor, draw.selection, true)\n         }\n"
+    },
+    "taskcheck-negative-rail.patch": {
+      "sha256": "77b6b87d97f5b899c57baadbbf9a1b22e3228a3579c0a84440e84c5e7858a020",
+      "text": "--- a/crates/tui/src/screen.rs\n+++ b/crates/tui/src/screen.rs\n@@ -187,8 +187,6 @@\n     let buffer = snapshot.buffer();\n     let total = buffer.lines.len();\n     let rail_enabled = area.width > 1\n-        && buffer.history > 0\n-        && snapshot.buffer_kind() == crate::projection::BufferKind::Normal\n         && match viewport {\n             Viewport::Live { rail } => rail,\n             Viewport::Browse(_) => true,\n"
+    },
+    "taskcheck-negative-thumb.patch": {
+      "sha256": "11afb1cdf014f2a2e1b0b290840b349cf8faf77fae2ba6afeb6c234af15f8d52",
+      "text": "--- a/crates/tui/src/screen.rs\n+++ b/crates/tui/src/screen.rs\n@@ -242,7 +242,6 @@\n         (area\n             .height\n             .saturating_mul(total.min(area.height))\n-            .saturating_add(total / 2)\n             / total)\n             .clamp(1, area.height)\n     };\n@@ -252,7 +251,6 @@\n     } else {\n         top.min(max_top)\n             .saturating_mul(area.height - thumb_len)\n-            .saturating_add(max_top / 2)\n             / max_top\n     };\n     let geometry = BodyGeometry {\n"
+    },
+    "taskcheck-cursor-checked-mutant.rs": {
+      "sha256": "8befb00d7f3571c6e616b13bb042e5d2f3cff4a3e49a3d403e1009834800c41e",
+      "text": "#[derive(Clone, Copy)]\nstruct Area { height: usize, width: usize }\nstruct Draw { cursor: Option<(usize, usize)> }\nfn main() {\n    let draw = Draw { cursor: Some((0, 0)) };\n    let top: usize = 1;\n    let left: usize = 2;\n    let area = Area { height: 4, width: 8 };\n    let body_area = Area { height: 4, width: 7 };\n    let cursor = draw.cursor.and_then(|(row, col)| {\n                (row >= top\n                    && row < top + area.height\n                    && col >= left\n                    && col < left + body_area.width)\n                    .then_some((col - left, row - top))\n            });\n\n    assert_eq!(cursor, None);\n    println!(\"out-of-viewport cursor safely omitted\");\n}\n"
+    },
+    "taskcheck-cursor-checked-positive.rs": {
+      "sha256": "a0267fb9323754f028f98928e7ffdfa925815f34cf770afe33428491aafcb177",
+      "text": "#[derive(Clone, Copy)]\nstruct Area { height: usize, width: usize }\nstruct Draw { cursor: Option<(usize, usize)> }\nfn main() {\n    let draw = Draw { cursor: Some((0, 0)) };\n    let top: usize = 1;\n    let left: usize = 2;\n    let area = Area { height: 4, width: 8 };\n    let body_area = Area { height: 4, width: 7 };\n    let cursor = draw.cursor.and_then(|(row, col)| {\n                (row >= top\n                    && row < top + area.height\n                    && col >= left\n                    && col < left + body_area.width)\n                    .then(|| (col - left, row - top))\n            });\n\n    assert_eq!(cursor, None);\n    println!(\"out-of-viewport cursor safely omitted\");\n}\n"
+    },
+    "alternate-restore-cmp.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-apply.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "alternate-mutant.exit": {
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "text": "101\n"
+    },
+    "rail-mutant.exit": {
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "text": "101\n"
+    },
+    "thumb-saved-positive.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "alternate-apply-check.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-checked-mutant.exit": {
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "text": "101\n"
+    },
+    "thumb-mutant.exit": {
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "text": "101\n"
+    },
+    "thumb-apply-check.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "thumb-restore-cmp.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-checked-positive-compile.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "rail-restore-cmp.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-saved-positive.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "alternate-apply.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "rail-apply.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-checked-positive.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "rail-saved-positive.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "alternate-saved-positive.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-mutant.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-apply-check.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-checked-mutant-compile.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "cursor-restore-cmp.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "rail-apply-check.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "thumb-apply.exit": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "text": "0\n"
+    },
+    "runner.py": {
+      "sha256": "bc8fcaea49bc9191a2012f3a6db2ad1e81f5ec224acc2808badca3e9914068f6",
+      "text": "#!/usr/bin/python3\n\"\"\"Root-only targeted release regressions, restoring before each next case.\"\"\"\nimport hashlib\nimport json\nimport os\nfrom pathlib import Path\nimport shutil\nimport subprocess\nimport sys\nimport time\n\nROOT = Path('/workspaces/sodashiitsu-rust')\nPRIMARY = ROOT / '.git/aidev-notification-fixtures/tui-scrollback-primary'\nPOSITIVE = PRIMARY.parent / 'tui-scrollback-verification/candidate-v5'\nOUTPUT = Path(sys.argv[1]).resolve()\nOUTPUT.mkdir(parents=True, exist_ok=False)\nshutil.copy2(__file__, OUTPUT / 'runner.py')\nplan = json.loads((PRIMARY / 'taskcheck-negative-plan.json').read_text())\nfreeze = json.loads((PRIMARY / 'fixture-update-v5-gui-r9.json').read_text())\ndigest = lambda path: hashlib.sha256(Path(path).read_bytes()).hexdigest()\nenv = {**os.environ, 'PATH': '/home/asaomaro/.cargo/bin:' + os.environ.get('PATH', ''),\n       'CARGO_TARGET_DIR': str(ROOT / 'target'), 'PYTHONDONTWRITEBYTECODE': '1'}\ncommands = []\nresults = []\n\ndef frozen():\n    assert all(digest(ROOT / f) == h for f, h in freeze['sources'].items())\n    assert all(digest(ROOT / f) == h for f, h in freeze['assets'].items())\n    assert all(digest(POSITIVE / f) == h for f, h in freeze['binaries'].items())\n    assert digest(ROOT / 'target/release/soda') == freeze['binaries']['soda']\n\ndef run(name, argv):\n    start = time.time()\n    with (OUTPUT / (name + '.log')).open('wb') as log:\n        tested = subprocess.run(argv, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)\n    (OUTPUT / (name + '.exit')).write_text(str(tested.returncode) + '\\n')\n    commands.append({'label': name, 'argv': argv, 'exit': tested.returncode,\n                     'elapsed_seconds': time.time() - start})\n    (OUTPUT / 'commands.json').write_text(json.dumps(commands, indent=2) + '\\n')\n    print(name, tested.returncode, flush=True)\n    return tested.returncode\n\npositive_test = POSITIVE / 'artifacts/tui-sodashitsu_tui-a5c47deeab1c1069'\nmanifest = json.loads((POSITIVE / 'manifest.json').read_text())\nassert digest(positive_test) == manifest['artifacts'][str(positive_test.relative_to(POSITIVE))]\nfrozen()\nfor item in plan['items']:\n    case = item['id']\n    patch = PRIMARY / item['patch']\n    patch_text = patch.read_text()\n    source = ROOT / patch_text.splitlines()[0].removeprefix('--- a/')\n    original = source.read_bytes()\n    assert digest(source) == item['source_sha256']\n    backup = OUTPUT / (case + '-positive-source')\n    backup.write_bytes(original)\n    shutil.copy2(patch, OUTPUT / patch.name)\n    try:\n        assert run(case + '-apply-check', ['git', 'apply', '--check', str(patch)]) == 0\n        assert run(case + '-apply', ['git', 'apply', str(patch)]) == 0\n        mutated_hash = digest(source)\n        command = ['/home/asaomaro/.cargo/bin/cargo', *item['command'][1:]]\n        mutant_exit = run(case + '-mutant', command)\n    finally:\n        source.write_bytes(original)\n        assert run(case + '-restore-cmp', ['cmp', str(source), str(backup)]) == 0\n        frozen()\n        positive_exit = run(case + '-saved-positive', [str(positive_test), item['test_exact'], '--exact', '--nocapture'])\n        assert positive_exit == 0\n        assert '1 passed; 0 failed' in (OUTPUT / (case + '-saved-positive.log')).read_text()\n    log = (OUTPUT / (case + '-mutant.log')).read_text()\n    if case == 'cursor':\n        assert mutant_exit == 0 and '1 passed; 0 failed' in log, 'cursor release behavior differs; investigate'\n    else:\n        assert mutant_exit != 0 and '0 passed; 1 failed' in log and item['test_exact'] in log, 'compile or unrelated failure is not a negative proof'\n    results.append({'case': case, 'source': str(source.relative_to(ROOT)),\n                    'positive_source_sha256': item['source_sha256'], 'mutant_source_sha256': mutated_hash,\n                    'mutant_exit': mutant_exit, 'saved_positive_exit': positive_exit})\n    (OUTPUT / 'result.json').write_text(json.dumps(results, indent=2) + '\\n')\n\n# This is a checked-overflow expression probe, not a different product build.\nsource = (ROOT / 'crates/tui/src/screen.rs').read_text()\nstart = source.index('let cursor = draw.cursor.and_then')\nstop = source.index('});', start) + 3\nactual = source[start:stop]\nfor case, expected in [('positive', 0), ('mutant', 101)]:\n    path = PRIMARY / f'taskcheck-cursor-checked-{case}.rs'\n    wanted = actual if case == 'positive' else actual.replace('.then(|| (col - left, row - top))', '.then_some((col - left, row - top))')\n    assert wanted in path.read_text(), 'probe must use exact actual source closure'\n    shutil.copy2(path, OUTPUT / path.name)\n    binary = OUTPUT / ('cursor-checked-' + case)\n    assert run('cursor-checked-' + case + '-compile', ['/home/asaomaro/.cargo/bin/rustc', '--edition=2024',\n        '-C', 'opt-level=3', '-C', 'overflow-checks=on', str(path), '-o', str(binary)]) == 0\n    assert run('cursor-checked-' + case, [str(binary)]) == expected\n    if case == 'mutant':\n        assert 'attempt to subtract with overflow' in (OUTPUT / ('cursor-checked-' + case + '.log')).read_text()\nfrozen()\nprint('THREE RELEASE NEGATIVES + CURSOR RELEASE NONDETECTION/CHECKED-EXPRESSION PROOF; ALL RESTORED', flush=True)\n"
+    },
+    "taskcheck-regression-negatives-r1-poll1.tool.json": {
+      "value": {
+        "chunk_id": "158d8c",
+        "wall_time_seconds": 30.001775711,
+        "session_id": 57363,
+        "original_token_count": 73,
+        "output": "rail-mutant 101\nrail-restore-cmp 0\nrail-saved-positive 0\ncursor-apply-check 0\ncursor-apply 0\ncursor-mutant 0\ncursor-restore-cmp 0\ncursor-saved-positive 0\nthumb-apply-check 0\nthumb-apply 0\nthumb-mutant 101\nthumb-restore-cmp 0\nthumb-saved-positive 0\nalternate-apply-check 0\nalternate-apply 0\n"
+      }
+    },
+    "taskcheck-regression-negatives-r1-poll2.tool.json": {
+      "value": {
+        "chunk_id": "a8b853",
+        "wall_time_seconds": 1.1842e-05,
+        "exit_code": 0,
+        "original_token_count": 71,
+        "output": "alternate-mutant 101\nalternate-restore-cmp 0\nalternate-saved-positive 0\ncursor-checked-positive-compile 0\ncursor-checked-positive 0\ncursor-checked-mutant-compile 0\ncursor-checked-mutant 101\nTHREE RELEASE NEGATIVES + CURSOR RELEASE NONDETECTION/CHECKED-EXPRESSION PROOF; ALL RESTORED\n"
+      }
+    },
+    "taskcheck-regression-negatives-r1-start.tool.json": {
+      "value": {
+        "chunk_id": "626e23",
+        "wall_time_seconds": 1.001126492,
+        "session_id": 57363,
+        "original_token_count": 8,
+        "output": "rail-apply-check 0\nrail-apply 0\n"
+      }
+    }
+  },
+  "actual_cursor_expression": {
+    "text": "let cursor = draw.cursor.and_then(|(row, col)| {\n                (row >= top\n                    && row < top + area.height\n                    && col >= left\n                    && col < left + body_area.width)\n                    .then(|| (col - left, row - top))\n            });",
+    "sha256": "336c8219fb93225b7aad878c685f30cfff8417dfff699b65f95644dae28b71b0"
+  }
+}
