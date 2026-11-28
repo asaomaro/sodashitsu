@@ -53,7 +53,7 @@ Rustの重複を除いた局所成功は250件とD5前server 6件。VTEのcore/A
 
 D5前の固定terminal-unitで同じ `captured_chafa_split_image` が赤、D5後の候補で元のopaque採取を変更せず同じ試験が緑。製品decoder1行だけを旧設定に戻したsnapshotと、その後の固定copyへの復元cmpを保存。旧binaryの実行と新sourceのsnapshotは区別し、snapshot取得時に再buildしたと主張しない。新しいdecoderのunitではcanonical/noncanonicalの同rawと不正padding/文字集合の拒否も確認した。
 
-生ログ、compile JSONL、固定binary SHA、source snapshot、lock比較は `.git/aidev-notification-fixtures/kitty-core-t1/`。実コマンドと返却metadataの補足は担当者が整理中で、要約JSONを完全なtool返却記録とは扱わない。
+生ログ、compile JSONL、固定binary SHA、source snapshot、lock比較は `.git/aidev-notification-fixtures/kitty-core-t1/`。実コマンド・manifest/固定binary・環境・filter・観測済みexit/sessionは `tool-raw-results.json` に補足し、個別 `.exit` を保存した。取得していなかったnested tool返却のchunk_id/wall_timeは復元不能であり、復元可能な履歴と要約を完全なtool返却JSONとは扱わない。初回metadata等で個別exitが未観測だったものはnullとし数値を補わない。
 
 ### 追加で観測した失敗
 
@@ -92,3 +92,5 @@ test result: FAILED. 149 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
 最初のkernel単体buildは既存test fixtureの `CellExtra` に `inline_image` が無くE0063。そのtest初期化1行だけをD6で追従後compileに成功した。最初のoffline metadataは全platformの未cache依存で失敗し、Linux限定で成功。baseline scratchの初回locked実行もlock生成が必要で失敗し、固定依存を確認してから実行した。これらを製品の実行時不具合や成功件数に混ぜない。
 
 1行の透明採取を2行opaque専用の試験に渡した追加実行は入力条件の誤用で失敗した。原ログ `chafa-alpha-fixed.log` を保持し、この実行から透明画像の採否を推論しない。正しいopaque指定の結果は成功で、透明画像のためだけに製品やテストの期待を改変していない。
+
+T1/T2のログ・実行記録・sourceとbinary checksumの持ち運べる控え: `evidence/t1-t2-verification.tar.gz`（SHAと件数は隣のJSON）。実行ファイルと外部Chafaパッケージは含めず、保存済みscratchの固定候補と区別する。

@@ -1,0 +1,8 @@
+{
+  "archive": "t1-t2-verification.tar.gz",
+  "sha256": "dcef280828e2517c8e9e87580909f63c1541bc6cdc9d8fc51df1ca32a02e8e4c",
+  "files": 122,
+  "bytes": 204678,
+  "source_commit": "18837a4e",
+  "note": "Saved raw logs, compiler output, commands, source and binary checksums. Executables and external package downloads are not included. Unavailable original nested tool metadata is disclosed in tool-raw-results.json."
+}
