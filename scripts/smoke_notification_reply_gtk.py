@@ -4,6 +4,7 @@ from itertools import count
 import ctypes as c
 import json, os, shlex, subprocess, sys, tempfile, time
 from pathlib import Path
+from gi.repository import GLib
 import smoke_machine_ssh as ssh
 from desktop_accessibility import Screen, WINDOW
 from smoke_agent_conversation import login
@@ -17,7 +18,12 @@ import smoke_notification_work_fixture as work
 def wait(fn, label, timeout=20):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
-        val=fn()
+        try:
+            val=fn()
+        except GLib.Error:
+            # AT-SPI objects can disappear while a changing dialog is enumerated.
+            time.sleep(.05)
+            continue
         if val: return val
         time.sleep(.05)
     raise AssertionError('timeout '+label)
@@ -29,7 +35,7 @@ def tree(screen,pid):
             yield from walk(node.get_child_at_index(i))
     try:
         return [n for n in walk(screen.atspi.get_desktop(0)) if n.get_process_id()==pid]
-    except (RuntimeError,AttributeError): return []
+    except (RuntimeError,AttributeError,GLib.Error): return []
 
 def find(screen,pid,name):
     return next((n for n in tree(screen,pid) if n.get_name()==name),None)
