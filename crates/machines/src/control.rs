@@ -126,7 +126,8 @@ pub const OPERATOR_REQUESTS_CAPABILITY: &str = "operator-requests-v1";
 pub const PANE_QUESTIONS_CAPABILITY: &str = "pane-questions-v1";
 pub const DROPPED_FILE_UPLOAD_CAPABILITY: &str = "dropped-file-upload-v1";
 pub const TERMINAL_FILE_DOWNLOAD_CAPABILITY: &str = "terminal-file-download-v1";
-pub const CAPABILITIES: [&str; 9] = [
+pub const GIT_READ_CAPABILITY: &str = "git-read-v1";
+pub const CAPABILITIES: [&str; 10] = [
     "workspace-v1",
     "terminal-v1",
     "files-read-v1",
@@ -136,6 +137,7 @@ pub const CAPABILITIES: [&str; 9] = [
     PANE_QUESTIONS_CAPABILITY,
     DROPPED_FILE_UPLOAD_CAPABILITY,
     TERMINAL_FILE_DOWNLOAD_CAPABILITY,
+    GIT_READ_CAPABILITY,
 ];
 /// Control values can contain private capabilities: intentionally no Debug/Serialize.
 pub enum Control {

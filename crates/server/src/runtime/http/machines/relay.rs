@@ -28,15 +28,22 @@ pub(in crate::runtime::http) fn routes() -> Router<Arc<Shared>> {
 
 pub(in crate::runtime::http) fn body_limit(request: &Request) -> Option<usize> {
     let path = request.uri().path();
-    path.starts_with(PREFIX).then_some(if download_path(path) {
-        0
-    } else if terminal_control_path(path) {
-        sodashitsu_protocol::terminal_files::JSON_BYTES
-    } else if websocket_path(path) {
-        0
-    } else {
-        proxy::BODY_LIMIT
-    })
+    path.starts_with(PREFIX).then_some(
+        if let Some(limit) = scoped_path(request.uri())
+            .ok()
+            .and_then(|(_, tail)| crate::runtime::http::git_body_limit(&format!("/{tail}")))
+        {
+            limit
+        } else if download_path(path) {
+            0
+        } else if terminal_control_path(path) {
+            sodashitsu_protocol::terminal_files::JSON_BYTES
+        } else if websocket_path(path) {
+            0
+        } else {
+            proxy::BODY_LIMIT
+        },
+    )
 }
 
 fn scoped_path(original: &Uri) -> Result<(Uuid, &str), Error> {
@@ -70,6 +77,12 @@ fn destination(original: &Uri, method: &Method) -> Result<(Uuid, Uri), Error> {
     Ok((scope, uri))
 }
 
+fn git_supported(capabilities: &[String]) -> bool {
+    capabilities
+        .iter()
+        .any(|capability| capability == sodashitsu_machines::control::GIT_READ_CAPABILITY)
+}
+
 fn admit<'a>(
     shared: &'a Shared,
     headers: &HeaderMap,
@@ -84,6 +97,11 @@ fn admit<'a>(
     let expected =
         canonical_uuid(single(headers, "soda-machine-connection-id").ok_or(Error::InvalidInput)?)?;
     let scope = service.pin_current(&caller, id, expected)?;
+    if crate::runtime::http::git_body_limit(upstream.path()).is_some()
+        && !git_supported(scope.capabilities())
+    {
+        return Err(Error::Unsupported);
+    }
     Ok((service, caller, scope, upstream))
 }
 
@@ -185,6 +203,20 @@ async fn download(
         .await,
     )
 }
+fn validate_git_request(path: &str, headers: &HeaderMap, body: &[u8]) -> Result<(), Error> {
+    use sodashitsu_workspace_files::{GitCommitDiffRequest, GitWorktreeDiffRequest, ScopeRequest};
+    json_input(headers)?;
+    match path {
+        "/api/v1/files/git-history" | "/api/v1/files/git-status" => {
+            ScopeRequest::parse(body).map(|_| ())
+        }
+        "/api/v1/files/git-commit-diff" => GitCommitDiffRequest::parse(body).map(|_| ()),
+        "/api/v1/files/git-worktree-diff" => GitWorktreeDiffRequest::parse(body).map(|_| ()),
+        _ => return Err(Error::InvalidInput),
+    }
+    .map_err(|_| Error::InvalidInput)
+}
+
 fn terminal_control_path(path: &str) -> bool {
     path.strip_prefix(PREFIX)
         .and_then(|rest| rest.split_once('/'))
@@ -392,6 +424,10 @@ async fn forward(
                 scope.check(&caller)?;
                 return Ok(Json(json!({"authenticated": true})).into_response());
             }
+            let is_git = crate::runtime::http::git_body_limit(upstream.path()).is_some();
+            if is_git {
+                validate_git_request(upstream.path(), &headers, &body)?;
+            }
             if terminal_control_path(original.path()) {
                 if !machines::terminal_file_download::supported(scope.capabilities()) {
                     return Err(Error::Unsupported);
@@ -448,7 +484,11 @@ async fn forward(
                         || service.store.check_known().is_err()
                         || service.manager.check_running().is_err()
                     {
-                        return Ok(unconfirmed());
+                        return if is_git {
+                            Err(Error::Unavailable)
+                        } else {
+                            Ok(unconfirmed())
+                        };
                     }
                     if let Some((state, code)) = transport {
                         if reply.status == StatusCode::OK && (is_cancel || is_status) {
@@ -479,7 +519,11 @@ async fn forward(
                             (state, code),
                         );
                     }
-                    Ok(unconfirmed())
+                    if is_git {
+                        Err(Error::Unavailable)
+                    } else {
+                        Ok(unconfirmed())
+                    }
                 }
             }
         }
@@ -490,6 +534,55 @@ async fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_capability_requires_exact_version() {
+        assert!(!git_supported(&[]));
+        assert!(!git_supported(&["git-read-v2".into()]));
+        assert!(git_supported(&["git-read-v1".into()]));
+    }
+
+    #[test]
+    fn git_request_paths_limits_and_json_are_exact() {
+        let scope = sodashitsu_domain::new_id().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        let workspace = sodashitsu_domain::new_id().unwrap();
+        for (path, limit, body) in [
+            ("git-history", 1024, json!({"workspace_id":workspace})),
+            ("git-status", 1024, json!({"workspace_id":workspace})),
+            (
+                "git-commit-diff",
+                16384,
+                json!({"workspace_id":workspace,"commit_id":"a".repeat(40),"path":null}),
+            ),
+            (
+                "git-worktree-diff",
+                16384,
+                json!({"workspace_id":workspace,"mode":"unstaged","path":null}),
+            ),
+        ] {
+            let uri: Uri = format!("{PREFIX}{scope}/api/v1/files/{path}")
+                .parse()
+                .unwrap();
+            assert!(destination(&uri, &Method::POST).is_ok());
+            assert!(destination(&uri, &Method::GET).is_err());
+            let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+            assert_eq!(body_limit(&request), Some(limit));
+            let upstream = format!("/api/v1/files/{path}");
+            assert!(validate_git_request(&upstream, &headers, body.to_string().as_bytes()).is_ok());
+            assert!(validate_git_request(&upstream, &headers, b"{}").is_err());
+        }
+        assert!(
+            destination(
+                &format!("{PREFIX}{scope}/api/v1/files/git-history/extra")
+                    .parse()
+                    .unwrap(),
+                &Method::POST
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn download_fetch_site_is_absent_or_single_same_origin() {

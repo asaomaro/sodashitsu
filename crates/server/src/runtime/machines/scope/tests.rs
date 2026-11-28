@@ -2057,3 +2057,283 @@ async fn terminal_file_cross_site_requests_do_not_open_mux_channel() {
     assert!(wire.wait().await.complete);
     a.finish().await;
 }
+
+#[tokio::test]
+async fn git_relay_observer_drop_reclaims_opening_and_active_channels() {
+    use crate::runtime::machines::proxy::Relay;
+    use axum::{body::Body, http::Request};
+    use sodashitsu_machines::{control::Control, wire::Kind};
+    for active in [false, true] {
+        let a = AgentHttpFixture::new().await;
+        let grant = caller(&a);
+        let (link, mut wire, mut remote) = raw(id());
+        let (registry, scopes) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+        let epoch = Epoch::new(id()).unwrap();
+        let (scope, realm) = tokio::join!(
+            registry.open(&grant, &epoch, link.clone()),
+            remote.ready(60_000)
+        );
+        let service = a.server.shared.machines.get().unwrap();
+        let relay = Relay::new(
+            a.server.shared.clients.clone(),
+            service.store.clone(),
+            service.manager.clone(),
+        );
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/v1/files/git-history")
+            .header("host", "machine.invalid")
+            .header("content-type", "application/json")
+            .body(Body::from(format!(
+                r#"{{"workspace_id":"{}"}}"#,
+                a.workspace
+            )))
+            .unwrap();
+        let mut observer = Some(relay.http(scope.unwrap(), grant, request).unwrap());
+        let open = remote.read().await;
+        let Control::Open { request_id, .. } = open.control().unwrap() else {
+            panic!("expected OPEN")
+        };
+        if !active {
+            drop(observer.take());
+        }
+        let opened = Control::Opened { request_id };
+        crate::runtime::bridge::io::write(
+            &mut remote.socket,
+            &mut remote.encoder,
+            opened.kind(),
+            open.channel_id(),
+            &opened.encode().unwrap(),
+        )
+        .await
+        .unwrap();
+        if active {
+            let data = remote.read().await;
+            assert_eq!(data.kind(), Kind::Data);
+            drop(observer.take());
+        }
+        loop {
+            let frame = remote.read().await;
+            assert_ne!(frame.kind(), Kind::Data, "cancelled opening sent data");
+            if frame.channel_id() == open.channel_id()
+                && matches!(frame.control(), Ok(Control::Close { .. }))
+            {
+                let closed = Control::Closed;
+                crate::runtime::bridge::io::write(
+                    &mut remote.socket,
+                    &mut remote.encoder,
+                    closed.kind(),
+                    frame.channel_id(),
+                    &closed.encode().unwrap(),
+                )
+                .await
+                .unwrap();
+                break;
+            }
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_secs(3), relay.drained())
+                .await
+                .unwrap()
+        );
+        let (done, ()) = tokio::join!(scopes.wait(), remote.acknowledge_close(realm));
+        assert!(done);
+        link.stop();
+        drop(remote);
+        assert!(wire.wait().await.complete);
+        a.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn git_relay_reads_four_paths_over_actual_bridge() {
+    use axum::{body::Body, http::Request};
+    use serde_json::json;
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::with_project().await;
+    let grant = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let service = a.server.shared.machines.get().unwrap();
+    let pin = service
+        .scopes
+        .open(&grant, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    assert!(
+        pin.capabilities()
+            .iter()
+            .any(|value| value == "git-read-v1")
+    );
+    for (path, body) in [
+        (
+            "/api/v1/files/git-history",
+            json!({"workspace_id":b.workspace}),
+        ),
+        (
+            "/api/v1/files/git-status",
+            json!({"workspace_id":b.workspace}),
+        ),
+        (
+            "/api/v1/files/git-commit-diff",
+            json!({"workspace_id":b.workspace,"commit_id":"a".repeat(40),"path":null}),
+        ),
+        (
+            "/api/v1/files/git-worktree-diff",
+            json!({"workspace_id":b.workspace,"mode":"unstaged","path":null}),
+        ),
+    ] {
+        let request = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("host", "machine.invalid")
+            .header("content-type", "application/json")
+            .header("connection", "close")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let reply = service
+            .relay
+            .http(pin.clone(), grant.clone(), request)
+            .unwrap()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply.status, 200, "{path}");
+        assert!(
+            std::str::from_utf8(&reply.body)
+                .unwrap()
+                .contains("not_repository")
+        );
+    }
+    assert!(service.relay.drained().await);
+    link.stop();
+    assert!(wire.wait().await.complete);
+    b.finish().await;
+    a.finish().await;
+}
+
+#[tokio::test]
+async fn git_http_preflight_rejects_missing_capability_before_body_or_open() {
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (link, mut wire, mut remote) = raw(id());
+    let service = a.server.shared.machines.get().unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (pin, realm) = tokio::join!(
+        service.scopes.open(&grant, &epoch, link.clone()),
+        remote.ready(60_000)
+    );
+    let pin = pin.unwrap();
+    let response = a
+        .client
+        .post(format!(
+            "{}/api/v1/machine-channels/{}/api/v1/files/git-history",
+            a.server.url(),
+            pin.id()
+        ))
+        .header("cookie", &a.cookie)
+        .header("soda-machine-connection-id", pin.connection().to_string())
+        .header("content-type", "application/json")
+        .body("x".repeat(1025))
+        .send()
+        .await
+        .unwrap();
+    assert_ne!(response.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(!response.status().is_success());
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(100),
+            crate::runtime::bridge::io::read(&mut remote.socket, &mut remote.decoder)
+        )
+        .await
+        .is_err()
+    );
+    drop(pin);
+    let ((), ()) = tokio::join!(
+        service.scopes.retire_epoch(&epoch),
+        remote.acknowledge_close(realm)
+    );
+    link.stop();
+    drop(remote);
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+}
+
+#[tokio::test]
+async fn git_relay_dropped_observer_before_dispatch_never_opens() {
+    use crate::runtime::machines::proxy::Relay;
+    use axum::{body::Body, http::Request};
+    let a = AgentHttpFixture::new().await;
+    let grant = caller(&a);
+    let (link, mut wire, mut remote) = raw(id());
+    let (registry, scopes) = Registry::new(id(), a.server.shared.clients.clone()).unwrap();
+    let epoch = Epoch::new(id()).unwrap();
+    let (scope, realm) = tokio::join!(
+        registry.open(&grant, &epoch, link.clone()),
+        remote.ready(60_000)
+    );
+    let service = a.server.shared.machines.get().unwrap();
+    let relay = Relay::new(
+        a.server.shared.clients.clone(),
+        service.store.clone(),
+        service.manager.clone(),
+    );
+    let (entered, resume) = relay.pause_next_before_open_poll();
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/git-history")
+        .body(Body::from("{}"))
+        .unwrap();
+    let observer = relay.http(scope.unwrap(), grant, request).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(observer);
+    resume.send(()).unwrap();
+    let opened = tokio::time::timeout(
+        Duration::from_millis(200),
+        crate::runtime::bridge::io::read(&mut remote.socket, &mut remote.decoder),
+    )
+    .await;
+    let saw_open = opened.is_ok();
+    if let Ok(Ok(Some(frame))) = opened {
+        use sodashitsu_machines::control::Control;
+        let Control::Open { request_id, .. } = frame.control().unwrap() else {
+            panic!("expected OPEN")
+        };
+        let reply = Control::Opened { request_id };
+        crate::runtime::bridge::io::write(
+            &mut remote.socket,
+            &mut remote.encoder,
+            reply.kind(),
+            frame.channel_id(),
+            &reply.encode().unwrap(),
+        )
+        .await
+        .unwrap();
+        let close = remote.read().await;
+        assert!(matches!(close.control(), Ok(Control::Close { .. })));
+        let closed = Control::Closed;
+        crate::runtime::bridge::io::write(
+            &mut remote.socket,
+            &mut remote.encoder,
+            closed.kind(),
+            close.channel_id(),
+            &closed.encode().unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), relay.drained())
+            .await
+            .unwrap()
+    );
+    let (complete, ()) = tokio::join!(scopes.wait(), remote.acknowledge_close(realm));
+    assert!(complete);
+    link.stop();
+    drop(remote);
+    assert!(wire.wait().await.complete);
+    a.finish().await;
+    assert!(!saw_open, "observer drop before first poll emitted OPEN");
+}

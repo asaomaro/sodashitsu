@@ -61,6 +61,9 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
     if kind != ChannelKind::Http {
         return false;
     }
+    if method == Method::POST && http::git_body_limit(path).is_some() {
+        return true;
+    }
     if method == Method::GET && matches!(path, "/api/v1/state" | "/api/v1/session") {
         return true;
     }
@@ -529,6 +532,33 @@ mod preview_origin_tests {
         stop.send(()).unwrap();
         service.await.unwrap();
         fixture.finish().await;
+    }
+}
+
+#[cfg(test)]
+mod git_path_tests {
+    use super::*;
+    #[test]
+    fn git_paths_are_exact_terminal_http_posts() {
+        for path in [
+            "/api/v1/files/git-history",
+            "/api/v1/files/git-status",
+            "/api/v1/files/git-commit-diff",
+            "/api/v1/files/git-worktree-diff",
+        ] {
+            assert!(path_allowed(&Method::POST, path, ChannelKind::Http));
+            assert!(!path_allowed(&Method::GET, path, ChannelKind::Http));
+            assert!(!path_allowed(
+                &Method::POST,
+                path,
+                ChannelKind::OperatorRequests
+            ));
+            assert!(!path_allowed(
+                &Method::POST,
+                &format!("{path}/extra"),
+                ChannelKind::Http
+            ));
+        }
     }
 }
 

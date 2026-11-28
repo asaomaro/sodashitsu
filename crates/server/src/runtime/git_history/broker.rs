@@ -136,6 +136,8 @@ pub(in crate::runtime) struct Broker {
     slots: Arc<Semaphore>,
     #[cfg(test)]
     scoped_git_tool: std::sync::Mutex<Option<Tool>>,
+    #[cfg(test)]
+    next_query_tool: std::sync::Mutex<Option<Tool>>,
 }
 
 pub(in crate::runtime) struct ProjectGit {
@@ -305,6 +307,8 @@ impl Broker {
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             #[cfg(test)]
             scoped_git_tool: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            next_query_tool: std::sync::Mutex::new(None),
         })
     }
 
@@ -523,6 +527,17 @@ impl Broker {
         }
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn fixture_next_query(&self, path: PathBuf) {
+        assert!(
+            self.next_query_tool
+                .lock()
+                .unwrap()
+                .replace(Tool::Fixture(path))
+                .is_none()
+        );
+    }
+
     fn scope(&self, owner: &Owner, binding: &files::InspectionBinding) -> Result<()> {
         if !owner.valid(&self.clients) {
             return Err(Failure::Scope(files::Failure::Unauthorized));
@@ -619,8 +634,13 @@ impl Broker {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let worker = self.clone();
         let target = binding.clone();
+        #[cfg(test)]
+        let test_tool = self.next_query_tool.lock().unwrap().take();
         let operation = match self.pool.start(remaining, move |context| {
-            let result = request.read(context, &target, worker.git.as_ref());
+            let git = worker.git.as_ref();
+            #[cfg(test)]
+            let git = test_tool.as_ref().or(git);
+            let result = request.read(context, &target, git);
             if matches!(result, Err(Failure::Cleanup)) {
                 worker.clients.fault();
             }

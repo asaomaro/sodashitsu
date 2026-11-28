@@ -55,6 +55,7 @@ pub(super) fn known_bridge_http_error(path: &str, status: StatusCode, code: &str
         terminal_files::known_bridge_error(status, code)
     } else if path.starts_with("/api/v1/files/") {
         files::known_bridge_error(status, code)
+            || (git_body_limit(path).is_some() && files::git::known_git_error(status, code))
     } else if path.starts_with("/api/v1/work/") {
         work::known_bridge_error(status, code)
     } else if path.starts_with("/api/v1/agents/") {
@@ -115,6 +116,11 @@ fn authenticated(headers: &HeaderMap, shared: &Shared) -> bool {
             .auth
             .verify_session(session(headers, shared).as_ref())
 }
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) fn git_body_limit(path: &str) -> Option<usize> {
+    files::git::body_limit(path)
+}
+
 fn machine_preflight(_request: &Request, _shared: &Shared) -> Option<Response> {
     #[cfg(target_os = "linux")]
     {

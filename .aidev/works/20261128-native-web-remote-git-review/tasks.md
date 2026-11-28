@@ -30,8 +30,8 @@ Bの通常Git brokerを既存OpenSSHのHTTP中継と既存Web Git画面へつな
       検証: 通常ログインと正規terminal actorの四読取り、同じsecretに対する別actorや他role、他runtime、actor無しbridge、PJ差替え・削除を、HTTP/brokerと隔離repoで確認する。子を保持中のactor失効と同realm再接続、既存枠の共有、settledまでの子回収と空き枠の復帰を関連Rust試験で確認する。これはB内部の所有の検証であり、A/B間のHTTP取消はT2で結ぶ。
       点検: taskcheck。callerと物理actor、PJ世代、共有枠と実子所有。
 
-- [ ] T2: 四POSTを機能広告と既存OpenSSH relayで通し、正規の応答・異常・取消をA/Bで扱う。
-      対象: `crates/machines/src/control.rs::CAPABILITIES/Control::Hello`、`runtime/bridge/{service.rs,dispatch.rs::admit/path_allowed/serve,stream.rs::MuxStream,service_tests.rs}`、`runtime/http.rs::known_bridge_http_error`、`runtime/http/machines/relay.rs::{destination,admit,forward}`、`runtime/machines/proxy.rs::{Relay::enqueue,forward,request_once,response_body}`、`web/src/machine-model.ts::machineCapabilities`、`web/src/machine-scope.ts::machineHttpAllowed` と関連試験 / 根拠: research A2・A3・F5–F7、architectureの完全Close観測
+- [x] T2: 四POSTを機能広告と既存OpenSSH relayで通し、正規の応答・異常・取消をA/Bで扱う。
+      対象: `crates/machines/src/control.rs::CAPABILITIES/Control::Hello`、`runtime/bridge/{service.rs,dispatch.rs::admit/path_allowed/serve,stream.rs::MuxStream,service_tests.rs}`、`runtime/http.rs::known_bridge_http_error`、`runtime/http/machines/relay.rs::{destination,admit,forward}`、`runtime/machines/proxy.rs::{Relay::enqueue,forward,request_once,response_body}`、実muxの停止中子を確かめる `runtime/git_history/broker.rs` のtest専用Tool注入補助、`web/src/machine-model.ts::machineCapabilities`、`web/src/machine-scope.ts::machineHttpAllowed` と関連試験 / 根拠: research A2・A3・F5–F7、architectureの完全Close観測
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC-I1
       検証: 冒頭で実mux・停止点のあるGit子を使い、通常完了、HalfCloseで応答できること、完全Closeで期限前に子が回収されるかを観測する。同じactorの別チャネルは維持する。既存IOで完全Closeの取消を保証できない場合はGit HTTPにだけ既存 `peer_end` を使う監視を足し、再検証する。Aでは機能広告あり/欠落、古いpin、許可外method/path、不正本文、Git固有の既知エラー、誤ったstatus/codeと応答上限、A先行期限とBの確定エラーを確認する。observer消滅をOPEN中とactive中に与え、OPEN結果の引取りとAの退役、完全Close・物理detachからBの子と枠の回復を分けて確認する。Web transportの機能制御は該当unitで確認する。

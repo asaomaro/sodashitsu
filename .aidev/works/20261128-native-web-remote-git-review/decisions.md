@@ -26,3 +26,31 @@
 - 決定: T1にmod.rsの再export、service_testsのmodule宣言とGit試験を含めた。実Git/HTTP、接続失効中の実子と二枠、resume、PJ変更・他runtimeまで同じtaskで検証した。最終binaryの関連成功は重複を除いて51件。独立taskcheckは0件。
 - 理由・代替案: ローカルの既存試験の成功だけではBridge Ownerの新分岐を証明しない。型確認buildを正式検証とせず、追加した試験のHost不一致も生出力を保持して試験helperだけを是正した。
 - 影響: 実actor fixtureと通常HTTP構成の追加探索をunplanned_lookupsの1事象とする。T2はhttp.rsの狭い再exportからT1のbody_limit/known_git_errorを使い、filesモジュール全体を公開しない。別workや追加の細かなtaskは作らない。
+
+## D5: T2は同じ一タスクの中でRustとWeb transportを分担する
+
+- 背景: T1はaee0b718へコミットした。T2のGit機能名・経路・所有境界は上流で確定しており、RustとWeb能力型の編集先は重ならない。
+- 決定: Rustの既存bridge/relayと実mux検証を一人のTerra medium、Web machine-model/machine-scopeと直接unitを別のTerra mediumへ委譲する。CargoはRust担当一人、T2全体の独立点検・チェック・コミットはrootがまとめる。Web全体buildはT4へ集約する。
+- 理由・代替案: 利用単位を小さなworkへ分けず、独立な編集範囲だけを並行させる。Bの実muxで停止中の子を観測するため、通常Git brokerへ一回のqueryだけが消費するtest専用Tool注入を最小追加する。製品のGit実行ロジックや共有二枠を変更しない。
+- 影響: Webの対象unit20件は成功済みだが、T2のRust実mux・中継・取消の確認と一括独立点検が揃うまでT2は未完了とする。新しいtaskは追加しない。
+
+## D6: 実muxで完全Closeの不足を確認しGit限定監視を採る
+
+- 背景: baseline実行前の最初のbuildは終了コードを回収できず、正式根拠から除外した。exitファイルを残す再実行はexit0、新しいbaseline試験はexit101。正常HalfCloseと別チャネルのHTTP応答は通るが、完全Close後2秒内にGit子が回収されなかった。
+- 決定: design/architectureの条件分岐に従い、Git四経路のB HTTPに既存peer_end wakerを使う完全Close監視を加える。incoming EOF/HalfCloseは終了条件に含めない。A側のobserver取消・退役の所有は別に実装・検証する。
+- 理由・代替案: 物理actor全体の終了だけでは同じactor内の一チャネル取消を処理できず、通常read用wakerとの共有も避ける。原本の生出力とbaseline binaryを保存し、rootはOOM記録0を確認したが最初の停止原因は未確定のまま残す。
+- 影響: 修正後の実mux試験と中継・既存機能の関連試験が通るまでT2は完了しない。型確認や不明なbuildを合格件数へ加えない。
+
+## D7: 完全Closeの試験条件を修正して観測し直す
+
+- 背景: 修正後の同mux試験も2秒内の子回収で失敗し、試験がshutdown（HalfClose）後に単にdropしていたと判明した。rootもMuxStream::Drop→Shared::drop_streamを直接読んで確認した。dropは正常な方向別終了と受信完了を待つため、完全取消を直ちに送る操作ではない。
+- 決定: 実際のA取消と同じabort_unsent→dropで完全Closeを送る試験へ直し、Git限定watcherの有無を実productionで再測定する。D6の最初の2秒失敗は完全Closeの負対照から除外し、生出力と誤った前提の履歴として保持する。監視が必要かの結論をこの無効な試験から出さない。
+- 理由・代替案: 正常HalfCloseを取消へ変えると通常HTTPの動作を壊す。対象を正しく取消する試験を使い、不要なら監視追加を撤回し、必要なら同じ修正済み試験で不具合と修正を証明する。
+- 影響: T2は未完了。先行Git範囲は67 pass / 1 fail / 1 ignoredで、失敗はこの不十分な取消試験。修正済み試験と最終sourceはcross/fresh finalの対象にし、T2 taskcheck上限2回を超えて点検を反復しない。
+
+## D8: 正しい完全取消では既存IOが子を回収するため監視追加を撤回する
+
+- 背景: abort_unsent→dropを使い、追加watcherを無効にした実production baselineで試験がexit0（0.14秒）。正常HalfClose、実子回収・共有枠復帰、同じactorの別チャネル継続を確認した。
+- 決定: design/architectureの「既存IOだけでは保証できない場合に限り監視追加」という条件に該当しないため、CloseObserverとGit HTTP専用selectを撤去する。BのGit認可・既存IOと、Aのobserver取消・OPEN所有の修正を使う。
+- 理由・代替案: 不正確な試験に合わせて本体の終了処理を増やさない。D6の当初判断はD7の検証修正を経て撤回し、不要なwaker/監視の構造を残さない。
+- 影響: 最終候補で修正済み同試験を再確認し、撤去を含む差分はcross/fresh finalへ渡す。T2独立点検の上限2回は維持する。既存MCPの1 ignored（現行sodactl実行ファイルが必要）はT4配布build後の関連検証へ引き継ぐ。

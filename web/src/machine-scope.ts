@@ -5,6 +5,7 @@ import type { MachineCapability, MachineScope } from './machine-model';
 const workspaceReads = new Set(['/api/v1/state', '/api/v1/session']);
 const workspaceWrites = new Set(['/api/v1/workspaces', '/api/v1/workspace-operations']);
 const fileReads = new Set(['/api/v1/files/scope', '/api/v1/files/list', '/api/v1/files/read', '/api/v1/files/search']);
+const gitReads = new Set(['/api/v1/files/git-history', '/api/v1/files/git-status', '/api/v1/files/git-commit-diff', '/api/v1/files/git-worktree-diff']);
 const workReads = new Set(['/api/v1/work/inspect', '/api/v1/work/read']);
 const agentRead = '/api/v1/agents/observe';
 const terminalFiles = new Set(['/api/v1/terminal-files/resolve', '/api/v1/terminal-files/prepare', '/api/v1/terminal-files/status', '/api/v1/terminal-files/cancel']);
@@ -18,6 +19,7 @@ export function machineHttpAllowed(method: string, path: string, capabilities: r
   if (method === 'POST') {
     if (workspaceWrites.has(path)) return true;
     if (fileReads.has(path)) return capabilities.includes('files-read-v1');
+    if (gitReads.has(path)) return capabilities.includes('git-read-v1');
     if (workReads.has(path)) return capabilities.includes('work-read-v1');
     if (path === agentRead) return capabilities.includes('agent-observe-v1');
     if (terminalFiles.has(path)) return capabilities.includes('terminal-file-download-v1');

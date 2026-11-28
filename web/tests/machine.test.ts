@@ -43,6 +43,8 @@ describe('current machine contract', () => {
 
   it('rejects absent or repeated native capability and mismatched receipt effects', () => {
     expect(machineScope(grant)).toEqual(grant);
+    expect(machineScope({ ...grant, capabilities: [...grant.capabilities, 'git-read-v1'] }).capabilities).toContain('git-read-v1');
+    expect(() => machineScope({ ...grant, capabilities: [...grant.capabilities, 'git-read-v2'] })).toThrow();
     expect(() => machineScope({ ...grant, capabilities: ['workspace-v1', 'workspace-v1'] })).toThrow();
     expect(machineRecord(receipt, reference, machine)).toEqual(receipt);
     expect(() => machineRecord({ ...receipt, operation_id: id(91) }, reference)).toThrow();

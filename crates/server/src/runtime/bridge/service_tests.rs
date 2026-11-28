@@ -15,6 +15,7 @@ use uuid::Uuid;
 mod clipboard;
 mod conversation;
 mod dropped_file;
+mod git_mux;
 mod git_owner;
 mod graph_links;
 mod history;
@@ -552,8 +553,6 @@ async fn unsupported_private_providers_and_role_crossing_are_closed_before_servi
         ("GET", "/api/v1/extensions"),
         ("POST", "/api/v1/login"),
         ("POST", "/api/v1/files/save"),
-        ("POST", "/api/v1/files/git-history"),
-        ("POST", "/api/v1/files/git-commit-diff"),
         ("POST", "/api/v1/work/bind"),
         ("POST", "/api/v1/work/memory"),
         ("GET", "/display-artifacts/abc"),

@@ -174,6 +174,8 @@ pub(in crate::runtime) struct Relay {
     #[cfg(test)]
     before_send_pause: std::sync::Mutex<Option<RetirementPause>>,
     #[cfg(test)]
+    before_open_poll_pause: std::sync::Mutex<Option<RetirementPause>>,
+    #[cfg(test)]
     after_data_check: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
     #[cfg(test)]
     after_browser_check: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -192,6 +194,8 @@ impl Relay {
             retirement_pause: std::sync::Mutex::new(None),
             #[cfg(test)]
             before_send_pause: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            before_open_poll_pause: std::sync::Mutex::new(None),
             #[cfg(test)]
             after_data_check: std::sync::Mutex::new(None),
             #[cfg(test)]
@@ -217,6 +221,22 @@ impl Relay {
         let (release, resumed) = oneshot::channel();
         let mut next = self.before_send_pause.lock().unwrap();
         assert!(next.replace((entered, resumed)).is_none());
+        (observed, release)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_before_open_poll(
+        &self,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered, observed) = oneshot::channel();
+        let (release, resumed) = oneshot::channel();
+        assert!(
+            self.before_open_poll_pause
+                .lock()
+                .unwrap()
+                .replace((entered, resumed))
+                .is_none()
+        );
         (observed, release)
     }
 
@@ -383,9 +403,15 @@ async fn forward(
     request: Request<Body>,
     exchange: Exchange,
     deadline: Instant,
-    reply: oneshot::Sender<Outcome>,
+    mut reply: oneshot::Sender<Outcome>,
 ) -> bool {
     let owner = &job.owner;
+    let is_git = matches!(exchange, Exchange::Http)
+        && request.method() == Method::POST
+        && crate::runtime::http::git_body_limit(request.uri().path()).is_some();
+    if is_git && reply.is_closed() {
+        return true;
+    }
     if let Err(error) = exchange.authorize(owner, &scope, &caller) {
         let _ = reply.send(Err(Failure::Before(error)));
         return true;
@@ -402,6 +428,14 @@ async fn forward(
             ..
         }
     );
+    #[cfg(test)]
+    if is_git {
+        let pause = owner.before_open_poll_pause.lock().unwrap().take();
+        if let Some((entered, resumed)) = pause {
+            let _ = entered.send(());
+            let _ = resumed.await;
+        }
+    }
     // This phase cannot send DATA. Keep ownership of the possibly pending
     // open even if its caller has already received a definite refusal.
     let opening = async {
@@ -425,13 +459,34 @@ async fn forward(
             error = cancelled(owner, &scope, &caller, &exchange) => error,
             _ = exchange.run_ended() => Error::Closed,
             _ = tokio::time::sleep_until(deadline) => Error::Unavailable,
+            _ = reply.closed(), if is_git => Error::Closed,
         }
     };
-    tokio::pin!(opening);
-    let started = tokio::select! { biased;
-        started = &mut opening => started,
-        error = cannot_send, if project_save => {
+    let mut opening = Box::pin(opening);
+    let was_polled = AtomicBool::new(false);
+    let mut tracked = Box::pin(std::future::poll_fn(|cx| {
+        was_polled.store(true, Ordering::Release);
+        std::future::Future::poll(opening.as_mut(), cx)
+    }));
+    let selected = if is_git {
+        tokio::select! { biased;
+            error = cannot_send => Err(error),
+            started = &mut tracked => Ok(started),
+        }
+    } else {
+        tokio::select! { biased;
+            started = &mut tracked => Ok(started),
+            error = cannot_send, if project_save => Err(error),
+        }
+    };
+    drop(tracked);
+    let started = match selected {
+        Ok(started) => started,
+        Err(error) => {
             let _ = reply.send(Err(Failure::Before(error)));
+            if is_git && !was_polled.load(Ordering::Acquire) {
+                return true;
+            }
             return match opening.await {
                 Err(error) => scope.failed_open_drained(error).await,
                 Ok(stream) => {
@@ -447,10 +502,16 @@ async fn forward(
         Ok(stream) => stream,
         Err(error) => {
             let _ = reply.send(Err(Failure::Before(error)));
-            return job.project_read_lease.is_none() || scope.failed_open_drained(error).await;
+            return (!is_git && job.project_read_lease.is_none())
+                || scope.failed_open_drained(error).await;
         }
     };
     let retired = stream.retired();
+    if is_git && reply.is_closed() {
+        stream.abort_unsent();
+        drop(stream);
+        return retired.await || scope.physical_drained().await;
+    }
     let fence = Arc::new(SendFence {
         run_gate: exchange.run_send_gate(),
         physical_write: exchange.fences_physical_write().then(|| {
@@ -492,6 +553,7 @@ async fn forward(
         Ok(()) => tokio::select! { biased;
             error = cancelled(owner, &scope, &caller, &exchange) => Err(error),
             _ = exchange.screen_closed() => Err(Error::Unauthorized),
+            _ = reply.closed(), if is_git => Err(Error::Closed),
             _ = exchange.run_ended() => Err(Error::Closed),
             _ = tokio::time::sleep_until(deadline) => Err(Error::Unavailable),
             result = request_once(&mut transport, request, &exchange) => result,
@@ -545,7 +607,10 @@ async fn request_once(
         .map_err(|_| Error::Unavailable)?;
     let path = request.uri().path().to_owned();
     let terminal_body = request.extensions().get::<Bytes>().cloned();
+    let is_git =
+        request.method() == Method::POST && crate::runtime::http::git_body_limit(&path).is_some();
     let http_mutation = matches!(request.method(), &Method::POST | &Method::DELETE)
+        && !is_git
         && !matches!(
             path.as_str(),
             "/api/v1/files/scope"
@@ -560,7 +625,9 @@ async fn request_once(
         );
     let (limit, may_mutate) = match exchange {
         Exchange::Http => (
-            if terminal_body.is_some() {
+            if is_git {
+                3 * 1024 * 1024
+            } else if terminal_body.is_some() {
                 sodashitsu_protocol::terminal_files::JSON_BYTES
             } else {
                 BODY_LIMIT
@@ -623,7 +690,7 @@ async fn request_once(
 
 fn response_body(path: &str, status: StatusCode, json: bool, bytes: &[u8]) -> Result<()> {
     if status == StatusCode::NO_CONTENT {
-        return if bytes.is_empty() {
+        return if crate::runtime::http::git_body_limit(path).is_none() && bytes.is_empty() {
             Ok(())
         } else {
             Err(Error::InvalidInput)
@@ -730,6 +797,49 @@ impl AsyncWrite for Boundary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_errors_require_exact_status_code_and_json() {
+        let path = "/api/v1/files/git-history";
+        for (status, code) in [
+            (409, "git_changed"),
+            (413, "git_limit"),
+            (429, "file_busy"),
+            (503, "git_unavailable"),
+            (504, "file_timeout"),
+        ] {
+            let body = format!(r#"{{"error":{{"code":"{code}"}}}}"#);
+            assert!(
+                response_body(
+                    path,
+                    StatusCode::from_u16(status).unwrap(),
+                    true,
+                    body.as_bytes()
+                )
+                .is_ok()
+            );
+            assert!(response_body(path, StatusCode::BAD_REQUEST, true, body.as_bytes()).is_err());
+            assert!(
+                response_body(
+                    path,
+                    StatusCode::from_u16(status).unwrap(),
+                    false,
+                    body.as_bytes()
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            response_body(
+                path,
+                StatusCode::CONFLICT,
+                true,
+                br#"{"error":{"code":"git_unknown"}}"#
+            )
+            .is_err()
+        );
+        assert!(response_body(path, StatusCode::NO_CONTENT, false, b"").is_err());
+    }
 
     #[test]
     fn known_success_requires_complete_utf8_json() {
