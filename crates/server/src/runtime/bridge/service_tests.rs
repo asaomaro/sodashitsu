@@ -19,6 +19,7 @@ mod git_mux;
 mod git_owner;
 mod graph_links;
 mod history;
+mod inline_png;
 mod operator_exec;
 mod operator_memory;
 mod operator_skill;

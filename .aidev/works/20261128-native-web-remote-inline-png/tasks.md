@@ -23,7 +23,7 @@ BのPTYで確定した画像を既存の端末購読に含め、通常のSSH中�
 
 ## タスク
 
-- [ ] T1: Bの通常端末購読で画像をオプトインできるようにし、既存の実Muxで有界な表示と回収を確認する。
+- [x] T1: Bの通常端末購読で画像をオプトインできるようにし、既存の実Muxで有界な表示と回収を確認する。
       対象: `crates/server/src/runtime/ws.rs::{Subscribe,Method::PaneSubscribe,display,finish_display,transmit,changed}`、`crates/server/src/runtime/bridge/service_tests.rs::{Fixture::connection,Connection::open_websocket,actual_remote_ws_lease_fences_resize_and_returns_upgraded_io_permits_on_realm_close}` と実画像用の関連ケース。参照は `runtime/http.rs::{session,websocket}`、`runtime/panes/hub.rs::Operation::Observe`、`runtime/bridge/dispatch.rs::{admit,OwnedIo}`、`runtime/machines/proxy/websocket.rs::{websocket,exchange,BrowserAuthority::write}`、`crates/machines/src/limits.rs` / 根拠は research「PNG形式とBの端末購読」「取引の限界、接続の所有と広告」と実装アンカーの1・2行目
       依存: なし
       AC: AC1, AC2, AC3, AC4

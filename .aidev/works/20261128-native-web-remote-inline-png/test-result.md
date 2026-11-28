@@ -76,3 +76,10 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1444 filtered ou
 
 - T1最終固定binaryのACK timeout確認、T3の配布Web・実SSH/実画素・B停止/再起動、固定commit外部起動、cross/fresh finalは継続中。
 - T2のcurrent手渡しは通常・仮・受信中handoverと可視面引継ぎを確認。画像到着でフォーカスや入力を変えないこと、同run履歴と別対象の画像分離は配布ブラウザーで別に確認する。
+
+## T1 最終固定server test binary
+
+- 最終fixtureのrelease --locked build-v2 exit0、fmt-v2 --check exit0。保存binary `.git/aidev-notification-fixtures/remote-inline-png-t1/sodashitsu-server-test-v2` SHA256 `1067683ea4221363752e8089754caf7ec5042796a56a6f7c953e6087928e5ccc`（root再計算照合）。同binaryで新規実Mux/PT Y2件とも成功、3.24秒、ignored0。
+- 初回binaryで既存 `inline_png_commit_preserves_text_at_frame_and_transaction_limits` と `actual_remote_ws_lease_fences_resize_and_returns_upgraded_io_permits_on_realm_close` 各1件成功。最終修正はtimeout fixtureへのCRLFのみでproductは同一なので引き継ぐ。T1関連の重複除外は4件。raw/個別exit/metadataは同dir、試験を全server1446件の成功とは呼ばない。
+- 2つの実PNG資産のcommitが64KiB超/1MiB以内、画像フラグありのassets/文字、falseと省略時の文字のみ、旧run/別roleの拒否、ACK後の通常入力、非応答後のWSのみ回収と同じactor別pane、realm終了後の失効と別realm/pane・permit復帰を確認。B停止とAのブラウザーWS proxy全体・実画素はT3で確認する。
+- 正例binaryと失敗したv1binary/rawは保存し、元のtest失敗を製品の画像機能不具合として数えない。T1独立staticR1=0、fixtureのCRLF修正を含む最終diffはcross/fresh finalへ渡す。

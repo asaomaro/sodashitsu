@@ -2299,7 +2299,9 @@ pub(super) async fn run(
                                                         .retain(|sub| sub.pane != value.pane_id);
                                                     #[cfg(target_os = "linux")]
                                                     let inline_images = value.inline_images
-                                                        && shared.actor.is_none();
+                                                        && shared.actor.as_ref().is_none_or(|actor| {
+                                                            actor.role() == sodashitsu_machines::control::Role::TerminalClient
+                                                        });
                                                     #[cfg(not(target_os = "linux"))]
                                                     let inline_images = value.inline_images;
                                                     let sub = Subscription {
