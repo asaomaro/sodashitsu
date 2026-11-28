@@ -5,6 +5,8 @@
 pub mod clipboard;
 pub mod connection;
 #[cfg(target_os = "linux")]
+mod graphics;
+#[cfg(target_os = "linux")]
 mod input;
 #[cfg(target_os = "linux")]
 mod interactive;

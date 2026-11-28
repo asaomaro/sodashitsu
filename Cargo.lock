@@ -3293,6 +3293,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jiff",
+ "png",
  "rustix",
  "rustix-openpty",
  "serde",

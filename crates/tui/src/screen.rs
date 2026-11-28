@@ -108,6 +108,28 @@ pub(crate) fn workspace_picker(
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) struct VisibleBody<'a> {
+    pub(crate) snapshot: &'a Snapshot,
+    pub(crate) area: Area,
+    pub(crate) columns: usize,
+    pub(crate) rows: &'a [RowKey],
+    pub(crate) cursor: Option<(usize, usize)>,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn visible_body(snapshot: &Snapshot, area: Area) -> VisibleBody<'_> {
+    let columns = area.width.min(snapshot.header.cols);
+    let (start, rows) = viewport(snapshot.buffer(), area.height);
+    VisibleBody {
+        snapshot,
+        area,
+        columns,
+        rows: &rows[..rows.len().min(area.height)],
+        cursor: visible_cursor(snapshot, columns, area.height, start),
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn pane_body(
     output: &mut String,
     snapshot: &Snapshot,
@@ -118,14 +140,18 @@ pub(crate) fn pane_body(
         return Err(Error::Invalid);
     }
     let header = &snapshot.header;
-    let buffer = snapshot.buffer();
-    let columns = area.width.min(header.cols);
-    let height = area.height - 1;
-    let (start, visible) = viewport(buffer, height);
-    let cursor = highlight_cursor
-        .then(|| visible_cursor(snapshot, columns, height, start))
-        .flatten();
-    let mut rows = visible.iter();
+    let body = visible_body(
+        snapshot,
+        Area {
+            row: area.row + 1,
+            height: area.height - 1,
+            ..area
+        },
+    );
+    let columns = body.columns;
+    let height = body.area.height;
+    let cursor = if highlight_cursor { body.cursor } else { None };
+    let mut rows = body.rows.iter();
     for index in 0..height {
         output.push_str("\x1b[0m");
         position(output, area.column, area.row + 1 + index);
@@ -148,10 +174,15 @@ pub(crate) fn pane_cursor(output: &mut String, snapshot: &Snapshot, area: Area) 
     if !area.can_show_content() {
         return;
     }
-    let columns = area.width.min(snapshot.header.cols);
-    let height = area.height - 1;
-    let (start, _) = viewport(snapshot.buffer(), height);
-    if let Some((x, y)) = visible_cursor(snapshot, columns, height, start) {
+    let body = visible_body(
+        snapshot,
+        Area {
+            row: area.row + 1,
+            height: area.height - 1,
+            ..area
+        },
+    );
+    if let Some((x, y)) = body.cursor {
         position(output, area.column + x, area.row + 1 + y);
         output.push_str("\x1b[?25h");
     }
@@ -169,11 +200,31 @@ pub fn paint(
     let mut output = clear_and_heading(size, heading, cursor_mode);
 
     let header = &snapshot.header;
-    let buffer = snapshot.buffer();
-    let columns = size.columns.min(header.cols);
-    let height = size.rows.saturating_sub(1);
-    let (start, visible) = viewport(buffer, height);
-    let cursor = visible_cursor(snapshot, columns, height, start);
+    #[cfg(target_os = "linux")]
+    let body = visible_body(
+        snapshot,
+        Area {
+            column: 0,
+            row: 1,
+            width: size.columns,
+            height: size.rows.saturating_sub(1),
+        },
+    );
+    #[cfg(target_os = "linux")]
+    let (columns, height, visible, cursor) =
+        (body.columns, body.area.height, body.rows, body.cursor);
+    #[cfg(not(target_os = "linux"))]
+    let (columns, height, visible, cursor) = {
+        let columns = size.columns.min(header.cols);
+        let height = size.rows.saturating_sub(1);
+        let (start, visible) = viewport(snapshot.buffer(), height);
+        (
+            columns,
+            height,
+            visible,
+            visible_cursor(snapshot, columns, height, start),
+        )
+    };
     for (y, key) in visible.iter().take(height).enumerate() {
         position(&mut output, 0, y + 1);
         let row = snapshot.row(key).ok_or(Error::Invalid)?;

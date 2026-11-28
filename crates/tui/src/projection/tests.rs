@@ -495,3 +495,409 @@ fn enforces_frame_transaction_and_combined_retention_limits() {
     assert!(matches!(send(&mut viewer, &rows), Err(Error::Limit)));
     assert!(viewer.current().is_none());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn invalid_or_missing_graphics_does_not_discard_text_commit() {
+    let (terminal, mut cache) = fixture();
+    let budget = Arc::new(crate::graphics::GraphicsBudget::new());
+    let mut projection = Projection::with_graphics(OWNER, budget);
+    let [begin, rows, mut commit] = capture(&terminal, &mut cache, 1, None);
+    commit["graphics"] =
+        json!({"assets": [{"id": "0", "cols": 1, "rows": 1, "data": ""}], "rows": []});
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    let current = send(&mut projection, &commit).unwrap().unwrap();
+    assert_eq!(current.sequence(), 1);
+    assert!(current.graphics().is_none());
+    let [begin, mut rows, commit] = capture(&terminal, &mut cache, 2, Some(1));
+    rows["rows"] = json!([]);
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    let current = send(&mut projection, &commit).unwrap().unwrap();
+    assert_eq!(current.sequence(), 2);
+    assert!(current.graphics().is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unchanged_graphics_reuses_current_asset_and_bad_png_keeps_only_marker() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[17, 33, 99, 255]).unwrap();
+        writer.finish().unwrap();
+    }
+    let mut other_png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut other_png, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[99, 33, 17, 255]).unwrap();
+        writer.finish().unwrap();
+    }
+    let (terminal, mut cache) = fixture();
+    let budget = Arc::new(crate::graphics::GraphicsBudget::new());
+    let mut projection = Projection::with_graphics(OWNER, budget.clone());
+    let mut previous = None;
+    let mut charged = 0;
+    for sequence in 1..=5 {
+        let [begin, mut rows, mut commit] = capture(
+            &terminal,
+            &mut cache,
+            sequence,
+            (sequence > 1).then_some(sequence - 1),
+        );
+        if sequence > 1 {
+            rows["rows"] = json!([]);
+        }
+        let key = begin["normal"]["lines"][0].clone();
+        let data = match sequence {
+            3 | 4 => STANDARD.encode(&other_png),
+            5 => STANDARD.encode(b"invalid"),
+            _ => STANDARD.encode(&png),
+        };
+        let cols = if sequence == 4 { 2 } else { 1 };
+        commit["graphics"] = json!({"assets":[{"id":"1","cols":cols,"rows":1,"data":data}],"rows":[{"key":key,"spans":[{"image":"1","column":0,"length":1,"x":0,"y":0}]}]});
+        send(&mut projection, &begin).unwrap();
+        send(&mut projection, &rows).unwrap();
+        let current = send(&mut projection, &commit).unwrap().unwrap();
+        let asset = current.graphics().unwrap().test_asset();
+        if sequence == 1 {
+            assert!(asset.is_some());
+            previous = asset;
+            charged = budget.test_used().0;
+            assert!(charged > png.len());
+            let mut other = Projection::with_graphics(OWNER, budget.clone());
+            send(&mut other, &begin).unwrap();
+            send(&mut other, &rows).unwrap();
+            let other_asset = send(&mut other, &commit)
+                .unwrap()
+                .unwrap()
+                .graphics()
+                .unwrap()
+                .test_asset();
+            assert_ne!(other_asset, asset);
+            assert_eq!(budget.test_used().0, charged * 2);
+            drop(other);
+            assert_eq!(budget.test_used().0, charged);
+        }
+        if sequence == 2 {
+            assert_eq!(asset, previous);
+            assert_eq!(budget.test_used().0, charged);
+        }
+        if sequence == 3 || sequence == 4 {
+            assert!(asset.is_some());
+            assert_ne!(asset, previous);
+            previous = asset;
+        }
+        if sequence == 5 {
+            assert!(asset.is_none());
+            assert_eq!(current.sequence(), 5);
+            assert_eq!(budget.test_used().0, 0);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn graphics_plan_requires_complete_visible_cells_and_preserves_wide_text() {
+    use crate::{
+        graphics::{self, GraphicsMode},
+        screen::visible_body,
+        tab_layout::Area,
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 1, 1);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().unwrap();
+        writer.write_image_data(&[255, 0, 0, 255]).unwrap();
+        writer.finish().unwrap();
+    }
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed("界".as_bytes()).unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let key = begin["normal"]["lines"][0].clone();
+    let area = Area {
+        column: 4,
+        row: 2,
+        width: 8,
+        height: 4,
+    };
+    for (length, complete) in [(2, true), (1, false)] {
+        let mut frame = commit.clone();
+        frame["graphics"] = json!({"assets":[{"id":"1","cols":2,"rows":1,"data":STANDARD.encode(&png)}],"rows":[{"key":key,"spans":[{"image":"1","column":0,"length":length,"x":0,"y":0}]}]});
+        let mut projection =
+            Projection::with_graphics(OWNER, Arc::new(graphics::GraphicsBudget::new()));
+        send(&mut projection, &begin).unwrap();
+        send(&mut projection, &rows).unwrap();
+        let snapshot = send(&mut projection, &frame).unwrap().unwrap();
+        let body = visible_body(snapshot, area);
+        let plan = graphics::plan(GraphicsMode::Kitty, &[body], &[9]);
+        if complete {
+            assert_eq!(plan.kitty_ids, [9]);
+            assert!(plan.marks[0].cells.is_empty());
+        } else {
+            assert!(plan.kitty_ids.is_empty());
+            assert!(plan.marks[0].cells.is_empty());
+            assert!(plan.marks[0].heading);
+        }
+        let markers = graphics::plan(GraphicsMode::Markers, &[visible_body(snapshot, area)], &[9]);
+        assert!(markers.output.is_empty());
+        assert!(markers.kitty_ids.is_empty());
+        assert!(!markers.paints_sixel);
+        assert!(markers.marks[0].heading);
+        let clipped = visible_body(snapshot, Area { width: 1, ..area });
+        let plan = graphics::plan(GraphicsMode::Kitty, &[clipped], &[9]);
+        assert!(plan.kitty_ids.is_empty());
+        assert!(plan.marks[0].heading);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn graphics_plan_uses_active_buffer_and_excludes_history() {
+    use crate::{
+        graphics::{self, GraphicsMode},
+        screen::visible_body,
+        tab_layout::Area,
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 1, 1);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().unwrap();
+        writer.write_image_data(&[0, 255, 0, 255]).unwrap();
+        writer.finish().unwrap();
+    }
+    let (mut terminal, mut cache) = fixture();
+    terminal
+        .feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n\x1b[?1049h")
+        .unwrap();
+    let [begin, rows, mut commit] = capture(&terminal, &mut cache, 1, None);
+    assert!(begin["normal"]["history"].as_u64().unwrap() > 0);
+    let history = begin["normal"]["lines"][0].clone();
+    let alternate = begin["alternate"]["lines"][0].clone();
+    let data = STANDARD.encode(&png);
+    let graphics = json!({"assets":[{"id":"1","cols":1,"rows":1,"data":data},{"id":"2","cols":1,"rows":1,"data":data}],"rows":[{"key":history,"spans":[{"image":"1","column":0,"length":1,"x":0,"y":0}]},{"key":alternate,"spans":[{"image":"2","column":0,"length":1,"x":0,"y":0}]}]});
+    commit["graphics"] = graphics.clone();
+    let mut projection =
+        Projection::with_graphics(OWNER, Arc::new(graphics::GraphicsBudget::new()));
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    let snapshot = send(&mut projection, &commit).unwrap().unwrap();
+    let area = Area {
+        column: 0,
+        row: 1,
+        width: 8,
+        height: 4,
+    };
+    let plan = graphics::plan(
+        GraphicsMode::Kitty,
+        &[visible_body(snapshot, area)],
+        &[1, 2],
+    );
+    assert_eq!(plan.kitty_ids.len(), 1);
+    let mut next = begin.clone();
+    next["sequence"] = json!("2");
+    next["base_sequence"] = json!("1");
+    next["alternate_active"] = json!(false);
+    let mut next_commit = commit.clone();
+    next_commit["sequence"] = json!("2");
+    send(&mut projection, &next).unwrap();
+    let snapshot = send(&mut projection, &next_commit).unwrap().unwrap();
+    let plan = graphics::plan(
+        GraphicsMode::Kitty,
+        &[visible_body(snapshot, area)],
+        &[1, 2],
+    );
+    assert!(plan.kitty_ids.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn metadata_exhaustion_keeps_text_and_later_graphics_recover() {
+    use crate::{
+        graphics::{self, GraphicsMode},
+        screen::visible_body,
+        tab_layout::Area,
+    };
+    let (terminal, mut cache) = fixture();
+    let budget = Arc::new(graphics::GraphicsBudget::new());
+    let mut projection = Projection::with_graphics(OWNER, budget.clone());
+    let [begin, rows, mut commit] = capture(&terminal, &mut cache, 1, None);
+    commit["graphics"] = json!({"assets": [], "rows": []});
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    send(&mut projection, &commit).unwrap();
+    let filler = budget.test_exhaust_metadata();
+    let mut begin2 = begin.clone();
+    begin2["sequence"] = json!("2");
+    begin2["base_sequence"] = json!("1");
+    let mut commit2 = commit.clone();
+    commit2["sequence"] = json!("2");
+    send(&mut projection, &begin2).unwrap();
+    let snapshot = send(&mut projection, &commit2).unwrap().unwrap();
+    let area = Area {
+        column: 0,
+        row: 1,
+        width: 8,
+        height: 4,
+    };
+    let plan = graphics::plan(GraphicsMode::Kitty, &[visible_body(snapshot, area)], &[]);
+    assert!(plan.marks[0].heading);
+    assert_eq!(snapshot.sequence(), 2);
+    drop(filler);
+    let mut begin3 = begin2;
+    begin3["sequence"] = json!("3");
+    begin3["base_sequence"] = json!("2");
+    let mut commit3 = commit2;
+    commit3["sequence"] = json!("3");
+    send(&mut projection, &begin3).unwrap();
+    let snapshot = send(&mut projection, &commit3).unwrap().unwrap();
+    let plan = graphics::plan(GraphicsMode::Kitty, &[visible_body(snapshot, area)], &[]);
+    assert!(!plan.marks[0].heading);
+    assert_eq!(snapshot.sequence(), 3);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn large_wire_with_many_valid_spans_draws_within_metadata_budget() {
+    use crate::{
+        graphics::{self, GraphicsMode},
+        screen::visible_body,
+        tab_layout::Area,
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 1, 1);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.add_text_chunk("comment".into(), "x".repeat(45_000))
+            .unwrap();
+        let mut writer = enc.write_header().unwrap();
+        writer.write_image_data(&[1, 2, 3, 255]).unwrap();
+        writer.finish().unwrap();
+    }
+    assert!(png.len() <= 48_000);
+    let terminal = LiveSession::new(
+        LiveConfig {
+            cols: 4096,
+            rows: 2,
+            scrollback: 0,
+            ..LiveConfig::default()
+        },
+        QueryContext::default(),
+        ResponseRole::Owner,
+    )
+    .unwrap();
+    let mut cache = RenderCache::default();
+    let [begin, rows, mut commit] = capture(&terminal, &mut cache, 1, None);
+    let assets: Vec<_> = (1..=8)
+        .map(|id| json!({"id":id.to_string(),"cols":1,"rows":1,"data":STANDARD.encode(&png)}))
+        .collect();
+    let graphics_rows: Vec<_> = (0..2)
+        .map(|y| {
+            let spans: Vec<_> = (0..4096)
+                .map(|x| json!({"image":(x%8+1).to_string(),"column":x,"length":1,"x":0,"y":0}))
+                .collect();
+            json!({"key":begin["normal"]["lines"][y],"spans":spans})
+        })
+        .collect();
+    commit["graphics"] = json!({"assets":assets,"rows":graphics_rows});
+    let encoded = serde_json::to_vec(&commit).unwrap();
+    assert!(encoded.len() > 700 * 1024 && encoded.len() <= FRAME_BYTES);
+    let mut projection =
+        Projection::with_graphics(OWNER, Arc::new(graphics::GraphicsBudget::new()));
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    let snapshot = projection.receive(&encoded).unwrap().unwrap();
+    let body = visible_body(
+        snapshot,
+        Area {
+            column: 0,
+            row: 1,
+            width: 8,
+            height: 2,
+        },
+    );
+    let result = graphics::plan(
+        GraphicsMode::Kitty,
+        &[body],
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+    );
+    assert!(!result.kitty_ids.is_empty());
+    assert!(!result.marks[0].heading);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn missing_graphics_clears_previously_drawable_image() {
+    use crate::{
+        graphics::{self, GraphicsMode},
+        screen::visible_body,
+        tab_layout::Area,
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[255, 255, 255, 255]).unwrap();
+        writer.finish().unwrap();
+    }
+    let (terminal, mut cache) = fixture();
+    let budget = Arc::new(graphics::GraphicsBudget::new());
+    let mut projection = Projection::with_graphics(OWNER, budget.clone());
+    let [begin, rows, mut commit] = capture(&terminal, &mut cache, 1, None);
+    let key = begin["normal"]["lines"][0].clone();
+    commit["graphics"] = json!({"assets":[{"id":"1","cols":1,"rows":1,"data":STANDARD.encode(&png)}],"rows":[{"key":key,"spans":[{"image":"1","column":0,"length":1,"x":0,"y":0}]}]});
+    let area = Area {
+        column: 0,
+        row: 1,
+        width: 8,
+        height: 4,
+    };
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    let current = send(&mut projection, &commit).unwrap().unwrap();
+    let plan = graphics::plan(GraphicsMode::Kitty, &[visible_body(current, area)], &[1]);
+    assert_eq!(plan.kitty_ids, [1]);
+    let marker = graphics::plan(GraphicsMode::Markers, &[visible_body(current, area)], &[1]);
+    assert!(marker.output.is_empty());
+    assert!(marker.kitty_ids.is_empty());
+    assert_eq!(marker.marks[0].cells, [(0, 1)]);
+    assert!(!marker.marks[0].heading);
+    let text = graphics::plan(GraphicsMode::Text, &[visible_body(current, area)], &[1]);
+    assert!(text.output.is_empty() && text.marks.is_empty());
+    assert!(budget.test_used().0 > 0);
+
+    let [begin, mut rows, commit] = capture(&terminal, &mut cache, 2, Some(1));
+    rows["rows"] = json!([]);
+    assert!(commit.get("graphics").is_none());
+    send(&mut projection, &begin).unwrap();
+    send(&mut projection, &rows).unwrap();
+    let current = send(&mut projection, &commit).unwrap().unwrap();
+    assert_eq!(current.sequence(), 2);
+    assert!(current.graphics().is_none());
+    let plan = graphics::plan(GraphicsMode::Kitty, &[visible_body(current, area)], &[1]);
+    assert!(plan.kitty_ids.is_empty());
+    assert!(plan.output.is_empty());
+    let marker = graphics::plan(GraphicsMode::Markers, &[visible_body(current, area)], &[1]);
+    assert!(marker.output.is_empty());
+    assert!(marker.marks[0].cells.is_empty() && !marker.marks[0].heading);
+    assert_eq!(budget.test_used().0, 0);
+}

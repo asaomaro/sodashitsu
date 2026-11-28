@@ -23,7 +23,7 @@
 
 ## タスク
 
-- [ ] T1: 同じ投影取引で画像を確定し、既存の本文範囲から画像と印を計画する。
+- [x] T1: 同じ投影取引で画像を確定し、既存の本文範囲から画像と印を計画する。
       対象: `crates/tui/src/lib.rs` の Linux cfg、`projection.rs::{Commit,Projection::commit,Snapshot}` と `projection/tests.rs`、`screen.rs::{viewport,paint,pane_body}` と共通 `VisibleBody`、新規 `crates/tui/src/graphics.rs` と必要な `graphics/` 配下の `GraphicsBudget`、`ChargedPng`、`GraphicsSnapshot`、`GraphicsPlan` と単体試験、`crates/tui/Cargo.toml` の Linux 直接依存と `Cargo.lock` の `sodashitsu-tui`。参照 `crates/terminal/src/render/images.rs::RenderSnapshot::graphics`、`crates/server/src/runtime/ws.rs::finish_display`、生産側 `valid_png` / 根拠は調査 A1–A4、A8、A11、A13、構造設計「インターフェース / データモデル」。
       依存: なし
       AC: AC1, AC3, AC5, AC7

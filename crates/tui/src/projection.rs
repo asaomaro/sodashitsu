@@ -142,8 +142,8 @@ pub(crate) struct Begin {
     base_sequence: Option<String>,
     pub(crate) cols: usize,
     rows: usize,
-    normal: Buffer,
-    alternate: Buffer,
+    pub(crate) normal: Buffer,
+    pub(crate) alternate: Buffer,
     alternate_active: bool,
     pub(crate) cursor: Cursor,
     input: InputModes,
@@ -232,7 +232,7 @@ impl RowKey {
             .then(|| Self::Text(value.into()))
     }
 
-    fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         fn hex_digits(value: u64) -> usize {
             (u64::BITS - value.leading_zeros()).max(1).div_ceil(4) as usize
         }
@@ -382,7 +382,7 @@ struct Batch {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Commit {
+struct Commit<'a> {
     event: FrameKind,
     #[serde(deserialize_with = "id")]
     pane_id: Uuid,
@@ -393,8 +393,15 @@ struct Commit {
     exit: Option<Exit>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     error: Option<String>,
+    #[cfg(target_os = "linux")]
+    #[serde(default, borrow, rename = "graphics")]
+    graphics: Option<&'a serde_json::value::RawValue>,
+    #[cfg(not(target_os = "linux"))]
     #[serde(default, rename = "graphics")]
     _graphics: Option<serde::de::IgnoredAny>,
+    #[cfg(not(target_os = "linux"))]
+    #[serde(skip)]
+    _lifetime: std::marker::PhantomData<&'a ()>,
 }
 
 #[derive(Deserialize)]
@@ -438,9 +445,20 @@ pub struct Snapshot {
     finished: bool,
     failed: bool,
     retained_bytes: usize,
+    #[cfg(target_os = "linux")]
+    graphics: Option<crate::graphics::GraphicsSnapshot>,
 }
 
 impl Snapshot {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn graphics(&self) -> Option<&crate::graphics::GraphicsSnapshot> {
+        self.graphics.as_ref()
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn target(&self) -> Target {
+        self.header.owner()
+    }
+
     pub fn input_modes(&self) -> &InputModes {
         &self.header.input
     }
@@ -472,6 +490,8 @@ pub struct Projection {
     owner: Target,
     pending: Option<Pending>,
     current: Option<Snapshot>,
+    #[cfg(target_os = "linux")]
+    graphics_budget: Option<Arc<crate::graphics::GraphicsBudget>>,
 }
 
 impl Projection {
@@ -480,7 +500,19 @@ impl Projection {
             owner,
             current: None,
             pending: None,
+            #[cfg(target_os = "linux")]
+            graphics_budget: None,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn with_graphics(
+        owner: Target,
+        budget: Arc<crate::graphics::GraphicsBudget>,
+    ) -> Self {
+        let mut projection = Self::new(owner);
+        projection.graphics_budget = Some(budget);
+        projection
     }
 
     pub fn current(&self) -> Option<&Snapshot> {
@@ -638,7 +670,7 @@ impl Projection {
         Ok(())
     }
 
-    fn commit(&mut self, commit: Commit, bytes: usize) -> Result<(), Error> {
+    fn commit(&mut self, commit: Commit<'_>, bytes: usize) -> Result<(), Error> {
         if commit.event != FrameKind::TerminalCommit
             || !self.matches(commit.pane_id, commit.run_id)
             || commit.error.as_ref().is_some_and(|error| {
@@ -656,6 +688,17 @@ impl Projection {
         if pending.missing_rows != 0 || pending.wrong_width {
             return Err(Error::Invalid);
         }
+        #[cfg(target_os = "linux")]
+        let graphics = self.graphics_budget.as_ref().and_then(|budget| {
+            commit.graphics.and_then(|raw| {
+                crate::graphics::parse(
+                    raw,
+                    &pending.header,
+                    budget,
+                    self.current.as_ref().and_then(Snapshot::graphics),
+                )
+            })
+        });
         self.current = Some(Snapshot {
             header: pending.header,
             rows: pending.rows,
@@ -663,6 +706,8 @@ impl Projection {
             finished: commit.exit.is_some() || commit.error.is_some(),
             failed: commit.error.is_some(),
             retained_bytes: pending.snapshot_bytes,
+            #[cfg(target_os = "linux")]
+            graphics,
         });
         Ok(())
     }
