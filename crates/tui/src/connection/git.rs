@@ -108,7 +108,65 @@ fn rejection(status: StatusCode, bytes: &[u8]) -> Result<GitError, GitError> {
     }
     Ok(GitError::Rejected(code.to_owned()))
 }
+fn same_git_run(
+    expected: Option<sodashitsu_protocol::pane_invocation::Target>,
+    current: Result<sodashitsu_protocol::pane_invocation::Target, Error>,
+) -> Result<bool, Error> {
+    match current {
+        Ok(current) => Ok(Some(current) == expected),
+        Err(Error::PaneUnavailable) => Ok(expected.is_none()),
+        Err(error) => Err(error),
+    }
+}
 impl Endpoint {
+    async fn current_git_run(
+        &self,
+        pane: uuid::Uuid,
+        session: &str,
+    ) -> Result<super::Target, Error> {
+        let request = self
+            .request(&format!("/api/v1/panes/{pane}/status"), session)
+            .body(Full::new(Bytes::new()))
+            .map_err(|_| Error::Protocol)?;
+        let response = self.send(request).await?;
+        match response.status() {
+            StatusCode::OK => {}
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(Error::Unauthorized),
+            StatusCode::NOT_FOUND => return Err(Error::TabUnavailable),
+            _ => return Err(Error::Protocol),
+        }
+        let bytes = super::bounded_body(response).await?;
+        let status: super::Status<'_> = super::decode(&bytes)?;
+        if super::parse_id(status.pane_id) != Some(pane) || status._terminal.get() != "null" {
+            return Err(Error::Protocol);
+        }
+        if !matches!(status.status, super::PaneState::Running) {
+            return Err(Error::PaneUnavailable);
+        }
+        let run_id = status
+            .run_id
+            .and_then(super::parse_id)
+            .ok_or(Error::Protocol)?;
+        if status.pid.is_none_or(|value| value == 0) {
+            return Err(Error::Protocol);
+        }
+        Ok(super::Target {
+            pane_id: pane,
+            run_id,
+        })
+    }
+    pub(crate) async fn verify_git_run(
+        &self,
+        session: &str,
+        pane: uuid::Uuid,
+        expected: Option<sodashitsu_protocol::pane_invocation::Target>,
+    ) -> Result<bool, Error> {
+        let current =
+            tokio::time::timeout(Duration::from_secs(12), self.current_git_run(pane, session))
+                .await
+                .map_err(|_| Error::Transport)?;
+        same_git_run(expected, current)
+    }
     async fn git_read(&self, session: &str, path: &str, body: Value) -> Result<Vec<u8>, GitError> {
         let request = self
             .request(path, session)
@@ -245,6 +303,30 @@ impl Endpoint {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn run_identity_and_unavailable_errors_fail_closed() {
+        use super::*;
+        use sodashitsu_protocol::pane_invocation::Target;
+        let pane_id = uuid::Uuid::from_u128(1);
+        let old = Target {
+            pane_id,
+            run_id: uuid::Uuid::from_u128(2),
+        };
+        let new = Target {
+            pane_id,
+            run_id: uuid::Uuid::from_u128(3),
+        };
+        assert!(same_git_run(Some(old), Ok(old)).unwrap());
+        assert!(!same_git_run(Some(old), Ok(new)).unwrap());
+        assert!(!same_git_run(Some(old), Err(Error::PaneUnavailable)).unwrap());
+        assert!(same_git_run(None, Err(Error::PaneUnavailable)).unwrap());
+        assert!(!same_git_run(None, Ok(new)).unwrap());
+        assert!(same_git_run(None, Err(Error::Unauthorized)).is_err());
+        assert!(same_git_run(None, Err(Error::Protocol)).is_err());
+        assert!(same_git_run(None, Err(Error::TabUnavailable)).is_err());
+        assert!(same_git_run(Some(old), Err(Error::Transport)).is_err());
+    }
+
     use super::*;
     #[test]
     fn envelopes_and_payloads_are_correlated_and_bounded() {

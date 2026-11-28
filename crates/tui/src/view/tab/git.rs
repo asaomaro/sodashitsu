@@ -403,6 +403,8 @@ async fn fetch(
     session: String,
     id: Id,
     project: String,
+    pane: Uuid,
+    original: Option<sodashitsu_protocol::pane_invocation::Target>,
     request: Request,
 ) -> Result<serde_json::Value, String> {
     let result = match &request {
@@ -441,6 +443,13 @@ async fn fetch(
     if current.as_deref() != Some(&project) {
         return Err("Project changed; close and reopen Git".into());
     }
+    if !endpoint
+        .verify_git_run(&session, pane, original)
+        .await
+        .map_err(|_| "Cannot verify run".to_string())?
+    {
+        return Err("Run changed; close and reopen Git".into());
+    }
     Ok(result)
 }
 impl Viewer<'_> {
@@ -449,6 +458,7 @@ impl Viewer<'_> {
             .active
             .and_then(|id| self.panes.get(&id))
             .map(|p| p.target);
+        let pane = self.active.unwrap_or(self.connection.initial_focus);
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
         }
@@ -478,7 +488,9 @@ impl Viewer<'_> {
                     pending = Some((
                         requests.generation,
                         next,
-                        RequestTask(tokio::spawn(fetch(endpoint, session, id, project, req))),
+                        RequestTask(tokio::spawn(fetch(
+                            endpoint, session, id, project, pane, original, req,
+                        ))),
                     ));
                 }
             }
@@ -501,7 +513,7 @@ impl Viewer<'_> {
                     let (request_generation, req, _) = pending.take().expect("pending request");
                     if !requests.current(request_generation, &req, &view) { continue; }
                     if self.connection.project_generation != generation { view.history.clear(); view.changes.clear(); view.text.clear(); view.notice = "Project changed; close and reopen Git".into(); }
-                    else { match result { Some(Ok(Ok(value))) => view.accept(&req,value), Some(Ok(Err(e))) => { view.text.clear(); if e == "Project changed; close and reopen Git" || e == "Cannot verify project" { invalid = true; view.history.clear(); view.changes.clear(); } view.notice = e; }, _ => { view.notice = "Git request cancelled".into(); } } }
+                    else { match result { Some(Ok(Ok(value))) => view.accept(&req,value), Some(Ok(Err(e))) => { view.text.clear(); if e == "Project changed; close and reopen Git" || e == "Cannot verify project" || e == "Run changed; close and reopen Git" || e == "Cannot verify run" { invalid = true; view.history.clear(); view.changes.clear(); } view.notice = e; }, _ => { view.notice = "Git request cancelled".into(); } } }
                 },
                 event = self.paused_overlay_event(&mut heartbeat) => match event? { OverlayEvent::Exit(exit) => { if let Some((_,_,task)) = pending.take() { task.0.abort(); } return Ok(Some(exit)); }, _ => () },
             }
