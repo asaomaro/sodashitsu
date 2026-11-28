@@ -28,8 +28,16 @@ Git専用HTTP処理でlocal/remoteの四POSTとGit statusを扱い、既存の�
 
 閲覧中のスクロールと、閉鎖後の復帰前に入れた入力を実PTYで照合する。復帰前の境界は私設SSH側で新しい復帰WS応答を保持して確かめ、画面は既存のVT観測スクリプトで復元する。成功POSTの後だけPJ・runを追加照合し、通常の取得失敗と観測した対象失効を区別する。 [検証とエラー処理](design.md)
 
-## D7 既存のVT観測器と設計の独立点検
+## D8 既存のVT観測器と設計の独立点検
 
 主担当が `smoke_terminal_viewer.py::screen` と `web/scripts/observe-tui.mjs` を直接読み、キャッシュ済みの既存dev依存 `@xterm/headless` 6.0.0を確認した。Gitの完了した出力フレームをこの既存観測器へ渡し、独自のセル復元や新しい依存を増やさない。Nodeは試験専用。 [確認](evidence/existing-vt-observer.json)
 
 別Sol mediumコンテキストの設計R1で、復帰前のキー/貼付け/スクロール注入の時点と、失敗したPOSTの後の対象確認が曖昧と指摘された。復帰WS welcomeの保持と実PTY0/1、成功POSTのみのPJ/run照合、通常失敗と確定した失効の分類を追記した。R2は指摘0。rootの実物照合では入力停止前のcap gateと、T1/T2共有の能力照会・失効分類も明確化した。 [R1](evidence/doccheck-design-r1.md) [R2](evidence/doccheck-design-r2.md)
+
+## D9 接続・閲覧・結合を三タスクで準備する
+
+利用者がGitを開いて端末へ戻る一連の経路に対し、通信の型とViewerの入場・失効だけを先に文書で固定した。三タスクのソース準備は互いのビルドやコミットを前提にせず、共通の凍結候補で検証してから個別にローカルコミットする。T1/T2は接続と入力の所有を独立点検し、T3は実操作の証拠を含めてcrossと最終レビューで点検する。 [タスク](tasks.md)
+
+## D10 タスク計画の独立点検を閉じる
+
+別Sol mediumコンテキストのR1は、共有getterの実装対象と、Git画面の次のclearが自然に来ない場合の確定手順の2件。T1の対象にgetterを明記し、T3は身元を照合した私設TUIへのSIGWINCH一回と次clearでフレームを確定する。境界が得られなければfixture失敗とし、負対照成立とは数えない。R2は指摘0、被覆は10/10。3タスクの担当を固定し、全ソース準備後に主担当が実行前照合と共通検証を行う。 [R1](evidence/doccheck-tasks-r1.md) [R2](evidence/doccheck-tasks-r2.md)
