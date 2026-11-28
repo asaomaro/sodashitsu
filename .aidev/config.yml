@@ -16,6 +16,7 @@ smokeCommands:
   - ./scripts/smoke --terminal
   - ./scripts/smoke --terminal-vendor
   - ./scripts/smoke --tui-terminal-view
+  - ./scripts/smoke --tui-inline-images
   - ./scripts/smoke --tui-terminal-input
   - ./scripts/smoke --tui-pane-cycle
   - ./scripts/smoke --server

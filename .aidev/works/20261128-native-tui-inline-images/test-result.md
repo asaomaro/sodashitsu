@@ -167,9 +167,75 @@ DONE fmt 1
 
 正しい edition で同じ一ファイルを整形し、新しい凍結候補 v5 を作る。既存の失敗候補を上書きしない。
 
+### 関連試験の環境不足
+
+Xvfb を設定した再実行は、次の必要物 `xdotool` が環境に無いため製品のキー検証より前に停止した。`related-v5-after-input` の元出力と終了を保持する。extended_keys の実 Xterm による追加キー検証は未検証として明示し、未変更の入力実装に対して新たな依存の導入や広い再実行を増やさず、残る cycle/tab/input/reconnect を続ける。今回追加した実端末15ケースと TUI153件の成功を、この未検証の代わりに全数合格と呼ばない。
+
+```text
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_extended_keys.py", line 67, in xterm
+    assert binary and xdotool, "xterm and xdotool are required"
+AssertionError: xterm and xdotool are required
+```
+
 ## D12 後の固定候補 v5
 
 - 整形 exit 0、TUI **153 passed / 0 failed / 0 ignored**、製品 `cargo build --release --locked -p sodashitsu-server --bin soda` exit 0。
 - 正例 `soda` の SHA-256 は `cdaccdd6e99449d64992c4eaf4412f773361bb42094b4b0c6c70b65df178a7f0`。TUI の正例バイナリも保存した。全ソースの SHA と各コマンド・終了・元出力は candidate-v5 にある。
 - D12 は TTY の初期候補の条件を変え、Projection・端末・サーバーの画像処理は変えていない。未変更の端末描画11件と server inline_png 3件は固定 v3 の成功を使い、同じ全体試験を重ねない。欠落画像の負対照も既存結果を保持する。
+
+### ACK 負対照 R1 の対象取り違え
+
+最初の ACK 負対照はタブ側の `write_then_ack` を変更したが、実 TTY の故障ケースは `--pane` の単一 viewer を起動していた。そのため変異した関数を通らず成功した。主担当が双方の実装と起動引数を直接確認し、単一 viewer の実 `write_snapshot` をその ACK の後へ移す変異へ修正する。試験の失敗条件を緩める修正は行わない。R1の生ログ・終了・バイナリ・ソース復元 cmp0 は negative-ack-v5 に保存した。
+
+```text
+negative 0
+ok TTY image ACK fault case
+    assert observed.returncode != 0, 'early ACK mutation escaped the actual TTY test'
+AssertionError: early ACK mutation escaped the actual TTY test
+```
+
+このR1を意図した欠陥の検出成功には数えない。正例バイナリは保全し、共有 target の製品バイナリとソースを正例へ戻した。
+
+### ACK 負対照 R2 と既存関連試験の完了
+
+単一 viewer の実 `write_snapshot` を ACK の後へ移した変異では、同じ TTY の出力停止試験が次の意図した条件で exit1となった。ソースを保存物と cmp0で復元し、同じ保存済み正例 v5 で同ケースが exit0。共有 target の `soda` も正例 SHA へ復元した。negative-ack-v5-r2 に全コマンド・元出力・終了・変異バイナリ SHA・復元結果を保存した。
+
+```text
+negative 1
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_inline_images.py", line 139, in tty_ack_fault
+    assert len(trace.data) == stopped_at and not tap.acked(gate), 'image ACK preceded TTY write'
+AssertionError: image ACK preceded TTY write
+positive 0
+ok TTY image ACK fault case
+OK negative ACK before actual TTY write; positive source/binary restored
+```
+
+viewer のケース別購読確認へ修正後の正例、および input・cycle・tab・tab_input・reconnect・tab_reconnect の **既存7スクリプトはすべて exit0**。viewer の実測は D13 に記録し、旧総数の失敗は保持した。製品を変えない試験修正のため、この7本と固定 v5 で判定し、同じ全単体・製品 build は追加しない。
 - 実端末と既存 TUI の関連起動は、この同じ固定 v5 で実行中。まだ T3・全体受け入れの完了とはしない。
+
+既存の viewer 検証は各操作・復元の検査を進み、最後の総購読回数で exit 1。生ログと終了は related-v5 に保存した。製品不具合か、接続前に端末準備を行う今回の順序変更で検査の前提が変わったかはまだ確定していない。新しい Terra コンテキストで原因を点検し、実回数を記録する診断を準備する。
+
+```text
+$ /usr/bin/python3 scripts/smoke_terminal_viewer.py candidate-v5/soda
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 684, in main
+    assert methods.count("pane_subscribe") == 11 and methods.count("pane_ack") >= 4
+AssertionError
+```
+
+## 固定 v5 の実端末結果
+
+通常 `./scripts/smoke --tui-inline-images` は exit 0。実 Kitty 6ケース、実 Xterm 9ケースと、実 TTY の描画停止による ACK 順序1ケースを完了した。ログ・実画面・nonce・入力記録・購読コマンドは gui-v5-r1/run-806e54c6cfdba3657b6b4149 に保存した。
+
+- Kitty の通常起動・明示入力・閲覧・分割・off・tmux を確認した。Xterm は明示 Sixel の通常起動・入力・閲覧・分割・短い1 commit、既定文字表示の通常起動と明示ペイン、off・tmux を確認した。
+- Xterm の短い独立ケースは画像付き commit の ACK が1件だけで、終了後も呼び出し元の赤画像と緑文字が残った。長い明示 Sixel の通常起動は赤0画素となり、緑文字が復元され TUI の青は消えた。D12で明記した外側端末の制限と一致する。主担当は実際の両終了画面を確認した。
+- 既定 Xterm の通常起動で本文と同じ run への入力、終了後の赤画像・緑文字を確認した。Unix 接続のためそのケースの購読と出力バイトは直接観測していない。別の既定 Xterm の明示接続で画像フラグなしを確認し、通常起動の画素と合わせて判定した。
+- 主担当は Kitty の通常起動の左右の青・赤と対応する nonce、Xterm の既定文字画面も直接確認した。画素の合格だけで入力可能と扱わず、段階ごとの実 PTY 受信記録を使用した。
+
+既存関連検証の input は exit0。次の extended_keys は製品の条件より前に、root の実行ラッパーへ隔離 Xvfb パスを設定し忘れたため exit1 となった。出力は related-v5-after-viewer に保存し、環境を設定した新しい出力先から残りの関連試験を実行する。成功した input は繰り返さない。
+
+```text
+$ /usr/bin/python3 scripts/smoke_terminal_extended_keys.py candidate-v5/soda
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_clipboard.py", line 46, in x11
+    assert binary, "Xvfb is required (or set SODA_TEST_XVFB)"
+AssertionError: Xvfb is required (or set SODA_TEST_XVFB)
+```

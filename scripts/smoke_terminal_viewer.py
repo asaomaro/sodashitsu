@@ -530,6 +530,7 @@ def main(soda):
             (3, "", ""),
             (4, alternate_log, "outer terminal alternate screen cannot be enabled"),
         ):
+            first_request = len(tap.commands)
             cookie = login(url, token)
             with outer(soda, tap.url, pane, cookie, root / "used-alternate.pid",
                        initial_alternate=alternate_status in (1, 3), stderr_log=stderr_log) as (terminal, before_attrs):
@@ -546,6 +547,8 @@ def main(soda):
                 assert termios.tcgetattr(terminal.fd) == before_attrs
                 os.write(terminal.fd, b"shell\n")
                 terminal.until(b"RESTORED_READ_shell", end)
+            commands = tap.commands[first_request:]
+            assert not commands, f"rejected alternate status {alternate_status}: unexpected methods {[c.get('method') for c in commands]}"
 
         for mode in ("quit", "early-quit", "signal", "logout", "fragment-cut", "late-commit", "fixed-cursor"):
             status, _, current = fixture.http(url, "GET", f"/api/v1/panes/{pane}/status", cookie=operator)
@@ -562,6 +565,8 @@ def main(soda):
                     assert termios.tcgetattr(terminal.fd) == before_attrs
                     os.write(terminal.fd, b"shell\n")
                     terminal.until(b"RESTORED_READ_shell", end)
+                    commands = tap.commands[first_request:]
+                    assert not commands, f"{mode}: unexpected methods {[c.get('method') for c in commands]}"
                     continue
                 # The signal case also covers emulators without a screen-mode report.
                 if mode != "signal":
@@ -664,6 +669,8 @@ def main(soda):
                 assert expected_screen == actual_screen
                 os.write(terminal.fd, b"shell\n")
                 terminal.until(b"RESTORED_READ_shell", end)
+            mode_methods = [command["method"] for command in tap.commands[first_request:]]
+            assert mode_methods.count("pane_subscribe") == 1, f"{mode}: methods {mode_methods}"
 
         other_master, other_slave = pty.openpty()
         try:
@@ -681,7 +688,8 @@ def main(soda):
 
         methods = [command["method"] for command in tap.commands]
         assert set(methods) == {"state_read", "pane_subscribe", "pane_ack"}
-        assert methods.count("pane_subscribe") == 11 and methods.count("pane_ack") >= 4
+        assert methods.count("pane_subscribe") == 6, f"unexpected subscribe count: {methods}"
+        assert methods.count("pane_ack") >= 4, f"insufficient ACKs: {methods}"
         for command in tap.commands:
             if command["method"] == "pane_ack":
                 assert command["params"]["pane_id"] == pane and command["params"]["run_id"] == run

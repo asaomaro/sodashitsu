@@ -38,7 +38,8 @@
       検証: 未設定・auto の Kitty 候補、明示 `sixel` の Xterm 候補、既定 Xterm・off・未知の設定値・候補外の組み合わせ・tmux 等の中間層で画像向け問い合わせの有無を確認する。Xterm の明示 Sixel は能力・モード・実セル寸法が揃った場合だけ画像を購読し、候補なしや未知能力では文字のみ購読する。単一初回の enter と購読順、切替・同 run 復帰でのフラグ継承、分割・遅延応答と操作用・閲覧専用のキー分離、SIGWINCH A→B→A と timeout、overlay 二経路を確認する。Sixel の全体再描画で今回以外は ACK 済みだけを選び、論理フレーム部分失敗・失効・期限切れでは ACK と入力準備を進めず、対象画像を回収する。正常時は本文・画像・カーソル書き込みの末尾と ACK の順を観測する。
       点検: taskcheck。同じ FD の読み手、外側画面と ID 所有、対象世代・期限・各書き込みの中断、ACK と入力、既存の画面復元を点検する。
 
-- [ ] T3: 実 Kitty と実 Xterm で製品 TUI の通常入口を検証し、利用手順へつなぐ。
+- [x] T3: 実 Kitty と実 Xterm で製品 TUI の通常入口を検証し、利用手順へつなぐ。
+      対象の追補: `scripts/smoke_terminal_viewer.py::main` の拒否・早期終了と正常モードの購読回数検証。既存関連試験の原失敗・実回数診断による最小修正であり、別タスクへ分割しない。根拠は判断 D13。
       対象: 新規 `scripts/smoke_terminal_inline_images.py` と内側 PTY の入力 fixture `scripts/terminal_inline_image_fixture.py`、`scripts/smoke` の先頭 `case` に置く `--tui-inline-images` と使用法、`.aidev/config.yml::smokeCommands`、`docs/tui.md` の端末内画像。再利用の起点は `scripts/smoke_terminal_viewer.py::{fixture,login,query_session,management_tap,screen}`、`smoke_terminal_input.py::{create_pane,requests,restored}`、`smoke_terminal_clipboard.py::{x11,terminate}`、`smoke_terminal_local_attach.py` の隔離ローカル起動、`smoke_terminal_tab_reconnect.py` の切断注入、`native_ws.py::WebSocket` / 根拠は調査 F8–F9、A13、設計の AC 対応、実端末とモード照会の証跡。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7
