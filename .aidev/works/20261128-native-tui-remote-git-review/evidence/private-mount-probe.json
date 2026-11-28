@@ -1,0 +1,92 @@
+{
+  "scope": "OS namespace and namespace-entry feasibility only; not a product/Git/SSH acceptance result",
+  "observation": {
+    "scope": "OS-only private fixture feasibility, not product acceptance",
+    "parent_mount_ns": "mnt:[4026532219]",
+    "children": [
+      {
+        "visible": "/tmp/soda-git-same-path-probe-i4avgyik/same-project",
+        "marker": "A",
+        "pid": 113578,
+        "mount_ns": "mnt:[4026532290]",
+        "user_ns": "user:[4026532289]"
+      },
+      {
+        "visible": "/tmp/soda-git-same-path-probe-i4avgyik/same-project",
+        "marker": "B",
+        "pid": 113580,
+        "mount_ns": "mnt:[4026532321]",
+        "user_ns": "user:[4026532293]"
+      }
+    ],
+    "outside_empty_before_and_after": true,
+    "borrowed_namespace": {
+      "marker": "B",
+      "mount_ns": "mnt:[4026532321]"
+    },
+    "borrowed_command": [
+      "nsenter",
+      "--target",
+      "113580",
+      "--user",
+      "--mount",
+      "--preserve-credentials",
+      "/usr/bin/python3",
+      "-c",
+      "import json,os,sys; from pathlib import Path; print(json.dumps({'marker':(Path(sys.argv[1])/'marker').read_text(),'mount_ns':os.readlink('/proc/self/ns/mnt')}))",
+      "/tmp/soda-git-same-path-probe-i4avgyik/same-project"
+    ],
+    "commands": [
+      [
+        "unshare",
+        "--user",
+        "--map-current-user",
+        "--keep-caps",
+        "--mount",
+        "--propagation",
+        "private",
+        "--fork",
+        "--kill-child",
+        "/usr/bin/python3",
+        "-c",
+        "\nimport ctypes,json,os,sys\nfrom pathlib import Path\nsource,visible,expected=sys.argv[1:]\nlibc=ctypes.CDLL(None,use_errno=True)\nlibc.mount.argtypes=[ctypes.c_char_p,ctypes.c_char_p,ctypes.c_char_p,ctypes.c_ulong,ctypes.c_void_p]\nlibc.mount.restype=ctypes.c_int\nif libc.mount(os.fsencode(source),os.fsencode(visible),None,4096,None):\n    value=ctypes.get_errno()\n    raise OSError(value,os.strerror(value))\nmarker=(Path(visible)/'marker').read_text()\nassert marker==expected\nprint(json.dumps({'visible':visible,'marker':marker,'pid':os.getpid(),\n                  'mount_ns':os.readlink('/proc/self/ns/mnt'),\n                  'user_ns':os.readlink('/proc/self/ns/user')}),flush=True)\nassert sys.stdin.buffer.read(1)==b'x'\n",
+        "/tmp/soda-git-same-path-probe-i4avgyik/A",
+        "/tmp/soda-git-same-path-probe-i4avgyik/same-project",
+        "A"
+      ],
+      [
+        "unshare",
+        "--user",
+        "--map-current-user",
+        "--keep-caps",
+        "--mount",
+        "--propagation",
+        "private",
+        "--fork",
+        "--kill-child",
+        "/usr/bin/python3",
+        "-c",
+        "\nimport ctypes,json,os,sys\nfrom pathlib import Path\nsource,visible,expected=sys.argv[1:]\nlibc=ctypes.CDLL(None,use_errno=True)\nlibc.mount.argtypes=[ctypes.c_char_p,ctypes.c_char_p,ctypes.c_char_p,ctypes.c_ulong,ctypes.c_void_p]\nlibc.mount.restype=ctypes.c_int\nif libc.mount(os.fsencode(source),os.fsencode(visible),None,4096,None):\n    value=ctypes.get_errno()\n    raise OSError(value,os.strerror(value))\nmarker=(Path(visible)/'marker').read_text()\nassert marker==expected\nprint(json.dumps({'visible':visible,'marker':marker,'pid':os.getpid(),\n                  'mount_ns':os.readlink('/proc/self/ns/mnt'),\n                  'user_ns':os.readlink('/proc/self/ns/user')}),flush=True)\nassert sys.stdin.buffer.read(1)==b'x'\n",
+        "/tmp/soda-git-same-path-probe-i4avgyik/B",
+        "/tmp/soda-git-same-path-probe-i4avgyik/same-project",
+        "B"
+      ]
+    ]
+  },
+  "command": {
+    "argv": [
+      "/usr/bin/python3",
+      ".git/aidev-notification-fixtures/tui-remote-git-primary/same-absolute-path-probe.py"
+    ],
+    "exit": 0,
+    "script_sha256": "99168879192cfc8f563980f5c48cb919d233ea9c2f8f06873d7f2f22aba2dda4"
+  },
+  "tool": {
+    "chunk_id": "67e963",
+    "wall_time_seconds": 2.3243e-05,
+    "exit_code": 0,
+    "original_token_count": 18,
+    "output": "{\"exit\": 0, \"A\": \"A\", \"B\": \"B\", \"borrowed\": \"B\", \"outside_empty\": true}\n"
+  },
+  "script": "#!/usr/bin/python3\n\"\"\"OS fixture feasibility only; no Sodashitsu, Git, network or live state.\"\"\"\nimport json\nimport os\nfrom pathlib import Path\nimport subprocess\nimport tempfile\n\nCHILD = r'''\nimport ctypes,json,os,sys\nfrom pathlib import Path\nsource,visible,expected=sys.argv[1:]\nlibc=ctypes.CDLL(None,use_errno=True)\nlibc.mount.argtypes=[ctypes.c_char_p,ctypes.c_char_p,ctypes.c_char_p,ctypes.c_ulong,ctypes.c_void_p]\nlibc.mount.restype=ctypes.c_int\nif libc.mount(os.fsencode(source),os.fsencode(visible),None,4096,None):\n    value=ctypes.get_errno()\n    raise OSError(value,os.strerror(value))\nmarker=(Path(visible)/'marker').read_text()\nassert marker==expected\nprint(json.dumps({'visible':visible,'marker':marker,'pid':os.getpid(),\n                  'mount_ns':os.readlink('/proc/self/ns/mnt'),\n                  'user_ns':os.readlink('/proc/self/ns/user')}),flush=True)\nassert sys.stdin.buffer.read(1)==b'x'\n'''\n\ncommands, children, observations = [], [], []\nparent_ns = os.readlink('/proc/self/ns/mnt')\nwith tempfile.TemporaryDirectory(prefix='soda-git-same-path-probe-') as name:\n    root = Path(name)\n    visible = root / 'same-project'\n    visible.mkdir()\n    try:\n        for label in ('A', 'B'):\n            source = root / label\n            source.mkdir()\n            (source / 'marker').write_text(label)\n            command = ['unshare', '--user', '--map-current-user', '--keep-caps',\n                       '--mount', '--propagation', 'private', '--fork', '--kill-child',\n                       '/usr/bin/python3', '-c', CHILD, str(source), str(visible), label]\n            commands.append(command)\n            child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,\n                                     stderr=subprocess.PIPE, text=False)\n            children.append(child)\n            line = child.stdout.readline()\n            if not line:\n                raise RuntimeError(child.stderr.read().decode())\n            observations.append(json.loads(line))\n        assert observations[0]['visible'] == observations[1]['visible'] == str(visible)\n        assert {row['marker'] for row in observations} == {'A', 'B'}\n        assert len({row['mount_ns'] for row in observations} | {parent_ns}) == 3\n        assert list(visible.iterdir()) == [], 'private bind leaked into parent'\n        borrowed_command = ['nsenter', '--target', str(observations[1]['pid']),\n                            '--user', '--mount', '--preserve-credentials',\n                            '/usr/bin/python3', '-c',\n                            \"import json,os,sys; from pathlib import Path; print(json.dumps({'marker':(Path(sys.argv[1])/'marker').read_text(),'mount_ns':os.readlink('/proc/self/ns/mnt')}))\",\n                            str(visible)]\n        borrowed = subprocess.run(borrowed_command, capture_output=True, timeout=5)\n        assert borrowed.returncode == 0 and not borrowed.stderr, borrowed.stderr\n        borrowed_observation = json.loads(borrowed.stdout)\n        assert borrowed_observation['marker'] == 'B'\n        assert borrowed_observation['mount_ns'] == observations[1]['mount_ns']\n        for child in children:\n            child.stdin.write(b'x')\n            child.stdin.flush()\n        for child in children:\n            _, error = child.communicate(timeout=5)\n            assert child.returncode == 0 and not error, error\n        assert list(visible.iterdir()) == []\n        print(json.dumps({'scope': 'OS-only private fixture feasibility, not product acceptance',\n                          'parent_mount_ns': parent_ns, 'children': observations,\n                          'outside_empty_before_and_after': True,\n                          'borrowed_namespace': borrowed_observation,\n                          'borrowed_command': borrowed_command,\n                          'commands': commands}, indent=2))\n    finally:\n        for child in children:\n            if child.poll() is None:\n                child.kill()\n                child.communicate(timeout=5)\n"
+}
