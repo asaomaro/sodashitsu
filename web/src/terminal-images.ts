@@ -10,9 +10,11 @@ export class TerminalImages {
   private readonly images = new Map<string, ImageUrl>();
   private frame: number | null = null;
 
-  constructor(private readonly term: Terminal) {}
+  constructor(private readonly term: Terminal, private readonly current: (snapshot: Snapshot) => boolean) {}
 
   update(snapshot: Snapshot): void {
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.frame = null;
     if (!snapshot.graphics) { this.clear(); return; }
     if (this.snapshot?.header.run_id !== snapshot.header.run_id ||
         this.snapshot?.header.pane_id !== snapshot.header.pane_id) this.clear();
@@ -23,14 +25,15 @@ export class TerminalImages {
         this.images.delete(id);
       }
     }
-    this.refresh();
+    this.paint();
   }
 
   refresh = (): void => {
     if (!this.snapshot || this.frame !== null) return;
+    const snapshot = this.snapshot;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
-      this.paint();
+      if (this.snapshot === snapshot && this.current(snapshot)) this.paint();
     });
   };
 

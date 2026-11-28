@@ -235,7 +235,7 @@ function show(code:string){notice.value=messages[code]??droppedFileMessage(code)
 let notificationSettingsEpoch = 0;
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
-  inlineImages: !remote,
+  inlineImages: true,
   summarySourceChanged: subscription => { summaryView.value?.sourceChanged(subscription); notificationSummaries.sourceChanged(subscription); },
   summarySettingsChanged: snapshot => { summaryView.value?.settingsChanged(snapshot); delivery.cancelDesktop(); notificationSettingsEpoch++; notificationSummaries.setRevision(snapshot.revision, snapshot.settings?.notification_summary === true); syncNotificationSummaries(); },
   notifications: packet => notifications.receive(packet),
@@ -307,15 +307,16 @@ const client: Client = new Client({
     syncAgent();
   },
   notice: show,
-  render: async snapshot => {
+  render: async (snapshot, current) => {
     const pane = snapshot.header.pane_id;
     await nextTick();
     const view = views.get(pane);
-    if (!view) return false;
+    const owns = () => current() && views.get(pane) === view;
+    if (!view || !owns()) return false;
     titles.set(pane, snapshot.header.metadata.title);
-    const painted = await view.apply(snapshot);
-    if (painted && views.get(pane) === view && view.ready) paintedNotificationRuns.set(pane, snapshot.header.run_id);
-    return painted;
+    const painted = await view.apply(snapshot, owns);
+    if (painted && owns() && view.ready) paintedNotificationRuns.set(pane, snapshot.header.run_id);
+    return painted && owns();
   },
 }, props.environment);
 client.enableGraphLimitNotices();
@@ -1016,11 +1017,11 @@ async function openNotificationTarget(
   await nextTick();
   let lease: Awaited<ReturnType<Client['prepareNotification']>> | undefined;
   try {
-    lease = await client.prepareNotification(notice, current, async snapshot => {
+    lease = await client.prepareNotification(notice, current, async (snapshot, renderCurrent) => {
       const stage = notificationStage.value;
       if (!stage || !current() || snapshot.header.pane_id !== notice.pane_id || snapshot.header.run_id !== notice.run_id) return false;
-      await stage.apply(snapshot);
-      return stage === notificationStage.value && current() && !!stage.ready;
+      const owns = () => stage === notificationStage.value && current() && renderCurrent();
+      return await stage.apply(snapshot, owns) && owns() && !!stage.ready;
     });
     if (!current() || !await client.confirmNotification(notice, current) || !current()) return;
     // The final decision, selection and view ownership change occur in one turn.

@@ -26,11 +26,12 @@ onMounted(()=>{widthObserver=new ResizeObserver(entries=>{narrow.value=(entries[
 const terminal=ref<InstanceType<typeof TerminalPane>>(),title=ref('');let disposed=false;
 const displayedRun = computed(() => props.status ? props.status.run_id : props.retainedRun);
 
-async function apply(snapshot:Snapshot):Promise<boolean>{
+async function apply(snapshot:Snapshot,current:()=>boolean):Promise<boolean>{
  await nextTick();const view=terminal.value;
- if(props.pane.content.kind!=='terminal'||disposed||!view||snapshot.header.pane_id!==props.pane.id||snapshot.header.run_id!==props.status?.run_id)return false;
- title.value=snapshot.header.metadata.title;await view.apply(snapshot);
- return !disposed&&view===terminal.value&&snapshot.header.run_id===props.status?.run_id;
+ const owns=()=>current()&&!disposed&&view===terminal.value&&props.pane.content.kind==='terminal'&&snapshot.header.pane_id===props.pane.id&&snapshot.header.run_id===props.status?.run_id;
+ if(!view||!owns())return false;
+ title.value=snapshot.header.metadata.title;
+ return await view.apply(snapshot,owns)&&owns();
 }
 function activate(){if(!props.active&&!props.blocked)emit('activate',props.pane.id,false);}
 function focus(){if(props.pane.content.kind==='app')primary.value?.focus();else terminal.value?.focus();}

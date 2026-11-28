@@ -2715,13 +2715,18 @@ it('repaints the latest provisional delta before the selected run may receive in
     ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
     : { authenticated: true }));
   const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
-  const rendered: string[] = []; let finishPaint!: () => void;
-  f.hooks.render = async snapshot => {
+  const rendered: string[] = []; let finishPaint!: () => void, visibleGuard!: () => boolean;
+  const stageGuards: (() => boolean)[] = [];
+  f.hooks.render = async (snapshot, current) => {
     rendered.push(snapshot.header.sequence);
+    if (rendered.length === 1) visibleGuard = current;
+    expect(current()).toBe(true);
     if (rendered.length === 1) await new Promise<void>(resolve => { finishPaint = resolve; });
-    return true;
+    return current();
   };
-  const stage = vi.fn(async () => true);
+  const stage = vi.fn(async (_snapshot, current: () => boolean) => {
+    expect(current()).toBe(true); stageGuards.push(current); return true;
+  });
   const lease = await f.c.prepareNotification(notice, () => true, stage);
   expect(lease.promote()).toBe(true);
   const switching = f.c.view([Q], Q);
@@ -2730,6 +2735,9 @@ it('repaints the latest provisional delta before the selected run may receive in
   socket.frame({ ...rows([], '2'), pane_id: Q });
   socket.frame({ ...commit('2'), pane_id: Q });
   await vi.waitFor(() => expect(stage).toHaveBeenCalledTimes(2));
+  expect(visibleGuard()).toBe(false);
+  expect(stageGuards).toHaveLength(2);
+  expect(stageGuards[1]!()).toBe(false);
   expect(() => f.c.input(Q, new Uint8Array([66]))).toThrow(OperationError);
   finishPaint(); await switching;
   expect(rendered).toEqual(['1','2']);
@@ -2834,4 +2842,68 @@ it('does not copy matched URI files when their quoted paths exceed the input lim
   expect(f.fetches.filter(x=>x.path.endsWith(fileURL))).toHaveLength(0);
   expect(fileBytes(socket)).toEqual([]);
   expect(f.notices).toContain('input_limit');
+});
+
+it('binds a pending normal paint to the physical connection captured when the socket opened', async () => {
+  const f = fixture(true); await f.ready();
+  let guard!: () => boolean, finish!: (value: boolean) => void;
+  f.hooks.render = (_snapshot, current) => { guard = current; return new Promise(resolve => { finish = resolve; }); };
+  const selecting = f.c.view([P], P).catch(() => {}); await tick();
+  expect(guard()).toBe(true);
+  f.setBinding({}); expect(guard()).toBe(false);
+  f.sockets[0]!.drop(); finish(false); await selecting; await tick();
+  expect(guard()).toBe(false);
+  expect(f.sockets[0]!.sent.some(frame => frame.method === 'pane_ack')).toBe(false);
+});
+
+it('expires provisional and handover paint guards after their invocation and release', async () => {
+  const f = fixture(); await f.ready(); const socket = multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
+  const guards: (() => boolean)[] = [];
+  const lease = await f.c.prepareNotification(notice, () => true, async (_snapshot, current) => {
+    expect(current()).toBe(true); guards.push(current); return true;
+  });
+  expect(guards[0]!()).toBe(false);
+  expect(lease.promote()).toBe(true);
+  let finish!: () => void;
+  f.hooks.render = async (_snapshot, current) => {
+    guards.push(current); expect(current()).toBe(true);
+    await new Promise<void>(resolve => { finish = resolve; }); return current();
+  };
+  const switching = f.c.view([Q], Q); await vi.waitFor(() => expect(guards).toHaveLength(2));
+  expect(guards[1]!()).toBe(true);
+  const removed = f.c.view([], null); expect(guards[1]!()).toBe(false);
+  finish(); await removed; await expect(switching).rejects.toMatchObject({ code: 'stale_connection' });
+  expect(socket.sent.filter(frame => frame.method === 'pane_ack')).toHaveLength(2);
+});
+
+it('opts both visible and provisional subscriptions into inline images', async () => {
+  const f = fixture(true); f.hooks.inlineImages = true; await f.ready();
+  const socket = multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  const lease = await f.c.prepareNotification({ workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' }, () => true, async (_s, current) => current());
+  const subscriptions = socket.sent.filter(frame => frame.method === 'pane_subscribe');
+  expect(subscriptions.map(frame => frame.params?.inline_images)).toEqual([true, true]);
+  lease.release();
+});
+
+it('invalidates the handover paint when its deadline expires', async () => {
+  const f = fixture(); await f.ready(); multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  const lease = await f.c.prepareNotification({ workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' }, () => true, async () => true);
+  expect(lease.promote()).toBe(true);
+  vi.useFakeTimers(); let guard!: () => boolean;
+  f.hooks.render = async (_s, current) => { guard = current; return await new Promise<boolean>(() => {}); };
+  const switching = f.c.view([Q], Q).catch(error => error); await tick();
+  expect(guard()).toBe(true);
+  await vi.advanceTimersByTimeAsync(2501);
+  expect(guard()).toBe(false);
+  expect(await switching).toMatchObject({ code:'stale_connection' });
 });

@@ -22,3 +22,8 @@
 
 - tasks具体化で、Bの既存の意図した画像無効化を新しい機能範囲へ広げる点と、Webの描画所有の実不具合を修正する点を区別した。前者は同じ固定binaryでflag無し/falseとtrueの実Mux応答を比較し、単に旧flagを戻すためだけの全Rust再buildは行わない。後者と実装中に発見する製品不具合は規約通り修正前production条件で失敗・raw・復元cmp・正例を確認する。
 - designの検証方法だけを明確化し、interface/挙動/受入条件は変更しない。設計の該当文を独立R2で点検し、task計画と一致させる。
+
+## D5: Bプロセス停止は実SSHの配布検証で観測する
+
+- rootは `runtime/http/agents/tests.rs::Fixture::finish(self)` がserver.shutdownと完了確認・隔離root削除までfixtureを消費することを直読した。T1は同じ生存リンク上のACK非応答/realm closeと別pane継続、permit回復を観測する。Bプロセス停止そのものは別の事象なのでT3の実SSH fixtureで停止/再起動と旧結果の失効を個別に確認する。
+- 受入AC3は変更しない。T1がB停止やAのWS proxy全体まで単独で検証したとは記録せず、T3までの検証対応を明示する。B unit fixtureへ新しいshutdown制御基盤を作らない。

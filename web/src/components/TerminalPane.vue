@@ -156,12 +156,14 @@ function fit(){
 }
 async function copy(){if(!term?.hasSelection())return;try{await navigator.clipboard.writeText(display?.selectionText()??'');}catch{emit('notice','clipboard_unavailable');}}
 function scheduleFit(){clearTimeout(timer);timer=setTimeout(fit,150);}
-async function apply(value:Snapshot){
-  if(disposed)return;await nextTick();await mountedReady;if(!display||disposed)return;
-  const first=snapshot===null;providerResponses.invalidate();if(linkPort&&display?.paintedSnapshot()!==value)closeLinks(false);linkCache.clear();snapshot=value;await display.apply(value);
-  if(disposed||snapshot!==value)return;
+async function apply(value:Snapshot,current:()=>boolean):Promise<boolean>{
+  if(disposed)return false;await nextTick();await mountedReady;if(!display||disposed||!current())return false;
+  providerResponses.invalidate();if(linkPort&&display.paintedSnapshot()!==value)closeLinks(false);linkCache.clear();snapshot=value;await display.apply(value);
+  if(disposed||snapshot!==value)return false;
+  if(!current()){images?.clear();return false;}
   images?.update(value);
-  if(first){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=props.enabled?0:-1;}scheduleFit();}
+  if(!painted.value){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=props.enabled?0:-1;}scheduleFit();}
+  return true;
 }
 function focus(){if(painted.value&&!props.blocked)term?.focus();}
 function selectAll(){if(!painted.value)return;term?.selectAll();focus();}
@@ -184,7 +186,7 @@ onMounted(async()=>{
       }));
     });
   }});handlers.push(()=>provider.dispose());markReady();term.textarea?.setAttribute('aria-label','端末への入力');if(term.textarea)term.textarea.tabIndex=-1;
-  images=new TerminalImages(term);
+  images=new TerminalImages(term, value=>!disposed&&display?.paintedSnapshot()===value);
   const scroll=term.onScroll(images.refresh),selection=term.onSelectionChange(images.refresh),rendered=term.onRender(images.refresh);
   handlers.push(()=>scroll.dispose(),()=>selection.dispose(),()=>rendered.dispose());
   term.attachCustomKeyEventHandler(event=>{

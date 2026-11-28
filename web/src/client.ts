@@ -96,7 +96,7 @@ export interface Hooks {
   phase: (phase: Phase) => void;
   state: (state: Document) => void;
   status: (pane: UUID, status: PaneStatus | null) => void;
-  render: (snapshot: Snapshot) => Promise<boolean>;
+  render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>;
   notice: (code: string) => void;
   graphLimit?: (connection: UUID, notice: GraphLimitNotice) => void;
   graphLimitRetired?: (connection: UUID) => void;
@@ -124,8 +124,8 @@ interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
   draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
   cancelled: Promise<void>; cancel: () => void;
-  provisional?: { readonly token: object; readonly render: (snapshot: Snapshot) => Promise<boolean>; readonly current: () => boolean };
-  handover?: { readonly render: (snapshot: Snapshot) => Promise<boolean>; readonly current: () => boolean };
+  provisional?: { readonly token: object; readonly render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>; readonly current: () => boolean };
+  handover?: { readonly render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>; readonly current: () => boolean };
 }
 interface GraphLimitWatch {
   readonly epoch: number;
@@ -226,6 +226,7 @@ export class Client {
   get status(): PaneStatus | null { return this.active ? this.statuses.get(this.active) ?? null : null; }
   private connection: UUID | null = null;
   private socket: Socket | null = null;
+  private renderConnection: () => boolean = () => false;
   private epoch = 0;
   private stopped = true;
   private attempt = 0;
@@ -396,7 +397,10 @@ export class Client {
       const auth = object(await this.http('/api/v1/session'), ['authenticated']);
       if (auth.authenticated !== true) throw new ProtocolError();
       if (epoch !== this.epoch || this.stopped) return;
+      const binding = this.env.binding?.();
       const socket = this.env.socket(); this.socket = socket;
+      const connection = () => epoch === this.epoch && this.socket === socket && binding !== null && binding === this.env.binding?.();
+      this.renderConnection = connection;
       let chain = Promise.resolve(), queuedBytes = 0, queuedFrames = 0;
       this.welcomeTimer = setTimeout(() => this.lost(epoch), 5000);
       socket.onmessage = event => {
@@ -407,7 +411,7 @@ export class Client {
         chain = chain.then(async () => {
           if (epoch !== this.epoch) return;
           if (typeof event.data !== 'string') throw new ProtocolError();
-          await this.receive(event.data, epoch, size);
+          await this.receive(event.data, epoch, size, connection);
         }).catch(error => { if (epoch === this.epoch) this.protocol(error); }).finally(() => { queuedBytes -= size; queuedFrames--; });
       };
       socket.onclose = () => this.lost(epoch);
@@ -486,7 +490,7 @@ export class Client {
       }
     });
   }
-  private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
+  private async receive(raw: string, epoch: number, wireBytes: number, connection: () => boolean): Promise<void> {
     const parsed = parseJSON(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'schedules_changed') {
       const event = object(parsed, ['event', 'revision']);
@@ -615,13 +619,21 @@ export class Client {
       throw new OperationError('observation_limit');
     }
     if (snapshot) {
-      let timer: ReturnType<typeof setTimeout> | undefined, painted: boolean;
-      try { painted = await Promise.race([entry.handover ? entry.handover.render(snapshot)
-        : entry.provisional && !this.visible.has(value.pane_id) ? entry.provisional.render(snapshot)
-        : this.hooks.render(snapshot), entry.cancelled.then(() => false), new Promise<never>((_, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined, painted: boolean, finished = false;
+      const deadline = performance.now() + 2500;
+      const handover = entry.handover;
+      const provisional = !handover && !this.visible.has(value.pane_id) ? entry.provisional : undefined;
+      const current = () => !finished && performance.now() < deadline && connection() &&
+        this.entries.get(value.pane_id) === entry && !entry.draining && !entry.failed &&
+        entry.status?.run_id === value.run_id && entry.model.current === snapshot &&
+        (handover ? entry.handover === handover && handover.current() : provisional
+          ? entry.provisional === provisional && provisional.current() : this.visible.has(value.pane_id));
+      try { painted = await Promise.race([handover ? handover.render(snapshot, current)
+        : provisional ? provisional.render(snapshot, current)
+        : this.hooks.render(snapshot, current), entry.cancelled.then(() => false), new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new ProtocolError()), 2500);
-      })]); } finally { if (timer) clearTimeout(timer); }
-      if (epoch !== this.epoch || entry.draining || this.entries.get(value.pane_id) !== entry) return;
+      })]); } finally { finished = true; if (timer) clearTimeout(timer); }
+      if (!connection() || epoch !== this.epoch || entry.draining || this.entries.get(value.pane_id) !== entry) return;
       // A destroyed component is not a successful paint. Visible failures close
       // the connection rather than leaving an unacknowledged pane accepting keys.
       if (!painted && (entry.provisional && !entry.provisional.current() || entry.handover && !entry.handover.current())) {
@@ -987,7 +999,7 @@ export class Client {
 
   /** One isolated subscription and paint, without changing active input ownership. */
   async prepareNotification(notice: Notice, current: () => boolean,
-    render: (snapshot: Snapshot) => Promise<boolean>): Promise<{ promote: () => boolean; release: () => void }> {
+    render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>): Promise<{ promote: () => boolean; release: () => void }> {
     const connection = this.env.binding ? this.summaryConnection() : this.localManagementConnection();
     const valid = () => connection() && current();
     if (!valid()) throw new OperationError('stale_connection');
@@ -1080,11 +1092,19 @@ export class Client {
             if (!snapshot || !handover.current() || remaining <= 0 || attempts >= 32) throw new OperationError('stale_connection');
             let timer: ReturnType<typeof setTimeout> | undefined;
             let painted: boolean;
-            try { painted = await Promise.race([this.hooks.render({ ...snapshot, reset: true }),
+            let finished = false;
+            const connection = this.renderConnection;
+            const owner = () => !finished && performance.now() < deadline && connection() && handover.current() &&
+              epoch === this.epoch && revision === this.viewRevision && this.visible.has(active!) &&
+              this.entries.get(active!) === entry && !entry.draining && !entry.failed && entry.handover === handover;
+            const current = () => owner() && entry.model.current === snapshot;
+            let owned = false;
+            try { painted = await Promise.race([this.hooks.render({ ...snapshot, reset: true }, current),
               new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), remaining); })]); }
-            finally { if (timer) clearTimeout(timer); }
-            if (!painted || !handover.current() || epoch !== this.epoch || revision !== this.viewRevision || this.entries.get(active!) !== entry || entry.handover !== handover) throw new OperationError('stale_connection');
+            finally { owned = owner(); finished = true; if (timer) clearTimeout(timer); }
+            if (!owned) throw new OperationError('stale_connection');
             if (entry.model.current !== snapshot) continue;
+            if (!painted) throw new OperationError('stale_connection');
             entry.handover = undefined; entry.painted = true;
             break;
           }

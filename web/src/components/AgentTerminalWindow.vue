@@ -65,13 +65,13 @@ const client = new Client({
       invalidate(expiredRun);
     }
   },
-  async render(snapshot) {
+  async render(snapshot, renderCurrent) {
     if (!target || snapshot.header.pane_id !== target.pane_id || snapshot.header.run_id !== target.run_id || !current()) return false;
     await nextTick();
     const view = terminal.value;
     if (!view || !current()) return false;
-    await view.apply(snapshot);
-    return current() && terminal.value === view;
+    const owns = () => current() && renderCurrent() && terminal.value === view;
+    return await view.apply(snapshot, owns) && owns();
   },
   notice: show,
 }, undefined, target ?? undefined);

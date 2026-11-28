@@ -27,10 +27,10 @@ BのPTYで確定した画像を既存の端末購読に含め、通常のSSH中�
       対象: `crates/server/src/runtime/ws.rs::{Subscribe,Method::PaneSubscribe,display,finish_display,transmit,changed}`、`crates/server/src/runtime/bridge/service_tests.rs::{Fixture::connection,Connection::open_websocket,actual_remote_ws_lease_fences_resize_and_returns_upgraded_io_permits_on_realm_close}` と実画像用の関連ケース。参照は `runtime/http.rs::{session,websocket}`、`runtime/panes/hub.rs::Operation::Observe`、`runtime/bridge/dispatch.rs::{admit,OwnedIo}`、`runtime/machines/proxy/websocket.rs::{websocket,exchange,BrowserAuthority::write}`、`crates/machines/src/limits.rs` / 根拠は research「PNG形式とBの端末購読」「取引の限界、接続の所有と広告」と実装アンカーの1・2行目
       依存: なし
       AC: AC1, AC2, AC3, AC4
-      検証: 実PTYのPNGと文字を、現在の `TerminalClient` で画像付き、フラグ無しで文字のみのcommitとして実Muxから受ける。現在のpane/run、誤ったrun・失効actorと他roleの拒否、正しいACK後の次の表示と入力、ACK省略・realm close・B停止後の回収を確認する。生きたリンクに残る別の通常端末が使えることを観測する。既存 `inline_png_commit_preserves_text_at_frame_and_transaction_limits` を同じbinaryで実行し、画像がフレームまたは取引の予算に収まらなくても文字が確定することを確認する。実PNGの画像付きcommitが64KiB creditを超え、1MiB以内で完全に届いた証拠を本タスクまたは配布実SSHの検証に残す。
+      検証: 実PTYのPNGと文字を、現在の `TerminalClient` で画像付き、フラグ無しで文字のみのcommitとして実Muxから受ける。現在のpane/run、誤ったrun・失効actorと他roleの拒否、正しいACK後の次の表示と入力、ACK省略・realm close後の回収を確認する。Bプロセスの停止・再起動は、fixtureを消費して終了するこのunitと区別し、T3の実SSHで観測する。生きたリンクに残る別の通常端末が使えることを観測する。既存 `inline_png_commit_preserves_text_at_frame_and_transaction_limits` を同じbinaryで実行し、画像がフレームまたは取引の予算に収まらなくても文字が確定することを確認する。実PNGの画像付きcommitが64KiB creditを超え、1MiB以内で完全に届いた証拠を本タスクまたは配布実SSHの検証に残す。
       点検: taskcheck。actor・lease・pane/run、現行購読でのオプトイン、送信枠とACK、切断時の観測・チャネル回収。
 
-- [ ] T2: Webの通常SSH購読で画像を求め、現在の描画でのみ画像を採用する。
+- [x] T2: Webの通常SSH購読で画像を求め、現在の描画でのみ画像を採用する。
       対象: `web/src/client.ts::{Hooks,open,receive,prepareNotification,view,reconcile}`、`web/src/components/WorkspaceSession.vue` の `render` と `openNotificationTarget`、`PaneView.vue::apply`、`TerminalPane.vue::apply`、`AgentTerminalWindow.vue` の `render`、`web/src/terminal-images.ts::{update,clear,refresh,paint}`、`web/tests/{client,terminal,protocol}.test.ts` と対応するVue描画の回帰試験。参照は `web/src/machine-scope.ts::MachineTransport`、`web/src/terminal.ts::NativeDisplay::paintedSnapshot`、`web/src/protocol.ts::TerminalModel` / 根拠は research「既存画面と操作の連続性」と実装アンカーの3行目、design「描画先の現在確認」
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
@@ -41,5 +41,5 @@ BのPTYで確定した画像を既存の端末購読に含め、通常のSSH中�
       対象: `scripts/machine_web_fixture.py::{main,RestartablePeer}`、`scripts/smoke_machine_ssh.py`、新規 `web/tests/machine-terminal-inline-images.spec.ts`、`web/tests/{machine-workspace,terminal-inline-images}.spec.ts` の通常ログイン・picker・PTYと `pixel`、`web/playwright.machine.config.ts::testMatch`、`scripts/smoke` の `--web-remote-git` に沿う画像用入口、`.aidev/config.yml::smokeCommands`、`docs/web.md` の端末利用手順 / 根拠は research「実現性と検証時の注意」と実装アンカーの4行目、design「試験と配布確認」
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
-      検証: Gitを使わない画像fixtureモードでA/Bの同一UUIDに異なるPNGと識別文字を用意する。現行の通常・Gitモードの終了検査を保ち、画像モードはreceipt編集なしで終了する。ChromiumでBの画素とセル位置、文字とACK、上書き・消去・通常/代替・履歴、端末上の選択とフォーカス、履歴から戻った同じrunへの実入力を観測する。同runの再購読と実SSH物理再接続を成立させ、別pane/scope/runでは旧画像を描かない。不正/上限超過時の文字と入力、画像用外部要求がないことを確認する。ローカルPNG E2Eと既存SSH端末の回帰、配布候補と同じ条件で起動できる恒久スモーク入口を整え、利用条件と境界を文書化する。固定コミットでの作業外起動と独立最終レビューは後続の共通工程で行う。
+      検証: Gitを使わない画像fixtureモードでA/Bの同一UUIDに異なるPNGと識別文字を用意する。現行の通常・Gitモードの終了検査を保ち、画像モードはreceipt編集なしで終了する。ChromiumでBの画素とセル位置、文字とACK、上書き・消去・通常/代替・履歴、端末上の選択とフォーカス、履歴から戻った同じrunへの実入力を観測する。同runの再購読と実SSH物理再接続を成立させ、別pane/scope/runでは旧画像を描かない。不正/上限超過時の文字と入力、画像用外部要求がないことを確認する。Bプロセスの停止・再起動も、同じBを生かすSSH物理再接続とは別に観測する。ローカルPNG E2Eと既存SSH端末の回帰、配布候補と同じ条件で起動できる恒久スモーク入口を整え、利用条件と境界を文書化する。固定コミットでの作業外起動と独立最終レビューは後続の共通工程で行う。
       点検: cross。配布物とソースの一致、実PTY/OpenSSH/Chromiumでの一連操作、各レイヤーの取消・解放の観測、利用文書とスモーク入口。
