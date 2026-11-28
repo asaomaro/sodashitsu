@@ -44,6 +44,7 @@ function invalidate(message: string): void {
 }
 
 const client = new Client({
+  inlineImages: true,
   phase(value) {
     phase.value = value;
     if (value !== 'ready') status.value = null;

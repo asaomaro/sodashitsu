@@ -679,6 +679,7 @@ describe('desktop agent terminal target', () => {
   it('keeps an unrelated workspace and a superseded run off the subscription wire', async () => {
     for (const altered of [{ ...target, workspace_id: C }, { ...target, run_id: C }]) {
       const f = fixture(false, altered);
+      f.hooks.inlineImages = true;
       await f.selected();
       const socket = f.sockets[0]!;
       await expect(f.c.view([C], C)).rejects.toMatchObject({ code: 'invalid_input' });
@@ -690,6 +691,7 @@ describe('desktop agent terminal target', () => {
 
   it('withdraws the target before a queued subscription can be sent', async () => {
     const f = fixture(false, target);
+    f.hooks.inlineImages = true;
     await f.ready();
     let release!: () => void;
     f.setSleep(() => new Promise<void>(resolve => { release = resolve; }));
@@ -706,13 +708,37 @@ describe('desktop agent terminal target', () => {
 
   it('releases an already painted run as soon as its workspace stops owning it', async () => {
     const f = fixture(false, target);
+    f.hooks.inlineImages = true;
     await f.selected();
     const socket = f.sockets[0]!;
-    expect(socket.sent.find(command => command.method === 'pane_subscribe')?.params).toEqual({ pane_id: P, run_id: R });
+    expect(socket.sent.find(command => command.method === 'pane_subscribe')?.params).toEqual({ pane_id: P, run_id: R, inline_images: true });
     socket.frame({ event: 'state_changed', state: emptyDocument() });
     await tick();
     expect(() => f.c.input(P, Uint8Array.of(1))).toThrow(new OperationError('not_running'));
     expect(socket.sent.find(command => command.method === 'pane_unsubscribe')?.params).toEqual({ pane_id: P });
+  });
+
+  it('delivers graphics from the fixed current run and keeps input bound to that run', async () => {
+    const f = fixture(false, target); f.hooks.inlineImages = true; await f.ready();
+    const socket = f.sockets[0]!, normal = socket.handler;
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4byzwHwAFuQJC7TDWsgAAAABJRU5ErkJggg==';
+    socket.handler = request => {
+      if (request.method !== 'pane_subscribe') return normal(request);
+      queueMicrotask(() => {
+        socket.frame(header()); socket.frame(rows());
+        socket.frame({ ...commit(), graphics: { assets: [{ id: '1', cols: 2, rows: 1, data: png }],
+          rows: [{ key: 'normal', spans: [{ image: '1', column: 0, length: 2, x: 0, y: 0 }] }] } });
+        socket.reply(request.id, { subscribed: true });
+      });
+    };
+    await f.c.view([P], P); await tick();
+    expect(socket.sent.find(command => command.method === 'pane_subscribe')?.params)
+      .toEqual({ pane_id: P, run_id: R, inline_images: true });
+    expect(f.rendered).toHaveLength(1);
+    expect((f.rendered[0] as { graphics: { assets: Map<string, { data: string }> } }).graphics.assets.get('1')?.data).toBe(png);
+    f.c.input(P, Uint8Array.of(65)); await tick();
+    expect(socket.sent.find(command => command.method === 'pane_input')?.params)
+      .toEqual({ pane_id: P, run_id: R, data_base64: 'QQ' });
   });
 });
 

@@ -30,7 +30,7 @@
       検証: VTEの `no_std`/ANSIで既存VT・同期更新・OSC 1337とG以外のAPC/SOS/PMを確認する。実採取に沿う本文無し開始・独立Base64・本文無し完了、STの分割、厳密な寸法・長さ・コマンド上限、拒否と回復、共有8資産と符号化上限を確認する。CAN/SUBはG内とG間の両方、別ESC・reset・期限をまたぐ開いた新開始・EOFの取消では、後続文字と次の有効なAPCが届き、以前の保留が残らないことを確認する。明示c/rの画像位置、複数行と右端・下端のカーソル、既存iTerm2のカーソル、履歴/代替/消去、PNGの画素とalphaを比較する。ownerでは実PTYの無出力時も期限で回収し、通常端末は画像用期限無し、未完画像は同期描画・query・入力readyを妨げないことを観測する。EOF呼出前にpoisonを記録し、healthyな同期保留の反映、poison時にも未完状態を回収すること、既知の `query_capacity` 等が `terminal_resource_limit` で上書きされないことを確認する。現行の画像付きcommitの予算と実Mux/ACK・文字縮退・通常入力は関連Rust試験を同じ固定候補から実行する。
       点検: taskcheck。標準VTとの順序、寸法と資源、期限・EOF・poisonと既存同期の分離、画像資産とセルの所有。
 
-- [ ] T2: 既存の固定run専用窓が、現在の端末から画像付き確定を受けられるようにする。
+- [x] T2: 既存の固定run専用窓が、現在の端末から画像付き確定を受けられるようにする。
       対象: `web/src/components/AgentTerminalWindow.vue` の `Client` オプションと `current/render`、`web/tests/client.test.ts` の固定runと画像購読の関連ケース、`scripts/smoke_desktop_agent_webview.py::{current_run,run_changed_before_subscribe}` の購読params照合。参照は `web/src/{client,desktop-agent-target,protocol,terminal-images}.ts` の `pane_subscribe/desktopAgentPane/TerminalModel/TerminalImages`、`TerminalPane.vue::apply`、`WorkspaceSession.vue` の既存オプトイン、`crates/desktop-assistant/src/webview_main.rs` の専用ルート / 根拠は research実装アンカー2行目、architectureの投影とWeb
       依存: なし
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I4, AC-I5

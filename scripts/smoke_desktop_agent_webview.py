@@ -106,7 +106,7 @@ def current_run(desktop, screen, tap, token, target, project, other, state, root
         surface = enter_target(screen, child, token, "AGENT_B_READY")
         assert "AGENT_A_READY" not in screen.tree(child.pid)
         calls = [command["params"] for command in tap.commands if command.get("method") == "pane_subscribe"]
-        assert calls == [{"pane_id": target[1], "run_id": target[2]}], calls
+        assert calls == [{"pane_id": target[1], "run_id": target[2], "inline_images": True}], calls
         start = len(tap.commands)
         physical_type("agent\n", surface[TERMINAL], click=True)
         expected = b"agent\r"
@@ -234,7 +234,7 @@ def run_changed_before_subscribe(desktop, screen, tap, token, target, url, opera
             status_gate.release.set()
         observe_alert(screen, child, EXPIRED_RUN)
         subscribed = [item["params"] for item in tap.commands[start:] if item.get("method") == "pane_subscribe"]
-        assert subscribed == [{"pane_id": target[1], "run_id": target[2]}], subscribed
+        assert subscribed == [{"pane_id": target[1], "run_id": target[2], "inline_images": True}], subscribed
         assert not requests(tap, start)
         close(screen, child)
     print("ok a real run change between status receipt and subscription directly invalidated the dedicated window", flush=True)
