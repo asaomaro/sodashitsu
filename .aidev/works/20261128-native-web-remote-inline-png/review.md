@@ -15,3 +15,17 @@
 - T2 R2(D6): CHECK: ok / FINDINGS: 0。別の新規contextのTerra mediumがNativeDisplayの新規履歴照合規則全体、public xterm・通常/代替・容量trim、実capture回帰と実xterm selectionを独立点検。productionと既存render契約の整合に残指摘なし。rootも履歴条件・原始replay値・負対照・復元cmpを確認した。T2を再完了とする。
 
 - cross R1: CHECK: ok / FINDINGS: 0。実装と別の新規contextのTerra mediumが、Bの有界optinからWeb描画/current、画像資産とACK/取消、D6の行対応、実SSH fixtureと配布asset/恒久入口を横断点検。candidate app.jsのSHA一致も独立照合。T3の最終一連操作と関連回帰の契約に残指摘なし。
+
+## 最終レビュー R1 · rootの要件・価値・一次照合
+
+- coverageはAC10/10、task3/3、gap0でtasks時から増減なし。受入の入力出所はrequirements→design→各試験の対応で辿れる。実行結果はtest-resultの最新v2節を根拠とし、旧候補や途中のfixture失敗を完了証拠へ混ぜない。
+- ゴールの「選択したSSH先の図と文字を読み同run作業へ戻る」は、正規picker・同UUIDの別A/B・実PTY/OpenSSH・配布Chromiumで画像と入力を確認している。単なる画像付きwireの受信だけを価値達成としていない。追加の画像画面・承認・常時ポーリングは作らず、既存の端末操作を継続する。
+- rootがresearchで公式iTerm2原典と固定TypeScriptの画像/端末Registry、現行Rust parser/セル/WSのactor/lease/取引枠とVueを直接照合した。規格のセル指定subsetと既存上限だけを利用し、旧版quirk・形式互換・ファイル/外部URL取得を加えていない。D6は原始フレームと実widgetの1行差を直接照合した修正であり、規格を推測して挙動を変更したものではない。
+- 認証は現在の通常actor/lease/pane/run、Aのscope/物理接続、Webの呼出し時currentと採用済みsnapshotで保護する。B optinの拡張を別roleやmanaged helperの入口へ広げない。画像が無い時は既存文字とACK/入力経路を使い、常時の画像ポーリングを増やさない。正式性能/他OS/Kitty/Sixel/TUI画像の未検証を今回の受入に含めない。
+- 新しいcontextのTerra mediumによる全差分のfresh final結果は後記する。
+
+## 最終レビュー R1 · 独立fresh final
+
+- must 0 / should 0 / nit 0、指摘なし。実装担当・taskcheck/crossとは別の新規contextのTerra mediumが、要件/設計と全製品差分、描画所有/期限/資産、D6の履歴条件、fixture・文書・最新v2受入/外部smoke記録、規約を点検した。外部原典照合と試験の重複実行は行っていない。原文は `.git/aidev-notification-fixtures/remote-inline-png-fresh-final.md`。rootの要件/価値/一次照合と合わせてreview通過。walkthroughはcurrentの非自明な所有と行対応を説明するため用意した。
+
+- 着地用文書の差分再点検: 同fresh contextが親T13.01/progress、既存端末リンクのdeliver済み根拠、ACチェックと最終749件/外部smokeの整合を再確認。追加must0/should0/nit0。製品変更・再試験なし。

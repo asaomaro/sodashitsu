@@ -74,7 +74,7 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1444 filtered ou
 
 ## 未検証の穴
 
-- T3の実SSH/実画素・B停止/再起動、固定commit外部起動、cross/fresh finalは継続中。
+- 上記はT1時点の未完項目。最新では実SSH/実画素・B停止/再起動、固定commit外部起動、crossまで成功し、fresh finalを後続工程で確認する。
 - T2のcurrent手渡しは通常・仮・受信中handoverと可視面引継ぎを確認。画像到着でフォーカスや入力を変えないこと、同run履歴と別対象の画像分離は配布ブラウザーで別に確認する。
 
 ## T1 最終固定server test binary
@@ -789,3 +789,34 @@ exit 1
 ## 重複を除いた検証件数
 
 現時点で合計749件: Rust関連4、全Web単体732、DOM4、配布E2E9（新remote1＋既存local3/machine1/通知3/固定agent窓1）。同caseの再試行や旧候補の成功、候補内で複数回行う操作は加算しない。実行過程の失敗は上記rawのまま保持し、749件を「一度も失敗がなかった」とは扱わない。Rust全serverや他OS全体の成功は主張しない。
+
+## 起動確認（smoke）
+
+固定T3コミット `6fbc42c3` を `/workspaces/sodashiitsu-rust-remote-inline-png-smoke-6fbc42c3` にdetachedでcheckoutし、v2固定server/CLIと同じ追跡済みWebアセットで起動。依存はrootのnode_modulesへのsymlinkだけを利用し、新しいRust targetや全体buildを作っていない。作業側で既に成功した単体テストを重複実行せず、実OpenSSHとChromiumの新remote一連操作を選ぶ。
+
+`aidev smoke`の実行対象だけを一時configでこの外部worktreeの固定候補コマンドに選別し、finallyで正典config全bytesを復元、cmp/追跡diffともexit0。外部worktreeの追跡差分も0。作成したworktree・依存symlinkは保持する。選別前の全configとSHA、exact command、raw/exit/toolmetadataと復元証拠は `.git/aidev-notification-fixtures/remote-inline-png-final-smoke/`。恒久入口 `scripts/smoke --web-remote-inline-png` とconfig追加はT3コミットに含み、通常の再build検証に使える。今回の外部確認ではビルド済み候補を直接使い、その配信asset一致を確認した。
+
+```text
+$ ./scripts/aidev smoke
+smoke: 20261128-native-web-remote-inline-png
+$ cd /workspaces/sodashiitsu-rust-remote-inline-png-smoke-6fbc42c3 && env SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-inline-png-t3-candidate-v2/soda SODA_TEST_SODACTL_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-inline-png-t3-candidate-v2/sodactl node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config /workspaces/sodashiitsu-rust-remote-inline-png-smoke-6fbc42c3/web/playwright.machine.config.ts machine-terminal-inline-images.spec.ts --output /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-inline-png-final-smoke/browser-output --reporter=line
+
+Running 1 test using 1 worker
+
+(node:2427311) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] web/tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection
+  1 passed (1.0m)
+smoke: pass (exit 0)
+
+```
+
+smoke GO、exit0、1 command/1 browser case。既存のremote1caseの再確認なので検証749件へ加算しない。AC5の固定commit外部起動はpass、fresh finalが残る。
+
+## 最終判定と未検証の境界
+
+AC1〜AC5・AC-I1〜I5をpassとする。固定コミット6fbc42c3の外部smokeはGO、fresh final R1はmust0/should0/nit0。重複を除く749件、skip0。D6をproduction負対照で修正し、最終v2の実SSH/配布と関連回帰を通過した。
+
+このwork内に未解決の失敗・受入のskipはない。対象外のKitty/Sixel、独立TUI・専用窓の画像optin、他OS、正式な全製品性能比較は未検証として親の残範囲に維持する。稼働環境/実state/元repoと固定TSを変更していない。移行・互換codeは加えない。
