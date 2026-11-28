@@ -2083,6 +2083,15 @@ export class Client {
     return decode(reply, expected);
   }
 
+  async currentPaneStatus(pane: UUID, run: UUID | null, kind: PaneStatus['status'] | null,
+    current: () => boolean, cancelled?: Promise<void>): Promise<boolean> {
+    const sameConnection = this.localManagementConnection();
+    if (!sameConnection() || !current()) return false;
+    const observed = paneStatus(await this.http(`/api/v1/panes/${uuid(pane)}/status`, {}, cancelled, {readOnly: true}));
+    if (observed.pane_id !== pane) throw new ProtocolError();
+    return sameConnection() && current() && observed.run_id === run && observed.status === kind;
+  }
+
   async currentForkChild(child: ForkPane, current: () => boolean, cancelled?: Promise<void>): Promise<boolean> {
     const sameConnection = this.localManagementConnection();
     const target = forkPane(child);

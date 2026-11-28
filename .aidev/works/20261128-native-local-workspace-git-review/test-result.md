@@ -55,3 +55,15 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 125 filtered out
 ```
 
 - release候補での結合、遅延HTTP実接続の取消・期限、PJ変更・切断・run交代、狭いTTY、大容量と異常系をT4へ引き継ぐ。
+
+## T4: 配布物の結合検証（実施分）
+
+- 通常 `pnpm --dir web build` で生成した `web/dist/assets/app.js`・`app.css` を埋め込んだ release `soda` を使用。最新候補の Web Vitest は 50 files / 688 tests、TUI unit は 126 tests が通過。unit は実画面の受入と区別する。
+- 隔離した実Gitと実TTYで、マージの親と第一親差分、同名のステージ削除と未追跡、貼付の入力隔離、cursor復帰後の同じpaneへの実入力を確認。index・refs・作業ファイルの前後一致も検査。生ログ `git-t4-tty.log`。
+- 同じreleaseから配信されたVueの実Chromiumで、狭幅のマージと親、同名の削除と未追跡、MMの両モード、4種類のブラウザ発POST、端末の入力復帰、未保存編集の続行と破棄を確認。実HTTP応答を遅らせて再選択した場合の旧差分の不採用、PJ未設定と非リポジトリの区別も確認。生ログ `git-t4-browser-final.log`、`git-t4-unset.log`。既存の `git-t4-browser.log` も保持。
+- `--git-ui` をスモーク入口として登録。全unitの重複実行はせず、Web build・release build・実TTY・実Chromiumを実行する。
+- この記録の実測だけでは、部分PJ、空履歴・上限、未追跡空ファイル、ディレクトリ不可、長いパスのスクロール、全体差分、狭幅TTY、編集の保存、PJ付替・切断・run交代後の応答および現行runの入力、Rust実HTTPの期限・取消・接続更新を網羅していない。既存producer smokeやT2/T3 unitの結果と区別し、未検証として残す。
+- 追加実測: 狭幅80×24のTTYは修正した観測条件で通過（`git-t4-narrow-tty-r1.log`。初回 `git-t4-narrow-tty.log` は横スクロール後の全親IDが同時に見えるとのテスト仮定が失敗）。部分PJ、全体差分、保存後のGit、実HTTP遅延中のPJ付替と切断はChromiumで通過（`git-t4-partial-whole.log`、`git-t4-save-disconnect.log`、`git-t4-project-change.log`）。
+- **未解決**: 別画面で同じpaneのrunを停止・再起動した後、保持していた実HTTP差分が旧対象のGit画面に採用された（`git-t4-new-run-r1.log`）。Git画面側のrun失効と、交代後の入力を受入済みとしない。TCP経由 `--url` のTUIはlocal入口の対象外であり、管理proxyを用いた遅延検証の試行は成立しなかった（`git-t4-pending-tty*.log`）。通常local TTYでの実HTTP期限・取消は未検証。
+- 上記run交代不具合は、開封時のrunと状態の照合に加え、採用前と閉鎖後のフォーカス復帰前に認証済みpane statusを再確認する修正で対応。旧releaseは実Chromium回帰で旧差分を採用して失敗した負の対照（`git-t4-new-run-r1.log`）。通常Web build後に埋め込んだreleaseでChromium 11件が通過（`git-t4-webfix-browser-final.log`）。新runはrunning・非null・旧runと異なることを照合し、明示再接続後に現行runへの実入力を確認。停止中のpaneでのGit閲覧、遅延する閉鎖時確認の間に別の操作へフォーカスを移した場合も確認した。途中の `git-t4-webfix-browser.log` は再接続前に旧画面で入力しようとして1件失敗した証跡として保持。
+- Web修正後の通常Vitest 50 files / 688 testsも通過（`git-t4-webfix-unit.log`）。通常Web buildとrelease buildの生ログは `git-t4-webfix-final-build.log`、`git-t4-webfix-final-release.log`。

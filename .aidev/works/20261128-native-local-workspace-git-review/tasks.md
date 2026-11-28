@@ -12,7 +12,7 @@
 
 - 認証と現在のPJの固定は既存サーバーが要求ごとに担う。利用者の選択、接続、画面の世代、構成が変わった後に受け取った結果は各画面の採用前に確認する。作業ツリー差分の応答には要求パスが入らないため、元の要求との対応も画面側で保持する。
 - 既存ファイル編集が持つ未保存の入力と、Git閲覧の選択や結果を独立して扱う。端末版は閲覧前後の描画と入力を切り替える間も、今の管理接続を処理する。
-- T1〜T3は応答検査、対象の固定、入力所有をそれぞれ独立点検する。T4の試験・文書・スモーク登録はwork全体の横断点検に含める。
+- T1〜T3は応答検査、対象の固定、入力所有をそれぞれ独立点検する。T4の試験・文書・スモーク登録はwork全体の横断点検に含める。結合試験で現在のrun確認の不具合が見つかったため、T4の採用・フォーカスの権限境界修正にも独立taskcheckを掛ける。
 
 ## テスト方針
 
@@ -37,7 +37,7 @@
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 実行を継続しているタブで取得中の管理接続を処理し、対象変更後に旧結果を出さない。キーと貼り付けの隔離、現行描画と確認後の通常入力、run交代後の入力先を確認する。
 - [ ] T4: 配布物のWebと端末版を実Gitで検証できるようにし、使い方を記録する。
-      対象: `scripts/smoke`・`.aidev/config.yml`、`scripts/smoke_git_history.py` と `scripts/smoke_terminal_schedules.py` の隔離起動・TTY手順、新規ChromiumとTTY試験、`docs/workspace-git.md`・`docs/tui.md`。根拠 research A4。
+      対象: `web/src/client.ts`・`web/src/components/WorkspaceSession.vue`・`WorkspaceGit.vue`、`crates/tui/src/connection/git.rs`・`crates/tui/src/view/tab/git.rs` の結合時に発見した現在のrun照合修正、`scripts/smoke`・`.aidev/config.yml`、`scripts/smoke_git_history.py` と `scripts/smoke_terminal_schedules.py` の隔離起動・TTY手順、新規ChromiumとTTY試験、`docs/workspace-git.md`・`docs/tui.md`。根拠 research A4。
       依存: T2, T3
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 分岐・マージ、限定PJ、両モードと未追跡、同名二行、既存編集の取消、狭幅Webの一覧・差分・閉鎖、遅延・切断を配布候補で観測する。閲覧中のキーと貼り付けが実PTYに届かず、元のrunを継続するときは復帰後の入力が同じ実PTYに届くことを確認する。元のrunが交代した場合は既存の再選択後に現在のrunへ入力が届くことを確認する。Gitのindex・参照・作業ファイルを前後で比較し、起動と検証の入口をスモークに登録する。

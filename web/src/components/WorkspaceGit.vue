@@ -3,7 +3,7 @@ import {nextTick,onBeforeUnmount,ref,watch} from 'vue';
 import type {Client} from '../client';
 import type {UUID} from '../protocol';
 import type {GitHistory,GitChanges,GitDiff,GitMode,GitChange} from '../git';
-const props=defineProps<{client:Client;workspace:UUID;project:string|null;valid:()=>boolean}>();
+const props=defineProps<{client:Client;workspace:UUID;project:string|null;valid:()=>boolean;verify:(current:()=>boolean,cancelled:Promise<void>)=>Promise<boolean>}>();
 const emit=defineEmits<{close:[]}>();
 const dialog=ref<HTMLDialogElement>(),heading=ref<HTMLElement>();
 const section=ref<'history'|'changes'>('history'),history=ref<GitHistory|null>(null),changes=ref<GitChanges|null>(null),diff=ref<GitDiff|null>(null),selected=ref(''),mode=ref<GitMode>('unstaged'),loading=ref(false),error=ref(''),detail=ref(false),detailLabel=ref('');
@@ -15,7 +15,7 @@ async function read<T>(request:(cancelled:Promise<void>)=>Promise<T>,accept:(res
  invalidate();diff.value=null;error.value='';if(!props.project){error.value='プロジェクトフォルダが設定されていません。';return;}if(invalid||!props.valid()){clear();return;}
  const g=generation;let stop!:()=>void;const cancelled=new Promise<void>(resolve=>{stop=resolve;});cancel=stop;loading.value=true;
  const current=()=>!disposed&&g===generation&&!invalid&&props.valid();
- try {const value=await request(cancelled);if(!current())return;await props.client.refreshState(current);if(current())accept(value);}
+ try {const value=await request(cancelled);if(!current())return;await props.client.refreshState(current);if(!current())return;if(!await props.verify(current,cancelled)){if(current())clear();return;}if(current())accept(value);}
  catch(e){if(current())error.value=`Git を読み取れませんでした（${e instanceof Error?e.message:'不明なエラー'}）。`;}
  finally{if(g===generation){loading.value=false;cancel=null;}}
 }

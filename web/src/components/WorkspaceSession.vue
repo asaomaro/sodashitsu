@@ -210,7 +210,7 @@ let graphFallbackRevision: number | undefined;
 let stopGraphRevisionWatch: (() => void) | undefined;
 const graphOpener = ref<HTMLButtonElement>(), graphDialog = ref<InstanceType<typeof LocalGraph>>();
 let graphGeneration = 0;
-const gitOwner=shallowRef<{workspace:UUID;project:string|null;pane:UUID;run:UUID|null;connection:()=>boolean}|null>(null);
+const gitOwner=shallowRef<{workspace:UUID;project:string|null;pane:UUID;run:UUID|null;kind:PaneStatus['status']|null;connection:()=>boolean}|null>(null);
 const gitOpener=ref<HTMLButtonElement>();
 const otherDialogOpen = computed(() => !!gitOwner.value || notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
   || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || historyOpen.value || !!forkOwner.value);
@@ -396,10 +396,11 @@ const liveGraphForkOrigins = computed(() => {
 });
 const current=computed(()=>items.value.find(item=>item.pane.id===selected.value));
 const ready=computed(()=>phase.value==='ready' && !retiring.value);
-function gitBindingValid(o:NonNullable<typeof gitOwner.value>){return ready.value&&o.connection()&&current.value?.workspace.id===o.workspace&&current.value.workspace.project_dir===o.project&&selected.value===o.pane&&(status.value?.run_id??null)===o.run;}
+function gitBindingValid(o:NonNullable<typeof gitOwner.value>){return ready.value&&o.connection()&&current.value?.workspace.id===o.workspace&&current.value.workspace.project_dir===o.project&&selected.value===o.pane&&(status.value?.run_id??null)===o.run&&(status.value?.status??null)===o.kind;}
 function gitValid(){return !!gitOwner.value&&gitBindingValid(gitOwner.value);}
-function openGit(){const c=current.value;if(remote||!c||!ready.value||pending.value||modal.value||managementOpen.value)return;gitOwner.value={workspace:c.workspace.id,project:c.workspace.project_dir,pane:c.pane.id,run:status.value?.run_id??null,connection:client.localManagementConnection()};}
-function closeGit(){const o=gitOwner.value,focus=document.activeElement;gitOwner.value=null;void nextTick().then(()=>{if(document.activeElement!==document.body&&document.activeElement!==focus)return;if(o&&gitBindingValid(o)&&selected.value===o.pane&&status.value?.status==='running'&&status.value.run_id===o.run&&terminal.value?.ready)terminal.value.focus();else if(usable(gitOpener.value??null))gitOpener.value!.focus();else focusUI();});}
+function openGit(){const c=current.value;if(remote||!c||!ready.value||pending.value||modal.value||managementOpen.value)return;gitOwner.value={workspace:c.workspace.id,project:c.workspace.project_dir,pane:c.pane.id,run:status.value?.run_id??null,kind:status.value?.status??null,connection:client.localManagementConnection()};}
+function verifyGit(current:()=>boolean,cancelled:Promise<void>){const o=gitOwner.value;return o?client.currentPaneStatus(o.pane,o.run,o.kind,()=>current()&&gitOwner.value===o&&gitBindingValid(o),cancelled):Promise.resolve(false);}
+function closeGit(){const o=gitOwner.value,focus=document.activeElement;gitOwner.value=null;void nextTick().then(async()=>{const revision=focusRevision;const current=()=>revision===focusRevision&&!gitOwner.value&&(document.activeElement===document.body||document.activeElement===focus);if(!current())return;let same=false;try{if(o&&gitBindingValid(o))same=await client.currentPaneStatus(o.pane,o.run,o.kind,()=>current()&&gitBindingValid(o));}catch{/* A failed confirmation cannot restore an old terminal. */}if(!current())return;if(o&&same&&gitBindingValid(o)&&o.kind==='running'&&terminal.value?.ready)terminal.value.focus();else if(usable(gitOpener.value??null))gitOpener.value!.focus();else focusUI();});}
 
 const canResumeHistory = computed(() => !remote && ready.value && current.value?.pane.content.kind === 'terminal' &&
   status.value?.status === 'running' && !!status.value.run_id);
@@ -1945,7 +1946,7 @@ onBeforeUnmount(() => { void retire(); });
       @close="closeFork()" @start="confirmFork" @child="openForkChild" @mode="changeForkMode" @branch="editForkBranch"
       @first-notice="selectForkFirstNotice" />
     <WorkInspection v-if="work" :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" :remote="remote" @close="workOpen=false" />
-    <WorkspaceGit v-if="gitOwner" :client="client" :workspace="gitOwner.workspace" :project="gitOwner.project" :valid="gitValid" @close="closeGit" />
+    <WorkspaceGit v-if="gitOwner" :client="client" :workspace="gitOwner.workspace" :project="gitOwner.project" :valid="gitValid" :verify="verifyGit" @close="closeGit" />
     <WorkspaceFiles v-if="files && fileOps" :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" @choose-machine="chooseMachineFromFiles" />
     <AppManager v-if="apps && appOps" ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />
     <ExtensionManager v-if="!remote" :client="client" :phase="phase" :open="extensionOpen" @close="extensionOpen=false" />
