@@ -26,7 +26,7 @@
       依存: なし
       AC: AC1, AC2, AC3
       点検: Git経路に限定した応答上限、期限と取消、既存認証、正しいHTTP状態・型・workspace・コミットID・モード、異なる要求の応答、未追跡と空の状態の検査を確認する。Rustの `History`・`Changes` の非公開フィールドには、検証済みの `to_value` か必要な情報だけを返す読取りアクセサーを使う。アクセサーを追加したときは公開型の変更も点検する。HTTPハンドラーと既存の応答形式は変更しない。
-- [ ] T2: 配布Vueの通常画面に、履歴・変更一覧・差分のGit閲覧を結線する。
+- [x] T2: 配布Vueの通常画面に、履歴・変更一覧・差分のGit閲覧を結線する。
       対象: `web/src/components/WorkspaceSession.vue:361` の画面管理と同ファイル `focusUI`、`web/src/client.ts:2338` の構成再読込み、Git閲覧の新規コンポーネント。根拠 research A1、F4〜F5。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

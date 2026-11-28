@@ -1,0 +1,10 @@
+import {createApp,h,ref} from 'vue';
+import WorkspaceGit from '../../src/components/WorkspaceGit.vue';
+import type {Client} from '../../src/client';
+import type {UUID} from '../../src/protocol';
+import '../../src/style.css';
+const open=ref(true),valid=ref(true),calls:string[]=[];let release:(()=>void)|undefined,held=false,refresh=0;
+const id='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',other='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+const client={async gitHistory(){calls.push('history');if(held)await new Promise<void>(r=>release=r);return {status:'history',truncated:false,commits:[{id,parents:[other],subject:'first',decorations:'HEAD'},{id:other,parents:[],subject:'second',decorations:''}]};},async gitChanges(){calls.push('changes');return {status:'changes',files:[{status:'D ',path:'same'},{status:'??',path:'same'},{status:'??',path:'dir/'},{status:'??',path:'empty'}]};},async gitCommitDiff(_w:string,commit:string){calls.push(commit);if(held)await new Promise<void>(r=>release=r);return {status:'diff',patch:commit};},async gitWorktreeDiff(_w:string,mode:string,path:string|null){calls.push(`${mode}:${path}`);return {status:(path==='same'||path==='empty')&&mode==='unstaged'?'untracked':'diff',patch:path==='empty'?'':`${mode}:${path}`};},async refreshState(current:()=>boolean){refresh++;if(!current())throw Error('stale');}} as unknown as Client;
+createApp({setup:()=>()=>open.value?h(WorkspaceGit,{client,workspace:'11111111-1111-4111-8111-111111111111' as UUID,project:'/project',valid:()=>valid.value,onClose:()=>open.value=false}):h('button',{id:'after'},'after')}).mount('#fixture');
+Object.assign(globalThis,{gitFixture:{calls,hold(){held=true;},release(){held=false;release?.();},invalidate(){valid.value=false;},refresh:()=>refresh}});
