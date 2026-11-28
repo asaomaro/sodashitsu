@@ -37,8 +37,8 @@ Bの通常Git brokerを既存OpenSSHのHTTP中継と既存Web Git画面へつな
       検証: 冒頭で実mux・停止点のあるGit子を使い、通常完了、HalfCloseで応答できること、完全Closeで期限前に子が回収されるかを観測する。同じactorの別チャネルは維持する。既存IOで完全Closeの取消を保証できない場合はGit HTTPにだけ既存 `peer_end` を使う監視を足し、再検証する。Aでは機能広告あり/欠落、古いpin、許可外method/path、不正本文、Git固有の既知エラー、誤ったstatus/codeと応答上限、A先行期限とBの確定エラーを確認する。observer消滅をOPEN中とactive中に与え、OPEN結果の引取りとAの退役、完全Close・物理detachからBの子と枠の回復を分けて確認する。Web transportの機能制御は該当unitで確認する。
       点検: taskcheck。A/Bの許可・機能と応答、OPENから退役までの所有、Bの完全Closeと子回収。
 
-- [ ] T3: 選択先の同じbindingでGit画面の読み取りと閉鎖後の端末復帰を成立させる。
-      対象: `web/src/client.ts::{gitRead,currentPaneStatus,summaryConnection}`、`web/src/components/WorkspaceSession.vue::{openGit,verifyGit,gitBindingValid,closeGit}`、`WorkspaceGit.vue::{read,keyboard,close}` と対応するWeb単体・画面試験。参照はT2のWeb能力型と `MachineTransport` / 根拠: research A3・F8–F10、designの画面・復帰
+- [x] T3: 選択先の同じbindingでGit画面の読み取りと閉鎖後の端末復帰を成立させる。
+      対象: `web/src/client.ts::{gitRead,currentPaneStatus,summaryConnection}`、`web/src/components/WorkspaceSession.vue::{openGit,verifyGit,gitBindingValid,closeGit}`、`WorkspaceGit.vue::{read,keyboard,close}`、`web/src/App.vue::{restoreBinding,selectMachine,returnLocal}`、`web/src/machine-scope.ts::MachineTransport.capabilities` と対応するWeb単体・画面試験。参照はT2のWeb能力型と `MachineTransport` / 根拠: research A3・F8–F10、designの画面・復帰
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       検証: 対応先と非対応先の入口、PJ未設定・空・非repo・取得不能、四結果と一致する表示、選択を変えた後や閉じた後の旧結果破棄を確認する。遅延中に物理世代・PJ・pane/run・フォーカスを変え、採用と復帰を誤らないこと、同じrunではTab/Shift+Tab・Escapeと入力遮断を経て元の端末へ戻ることを対象のWeb試験で確認する。ローカル確認の既定と元のGit操作も対象にする。

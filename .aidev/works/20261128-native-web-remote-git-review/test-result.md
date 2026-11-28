@@ -193,3 +193,30 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1443 filtered out; f
 - 1 ignored: runtime::machines::scope::tests::machine_launch::operator_git_publication::git_publication_mcp_preserves_rpc_id_before_and_after_partial_write。現行SODA_TEST_SODACTL_BINが必要。T4配布build後に引継ぎ、成功件数には含めない。fmt/diff checkは成功。
 
 T2は実装・関連試験と独立点検を完了。T3の画面接続、T4の配布Web・実OpenSSHの一連操作、固定commit smokeとfresh finalは引き続き未完了。
+
+## T3: Webの接続所有と再接続時の機能情報
+
+- client unit168件、transport unit10件成功。Git DOM既存12件と追加capability2件が成功（追加前12件と追加後2件の別実行）。全Web buildと実SSH/PTYはT4へ残す。raw: `.git/aidev-notification-fixtures/remote-git-t3-ui/`。
+- `currentPaneStatus`はlocal既定を維持しremoteでは捕捉した接続を使う。所有失効の5 errorは古い結果を消去し、busy/unavailable/limitでは有効なsnapshotを保持する。機能情報はcurrent binding→App ref→WorkspaceSession computedで反映。同じconnectionで未採用の広告は反映しない。
+- 独立T3点検R1/R2とも指摘0。R1後rootで発見したcomputedとApp受渡しの問題を追加修正してR2へ含めた。修正前条件だけを戻した3負対照は各1件のassert失敗を生ログで確認。負対照プロセス単独exitは未回収につき不明。rootで固定版との復元cmp3ファイルを個別実行し全てexit0。
+
+```text
+Error: expect(locator).toContainText(expected) failed
+Locator: getByRole('dialog')
+Expected substring: "対象の接続"
+Received string:    "プロジェクトの Git閉じるプロジェクト: /project履歴変更更新Git を読み取れませんでした（file_stale）。一覧に戻るコミット aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+```
+
+```text
+Error: expect(locator).toHaveCount(expected) failed
+Locator:  locator('[data-git-opener]')
+Expected: 0
+Received: 1
+```
+
+```text
+Error: expect(locator).toHaveCount(expected) failed
+Locator:  locator('[data-git-opener]')
+Expected: 0
+Received: 1
+```

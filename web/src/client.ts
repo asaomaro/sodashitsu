@@ -2262,8 +2262,7 @@ export class Client {
   }
 
   async currentPaneStatus(pane: UUID, run: UUID | null, kind: PaneStatus['status'] | null,
-    current: () => boolean, cancelled?: Promise<void>): Promise<boolean> {
-    const sameConnection = this.localManagementConnection();
+    current: () => boolean, cancelled?: Promise<void>, sameConnection = this.localManagementConnection()): Promise<boolean> {
     if (!sameConnection() || !current()) return false;
     const observed = paneStatus(await this.http(`/api/v1/panes/${uuid(pane)}/status`, {}, cancelled, {readOnly: true}));
     if (observed.pane_id !== pane) throw new ProtocolError();

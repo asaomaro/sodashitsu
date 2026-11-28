@@ -9,7 +9,7 @@ import type { ForkNoticeView } from './fork-messages';
 import { GraphLimitDisplay, type GraphLimitNotice, type GraphLimitNoticeRow } from './graph-limit-notice';
 import { MachineClient, MachineRequestError } from './machine-client';
 import { coversProtection, DeferredOperations, machineDestination, type DeferredOperation, type WorkspaceProtection } from './machine-leave';
-import { scopeMatches, type MachineCatalog, type MachineIntent, type MachinePacket, type MachineRow } from './machine-model';
+import { scopeMatches, type MachineCapability, type MachineCatalog, type MachineIntent, type MachinePacket, type MachineRow } from './machine-model';
 import { machineOperationFinished, MachineOperations, type MachineOperation } from './machine-operations';
 import { MachineRecovery, MachineTransport } from './machine-scope';
 import type { OperatorLocation, OperatorSelection } from './machine-operator';
@@ -31,6 +31,7 @@ type SummaryPacket = Extract<MachinePacket, { kind: 'summary' }>;
 const workspace = ref<InstanceType<typeof WorkspaceSession>>();
 const managerDialog = ref<InstanceType<typeof MachineManager>>();
 const remote = shallowRef<RemoteView | null>(null);
+const remoteCapabilities = shallowRef<readonly MachineCapability[]>();
 const catalog = shallowRef<MachineCatalog | null>(null);
 const phase = ref<Phase>('connecting');
 const open = ref(false);
@@ -297,6 +298,7 @@ async function restoreBinding(): Promise<void> {
       problem.value = '接続先の作業セッションが変わりました。接続先を選び直してください。';
       return;
     }
+    remoteCapabilities.value = current.transport.capabilities;
     disconnected.value = false;
     problem.value = '';
     workspace.value?.resume();
@@ -360,6 +362,7 @@ async function selectMachine(machine: MachineRow, destination: Destination, appr
     const old = remote.value;
     if (scope.scope_id === old?.transport.identity.scope_id) {
       if (!old.transport.rebind(scope)) throw new MachineRequestError('machine_changed');
+      remoteCapabilities.value = old.transport.capabilities;
       disconnected.value = false;
       workspace.value?.resume();
       // Wait for the workspace to resume before changing its pane.
@@ -383,6 +386,7 @@ async function selectMachine(machine: MachineRow, destination: Destination, appr
       scopeMatches(scope, latest.runtime_id, latestRow);
     if (!currentScope) transport.suspend();
     remote.value = { transport, label: matchingRow.label, workspace: destination.workspace };
+    remoteCapabilities.value = transport.capabilities;
     monitor?.enableGraphLimitNotices();
     disconnected.value = !currentScope;
     finishPicker();
@@ -409,6 +413,7 @@ async function returnLocal(location?: OperatorLocation): Promise<void> {
     catalog.value = null;
     summaries.value = new Map();
     remote.value = null;
+    remoteCapabilities.value = undefined;
     phase.value = 'connecting';
     disconnected.value = false;
     finishPicker();
@@ -690,7 +695,7 @@ onBeforeUnmount(() => {
     ref="workspace"
     :environment="remote?.transport.environment"
     :workspace="remote?.workspace"
-    :capabilities="remote?.transport.identity.capabilities"
+    :capabilities="remoteCapabilities"
     :preview-operator="capturePreviewOperator"
     :preview-machine="remote?.transport.identity.machine_id"
     :controls-blocked="controlsBlocked"

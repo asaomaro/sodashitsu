@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {nextTick,onBeforeUnmount,ref,watch} from 'vue';
-import type {Client} from '../client';
+import {OperationError,type Client} from '../client';
 import type {UUID} from '../protocol';
 import type {GitHistory,GitChanges,GitDiff,GitMode,GitChange} from '../git';
 const props=defineProps<{client:Client;workspace:UUID;project:string|null;valid:()=>boolean;verify:(current:()=>boolean,cancelled:Promise<void>)=>Promise<boolean>}>();
@@ -16,7 +16,7 @@ async function read<T>(request:(cancelled:Promise<void>)=>Promise<T>,accept:(res
  const g=generation;let stop!:()=>void;const cancelled=new Promise<void>(resolve=>{stop=resolve;});cancel=stop;loading.value=true;
  const current=()=>!disposed&&g===generation&&!invalid&&props.valid();
  try {const value=await request(cancelled);if(!current())return;await props.client.refreshState(current);if(!current())return;if(!await props.verify(current,cancelled)){if(current())clear();return;}if(current())accept(value);}
- catch(e){if(current())error.value=`Git を読み取れませんでした（${e instanceof Error?e.message:'不明なエラー'}）。`;}
+ catch(e){if(current()){if(e instanceof OperationError&&['file_stale','file_changed','git_changed','stale_connection','unauthorized'].includes(e.code))clear();else error.value=`Git を読み取れませんでした（${e instanceof Error?e.message:'不明なエラー'}）。`;}}
  finally{if(g===generation){loading.value=false;cancel=null;}}
 }
 function load(){detail.value=false;selected.value='';if(section.value==='history')void read(c=>props.client.gitHistory(props.workspace,c),v=>history.value=v);else void read(c=>props.client.gitChanges(props.workspace,c),v=>changes.value=v);}

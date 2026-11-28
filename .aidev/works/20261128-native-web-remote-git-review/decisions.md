@@ -54,3 +54,14 @@
 - 決定: design/architectureの「既存IOだけでは保証できない場合に限り監視追加」という条件に該当しないため、CloseObserverとGit HTTP専用selectを撤去する。BのGit認可・既存IOと、Aのobserver取消・OPEN所有の修正を使う。
 - 理由・代替案: 不正確な試験に合わせて本体の終了処理を増やさない。D6の当初判断はD7の検証修正を経て撤回し、不要なwaker/監視の構造を残さない。
 - 影響: 最終候補で修正済み同試験を再確認し、撤去を含む差分はcross/fresh finalへ渡す。T2独立点検の上限2回は維持する。既存MCPの1 ignored（現行sodactl実行ファイルが必要）はT4配布build後の関連検証へ引き継ぐ。
+
+## D9: codingの追加探索はT2まで二事象
+
+- T1は実actor fixtureと通常HTTP routerの構成確認で1件。T2はShared::drop_streamとabort_unsentの意味の再読で1件。合計2件。
+- 通常のアンカー内読解、test専用補助の実装、Cargo待機・終了コードの回収は追加探索として水増ししない。後続タスクで新しいアンカー不足がなければcoding承認はunplanned_lookups=2とする。
+
+## D10: 再接続後のGit機能広告は現在のbindingから画面へ渡す
+
+- 背景: T3のroot確認で、WorkspaceSessionの初期値固定だけでなく、Appが初回のtransport.identity.capabilitiesを渡していたことを発見した。同一realmの再接続ではidentityとWorkspaceSessionを維持するため、子のcomputed化だけでは更新されない。
+- 決定: 現在のbindingから能力を読むreadonly getterをMachineTransportに追加する。Appは既存のscope/controller照合に成功した採用・rebindでgetterからreactive refへ反映し、local復帰で消去する。同connectionのscopeが採用されなければ広告も変更しない。realm identityとRemoteViewのobject identityは維持する。
+- 影響: T3対象にAppとgetter・unitを追加。同じApp/WorkspaceSessionを通す隔離DOM試験と旧App sourceの負対照で確認する。実SSH/PTYの再接続はT4。アンカー外のAppへの能力受渡しの探索を1件加え、codingのunplanned_lookupsは現在合計3件。fixtureの返信shape修正はこの探索内の検証作業であり別件に数えない。

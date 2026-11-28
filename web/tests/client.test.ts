@@ -2739,6 +2739,21 @@ it('repaints the latest provisional delta before the selected run may receive in
 });
 
 describe('current Git transport',()=>{
+ it('checks the captured connection before and after pane status, retaining the local default',async()=>{
+  const local=fixture();await local.ready();
+  expect(await local.c.currentPaneStatus(P,R,'running',()=>true)).toBe(true);
+  const remote=fixture(true);await remote.ready();const connection=remote.c.summaryConnection();
+  expect(await remote.c.currentPaneStatus(P,R,'running',()=>true)).toBe(false);
+  expect(await remote.c.currentPaneStatus(P,R,'running',()=>true,undefined,connection)).toBe(true);
+  let finish!:(response:Response)=>void;remote.setHttp(()=>new Promise(resolve=>{finish=resolve;}));
+  let current=true;const pending=remote.c.currentPaneStatus(P,R,'running',()=>true,undefined,()=>current&&connection());await tick();
+  current=false;finish(Response.json({pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null}));
+  expect(await pending).toBe(false);
+  remote.setBinding({});
+  const count=remote.fetches.length;
+  expect(await remote.c.currentPaneStatus(P,R,'running',()=>true,undefined,connection)).toBe(false);
+  expect(remote.fetches).toHaveLength(count);
+ });
  it('sends authenticated read requests and rejects retired generations and cancellation',async()=>{
   const f=fixture();await f.ready();const oid='a'.repeat(40),base={version:1,workspace_id:W};
   f.setHttp(path=>Response.json(path.endsWith('git-history')?{...base,status:'history',commits:[],truncated:false}:path.endsWith('git-status')?{...base,status:'changes',files:[]}:path.endsWith('git-commit-diff')?{...base,commit_id:oid,status:'diff',patch:''}:{...base,mode:'unstaged',status:'untracked',patch:'hello'}));

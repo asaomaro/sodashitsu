@@ -103,6 +103,7 @@ export class MachineTransport {
   }
 
   get connection() { return this.#binding?.scope.connection_id ?? null; }
+  get capabilities(): readonly MachineCapability[] | undefined { return this.#binding?.scope.capabilities; }
 
   rebind(scope: MachineScope): boolean {
     if (this.#disposed || !sameRealm(this.identity, scope)) return false;
