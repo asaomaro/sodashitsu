@@ -14,7 +14,13 @@
     "third_party/alacritty_terminal/src/grid/row.rs": "fc90fd850a6f54b32c9aeb017e12e0ff5252e0008d6127d524258c7fe69e071f",
     "crates/terminal/src/view.rs": "c4c2cabf2d5742f1059cef301a224902180e48f88aed76c987ae1c3d278d98ad",
     "third_party/alacritty_terminal/src/term/mod.rs": "6d8ed72b36d0a4cefc53dc403d694edce35625c652a222b9bb78978dd087a1dc",
-    "web/src/protocol.ts": "785cdda5b4da17531667168cac450bfc927cb6708fd6c7978f59b10b8e2a085c"
+    "web/src/protocol.ts": "785cdda5b4da17531667168cac450bfc927cb6708fd6c7978f59b10b8e2a085c",
+    "crates/terminal/src/render/images.rs": "b49536e9fe372ce4abefbacff84e14a404992bc49c1e76ffd1122907e5d5094b",
+    "crates/server/src/runtime/assets.rs": "ffeadd83647a078705c70e6f535d258e7dae551a7d147ff3c50a8126254af4e4",
+    "web/src/terminal.ts": "854aa26fa861b6fd5809b79ddb17db9daba66a9b7e4b0e5657810faef4fba730",
+    "web/package.json": "5972b5b5a255bc82cc19ad96e0626b4551828799d153480e06a19053cb02f567",
+    "crates/terminal/tests/render.rs": "2ea7a0d57bd804f4e256808fe5b0f3274ceb2aab6a541733697368eabfaa8bc5",
+    "crates/server/tests/terminal_stream.rs": "c69002e34198d6629f911dfe4da846cdcea7eae3bdf151d933d4ac39fdea0d9d"
   },
   "ts_head": "176b20258b2082fa92b70abebc07e08e3023caef",
   "ts_sources": {
@@ -25,7 +31,8 @@
     "packages/tui/src/modes/ScrollBar.ts": "f0d12cd7d28a1e6f21cc850108ae0ede4ff883536f029e1ce0f233f1063d209c",
     "packages/tui/src/clipboard.ts": "2c52ba46af2608db9a529153e0cd633a89c544c0638b57f325b1efcfa885308c",
     "packages/tui/src/actions/TuiDispatcher.ts": "0b8ee489c95fe9c0b952562b4e7674b14094c5ee2dd0e085c3d05ee5eda24842",
-    "docs/tui.md": "19e43658c0d3af02f83187b129c7d9389320cd43f718932b7338ffaaa7aade0f"
+    "docs/tui.md": "19e43658c0d3af02f83187b129c7d9389320cd43f718932b7338ffaaa7aade0f",
+    "packages/tui/src/input/mouseEncode.ts": "5fef4e80fa33263cbe5df0f6cd07feccea8edeae8e6ba87b3cf49f44aba358fe"
   },
   "product_started": false,
   "primary_owner": "root directly read source and official documentation; probes start standalone Kitty only"
