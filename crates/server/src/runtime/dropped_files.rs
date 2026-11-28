@@ -4,5 +4,7 @@ mod storage;
 
 #[cfg(test)]
 pub(super) use ingress::PauseAt;
-pub(super) use ingress::{Broker, Failure, RemoteOwner, Saved, Stop, StreamInput, StreamingSave};
+pub(super) use ingress::{
+    Broker, Completion, Failure, RemoteOwner, Saved, Stop, StreamInput, StreamingSave,
+};
 pub(super) const PART_BYTES: usize = storage::CHUNK_BYTES;

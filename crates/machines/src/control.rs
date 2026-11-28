@@ -121,7 +121,8 @@ impl ErrorCode {
 }
 pub const OPERATOR_REQUESTS_CAPABILITY: &str = "operator-requests-v1";
 pub const PANE_QUESTIONS_CAPABILITY: &str = "pane-questions-v1";
-pub const CAPABILITIES: [&str; 7] = [
+pub const DROPPED_FILE_UPLOAD_CAPABILITY: &str = "dropped-file-upload-v1";
+pub const CAPABILITIES: [&str; 8] = [
     "workspace-v1",
     "terminal-v1",
     "files-read-v1",
@@ -129,6 +130,7 @@ pub const CAPABILITIES: [&str; 7] = [
     "agent-observe-v1",
     OPERATOR_REQUESTS_CAPABILITY,
     PANE_QUESTIONS_CAPABILITY,
+    DROPPED_FILE_UPLOAD_CAPABILITY,
 ];
 /// Control values can contain private capabilities: intentionally no Debug/Serialize.
 pub enum Control {

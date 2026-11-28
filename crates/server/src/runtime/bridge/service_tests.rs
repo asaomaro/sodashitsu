@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod clipboard;
 mod conversation;
+mod dropped_file;
 mod graph_links;
 mod history;
 mod operator_exec;

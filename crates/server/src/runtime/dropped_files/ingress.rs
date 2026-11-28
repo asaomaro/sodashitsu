@@ -242,6 +242,31 @@ impl StreamInput {
         Ok(())
     }
 }
+/// Completion of the worker and release of its shared admission permit.
+#[derive(Clone)]
+pub(in crate::runtime) struct Completion {
+    receiver: watch::Receiver<bool>,
+}
+impl Completion {
+    #[cfg(test)]
+    pub(in crate::runtime) fn closed_for_test() -> Self {
+        let (send, receiver) = watch::channel(false);
+        drop(send);
+        Self { receiver }
+    }
+    pub(in crate::runtime) async fn settled(&mut self) -> Result<()> {
+        loop {
+            if *self.receiver.borrow_and_update() {
+                return Ok(());
+            }
+            self.receiver
+                .changed()
+                .await
+                .map_err(|_| Failure::Unknown)?;
+        }
+    }
+}
+
 pub(in crate::runtime) struct StreamingSave {
     input: Option<StreamInput>,
     stop: Stop,
@@ -249,8 +274,12 @@ pub(in crate::runtime) struct StreamingSave {
     result: oneshot::Receiver<Result<Saved>>,
     armed: bool,
     _progress: watch::Sender<Option<Instant>>,
+    completion: Completion,
 }
 impl StreamingSave {
+    pub(in crate::runtime) fn completion(&self) -> Completion {
+        self.completion.clone()
+    }
     pub(in crate::runtime) fn take_input(&mut self) -> Option<StreamInput> {
         self.input.take()
     }
@@ -449,6 +478,14 @@ impl Broker {
             .map_err(|_| Failure::Busy)?;
         let control = operation.cancellation();
         let (result_send, result) = oneshot::channel();
+        let (completed, completion) = watch::channel(false);
+        let completion = Completion {
+            receiver: completion,
+        };
+        #[cfg(test)]
+        {
+            self.settings.lock().unwrap().completion = Some(completion.clone());
+        }
         let remote_idle = matches!(owner, Owner::Remote(_));
         let (progress, mut progress_rx) = watch::channel(Some(Instant::now()));
         let monitor_owner = owner.clone();
@@ -489,6 +526,7 @@ impl Broker {
                     let _ = result_send.send(Err(failure));
                     control.settled().await;
                     drop(permit);
+                    completed.send_replace(true);
                     return;
                 }
             };
@@ -517,6 +555,7 @@ impl Broker {
                 path,
             });
             drop(permit);
+            completed.send_replace(true);
             let _ = result_send.send(response);
         });
         Ok(StreamingSave {
@@ -531,6 +570,7 @@ impl Broker {
             result,
             armed: true,
             _progress: progress,
+            completion,
         })
     }
 

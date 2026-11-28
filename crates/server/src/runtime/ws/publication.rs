@@ -21,6 +21,7 @@ use std::{
 
 pub(super) enum Subject {
     Run,
+    DroppedFile(crate::runtime::dropped_files::RemoteOwner),
     AgentReport,
     AgentSummary(Arc<crate::runtime::agent_summary::Authority>),
     NoticeSummary(
@@ -62,6 +63,11 @@ impl Authority {
             Ok(effect())
         };
         match &self.subject {
+            Subject::DroppedFile(owner) => owner.publish(effect).map_err(|error| match error {
+                crate::runtime::dropped_files::Failure::Unauthorized => Failure::Unauthorized,
+                crate::runtime::dropped_files::Failure::Timeout => Failure::Cancelled,
+                _ => Failure::Changed,
+            })?,
             Subject::Run => self
                 .scope
                 .publish_run(&self.connection, self.actor.as_ref(), effect),

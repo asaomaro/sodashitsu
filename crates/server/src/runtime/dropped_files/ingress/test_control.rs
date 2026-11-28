@@ -22,6 +22,7 @@ pub(super) struct Settings {
     pub(super) deadlines: Option<(Duration, Duration)>,
     pub(super) worker_deadlines: Option<(Duration, Duration)>,
     pub(super) pause: Option<Pause>,
+    pub(super) completion: Option<Completion>,
 }
 
 pub(super) struct WorkerPause {
@@ -81,6 +82,10 @@ impl Broker {
             release: released,
         });
         (wait, release)
+    }
+
+    pub(in crate::runtime) fn take_completion(&self) -> Option<Completion> {
+        self.settings.lock().unwrap().completion.take()
     }
 
     pub(in crate::runtime) fn receiving(&self) -> bool {
@@ -157,4 +162,17 @@ async fn streaming_input_checks_length_and_copies_a_bounded_part() {
     assert!(matches!(receive.recv().await, Some(Part::Bytes(bytes)) if bytes == "abc"));
     assert!(matches!(receive.recv().await, Some(Part::Complete)));
     assert_eq!(input.finish().await, Err(Failure::Changed));
+}
+
+#[tokio::test]
+async fn completion_sender_loss_is_not_settlement() {
+    let (sender, receiver) = watch::channel(false);
+    let mut completion = Completion { receiver };
+    drop(sender);
+    assert_eq!(completion.settled().await, Err(Failure::Unknown));
+    let (sender, receiver) = watch::channel(false);
+    let mut completion = Completion { receiver };
+    sender.send_replace(true);
+    drop(sender);
+    assert_eq!(completion.settled().await, Ok(()));
 }

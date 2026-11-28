@@ -6,12 +6,12 @@ use crate::runtime::{
     preview_stream::io::HandshakeIo,
     ws::{
         FRAME_BYTES, QUESTION_RESPONSE_BYTES, STATE_BYTES, TRANSFER_PARTS_PER_SECOND,
-        large_relay_input,
+        file_relay_input, large_relay_input,
     },
 };
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket};
 use futures_util::{Sink, SinkExt, Stream, StreamExt, future::poll_fn};
-use sodashitsu_machines::control::PANE_QUESTIONS_CAPABILITY;
+use sodashitsu_machines::control::{DROPPED_FILE_UPLOAD_CAPABILITY, PANE_QUESTIONS_CAPABILITY};
 use tokio::sync::mpsc;
 use tokio_tungstenite::{
     client_async_with_config,
@@ -32,6 +32,15 @@ pub(in crate::runtime) fn websocket_input_bytes(scope: &Scope) -> usize {
     let base = IMPORT_CHUNK_REQUEST_BYTES
         .max(sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES)
         .max(sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES);
+    let base = if scope
+        .capabilities()
+        .iter()
+        .any(|cap| cap == DROPPED_FILE_UPLOAD_CAPABILITY)
+    {
+        base.max(sodashitsu_protocol::dropped_file::remote::CHUNK_REQUEST_BYTES)
+    } else {
+        base
+    };
     if allows_questions(scope) {
         QUESTION_RESPONSE_BYTES.max(base)
     } else {
@@ -367,6 +376,11 @@ async fn exchange(
     let request = peer_request(origin)?;
     let browser_input_bytes = websocket_input_bytes(browser.scope);
     let browser_questions = allows_questions(browser.scope);
+    let browser_files = browser
+        .scope
+        .capabilities()
+        .iter()
+        .any(|cap| cap == DROPPED_FILE_UPLOAD_CAPABILITY);
     let config = WebSocketConfig::default()
         .read_buffer_size(4096)
         .write_buffer_size(0)
@@ -411,7 +425,12 @@ async fn exchange(
             let message = match message {
                 Message::Text(text) => {
                     if let Some(id) =
-                        check_browser_input(&text, browser_input_bytes, browser_questions)?
+                        match file_relay_input(&text, browser_input_bytes, browser_files)? {
+                            Some(result) => result,
+                            None => {
+                                check_browser_input(&text, browser_input_bytes, browser_questions)?
+                            }
+                        }
                     {
                         if !invalid_parts.take(TRANSFER_PARTS_PER_SECOND) {
                             return Err(Error::ResourceLimit);

@@ -419,9 +419,15 @@ async fn dropped_file_unsettled_worker_returns_unknown_but_keeps_slot() {
     .body(SAMPLE);
     let response = tokio::spawn(async move { request.send().await.unwrap() });
     timeout(WAIT, paused).await.unwrap().unwrap();
+    let mut completion = f.server.shared.dropped_files.take_completion().unwrap();
     let early = timeout(Duration::from_secs(2), response).await;
+    let pending = timeout(Duration::from_millis(50), completion.settled())
+        .await
+        .is_err();
     let busy = valid(&f, &connection).await.status();
     release.send(()).unwrap();
+    let settled = timeout(WAIT, completion.settled()).await;
+    let slot_released = !f.server.shared.dropped_files.receiving();
     occupied(&f, false).await;
     let response = match early {
         Ok(Ok(response)) => {
@@ -436,6 +442,12 @@ async fn dropped_file_unsettled_worker_returns_unknown_but_keeps_slot() {
     let (status, body) = response.expect("result must not wait indefinitely for settlement");
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body, json!({"error": {"code": "outcome_unknown"}}));
+    assert!(pending, "completion arrived before worker settlement");
+    assert_eq!(settled.unwrap(), Ok(()));
+    assert!(
+        slot_released,
+        "completion arrived before the slot was released"
+    );
     assert_eq!(busy, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(recovered, StatusCode::CREATED);
 }

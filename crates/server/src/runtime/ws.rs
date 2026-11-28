@@ -32,6 +32,8 @@ mod clipboard;
 #[cfg(target_os = "linux")]
 mod conversation;
 #[cfg(target_os = "linux")]
+mod dropped_file;
+#[cfg(target_os = "linux")]
 mod graph;
 #[cfg(target_os = "linux")]
 mod history;
@@ -79,6 +81,7 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
             .max(graph::LINK_UPDATE_BYTES)
             .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES)
             .max(sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES)
+            .max(sodashitsu_protocol::dropped_file::remote::CHUNK_REQUEST_BYTES)
             .max(sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES)
             .max(sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES);
     }
@@ -104,6 +107,60 @@ fn parse_request(text: &str, limit: usize) -> Option<Request> {
     )
     .ok()?;
     serde_json::from_value(value).ok()
+}
+
+/// Enforce file method capability and correlation on both small and large frames.
+#[cfg(target_os = "linux")]
+pub(super) fn file_relay_input(
+    text: &str,
+    maximum: usize,
+    allowed: bool,
+) -> super::Result<Option<Option<u32>>> {
+    use sodashitsu_protocol::dropped_file::remote::{
+        CHUNK_REQUEST_BYTES, CONTROL_REQUEST_BYTES, Selection,
+    };
+    if text.len() > maximum {
+        return Err(Error::InvalidInput);
+    }
+    let value = match sodashitsu_protocol::json::parse(
+        text.as_bytes(),
+        sodashitsu_protocol::json::Limits {
+            input_bytes: maximum,
+            output_bytes: maximum,
+            max_depth: 12,
+            max_nodes: 4096,
+        },
+    ) {
+        Ok(value) => value,
+        Err(_) => return Ok(None),
+    };
+    let Some(method) = value.get("method").and_then(|v| v.as_str()) else {
+        return Ok(None);
+    };
+    if !matches!(
+        method,
+        "dropped_file_begin" | "dropped_file_chunk" | "dropped_file_commit" | "dropped_file_cancel"
+    ) {
+        return Ok(None);
+    }
+    let limit = if method == "dropped_file_chunk" {
+        CHUNK_REQUEST_BYTES
+    } else {
+        CONTROL_REQUEST_BYTES
+    };
+    if !allowed || text.len() > limit || text.len() > maximum {
+        return Err(Error::InvalidInput);
+    }
+    let request: Request = serde_json::from_value(value).map_err(|_| Error::InvalidInput)?;
+    if request.id == 0 {
+        return Err(Error::InvalidInput);
+    }
+    let correlated = request
+        .params
+        .as_ref()
+        .and_then(Selection::supplied_id)
+        .is_some();
+    Ok(Some((!correlated).then_some(request.id)))
 }
 
 /// Returns a local error request id for a recognized, bounded chunk whose
@@ -336,6 +393,14 @@ enum Method {
     ClipboardImageCommit,
     #[cfg(target_os = "linux")]
     ClipboardImageCancel,
+    #[cfg(target_os = "linux")]
+    DroppedFileBegin,
+    #[cfg(target_os = "linux")]
+    DroppedFileChunk,
+    #[cfg(target_os = "linux")]
+    DroppedFileCommit,
+    #[cfg(target_os = "linux")]
+    DroppedFileCancel,
     PaneSubscribe,
     PaneUnsubscribe,
     PaneUnsubscribeAll,
@@ -678,6 +743,21 @@ type ClipboardEvent = clipboard::Event;
 type ClipboardEvent = ();
 
 async fn next_clipboard(_screen: &mut ClipboardScreen) -> ClipboardEvent {
+    #[cfg(target_os = "linux")]
+    return _screen.next().await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type FileScreen = dropped_file::Screen;
+#[cfg(not(target_os = "linux"))]
+type FileScreen = ();
+#[cfg(target_os = "linux")]
+type FileEvent = dropped_file::Event;
+#[cfg(not(target_os = "linux"))]
+type FileEvent = ();
+async fn next_file(_screen: &mut FileScreen) -> FileEvent {
     #[cfg(target_os = "linux")]
     return _screen.next().await;
     #[cfg(not(target_os = "linux"))]
@@ -1060,6 +1140,11 @@ pub(super) async fn run(
     let mut history: Option<HistoryPending> = None;
     let mut transfer: Option<TransferPending> = None;
     let mut clipboard_screen = ClipboardScreen::default();
+    let mut file_screen = FileScreen::default();
+    #[cfg(target_os = "linux")]
+    let mut file_chunks = Window::new();
+    #[cfg(target_os = "linux")]
+    let mut file_controls = Window::new();
     #[cfg(target_os = "linux")]
     let mut clipboard_requests = Window::new();
     #[cfg(target_os = "linux")]
@@ -1118,6 +1203,7 @@ pub(super) async fn run(
         History(HistoryReply),
         Transfer(TransferReply),
         Clipboard(ClipboardEvent),
+        File(FileEvent),
         Schedules(Option<u64>),
         Idle,
         AckTimeout,
@@ -1234,6 +1320,7 @@ pub(super) async fn run(
                 value=next_history(&mut history)=>Event::History(value),
                 value=next_transfer(&mut transfer)=>Event::Transfer(value),
                 value=next_clipboard(&mut clipboard_screen)=>Event::Clipboard(value),
+                value=next_file(&mut file_screen)=>Event::File(value),
                 revision=next_schedule(&mut schedules)=>Event::Schedules(revision),
             }}=>event,
         };
@@ -1404,6 +1491,17 @@ pub(super) async fn run(
                     return;
                 }
             }
+            Event::File(_event) => {
+                #[cfg(target_os = "linux")]
+                if file_screen
+                    .deliver(_event, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
+                }
+            }
             Event::Clipboard(_event) => {
                 #[cfg(target_os = "linux")]
                 if clipboard_screen
@@ -1518,6 +1616,8 @@ pub(super) async fn run(
                         #[cfg(target_os = "linux")]
                         drop(clipboard_screen);
                         #[cfg(target_os = "linux")]
+                        drop(file_screen);
+                        #[cfg(target_os = "linux")]
                         shared.work_transfer.owner_left(lease.id());
                         #[cfg(all(test, target_os = "linux"))]
                         shared.questions.before_screen_close().await;
@@ -1537,6 +1637,16 @@ pub(super) async fn run(
                     _ => break,
                 };
                 let maximum = match request.method {
+                    #[cfg(target_os = "linux")]
+                    Method::DroppedFileChunk => {
+                        sodashitsu_protocol::dropped_file::remote::CHUNK_REQUEST_BYTES
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::DroppedFileBegin
+                    | Method::DroppedFileCommit
+                    | Method::DroppedFileCancel => {
+                        sodashitsu_protocol::dropped_file::remote::CONTROL_REQUEST_BYTES
+                    }
                     #[cfg(target_os = "linux")]
                     Method::ClipboardImageChunk => {
                         sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES
@@ -1661,6 +1771,32 @@ pub(super) async fn run(
                         code = 1008;
                         break;
                     }
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::DroppedFileBegin
+                        | Method::DroppedFileChunk
+                        | Method::DroppedFileCommit
+                        | Method::DroppedFileCancel
+                ) {
+                    let allowed = if matches!(request.method, Method::DroppedFileChunk) {
+                        file_chunks.take(128)
+                    } else {
+                        file_controls.take(64)
+                    };
+                    if request.id == 0 || !allowed {
+                        code = 1008;
+                        break;
+                    }
+                    if file_screen
+                        .request(request, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
                 }
                 #[cfg(target_os = "linux")]
                 if matches!(
@@ -2219,6 +2355,8 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     drop(clipboard_screen);
     #[cfg(target_os = "linux")]
+    drop(file_screen);
+    #[cfg(target_os = "linux")]
     shared.work_transfer.owner_left(lease.id());
     #[cfg(all(test, target_os = "linux"))]
     shared.questions.before_screen_close().await;
@@ -2390,5 +2528,23 @@ mod input_tests {
             ))
             .is_err()
         );
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod dropped_file_relay_tests {
+    use super::*;
+    #[test]
+    fn file_methods_require_capability_and_bounded_correlated_envelopes_even_when_small() {
+        let id = uuid::Uuid::new_v4();
+        let chunk = json!({"id":1,"method":"dropped_file_chunk","params":{"transfer_id":id,"offset":0,"data":"eA=="}}).to_string();
+        let limit = sodashitsu_protocol::dropped_file::remote::CHUNK_REQUEST_BYTES;
+        assert!(file_relay_input(&chunk, limit, false).is_err());
+        assert_eq!(file_relay_input(&chunk, limit, true).unwrap(), Some(None));
+        let bad = json!({"id":2,"method":"dropped_file_chunk","params":{"transfer_id":"bad"}})
+            .to_string();
+        assert_eq!(file_relay_input(&bad, limit, true).unwrap(), Some(Some(2)));
+        let control = json!({"id":3,"method":"dropped_file_cancel","params":{"transfer_id":id,"extra":"x".repeat(2048)}}).to_string();
+        assert!(file_relay_input(&control, limit, true).is_err());
     }
 }

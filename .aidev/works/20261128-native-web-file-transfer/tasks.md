@@ -34,8 +34,8 @@ AC欄は [requirements.md](requirements.md) の「完了条件」（AC1〜AC5）
       検証: canonicalな名前・長さと実Partの境界、claim後の実rename拒否、publish後の失効、ローカルとの単一permit共有、切断と回収を確認する。
       点検: taskcheck。認可、保存と効果・permit所有。
 
-- [ ] T2: 対応capabilityとA/Bの入力境界、Bの一画面一stageと4件窓を結ぶ。begin ACK前から取消を受け、Part待ち・settlementをWS受信から分離し、成功応答の物理書込みまで認可する。
-      対象: `crates/machines/src/control.rs::CAPABILITIES`、`crates/server/src/runtime/bridge/{service,stdio}.rs`、`machines/proxy/websocket.rs::check_browser_input/websocket_input_bytes/exchange`、`ws.rs::Method/large_relay_input/client_message_bytes`、`ws/dropped_file.rs`（新規）、`ws/publication.rs::queue/Queued::flush` と `bridge/service_tests/clipboard.rs`（試験パターン） / 根拠: research A3, A4, A6, A9
+- [x] T2: 対応capabilityとA/Bの入力境界、Bの一画面一stageと4件窓を結ぶ。begin ACK前から取消を受け、Part待ち・settlementをWS受信から分離し、成功応答の物理書込みまで認可する。
+      対象: `crates/machines/src/control.rs::CAPABILITIES`、`crates/server/src/runtime/bridge/{service,stdio}.rs`、`machines/proxy/websocket.rs::check_browser_input/websocket_input_bytes/exchange`、`ws.rs::Method/large_relay_input/client_message_bytes`、`ws/dropped_file.rs`（新規）、`ws/publication.rs::queue/Queued::flush`、`dropped_files/ingress.rs::StreamingSave` の実settlement通知と対応試験、`bridge/service_tests/clipboard.rs`（試験パターン） / 根拠: research A2, A3, A4, A6, A9
       依存: T1
       AC: AC1, AC3, AC4, AC-I1, AC-I2
       検証: frame・message・method別上限、正常・不正な相関IDとoffset、独立Part・4件窓、begin ACK前取消、遅いworker中のping／pane ACK／cancel、物理応答の認可を確認する。
