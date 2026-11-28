@@ -1,0 +1,9 @@
+{
+  "archive": "external-smoke-verification.tar.gz",
+  "sha256": "c2499ac7f4ae7ee68f1dd14872dac2b16f1c327604f8aafbe8132be7f8694d23",
+  "files": 39,
+  "bytes": 122321,
+  "failed_source": "a60caf3b",
+  "passed_source": "594bb450",
+  "binary_candidate": "kitty-t3/candidate-v1, unchanged"
+}

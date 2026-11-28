@@ -170,14 +170,14 @@ AssertionError
 | AC1 | pass: 実PTYの直接Chafa、同winsize採取のraw色、ChromiumとGDK画素、文字と位置。途中は未表示、実最終命令の解放後に画像を採用。 |
 | AC2 | pass: 上書き/消去/通常代替/履歴と現在画像、同run再購読、A/Bとworkspace/物理/run/peerの変更。 |
 | AC3 | pass: T1の寸法・構文/末尾bit/padding・8枠/PNG符号化・期限/CAN/SUB/reset/EOF/poisonと回復、実PTY ownerの無出力回収。配布Webでも未完中の文字/query/入力・取消/期限後拒否と新CLI回復を確認。外部媒体はT1で拒否し、rootが画像処理に外部ファイル/URL/コマンドを実行する経路がないことを実読確認した。 |
-| AC4 | 配布候補と回帰はpass。別worktree起動とfresh finalは次のtest/review工程で確認する。 |
+| AC4 | pass: 配布候補と回帰、修正コミット594bb450の別worktree起動、fresh final指摘0を確認。 |
 | AC-I1 | pass: 通常Webと専用窓の各現在対象、自身の色、離脱/旧runの分離。 |
 | AC-I2 | pass: 完成した現在の実出力だけ採用、未完/拒否は非表示、承認操作を増やさない。 |
 | AC-I3 | pass: Chromium/GTKで履歴の絵を読みlive最下端へ戻り、同runの1回の入力と新出力を確認。 |
 | AC-I4 | pass: 最終実出力/commitを保持して別の既存部品へfocus、画像到着後も保持。GTKの端末focusも維持。 |
 | AC-I5 | pass: 実画像上のselection/マウスとwheel、文字の行と画像、同runの次入力。 |
 
-## 件数と残る検証
+## 配布検証時点の件数と残件
 
 重複を除く成功は1004件（Rust256、Web733、描画DOM4、配布ブラウザー9、GTK script2）。RustにはD5前候補のserver関連6件が含まれ、最新配布物の実経路で補っている。既存vendorの7失敗は前述のとおり別記し、global全テストが緑とは主張しない。今回の必要範囲に未解決の実装/実行失敗や環境skipはないが、AC4の外部起動・fresh finalが残るためwork全体の受け入れ完了ではない。
 
@@ -234,3 +234,28 @@ smoke: fail (exit 1)
 表示用コードブロックの行末空白だけを省略している。省略前の完全なstdout/stderrは各raw logと証跡に保持し、エラー本文や判定を要約へ置き換えない。
 
 差し戻し後は `visibleBounds` が現在のLocatorから非ゼロの矩形を得るまでpollする。selection、部分上書き、8画像/画面の同類取得にも適用し、nullを成功とする代替や固定sleepを加えていない。root静的確認・cross R2指摘0、再開codingの追加探索0。修正コミットの外部起動が成功するまでtestを承認しない。
+
+## 起動確認（test再開後）
+
+`594bb450` の別worktree `/workspaces/sodashiitsu-rust-kitty-cli-smoke-594bb450` から、同じ既存candidate-v1を起動して実Chafaの1ケースを確認した。CLIの記録先は主work、選択コマンドのcwd/実行sourceは別worktree。`aidev smoke` の全登録commandやbuildを重ねず、今回の入口の通常ログイン・実CLI/画素・履歴・同run入力を含む一つの操作を選んだ。外部の資産とtest/helper/PTY sourceはコミットのbytesに一致し、製品source差分は0。
+
+```text
+smoke: 20261128-native-kitty-cli-images
+$ cd /workspaces/sodashiitsu-rust-kitty-cli-smoke-594bb450 && env SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-t3/candidate-v1/soda SODA_TEST_CHAFA=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-cli-primary/extracted/usr/bin/chafa SODA_TEST_CHAFA_LIBS=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-cli-primary/extracted/usr/lib/x86_64-linux-gnu SODA_TEST_KITTY_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/kitty-final-smoke-v2/pty node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config /workspaces/sodashiitsu-rust-kitty-cli-smoke-594bb450/web/playwright.kitty.config.ts --grep 'real Chafa pixels and text remain owned by the current local run'
+
+Running 1 test using 1 worker
+
+(node:2671347) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] web/tests/terminal-kitty-images.spec.ts:11:1 › real Chafa pixels and text remain owned by the current local run
+  1 passed (9.2s)
+smoke: pass (exit 0)
+```
+
+rootの `.aidev/config.yml` は実行中だけ対象commandへ絞り、finallyで元の全登録command/bytesへ復元した。復元SHA `436b33e8b35b68aa7faa6d9f44503c4361f53bd8e4574abaf630ddd435ae2500`、復元exit 0。先の失敗worktreeも保存しており、失敗を修正後の成功で上書きしていない。新しいworktreeの非aidev source差分もexit 0。証跡 `evidence/external-smoke-verification.tar.gz` に最初の準備不備、実際の失敗、修正後の成功、全返却metadataと設定復元を保存した。
+
+AC4の外部起動確認はpass。fresh finalはreview工程で行う。新しい成功case数を増やさず、1004 uniqueの既存1ケースの再確認として扱う。試験のbbox同期の失敗は修正済みで、今回の必要範囲の未解決失敗/skipは0。前述の既存vendor 7失敗と範囲外の入口は引き続き別記する。
+
+fresh final R1はmust/should/nitすべて0。rootの要件/価値・一次照合、coverage 9/9、外部起動passと合わせ、AC4もpassとして今回支持範囲を受け入れる。globalの既存vendor失敗と全移行の残件は取り消さない。
