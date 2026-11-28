@@ -27,7 +27,7 @@ AC欄は [requirements.md](requirements.md) の「完了条件」（AC1〜AC5）
 
 ## タスク
 
-- [ ] T1: 通常ファイルのremote型を追加し、ローカルHTTPとSSHに使う保存入口を共通化する。ファイル専用のLocal/Remote owner、claim・renameの二段認可、Part入力口と実settlementを所有するBrokerを実装する。
+- [x] T1: 通常ファイルのremote型を追加し、ローカルHTTPとSSHに使う保存入口を共通化する。ファイル専用のLocal/Remote owner、claim・renameの二段認可、Part入力口と実settlementを所有するBrokerを実装する。
       対象: `crates/protocol/src/dropped_file.rs::FileName/DropDirectory/declared_length` と同モジュールの `remote`（新規）、`crates/server/src/runtime/dropped_files/ingress.rs::Broker::receive/Owner/Saved`、`dropped_files/storage.rs::save/stream`、`panes/work_binding.rs::BindingScope::publish_run`、`http/dropped_file/tests.rs` / 根拠: research A1, A2, A3, A9
       依存: なし
       AC: AC1, AC3, AC4

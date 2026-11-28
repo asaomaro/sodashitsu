@@ -69,7 +69,8 @@ pub(super) fn save(
     name: FileName,
     declared: u64,
     input: Receiver<Part>,
-    authorize: impl Fn(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+    authorize_claim: impl Fn(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+    authorize_rename: impl Fn(&mut dyn FnMut() -> Result<()>) -> Result<()>,
 ) -> Result<String> {
     let root = root(context, files)?;
     let (parent, _) = ParentDir::create_child_private(context, &root, Path::new(DIRECTORY))?;
@@ -94,9 +95,9 @@ pub(super) fn save(
     let _ = inventory(context, &parent)?;
     staged.publish_guarded(
         destination,
-        |claim| authorize(claim),
+        |claim| authorize_claim(claim),
         || check_parent(context, files, &parent),
-        |rename| authorize(rename),
+        |rename| authorize_rename(rename),
     )?;
     parent.sync_entries(context)?;
     let entries = inventory(context, &parent)?;

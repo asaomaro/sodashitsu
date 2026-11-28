@@ -3,6 +3,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::path::Path;
 use uuid::Uuid;
 
+#[cfg(feature = "json")]
+pub mod remote;
+
 pub const DIRECTORY: &str = "dropped-files";
 const PREFIX: &str = "soda-drop-";
 pub const RECORD: &str = ".soda-drop";

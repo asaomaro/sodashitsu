@@ -376,6 +376,11 @@ async fn dropped_file_physical_disconnect_around_publication_never_returns_a_pat
         })
         .await
         .unwrap();
+        // The disconnected request cannot release the shared slot while the worker is paused.
+        assert_eq!(
+            valid(&f, &other).await.status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
         release.send(()).unwrap();
         error(
             timeout(WAIT, response).await.unwrap().unwrap(),
@@ -389,4 +394,48 @@ async fn dropped_file_physical_disconnect_around_publication_never_returns_a_pat
     assert_eq!(valid(&f, &other).await.status(), StatusCode::CREATED);
     assert_eq!(saved_count(&f), 2);
     f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropped_file_unsettled_worker_returns_unknown_but_keeps_slot() {
+    let f = AgentHttpFixture::new().await;
+    let (_screen, connection) = management(&f).await;
+    f.server
+        .shared
+        .dropped_files
+        .override_worker_deadlines(Duration::from_millis(100), Duration::from_millis(80));
+    let (paused, release) = f
+        .server
+        .shared
+        .dropped_files
+        .pause_next(PauseAt::AfterPublish);
+    let request = send(
+        &f,
+        &connection,
+        &f.run.to_string(),
+        "slow.dat",
+        SAMPLE.len() as u64,
+    )
+    .body(SAMPLE);
+    let response = tokio::spawn(async move { request.send().await.unwrap() });
+    timeout(WAIT, paused).await.unwrap().unwrap();
+    let early = timeout(Duration::from_secs(2), response).await;
+    let busy = valid(&f, &connection).await.status();
+    release.send(()).unwrap();
+    occupied(&f, false).await;
+    let response = match early {
+        Ok(Ok(response)) => {
+            let status = response.status();
+            let body: serde_json::Value = response.json().await.unwrap();
+            Some((status, body))
+        }
+        _ => None,
+    };
+    let recovered = valid(&f, &connection).await.status();
+    f.finish().await;
+    let (status, body) = response.expect("result must not wait indefinitely for settlement");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body, json!({"error": {"code": "outcome_unknown"}}));
+    assert_eq!(busy, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(recovered, StatusCode::CREATED);
 }

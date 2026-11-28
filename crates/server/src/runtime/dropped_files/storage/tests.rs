@@ -42,15 +42,20 @@ impl Fixture {
         let operation = pool
             .start(WAIT, move |context| {
                 let name = FileName::from_record("文書.txt").unwrap();
-                let calls = std::cell::Cell::new(0);
-                save(context, &state, name, length, receive, |effect| {
-                    let step = calls.get();
-                    calls.set(step + 1);
-                    if deny_rename && step == 1 {
-                        return Err(error(Kind::ConditionChanged, Stage::Commit));
-                    }
-                    effect()
-                })
+                save(
+                    context,
+                    &state,
+                    name,
+                    length,
+                    receive,
+                    |effect| effect(),
+                    |effect| {
+                        if deny_rename {
+                            return Err(error(Kind::ConditionChanged, Stage::Commit));
+                        }
+                        effect()
+                    },
+                )
             })
             .unwrap();
         for part in data {
@@ -244,6 +249,7 @@ async fn cancelled_storage_wait_with_an_open_producer_releases_private_state() {
                 FileName::from_record("a.bin").unwrap(),
                 4,
                 receive,
+                |step| step(),
                 |step| step(),
             )
         })
