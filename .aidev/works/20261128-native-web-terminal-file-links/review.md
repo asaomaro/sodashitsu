@@ -5,3 +5,23 @@
 - [should][conv:-] requirements第1回: URIのみのローカルディレクトリが調査対象にあるがAC4の成功条件は通常ファイルに限られ、対象と合否が一致しない。対応: 原典のlocalPathsをrootが直接確認済みのため、同一マシンで実在するfile/dirのURI全件対応をAC4に含め、内容も渡された通常ファイルは件数・順序・種類・サイズも照合する。フォルダ内容の転送は含めない。
 
 - [should][conv:-] requirements第2回: AC4のURIのみdir成功/内容付きだけcopyという分岐にスコープの旧重複記述が追随せず、一律copyと読める。対応: スコープの重複条件をAC4参照へ置き換え、条件の正典を一元化した。第1回のAC4成功条件欠落は解消確認済み。2巡上限に従い、残る文書の独立再確認はdesignと最終reviewで行う。
+
+
+## design 独立点検 第1回
+
+- [must][conv:-] open受付点のpurpose=open照合がGETと非対称。対応: prepare記録/POST openの双方で用途を検証し、Bはdownloadのみを受け入れると明記。
+- [must][conv:-] openerのspawn/2秒/終了と、downloadのBody EOF/最終flushに対するstate/codeが未定義。対応: event→状態表を追加し、B→AとA→browserのsent、保存完了の非保証、flush前中断/観測喪失を区別。
+- [should][conv:-] prepare記録にlocalityがなく、手動localと実TCP remote/unknownの優先が不明。対応: 設定を記録し手動local優先、autoのみTCP判定、SSH固定remoteを明記。
+- [should][conv:-] 全体64/WS8と終端60秒保持、準備枠回収の計数が不明。対応: live64/WS8と軽量終端64/WS8を分け、最大60秒/古い終端だけ早期evict、410 prepared期限と504IO期限を区別。
+- [should][conv:-] GUIの取消とEscape/送信済みGET/可視リンク切替の関係が不明。対応: 取消操作を定義、元bindでcancel、anchorを試したIDは再利用/自動リンク切替しない。Aもactive4輸送stopを所有しB取消に先立ちguardを止める。
+- [should][conv:-] 同basename/sizeの複数FileではURIとの入替対応を判別できない。対応: 重複組があれば全件copyへ進み、フル内容hashなどの証明基盤は追加しない。URIのみの順序は保持。
+- [nit][conv:-] 参照F4/F5が既存事実表にない。対応: 固定TSのFileOpener/FileTransfer/FileAccessと該当事実を表へ追加。
+
+
+## design 独立点検 第2回
+
+- [must][conv:-] Aがcancel要求のtarget一致を検証する前に輸送を止める。対応: Bで照合したtargetをAのactive輸送へ結び、同一owner/targetを確認した場合だけ停止する。
+- [should][conv:-] 受付2秒でspawn済み・spawn後2秒未満の生存子を観測した場合の応答状態が欠落。対応: 非終端はacceptedで観測を続ける。
+- [should][conv:-] 受付後のchanged/既知IO失敗/進捗期限のstate/codeとopen_failedのコード列挙が欠落。対応: 結果既知の失敗と観測不明を状態表で区別する。
+- [should][conv:-] B sent後のA側interruptedをstatus/cancelから画面へ返す契約がない。対応: Aが所有する輸送結果をB台帳と区別した有界観測として返す。
+- [nit][conv:-] expired記録の早期破棄と410応答の関係が未定義。対応: 保持中410、破棄後404とする。

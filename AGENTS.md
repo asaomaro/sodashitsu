@@ -23,6 +23,7 @@ Nodeは通常のJS拡張実行、Pythonは音声合成に使う。VueはRust版�
 - sourceは機能調査/同条件性能比較だけに用い、旧挙動とのbyte一致を合格条件にしない。標準VT/UTF8/JSONと通常機能の対応は検証する。
 - PSS/RSS/Private Bytes等は条件・群・単位を併記。正式未測定/未検証を受入済みとしない。
 - `cargo fmt -- --check`を使う。`cargo fmt --all`はvendor pathまで再帰するため使わない。owned kernelのmemory patch/unsafeは別途点検する。
+- この移行作業のRust検証は既存のrelease targetを再利用し、`cargo test --release --locked ...`を使う。プロファイル未指定で新しいdebugビルドを始めたり、workごとの全量targetを増やさない。正例と負対照で再buildが必要な場合は、正例のテストbinaryも保存し、同じ修正済みbinaryで関連範囲を検証できるようにする。生成物の削除は今回作成した範囲を確かめずに行わない。
 
 <!-- aidev:conventions -->
 - E2E → .aidev/conventions/e2e-observe-browser.md

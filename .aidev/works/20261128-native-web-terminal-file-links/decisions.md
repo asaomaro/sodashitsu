@@ -29,3 +29,51 @@
 - 決定: スコープをAC4参照へ最小修正し、2巡の上限で再点検を増やさずrequirementsを承認する。条件自体はD3と同じで新しい製品判断を増やさない。
 - 理由・代替案: 一元化したACをdesign/tasks/testの入力にし、同じ条件を複数箇所で更新する手戻りを避ける。
 - 影響: 原典/現在Rust/HTTP download/OS opener/キーボードUIに未確定があり、researchを自動実施する。第2回が0件だったと記録せず、designと最後のfresh reviewにこの最小修正を引き継ぐ。
+
+
+## D5：標準downloadの実ブラウザー確認を設計材料に追加
+
+- 背景: 全量Blobを避けてHTTP streamへ繋ぐ際、非同期照合後のdownload gestureとcookie/filename処理の成立を確かめる必要があった。
+- 決定: rootが所有する隔離fixtureとheadless ChromiumでAPI確認を実施し、research F22として原値・範囲を追加した。
+- 理由・代替案: 実機で未確認のpopup/gesture制限を仮定して常時の追加確認UIを増やさない。標準のattachment/anchorで成立する条件を使う。
+- 影響: 製品のstream/物理所有/SSHの受入は後で実施する。設計の実装方針・OS側のopenとaccepted effectの詳細はSol mediumが具体化中、承認と一次照合はrootが行う。
+
+
+## D6：実際に起きたdebug buildの再発を作業規約で抑える
+
+- 背景: 先行workの委譲検証で、既存release target指定を取り違えてdebug compileが始まり、中断と追加の待機が必要になった。
+- 決定: AGENTS.mdに、この移行作業のRust検証はrelease/locked/既存targetとし、正例binaryを保存して同じ検証の再compileを避ける手順を記載する。
+- 理由・代替案: 利用者が求める軽量化と検証の効率を実作業へ反映する。debug全体を今回生成物とみなして削除せず、ユーザーや他作業の成果物を保護する。
+- 影響: 今後の実装/テスト委譲で同じ規約を読む。新しいビルド手段や製品機能、追加テストは作らない。
+
+
+## D7：小型制御と有界downloadを分離し、通常OSの利用範囲を保つ
+
+- 背景: researchでgeneric relayの全量4MiB制限、anchorのcustomheader不可、既存SelectedFile/IoOwnerと別用途のartifact権限を確認。Sol mediumが通常認証の制御と専用取得チャネル、現在runの所有をdesignに具体化した。
+- 決定: 小型JSON HTTPと、対象側一回UUID・cookie/物理scopeに結び付く専用GET/TerminalFileDownloadを採る。generic上限全体の緩和と全量Blobは採らない。既存FD/IO部品を最小拡張し、copyのFIFO/20秒/引用を共有する。openerは受付と子回収を所有し、未spawnを示すtyped open_unavailableだけdownload fallbackにする。
+- 理由・代替案: 全経路を新しいcapability frameworkや別FS engineに置換しない。通常認証のOS可読範囲をPJ内やnative専用へ狭めない。rootはLinuxの実行拒否suffixを原典の .desktop/.appimage/.run/.jar と実行bitに揃え、非実行の .sh と汎用data .binを一律拒否する案を除いた。
+- 影響: body pollからwrite/flush/physical muxまでのguard、受理済みbytesの回収不能、一般Linuxpath型、2秒のopener応答と独立4reaper、stream180秒/idle15秒等を仕様に明記。WSL用wslview/Windows連携はこのworkで追加せず、通常Linux desktopのxdg-open/取得fallbackを受け入れる。他OS実機は親の検証に残す。複数境界と状態を跨ぐためdesign後にarchitectureを実施する。
+
+
+## D8：効果と輸送の状態・枠・取消を一意にする
+
+- 背景: design独立第1回は用途/状態2must、locality/枠/GUI取消/曖昧なdrop対応4should、根拠1nitの計7件を指摘。
+- 決定: openとdownloadの用途照合、opener受付→spawn→2秒/子終了とtransport EOF/最終flushのstate表、live64/WS8と軽量終端64/WS8の別枠を具体化。手動local優先を保持し、same-name/sizeのFileが複数ならcopyを使う。
+- 理由・代替案: 自動の再ダウンロード/起動を増やさず、すでに試したnative downloadの阻止をWebが確実に観測できると仮定しない。末尾のA側輸送中の取消も、B台帳の複製ではなくactive4個のstop handleで所有する。
+- 影響: 第2回doccheckで前指摘と修正差分の整合を確認。一般FS lookupと既存IoOwnerのWork型/責務の接続はarchitectureで具体化し、存在しないcallback APIの流用を実装者へ要求しない。
+
+
+## D9：design第2回の具体的な穴を最小修正し次工程へ引き継ぐ
+
+- 背景: designの第2回独立点検はtarget未検証取消1must、opener時計/既知失敗/A側輸送結果3should、失効記録1nitの計5件。CLI reportを修正前に記録済み。
+- 決定: 同一target照合後の停止、非終端accepted、既知の失敗コード、A自身の輸送観測、evict後404を最小修正する。第3回doccheckを増やさない。
+- 理由・代替案: 点検回数を増やして設計を全面改稿するより、指摘の原因と対応を明示し、構造設計で実際の型・所有へ落とす。第2回を0件と記録しない。
+- 影響: architecture独立点検と最終fresh reviewに、この修正の整合とA/B所有境界を引き継ぐ。既存IoOwnerには汎用lookupがないため、構造設計で独立の有界lookupとFD/readの責務を明示する。
+
+
+## D10：lookupと固定FDのIO枠を実在するAPIに分離
+
+- 背景: rootがcrates/artifacts/src/io.rsとcrates/persist/src/operation.rs、PTY working_directoryを直接読み、IoOwnerはOpen/Stat/Readだけで汎用lookupを実行できないことを確認。
+- 決定: metadata/cwd/候補一括には既存OperationPoolの専用2枠、FD open/stat/readには専用IoOwnerの4枠・待機8を使う。最大6 blocking、lookup待機なし、各5秒。designの資源表を整合させる。
+- 理由・代替案: coreへPTY型やサーバーcallbackを持ち込む拡張より、既存のowned blockingの責務に合う。新しいworker engineは作らない。
+- 影響: architectureで両者の型・寿命・実収束を具体化する。D9の最小修正と併せて次工程とfresh reviewが独立再確認し、designの第3回点検は作らない。

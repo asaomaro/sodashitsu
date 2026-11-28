@@ -31,7 +31,7 @@
 
 ## UI・外部仕様の原典
 
-- F18 (Q1/Q3): [RFC8089 §§2-5](https://www.rfc-editor.org/rfc/rfc8089) はfile URIのabsolute pathとlocal authorityの意味を規定する。無authority/localhostと非local hostを区別すること、文字列を権限にしないことを根拠にする。更新[RFC9844 §3](https://www.rfc-editor.org/rfc/rfc9844)はIPv6 zone identifier関係で、未知hostをそのままlocal pathとみなす根拠にはしない。
+- F18 (Q1/Q3): [RFC8089 §§2-5](https://www.rfc-editor.org/rfc/rfc8089) はfile URIのabsolute pathとlocal authorityの意味を規定する。無authority/localhostと非local hostを区別すること、文字列を権限にしないことを根拠にする。更新[RFC9844 §3](https://www.rfc-editor.org/rfc/rfc9844)はRFC6874参照の削除であり、未知hostをそのままlocal pathとみなす根拠にはしない。
 - F19 (Q3): [RFC6266 §§4.2-4.3](https://www.rfc-editor.org/rfc/rfc6266) のattachmentとfilename*、[HTML §4.6.6](https://html.spec.whatwg.org/multipage/links.html#downloading-resources) のdownload hyperlink/HTTP filename処理を直接確認。ブラウザー標準のdownloadとHTTP response streamを接続する設計材料であり、JSでBlob全量を持つことは要請されない。
 - F20 (Q4): [APG Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) は開始時に内側へfocus、Tab循環、Escape終了、終わると妥当な起点へ復帰。[APG Listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) は選択と実行を区別し、矢印/Home等で選択。option内にbutton/linkを混ぜない。native select/listと別の確定buttonが利用可能なパターンで、項目focusだけで外部起動しない。これらと現行TerminalPane/設定の扱いを併せ、キーボードでも同じ操作を提供する。
 - F21 (Q3): [xdg-open公式manual](https://portland.freedesktop.org/doc/xdg-open.html) はdesktop session内で既定アプリへfile/URLを渡すコマンドと終了コードを示す。端末の文字列をshell commandとして渡す用途ではない。実行拒否・受付/完了/不明とプロセス所有は現Rust規約に合わせてdesignする。
@@ -65,3 +65,8 @@
 4. キーボード用の候補選択、modifier click、download gesture、locality設定、対象失効でのfocus/表示を簡潔に決める。実Chromiumでdownloadと取得バイト/中断を検証する。
 
 この調査は静的読取と原典照合。現在のfile download/openerの実機動作、実HTTP大容量stream、異なるOS/OSアカウントの受入はまだ行っていない。
+
+
+## design中の追加確認
+
+- F22 (Q3/Q4): rootの隔離HTTP/Chromium153.0.8010.12 probeで、利用者のbutton clickから6秒待った後のsame-origin `a[download]` activationがCookie付きGETとなり、attachment/filename*=UTF8の16MiBを64KiB streamとして保存できた。日本語/引用符を含む.html名と全SHA-256一致、元ページURL不変を確認。JS fetch/Blob保持は使わない。`node .git/aidev-notification-fixtures/file-download-browser-probe.mjs`、exit0、raw `file-download-browser-probe.log`（6116ms）。これはAPI実現性の確認であり、製品の認証/SSH relay/大容量/取消の受入ではない。他ブラウザー/全ポリシー条件は未検証。
