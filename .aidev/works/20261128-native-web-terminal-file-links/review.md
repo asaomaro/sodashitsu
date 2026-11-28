@@ -32,3 +32,8 @@
 - [must][conv:-] 共通poll_shutdown最終flushとBのMuxStream::poll_flushでsent確定点が二つに読める。対応: Bもproduced_allと共通wrapperの最終flushを満たす同じ点に一意化する。
 - [should][conv:-] RelayObservationの「対象の送出結果」がB側観測を保存すると読める。対応: A自身の輸送結果と明記する。
 - [should][conv:-] 取消の図がB送出後だけを描き、ヘッダー確認中と本文中断の分岐が欠ける。対応: ヘッダー待ちと本文転送中を含む図へ最小修正する。
+
+
+## tasks 独立点検 第1回
+
+- [should][conv:-] T5の検証後commitと固定commitを使うスモークの順序が循環する。対応: T5の結合検証/cross→local commit→test工程の固定commit別worktree smoke→結果追記の順を明記した。

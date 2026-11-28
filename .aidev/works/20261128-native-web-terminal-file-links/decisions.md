@@ -85,3 +85,11 @@
 - 決定: 一般絶対path分岐だけO_PATHで種別確認後、保持した通常FDからproc経由でread FDを開く。検索権だけの親を扱い、RelativePath経路の契約は変えない。Bと直接/Aは同じproduced_all+輸送最終flush点でsentを確定する。
 - 理由・代替案: device等を本文用openで触るraceや、親の一覧読取権を新たに要求することを避ける。proc不可のとき名前を再openしない。O_PATH/procの動作はrootの原典とuid1000の隔離probeで確認済み。
 - 影響: 製品のFS/所有/flush検証はT1/T3で実施する。観測主体の文言と取消図は構造担当が最小修正し、第2回独立点検へ渡す。
+
+
+## D12：五つのタスクと最終検証・コミットの順序
+
+- 背景: 利用者操作を別workへ細分割せず、共通照合・open・stream・Vue・配布受入を同じworkの5タスクとした。tasks独立第1回はT5のcommitと固定commit smokeの順序1shouldを指摘。
+- 決定: T1–T4は関連検証とtaskcheck後にlocal commit、T5は結合検証/cross後に最終候補をcommitし、test工程でその固定commitの別worktree smokeを実施して結果を追記する。Web全体unitと変更に関係するRust crateのunit、配布build内typecheckは最終候補で一回にまとめる。
+- 理由・代替案: スモーク前に存在しない最終commitを要求しない。技術層ごとの新しいsubworkや、同じ全体テストの二重実行、無関係crateの再buildは増やさない。
+- 影響: T5のcheckboxは同タスクの結合検証と成果物が揃った時に閉じ、固定commit smokeを含む全ACの受入はtest工程の硬いゲートで判定する。製品修正なら該当タスク差分の検証/独立再点検を行う。
