@@ -1,0 +1,7 @@
+{
+  "chunk_id": "668951",
+  "wall_time_seconds": 0.00014555,
+  "exit_code": 0,
+  "original_token_count": 260,
+  "output": "7efcdd5dd94163256f2cb755433c23bdea28240e121bb52d6da51cbfff257ab0  /workspaces/sodashitsu-main-live-assistant-agents/packages/tui/src/app/TuiApp.ts\n1768286a1a9438b1706d44164b1a3034eb1d6f64dd2456e1c35f5df6890243ac  /workspaces/sodashitsu-main-live-assistant-agents/packages/tui/src/net/MachineWiring.ts\n85d61a5eb3bbd8c5561c27a65fae317bc934e2f7a6c8f5f075943a58cc76b9c0  crates/management-client/src/loopback.rs\n1ec3ad81c5404e547fb8197dfd27450c8c2cacdfb62ab002b492eab65f68f56e  crates/management-client/src/local_tui.rs\nca6f329b6822f81c17acce59a12ab26cbb4a7eec1520ada0e64b64ee4c801a05  crates/server/src/runtime/http/machines.rs\n434a825ca934e2f91eccba319c5a923a715838bae3ab4e18d1301fe1f32c230b  crates/server/src/runtime/http/machines/relay.rs\n27b22c1fb99a1b8108a2c4e9e82c77552ea0311137984f5881b19aaa3a377e4d  crates/server/src/runtime/bridge/dispatch.rs\n78fe3c68d5f176c5fa69a5c40ab41d0d016055a9476fd001dc80c054a6e1d357  crates/tui/src/connection.rs\n4dc338549d6ce43f6bd259c7c74cf7594893319ad3ef97f1c520f492ba46a985  crates/tui/src/view/tab.rs\n"
+}
