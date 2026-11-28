@@ -93,3 +93,16 @@ CHECK: ok / FINDINGS: 0。Native候補、Client/FIFO、Vueの未コミット差�
 ### T4 第2回
 
 CHECK: ok / FINDINGS: 0。providerの旧callback抑止とpaint/close失効、SSH未対応表示、strict API境界と混合URIの全画面drop防止をTerra mediumの別contextで再点検した。T4の2巡は終了。実画面のクリック・フォーカス・保存の受入とタスク横断の不変条件はT5/cross/fresh finalへ進める。
+
+### T5 rootの検証中の指摘
+
+- [should][conv:-] 全件元パス照合済みでも引用後8192バイトの上限失敗を解決失敗としてcatchし、内容コピーへ進む。AC4に反する。対応: D24の最小修正。同じ実Clientの負対照でコピー3件、修正後0件・input_limitを確認。
+- [should][conv:-] 全体unitで非Focusのwaiting_notice_idがHTTPの通知照会へ進み、HubのInvalidInputに到達しない。nilも同じ前段で拒否する。通知試験の現行occurred_at期待欠落と併せD23で是正。全体での別2件の失敗は単独再実行で成功し、原因を負荷と断定しない。
+
+### T5 第1回
+
+CHECK: ok / FINDINGS: 0。D23/D24の最小製品是正、対になる回帰、隔離TLS/OpenSSH fixtureの所有・停止と復元を別Terra medium contextで点検した。最終配布候補の実ブラウザー再確認、crossとfresh finalは別途行う。
+
+### cross 第1回
+
+CHECK: ok / FINDINGS: 0。全5タスクを跨ぐ対象/run/WS/物理bind、lookupと保持FD、open受付、direct/A/B最終flushと取消、Vueの操作世代、同じ入力FIFO・元パスとコピー、配布物と実観測のつながりを独立contextで点検した。タスク内の既修正を再掲せず、外部一次照合はrootの記録を前提とした。最終の差分全体レビューは固定commit smoke後に別contextで行う。

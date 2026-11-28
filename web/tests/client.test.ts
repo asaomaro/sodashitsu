@@ -2804,3 +2804,19 @@ it('does not copy or paste after original-path resolution is cancelled', async (
   expect(fileBytes(socket)).toEqual([]);
   expect(f.fetches.some(x=>x.path.endsWith(fileURL))).toBe(false);
 });
+
+it('does not copy matched URI files when their quoted paths exceed the input limit', async () => {
+  const f=fixture(); await f.selected(); const socket=f.sockets[0]!;
+  const files=[new File(['1'],'one'),new File(['2'],'two'),new File(['3'],'three')];
+  const directory='/'+Array(20).fill('a'.repeat(140)).join('/');
+  const paths=files.map(file=>`${directory}/${file.name}`);
+  expect(paths.reduce((n,path)=>n+new TextEncoder().encode(path).length,0)).toBeLessThan(12288);
+  expect(paths.every(path=>path.split('/').every(part=>part.length<=255))).toBe(true);
+  f.setHttp(path=>path.endsWith('/terminal-files/resolve') ? Response.json({results:paths.map(path=>({kind:'file',path,revision:'a'.repeat(64),size:1}))}) :
+    path.endsWith(fileURL) ? Response.json({path:savedFile},{status:201}) : Response.json({authenticated:true}));
+  f.c.inputDroppedFile(P,{...dropped(),files,fileUris:paths.map(path=>`file://${path}`),locality:'local'});
+  await tick(); await tick();
+  expect(f.fetches.filter(x=>x.path.endsWith(fileURL))).toHaveLength(0);
+  expect(fileBytes(socket)).toEqual([]);
+  expect(f.notices).toContain('input_limit');
+});

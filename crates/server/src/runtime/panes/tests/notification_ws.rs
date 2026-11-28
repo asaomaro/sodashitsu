@@ -477,13 +477,19 @@ async fn notification_live_ws_reports_only_current_waiting_on_the_same_pty_run()
     );
     announce(&f).await;
     let notice_id = observe(&f, &mut producer).await;
+    let current = producer
+        .call("notification_current", Some(target(&f)))
+        .await;
+    assert_eq!(current["result"]["notice"]["notice_id"], notice_id);
+    let occurred_at = current["result"]["notice"]["occurred_at"].as_u64().unwrap();
+    assert!(occurred_at > 0);
     let first = live_changed(&mut subscriber, watch_id).await;
     assert_eq!(first["revision"], "2");
     assert_eq!(
         first["notices"],
         json!([{
             "workspace_id":f.workspace, "pane_id":f.pane, "run_id":f.run,
-            "notice_id":notice_id, "kind":"waiting"
+            "notice_id":notice_id, "kind":"waiting", "occurred_at":occurred_at
         }])
     );
 

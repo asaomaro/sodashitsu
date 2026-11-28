@@ -1526,6 +1526,7 @@ export class Client {
       const items = file.request.files ?? [], uris = file.request.fileUris ?? [];
       const port = this.terminalFiles(job.pane,job.run);
       const locality = file.request.locality ?? 'auto';
+      let matchedPaths: string[] | null = null;
       if (uris.length && port && !port.remote && locality !== 'remote') {
         try {
           const info = locality === 'auto' ? await Promise.race([port.info(), cancelled]) : null;
@@ -1534,14 +1535,18 @@ export class Client {
           if (local) {
             const metadata = items.length ? items.map(item => ({name:item.name,size:item.size})) : null;
             const matches = await Promise.race([port.resolve(uris.map(value => ({kind:'file_uri' as const,value})),metadata,signal), cancelled]);
-            const modes = check();
+            check();
             if (matches && matches.length === uris.length && matches.every(item => item.kind !== 'unavailable')) {
-              return droppedFilePaste(matches.map(item => item.path),modes);
+              matchedPaths = matches.map(item => item.path);
             }
           }
         } catch (error) {
           if (signal.aborted || performance.now() >= file.deadline || !port.current() || error instanceof TerminalFileError && ['cancelled','stale_connection','timeout','authentication_required'].includes(error.code)) throw new OperationError('input_discarded');
         }
+      }
+      if (matchedPaths) {
+        try { return droppedFilePaste(matchedPaths, check()); }
+        catch (error) { if (error instanceof ProtocolError) throw new OperationError('input_limit'); throw error; }
       }
       if (!items.length) { file.request.progress?.('failed'); throw new OperationError('dropped_file_path'); }
       const checked = validateDroppedFiles(Array.from(items));

@@ -55,9 +55,9 @@
       検証: native幅・折り返しとOSC 8、HTTP(S)との分離、同一マシン設定、修飾クリックとキーでの確定、anchor一回、owned modalのfocusと元bindでの取消を関連試験で確認する。URIだけのdir、曖昧な同名・同サイズの組、copyへの切替、20秒・8192 byte、入力順・無Enterを試し、失効した応答や対象へ貼付・再送しないことを確認する。
       点検: taskcheck。画面・run・操作世代、明示gesture、取消とフォーカス、FIFOの入力所有。
 
-- [ ] T5: 配布版で一連の操作を受け入れ、利用手順と再実行用の検証入口を整える。
-      対象: 新規 `web/tests/terminal-file-links.spec.ts` と隔離opener・大容量配信用fixture。既存 `web/tests/{machine-file-transfer,terminal-dropped-file,terminal-clipboard}.spec.ts`、`web/playwright.machine.config.ts`、`scripts/smoke` と `scripts/smoke_machine_ssh.py` の隔離起動、`docs/{web,machine-bridge}.md`、配布ビルドとその生成asset / 根拠: research A1, A3, A6, A7, A9, F22, F23
+- [x] T5: 配布版で一連の操作を受け入れ、利用手順と再実行用の検証入口を整える。
+      対象: 新規 `web/tests/terminal-file-links.spec.ts` と隔離opener・大容量配信用fixture。既存 `web/tests/{machine-file-transfer,terminal-dropped-file,terminal-clipboard}.spec.ts`、`web/playwright.machine.config.ts`、`scripts/smoke` と `scripts/smoke_machine_ssh.py` の隔離起動、`docs/{web,machine-bridge}.md`、配布ビルドとその生成asset。全体検証の最小是正として `runtime/http.rs::edit_displayed_terminal_tab`、`runtime/bridge/local_tui/tests.rs`、`runtime/panes/tests/notification_ws.rs`（D23）、`web/src/client.ts::prepareFile` と対応unit（D24） / 根拠: research A1, A3, A6, A7, A9, F22, F23、実全体unit失敗とD23/D24
       依存: T4
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       検証: 実Chromium、隔離OpenSSH・PTY・openerで、同一マシンのファイルとディレクトリ、AとBの同名別内容、SSHまたはremote設定での保存、空・256 MiBの本文、HTML非実行、元パスとコピーを確認する。保存の名前・サイズ・SHAを実体から確認し、256 MiBの検査も分割読み取りを使う。実キー・フォーカス・HTTP(S)と通常の端末入力、配信中の取消・停止・別対象、旧接続／認証の失効と再送抑止を確認する。全体試験・build/typecheck結果を記録する。固定コミットの別worktreeでの起動スモークは、T5を検証・cross後にコミットしてからtest工程で実施し、同じworkのtest-result.mdへ結果を追記する。
-      点検: 文書・テスト・検証入口・生成assetの照合のみをcrossに含める。製品修正が必要なら該当する実装タスクの差分として検証し、必要なtaskcheckを掛ける。
+      点検: D23の共通HTTP是正とD24の元パス上限是正はtaskcheckを掛ける。文書・テスト・検証入口・生成assetの照合とタスク横断の不変条件はcrossに含める。他の製品修正が必要なら該当する実装タスクの差分として検証し、必要なtaskcheckを掛ける。

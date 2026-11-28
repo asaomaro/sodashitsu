@@ -412,6 +412,9 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
     focus.waiting_notice_id = Some(Uuid::from_u128(542));
     submit(FOCUS_TAB_PATH, &focus, b"HTTP/1.1 409").await;
     submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 400").await;
+    focus.waiting_notice_id = Some(Uuid::nil());
+    submit(FOCUS_TAB_PATH, &focus, b"HTTP/1.1 400").await;
+    submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 400").await;
     assert_eq!(
         snapshot().snapshot().focus.as_ref().unwrap().pane_id,
         sibling

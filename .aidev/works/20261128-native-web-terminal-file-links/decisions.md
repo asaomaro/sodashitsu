@@ -162,3 +162,31 @@
 - 決定: 区切りを含む語、またはREADME.md/package.jsonのような拡張子らしい終わりを持つ語を候補にする。README単独は候補にしないが、./READMEと明示file URIは扱う。
 - 理由・代替案: 原典が明示する条件を使い、普通の文章の英単語が8件の候補枠を消費する新たな推測規則を加えない。requirementsには拡張子なし単語の自動検出を追加する要求はない。
 - 影響: 候補抽出の境界を局所unitで確認する。サーバーの相対パス解決やファイル名の制限を増やす変更ではない。
+
+## D22：T5の配布物とRust unitの根拠を分けて再利用する
+
+- 背景: T3以降のRust実装は不変で、T4はVueとunitだけを変えた。T5のWeb全体unit721件と配布buildが成功した。
+- 決定: Rust unitはT3の保存binaryを同じ実装の証拠として一回だけ全件実行する。このbinaryに含まれるWeb assetは古いため、配布画面の受入には使わない。凍結した新assetからsoda/sodactlをrelease --lockedで構築し、その配布物を実Chromium/OpenSSH/TLSで検証する。
+- 理由・代替案: Rustロジックが変わらない段階で同じserver testのLTOを重ねず、実際に配信したassetと生成物はブラウザー側で照合する。生ログとSHAを別々に残す。
+- 影響: OSファイル読取自体を長時間ブロックさせる再現は未実施。既存のcontrolled workerによるhold/実収束試験、実TLSの低速reader・取消・WS/run/停止、独立SSHのヘッダー待ちをそれぞれの観測として扱い、同時の実syscall blockingを再現したとは記録しない。
+
+## D23：全体unitで見つかった共通契約の二つの不整合を最小修正する
+
+- 背景: server全unitは1411 pass / 4 fail / 15 ignored。2件は同じbinaryの単独再実行で成功し、2件はT1保存binaryでも同じ失敗だった。rootは現行HTTP・Hub・通知DTOと失敗した期待値を直接読んだ。
+- 決定: T5検証の是正として、非Focus操作のwaiting_notice_idをHTTPで通知照会より前にInvalidInput拒否する。Hubの同じ既存検査を維持する。通知unitは実際のnotification_currentとlive通知のoccurred_at一致も検査するよう現行DTOへ揃える。
+- 理由・代替案: zoom/splitで許されない引数が先に通知照会へ進み409となり、Hubの意図した400へ到達しない実装上の順序不備と、追加済みの時刻フィールドを期待値へ反映していない試験の不備。既存の2失敗を新機能の成功に数えたり、期待値を弱めて無視したりしない。別機能の新規実装・互換処理は追加しない。
+- 影響: 5タスクの構成は維持し、T5に共通HTTPと既存2試験を追記する。製品差分を生むため、当初crossのみとしていたT5にも独立taskcheckを掛ける。修正前binary/rawを保存し、修正後は該当試験と関連HTTP範囲を同じ新binaryで検証する。配布binaryも更新し、final候補の起動・assetを確認する。通った全1430件を同じ条件で反復しない。
+
+## D24：照合済み元パスの入力上限エラーをコピーへ救済しない
+
+- 背景: rootはprepareFileの元パス用try/catchとAC4を直接照合し、全件照合成功後のdroppedFilePasteが8192バイト上限を超えると解決失敗に畳まれ、不要なコピーへ進むことを指摘した。
+- 決定: 照合済みパスをlookupのtry/catch外へ持ち、貼付生成の上限失敗はinput_limitとして未入力で通知する。コピーを作らない。リクエストと成功logical pathが同一で、各OSパス4096バイト未満・階層255文字以下・全パス12KiB未満の3件を使って再現する。
+- 理由・代替案: 実在を確認できない場合のコピーと、確認できた元パスを入力できない場合を分ける。上限を緩めたり、一部だけ貼ったり、別のコピー操作を暗黙で始めたりしない。
+- 影響: 同じClient試験で修正前3コピー、修正後コピー0・入力0・input_limit通知を確認した。原本と固定source、負/正対照のrawと復元cmpを保存。C1配布候補後の実製品変更なのでWeb全unit722件/buildを更新し、Rustの共通HTTP是正と一緒にC2配布物へまとめる。C2 Webbuild終了後の負対照は17:18:53〜17:19:11で、asset生成と重複せず固定sourceへ復元した。
+
+## D25：codingの探索追加と最終検証の境界
+
+- 背景: 五つの利用タスクとcrossを完了し、C2でlocal8/SSH6/保持1・TLS/OpenSSHを確認した。
+- 決定: codingのunplanned_lookupsは5件と記録する。実装アンカーに不足した探索は、muxの実driver join、認証/actorのgate再入、表示設定コンポーネントの所在、既存local TUI失敗、既存通知時刻の期待値の五つ。通常のアンカー内の読解・fixture同期・既に特定済みのprepareFile読解は加算しない。
+- 理由・代替案: sourceの読取回数や全rg回数を件数にせず、アンカーが足りず新しい境界を探索した事象に限定する。追加先と理由はD17/D19/D20/D23に残す。
+- 影響: T5をlocal commit後、固定commitを別worktreeで起動smokeし、全unitを反復しない。再受入入口は登録するが、実行済みのfull smokeを重ねず限定した実startupをaidev smokeで確認する。最後は実装していないfresh contextで差分全体を点検する。

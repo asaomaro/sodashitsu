@@ -17,16 +17,26 @@ import smoke_machine_ssh as ssh
 
 
 class TerminalSocket:
-    def __init__(self):
+    def __init__(self, download_marker=None):
         self.lock = threading.Lock()
         self.current = None
         self.closed = threading.Event()
+        self.download_marker = download_marker
+        self.download_count = 0
+        if download_marker is not None:
+            download_marker.write_text('0')
 
     def observe(self, direction, kind, channel, payload):
         with self.lock:
             if direction == 'a' and kind == 9 and json.loads(payload)['kind'] == 'ws':
                 self.current = channel
                 self.closed.clear()
+            elif direction == 'a' and kind == 9 and json.loads(payload)['kind'] == 'terminal-file-download':
+                self.download_count += 1
+                if self.download_marker is not None:
+                    temporary = self.download_marker.with_suffix('.new')
+                    temporary.write_text(str(self.download_count))
+                    temporary.replace(self.download_marker)
             elif direction == 'b' and kind == 15 and channel == self.current:
                 self.closed.set()
 
@@ -85,7 +95,8 @@ def main():
         instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
         peer = ssh.Peer(root, bstate, instance)
         stack.callback(peer.close)
-        terminal_socket = TerminalSocket()
+        marker = directories['B'] / 'terminal-file-download-opens' if os.environ.get('SODA_TEST_FILE_LINK_OBSERVE') == '1' else None
+        terminal_socket = TerminalSocket(marker)
         peer.frame_hook = terminal_socket.observe
         astate = root / 'A'
         machines = json.loads(ssh.catalog(astate, bstate))['machines']

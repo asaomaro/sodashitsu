@@ -298,3 +298,113 @@ Tests 3 failed | 2 passed (5)
 - 元パス257MiBがコピー上限に掛からず同じ入力FIFOの前後を保つこと、全件照合不成立時のコピー、URIだけのディレクトリ、取消時コピーなし、選択変更後の元接続cancel、SSHの固定URLとcap拒否をClient試験で確認した。
 - 最新のClient/Vue結線後に `cd web && pnpm exec vue-tsc --noEmit` 成功（`t4-api-r1fix-typecheck.log`、正常時は出力なし）。Vue templateの初回型エラー、provider競合の負対照は上に残した。diff check、独立R2は指摘0件。
 - T4のコードと局所検証を完了した。実Chromiumの修飾クリック、modal内の実キー・focus、専用窓、native download保存、実SSH/TLS・PTYと停止の結合、全体unitと配布asset照合はT5で実行する。208件だけでAC全体やブラウザー受入を宣言しない。
+
+## T5: 配布候補と全体検証
+
+### 候補・全体unit
+
+- C1: Web全体 `pnpm test` — **721 passed / 53 files**（`t5-web-unit.log`）。`pnpm build`（vue-tsc内包）成功（`t5-web-build.log`）。配布 `soda` SHA256 `8f1309111647368dc3710e3dd86ff03beab1035fcae22e32a0af51c8ae7357eb`、`sodactl` `d22dda70b7188b7130859a45a78edfe5a84014e2b09f2f53262f5d97f9f1442e`。C1 sodaは保存した。C1の受入だけで最終候補を受入済みにしない。
+- D24の修正後、Web全体 `pnpm test` — **722 passed / 53 files**（`t5-web-unit-final.log`）、`pnpm build` 成功（`t5-web-build-final.log`）。実製品変更があったための再実行であり、変更のない全体試験は反復していない。
+- C2: D23のHTTP入力是正と新assetを含む `cargo build --release --locked -p sodashitsu-server --bin soda -p sodactl` 成功（`t5-release-build-c2.log`）。soda SHA256 **`9dc4f40b26eebda687be951c6d2d99e762ae6edbe2f2b53e63e70a09fcde9da1`**、sodactlはC1と同じ。生成assetのSHAは `t5-web-assets-final.sha256` に固定しrootが再照合した。browser fixtureも配信JSと同じ生成物を照合する。
+- 関連Rust crate `cargo test --release --locked -p sodashitsu-artifacts -p sodashitsu-machines -p sodashitsu-protocol --features sodashitsu-protocol/json` — **253 passed / 0 failed**（unit/integration/docの非0件を集計、`t5-core-tests.log`）。空のdoc/test filterを加算しない。
+
+### server全体試験の失敗と切分け
+
+T3の保存binary（同じRust実装、旧Web asset内包）を `--test-threads=4` で全件一回実行した。**1411 passed / 4 failed / 15 ignored、384.74秒**（`t5-server-unit.log`）。同時期にrelease buildも実行したが、負荷を原因と断定しない。Web配布の受入はこの旧asset binaryで行っていない。
+
+```text
+thread 'runtime::bridge::local_tui::tests::private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_panes' (1727381) panicked at crates/server/src/runtime/bridge/local_tui/tests.rs:322:9:
+unexpected terminal tab edit response for /api/v1/terminal/zoom-tab
+
+thread 'runtime::http::work::operator::tests::launch::actual_operator_launch_once_after_commit_and_supports_other_panes' (1732177) panicked at crates/server/src/runtime/http/work/operator/tests/launch.rs:219:49:
+called `Result::unwrap()` on an `Err` value: StateInUse
+
+thread 'runtime::panes::hub::topology::tests::reports::notification_ws::notification_live_ws_reports_only_current_waiting_on_the_same_pty_run' (1740403) panicked at crates/server/src/runtime/panes/tests/notification_ws.rs:482:5:
+assertion `left == right` failed
+
+thread 'runtime::panes::hub::topology::tests::reports::pane_question_socket::actual_pane_socket_ask_validates_both_lines_and_retracts_on_disconnect' (1740712) panicked at crates/server/src/runtime/panes/tests/pane_question_socket.rs:99:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+test result: FAILED. 1411 passed; 4 failed; 15 ignored; 0 measured; 0 filtered out; finished in 384.74s
+```
+
+初回の完全なrawにはthread IDと通知の実UUID・時刻も残る。通知失敗は、実際の通知にoccurred_atがあり、期待JSONに無い差だった。単独で4件だけ再実行し、operatorとpane socketは成功、local_tui/notificationは同じ失敗。さらにT1保存binaryでも後者2件が同じ失敗（`t5-server-failures-rerun.log`、`t5-t1-baseline-rerun.log`）。T2/T3の退行とは扱わないが、D23で既存契約の到達順と試験を最小是正した。
+
+修正後はsource固定・独立taskcheck後にserver test binaryを一回構築し保存した（`t5-server-fixed-positive` SHA256 **`4fe0e266b30c4481565f2c2298d5fbd4230c59368e28eb302400cef9d1754176`**）。上の4件は同じ新binaryでそれぞれ **1 passed**（`t5-server-fixed-four.log`）。同じbinaryのterminal_file **36 passed**、relay **7 passed**、proxy **2 passed**、IP **1 passed**（`t5-server-fixed-terminal.log`、`t5-fixed-{relay,proxy,locality}.log`）。修正済みの4件と関連範囲を確かめ、通った全1430件を二重に流していない。初回全体を最初からgreenだったと書き換えず、非ignoredの異なる1415件が最終的に成功した根拠を区別する。
+
+15 ignoredは、Node/Rust拡張SDKの実transport 2件（絶対実行ファイル指定）、sodactlを使うmachine publication 6件、OpenSSH import/handoff/install/history/previewのバックエンド6件、独立管理preview smoke 1件。これらの独立fixture入口を通常の全unit内で起動していない。今回のファイル操作用OpenSSH/TLSとは別のsurfaceとして未実施を保持し、0 skippedとは記録しない。
+
+### 長い元パスの負対照
+
+現実に可能な階層長とURI/成功logical pathを同じ値に揃えたClient試験で、修正前はコピーPOSTが3件生じた。
+
+```text
+FAIL tests/client.test.ts > does not copy matched URI files when their quoted paths exceed the input limit
+AssertionError: expected [ { …(2) }, { …(2) }, { …(2) } ] to have a length of +0 but got 3
+Tests 1 failed | 166 skipped (167)
+```
+
+raw `t5-long-uri-consistent-negative.log`（17:18:53）、固定sourceへ復元cmp後 `t5-long-uri-consistent-positive.log`（17:19:11）で同じ1件成功。copy0・入力0・input_limit通知を確認。これは選択filterで他166件を実行しない表示であり、全体のignoredへ加算しない。先行の4関連ファイル **186 passed**（`t5-long-uri-positive.log`）と修正後Web全体722件も成功。rootが現在client.tsと保存した固定sourceのcmp一致を確認し、asset生成とnegative実行が重なっていないことを開始時刻で確認した。
+
+### C2の実TLS・OpenSSHプロセス
+
+`python3 scripts/smoke_terminal_files_tls.py <C2 soda> <C2 sodactl>` — 成功（`t5-terminal-files-tls-c2.log`）。private CA、通常HTTPS/WSS、実PTY・file FDで固定長/空bodyのbytes・headers・sent、64MiBの低速受信中の明示取消、所有WS失効、pane run停止と新run、server停止を観測した。
+
+```text
+TLS fixed and empty body: bytes, headers, final sent observed
+TLS backpressure: explicit cancel interrupted the response
+TLS backpressure: owner WebSocket closure interrupted old transfer
+TLS backpressure: pane run stop interrupted transfer and replacement run started
+TLS backpressure: server stop returned and interrupted accepted transfer
+terminal-file TLS process smoke passed
+OpenSSH header wait: unverified cancel HTTP 503 result {'error': {'code': 'machine_unavailable'}} in 5.00s; GET not successful
+OpenSSH header wait: owned target resumed and all processes drained
+```
+
+OpenSSHのヘッダー待ちは、所有するBプロセスだけをSIGSTOPし専用channel OPENを観測後、対象未確認のcancelを行った。Bで取消済みと推定せず、5秒で結果を確定できない503として返ることを記録した。finallyの最初にSIGCONTしA/B/SSHのdrainを確認。実OSファイルreadの長時間blockingとTLS停止を同時に発生させる試験は未実施。controlled workerのhold/実収束試験と上の実輸送停止は別の観測であり、同時再現を主張しない。
+
+### browser fixtureの修正履歴
+
+初回のlocal/SSH試験は、native downloadがpage/CDPのNetwork request一覧へ現れる前提、入力echoも含むmarkerの待機、printfのformat全体（clear/home付き）が複数引数で反復して先頭行を消すfixture、不適切なcat向けshell期待値、新WSのpane_ack/最新描画前の入力等で失敗した。製品を変更する前にブラウザーの保存実体、Download.url、実表示・frameとfixture scriptを直接確認した。native Downloadと保存SHAは成功しており、URLはDownload.url、未取得は隔離SSHの専用channel OPEN数を受動記録して確認する。
+
+```text
+TypeError: expect(received).toMatch(expected)
+Matcher error: received value must be a string
+Received has value: undefined
+
+Locator: getByRole('dialog', { name: 'ファイルリンク' }).getByLabel('候補').locator('option').filter({ hasText: './notes.txt:4:2' })
+Expected: 1
+Received: 0
+```
+
+初回・診断rawを `t5-local-*.log` と `t5-ssh-terminal-file-links*.log` に残す。試験のassertを単に外さず、ブラウザーの一意の実出力・現在の入力所有・保存結果で待つようにした。並行runの証拠を消さないよう、Playwright出力先もlocal/SSH/holdで分離してignoreする。最終specには診断consoleや固定sleepを残さない。
+
+### C2の実Chromium最終結果: pass
+
+- `SODA_SERVER_BIN=<C2> pnpm --dir web exec playwright test --config playwright.file-links.config.ts` — **8 passed、50.7秒**（`t5-local-c2-complete.log`）。通常/専用窓、auto/local/remote、file/dir openerと実行拒否、Tab/Escape・背後PTYへの未送信、通常選択/修飾クリック/HTTP popup、空/HTML/256MiBのnative Download URL・名前・サイズ・分割SHA、URI-only dir、照合失敗/同名同sizeで全件コピー、引用とEnterなし、遅れたprepareの閉じる/paint失効、ホーム相対・diff・行列・OSC8・全角折返し、実権限chmod000除外/PJ外の可読file openを観測した。
+- `SODA_SERVER_BIN=<C2> pnpm --dir web exec playwright test --config playwright.machine.config.ts --output test-results-file-links-ssh-c2 machine-terminal-file-links.spec.ts` — **6 passed、2.3分**（`t5-ssh-terminal-file-links-c2.log`）。実A/B・PTY・OpenSSHで同名異内容/B-onlyの保存とサイズ/SHA、prepareの実scope・物理headerとDownload.urlの一致、非対応capで専用channel0、選択切替/物理再接続/認証失効中の遅いprepareからGET再送0、SSH drop/FIFO/URI-only拒否、64MiB転送中の別target/WS取消拒否と元UIの取消・中断を確認した。
+- `SODA_SERVER_BIN=<C2> pnpm --dir web exec playwright test terminal-dropped-file.spec.ts --grep '20 second hold' --output test-results-file-links-hold` — **1 passed**（`t5-local-c2-hold.log`）。同じ配布版で既存20秒保持の無貼付・入力解放を確認した。
+- C2のブラウザー試験は計15件。C1や診断の成功、同ケースの反復・negative・smokeを加算しない。local初回C2は専用窓の初回描画/後続fitや、窓のfocusごとに予定される寸法変更の実frameより早く候補窓を開いて失敗した。実resize応答と各窓が発行した一意markerの可視反映を待ち、共有PTYの新paintでmodalを失効する製品の判定を緩めず最終8件を通した（`t5-local-c2-final.log`、`t5-local-c2-final-rerun.log`、`t5-local-c2-resize-*.log`も保存）。
+
+### 受入判定と残る範囲
+
+| 基準 | 判定 | 根拠 |
+|---|---|---|
+| AC1 | pass | native18unitとC2の絶対/相対/ホーム・diff/行列/OSC8/全角折返し、URL分離・不正URIのplain禁止 |
+| AC2 | pass | 実TCP判定unit、C2の3設定・OS file/dir openと拒否、SSH同名異内容とブラウザー保存 |
+| AC3 | pass | lookup/保持FD・owner/run/WS/物理gate、取消/最終flush・ownedIO52関連、C2 SSH/TLSの失効/停止、実256MiB・HTML非実行、実権限 |
+| AC4 | pass | metadata全件/順序・曖昧組のcopy、URI-only dir、実PTYの引用/noEnter/FIFO、長い元パスnegative/positiveと20秒保持 |
+| AC5 | pass | C2埋込asset一致、実Chromium/OpenSSH/PTY/opener・TLSと保存実体、利用手順と再実行入口 |
+| AC-I1 | pass | 共有のファイルリンク入口、実modifier click/候補select/別確定、候補確認だけではactionなし |
+| AC-I2 | pass | 旧callback negative、遅いprepare/閉じる・paint・機器/物理/認証切替で旧bind取消/GET0、同IDを再利用しない |
+| AC-I3 | pass | Tab/Shift+Tab/Escapeと独立確定、専用窓、背後PTYへの操作キー漏れなし |
+| AC-I4 | pass | 現在描画/操作revision・run/pinのunit、C2のpaintとSSH選択/物理失効、他窓のfocus維持 |
+| AC-I5 | pass | 同じ20秒/8192B/FIFO・局所Client、実URI/copyと通常キー・Enterなし、copy救済しない入力上限回帰 |
+
+異なる成功caseは **2405件**（Web722、server非ignored1415、関連Rust253、browser15）。同時に一回で全2405件greenだったという意味ではない。初回の4失敗、修正前の意図的negative、反復、process smokeはこの合計へ加算しない。15 ignoredの独立surfaceは上に保持する。
+
+- この受入は通常認証済みLinux、同じOSユーザーの隔離A/B。SSHサーバー側fixtureはParamiko、clientは実システムOpenSSH。別OS/OSユーザー/実外部PC、WSL opener、Wayland/X11の全アプリ組合せは未検証。
+- 実OS readの長時間blockingとTLS停止の同時再現は未実施。owned workerの実収束と実輸送停止は別々に観測した。
+- local単体ではペイン選択切替中の遅延取消を独立には再現していない。同じClientの選択失効unit、local paint/閉じるとSSH先選択切替の実観測を組み合わせた根拠とし、全組合せの実機検証とはしない。
+- 正式なOS別CPU/PSS/RSS/peakとidle/load比較は親の性能受入へ継承する。256MiB保存成功とソースの有界設計を正式なメモリー測定の代わりにしない。
+- `./scripts/smoke --web-terminal-file-links` を将来の再受入入口として登録しshell構文check済み。既に実行済みの同一全体試験を重ねるためのfull smoke実行は行わない。test工程では次の固定commit・別worktreeによる限定起動smokeを実施する。

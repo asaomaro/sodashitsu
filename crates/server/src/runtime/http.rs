@@ -658,6 +658,12 @@ async fn edit_displayed_terminal_tab(
         }
         let focus = serde_json::from_slice::<sodashitsu_protocol::local_tui::TabFocus>(&body)
             .map_err(|_| super::Error::InvalidInput)?;
+        if focus
+            .waiting_notice_id
+            .is_some_and(|id| id.is_nil() || !matches!(edit, super::panes::TerminalTabEdit::Focus))
+        {
+            return Err(super::Error::InvalidInput);
+        }
         let confirmed = if let Some(notice_id) = focus.waiting_notice_id {
             let run_id = focus
                 .runs

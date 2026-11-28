@@ -12,5 +12,6 @@ __pycache__/
 
 /web/node_modules/
 /web/test-results/
+/web/test-results-file-links-*/
 /web/playwright-report/
 /web/.vite/
