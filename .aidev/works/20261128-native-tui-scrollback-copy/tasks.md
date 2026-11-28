@@ -42,7 +42,7 @@
       検証: 3タスク共通の凍結候補で全該当試験・両負対照と保存正例での再確認を終えてから、T2の結果を確認してコミットする。通常キー+マウスとdown/upの同read順序、起点自身のマウスを残した閲覧開始、同readに適格な境界候補が複数ある場合の先着優先、境界前後の不達、貼付け/UTF-8/CSI末尾の持越し不達を固定byteのfixtureで確かめる。分割SGRの先頭epochと完成epochが違う場合、既にキューへ入った座標が失効する場合の両方を確認する。通常アプリmode、Shift経路、座標の符号化、画像描画とACK中の復帰ゲート、A/B同Target、異なるrealm/WS/run、代替画面、検索取消/sequence失効、未受付コピーの破棄を確かめる。外側modeの借用/取得、値0/timeout/恒久・競合と部分設定を制御PTYで、OSC 52の0・一部・全部のwriteを進捗と復元で検証する。
       点検: taskcheck。先頭epochとreadの境界、最初の適格な境界の選定、単送信枠、復帰の画像/ACK、コピー受付とbyte進捗、排他的な外側モード集合の復元を確認する。
 
-- [ ] T3: 通常入口の結合fixtureとsmoke、利用文書を整える。
+- [x] T3: 通常入口の結合fixtureとsmoke、利用文書を整える。
       対象: 新規 `scripts/smoke_terminal_scrollback.py`、`scripts/terminal_scrollback_fixture.py`、`scripts/terminal_return_fence.py`（私設子プロセスのTTY write/read計測）、`scripts/smoke` の `--tui-scrollback-copy` と使用法、`.aidev/config.yml::smokeCommands`、`docs/tui.md`。参照は `scripts/smoke_terminal_machine_selection.py::main`、`scripts/smoke_terminal_inline_images.py::{default_scenario,tty_ack_fault,press,resize_window}`、`scripts/smoke_terminal_clipboard.py::x11`、`scripts/smoke_terminal_default_launch.py` と既存のWS投影/ACK tap。根拠は調査A6、端末の単独対照と構造設計「tasksへの申し送り」。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

@@ -108,3 +108,9 @@ AssertionError: private fixture deadline
 ```
 
 追加対照r4は `clipboard_control=read-clipboard` でwrite許可を外し、同じOSC52と後続mode queryの応答を通した。既存のprivate clipboard seedが変わらず `copy_allowed=false / request_saved=false / clipboard_exact=true`、mode集合とtermios復元も合格した。TTY出力や後続queryの成立が外側の保存成功を保証しないことを、製品を起動せずに実観測した。これは対応端末のfeasibility/許可の対照であり、Soda実装の試験数には加算しない。 [r4観測](evidence/terminal-probe-r4/observations.json)
+
+### F13 · 実装中の私設PTYと復帰計測の追加確認
+
+- 16byteのマウス設定writeを実PTYの容量で部分writeにする独立probeは成立しなかった。容量を充填・一部排出しても16byte全体が書かれたため、このprobeを部分設定の製品受入に数えない。設定前の復元台帳と取消時の所有、OSCの実部分writeの検証とは区別する。原記録は `.git/aidev-notification-fixtures/tui-scrollback-primary/mouse-setting-partial-probe.*`。
+- Linuxの実ヘッダー `/usr/include/linux/ptrace.h` と製品のTTY fd/単一thread実行を直接確認し、所有する私設子だけのwrite入口停止を採用した（D9）。[Yamaの一次資料](https://www.kernel.org/doc/html/latest/admin-guide/LSM/Yama.html)に沿い、global設定を変えず親子の範囲で計測する。
+- 共有計測helperは、旧入力が描画中にreadされた場合とTTYに残る場合の各々について、通常のFIONREAD2回と模擬早期readyの1回を持つ独立子で4条件を観測した。全条件で旧read+残量の計数、新入力の一度の投入、detachと受信bytesが一致した。これは計測の対照であり、Soda本体のReturnFence受入には加算しない。原記録は `.git/aidev-notification-fixtures/tui-scrollback-primary/trace-helper-probe-r1/` と同名のlog/exit/command/tool。
