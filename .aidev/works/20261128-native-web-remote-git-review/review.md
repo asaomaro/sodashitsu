@@ -37,3 +37,5 @@ CHECK: ok / FINDINGS: 0。独立Terra medium contextで、任意の同一接続c
 - T3 root補足: 初期値固定のgitSupportedをcomputedへ変更した後も、Appが初回identity.capabilitiesを渡すため同realm再接続の更新が届かないことを確認。current binding getterとApp reactive refへ修正（D10）。同一App/WorkspaceSessionのDOM負対照・正例を実施し、全T3差分をR2へ渡す。
 
 - T3 R2: CHECK: ok / FINDINGS: 0。App/current binding getter、computed能力、owner、エラー失効を含む固定差分を独立点検。rootの復元cmp3件は個別exit0、関連unit178件とDOM14件成功を確認しT3を完了とする。
+
+- cross R1: CHECK: ok / FINDINGS: 0。四POSTの制約・actor/caller・OPEN/stream退役・B子回収と、Web初回/再接続capabilities・現在binding・結果/focusを横断点検。D11の初期cap採取順の修正を含む。T4全利用試験成功、root source/asset照合を確認。最後のfresh finalはtest通過後に別コンテキストで実施する。

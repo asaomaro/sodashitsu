@@ -129,7 +129,8 @@ test('the served Vue workspace sends terminal input through the selected machine
             case 'agent_fork_worktree_preview': {
               if (packet.params.branch) Object.assign(git, { branch_exists: false, target_occupied: false,
                 target_path: target, checkout_revision: 'A'.repeat(43) });
-              route.send(JSON.stringify({ id: packet.id, result: { ...preview, git } })); return;
+              const { engine: _engine, ...worktreePreview } = preview;
+              route.send(JSON.stringify({ id: packet.id, result: { ...worktreePreview, git } })); return;
             }
             case 'agent_fork_worktree_start':
               expect(packet.params.first_notice).toBe(true);

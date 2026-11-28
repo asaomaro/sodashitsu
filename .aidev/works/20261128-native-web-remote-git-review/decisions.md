@@ -65,3 +65,10 @@
 - 背景: T3のroot確認で、WorkspaceSessionの初期値固定だけでなく、Appが初回のtransport.identity.capabilitiesを渡していたことを発見した。同一realmの再接続ではidentityとWorkspaceSessionを維持するため、子のcomputed化だけでは更新されない。
 - 決定: 現在のbindingから能力を読むreadonly getterをMachineTransportに追加する。Appは既存のscope/controller照合に成功した採用・rebindでgetterからreactive refへ反映し、local復帰で消去する。同connectionのscopeが採用されなければ広告も変更しない。realm identityとRemoteViewのobject identityは維持する。
 - 影響: T3対象にAppとgetter・unitを追加。同じApp/WorkspaceSessionを通す隔離DOM試験と旧App sourceの負対照で確認する。実SSH/PTYの再接続はT4。アンカー外のAppへの能力受渡しの探索を1件加え、codingのunplanned_lookupsは現在合計3件。fixtureの返信shape修正はこの探索内の検証作業であり別件に数えない。
+
+## D11: 初回の一時中断でも既存の機能クライアントを初期化する
+
+- T4の固定配布物によるmachine-workspace回帰で、B選択後のファイル入口が消えるtimeoutを検出した。rootもAppのnew transport→suspend→capabilities採取と、WorkspaceSessionのfiles/work/agents/questions setup定数を直読して確認した。T3の変更による退行であり、既存試験の誤りと扱わない。
+- 新規transportの受理直後にgetterから初期capabilitiesを採取し、その後のcurrentScope判定・suspendを経て初期化へ渡す。Gitは既存ready/current bindingの検査で操作を遮断し、成功したrebindでは現在getterから更新する。全クライアントの動的再構築へ広げず、元の初期化と所有境界を保持する。
+- T3のtaskcheckはR2上限に達しているためR3を追加しない。この修正と新たな初期中断DOM負対照をcross/fresh finalへ含める。配布asset/binaryは保存済み旧候補と分けて固定し直す。Rustロジック・CLIは変更しないため、成立済みの同じRust/TUI検証はコード対応を確認して再利用する。
+- local git-integrationの別失敗は`getByRole('status')`が接続表示と転送上限表示の2件を拾うstrict locator衝突。接続表示`.connection`へ試験だけ訂正し、失敗した利用シナリオを再実行する。

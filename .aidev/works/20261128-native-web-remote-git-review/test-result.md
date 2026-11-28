@@ -220,3 +220,94 @@ Locator:  locator('[data-git-opener]')
 Expected: 0
 Received: 1
 ```
+
+## T4 初期配布候補の回帰失敗
+
+候補soda SHA `796f34fa1cfbbb0bc8a19a532e6d9933763f861b5786c9241aed35fc30b12726`、app.js SHA `21d167bf79164285b68a67ba788e4964b2b547cdf2a8881a63918cc2c6583ea5`。Web全unit725、typecheck/build/fmt、CLI依存の既存ignored1、Git TUI6シナリオは成功。配布Web回帰で以下を検出し、coding内で修正する（D11）。後の固定候補で成立を確認するまでT4を完了にしない。
+
+```text
+$ pnpm --dir web exec playwright test --config playwright.machine.config.ts machine-workspace.spec.ts
+TimeoutError: locator.click: Timeout 8000ms exceeded.
+Call log:
+  - waiting for getByRole('button', { name: 'ファイル', exact: true })
+```
+
+```text
+$ pnpm --dir web exec playwright test --config playwright.config.ts git-integration.spec.ts
+Error: strict mode violation: getByRole('status') resolved to 2 elements:
+    1) <span role="status" data-v-ff27d43d="" class="connection" data-phase="ready">接続済み</span> aka getByText('接続済み')
+    2) <span role="status" data-v-0e994ef3="">（最大8件・合計256 MiB）</span> aka getByText('（最大8件・合計256 MiB）')
+```
+
+raw: remote-git-t4-ui/{workspace,local}.log。前者は製品退行、後者は試験locatorの衝突として区別する。
+
+初期候補の新remote Gitブラウザーは7 passed/1 failed。失敗はrun交代後のremote再接続で自動focusを期待した新試験の前提誤り。rootで`WorkspaceSession.reconnect`（remoteはemit）と`resume`（client.start）を確認した。旧runを失った場合は安全な入口へ戻し、現行runの入力再開は利用者の明示focusで確認する。同runの自動復帰は別試験で維持する。
+
+```text
+Error: expect(locator).toBeFocused() failed
+Locator:  locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+Expected: focused
+Received: inactive
+Timeout:  8000ms
+
+  1 failed
+    tests/machine-git.spec.ts:61:1 › remote run replacement invalidates a held result
+  7 passed (2.9m)
+```
+
+初期suspendの製品修正は旧採取順だけを戻したDOM負対照exit1でファイル入口不在を再現。固定版へcmp復元exit0、正例exit0。raw remote-git-t4-ui/suspend-{negative,positive}.log（個別exitあり）。
+
+```text
+$ pnpm --dir web exec playwright test --config git-playwright.config.ts -g 'initial suspended'
+Error: expect(locator).toBeVisible() failed
+Locator: getByRole('button', { name: 'ファイル', exact: true })
+Expected: visible
+Timeout: 5000ms
+Error: element(s) not found
+
+  1 failed
+    tests/git-ui.spec.ts:9:1 › initial suspended binding retains accepted capabilities for other tools
+```
+
+修正後の全Git DOM15件はexit0（git-ui-15.log/.exit）。最終配布候補の実SSH検証は継続中。
+
+## T4 修正後の固定配布候補
+
+- soda SHA256 `22d84c0a925e277232861f9c532027b9961a93d42f4ec3eca925d281b31c471f`、sodactl `fb0ad03373351adb65859a8ea1ad770ae52f241720333d42ffb79f2b706df1da`、app.js `996061517b028c92af4b5683a25e340e4aaf749a18d566202909d74858e0c4d7`、app.css `2e3d0f6b41612077ef5212bc9742f09ad7e77e6f7a97bc62411c21bf8bd6115b`。固定物と全assetsのmanifestは `.git/aidev-notification-fixtures/remote-git-t4-final/`。rootのsha256sum -cと現web/distとのcmpはexit0。
+- 最終sourceの全Web unit725件、typecheckを含むWeb build、release soda buildはexit0。修正前後のRust source比較 `git diff --exit-code c6d73f35 -- crates` はroot/担当ともexit0。既存release targetを再利用し、debugやworkごとの全量targetは作らない。
+- 配布browser: machine-git全8件、machine-workspace1件、local Git12件（旧候補11件と最終候補newrun1件）成功。Git DOMは最終source15件。各candidateの実行sourceと失敗訂正は上記・raw `remote-git-t4-ui/evidence.md` に区別。新候補ではSSH四POST・physical pin・Bだけのmarker、partial相対/外除外、両モード全体/単一差分、staged deleteと同名untracked、狭幅・Tab/ShiftTab・実paste・scroll入力隔離、同run自動復帰、PJ/run/物理変更後の旧結果破棄と現行入力、別focus尊重、能力欠落noRPCを確認。A/B双方のworktree全ファイル・index bytes・refs・statusの前後一致とfixture clean exitも成功。
+- ローカルTUIは通常/部分PJ/pending/run交代/stale run/input probeの6コマンド成功（`remote-git-t4/tui-*.log/.exit`）。Webだけの最小修正後も対象Rustは一致しているため再利用。T2でignoredだったCLI依存Git MCP試験も固定した現行CLIで1件成功し、今回の関連範囲に残るignoredは0件。
+- T1/T2のserver成功名をrootが集合照合し重複を除く138件（CLI依存の1件を含む）。machines wire11件。全Web725、Git DOM15、配布remote8/local12/既存machine1、TUI6コマンドを合わせた記録上の重複除外は916ケース/シナリオ。全server1444件の一括実行が全て通ったという意味ではない。既に成立した同じ検証を二重計上しない。
+
+### 既存fork mockの訂正
+
+修正後candidateのmachine-workspaceはファイル操作を通過したが、後半の既存worktree preview mockが厳密parserにないengineを含み、以下で失敗した。rootで `web/src/agent-fork.ts::forkWorktreePreview` とmockを直読し、mockの余分な項目のみを除去。製品のfork実装は変えず、同じcandidateの単独再試行が1 passed（35.8s）/exit0。
+
+```text
+Error: expect(locator).toHaveAttribute(expected) failed
+Locator: getByRole('dialog', { name: '会話を分岐', exact: true }).locator('[data-fork-stage]')
+Expected: "worktree_available"
+Timeout: 8000ms
+Error: element(s) not found
+```
+
+## 受け入れ基準ごとの判定
+
+| AC | 現時点の根拠 |
+| --- | --- |
+| AC1 | Bの実repoだけのmarkerとpartial相対/外除外、重複workspace/pane UUID。 |
+| AC2 | 実merge二親・第一親差分、両モード全体/単一差分、未追跡、一覧復帰を配布DOMで確認。 |
+| AC3 | T1/T2 actor/caller/runtime・能力・method/path/body/応答制限と、実A/B repoの前後不変。 |
+| AC4 | 実mux/実子のcancel/reap/枠復帰/別channel維持と、実browserのPJ/run/physical交代・遅延破棄。保持した完成HTTP応答の破棄を子回収の証拠にしない。 |
+| AC5 | 固定配布assets/binary・実SSH/Git/PTYの8件、local Web/TUIと既存machine回帰。別worktree起動確認はtest工程で実施するまで未完。 |
+| AC-I1 | 広告あり入口とcap欠落noRPC、同じApp/WorkspaceSessionの能力再反映。 |
+| AC-I2 | 履歴/変更/モード/一覧/更新と、未設定/空/非repo/失敗、閉鎖後の保留結果破棄。 |
+| AC-I3 | 狭幅、見出しからのTab/ShiftTab、差分scroll、Escapeを配布browserで確認。 |
+| AC-I4 | 同run閉鎖時の入力focus、無効対象後の安全なUI、遅延status中に選んだ別focusの維持。 |
+| AC-I5 | dialog内キー/paste/scroll中のpane_input増加0、閉鎖後の同run入力とechoと異なる実出力。 |
+
+## 未検証の穴・設計上の境界
+
+- Bの要求内PJ epochとWebが観測した変更は保護するが、両方の観測区間外のPJ往復や、同パスの実体の要求間連続性は保証しない（D2）。
+- 対象はLinuxの通常ログインWebのSSH読取り。他OS/遠隔TUI/Git書込みと正式資源比較はこのworkの受入対象外。関連Rustを再利用し全serverの再実行はしていない。
+- 起動確認とfresh finalは次工程に残る。途中の失敗・不明なexitは成功へ読み替えない。

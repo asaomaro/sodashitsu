@@ -44,8 +44,8 @@ Bの通常Git brokerを既存OpenSSHのHTTP中継と既存Web Git画面へつな
       検証: 対応先と非対応先の入口、PJ未設定・空・非repo・取得不能、四結果と一致する表示、選択を変えた後や閉じた後の旧結果破棄を確認する。遅延中に物理世代・PJ・pane/run・フォーカスを変え、採用と復帰を誤らないこと、同じrunではTab/Shift+Tab・Escapeと入力遮断を経て元の端末へ戻ることを対象のWeb試験で確認する。ローカル確認の既定と元のGit操作も対象にする。
       点検: taskcheck。表示と接続の所有、遅延結果、statusの照合、入力とフォーカス。
 
-- [ ] T4: 配布Webを隔離した実OpenSSH/Git/PTYで操作し、利用手順と再検証入口を整える。
-      対象: `scripts/machine_web_fixture.py::{main,set_project}`、`scripts/smoke_machine_ssh.py::ssh_environment`、新規の配布Web remote Git spec、`web/playwright.machine.config.ts`、`web/tests/{machine-workspace,git-integration}.spec.ts`、`scripts/smoke_terminal_git.py`、`docs/workspace-git.md` / 根拠: research A4・F11、architectureの配布確認
+- [x] T4: 配布Webを隔離した実OpenSSH/Git/PTYで操作し、利用手順と再検証入口を整える。
+      対象: `scripts/machine_web_fixture.py::{main,set_project}`、`scripts/smoke_machine_ssh.py::ssh_environment`、新規の配布Web remote Git spec、`web/playwright.machine.config.ts`、`web/tests/{machine-workspace,git-integration}.spec.ts`、`scripts/smoke_terminal_git.py`、`scripts/smoke` のremote Git入口、`.aidev/config.yml::smokeCommands`、`docs/workspace-git.md` / 根拠: research A4・F11、architectureの配布確認
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       検証: 同名のPJ/ファイル・重複UUIDと異なるGit内容のA/Bで、Bだけの履歴、コミット差分、部分PJ、両モードの全体・単一差分、同名の削除・未追跡をChromiumで確認する。狭幅とキー・貼付・スクロール中のPTY入力0、閉鎖後の同じrunの実出力、PJ変更・run変更・再接続後の旧結果の不採用を観測する。Gitの作業ツリー・index・参照の前後を比較する。実子と枠に関するT1/T2の証拠、Web unit/build・ローカルGit Web/TUI・既存マシン端末の関連回帰を添える。コミット後の固定候補スモークはtest工程で確認し、結果を `test-result.md` に記録する。

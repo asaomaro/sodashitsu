@@ -380,13 +380,14 @@ async function selectMachine(machine: MachineRow, destination: Destination, appr
     await previous.retire();
     if (disposed) return;
     const transport = new MachineTransport(scope);
+    const initialCapabilities = transport.capabilities;
     const latest = catalog.value;
     const latestRow = row(machine.id);
     const currentScope = monitorObserved && !controller.signal.aborted && !!latest && !!latestRow &&
       scopeMatches(scope, latest.runtime_id, latestRow);
     if (!currentScope) transport.suspend();
     remote.value = { transport, label: matchingRow.label, workspace: destination.workspace };
-    remoteCapabilities.value = transport.capabilities;
+    remoteCapabilities.value = initialCapabilities;
     monitor?.enableGraphLimitNotices();
     disconnected.value = !currentScope;
     finishPicker();

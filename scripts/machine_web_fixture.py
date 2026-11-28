@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from pathlib import Path
 import sys
 import signal
+import subprocess
 import tempfile
 import uuid
 
@@ -46,8 +47,88 @@ def set_project(url, cookie, workspace, project):
         live.close()
 
 
+def git(repo, home, *args):
+    env = {
+        'HOME': str(home), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
+        'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
+        'GIT_OPTIONAL_LOCKS': '0',
+    }
+    result = subprocess.run(
+        ['/usr/bin/git', '-c', 'user.name=Test', '-c', 'user.email=test@invalid', *args],
+        cwd=repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+    )
+    if result.returncode:
+        raise RuntimeError(f"git {args!r} failed: {result.stderr.decode('utf-8', 'replace')}")
+    return result.stdout
+
+
+def prepare_git(local, remote, home, other):
+    for repo in (local, remote):
+        (repo / 'folder').mkdir()
+        git(repo, home, 'init', '-q', '-b', 'main')
+    for path in ('notes.txt', 'folder/second.txt', 'shared.txt'):
+        (local / path).write_text('A_ONLY\n')
+    git(local, home, 'add', '--', 'notes.txt', 'folder/second.txt', 'shared.txt')
+    git(local, home, 'commit', '-qm', 'ROOT_A')
+
+    for path, value in {
+        'notes.txt': 'B_ROOT_NOTE\n', 'folder/second.txt': 'B_ROOT_SECOND\n',
+        'shared.txt': 'B_SHARED\n', 'outside.txt': 'B_OUTSIDE_ROOT\n',
+    }.items():
+        (remote / path).write_text(value)
+    git(remote, home, 'add', '--', 'notes.txt', 'folder/second.txt', 'shared.txt', 'outside.txt')
+    git(remote, home, 'commit', '-qm', 'ROOT_B')
+    git(remote, home, 'checkout', '-qb', 'side')
+    (remote / 'folder/side.txt').write_text('SIDE_B\n')
+    git(remote, home, 'add', '--', 'folder/side.txt')
+    git(remote, home, 'commit', '-qm', 'SIDE_B')
+    git(remote, home, 'checkout', '-q', 'main')
+    (remote / 'folder/main.txt').write_text('MAIN_B\n')
+    git(remote, home, 'add', '--', 'folder/main.txt')
+    git(remote, home, 'commit', '-qm', 'MAIN_B')
+    git(remote, home, 'merge', '--no-ff', '-qm', 'MERGE_B', 'side')
+    merge_id = git(remote, home, 'rev-parse', 'HEAD').decode().strip()
+    parents = git(remote, home, 'show', '-s', '--format=%P', 'HEAD').decode().split()
+    assert len(parents) == 2
+    git(remote, home, 'rm', '-q', '--', 'notes.txt')
+    (remote / 'notes.txt').write_text('B_UNTRACKED\n')
+    (remote / 'folder/second.txt').write_text('B_STAGED\n')
+    git(remote, home, 'add', '--', 'folder/second.txt')
+    (remote / 'folder/second.txt').write_text('B_UNSTAGED\n')
+    (remote / 'outside.txt').write_text('B_OUTSIDE_CHANGED\n')
+    return {
+        'localRepo': str(local), 'remoteRepo': str(remote),
+        'partialProject': str(remote / 'folder'), 'otherProject': str(other),
+        'mergeId': merge_id, 'mergeParents': parents,
+    }
+
+
+def git_snapshot(repo, home):
+    # Keep names, types and file bytes, including untracked files and empty dirs.
+    # os.walk does not follow symlinks; record their target instead.
+    entries = {}
+    for directory, dirs, files in os.walk(repo, followlinks=False):
+        current = Path(directory)
+        if current == repo:
+            dirs.remove('.git')
+        for name in sorted(dirs + files):
+            path = current / name
+            relative = str(path.relative_to(repo))
+            if path.is_symlink():
+                entries[relative] = ('symlink', os.readlink(path))
+            elif path.is_dir():
+                entries[relative] = ('directory',)
+            else:
+                entries[relative] = ('file', path.read_bytes())
+    return (entries, git(repo, home, 'status', '--porcelain=v1', '-z'),
+            git(repo, home, 'show-ref'), (repo / '.git/index').read_bytes())
+
+
 def main():
     signal.signal(signal.SIGTERM, terminate)
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != '--git'):
+        raise SystemExit('usage: machine_web_fixture.py <soda-binary> [--git]')
+    git_mode = len(sys.argv) == 3
     ssh.binary = str(Path(sys.argv[1]).resolve(strict=True))
     with tempfile.TemporaryDirectory(prefix='soda-machine-web-') as temporary:
         root = Path(temporary)
@@ -60,7 +141,8 @@ def main():
         receipt_file.write_text('private receipt original\n')
         remote_project = root / 'remote-project'
         remote_project.mkdir()
-        (remote_project / '.git').mkdir()
+        if not git_mode:
+            (remote_project / '.git').mkdir()
         (remote_project / 'draft.txt').write_text('shared-name file from B\nremote comparison text\n')
         skill = remote_project / '.agents/skills/remote-bridge'
         skill.mkdir(parents=True)
@@ -69,6 +151,9 @@ def main():
         other = root / 'other'
         other.mkdir()
         env = {'HOME': str(root), 'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+        git_info = prepare_git(project, remote_project, root, other) if git_mode else None
+        git_before = ((git_snapshot(project, root), git_snapshot(remote_project, root))
+                      if git_mode else None)
         bstate = root / 'B'
         with ExitStack() as b_session:
             _b, burl, token = b_session.enter_context(ssh.server(bstate, env, root))
@@ -80,7 +165,8 @@ def main():
             assert status == 201
             pane = created['pane_id']
             workspace = created['workspace_id']
-            set_project(burl, cookie, workspace, remote_project)
+            set_project(burl, cookie, workspace,
+                        remote_project / 'folder' if git_mode else remote_project)
             status, _, second = ssh.http(burl, 'POST', '/api/v1/workspaces',
                                          {'cwd': str(other), 'shell': '/bin/sh'}, cookie)
             assert status == 201
@@ -105,13 +191,23 @@ def main():
                 with ssh.server(astate, ssh.ssh_environment(root, env, peer), root) as (a, url, login_token):
                     ssh.until(lambda: any(trace.roundtrip for trace in peer.traces) or peer.errors, 24)
                     assert not peer.errors and peer.executions == 1
-                    print(json.dumps({'url': url, 'token': login_token, 'pane': pane,
-                                      'machine': machine, 'workspace': workspace, 'stateDir': str(bstate),
-                                      'remoteProject': str(remote_project), 'localProject': str(project), 'otherPane': second['pane_id'],
-                                      'otherWorkspace': second['workspace_id']}), flush=True)
+                    ready = {'url': url, 'token': login_token, 'pane': pane,
+                             'machine': machine, 'workspace': workspace, 'stateDir': str(bstate),
+                             'remoteProject': str(remote_project), 'localProject': str(project),
+                             'otherPane': second['pane_id'], 'otherWorkspace': second['workspace_id']}
+                    if git_mode:
+                        ready['git'] = git_info
+                    print(json.dumps(ready), flush=True)
                     for line in sys.stdin:
                         command = line.strip()
-                        if command == 'disconnect':
+                        if git_mode and command in ('git-project-root', 'git-project-partial', 'git-project-other'):
+                            target = {'git-project-root': remote_project,
+                                      'git-project-partial': remote_project / 'folder',
+                                      'git-project-other': other}[command]
+                            set_project(burl, cookie, workspace, target)
+                            print(json.dumps({'event': 'git-project', 'command': command,
+                                              'project': str(target), 'status': 'succeeded'}), flush=True)
+                        elif command == 'disconnect':
                             count = len(peer.traces)
                             peer.transports[-1].close()
                             ssh.until(lambda: len(peer.traces) > count and peer.traces[-1].hello or peer.errors, 15)
@@ -141,9 +237,13 @@ def main():
                         else:
                             raise AssertionError('private browser fixture command')
                     ssh.stop_a(a)
-                    assert draft.read_text() == 'private local original\n'
-                    assert receipt_file.read_text() == 'private receipt intentionally saved'
-                    assert (remote_project / 'draft.txt').read_text() == 'shared-name file from B\nremote comparison text\n'
+                    if git_mode:
+                        assert git_snapshot(project, root) == git_before[0], 'A Git worktree or metadata changed'
+                        assert git_snapshot(remote_project, root) == git_before[1], 'B Git worktree or metadata changed'
+                    else:
+                        assert draft.read_text() == 'private local original\n'
+                        assert receipt_file.read_text() == 'private receipt intentionally saved'
+                        assert (remote_project / 'draft.txt').read_text() == 'shared-name file from B\nremote comparison text\n'
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
                 assert not peer.errors
             finally:
