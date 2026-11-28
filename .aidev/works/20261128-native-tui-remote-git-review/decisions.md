@@ -19,3 +19,17 @@
 ## D5 実TTYと実PTYの観測を検証の起点にする
 
 現行ローカルGit用の実TTY試験とA/Bの実SSH・Git fixtureを利用候補とする。既存試験が直接観測していない同一絶対パスの別実体、Gitオブジェクトの前後比較、失効後の現在フレーム、取消と実回収は設計時に証拠を定める。この調査段階での製品実行は行っていない。 [試験fixture](research.md#f7-試験fixtureの再利用範囲q4)
+
+## D6 GitのHTTPと閲覧の失効を既存の所有範囲に置く
+
+Git専用HTTP処理でlocal/remoteの四POSTとGit statusを扱い、既存の一般HTTPの許可範囲を保つ。選択済みbindingの状態、Aの機器エラー、BのGitエラーと、Git statusの404・非稼働の区別を維持する。遠隔画面はPJ・接続・runの観測点で旧結果を無効にする。常時ポーリングや新規server通知を増やす案は、今回の観測境界と既存予算に対して不要と判断した。既存の責務・依存とwire型を維持し、通信、閲覧と復帰、実証の三タスクへ分けられるためarchitecture工程は挟まない。 [仕様](design.md)
+
+## D7 設計の独立点検R1を反映する
+
+閲覧中のスクロールと、閉鎖後の復帰前に入れた入力を実PTYで照合する。復帰前の境界は私設SSH側で新しい復帰WS応答を保持して確かめ、画面は既存のVT観測スクリプトで復元する。成功POSTの後だけPJ・runを追加照合し、通常の取得失敗と観測した対象失効を区別する。 [検証とエラー処理](design.md)
+
+## D7 既存のVT観測器と設計の独立点検
+
+主担当が `smoke_terminal_viewer.py::screen` と `web/scripts/observe-tui.mjs` を直接読み、キャッシュ済みの既存dev依存 `@xterm/headless` 6.0.0を確認した。Gitの完了した出力フレームをこの既存観測器へ渡し、独自のセル復元や新しい依存を増やさない。Nodeは試験専用。 [確認](evidence/existing-vt-observer.json)
+
+別Sol mediumコンテキストの設計R1で、復帰前のキー/貼付け/スクロール注入の時点と、失敗したPOSTの後の対象確認が曖昧と指摘された。復帰WS welcomeの保持と実PTY0/1、成功POSTのみのPJ/run照合、通常失敗と確定した失効の分類を追記した。R2は指摘0。rootの実物照合では入力停止前のcap gateと、T1/T2共有の能力照会・失効分類も明確化した。 [R1](evidence/doccheck-design-r1.md) [R2](evidence/doccheck-design-r2.md)

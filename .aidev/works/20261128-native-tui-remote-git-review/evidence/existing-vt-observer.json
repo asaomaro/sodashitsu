@@ -1,0 +1,8 @@
+{
+  "source": "web/scripts/observe-tui.mjs",
+  "source_sha256": "023c159eabc5973f2c0713ec24d1fdfab306578fdea7029f771411435adea33a",
+  "package": "@xterm/headless",
+  "version": "6.0.0",
+  "package_manifest_sha256": "6c39530ee759998113bd8bcc306d1b725c0b1d5b0cdc04e071f6945a5f5edf1a",
+  "root_observation": "Existing smoke_terminal_viewer.screen forwards actual PTY transcript to this current terminal observer; cached dependency exists; no new package/build required; no program execution performed."
+}
