@@ -253,10 +253,16 @@ struct StatusRequest {
 }
 
 #[derive(Debug, Default)]
+enum DcsCommand { #[default] Idle, Status(StatusRequest), Sixel, Discard }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SixelBackground { Current, Transparent }
+
+#[derive(Debug, Default)]
 struct ProcessorState<T: Timeout> {
     /// Last processed character for repetition.
     preceding_char: Option<char>,
-    status_request: StatusRequest,
+    dcs: DcsCommand,
 
     /// State for synchronized terminal updates.
     sync_state: SyncState<T>,
@@ -554,6 +560,10 @@ pub trait Handler {
 
     /// A complete, bounded DECRQSS request key.
     fn report_status(&mut self, _: &[u8]) {}
+    fn sixel_start(&mut self, _: SixelBackground) -> bool { false }
+    fn sixel_put(&mut self, _: u8) {}
+    fn sixel_finish(&mut self) {}
+    fn sixel_cancel(&mut self) {}
     fn private_device_status(&mut self, _: usize) {}
     fn cell_size_pixels(&mut self) {}
     fn set_cwd_uri(&mut self, _: String) {}
@@ -1353,28 +1363,64 @@ where
 
     #[inline]
     fn hook(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
-        let selected = !ignore && action == 'q' && intermediates == b"$"
-            && params.iter().all(|p| p == [0]) && params.iter().count() <= 1;
-        self.state.status_request = StatusRequest { active: selected, valid: selected, ..Default::default() };
+        let mut iter = params.iter();
+        let first = iter.next();
+        let second = iter.next();
+        let third = iter.next();
+        let extra = iter.next().is_some();
+        let status = !ignore && action == 'q' && intermediates == b"$"
+            && second.is_none() && first.map_or(true, |p| p == [0]);
+        self.state.dcs = if status {
+            DcsCommand::Status(StatusRequest {
+                active: true,
+                valid: true,
+                ..Default::default()
+            })
+        } else if !ignore && action == 'q' && intermediates.is_empty() && !extra
+            && [first, second, third].iter().flatten().all(|p| p.len() == 1)
+            && first.map_or(true, |p| p[0] == 0)
+            && third.map_or(true, |p| p[0] == 0)
+            && second.map_or(true, |p| p[0] <= 2)
+        {
+            let bg = if second.is_some_and(|p| p[0] == 1) {
+                SixelBackground::Transparent
+            } else {
+                SixelBackground::Current
+            };
+            if self.handler.sixel_start(bg) { DcsCommand::Sixel } else { DcsCommand::Discard }
+        } else {
+            DcsCommand::Discard
+        };
     }
 
     fn put(&mut self, byte: u8) {
-        let request = &mut self.state.status_request;
-        if !request.active || !request.valid { return; }
-        if !(0x20..=0x7e).contains(&byte) || request.len == request.bytes.len() {
-            request.valid = false;
-            return;
+        match &mut self.state.dcs {
+            DcsCommand::Sixel => self.handler.sixel_put(byte),
+            DcsCommand::Status(request) if request.valid => {
+                if !(0x20..=0x7e).contains(&byte) || request.len == request.bytes.len() {
+                    request.valid = false;
+                } else {
+                    request.bytes[request.len] = byte;
+                    request.len += 1;
+                }
+            },
+            _ => {},
         }
-        request.bytes[request.len] = byte;
-        request.len += 1;
     }
 
-    fn cancel(&mut self) { self.state.status_request = StatusRequest::default(); }
+    fn cancel(&mut self) {
+        if matches!(core::mem::take(&mut self.state.dcs), DcsCommand::Sixel) {
+            self.handler.sixel_cancel();
+        }
+    }
 
     fn unhook(&mut self) {
-        let request = core::mem::take(&mut self.state.status_request);
-        if request.active && request.valid {
-            self.handler.report_status(&request.bytes[..request.len]);
+        match core::mem::take(&mut self.state.dcs) {
+            DcsCommand::Sixel => self.handler.sixel_finish(),
+            DcsCommand::Status(request) if request.active && request.valid => {
+                self.handler.report_status(&request.bytes[..request.len]);
+            },
+            _ => {},
         }
     }
 
@@ -2178,6 +2224,27 @@ mod tests {
                 reset_colors: Vec::new(),
             }
         }
+    }
+
+    #[test]
+    fn sixel_routes_only_complete_dcs_and_preserves_status() {
+        #[derive(Default)]
+        struct Sink { starts: usize, bytes: Vec<u8>, finishes: usize, cancels: usize, statuses: Vec<Vec<u8>> }
+        impl Handler for Sink {
+            fn sixel_start(&mut self, _: SixelBackground) -> bool { self.starts += 1; true }
+            fn sixel_put(&mut self, b: u8) { self.bytes.push(b); }
+            fn sixel_finish(&mut self) { self.finishes += 1; }
+            fn sixel_cancel(&mut self) { self.cancels += 1; }
+            fn report_status(&mut self, bytes: &[u8]) { self.statuses.push(bytes.to_vec()); }
+        }
+        let mut p = Processor::<TestSyncHandler>::new(); let mut h = Sink::default();
+        p.advance(&mut h, b"\x1bP0;1;0qabc\x1b");
+        assert_eq!(h.finishes, 0);
+        p.advance(&mut h, b"\\");
+        assert_eq!((h.starts,h.finishes,h.bytes.as_slice()), (1,1,&b"abc"[..]));
+        p.advance(&mut h, b"\x1bPqbad\x18\x1bP$qm\x1b\\");
+        assert_eq!((h.finishes,h.cancels), (1,1));
+        assert_eq!(h.statuses, [b"m".to_vec()]);
     }
 
     #[test]

@@ -31,13 +31,14 @@ struct KittyTransfer {
     commands: usize,
     deadline: Instant,
 }
-pub(super) struct Completed {
+pub(super) struct CompletedImage {
     pub png: Vec<u8>,
     pub cols: usize,
     pub rows: usize,
 }
 
 impl KittyGraphics {
+    pub fn pending(&self) -> bool { self.apc.is_some() || self.transfer.is_some() }
     pub fn deadline(&self) -> Option<Instant> {
         self.apc
             .as_ref()
@@ -82,7 +83,7 @@ impl KittyGraphics {
             buffer.push(byte);
         }
     }
-    pub fn end(&mut self) -> Option<Completed> {
+    pub fn end(&mut self) -> Option<CompletedImage> {
         self.expire(Instant::now());
         let a = self.apc.take()?;
         let result = self.accept(a);
@@ -92,7 +93,7 @@ impl KittyGraphics {
         result.flatten()
     }
     // Outer Option indicates a valid command; inner indicates a completed image.
-    fn accept(&mut self, a: KittyApc) -> Option<Option<Completed>> {
+    fn accept(&mut self, a: KittyApc) -> Option<Option<CompletedImage>> {
         let mut action = None;
         let mut medium = None;
         let mut format = None;
@@ -193,7 +194,7 @@ impl KittyGraphics {
             return None;
         }
         let png = encode(&t)?;
-        Some(Some(Completed {
+        Some(Some(CompletedImage {
             png,
             cols: t.cols,
             rows: t.rows,
@@ -225,15 +226,18 @@ impl Write for Limited {
     }
 }
 fn encode(t: &KittyTransfer) -> Option<Vec<u8>> {
+    encode_rgba_png(t.width, t.height, &t.raw)
+}
+pub(super) fn encode_rgba_png(width: usize, height: usize, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut output = Limited(Vec::with_capacity(48000));
     {
-        let mut encoder = png::Encoder::new(&mut output, t.width as u32, t.height as u32);
+        let mut encoder = png::Encoder::new(&mut output, width as u32, height as u32);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().ok()?;
         {
             let mut stream = writer.stream_writer_with_size(4096).ok()?;
-            for row in t.raw.chunks(t.width * 4) {
+            for row in rgba.chunks(width * 4) {
                 stream.write_all(row).ok()?;
             }
             stream.finish().ok()?;
@@ -246,7 +250,7 @@ fn encode(t: &KittyTransfer) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn command(g: &mut KittyGraphics, bytes: &[u8]) -> Option<Completed> {
+    fn command(g: &mut KittyGraphics, bytes: &[u8]) -> Option<CompletedImage> {
         g.start();
         for &byte in bytes {
             g.put(byte);

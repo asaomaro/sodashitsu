@@ -30,6 +30,7 @@ pub mod cell;
 pub mod color;
 mod inline_image;
 mod kitty_graphics;
+mod sixel_graphics;
 pub mod search;
 
 pub use self::inline_image::{InlineImage, InlineImageTile};
@@ -294,6 +295,10 @@ pub struct Term<T> {
     inactive_grid: Grid<Cell>,
     inline_images: InlineImages,
     kitty_graphics: kitty_graphics::KittyGraphics,
+    sixel: Option<sixel_graphics::SixelFrame>,
+    sixel_cell: Option<(u16,u16)>,
+    sixel_fixed: bool,
+    sixel_right: bool,
 
     /// Index into `charsets`, pointing to what ASCII is currently being mapped to.
     active_charset: CharsetIndex,
@@ -437,6 +442,10 @@ impl<T> Term<T> {
             inactive_grid,
             inline_images: InlineImages::default(),
             kitty_graphics: Default::default(),
+            sixel: None,
+            sixel_cell: None,
+            sixel_fixed: false,
+            sixel_right: false,
             scroll_region,
             event_proxy,
             damage,
@@ -459,9 +468,30 @@ impl<T> Term<T> {
         }
     }
 
-    pub fn graphics_deadline(&self) -> Option<std::time::Instant> { self.kitty_graphics.deadline() }
-    pub fn expire_graphics(&mut self, now: std::time::Instant) { self.kitty_graphics.expire(now); }
-    pub fn cancel_graphics(&mut self) { self.kitty_graphics.cancel(); }
+    pub fn set_sixel_cell_pixels(&mut self, cell: Option<(u16, u16)>) {
+        let cell = cell.filter(|(w, h)| *w > 0 && *h > 0);
+        if self.sixel_cell != cell {
+            self.sixel = None;
+            self.sixel_cell = cell;
+        }
+    }
+
+    pub fn graphics_deadline(&self) -> Option<std::time::Instant> {
+        self.kitty_graphics.deadline().into_iter()
+            .chain(self.sixel.as_ref().map(|frame| frame.deadline)).min()
+    }
+
+    pub fn expire_graphics(&mut self, now: std::time::Instant) {
+        self.kitty_graphics.expire(now);
+        if self.sixel.as_ref().is_some_and(|frame| frame.deadline <= now) {
+            self.sixel = None;
+        }
+    }
+
+    pub fn cancel_graphics(&mut self) {
+        self.kitty_graphics.cancel();
+        self.sixel = None;
+    }
 
     pub fn has_inline_images(&self) -> bool {
         self.inline_images.has_live()
@@ -721,6 +751,7 @@ impl<T> Term<T> {
             return;
         }
 
+        self.sixel = None;
         debug!("New num_cols is {num_cols} and num_lines is {num_lines}");
 
         // Move vi mode cursor with the content.
@@ -1133,6 +1164,63 @@ impl<T: EventListener> Term<T> {
 }
 
 impl<T: EventListener> Handler for Term<T> {
+    fn sixel_start(&mut self, background: ansi::SixelBackground) -> bool {
+        self.expire_graphics(std::time::Instant::now());
+        self.sixel = None;
+        if !self.event_proxy.graphics_healthy() || self.sixel_fixed || self.sixel_right
+            || self.kitty_graphics.pending()
+        {
+            return false;
+        }
+        let Some(cell) = self.sixel_cell else { return false };
+        let bg = if background == ansi::SixelBackground::Transparent {
+            None
+        } else {
+            let template = &self.grid.cursor.template;
+            let color = if template.flags().contains(Flags::INVERSE) {
+                template.fg()
+            } else {
+                template.bg()
+            };
+            let resolved = match color {
+                Color::Spec(rgb) => Some(rgb),
+                Color::Named(n) => self.colors[n].or_else(|| self.event_proxy.host_color(n as usize)),
+                Color::Indexed(n) => self.colors[n as usize].or_else(|| self.event_proxy.host_color(n as usize)),
+            };
+            let Some(rgb) = resolved else { return false };
+            Some(rgb)
+        };
+        self.sixel = Some(sixel_graphics::SixelFrame::new(cell, bg));
+        true
+    }
+
+    fn sixel_put(&mut self, byte: u8) {
+        if let Some(frame) = self.sixel.as_mut() {
+            if frame.bytes.len() == 65536 || frame.deadline <= std::time::Instant::now() {
+                self.sixel = None;
+            } else {
+                frame.bytes.push(byte);
+            }
+        }
+    }
+
+    fn sixel_cancel(&mut self) { self.sixel = None; }
+
+    fn sixel_finish(&mut self) {
+        let Some(frame) = self.sixel.take() else { return };
+        if !self.event_proxy.graphics_healthy() || frame.deadline <= std::time::Instant::now() {
+            return;
+        }
+        let Some(done) = frame.complete() else { return };
+        if !self.inline_images.admit_slot() {
+            self.grid.discard_cached_rows();
+            self.inactive_grid.discard_cached_rows();
+            if !self.inline_images.admit_slot() { return; }
+        }
+        if let Some(image) = self.inline_images.insert_png(&done.png, done.cols, done.rows) {
+            self.place_inline_image(image, false);
+        }
+    }
     fn inline_image(&mut self, fields: &[&[u8]]) {
         if !self.inline_images.admit_slot() {
             // Cached, unreachable rows may still hold a reference after scrollback removal.
@@ -2007,7 +2095,9 @@ impl<T: EventListener> Handler for Term<T> {
     /// Reset all important fields in the term struct.
     #[inline]
     fn reset_state(&mut self) {
-        self.kitty_graphics.cancel();
+        self.cancel_graphics();
+        self.sixel_fixed = false;
+        self.sixel_right = false;
         self.report_color_scheme = false;
         self.colors = Default::default();
         self.event_proxy.send_event(Event::TerminalReset);
@@ -2112,6 +2202,8 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn set_private_mode(&mut self, mode: PrivateMode) {
+        if mode == PrivateMode::Unknown(80) { self.sixel_fixed = true; return; }
+        if mode == PrivateMode::Unknown(8452) { self.sixel_right = true; return; }
         if mode == PrivateMode::Unknown(2031) { self.report_color_scheme = true; return; }
         if mode == PrivateMode::Unknown(45) { self.mode.insert(TermMode::REVERSE_WRAP); return; }
         let mode = match mode {
@@ -2177,6 +2269,8 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn unset_private_mode(&mut self, mode: PrivateMode) {
+        if mode == PrivateMode::Unknown(80) { self.sixel_fixed = false; return; }
+        if mode == PrivateMode::Unknown(8452) { self.sixel_right = false; return; }
         if mode == PrivateMode::Unknown(2031) { self.report_color_scheme = false; return; }
         if mode == PrivateMode::Unknown(45) { self.mode.remove(TermMode::REVERSE_WRAP); return; }
         let mode = match mode {
@@ -2709,6 +2803,139 @@ mod tests {
     use crate::term::cell::{Cell, Flags};
     use crate::term::test::TermSize;
     use crate::vte::ansi::{self, CharsetIndex, Handler, StandardCharset};
+
+    #[derive(Clone, Copy)]
+    struct SixelTestListener;
+    impl EventListener for SixelTestListener {
+        fn host_color(&self, index: usize) -> Option<Rgb> {
+            match index {
+                256 => Some(Rgb { r: 10, g: 20, b: 30 }),
+                257 => Some(Rgb { r: 40, g: 50, b: 60 }),
+                _ => None,
+            }
+        }
+    }
+
+    fn feed_sixel<T: EventListener>(parser: &mut ansi::Processor, term: &mut Term<T>, bytes: &[u8]) {
+        for byte in bytes { parser.advance(term, std::slice::from_ref(byte)); }
+    }
+
+    fn image_pixels(image: &InlineImage) -> Vec<u8> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&image.base64).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        pixels
+    }
+
+    #[test]
+    fn sixel_vte_commit_position_background_and_scroll() {
+        let mut term = Term::new(Config::default(), &TermSize::new(4, 2), SixelTestListener);
+        term.set_sixel_cell_pixels(Some((2, 2)));
+        let mut parser = ansi::Processor::new();
+        feed_sixel(&mut parser, &mut term, b"\x1b[2;2H\x1bPq\"1;1;1;3#1;2;100;0;0@\x1b");
+        assert!(!term.has_inline_images());
+        feed_sixel(&mut parser, &mut term, b"\\");
+        let tile = term.grid[Line(0)][Column(1)].inline_image().unwrap();
+        assert_eq!((tile.x, tile.y, tile.image.cols, tile.image.rows), (0, 0, 1, 2));
+        let pixels = image_pixels(&tile.image);
+        assert_eq!(&pixels[..8], &[255, 0, 0, 255, 0, 0, 0, 0]);
+        assert_eq!(&pixels[8..12], &[40, 50, 60, 255]);
+        assert_eq!(&pixels[24..28], &[0, 0, 0, 0]);
+        assert_eq!(term.grid[Line(1)][Column(1)].inline_image().unwrap().y, 1);
+        assert_eq!(term.grid.cursor.point, Point::new(Line(1), Column(1)));
+        feed_sixel(&mut parser, &mut term, b"\x1b[1;1H\x1b[7m\x1b]10;rgb:01/02/03\x1b\\\x1bPq\"1;1;1;1?\x1b\\");
+        let tile = term.grid[Line(0)][Column(0)].inline_image().unwrap();
+        assert_eq!(&image_pixels(&tile.image)[..4], &[1, 2, 3, 255]);
+        feed_sixel(&mut parser, &mut term, b"\x1b[1;2H\x1bP0;1q\"1;1;1;1?\x1b\\");
+        let tile = term.grid[Line(0)][Column(1)].inline_image().unwrap();
+        assert_eq!(&image_pixels(&tile.image)[..4], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn sixel_lifetime_modes_geometry_and_kitty_priority() {
+        let mut term = Term::new(Config::default(), &TermSize::new(4, 4), SixelTestListener);
+        let mut parser = ansi::Processor::new();
+        let start = b"\x1bP0;1q\"1;1;1;1?";
+        feed_sixel(&mut parser, &mut term, start);
+        assert!(term.graphics_deadline().is_none());
+        feed_sixel(&mut parser, &mut term, b"\x1b\\");
+        term.set_sixel_cell_pixels(Some((1, 1)));
+        feed_sixel(&mut parser, &mut term, b"\x1b[?80h");
+        feed_sixel(&mut parser, &mut term, start);
+        assert!(term.graphics_deadline().is_none());
+        feed_sixel(&mut parser, &mut term, b"\x1b\\\x1b[?80l\x1b[?8452h");
+        feed_sixel(&mut parser, &mut term, start);
+        assert!(term.graphics_deadline().is_none());
+        feed_sixel(&mut parser, &mut term, b"\x1b\\\x1b[?8452l");
+        feed_sixel(&mut parser, &mut term, start);
+        let deadline = term.graphics_deadline().unwrap();
+        assert!(deadline > std::time::Instant::now() + std::time::Duration::from_secs(9));
+        term.set_sixel_cell_pixels(Some((1, 1)));
+        assert_eq!(term.graphics_deadline(), Some(deadline));
+        term.set_sixel_cell_pixels(Some((2, 1)));
+        assert!(term.graphics_deadline().is_none());
+        feed_sixel(&mut parser, &mut term, b"\x1b\\");
+        feed_sixel(&mut parser, &mut term, start);
+        term.expire_graphics(term.graphics_deadline().unwrap());
+        feed_sixel(&mut parser, &mut term, b"\x1b\\");
+        assert!(!term.has_inline_images());
+        feed_sixel(&mut parser, &mut term, b"\x1b[?2026h");
+        feed_sixel(&mut parser, &mut term, start);
+        assert!(parser.sync_bytes_count() > 0);
+        assert!(term.graphics_deadline().is_none());
+        parser.stop_sync(&mut term);
+        let deadline = term.graphics_deadline().unwrap();
+        term.expire_graphics(deadline);
+        feed_sixel(&mut parser, &mut term, b"\x1b\\");
+        assert!(term.graphics_deadline().is_none());
+        feed_sixel(&mut parser, &mut term, b"\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1;\x1b\\");
+        let kitty_deadline = term.graphics_deadline().unwrap();
+        feed_sixel(&mut parser, &mut term, start);
+        assert_eq!(term.graphics_deadline(), Some(kitty_deadline));
+        feed_sixel(&mut parser, &mut term, b"\x1b\\\x1b_Gm=0;/wCAQA==\x1b\\");
+        assert!(term.has_inline_images());
+        feed_sixel(&mut parser, &mut term, start);
+        feed_sixel(&mut parser, &mut term, b"\x18");
+        assert!(term.graphics_deadline().is_none());
+        feed_sixel(&mut parser, &mut term, b"\x1b[?80h\x1bc");
+        assert_eq!(term.sixel_cell, Some((2, 1)));
+        feed_sixel(&mut parser, &mut term, start);
+        assert!(term.graphics_deadline().is_some());
+        term.resize(TermSize::new(5, 4));
+        assert!(term.graphics_deadline().is_none());
+    }
+
+    #[test]
+    fn sixel_input_limit_and_shared_asset_slots() {
+        let mut term = Term::new(Config::default(), &TermSize::new(4, 4), SixelTestListener);
+        term.set_sixel_cell_pixels(Some((1, 1)));
+        let mut parser = ansi::Processor::new();
+        feed_sixel(&mut parser, &mut term, b"\x1bP0;1q");
+        let mut payload = b"\"1;1;1;1".to_vec();
+        payload.resize(65536, b'$');
+        parser.advance(&mut term, &payload);
+        assert!(term.graphics_deadline().is_some());
+        parser.advance(&mut term, b"\x1b\\");
+        assert!(term.grid[Line(0)][Column(0)].inline_image().is_some());
+        term.grid[Line(0)][Column(0)] = Cell::default();
+        parser.advance(&mut term, b"\x1bP0;1q");
+        parser.advance(&mut term, &payload);
+        parser.advance(&mut term, b"$");
+        assert!(term.graphics_deadline().is_none());
+        parser.advance(&mut term, b"\x1b\\");
+        let png = super::kitty_graphics::encode_rgba_png(1, 1, &[0, 0, 0, 255]).unwrap();
+        let held: Vec<_> = (0..8).map(|_| {
+            assert!(term.inline_images.admit_slot());
+            term.inline_images.insert_png(&png, 1, 1).unwrap()
+        }).collect();
+        feed_sixel(&mut parser, &mut term, b"\x1bP0;1q\"1;1;1;1?\x1b\\");
+        assert!(!term.has_inline_images() || term.grid[Line(0)][Column(0)].inline_image().is_none());
+        drop(held);
+        feed_sixel(&mut parser, &mut term, b"\x1bP0;1q\"1;1;1;1?\x1b\\");
+        assert!(term.grid[Line(0)][Column(0)].inline_image().is_some());
+    }
 
     #[test]
     fn scroll_display_page_up() {

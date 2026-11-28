@@ -120,6 +120,8 @@ pub trait OnResize {
 /// Event Loop for notifying the renderer about terminal events.
 pub trait EventListener {
     fn send_event(&self, _event: Event) {}
+    fn host_color(&self, _index: usize) -> Option<Rgb> { None }
+    fn graphics_healthy(&self) -> bool { true }
 }
 
 /// Null sink for events.
