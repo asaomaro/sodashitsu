@@ -14,16 +14,39 @@ use std::{borrow::Cow, collections::VecDeque, time::Duration};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Owner {
+    pub(crate) realm: Option<crate::connection::machine::MachineRealm>,
+    pub(crate) connection_epoch: uuid::Uuid,
+    pub(crate) scope: crate::navigation::TabScope,
+    pub(crate) target: sodashitsu_protocol::pane_invocation::Target,
+    pub(crate) buffer: crate::scrollback::BufferKind,
+}
+
 const QUEUE_BYTES: usize = 64 * 1024;
 const QUEUE_JOBS: usize = 32;
+const MOUSE_JOBS: usize = 8;
 const INPUT_DELAY: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PaneMouse {
+    pub(crate) owner: Owner,
+    pub(crate) stamp: crate::connection::tab::Stamp,
+    pub(crate) epoch: crate::input::scrollback::DrawEpoch,
+    pub(crate) event: crate::input::scrollback::OuterMouse,
+    pub(crate) col: usize,
+    pub(crate) row: usize,
+    pub(crate) modes: InputModes,
+    pub(crate) expires: Instant,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Job {
     Keys(Vec<u8>),
     Paste(Vec<u8>),
     Clipboard,
+    Mouse(PaneMouse),
 }
 
 impl Job {
@@ -31,6 +54,7 @@ impl Job {
         match self {
             Self::Keys(bytes) | Self::Paste(bytes) => bytes.len(),
             Self::Clipboard => MAX_PATH_BYTES + PASTE_OVERHEAD,
+            Self::Mouse(_) => 128,
         }
     }
 }
@@ -59,8 +83,13 @@ pub(crate) struct Interactive {
     queue: VecDeque<Job>,
     bytes: usize,
     working_bytes: usize,
+    working_mouse: bool,
     waiting: Option<(PendingInput, Instant)>,
     workspace_tabs: bool,
+    browsing: bool,
+    draw_generation: u64,
+    mouse_before_ready: usize,
+    mouse_epoch: Option<crate::input::scrollback::DrawEpoch>,
     navigation_only: bool,
     next_input: Instant,
     notice: Option<Cow<'static, str>>,
@@ -77,8 +106,13 @@ impl Interactive {
             queue: VecDeque::new(),
             bytes: 0,
             working_bytes: 0,
+            working_mouse: false,
             waiting: None,
             workspace_tabs: false,
+            browsing: false,
+            draw_generation: 0,
+            mouse_before_ready: 0,
+            mouse_epoch: None,
             navigation_only: false,
             next_input: Instant::now(),
             notice: None,
@@ -126,12 +160,17 @@ impl Interactive {
         self.suspend_input();
         self.bytes = 0;
         self.working_bytes = 0;
+        self.working_mouse = false;
         self.waiting = None;
         self.next_input = Instant::now();
     }
 
     pub(crate) fn suspend_input(&mut self) {
         self.decoder.discard_input();
+        self.browsing = false;
+        self.mouse_epoch = None;
+        self.mouse_before_ready = 0;
+        self.decoder.invalidate_mouse_frame();
         self.decoder.set_overlay(Overlay::None);
         self.modes = None;
         self.navigation_only = false;
@@ -159,6 +198,82 @@ impl Interactive {
         self.navigation_only = false;
     }
 
+    pub(crate) fn begin_browse(&mut self, pending: usize) {
+        self.suspend_input();
+        self.browsing = true;
+        self.before_ready = pending;
+    }
+
+    pub(crate) fn quarantine_batch_tail(&mut self) {
+        self.decoder.discard_input();
+    }
+
+    pub(crate) fn invalidate_mouse_frame(&mut self) {
+        self.mouse_epoch = None;
+        self.decoder.invalidate_mouse_frame();
+    }
+
+    pub(crate) fn next_draw_epoch(&mut self) -> Option<crate::input::scrollback::DrawEpoch> {
+        self.draw_generation = self.draw_generation.checked_add(1)?;
+        Some(crate::input::scrollback::DrawEpoch(self.draw_generation))
+    }
+
+    pub(crate) fn publish_mouse_frame(
+        &mut self,
+        epoch: crate::input::scrollback::DrawEpoch,
+        pending: usize,
+    ) {
+        self.mouse_epoch = Some(epoch);
+        self.mouse_before_ready = pending;
+        if pending == 0 {
+            self.decoder.publish_mouse_frame(epoch);
+        } else {
+            self.decoder.invalidate_mouse_frame();
+        }
+    }
+
+    /// Preserve physical-read order for Viewer boundary arbitration.
+    pub(crate) fn read_batch(&mut self, bytes: &[u8]) -> Vec<Action> {
+        let now = Instant::now();
+        let mut actions = Vec::new();
+        for byte in bytes {
+            let ready = if self.before_ready != 0 {
+                self.before_ready -= 1;
+                false
+            } else {
+                self.is_ready()
+                    || self.browsing
+                    || self.navigation_only
+                    || self.decoder.overlay_open()
+            };
+            let mouse_blocked = self.mouse_before_ready != 0;
+            if mouse_blocked {
+                self.mouse_before_ready -= 1;
+                self.decoder.invalidate_mouse_frame();
+            } else if let Some(epoch) = self.mouse_epoch {
+                self.decoder.publish_mouse_frame(epoch);
+            }
+            actions.extend(
+                self.decoder
+                    .feed_batch(std::slice::from_ref(byte), ready, now),
+            );
+        }
+        if self.mouse_before_ready == 0
+            && let Some(epoch) = self.mouse_epoch
+        {
+            self.decoder.publish_mouse_frame(epoch);
+        }
+        actions
+    }
+
+    pub(crate) fn expire_batch(&mut self) -> Vec<Action> {
+        self.decoder.expire(Instant::now())
+    }
+
+    pub(crate) fn route_batch_action(&mut self, action: Action) -> Option<LocalAction> {
+        self.route(vec![action])
+    }
+
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Option<LocalAction> {
         let now = Instant::now();
         let before_ready = self.before_ready.min(bytes.len());
@@ -169,7 +284,8 @@ impl Interactive {
                 return Some(action);
             }
         }
-        let eligible = self.is_ready() || self.navigation_only || self.decoder.overlay_open();
+        let eligible =
+            self.is_ready() || self.browsing || self.navigation_only || self.decoder.overlay_open();
         let actions = self.decoder.feed(&bytes[before_ready..], eligible, now);
         self.route(actions)
     }
@@ -289,6 +405,7 @@ impl Interactive {
             let Some(modes) = &self.modes else { continue };
             match action.encode(modes) {
                 Action::Key(bytes) => self.enqueue(Job::Keys(bytes)),
+                Action::Mouse(_) | Action::BrowseOpen => (),
                 Action::Paste(bytes) => self.enqueue(Job::Paste(bytes)),
                 Action::Clipboard => self.enqueue(Job::Clipboard),
                 Action::PasteLimit => self.set_notice(Some("paste too large")),
@@ -316,6 +433,33 @@ impl Interactive {
             }
         }
         None
+    }
+
+    pub(crate) fn enqueue_mouse(&mut self, mouse: PaneMouse) {
+        use crate::input::scrollback::MouseKind;
+        if mouse.event.kind == MouseKind::Move
+            && let Some(Job::Mouse(tail)) = self.queue.back_mut()
+            && tail.event.kind == MouseKind::Move
+            && tail.owner == mouse.owner
+            && tail.epoch == mouse.epoch
+        {
+            *tail = mouse;
+            return;
+        }
+        let queued = self
+            .queue
+            .iter()
+            .filter(|job| matches!(job, Job::Mouse(_)))
+            .count();
+        if queued + usize::from(self.working_mouse) >= MOUSE_JOBS {
+            self.set_notice(Some("input queue full"));
+            return;
+        }
+        self.enqueue(Job::Mouse(mouse));
+    }
+
+    pub(crate) fn drop_taken(&mut self) {
+        self.finish_input();
     }
 
     fn enqueue(&mut self, job: Job) {
@@ -355,6 +499,7 @@ impl Interactive {
         }
         let job = self.queue.pop_front()?;
         self.working_bytes = job.bytes();
+        self.working_mouse = matches!(job, Job::Mouse(_));
         Some(job)
     }
 
@@ -405,6 +550,7 @@ impl Interactive {
 
     fn finish_input(&mut self) {
         self.bytes -= std::mem::take(&mut self.working_bytes);
+        self.working_mouse = false;
         self.next_input = Instant::now() + INPUT_DELAY;
     }
 
@@ -445,6 +591,143 @@ impl Interactive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mouse_job(kind: crate::input::scrollback::MouseKind, epoch: u64, col: usize) -> PaneMouse {
+        use crate::input::scrollback::{DrawEpoch, Modifiers, OuterMouse};
+        use crate::scrollback::BufferKind;
+        use uuid::Uuid;
+        let target = sodashitsu_protocol::pane_invocation::Target {
+            pane_id: Uuid::from_u128(4),
+            run_id: Uuid::from_u128(5),
+        };
+        let owner = Owner {
+            realm: None,
+            connection_epoch: Uuid::from_u128(1),
+            scope: crate::navigation::TabScope {
+                workspace: Uuid::from_u128(2),
+                tab: Uuid::from_u128(3),
+            },
+            target,
+            buffer: BufferKind::Normal,
+        };
+        let epoch = DrawEpoch(epoch);
+        PaneMouse {
+            owner,
+            stamp: crate::connection::tab::Stamp {
+                target,
+                sequence: 1,
+            },
+            epoch,
+            event: OuterMouse {
+                epoch,
+                x: col,
+                y: 0,
+                kind,
+                button: 0,
+                modifiers: Modifiers::default(),
+            },
+            col,
+            row: 0,
+            modes: crate::input::test_modes(false, false, false),
+            expires: Instant::now() + Duration::from_millis(50),
+        }
+    }
+
+    #[test]
+    fn mouse_budget_counts_in_flight_and_only_coalesces_adjacent_matching_moves() {
+        use crate::input::scrollback::MouseKind;
+        let mut input = Interactive::new();
+        input.enqueue_mouse(mouse_job(MouseKind::Down, 1, 0));
+        input.enqueue_mouse(mouse_job(MouseKind::Move, 1, 1));
+        input.enqueue_mouse(mouse_job(MouseKind::Move, 1, 2));
+        assert_eq!(input.queue.len(), 2);
+        assert!(matches!(input.queue.back(), Some(Job::Mouse(m)) if m.col == 2));
+        input.enqueue(Job::Keys(b"k".to_vec()));
+        input.enqueue_mouse(mouse_job(MouseKind::Move, 1, 3));
+        input.enqueue_mouse(mouse_job(MouseKind::Move, 2, 4));
+        input.enqueue_mouse(mouse_job(MouseKind::Up, 2, 4));
+        assert_eq!(input.queue.len(), 6);
+        assert!(matches!(input.take(), Some(Job::Mouse(m)) if m.event.kind == MouseKind::Down));
+        // One in-flight mouse and four queued mice leave room for three more.
+        for col in 5..8 {
+            input.enqueue_mouse(mouse_job(MouseKind::Down, 2, col));
+        }
+        assert_eq!(
+            input
+                .queue
+                .iter()
+                .filter(|j| matches!(j, Job::Mouse(_)))
+                .count(),
+            7
+        );
+        input.enqueue_mouse(mouse_job(MouseKind::Up, 2, 8));
+        assert_eq!(
+            input
+                .queue
+                .iter()
+                .filter(|j| matches!(j, Job::Mouse(_)))
+                .count(),
+            7
+        );
+        assert_eq!(input.notice.as_deref(), Some("input queue full"));
+        input.drop_taken();
+        input.enqueue_mouse(mouse_job(MouseKind::Up, 2, 8));
+        assert_eq!(
+            input
+                .queue
+                .iter()
+                .filter(|j| matches!(j, Job::Mouse(_)))
+                .count(),
+            8
+        );
+        input.suspend_input();
+        assert!(!input.working_mouse);
+        assert!(input.queue.is_empty());
+        for col in 0..7 {
+            input.enqueue_mouse(mouse_job(MouseKind::Down, 3, col));
+        }
+        input.enqueue_mouse(mouse_job(MouseKind::Move, 3, 7));
+        input.enqueue_mouse(mouse_job(MouseKind::Move, 3, 8));
+        assert_eq!(input.queue.len(), 8);
+        assert!(matches!(input.queue.back(), Some(Job::Mouse(m)) if m.col == 8));
+        input.suspend_input();
+        input.enqueue_mouse(mouse_job(MouseKind::Move, 4, 1));
+        let mut other_owner = mouse_job(MouseKind::Move, 4, 2);
+        other_owner.owner.target.run_id = uuid::Uuid::from_u128(99);
+        input.enqueue_mouse(other_owner);
+        assert_eq!(input.queue.len(), 2);
+    }
+
+    #[test]
+    fn batch_preserves_key_mouse_and_release_order_and_old_mouse_bytes() {
+        use crate::input::scrollback::{DrawEpoch, MouseKind};
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        input.publish_mouse_frame(DrawEpoch(1), 0);
+        let actions = input.read_batch(b"a\x1b[<0;2;3M\x1b[<0;2;3m");
+        assert!(
+            matches!(&actions[..], [Action::Key(key), Action::Mouse(down), Action::Mouse(up)]
+            if key == b"a" && down.kind == MouseKind::Down && up.kind == MouseKind::Up)
+        );
+        input.publish_mouse_frame(DrawEpoch(2), 4);
+        assert!(input.read_batch(b"\x1b[<0;2;3M").is_empty());
+        assert!(
+            matches!(&input.read_batch(b"\x1b[<0;2;3M")[..], [Action::Mouse(m)] if m.epoch == DrawEpoch(2))
+        );
+    }
+
+    #[test]
+    fn batch_keeps_first_boundary_candidates_in_order() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.enable_machine();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        let actions = input.read_batch(b"a\x02[\x02mb");
+        assert!(
+            matches!(&actions[..], [Action::Key(a), Action::BrowseOpen, Action::Machine(MachineKey::Open), Action::Key(b)] if a == b"a" && b == b"b")
+        );
+    }
 
     #[test]
     fn machine_open_discards_the_whole_read_and_partial_paste() {

@@ -202,7 +202,7 @@ async fn run_target(
     let entered = tokio::select! {
         biased;
         _ = stop.wait() => None,
-        mode = terminal.enter(&mut quit_prefix, input.as_mut().map(|input| &mut input.decoder)) => {
+        mode = terminal.enter(&mut quit_prefix, input.as_mut().map(|input| &mut input.decoder), workspace_tabs) => {
             Some(mode.map_err(|_| Error::TerminalIo))
         },
     };
@@ -867,6 +867,11 @@ impl Viewer<'_> {
                         Some(Job::Keys(bytes) | Job::Paste(bytes)) => {
                             if let Some(outcome) = self.send_input(&bytes).await? {
                                 return Ok(outcome);
+                            }
+                        }
+                        Some(Job::Mouse(_)) => {
+                            if let Some(input) = self.controls.input.as_deref_mut() {
+                                input.drop_taken();
                             }
                         }
                         Some(Job::Clipboard) => {

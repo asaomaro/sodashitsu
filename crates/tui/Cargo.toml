@@ -24,7 +24,7 @@ sodashitsu-workspace-files.workspace = true
 tokio = { version = "=1.54.1", features = ["macros", "net", "rt", "signal", "time"] }
 tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
 unicode-width = "=0.2.3"
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 png = "=0.18.1"

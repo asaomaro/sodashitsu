@@ -697,3 +697,19 @@ fn extended_local_chords_use_the_original_modifiers_and_input_boundary() {
     assert!(decoder.feed(b"\x1b[98;5u", false, now).is_empty());
     assert_eq!(decoder.feed(b"q", false, now), vec![Action::Quit]);
 }
+
+#[test]
+fn split_sgr_uses_the_epoch_at_its_first_escape() {
+    use super::scrollback::DrawEpoch;
+    let now = Instant::now();
+    let mut decoder = Decoder::default();
+    decoder.publish_mouse_frame(DrawEpoch(1));
+    assert!(decoder.feed(b"\x1b[<0;", true, now).is_empty());
+    decoder.invalidate_mouse_frame();
+    decoder.publish_mouse_frame(DrawEpoch(2));
+    assert!(decoder.feed(b"3;4M", true, now).is_empty());
+    let events = decoder.feed(b"a\x1b[<0;3;4M\x1b[<0;3;4m", true, now);
+    assert!(
+        matches!(&events[..], [Action::Key(a), Action::Mouse(down), Action::Mouse(up)] if a == b"a" && down.epoch == DrawEpoch(2) && up.epoch == DrawEpoch(2))
+    );
+}

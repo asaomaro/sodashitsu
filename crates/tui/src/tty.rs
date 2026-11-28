@@ -92,8 +92,18 @@ pub(crate) struct Terminal {
     view_decoder: Mutex<Decoder>,
     budget: Arc<GraphicsBudget>,
     resize_probe: Mutex<ResizeProbe>,
-    writer: tokio::sync::Mutex<()>,
+    writer: Arc<tokio::sync::Mutex<()>>,
     image_repaint: AtomicBool,
+    osc_dirty: Arc<AtomicBool>,
+    mouse_restore: Vec<u8>,
+    mouse_enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Osc52Outcome {
+    Sent,
+    NotSent,
+    Unknown,
 }
 
 pub(crate) enum Entered {
@@ -121,8 +131,11 @@ impl Terminal {
             view_decoder: Mutex::new(Decoder::default()),
             budget: Arc::new(GraphicsBudget::new()),
             resize_probe: Mutex::new(ResizeProbe::default()),
-            writer: tokio::sync::Mutex::new(()),
+            writer: Arc::new(tokio::sync::Mutex::new(())),
             image_repaint: AtomicBool::new(false),
+            osc_dirty: Arc::new(AtomicBool::new(false)),
+            mouse_restore: Vec::new(),
+            mouse_enabled: false,
         })
     }
     pub(crate) fn graphics_budget(&self) -> Arc<GraphicsBudget> {
@@ -316,8 +329,11 @@ impl Terminal {
             view_decoder: Mutex::new(Decoder::default()),
             budget: Arc::new(GraphicsBudget::new()),
             resize_probe: Mutex::new(ResizeProbe::default()),
-            writer: tokio::sync::Mutex::new(()),
+            writer: Arc::new(tokio::sync::Mutex::new(())),
             image_repaint: AtomicBool::new(false),
+            osc_dirty: Arc::new(AtomicBool::new(false)),
+            mouse_restore: Vec::new(),
+            mouse_enabled: false,
         })
     }
 
@@ -325,6 +341,7 @@ impl Terminal {
         &mut self,
         prefixed: &mut bool,
         mut decoder: Option<&mut Decoder>,
+        workspace_mouse: bool,
     ) -> io::Result<Entered> {
         let mut raw = self.original.clone();
         raw.make_raw();
@@ -363,7 +380,12 @@ impl Terminal {
         })
         .await?;
         if modes.alternate == Some(ModeState::Reset) {
-            if !self.probe_images(prefixed, decoder).await? {
+            if !self.probe_images(prefixed, decoder.as_deref_mut()).await? {
+                return Ok(Entered::Quit);
+            }
+        }
+        if workspace_mouse && let Some(input) = decoder.as_deref_mut() {
+            if !self.acquire_mouse(input).await? {
                 return Ok(Entered::Quit);
             }
         }
@@ -372,6 +394,171 @@ impl Terminal {
         } else {
             CursorMode::Cell
         }))
+    }
+
+    pub(crate) fn mouse_enabled(&self) -> bool {
+        self.mouse_enabled
+    }
+
+    async fn query_mouse(
+        &self,
+        decoder: &mut Decoder,
+    ) -> io::Result<Option<[Option<ModeState>; 9]>> {
+        let mut query = String::new();
+        use std::fmt::Write;
+        for id in MOUSE_MODES {
+            let _ = write!(query, "\x1b[?{id}$p");
+        }
+        let deadline = Instant::now() + MODE_QUERY_TIME;
+        timeout_at(deadline, self.write_all(query.as_bytes()))
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        let mut scanner = MouseReplies::default();
+        let mut values = [None; 9];
+        let mut seen = [false; 9];
+        let mut conflict = [false; 9];
+        let mut bytes = [0; 128];
+        loop {
+            let Ok(read) = timeout_at(deadline, self.read_input(&mut bytes)).await else {
+                for index in 0..values.len() {
+                    if conflict[index] {
+                        values[index] = None;
+                    }
+                }
+                return Ok(Some(values));
+            };
+            let read = read?;
+            for &byte in &bytes[..read] {
+                let pasting = decoder.pasting();
+                if decoder
+                    .feed(&[byte], false, Instant::now())
+                    .contains(&Action::Quit)
+                {
+                    return Ok(None);
+                }
+                if !pasting && !decoder.pasting() {
+                    if let Some((index, state)) = scanner.push(byte) {
+                        if seen[index] && values[index] != Some(state) {
+                            conflict[index] = true;
+                        }
+                        if !seen[index] {
+                            values[index] = Some(state);
+                            seen[index] = true;
+                        }
+                    }
+                }
+            }
+            if seen.iter().all(|seen| *seen) {
+                for index in 0..values.len() {
+                    if conflict[index] {
+                        values[index] = None;
+                    }
+                }
+                return Ok(Some(values));
+            }
+        }
+    }
+
+    async fn acquire_mouse(&mut self, decoder: &mut Decoder) -> io::Result<bool> {
+        let Some(initial) = self.query_mouse(decoder).await? else {
+            return Ok(false);
+        };
+        // Unknown states and unsupported desired modes are never changed.
+        if initial.iter().any(Option::is_none) {
+            return Ok(true);
+        }
+        let states = initial.map(Option::unwrap);
+        let desired_tracking = if matches!(
+            states[4],
+            ModeState::Set | ModeState::Reset | ModeState::PermanentlySet
+        ) {
+            4
+        } else if matches!(
+            states[3],
+            ModeState::Set | ModeState::Reset | ModeState::PermanentlySet
+        ) {
+            3
+        } else {
+            return Ok(true);
+        };
+        if !matches!(
+            states[6],
+            ModeState::Set | ModeState::Reset | ModeState::PermanentlySet
+        ) {
+            return Ok(true);
+        }
+        for (range, desired) in [(0..5, desired_tracking), (5..9, 6)] {
+            if range
+                .clone()
+                .any(|i| i != desired && states[i] == ModeState::PermanentlySet)
+            {
+                return Ok(true);
+            }
+            if range
+                .clone()
+                .filter(|&i| matches!(states[i], ModeState::Set | ModeState::PermanentlySet))
+                .count()
+                > 1
+            {
+                return Ok(true);
+            }
+        }
+        let mut restore = String::new();
+        let mut change = String::new();
+        use std::fmt::Write;
+        for (range, desired) in [(0..5, desired_tracking), (5..9, 6)] {
+            if matches!(states[desired], ModeState::Set | ModeState::PermanentlySet) {
+                continue;
+            }
+            for i in range.clone() {
+                if matches!(states[i], ModeState::Set | ModeState::Reset) {
+                    let _ = write!(restore, "\x1b[?{}l", MOUSE_MODES[i]);
+                }
+            }
+            for i in range {
+                if states[i] == ModeState::Set {
+                    let _ = write!(restore, "\x1b[?{}h", MOUSE_MODES[i]);
+                }
+            }
+            let _ = write!(change, "\x1b[?{}h", MOUSE_MODES[desired]);
+        }
+        self.mouse_restore = restore.into_bytes(); // before the first possibly partial write
+        if !change.is_empty() {
+            timeout(WRITE_TIME, self.write_all(change.as_bytes()))
+                .await
+                .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        }
+        let Some(verified) = self.query_mouse(decoder).await? else {
+            return Ok(false);
+        };
+        let valid = [(0..5, desired_tracking), (5..9, 6)]
+            .into_iter()
+            .all(|(range, desired)| {
+                range.into_iter().all(|i| {
+                    let Some(state) = verified[i] else {
+                        return false;
+                    };
+                    let set = matches!(state, ModeState::Set | ModeState::PermanentlySet);
+                    set == (i == desired)
+                })
+            });
+        if !valid {
+            if !self.mouse_restore.is_empty() {
+                timeout(RESTORE_TIME, self.write_all(&self.mouse_restore))
+                    .await
+                    .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+                let Some(restored) = self.query_mouse(decoder).await? else {
+                    return Ok(false);
+                };
+                if restored != initial {
+                    return Err(io::Error::other("mouse mode rollback failed"));
+                }
+                self.mouse_restore.clear();
+            }
+            return Ok(true);
+        }
+        self.mouse_enabled = true;
+        Ok(true)
     }
 
     pub(crate) fn size(&self) -> io::Result<Size> {
@@ -711,7 +898,70 @@ impl Terminal {
         Ok(())
     }
 
+    pub(crate) async fn copy_writer(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        self.writer.clone().lock_owned().await
+    }
+
+    /// Acceptance transfers the writer and duplicate descriptor to a bounded task.
+    /// Dropping the caller cannot cancel an accepted write or cause a retry.
+    pub(crate) async fn send_osc52(
+        &self,
+        guard: tokio::sync::OwnedMutexGuard<()>,
+        text: &str,
+    ) -> io::Result<Osc52Outcome> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let data = format!("\x1b]52;c;{}\x1b\\", STANDARD.encode(text));
+        let fd = ReadyFd::new(rustix::io::dup(self.fd.get_ref())?)?;
+        let dirty = self.osc_dirty.clone();
+        let task = tokio::spawn(async move {
+            let _guard = guard;
+            let mut written = 0usize;
+            dirty.store(true, Ordering::Release);
+            let _result = timeout(RESTORE_TIME, async {
+                while written < data.len() {
+                    let mut ready = fd.writable().await?;
+                    match ready.try_io(|fd| {
+                        rustix::io::write(fd.get_ref(), &data.as_bytes()[written..])
+                            .map_err(io::Error::from)
+                    }) {
+                        Err(_) => {}
+                        Ok(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Ok(Err(error)) => return Err(error),
+                        Ok(Ok(0)) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
+                        Ok(Ok(count)) => written += count,
+                    }
+                }
+                Ok::<(), io::Error>(())
+            })
+            .await;
+            if written == data.len() {
+                dirty.store(false, Ordering::Release);
+                return Ok(Osc52Outcome::Sent);
+            }
+            if written == 0 {
+                dirty.store(false, Ordering::Release);
+                return Ok(Osc52Outcome::NotSent);
+            }
+            let reset = timeout(RESTORE_TIME, write_fd(&fd, b"\x18\x1b\\")).await;
+            if !matches!(reset, Ok(Ok(()))) {
+                return Err(io::Error::other("failed to restore partial OSC 52"));
+            }
+            dirty.store(false, Ordering::Release);
+            Ok(Osc52Outcome::Unknown)
+        });
+        task.await
+            .map_err(|_| io::Error::other("OSC 52 writer task failed"))?
+    }
+
     pub(crate) async fn restore(&mut self) -> io::Result<()> {
+        // A copy accepted by a caller that was later cancelled still owns this
+        // writer until its bounded send and recovery have both finished.
+        let writer = self.writer.clone();
+        let guard = timeout(RESTORE_TIME * 3, writer.lock_owned()).await;
+        let Ok(_guard) = guard else {
+            let _ = self.restore_attributes();
+            return Err(io::Error::from(io::ErrorKind::TimedOut));
+        };
         let screen = if self.alternate {
             let result = timeout(RESTORE_TIME, self.write_all(&self.restore_sequence()))
                 .await
@@ -720,6 +970,8 @@ impl Terminal {
             if result.is_ok() {
                 self.alternate = false;
                 self.paste_owned = false;
+                self.mouse_restore.clear();
+                self.mouse_enabled = false;
             }
             result
         } else {
@@ -732,6 +984,9 @@ impl Terminal {
     fn restore_sequence(&self) -> Vec<u8> {
         let mut output = Vec::with_capacity(32);
         let images = self.images.lock().unwrap();
+        if self.osc_dirty.load(Ordering::Acquire) {
+            output.extend_from_slice(b"\x18\x1b\\");
+        }
         if images.pending || images.sixel || !images.confirmed.is_empty() {
             let mut cleanup = String::from("\x18\x1b\\");
             for (_, ids) in &images.confirmed {
@@ -743,6 +998,7 @@ impl Terminal {
             }
             output.extend_from_slice(cleanup.as_bytes());
         }
+        output.extend_from_slice(&self.mouse_restore);
         if self.paste_owned {
             output.extend_from_slice(b"\x1b[?2004l");
         }
@@ -760,6 +1016,20 @@ impl Terminal {
         }
         Ok(())
     }
+}
+
+async fn write_fd(fd: &ReadyFd, mut data: &[u8]) -> io::Result<()> {
+    while !data.is_empty() {
+        let mut ready = fd.writable().await?;
+        match ready.try_io(|fd| rustix::io::write(fd.get_ref(), data).map_err(io::Error::from)) {
+            Err(_) => {}
+            Ok(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {}
+            Ok(Err(error)) => return Err(error),
+            Ok(Ok(0)) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
+            Ok(Ok(written)) => data = &data[written..],
+        }
+    }
+    Ok(())
 }
 
 async fn read(fd: &ReadyFd, bytes: &mut [u8]) -> io::Result<usize> {
@@ -910,10 +1180,75 @@ impl ProbeResult {
 
 impl Drop for Terminal {
     fn drop(&mut self) {
+        // If an accepted copy outlives its caller, restore behind the same
+        // writer.  In particular, do not restore and then emit a late OSC.
+        if self.writer.try_lock().is_err()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+            && let Ok(fd) = rustix::io::dup(self.fd.get_ref())
+            && let Ok(fd) = ReadyFd::new(fd)
+        {
+            let writer = self.writer.clone();
+            let mut sequence = b"\x18\x1b\\".to_vec();
+            if self.alternate {
+                sequence.extend_from_slice(&self.restore_sequence());
+            }
+            let raw = self.raw;
+            let original = self.original.clone();
+            runtime.spawn(async move {
+                let _guard = writer.lock_owned().await;
+                if !sequence.is_empty() {
+                    let _ = timeout(RESTORE_TIME, write_fd(&fd, &sequence)).await;
+                }
+                if raw {
+                    let _ = tcsetattr(fd.get_ref(), OptionalActions::Now, &original);
+                }
+            });
+            self.raw = false;
+            self.alternate = false;
+            return;
+        }
         if self.alternate {
             let _ = rustix::io::write(self.fd.get_ref(), &self.restore_sequence());
         }
         let _ = self.restore_attributes();
+    }
+}
+
+const MOUSE_MODES: [u16; 9] = [9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016];
+
+#[derive(Default)]
+struct MouseReplies {
+    bytes: Vec<u8>,
+}
+impl MouseReplies {
+    fn push(&mut self, byte: u8) -> Option<(usize, ModeState)> {
+        if byte == 0x1b {
+            self.bytes.clear();
+        }
+        if self.bytes.len() >= 32 {
+            self.bytes.clear();
+            return None;
+        }
+        self.bytes.push(byte);
+        if byte != b'y' {
+            return None;
+        }
+        let bytes = std::mem::take(&mut self.bytes);
+        let body = bytes.strip_prefix(b"\x1b[?")?.strip_suffix(b"$y")?;
+        let sep = body.iter().position(|b| *b == b';')?;
+        let id = std::str::from_utf8(&body[..sep])
+            .ok()?
+            .parse::<u16>()
+            .ok()?;
+        let state = match &body[sep + 1..] {
+            b"0" => ModeState::Unsupported,
+            b"1" => ModeState::Set,
+            b"2" => ModeState::Reset,
+            b"3" => ModeState::PermanentlySet,
+            b"4" => ModeState::PermanentlyReset,
+            _ => return None,
+        };
+        Some((MOUSE_MODES.iter().position(|mode| *mode == id)?, state))
     }
 }
 
@@ -993,6 +1328,394 @@ impl ModeReply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn contradictory_mouse_replies_fall_back_or_roll_back() {
+        for conflict_round in [0, 1] {
+            let pair = rustix_openpty::openpty(None, None).unwrap();
+            rustix::fs::fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+            let mut raw = tcgetattr(&pair.user).unwrap();
+            raw.make_raw();
+            tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+            let mut terminal = Terminal::test_terminal(pair.user).unwrap();
+            let controller = ReadyFd::new(pair.controller).unwrap();
+            let fixture = async {
+                let mut rollback = Vec::new();
+                let rounds = if conflict_round == 0 { 1 } else { 3 };
+                for round in 0..rounds {
+                    let mut received = Vec::new();
+                    while received.windows(2).filter(|w| *w == b"$p").count() < MOUSE_MODES.len() {
+                        let mut bytes = [0; 1024];
+                        let n = read(&controller, &mut bytes).await.unwrap();
+                        received.extend_from_slice(&bytes[..n]);
+                    }
+                    if round == 2 {
+                        rollback = received;
+                    }
+                    let mut response = String::new();
+                    use std::fmt::Write;
+                    for mode in MOUSE_MODES {
+                        let set = if round == 1 {
+                            matches!(mode, 1003 | 1006)
+                        } else {
+                            matches!(mode, 1002 | 1016)
+                        };
+                        let state = if set { 1 } else { 2 };
+                        let _ = write!(response, "\x1b[?{mode};{state}$y");
+                        if round == conflict_round && mode == 1003 {
+                            let _ = write!(response, "\x1b[?{mode};{}$y", if set { 2 } else { 1 });
+                        }
+                    }
+                    write_fd(&controller, response.as_bytes()).await.unwrap();
+                }
+                rollback
+            };
+            let mut decoder = Decoder::default();
+            let (result, rollback) = tokio::join!(terminal.acquire_mouse(&mut decoder), fixture);
+            assert!(result.unwrap());
+            assert!(!terminal.mouse_enabled());
+            assert!(terminal.mouse_restore.is_empty());
+            if conflict_round == 1 {
+                assert!(
+                    rollback
+                        .windows(b"\x1b[?1002h".len())
+                        .any(|w| w == b"\x1b[?1002h")
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn mouse_interrupted_setting_keeps_restoration_ledger() {
+        use rustix::termios::{Action, tcflow};
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        rustix::fs::fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        let flow_fd = rustix::io::dup(&pair.user).unwrap();
+        let mut terminal = Terminal::test_terminal(pair.user).unwrap();
+        terminal.alternate = true;
+        let controller = ReadyFd::new(pair.controller).unwrap();
+        let fixture = async {
+            let mut received = Vec::new();
+            while received.windows(2).filter(|w| *w == b"$p").count() < MOUSE_MODES.len() {
+                let mut bytes = [0; 1024];
+                let n = read(&controller, &mut bytes).await.unwrap();
+                received.extend_from_slice(&bytes[..n]);
+            }
+            let mut response = String::new();
+            use std::fmt::Write;
+            for mode in MOUSE_MODES {
+                let state = if matches!(mode, 1002 | 1016) { 1 } else { 2 };
+                let _ = write!(response, "\x1b[?{mode};{state}$y");
+            }
+            write_fd(&controller, response.as_bytes()).await.unwrap();
+            tcflow(&flow_fd, Action::OOff).unwrap();
+        };
+        let mut decoder = Decoder::default();
+        let (result, ()) = tokio::join!(
+            timeout(
+                Duration::from_millis(100),
+                terminal.acquire_mouse(&mut decoder)
+            ),
+            fixture
+        );
+        assert!(result.is_err());
+        assert!(!terminal.mouse_restore.is_empty());
+        assert!(!terminal.mouse_enabled());
+        tcflow(&flow_fd, Action::OOn).unwrap();
+        terminal.restore().await.unwrap();
+        assert!(terminal.mouse_restore.is_empty());
+    }
+
+    #[tokio::test]
+    async fn mouse_unanswered_queries_do_not_start_a_lease() {
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        let mut terminal = Terminal::test_terminal(pair.user).unwrap();
+        let mut decoder = Decoder::default();
+        assert!(terminal.acquire_mouse(&mut decoder).await.unwrap());
+        assert!(!terminal.mouse_enabled());
+        assert!(terminal.mouse_restore.is_empty());
+    }
+
+    #[tokio::test]
+    async fn mouse_mismatched_verification_rolls_back_and_checks_previous_modes() {
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        rustix::fs::fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        let mut terminal = Terminal::test_terminal(pair.user).unwrap();
+        let controller = ReadyFd::new(pair.controller).unwrap();
+        let fixture = async {
+            let mut rollback = Vec::new();
+            for round in 0..3 {
+                let mut received = Vec::new();
+                while received.windows(2).filter(|w| *w == b"$p").count() < MOUSE_MODES.len() {
+                    let mut bytes = [0; 1024];
+                    let n = read(&controller, &mut bytes).await.unwrap();
+                    received.extend_from_slice(&bytes[..n]);
+                }
+                if round == 2 {
+                    rollback = received;
+                }
+                let mut response = String::new();
+                use std::fmt::Write;
+                for mode in MOUSE_MODES {
+                    let state = if mode == 1001 {
+                        0
+                    } else if matches!(mode, 1002 | 1016) {
+                        1
+                    } else {
+                        2
+                    };
+                    let _ = write!(response, "\x1b[?{mode};{state}$y");
+                }
+                write_fd(&controller, response.as_bytes()).await.unwrap();
+            }
+            rollback
+        };
+        let mut decoder = Decoder::default();
+        let (result, rollback) = tokio::join!(terminal.acquire_mouse(&mut decoder), fixture);
+        assert!(result.unwrap());
+        assert!(!terminal.mouse_enabled());
+        assert!(terminal.mouse_restore.is_empty());
+        assert!(
+            rollback
+                .windows(b"\x1b[?1002h".len())
+                .any(|w| w == b"\x1b[?1002h")
+        );
+        assert!(
+            rollback
+                .windows(b"\x1b[?1016h".len())
+                .any(|w| w == b"\x1b[?1016h")
+        );
+    }
+
+    #[tokio::test]
+    async fn mouse_permanent_conflict_never_changes_the_terminal() {
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        rustix::fs::fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        let mut terminal = Terminal::test_terminal(pair.user).unwrap();
+        let controller = ReadyFd::new(pair.controller).unwrap();
+        let fixture = async {
+            let mut received = Vec::new();
+            while received.windows(2).filter(|w| *w == b"$p").count() < MOUSE_MODES.len() {
+                let mut bytes = [0; 1024];
+                let n = read(&controller, &mut bytes).await.unwrap();
+                received.extend_from_slice(&bytes[..n]);
+            }
+            let mut response = String::new();
+            use std::fmt::Write;
+            for mode in MOUSE_MODES {
+                let _ = write!(
+                    response,
+                    "\x1b[?{mode};{}$y",
+                    if mode == 1000 { 3 } else { 2 }
+                );
+            }
+            write_fd(&controller, response.as_bytes()).await.unwrap();
+        };
+        let mut decoder = Decoder::default();
+        let (result, ()) = tokio::join!(terminal.acquire_mouse(&mut decoder), fixture);
+        assert!(result.unwrap());
+        assert!(!terminal.mouse_enabled());
+        assert!(terminal.mouse_restore.is_empty());
+    }
+
+    #[tokio::test]
+    async fn mouse_lease_restores_exclusive_tracking_and_encoding() {
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        rustix::fs::fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        let mut terminal = Terminal::test_terminal(pair.user).unwrap();
+        terminal.alternate = true;
+        let controller = ReadyFd::new(pair.controller).unwrap();
+        let fixture = async {
+            let mut commands = Vec::new();
+            for round in 0..2 {
+                let mut received = Vec::new();
+                while received.windows(2).filter(|w| *w == b"$p").count() < MOUSE_MODES.len() {
+                    let mut bytes = [0; 1024];
+                    let n = read(&controller, &mut bytes).await.unwrap();
+                    received.extend_from_slice(&bytes[..n]);
+                }
+                if round == 1 {
+                    commands.extend_from_slice(&received);
+                }
+                let mut response = String::new();
+                use std::fmt::Write;
+                for mode in MOUSE_MODES {
+                    let set = if round == 0 {
+                        matches!(mode, 1002 | 1016)
+                    } else {
+                        matches!(mode, 1003 | 1006)
+                    };
+                    let state = if mode == 1001 {
+                        0
+                    } else if set {
+                        1
+                    } else {
+                        2
+                    };
+                    let _ = write!(response, "\x1b[?{mode};{state}$y");
+                }
+                write_fd(&controller, response.as_bytes()).await.unwrap();
+            }
+            commands
+        };
+        let mut decoder = Decoder::default();
+        let (result, commands) = tokio::join!(terminal.acquire_mouse(&mut decoder), fixture);
+        assert!(result.unwrap());
+        assert!(terminal.mouse_enabled());
+        assert!(
+            commands
+                .windows(b"\x1b[?1003h".len())
+                .any(|w| w == b"\x1b[?1003h")
+        );
+        assert!(
+            commands
+                .windows(b"\x1b[?1006h".len())
+                .any(|w| w == b"\x1b[?1006h")
+        );
+        assert!(
+            terminal
+                .mouse_restore
+                .windows(b"\x1b[?1002h".len())
+                .any(|w| w == b"\x1b[?1002h")
+        );
+        assert!(
+            terminal
+                .mouse_restore
+                .windows(b"\x1b[?1016h".len())
+                .any(|w| w == b"\x1b[?1016h")
+        );
+        assert!(
+            !terminal
+                .mouse_restore
+                .windows(b"\x1b[?1001l".len())
+                .any(|w| w == b"\x1b[?1001l")
+        );
+        terminal.restore().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn osc_zero_byte_write_is_not_sent() {
+        use rustix::termios::{Action, tcflow};
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        tcflow(terminal.fd.get_ref(), Action::OOff).unwrap();
+        let guard = terminal.copy_writer().await;
+        assert_eq!(
+            terminal.send_osc52(guard, "copy").await.unwrap(),
+            Osc52Outcome::NotSent
+        );
+        assert!(!terminal.osc_dirty.load(Ordering::Acquire));
+        tcflow(terminal.fd.get_ref(), Action::OOn).unwrap();
+    }
+
+    #[tokio::test]
+    async fn osc_partial_write_is_unknown_and_terminates_the_string() {
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        rustix::fs::fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        let controller = ReadyFd::new(pair.controller).unwrap();
+        let payload = "x".repeat(64 * 1024);
+        let guard = terminal.copy_writer().await;
+        let drain = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let mut output = Vec::new();
+            timeout(Duration::from_secs(1), async {
+                while !output.windows(3).any(|w| w == b"\x18\x1b\\") {
+                    let mut bytes = [0; 4096];
+                    let n = read(&controller, &mut bytes).await.unwrap();
+                    output.extend_from_slice(&bytes[..n]);
+                }
+            })
+            .await
+            .unwrap();
+            output
+        };
+        let (result, output) = tokio::join!(terminal.send_osc52(guard, &payload), drain);
+        assert_eq!(result.unwrap(), Osc52Outcome::Unknown);
+        assert!(output.starts_with(b"\x1b]52;c;"));
+        assert!(!terminal.osc_dirty.load(Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn osc_copy_survives_caller_cancellation_before_restore() {
+        use rustix::termios::{Action, tcflow};
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        rustix::fs::fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+        let mut terminal = Terminal::test_terminal(pair.user).unwrap();
+        terminal.alternate = true;
+        tcflow(terminal.fd.get_ref(), Action::OOff).unwrap();
+        let terminal = Arc::new(terminal);
+        let guard = terminal.copy_writer().await;
+        let task_terminal = terminal.clone();
+        let caller = tokio::spawn(async move { task_terminal.send_osc52(guard, "sample").await });
+        timeout(Duration::from_secs(1), async {
+            while !terminal.osc_dirty.load(Ordering::Acquire) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        caller.abort();
+        let _ = caller.await;
+        tcflow(terminal.fd.get_ref(), Action::OOn).unwrap();
+        let mut terminal = Arc::try_unwrap(terminal).ok().unwrap();
+        terminal.restore().await.unwrap();
+        let controller = ReadyFd::new(pair.controller).unwrap();
+        let mut output = Vec::new();
+        timeout(Duration::from_secs(1), async {
+            while !output
+                .windows(b"\x1b[?1049l".len())
+                .any(|w| w == b"\x1b[?1049l")
+            {
+                let mut bytes = [0; 1024];
+                let count = read(&controller, &mut bytes).await.unwrap();
+                output.extend_from_slice(&bytes[..count]);
+            }
+        })
+        .await
+        .unwrap();
+        let osc = output
+            .windows(b"\x1b]52;c;c2FtcGxl\x1b\\".len())
+            .position(|w| w == b"\x1b]52;c;c2FtcGxl\x1b\\")
+            .unwrap();
+        let restore = output
+            .windows(b"\x1b[?1049l".len())
+            .position(|w| w == b"\x1b[?1049l")
+            .unwrap();
+        assert!(osc < restore);
+        assert!(!terminal.osc_dirty.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn mouse_replies_keep_unsupported_and_permanent_states_distinct() {
+        let mut scanner = MouseReplies::default();
+        let mut replies = Vec::new();
+        for &byte in b"\x1b[?1003;3$y\x1b[?1006;0$y\x1b[?1016;2$y" {
+            if let Some(reply) = scanner.push(byte) {
+                replies.push(reply);
+            }
+        }
+        assert_eq!(
+            replies,
+            vec![
+                (4, ModeState::PermanentlySet),
+                (6, ModeState::Unsupported),
+                (8, ModeState::Reset)
+            ]
+        );
+    }
 
     #[test]
     fn image_candidates_require_explicit_sixel_and_no_multiplexer() {
@@ -1262,11 +1985,14 @@ mod tests {
             view_decoder: Mutex::new(Decoder::default()),
             budget: Arc::new(GraphicsBudget::new()),
             resize_probe: Mutex::new(ResizeProbe::default()),
-            writer: tokio::sync::Mutex::new(()),
+            writer: Arc::new(tokio::sync::Mutex::new(())),
             image_repaint: AtomicBool::new(false),
+            osc_dirty: Arc::new(AtomicBool::new(false)),
+            mouse_restore: Vec::new(),
+            mouse_enabled: false,
         };
         assert!(matches!(
-            terminal.enter(&mut false, None).await.unwrap(),
+            terminal.enter(&mut false, None, false).await.unwrap(),
             Entered::Viewer(CursorMode::Cell)
         ));
         tcflow(terminal.fd.get_ref(), Action::OOff).unwrap();

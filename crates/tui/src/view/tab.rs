@@ -10,15 +10,15 @@ use crate::{
     },
     graphics,
     input::{
-        BranchKey, ForkKey, GitKey, HistoryKey, MachineKey, Overlay, QuestionKey, ScheduleKey,
-        WaitingKey, WorkspaceKey,
+        Action, BranchKey, ForkKey, GitKey, HistoryKey, MachineKey, Overlay, QuestionKey,
+        ScheduleKey, WaitingKey, WorkspaceKey,
     },
-    interactive::{Interactive, Job, LocalAction},
+    interactive::{Interactive, Job, LocalAction, Owner, PaneMouse},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
     screen::{
-        CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading, refresh_heading,
-        visible_body, workspace_picker,
+        CursorMode, Viewport, clear_and_heading, pane_body_visible, pane_cursor_visible,
+        pane_heading, refresh_heading, visible_body_with_viewport, workspace_picker,
     },
     tab_layout::{PaneBox, arrange},
     tty::{ImageScope, Terminal},
@@ -44,6 +44,8 @@ use tokio::{
 use uuid::Uuid;
 
 mod machine;
+mod scrollback;
+use scrollback::{BrowsePhase, BrowseSession, CopyIntent, ForwardGesture, FrameWitness};
 mod questions;
 use questions::QuestionView;
 mod git;
@@ -125,6 +127,12 @@ fn new_viewer<'a>(
     Viewer {
         terminal,
         connection,
+        connection_epoch: Uuid::new_v4(),
+        browse: BrowsePhase::Off,
+        witness: None,
+        forward_gesture: None,
+        defer_action_redraw: false,
+        action_redraw_needed: false,
         panes,
         boxes: Vec::new(),
         active,
@@ -199,6 +207,12 @@ struct Pane {
 struct Viewer<'a> {
     terminal: &'a Terminal,
     connection: TabConnection,
+    connection_epoch: Uuid,
+    browse: BrowsePhase,
+    witness: Option<FrameWitness>,
+    forward_gesture: Option<ForwardGesture>,
+    defer_action_redraw: bool,
+    action_redraw_needed: bool,
     panes: HashMap<Uuid, Pane>,
     boxes: Vec<PaneBox>,
     active: Option<Uuid>,
@@ -278,6 +292,7 @@ enum Event {
     Control,
     WaitingDecisionExpired,
     ForkStatus(Option<Cow<'static, str>>),
+    Search,
     Keepalive,
 }
 
@@ -305,6 +320,10 @@ impl Signals {
             Outer::Bytes(bytes) => self.input.as_mut()?.read(&bytes),
             Outer::DecodeTimeout => self.input.as_mut()?.expire(),
         };
+        self.handle_action(action, input_pending)
+    }
+
+    fn handle_action(&mut self, action: Option<LocalAction>, input_pending: bool) -> Option<Exit> {
         if self.remote
             && matches!(
                 &action,
@@ -617,6 +636,10 @@ impl Viewer<'_> {
     }
 
     async fn reconnect(&mut self) -> Result<Option<Exit>, Error> {
+        self.browse = BrowsePhase::Off;
+        self.witness = None;
+        self.forward_gesture = None;
+        self.connection_epoch = Uuid::new_v4();
         self.retire_readiness_watch();
         if self.terminal.has_images() {
             self.terminal
@@ -684,6 +707,42 @@ impl Viewer<'_> {
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prefer_socket = false;
         loop {
+            if let BrowsePhase::Returning { owner, .. } = self.browse {
+                if self.owner() != Some(owner) {
+                    self.browse = match self.owner() {
+                        Some(owner) => BrowsePhase::Returning {
+                            owner,
+                            after: crate::input::scrollback::DrawEpoch(0),
+                        },
+                        None => BrowsePhase::Off,
+                    };
+                    self.invalidate_frame();
+                }
+            }
+            if matches!(self.browse, BrowsePhase::Returning { .. })
+                && self.witness.is_none()
+                && self.queued.is_empty()
+                && self
+                    .panes
+                    .values()
+                    .all(|pane| !pane.projection.has_pending())
+                && self.connection.is_settled()
+                && self
+                    .active
+                    .and_then(|id| self.panes.get(&id))
+                    .is_some_and(|pane| {
+                        pane.painted
+                            && pane
+                                .projection
+                                .current()
+                                .is_some_and(|s| pane.acknowledged == Some(s.sequence()))
+                    })
+                && self.signals.restore_by.is_none()
+            {
+                if let Some(exit) = self.redraw().await? {
+                    return Ok(exit);
+                }
+            }
             if self.machine_pending {
                 if self.signals.machine_key.take() == Some(MachineKey::Cancel) {
                     return Err(Error::MachineCancel);
@@ -888,11 +947,12 @@ impl Viewer<'_> {
                     }
                 } => Event::ForkStatus(result),
                 _ = expiry(send_at) => Event::SendInput,
+                _ = async {}, if matches!(&self.browse, BrowsePhase::Open(session) if session.search.is_some()) => Event::Search,
                 _ = async {}, if repaint => Event::Resize(false),
             };
             prefer_socket = matches!(event, Event::Outer(_));
             let exit = match event {
-                Event::Outer(outer) => self.signals.handle_outer(outer),
+                Event::Outer(outer) => self.handle_normal_outer(outer).await?,
                 Event::Clipboard(result) => {
                     self.finish_clipboard(result).await?;
                     None
@@ -901,6 +961,7 @@ impl Viewer<'_> {
                     self.send_input().await?;
                     None
                 }
+                Event::Search => self.step_browse_search().await?,
                 Event::Resize(resized) => {
                     self.terminal.consume_image_repaint();
                     if resized {
@@ -965,6 +1026,7 @@ impl Viewer<'_> {
                 }
                 Event::Socket(TabEvent::Confirmed(stamp)) => self.present(stamp).await?,
                 Event::Socket(TabEvent::Frame(target, kind, text)) => {
+                    self.invalidate_frame();
                     let pane = self
                         .panes
                         .get_mut(&target.pane_id)
@@ -1011,14 +1073,901 @@ impl Viewer<'_> {
         }
     }
 
+    async fn handle_normal_outer(&mut self, outer: Outer) -> Result<Option<Exit>, Error> {
+        if matches!(outer, Outer::Quit) {
+            return Ok(Some(Exit::Quit));
+        }
+        let Some(input) = self.signals.input.as_mut() else {
+            return Ok(None);
+        };
+        let actions = match outer {
+            Outer::Bytes(bytes) => input.read_batch(&bytes),
+            Outer::DecodeTimeout => input.expire_batch(),
+            Outer::Quit => unreachable!(),
+        };
+        let boundary = actions.iter().position(|action| self.is_boundary(action));
+        if let Some(index) = boundary {
+            if let Some(input) = self.signals.input.as_mut() {
+                input.quarantine_batch_tail();
+            }
+            let action = actions
+                .into_iter()
+                .nth(index)
+                .expect("index from same batch");
+            return self.handle_batch_action(action).await;
+        }
+        self.defer_action_redraw = true;
+        for action in actions {
+            if let Some(exit) = self.handle_batch_action(action).await? {
+                self.defer_action_redraw = false;
+                return Ok(Some(exit));
+            }
+        }
+        self.defer_action_redraw = false;
+        if std::mem::take(&mut self.action_redraw_needed) {
+            return self.redraw().await;
+        }
+        Ok(None)
+    }
+
+    async fn redraw_after_action(&mut self) -> Result<Option<Exit>, Error> {
+        if self.defer_action_redraw {
+            self.action_redraw_needed = true;
+            Ok(None)
+        } else {
+            self.redraw().await
+        }
+    }
+
+    fn is_boundary(&self, action: &Action) -> bool {
+        use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
+        match action {
+            Action::BrowseOpen => self.witness.is_some() && matches!(self.browse, BrowsePhase::Off),
+            Action::Mouse(mouse) => {
+                let Some(w) = self.witness.as_ref().filter(|w| w.epoch == mouse.epoch) else {
+                    return false;
+                };
+                let hit = w.geometry.hit(mouse.x, mouse.y);
+                let app_forward = matches!(hit, Some(crate::screen::BodyHit::Body { .. }))
+                    && !mouse.modifiers.shift
+                    && ((w.modes.mouse_click || w.modes.mouse_drag || w.modes.mouse_motion)
+                        || (w.owner.buffer == crate::scrollback::BufferKind::Alternate
+                            && w.modes.alternate_scroll
+                            && mouse.kind == crate::input::scrollback::MouseKind::Wheel
+                            && matches!(mouse.button, 64 | 65)));
+                matches!(self.browse, BrowsePhase::Off)
+                    && hit.is_some()
+                    && !app_forward
+                    && (mouse.kind == crate::input::scrollback::MouseKind::Wheel
+                        && matches!(mouse.button, 64 | 65)
+                        || mouse.kind == crate::input::scrollback::MouseKind::Down
+                            && mouse.button == 0)
+            }
+            Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
+                let BrowsePhase::Open(session) = &self.browse else {
+                    unreachable!()
+                };
+                matches!(
+                    crate::input::scrollback::browse_key(bytes, session.browse.search_editing()),
+                    Some(C::Confirm | C::Cancel | C::Exit | C::Search(S::Start(_)))
+                )
+            }
+            Action::Key(_)
+            | Action::Paste(_)
+            | Action::PasteLimit
+            | Action::PasteInvalid
+            | Action::Clipboard => false,
+            _ => true,
+        }
+    }
+
+    fn open_browse(&mut self) -> Result<bool, Error> {
+        let Some(w) = self.witness.clone() else {
+            return Ok(false);
+        };
+        if self.owner() != Some(w.owner) {
+            return Ok(false);
+        }
+        let Some(snapshot) = self
+            .panes
+            .get(&w.owner.target.pane_id)
+            .and_then(|p| p.projection.current())
+        else {
+            return Ok(false);
+        };
+        let browse = crate::scrollback::Browse::open(
+            snapshot,
+            w.geometry.first_row,
+            w.geometry.first_col,
+            w.geometry.body.width,
+            w.geometry.body.height,
+        );
+        let pending = self
+            .terminal
+            .pending_input()
+            .map_err(|_| Error::TerminalIo)?;
+        if let Some(input) = self.signals.input.as_mut() {
+            input.begin_browse(pending);
+        }
+        self.forward_gesture = None;
+        self.browse = BrowsePhase::Open(BrowseSession {
+            owner: w.owner,
+            browse,
+            search: None,
+            copy: None,
+            anchor: None,
+            word_drag: false,
+            last_click: None,
+            gesture_columns: snapshot.header.cols,
+            rail_grab: None,
+            rail_binding: None,
+        });
+        Ok(true)
+    }
+
+    async fn cancel_clipboard_for_browse(&mut self) {
+        if let Some(upload) = self.clipboard.take() {
+            if let Some(input) = self.signals.input.as_mut() {
+                input.suspend_input();
+            }
+            upload.job.cancel().await;
+            if let Some(input) = self.signals.input.as_mut() {
+                input.clipboard_failed("image paste cancelled");
+            }
+        }
+    }
+
+    async fn handle_batch_action(&mut self, action: Action) -> Result<Option<Exit>, Error> {
+        use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
+        match action {
+            Action::BrowseOpen => {
+                if matches!(self.browse, BrowsePhase::Off) && self.witness.is_some() {
+                    self.cancel_clipboard_for_browse().await;
+                }
+                if matches!(self.browse, BrowsePhase::Off) && self.open_browse()? {
+                    return self.redraw_after_action().await;
+                }
+            }
+            Action::Mouse(mouse) => return self.handle_mouse(mouse).await,
+            Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
+                let BrowsePhase::Open(session) = &self.browse else {
+                    unreachable!()
+                };
+                if let Some(command) =
+                    crate::input::scrollback::browse_key(&bytes, session.browse.search_editing())
+                {
+                    return self.apply_browse_command(command).await;
+                }
+            }
+            Action::Paste(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
+                let BrowsePhase::Open(session) = &self.browse else {
+                    unreachable!()
+                };
+                if session.browse.search_editing()
+                    && let Ok(text) = String::from_utf8(bytes)
+                {
+                    if !text.chars().any(char::is_control) {
+                        return self.apply_browse_command(C::Search(S::Insert(text))).await;
+                    }
+                }
+            }
+            action => {
+                if matches!(self.browse, BrowsePhase::Open(_)) {
+                    if matches!(
+                        action,
+                        Action::Key(_)
+                            | Action::Paste(_)
+                            | Action::Clipboard
+                            | Action::PasteInvalid
+                            | Action::PasteLimit
+                    ) {
+                        return Ok(None);
+                    }
+                    self.browse = BrowsePhase::Off;
+                    self.invalidate_frame();
+                }
+                let pending = self
+                    .signals
+                    .input
+                    .as_ref()
+                    .is_some_and(|input| input.reply_by().is_some());
+                let local = self
+                    .signals
+                    .input
+                    .as_mut()
+                    .and_then(|input| input.route_batch_action(action));
+                return Ok(self.signals.handle_action(local, pending));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn step_browse_search(&mut self) -> Result<Option<Exit>, Error> {
+        use crate::scrollback::SearchStep;
+        let owner = self.owner();
+        let BrowsePhase::Open(session) = &mut self.browse else {
+            return Ok(None);
+        };
+        let Some((sequence, mut job)) = session.search.take() else {
+            return Ok(None);
+        };
+        let Some(snapshot) = self
+            .panes
+            .get(&session.owner.target.pane_id)
+            .and_then(|p| p.projection.current())
+        else {
+            return Ok(None);
+        };
+        let step = if owner != Some(session.owner) || snapshot.sequence() != sequence {
+            SearchStep::Stale
+        } else {
+            job.step(snapshot)
+        };
+        match step {
+            SearchStep::More => {
+                session.search = Some((sequence, job));
+                Ok(None)
+            }
+            SearchStep::Found(range) => {
+                session.browse.accept_match(snapshot, range);
+                self.redraw_after_action().await
+            }
+            other => {
+                session.browse.search_status(&other);
+                self.redraw_after_action().await
+            }
+        }
+    }
+
+    async fn handle_mouse(
+        &mut self,
+        mouse: crate::input::scrollback::OuterMouse,
+    ) -> Result<Option<Exit>, Error> {
+        use crate::input::scrollback::MouseKind;
+        use crate::screen::BodyHit;
+        use crate::scrollback::{BrowseCommand, SelectUnit};
+        let Some(w) = self.witness.clone() else {
+            return Ok(None);
+        };
+        if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
+            return Ok(None);
+        }
+        if mouse.kind == MouseKind::Up
+            && let BrowsePhase::Open(session) = &mut self.browse
+        {
+            session.rail_grab = None;
+            session.rail_binding = None;
+        }
+        // A rail grab owns the gesture until release, even when the pointer
+        // leaves either side of the rail. Never turn a body drag into a rail drag.
+        if mouse.kind == MouseKind::Move
+            && let BrowsePhase::Open(session) = &mut self.browse
+        {
+            let matches_binding = session.rail_binding.is_some_and(|(rail, total)| {
+                w.geometry.rail == Some(rail)
+                    && self
+                        .panes
+                        .get(&session.owner.target.pane_id)
+                        .and_then(|p| p.projection.current())
+                        .is_some_and(|snapshot| snapshot.buffer().lines.len() == total)
+            });
+            if session.rail_grab.is_some() && !matches_binding {
+                session.rail_grab = None;
+                session.rail_binding = None;
+            }
+        }
+        let rail_drag = if mouse.kind == MouseKind::Move && mouse.button == 0 {
+            if let BrowsePhase::Open(session) = &self.browse {
+                session
+                    .rail_grab
+                    .zip(session.rail_binding)
+                    .and_then(|(_, (rail, total))| {
+                        let current = self
+                            .panes
+                            .get(&session.owner.target.pane_id)?
+                            .projection
+                            .current()?;
+                        (w.geometry.rail == Some(rail)
+                            && current.buffer().lines.len() == total
+                            && rail.height != 0)
+                            .then(|| BodyHit::Rail {
+                                row: mouse.y.saturating_sub(rail.row).min(rail.height - 1),
+                            })
+                    })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let Some(hit) = rail_drag.or_else(|| w.geometry.hit(mouse.x, mouse.y)) else {
+            if mouse.kind == MouseKind::Up
+                && let BrowsePhase::Open(session) = &mut self.browse
+            {
+                session.anchor = None;
+                session.word_drag = false;
+            }
+            return Ok(None);
+        };
+        if matches!(&self.browse, BrowsePhase::Open(session) if session.browse.search_editing()) {
+            return Ok(None);
+        }
+        if matches!(self.browse, BrowsePhase::Off) {
+            let app = w.modes.mouse_click || w.modes.mouse_drag || w.modes.mouse_motion;
+            let alternate_wheel = w.owner.buffer == crate::scrollback::BufferKind::Alternate
+                && w.modes.alternate_scroll
+                && mouse.kind == MouseKind::Wheel
+                && matches!(mouse.button, 64 | 65);
+            if (app || alternate_wheel)
+                && !mouse.modifiers.shift
+                && let BodyHit::Body { row, col } = hit
+            {
+                if app {
+                    match mouse.kind {
+                        MouseKind::Down => {
+                            self.forward_gesture = Some(ForwardGesture {
+                                owner: w.owner,
+                                geometry: w.geometry,
+                                modes: w.modes.clone(),
+                                button: mouse.button,
+                                sent: false,
+                            })
+                        }
+                        MouseKind::Move if mouse.button == 3 && w.modes.mouse_motion => {}
+                        MouseKind::Move | MouseKind::Up => {
+                            let valid = self.forward_gesture.as_ref().is_some_and(|g| {
+                                g.owner == w.owner
+                                    && g.geometry == w.geometry
+                                    && g.modes == w.modes
+                                    && g.button == mouse.button
+                            });
+                            if !valid {
+                                self.forward_gesture = None;
+                                return Ok(None);
+                            }
+                            if mouse.kind == MouseKind::Up {
+                                self.forward_gesture = None;
+                            }
+                        }
+                        MouseKind::Wheel => {}
+                    }
+                }
+                let Some(snapshot) = self
+                    .panes
+                    .get(&w.owner.target.pane_id)
+                    .and_then(|p| p.projection.current())
+                else {
+                    return Ok(None);
+                };
+                let Some(row) = row.checked_sub(snapshot.buffer().history) else {
+                    return Ok(None);
+                };
+                if let Some(input) = self.signals.input.as_mut() {
+                    input.enqueue_mouse(PaneMouse {
+                        owner: w.owner,
+                        stamp: w.stamp,
+                        epoch: w.epoch,
+                        event: mouse,
+                        col,
+                        row,
+                        modes: w.modes,
+                        expires: Instant::now() + Duration::from_millis(50),
+                    });
+                }
+                return Ok(None);
+            }
+            if !(mouse.kind == MouseKind::Wheel && matches!(mouse.button, 64 | 65)
+                || mouse.kind == MouseKind::Down && mouse.button == 0)
+            {
+                return Ok(None);
+            }
+            self.cancel_clipboard_for_browse().await;
+            if !self.open_browse()? {
+                return Ok(None);
+            }
+        }
+        match (hit, mouse.kind) {
+            (BodyHit::Body { row, col }, MouseKind::Down) if mouse.button == 0 => {
+                let Some(snapshot) = self
+                    .panes
+                    .get(&w.owner.target.pane_id)
+                    .and_then(|p| p.projection.current())
+                else {
+                    return Ok(None);
+                };
+                let Some(key) = snapshot.buffer().lines.get(row).cloned() else {
+                    return Ok(None);
+                };
+                let position = crate::scrollback::CellPos { row: key, col };
+                let mut word = false;
+                if let BrowsePhase::Open(session) = &mut self.browse {
+                    let now = Instant::now();
+                    word = session.last_click.as_ref().is_some_and(|(at, time)| {
+                        *at == position && now.duration_since(*time) <= Duration::from_millis(350)
+                    });
+                    session.last_click = Some((position.clone(), now));
+                    session.anchor = Some(position);
+                    session.gesture_columns = snapshot.header.cols;
+                    session.word_drag = word;
+                    session.rail_grab = None;
+                    session.rail_binding = None;
+                }
+                if word {
+                    return self
+                        .apply_browse_command(BrowseCommand::SelectRange {
+                            from: (row, col),
+                            to: (row, col),
+                            unit: SelectUnit::Word,
+                        })
+                        .await;
+                }
+                self.redraw_after_action().await
+            }
+            (BodyHit::Body { row, col }, MouseKind::Move | MouseKind::Up) => {
+                if mouse.kind == MouseKind::Move && mouse.button != 0 {
+                    return Ok(None);
+                }
+                let (anchor, unit) = match &self.browse {
+                    BrowsePhase::Open(session) => (
+                        session.anchor.as_ref().and_then(|anchor| {
+                            let snapshot = self
+                                .panes
+                                .get(&session.owner.target.pane_id)?
+                                .projection
+                                .current()?;
+                            let row = snapshot
+                                .buffer()
+                                .lines
+                                .iter()
+                                .position(|key| *key == anchor.row)?;
+                            Some((row, anchor.col))
+                        }),
+                        if session.word_drag {
+                            SelectUnit::Word
+                        } else {
+                            SelectUnit::Character
+                        },
+                    ),
+                    _ => (None, SelectUnit::Character),
+                };
+                if mouse.kind == MouseKind::Up
+                    && let BrowsePhase::Open(session) = &mut self.browse
+                {
+                    session.anchor = None;
+                }
+                if let Some(from) = anchor {
+                    if from != (row, col) {
+                        return self
+                            .apply_browse_command(BrowseCommand::SelectRange {
+                                from,
+                                to: (row, col),
+                                unit,
+                            })
+                            .await;
+                    }
+                }
+                Ok(None)
+            }
+            (_, MouseKind::Wheel) if matches!(mouse.button, 64 | 65) => {
+                let top = if mouse.button == 64 {
+                    w.geometry.first_row.saturating_sub(3)
+                } else {
+                    w.geometry.first_row.saturating_add(3)
+                };
+                self.apply_browse_command(BrowseCommand::ScrollTo { top })
+                    .await
+            }
+            (BodyHit::Rail { row }, MouseKind::Down | MouseKind::Move) if mouse.button == 0 => {
+                let Some(snapshot) = self
+                    .panes
+                    .get(&w.owner.target.pane_id)
+                    .and_then(|p| p.projection.current())
+                else {
+                    return Ok(None);
+                };
+                let max = snapshot
+                    .buffer()
+                    .lines
+                    .len()
+                    .saturating_sub(w.geometry.body.height);
+                let height = w
+                    .geometry
+                    .rail
+                    .map_or(1, |r| r.height)
+                    .saturating_sub(w.geometry.thumb_len)
+                    .max(1);
+                let grab = if let BrowsePhase::Open(session) = &mut self.browse {
+                    if mouse.kind == MouseKind::Down {
+                        session.anchor = None;
+                        session.word_drag = false;
+                        session.last_click = None;
+                        let grab = if row >= w.geometry.thumb_top
+                            && row < w.geometry.thumb_top + w.geometry.thumb_len
+                        {
+                            row - w.geometry.thumb_top
+                        } else {
+                            w.geometry.thumb_len / 2
+                        };
+                        session.rail_grab = Some(grab);
+                        session.rail_binding = w
+                            .geometry
+                            .rail
+                            .map(|area| (area, snapshot.buffer().lines.len()));
+                    }
+                    let Some(grab) = session.rail_grab else {
+                        return Ok(None);
+                    };
+                    grab
+                } else {
+                    0
+                };
+                self.apply_browse_command(BrowseCommand::ScrollTo {
+                    top: row.saturating_sub(grab).min(height).saturating_mul(max) / height,
+                })
+                .await
+            }
+            _ => Ok(None),
+        }
+    }
+
+    async fn apply_browse_command(
+        &mut self,
+        command: crate::scrollback::BrowseCommand,
+    ) -> Result<Option<Exit>, Error> {
+        use crate::scrollback::BrowseEffect;
+        let Some(w) = self.witness.clone() else {
+            return Ok(None);
+        };
+        if self.owner() != Some(w.owner) {
+            return Ok(None);
+        }
+        let Some(snapshot) = self
+            .panes
+            .get(&w.owner.target.pane_id)
+            .and_then(|p| p.projection.current())
+        else {
+            return Ok(None);
+        };
+        let BrowsePhase::Open(session) = &mut self.browse else {
+            return Ok(None);
+        };
+        if session.owner != w.owner {
+            return Ok(None);
+        }
+        session.search = None;
+        let effect = session.browse.apply(
+            snapshot,
+            w.geometry.body.width,
+            w.geometry.body.height,
+            command,
+        );
+        match effect {
+            BrowseEffect::Unchanged => Ok(None),
+            BrowseEffect::Redraw => self.redraw_after_action().await,
+            BrowseEffect::Search(job) => {
+                session.search = Some((snapshot.sequence(), job));
+                self.redraw_after_action().await
+            }
+            BrowseEffect::Exit => self.leave_browse(None).await,
+            BrowseEffect::Copy(candidate) => self.copy_candidate(w, candidate).await,
+        }
+    }
+
+    async fn leave_browse(&mut self, notice: Option<&'static str>) -> Result<Option<Exit>, Error> {
+        let Some(w) = self.witness.clone() else {
+            return Ok(None);
+        };
+        if let Some(input) = self.signals.input.as_mut() {
+            input.suspend_input();
+            if let Some(notice) = notice {
+                input.set_priority_notice(Some(Cow::Borrowed(notice)));
+            }
+        }
+        self.browse = BrowsePhase::Returning {
+            owner: w.owner,
+            after: w.epoch,
+        };
+        self.invalidate_frame();
+        self.redraw().await
+    }
+
+    async fn copy_candidate(
+        &mut self,
+        witness: FrameWitness,
+        candidate: crate::scrollback::CopyCandidate,
+    ) -> Result<Option<Exit>, Error> {
+        let BrowsePhase::Open(session) = &mut self.browse else {
+            return Ok(None);
+        };
+        session.copy = Some(CopyIntent {
+            owner: witness.owner,
+            stamp: witness.stamp,
+            epoch: witness.epoch,
+            candidate,
+        });
+        let terminal = self.terminal;
+        let Ok(guard) = timeout(Duration::from_millis(50), terminal.copy_writer()).await else {
+            if let BrowsePhase::Open(session) = &mut self.browse {
+                session.copy = None;
+            }
+            return Ok(None);
+        };
+        let BrowsePhase::Open(session) = &mut self.browse else {
+            return Ok(None);
+        };
+        let Some(intent) = session.copy.take() else {
+            return Ok(None);
+        };
+        if intent.owner != witness.owner
+            || intent.stamp != witness.stamp
+            || intent.epoch != witness.epoch
+        {
+            return Ok(None);
+        }
+        let candidate = intent.candidate;
+        if self.signals.stop.wait().now_or_never().is_some() {
+            return Ok(Some(Exit::Signal));
+        }
+        while let Some(event) = self.connection.receive().now_or_never() {
+            let event = event?;
+            if self.queued.len() >= OVERLAY_QUEUED_EVENTS
+                || self
+                    .queued
+                    .iter()
+                    .map(TabEvent::wire_bytes)
+                    .sum::<usize>()
+                    .saturating_add(event.wire_bytes())
+                    > OVERLAY_QUEUED_BYTES
+            {
+                return Err(connection::Error::Protocol.into());
+            }
+            self.queued.push_back(event);
+        }
+        let no_input = terminal.pending_input().map_err(|_| Error::TerminalIo)? == 0;
+        let valid = no_input && self.queued.is_empty()
+            && terminal.size().is_ok_and(|s| witness.size == (s.columns, s.rows))
+            && self.panes.values().all(|pane| !pane.projection.has_pending())
+            && self.owner() == Some(witness.owner)
+            && self.witness.as_ref().is_some_and(|w| w.epoch == witness.epoch && w.stamp == witness.stamp)
+            && self.panes.get(&witness.owner.target.pane_id).and_then(|p| p.projection.current())
+                .is_some_and(|snapshot| snapshot.sequence() == witness.stamp.sequence && matches!(&self.browse, BrowsePhase::Open(session)
+                    if session.owner == witness.owner && session.browse.validates_copy(snapshot, &candidate.proof)));
+        if !valid {
+            return Ok(None);
+        }
+        let outcome = terminal
+            .send_osc52(guard, &candidate.text)
+            .await
+            .map_err(|_| Error::TerminalIo)?;
+        match outcome {
+            crate::tty::Osc52Outcome::NotSent => {
+                if let Some(input) = self.signals.input.as_mut() {
+                    input.set_priority_notice(Some(Cow::Borrowed("copy was not sent")));
+                }
+                self.redraw().await
+            }
+            crate::tty::Osc52Outcome::Sent => {
+                self.leave_browse(Some("copy sent to terminal; clipboard storage unconfirmed"))
+                    .await
+            }
+            crate::tty::Osc52Outcome::Unknown => {
+                self.leave_browse(Some("copy partially sent; clipboard outcome unknown"))
+                    .await
+            }
+        }
+    }
+
+    fn reconcile_browse(&mut self) {
+        let current = self.owner();
+        let BrowsePhase::Open(session) = &mut self.browse else {
+            return;
+        };
+        if current != Some(session.owner) {
+            if let Some(input) = self.signals.input.as_mut() {
+                input.suspend_input();
+            }
+            self.browse = match current {
+                Some(owner) => BrowsePhase::Returning {
+                    owner,
+                    after: crate::input::scrollback::DrawEpoch(0),
+                },
+                None => BrowsePhase::Off,
+            };
+            return;
+        }
+        if let (Some(snapshot), Some(entry)) = (
+            self.panes
+                .get(&session.owner.target.pane_id)
+                .and_then(|p| p.projection.current()),
+            self.boxes
+                .iter()
+                .find(|entry| entry.pane == session.owner.target.pane_id),
+        ) {
+            let valid = |pos: &crate::scrollback::CellPos| {
+                pos.col < snapshot.header.cols && snapshot.buffer().lines.contains(&pos.row)
+            };
+            let lost = session.gesture_columns != snapshot.header.cols
+                || session.anchor.as_ref().is_some_and(|pos| !valid(pos))
+                || session
+                    .last_click
+                    .as_ref()
+                    .is_some_and(|(pos, _)| !valid(pos));
+            if lost {
+                session.anchor = None;
+                session.last_click = None;
+                session.word_drag = false;
+            }
+            let body_area = crate::tab_layout::Area {
+                row: entry.area.row + 1,
+                height: entry.area.height - 1,
+                ..entry.area
+            };
+            let geometry = visible_body_with_viewport(
+                snapshot,
+                body_area,
+                Viewport::Browse(session.browse.view(snapshot)),
+            )
+            .geometry();
+            let rail = geometry.rail;
+            if session.rail_binding.is_some_and(|(area, total)| {
+                Some(area) != rail || total != snapshot.buffer().lines.len()
+            }) {
+                session.rail_grab = None;
+                session.rail_binding = None;
+            }
+            session
+                .browse
+                .reconcile(snapshot, geometry.body.width, geometry.body.height);
+            if session
+                .search
+                .as_ref()
+                .is_some_and(|(sequence, _)| *sequence != snapshot.sequence())
+            {
+                session.search = None;
+                session
+                    .browse
+                    .search_status(&crate::scrollback::SearchStep::Stale);
+            }
+        }
+    }
+
+    fn viewport_for<'b>(
+        &'b self,
+        pane: Uuid,
+        snapshot: &crate::projection::Snapshot,
+    ) -> Viewport<'b> {
+        if let BrowsePhase::Open(session) = &self.browse {
+            if self.active == Some(pane) && session.owner.target.pane_id == pane {
+                return Viewport::Browse(session.browse.view(snapshot));
+            }
+        }
+        Viewport::Live {
+            rail: self.active == Some(pane) && self.signals.input.is_some(),
+        }
+    }
+
+    fn invalidate_frame(&mut self) {
+        if self
+            .forward_gesture
+            .as_ref()
+            .is_some_and(|gesture| !gesture.sent)
+        {
+            self.forward_gesture = None;
+        }
+        self.witness = None;
+        if let Some(input) = self.signals.input.as_mut() {
+            input.invalidate_mouse_frame();
+        }
+    }
+
+    fn owner(&self) -> Option<Owner> {
+        let pane = self.panes.get(&self.active?)?;
+        let snapshot = pane.projection.current()?;
+        Some(Owner {
+            realm: self.signals.machine_realm,
+            connection_epoch: self.connection_epoch,
+            scope: self.connection.selection.scope,
+            target: pane.target,
+            buffer: snapshot.buffer_kind(),
+        })
+    }
+
+    fn publish_frame(&mut self) -> Result<(), Error> {
+        while let Some(event) = self.connection.receive().now_or_never() {
+            let event = event?;
+            if self.queued.len() >= OVERLAY_QUEUED_EVENTS
+                || self
+                    .queued
+                    .iter()
+                    .map(TabEvent::wire_bytes)
+                    .sum::<usize>()
+                    .saturating_add(event.wire_bytes())
+                    > OVERLAY_QUEUED_BYTES
+            {
+                return Err(connection::Error::Protocol.into());
+            }
+            self.queued.push_back(event);
+        }
+        if !self.queued.is_empty()
+            || self
+                .panes
+                .values()
+                .any(|pane| pane.projection.has_pending())
+        {
+            return Ok(());
+        }
+        let Some(owner) = self.owner() else {
+            return Ok(());
+        };
+        let Some(pane) = self.panes.get(&owner.target.pane_id) else {
+            return Ok(());
+        };
+        let Some(snapshot) = pane.projection.current() else {
+            return Ok(());
+        };
+        if !pane.painted
+            || pane.acknowledged != Some(snapshot.sequence())
+            || !self.queued.is_empty()
+        {
+            return Ok(());
+        }
+        let Some(entry) = self
+            .boxes
+            .iter()
+            .find(|entry| entry.pane == owner.target.pane_id)
+        else {
+            return Ok(());
+        };
+        let area = crate::tab_layout::Area {
+            row: entry.area.row + 1,
+            height: entry.area.height - 1,
+            ..entry.area
+        };
+        let geometry =
+            visible_body_with_viewport(snapshot, area, self.viewport_for(entry.pane, snapshot))
+                .geometry();
+        let stamp = Stamp {
+            target: owner.target,
+            sequence: snapshot.sequence(),
+        };
+        let modes = snapshot.input_modes().clone();
+        let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        let Some(input) = self.signals.input.as_mut() else {
+            return Ok(());
+        };
+        let Some(epoch) = input.next_draw_epoch() else {
+            return Err(Error::TerminalIo);
+        };
+        self.witness = Some(FrameWitness {
+            owner,
+            stamp,
+            epoch,
+            size: (size.columns, size.rows),
+            geometry,
+            modes,
+        });
+        if self.terminal.mouse_enabled() {
+            let pending = self
+                .terminal
+                .pending_input()
+                .map_err(|_| Error::TerminalIo)?;
+            input.publish_mouse_frame(epoch, pending);
+        }
+        Ok(())
+    }
+
     async fn redraw(&mut self) -> Result<Option<Exit>, Error> {
+        self.invalidate_frame();
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
         if let Some(result) = self.pending_fork_notice.clone() {
             // Input can reset during a display switch before the receipt is written.
             self.fork_notice(Some(result));
         }
-        let tab = &self.connection.selection;
-        self.boxes = arrange(&tab.layout, tab.zoom, size);
+        self.boxes = arrange(
+            &self.connection.selection.layout,
+            self.connection.selection.zoom,
+            size,
+        );
         if self
             .boxes
             .iter()
@@ -1033,6 +1982,7 @@ impl Viewer<'_> {
                 .find(|entry| self.panes.contains_key(&entry.pane))
                 .map(|entry| entry.pane);
         }
+        self.reconcile_browse();
         let heading = self.heading();
         if let Some(input) = self.signals.input.as_mut() {
             input.consume_repaint();
@@ -1056,27 +2006,15 @@ impl Viewer<'_> {
                     self.fork_result_to_display = None;
                 }
             }
-            if exit.is_none() && self.panes.is_empty() {
+            if exit.is_none() {
+                self.publish_frame()?;
                 self.resume_input()?;
             }
             return Ok(exit);
         }
         let mut output = clear_and_heading(size, &heading, self.cursor_mode);
         for entry in &self.boxes {
-            let (prefix, label) = if self.active == Some(entry.pane) {
-                ("> ", "active")
-            } else if self.panes.contains_key(&entry.pane) {
-                ("", "terminal")
-            } else if tab.is_terminal(entry.pane) {
-                ("", "stopped")
-            } else {
-                ("", "app")
-            };
-            pane_heading(
-                &mut output,
-                entry.area,
-                &format!("{prefix}{} {label}", &entry.pane.simple().to_string()[..8]),
-            );
+            pane_heading(&mut output, entry.area, &self.pane_heading_text(entry.pane));
         }
         if let Some(exit) = self.write(&output, None).await? {
             return Ok(Some(exit));
@@ -1108,12 +2046,16 @@ impl Viewer<'_> {
                     .and_then(|pane| pane.projection.current())
             {
                 let mut output = String::new();
-                pane_body(
-                    &mut output,
+                let body = visible_body_with_viewport(
                     snapshot,
-                    entry.area,
-                    self.highlight_cursor(entry.pane),
-                )?;
+                    crate::tab_layout::Area {
+                        row: entry.area.row + 1,
+                        height: entry.area.height - 1,
+                        ..entry.area
+                    },
+                    self.viewport_for(entry.pane, snapshot),
+                );
+                pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
                 if let Some(exit) = self.write(&output, None).await? {
                     return Ok(Some(exit));
                 }
@@ -1123,12 +2065,13 @@ impl Viewer<'_> {
             let mut output = String::new();
             self.place_painted_cursor(&mut output);
             if !output.is_empty() {
-                return self.write(&output, None).await;
+                if let Some(exit) = self.write(&output, None).await? {
+                    return Ok(Some(exit));
+                }
             }
         }
-        if self.panes.is_empty() {
-            self.resume_input()?;
-        }
+        self.publish_frame()?;
+        self.resume_input()?;
         Ok(None)
     }
 
@@ -1206,6 +2149,7 @@ impl Viewer<'_> {
 
     fn native_cursor(&self) -> bool {
         !self.waiting_handoff
+            && !matches!(self.browse, BrowsePhase::Open(_))
             && self.active.is_some()
             && matches!(self.cursor_mode, CursorMode::Terminal)
     }
@@ -1239,8 +2183,30 @@ impl Viewer<'_> {
             })
             .and_then(|pane| pane.projection.current())
         {
-            pane_cursor(output, snapshot, area.area);
+            self.place_cursor_for(output, active, snapshot, area.area);
         }
+    }
+
+    fn place_cursor_for(
+        &self,
+        output: &mut String,
+        pane: Uuid,
+        snapshot: &crate::projection::Snapshot,
+        area: crate::tab_layout::Area,
+    ) {
+        if !area.can_show_content() {
+            return;
+        }
+        let body = visible_body_with_viewport(
+            snapshot,
+            crate::tab_layout::Area {
+                row: area.row + 1,
+                height: area.height - 1,
+                ..area
+            },
+            self.viewport_for(pane, snapshot),
+        );
+        pane_cursor_visible(output, &body);
     }
 
     async fn focus_next(&mut self, direction: Cycle) -> Result<Option<Exit>, Error> {
@@ -1276,6 +2242,9 @@ impl Viewer<'_> {
     }
 
     async fn suspend_for_switch(&mut self) -> Result<(), Error> {
+        self.browse = BrowsePhase::Off;
+        self.witness = None;
+        self.forward_gesture = None;
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
@@ -1339,6 +2308,9 @@ impl Viewer<'_> {
         frame: &str,
         overlay: Overlay,
     ) -> Result<Option<Exit>, Error> {
+        self.browse = BrowsePhase::Off;
+        self.forward_gesture = None;
+        self.invalidate_frame();
         self.signals.question_key = None;
         self.signals.waiting_key = None;
         self.signals
@@ -1965,6 +2937,9 @@ impl Viewer<'_> {
             connection.enable_questions();
         }
         self.connection = connection;
+        self.connection_epoch = Uuid::new_v4();
+        self.browse = BrowsePhase::Off;
+        self.witness = None;
         self.queued.clear();
         self.overlay_restore_by = None;
         self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
@@ -1975,6 +2950,19 @@ impl Viewer<'_> {
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
+        if matches!(self.browse, BrowsePhase::Open(_)) {
+            return Ok(());
+        }
+        if let BrowsePhase::Returning { owner, after } = &self.browse {
+            let valid = self
+                .witness
+                .as_ref()
+                .is_some_and(|w| w.owner == *owner && w.epoch.0 > after.0);
+            if !valid {
+                return Ok(());
+            }
+            self.browse = BrowsePhase::Off;
+        }
         if self.machine_pending {
             return Ok(());
         }
@@ -2049,9 +3037,71 @@ impl Viewer<'_> {
             )));
             return Ok(());
         }
+        if let Job::Mouse(mouse) = job {
+            let valid = self
+                .signals
+                .input
+                .as_ref()
+                .is_some_and(Interactive::is_ready)
+                && matches!(self.browse, BrowsePhase::Off)
+                && self.queued.is_empty()
+                && self
+                    .panes
+                    .values()
+                    .all(|pane| !pane.projection.has_pending())
+                && Instant::now() < mouse.expires
+                && self.owner() == Some(mouse.owner)
+                && self.witness.as_ref().is_some_and(|w| {
+                    w.owner == mouse.owner
+                        && w.stamp == mouse.stamp
+                        && w.epoch == mouse.epoch
+                        && w.modes == mouse.modes
+                        && self
+                            .terminal
+                            .size()
+                            .is_ok_and(|s| w.size == (s.columns, s.rows))
+                });
+            if valid {
+                let alternate_wheel = mouse.owner.buffer
+                    == crate::scrollback::BufferKind::Alternate
+                    && mouse.modes.alternate_scroll
+                    && !mouse.modes.mouse_click
+                    && !mouse.modes.mouse_motion
+                    && !mouse.modes.mouse_drag
+                    && mouse.event.kind == crate::input::scrollback::MouseKind::Wheel;
+                let bytes = if alternate_wheel {
+                    let prefix = if mouse.modes.application_cursor {
+                        b'O'
+                    } else {
+                        b'['
+                    };
+                    let end = if mouse.event.button == 64 { b'A' } else { b'B' };
+                    Some([0x1b, prefix, end].repeat(3))
+                } else {
+                    mouse.event.encode(&mouse.modes, mouse.col, mouse.row)
+                };
+                if let Some(bytes) = bytes {
+                    self.send_bytes(mouse.owner.target, &bytes).await?;
+                    if mouse.event.kind == crate::input::scrollback::MouseKind::Down {
+                        if let Some(gesture) = self.forward_gesture.as_mut() {
+                            if gesture.owner == mouse.owner && gesture.button == mouse.event.button
+                            {
+                                gesture.sent = true;
+                            }
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+            if let Some(input) = self.signals.input.as_mut() {
+                input.drop_taken();
+            }
+            return Ok(());
+        }
         let target = self.active_target()?;
         match job {
             Job::Keys(bytes) | Job::Paste(bytes) => self.send_bytes(target, &bytes).await?,
+            Job::Mouse(_) => unreachable!(),
             Job::Clipboard => {
                 let scope = self.connection.clipboard_target(target)?;
                 self.clipboard = Some(ClipboardUpload {
@@ -2131,6 +3181,7 @@ impl Viewer<'_> {
     }
 
     async fn present(&mut self, stamp: Stamp) -> Result<Option<Exit>, Error> {
+        self.invalidate_frame();
         self.presenting = true;
         let deadline = self
             .connection
@@ -2227,6 +3278,7 @@ impl Viewer<'_> {
             return self.finish_switch().await;
         }
         if self.active == Some(stamp.target.pane_id) {
+            self.publish_frame()?;
             self.resume_input()?;
         }
         Ok(None)
@@ -2271,6 +3323,7 @@ impl Viewer<'_> {
                     return Err(connection::Error::Protocol.into());
                 }
             }
+            self.reconcile_browse();
             let result = self.draw_graphics_frame_once(pending, deadline).await;
             if self.signals.frame_resized && Instant::now() < deadline {
                 continue;
@@ -2302,6 +3355,19 @@ impl Viewer<'_> {
     }
 
     fn pane_heading_text(&self, pane: Uuid) -> String {
+        if let BrowsePhase::Open(session) = &self.browse {
+            if session.owner.target.pane_id == pane {
+                if let (Some(snapshot), Some(entry)) = (
+                    self.panes.get(&pane).and_then(|p| p.projection.current()),
+                    self.boxes.iter().find(|b| b.pane == pane),
+                ) {
+                    return session.browse.heading(snapshot, entry.area.width);
+                }
+            }
+        }
+        if matches!(self.browse, BrowsePhase::Returning { .. }) && self.active == Some(pane) {
+            return "LIVE…".into();
+        }
         let (lead, label) = if self.active == Some(pane) {
             ("> ", "active")
         } else if self.panes.contains_key(&pane) {
@@ -2341,13 +3407,14 @@ impl Viewer<'_> {
                             stamp.target == pane.target && stamp.sequence == snapshot.sequence()
                         });
                     if eligible {
-                        bodies.push(visible_body(
+                        bodies.push(visible_body_with_viewport(
                             snapshot,
                             crate::tab_layout::Area {
                                 row: entry.area.row + 1,
                                 height: entry.area.height - 1,
                                 ..entry.area
                             },
+                            self.viewport_for(entry.pane, snapshot),
                         ));
                     }
                 }
@@ -2416,10 +3483,18 @@ impl Viewer<'_> {
                                 stamp.target == pane.target && stamp.sequence == snapshot.sequence()
                             });
                         if eligible {
-                            pane_body(
-                                &mut body,
+                            let visible = visible_body_with_viewport(
                                 snapshot,
-                                entry.area,
+                                crate::tab_layout::Area {
+                                    row: entry.area.row + 1,
+                                    height: entry.area.height - 1,
+                                    ..entry.area
+                                },
+                                self.viewport_for(entry.pane, snapshot),
+                            );
+                            pane_body_visible(
+                                &mut body,
+                                &visible,
                                 self.highlight_cursor(entry.pane),
                             )?;
                         }
@@ -2470,7 +3545,7 @@ impl Viewer<'_> {
                             .get(&stamp.target.pane_id)
                             .and_then(|pane| pane.projection.current()),
                     ) {
-                        pane_cursor(&mut tail, snapshot, entry.area);
+                        self.place_cursor_for(&mut tail, entry.pane, snapshot, entry.area);
                     }
                 } else {
                     self.place_painted_cursor(&mut tail);

@@ -35,7 +35,7 @@
       検証: 3タスク共通の凍結候補で全該当試験・両負対照と保存正例での再確認を終えてから、T1の結果を確認してコミットする。必須boolの生成で行末のnative継続/全角pad/空白を識別し、Rust/Web両パーサで欠落・型違い・矛盾を拒否する。固定TSとの対応に沿い、全角の左右と結合文字、実空白、wrap pad、折返し/ハード改行、逆方向と行選択、検索の次/前と上限、全行keyの失効とコピー上限を確認する。保持上限とリサイズで残存key、最大上端、レールが同じ範囲を指すこと、画像の行/列クリップと強調・カーソル・本文ヒットが一致することを確認する。埋込みWebのブラウザ試験を同じ責務に置き、行フレームと描画を観測する。
       点検: taskcheck。既存投影の予算、opaque key、必須フィールドの同時更新、セルの境界と共有viewport、検索/抽出の有界性を確認する。保持・検索・抽出の期待値は設計の予算表、既存投影・描画・画像の予算はRustの定義を参照する。 [予算と異常時](design.md#予算と異常時) [投影のBegin::valid](../../../crates/tui/src/projection.rs) [描画予算](../../../crates/tui/src/screen.rs) [画像予算](../../../crates/tui/src/graphics.rs)
 
-- [ ] T2: 閲覧と現在入力の所有を切り替え、外側TTYのマウスとコピーを結線する。
+- [x] T2: 閲覧と現在入力の所有を切り替え、外側TTYのマウスとコピーを結線する。
       対象: `crates/tui/Cargo.toml` のUUID v4 feature、`crates/tui/src/{input.rs,input/tests.rs,interactive.rs,tty.rs,view.rs,view/tab.rs,view/tab/machine.rs,view/tab/machine/ownership_tests.rs}`、新規 `crates/tui/src/{input/scrollback.rs,view/tab/scrollback.rs}`。既存の起点は `Decoder::feed`、`Interactive::{route,ready,suspend_input}`、`Viewer::{present,resume_input,suspend_for_switch}`、`Terminal::{query_modes,enter,write_all,restore}`。参照は `TabConnection::{ack,input}`、固定TSの `CopyMode.ts`、`mouse.ts`、`mouseEncode.ts`、`modes/ScrollBar.ts`、`clipboard.ts`。根拠は調査A3–A5、F5–F10、F12と構造設計「T2が所有する現在性と入力」「T2が所有するコピーと外側TTY」。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

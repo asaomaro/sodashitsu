@@ -8,7 +8,9 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 mod extended;
+pub(crate) mod scrollback;
 use extended::ExtendedKey;
+use scrollback::{DrawEpoch, OuterMouse};
 
 const BEGIN_PASTE: &[u8] = b"\x1b[200~";
 const END_PASTE: &[u8] = b"\x1b[201~";
@@ -24,6 +26,8 @@ const MAX_SEQUENCE: usize = 128;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Key(Vec<u8>),
+    Mouse(OuterMouse),
+    BrowseOpen,
     Paste(Vec<u8>),
     Clipboard,
     PasteLimit,
@@ -213,6 +217,8 @@ fn keypad(code: u8) -> Option<u8> {
 
 #[derive(Default)]
 pub(crate) struct Decoder {
+    mouse_epoch: Option<DrawEpoch>,
+    start_mouse_epoch: Option<DrawEpoch>,
     machine_enabled: bool,
     machine_reopen: bool,
     overlay: Overlay,
@@ -227,6 +233,14 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
+    pub(crate) fn publish_mouse_frame(&mut self, epoch: DrawEpoch) {
+        self.mouse_epoch = Some(epoch);
+    }
+
+    pub(crate) fn invalidate_mouse_frame(&mut self) {
+        self.mouse_epoch = None;
+    }
+
     pub(crate) fn enable_machine(&mut self) {
         self.machine_enabled = true;
     }
@@ -286,26 +300,48 @@ impl Decoder {
     }
 
     pub(crate) fn feed(&mut self, bytes: &[u8], ready: bool, now: Instant) -> Vec<Action> {
+        self.feed_inner(bytes, ready, now, true)
+    }
+
+    pub(crate) fn feed_batch(&mut self, bytes: &[u8], ready: bool, now: Instant) -> Vec<Action> {
+        self.feed_inner(bytes, ready, now, false)
+    }
+
+    fn feed_inner(
+        &mut self,
+        bytes: &[u8],
+        ready: bool,
+        now: Instant,
+        quarantine_machine: bool,
+    ) -> Vec<Action> {
         let mut actions = self.expire(now);
         let mut quarantine = false;
-        for chunk in bytes.chunks(MAX_SEQUENCE) {
-            self.pending.extend_from_slice(chunk);
+        for byte in bytes {
+            if self.pending.is_empty()
+                && self.paste.is_none()
+                && self.sequence_tail.is_none()
+                && *byte == ESC
+            {
+                self.start_mouse_epoch = if ready && !quarantine {
+                    self.mouse_epoch
+                } else {
+                    None
+                };
+            }
+            self.pending.push(*byte);
             if !ready || quarantine {
                 self.blocked = self.pending.len();
             }
             if quarantine {
                 self.drain(now, false, &mut Vec::new());
-                continue;
-            }
-            self.drain(now, false, &mut actions);
-            if actions.contains(&Action::Machine(MachineKey::Open)) {
-                // Parse the rest as ineligible, retaining unfinished UTF-8 and
-                // paste framing so later bytes cannot acquire the new owner.
-                actions.clear();
-                actions.push(Action::Machine(MachineKey::Open));
-                self.discard_input();
-                self.drain(now, false, &mut Vec::new());
-                quarantine = true;
+            } else {
+                self.drain(now, false, &mut actions);
+                if quarantine_machine && actions.contains(&Action::Machine(MachineKey::Open)) {
+                    actions.clear();
+                    actions.push(Action::Machine(MachineKey::Open));
+                    self.discard_input();
+                    quarantine = true;
+                }
             }
         }
         actions
@@ -419,6 +455,16 @@ impl Decoder {
                         actions.push(action);
                     }
                 }
+                Token::Mouse => {
+                    if eligible
+                        && self.start_mouse_epoch.is_some()
+                        && self.start_mouse_epoch == self.mouse_epoch
+                        && let Some(mouse) =
+                            OuterMouse::parse(&pending[..length], self.start_mouse_epoch.unwrap())
+                    {
+                        actions.push(Action::Mouse(mouse));
+                    }
+                }
                 Token::Ignore | Token::Report => {}
             }
             consumed += length;
@@ -511,6 +557,7 @@ fn route_key(
                 {
                     Some(Action::Machine(MachineKey::Open))
                 }
+                b"[" if tab_action_allowed => Some(Action::BrowseOpen),
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
                 b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
                 b"F" if tab_action_allowed => Some(Action::Fork(ForkKey::Open)),
@@ -739,6 +786,7 @@ enum Token {
     Paste,
     Ignore,
     Report,
+    Mouse,
     Tail(SequenceTail),
     DeferredCsi,
 }
@@ -944,6 +992,9 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
             length += count;
         }
         return Some((Token::Report, length));
+    }
+    if csi && params.starts_with(b"<") && matches!(final_byte, b'M' | b'm') {
+        return Some((Token::Mouse, length));
     }
     if csi && (terminal_report(params, final_byte) || &bytes[..length] == END_PASTE) {
         return Some((Token::Report, length));

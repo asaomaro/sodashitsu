@@ -1,6 +1,6 @@
 use super::*;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
 use sodashitsu_domain::{SessionDocument, Snapshot, Workspace};
 use sodashitsu_terminal::{
@@ -174,6 +174,11 @@ async fn ownership_case() {
         .unwrap();
     let ack = peer_a.next().await.unwrap().unwrap().into_text().unwrap();
     assert!(ack.contains("pane_ack"));
+    let first_connection_epoch = viewer.connection_epoch;
+    assert!(viewer.open_browse().unwrap());
+    assert!(matches!(viewer.browse, BrowsePhase::Open(_)));
+    viewer.leave_browse(None).await.unwrap();
+    assert!(matches!(viewer.browse, BrowsePhase::Off));
     viewer.signals.input.as_mut().unwrap().read(b"pending A");
     viewer.send_input().await.unwrap();
     let old_request: Value =
@@ -222,6 +227,9 @@ async fn ownership_case() {
         CursorMode::Terminal,
         "B".into(),
     );
+    assert_ne!(viewer.connection_epoch, first_connection_epoch);
+    assert!(matches!(viewer.browse, BrowsePhase::Off));
+    assert!(viewer.witness.is_none());
     // A's peer has sent Close and the old socket has been dropped. A late
     // packet cannot reach B's viewer, even if closure is still propagating.
     let late_reply = json!({"id": old_id, "result": {"accepted_bytes": 9}});
@@ -350,4 +358,624 @@ async fn ownership_case() {
             .unwrap(),
         b"new B"
     );
+}
+
+#[tokio::test]
+async fn real_viewer_quarantines_the_whole_browse_boundary_read() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 12,
+            ws_col: 40,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(88),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        endpoint,
+        "",
+        CursorMode::Terminal,
+        "A".into(),
+    );
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .enable_workspace_tabs();
+    project(&mut viewer, &mut peer, target, b"one\r\ntwo").await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    assert!(
+        peer.next()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap()
+            .contains("pane_ack")
+    );
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"before\x02[after".to_vec()))
+        .await
+        .unwrap();
+    assert!(matches!(viewer.browse, BrowsePhase::Open(_)));
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"beforeqafter".to_vec()))
+        .await
+        .unwrap();
+    assert!(matches!(viewer.browse, BrowsePhase::Off));
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    let old = viewer.witness.clone().unwrap();
+    viewer.signals.input.as_mut().unwrap().suspend_input();
+    viewer.browse = BrowsePhase::Returning {
+        owner: old.owner,
+        after: old.epoch,
+    };
+    viewer.invalidate_frame();
+    viewer.resume_input().unwrap();
+    assert!(!viewer.signals.input.as_ref().unwrap().is_ready());
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"blocked".to_vec()))
+        .await
+        .unwrap();
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    viewer.redraw().await.unwrap();
+    assert!(viewer.signals.input.as_ref().unwrap().is_ready());
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"fresh".to_vec()))
+        .await
+        .unwrap();
+    assert!(
+        matches!(viewer.signals.input.as_mut().unwrap().take(), Some(Job::Keys(bytes)) if bytes == b"fresh")
+    );
+}
+
+#[tokio::test]
+async fn real_viewer_preserves_same_read_key_and_mouse_order() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 12,
+            ws_col: 40,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(89),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        endpoint,
+        "",
+        CursorMode::Terminal,
+        "A".into(),
+    );
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .enable_workspace_tabs();
+    project(
+        &mut viewer,
+        &mut peer,
+        target,
+        b"\x1b[?1000h\x1b[?1006hhello",
+    )
+    .await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    peer.next().await.unwrap().unwrap();
+    let epoch = viewer.witness.as_ref().unwrap().epoch;
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .publish_mouse_frame(epoch, 0);
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"x\x1b[<0;1;3M\x1b[<0;1;3m".to_vec()))
+        .await
+        .unwrap();
+    let input = viewer.signals.input.as_mut().unwrap();
+    assert!(matches!(input.take(), Some(Job::Keys(bytes)) if bytes == b"x"));
+    input.drop_taken();
+    tokio::time::sleep(Duration::from_millis(6)).await;
+    assert!(
+        matches!(input.take(), Some(Job::Mouse(mouse)) if mouse.event.kind == crate::input::scrollback::MouseKind::Down)
+    );
+    input.drop_taken();
+    tokio::time::sleep(Duration::from_millis(6)).await;
+    assert!(
+        matches!(input.take(), Some(Job::Mouse(mouse)) if mouse.event.kind == crate::input::scrollback::MouseKind::Up)
+    );
+    input.drop_taken();
+    let epoch = viewer.witness.as_ref().unwrap().epoch;
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .publish_mouse_frame(epoch, 0);
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"\x1b[<0;1;3M".to_vec()))
+        .await
+        .unwrap();
+    viewer.redraw().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(6)).await;
+    viewer.send_input().await.unwrap();
+    assert!(viewer.signals.input.as_ref().unwrap().input_idle());
+    assert!(peer.next().now_or_never().is_none());
+    let epoch = viewer.witness.as_ref().unwrap().epoch;
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .publish_mouse_frame(epoch, 0);
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"\x1b[<0;1;3M".to_vec()))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    viewer.send_input().await.unwrap();
+    assert!(viewer.signals.input.as_ref().unwrap().input_idle());
+    assert!(peer.next().now_or_never().is_none());
+}
+
+#[tokio::test]
+async fn real_viewer_discards_browse_when_the_same_run_changes_buffer() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 12,
+            ws_col: 40,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(90),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        endpoint,
+        "",
+        CursorMode::Terminal,
+        "A".into(),
+    );
+    project(&mut viewer, &mut peer, target, b"normal").await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    peer.next().await.unwrap().unwrap();
+    assert!(viewer.open_browse().unwrap());
+    let previous = viewer.owner().unwrap();
+    let key = viewer
+        .panes
+        .get(&target.pane_id)
+        .unwrap()
+        .projection
+        .current()
+        .unwrap()
+        .buffer()
+        .lines[0]
+        .clone();
+    let position = crate::scrollback::CellPos { row: key, col: 0 };
+    if let BrowsePhase::Open(session) = &mut viewer.browse {
+        session.anchor = Some(position.clone());
+        session.last_click = Some((position, Instant::now()));
+        session.word_drag = true;
+        session.rail_grab = Some(0);
+        session.rail_binding = Some((
+            crate::tab_layout::Area {
+                column: 999,
+                row: 2,
+                width: 1,
+                height: 4,
+            },
+            4,
+        ));
+    } else {
+        panic!("expected browse");
+    }
+    // Replace the same normal buffer with new opaque row keys, as after trimming
+    // or rewriting. A numeric row zero still exists but must not become anchor.
+    viewer.panes.get_mut(&target.pane_id).unwrap().projection =
+        Projection::with_graphics(target, terminal.graphics_budget());
+    let mut changed = packets(target, b"new rows");
+    for buffer in ["normal", "alternate"] {
+        for value in changed[0][buffer]["lines"].as_array_mut().unwrap() {
+            *value = Value::String(format!("new-{}", value.as_str().unwrap()));
+        }
+    }
+    for row in changed[1]["rows"].as_array_mut().unwrap() {
+        row["key"] = Value::String(format!("new-{}", row["key"].as_str().unwrap()));
+    }
+    for packet in changed {
+        peer.send(Message::Text(packet.to_string().into()))
+            .await
+            .unwrap();
+        let TabEvent::Frame(owner, kind, text) = viewer.connection.receive().await.unwrap() else {
+            panic!("expected frame")
+        };
+        viewer
+            .panes
+            .get_mut(&owner.pane_id)
+            .unwrap()
+            .projection
+            .receive_kind(kind, text.as_bytes())
+            .unwrap();
+    }
+    viewer.reconcile_browse();
+    assert!(
+        matches!(&viewer.browse, BrowsePhase::Open(session) if session.anchor.is_none() && session.last_click.is_none() && !session.word_drag && session.rail_grab.is_none())
+    );
+    viewer.redraw().await.unwrap();
+    let epoch = viewer.witness.as_ref().unwrap().epoch;
+    viewer
+        .handle_mouse(crate::input::scrollback::OuterMouse {
+            epoch,
+            x: 0,
+            y: 2,
+            kind: crate::input::scrollback::MouseKind::Move,
+            button: 0,
+            modifiers: crate::input::scrollback::Modifiers::default(),
+        })
+        .await
+        .unwrap();
+    let snapshot = viewer
+        .panes
+        .get(&target.pane_id)
+        .unwrap()
+        .projection
+        .current()
+        .unwrap();
+    assert!(matches!(&viewer.browse, BrowsePhase::Open(session)
+        if matches!(session.browse.copy_text(snapshot), Err(crate::scrollback::CopyError::Empty))));
+    let pane = viewer.panes.get_mut(&target.pane_id).unwrap();
+    pane.projection = Projection::with_graphics(target, terminal.graphics_budget());
+    pane.painted = false;
+    pane.acknowledged = None;
+    project(&mut viewer, &mut peer, target, b"\x1b[?1049halternate").await;
+    assert_eq!(viewer.owner().unwrap().target, previous.target);
+    assert_ne!(viewer.owner().unwrap().buffer, previous.buffer);
+    viewer.reconcile_browse();
+    assert!(matches!(viewer.browse, BrowsePhase::Returning { .. }));
+    assert!(!viewer.signals.input.as_ref().unwrap().is_ready());
+}
+
+#[tokio::test]
+async fn real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures() {
+    use crate::input::scrollback::{Modifiers, MouseKind, OuterMouse};
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 12,
+            ws_col: 40,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(91),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        endpoint,
+        "",
+        CursorMode::Terminal,
+        "A".into(),
+    );
+    project(
+        &mut viewer,
+        &mut peer,
+        target,
+        b"0\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\na\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh",
+    )
+    .await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    peer.next().await.unwrap().unwrap();
+    // A rail hit remains a local boundary even if alternate scrolling is
+    // enabled; only body hits can be forwarded to an application.
+    let saved = viewer.witness.clone().unwrap();
+    let mut alternate = saved.clone();
+    alternate.owner.buffer = crate::scrollback::BufferKind::Alternate;
+    alternate.modes.alternate_scroll = true;
+    alternate.modes.mouse_click = false;
+    alternate.modes.mouse_drag = false;
+    alternate.modes.mouse_motion = false;
+    let rail = alternate.geometry.rail.unwrap();
+    let event = |x, y| {
+        crate::input::Action::Mouse(OuterMouse {
+            epoch: alternate.epoch,
+            x,
+            y,
+            kind: MouseKind::Wheel,
+            button: 64,
+            modifiers: Modifiers::default(),
+        })
+    };
+    viewer.witness = Some(alternate.clone());
+    assert!(viewer.is_boundary(&event(rail.column, rail.row)));
+    assert!(!viewer.is_boundary(&event(
+        alternate.geometry.body.column,
+        alternate.geometry.body.row
+    )));
+    viewer.witness = Some(saved);
+    assert!(viewer.open_browse().unwrap());
+    viewer.redraw().await.unwrap();
+    let mouse = |epoch, x, y, kind| OuterMouse {
+        epoch,
+        x,
+        y,
+        kind,
+        button: 0,
+        modifiers: Modifiers::default(),
+    };
+    let w = viewer.witness.clone().unwrap();
+    let rail = w.geometry.rail.unwrap();
+    viewer
+        .handle_mouse(mouse(
+            w.epoch,
+            rail.column,
+            rail.row + w.geometry.thumb_top,
+            MouseKind::Down,
+        ))
+        .await
+        .unwrap();
+    let w = viewer.witness.clone().unwrap();
+    viewer
+        .handle_mouse(mouse(w.epoch, 0, 0, MouseKind::Move))
+        .await
+        .unwrap();
+    assert_eq!(viewer.witness.as_ref().unwrap().geometry.first_row, 0);
+    let w = viewer.witness.clone().unwrap();
+    viewer
+        .handle_mouse(mouse(
+            w.epoch,
+            rail.column + 10,
+            rail.row + rail.height + 10,
+            MouseKind::Move,
+        ))
+        .await
+        .unwrap();
+    let w = viewer.witness.clone().unwrap();
+    let total = viewer
+        .panes
+        .get(&target.pane_id)
+        .unwrap()
+        .projection
+        .current()
+        .unwrap()
+        .buffer()
+        .lines
+        .len();
+    assert_eq!(
+        w.geometry.first_row,
+        total.saturating_sub(w.geometry.body.height)
+    );
+    viewer
+        .handle_mouse(mouse(w.epoch, 0, 0, MouseKind::Up))
+        .await
+        .unwrap();
+    assert!(matches!(&viewer.browse, BrowsePhase::Open(session) if session.rail_grab.is_none()));
+    let before = viewer.witness.as_ref().unwrap().geometry.first_row;
+    let w = viewer.witness.clone().unwrap();
+    viewer
+        .handle_mouse(mouse(w.epoch, rail.column, rail.row, MouseKind::Move))
+        .await
+        .unwrap();
+    assert_eq!(viewer.witness.as_ref().unwrap().geometry.first_row, before);
+    let w = viewer.witness.clone().unwrap();
+    viewer
+        .handle_mouse(mouse(
+            w.epoch,
+            w.geometry.body.column,
+            w.geometry.body.row,
+            MouseKind::Down,
+        ))
+        .await
+        .unwrap();
+    let w = viewer.witness.clone().unwrap();
+    viewer
+        .handle_mouse(mouse(w.epoch, rail.column, rail.row, MouseKind::Move))
+        .await
+        .unwrap();
+    assert!(
+        matches!(&viewer.browse, BrowsePhase::Open(session) if session.anchor.is_some() && session.rail_grab.is_none())
+    );
+    assert_eq!(viewer.witness.as_ref().unwrap().geometry.first_row, before);
+}
+
+#[tokio::test]
+async fn real_viewer_cursor_respects_the_shared_body_and_rail() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    for (column, visible) in [(7, false), (6, true)] {
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        tcsetwinsize(
+            &pair.user,
+            Winsize {
+                ws_row: 12,
+                ws_col: 8,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let target = Target {
+            pane_id: workspace.tabs[0].panes[0].id,
+            run_id: Uuid::from_u128(92),
+        };
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let (socket, mut peer) = socket_pair().await;
+        let connection = connection::tab::test_connection(socket, &document, target);
+        let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+        let mut viewer = new_viewer(
+            &terminal,
+            connection,
+            signals(),
+            endpoint,
+            "",
+            CursorMode::Terminal,
+            "A".into(),
+        );
+        let bytes = format!("0\r\n1\r\n2\r\n3\r\nlast\x1b[{}G", column + 1);
+        project(&mut viewer, &mut peer, target, bytes.as_bytes()).await;
+        viewer
+            .present(Stamp {
+                target,
+                sequence: 1,
+            })
+            .await
+            .unwrap();
+        peer.next().await.unwrap().unwrap();
+        let geometry = viewer.witness.as_ref().unwrap().geometry;
+        assert!(geometry.rail.is_some());
+        assert_eq!(geometry.body.width, 7);
+        let entry = viewer
+            .boxes
+            .iter()
+            .find(|entry| entry.pane == target.pane_id)
+            .unwrap();
+        let snapshot = viewer
+            .panes
+            .get(&target.pane_id)
+            .unwrap()
+            .projection
+            .current()
+            .unwrap();
+        let mut pending = String::new();
+        viewer.place_cursor_for(&mut pending, target.pane_id, snapshot, entry.area);
+        let mut painted = String::new();
+        viewer.place_painted_cursor(&mut painted);
+        assert_eq!(pending, painted);
+        assert_eq!(!painted.is_empty(), visible);
+        if visible {
+            let expected_column = geometry.body.column + column + 1;
+            assert!(painted.contains(&format!(";{expected_column}H\x1b[?25h")));
+        }
+    }
 }
