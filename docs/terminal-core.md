@@ -41,3 +41,5 @@ RenderCacheはcurrent描画観測のlibraryです。両buffer/historyの行をUT
 current RenderSnapshotはhost_paletteとlimitsも持ちます。QueryContextの基準RGB/256色とConfig由来の有効grid寸法/cell/履歴上限を公開し、frontendが独立の値を推測しないようにします。動的override paletteは別に保持し、host context変更もsame_displayの比較対象です。
 
 semantic描画のcolumn契約では、width2のglyphの直後にはwidth0の継続cellを置き、孤立したwidth0を公開しません。ECH/ICH/DCH/ELなどの片側編集でraw gridに残る不完全なwide glyphの半分は、描画projectionでは空白1columnになります。raw parser状態・borrowed diagnosticsは変更しません。計測pass/生成passの両方でこの現在のcolumn表現を使い、変更行のcacheとcopied payload予算を維持します。現在のVue adapterは[ブラウザ画面](web.md)を参照してください。
+
+Sixel は実セル寸法に基づいて完成画像を既存の画像セルと共有資産枠へ配置します。未終端・取消・期限切れ・寸法や処理予算超過は画像を確定せず、通常の端末入出力を継続します。対応範囲と実 CLI の検証方法は [Web の端末内画像](web.md#端末内の画像) を参照してください。

@@ -1,0 +1,92 @@
+import { test, expect } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { binary, input, output, root } from './harness';
+import { imageRows, operationMarker, painted, records } from './sixel-fixture';
+
+test('real SSH Chafa images belong to the selected machine and run',async({page})=>{
+ test.setTimeout(180000);
+ const logdir=await mkdtemp(join(process.env.SODA_TEST_SIXEL_LOGDIR!,'ssh-'));
+ const child=spawn('/usr/bin/python3',[join(root,'scripts/machine_web_fixture.py'),binary,'--sixel'],{cwd:root,env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',SODA_TEST_PYTHONPATH:process.env.SODA_TEST_PYTHONPATH??'',SODA_TEST_CHAFA:process.env.SODA_TEST_CHAFA!,SODA_TEST_CHAFA_LIBS:process.env.SODA_TEST_CHAFA_LIBS!,SODA_TEST_SIXEL_LOGDIR:logdir},stdio:['pipe','pipe','pipe']});
+ const queue:any[]=[];const reader=createInterface({input:child.stdout});reader.on('line',line=>{try{queue.push(JSON.parse(line));}catch{queue.push({invalid:line});}});
+ const stderr:Buffer[]=[];child.stderr.on('data',data=>stderr.push(data));child.stdin.on('error',()=>{});
+ const exited=new Promise<number|null>(resolve=>{child.once('exit',resolve);child.once('error',()=>resolve(null));});
+ const events:{direction:string;payload:string;path:string;physical:string}[]=[];const physical:string[]=[];
+ page.on('websocket',ws=>{const path=new URL(ws.url()).pathname,match=path.match(/machine-channels\/[^/]+\/ws\/([^/]+)$/),id=match?.[1]??'';if(id)physical.push(id);ws.on('framesent',e=>events.push({direction:'sent',payload:String(e.payload),path,physical:id}));ws.on('framereceived',e=>events.push({direction:'received',payload:String(e.payload),path,physical:id}));});
+ const packets=(direction:string)=>events.filter(e=>e.direction===direction).flatMap(e=>{try{return [{...JSON.parse(e.payload),_physical:e.physical,_path:e.path}];}catch{return [];}});
+ let failed=false;
+ try{
+  await expect.poll(()=>queue.length,{timeout:40000}).toBeGreaterThan(0);const ready=queue.shift();expect(ready.url).toBeTruthy();
+  const tile=page.locator('.pane-surface:visible .terminal-image-tile');
+  const selectRemote=async(workspace=ready.workspace)=>{
+   await page.locator('[data-machine-picker]').click();const d=page.getByRole('dialog',{name:'接続先を切り替える'});
+   const machines=d.getByLabel('接続先',{exact:true}),workspaces=d.getByLabel('ワークスペース',{exact:true});
+   await expect(machines.locator(`option[value="${ready.machine}"]`)).toBeEnabled({timeout:24000});await machines.selectOption(ready.machine);
+   await expect(workspaces.locator(`option[value="${workspace}"]`)).toHaveCount(1);await workspaces.selectOption(workspace);await d.getByRole('button',{name:'切り替える',exact:true}).click();
+   await expect(page.locator('[data-machine-picker]')).toHaveText(/private native B/);await expect(page.locator('.connection')).toHaveText('接続済み');
+  };
+  const readyNonces=async(side:string)=>new Set<string>((await records(logdir,side)).filter(v=>v.event==='ready').map(v=>v.nonce));
+  const newNonce=async(side:string,previous:Set<string>)=>{
+   let added:string[]=[];
+   await expect.poll(async()=>{added=[...await readyNonces(side)].filter(n=>!previous.has(n));return added.length;}).toBe(1);
+   return added[0]!;
+  };
+  const start=async(side:string,previous:Set<string>)=>{const button=page.getByRole('button',{name:'起動',exact:true});
+   const state=async()=>{const available=[...await readyNonces(side)].filter(n=>!previous.has(n));const text=(await output(page).allTextContents()).join('');const buttons=await button.evaluateAll(items=>items.map(item=>!(item as HTMLButtonElement).disabled));return available.some(n=>text.includes(`READY_${side}_${n}`))?'ready':buttons.includes(true)?'start':'waiting';};
+   await expect.poll(state).not.toBe('waiting');if(await state()==='start')await button.click();const nonce=await newNonce(side,previous);await expect(output(page)).toContainText(`READY_${side}_${nonce}`);return nonce;
+  };
+  const counts=new Map<string,number>();
+  const draw=async(side:string,nonce:string)=>{
+   await expect(output(page)).toContainText(`READY_${side}_${nonce}`);
+   const count=(counts.get(nonce)??0)+1;counts.set(nonce,count);const marker=`AFTER_${side}_${nonce}_${count}`,begin=events.length;
+   const prior=(run:string)=>events.slice(0,begin).filter(e=>e.direction==='received').flatMap(e=>{try{return [JSON.parse(e.payload)];}catch{return [];}}).filter(v=>v.event==='terminal_commit'&&v.pane_id===ready.pane&&v.run_id===run).reduce((n,v)=>BigInt(v.sequence)>n?BigInt(v.sequence):n,0n);
+   await input(page).click();await input(page).press('p');await expect(output(page)).toContainText(marker);
+   const received=()=>events.slice(begin).filter(e=>e.direction==='received').flatMap(e=>{try{return [{...JSON.parse(e.payload),_physical:e.physical,_path:e.path}];}catch{return [];}});
+   const row=()=>received().find(v=>v.event==='terminal_rows'&&v.pane_id===ready.pane&&v.rows?.some((r:{text:string})=>r.text.includes(marker)));
+   await expect.poll(()=>!!row()).toBe(true);
+   const commit=()=>received().find(v=>v.event==='terminal_commit'&&v.pane_id===ready.pane&&v.run_id===row().run_id&&v._physical===row()._physical&&v._path===row()._path&&v.graphics?.assets?.length>0&&v.graphics?.rows?.length>0&&BigInt(v.sequence)>prior(row().run_id)&&BigInt(v.sequence)>=BigInt(row().sequence));
+   await expect.poll(()=>!!commit()).toBe(true);
+   await expect.poll(()=>packets('sent').some(v=>v.method==='pane_ack'&&v._physical===commit()._physical&&v._path===commit()._path&&v.params?.pane_id===ready.pane&&v.params?.run_id===commit().run_id&&v.params?.sequence===commit().sequence)).toBe(true);
+   await imageRows(tile,logdir,side,nonce,count);await painted(page,tile.first(),logdir,side,nonce,count);return {nonce,count,run:commit().run_id};
+  };
+  await page.goto(ready.url);await page.getByLabel('ログイントークン').fill(ready.token);await page.getByRole('button',{name:'ログイン',exact:true}).click();await expect(page.locator('.connection')).toHaveText('接続済み');
+  const localNonce=await start('A',new Set());await draw('A',localNonce);await selectRemote();const initialRemoteNonce=await start('B',new Set());const remoteDraw=await draw('B',initialRemoteNonce);
+  const commits=()=>packets('received').filter(v=>v.event==='terminal_commit'&&v.pane_id===ready.pane&&v.graphics?.assets?.length>0&&v.graphics?.rows?.length>0);
+  await expect.poll(()=>commits().length).toBeGreaterThan(0);const run=commits().at(-1).run_id;
+  await expect.poll(()=>packets('sent').some(v=>v.method==='pane_ack'&&v.params?.pane_id===ready.pane&&v.params?.run_id===run&&v.params?.sequence===commits().at(-1).sequence)).toBe(true);
+  expect(packets('sent').some(v=>v.method==='pane_subscribe'&&v.params?.pane_id===ready.pane&&v.params?.inline_images===true)).toBe(true);
+  await selectRemote(ready.otherWorkspace);await expect(tile).toHaveCount(0);await selectRemote();await imageRows(tile,logdir,'B',remoteDraw.nonce,remoteDraw.count);await painted(page,tile.first(),logdir,'B',remoteDraw.nonce,remoteDraw.count);
+  const beforeDisconnect=await readyNonces('B');expect(beforeDisconnect.has(remoteDraw.nonce)).toBe(true);
+  const physicalStart=physical.length;const previousPhysical=physical.at(-1);expect(previousPhysical).toBeTruthy();child.stdin.write('disconnect\n');await expect.poll(()=>queue.some(v=>v.event==='image-disconnected'),{timeout:25000}).toBe(true);
+  await expect.poll(()=>physical.slice(physicalStart).some(v=>v!==previousPhysical),{timeout:25000}).toBe(true);
+  const newPhysical=physical.slice(physicalStart).find(v=>v!==previousPhysical)!;
+  await expect.poll(()=>packets('received').some(v=>v._physical===newPhysical&&v.event==='terminal_commit'&&v.run_id===run&&v.graphics)).toBe(true);
+  const reconnectCommit=packets('received').find(v=>v._physical===newPhysical&&v.event==='terminal_commit'&&v.run_id===run&&v.graphics)!;
+  await expect.poll(()=>packets('sent').some(v=>v._physical===newPhysical&&v._path===reconnectCommit._path&&v.method==='pane_ack'&&v.params?.pane_id===ready.pane&&v.params?.run_id===run&&v.params?.sequence===reconnectCommit.sequence)).toBe(true);
+  await imageRows(tile,logdir,'B',remoteDraw.nonce,remoteDraw.count);await painted(page,tile.first(),logdir,'B',remoteDraw.nonce,remoteDraw.count);
+  expect(await readyNonces('B')).toEqual(beforeDisconnect);
+  const before=events.length;await page.reload();await expect(page.locator('.connection')).toHaveText('接続済み');
+  if(!(await page.locator('[data-machine-picker]').textContent())?.includes('private native B'))await selectRemote();
+  await imageRows(tile,logdir,'B',remoteDraw.nonce,remoteDraw.count);await painted(page,tile.first(),logdir,'B',remoteDraw.nonce,remoteDraw.count);
+  await expect.poll(()=>events.slice(before).some(e=>{try{const v=JSON.parse(e.payload);return v.event==='terminal_begin'&&v.run_id===run&&v.base_sequence===null;}catch{return false;}})).toBe(true);
+  const inputStart=events.length;const livePrior=packets('received').filter(v=>v.event==='terminal_commit'&&v.pane_id===ready.pane&&v.run_id===run).reduce((n,v)=>BigInt(v.sequence)>n?BigInt(v.sequence):n,0n);await input(page).press('i');const live=await operationMarker(logdir,'B',remoteDraw.nonce,'i',0,'LIVE');await expect(output(page)).toContainText(live);
+  const liveRow=()=>packets('received').find(v=>v.event==='terminal_rows'&&v.pane_id===ready.pane&&v.run_id===run&&v.rows?.some((r:{text:string})=>r.text.includes(live)));await expect.poll(()=>!!liveRow()).toBe(true);
+  const liveCommit=()=>packets('received').find(v=>v.event==='terminal_commit'&&v.pane_id===ready.pane&&v.run_id===run&&v._physical===liveRow()._physical&&BigInt(v.sequence)>livePrior&&BigInt(v.sequence)>=BigInt(liveRow().sequence));await expect.poll(()=>!!liveCommit()).toBe(true);await expect.poll(()=>packets('sent').some(v=>v.method==='pane_ack'&&v._physical===liveCommit()._physical&&v.params?.pane_id===ready.pane&&v.params?.run_id===run&&v.params?.sequence===liveCommit().sequence)).toBe(true);
+  const inputBytes=events.slice(inputStart).filter(e=>e.direction==='sent').flatMap(e=>{try{const v=JSON.parse(e.payload);return v.method==='pane_input'&&v.params?.pane_id===ready.pane&&v.params?.run_id===run?[Buffer.from(v.params.data_base64,'base64url')]:[];}catch{return [];}});
+  expect(Buffer.concat(inputBytes).toString()).toBe('i');
+  await expect.poll(async()=>(await records(logdir,'B')).filter(v=>v.event==='input'&&v.bytes?.[0]===105).length).toBe(1);
+  const beforeRunRestart=await readyNonces('B');
+  await page.getByRole('button',{name:'停止',exact:true}).click();await page.getByRole('button',{name:'停止する',exact:true}).click();await page.getByRole('button',{name:'起動',exact:true}).click();
+  const restartedNonce=await newNonce('B',beforeRunRestart);
+  expect(restartedNonce).not.toBe(remoteDraw.nonce);await expect(output(page)).toContainText(`READY_B_${restartedNonce}`);await expect(tile).toHaveCount(0);await draw('B',restartedNonce);
+  await expect.poll(()=>commits().at(-1)?.run_id).not.toBe(run);
+  const beforeRestart=commits().at(-1).run_id;const beforePeerRestart=await readyNonces('B');child.stdin.write('restart-image-peer\n');
+  await expect.poll(()=>queue.some(v=>v.event==='image-peer-restarted'),{timeout:25000}).toBe(true);
+  const back=page.getByRole('button',{name:'このPCへ戻る',exact:true});await expect(back).toBeVisible({timeout:25000});await back.click();
+  await page.getByRole('dialog',{name:'接続先を切り替える'}).getByRole('button',{name:'切り替える',exact:true}).click();await selectRemote();
+  await expect(tile).toHaveCount(0);const peerNonce=await start('B',beforePeerRestart);await draw('B',peerNonce);await expect.poll(()=>commits().at(-1)?.run_id).not.toBe(beforeRestart);
+ }catch(error){failed=true;await page.screenshot({path:join(logdir,'failure.png')}).catch(()=>{});await writeFile(join(logdir,'failure-dom.txt'),await page.content().catch(()=>''));await writeFile(join(logdir,'stderr.txt'),Buffer.concat(stderr));throw error;}
+ finally{await writeFile(join(logdir,'ws.json'),JSON.stringify(events));child.stdin.write('stop\n');child.stdin.end();const code=await Promise.race([exited,new Promise<null>(r=>setTimeout(()=>r(null),10000))]);if(code===null){child.kill('SIGTERM');await exited;}reader.close();if(!failed)expect(code,Buffer.concat(stderr).toString()).toBe(0);}
+});

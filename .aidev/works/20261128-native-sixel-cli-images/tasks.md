@@ -28,7 +28,7 @@ DCS と画像の core、実セル寸法、実 CLI の結合検証を3タスク�
       検証: 既存 owner → context → Term の実寸法と palette、未知値・同値・変更での保留、poison/EOF、初回と同列行変更、重複抑止・再試行・旧世代結果、既存入力と応答を確認する。`owner.rs`のcfg(test)では、Kittyに加えてSixelも無入力のまま期限で保留が消えることを直接観測する（D6）。kernel 側 setter と状態は T1 の範囲を使う。
       点検: taskcheck。ロック順、現行 run/接続と resize 世代、受付済みの制御と失敗伝播を確認する。
 
-- [ ] T3: 実 Chafa の固定候補検証をローカル／SSH／WebKitGTK 専用窓と利用手順へつなぐ。
+- [x] T3: 実 Chafa の固定候補検証をローカル／SSH／WebKitGTK 専用窓と利用手順へつなぐ。
       対象: 新規 Sixel PTY fixture と WebKitGTK の検証スクリプト（参照 `scripts/{machine_kitty_pty,smoke_desktop_agent_kitty}.py`、`scripts/machine_web_fixture.py` の既存 OpenSSH fixtureへの最小 `--sixel` 分岐）、新規 Sixel の Browser spec・Playwright 設定（参照 `web/{playwright.kitty.config.ts,tests/kitty-fixture.ts,tests/terminal-kitty-images.spec.ts,tests/machine-terminal-kitty-images.spec.ts}` の `waitCommit`・`pixel`・`visibleBounds`）、`scripts/smoke` の最初の `case` に置く `--sixel-cli-images` 分岐・使用法、`.aidev/config.yml::smokeCommands`、`docs/{terminal-core,web}.md` の端末画像 / 根拠は調査 F3、設計「異常系と確認方法」、構造設計「tasks への申し送り」
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5
