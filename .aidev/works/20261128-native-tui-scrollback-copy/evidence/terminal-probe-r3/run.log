@@ -1,0 +1,24 @@
+dbus-run-session: ignoring unknown child process 11
+dbus-run-session: ignoring unknown child process 71
+dbus-run-session: ignoring unknown child process 63
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/terminal-probe.py", line 89, in <module>
+    if __name__=='__main__':run_isolated_ime(main,1)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_webview_ime.py", line 180, in run_isolated_ime
+    check(*paths)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/terminal-probe.py", line 79, in main
+    fixture.until(clipboard_matches,timeout=5)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 34, in until
+    assert time.monotonic() < deadline, 'private fixture deadline'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: private fixture deadline
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/terminal-probe.py", line 89, in <module>
+    if __name__=='__main__':run_isolated_ime(main,1)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_webview_ime.py", line 194, in run_isolated_ime
+    subprocess.run(["unshare", "--user", "--map-current-user", "--keep-caps", "--mount", "--propagation", "private",
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-current-user', '--keep-caps', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/terminal-probe.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-images-primary/extracted/usr/bin/kitty', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

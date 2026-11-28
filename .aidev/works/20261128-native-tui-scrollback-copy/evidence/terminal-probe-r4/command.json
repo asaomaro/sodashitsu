@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-scrollback-primary/terminal-probe.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-images-primary/extracted/usr/bin/kitty"
+  ],
+  "exit": 0,
+  "driver_sha256": "730b8a16b7f716128238c8cfdcf0f0fe41dce1af4ee7d5b612d9dfa5e3dca5b3",
+  "product_started": false
+}

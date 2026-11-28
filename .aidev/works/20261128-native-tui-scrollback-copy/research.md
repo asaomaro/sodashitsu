@@ -93,3 +93,14 @@ Solの設計調査で見つかった差異を主担当が元sourceで直接追�
 - 初期案として検索語・抽出・OSC出力の上限を明示し、範囲超過を部分コピー成功にしない。OSC52だけか、ローカルhelperも使うかを到達可能性と子の所有を根拠に決める。外側が保存したかを確認できない経路では表示文言もその限界に合わせる。
 - taskは利用経路内の責任でまとめ、単独のキーやmotionごとのworkへ割らない。実描画/clipboard/PTYの結合と製品条件の負対照を同じworkで検証する。
 - `.git/aidev-notification-fixtures/tui-scrollback-primary/` はrootの原記録。evidenceには対照のdriver/child/runner、コマンド・終了コード・tool応答・観測とsource hashを保存する。元repo・固定TSと稼働状態は変更していない。CargoやSodaは今回の調査で起動していない。
+
+### 追加対照r3（不成立）
+
+主担当の許可拒否対照は `clipboard_control=` の空設定が実Kittyに拒否され、既定の許可を維持したためコピー保持の待機が失敗した。これは許可拒否での製品挙動や端末不具合の証明ではない。driverと生ログをevidence/terminal-probe-r3へ保存し、受入に加算しない。実配布物の設定parserを直接確認して、writeを含まない非空の許可集合で対照し直す。
+
+```text
+Ignoring invalid config line: 'clipboard_control'
+AssertionError: private fixture deadline
+```
+
+追加対照r4は `clipboard_control=read-clipboard` でwrite許可を外し、同じOSC52と後続mode queryの応答を通した。既存のprivate clipboard seedが変わらず `copy_allowed=false / request_saved=false / clipboard_exact=true`、mode集合とtermios復元も合格した。TTY出力や後続queryの成立が外側の保存成功を保証しないことを、製品を起動せずに実観測した。これは対応端末のfeasibility/許可の対照であり、Soda実装の試験数には加算しない。 [r4観測](evidence/terminal-probe-r4/observations.json)
