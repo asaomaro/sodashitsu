@@ -3300,6 +3300,7 @@ dependencies = [
  "serde_json",
  "sodashitsu-domain",
  "sodashitsu-management-client",
+ "sodashitsu-machines",
  "sodashitsu-protocol",
  "sodashitsu-pty",
  "sodashitsu-schedules",

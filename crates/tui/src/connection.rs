@@ -41,6 +41,8 @@ pub(crate) mod git;
 #[cfg(target_os = "linux")]
 pub(crate) mod history;
 #[cfg(target_os = "linux")]
+pub(crate) mod machine;
+#[cfg(target_os = "linux")]
 pub(crate) mod schedules;
 #[cfg(target_os = "linux")]
 pub(crate) mod tab;
@@ -62,6 +64,9 @@ pub enum Error {
     InputUnknown,
     Protocol,
     Transport,
+    MachineChanged,
+    MachineUnavailable,
+    RemoteUnsupported,
 }
 
 impl fmt::Display for Error {
@@ -74,6 +79,9 @@ impl fmt::Display for Error {
             Self::InputRejected => f.write_str("selected pane rejected input"),
             Self::InputUnknown => f.write_str("pane input outcome is unknown"),
             Self::Protocol => f.write_str("invalid current management response"),
+            Self::MachineChanged => f.write_str("machine connection changed"),
+            Self::MachineUnavailable => f.write_str("machine unavailable"),
+            Self::RemoteUnsupported => f.write_str("operation unavailable remotely"),
             Self::Transport => f.write_str("management connection closed or unavailable"),
         }
     }
@@ -98,6 +106,8 @@ pub struct Endpoint {
     inline_images: bool,
     #[cfg(target_os = "linux")]
     local: Option<LocalSocket>,
+    #[cfg(target_os = "linux")]
+    remote: Option<(LocalSocket, machine::RemoteBinding)>,
 }
 
 trait SocketIo: AsyncRead + AsyncWrite + Send + Unpin {}
@@ -117,6 +127,8 @@ impl Endpoint {
             inline_images: false,
             #[cfg(target_os = "linux")]
             local: None,
+            #[cfg(target_os = "linux")]
+            remote: None,
         })
     }
 
@@ -126,6 +138,7 @@ impl Endpoint {
             loopback: Loopback::parse(&format!("http://{address}"))?,
             inline_images: false,
             local: Some(socket),
+            remote: None,
         })
     }
 
@@ -140,6 +153,18 @@ impl Endpoint {
 
     async fn open_socket(&self, session: &str) -> Result<Socket, Error> {
         #[cfg(target_os = "linux")]
+        if let Some((local, binding)) = self.remote {
+            return self
+                .loopback
+                .open_machine_via(session, binding.route, local.http())
+                .await
+                .map_err(|error| match error {
+                    loopback::MachineUpgradeError::Connection(error) => error.into(),
+                    loopback::MachineUpgradeError::Changed => Error::MachineChanged,
+                    loopback::MachineUpgradeError::Unavailable => Error::MachineUnavailable,
+                });
+        }
+        #[cfg(target_os = "linux")]
         if let Some(local) = self.local {
             return Ok(self.loopback.open_via(session, local.http()).await?);
         }
@@ -147,6 +172,10 @@ impl Endpoint {
     }
 
     async fn connect_http(&self) -> Result<Box<dyn SocketIo>, Error> {
+        #[cfg(target_os = "linux")]
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
         #[cfg(target_os = "linux")]
         if let Some(local) = self.local {
             return Ok(Box::new(local.http().await?));
@@ -283,6 +312,9 @@ impl Endpoint {
         session: &str,
         input: &impl serde::Serialize,
     ) -> Result<Request<Full<Bytes>>, Error> {
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
         if self.local.is_none() {
             return Err(Error::Address);
         }
@@ -430,6 +462,23 @@ impl Endpoint {
     }
 
     async fn current_run(&self, pane: Uuid, session: &str) -> Result<Target, Error> {
+        #[cfg(target_os = "linux")]
+        if let Some((_, binding)) = self.remote {
+            let path = format!(
+                "/api/v1/machine-channels/{}/api/v1/panes/{pane}/status",
+                binding.route.scope_id
+            );
+            let request = self
+                .request(&path, session)
+                .header(
+                    "soda-machine-connection-id",
+                    binding.route.physical_connection_id.to_string(),
+                )
+                .body(Full::new(Bytes::new()))
+                .map_err(|_| Error::Protocol)?;
+            let bytes = self.owned_http(request, STATUS_BYTES).await?;
+            return parse_status(&bytes, pane);
+        }
         let request = self
             .request(&format!("/api/v1/panes/{pane}/status"), session)
             .body(Full::new(Bytes::new()))
@@ -442,23 +491,29 @@ impl Endpoint {
             _ => return Err(Error::Protocol),
         }
         let bytes = bounded_body(response).await?;
-        let status: Status<'_> = decode(&bytes)?;
-        if parse_id(status.pane_id) != Some(pane) || status._terminal.get() != "null" {
-            return Err(Error::Protocol);
-        }
-        if !matches!(status.status, PaneState::Running) {
-            return Err(Error::PaneUnavailable);
-        }
-        let run_id = status.run_id.and_then(parse_id).ok_or(Error::Protocol)?;
-        if status.pid.is_none_or(|value| value == 0) {
-            return Err(Error::Protocol);
-        }
-        Ok(Target {
-            pane_id: pane,
-            run_id,
-        })
+        parse_status(&bytes, pane)
     }
+}
 
+fn parse_status(bytes: &[u8], pane: Uuid) -> Result<Target, Error> {
+    let status: Status<'_> = decode(bytes)?;
+    if parse_id(status.pane_id) != Some(pane) || status._terminal.get() != "null" {
+        return Err(Error::Protocol);
+    }
+    if !matches!(status.status, PaneState::Running) {
+        return Err(Error::PaneUnavailable);
+    }
+    let run_id = status.run_id.and_then(parse_id).ok_or(Error::Protocol)?;
+    if status.pid.is_none_or(|value| value == 0) {
+        return Err(Error::Protocol);
+    }
+    Ok(Target {
+        pane_id: pane,
+        run_id,
+    })
+}
+
+impl Endpoint {
     fn request(&self, path: &str, session: &str) -> hyper::http::request::Builder {
         Request::get(path)
             .header(header::HOST, self.address().to_string())
@@ -466,6 +521,10 @@ impl Endpoint {
     }
 
     async fn send(&self, request: Request<Full<Bytes>>) -> Result<Response<Incoming>, Error> {
+        #[cfg(target_os = "linux")]
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
         let socket = self.connect_http().await?;
         let (mut sender, connection) = http1::handshake(TokioIo::new(socket))
             .await

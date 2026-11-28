@@ -50,7 +50,7 @@ fn project_dir(document: &SessionDocument, workspace: Uuid) -> Result<Option<Str
         .ok_or(Error::TabUnavailable)
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct TabSelection {
     pub(crate) scope: TabScope,
     pub(crate) layout: Layout,
@@ -280,7 +280,118 @@ pub(crate) struct TabConnection {
     next_id: u32,
 }
 
+pub(crate) struct PaneChoice {
+    pub pane_id: Uuid,
+    pub target: Option<Target>,
+}
+pub(crate) struct PaneChoices {
+    pub selection: TabSelection,
+    pub rows: Vec<PaneChoice>,
+}
+#[derive(Clone)]
+pub(crate) struct TabRestore {
+    pub selection: TabSelection,
+    pub targets: Vec<Target>,
+    pub active: Option<Target>,
+}
+
+fn verify_restore_parts(
+    selection: &TabSelection,
+    targets: Vec<Target>,
+    expected: &TabRestore,
+) -> Result<(), Error> {
+    if *selection != expected.selection {
+        return Err(Error::TabUnavailable);
+    }
+    if targets.len() != expected.targets.len()
+        || expected
+            .targets
+            .iter()
+            .any(|target| !targets.contains(target))
+    {
+        return Err(Error::PaneUnavailable);
+    }
+    if let Some(active) = expected.active {
+        if !targets.contains(&active) {
+            return Err(Error::PaneUnavailable);
+        }
+    } else if !expected.targets.is_empty() {
+        return Err(Error::PaneUnavailable);
+    }
+    Ok(())
+}
+
 impl Endpoint {
+    pub(crate) async fn read_selection_state(
+        &self,
+        session: &str,
+    ) -> Result<SessionDocument, Error> {
+        timeout(OPEN_DEADLINE, async {
+            Ok(self.read_tab_state(session).await?.2)
+        })
+        .await
+        .map_err(|_| Error::Transport)?
+    }
+    pub(crate) async fn pane_choices(
+        &self,
+        session: &str,
+        state: &SessionDocument,
+        tab: TabScope,
+    ) -> Result<PaneChoices, Error> {
+        let (selection, _) = TabSelection::read(state, tab.tab)?;
+        if selection.scope != tab {
+            return Err(Error::TabUnavailable);
+        }
+        let panes = selection.terminal_order();
+        if panes.len() > MAX_SUBSCRIPTIONS {
+            return Err(Error::TabUnavailable);
+        }
+        let rows = timeout(OPEN_DEADLINE, async {
+            let mut rows = Vec::new();
+            for pane_id in panes {
+                let target = match self.current_run(pane_id, session).await {
+                    Ok(target) => Some(target),
+                    Err(Error::PaneUnavailable) => None,
+                    Err(error) => return Err(error),
+                };
+                rows.push(PaneChoice { pane_id, target });
+            }
+            Ok(rows)
+        })
+        .await
+        .map_err(|_| Error::Transport)??;
+        Ok(PaneChoices { selection, rows })
+    }
+    pub(crate) async fn connect_selected_tab(
+        &self,
+        session: &str,
+        expected: &TabSelection,
+        target: Target,
+    ) -> Result<TabConnection, Error> {
+        let mut connection = self.connect_tab(expected.scope.tab, session).await?;
+        if connection.selection != *expected {
+            return Err(Error::TabUnavailable);
+        }
+        if !connection.contains_target(target) {
+            return Err(Error::PaneUnavailable);
+        }
+        connection.initial_focus = target.pane_id;
+        Ok(connection)
+    }
+    pub(crate) async fn connect_restored_tab(
+        &self,
+        session: &str,
+        expected: &TabRestore,
+    ) -> Result<TabConnection, Error> {
+        let mut connection = self
+            .connect_tab(expected.selection.scope.tab, session)
+            .await?;
+        connection.verify_restore(expected)?;
+        if let Some(active) = expected.active {
+            connection.initial_focus = active.pane_id;
+        }
+        Ok(connection)
+    }
     pub(crate) async fn git_project(
         &self,
         session: &str,
@@ -305,6 +416,9 @@ impl Endpoint {
         movement: TabMove,
         session: &str,
     ) -> Result<Option<TabConnection>, Error> {
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
         if self.local.is_none() {
             return Err(Error::Address);
         }
@@ -318,6 +432,9 @@ impl Endpoint {
         selected: Uuid,
         session: &str,
     ) -> Result<Option<TabConnection>, Error> {
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
         if self.local.is_none() {
             return Err(Error::Address);
         }
@@ -330,6 +447,9 @@ impl Endpoint {
         notice: LiveNotice,
         session: &str,
     ) -> Result<Option<TabConnection>, Error> {
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
         if self.local.is_none() {
             return Err(Error::Address);
         }
@@ -341,6 +461,9 @@ impl Endpoint {
         child: sodashitsu_management_client::agent_fork::Location,
         session: &str,
     ) -> Result<Option<TabConnection>, Error> {
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
         if self.local.is_none() {
             return Err(Error::Address);
         }
@@ -353,6 +476,9 @@ impl Endpoint {
         current: Uuid,
         session: &str,
     ) -> Result<Vec<WorkspaceChoice>, Error> {
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
         if self.local.is_none() {
             return Err(Error::Address);
         }
@@ -504,6 +630,47 @@ impl Endpoint {
             next_send: Instant::now() + CONTROL_SPACING,
             next_id: 2,
         }))
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_connection(
+    socket: Socket,
+    document: &SessionDocument,
+    target: Target,
+) -> TabConnection {
+    let tab = document.snapshot().workspaces[0].tabs[0].id;
+    let selection = TabSelection::read(document, tab).unwrap().0;
+    let mut subscriptions = HashMap::new();
+    subscriptions.insert(
+        target.pane_id,
+        Subscription {
+            target,
+            subscribed: true,
+            confirmed: true,
+            acknowledged: None,
+        },
+    );
+    TabConnection {
+        inline_images: false,
+        socket,
+        connection_id: Uuid::from_u128(900),
+        selection,
+        initial_focus: target.pane_id,
+        project_dir: None,
+        project_generation: 0,
+        subscriptions,
+        remaining: VecDeque::new(),
+        starting: None,
+        validation: None,
+        pending: None,
+        projections_paused: false,
+        input_id: None,
+        waiting: None,
+        waiting_labels: HashMap::new(),
+        questions: None,
+        next_send: Instant::now(),
+        next_id: 2,
     }
 }
 
@@ -665,6 +832,16 @@ impl TabConnection {
         current
     }
 
+    pub(crate) fn restore_proof(&self, active: Option<Target>) -> TabRestore {
+        TabRestore {
+            selection: self.selection.clone(),
+            targets: self.targets().collect(),
+            active,
+        }
+    }
+    pub(crate) fn verify_restore(&self, expected: &TabRestore) -> Result<(), Error> {
+        verify_restore_parts(&self.selection, self.targets().collect(), expected)
+    }
     pub(crate) fn verify_reconnected(&self, replacement: &Self) -> Result<(), Error> {
         if self.selection != replacement.selection {
             return Err(Error::TabUnavailable);
@@ -1253,6 +1430,49 @@ impl PacketHeader<'_> {
 mod tests {
     use super::*;
     use sodashitsu_domain::{Group, Snapshot, Workspace};
+
+    #[test]
+    fn restore_empty_and_changed_run_require_explicit_selection() {
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let tab = workspace.tabs[0].id;
+        let pane = workspace.tabs[0].panes[0].id;
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let selection = TabSelection::read(&document, tab).unwrap().0;
+        let empty = TabRestore {
+            selection: selection.clone(),
+            targets: vec![],
+            active: None,
+        };
+        let old = Target {
+            pane_id: pane,
+            run_id: Uuid::from_u128(1),
+        };
+        let new = Target {
+            run_id: Uuid::from_u128(2),
+            ..old
+        };
+        assert_eq!(verify_restore_parts(&selection, vec![], &empty), Ok(()));
+        assert_eq!(
+            verify_restore_parts(&selection, vec![new], &empty),
+            Err(Error::PaneUnavailable)
+        );
+        let saved = TabRestore {
+            selection: selection.clone(),
+            targets: vec![old],
+            active: Some(old),
+        };
+        assert_eq!(verify_restore_parts(&selection, vec![old], &saved), Ok(()));
+        assert_eq!(
+            verify_restore_parts(&selection, vec![new], &saved),
+            Err(Error::PaneUnavailable)
+        );
+    }
 
     #[test]
     fn one_packet_header_borrows_event_and_identity_without_choosing_a_frame_target_early() {

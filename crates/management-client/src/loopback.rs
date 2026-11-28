@@ -16,6 +16,7 @@ use tokio_tungstenite::{
         protocol::{Role, WebSocketConfig},
     },
 };
+use uuid::Uuid;
 
 const CONNECT_TIME: Duration = Duration::from_secs(10);
 pub type WebSocket = WebSocketStream<TokioIo<Upgraded>>;
@@ -26,6 +27,35 @@ pub enum Error {
     Unauthorized,
     Protocol,
     Transport,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MachineUpgradeError {
+    Connection(Error),
+    Changed,
+    Unavailable,
+}
+impl From<Error> for MachineUpgradeError {
+    fn from(error: Error) -> Self {
+        Self::Connection(error)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MachineRoute {
+    pub scope_id: Uuid,
+    pub physical_connection_id: Uuid,
+}
+impl MachineRoute {
+    pub fn new(scope_id: Uuid, physical_connection_id: Uuid) -> Result<Self, Error> {
+        if scope_id.is_nil() || physical_connection_id.is_nil() {
+            return Err(Error::Protocol);
+        }
+        Ok(Self {
+            scope_id,
+            physical_connection_id,
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -69,23 +99,55 @@ impl Loopback {
         validate_session(session)?;
         before_deadline(
             Instant::now() + CONNECT_TIME,
-            self.upgrade(session, connecting),
+            self.upgrade(session, connecting, None),
         )
         .await
         .ok_or(Error::Transport)?
+        .map_err(|error| match error {
+            MachineUpgradeError::Connection(error) => error,
+            MachineUpgradeError::Changed | MachineUpgradeError::Unavailable => Error::Protocol,
+        })
+    }
+
+    pub async fn open_machine_via<S>(
+        self,
+        session: &str,
+        route: MachineRoute,
+        connecting: impl Future<Output = Result<S, Error>>,
+    ) -> Result<WebSocket, MachineUpgradeError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        validate_session(session)?;
+        before_deadline(
+            Instant::now() + CONNECT_TIME,
+            self.upgrade(session, connecting, Some(route)),
+        )
+        .await
+        .ok_or(MachineUpgradeError::Connection(Error::Transport))?
     }
 
     async fn upgrade<S>(
         self,
         session: &str,
         connecting: impl Future<Output = Result<S, Error>>,
-    ) -> Result<WebSocket, Error>
+        route: Option<MachineRoute>,
+    ) -> Result<WebSocket, MachineUpgradeError>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let key = generate_key();
         let host = self.0.to_string();
-        let request = Request::get("/api/v1/ws")
+        let path = route.map_or_else(
+            || "/api/v1/ws".to_owned(),
+            |route| {
+                format!(
+                    "/api/v1/machine-channels/{}/ws/{}",
+                    route.scope_id, route.physical_connection_id
+                )
+            },
+        );
+        let request = Request::get(path)
             .header(header::HOST, &host)
             .header(header::COOKIE, format!("soda_rust_session={session}"))
             .header(header::ORIGIN, format!("http://{host}"))
@@ -110,12 +172,18 @@ impl Loopback {
                     response.status(),
                     StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
                 ) {
-                    return Err(Error::Unauthorized);
+                    return Err(Error::Unauthorized.into());
+                }
+                if response.status() == StatusCode::CONFLICT {
+                    return Err(MachineUpgradeError::Changed);
+                }
+                if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+                    return Err(MachineUpgradeError::Unavailable);
                 }
                 if response.status() != StatusCode::SWITCHING_PROTOCOLS
                     || !accepted_upgrade(response.headers(), &key)
                 {
-                    return Err(Error::Protocol);
+                    return Err(Error::Protocol.into());
                 }
                 let upgraded = hyper::upgrade::on(response)
                     .await
@@ -186,6 +254,55 @@ mod tests {
             validate_session(&SESSION.replace('X', ";")),
             Err(Error::Unauthorized)
         );
+    }
+
+    #[test]
+    fn machine_route_rejects_nil_ids() {
+        let id = Uuid::from_u128(1);
+        assert!(MachineRoute::new(Uuid::nil(), id).is_err());
+        assert!(MachineRoute::new(id, Uuid::nil()).is_err());
+        assert!(MachineRoute::new(id, id).is_ok());
+    }
+
+    #[tokio::test]
+    async fn machine_upgrade_uses_bound_scope_and_physical_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = listener.local_addr().unwrap();
+        let endpoint = Loopback::parse(&format!("http://{host}")).unwrap();
+        let route = MachineRoute::new(Uuid::from_u128(11), Uuid::from_u128(12)).unwrap();
+        let server = async {
+            let (peer, _) = listener.accept().await.unwrap();
+            let _socket =
+                tokio_tungstenite::accept_hdr_async(peer, |req: &Request, mut res: Response| {
+                    assert_eq!(
+                        req.uri().path(),
+                        format!(
+                            "/api/v1/machine-channels/{}/ws/{}",
+                            route.scope_id, route.physical_connection_id
+                        )
+                    );
+                    res.headers_mut().insert(
+                        header::SEC_WEBSOCKET_PROTOCOL,
+                        header::HeaderValue::from_static(PROTOCOL),
+                    );
+                    Ok(res)
+                })
+                .await
+                .unwrap();
+        };
+        let client = async {
+            endpoint
+                .open_machine_via(SESSION, route, async {
+                    TcpStream::connect(host).await.map_err(|_| Error::Transport)
+                })
+                .await
+                .unwrap();
+        };
+        timeout(Duration::from_secs(3), async {
+            tokio::join!(server, client);
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

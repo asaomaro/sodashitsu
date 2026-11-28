@@ -16,6 +16,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 sodashitsu-domain.workspace = true
 sodashitsu-management-client.workspace = true
+sodashitsu-machines.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-schedules.workspace = true
 sodashitsu-terminal.workspace = true
