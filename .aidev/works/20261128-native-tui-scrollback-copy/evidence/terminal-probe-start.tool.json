@@ -1,0 +1,7 @@
+{
+  "chunk_id": "e3410c",
+  "wall_time_seconds": 0.998421734,
+  "exit_code": 0,
+  "original_token_count": 171,
+  "output": "{\n  \"product_started\": false,\n  \"before\": {\n    \"9\": 0,\n    \"1000\": 2,\n    \"1001\": 0,\n    \"1002\": 2,\n    \"1003\": 2,\n    \"1005\": 2,\n    \"1006\": 2,\n    \"1015\": 0,\n    \"1016\": 2\n  },\n  \"enabled\": {\n    \"9\": 0,\n    \"1000\": 2,\n    \"1001\": 0,\n    \"1002\": 1,\n    \"1003\": 2,\n    \"1005\": 2,\n    \"1006\": 1,\n    \"1015\": 0,\n    \"1016\": 2\n  },\n  \"after\": {\n    \"9\": 0,\n    \"1000\": 2,\n    \"1001\": 0,\n    \"1002\": 2,\n    \"1003\": 2,\n    \"1005\": 2,\n    \"1006\": 2,\n    \"1015\": 0,\n    \"1016\": 2\n  },\n  \"termios_restored\": true,\n  \"clipboard_exact\": true,\n  \"payload_bytes\": 47,\n  \"scope\": \"standalone Kitty on private Xvfb; no Sodashitsu process\"\n}\ndbus-run-session: ignoring unknown child process 61\n\n"
+}

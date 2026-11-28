@@ -1,0 +1,29 @@
+{
+  "rust_head": "2a3336981d3a7e874376a26faa51d9a02438eb51",
+  "rust_sources": {
+    "crates/tui/src/projection.rs": "5550fc54ca3640254c5aad5c39b8a80be7dfb13aa3760a903e716b5e30a1bdee",
+    "crates/tui/src/screen.rs": "ccb0487f285ac1019d8d479cb23bd76743b639a500507d26b9ff7b049134342a",
+    "crates/tui/src/graphics.rs": "e4d1b1f5097174d2498ff303321f6f40dbcacbdcbe8fd2929563f7756bb70b4e",
+    "crates/tui/src/input.rs": "e7dea484b9299a1680263f3170b3504ac25b3550a8c5f4b7d4b2dd9d0bdcc84f",
+    "crates/tui/src/interactive.rs": "cbc8dbd67607d8444e93e57fe3c12cd0671ee00e8dcf36d74475d4593c4b9edb",
+    "crates/tui/src/tty.rs": "e8cb6731ebc54baa08af1a8b0a7e900daba2cfde8cb6c3803bfff267493fda0d",
+    "crates/tui/src/clipboard.rs": "f5ba5ce555f2681f1eafe9d50393f7c5e0d2fb4e4b58066bbdcefccf151df5b7",
+    "crates/tui/src/view/tab.rs": "d1e09edce1502cc65406b32dce785a8a86bb6264bdc65315833f4a0b0835f8ae",
+    "crates/tui/src/view/tab/machine.rs": "1c7efdeff25ec5aef935b5e4be4fc587bb0845ace67280fe389e40d5e63ee896",
+    "crates/terminal/src/render.rs": "ea1dac62d425e3ee3aa33ed8a9b8d56d7fd913b747a9a93a7902cd51c164a91f",
+    "third_party/alacritty_terminal/src/grid/row.rs": "fc90fd850a6f54b32c9aeb017e12e0ff5252e0008d6127d524258c7fe69e071f"
+  },
+  "ts_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "ts_sources": {
+    "packages/client-core/src/keys/CopyMode.ts": "d045aeabe88d120b8581ad02f4fc6b9ea77936167d30608a3055734948c45c53",
+    "packages/tui/src/term/CopyTarget.ts": "fd1263c32208974529bb6d33d15a7be13a4e6be2dfd6c527b2ca19693eea098d",
+    "packages/tui/src/term/bufferText.ts": "ee520cfa286d6cac9f670fce1ef4525e8a438d73e2ef67b54c99778c4f2ef055",
+    "packages/tui/src/input/mouse.ts": "eb4b3b7a509983ed3060f8f04d4b8fa69344a5210e583f7ef9b251995b4811c5",
+    "packages/tui/src/modes/ScrollBar.ts": "f0d12cd7d28a1e6f21cc850108ae0ede4ff883536f029e1ce0f233f1063d209c",
+    "packages/tui/src/clipboard.ts": "2c52ba46af2608db9a529153e0cd633a89c544c0638b57f325b1efcfa885308c",
+    "packages/tui/src/actions/TuiDispatcher.ts": "0b8ee489c95fe9c0b952562b4e7674b14094c5ee2dd0e085c3d05ee5eda24842",
+    "docs/tui.md": "19e43658c0d3af02f83187b129c7d9389320cd43f718932b7338ffaaa7aade0f"
+  },
+  "product_started": false,
+  "primary_owner": "root directly read source and official documentation; probes start standalone Kitty only"
+}
