@@ -1,4 +1,4 @@
-# 検証記録（実装中）
+# テスト結果: 通常TUIの接続先選択と遠隔端末
 
 ## 固定候補と主担当の検証
 
@@ -115,7 +115,7 @@ AssertionError: private fixture deadline
 
 D9 修正後 v8 は整形、TUI release test、製品 build が終了 0（`candidate-v8/manifest.json`）。soda SHA256 は `7112f30e8b98a33bfd5836ef8729cf1167d6def8b2442401e824adb6051c1c98`。同じ `cancel-reconnect` は `gui-v8-cancel-reconnect-r1/command.json` で終了 0。v8 の残る5ケースも直列で終了0となった（後掲）。追加の変異による負対照と形式smokeの結果を別節に記録する。
 
-実 SSH は system OpenSSH client → Paramiko 認証・転送 fixture → 実 B の soda bridge。対向 OpenSSH sshd 固有の相互運用は未検証。GUI 中の private lease 単独失効は観測せず、既存 server lease 試験と TUI Unauthorized fixture を組み合わせる。完全に同じ pane/run の異 realm は別 Viewer fixture の範囲であり、実サーバーの run は通常生成される。別 worktree の通常起動、未完了 GUI、追加負対照、独立最終レビューを合格として数えない。
+実 SSH は system OpenSSH client → Paramiko 認証・転送 fixture → 実 B の soda bridge。対向 OpenSSH sshd 固有の相互運用は未検証。GUI 中の private lease 単独失効は観測せず、既存 server lease 試験と TUI Unauthorized fixture を組み合わせる。完全に同じ pane/run の異 realm は別 Viewer fixture の範囲であり、実サーバーの run は通常生成される。未完了だったGUI・追加負対照・別worktree通常起動は後掲の実行結果で判定する。独立最終レビューはreview工程で実施する。
 
 ## v8 の固定候補による最終の結合確認
 
@@ -161,4 +161,44 @@ smoke.exit: 0
 
 `evidence/verification-observations.tar.gz` と隣のJSON索引へ、コマンド・生ログ・終了コード・ソース/バイナリhash・tool応答全文・実画面・試験driverをまとめた。SHA256は `3e3f82bac02597c4bdcf2fdb3f24a1e97a7110ecec88cc0a41d86b35bd0b0881`。実行binary・build artifacts・private state・鍵・資格情報は含めない。失敗した候補や不十分な対照を削除せず、成功の範囲と分けて保持する。
 
-コミット済み別worktreeでの正式な `aidev smoke` と独立最終レビューはtest/review工程で行う。現時点では正式受入の成功数へ数えない。
+コミット済み別worktreeでの正式な `aidev smoke` は以下で合格。独立最終レビューはreview工程で行う。
+
+## 起動確認（smoke）
+
+固定v8とコミット `40c3df0e` の別worktree `/workspaces/sodashiitsu-rust-tui-machine-smoke-40c3df0e` から通常入口でA→Bの画像・実入力・退出とTTY復元を観測した。作業元configは一時的に対象コマンドだけを選び、元bytesへの復元を `cmp=0` とSHAで確認した。実行時のconfigと復元値はoutside manifestへ保存した。
+
+```text
+smoke: 20261128-native-tui-machine-selection
+$ cd /workspaces/sodashiitsu-rust-tui-machine-smoke-40c3df0e && ./scripts/smoke --tui-machine-selection
+machine selection evidence: /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-machine-outside/gui/machine-5c73d4d64fd080ad73ef8a70
+dbus-run-session: ignoring unknown child process 108
+smoke: pass (exit 0)
+```
+
+証跡 `evidence/outside-smoke.tar.gz` SHA256 `68d8ade4aea893d48d51963f274b00f277ff4a3a74eb257b165e6e7b7b15b3eb`。tool応答全文・コマンド・終了コード・実画面・元configとcmp/SHAを含む。実行binaryやprivate資格は含まない。
+
+## 受け入れ基準ごとの判定
+
+| AC | 判定と根拠 |
+| --- | --- |
+| AC1 | pass。catalog/openの境界試験、通常一覧、実SSH先のworkspace/tab/pane選択、disabled拒否、empty-aの空/新run。 |
+| AC2 | pass。normalのB名/nonce/青画素・後続更新・通常キー/UTF8/CLIPBOARDの実PTY受領。 |
+| AC3 | pass。同Target異realmの実Viewer fixture、入力framing負対照、実同peerのrun交代/peer交代、補助拒否・遅延結果の破棄、run照合負対照。 |
+| AC4 | pass。同peer/runの新物理接続と新規描画後の入力、切断からA復帰、一覧中の物理切断後の取消復帰。 |
+| AC5 | pass。実Unix private lease失効1件とUnauthorized fixture、faultsの結果不明/無効化/世代変更、投影/ACK失効のTUI試験、全GUIのTTY復元とB継続。GUIでleaseだけを失効した証明ではない。 |
+| AC6 | test範囲pass。関連6本、コミット済み別worktreeのsmoke、利用文書とcross指摘0。最終独立レビューはreview工程で記録する。 |
+| AC-I1 | pass。通常のCtrl+B mと案内、Escで元の画面/入力。 |
+| AC-I2 | pass。矢印/Enterの各段と取消、実候補の描画待ち取消、同宛先/runの復帰。 |
+| AC-I3 | pass。normalの小画面と画面外disabled-13までのページ移動、キーだけのA復帰。 |
+| AC-I4 | pass。held candidateのEsc、実Viewerの描画/ACK前の停止とhandoff後の再開。 |
+| AC-I5 | pass。同read/部分UTF8/貼付けの決定的fixtureと負対照、実SSH切替待ちのA/B不達、切断中の一覧とq。 |
+
+主計数は **190件合格・0件失敗**。TUI171 + 未変更management-client loopback5 + 実server lease1 + 最終v8のGUI6 + 関連6 + 別worktree起動1。二つの変異負対照、旧v7の取消復旧負例、補助対照、保存済み正例の再確認、過去候補の反復は加算しない。非TTY診断の追加対照もこの主計数には加算しない。関連6本はv7の固定候補で確認し、v8の影響外として継承した。全リポジトリ/全OSの検証件数ではない。
+
+## 未検証の穴（skip / 環境不足）
+
+- このworkはLinuxの通常workspace-tab TUI。macOS/WindowsのTUI・SSH先の全補助操作・画像クリップボード貼付け・本文scrollback操作は対象外であり親に残す。
+- 対向OpenSSH sshd固有の相互運用は未検証。実OpenSSH clientとParamiko転送fixtureから実bridgeまでの経路を確認した。
+- GUIのprivate lease単独失効は未観測（D6）。既存serverの実失効とTUI Unauthorized、GUIのscope失効を組み合わせた。
+- 追加キーの既存extended-keys fixtureはxdotool不足の既知の制約があるため今回再実行せず、既存の6本とTUI unit範囲のみ継承する。
+- 資源削減率・RSS/PSSは今回未測定。TS互換や旧状態の初回移行を実装・受入したとは扱わない。

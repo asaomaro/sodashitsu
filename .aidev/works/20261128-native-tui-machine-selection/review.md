@@ -24,3 +24,12 @@ T2実装者の凍結後の自己点検でも、同世代の一時offlineをMachi
 R2の上限2回を増やさず、最小修正後の確認はcrossと独立最終レビューへ渡す。R1の5件はソース修正済みでR2は上記2件を指摘した。実装者の追加自己点検で、未準備backlogのmのeligibilityも補強する。追加fixtureは別のTerra mediumに委譲し、製品にはテスト用UUID注入を加えない。
 
 T2の最小修正後、v8の171件と通常GUI・picker中のTransport取消復旧が合格した。v7のfaults/state-dir/empty-a/cancelも合格し、v8同条件の直列確認も全件合格。R1/R2の各指摘に対するソースと全体の不変条件の独立確認は、上限方針どおりcrossとfresh finalへ渡す。v6正常退出の画面上書きは実測対照で原因を確認してD8、picker中の物理切断はv7で再現してD9に記録した。
+
+## 横断点検 cross R1
+
+独立Terra mediumの新しいcontextで、9a782344→40c3df0eをタスク間の不変条件に限って点検した。機器binding・HTTP/WS・run、Viewerの状態・入力/描画ACK、取消と失効、実SSH証跡の境界を確認し、次の形式で指摘0件。CLIにreport済み。T1/T2の個別指摘件数へ加算しない。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
