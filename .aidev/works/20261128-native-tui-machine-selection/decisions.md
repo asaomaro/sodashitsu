@@ -1,5 +1,13 @@
 # 判断記録
 
+## tasks点検 R1 と試験の境界
+
+独立Sol mediumのshould2件に対応し、負対照はrootが各変異ソースから該当テスト/製品バイナリを再生成して保存し、それを実行する順序と、同一read条件はT2 fixtureへ単一batchを直接与えて観測することを明記した。XTestの入力速度をread境界の証明にしない。実SSHは既存と同じシステムOpenSSH client→Paramiko認証/転送fixture→実Bのsoda bridgeを使い、製品のHelloやrun・応答をfixtureで作らない。対向OpenSSH sshd自体は環境に無く、今回の前提に増やさず検証範囲を正確に記す。利用者向けSSH部品は既存のOpenSSHを使い、内製しない。
+
+## D4 · UUIDの生成を製品へ差し込まず機器分離を検証する
+
+tasksの実入力の検討で、実サーバーのrunは `Hub::prepare_run` → `domain::new_id` がOSの乱数から生成し、現行保存ファイルへrunを注入する経路が無いことを確認した。主担当も `panes/hub.rs:1220,1455` と `domain/src/lib.rs:42` を直接読んだ。実SSHのA/Bは現行の保存snapshotから同じpane UUIDを起こし、runは通常生成させる。完全なpane/run組まで一致する機器分離は接続層/Viewerの隔離fixtureで独立に検証する。製品のUUID生成フックや互換読み込みを追加しない。AC3の隔離の目的・11件のAC ID・利用単位は維持して、入力の出所だけをこの実現可能な方法へ明確化した。tasksの点検とcross/最終レビューで、実SSHとfixtureそれぞれの証明範囲を確認する。
+
 ## 構造設計点検 R2 と上限
 
 R2の should2件に対応し、空の手元へ戻す `connect_restored_tab` を既存のExact取得と復帰証明の照合で構成する契約を追加した。主担当は現行Exactがrequire_run=falseであることをコードで確認した。また、一覧中に元Bの資格失効・照合不一致・入力結果不明等を観測した場合は、元のLive記録より切断理由を優先する規則を明記した。文書点検の上限2回を増やさず、この追補はtasksの独立点検、crossと独立最終レビューへ引き継ぐ。設計にも同じ優先順位を追記し、要件・利用単位は維持する。

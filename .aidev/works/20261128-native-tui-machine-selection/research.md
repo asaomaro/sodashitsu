@@ -73,6 +73,8 @@
 
 ### 主担当の既存製品による到達確認
 
+実入力の補足: `panes/hub.rs::prepare_run`（1220）と `start_terminal`（1455）、`domain/src/lib.rs::new_id`（42）を主担当が直接確認した。runはOS乱数から新規生成され、現行の保存snapshotから同じrunを注入する経路は無い。実SSHでは保存pane UUIDの重複を使い、完全なTargetの重複は接続層/Viewer fixtureで補う。製品のUUIDフックは設けない（D4）。
+
 設計中に主担当が保存済みの正例 v5 を使い、専用一時状態の実サーバー A と private Unix ソケットで UID を検証し、IssueSession の lease を保持して別 HTTP ストリームから機器一覧を取得した。HTTP200、117 bytes、runtime/revision の UUID と空の machines 配列を確認した。製品ソースや Cargo の変更・新規 build は無い。これで F2 の Unix資格→機器一覧の組合せは実測できたが、scope open と実SSH/Bの結合は未検証のまま。[検証用プローブ](evidence/private-catalog-probe.py) [実際の終了と出力](evidence/private-catalog-probe-start.tool.json)
 
 - AC-I1〜I5 は、既存の prefix と overlay の所有・復帰を使い、上下・Enter・Esc と現在行に追従する表示を採ると整理しやすい。番号による即選択と画面高による候補切捨ては今回の相互作用と合わない。機器の起動キーは現行 chord 表と照合して決める。`m` は現行 TUI の該当 match に割り当てが見つからなかった候補。文言、狭い画面、再接続中の選択と終了、段ごとの Esc の挙動は design で確定する。
