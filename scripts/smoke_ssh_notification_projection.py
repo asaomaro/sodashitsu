@@ -24,6 +24,8 @@ from native_ws import WebSocket
 from smoke_graph_lineage import attach
 
 class Endpoint(BaseHTTPRequestHandler):
+    inputs = []
+
     def do_POST(self):
         route = urlsplit(self.path).path.strip('/').split('/')
         if len(route) != 3 or route[1:] != ['v1', 'responses']:
@@ -33,6 +35,7 @@ class Endpoint(BaseHTTPRequestHandler):
         size = int(self.headers['Content-Length'])
         assert 0 < size < 1024 * 1024
         request = json.loads(self.rfile.read(size))
+        self.inputs.append(engine.latest_user_text(request))
         body = ''.join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
                        for event in engine.stream(request, 'codex')).encode()
         self.send_response(200)
@@ -155,7 +158,7 @@ def main(soda, cli, codex, mode, desktop_paths):
         bc = ssh.http(burl, 'POST', '/api/v1/login', {'token': btoken})[1]['set-cookie'].split(';')[0]
         waiting_project = root / 'waiting'
         waiting_project.mkdir(mode=0o700)
-        if mode != '--web':
+        if mode not in ('--web', '--work-reply'):
             wait_terminal, waiting = pane(stack, burl, btoken, waiting_project)
         local_events = WebSocket(burl, bc.split('=', 1)[1])
         stack.callback(local_events.socket.close)
@@ -204,6 +207,55 @@ def main(soda, cli, codex, mode, desktop_paths):
         assert dict(target, **completed) == published
         assert completed['kind'] == 'completed' and isinstance(completed['occurred_at'], int)
         print('Codex 0.172.0: completed exactly once for the same workspace, pane, and run', flush=True)
+        if mode == '--work-reply':
+            # Use the same current Completed, actual Codex image and ordinary local WS.
+            # The loopback-only endpoint and private CODEX_HOME hold all model traffic.
+            ssh.until(lambda: engine.terminal_has(burl, bc, target, engine.READY), 8)
+            selected = dict(target, notice_id=completed['notice_id'])
+            summary = None
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                response = local_events.request(8100, 'notification_summary', selected)
+                if response.get('error', {}).get('code') == 'capacity':
+                    time.sleep(.3)
+                    continue
+                summary = response.get('result')
+                assert summary is not None, response
+                break
+            assert summary and summary['status'] == 'disabled' and summary['kind'] == 'completed', summary
+            assert all(summary[key] == value for key, value in selected.items()), summary
+            agent = str(uuid.UUID(summary['agent_id']))
+            attempt = dict(selected, agent_id=agent, attempt_id=str(uuid.uuid4()))
+            text = 'WORK_REPLY_CODEX_FIXTURE'
+            time.sleep(.3)
+            deadline = time.monotonic() + 10
+            while True:
+                accepted = local_events.request(8101, 'notification_reply', dict(attempt, text=text))
+                if accepted.get('error', {}).get('code') != 'capacity' or time.monotonic() >= deadline:
+                    break
+                time.sleep(.3)
+            assert accepted.get('result', {}).get('state') == 'pending', accepted
+            def completed_receipt():
+                response = local_events.request(8102, 'notification_reply_status', attempt)
+                value = response.get('result')
+                assert value and value['state'] in ('pending', 'written'), response
+                return value if value['state'] == 'written' else None
+            receipt = None
+            deadline = time.monotonic() + 15
+            while receipt is None and time.monotonic() < deadline:
+                receipt = completed_receipt()
+                if receipt is None:
+                    time.sleep(.1)
+            assert receipt and all(receipt.get(key) == value for key, value in attempt.items()), receipt
+            ssh.until(lambda: text in Endpoint.inputs, 20)
+            ssh.until(lambda: len(engine.official_waits(home / 'hooks.ndjson', 'codex')) >= 2, 20)
+            assert Endpoint.inputs.count(text) == 1, Endpoint.inputs
+            assert engine.terminal_has(burl, bc, target, text), 'reply absent from original Codex terminal'
+            current = direct('current', target)['notice']
+            assert current is None or current['notice_id'] != completed['notice_id'], current
+            print('official Codex 0.172.0 no-daemon: Completed disabled summary returned exact target and agent UUID; explicit reply written once to original terminal and isolated endpoint, original notice retired', flush=True)
+            ssh.stop_a(b)
+            return
         if mode == '--web':
             ssh.until(lambda: (root / 'held').exists() or child.poll() is not None, 30)
             assert child.poll() is None, 'browser failed before confirmation held'
@@ -295,7 +347,7 @@ if __name__ == '__main__':
     options, parents = args[:separator], args[separator+1:]
     assert len(options) >= 3
     mode = options[3] if len(options) >= 4 else '--ssh'
-    assert mode in ('--ssh', '--tty', '--gtk', '--web')
+    assert mode in ('--ssh', '--tty', '--gtk', '--web', '--work-reply')
     assert len(options) == 6 if mode == '--gtk' else len(options) <= 4
     paths = [Path(arg).resolve(strict=True) for arg in options[:3]]
     desktop = [Path(arg).resolve(strict=True) for arg in options[4:]]

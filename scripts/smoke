@@ -654,6 +654,28 @@ for line in sys.stdin:
     )
     exit 0
     ;;
+  --notification-work-summary|--notification-reply-gtk|--notification-reply-editing|--notification-reply-pty|--notification-reply-concurrent)
+    soda_surface=$1
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    soda_python=python3
+    set -- "$soda_target/release/soda" "$soda_target/release/sodactl"
+    case "$soda_surface" in
+      --notification-work-summary|--notification-reply-gtk|--notification-reply-editing)
+        soda_python=${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}
+        "$soda_cargo" build --release --locked --quiet -p sodashitsu-desktop-assistant --features native-ui --bin soda-desktop-assistant
+        set -- "$@" "$soda_target/release/soda-desktop-assistant"
+        ;;
+    esac
+    case "$soda_surface" in
+      --notification-work-summary) soda_script=smoke_notification_work_summary.py ;;
+      --notification-reply-gtk) soda_script=smoke_notification_reply_gtk.py ;;
+      --notification-reply-editing) soda_script=smoke_notification_reply_editing.py ;;
+      --notification-reply-pty) soda_script=smoke_notification_reply_pty.py ;;
+      --notification-reply-concurrent) soda_script=smoke_notification_reply_concurrent.py ;;
+    esac
+    PYTHONDONTWRITEBYTECODE=1 "$soda_python" "scripts/$soda_script" "$@"
+    exit 0
+    ;;
   --notification-codex-ssh|--notification-codex-tty|--notification-codex-gtk|--notification-codex-web)
     soda_surface=${1#--notification-codex-}
     soda_codex=${SODA_TEST_CODEX:-$(command -v codex || true)}

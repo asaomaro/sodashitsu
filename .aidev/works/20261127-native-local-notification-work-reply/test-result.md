@@ -30,3 +30,9 @@
 - 最新候補で完全・部分の両実PTYシナリオを再実行し、それぞれ同じ認証済みセッションの再接続で正確な控え、異なる資格と改変したIDの拒否、再送による追加0を確認した。生出力 `.git/aidev-notification-fixtures/reply-{receipt,partial}-hidden-fix.log`。
 - 同じ通知を2本の同一セッションのWSから異なる試行IDで同時送信し、応答を読まずに両方を切断した。勝者の控えは再接続からpendingを経てwrittenとなり、敗者の控えは作られなかった。実PTYには勝者の本文と確定キー55バイトだけが届いた。改変試行の再送は追加0、別セッションの照会は拒否した。
 - GTKのモデル無効時の手動返信を実XvfbとAT-SPIで確認した。詳細の見出しのFOCUSED=true、原文の開閉、物理Enter・KP Enterによる編集、明示送信前のPTYと返信要求0、送信後の正確な本文・確定キー1回と「端末に送信済み」を照合した。生出力 `.git/aidev-notification-fixtures/reply-focus-gtk.log`。
+- 実GTKでモデルの返信案の遅着・再生成中に編集本文が保持され、置換確認の取消・確定と閉鎖時の破棄確認の取消・確定を操作した。現存する元の通知行へのフォーカス復帰と、全操作中の実PTY入力・送信要求0を確認した。生出力 `.git/aidev-notification-fixtures/reply-editing.log`。
+- 最終部分応答を読まず元のWSを切断する試験で、同じセッションの再接続からpending、本文で通知行が退役した後のpartial 73バイトを取得し、Enter0・別資格と変更IDの拒否・再送0を確認した。生出力 `.git/aidev-notification-fixtures/reply-lost-partial.log`。
+- 公式Codex 0.172.0の `--no-daemon` を隔離loopbackの応答先で実行し、同じCompletedと担当UUIDへの手動返信、pendingからwritten、実端末と応答先への本文1回、元通知の退役を確認した。生出力 `.git/aidev-notification-fixtures/official-codex-work-reply.log`。
+- 新しい書込み前の出力確認だけを隔離worktreeで外した負の対照は、非空になった入力欄へ23バイトの本文・確定キーが届くことで失敗した。コードとテストを元のコミットに復元し、同じ専用ビルド先で3ケースが再び成功した。生出力 `.git/aidev-notification-fixtures/t5-first-write-{negative,restored}.log`。
+- GTKで本文後の入力不可画面を作り、実PTYの本文19バイト・Enter0と「一部送信（端末への書込み 19 バイト）」を照合した。同じ画面からの追送は0。生出力 `.git/aidev-notification-fixtures/reply-gtk-partial.log`。
+- GTKで返信応答と再接続後の状態応答を実中継で遮断し、「結果不明」、編集本文の保持、再送不可、元の端末の確認が失敗する表示を確認した。遮断解除後は元の6 UUIDの同じ試行で実サーバーのWrittenへ復旧した。実PTY本文・確定キーは1回。生出力 `.git/aidev-notification-fixtures/reply-gtk-unknown.log`。
