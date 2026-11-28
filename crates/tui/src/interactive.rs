@@ -2,8 +2,8 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
-        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, HistoryKey, Overlay, PASTE_OVERHEAD,
-        QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey,
+        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, GitKey, HistoryKey, Overlay,
+        PASTE_OVERHEAD, QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -47,6 +47,7 @@ pub(crate) enum LocalAction {
     ForkBranch(Vec<BranchKey>),
     Schedule(Vec<ScheduleKey>),
     History(HistoryKey),
+    Git(Vec<GitKey>),
     EditTab(TabEdit),
 }
 
@@ -173,6 +174,16 @@ impl Interactive {
         if actions.contains(&Action::Quit) {
             return Some(LocalAction::Quit);
         }
+        if self.decoder.git_open() {
+            let keys: Vec<_> = actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    Action::Git(key) => Some(key),
+                    _ => None,
+                })
+                .collect();
+            return (!keys.is_empty()).then_some(LocalAction::Git(keys));
+        }
         if self.decoder.schedule_editing() {
             let keys: Vec<_> = actions
                 .into_iter()
@@ -203,6 +214,12 @@ impl Interactive {
             return (!keys.is_empty()).then_some(LocalAction::ForkBranch(keys));
         }
         for action in actions {
+            if let Action::Git(key) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::Git(vec![key]));
+                }
+                continue;
+            }
             if let Action::History(key) = action {
                 if self.workspace_tabs {
                     return Some(LocalAction::History(key));
@@ -271,6 +288,7 @@ impl Interactive {
                 Action::ForkBranch(_) => unreachable!("branch action outside its overlay"),
                 Action::Schedule(_) => unreachable!("schedule action already consumed"),
                 Action::History(_) => unreachable!("history action already consumed"),
+                Action::Git(_) => unreachable!("git action already consumed"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -577,6 +595,32 @@ mod tests {
         ));
         assert!(input.read(b"\x1b[200~unsafe\ntext\x1b[201~").is_none());
         assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn git_overlay_quarantines_paste_mouse_and_preexisting_input() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(matches!(
+            input.read(b"\x02G"),
+            Some(LocalAction::Git(keys)) if keys == [GitKey::Open]
+        ));
+        input.begin_overlay(Overlay::Git, 3);
+        assert!(input.read(b"old").is_none());
+        assert!(
+            matches!(input.read(b"\x1b[B"), Some(LocalAction::Git(keys)) if keys == [GitKey::Key(b"\x1b[B".to_vec())])
+        );
+        assert!(
+            matches!(input.read(b"\x1b[C\x1b[C\r"), Some(LocalAction::Git(keys)) if keys == [GitKey::Key(b"\x1b[C".to_vec()), GitKey::Key(b"\x1b[C".to_vec()), GitKey::Key(b"\r".to_vec())])
+        );
+        assert!(input.read(b"\x1b[200~danger\x1b[201~").is_none());
+        assert!(input.read(b"\x1b[<64;3;3M").is_none());
+        assert!(input.take().is_none());
+        input.suspend_input();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(input.read(b"x").is_none());
+        assert!(matches!(input.take(), Some(Job::Keys(bytes)) if bytes == b"x"));
     }
 
     #[test]

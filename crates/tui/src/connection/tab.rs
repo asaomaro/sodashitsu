@@ -40,6 +40,16 @@ const WRITE_TIME: Duration = Duration::from_millis(600);
 const REPLY_TIME: Duration = Duration::from_secs(3);
 const FIRST_PROJECTION_TIME: Duration = Duration::from_secs(5);
 
+fn project_dir(document: &SessionDocument, workspace: Uuid) -> Result<Option<String>, Error> {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|w| w.id == workspace)
+        .map(|w| w.project_dir.clone())
+        .ok_or(Error::TabUnavailable)
+}
+
 #[derive(PartialEq)]
 pub(crate) struct TabSelection {
     pub(crate) scope: TabScope,
@@ -253,6 +263,8 @@ pub(crate) struct TabConnection {
     connection_id: Uuid,
     pub(crate) selection: TabSelection,
     pub(crate) initial_focus: Uuid,
+    pub(crate) project_dir: Option<String>,
+    pub(crate) project_generation: u64,
     subscriptions: HashMap<Uuid, Subscription>,
     remaining: VecDeque<Target>,
     starting: Option<(Target, Instant)>,
@@ -268,6 +280,14 @@ pub(crate) struct TabConnection {
 }
 
 impl Endpoint {
+    pub(crate) async fn git_project(
+        &self,
+        session: &str,
+        workspace: Uuid,
+    ) -> Result<Option<String>, Error> {
+        let (_, _, document) = self.read_tab_state(session).await?;
+        project_dir(&document, workspace)
+    }
     pub(crate) async fn connect_tab(
         &self,
         id: Uuid,
@@ -461,11 +481,14 @@ impl Endpoint {
             initial_focus
         };
         let waiting_labels = waiting::labels(&document, selection.scope.workspace);
+        let project_dir = project_dir(&document, selection.scope.workspace)?;
         Ok(Some(TabConnection {
             socket,
             connection_id,
             selection,
             initial_focus,
+            project_dir,
+            project_generation: 0,
             subscriptions,
             remaining,
             starting: None,
@@ -974,6 +997,12 @@ impl TabConnection {
                 "state_changed" => {
                     let document = load_state(&text)?;
                     self.selection.verify(&document)?;
+                    let project = project_dir(&document, self.selection.scope.workspace)?;
+                    let changed = self.project_dir != project;
+                    if changed {
+                        self.project_dir = project;
+                        self.project_generation = self.project_generation.wrapping_add(1);
+                    }
                     if self.observes_waiting() {
                         let labels = waiting::labels(&document, self.selection.scope.workspace);
                         if labels != self.waiting_labels {
@@ -986,6 +1015,9 @@ impl TabConnection {
                                 return Ok(TabEvent::WaitingChanged);
                             }
                         }
+                    }
+                    if changed {
+                        return Ok(TabEvent::WaitingChanged);
                     }
                 }
                 live::CHANGED => {

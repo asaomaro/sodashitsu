@@ -9,7 +9,8 @@ use crate::{
         tab::{DecisionDisplay, Question, Stamp, TabConnection, TabEvent},
     },
     input::{
-        BranchKey, ForkKey, HistoryKey, Overlay, QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey,
+        BranchKey, ForkKey, GitKey, HistoryKey, Overlay, QuestionKey, ScheduleKey, WaitingKey,
+        WorkspaceKey,
     },
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
@@ -42,6 +43,7 @@ use uuid::Uuid;
 
 mod questions;
 use questions::QuestionView;
+mod git;
 mod history;
 mod schedule;
 mod waiting;
@@ -107,6 +109,7 @@ pub(super) async fn run(
             fork_branch_keys: Vec::new(),
             schedule_keys: Vec::new(),
             history_key: None,
+            git_keys: Vec::new(),
             edit_tab: None,
             restore_by: None,
         },
@@ -203,6 +206,7 @@ struct Signals {
     fork_branch_keys: Vec<BranchKey>,
     schedule_keys: Vec<ScheduleKey>,
     history_key: Option<HistoryKey>,
+    git_keys: Vec<GitKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
 }
@@ -270,6 +274,15 @@ impl Signals {
                 {
                     input.suspend_input();
                 }
+                None
+            }
+            Some(LocalAction::Git(keys)) => {
+                if keys.contains(&GitKey::Open)
+                    && let Some(input) = self.input.as_mut()
+                {
+                    input.suspend_input();
+                }
+                self.git_keys.extend(keys);
                 None
             }
             Some(LocalAction::Schedule(keys)) => {
@@ -413,6 +426,7 @@ impl Viewer<'_> {
             && self.signals.workspace_key.is_none()
             && self.signals.waiting_key.is_none()
             && self.signals.history_key.is_none()
+            && self.signals.git_keys.is_empty()
             && self.resume_transition.is_none()
             && !self.history_return_pending
             && self.signals.fork_key.is_none()
@@ -514,6 +528,19 @@ impl Viewer<'_> {
             }
             if self.overlay_restore_by.is_some() {
                 self.resume_input()?;
+            }
+            if self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self.signals.git_keys.iter().any(|key| *key == GitKey::Open)
+            {
+                self.signals.git_keys.clear();
+                if let Some(exit) = self.show_git().await? {
+                    return Ok(exit);
+                }
+                continue;
             }
             if self.signals.reply_by().is_none()
                 && self
@@ -1699,6 +1726,7 @@ impl Viewer<'_> {
             || self.signals.workspace_key.is_some()
             || self.signals.waiting_key.is_some()
             || self.signals.history_key.is_some()
+            || !self.signals.git_keys.is_empty()
             || self.signals.fork_key.is_some()
             || !self.signals.schedule_keys.is_empty()
             || self.signals.edit_tab.is_some()

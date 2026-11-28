@@ -39,7 +39,15 @@ pub(crate) enum Action {
     ForkBranch(BranchKey),
     Schedule(ScheduleKey),
     History(HistoryKey),
+    Git(GitKey),
     EditTab(TabEdit),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum GitKey {
+    Open,
+    Key(Vec<u8>),
+    Cancel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +140,7 @@ pub(crate) enum Overlay {
     ForkBranch,
     Schedule,
     History,
+    Git,
 }
 
 impl Action {
@@ -211,6 +220,10 @@ impl Decoder {
 
     pub(crate) fn overlay_open(&self) -> bool {
         self.overlay != Overlay::None
+    }
+
+    pub(crate) fn git_open(&self) -> bool {
+        self.overlay == Overlay::Git
     }
 
     pub(crate) fn schedule_editing(&self) -> bool {
@@ -405,6 +418,7 @@ fn route_key(
             Overlay::ForkBranch => Action::ForkBranch(BranchKey::Cancel),
             Overlay::Schedule => Action::Schedule(ScheduleKey::Cancel),
             Overlay::History => Action::History(HistoryKey::Cancel),
+            Overlay::Git => Action::Git(GitKey::Cancel),
             Overlay::None => unreachable!("no overlay"),
         });
     }
@@ -420,6 +434,7 @@ fn route_key(
                     | Overlay::ForkBranch
                     | Overlay::Schedule
                     | Overlay::History
+                    | Overlay::Git
             ) {
                 return (key == b"q").then_some(Action::Quit);
             }
@@ -439,6 +454,7 @@ fn route_key(
                 b"F" if tab_action_allowed => Some(Action::Fork(ForkKey::Open)),
                 b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
                 b"H" if tab_action_allowed => Some(Action::History(HistoryKey::Open)),
+                b"G" if tab_action_allowed => Some(Action::Git(GitKey::Open)),
                 b"z" if tab_action_allowed => Some(Action::EditTab(TabEdit::Zoom)),
                 b"v" if tab_action_allowed => {
                     Some(Action::EditTab(TabEdit::Split(Direction::Right)))
@@ -491,6 +507,9 @@ fn route_key(
             }
             _ => None,
         };
+    }
+    if overlay == Overlay::Git {
+        return (local && eligible).then(|| Action::Git(GitKey::Key(key.to_vec())));
     }
     if overlay == Overlay::History {
         if !local || !eligible {

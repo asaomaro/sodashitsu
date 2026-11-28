@@ -31,7 +31,7 @@
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 現在のPJと対象世代、履歴と変更の選択、別々の同名行、狭い画面、既存ファイルの未保存確認、フォーカスと端末入力、閉鎖・接続交代後の遅延応答を確認する。
-- [ ] T3: Linux通常端末版に、同じGit閲覧と元の端末への復帰を結線する。
+- [x] T3: Linux通常端末版に、同じGit閲覧と元の端末への復帰を結線する。
       対象: `crates/tui/src/input.rs:429` のprefix操作、`crates/tui/src/view/tab.rs:1035`・`:1546` の描画休止と復帰、`crates/tui/src/connection/tab.rs:355`・`:974` の通常管理構成、Git閲覧の新規表示。根拠 research A2、F4〜F5。
       依存: T1
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

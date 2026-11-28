@@ -25,3 +25,33 @@ Error: expect(locator).toContainText(expected) failed
 Expected substring: "未追跡ファイルの本文は空です。"
 Received string:    "プロジェクトの Git閉じるプロジェクト: /project履歴変更更新一覧に戻る未ステージ: empty未追跡ファイルの本文差分はありません。"
 ```
+
+## T3: Linux端末版のGit閲覧
+
+- 実装中のTUI全122件が通過後、独立点検の修正を実施。最終のGit画面対象試験7件は通過（`.git/aidev-notification-fixtures/git-t3-r2-targeted.log`）。全体122件は修正前の候補の結果であり、最終版全体の代用にはしない。
+- debug配布コマンドと実Git・実TTYで、マージの親・参照と第一親差分 `+side`、一覧への選択復帰、同名削除 `-base` と未追跡 `UNTRACKED_MARK`、貼り付け隔離と元paneへの通常入力を確認（`git-t3-r1-build.log`、`git-t3-r1-tty.log`）。R2本文消去の変更後のrelease結合はT4へ残す。
+- 初回実TTYの失敗を調べ、同じreadの後続キー破棄と閉鎖後のGit入力モード残留を修正。連続キーの負の対照 `git-t3-negative.log` と、旧debug buildを使った `git-t3-tty-r5.log` / `git-t3-tty-r5-failure.bin`、復元後の `git-t3-tty-r6.log` を保存。実TTYスクリプトは `.git/aidev-notification-fixtures/git-t3-tty.py`。旧buildの失敗原文:
+
+```text
+AssertionError: outer PTY did not display b'T3_OK_RETURNED'
+```
+
+- 独立点検の要求失効の負対照は2件とも失敗、復元一致を確認（`git-t3-r1-negative-both.log`）。原文:
+
+```text
+thread 'view::tab::git::tests::changing_mode_or_back_invalidates_all_older_reads' (633927) panicked at crates/tui/src/view/tab/git.rs:639:9:
+assertion failed: requests.generation > previous
+thread 'view::tab::git::tests::enter_then_escape_in_one_batch_clears_unsent_read' (633930) panicked at crates/tui/src/view/tab/git.rs:657:9:
+assertion failed: requests.generation > previous
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 119 filtered out; finished in 0.00s
+```
+
+- R2本文消去の負対照も失敗、復元一致を確認（`git-t3-r2-negative-restored.log`）。原文:
+
+```text
+thread 'view::tab::git::tests::switching_diff_never_displays_previous_patch_while_loading' (641937) panicked at crates/tui/src/view/tab/git.rs:693:9:
+assertion failed: view.text.is_empty()
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 125 filtered out; finished in 0.00s
+```
+
+- release候補での結合、遅延HTTP実接続の取消・期限、PJ変更・切断・run交代、狭いTTY、大容量と異常系をT4へ引き継ぐ。
