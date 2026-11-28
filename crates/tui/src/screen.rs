@@ -35,12 +35,18 @@ pub(crate) fn clear_and_heading(size: Size, heading: &str, cursor_mode: CursorMo
 }
 
 fn safe_heading(output: &mut String, heading: &str, columns: usize) {
-    output.extend(
-        heading
-            .chars()
-            .filter(|value| value.is_ascii_graphic() || *value == ' ')
-            .take(columns),
-    );
+    use unicode_width::UnicodeWidthChar;
+    let mut remaining = columns;
+    for character in heading.chars().filter(|c| !c.is_control()) {
+        let Some(width) = character.width() else {
+            continue;
+        };
+        if width > remaining {
+            break;
+        }
+        remaining -= width;
+        output.push(character);
+    }
 }
 
 #[cfg(target_os = "linux")]

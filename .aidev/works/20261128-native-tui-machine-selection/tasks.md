@@ -24,7 +24,7 @@
       検証: Copy の binding・typed WS route、一覧・open と scoped status に限る owned HTTP、同一物理 ID の path/header、A で完結する資格、遠隔からの private helper 拒否、期限・取消と body 上限を確かめる。構造設計の型と `connect_selected_tab` / `connect_restored_tab` を提供する。候補や接続の不一致、一時的利用不能、遠隔未対応、認証、プロトコル、通信、pane/run、入力結果不明を機械判定できる分類にする。復帰証明では Exact の空タブと新しい run の出現を区別する。接続層の fixture では同一 `Target` に別 realm または失効済み物理 binding を与え、どちらも同じ宛先として採用されないことを確認する。
       点検: taskcheck。scope・物理接続・WS・pane/run の照合順、経路分離、取消の所有、状態とエラー契約を確認する。
 
-- [ ] T2: 通常 TUI に一覧と接続先表示を置き、描画・入力の所有を手元と遠隔の間で切り替える。
+- [x] T2: 通常 TUI に一覧と接続先表示を置き、描画・入力の所有を手元と遠隔の間で切り替える。
       対象: `crates/tui/src/view.rs::{run_workspace_tab,run_target}`、`crates/tui/src/view/tab.rs::{Viewer::drive,Viewer::can_reconnect,Viewer::suspend_for_switch,Viewer::display_tab,Viewer::resume_input,Viewer::present,Signals::guard}`、新規 `crates/tui/src/view/tab/machine.rs`、`crates/tui/src/input.rs::{Decoder,route_key}`、`crates/tui/src/interactive.rs::{Interactive::read,Interactive::begin_switch}`、`crates/tui/src/screen.rs` の一覧・見出しと同じ範囲の試験。通常入口の参照は `crates/server/src/bin/soda/launch.rs::open`。退出後にcallerを上書きしない補正は `crates/server/src/bin/soda.rs::report_terminal_exit`（D8、実GUIで発見した追加アンカー） / 根拠は調査 F1、F8–F10 と構造設計「T2 の所有と遷移」。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

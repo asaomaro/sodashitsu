@@ -33,6 +33,7 @@ pub(crate) enum Action {
     FocusDirection(PaneDirection),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
+    Machine(MachineKey),
     Question(QuestionKey),
     Waiting(WaitingKey),
     Fork(ForkKey),
@@ -97,6 +98,15 @@ pub(crate) enum ScheduleKey {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MachineKey {
+    Open,
+    Up,
+    Down,
+    Confirm,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkspaceKey {
     Open,
     Choose(u8),
@@ -134,6 +144,7 @@ pub(crate) enum Overlay {
     #[default]
     None,
     Workspace,
+    Machine,
     Question,
     Waiting,
     Fork,
@@ -202,6 +213,8 @@ fn keypad(code: u8) -> Option<u8> {
 
 #[derive(Default)]
 pub(crate) struct Decoder {
+    machine_enabled: bool,
+    machine_reopen: bool,
     overlay: Overlay,
     pending: Vec<u8>,
     blocked: usize,
@@ -214,8 +227,16 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
+    pub(crate) fn enable_machine(&mut self) {
+        self.machine_enabled = true;
+    }
     pub(crate) fn set_overlay(&mut self, overlay: Overlay) {
         self.overlay = overlay;
+        self.machine_reopen = false;
+    }
+
+    pub(crate) fn allow_machine_reopen(&mut self) {
+        self.machine_reopen = true;
     }
 
     pub(crate) fn overlay_open(&self) -> bool {
@@ -266,12 +287,26 @@ impl Decoder {
 
     pub(crate) fn feed(&mut self, bytes: &[u8], ready: bool, now: Instant) -> Vec<Action> {
         let mut actions = self.expire(now);
+        let mut quarantine = false;
         for chunk in bytes.chunks(MAX_SEQUENCE) {
             self.pending.extend_from_slice(chunk);
-            if !ready {
+            if !ready || quarantine {
                 self.blocked = self.pending.len();
             }
+            if quarantine {
+                self.drain(now, false, &mut Vec::new());
+                continue;
+            }
             self.drain(now, false, &mut actions);
+            if actions.contains(&Action::Machine(MachineKey::Open)) {
+                // Parse the rest as ineligible, retaining unfinished UTF-8 and
+                // paste framing so later bytes cannot acquire the new owner.
+                actions.clear();
+                actions.push(Action::Machine(MachineKey::Open));
+                self.discard_input();
+                self.drain(now, false, &mut Vec::new());
+                quarantine = true;
+            }
         }
         actions
     }
@@ -356,6 +391,8 @@ impl Decoder {
                         eligible,
                         true,
                         self.overlay,
+                        self.machine_enabled,
+                        self.machine_reopen,
                     ) {
                         actions.push(action);
                     }
@@ -375,6 +412,8 @@ impl Decoder {
                             eligible,
                             key.allows_local_binding(),
                             self.overlay,
+                            self.machine_enabled,
+                            self.machine_reopen,
                         )
                     {
                         actions.push(action);
@@ -383,6 +422,9 @@ impl Decoder {
                 Token::Ignore | Token::Report => {}
             }
             consumed += length;
+            if actions.last() == Some(&Action::Machine(MachineKey::Open)) {
+                break;
+            }
         }
         self.pending.drain(..consumed);
         self.blocked = self.blocked.saturating_sub(consumed);
@@ -407,11 +449,14 @@ fn route_key(
     eligible: bool,
     local: bool,
     overlay: Overlay,
+    machine_enabled: bool,
+    machine_reopen: bool,
 ) -> Option<Action> {
     if overlay != Overlay::None && local && eligible && key == [ESC] {
         *prefix = None;
         return Some(match overlay {
             Overlay::Workspace => Action::Workspace(WorkspaceKey::Cancel),
+            Overlay::Machine => Action::Machine(MachineKey::Cancel),
             Overlay::Question => Action::Question(QuestionKey::Cancel),
             Overlay::Waiting => Action::Waiting(WaitingKey::Cancel),
             Overlay::Fork => Action::Fork(ForkKey::Cancel),
@@ -427,9 +472,19 @@ fn route_key(
             if !local {
                 return None;
             }
+            if overlay == Overlay::Machine
+                && machine_reopen
+                && machine_enabled
+                && eligible_prefix
+                && eligible
+                && key == b"m"
+            {
+                return Some(Action::Machine(MachineKey::Open));
+            }
             if matches!(
                 overlay,
-                Overlay::Question
+                Overlay::Machine
+                    | Overlay::Question
                     | Overlay::Waiting
                     | Overlay::ForkBranch
                     | Overlay::Schedule
@@ -448,6 +503,13 @@ fn route_key(
                 }
                 b"p" if eligible_prefix && eligible => {
                     Some(Action::MoveTab(TabMove::Relative(Cycle::Previous)))
+                }
+                b"m" if overlay == Overlay::None
+                    && machine_enabled
+                    && eligible_prefix
+                    && eligible =>
+                {
+                    Some(Action::Machine(MachineKey::Open))
                 }
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
                 b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
@@ -477,6 +539,17 @@ fn route_key(
     if local && key == [PREFIX] {
         *prefix = Some((now + PREFIX_WAIT, eligible));
         return None;
+    }
+    if overlay == Overlay::Machine {
+        if !local || !eligible {
+            return None;
+        }
+        return match key {
+            b"\x1b[A" | b"\x1bOA" => Some(Action::Machine(MachineKey::Up)),
+            b"\x1b[B" | b"\x1bOB" => Some(Action::Machine(MachineKey::Down)),
+            b"\r" | b"\n" | b"\x1bOM" => Some(Action::Machine(MachineKey::Confirm)),
+            _ => None,
+        };
     }
     if overlay == Overlay::Question {
         return (local && eligible)

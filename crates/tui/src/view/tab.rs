@@ -10,8 +10,8 @@ use crate::{
     },
     graphics,
     input::{
-        BranchKey, ForkKey, GitKey, HistoryKey, Overlay, QuestionKey, ScheduleKey, WaitingKey,
-        WorkspaceKey,
+        BranchKey, ForkKey, GitKey, HistoryKey, MachineKey, Overlay, QuestionKey, ScheduleKey,
+        WaitingKey, WorkspaceKey,
     },
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
@@ -43,6 +43,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod machine;
 mod questions;
 use questions::QuestionView;
 mod git;
@@ -68,8 +69,56 @@ pub(super) async fn run(
     input: Option<Interactive>,
     upload: (Endpoint, &str),
 ) -> Result<Exit, Error> {
+    let signals = Signals {
+        stop,
+        resize,
+        quit_prefix,
+        input,
+        cycle: None,
+        pane_direction: None,
+        tab_move: None,
+        workspace_key: None,
+        machine_key: None,
+        machine_unknown: false,
+        machine_cancel_enabled: false,
+        machine_realm: None,
+        remote: false,
+        question_key: None,
+        waiting_key: None,
+        fork_key: None,
+        fork_branch_keys: Vec::new(),
+        schedule_keys: Vec::new(),
+        history_key: None,
+        git_keys: Vec::new(),
+        edit_tab: None,
+        restore_by: None,
+        frame_resized: false,
+    };
+    let mut viewer = new_viewer(
+        terminal,
+        connection,
+        signals,
+        upload.0,
+        upload.1,
+        cursor_mode,
+        "Local".into(),
+    );
+    viewer.machine_enabled = upload.0.supports_machine_selection();
+    viewer.drive().await
+}
+
+fn new_viewer<'a>(
+    terminal: &'a Terminal,
+    connection: TabConnection,
+    signals: Signals,
+    endpoint: Endpoint,
+    session: &'a str,
+    cursor_mode: CursorMode,
+    machine_label: String,
+) -> Viewer<'a> {
     let panes = projections(&connection, terminal);
-    let active = input
+    let active = signals
+        .input
         .is_some()
         .then_some(connection.initial_focus)
         .filter(|pane| panes.contains_key(pane));
@@ -94,32 +143,14 @@ pub(super) async fn run(
         resume_transition: None,
         history_return_pending: false,
         waiting_handoff: false,
-        endpoint: upload.0,
-        session: upload.1,
-        signals: Signals {
-            stop,
-            resize,
-            quit_prefix,
-            input,
-            cycle: None,
-            pane_direction: None,
-            tab_move: None,
-            workspace_key: None,
-            question_key: None,
-            waiting_key: None,
-            fork_key: None,
-            fork_branch_keys: Vec::new(),
-            schedule_keys: Vec::new(),
-            history_key: None,
-            git_keys: Vec::new(),
-            edit_tab: None,
-            restore_by: None,
-            frame_resized: false,
-        },
+        endpoint,
+        session,
+        signals,
         cursor_mode,
+        machine_enabled: true,
+        machine_label,
+        machine_pending: false,
     }
-    .drive()
-    .await
 }
 
 fn history_queue_safe(queue: &VecDeque<TabEvent>) -> bool {
@@ -190,10 +221,19 @@ struct Viewer<'a> {
     session: &'a str,
     signals: Signals,
     cursor_mode: CursorMode,
+    machine_enabled: bool,
+    machine_label: String,
+    machine_pending: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ScopedTarget {
+    target: Target,
+    realm: Option<connection::machine::MachineRealm>,
 }
 
 struct ClipboardUpload {
-    target: Target,
+    owner: ScopedTarget,
     job: ClipboardJob,
 }
 
@@ -212,6 +252,11 @@ struct Signals {
     pane_direction: Option<PaneDirection>,
     tab_move: Option<TabMove>,
     workspace_key: Option<WorkspaceKey>,
+    machine_key: Option<MachineKey>,
+    machine_unknown: bool,
+    machine_cancel_enabled: bool,
+    machine_realm: Option<connection::machine::MachineRealm>,
+    remote: bool,
     question_key: Option<QuestionKey>,
     waiting_key: Option<WaitingKey>,
     fork_key: Option<ForkKey>,
@@ -251,11 +296,37 @@ enum Destination {
 
 impl Signals {
     fn handle_outer(&mut self, event: Outer) -> Option<Exit> {
+        let input_pending = self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.reply_by().is_some());
         let action = match event {
             Outer::Quit => return Some(Exit::Quit),
             Outer::Bytes(bytes) => self.input.as_mut()?.read(&bytes),
             Outer::DecodeTimeout => self.input.as_mut()?.expire(),
         };
+        if self.remote
+            && matches!(
+                &action,
+                Some(
+                    LocalAction::Workspace(_)
+                        | LocalAction::MoveTab(_)
+                        | LocalAction::EditTab(_)
+                        | LocalAction::Question(_)
+                        | LocalAction::Waiting(_)
+                        | LocalAction::Fork(_)
+                        | LocalAction::ForkBranch(_)
+                        | LocalAction::Schedule(_)
+                        | LocalAction::History(_)
+                        | LocalAction::Git(_)
+                )
+            )
+        {
+            if let Some(input) = self.input.as_mut() {
+                input.set_priority_notice(Some(Cow::Borrowed("unavailable on remote machine")));
+            }
+            return None;
+        }
         match action {
             Some(LocalAction::Quit) => Some(Exit::Quit),
             Some(LocalAction::Question(key)) => {
@@ -309,6 +380,13 @@ impl Signals {
             }
             Some(LocalAction::ForkBranch(keys)) => {
                 self.fork_branch_keys.extend(keys);
+                None
+            }
+            Some(LocalAction::Machine(key)) => {
+                self.machine_key = Some(key);
+                if key == MachineKey::Open && input_pending {
+                    self.machine_unknown = true;
+                }
                 None
             }
             Some(LocalAction::Workspace(key)) => {
@@ -382,6 +460,9 @@ impl Signals {
                     if let Some(exit) = self.handle_outer(outer?) {
                         return Ok(Some(exit));
                     }
+                    if self.machine_cancel_enabled && self.machine_key.take() == Some(MachineKey::Cancel) {
+                        return Err(Error::MachineCancel);
+                    }
                     prefer_effect = true;
                 }
                 result = &mut effect => return result.map(|()| None),
@@ -411,8 +492,41 @@ impl Signals {
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
                 outer = keyboard(terminal, &mut self.quit_prefix, self.input.as_ref(), prefer_effect) => {
                     if let Some(exit) = self.handle_outer(outer?) { return Ok(Some(exit)); }
+                    if self.machine_cancel_enabled && self.machine_key.take() == Some(MachineKey::Cancel) {
+                        return Err(Error::MachineCancel);
+                    }
                     prefer_effect = true;
                 }
+                result = &mut effect => return result.map(|()| None),
+            }
+        }
+    }
+    async fn guard_ack(
+        &mut self,
+        terminal: &Terminal,
+        effect: impl Future<Output = Result<(), Error>>,
+    ) -> Result<Option<Exit>, Error> {
+        self.frame_resized = false;
+        tokio::pin!(effect);
+        let mut prefer_effect = false;
+        loop {
+            let reply_by = self.reply_by();
+            tokio::select! {
+                biased;
+                _ = self.stop.wait() => return Ok(Some(Exit::Signal)),
+                _ = self.resize.recv() => {
+                    terminal.resized().await.map_err(|_| Error::TerminalIo)?;
+                    self.frame_resized = true;
+                },
+                _ = expiry(self.restore_by) => return Err(Error::ProjectionTimeout),
+                _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                outer = keyboard(terminal, &mut self.quit_prefix, self.input.as_ref(), prefer_effect) => {
+                    if let Some(exit) = self.handle_outer(outer?) { return Ok(Some(exit)); }
+                    if self.machine_cancel_enabled && self.machine_key.take() == Some(MachineKey::Cancel) {
+                        return Err(Error::MachineCancel);
+                    }
+                    prefer_effect = true;
+                },
                 result = &mut effect => return result.map(|()| None),
             }
         }
@@ -420,7 +534,14 @@ impl Signals {
 }
 
 impl Viewer<'_> {
-    async fn drive(mut self) -> Result<Exit, Error> {
+    async fn drive(self) -> Result<Exit, Error> {
+        if self.machine_enabled {
+            return machine::drive(self).await;
+        }
+        self.drive_ordinary().await
+    }
+
+    async fn drive_ordinary(mut self) -> Result<Exit, Error> {
         let outcome = loop {
             match self.view().await {
                 Ok(Exit::PaneEnded)
@@ -563,6 +684,27 @@ impl Viewer<'_> {
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prefer_socket = false;
         loop {
+            if self.machine_pending {
+                if self.signals.machine_key.take() == Some(MachineKey::Cancel) {
+                    return Err(Error::MachineCancel);
+                }
+                if self.panes.values().all(|p| {
+                    p.painted
+                        && p.projection
+                            .current()
+                            .is_some_and(|s| p.acknowledged == Some(s.sequence()))
+                }) {
+                    return Err(Error::MachineReady);
+                }
+            }
+            if self
+                .signals
+                .machine_key
+                .take_if(|key| *key == MachineKey::Open)
+                .is_some()
+            {
+                return Err(Error::MachineSelection);
+            }
             if self.history_return_pending
                 && (self.active.is_none()
                     || self
@@ -1005,10 +1147,21 @@ impl Viewer<'_> {
             .as_ref()
             .and_then(Interactive::priority_notice);
         let mut heading = String::new();
+        if self.signals.remote
+            && let Some(priority) = priority
+        {
+            heading.push_str(priority);
+            heading.push_str(" / ");
+        }
+        if self.machine_enabled {
+            heading.push_str(&format!("{} / Ctrl+B m / ", self.machine_label));
+        }
         if self.require_pane_choice {
             heading.push_str("Ctrl+B Tab / ");
         }
-        if let Some(priority) = priority {
+        if !self.signals.remote
+            && let Some(priority) = priority
+        {
             heading.push_str(priority);
             heading.push_str(" / ");
         }
@@ -1153,7 +1306,7 @@ impl Viewer<'_> {
         };
         self.suspend_for_switch().await?;
         self.active = Some(target);
-        self.focus_after_draw = Some(target);
+        self.focus_after_draw = (!self.signals.remote).then_some(target);
         self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         match self.redraw().await? {
             Some(exit) => Ok(Some(exit)),
@@ -1822,6 +1975,9 @@ impl Viewer<'_> {
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
+        if self.machine_pending {
+            return Ok(());
+        }
         if self.overlay_restore_by.is_some() {
             if !self.queued.is_empty() || self.panes.values().any(|p| p.projection.has_pending()) {
                 return Ok(());
@@ -1886,13 +2042,23 @@ impl Viewer<'_> {
         let Some(job) = input.take() else {
             return Ok(());
         };
+        if matches!(job, Job::Clipboard) && self.signals.remote {
+            input.clipboard_failed("image paste unavailable on remote machine");
+            input.set_priority_notice(Some(Cow::Borrowed(
+                "image paste unavailable on remote machine",
+            )));
+            return Ok(());
+        }
         let target = self.active_target()?;
         match job {
             Job::Keys(bytes) | Job::Paste(bytes) => self.send_bytes(target, &bytes).await?,
             Job::Clipboard => {
                 let scope = self.connection.clipboard_target(target)?;
                 self.clipboard = Some(ClipboardUpload {
-                    target,
+                    owner: ScopedTarget {
+                        target,
+                        realm: self.signals.machine_realm,
+                    },
                     job: ClipboardJob::start(self.endpoint, self.session, scope),
                 });
             }
@@ -1921,7 +2087,18 @@ impl Viewer<'_> {
             .input
             .as_mut()
             .ok_or(super::connection::Error::Protocol)?;
-        input.sent(self.connection.input(target, bytes).await?);
+        let request = self
+            .connection
+            .input(target, bytes)
+            .await
+            .map_err(|error| {
+                if error == connection::Error::Transport {
+                    connection::Error::InputUnknown
+                } else {
+                    error
+                }
+            })?;
+        input.sent(request);
         Ok(())
     }
 
@@ -1930,7 +2107,12 @@ impl Viewer<'_> {
             .clipboard
             .take()
             .ok_or(super::connection::Error::Protocol)?;
-        if upload.target != self.active_target()? {
+        if upload.owner
+            != (ScopedTarget {
+                target: self.active_target()?,
+                realm: self.signals.machine_realm,
+            })
+        {
             return Err(super::connection::Error::PaneUnavailable.into());
         }
         let input = self
@@ -1941,7 +2123,7 @@ impl Viewer<'_> {
         match result {
             Ok(path) => {
                 let bytes = input.clipboard_input(path);
-                self.send_bytes(upload.target, &bytes).await?;
+                self.send_bytes(upload.owner.target, &bytes).await?;
             }
             Err(error) => input.clipboard_failed(clipboard_notice(error)?),
         }
@@ -1987,14 +2169,24 @@ impl Viewer<'_> {
                     Ok(exit)
                 },
                 async |viewer, stamp| {
-                    let (result, resized) =
-                        super::ack_with_resize(viewer.connection.ack(stamp), async {
-                            viewer.signals.resize.recv().await;
-                        })
-                        .await;
-                    viewer.signals.frame_resized = resized;
-                    result.map_err(Error::from)?;
-                    Ok(None)
+                    if viewer.signals.machine_cancel_enabled {
+                        viewer
+                            .signals
+                            .guard_ack(viewer.terminal, async {
+                                viewer.connection.ack(stamp).await.map_err(Error::from)?;
+                                Ok(())
+                            })
+                            .await
+                    } else {
+                        let (result, resized) =
+                            super::ack_with_resize(viewer.connection.ack(stamp), async {
+                                viewer.signals.resize.recv().await;
+                            })
+                            .await;
+                        viewer.signals.frame_resized = resized;
+                        result.map_err(Error::from)?;
+                        Ok(None)
+                    }
                 },
             )
             .await;

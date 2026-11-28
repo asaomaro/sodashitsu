@@ -2,8 +2,8 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
-        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, GitKey, HistoryKey, Overlay,
-        PASTE_OVERHEAD, QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey,
+        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, GitKey, HistoryKey, MachineKey,
+        Overlay, PASTE_OVERHEAD, QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -41,6 +41,7 @@ pub(crate) enum LocalAction {
     FocusDirection(PaneDirection),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
+    Machine(MachineKey),
     Question(QuestionKey),
     Waiting(WaitingKey),
     Fork(ForkKey),
@@ -94,6 +95,10 @@ impl Interactive {
         self.workspace_tabs = true;
     }
 
+    pub(crate) fn enable_machine(&mut self) {
+        self.decoder.enable_machine();
+    }
+
     pub(crate) fn needs_navigation_readiness(&self) -> bool {
         self.workspace_tabs && !self.navigation_only && !self.is_ready()
     }
@@ -107,6 +112,10 @@ impl Interactive {
         self.suspend_input();
         self.decoder.set_overlay(overlay);
         self.before_ready = pending;
+    }
+
+    pub(crate) fn allow_machine_reopen(&mut self) {
+        self.decoder.allow_machine_reopen();
     }
 
     pub(crate) fn input_idle(&self) -> bool {
@@ -171,6 +180,10 @@ impl Interactive {
     }
 
     fn route(&mut self, actions: Vec<Action>) -> Option<LocalAction> {
+        if actions.contains(&Action::Machine(MachineKey::Open)) && self.workspace_tabs {
+            self.begin_switch();
+            return Some(LocalAction::Machine(MachineKey::Open));
+        }
         if actions.contains(&Action::Quit) {
             return Some(LocalAction::Quit);
         }
@@ -232,6 +245,12 @@ impl Interactive {
                 }
                 continue;
             }
+            if let Action::Machine(key) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::Machine(key));
+                }
+                continue;
+            }
             if let Action::Workspace(key) = action {
                 if self.workspace_tabs {
                     return Some(LocalAction::Workspace(key));
@@ -281,6 +300,7 @@ impl Interactive {
                 }
                 Action::FocusDirection(_) => (),
                 Action::MoveTab(_) => unreachable!("local tab action was consumed"),
+                Action::Machine(_) => unreachable!("machine action was consumed"),
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
                 Action::Question(_) => unreachable!("local question action was consumed"),
                 Action::Waiting(_) => unreachable!("local waiting action was consumed"),
@@ -425,6 +445,119 @@ impl Interactive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machine_open_discards_the_whole_read_and_partial_paste() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.enable_machine();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(matches!(
+            input.read("before\u{2}m日本語\u{1b}[200~partial\u{1b}[201~".as_bytes()),
+            Some(LocalAction::Machine(MachineKey::Open))
+        ));
+        assert!(input.take().is_none());
+        input.begin_overlay(Overlay::Machine, 0);
+        assert!(matches!(
+            input.read(b"\x1b[B"),
+            Some(LocalAction::Machine(MachineKey::Down))
+        ));
+        assert!(input.read(b"\x1b[200~hidden\x1b[201~").is_none());
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn machine_open_quarantines_partial_paste_and_utf8_across_reads() {
+        for (first, tail) in [
+            (b"\x02m\x1b[200~abc".as_slice(), b"tail\x1b[201~".as_slice()),
+            (b"\x02m\xe3".as_slice(), b"\x81\x82".as_slice()),
+        ] {
+            let mut input = Interactive::new();
+            input.enable_workspace_tabs();
+            input.enable_machine();
+            input.ready(&crate::input::test_modes(false, false, false), 0);
+            assert!(matches!(
+                input.read(first),
+                Some(LocalAction::Machine(MachineKey::Open))
+            ));
+            input.ready(&crate::input::test_modes(false, false, false), 0);
+            assert!(input.read(tail).is_none());
+            assert!(input.take().is_none());
+            input.read(b"x");
+            assert_eq!(input.take(), Some(Job::Keys(b"x".to_vec())));
+        }
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.enable_machine();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(input.read(b"\x1b[200~\x02m\x1b[201~").is_none());
+        assert_eq!(input.take(), Some(Job::Paste(b"\x02m".to_vec())));
+    }
+
+    #[test]
+    fn machine_picker_and_disconnected_keep_cancel_open_and_quit_local() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.enable_machine();
+        input.ready_navigation_only(0);
+        assert!(matches!(
+            input.read(b"\x02m"),
+            Some(LocalAction::Machine(MachineKey::Open))
+        ));
+        input.begin_overlay(Overlay::Machine, 0);
+        assert!(matches!(input.read(b"\x1b"), None));
+        let actions = input
+            .decoder
+            .expire(Instant::now() + Duration::from_secs(1));
+        assert!(matches!(
+            input.route(actions),
+            Some(LocalAction::Machine(MachineKey::Cancel))
+        ));
+        input.begin_switch();
+        assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn machine_reopen_rejects_backlog_and_keeps_fresh_disconnected_controls() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.enable_machine();
+        assert!(input.read(b"\x02m").is_none());
+        input.ready_navigation_only(2);
+        assert!(input.read(b"\x02m").is_none());
+        assert!(matches!(
+            input.read(b"\x02m"),
+            Some(LocalAction::Machine(MachineKey::Open))
+        ));
+        input.begin_overlay(Overlay::Machine, 2);
+        input.allow_machine_reopen();
+        assert!(input.read(b"\x02m").is_none());
+        assert!(matches!(
+            input.read(b"\x02m"),
+            Some(LocalAction::Machine(MachineKey::Open))
+        ));
+        input.begin_overlay(Overlay::Machine, 0);
+        input.allow_machine_reopen();
+        assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn machine_reopen_requires_both_chord_bytes_to_be_eligible() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.enable_machine();
+        input.ready_navigation_only(1);
+        assert!(input.read(b"\x02m").is_none());
+        assert!(input.read(b"\x02").is_none());
+        input.ready_navigation_only(1);
+        assert!(input.read(b"m").is_none());
+        assert!(matches!(
+            input.read(b"\x02m"),
+            Some(LocalAction::Machine(MachineKey::Open))
+        ));
+    }
 
     #[test]
     fn only_enabled_ready_input_routes_unmodified_tab_navigation_keys() {

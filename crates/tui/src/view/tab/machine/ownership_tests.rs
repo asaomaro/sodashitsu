@@ -1,0 +1,353 @@
+use super::*;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use sodashitsu_domain::{SessionDocument, Snapshot, Workspace};
+use sodashitsu_terminal::{
+    LiveConfig, LiveSession, QueryContext, ResponseRole,
+    render::{RenderBuffer, RenderCache},
+};
+use tokio::signal::unix::{SignalKind, signal};
+use tokio_tungstenite::tungstenite::{
+    Message,
+    handshake::server::{Request, Response},
+};
+
+async fn socket_pair() -> (
+    sodashitsu_management_client::loopback::WebSocket,
+    tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        tokio_tungstenite::accept_hdr_async(socket, |_: &Request, mut response: Response| {
+            response.headers_mut().insert(
+                "sec-websocket-protocol",
+                sodashitsu_management_client::PROTOCOL.parse().unwrap(),
+            );
+            Ok(response)
+        })
+        .await
+        .unwrap()
+    };
+    let endpoint =
+        sodashitsu_management_client::loopback::Loopback::parse(&format!("http://{address}"))
+            .unwrap();
+    let client = endpoint.open("Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X");
+    let (client, server) = tokio::join!(client, server);
+    (client.unwrap(), server)
+}
+
+fn packets(target: Target, text: &[u8]) -> [Value; 3] {
+    let mut terminal = LiveSession::new(
+        LiveConfig {
+            cols: 8,
+            rows: 4,
+            scrollback: 12,
+            ..LiveConfig::default()
+        },
+        QueryContext::default(),
+        ResponseRole::Owner,
+    )
+    .unwrap();
+    terminal.feed(text).unwrap();
+    let mut cache = RenderCache::default();
+    let view = cache.capture(&terminal).unwrap();
+    let keys = |buffer: &RenderBuffer| json!({"history":buffer.history,"cursor":buffer.cursor,"lines":buffer.lines.iter().map(|row| &row.key).collect::<Vec<_>>()});
+    [
+        json!({"event":"terminal_begin","pane_id":target.pane_id,"run_id":target.run_id,"sequence":"1","base_sequence":null,"cols":view.cols,"rows":view.rows,"normal":keys(&view.normal),"alternate":keys(&view.alternate),"alternate_active":view.alternate_active,"cursor":view.cursor,"input":view.input,"palette":view.palette,"host_palette":view.host_palette,"limits":view.limits,"metadata":view.metadata}),
+        json!({"event":"terminal_rows","pane_id":target.pane_id,"run_id":target.run_id,"sequence":"1","rows":view.normal.lines.iter().chain(&view.alternate.lines).collect::<Vec<_>>()}),
+        json!({"event":"terminal_commit","pane_id":target.pane_id,"run_id":target.run_id,"sequence":"1","exit":null,"error":null}),
+    ]
+}
+
+fn signals() -> Signals {
+    Signals {
+        stop: Stop::new().unwrap(),
+        resize: signal(SignalKind::window_change()).unwrap(),
+        quit_prefix: false,
+        input: Some(Interactive::new()),
+        cycle: None,
+        pane_direction: None,
+        tab_move: None,
+        workspace_key: None,
+        machine_key: None,
+        machine_unknown: false,
+        machine_cancel_enabled: false,
+        machine_realm: None,
+        remote: false,
+        question_key: None,
+        waiting_key: None,
+        fork_key: None,
+        fork_branch_keys: vec![],
+        schedule_keys: vec![],
+        history_key: None,
+        git_keys: vec![],
+        edit_tab: None,
+        restore_by: None,
+        frame_resized: false,
+    }
+}
+
+async fn project(
+    viewer: &mut Viewer<'_>,
+    peer: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+    target: Target,
+    text: &[u8],
+) {
+    for packet in packets(target, text) {
+        peer.send(Message::Text(packet.to_string().into()))
+            .await
+            .unwrap();
+        let TabEvent::Frame(owner, kind, text) = viewer.connection.receive().await.unwrap() else {
+            panic!("expected frame")
+        };
+        assert_eq!(owner, target);
+        viewer
+            .panes
+            .get_mut(&owner.pane_id)
+            .unwrap()
+            .projection
+            .receive_kind(kind, text.as_bytes())
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn same_target_new_realm_requires_new_frame_and_ack_and_discards_old_input() {
+    tokio::time::timeout(Duration::from_secs(10), ownership_case())
+        .await
+        .expect("ownership fixture timed out");
+}
+
+async fn ownership_case() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 30,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(2),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket_a, mut peer_a) = socket_pair().await;
+    let (socket_b, mut peer_b) = socket_pair().await;
+    let a = connection::tab::test_connection(socket_a, &document, target);
+    let b = connection::tab::test_connection(socket_b, &document, target);
+    let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut viewer = new_viewer(
+        &terminal,
+        a,
+        signals(),
+        endpoint,
+        "",
+        CursorMode::Terminal,
+        "A".into(),
+    );
+    project(&mut viewer, &mut peer_a, target, b"FROM_A").await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let ack = peer_a.next().await.unwrap().unwrap().into_text().unwrap();
+    assert!(ack.contains("pane_ack"));
+    viewer.signals.input.as_mut().unwrap().read(b"pending A");
+    viewer.send_input().await.unwrap();
+    let old_request: Value =
+        serde_json::from_str(&peer_a.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(old_request["method"], "pane_input");
+    assert_eq!(
+        URL_SAFE_NO_PAD
+            .decode(old_request["params"]["data_base64"].as_str().unwrap())
+            .unwrap(),
+        b"pending A"
+    );
+    let old_id = old_request["id"].as_u64().unwrap();
+    assert!(viewer.signals.input.as_ref().unwrap().reply_by().is_some());
+    viewer.signals.input.as_mut().unwrap().read(b"queued A");
+    // The peer accepted the input request but closes before replying. The
+    // actual viewer receive path must preserve the outcome-unknown state.
+    peer_a.close(None).await.unwrap();
+    let outcome = viewer.view().await;
+    assert!(matches!(
+        &outcome,
+        Err(Error::Connection(connection::Error::Transport))
+    ));
+    let outcome = classify_view_outcome(outcome, &viewer.signals);
+    assert!(matches!(
+        outcome,
+        Err(Error::Connection(connection::Error::InputUnknown))
+    ));
+    assert!(!viewer.can_reconnect());
+    viewer.queued.push_back(TabEvent::WaitingChanged);
+    viewer.suspend_for_switch().await.unwrap();
+    let Viewer { mut signals, .. } = viewer;
+    signals.remote = true;
+    signals.machine_realm = Some(connection::machine::MachineRealm {
+        runtime_id: Uuid::from_u128(10),
+        machine_id: Uuid::from_u128(11),
+        profile_generation: Uuid::from_u128(12),
+        peer_instance_id: Uuid::from_u128(13),
+        scope_id: Uuid::from_u128(14),
+    });
+    let mut viewer = attach_viewer(
+        &terminal,
+        b,
+        signals,
+        endpoint,
+        "",
+        CursorMode::Terminal,
+        "B".into(),
+    );
+    // A's peer has sent Close and the old socket has been dropped. A late
+    // packet cannot reach B's viewer, even if closure is still propagating.
+    let late_reply = json!({"id": old_id, "result": {"accepted_bytes": 9}});
+    let late_frame = packets(target, b"LATE_A")[0].clone();
+    for packet in [late_reply, late_frame] {
+        if let Err(error) = peer_a.send(Message::Text(packet.to_string().into())).await {
+            assert!(matches!(
+                error,
+                tokio_tungstenite::tungstenite::Error::Io(_)
+                    | tokio_tungstenite::tungstenite::Error::ConnectionClosed
+                    | tokio_tungstenite::tungstenite::Error::AlreadyClosed
+                    | tokio_tungstenite::tungstenite::Error::Protocol(
+                        tokio_tungstenite::tungstenite::error::ProtocolError::SendAfterClosing
+                    )
+            ));
+            break;
+        }
+    }
+    viewer.resume_input().unwrap();
+    assert!(!viewer.signals.input.as_ref().unwrap().is_ready());
+    assert!(viewer.signals.input.as_ref().unwrap().reply_by().is_none());
+    assert!(viewer.signals.input.as_ref().unwrap().input_idle());
+    assert!(viewer.queued.is_empty());
+    assert!(viewer.active_target().is_err());
+    assert!(viewer.connection.input(target, b"early").await.is_err());
+    viewer.machine_pending = true;
+    viewer.signals.machine_cancel_enabled = true;
+    viewer.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .begin_overlay(Overlay::Machine, 0);
+    project(&mut viewer, &mut peer_b, target, b"FROM_B").await;
+    assert!(viewer.active_target().is_err());
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let ack = peer_b.next().await.unwrap().unwrap().into_text().unwrap();
+    assert!(ack.contains("pane_ack"));
+    assert_eq!(viewer.active_target().unwrap(), target);
+    // A painted/ACKed candidate still owns no input until the controller's
+    // handoff runs. Bytes already in the outer TTY are quarantined at handoff.
+    assert!(!viewer.signals.input.as_ref().unwrap().is_ready());
+    rustix::io::write(&pair.controller, b"stale").unwrap();
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while terminal.pending_input().unwrap() < 5 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    finish_machine_handoff(&mut viewer).unwrap();
+    assert!(viewer.signals.input.as_ref().unwrap().is_ready());
+    let mut incoming = [0u8; 16];
+    let length = terminal.read_input(&mut incoming).await.unwrap();
+    assert_eq!(&incoming[..length], b"stale");
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .read(&incoming[..length]);
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    // Both remote rejections must survive the same narrow heading renderer
+    // used by the real viewer, even with a long machine name.
+    viewer.machine_label = "a very long machine label / 12345678".into();
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .enable_workspace_tabs();
+    assert!(
+        viewer
+            .signals
+            .handle_outer(Outer::Bytes(b"\x02H".to_vec()))
+            .is_none()
+    );
+    let narrow = clear_and_heading(
+        crate::screen::Size {
+            columns: 64,
+            rows: 10,
+        },
+        &viewer.heading(),
+        CursorMode::Terminal,
+    );
+    assert!(narrow.contains("unavailable on remote machine"));
+    assert!(
+        viewer
+            .heading()
+            .starts_with("unavailable on remote machine / ")
+    );
+    viewer.signals.input.as_mut().unwrap().read(b"\x16");
+    viewer.send_input().await.unwrap();
+    let narrow = clear_and_heading(
+        crate::screen::Size {
+            columns: 64,
+            rows: 10,
+        },
+        &viewer.heading(),
+        CursorMode::Terminal,
+    );
+    assert!(narrow.contains("image paste unavailable on remote machine"));
+    assert!(
+        viewer
+            .heading()
+            .starts_with("image paste unavailable on remote machine / ")
+    );
+    viewer.signals.input.as_mut().unwrap().read(b"new B");
+    if let Some(at) = viewer.signals.input.as_ref().unwrap().send_at() {
+        tokio::time::sleep_until(at).await;
+    }
+    viewer.send_input().await.unwrap();
+    let input: Value =
+        serde_json::from_str(&peer_b.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(input["method"], "pane_input");
+    assert_eq!(
+        URL_SAFE_NO_PAD
+            .decode(input["params"]["data_base64"].as_str().unwrap())
+            .unwrap(),
+        b"new B"
+    );
+}

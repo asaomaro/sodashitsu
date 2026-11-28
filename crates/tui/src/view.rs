@@ -54,6 +54,9 @@ impl fmt::Display for Exit {
 
 #[derive(Debug)]
 pub enum Error {
+    MachineSelection,
+    MachineReady,
+    MachineCancel,
     NotTerminal,
     TerminalBusy,
     AlternateUnavailable,
@@ -75,6 +78,9 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::MachineSelection => f.write_str("machine selection"),
+            Self::MachineReady => f.write_str("machine ready"),
+            Self::MachineCancel => f.write_str("machine selection cancelled"),
             Self::NotTerminal => f.write_str("a foreground Linux terminal is required"),
             Self::TerminalBusy => f.write_str("outer terminal alternate screen is already in use"),
             Self::AlternateUnavailable => {
@@ -189,6 +195,9 @@ async fn run_target(
     let mut input = interactive.then(Interactive::new);
     if workspace_tabs && let Some(input) = input.as_mut() {
         input.enable_workspace_tabs();
+        if endpoint.supports_machine_selection() {
+            input.enable_machine();
+        }
     }
     let entered = tokio::select! {
         biased;
@@ -1206,6 +1215,7 @@ impl Controls<'_> {
         match action {
             LocalAction::Quit => Some(Outcome::End(Exit::Quit)),
             LocalAction::MoveTab(_)
+            | LocalAction::Machine(_)
             | LocalAction::Workspace(_)
             | LocalAction::Question(_)
             | LocalAction::Waiting(_)

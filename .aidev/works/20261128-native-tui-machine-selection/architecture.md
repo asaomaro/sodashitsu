@@ -34,7 +34,8 @@ flowchart LR
 struct MachineRoute { scope_id: Uuid, physical_connection_id: Uuid }
 fn MachineRoute::new(scope_id: Uuid, physical_connection_id: Uuid) -> Result<Self, Error>;
 async fn Loopback::open_machine_via<S>(self, session: &str, route: MachineRoute,
-    connecting: impl Future<Output = Result<S, Error>>) -> Result<WebSocket, Error>;
+    connecting: impl Future<Output = Result<S, Error>>) -> Result<WebSocket, MachineUpgradeError>;
+enum MachineUpgradeError { Connection(Error), Changed, Unavailable }
 
 // tui::connection::machine
 #[derive(Clone, Copy)]
@@ -97,6 +98,8 @@ T2 が自動復旧を開始できるのは、表示中 B の I/O が落ち着い
 - **遠隔切断から復帰。** 稼働 B が失効すれば画面の表示名と宛先証明を残して socket と画像を解放する。落ち着いた transport 切断だけ、同一 realm/選択構造/全 pane/run の新購読を 12 秒以内に試す。不一致や失敗は B 名付き切断のまま一覧と退出を受ける。明示的な「手元」は A の保存 run が有効ならそれを再購読し、以前から今も空なら同じタブを入力不可で出す。run 交代、空タブへの新 run、タブ消滅では A の作業先を明示的に選び直す。
 
 ## tasks への申し送り
+
+実GUIで追加した退出の補正（D8）は、T2の通常入口にある `crates/server/src/bin/soda.rs::report_terminal_exit` で行う。Terminalの画面・termiosを復元した後、対話TTYの通常Quit/Signalに汎用成功メッセージを重ねず、エラー・非TTY診断・他の退出理由は維持する。保存や接続経路の変更はない。
 
 - `connect_restored_tab` は、候補取消後の再取付けと明示的な「手元」の両方に使う。現行 `connect_tab` の Exact 取得（require_run=false）と `verify_restore` を再利用し、保存した全ターゲット・構成を照合する。手元で `active=None` かつ保存時と現在とも稼働ターゲットがゼロなら、同じ空タブを入力不可で返せる。新しい run を選んだり作ったりしない。それ以外の active 不在・不一致は明示選択へ戻す。
 - 一覧中に元の B の `Unauthorized` / `MachineChanged` / `Protocol` / `InputUnknown`、run/構成不一致や復旧枠の失敗を観測した場合は、保存元状態をその理由の `Disconnected` へ更新する。この観測は一覧開始時の Live 記録より優先し、候補取消や候補による旧投影の解除を理由に B を再接続しない。旧元が依然有効で、候補を描くためだけに旧投影を解体した場合の再取付けとは区別する。利用者が接続先と run を明示的に確定した新候補だけが、この切断状態から新しい作業を開始できる。

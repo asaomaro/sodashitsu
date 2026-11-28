@@ -1,5 +1,13 @@
 # 判断記録
 
+## D6 · 資格失効は既存の実 lease 試験と TUI 状態の検査を組み合わせる
+
+実GUIのTUIプロセスが持つprivate leaseだけを外部から失効させる公開APIは無く、token resetは停止したサーバーだけが対象である。主担当は `docs/server-runtime.md` の停止・資格更新と `runtime/storage.rs` の所有ロックを直接確認した。秘密の抽出、新しい製品の認証制御API、稼働Aの保存形式の書換えを試験のために追加しない。既存の実private leaseとauth resetのserver試験、T2の一覧/復旧中Unauthorizedの決定的な状態検査、GUIでの実機器無効化・profile世代によるscope失効を組み合わせる。private資格によるscope/SSH利用の通常経路は実結合で確認する。実GUI中のprivate lease単独失効を観測したとは主張せず、その証明範囲をtest-resultへ残して独立最終レビューに渡す。
+
+## D5 · 機器 upgrade の失敗分類は新 API だけに持たせる
+
+T1実装で共有 `loopback::Error` に機器専用variantを加えると、変更しないdesktop側の既存exhaustive matchにも波及することが分かった。通常のopen/open_viaとそのError・挙動を維持し、新しいopen_machine_viaだけが `MachineUpgradeError { Connection(Error), Changed, Unavailable }` を返す。TUI内部の既定分類へ変換する契約は維持する。主担当がこの狭いシグネチャ修正を承認してT1/T2へ共有した。HTTP/WSの所有処理を共有し、別スタックや遠隔wire変更は増やさない。変更しないdesktopの機器専用エラー処理を増やす方針は採らない。
+
 ## tasks点検 R1 と試験の境界
 
 独立Sol mediumのshould2件に対応し、負対照はrootが各変異ソースから該当テスト/製品バイナリを再生成して保存し、それを実行する順序と、同一read条件はT2 fixtureへ単一batchを直接与えて観測することを明記した。XTestの入力速度をread境界の証明にしない。実SSHは既存と同じシステムOpenSSH client→Paramiko認証/転送fixture→実Bのsoda bridgeを使い、製品のHelloやrun・応答をfixtureで作らない。対向OpenSSH sshd自体は環境に無く、今回の前提に増やさず検証範囲を正確に記す。利用者向けSSH部品は既存のOpenSSHを使い、内製しない。
@@ -37,3 +45,31 @@ R2の should2件に対応し、空の手元へ戻す `connect_restored_tab` を�
 A の private Unix 資格で既存の一覧・scope を利用し、選んだ機器の WS と HTTP status を同じ scope と物理接続に束縛する。新しい SSH や認証の入口、未選択機器ごとのプレビュー接続は、選んだ一台で作業する用途に不要。固定 TypeScript 版からは、宛先を組で扱い旧画面の状態を破棄してから切り替える判断を採る。
 
 現行 prefix で空いている `Ctrl+B m` を使う。遠隔の focus は画面内の選択とし、private 書込みを伴う操作、補助画面、画像貼付けには利用不可を表示する。scope と表示先を別々に動かすと同 UUID の A/B で誤配送できるため、同じ realm と同じ稼働 run を再確認する場合だけ自動復旧する。手元の位置は Viewer で保持する。境界・保存形式・サーバー側の責務を変更せず、既存機能の結線と通常 Decoder/Viewer の選択状態に収まるため、実装への分解はこの design で行う。
+
+## D7 · T2点検の上限と追加fixtureの扱い
+
+- 背景: T2 taskcheck R1で5件、R2で2件を記録し、上限2回に達した。追加で入力のeligibilityと一時offline分類の自己点検がある。
+- 決定: 上限を変更せず、再接続待ちの一覧キーと元の切断理由の維持を最小修正し、残る検証はcrossと独立最終レビューに渡す。R2を指摘ゼロとは扱わない。
+- 理由・代替案: 点検を無制限に繰り返すより、利用経路全体を固定候補で検証する。完全に同じTargetの異realm試験は、製品のUUID生成に注入せず、cfg(test)の接続生成補助と既存Terminal::test_terminalを使ったViewer試験として補完する。試験専用の生成補助は製品のAPIや認証経路を増やさない。
+- 影響: 3タスクと全ACを維持する。追加fixtureを含む全ソースが確定し、主担当の一次照合を終えるまでCargo・製品実行を開始しない。
+
+## デバッグ D1: logic / retry（coding round 1・2026-11-28T19:07:03Z）
+- 根本原因: primary復元後の成功メッセージがcaller緑markerと同じ行を上書きすることが実画面とreport_terminal_exit経路に整合。resize後cursor位置の機序は未実証であり、stderr分離対照で確定する
+- 修正方針: 新しい実装contextで同固定v6のstderr継承/分離対照を用意。rootが一次測定後に、対話TTYの正常退出メッセージを抑止しerrorsと非TTY診断を維持する最小修正を検討。marker移動だけで解決としない
+- 確認方法: 同じ失敗driverの原row10/12でstderr対照、固定候補の通常TTY復元GUI、関連通常起動fixture、独立cross/fresh final
+- 確度: medium
+- 次の行動: retry
+
+## D8 · 復元後の不要な退出表示でcallerを上書きしない
+
+- 背景: v6の通常GUIはrun/peer交代・狭い一覧・通常q・termios一致・赤画像まで合格し、元row10の緑文字だけが白い `terminal viewer closed` で上書きされた。原因未確定のままmarkerを移動して受入せず、独立Terra mediumのdebug R1と主担当の一次対照を行った。
+- 決定: 正常なQuit/Signalを対話TTYで終了するとき、元画面へ戻った後の汎用成功メッセージを出さない。エラーと非TTYの診断、他の退出理由は維持する。caller marker移動の回避は戻し、元row10/12の同条件で回帰検証する。
+- 理由・代替案: 同じ固定v6・元の失敗driverでstderrだけをpipeへ分離すると全ケースが合格し、捕捉した診断は23 bytesの既知成功文字列だけだった。termios一致・赤緑画素・B継続も合格した。製品を使わない対照は実PTY71x22→44x8→71x22で緑を保持しており、端末側の喪失とは断定しない。最初の寸法未確認対照と失敗した対照も保持する。
+- 影響: T2に `crates/server/src/bin/soda.rs::report_terminal_exit` の追加アンカーを記録する（実装の想定外探索1件）。3タスク・全ACは維持し、公開APIや保存形式を変えない。TUIソースが変わらない場合はv6の170件と同じ固定テストbinaryを再利用し、退出表示を含むsodaだけ再ビルドして実GUI・非TTY診断・cross/独立最終レビューで確認する。
+
+## D9 · 一覧中の物理切断と元の宛先の失効を区別する
+
+- 背景: 主担当の最終仕様照合で、一覧中の旧WSのTransportまで元Liveを無条件Disconnectedにし、同realm/runに再取付けするD3の契約を満たさないことを発見した。固定v7の実SSHで同peer/run・新物理connectionへの復旧後もEscでDisconnectedになる負例を確認した。
+- 決定: 旧WSのTransportだけは元の状態を保持する。元Liveでは既存の資格・realm/run照合、新規購読・描画・ACKを通してのみ復帰し、既にDisconnectedだった資格失効や入力結果不明はその理由と復帰不可を保持する。他の不一致・失効分類は従来どおり優先する。
+- 理由・代替案: 物理接続が閉じた事実だけでrunや資格の失効とは断定できない。検証なしに旧socketやACKを再利用するのではなく、既存の復帰証明を再検査する経路を使う。全切断を一律に手動選択へ落とす回避は、承認済みの取消時復帰と区別できない。
+- 影響: 同じT2/T3・既存ACの回帰補正であり、新しい機能や保存形式は増やさない。T2のunitと実SSHの `CANCEL_RECONNECT` ケース、既存の失効/Unknownケース、cross/最終レビューで確認する。T2 taskcheck上限は増やさない。

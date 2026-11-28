@@ -343,7 +343,13 @@ fn report_terminal_exit(
     use std::io::IsTerminal;
     match result {
         Ok(reason) => {
-            eprintln!("{reason}");
+            if !matches!(
+                reason,
+                sodashitsu_tui::view::Exit::Quit | sodashitsu_tui::view::Exit::Signal
+            ) || !std::io::stderr().is_terminal()
+            {
+                eprintln!("{reason}");
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {
