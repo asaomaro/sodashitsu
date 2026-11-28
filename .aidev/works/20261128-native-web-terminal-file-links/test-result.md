@@ -518,3 +518,148 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; 
 それぞれ固定ソースへ復元後cmp exit0。Rust正対照harness6件成功、Web全unit53ファイル723件成功。rawは `t5-c3-rust-{negative,positive,cmp}.log` と `t5-c3-ui-{negative,cmp,unit,build}.log`。Web build（vue-tsc・vite・display asset生成）成功。app.js SHA256 `51b7fce06c5456bbd2cd8deea66b0de91389c8c194ceadadeceed6b9f1ca4468`。同じ名前を使った初回scratchログは担当間で衝突したため正式根拠にせず、担当名を付けて負対照・復元を取り直した。C3の実配布起動・ブラウザー検証はこの後に行う。
 
 C3の保存済みrelease server test binaryでは単数 `terminal_file` フィルター38件成功（C2の36件に新規回帰2件）。A relay7件、locality1件も成功。同じ試験の複数フィルター・小harnessの成功は重複加算しない。raw `t5-c3-rust-terminal-file.log`、`t5-c3-rust-relay.log`、`t5-c3-rust-locality.log`。Rust担当が禁止されている `cargo fmt --all -- --check` を誤実行したがcheckのみで所有外の変更なしをrootも確認した。以後は既定 `cargo fmt -- --check` か所有ファイルのrustfmtだけを使う。配布buildは進行中。
+
+## C3配布試験のテスト側是正
+
+localは7 pass/1 fail。権限拒否の通知が通知欄とエラー欄の二箇所に出るため、追加specのgetByTextがstrict violationになった。固定71b0cc48のsmokeも同じ失敗（数値パスのケースは成功）。製品の拒否条件を弱めず、エラー欄のp[role=alert]だけを観測するspecへ是正する。配布binary/asset/製品sourceは不変。rawを残してtestからcodingへ戻す。
+
+```text
+smoke: 20261128-native-web-terminal-file-links
+$ cd /workspaces/sodashiitsu-rust-terminal-links-smoke-71b0cc48/web && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/terminal-files-71b0cc48/soda node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.file-links.config.ts --grep 'visible relative|unreadable files are excluded'
+
+Running 2 tests using 1 worker
+
+(node:1890225) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/terminal-file-links.spec.ts:80:1 › visible relative, diff, positioned, OSC 8 and wide wrapped paths resolve without treating an HTTP URL as a file
+[2/2] tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened
+  1) tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。')
+    Expected: visible
+    Error: strict mode violation: getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。') resolved to 2 elements:
+        1) <span data-v-2003f5fa="">…</span> aka getByRole('alert').getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。')
+        2) <p role="alert" class="error" data-v-2003f5fa="">保存先を確認できなかったため、端末に貼り付けられませんでした。</p> aka locator('p').filter({ hasText: '保存先を確認できなかったため、端末に貼り付けられませんでした。' })
+
+    Call log:
+      - Expect "toBeVisible" getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。') with timeout 12000ms
+      - waiting for getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。')
+
+
+      126 |  const dialog=await showLinks(page),select=dialog.getByLabel('候補');await expect(select.locator('option',{hasText:allowed})).toHaveCount(1);await expect(select.locator('option',{hasText:denied})).toHaveCount(0);await expect(select.locator('option',{hasText:deniedDir})).toHaveCount(0);expect(actions).toBe(0);expect(downloads).toBe(0);expect(await readFile(log,'utf8').catch(()=>'' )).toBe('');
+      127 |  await selectLink(dialog,allowed);await dialog.getByRole('button',{name:'開く',exact:true}).click();await expect.poll(async()=>await readFile(log,'utf8').catch(()=>'' )).toBe(allowed+'\n');expect(downloads).toBe(0);await dialog.getByRole('button',{name:'閉じる'}).click();
+    > 128 |  const wire=frames(page),before=wire.bytes().length;await uriDrop(activePane(page).locator('.terminal-host'),[pathToFileURL(deniedDir).href]);await expect(page.getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。')).toBeVisible();expect(wire.bytes().length).toBe(before);
+          |                                                                                                                                                                                                               ^
+      129 | });
+      130 |
+        at /workspaces/sodashiitsu-rust-terminal-links-smoke-71b0cc48/web/tests/terminal-file-links.spec.ts:128:207
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results-file-links-local/terminal-file-links-unread-f24cf-e-the-project-can-be-opened/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results-file-links-local/terminal-file-links-unread-f24cf-e-the-project-can-be-opened/error-context.md
+
+
+  1 failed
+    tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened 
+  1 passed (7.5s)
+smoke: fail (exit 1, 2 本)
+```
+
+最初の起動コマンドにもrootの設定記述ミスがあり、CLIが引用符ごと実行してexit127となった。この時点では製品は起動していない。設定をCLIの既存形式へ直し、原本へ復元cmp済み。raw:
+
+```text
+smoke: 20261128-native-web-terminal-file-links
+$ "cd /workspaces/sodashiitsu-rust-terminal-links-smoke-71b0cc48/web && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/terminal-files-71b0cc48/soda node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.file-links.config.ts --grep 'visible relative|unreadable files are excluded'"
+sh: 1: cd /workspaces/sodashiitsu-rust-terminal-links-smoke-71b0cc48/web && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/terminal-files-71b0cc48/soda node /workspaces/sodashiitsu-rust/web/node_modules/@playwright/test/cli.js test --config playwright.file-links.config.ts --grep 'visible relative|unreadable files are excluded': not found
+smoke: fail (exit 127, 2 本)
+```
+
+通知欄の可視alert内spanを対象とした最終specで権限ケース1件成功（3.6秒）。先の7件と合わせlocal8件成功。20秒保持の既存1件も正規playwright.config.tsで成功。文言・可視性・未入力の観測は保っている。非表示のp欄を選んだ中間の試験失敗と誤configでのNo tests foundも成功に数えない。製品source/asset/binaryは71b0cc48と同じ。
+
+raw `t5-c3-ui-permissions.log`:
+
+```text
+
+Running 1 test using 1 worker
+
+(node:1890766) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened
+  1) tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator:  locator('p[role=alert]').getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。')
+    Expected: visible
+    Received: hidden
+    Timeout:  12000ms
+
+    Call log:
+      - Expect "toBeVisible" locator('p[role=alert]').getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。') with timeout 12000ms
+      - waiting for locator('p[role=alert]').getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。')
+        28 × locator resolved to <p role="alert" class="error" data-v-2003f5fa="">保存先を確認できなかったため、端末に貼り付けられませんでした。</p>
+           - unexpected value "hidden"
+
+
+      126 |  const dialog=await showLinks(page),select=dialog.getByLabel('候補');await expect(select.locator('option',{hasText:allowed})).toHaveCount(1);await expect(select.locator('option',{hasText:denied})).toHaveCount(0);await expect(select.locator('option',{hasText:deniedDir})).toHaveCount(0);expect(actions).toBe(0);expect(downloads).toBe(0);expect(await readFile(log,'utf8').catch(()=>'' )).toBe('');
+      127 |  await selectLink(dialog,allowed);await dialog.getByRole('button',{name:'開く',exact:true}).click();await expect.poll(async()=>await readFile(log,'utf8').catch(()=>'' )).toBe(allowed+'\n');expect(downloads).toBe(0);await dialog.getByRole('button',{name:'閉じる'}).click();
+    > 128 |  const wire=frames(page),before=wire.bytes().length;await uriDrop(activePane(page).locator('.terminal-host'),[pathToFileURL(deniedDir).href]);await expect(page.locator('p[role=alert]').getByText('保存先を確認できなかったため、端末に貼り付けられませんでした。')).toBeVisible();expect(wire.bytes().length).toBe(before);
+          |                                                                                                                                                                                                                                        ^
+      129 | });
+      130 |
+        at /workspaces/sodashiitsu-rust/web/tests/terminal-file-links.spec.ts:128:232
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results-file-links-local/terminal-file-links-unread-f24cf-e-the-project-can-be-opened/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results-file-links-local/terminal-file-links-unread-f24cf-e-the-project-can-be-opened/error-context.md
+
+
+  1 failed
+    tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened 
+```
+
+raw `t5-c3-ui-hold.log`:
+
+```text
+Error: No tests found
+
+```
+
+raw `t5-c3-ui-permissions2.log`:
+
+```text
+
+Running 1 test using 1 worker
+
+(node:1892753) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/terminal-file-links.spec.ts:120:1 › unreadable files are excluded while readable files outside the project can be opened
+  1 passed (3.6s)
+```
+
+raw `t5-c3-ui-hold2.log`:
+
+```text
+
+Running 1 test using 1 worker
+
+(node:1893034) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/terminal-dropped-file.spec.ts:265:1 › the 20 second hold discards every path and releases keys to the same run
+  1 passed (23.7s)
+```
+
