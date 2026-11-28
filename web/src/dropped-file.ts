@@ -9,7 +9,9 @@ export const droppedFileReplyBytes = 2 * pathBytes + 64;
 const encoder = new TextEncoder();
 
 export interface DroppedFileInput {
-  readonly file: File;
+  readonly files: readonly File[];
+  readonly cancel?: AbortSignal;
+  readonly progress?: (state: string) => void;
   readonly run: UUID;
   readonly beganAt: number;
   readonly scope: AbortSignal;
@@ -17,26 +19,47 @@ export interface DroppedFileInput {
   readonly selected?: Promise<boolean>;
 }
 
+/** A deferred UI result belongs only to its original operation and focus owner. */
+export function fileFocusRestorable(operation: number, currentOperation: number, revision: number,
+  currentRevision: number, owner: boolean, sameRun: boolean, focusStillOwned: boolean): boolean {
+  return operation === currentOperation && revision === currentRevision && owner && sameRun && focusStillOwned;
+}
+
 export function fileDrag(transfer: DataTransfer | null): boolean {
   return transfer !== null && Array.from(transfer.types).includes('Files');
 }
 
-type DropResult = { file: File } | { code: 'dropped_file_multiple' | 'dropped_file_folder' |
+type DropResult = { files: File[] } | { code: 'dropped_file_multiple' | 'dropped_file_folder' |
   'dropped_file_invalid' | 'dropped_file_limit' };
 
+export function validateDroppedFiles(files: File[]): DropResult {
+  if (!files.length) return { code: 'dropped_file_invalid' };
+  if (files.length > 8) return { code: 'dropped_file_multiple' };
+  if (files.some(file => file.size > droppedFileLimit) || files.reduce((n, file) => n + file.size, 0) > droppedFileLimit)
+    return { code: 'dropped_file_limit' };
+  return { files };
+}
 export function readDroppedFile(transfer: DataTransfer): DropResult {
   const items = Array.from(transfer.items).filter(item => item.kind === 'file');
-  if (items.length > 1 || transfer.files.length > 1) return { code: 'dropped_file_multiple' };
-  const item = items[0];
-  let entry: FileSystemEntry | null | undefined;
-  try { entry = item?.webkitGetAsEntry?.(); }
-  catch { /* Some browsers expose the file without its filesystem entry. */ }
-  if (entry?.isDirectory) return { code: 'dropped_file_folder' };
-  const file = item?.getAsFile() ?? transfer.files[0];
-  if (!file) return { code: 'dropped_file_invalid' };
-  if (!entry?.isFile && !file.size && !file.type) return { code: 'dropped_file_folder' };
-  if (file.size > droppedFileLimit) return { code: 'dropped_file_limit' };
-  return { file };
+  const files: File[] = [];
+  if (items.length) {
+    if (items.length !== transfer.files.length) return { code: 'dropped_file_invalid' };
+    for (const item of items) {
+      let entry: FileSystemEntry | null | undefined;
+      try { entry = item.webkitGetAsEntry?.(); } catch { /* unavailable */ }
+      if (entry?.isDirectory) return { code: 'dropped_file_folder' };
+      const file = item.getAsFile();
+      if (!file) return { code: 'dropped_file_invalid' };
+      if (!entry?.isFile && !file.size && !file.type) return { code: 'dropped_file_folder' };
+      files.push(file);
+    }
+  } else {
+    for (const file of Array.from(transfer.files)) {
+      if (!file.size && !file.type) return { code: 'dropped_file_folder' };
+      files.push(file);
+    }
+  }
+  return validateDroppedFiles(files);
 }
 
 export function droppedFileName(name: string): string {
@@ -62,10 +85,10 @@ export function droppedFilePath(raw: string, maximum: number): string {
   return path;
 }
 
-export function droppedFilePaste(path: string, modes: InputModes): Uint8Array {
-  const quoted = /^[A-Za-z0-9_\-.,/:@%+=\u0080-\uffff]+$/.test(path)
-    ? path : "'" + path.replaceAll("'", "'\\''") + "'";
-  const bytes = encoder.encode(pasteInput(quoted + ' ', modes));
+export function droppedFilePaste(paths: string | readonly string[], modes: InputModes): Uint8Array {
+  const values = typeof paths === 'string' ? [paths] : paths;
+  const quoted = values.map(path => "'" + path.replaceAll("'", "'\\''") + "'").join(' ') + ' ';
+  const bytes = encoder.encode(pasteInput(quoted, modes));
   if (bytes.length > 8192) throw new ProtocolError();
   return bytes;
 }
@@ -88,12 +111,14 @@ export function droppedFileError(status: number, raw: string): string {
 
 export function droppedFileMessage(code: string): string | undefined {
   switch (code) {
-    case 'dropped_file_multiple': return '端末へはファイルを1件ずつドロップしてください。';
+    case 'dropped_file_multiple': return '一度に送れるファイルは8件までです。';
     case 'dropped_file_folder': return 'フォルダ、または通常ファイルと確認できない項目は送れません。';
     case 'dropped_file_invalid': return 'ファイルを受け付けられませんでした。';
-    case 'dropped_file_limit': return '送れるファイルは256 MiBまでです。';
+    case 'dropped_file_limit': return '合計256 MiBまで送れます。';
     case 'dropped_file_busy': return '別のファイルを送信中です。';
-    case 'dropped_file_timeout': return 'ファイル送信の待ち時間を超えました。';
+    case 'dropped_file_timeout': return '待ち時間を超えたため貼り付けませんでした。保存済みのコピーが残る場合があります。';
+    case 'dropped_file_cancelled': return '送信を取り消しました。保存済みのコピーが残る場合があります。';
+    case 'outcome_unknown': return '保存結果を確認できません。自動再送はせず、コピーが残る場合があります。';
     case 'dropped_file_storage': return 'ファイルをサーバーへ保存できませんでした。';
     case 'dropped_file_path': return '保存先を確認できなかったため、端末に貼り付けられませんでした。';
   }

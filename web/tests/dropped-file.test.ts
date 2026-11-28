@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   droppedFileError, droppedFileLimit, droppedFileName, droppedFilePaste,
-  droppedFilePath, droppedFileReplyBytes, fileDrag, readDroppedFile,
+  droppedFilePath, droppedFileReplyBytes, fileDrag, fileFocusRestorable, readDroppedFile, validateDroppedFiles,
 } from '../src/dropped-file';
 import { ProtocolError, type InputModes } from '../src/protocol';
 
@@ -28,20 +28,20 @@ describe('native dropped file envelopes', () => {
     const ordinary = new File(['x'], 'plain');
     expect(fileDrag(null)).toBe(false);
     expect(fileDrag(transfer([ordinary]))).toBe(true);
-    expect(readDroppedFile(transfer([empty], ['file']))).toEqual({ file: empty });
-    expect(readDroppedFile(transfer([typedEmpty]))).toEqual({ file: typedEmpty });
-    expect(readDroppedFile(transfer([ordinary]))).toEqual({ file: ordinary });
+    expect(readDroppedFile(transfer([empty], ['file']))).toEqual({ files: [empty] });
+    expect(readDroppedFile(transfer([typedEmpty]))).toEqual({ files: [typedEmpty] });
+    expect(readDroppedFile(transfer([ordinary]))).toEqual({ files: [ordinary] });
     expect(readDroppedFile(transfer([ordinary], ['directory']))).toEqual({ code: 'dropped_file_folder' });
     expect(readDroppedFile(transfer([empty]))).toEqual({ code: 'dropped_file_folder' });
     expect(readDroppedFile(transfer([]))).toEqual({ code: 'dropped_file_invalid' });
-    expect(readDroppedFile(transfer([typedEmpty, ordinary]))).toEqual({ code: 'dropped_file_multiple' });
-    expect(readDroppedFile(transfer([ordinary], ['file', 'directory']))).toEqual({ code: 'dropped_file_multiple' });
+    expect(readDroppedFile(transfer([typedEmpty, ordinary]))).toEqual({ files: [typedEmpty, ordinary] });
+    expect(readDroppedFile(transfer([ordinary], ['file', 'directory']))).toEqual({ code: 'dropped_file_invalid' });
   });
 
   it('bounds declared browser file size without reading the file and encodes at most 512 name bytes', () => {
     const boundary = new File(['x'], 'boundary');
     Object.defineProperty(boundary, 'size', { value: droppedFileLimit });
-    expect(readDroppedFile(transfer([boundary]))).toEqual({ file: boundary });
+    expect(readDroppedFile(transfer([boundary]))).toEqual({ files: [boundary] });
     const oversized = new File(['x'], 'oversized');
     Object.defineProperty(oversized, 'size', { value: droppedFileLimit + 1 });
     expect(readDroppedFile(transfer([oversized]))).toEqual({ code: 'dropped_file_limit' });
@@ -56,7 +56,7 @@ describe('native dropped file envelopes', () => {
     const escaped = "'" + base + "報告 '\\'' notes.txt' ";
     expect(decoder.decode(droppedFilePaste(path, input(false)))).toBe(escaped);
     expect(decoder.decode(droppedFilePaste(path, input(true)))).toBe('\x1b[200~' + escaped + '\x1b[201~');
-    expect(decoder.decode(droppedFilePaste(base + 'readme.txt', input(false)))).toBe(base + 'readme.txt ');
+    expect(decoder.decode(droppedFilePaste(base + 'readme.txt', input(false)))).toBe("'" + base + "readme.txt' ");
     expect(() => droppedFilePaste('/tmp/' + "'".repeat(3000), input(false))).toThrow(ProtocolError);
   });
 
@@ -71,6 +71,26 @@ describe('native dropped file envelopes', () => {
     const complexRoot = '/tmp/drive: with a quote\'' + base.slice(4) + 'x';
     expect(droppedFilePath(encoded(complexRoot), droppedFileReplyBytes)).toBe(complexRoot);
     expect(() => droppedFilePath(encoded(base + 'x'), 4)).toThrow(ProtocolError);
+  });
+
+  it('limits a selection to eight files and 256 MiB in total, including empty picker files', () => {
+    const empty = new File([], 'empty');
+    expect(validateDroppedFiles([empty])).toEqual({files:[empty]});
+    expect(validateDroppedFiles(Array(9).fill(empty))).toEqual({code:'dropped_file_multiple'});
+    const big = new File(['x'], 'big'); Object.defineProperty(big, 'size', {value:droppedFileLimit});
+    const small = new File(['x'], 'small');
+    expect(validateDroppedFiles([big,small])).toEqual({code:'dropped_file_limit'});
+    expect(decoder.decode(droppedFilePaste([base+'one',base+'two'], input(true))))
+      .toBe("\x1b[200~'"+base+"one' '"+base+"two' \x1b[201~");
+  });
+
+  it('restores focus only for the same operation, revision, run and current owner', () => {
+    expect(fileFocusRestorable(1,1,2,2,true,true,true)).toBe(true);
+    expect(fileFocusRestorable(1,2,2,2,true,true,true)).toBe(false);
+    expect(fileFocusRestorable(1,1,2,3,true,true,true)).toBe(false);
+    expect(fileFocusRestorable(1,1,2,2,false,true,true)).toBe(false);
+    expect(fileFocusRestorable(1,1,2,2,true,false,true)).toBe(false);
+    expect(fileFocusRestorable(1,1,2,2,true,true,false)).toBe(false);
   });
 
   it('uses only fixed service error codes and treats unrecognized outcomes as unknown', () => {

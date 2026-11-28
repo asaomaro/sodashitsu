@@ -2124,7 +2124,7 @@ const fileURL = '/dropped-file';
 const fileBytes = (socket: FakeSocket) => socket.sent.filter(command => command.method === 'pane_input')
   .map(command => Buffer.from(String(command.params?.data_base64), 'base64url').toString());
 function dropped(file = new File(['one'], '資料.txt'), scope = new AbortController()) {
-  return { file, scope: scope.signal, beganAt: performance.now(), run: R, modes: () => header().input };
+  return { files: [file], scope: scope.signal, beganAt: performance.now(), run: R, modes: () => header().input };
 }
 
 it('puts one File after preceding keys and directly before subsequent keys in the native input queue', async () => {
@@ -2145,10 +2145,10 @@ it('puts one File after preceding keys and directly before subsequent keys in th
   expect(fileBytes(socket)).toEqual(['L']);
   const [upload] = f.fetches.filter(x=>x.path.endsWith(fileURL));
   expect(upload!.path).toBe('/api/v1/panes/' + P + fileURL);
-  expect(upload!.init?.body).toBe(request.file);
+  expect(upload!.init?.body).toBe(request.files[0]);
   expect(upload!.init?.headers).toEqual({
     'Soda-Connection-Id': C, 'Soda-Run-Id': R, 'Soda-File-Length': '3',
-    'Soda-File-Name': Buffer.from(request.file.name).toString('base64url'),
+    'Soda-File-Name': Buffer.from(request.files[0]!.name).toString('base64url'),
   });
   expect(upload!.init?.redirect).toBe('error');
   expect(() => f.c.inputDroppedFile(P, request)).toThrow(new OperationError('dropped_file_busy'));
@@ -2232,10 +2232,80 @@ it('never writes a malformed upload path or submits a file from a remote Client'
   f.setHttp(() => Response.json({path:'/unknown'}, {status:201}));
   f.c.inputDroppedFile(P, dropped()); f.c.input(P, Uint8Array.of(107)); await tick(); await tick();
   expect(fileBytes(f.sockets[0]!)).toEqual(['k']);
-  expect(f.notices).toContain('dropped_file_path');
-  const remote = fixture(true); await remote.selected();
-  expect(() => remote.c.inputDroppedFile(P, dropped())).toThrow(new OperationError('not_running'));
-  expect(remote.fetches.some(x=>x.path.endsWith(fileURL))).toBe(false);
+  expect(f.notices).toContain('outcome_unknown');
+
+});
+
+it('pins picker ownership to the physical connection and binding even when the run remains the same', async () => {
+  const f=fixture(true);await f.selected();
+  const owner=f.c.droppedFileOwner(P,R)!;
+  expect(owner()).toBe(true);
+  f.setBinding({});
+  expect(owner()).toBe(false);
+  const next=f.c.droppedFileOwner(P,R)!;
+  expect(next()).toBe(true);
+  f.sockets[0]!.drop();
+  expect(next()).toBe(false);
+});
+
+it('cancels a local upload without a path and releases queued keys on the same run', async () => {
+  const f=fixture(); await f.selected();
+  let finish!: (value:Response)=>void;
+  f.setHttp(()=>new Promise(resolve=>{finish=resolve;}));
+  const cancel=new AbortController();f.c.inputDroppedFile(P,{...dropped(),cancel:cancel.signal});
+  f.c.input(P,Uint8Array.of(107));await tick();cancel.abort();await tick();
+  expect(fileBytes(f.sockets[0]!)).toEqual(['k']);
+  finish(Response.json({path:savedFile},{status:201}));await tick();
+  expect(fileBytes(f.sockets[0]!)).toEqual(['k']);
+});
+
+it('uploads a remote batch in order and inserts one quoted paste', async () => {
+  const f = fixture(true); await f.selected();
+  const socket = f.sockets[0]!, normal = socket.handler;
+  socket.handler = command => {
+    if (command.method === 'dropped_file_begin') queueMicrotask(() => socket.reply(command.id, { transfer_id: command.params!.transfer_id }));
+    else if (command.method === 'dropped_file_chunk') queueMicrotask(() => socket.reply(command.id, { next_offset: Number(command.params!.offset) + Buffer.from(String(command.params!.data), 'base64').length }));
+    else if (command.method === 'dropped_file_commit') queueMicrotask(() => socket.reply(command.id, {path:savedFile}));
+    else normal(command);
+  };
+  f.c.inputDroppedFile(P, {...dropped(), files:[new File(['one'],'one'),new File(['two'],'two')]});
+  await vi.waitFor(() => expect(fileBytes(socket)).toEqual(["'" + savedFile + "' '" + savedFile + "' "]));
+  const requests = socket.sent.filter(c => c.method.startsWith('dropped_file_'));
+  expect(requests.map(c => c.method)).toEqual(['dropped_file_begin','dropped_file_chunk','dropped_file_commit','dropped_file_begin','dropped_file_chunk','dropped_file_commit']);
+  expect(requests.map(c => c.id)).toEqual([0x80000001,0x80000002,0x80000003,0x80000004,0x80000005,0x80000006]);
+  expect(f.fetches.some(x => x.path.endsWith(fileURL))).toBe(false);
+});
+
+it('bounds remote chunks to four until acknowledgements arrive', async () => {
+  const f=fixture(true); await f.selected();
+  const socket=f.sockets[0]!, normal=socket.handler;
+  socket.handler = command => {
+    if (command.method==='dropped_file_begin') queueMicrotask(()=>socket.reply(command.id,{transfer_id:command.params!.transfer_id}));
+    else if (!command.method.startsWith('dropped_file_')) normal(command);
+  };
+  const cancel=new AbortController();
+  f.c.inputDroppedFile(P,{...dropped(),files:[new File([new Uint8Array(5*256*1024)],'large')],cancel:cancel.signal});
+  await vi.waitFor(()=>expect(socket.sent.filter(c=>c.method==='dropped_file_chunk')).toHaveLength(4));
+  const chunks=socket.sent.filter(c=>c.method==='dropped_file_chunk');
+  expect(chunks.map(c=>c.params!.offset)).toEqual([0,262144,524288,786432]);
+  socket.reply(chunks[0]!.id,{next_offset:262144});
+  await vi.waitFor(()=>expect(socket.sent.filter(c=>c.method==='dropped_file_chunk')).toHaveLength(5));
+  cancel.abort();await tick();
+});
+
+it('cancels before remote begin ACK, retires its late reply, and releases same-run input', async () => {
+  const f=fixture(true); await f.selected();
+  const socket=f.sockets[0]!, normal=socket.handler;
+  socket.handler = command => { if (!command.method.startsWith('dropped_file_')) normal(command); };
+  const cancel=new AbortController();
+  f.c.inputDroppedFile(P,{...dropped(),cancel:cancel.signal}); f.c.input(P,Uint8Array.of(107));
+  await tick(); const begin=socket.sent.find(c=>c.method==='dropped_file_begin')!;
+  cancel.abort(); await tick();
+  const cancelRequest=socket.sent.find(c=>c.method==='dropped_file_cancel')!;
+  expect(cancelRequest.params?.transfer_id).toBe(begin.params?.transfer_id);
+  socket.reply(begin.id,{transfer_id:begin.params?.transfer_id}); socket.reply(cancelRequest.id,{});
+  await tick(); expect(fileBytes(socket)).toEqual(['k']);expect(socket.closed).toBe(false);
+  expect(socket.sent.some(c=>c.method==='dropped_file_commit')).toBe(false);
 });
 
 function limitReached(subscription: string, link = P, limit = 1) {

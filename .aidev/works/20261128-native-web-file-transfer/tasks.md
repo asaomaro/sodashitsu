@@ -41,7 +41,7 @@ AC欄は [requirements.md](requirements.md) の「完了条件」（AC1〜AC5）
       検証: frame・message・method別上限、正常・不正な相関IDとoffset、独立Part・4件窓、begin ACK前取消、遅いworker中のping／pane ACK／cancel、物理応答の認可を確認する。
       点検: taskcheck。wire・WS stageと返信の所有。
 
-- [ ] T3: Vueでドロップとキーボード操作できるpickerをローカル／SSHの一つの入力jobに結ぶ。未選択pane、固定エージェント端末、取消・結果表示、専用request IDの退役、確定先の一括貼付を実装する。
+- [x] T3: Vueでドロップとキーボード操作できるpickerをローカル／SSHの一つの入力jobに結ぶ。未選択pane、固定エージェント端末、取消・結果表示、専用request IDの退役、確定先の一括貼付を実装する。
       対象: `web/src/client.ts::inputDroppedFile/inputEntry/prepareFile/pump/request`、`web/src/dropped-file.ts::readDroppedFile/droppedFilePath/droppedFilePaste`、`web/src/components/{TerminalPane,PaneView,WorkspaceSession,AgentTerminalWindow}.vue`、`web/src/main.ts`、`web/src/machine-model.ts::machineCapabilities` / 根拠: research A6, A7, A8
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

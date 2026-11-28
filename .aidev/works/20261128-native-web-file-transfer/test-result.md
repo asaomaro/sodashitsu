@@ -70,3 +70,54 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1388 filtered ou
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T3: Vueの束・picker・取消・入力
+
+- `pnpm --dir web build`: exit 0。型検査と生成物のbuildを含む。
+- 追加ドロップの最終一行ガード前の固定候補で `pnpm --dir web test`: exit 0、50 files / 695 passed。最終ガード後は関連2 files / 167 passedと実Chromiumの追加ドロップ回帰1 passedを確認し、同じunitを合計へ二重計上しない。
+- 生ログ: `file-t3-r2-build.log`、`file-t3-r2-unit.log`、`file-t3-busy-final-build.log`、`file-t3-busy-final-unit.log`、`file-t3-busy-final-browser.log`（いずれも `.git/aidev-notification-fixtures/`）。
+- 当初の型確認exit 2、旧期待値によるunit 2 failed / 160 passedは修正済み。中間693件と関連165件は最終695件と重複計上しない。
+- 追加ドロップの回帰は既存release serverの隔離local HTTPと、`SODA_TEST_ASSET_OVERRIDE=1` による固定Web生成物のテスト用差替えで実施した。配布物全体の実証とは区別し、T4で現在のRust binaryと内包Web資産を再buildして無差替えで受け入れる。
+- 独立点検は第1回0、第2回must 1件。追加ドロップ前に元の操作を保持する最小修正を実ブラウザーで確認し、独立再確認はcross／新規最終レビューへ残す。
+- RootはClientの物理対象捕捉・専用ID・既知パス列と送信成立、TerminalPaneの操作id・owned focus、PaneView／固定AgentWindowの結線、非対応理由表示を原文で確認した。実OS pickerとSSHでの一連操作はT4まで未検証。
+
+### T3の負対照
+
+接続所有の判定と遅延focus復帰のガードは、各修正を反転した関連unitが各1件失敗し、復元後の固定sourceとのcmp一致を確認した。生ログ `file-t3-r2-negative.log` と `file-t3-r2-focus-negative.log`。
+
+追加dropのガードのみを外しWeb資産を再buildした実ブラウザーの負対照は、元の取消ボタンが消えることにより次のとおり失敗した。復元後のsource、app.js、app.cssは負対照前とcmp一致。生ログ `file-t3-busy-negative.log`:
+
+```text
+  1) tests/terminal-dropped-file.spec.ts:120:1 › a second drop preserves the first upload cancellation and ignores its late result
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: locator('.pane-surface[data-active=true]').getByRole('button', { name: '送信を取り消す' })
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" locator('.pane-surface[data-active=true]').getByRole('button', { name: '送信を取り消す' }) with timeout 8000ms
+      - waiting for locator('.pane-surface[data-active=true]').getByRole('button', { name: '送信を取り消す' })
+
+
+      136 |     await drag(host);
+      137 |     await expect(page.getByRole('alert')).toContainText('別のファイルを送信中');
+    > 138 |     await expect(cancel).toBeVisible();expect(requests).toBe(1);
+          |                          ^
+      139 |     await cancel.click();await expect(cancel).not.toBeVisible();
+      140 |     await expect(input(page)).toBeFocused();
+      141 |     release();
+        at /workspaces/sodashiitsu-rust/web/tests/terminal-dropped-file.spec.ts:138:26
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/terminal-dropped-file-a-se-483ab-and-ignores-its-late-result/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/terminal-dropped-file-a-se-483ab-and-ignores-its-late-result/error-context.md
+
+
+  1 failed
+    tests/terminal-dropped-file.spec.ts:120:1 › a second drop preserves the first upload cancellation and ignores its late result
+```

@@ -5,9 +5,9 @@ import { Terminal } from '@xterm/xterm';
 import { NativeDisplay, safeLink } from '../terminal';
 import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
 import { beginClipboardKey, clipboardKeyPress, imageFromPaste, nativeClipboardRequestId, nativeClipboardStart, readClipboardImage, readNativeClipboardImage, type ClipboardImageInput } from '../clipboard-image';
-import { fileDrag, readDroppedFile, type DroppedFileInput } from '../dropped-file';
+import { fileDrag, fileFocusRestorable, readDroppedFile, validateDroppedFiles, type DroppedFileInput } from '../dropped-file';
 import type { Snapshot } from '../protocol';
-const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean;droppedFiles?:boolean}>();
+const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean;droppedFiles?:boolean;fileUnsupported?:boolean;fileOwner?:(run:string)=>(()=>boolean)|null}>();
 const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];droppedFile:[DroppedFileInput];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
 const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
 let images:TerminalImages|null=null;
@@ -15,6 +15,55 @@ let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefi
 let layout:ReadonlyMap<string,string>|undefined;
 let keyTextSent:string|null=null,compositionFinishing=false;
 let clipboardScope=new AbortController(),fileDropScope=new AbortController();
+const fileButton=ref<HTMLButtonElement>(),cancelButton=ref<HTMLButtonElement>(),fileState=ref('');
+type Picker = { input:HTMLInputElement; run:string; started:number; blurred:boolean; returned:boolean; result:File[]|null|undefined; invalid:boolean; owner:()=>boolean; operation:number };
+let fileCancel:AbortController|null=null, picker: Picker|null=null, fileOperation=0, focusRevision=0;
+const fileOwned=()=>document.activeElement===term?.textarea||document.activeElement===cancelButton.value;
+function progress(state:string, operation:number, owner:(()=>boolean)|null, run:string){
+  if(operation!==fileOperation)return;
+  const labels:Record<string,string>={sending:'送信中（最大8件・合計256 MiB）',sent:'端末へ送信しました',complete:'貼り付けました',partial:'一部のみ貼り付けます',partial_complete:'確定済みの一部を貼り付けました。保存済みのコピーが残る場合があります。',failed:'送信できませんでした。保存結果が不明なコピーが残る場合があります。',invalidated:'入力先が変わったため送信を中止しました。',timeout:'待ち時間を超えたため貼り付けませんでした。保存済みのコピーが残る場合があります。',cancelled:'取り消しました。保存済みのコピーが残る場合があります。'};
+  fileState.value=labels[state]??state;
+  if(['sent','complete','partial_complete','timeout','cancelled','invalidated','failed'].includes(state)){
+    const restore=document.activeElement===cancelButton.value, revision=focusRevision, button=cancelButton.value;
+    fileCancel=null;
+    if(restore)void nextTick(()=>{if(fileFocusRestorable(operation,fileOperation,revision,focusRevision,owner?.()===true,snapshot?.header.run_id===run,
+      document.activeElement===document.body||document.activeElement===button))focus();});
+  }
+}
+function submitFiles(files:File[], beganAt:number, owner?:()=>boolean){
+  if(fileCancel){emit('notice','dropped_file_busy');return;}
+  if(!snapshot)return;
+  const checked=validateDroppedFiles(files);if('code' in checked){emit('notice',checked.code);return;}
+  const operation=++fileOperation,run=snapshot.header.run_id;
+  let target=owner??props.fileOwner?.(run)??null;
+  fileCancel=new AbortController();let admitted=false;
+  emit('droppedFile',{files:checked.files,run,beganAt,scope:fileDropScope.signal,cancel:fileCancel.signal,
+    modes:()=>props.enabled&&painted.value&&!props.blocked&&!disposed&&fileOwned()?snapshot?.header.input??null:null,
+    progress:state=>{admitted=true;if(state==='sending'&&!target)target=props.fileOwner?.(run)??null;progress(state,operation,target,run);}});
+  if(!admitted)fileCancel=null;
+}
+function cancelFile(){fileCancel?.abort();}
+function finishPicker(){
+  const p=picker;if(!p||p.invalid||p.result===undefined||p.blurred&&!p.returned)return;
+  picker=null;p.input.remove();
+  if(!p.owner()||p.operation!==fileOperation||!props.enabled||props.blocked||!snapshot||snapshot.header.run_id!==p.run||!document.hasFocus())return;
+  if(p.result?.length){focus();submitFiles(p.result,performance.now(),p.owner);}
+  else {fileState.value='ファイル選択を取り消しました。';if(document.activeElement===fileButton.value||document.activeElement===document.body)fileButton.value?.focus();}
+}
+function openPicker(){
+  if(!props.enabled||props.blocked||!snapshot||!painted.value||picker)return;
+  const owner=props.fileOwner?.(snapshot.header.run_id);if(!owner||!owner())return;
+  resetFileDrop();const operation=++fileOperation;
+  const input=document.createElement('input');input.type='file';input.multiple=true;input.style.display='none';document.body.append(input);
+  const p: Picker={input,run:snapshot.header.run_id,started:performance.now(),blurred:false,returned:false,result:undefined,invalid:false,owner,operation};picker=p;
+  input.addEventListener('change',()=>{p.result=Array.from(input.files??[]);finishPicker();},{once:true});
+  input.addEventListener('cancel',()=>{p.result=null;finishPicker();},{once:true});
+  try {if(typeof input.showPicker==='function')input.showPicker();else input.click();} catch {p.invalid=true;picker=null;input.remove();emit('notice','dropped_file_invalid');}
+}
+function invalidatePicker(){if(picker){picker.invalid=true;picker.input.remove();picker=null;}}
+function pickerBlur(){if(picker&&!picker.blurred&&performance.now()-picker.started<=750&&document.visibilityState==='visible'&&(document.activeElement===fileButton.value||document.activeElement===picker.input)){picker.blurred=true;return;}invalidatePicker();resetFileDrop();}
+function pickerFocus(){if(picker?.blurred){picker.returned=true;finishPicker();}}
+
 let markReady!:()=>void;const mountedReady=new Promise<void>(resolve=>{markReady=resolve;});
 const handlers:(()=>void)[]=[];
 const allowed=()=>props.enabled&&painted.value&&!props.blocked&&!disposed&&document.activeElement===term?.textarea;
@@ -98,7 +147,7 @@ onMounted(async()=>{
     if(encoded===null)return true;
     event.preventDefault();event.stopPropagation();if(encoded)send(encoded);return false;
   });
-  const data=term.onData(value=>{if(!snapshot)return;if(compositionFinishing)compositionFinishing=false;if(!composition&&!/[\x00-\x1f\x7f-\x9f]/u.test(value))keyTextSent=value;if((value==='\x1b[I'||value==='\x1b[O')&&props.enabled&&!props.blocked){emit('input',new TextEncoder().encode(value));return;}send(textInput(value,snapshot.header.input));});
+  const data=term.onData(value=>{if(!snapshot)return;if(compositionFinishing)compositionFinishing=false;if(!composition&&!/[\x00-\x1f\x7f-\x9f]/u.test(value))keyTextSent=value;if((value==='\x1b[I'||value==='\x1b[O')&&props.enabled&&!props.blocked){if(picker||document.activeElement===fileButton.value||document.activeElement===cancelButton.value)return;emit('input',new TextEncoder().encode(value));return;}send(textInput(value,snapshot.header.input));});
   const binary=term.onBinary(value=>{if(allowed())emit('input',Uint8Array.from(value,c=>c.charCodeAt(0)&255));});
   handlers.push(()=>data.dispose(),()=>binary.dispose());
   // xterm's screen-reader mode leaves text-only input events to the host. Its key
@@ -114,10 +163,13 @@ onMounted(async()=>{
   listen(host.value,'compositionstart',()=>{composition=true;},true);listen(host.value,'compositionend',event=>{composition=false;compositionFinishing=event.data.length>0;},true);
   listen(host.value,'focusout',event=>{
     resetClipboard();
-    if(event.target===term?.textarea)resetFileDrop();
+    if(event.target===term?.textarea && event.relatedTarget!==cancelButton.value)resetFileDrop();
   });
-  window.addEventListener('blur',resetFileDrop);
-  handlers.push(()=>window.removeEventListener('blur',resetFileDrop));
+  window.addEventListener('blur',pickerBlur);window.addEventListener('focus',pickerFocus);
+  const visibility=()=>{if(document.visibilityState!=='visible'){invalidatePicker();resetFileDrop();}};
+  const outside=(event:Event)=>{if(event.type==='focusin')focusRevision++;if(picker && event.isTrusted && event.target!==fileButton.value && event.target!==picker.input)invalidatePicker();if(event.type==='focusin'&&fileCancel&&event.target!==term?.textarea&&event.target!==cancelButton.value){resetFileDrop();fileCancel=null;fileState.value='入力先が変わったため送信を中止しました。';}};
+  document.addEventListener('visibilitychange',visibility);document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',outside,true);document.addEventListener('focusin',outside,true);const pagehide=()=>{invalidatePicker();resetFileDrop();};window.addEventListener('pagehide',pagehide);
+  handlers.push(()=>{window.removeEventListener('blur',pickerBlur);window.removeEventListener('focus',pickerFocus);document.removeEventListener('visibilitychange',visibility);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',outside,true);document.removeEventListener('focusin',outside,true);window.removeEventListener('pagehide',pagehide);});
   listen(host.value,'dragover',event=>{
     if(!canDrop(event)||!event.dataTransfer)return;
     event.preventDefault();event.dataTransfer.dropEffect='copy';
@@ -127,8 +179,7 @@ onMounted(async()=>{
     event.preventDefault();event.stopPropagation();
     const beganAt=performance.now(), result=readDroppedFile(event.dataTransfer);
     if('code' in result){emit('notice',result.code);return;}
-    emit('droppedFile',{file:result.file,run:snapshot.header.run_id,beganAt,scope:fileDropScope.signal,
-      modes:()=>allowed()?snapshot?.header.input??null:null});
+    submitFiles(result.files,beganAt);
   },true);
   const nativePaste = (event: Event) => {
     if (!(event instanceof CustomEvent) || event.target !== term?.textarea ||
@@ -173,9 +224,10 @@ onMounted(async()=>{
   void keyboard?.getLayoutMap().then(value=>{layout=value;}).catch(()=>{});
   if(snapshot)await display.apply(snapshot);
 });
-watch(()=>props.enabled,enabled=>{if(!enabled)resetFileDrop();if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
+watch(()=>props.enabled,enabled=>{if(!enabled){invalidatePicker();resetFileDrop();}if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
 watch(()=>props.resizable,enabled=>{if(enabled)scheduleFit();});
-watch(()=>props.blocked,blocked=>{if(blocked){resetClipboard();resetFileDrop();}else scheduleFit();});
-onBeforeUnmount(()=>{disposed=true;clipboardScope.abort();fileDropScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();images?.clear();images=null;display?.dispose();term?.dispose();term=null;});
+watch(()=>props.blocked,blocked=>{if(blocked){invalidatePicker();resetClipboard();resetFileDrop();}else scheduleFit();});
+onBeforeUnmount(()=>{disposed=true;invalidatePicker();clipboardScope.abort();fileDropScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();images?.clear();images=null;display?.dispose();term?.dispose();term=null;});
 </script>
-<template><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></template>
+<template><div class="terminal-transfer-wrap"><div v-if="fileUnsupported" class="terminal-file-controls" role="status">接続先はファイル送信に対応していません。</div><div v-if="droppedFiles" class="terminal-file-controls"><button ref="fileButton" class="quiet" :disabled="!enabled || blocked || !painted || !!fileCancel" @click="openPicker">ファイルを選ぶ</button><button v-if="fileCancel" ref="cancelButton" class="quiet" @click="cancelFile">送信を取り消す</button><span role="status">{{ fileState }}（最大8件・合計256 MiB）</span></div><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></div></template>
+<style scoped>.terminal-transfer-wrap{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}.terminal-file-controls{display:flex;align-items:center;gap:8px;font-size:11px}.terminal-file-controls button{padding:3px 7px}</style>

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { activePane, create, frames, input, login, output, state, status, test, type Harness } from './harness';
+import { activePane, create, frames, input, login, output, state, status, test, root, type Harness } from './harness';
 
 const endpoint = /\/api\/v1\/panes\/[^/]+\/dropped-file$/;
 const content = [0, 13, 200, 255, 0, 13, 10];
@@ -115,6 +115,35 @@ test('dropping onto an unselected terminal reserves input order and inserts a sa
   expect(await readFile(savedPath)).toEqual(Buffer.from(content));
   expect((await readFile(join(soda.project, 'verified.sha256'), 'utf8')).split(' ')[0])
     .toBe(createHash('sha256').update(Buffer.from(content)).digest('hex'));
+});
+
+test('a second drop preserves the first upload cancellation and ignores its late result', async ({ page, soda }) => {
+  if (process.env.SODA_TEST_ASSET_OVERRIDE) await page.route('**/assets/app.js', async route =>
+    route.fulfill({contentType:'application/javascript',body:await readFile(join(root,'web/dist/assets/app.js'))}));
+  const wire=frames(page);await login(page,soda);await create(page,soda,'/bin/cat');
+  let release!:()=>void, savedPath='';const gate=new Promise<void>(resolve=>{release=resolve;});
+  let requests=0;
+  await page.route(endpoint,async route=>{
+    requests++;const saved=await route.fetch();savedPath=(await saved.json() as {path:string}).path;
+    await gate;await route.fulfill({response:saved}).catch(()=>{});
+  });
+  const baseline=wire.bytes().length;
+  try {
+    const host=activePane(page).locator('.terminal-host');
+    await drag(host);await expect.poll(()=>savedPath).toContain('soda-drop-');
+    const cancel=activePane(page).getByRole('button',{name:'送信を取り消す'});
+    await expect(cancel).toBeVisible();
+    await drag(host);
+    await expect(page.getByRole('alert')).toContainText('別のファイルを送信中');
+    await expect(cancel).toBeVisible();expect(requests).toBe(1);
+    await cancel.click();await expect(cancel).not.toBeVisible();
+    await expect(input(page)).toBeFocused();
+    release();
+    await input(page).pressSequentially('LIVE');await input(page).press('Enter');
+    await expect(output(page)).toContainText('LIVE');
+    expect(wire.bytes().subarray(baseline).toString()).toBe('LIVE\r');
+    expect(requests).toBe(1);
+  } finally {release();}
 });
 
 test('a late response and buffered keys stay off a replacement terminal, and invalid drops never navigate', async ({ page, soda }) => {

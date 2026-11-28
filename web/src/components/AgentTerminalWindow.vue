@@ -103,6 +103,12 @@ function paste(request: ClipboardImageInput): void {
   catch (error) { client.report(error); }
 }
 
+function fileOwner(run: string): (() => boolean) | null {
+  if (!target || !current() || target.run_id !== run) return null;
+  const owner = client.droppedFileOwner(target.pane_id, run);
+  return owner ? () => current() && owner() : null;
+}
+
 function drop(request: DroppedFileInput): void {
   if (!target || !current()) return;
   terminal.value?.focus();
@@ -155,7 +161,7 @@ onBeforeUnmount(() => {
       <span v-if="!invalid" class="connection" :data-phase="phase" role="status">{{ connectionLabel[phase] }}</span>
     </header>
     <p v-if="invalid || error" class="notice" role="alert">{{ invalid || error }}</p>
-    <TerminalPane v-if="active" ref="terminal" enabled resizable :blocked="false" clipboard-images dropped-files
+    <TerminalPane v-if="active" ref="terminal" enabled resizable :blocked="false" clipboard-images dropped-files :file-owner="fileOwner"
       @input="input" @clipboard-image="paste" @dropped-file="drop" @resize="resize" @notice="show" />
   </main>
 </template>

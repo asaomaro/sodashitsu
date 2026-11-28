@@ -63,6 +63,7 @@ export class OperationError extends Error {
 }
 export interface Socket {
   readyState: number;
+  bufferedAmount?: number;
   onmessage: ((event: MessageEvent) => void) | null;
   onclose: ((event: CloseEvent) => void) | null;
   onerror: ((event: Event) => void) | null;
@@ -152,7 +153,7 @@ interface InputJob {
 }
 interface FileInput {
   request: DroppedFileInput; controller: AbortController; connection: UUID;
-  deadline: number; stopTimer: () => void;
+  deadline: number; stopTimer: () => void; remote?: ClipboardTarget; sent: boolean; pending: Set<number>; partial: boolean;
 }
 interface ClipboardTarget {
   binding: object;
@@ -226,6 +227,7 @@ export class Client {
   private stopped = true;
   private attempt = 0;
   private id = 0;
+  private fileId = 0x80000000;
   private pending = new Map<number, Pending>();
   private expiredRequests = new Set<number>();
   private entries = new Map<UUID, Entry>();
@@ -299,7 +301,7 @@ export class Client {
     this.socket = null; this.connection = null;
     if (socket) { socket.onmessage = null; socket.onclose = null; socket.onerror = null; socket.close(); }
     for (const value of this.pending.values()) { clearTimeout(value.timer); value.reject(new OperationError(code)); }
-    this.pending.clear(); this.expiredRequests.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
+    this.pending.clear(); this.expiredRequests.clear(); this.fileId = 0x80000000; this.controls = Promise.resolve(); this.controlCount = 0;
     this.graphLimitWatch = undefined;
     if (this.graphLimitEnabled && connection !== null) this.hooks.graphLimitRetired?.(connection);
     this.graphWatch = undefined;
@@ -549,6 +551,7 @@ export class Client {
     if ('id' in value) {
       const pending = this.pending.get(value.id);
       if (!pending) {
+        if (value.id > 0x80000000 && value.id <= this.fileId) return;
         if (this.expiredRequests.delete(value.id)) return;
         throw new ProtocolError();
       }
@@ -657,7 +660,7 @@ export class Client {
     timeoutMs = 5000, afterSend?: (id: number) => void, onSlowReply?: () => void,
   ): Promise<unknown> {
     if (this.pending.size >= 32) return Promise.reject(new OperationError('busy'));
-    if (this.id === 0xffffffff) return Promise.reject(new OperationError('request_limit'));
+    if (this.id === 0x7fffffff) return Promise.reject(new OperationError('request_limit'));
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -1218,12 +1221,24 @@ export class Client {
     if (!this.pumping) void this.pump();
   }
 
+  /** Capture the picker target before opening native UI; reconnects and reattachments invalidate it. */
+  droppedFileOwner(pane: UUID, run: UUID): (() => boolean) | null {
+    const entry = this.entries.get(pane), connection = this.connection, epoch = this.epoch;
+    const binding = this.env.binding?.(), workspace = this.clipboardWorkspace(pane);
+    if (!connection || binding === null || !workspace || this.phase !== 'ready' || this.active !== pane ||
+        !entry?.painted || entry.draining || entry.status?.status !== 'running' || entry.status.run_id !== run) return null;
+    return () => this.epoch === epoch && this.connection === connection && this.env.binding?.() === binding &&
+      this.phase === 'ready' && this.active === pane && this.entries.get(pane) === entry && entry.painted &&
+      !entry.draining && entry.status?.status === 'running' && entry.status.run_id === run && this.clipboardWorkspace(pane) === workspace;
+  }
+
   inputDroppedFile(pane: UUID, request: DroppedFileInput): void {
-    if (request.file.size > droppedFileLimit) throw new OperationError('dropped_file_limit');
+    if (!request.files.length || request.files.length > 8 || request.files.reduce((n, file) => n + file.size, 0) > droppedFileLimit) throw new OperationError('dropped_file_limit');
     const deadline = request.beganAt + droppedFileHold;
     if (performance.now() >= deadline) throw new OperationError('dropped_file_timeout');
     const entry = this.entries.get(pane);
-    if (this.env.binding || !this.connection || pane !== this.active || this.phase !== 'ready' ||
+    const binding = this.env.binding?.();
+    if (binding === null || !this.connection || pane !== this.active || this.phase !== 'ready' ||
         entry?.draining || !entry?.painted || entry.status?.status !== 'running' ||
         entry.status.run_id !== request.run || request.scope.aborted || !request.selected && !request.modes()) {
       throw new OperationError('not_running');
@@ -1231,18 +1246,26 @@ export class Client {
     const active = this.activeInput?.epoch === this.epoch ? this.activeInput : null;
     if (inputTransfer(active) || this.inputs.some(inputTransfer)) throw new OperationError('dropped_file_busy');
     if (this.inputs.length + Number(active !== null) >= 32) throw new OperationError('input_limit');
+    const workspace = binding ? this.clipboardWorkspace(pane) : undefined;
+    if (binding && !workspace) throw new OperationError('not_running');
+    const remote = binding && workspace ? { binding, workspace, connection: this.connection } : undefined;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const stopTimer = () => clearTimeout(timer);
     const job: InputJob = { bytes: new Uint8Array(), epoch: this.epoch, pane, run: request.run,
-      file: { request, controller, connection: this.connection, deadline, stopTimer } };
+      file: { request, controller, connection: this.connection, deadline, stopTimer, remote, sent: false, pending: new Set(), partial: false } };
     this.inputs.push(job);
     timer = setTimeout(() => this.expireDroppedFile(job), Math.max(0, deadline - performance.now()));
     controller.signal.addEventListener('abort', stopTimer, { once: true });
     request.scope.addEventListener('abort', () => {
+      request.progress?.('invalidated');
       if (job.epoch === this.epoch && (this.activeInput === job || this.inputs.includes(job))) this.discardInput();
       else controller.abort();
     }, { once: true, signal: controller.signal });
+    request.cancel?.addEventListener('abort', () => {
+      if (!job.file?.sent) { const queued = this.inputs.indexOf(job); if (queued >= 0) this.inputs.splice(queued, 1); this.hooks.notice('dropped_file_cancelled'); request.progress?.('cancelled'); controller.abort(); }
+    }, { once: true, signal: controller.signal });
+    request.progress?.('sending');
     if (!this.pumping) void this.pump();
   }
 
@@ -1261,7 +1284,7 @@ export class Client {
     if (job.epoch !== this.epoch || job.pane !== this.active || entry?.status?.run_id !== job.run || entry.draining || !entry.painted) return;
     if (inputTransfer(job)?.controller.signal.aborted ||
         job.file && (this.phase !== 'ready' || this.connection !== job.file.connection)) return;
-    const remote = job.image?.remote;
+    const remote = job.image?.remote ?? job.file?.remote;
     if (remote && (!this.clipboardConnection(job, remote) || this.clipboardWorkspace(job.pane) !== remote.workspace)) return;
     return entry;
   }
@@ -1355,10 +1378,68 @@ export class Client {
     if (!file || file.controller.signal.aborted) return;
     const queued = this.inputs.indexOf(job);
     if (queued >= 0) this.inputs.splice(queued, 1);
-    if (job.epoch === this.epoch && (queued >= 0 || this.activeInput === job)) this.hooks.notice('dropped_file_timeout');
+    if (job.epoch === this.epoch && (queued >= 0 || this.activeInput === job)) { this.hooks.notice('dropped_file_timeout'); file.request.progress?.('timeout'); }
     file.controller.abort();
   }
 
+  private fileRequest(method: string, params: unknown, file: FileInput, current: () => boolean): Promise<unknown> {
+    if (file.controller.signal.aborted || !current()) return Promise.reject(new OperationError('input_discarded'));
+    if (this.pending.size >= 32) return Promise.reject(new OperationError('busy'));
+    if (this.fileId === 0xffffffff) return Promise.reject(new OperationError('request_limit'));
+    const id = ++this.fileId;
+    return new Promise((resolve, reject) => {
+      const finish = (error: Error) => { file.pending.delete(id); this.pending.delete(id); clearTimeout(timer); file.controller.signal.removeEventListener('abort', abort); reject(error); };
+      const abort = () => finish(new OperationError('dropped_file_cancelled'));
+      const timer = setTimeout(() => finish(new OperationError('outcome_unknown')), Math.max(1, Math.min(5000, file.deadline - performance.now())));
+      file.pending.add(id);
+      this.pending.set(id, { resolve: value => { file.pending.delete(id); file.controller.signal.removeEventListener('abort', abort); resolve(value); }, reject: error => { file.pending.delete(id); file.controller.signal.removeEventListener('abort', abort); reject(error); }, timer, current });
+      file.controller.signal.addEventListener('abort', abort, { once: true });
+      try { this.send({ id, method, params }); } catch (error) { finish(error instanceof Error ? error : new OperationError('outcome_unknown')); }
+    });
+  }
+  private async remoteFile(job: InputJob, file: FileInput, item: File): Promise<string> {
+    const remote = file.remote!;
+    const transfer_id = crypto.randomUUID();
+    const current = () => Boolean(this.inputEntry(job) && file.request.modes());
+    let complete = false;
+    try {
+      const begin = object(await this.fileRequest('dropped_file_begin', { transfer_id, workspace_id: remote.workspace,
+        pane_id: job.pane, run_id: job.run, name_base64: droppedFileName(item.name), size: item.size,
+        hold_ms: Math.max(1, Math.floor(file.deadline - performance.now())) }, file, current), ['transfer_id']);
+      if (begin.transfer_id !== transfer_id) throw new ProtocolError();
+      const outstanding: Promise<void>[] = [];
+      let last = 0;
+      for (let offset = 0; offset < item.size; offset += 256 * 1024) {
+        if (!current() || file.controller.signal.aborted) throw new OperationError('input_discarded');
+        if (outstanding.length === 4) await outstanding.shift();
+        const bytes = new Uint8Array(await item.slice(offset, offset + 256 * 1024).arrayBuffer());
+        let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
+        const params = { transfer_id, offset, data: btoa(binary) };
+        const size = JSON.stringify({ id: 4294967295, method: 'dropped_file_chunk', params }).length;
+        while ((this.socket?.bufferedAmount ?? 0) + size > 1.5 * 1024 * 1024 || performance.now() - last < 1000 / 112) {
+          if (!current() || file.controller.signal.aborted) throw new OperationError('input_discarded');
+          await this.env.sleep(5);
+        }
+        last = performance.now();
+        const end = offset + bytes.length;
+        const task = this.fileRequest('dropped_file_chunk', params, file, current).then(result => {
+          if (integer(object(result, ['next_offset']).next_offset, 0, droppedFileLimit) !== end) throw new ProtocolError();
+        });
+        // Observe early rejections while other chunks are in flight.
+        void task.catch(() => {}); outstanding.push(task);
+      }
+      await Promise.all(outstanding);
+      const result = await this.fileRequest('dropped_file_commit', { transfer_id }, file, current);
+      const path = droppedFilePath(JSON.stringify(result), droppedFileReplyBytes);
+      complete = true; return path;
+    } finally {
+      if (!complete) { for (const id of file.pending) { const pending = this.pending.get(id); if (pending) { this.pending.delete(id); clearTimeout(pending.timer); pending.reject(new OperationError('outcome_unknown')); } } file.pending.clear(); }
+      if (!complete && this.clipboardConnection(job, remote) && this.fileId < 0xffffffff) {
+        const id = ++this.fileId;
+        try { this.send({ id, method: 'dropped_file_cancel', params: { transfer_id } }); } catch { /* best effort */ }
+      }
+    }
+  }
   private async prepareFile(job: InputJob, file: FileInput): Promise<Uint8Array> {
     let stop!: () => void;
     const cancelled = new Promise<null>(resolve => { stop = () => resolve(null); });
@@ -1367,36 +1448,34 @@ export class Client {
     const check = () => {
       if (performance.now() >= file.deadline) this.expireDroppedFile(job);
       const modes = file.request.modes();
-      if (this.inputEntry(job)?.status?.status !== 'running' || !modes) {
-        throw new OperationError('input_discarded');
-      }
+      if (this.inputEntry(job)?.status?.status !== 'running' || !modes) throw new OperationError('input_discarded');
       return modes;
     };
     try {
-      if (file.request.selected && !await Promise.race([file.request.selected, cancelled])) {
-        throw new OperationError('input_discarded');
+      if (file.request.selected && !await Promise.race([file.request.selected, cancelled])) throw new OperationError('input_discarded');
+      const paths: string[] = [];
+      for (const item of file.request.files) {
+        check();
+        try {
+          const path = await Promise.race([file.remote ? this.remoteFile(job, file, item) : this.http(`/api/v1/panes/${job.pane}/dropped-file`, {
+            method: 'POST', body: item, redirect: 'error', headers: { 'Soda-Connection-Id': file.connection, 'Soda-Run-Id': job.run,
+              'Soda-File-Name': droppedFileName(item.name), 'Soda-File-Length': String(item.size) },
+          }, cancelled.then(() => undefined), { expectedStatus: 201, maximum: droppedFileReplyBytes,
+            parse: droppedFilePath, error: (status, raw) => new OperationError(droppedFileError(status, raw)), errorMaximum: 1024, timeout: droppedFileHold }), cancelled]);
+          const modes = check();
+          if (typeof path !== 'string') throw new OperationError('outcome_unknown');
+          try { droppedFilePaste([...paths, path], { ...modes, bracketed_paste: true }); }
+          catch { file.partial = true; file.request.progress?.('partial'); break; }
+          paths.push(path);
+        } catch (error) {
+          if (signal.aborted || error instanceof OperationError && ['input_discarded','stale_connection','run_changed','authentication_required'].includes(error.code)) throw new OperationError('input_discarded');
+          this.report(error instanceof ProtocolError ? new OperationError('outcome_unknown') : error);
+          file.partial = true; file.request.progress?.('partial'); break;
+        }
       }
-      check();
-      const path = await Promise.race([
-        this.http(`/api/v1/panes/${job.pane}/dropped-file`, {
-          method: 'POST', body: file.request.file, redirect: 'error',
-          headers: { 'Soda-Connection-Id': file.connection, 'Soda-Run-Id': job.run,
-            'Soda-File-Name': droppedFileName(file.request.file.name), 'Soda-File-Length': String(file.request.file.size) },
-        }, cancelled.then(() => undefined), { expectedStatus: 201, maximum: droppedFileReplyBytes,
-          parse: droppedFilePath, error: (status, raw) => new OperationError(droppedFileError(status, raw)),
-          errorMaximum: 1024, timeout: droppedFileHold }),
-        cancelled,
-      ]);
-      const modes = check();
-      if (typeof path !== 'string') throw new ProtocolError();
-      return droppedFilePaste(path, modes);
-    } catch (error) {
-      if (error instanceof ProtocolError) throw new OperationError('dropped_file_path');
-      throw error;
-    } finally {
-      signal.removeEventListener('abort', stop);
-      stop();
-    }
+      if (!paths.length) { file.request.progress?.('failed'); return new Uint8Array(); }
+      return droppedFilePaste(paths, check());
+    } finally { signal.removeEventListener('abort', stop); stop(); }
   }
 
   private async pump(): Promise<void> {
@@ -1426,11 +1505,11 @@ export class Client {
             continue;
           }
           if (!this.inputEntry(job) || job.file && !job.file.request.modes()) throw new OperationError('input_discarded');
-          job.file?.stopTimer();
           let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
           const data_base64 = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-          const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }), ['accepted_bytes']);
+          const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }, undefined, undefined, 5000, () => { if (job.file) { job.file.sent = true; job.file.stopTimer(); job.file.request.progress?.('sent'); } }), ['accepted_bytes']);
           if (integer(reply.accepted_bytes, 1, 8192) !== bytes.length) throw new ProtocolError();
+          job.file?.request.progress?.(job.file.partial ? 'partial_complete' : 'complete');
           // 240/s native allowance; avoid consuming it with key repeat plus small IME chunks.
           await this.env.sleep(5);
         } catch (error) {
