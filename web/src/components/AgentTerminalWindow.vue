@@ -5,7 +5,7 @@ import type { ClipboardImageInput } from '../clipboard-image';
 import { droppedFileMessage, type DroppedFileInput } from '../dropped-file';
 import { desktopAgentPane, type DesktopAgentTarget } from '../desktop-agent-target';
 import { paneCaption, type Pane, type PaneStatus } from '../protocol';
-import { ResizeScheduler, type Size } from '../resize';
+import { ResizeScheduler, type ResizeObservation } from '../resize';
 import LoginView from './LoginView.vue';
 import TerminalPane from './TerminalPane.vue';
 
@@ -79,7 +79,7 @@ const client = new Client({
 
 const sizes = new ResizeScheduler((pane, run, ...size) => client.resize(pane, run, ...size),
   error => { if (current()) client.report(error); });
-watch(active, value => sizes.view(value && target ? new Map([[target.pane_id, target.run_id]]) : new Map()), { flush: 'sync' });
+watch(()=>[active.value,client.appGeneration] as const, ([value,epoch]) => sizes.view(value && target ? new Map([[target.pane_id, target.run_id]]) : new Map(),epoch), { flush: 'sync', immediate: true });
 
 async function login(token: string): Promise<void> {
   loginBusy.value = true;
@@ -123,8 +123,8 @@ function show(code: string): void {
   else error.value = messages[code] ?? droppedFileMessage(code) ?? `操作を完了できませんでした（${code}）。`;
 }
 
-function resize(...size: Size): void {
-  if (target && current()) sizes.resize(target.pane_id, target.run_id, ...size);
+function resize(observation: ResizeObservation): void {
+  if (target && current()) sizes.resize(target.pane_id, target.run_id, observation);
 }
 
 function changedFragment(): void {

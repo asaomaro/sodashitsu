@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ResizeObservation } from '../resize';
 import { nextTick,onBeforeUnmount,onMounted,ref } from 'vue';
 import { paneCaption,type Pane,type PaneStatus,type Snapshot,type UUID } from '../protocol';
 import {primaryFace,viewFace,ordinaryFaces} from '../app-views';
@@ -16,7 +17,7 @@ import type { ClipboardImageInput } from '../clipboard-image';
 import type { DroppedFileInput } from '../dropped-file';
 import { computed } from 'vue';
 const props=defineProps<{pane:Pane;appCatalog?:AppCatalog|null;workspaceId?:UUID;tabId?:UUID;appViews?:readonly ViewBinding[];status:PaneStatus|null;retainedRun?:UUID;active:boolean;blocked:boolean;displays?:readonly DisplayView[];displayManager?:DisplayClient;displayOperations?:readonly DisplayOperationView[];clipboardImages?:boolean;droppedFiles?:boolean;fileUnsupported?:boolean;fileOwner?:(pane:UUID,run:UUID)=>(()=>boolean)|null;terminalFiles?:(pane:UUID,run:UUID)=>TerminalFilePort|null}>();
-const emit=defineEmits<{activate:[UUID,boolean];input:[UUID,Uint8Array,(() => boolean)?];clipboardImage:[UUID,ClipboardImageInput];droppedFile:[UUID,DroppedFileInput];resize:[UUID,UUID,number,number,number,number];notice:[string];escapeUI:[];closeApp:[UUID];closeView:[UUID]}>();
+const emit=defineEmits<{activate:[UUID,boolean];input:[UUID,Uint8Array,(() => boolean)?];clipboardImage:[UUID,ClipboardImageInput];droppedFile:[UUID,DroppedFileInput];resize:[UUID,UUID,ResizeObservation];notice:[string];escapeUI:[];closeApp:[UUID];closeView:[UUID]}>();
 const ordinary=computed(()=>props.workspaceId&&props.tabId?ordinaryFaces(props.appCatalog??null,props.workspaceId,props.tabId,props.pane,props.appViews??[],props.displays??[]):props.displays??[]);
 const bands=computed(()=>ordinary.value.filter(view=>view.metadata.kind==='band'));
 const panels=computed(()=>ordinary.value.filter(view=>view.metadata.kind==='panel'));
@@ -35,7 +36,7 @@ async function apply(snapshot:Snapshot,current:()=>boolean):Promise<boolean>{
 }
 function activate(){if(!props.active&&!props.blocked)emit('activate',props.pane.id,false);}
 function focus(){if(props.pane.content.kind==='app')primary.value?.focus();else terminal.value?.focus();}
-function resize(cols:number,rows:number,w:number,h:number){const run=props.status?.run_id;if(run)emit('resize',props.pane.id,run,cols,rows,w,h);}
+function resize(observation:ResizeObservation){const run=props.status?.run_id;if(run)emit('resize',props.pane.id,run,observation);}
 defineExpose({apply,focus,focusHeading:()=>heading.value?.focus(),fit:()=>terminal.value?.fit(),selectAll:()=>terminal.value?.selectAll(),get ready(){return terminal.value?.ready??false;}});
 onBeforeUnmount(()=>{disposed=true;widthObserver?.disconnect();});
 </script>

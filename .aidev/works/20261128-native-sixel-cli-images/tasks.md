@@ -21,7 +21,7 @@ DCS と画像の core、実セル寸法、実 CLI の結合検証を3タスク�
       検証: DCS/DECRQSS 識別、分割 ST と取消、実描画域・最終帯・RGB/HLS・背景と透明余白、反復と資源上限、失効後の回復、Kitty 優先と共有画像枠を vendor 単体と固定候補で確認する。
       点検: taskcheck。パーサー／画像の所有、確定順序、上限、他形式の保持を確認する。
 
-- [ ] T2: 実セル寸法と現在の配色を kernel に渡し、Web の初回・同列行の pixel 更新を既存 resize 所有で届ける。
+- [x] T2: 実セル寸法と現在の配色を kernel に渡し、Web の初回・同列行の pixel 更新を既存 resize 所有で届ける。
       対象: `crates/terminal/src/lib.rs::{Session,EventSink}` の生成・context 適用、`src/{events,live}.rs` と `tests/{native_engine,native_parser,live}.rs` の関連試験。`web/src/components/{TerminalPane,PaneView,WorkspaceSession,AgentTerminalWindow}.vue` の fit/resize、`web/src/resize.ts::ResizeScheduler` と `web/tests/resize.test.ts`、実componentの同grid初回pixel報告を観測する `web/tests/{inline-paint-fixture.ts,inline-paint.spec.ts}` と関連 Web 単体。現行の `crates/server/src/runtime/panes/owner.rs::{geometry_context,Control::Resize}` と既存 `Client::resize` を参照 / 根拠は調査 A4、構造設計「Context と mutex の順序」「Web の測定と世代」
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5

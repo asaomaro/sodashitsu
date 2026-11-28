@@ -5,7 +5,10 @@ import { header, nativeRow } from './fixtures';
 import type { Snapshot } from '../src/protocol';
 
 const view = ref<InstanceType<typeof TerminalPane>>();
-const app = createApp({setup: () => () => h(TerminalPane, {ref:view, enabled:true, blocked:false, resizable:false})});
+const resizable = ref(false);
+const resizeEvents: {size: readonly number[]; snapshotGrid: readonly number[]}[] = [];
+const app = createApp({setup: () => () => h(TerminalPane, {ref:view, enabled:true, blocked:false, resizable:resizable.value,
+  onResize: (observation: {size: readonly number[]; snapshotGrid: readonly number[]}) => resizeEvents.push(observation)})});
 app.mount('#app');
 const original = Terminal.prototype.write;
 let hold = false; const pending: (() => void)[] = [];
@@ -33,6 +36,20 @@ Object.assign(window, { fixture: {
   pending() { return pending.length; },
   tiles() { return document.querySelectorAll('.terminal-image-tile').length; },
   revoked() { return revoked; },
+  async fitSameGrid() {
+    const host = document.querySelector<HTMLElement>('.terminal-host')!;
+    const screen = host.querySelector<HTMLElement>('.xterm-screen')!;
+    const rect = screen.getBoundingClientRect();
+    const padding = getComputedStyle(host);
+    const gutter = host.querySelector('.scrollbar.vertical')?.getBoundingClientRect().width ?? 0;
+    // Give the real component a box containing 2.5 by 1.5 measured cells.
+    const width = rect.width / 2 * 2.5 + parseFloat(padding.paddingLeft) + parseFloat(padding.paddingRight) + gutter;
+    const height = rect.height * 1.5 + parseFloat(padding.paddingTop) + parseFloat(padding.paddingBottom);
+    host.style.flex = 'none'; host.style.width = `${width}px`; host.style.height = `${height}px`;
+    resizable.value = true; await nextTick();
+    resizeEvents.length = 0; view.value!.fit();
+    return {events: resizeEvents.slice(), screen: {width: rect.width, height: rect.height}, box: {width: host.clientWidth, height: host.clientHeight}};
+  },
   unmount() { app.unmount(); },
 }});
 

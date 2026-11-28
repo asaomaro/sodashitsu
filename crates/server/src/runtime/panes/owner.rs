@@ -2552,7 +2552,7 @@ mod tests {
             .unwrap();
         assert!(terminal.feed(&b"\x1b[5n".repeat(1500)).is_err());
         assert!(terminal.is_poisoned());
-        assert!(terminal.graphics_deadline().is_some());
+        assert!(terminal.graphics_deadline().is_none());
         let final_pane = finish_with_terminal(terminal).await;
         assert_eq!(final_pane.error, Some("terminal_resource_limit"));
         let terminal = final_pane.terminal.unwrap();
@@ -2560,13 +2560,9 @@ mod tests {
         assert!(terminal.graphics_deadline().is_none());
     }
 
-    #[tokio::test]
-    async fn owner_reclaims_idle_graphics_at_its_deadline() {
+    async fn assert_owner_reclaims_idle_graphics(script: &str, context: QueryContext) {
         let mut child = spec();
-        child.args = vec![
-            "-c".into(),
-            "printf '\\033_Ga=T,s=1,v=1,c=1,r=1,m=1\\033\\\\'; sleep 30".into(),
-        ];
+        child.args = vec!["-c".into(), script.into()];
         let pty = Pty::spawn(child, Limits::default()).unwrap();
         let observer = pty.exit_observer();
         let (send, receiver) = mpsc::channel(8);
@@ -2577,12 +2573,8 @@ mod tests {
             finished,
             send_gate: Arc::new(RunSendGate::default()),
         };
-        let terminal = LiveSession::new(
-            LiveConfig::default(),
-            QueryContext::default(),
-            ResponseRole::Owner,
-        )
-        .unwrap();
+        let terminal =
+            LiveSession::new(LiveConfig::default(), context, ResponseRole::Owner).unwrap();
         assert!(terminal.graphics_deadline().is_none());
         let owner = tokio::spawn(async move {
             run(
@@ -2623,6 +2615,27 @@ mod tests {
         assert_eq!(final_pane.error, None);
         assert!(graphics.is_none(), "owner did not wake to reclaim graphics");
         assert!(sync.is_none());
+    }
+
+    #[tokio::test]
+    async fn owner_reclaims_idle_kitty_at_its_deadline() {
+        assert_owner_reclaims_idle_graphics(
+            "printf '\\033_Ga=T,s=1,v=1,c=1,r=1,m=1\\033\\\\'; sleep 30",
+            QueryContext::default(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn owner_reclaims_idle_sixel_at_its_deadline() {
+        assert_owner_reclaims_idle_graphics(
+            "printf '\\033P0;1q\"1;1;1;1?'; sleep 30",
+            QueryContext {
+                cell_pixels: Some(CellPixels::new(2, 2).unwrap()),
+                ..QueryContext::default()
+            },
+        )
+        .await;
     }
 }
 

@@ -51,3 +51,19 @@ test('ordinary scrollback limit trim preserves retained text and selection',asyn
   await run('fixture.trimNext()');
   expect(await run('fixture.trimState()')).toMatchObject({baseY:2,selected:'bb',rows:['bb','cc','dd','ee']});
 });
+
+
+test('initial fit reports measured pixels even when the snapshot grid already matches', async ({page}) => {
+  await page.goto('/tests/inline-paint-fixture.html');
+  await page.evaluate('fixture.start("fit", {graphics:false})');
+  expect(await page.evaluate('fixture.result("fit")')).toBe(true);
+  const result = await page.evaluate('fixture.fitSameGrid()') as {events:{size:number[];snapshotGrid:number[]}[];screen:{width:number;height:number};box:{width:number;height:number}};
+  expect(result.screen.width).toBeGreaterThan(0);
+  expect(result.screen.height).toBeGreaterThan(0);
+  expect(result.box.width).toBeGreaterThan(10);
+  expect(result.box.height).toBeGreaterThan(10);
+  expect(result.events).toHaveLength(1);
+  expect(result.events[0]!.snapshotGrid).toEqual([2,1]);
+  expect(result.events[0]!.size.slice(0,2)).toEqual([2,1]);
+  expect(result.events[0]!.size.slice(2)).toEqual([Math.round(result.screen.width),Math.round(result.screen.height)]);
+});

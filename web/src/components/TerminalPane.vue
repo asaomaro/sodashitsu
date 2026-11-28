@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ResizeObservation } from '../resize';
 import { TerminalImages } from '../terminal-images';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Terminal } from '@xterm/xterm';
@@ -12,7 +13,7 @@ import { beginClipboardKey, clipboardKeyPress, imageFromPaste, nativeClipboardRe
 import { terminalDrag, fileFocusRestorable, readTerminalDrop, validateDroppedFiles, type DroppedFileInput } from '../dropped-file';
 import type { Snapshot } from '../protocol';
 const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean;droppedFiles?:boolean;fileUnsupported?:boolean;fileOwner?:(run:string)=>(()=>boolean)|null;terminalFiles?:(run:string)=>TerminalFilePort|null}>();
-const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];droppedFile:[DroppedFileInput];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
+const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];droppedFile:[DroppedFileInput];resize:[ResizeObservation];escapeUI:[];notice:[string]}>();
 const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
 let images:TerminalImages|null=null;
 let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
@@ -152,16 +153,19 @@ function fit(){
   const rows=Math.max(1,Math.min(limits.max_rows,Math.floor(height/cellHeight)));
   cols=Math.min(cols,Math.floor(limits.visible_cells/rows),Math.floor(limits.allocated_cells/(2*rows+limits.scrollback)));
   if(cols<limits.min_columns)return;
-  if(cols!==snapshot.header.cols||rows!==snapshot.header.rows)emit('resize',cols,rows,Math.min(65535,Math.round(cols*cellWidth)),Math.min(65535,Math.round(rows*cellHeight)));
+  const pixelWidth=Math.min(65535,Math.round(cols*cellWidth)),pixelHeight=Math.min(65535,Math.round(rows*cellHeight));
+  if(pixelWidth>0&&pixelHeight>0)emit('resize',{size:[cols,rows,pixelWidth,pixelHeight],snapshotGrid:[snapshot.header.cols,snapshot.header.rows]});
 }
 async function copy(){if(!term?.hasSelection())return;try{await navigator.clipboard.writeText(display?.selectionText()??'');}catch{emit('notice','clipboard_unavailable');}}
 function scheduleFit(){clearTimeout(timer);timer=setTimeout(fit,150);}
 async function apply(value:Snapshot,current:()=>boolean):Promise<boolean>{
   if(disposed)return false;await nextTick();await mountedReady;if(!display||disposed||!current())return false;
+  const previous=snapshot;
   providerResponses.invalidate();if(linkPort&&display.paintedSnapshot()!==value)closeLinks(false);linkCache.clear();snapshot=value;await display.apply(value);
   if(disposed||snapshot!==value)return false;
   if(!current()){images?.clear();return false;}
   images?.update(value);
+  if(previous&&previous.header.run_id!==value.header.run_id)scheduleFit();
   if(!painted.value){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=props.enabled?0:-1;}scheduleFit();}
   return true;
 }
@@ -301,12 +305,12 @@ onMounted(async()=>{
     event.preventDefault();event.stopPropagation();focus();emit('input',utf8Mouse(button,x,y));
   };
   for(const name of ['mousedown','mouseup','mousemove','wheel'] as const)listen(host.value,name,mouse,true);
-  observer=new ResizeObserver(()=>{scheduleFit();images?.refresh();});observer.observe(host.value);window.addEventListener('focus',scheduleFit);handlers.push(()=>window.removeEventListener('focus',scheduleFit));
+  observer=new ResizeObserver(()=>{scheduleFit();images?.refresh();});observer.observe(host.value);const screen=host.value.querySelector('.xterm-screen');if(screen)observer.observe(screen);window.addEventListener('focus',scheduleFit);handlers.push(()=>window.removeEventListener('focus',scheduleFit));
   const keyboard=(navigator as Navigator&{keyboard?:{getLayoutMap:()=>Promise<ReadonlyMap<string,string>>}}).keyboard;
   void keyboard?.getLayoutMap().then(value=>{layout=value;}).catch(()=>{});
   if(snapshot)await display.apply(snapshot);
 });
-watch(()=>props.enabled,enabled=>{if(!enabled){closeLinks(false);invalidatePicker();resetFileDrop();}if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
+watch(()=>props.enabled,enabled=>{if(enabled)scheduleFit();if(!enabled){closeLinks(false);invalidatePicker();resetFileDrop();}if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
 watch(()=>props.resizable,enabled=>{if(enabled)scheduleFit();});
 watch(()=>props.blocked,blocked=>{if(blocked){closeLinks(false);invalidatePicker();resetClipboard();resetFileDrop();}else scheduleFit();});
 onBeforeUnmount(()=>{closeLinks(false);disposed=true;invalidatePicker();clipboardScope.abort();fileDropScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();images?.clear();images=null;display?.dispose();term?.dispose();term=null;});

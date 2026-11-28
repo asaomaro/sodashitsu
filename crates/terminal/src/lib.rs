@@ -212,6 +212,12 @@ impl EventListener for EventSink {
     fn send_event(&self, event: Event) {
         self.0.lock().expect("private response lock").event(event);
     }
+    fn host_color(&self, index: usize) -> Option<Rgb> {
+        self.0.lock().ok()?.context.palette.color(index)
+    }
+    fn graphics_healthy(&self) -> bool {
+        self.0.lock().is_ok_and(|state| !state.responses.overflow)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -263,7 +269,7 @@ impl Session {
     ) -> Result<Self, Error> {
         let size = config.validate()?;
         let events = EventSink::new(context, role, size);
-        let term = Term::new(
+        let mut term = Term::new(
             NativeConfig {
                 scrolling_history: config.scrollback,
                 kitty_keyboard: true,
@@ -271,6 +277,11 @@ impl Session {
             },
             &size,
             events.clone(),
+        );
+        term.set_sixel_cell_pixels(
+            context
+                .cell_pixels
+                .map(|cell| (cell.width(), cell.height())),
         );
         Ok(Self {
             config,
@@ -333,11 +344,17 @@ impl Session {
         self.apply_context(context)
     }
     fn apply_context(&mut self, context: QueryContext) -> Result<(), Error> {
+        self.term.set_sixel_cell_pixels(
+            context
+                .cell_pixels
+                .map(|cell| (cell.width(), cell.height())),
+        );
+        let reporting = self.term.color_scheme_reporting();
         self.events
             .0
             .lock()
             .expect("private response lock")
-            .update_context(context, self.term.color_scheme_reporting());
+            .update_context(context, reporting);
         self.healthy()
     }
     pub fn resize(&mut self, cols: usize, rows: usize) -> Result<(), Error> {
@@ -430,6 +447,19 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn graphics_listener_reads_current_palette_and_response_health() {
+        let sink = EventSink::default();
+        let color = Rgb { r: 3, g: 7, b: 11 };
+        sink.0.lock().unwrap().context.palette.background = color;
+        assert_eq!(
+            sink.host_color(alacritty_terminal::vte::ansi::NamedColor::Background as usize),
+            Some(color)
+        );
+        assert!(sink.graphics_healthy());
+        sink.send_event(Event::PtyWrite("x".repeat(RESPONSE_BYTES + 1)));
+        assert!(!sink.graphics_healthy());
+    }
     #[test]
     fn replica_native_events_never_enter_or_overflow_the_response_queue() {
         let sink = EventSink::new(

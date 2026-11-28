@@ -56,9 +56,16 @@ impl LiveSession {
             max_chunk_bytes: config.max_chunk_bytes,
         })
     }
+    fn check_healthy(&mut self) -> Result<(), Error> {
+        let result = self.session.healthy();
+        if result.is_err() {
+            self.session.term.cancel_graphics();
+        }
+        result
+    }
     /// Oversize is rejected before mutations. Poisoned can report partial parser mutations.
     pub fn feed(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        self.session.healthy()?;
+        self.check_healthy()?;
         if bytes.len() > self.max_chunk_bytes {
             return Err(Error::ChunkBudget);
         }
@@ -66,7 +73,7 @@ impl LiveSession {
         self.expire_graphics(now);
         self.flush_expired(now)?;
         self.session.advance_input(bytes);
-        self.session.healthy()
+        self.check_healthy()
     }
     /// End the byte stream, applying a synchronized update even before its deadline.
     /// Unterminated OSC/DCS are not committed by ending synchronized rendering.
@@ -86,7 +93,7 @@ impl LiveSession {
         self.session.config.size(cols, rows).map(|_| ())
     }
     pub fn resize(&mut self, cols: usize, rows: usize) -> Result<(), Error> {
-        self.session.healthy()?;
+        self.check_healthy()?;
         let size = self.session.config.size(cols, rows)?;
         if size != self.session.size {
             self.session.apply_resize(size);
@@ -94,8 +101,12 @@ impl LiveSession {
         Ok(())
     }
     pub fn update_context(&mut self, context: QueryContext) -> Result<(), Error> {
-        self.session.healthy()?;
-        self.session.apply_context(context)
+        self.check_healthy()?;
+        let result = self.session.apply_context(context);
+        if result.is_err() {
+            self.session.term.cancel_graphics();
+        }
+        result
     }
     pub fn graphics_deadline(&self) -> Option<Instant> {
         self.session.term.graphics_deadline()
@@ -109,10 +120,10 @@ impl LiveSession {
     }
     /// Returns whether an expired synchronized update was applied.
     pub fn flush_expired(&mut self, now: Instant) -> Result<bool, Error> {
-        self.session.healthy()?;
+        self.check_healthy()?;
         if self.next_deadline().is_some_and(|deadline| deadline <= now) {
             self.session.parser.stop_sync(&mut self.session.term);
-            self.session.healthy()?;
+            self.check_healthy()?;
             Ok(true)
         } else {
             Ok(false)
@@ -319,6 +330,54 @@ mod tests {
     }
 
     #[test]
+    fn sixel_uses_context_metrics_and_cancels_on_change_and_eof() {
+        let mut live = session(10, 3, 4);
+        let mut context = QueryContext::default();
+        write(&mut live, "\x1bPq\"1;1;1;6#1;2;100;0;0~\x1b\\");
+        assert!(!live.session.term.has_inline_images());
+        context.cell_pixels = Some(crate::CellPixels::new(2, 6).unwrap());
+        live.update_context(context).unwrap();
+        write(&mut live, "\x1bPq\"1;1;1;6#1;2;100;0;0~");
+        assert!(live.graphics_deadline().is_some());
+        live.update_context(context).unwrap();
+        assert!(live.graphics_deadline().is_some());
+        context.cell_pixels = Some(crate::CellPixels::new(3, 6).unwrap());
+        live.update_context(context).unwrap();
+        assert!(live.graphics_deadline().is_none());
+        write(&mut live, "\x1b\\X\x1bPq\"1;1;1;6#1;2;100;0;0~");
+        assert!(!live.session.term.has_inline_images());
+        live.finish_input().unwrap();
+        assert!(live.graphics_deadline().is_none());
+        write(&mut live, "\x1b\\\x1bPq\"1;1;1;6#1;2;100;0;0~\x1b\\");
+        assert!(live.session.term.has_inline_images());
+    }
+
+    #[test]
+    fn poison_during_sync_replay_and_context_notification_releases_graphics() {
+        let start = "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1;\x1b\\";
+        let mut sync = session(12, 3, 8);
+        write(&mut sync, &"\x1b[5n".repeat(crate::RESPONSE_COUNT));
+        write(&mut sync, start);
+        write(&mut sync, "\x1b[?2026h\x1b[5n");
+        assert!(sync.graphics_deadline().is_some());
+        let deadline = sync.next_deadline().unwrap();
+        assert_eq!(sync.flush_expired(deadline), Err(Error::Poisoned));
+        assert!(sync.graphics_deadline().is_none());
+
+        let mut colors = session(12, 3, 8);
+        write(&mut colors, "\x1b[?2031h");
+        write(&mut colors, &"\x1b[5n".repeat(crate::RESPONSE_COUNT));
+        write(&mut colors, start);
+        assert!(colors.graphics_deadline().is_some());
+        let context = QueryContext {
+            appearance: Some(crate::Appearance::Dark),
+            ..QueryContext::default()
+        };
+        assert_eq!(colors.update_context(context), Err(Error::Poisoned));
+        assert!(colors.graphics_deadline().is_none());
+    }
+
+    #[test]
     fn kitty_split_rgba_and_cursor() {
         let mut session = session(5, 3, 4);
         write(
@@ -373,7 +432,7 @@ mod tests {
         assert_eq!(live.view().active().cell(0, 0).unwrap().character(), 'v');
         write(&mut live, "\x1b_Ga=T,s=1,v=1,c=1,r=1,m=1\x1b\\");
         assert_eq!(live.feed(&b"\x1b[5n".repeat(1500)), Err(Error::Poisoned));
-        assert!(live.graphics_deadline().is_some());
+        assert!(live.graphics_deadline().is_none());
         assert_eq!(live.finish_input(), Err(Error::Poisoned));
         assert!(live.graphics_deadline().is_none());
     }
