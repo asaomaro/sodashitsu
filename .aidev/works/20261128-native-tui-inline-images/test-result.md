@@ -1,4 +1,34 @@
-# 検証結果（実行中）
+# 検証結果
+
+## 最終候補の検証集計
+
+固定 v5 の TUI153件、未変更部分の固定 v3 の端末11件・server3件、実端末・TTY16ケース、既存TUI7スクリプトが成功した。異なる粒度の内訳を保持し、同じケースの再確認は重複加算しない。正例は合計190、意図した負対照は別に2条件。過去のコンパイル・整形・試験・負対照の失敗と修正過程は下に残す。
+
+- AC1: pass — 実 Kitty と明示 Xterm Sixel の通常・単一・分割で対応する nonce と画像色・座標を確認。
+- AC2: pass — 実 PTY の同 run への入力、切替と各復帰後の受付、閲覧専用の無入力を確認。
+- AC3: pass — 左右の画像、片側の更新、穴・上書き、zoom、内側が静止した外側 resize 後の画像復帰を確認。
+- AC4: pass — 同 run の再購読・再接続、交代・終了と画像の退避、呼び出し元への復元を確認。Xterm の長い明示 Sixel の画像保持は D12 の端末側制限として観測値を記録。
+- AC5: pass — 既定 Xterm・off・tmux の画像なし購読と操作、不正・欠落・予算後の文字継続、故障した TTY の ACK 抑止を確認。
+- AC6: pass — 関連試験・コミット済み外部起動が成功し、cross と別コンテキストの独立最終レビューの残指摘0。
+- AC7: pass — 既存端末描画と投影の関連試験で履歴・削除・通常/代替のセルを確認し、実端末の可視範囲と画面復帰を確認。
+
+## 起動確認（コミット済みの別 worktree）
+
+候補コミット `3548449d` の `/workspaces/sodashiitsu-rust-tui-images-smoke-3548449d` から、同じ固定 v5 を使う。全実端末スイートの再実行を避け、通常の新規 smoke 入口の実 TTY 画像・ACK の起動ケースに絞った。`SODA_TEST_TUI_IMAGES_ACK_ONLY=1` を明示しており、外部 worktree で全15実端末ケースまで行ったとは主張しない。root の一時 smoke 設定は元バイト列へ戻し cmp0 と SHA を保存した。
+
+```text
+smoke: 20261128-native-tui-inline-images
+$ cd /workspaces/sodashiitsu-rust-tui-images-smoke-3548449d && ./scripts/smoke --tui-inline-images
+inline image evidence: /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-images-verification/outside-3548449d/gui/run-e00728ff8876f79b61ec74c8
+ok TTY image ACK fault case
+smoke: pass (exit 0)
+```
+
+## 未検証の穴と既知の制限
+
+- 既存の追加キーの実 Xterm 検証は xdotool 不足で未実施。製品ケースへ到達する前の2回の環境停止を記録。今回の実端末の通常キーと既存7本・単体の成功を、追加キー全数の成功とは扱わない。
+- 対象は Linux と実測した Kitty0.32.2 / Xterm390 の構成。他OS・他端末・全画像命令、SSH選択、TUI本文履歴操作、正式な資源比較は対象外。既定 Xterm の Unix 接続の購読を直接捕捉しておらず、明示接続の購読と通常起動の実画面・入力を分けて記録した。
+- 明示 Sixel の反復描画は Xterm390 の共有保持枠から通常画面の画像を失わせる場合がある。既定 Xterm を文字表示にし、この制限を利用文書へ記載した。
 
 ## Coding 中の初回凍結候補 v1
 
