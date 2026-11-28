@@ -186,7 +186,7 @@ smoke: pass (exit 0)
 | AC3 | pass。同Target異realmの実Viewer fixture、入力framing負対照、実同peerのrun交代/peer交代、補助拒否・遅延結果の破棄、run照合負対照。 |
 | AC4 | pass。同peer/runの新物理接続と新規描画後の入力、切断からA復帰、一覧中の物理切断後の取消復帰。 |
 | AC5 | pass。実Unix private lease失効1件とUnauthorized fixture、faultsの結果不明/無効化/世代変更、投影/ACK失効のTUI試験、全GUIのTTY復元とB継続。GUIでleaseだけを失効した証明ではない。 |
-| AC6 | test範囲pass。関連6本、コミット済み別worktreeのsmoke、利用文書とcross指摘0。最終独立レビューはreview工程で記録する。 |
+| AC6 | pass。関連6本、コミット済み別worktreeのsmoke、利用文書、crossとfresh finalの指摘0を確認。 |
 | AC-I1 | pass。通常のCtrl+B mと案内、Escで元の画面/入力。 |
 | AC-I2 | pass。矢印/Enterの各段と取消、実候補の描画待ち取消、同宛先/runの復帰。 |
 | AC-I3 | pass。normalの小画面と画面外disabled-13までのページ移動、キーだけのA復帰。 |
