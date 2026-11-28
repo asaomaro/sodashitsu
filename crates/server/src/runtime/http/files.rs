@@ -5,7 +5,7 @@ use axum::{extract::DefaultBodyLimit, http::Method};
 use sodashitsu_workspace_files::{self as core, limits};
 
 #[cfg(target_os = "linux")]
-mod git;
+pub(in crate::runtime) mod git;
 
 pub(super) fn routes() -> Router<Arc<Shared>> {
     let routes = Router::new()
@@ -42,6 +42,10 @@ fn caller(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> 
         .workspace_files
         .caller(session(headers, shared).ok_or(Failure::Unauthorized)?)
 }
+#[cfg(target_os = "linux")]
+fn git_history_owner(caller: CallerGrant) -> crate::runtime::git_history::Owner {
+    caller.into()
+}
 pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
     let path = request.uri().path();
     if !namespace(path) {
@@ -51,7 +55,10 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
     let (is_git, owner) = if git::body_limit(path).is_some() {
         (true, git::grant(request.headers(), shared))
     } else {
-        (false, caller(request.headers(), shared))
+        (
+            false,
+            caller(request.headers(), shared).map(git_history_owner),
+        )
     };
     #[cfg(not(target_os = "linux"))]
     let (is_git, owner) = (false, caller(request.headers(), shared));

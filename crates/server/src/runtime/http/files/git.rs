@@ -6,7 +6,7 @@ pub(super) const DIFF_PATH: &str = "/api/v1/files/git-commit-diff";
 pub(super) const STATUS_PATH: &str = "/api/v1/files/git-status";
 pub(super) const WORKTREE_DIFF_PATH: &str = "/api/v1/files/git-worktree-diff";
 
-pub(super) fn body_limit(path: &str) -> Option<usize> {
+pub(in crate::runtime) fn body_limit(path: &str) -> Option<usize> {
     match path {
         PATH | STATUS_PATH => Some(1024),
         DIFF_PATH | WORKTREE_DIFF_PATH => Some(limits::SMALL_BYTES),
@@ -14,15 +14,22 @@ pub(super) fn body_limit(path: &str) -> Option<usize> {
     }
 }
 
-pub(super) fn grant(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> {
-    if shared.actor.is_some() {
-        return Err(Failure::NotFound);
-    }
+pub(super) fn grant(headers: &HeaderMap, shared: &Shared) -> Result<git_history::Owner, Failure> {
     let caller = caller(headers, shared)?;
-    if caller.session().is_bridge() {
-        return Err(Failure::Unauthorized);
+    match &shared.actor {
+        Some(actor)
+            if caller.session().is_bridge()
+                && actor.downgrade().owns_terminal_session(&caller.session())
+                && actor.current() =>
+        {
+            Ok(git_history::Owner::Bridge {
+                caller,
+                actor: actor.downgrade(),
+            })
+        }
+        None if !caller.session().is_bridge() => Ok(git_history::Owner::Local(caller)),
+        _ => Err(Failure::Unauthorized),
     }
-    Ok(caller)
 }
 
 fn git_error(reason: GitFailure) -> Response {
@@ -49,7 +56,7 @@ pub(super) fn sanitize(reply: &Response) -> Option<Response> {
         .map(|reason| git_error(*reason))
 }
 
-fn request_owner(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, GitFailure> {
+fn request_owner(headers: &HeaderMap, shared: &Shared) -> Result<git_history::Owner, GitFailure> {
     let caller = grant(headers, shared).map_err(GitFailure::Scope)?;
     json_input(headers).map_err(GitFailure::Scope)?;
     Ok(caller)
@@ -138,3 +145,18 @@ pub(super) async fn worktree_diff(
 
 #[cfg(test)]
 mod tests;
+
+// Shared by the bridge response validator; exact status/code pairs only.
+pub(in crate::runtime) fn known_git_error(status: StatusCode, code: &str) -> bool {
+    matches!(
+        (status, code),
+        (
+            StatusCode::CONFLICT,
+            "git_path_not_file" | "git_unsupported" | "git_changed"
+        ) | (StatusCode::PAYLOAD_TOO_LARGE, "git_limit")
+            | (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "git_cancelled" | "git_failed" | "git_unavailable"
+            )
+    )
+}

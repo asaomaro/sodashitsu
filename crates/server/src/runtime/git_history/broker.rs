@@ -6,6 +6,7 @@ use super::{
     with_pinned_repository, worktree,
 };
 use crate::runtime::{
+    bridge::realm::WeakActor,
     caller::CallerGrant,
     files,
     lifecycle::{Clients, Status},
@@ -38,6 +39,45 @@ use sodashitsu_pty::ProcessDirectory;
 
 const CAPACITY: u32 = 2;
 const DEADLINE: Duration = Duration::from_secs(8);
+
+#[derive(Clone)]
+pub(in crate::runtime) enum Owner {
+    Local(CallerGrant),
+    Bridge {
+        caller: CallerGrant,
+        actor: WeakActor,
+    },
+}
+impl From<CallerGrant> for Owner {
+    fn from(caller: CallerGrant) -> Self {
+        Self::Local(caller)
+    }
+}
+impl Owner {
+    fn caller(&self) -> &CallerGrant {
+        match self {
+            Self::Local(caller) | Self::Bridge { caller, .. } => caller,
+        }
+    }
+    fn valid(&self, clients: &Arc<Clients>) -> bool {
+        let caller = self.caller();
+        caller.belongs_to(clients)
+            && match self {
+                Self::Local(_) => !caller.session().is_bridge(),
+                Self::Bridge { actor, .. } => {
+                    caller.session().is_bridge()
+                        && actor.owns_terminal_session(&caller.session())
+                        && actor.current()
+                }
+            }
+    }
+    async fn ended(&self) {
+        match self {
+            Self::Bridge { actor, .. } => actor.ended().await,
+            Self::Local(_) => std::future::pending().await,
+        }
+    }
+}
 
 enum Query {
     History(ScopeRequest),
@@ -245,6 +285,15 @@ impl Broker {
     pub(in crate::runtime) fn new(clients: Arc<Clients>, files: Arc<files::Broker>) -> Arc<Self> {
         let git = find_git(env::var_os("PATH").as_deref()).map(Tool::system);
         Self::with_git(clients, files, git)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn with_fixture_tool(
+        clients: Arc<Clients>,
+        files: Arc<files::Broker>,
+        path: PathBuf,
+    ) -> Arc<Self> {
+        Self::with_git(clients, files, Some(Tool::Fixture(path)))
     }
 
     fn with_git(clients: Arc<Clients>, files: Arc<files::Broker>, git: Option<Tool>) -> Arc<Self> {
@@ -474,62 +523,67 @@ impl Broker {
         }
     }
 
-    fn scope(&self, caller: &CallerGrant, binding: &files::InspectionBinding) -> Result<()> {
+    fn scope(&self, owner: &Owner, binding: &files::InspectionBinding) -> Result<()> {
+        if !owner.valid(&self.clients) {
+            return Err(Failure::Scope(files::Failure::Unauthorized));
+        }
         self.files
-            .with_inspection(caller, binding, || Ok(()))
+            .with_inspection(owner.caller(), binding, || Ok(()))
             .map_err(Failure::Scope)
     }
 
     pub(in crate::runtime) async fn execute(
         self: &Arc<Self>,
-        caller: CallerGrant,
+        caller: impl Into<Owner>,
         request: ScopeRequest,
         deadline: Instant,
     ) -> Result<String> {
-        self.submit(caller, Query::History(request), deadline).await
+        self.submit(caller.into(), Query::History(request), deadline)
+            .await
     }
 
     pub(in crate::runtime) async fn commit_diff(
         self: &Arc<Self>,
-        caller: CallerGrant,
+        caller: impl Into<Owner>,
         request: GitCommitDiffRequest,
         deadline: Instant,
     ) -> Result<String> {
-        self.submit(caller, Query::CommitDiff(request), deadline)
+        self.submit(caller.into(), Query::CommitDiff(request), deadline)
             .await
     }
 
     pub(in crate::runtime) async fn changes(
         self: &Arc<Self>,
-        caller: CallerGrant,
+        caller: impl Into<Owner>,
         request: ScopeRequest,
         deadline: Instant,
     ) -> Result<String> {
-        self.submit(caller, Query::Changes(request), deadline).await
+        self.submit(caller.into(), Query::Changes(request), deadline)
+            .await
     }
 
     pub(in crate::runtime) async fn worktree_diff(
         self: &Arc<Self>,
-        caller: CallerGrant,
+        caller: impl Into<Owner>,
         request: GitWorktreeDiffRequest,
         deadline: Instant,
     ) -> Result<String> {
-        self.submit(caller, Query::WorktreeDiff(request), deadline)
+        self.submit(caller.into(), Query::WorktreeDiff(request), deadline)
             .await
     }
 
     async fn submit(
         self: &Arc<Self>,
-        caller: CallerGrant,
+        owner: Owner,
         request: Query,
         deadline: Instant,
     ) -> Result<String> {
-        if !caller.belongs_to(&self.clients) || caller.session().is_bridge() {
+        if !owner.valid(&self.clients) {
             return Err(Failure::Scope(files::Failure::Unauthorized));
         }
         let binding = self
             .files
-            .inspection_binding(&caller, request.workspace())
+            .inspection_binding(owner.caller(), request.workspace())
             .map_err(Failure::Scope)?;
         let slot = self
             .slots
@@ -539,14 +593,14 @@ impl Broker {
         let (send, receive) = oneshot::channel();
         tokio::spawn(
             self.clone()
-                .run(caller, binding, deadline, send, slot, request),
+                .run(owner, binding, deadline, send, slot, request),
         );
         receive.await.map_err(|_| Failure::Failed)?
     }
 
     async fn run(
         self: Arc<Self>,
-        caller: CallerGrant,
+        owner: Owner,
         binding: files::InspectionBinding,
         deadline: Instant,
         mut reply: oneshot::Sender<Result<String>>,
@@ -558,17 +612,17 @@ impl Broker {
         if reply.is_closed() {
             return;
         }
-        if let Err(reason) = self.scope(&caller, &binding) {
+        if let Err(reason) = self.scope(&owner, &binding) {
             let _ = reply.send(Err(reason));
             return;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let owner = self.clone();
+        let worker = self.clone();
         let target = binding.clone();
         let operation = match self.pool.start(remaining, move |context| {
-            let result = request.read(context, &target, owner.git.as_ref());
+            let result = request.read(context, &target, worker.git.as_ref());
             if matches!(result, Err(Failure::Cleanup)) {
-                owner.clients.fault();
+                worker.clients.fault();
             }
             Ok(result)
         }) {
@@ -589,7 +643,8 @@ impl Broker {
         let output = tokio::select! { biased;
             _ = reply.closed() => { cancellation.cancel(); wait.await },
             _ = shutdown.changed() => { cancellation.cancel(); wait.await },
-            _ = wait_revoked(&mut revoked, &caller) => { cancellation.cancel(); wait.await },
+            _ = owner.ended() => { cancellation.cancel(); wait.await },
+            _ = wait_revoked(&mut revoked, owner.caller()) => { cancellation.cancel(); wait.await },
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => { cancellation.cancel(); wait.await },
             result = &mut wait => result,
         };
@@ -605,7 +660,7 @@ impl Broker {
         let result = if self.clients.status() != Status::Running {
             Err(Failure::Cancelled)
         } else {
-            self.scope(&caller, &binding).and_then(|()| {
+            self.scope(&owner, &binding).and_then(|()| {
                 if Instant::now() >= deadline {
                     Err(Failure::Scope(files::Failure::Timeout))
                 } else {

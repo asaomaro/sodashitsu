@@ -15,6 +15,7 @@ use uuid::Uuid;
 mod clipboard;
 mod conversation;
 mod dropped_file;
+mod git_owner;
 mod graph_links;
 mod history;
 mod operator_exec;

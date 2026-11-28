@@ -19,3 +19,10 @@
 - 背景: architecture第1回の点検開始後、作者が冒頭のリンク表現とT2冒頭の実mux確認条件を明確化した。仕様・型・所有境界の変更はないが、点検対象と最終版が完全には同一でなかった。
 - 決定: 最終版SHA256 `bdf303081d11e73fb92df50bf3e898c1edbaab19f7758af34a029c1c4fac5b21` を凍結し、第2回で二箇所と修正由来の整合性を確認した。結果0件。後続の文書点検は作者の完了報告を待ってから開始する。
 - 影響: architecture本文の追加修正や新しいタスクは不要。二回の実際の点検をCLI履歴に残し、実装開始条件を変えない。
+
+## D4: T1の実actorとHTTPの試験を同じ利用タスクへ含める
+
+- 背景: 実actor fixtureはbridgeのservice_tests配下にあり、broker/HTTPの当初の対象だけでは実接続の所有を検証できなかった。Bの私用OwnerだけでなくHTTP grant/preflightも通す必要がある。
+- 決定: T1にmod.rsの再export、service_testsのmodule宣言とGit試験を含めた。実Git/HTTP、接続失効中の実子と二枠、resume、PJ変更・他runtimeまで同じtaskで検証した。最終binaryの関連成功は重複を除いて51件。独立taskcheckは0件。
+- 理由・代替案: ローカルの既存試験の成功だけではBridge Ownerの新分岐を証明しない。型確認buildを正式検証とせず、追加した試験のHost不一致も生出力を保持して試験helperだけを是正した。
+- 影響: 実actor fixtureと通常HTTP構成の追加探索をunplanned_lookupsの1事象とする。T2はhttp.rsの狭い再exportからT1のbody_limit/known_git_errorを使い、filesモジュール全体を公開しない。別workや追加の細かなtaskは作らない。

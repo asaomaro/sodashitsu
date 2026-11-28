@@ -23,8 +23,8 @@ Bの通常Git brokerを既存OpenSSHのHTTP中継と既存Web Git画面へつな
 
 ## タスク
 
-- [ ] T1: Bの通常Git HTTPとbrokerで、現在のterminal actorと同じruntimeのcallerの組を受け入れる。設定PJを固定し、既存producerで読む。
-      対象: `crates/server/src/runtime/http/files.rs::preflight`、`http/files/git.rs::{grant,request_owner,body_limit,git_error}` に四経路の分類・本文上限・既知エラーの共用入口、`runtime/git_history/broker.rs::{Query::read,submit,run}` と両者の関連試験。参照は `runtime/files/inspection.rs::{inspection_binding,with_inspection}` と `bridge/realm.rs::WeakActor` / 根拠: research A1・F1–F4、architectureの内部所有と共用入口
+- [x] T1: Bの通常Git HTTPとbrokerで、現在のterminal actorと同じruntimeのcallerの組を受け入れる。設定PJを固定し、既存producerで読む。
+      対象: `crates/server/src/runtime/http/files.rs::preflight`、`http/files/git.rs::{grant,request_owner,body_limit,git_error}` に四経路の分類・本文上限・既知エラーの共用入口、`runtime/git_history/{mod,broker}.rs::{Query::read,submit,run}` と両者の関連試験、実actor用の `bridge/service_tests.rs` のmodule宣言と配下の新規Git試験。参照は `runtime/files/inspection.rs::{inspection_binding,with_inspection}` と `bridge/realm.rs::WeakActor` / 根拠: research A1・A4・F1–F4、architectureの内部所有と共用入口
       依存: なし
       AC: AC1, AC2, AC3, AC4
       検証: 通常ログインと正規terminal actorの四読取り、同じsecretに対する別actorや他role、他runtime、actor無しbridge、PJ差替え・削除を、HTTP/brokerと隔離repoで確認する。子を保持中のactor失効と同realm再接続、既存枠の共有、settledまでの子回収と空き枠の復帰を関連Rust試験で確認する。これはB内部の所有の検証であり、A/B間のHTTP取消はT2で結ぶ。

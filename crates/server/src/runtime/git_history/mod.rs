@@ -10,7 +10,7 @@ mod process;
 mod repository;
 mod worktree;
 
-pub(super) use broker::{Broker, deadline};
+pub(super) use broker::{Broker, Owner, deadline};
 #[cfg(target_os = "linux")]
 pub(super) use checkout::{
     Effect as CheckoutEffect, Location as CheckoutLocation, Rejection as CheckoutRejection,
