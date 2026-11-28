@@ -5,7 +5,7 @@
 - `pnpm --dir web exec vitest run tests/client.test.ts tests/terminal.test.ts tests/protocol.test.ts`: 3files/226件成功。型検査もexit0。可視引継ぎ待ち中に次のcommitを受ける競合の既存unitを追加拡張後、client172件の単独実行exit0。新しい独立件数ではなく226件の同範囲で、重複加算しない。
 - `pnpm --dir web exec playwright test --config playwright.inline-paint.config.ts`: 有効なPNGを持つ最終fixtureでDOM3件/exit0。実TerminalPaneとTerminalImagesのtile/現在所有・開始前とxterm待ち・旧apply・予定rAF、画像無し/置換/unmountのURL解放を観測。画像の実画素やPNGの完全なdecodeはT3で確認する。
 - 4つのproduction guardを個別に外した負対照は全てexit1。固定版へ復元した各cmpは担当報告exit0、rootもTerminalPane/terminal-imagesを固定版と別々にcmpしてexit0。負対照時のfixtureはsignatureのみでtile/所有確認に限定し、その後有効70byte PNGへ訂正した正例3件が成功。guard経路の証拠と画像の画素検証を混同しない。
-- raw・各個別exit・正確コマンド/復元の詳細: `.git/aidev-notification-fixtures/remote-inline-png-t2/{evidence.md,commands.txt,unit-final.log,client-handover.log,positive-valid-png.log,typecheck.log,negative-*.log}`。T2の独立static R1は指摘0。全Web/build、配布SSH、B停止はまだ未完。
+- raw・各個別exit・正確コマンド/復元の詳細: `.git/aidev-notification-fixtures/remote-inline-png-t2/{evidence.md,commands.txt,unit-final.log,client-handover.log,positive-valid-png.log,typecheck.log,negative-*.log}`。T2の独立static R1は指摘0。全Web/buildは後述の固定候補で成功。配布SSH、B停止はT3で確認する。
 
 ## 失敗の証跡（T2負対照）
 
@@ -51,7 +51,7 @@
 
 ## T1 初回fixtureの失敗
 
-実Muxの2資産/64KiB超え・正常ACK・realmと別端末継続は初回binaryで成功。ACK timeoutケースだけ画像待機が失敗した。height=1画像の直後に改行がなく、シェルpromptが同じセルへ書くfixture条件を訂正して再build中。既存のセル/カーソル処理を製品bugとしない。source/test未実行を完了扱いせず、T1は正対照を確認するまで未チェック。
+実Muxの2資産/64KiB超え・正常ACK・realmと別端末継続は初回binaryで成功。ACK timeoutケースだけ画像待機が失敗した。height=1画像の直後に改行がなく、シェルpromptが同じセルへ書くfixture条件を訂正し、後述の最終固定binaryで2件成功した。既存のセル/カーソル処理を製品bugとしない。
 
 ```text
 
@@ -74,7 +74,7 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1444 filtered ou
 
 ## 未検証の穴
 
-- T1最終固定binaryのACK timeout確認、T3の配布Web・実SSH/実画素・B停止/再起動、固定commit外部起動、cross/fresh finalは継続中。
+- T3の実SSH/実画素・B停止/再起動、固定commit外部起動、cross/fresh finalは継続中。
 - T2のcurrent手渡しは通常・仮・受信中handoverと可視面引継ぎを確認。画像到着でフォーカスや入力を変えないこと、同run履歴と別対象の画像分離は配布ブラウザーで別に確認する。
 
 ## T1 最終固定server test binary
@@ -83,3 +83,579 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1444 filtered ou
 - 初回binaryで既存 `inline_png_commit_preserves_text_at_frame_and_transaction_limits` と `actual_remote_ws_lease_fences_resize_and_returns_upgraded_io_permits_on_realm_close` 各1件成功。最終修正はtimeout fixtureへのCRLFのみでproductは同一なので引き継ぐ。T1関連の重複除外は4件。raw/個別exit/metadataは同dir、試験を全server1446件の成功とは呼ばない。
 - 2つの実PNG資産のcommitが64KiB超/1MiB以内、画像フラグありのassets/文字、falseと省略時の文字のみ、旧run/別roleの拒否、ACK後の通常入力、非応答後のWSのみ回収と同じactor別pane、realm終了後の失効と別realm/pane・permit復帰を確認。B停止とAのブラウザーWS proxy全体・実画素はT3で確認する。
 - 正例binaryと失敗したv1binary/rawは保存し、元のtest失敗を製品の画像機能不具合として数えない。T1独立staticR1=0、fixtureのCRLF修正を含む最終diffはcross/fresh finalへ渡す。
+
+## T3 固定配布候補
+
+- `pnpm --dir web test`: 53 files / 729 passed / 0 failed。T2の226件を含み、重複加算しない。
+- `pnpm --dir web build`: 型検査を含みexit0。`cargo build --release --locked -p sodashitsu-server --bin soda`: exit0。
+- 固定候補 `.git/aidev-notification-fixtures/remote-inline-png-t3-candidate/` にserver/CLI/全Webアセットと各SHA、raw・個別exit・metadataを保存。server SHA256 `bf63177e6e323d4a22937c528decdef486d9dfe15fdeba767a99374c07f55719`。製品sourceはT1 `3b916333` とその親T2 `4fa64019` に対応し、build中不変更。T3のfixture/文書とbuildアセットはT3コミットへまとめる。
+- 履歴キーの根拠をrootがインストール済みxtermから直読: `web/node_modules/@xterm/xterm/src/common/input/Keyboard.ts:200-216` はShift+PageUp/Downを専用PAGE_UP/DOWNへ評価し、`src/browser/CoreBrowserTerminal.ts:1047-1050` は `scrollLines(rows - 1)` を行う。新しい履歴キー実装は追加していない。
+
+## T3 初回ブラウザー試験の失敗
+
+起動ボタンがdisabledのままDOMから消え、clickがtimeoutしたことを観測した。READY到達はこのラウンドでは未観測で、自動起動完了を確認したとは扱わない。起動状態の待機をtest側で修正し、同じ固定候補を再検証する。raw/exit/JSONは `.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote.{log,exit,json}`。初回error-contextは次回の出力先再生成で失われたため、以後round別 `--output` を使う。
+
+```text
+$ SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-inline-png-t3-candidate/soda SODA_TEST_SODACTL_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-inline-png-t3-candidate/sodactl PLAYWRIGHT_JSON_OUTPUT_FILE=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote.json pnpm --dir web exec playwright test --config playwright.machine.config.ts machine-terminal-inline-images.spec.ts --reporter=line,json
+
+Running 1 test using 1 worker
+
+(node:2351624) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection
+  1) tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    TimeoutError: locator.click: Timeout 8000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '起動', exact: true })
+        - locator resolved to <button disabled data-v-cc58942e="">起動</button>
+      - attempting click action
+        - waiting for element to be visible, enabled and stable
+        - element is not enabled
+      - retrying click action
+        - waiting for element to be visible, enabled and stable
+        - element is not stable
+      - retrying click action
+        - waiting 20ms
+        - waiting for element to be visible, enabled and stable
+      - element was detached from the DOM, retrying
+
+
+      73 |     const startIfStopped=async (marker:string)=>{
+      74 |       const start=page.getByRole('button',{name:'起動',exact:true});
+    > 75 |       if(await start.isVisible()) await start.click();
+         |                                               ^
+      76 |       await expect(output(page)).toContainText(marker);
+      77 |     };
+      78 |     const latestRun=()=>wires.flatMap(w=>w.received).filter(v=>v.event==='terminal_commit'&&v.pane_id===ready.pane).at(-1)?.run_id as string|undefined;
+        at startIfStopped (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:75:47)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:94:21
+
+    Error Context: test-results/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 remote-r2 の失敗
+
+同じ固定候補でAの実画素確認後、Bの起動/READY条件の待機がtimeout。error-contextにはINLINE_B_READYと再接続中・操作disabledがあり、表示文字とUI状態の双方を記録する。r3の簡易WSログではseq1/2と各ACKがある。送信paramsのdebug整形でinline_imagesを省略しているため、欠落フラグと推定しない。原因はこの時点で未確定。
+
+```text
+
+Running 1 test using 1 worker
+
+(node:2353258) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection
+  1) tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: Timeout 8000ms exceeded while waiting on the predicate
+
+      73 |     const startIfStopped=async (marker:string)=>{
+      74 |       const start=page.getByRole('button',{name:'起動',exact:true});
+    > 75 |       await expect.poll(async()=>await output(page).getByText(marker,{exact:false}).count() ? 'ready' : await start.isEnabled().catch(()=>false) ? 'start' : 'waiting').not.toBe('waiting');
+         |                                                                                                                                                                             ^
+      76 |       if(await start.isEnabled().catch(()=>false)) await start.click();
+      77 |       await expect(output(page)).toContainText(marker);
+      78 |     };
+        at startIfStopped (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:75:173)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:95:27
+
+    Error Context: test-results/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 remote-r3 の失敗
+
+同じ固定候補でAの実画素確認後、Bの起動/READY条件の待機がtimeout。error-contextにはINLINE_B_READYと再接続中・操作disabledがあり、表示文字とUI状態の双方を記録する。r3の簡易WSログではseq1/2と各ACKがある。送信paramsのdebug整形でinline_imagesを省略しているため、欠落フラグと推定しない。原因はこの時点で未確定。
+
+```text
+
+Running 1 test using 1 worker
+
+(node:2355357) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection
+tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection
+{"wires":[{"path":"/api/v1/machine-channels/e3e93562-765b-4e8b-955f-33e3fa1e621d/ws","physical":"7958691a-793a-4a05-b878-cf1aed090b2e","sent":[{"method":"state_read"},{"method":"question_subscribe"},{"method":"notification_live_subscribe","params":{}},{"method":"notification_subscribe","params":{}},{"method":"pane_subscribe","params":{"pane_id":"023a2db3-ce0d-4ee4-bd51-6e8619bf6d34","run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1"}},{"method":"pane_ack","params":{"pane_id":"023a2db3-ce0d-4ee4-bd51-6e8619bf6d34","run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1","sequence":"1"}},{"method":"pane_ack","params":{"pane_id":"023a2db3-ce0d-4ee4-bd51-6e8619bf6d34","run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1","sequence":"2"}}],"received":[{"event":"welcome","graphics":false},{"graphics":false},{"graphics":false},{"graphics":false},{"graphics":false},{"graphics":false},{"event":"terminal_begin","run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1","sequence":"1","graphics":false},{"event":"terminal_rows","run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1","sequence":"1","graphics":false},{"event":"terminal_commit","error":null,"run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1","sequence":"1","graphics":false},{"event":"terminal_begin","run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1","sequence":"2","graphics":false},{"event":"terminal_rows","run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1","sequence":"2","graphics":false},{"event":"terminal_commit","error":null,"run_id":"24a10e20-e252-4aa9-ac97-af52132f5ed1","sequence":"2","graphics":false}]}]}
+
+  1) tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: Timeout 8000ms exceeded while waiting on the predicate
+
+      73 |     const startIfStopped=async (marker:string)=>{
+      74 |       const start=page.getByRole('button',{name:'起動',exact:true});
+    > 75 |       await expect.poll(async()=>await output(page).getByText(marker,{exact:false}).count() ? 'ready' : await start.isEnabled().catch(()=>false) ? 'start' : 'waiting').not.toBe('waiting');
+         |                                                                                                                                                                             ^
+      76 |       if(await start.isEnabled().catch(()=>false)) await start.click();
+      77 |       await expect(output(page)).toContainText(marker);
+      78 |     };
+        at startIfStopped (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:75:173)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:95:27
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r3-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:25:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 remote-r4 の失敗
+
+A復帰時に画面から消えた初回READYを要求した試験前提。Bの実画素とACKは成功し、配信app.jsの固定candidate一致も確認。 製品sourceは変更していない。各raw/JSON/trace/browser eventsは `.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/` に保持。
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: expect(received).not.toBe(expected) // Object.is equality
+
+    Expected: not "waiting"
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      81 |       const start=page.getByRole('button',{name:'起動',exact:true});
+      82 |       const state=async()=>{const text=(await output(page).allTextContents()).join('');const buttons=await start.evaluateAll(items=>items.map(item=>!(item as HTMLButtonElement).disabled));return text.includes(marker)?'ready':buttons.includes(true)?'start':'waiting';};
+    > 83 |       await expect.poll(state).not.toBe('waiting');
+         |                                    ^
+      84 |       if(await state()==='start') await start.click();
+      85 |       await expect(output(page)).toContainText(marker);
+      86 |     };
+        at startIfStopped (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:83:36)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:113:11
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r4-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r4-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r4-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 remote-r5 の失敗
+
+A復帰後の位置assert失敗。既存markerと既存tileを新しい描画完了の代わりに待っていた可能性を、新しいcommitとACKの観測で切り分ける。 製品sourceは変更していない。各raw/JSON/trace/browser eventsは `.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/` に保持。
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 381
+    Received:   381
+
+      91 |       // The two-cell PNG begins at column three; infer cell width from its two-column tile.
+      92 |       expect(Math.abs(tile.x-screen.x-tile.width)).toBeLessThan(2);
+    > 93 |       expect(tile.y).toBeGreaterThan(screen.y);
+         |                      ^
+      94 |     };
+      95 |     await page.goto(ready.url);
+      96 |     await page.getByLabel('ログイントークン').fill(ready.token);
+        at draw (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:93:22)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:111:46
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r5-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r5-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r5-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 remote-r6 の失敗と描画先の照合
+
+新しいcommitとACKを待っても先頭tileの固定row2期待が失敗した。browser frameのseq5ではnormal.history=3、旧asset1の行はindex1/2（履歴）、新asset2はindex4/5、IMAGE_Aの文字行はindex3。新画像は現在画面のrow2/3にあり、履歴viewportの旧tileを検査していた。この事実だけで画像欠損や製品不具合とは扱わない。試験では既存キーでライブ位置へ戻る前提を明示し、文字・現在画像・行順を照合する。
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 381
+    Received:   381
+
+       97 |       // The two-cell PNG begins at column three; infer cell width from its two-column tile.
+       98 |       expect(Math.abs(tile.x-screen.x-tile.width)).toBeLessThan(2);
+    >  99 |       expect(tile.y).toBeGreaterThan(screen.y);
+          |                      ^
+      100 |     };
+      101 |     await page.goto(ready.url);
+      102 |     await page.getByLabel('ログイントークン').fill(ready.token);
+        at draw (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:99:22)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:117:46
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r6-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r6-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r6-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 途中ログの解釈の訂正
+
+- Playwrightの失敗後error-contextは、specのfinallyがfixtureへstopを送った後に採取されうる。従ってr2/r3等の「再接続中/disabled」は、その画面が記録された事実であり、assert失敗時点に接続障害があった証拠ではない。原因照合にはfinally前のcatch内のDOM・browser eventsと実フレームを使う。rootもこの順序をspecで直接確認した。
+- r7はp前だけでなくp後にライブ復帰する前提が不足。r8は更新によるtile要素のdetach中のscreenshotで失敗。r9でも固定画像行のassertが失敗し、after-teardown画面を原因に使わず、旧/新画像を単調なfixture markerと行順から識別して継続確認する。r7〜r9のraw/exit/JSON/traceはround別に保存。以下は各失敗の生出力。
+
+### remote-r7
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 381
+    Received:   381
+
+      105 |       // The two-cell PNG begins at column three; infer cell width from its two-column tile.
+      106 |       expect(Math.abs(tile.x-screen.x-tile.width)).toBeLessThan(2);
+    > 107 |       expect(tile.y).toBeGreaterThan(screen.y);
+          |                      ^
+      108 |     };
+      109 |     await page.goto(ready.url);
+      110 |     await page.getByLabel('ログイントークン').fill(ready.token);
+        at draw (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:107:22)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:128:5
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r7-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r7-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r7-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+### remote-r8
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: locator.screenshot: Element is not attached to the DOM
+    Call log:
+      - taking element screenshot
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+
+
+      14 | const tiles = (page:Page) => page.locator('.pane-surface:visible .terminal-image-tile');
+      15 | async function pixel(page:Page, tile:Locator):Promise<number[]> {
+    > 16 |   const bytes = (await tile.screenshot()).toString('base64');
+         |                             ^
+      17 |   return page.evaluate(async encoded => {
+      18 |     const image = await createImageBitmap(new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], {type:'image/png'}));
+      19 |     try { const canvas = document.createElement('canvas'); canvas.width=image.width; canvas.height=image.height;
+        at pixel (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:16:29)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:104:29
+        at draw (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:104:7)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:115:5
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r8-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r8-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r8-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+### remote-r9
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 381
+    Received:   381
+
+      113 |       // The two-cell PNG begins at column three; infer cell width from its two-column tile.
+      114 |       expect(Math.abs(tile.x-screen.x-tile.width)).toBeLessThan(2);
+    > 115 |       expect(tile.y).toBeGreaterThan(screen.y);
+          |                      ^
+      116 |     };
+      117 |     await page.goto(ready.url);
+      118 |     await page.getByLabel('ログイントークン').fill(ready.token);
+        at draw (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:115:22)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:136:5
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r9-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r9-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r9-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 ローカル画像の関連回帰
+
+固定candidateを使用した `terminal-inline-images.spec.ts` は3 passed / 0 failed、18.7秒、exit0。同run再購読・別run分離、第9画像後も8枚と通常入力の継続、履歴画像と文字の復帰を確認した。raw/個別exitは `.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/local.{log,exit}`。remoteの途中失敗をこの3件の成功と混同しない。
+
+## T3 既存SSH端末試験の初回失敗
+
+固定候補の `machine-workspace.spec.ts` は終盤の管理操作応答finished待ちで100秒timeout。現時点では退行と既存試験条件を切り分けていない。作業ブランチの試行を2回までに限り、再現時は保存済み旧候補と追跡済み別worktreeで比較する。raw/個別exit/JSON/traceは `.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/machine.*` とmachine-output。
+
+```text
+
+Running 1 test using 1 worker
+
+(node:2387469) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-workspace.spec.ts:31:1 › the served Vue workspace sends terminal input through the selected machine scope
+  1) tests/machine-workspace.spec.ts:31:1 › the served Vue workspace sends terminal input through the selected machine scope 
+
+    Test timeout of 100000ms exceeded.
+
+    Error: Test timeout of 100000ms exceeded.
+
+      703 |       const delivered = page.waitForResponse(response => response.url().endsWith('/api/v1/machines/operation'));
+      704 |       releaseLookup();
+    > 705 |       await (await delivered).finished();
+          |                               ^
+      706 |       await expect(name).toHaveValue('new draft while the old request settles');
+      707 |       await expect(name).toBeFocused();
+      708 |       await expect(pickerOpener).toHaveText(/private managed B updated/);
+        at /workspaces/sodashiitsu-rust/web/tests/machine-workspace.spec.ts:705:31
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/machine-output/machine-workspace-the-serv-ffbee--the-selected-machine-scope/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/machine-output/machine-workspace-the-serv-ffbee--the-selected-machine-scope/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/machine-output/machine-workspace-the-serv-ffbee--the-selected-machine-scope/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-workspace.spec.ts:31:1 › the served Vue workspace sends terminal input through the selected machine scope 
+
+exit 1
+```
+
+## T3 remote-r10 の失敗
+
+catch内のteardown前DOMと実フレームを保存。新文字IMAGE_A_2はviewport row0、新画像asset2のwire位置はcurrent row2/3だが先頭tileもviewport row0。r11は反映待ちを8秒まで置いても同じ差を確認。製品修正前に、保存済み取引を実NativeDisplay/xtermへ再生しwidget行数とnative historyを照合する。
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 381
+    Received:   381
+
+      115 |       // The two-cell PNG begins at column three; infer cell width from its two-column tile.
+      116 |       expect(Math.abs(tile.x-screen.x-tile.width)).toBeLessThan(2);
+    > 117 |       expect(tile.y).toBeGreaterThan(screen.y);
+          |                      ^
+      118 |     };
+      119 |     await page.goto(ready.url);
+      120 |     await page.getByLabel('ログイントークン').fill(ready.token);
+        at draw (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:117:22)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:138:5
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r10-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r10-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r10-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 remote-r11 の失敗
+
+catch内のteardown前DOMと実フレームを保存。新文字IMAGE_A_2はviewport row0、新画像asset2のwire位置はcurrent row2/3だが先頭tileもviewport row0。r11は反映待ちを8秒まで置いても同じ差を確認。製品修正前に、保存済み取引を実NativeDisplay/xtermへ再生しwidget行数とnative historyを照合する。
+
+```text
+  1) tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 0
+    Received:   0
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      114 |       const screen=page.locator('.pane-surface:visible .xterm-screen');
+      115 |       // Wait for the accepted image's scheduled viewport redraw after xterm finishes scrolling.
+    > 116 |       await expect.poll(async()=>{const s=await screen.boundingBox(),t=await tiles(page).first().boundingBox();return s&&t?t.y-s.y:0;}).toBeGreaterThan(0);
+          |                                                                                                                                         ^
+      117 |       const screenBox=(await screen.boundingBox())!,tile=(await tiles(page).first().boundingBox())!;
+      118 |       // The two-cell PNG begins at column three; infer cell width from its two-column tile.
+      119 |       expect(Math.abs(tile.x-screenBox.x-tile.width)).toBeLessThan(2);
+        at draw (/workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:116:137)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-terminal-inline-images.spec.ts:140:5
+
+    Error Context: ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r11-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r11-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/remote-r11-output/machine-terminal-inline-im-b308c-n-and-actual-SSH-connection/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    tests/machine-terminal-inline-images.spec.ts:26:1 › remote PNG remains owned by its machine, run and actual SSH connection 
+
+exit 1
+```
+
+## T3 既存SSH端末の再確認
+
+同じ固定候補のmachine-workspace第2回は1 passed / 0 failed、36.3秒、exit0。初回の終盤timeoutはこの再試行では再現しなかった。原因を断定せず初回rawとtraceを残し、既存旧候補の追加試行は行わない。raw・個別exit・metadataは `.git/aidev-notification-fixtures/remote-inline-png-t3-regression/machine-r2.*`。重複除外では1件と数える。
+
+## T2 D6の行対応修正と負対照
+
+- NativeDisplayは、widgetが既存scrollback上限だけで行った後の履歴行数とnativeの確定を照合し、不一致の場合に再構築する。容量上限で自然に一致する先頭除去では差分描画を維持する。
+- `pnpm --dir web exec vitest run tests/client.test.ts tests/terminal.test.ts tests/protocol.test.ts`: 3files / 229 passed（旧226を含み重複加算しない）。実保存seq4/5を現在TerminalModel→実headless xterm/NativeDisplayへ再生し履歴・文字行を照合。型検査exit0。
+- `pnpm --dir web exec playwright test --config playwright.inline-paint.config.ts`: 4 passed。既存の所有/解放3件と、実xterm容量trim後に残る行・selection維持1件。先頭除去を毎回resetする性能/選択退行を防ぐ。
+- productionへ加えた履歴一致guardだけを除いた負対照で、合成入力と実capture再生の2件が期待3/実4で失敗（exit1）。修正済みsourceへ復元cmp0、正例と関連229/DOM4を通過。rootもsourceを保存fixedとcmpしてexit0。修正source SHA256 `854aa26fa861b6fd5809b79ddb17db9daba66a9b7e4b0e5657810faef4fba730`。
+- exact commands/raw/各exitは `.git/aidev-notification-fixtures/remote-inline-png-t3-ui-runs/evidence.md` とterminal-*.log/.exit、trim-browser.log/.exit。全Web/build、新候補の実SSHは後続。
+
+### D6 負対照の生出力
+
+```text
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/terminal.test.ts (12 tests | 2 failed) 65ms
+   × keeps native row positions after history is removed before the widget reaches its limit 7ms
+   × replays the captured same-run image history trim with aligned widget rows 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/terminal.test.ts > keeps native row positions after history is removed before the widget reaches its limit
+AssertionError: expected 4 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 4
+
+ ❯ tests/terminal.test.ts:93:36
+     91|   (next as {reset:boolean}).reset=false;
+     92|   await display.apply(next);
+     93|   expect(term.buffer.normal.baseY).toBe(next.header.normal.history);
+       |                                    ^
+     94|   expect([0,1,2,3,4].map(i=>line(term,i))).toEqual(['bb','cc','dd','ee…
+     95|   expect(line(term,term.buffer.normal.baseY)).toBe('ee');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/terminal.test.ts > replays the captured same-run image history trim with aligned widget rows
+AssertionError: expected 4 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 4
+
+ ❯ tests/terminal.test.ts:120:38
+    118|     const value=model.apply(event,bytes);if(!value)continue;
+    119|     await display.apply(value);count++;
+    120|     expect(term.buffer.normal.baseY).toBe(value.header.normal.history);
+       |                                      ^
+    121|     if(value.header.sequence==='5'){
+    122|       const marker=value.header.normal.lines.findIndex(key=>value.rows…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 10 passed (12)
+   Start at  20:52:07
+   Duration  233ms (transform 44%, tests 41%, import 13%, worker 2%)
+
+
+exit 1
+```

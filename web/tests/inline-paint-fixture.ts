@@ -56,3 +56,20 @@ Object.assign((window as unknown as {fixture:object}).fixture, {
   imageTiles() { return screen.querySelectorAll('.terminal-image-tile').length; },
   imageRemoveTiles() { screen.querySelector('.terminal-inline-images')?.replaceChildren(); },
 });
+
+import { NativeDisplay } from '../src/terminal';
+const trimHost=document.createElement('div');document.body.append(trimHost);
+const trimTerm=new Terminal({cols:2,rows:2,scrollback:2,allowProposedApi:true});trimTerm.open(trimHost);
+const trimDisplay=new NativeDisplay(trimTerm);
+function trimSnapshot(keys:string[],history:number):Snapshot {
+  const h=header();h.rows=2;h.limits.scrollback=2;h.normal={history,cursor:[0,0],lines:keys};
+  h.alternate={history:0,cursor:[0,0],lines:['alt0','alt1']};
+  const data=new Map(keys.map(key=>[key,nativeRow(key,key.repeat(2))]));
+  data.set('alt0',nativeRow('alt0','  '));data.set('alt1',nativeRow('alt1','  '));
+  return {header:h,rows:data,exit:null,error:null,reset:false};
+}
+Object.assign((window as unknown as {fixture:object}).fixture, {
+  async trimStart(){await trimDisplay.apply({...trimSnapshot(['a','b','c','d'],2),reset:true});trimTerm.select(0,1,2);},
+  async trimNext(){await trimDisplay.apply(trimSnapshot(['b','c','d','e'],2));},
+  trimState(){const b=trimTerm.buffer.normal;return {baseY:b.baseY,selected:trimTerm.getSelection(),rows:Array.from({length:b.length},(_,i)=>b.getLine(i)?.translateToString(true))};},
+});

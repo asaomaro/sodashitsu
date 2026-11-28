@@ -117,6 +117,9 @@ export class NativeDisplay {
         dropped=indices.get(order.lines[anchor]!)!-anchor;
         added=order.lines.length-oldOrder.lines.length+dropped;
         if(dropped<0||added<0||dropped>oldOrder.lines.length)full=true;
+        // xterm can discard leading history only by its own scrollback limit.
+        // If the native trim differs, reconstruct before mapping its rows to the viewport.
+        if(!full&&Math.min(this.term.buffer.normal.baseY+added,this.term.options.scrollback??0)!==order.history)full=true;
         // Changes to already historical cells need a reconstruction: public VT cannot address scrollback.
         for(let i=0;!full&&i<Math.min(order.history,oldOrder.history-dropped);i++)if(order.lines[i]!==oldOrder.lines[i+dropped])full=true;
       }

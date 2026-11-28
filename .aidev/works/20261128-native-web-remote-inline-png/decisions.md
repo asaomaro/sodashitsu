@@ -27,3 +27,10 @@
 
 - rootは `runtime/http/agents/tests.rs::Fixture::finish(self)` がserver.shutdownと完了確認・隔離root削除までfixtureを消費することを直読した。T1は同じ生存リンク上のACK非応答/realm closeと別pane継続、permit回復を観測する。Bプロセス停止そのものは別の事象なのでT3の実SSH fixtureで停止/再起動と旧結果の失効を個別に確認する。
 - 受入AC3は変更しない。T1がB停止やAのWS proxy全体まで単独で検証したとは記録せず、T3までの検証対応を明示する。B unit fixtureへ新しいshutdown制御基盤を作らない。
+
+## D6: T3で再現した履歴頭部の除去とWeb投影の行数不一致をT2で修正する
+
+- 背景: 固定候補のr10/r11で新画像が新文字へ1行重なる。catch内DOMと実フレームを照合し、実NativeDisplay/xterm replayでseq4はnative history1/widget baseY1、seq5はnative history3/widget baseY4を再現した。seq4→5はold23行/new25行、dropped1/added3。widgetに3行を加えても先頭1行を除去できず画像orderとずれる。
+- 決定: T2を未完へ戻し、NativeDisplayの頭部除去と自然な容量制約のtrimを区別して行数一致を保証する。独立workや追加微小taskは作らない。一般のdropped>0を全再描画する修正は、scrollback上限後に毎行全履歴を再描画するため採用しない。既存public APIと有界モデルを使う。
+- 検証: 実xtermの最小回帰で旧条件のredを保存し、正例・修正箇所だけを戻す負対照・復元cmp・正例を行う。容量上限に伴う自然な先頭trimでは差分描画を維持することも確認する。T2差分の独立R2後に新Web unit/buildと埋込release候補を固定し直し、T3実SSHと関連回帰を再確認する。旧候補の成功を新候補の成功と呼ばない。
+- 影響: terminal.tsは当初からの参照アンカーであり、原因を追って実装対象へ広げたが、既知アンカーから読めたためアンカー不足の追加探索は0件（unplanned_lookups=0）とする。対象ファイル数を探索回数へ機械的に換算しない。rootが一次コード・原始DOM/フレームを確認し、Terra mediumが実装/検証、rootのみチェック・承認・コミット。新機能・wire・互換処理は追加しない。

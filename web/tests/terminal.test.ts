@@ -2,6 +2,8 @@ import { Terminal as Headless } from '@xterm/headless';
 import type { Terminal } from '@xterm/xterm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NativeDisplay, safeLink } from '../src/terminal';
+import { readFileSync } from 'node:fs';
+import { packetValue, TerminalModel } from '../src/protocol';
 import type { Row, Snapshot } from '../src/protocol';
 import { header, nativeRow, style } from './fixtures';
 const terms:Headless[]=[];
@@ -78,4 +80,51 @@ it('exposes only snapshots whose paint has completed',async()=>{
   const second=snapshot([nativeRow('b','bb')]);const next=display.apply(second);
   expect(display.paintedSnapshot()).toBeNull();await next;expect(display.paintedSnapshot()).toBe(second);
   display.dispose();expect(display.paintedSnapshot()).toBeNull();
+});
+
+it('keeps native row positions after history is removed before the widget reaches its limit',async()=>{
+  const {term,display}=fixture();
+  const a=nativeRow('a','aa'),b=nativeRow('b','bb'),c=nativeRow('c','cc');
+  const first=snapshot([a,b,c],1,2,2);await display.apply(first);
+  // Same transition as captured seq4→5: one old key removed, three rows added.
+  const next=snapshot([b,c,nativeRow('d','dd'),nativeRow('e','ee'),nativeRow('f','ff')],3,2,2);
+  (next as {reset:boolean}).reset=false;
+  await display.apply(next);
+  expect(term.buffer.normal.baseY).toBe(next.header.normal.history);
+  expect([0,1,2,3,4].map(i=>line(term,i))).toEqual(['bb','cc','dd','ee','ff']);
+  expect(line(term,term.buffer.normal.baseY)).toBe('ee');
+});
+
+it('keeps incremental painting when xterm naturally trims at its scrollback limit',async()=>{
+  const {term,display}=fixture();
+  const a=nativeRow('a','aa'),b=nativeRow('b','bb'),c=nativeRow('c','cc'),d=nativeRow('d','dd');
+  const first=snapshot([a,b,c,d],2,2,2);first.header.limits.scrollback=2;await display.apply(first);
+  const reset=vi.spyOn(term,'reset');
+  const next=snapshot([b,c,d,nativeRow('e','ee')],2,2,2);next.header.limits.scrollback=2;(next as {reset:boolean}).reset=false;
+  await display.apply(next);
+  expect(reset).not.toHaveBeenCalled();
+  expect(term.buffer.normal.baseY).toBe(2);
+  expect([0,1,2,3].map(i=>line(term,i))).toEqual(['bb','cc','dd','ee']);
+});
+
+it('replays the captured same-run image history trim with aligned widget rows',async()=>{
+  const packets:unknown[]=JSON.parse(readFileSync(new URL('./terminal-history-trim-fixture.json',import.meta.url),'utf8'));
+  const first=packets[0] as {pane_id:string;run_id:string};
+  const model=new TerminalModel();model.expect(first.pane_id,first.run_id);
+  const {term,display}=fixture();let count=0;
+  for(const raw of packets){
+    const bytes=JSON.stringify(raw).length,event=packetValue(raw,bytes);
+    if(!('event' in event)||event.event!=='terminal_begin'&&event.event!=='terminal_rows'&&event.event!=='terminal_commit')throw Error('unexpected packet');
+    const value=model.apply(event,bytes);if(!value)continue;
+    await display.apply(value);count++;
+    expect(term.buffer.normal.baseY).toBe(value.header.normal.history);
+    if(value.header.sequence==='5'){
+      const marker=value.header.normal.lines.findIndex(key=>value.rows.get(key)?.text.includes('IMAGE_A_2'));
+      const image=[...value.graphics!.rows].find(([,spans])=>spans.some(span=>span.image==='2'))![0];
+      expect(value.header.normal.lines.indexOf(image)).toBe(marker+1);
+      expect(line(term,marker)).toContain('IMAGE_A_2');
+      expect(marker-term.buffer.normal.viewportY).toBe(0);
+    }
+  }
+  expect(count).toBe(2);
 });

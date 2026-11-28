@@ -42,3 +42,12 @@ test('a queued image frame cannot repaint after its accepted snapshot loses owne
   expect(await run('fixture.imageTiles()')).toBe(0);
   await run('fixture.imageClear()'); expect(await run('fixture.imageTiles()')).toBe(0);
 });
+
+test('ordinary scrollback limit trim preserves retained text and selection',async({page})=>{
+  await page.goto('/tests/inline-paint-fixture.html');
+  const run=(body:string)=>page.evaluate(body);
+  await run('fixture.trimStart()');
+  expect(await run('fixture.trimState()')).toMatchObject({baseY:2,selected:'bb',rows:['aa','bb','cc','dd']});
+  await run('fixture.trimNext()');
+  expect(await run('fixture.trimState()')).toMatchObject({baseY:2,selected:'bb',rows:['bb','cc','dd','ee']});
+});

@@ -31,7 +31,7 @@ BのPTYで確定した画像を既存の端末購読に含め、通常のSSH中�
       点検: taskcheck。actor・lease・pane/run、現行購読でのオプトイン、送信枠とACK、切断時の観測・チャネル回収。
 
 - [x] T2: Webの通常SSH購読で画像を求め、現在の描画でのみ画像を採用する。
-      対象: `web/src/client.ts::{Hooks,open,receive,prepareNotification,view,reconcile}`、`web/src/components/WorkspaceSession.vue` の `render` と `openNotificationTarget`、`PaneView.vue::apply`、`TerminalPane.vue::apply`、`AgentTerminalWindow.vue` の `render`、`web/src/terminal-images.ts::{update,clear,refresh,paint}`、`web/tests/{client,terminal,protocol}.test.ts` と対応するVue描画の回帰試験。参照は `web/src/machine-scope.ts::MachineTransport`、`web/src/terminal.ts::NativeDisplay::paintedSnapshot`、`web/src/protocol.ts::TerminalModel` / 根拠は research「既存画面と操作の連続性」と実装アンカーの3行目、design「描画先の現在確認」
+      対象: `web/src/client.ts::{Hooks,open,receive,prepareNotification,view,reconcile}`、`web/src/components/WorkspaceSession.vue` の `render` と `openNotificationTarget`、`PaneView.vue::apply`、`TerminalPane.vue::apply`、`AgentTerminalWindow.vue` の `render`、`web/src/terminal-images.ts::{update,clear,refresh,paint}`、`web/tests/{client,terminal,protocol}.test.ts` と対応するVue描画の回帰試験。配布検証で判明した履歴減少の行対応は `web/src/terminal.ts::NativeDisplay::paint` と実xterm回帰も含む（D6）。参照は `web/src/machine-scope.ts::MachineTransport`、`web/src/terminal.ts::NativeDisplay::paintedSnapshot`、`web/src/protocol.ts::TerminalModel` / 根拠は research「既存画面と操作の連続性」と実装アンカーの3行目、design「描画先の現在確認」
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       検証: 通常と仮購読のオプトイン、通常・仮・引継ぎの描画と可視面への引継ぎ再描画で、旧binding・entry・run・期限・表示先を拒否する。描画開始前の失効で既受理画像を保持し、文字描画待ち中の失効では最新applyの場合だけ旧画像をclearすること、新applyは旧clearの影響を受けないことを確認する。初回同期採用後に既存rAFが同じ受理済み画像を扱い、破棄済みcomponentへ描かないこと、画像無し・asset置換・unmountでBlobが解放されることを回帰試験で確認する。画像無しで既存の描画・入力・ACKと仮描画の精算が続くことも確認する。
