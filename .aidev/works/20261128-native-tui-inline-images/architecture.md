@@ -57,7 +57,7 @@ flowchart LR
 
 ### 描画と ACK
 
-- 画像有効の viewer は `Terminal` に一つ作る共有 `Arc<GraphicsBudget>` を受け取る。単一 viewer の初回・置換投影と、タブ viewer の初回・置換・再購読の各投影生成で同じ Arc を `Projection::with_graphics` へ渡す。無効の接続は既存の文字投影を作る。`Endpoint` の真偽値だけで画像予算を新規作成しない。
+- 画像有効の viewer は `Terminal` に一つ作る共有 `Arc<GraphicsBudget>` を受け取る。単一 viewer の初回・置換投影と、タブ viewer の初回・置換・再購読の各投影生成で同じ Arc を `Projection::with_graphics` へ渡す。無効の接続は画像を購読せず文字表示を続ける。投影生成の共通経路で共有予算を渡しても、新たな画像資産の取得は行わない。`Endpoint` の真偽値だけで画像予算を新規作成しない。
 - 通常描画も、新しい Sixel を描く場合または `Terminal::has_sixel()` が真の場合は `Screen` を選び、旧面の消去と現在表示してよい全ペインの文字・印・画像を一つのフレームで再描画する。これには resize 再計測中や timeout の文字・印への退避も含む。再計測成功は現在の描画済み snapshot から ACK を増やさないローカル再描画を要求し、内側 PTY の次の出力を待たない。
 
 1. 単一は既存の `Controls`、タブは既存の `Viewer::present` が描画を開始する。初回 confirm を必要とする場合は先に完了させる。タブのペインごとに既存の `painted` に代わる ACK 済み sequence を記録する。Sixel の全体描画では、今回の `Stamp` と一致するペインだけ確定済み・未 ACK の `current` を使い、ほかは ACK 済み sequence と現在値が一致するペインのみ使う。ローカル再描画は ACK 済みのペインだけを使う。

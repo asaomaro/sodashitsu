@@ -95,6 +95,7 @@ impl From<loopback::Error> for Error {
 #[derive(Clone, Copy)]
 pub struct Endpoint {
     loopback: Loopback,
+    inline_images: bool,
     #[cfg(target_os = "linux")]
     local: Option<LocalSocket>,
 }
@@ -113,6 +114,7 @@ impl Endpoint {
     pub fn parse(value: &str) -> Result<Self, Error> {
         Ok(Self {
             loopback: Loopback::parse(value)?,
+            inline_images: false,
             #[cfg(target_os = "linux")]
             local: None,
         })
@@ -122,12 +124,18 @@ impl Endpoint {
     pub fn local(address: SocketAddr, socket: LocalSocket) -> Result<Self, Error> {
         Ok(Self {
             loopback: Loopback::parse(&format!("http://{address}"))?,
+            inline_images: false,
             local: Some(socket),
         })
     }
 
     pub fn address(&self) -> SocketAddr {
         self.loopback.address()
+    }
+
+    pub(crate) fn with_inline_images(mut self, enabled: bool) -> Self {
+        self.inline_images = enabled;
+        self
     }
 
     async fn open_socket(&self, session: &str) -> Result<Socket, Error> {
@@ -375,10 +383,14 @@ impl Endpoint {
         let neighbor = selection.and_then(|selection| selection.neighbor);
         check_tab(&navigation, required_tab)?;
         check_neighbor(&doc, &navigation, neighbor)?;
+        let mut params = json!({"pane_id":pane,"run_id":owner.run_id});
+        if self.inline_images {
+            params["inline_images"] = json!(true);
+        }
         send_json(
             &mut socket,
             json!({
-                "id":2,"method":"pane_subscribe","params":{"pane_id":pane,"run_id":owner.run_id}
+                "id":2,"method":"pane_subscribe","params":params
             }),
         )
         .await?;

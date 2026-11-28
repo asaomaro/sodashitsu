@@ -31,7 +31,7 @@
       検証: 正常・欠落・構造不正・不正 PNG の commit、既存文字の厳密性、付加チャンクを持つ有効 PNG、通常履歴と代替の画像行の差し替え、完全表示・画面端・穴・印、両形式の出力上限と透明を確認する。同一購読・同 ID・寸法・元 PNG の完全一致だけで資産を共有し、変更や別の購読・run と分離すること、元と正規化 PNG の 8 MiB 全体枠と最終参照での解放、旧・新メタデータ会計を確認する。
       点検: taskcheck。取引の所有と画像失敗の分離、共有予算と解放、可視セルと印、Linux cfg と文字経路を点検する。
 
-- [ ] T2: 既存の単一・タブ操作へ能力確認、画像購読、描画と TTY の後片付けを結線する。
+- [x] T2: 既存の単一・タブ操作へ能力確認、画像購読、描画と TTY の後片付けを結線する。
       対象: `crates/tui/src/tty.rs::Terminal` の enter・write・restore と画像所有、`input.rs::{Decoder,terminal_report,string_token}` と入力試験、`connection.rs::{Endpoint::open,Reader,Writer}`、`connection/tab.rs::{Endpoint::open_tab,send_projection_control,receive,ack}`、`view.rs::{run_target,TerminalSession,Viewer,Controls}`、`view/tab.rs::{Viewer::present,redraw,reconnect,pause_for_overlay,resume_paused_tab,pick_workspace,write_then_ack}` と同じ編集範囲の結線試験 / 根拠は調査 A2、A5–A10、A13、構造設計「処理フロー / シーケンス」。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC7

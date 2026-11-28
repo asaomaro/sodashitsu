@@ -8,6 +8,7 @@ use crate::{
         self, Endpoint, KEEPALIVE_INTERVAL, TabScope,
         tab::{DecisionDisplay, Question, Stamp, TabConnection, TabEvent},
     },
+    graphics,
     input::{
         BranchKey, ForkKey, GitKey, HistoryKey, Overlay, QuestionKey, ScheduleKey, WaitingKey,
         WorkspaceKey,
@@ -17,11 +18,12 @@ use crate::{
     projection::Projection,
     screen::{
         CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading, refresh_heading,
-        workspace_picker,
+        visible_body, workspace_picker,
     },
     tab_layout::{PaneBox, arrange},
-    tty::Terminal,
+    tty::{ImageScope, Terminal},
 };
+use futures_util::FutureExt;
 use sodashitsu_management_client::agent_fork::Location;
 use sodashitsu_protocol::{
     notifications::{Status, live::LiveNotice},
@@ -66,7 +68,7 @@ pub(super) async fn run(
     input: Option<Interactive>,
     upload: (Endpoint, &str),
 ) -> Result<Exit, Error> {
-    let panes = projections(&connection);
+    let panes = projections(&connection, terminal);
     let active = input
         .is_some()
         .then_some(connection.initial_focus)
@@ -112,6 +114,7 @@ pub(super) async fn run(
             git_keys: Vec::new(),
             edit_tab: None,
             restore_by: None,
+            frame_resized: false,
         },
         cursor_mode,
     }
@@ -125,13 +128,20 @@ fn history_queue_safe(queue: &VecDeque<TabEvent>) -> bool {
         .all(|event| matches!(event, TabEvent::WaitingChanged | TabEvent::QuestionChanged))
 }
 
+fn frame_queue_safe(queue: &VecDeque<TabEvent>, target: Target) -> bool {
+    !queue.iter().any(|event| {
+        matches!(event, TabEvent::ProjectionsPaused)
+            || matches!(event, TabEvent::Frame(owner, _, _) if *owner == target)
+    })
+}
+
 fn overlay_heartbeat() -> Interval {
     let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     heartbeat
 }
 
-fn projections(connection: &TabConnection) -> HashMap<Uuid, Pane> {
+fn projections(connection: &TabConnection, terminal: &Terminal) -> HashMap<Uuid, Pane> {
     connection
         .targets()
         .map(|target| {
@@ -139,8 +149,9 @@ fn projections(connection: &TabConnection) -> HashMap<Uuid, Pane> {
                 target.pane_id,
                 Pane {
                     target,
-                    projection: Projection::new(target),
+                    projection: Projection::with_graphics(target, terminal.graphics_budget()),
                     painted: false,
+                    acknowledged: None,
                 },
             )
         })
@@ -151,6 +162,7 @@ struct Pane {
     target: Target,
     projection: Projection,
     painted: bool,
+    acknowledged: Option<u64>,
 }
 
 struct Viewer<'a> {
@@ -209,6 +221,7 @@ struct Signals {
     git_keys: Vec<GitKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
+    frame_resized: bool,
 }
 
 enum Event {
@@ -216,7 +229,7 @@ enum Event {
     Outer(Outer),
     Clipboard(ClipboardResult),
     SendInput,
-    Resize,
+    Resize(bool),
     Control,
     WaitingDecisionExpired,
     ForkStatus(Option<Cow<'static, str>>),
@@ -375,6 +388,35 @@ impl Signals {
             }
         }
     }
+
+    async fn guard_frame(
+        &mut self,
+        terminal: &Terminal,
+        effect: impl Future<Output = Result<(), Error>>,
+    ) -> Result<Option<Exit>, Error> {
+        self.frame_resized = false;
+        tokio::pin!(effect);
+        let mut prefer_effect = false;
+        loop {
+            let reply_by = self.reply_by();
+            tokio::select! {
+                biased;
+                _ = self.stop.wait() => return Ok(Some(Exit::Signal)),
+                _ = self.resize.recv() => {
+                    terminal.resized().await.map_err(|_| Error::TerminalIo)?;
+                    self.frame_resized = true;
+                    return Err(Error::ProjectionTimeout);
+                },
+                _ = expiry(self.restore_by) => return Err(Error::ProjectionTimeout),
+                _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                outer = keyboard(terminal, &mut self.quit_prefix, self.input.as_ref(), prefer_effect) => {
+                    if let Some(exit) = self.handle_outer(outer?) { return Ok(Some(exit)); }
+                    prefer_effect = true;
+                }
+                result = &mut effect => return result.map(|()| None),
+            }
+        }
+    }
 }
 
 impl Viewer<'_> {
@@ -455,6 +497,12 @@ impl Viewer<'_> {
 
     async fn reconnect(&mut self) -> Result<Option<Exit>, Error> {
         self.retire_readiness_watch();
+        if self.terminal.has_images() {
+            self.terminal
+                .cleanup_images()
+                .await
+                .map_err(|_| Error::TerminalIo)?;
+        }
         if let Some(input) = self.signals.input.as_mut() {
             input.begin_switch();
         }
@@ -496,8 +544,10 @@ impl Viewer<'_> {
         }
         self.connection = replacement;
         for pane in self.panes.values_mut() {
-            pane.projection = Projection::new(pane.target);
+            pane.projection =
+                Projection::with_graphics(pane.target, self.terminal.graphics_budget());
             pane.painted = false;
+            pane.acknowledged = None;
         }
         if !self.panes.is_empty() {
             self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
@@ -659,6 +709,7 @@ impl Viewer<'_> {
             let input = self.signals.input.as_ref();
             let send_at = input.and_then(Interactive::send_at);
             let repaint = self.pending_fork_notice.is_some()
+                || self.terminal.image_repaint_needed()
                 || input.is_some_and(Interactive::repaint_needed);
             let local_prefix = input.is_some_and(|input| input.decoder.has_local_prefix());
             let event = tokio::select! {
@@ -667,12 +718,12 @@ impl Viewer<'_> {
                 _ = expiry(self.signals.restore_by) => return Err(Error::ProjectionTimeout),
                 _ = expiry(self.overlay_restore_by) => return Err(Error::ProjectionTimeout),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                _ = self.signals.resize.recv() => Event::Resize(true),
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, input, prefer_socket) => {
                     Event::Outer(outer?)
                 }
                 _ = expiry(control) => Event::Control,
                 _ = expiry(waiting_decision) => Event::WaitingDecisionExpired,
-                _ = self.signals.resize.recv() => Event::Resize,
                 _ = heartbeat.tick() => Event::Keepalive,
                 event = async {
                     match self.queued.pop_front() {
@@ -695,7 +746,7 @@ impl Viewer<'_> {
                     }
                 } => Event::ForkStatus(result),
                 _ = expiry(send_at) => Event::SendInput,
-                _ = async {}, if repaint => Event::Resize,
+                _ = async {}, if repaint => Event::Resize(false),
             };
             prefer_socket = matches!(event, Event::Outer(_));
             let exit = match event {
@@ -708,7 +759,16 @@ impl Viewer<'_> {
                     self.send_input().await?;
                     None
                 }
-                Event::Resize => self.redraw().await?,
+                Event::Resize(resized) => {
+                    self.terminal.consume_image_repaint();
+                    if resized {
+                        self.terminal
+                            .resized()
+                            .await
+                            .map_err(|_| Error::TerminalIo)?;
+                    }
+                    self.redraw().await?
+                }
                 Event::WaitingDecisionExpired => {
                     self.connection.expire_waiting_decision();
                     None
@@ -835,6 +895,30 @@ impl Viewer<'_> {
         if let Some(input) = self.signals.input.as_mut() {
             input.consume_repaint();
         }
+        if !matches!(self.terminal.image_mode(), graphics::GraphicsMode::Text)
+            || self.terminal.has_images()
+        {
+            let exit = self.draw_graphics_frame(None, None).await?;
+            if exit.is_none() {
+                self.pending_fork_notice = None;
+                if self.fork_result_to_display.as_ref().is_some_and(|result| {
+                    matches!(result, Cow::Borrowed(_))
+                        && result != super::FORK_OUTCOME_UNKNOWN
+                        && self
+                            .signals
+                            .input
+                            .as_ref()
+                            .and_then(Interactive::priority_notice)
+                            == Some(result.as_ref())
+                }) {
+                    self.fork_result_to_display = None;
+                }
+            }
+            if exit.is_none() && self.panes.is_empty() {
+                self.resume_input()?;
+            }
+            return Ok(exit);
+        }
         let mut output = clear_and_heading(size, &heading, self.cursor_mode);
         for entry in &self.boxes {
             let (prefix, label) = if self.active == Some(entry.pane) {
@@ -870,11 +954,16 @@ impl Viewer<'_> {
         }
         for index in 0..self.boxes.len() {
             let entry = self.boxes[index];
-            if let Some(snapshot) = self
-                .panes
-                .get(&entry.pane)
-                .filter(|pane| pane.painted)
-                .and_then(|pane| pane.projection.current())
+            if let Some(snapshot) =
+                self.panes
+                    .get(&entry.pane)
+                    .filter(|pane| {
+                        pane.painted
+                            && pane.projection.current().is_some_and(|snapshot| {
+                                pane.acknowledged == Some(snapshot.sequence())
+                            })
+                    })
+                    .and_then(|pane| pane.projection.current())
             {
                 let mut output = String::new();
                 pane_body(
@@ -988,7 +1077,13 @@ impl Viewer<'_> {
         if let Some(snapshot) = self
             .panes
             .get(&active)
-            .filter(|pane| pane.painted)
+            .filter(|pane| {
+                pane.painted
+                    && pane
+                        .projection
+                        .current()
+                        .is_some_and(|snapshot| pane.acknowledged == Some(snapshot.sequence()))
+            })
             .and_then(|pane| pane.projection.current())
         {
             pane_cursor(output, snapshot, area.area);
@@ -1027,13 +1122,20 @@ impl Viewer<'_> {
         Ok(exit)
     }
 
-    async fn suspend_for_switch(&mut self) {
+    async fn suspend_for_switch(&mut self) -> Result<(), Error> {
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
         if let Some(input) = self.signals.input.as_mut() {
             input.begin_switch();
         }
+        if self.terminal.has_images() {
+            self.terminal
+                .cleanup_images()
+                .await
+                .map_err(|_| Error::TerminalIo)?;
+        }
+        Ok(())
     }
 
     async fn focus_direction(&mut self, direction: PaneDirection) -> Result<Option<Exit>, Error> {
@@ -1049,7 +1151,7 @@ impl Viewer<'_> {
             self.resume_input()?;
             return Ok(None);
         };
-        self.suspend_for_switch().await;
+        self.suspend_for_switch().await?;
         self.active = Some(target);
         self.focus_after_draw = Some(target);
         self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
@@ -1061,7 +1163,7 @@ impl Viewer<'_> {
 
     async fn pause_for_overlay(&mut self) -> Result<Option<Exit>, Error> {
         self.overlay_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
-        self.suspend_for_switch().await;
+        self.suspend_for_switch().await?;
         self.signals.guard(self.terminal, async {
             self.connection.pause_projections().await?;
             loop {
@@ -1123,7 +1225,10 @@ impl Viewer<'_> {
                 self.connection.expire_waiting_decision();
                 Ok(OverlayEvent::WaitingChanged)
             }
-            _ = self.signals.resize.recv() => Ok(OverlayEvent::Redraw),
+            _ = self.signals.resize.recv() => {
+                self.terminal.resized().await.map_err(|_| Error::TerminalIo)?;
+                Ok(OverlayEvent::Redraw)
+            },
             _ = heartbeat.tick() => {
                 self.connection.keepalive().await?;
                 Ok(OverlayEvent::Activity)
@@ -1151,7 +1256,7 @@ impl Viewer<'_> {
             input.suspend_input();
         }
         self.connection.resume_projections()?;
-        self.panes = projections(&self.connection);
+        self.panes = projections(&self.connection, self.terminal);
         self.queued.clear();
         self.overlay_restore_by = None;
         self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
@@ -1460,7 +1565,7 @@ impl Viewer<'_> {
     }
 
     async fn open_waiting(&mut self, notice: LiveNotice) -> Result<Option<Exit>, Error> {
-        self.suspend_for_switch().await;
+        self.suspend_for_switch().await?;
         let endpoint = self.endpoint;
         let session = self.session;
         let mut replacement = None;
@@ -1491,7 +1596,7 @@ impl Viewer<'_> {
 
     async fn pick_workspace(&mut self) -> Result<Option<Exit>, Error> {
         self.overlay_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
-        self.suspend_for_switch().await;
+        self.suspend_for_switch().await?;
         let endpoint = self.endpoint;
         let current = self.connection.selection.scope.workspace;
         let session = self.session;
@@ -1535,7 +1640,10 @@ impl Viewer<'_> {
             tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Some(Exit::Signal)),
-                _ = self.signals.resize.recv() => break None,
+                _ = self.signals.resize.recv() => {
+                    self.terminal.resized().await.map_err(|_| Error::TerminalIo)?;
+                    break None;
+                },
                 _ = sleep_until(deadline) => break None,
                 _ = expiry(control) => self.connection.send_control().await?,
                 event = self.connection.receive() => {
@@ -1588,7 +1696,7 @@ impl Viewer<'_> {
     }
 
     async fn switch_to(&mut self, destination: Destination) -> Result<Option<Exit>, Error> {
-        self.suspend_for_switch().await;
+        self.suspend_for_switch().await?;
         let endpoint = self.endpoint;
         let from = self.connection.selection.scope;
         let session = self.session;
@@ -1641,7 +1749,7 @@ impl Viewer<'_> {
             self.resume_input()?;
             return Ok(None);
         };
-        self.suspend_for_switch().await;
+        self.suspend_for_switch().await?;
         // After the request, the old layout cannot be used for idle recovery.
         self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         let from = &self.connection;
@@ -1694,7 +1802,7 @@ impl Viewer<'_> {
         require_pane_choice: bool,
     ) -> Result<Option<Exit>, Error> {
         self.retire_readiness_watch();
-        self.panes = projections(&connection);
+        self.panes = projections(&connection, self.terminal);
         let pane = connection.initial_focus;
         self.active = (!require_pane_choice && self.panes.contains_key(&pane)).then_some(pane);
         self.require_pane_choice = require_pane_choice;
@@ -1749,7 +1857,13 @@ impl Viewer<'_> {
         let Some(snapshot) = self
             .active
             .and_then(|pane| self.panes.get(&pane))
-            .filter(|pane| pane.painted)
+            .filter(|pane| {
+                pane.painted
+                    && pane
+                        .projection
+                        .current()
+                        .is_some_and(|snapshot| pane.acknowledged == Some(snapshot.sequence()))
+            })
             .and_then(|pane| pane.projection.current())
         else {
             return Ok(());
@@ -1790,7 +1904,13 @@ impl Viewer<'_> {
         Ok(self
             .active
             .and_then(|pane| self.panes.get(&pane))
-            .filter(|pane| pane.painted)
+            .filter(|pane| {
+                pane.painted
+                    && pane
+                        .projection
+                        .current()
+                        .is_some_and(|snapshot| pane.acknowledged == Some(snapshot.sequence()))
+            })
             .ok_or(super::connection::Error::PaneUnavailable)?
             .target)
     }
@@ -1830,70 +1950,398 @@ impl Viewer<'_> {
 
     async fn present(&mut self, stamp: Stamp) -> Result<Option<Exit>, Error> {
         self.presenting = true;
-        let entry = self
-            .boxes
-            .iter()
-            .find(|entry| entry.pane == stamp.target.pane_id)
-            .ok_or(super::connection::Error::Protocol)?;
-        let snapshot = self
+        let deadline = self
+            .connection
+            .initial_deadline(stamp.target)
+            .map_or(Instant::now() + SEND_TIME, |at| {
+                at.min(Instant::now() + SEND_TIME)
+            });
+        let resized_during_ack;
+        loop {
+            let result = write_then_ack(
+                self,
+                stamp,
+                "",
+                async |viewer, stamp, _| {
+                    let exit = viewer
+                        .draw_graphics_frame(Some(stamp), Some(deadline))
+                        .await?;
+                    if exit.is_none() {
+                        viewer.validate_frame_queue(stamp)?;
+                        if Instant::now() >= deadline {
+                            return Err(Error::ProjectionTimeout);
+                        }
+                        if viewer.signals.stop.wait().now_or_never().is_some() {
+                            return Ok(Some(Exit::Signal));
+                        }
+                        if viewer.signals.resize.recv().now_or_never().is_some() {
+                            viewer
+                                .terminal
+                                .resized()
+                                .await
+                                .map_err(|_| Error::TerminalIo)?;
+                            viewer.signals.frame_resized = true;
+                            return Err(Error::ProjectionTimeout);
+                        }
+                    }
+                    Ok(exit)
+                },
+                async |viewer, stamp| {
+                    let (result, resized) =
+                        super::ack_with_resize(viewer.connection.ack(stamp), async {
+                            viewer.signals.resize.recv().await;
+                        })
+                        .await;
+                    viewer.signals.frame_resized = resized;
+                    result.map_err(Error::from)?;
+                    Ok(None)
+                },
+            )
+            .await;
+            match result {
+                Err(Error::ProjectionTimeout)
+                    if self.signals.frame_resized && Instant::now() < deadline =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error),
+                Ok(Some(exit)) => return Ok(Some(exit)),
+                Ok(None) => {
+                    resized_during_ack = self.signals.frame_resized;
+                    break;
+                }
+            }
+        }
+        let pane = self
             .panes
-            .get(&entry.pane)
-            .and_then(|pane| pane.projection.current())
-            .filter(|snapshot| snapshot.sequence() == stamp.sequence)
-            .ok_or(super::connection::Error::Protocol)?;
-        let mut output = String::new();
-        if self.native_cursor() {
-            output.push_str("\x1b[?25l");
+            .get_mut(&stamp.target.pane_id)
+            .ok_or(connection::Error::Protocol)?;
+        pane.painted = true;
+        pane.acknowledged = Some(stamp.sequence);
+        self.presenting = false;
+        if self.signals.stop.wait().now_or_never().is_some() {
+            return Ok(Some(Exit::Signal));
         }
-        pane_body(
-            &mut output,
-            snapshot,
-            entry.area,
-            self.highlight_cursor(entry.pane),
-        )?;
-        if self.native_cursor() {
-            if self.active == Some(entry.pane)
-                && !self.history_return_pending
-                && !self.waiting_handoff
+        if resized_during_ack {
+            self.terminal
+                .resized()
+                .await
+                .map_err(|_| Error::TerminalIo)?;
+            if let Some(exit) = self.redraw().await? {
+                return Ok(Some(exit));
+            }
+        }
+        if self.signals.restore_by.is_some() {
+            return self.finish_switch().await;
+        }
+        if self.active == Some(stamp.target.pane_id) {
+            self.resume_input()?;
+        }
+        Ok(None)
+    }
+
+    async fn draw_graphics_frame(
+        &mut self,
+        pending: Option<Stamp>,
+        initial: Option<Instant>,
+    ) -> Result<Option<Exit>, Error> {
+        let limit = Instant::now() + SEND_TIME;
+        let deadline = initial.map_or(limit, |at| at.min(limit));
+        loop {
+            if Instant::now() >= deadline {
+                return Err(Error::ProjectionTimeout);
+            }
+            let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+            self.boxes = arrange(
+                &self.connection.selection.layout,
+                self.connection.selection.zoom,
+                size,
+            );
+            if self
+                .boxes
+                .iter()
+                .any(|entry| self.panes.contains_key(&entry.pane) && !entry.area.can_show_content())
             {
-                pane_cursor(&mut output, snapshot, entry.area);
+                return Err(Error::TabTooSmall);
+            }
+            if let Some(stamp) = pending {
+                let visible = self
+                    .boxes
+                    .iter()
+                    .any(|entry| entry.pane == stamp.target.pane_id);
+                let current = self
+                    .panes
+                    .get(&stamp.target.pane_id)
+                    .filter(|pane| pane.target == stamp.target)
+                    .and_then(|pane| pane.projection.current())
+                    .is_some_and(|snapshot| snapshot.sequence() == stamp.sequence);
+                if !visible || !current {
+                    return Err(connection::Error::Protocol.into());
+                }
+            }
+            let result = self.draw_graphics_frame_once(pending, deadline).await;
+            if self.signals.frame_resized && Instant::now() < deadline {
+                continue;
+            }
+            return result;
+        }
+    }
+
+    fn validate_frame_queue(&mut self, stamp: Stamp) -> Result<(), Error> {
+        while let Some(event) = self.connection.receive().now_or_never() {
+            let event = event?;
+            if self.queued.len() >= OVERLAY_QUEUED_EVENTS
+                || self
+                    .queued
+                    .iter()
+                    .map(TabEvent::wire_bytes)
+                    .sum::<usize>()
+                    .saturating_add(event.wire_bytes())
+                    > OVERLAY_QUEUED_BYTES
+            {
+                return Err(connection::Error::Protocol.into());
+            }
+            self.queued.push_back(event);
+        }
+        if !frame_queue_safe(&self.queued, stamp.target) {
+            return Err(connection::Error::Protocol.into());
+        }
+        Ok(())
+    }
+
+    fn pane_heading_text(&self, pane: Uuid) -> String {
+        let (lead, label) = if self.active == Some(pane) {
+            ("> ", "active")
+        } else if self.panes.contains_key(&pane) {
+            ("", "terminal")
+        } else if self.connection.selection.is_terminal(pane) {
+            ("", "stopped")
+        } else {
+            ("", "app")
+        };
+        format!("{lead}{} {label}", &pane.simple().to_string()[..8])
+    }
+
+    async fn draw_graphics_frame_once(
+        &mut self,
+        pending: Option<Stamp>,
+        deadline: Instant,
+    ) -> Result<Option<Exit>, Error> {
+        use std::fmt::Write;
+        let terminal = self.terminal;
+        let size = terminal.size().map_err(|_| Error::TerminalIo)?;
+        let mode = terminal.image_mode();
+        let pane_update = pending.filter(|_| {
+            matches!(
+                mode,
+                graphics::GraphicsMode::Kitty | graphics::GraphicsMode::Text
+            ) && !terminal.has_sixel()
+        });
+        let mut bodies = Vec::new();
+        for entry in &self.boxes {
+            if pane_update.is_some_and(|stamp| stamp.target.pane_id != entry.pane) {
+                continue;
+            }
+            if let Some(pane) = self.panes.get(&entry.pane) {
+                if let Some(snapshot) = pane.projection.current() {
+                    let eligible = pane.acknowledged == Some(snapshot.sequence())
+                        || pending.is_some_and(|stamp| {
+                            stamp.target == pane.target && stamp.sequence == snapshot.sequence()
+                        });
+                    if eligible {
+                        bodies.push(visible_body(
+                            snapshot,
+                            crate::tab_layout::Area {
+                                row: entry.area.row + 1,
+                                height: entry.area.height - 1,
+                                ..entry.area
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        let scope = pane_update.map_or(ImageScope::Screen, |stamp| ImageScope::Pane(stamp.target));
+        let plan = graphics::plan(mode, &bodies, &terminal.free_kitty_ids(scope));
+        let owners = plan
+            .marks
+            .iter()
+            .map(|mark| (mark.target, mark.kitty_ids.clone()))
+            .collect();
+        drop(bodies);
+        let guard = tokio::time::timeout_at(deadline, terminal.frame_writer())
+            .await
+            .map_err(|_| Error::ProjectionTimeout)?;
+        let (prefix, token) = terminal
+            .begin_frame(scope, plan.kitty_ids, plan.paints_sixel)
+            .map_err(|_| Error::TerminalIo)?;
+        let result = async {
+            let mut heading = if pane_update.is_some() {
+                if self.native_cursor() {
+                    String::from("\x1b[?25l")
+                } else {
+                    String::new()
+                }
             } else {
-                // Updating a background pane also moved the outer hardware cursor.
-                self.place_painted_cursor(&mut output);
+                clear_and_heading(size, &self.heading(), self.cursor_mode)
+            };
+            for entry in &self.boxes {
+                if pane_update.is_some_and(|stamp| stamp.target.pane_id != entry.pane) {
+                    continue;
+                }
+                if pane_update.is_some() {
+                    let _ = write!(
+                        heading,
+                        "\x1b[{};{}H\x1b[{}X",
+                        entry.area.row + 1,
+                        entry.area.column + 1,
+                        entry.area.width
+                    );
+                }
+                pane_heading(
+                    &mut heading,
+                    entry.area,
+                    &self.pane_heading_text(entry.pane),
+                );
             }
+            heading.insert_str(0, &prefix);
+            if let Some(exit) = self
+                .write_graphics_piece(&guard, &heading, deadline)
+                .await?
+            {
+                return Ok(Some(exit));
+            }
+            for index in 0..self.boxes.len() {
+                let entry = self.boxes[index];
+                if pane_update.is_some_and(|stamp| stamp.target.pane_id != entry.pane) {
+                    continue;
+                }
+                let mut body = String::new();
+                if let Some(pane) = self.panes.get(&entry.pane) {
+                    if let Some(snapshot) = pane.projection.current() {
+                        let eligible = pane.acknowledged == Some(snapshot.sequence())
+                            || pending.is_some_and(|stamp| {
+                                stamp.target == pane.target && stamp.sequence == snapshot.sequence()
+                            });
+                        if eligible {
+                            pane_body(
+                                &mut body,
+                                snapshot,
+                                entry.area,
+                                self.highlight_cursor(entry.pane),
+                            )?;
+                        }
+                    }
+                }
+                if !body.is_empty() {
+                    if let Some(exit) = self.write_graphics_piece(&guard, &body, deadline).await? {
+                        return Ok(Some(exit));
+                    }
+                }
+            }
+            let mut tail = String::new();
+            for mark in &plan.marks {
+                for &(column, row) in &mark.cells {
+                    let _ = write!(tail, "\x1b[0m\x1b[{};{}H*", row + 1, column + 1);
+                }
+                if mark.heading {
+                    if let Some(entry) = self
+                        .boxes
+                        .iter()
+                        .find(|entry| entry.pane == mark.target.pane_id)
+                    {
+                        if super::heading_width(
+                            &self.pane_heading_text(entry.pane),
+                            entry.area.width,
+                        ) < entry.area.width
+                        {
+                            let _ = write!(
+                                tail,
+                                "\x1b[0m\x1b[{};{}H*",
+                                entry.area.row + 1,
+                                entry.area.column + entry.area.width
+                            );
+                        }
+                    }
+                }
+            }
+            tail.push_str(&plan.output);
+            if self.native_cursor() {
+                if let Some(stamp) =
+                    pending.filter(|stamp| self.active == Some(stamp.target.pane_id))
+                {
+                    if let (Some(entry), Some(snapshot)) = (
+                        self.boxes
+                            .iter()
+                            .find(|entry| entry.pane == stamp.target.pane_id),
+                        self.panes
+                            .get(&stamp.target.pane_id)
+                            .and_then(|pane| pane.projection.current()),
+                    ) {
+                        pane_cursor(&mut tail, snapshot, entry.area);
+                    }
+                } else {
+                    self.place_painted_cursor(&mut tail);
+                }
+            }
+            self.write_graphics_piece(&guard, &tail, deadline).await
         }
-        let result = write_then_ack(
-            self,
-            stamp,
-            &output,
-            async |viewer, stamp, frame| {
-                let deadline = viewer.connection.initial_deadline(stamp.target);
-                viewer.write(frame, deadline).await
-            },
-            async |viewer, stamp| {
-                viewer
-                    .signals
-                    .guard(viewer.terminal, async {
-                        viewer.connection.ack(stamp).await.map_err(Error::from)
-                    })
-                    .await
-            },
-        )
-        .await?;
-        if result.is_none() {
-            self.panes
-                .get_mut(&stamp.target.pane_id)
-                .ok_or(super::connection::Error::Protocol)?
-                .painted = true;
-            self.presenting = false;
-            if self.signals.restore_by.is_some() {
-                return self.finish_switch().await;
-            }
-            if self.active == Some(stamp.target.pane_id) {
-                self.resume_input()?;
-            }
+        .await;
+        drop(guard);
+        let same_size = terminal
+            .size()
+            .is_ok_and(|now| now.columns == size.columns && now.rows == size.rows);
+        if matches!(&result, Ok(None)) && same_size && Instant::now() < deadline {
+            terminal.finish_frame(token, owners);
+            terminal
+                .flush_resize_query()
+                .map_err(|_| Error::TerminalIo)?;
+            return result;
         }
-        Ok(result)
+        terminal.abort_frame(token);
+        if !same_size && !self.signals.frame_resized {
+            terminal.resized().await.map_err(|_| Error::TerminalIo)?;
+            self.signals.frame_resized = true;
+        }
+        terminal
+            .cleanup_images()
+            .await
+            .map_err(|_| Error::TerminalIo)?;
+        match result {
+            Ok(None) => Err(Error::ProjectionTimeout),
+            other => other,
+        }
+    }
+
+    async fn write_graphics_piece(
+        &mut self,
+        guard: &tokio::sync::MutexGuard<'_, ()>,
+        output: &str,
+        deadline: Instant,
+    ) -> Result<Option<Exit>, Error> {
+        let terminal = self.terminal;
+        let draw = async {
+            let write = terminal.write_frame_part(guard, output.as_bytes());
+            tokio::pin!(write);
+            tokio::select! {
+                biased;
+                event = self.connection.receive(), if self.queued.is_empty() => {
+                    self.queued.push_back(event?);
+                    write.await
+                }
+                result = &mut write => result,
+            }
+            .map_err(|_| Error::TerminalIo)
+        };
+        self.signals
+            .guard_frame(terminal, async {
+                tokio::select! {
+                    biased;
+                    _ = sleep_until(deadline) => Err(Error::ProjectionTimeout),
+                    result = draw => result,
+                }
+            })
+            .await
     }
 
     async fn finish_switch(&mut self) -> Result<Option<Exit>, Error> {
@@ -2156,6 +2604,86 @@ mod tests {
     use std::cell::Cell;
     use tokio::sync::oneshot;
 
+    #[tokio::test]
+    async fn graphics_frame_writes_the_tty_tail_before_acknowledging() {
+        use rustix::fs::{OFlags, fcntl_setfl};
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+        fcntl_setfl(&pair.user, OFlags::NONBLOCK).unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        let target = Target {
+            pane_id: Uuid::from_u128(41),
+            run_id: Uuid::from_u128(42),
+        };
+        let stamp = Stamp {
+            target,
+            sequence: 1,
+        };
+        let (_, token) = terminal
+            .begin_frame(ImageScope::Pane(target), vec![2], false)
+            .unwrap();
+        let mut frame = "x".repeat(256 * 1024);
+        let tail = b"\x1b[7;16H\x1b[?25h";
+        frame.push_str(std::str::from_utf8(tail).unwrap());
+        let acked = Cell::new(false);
+        let mut context = ();
+        let render = write_then_ack(
+            &mut context,
+            stamp,
+            &frame,
+            async |_, _, output| {
+                let guard = terminal.frame_writer().await;
+                terminal
+                    .write_frame_part(&guard, output.as_bytes())
+                    .await
+                    .map_err(|_| Error::TerminalIo)?;
+                drop(guard);
+                terminal.finish_frame(token, vec![(target, vec![2])]);
+                Ok(None)
+            },
+            async |_, _| {
+                acked.set(true);
+                Ok(None)
+            },
+        );
+        tokio::pin!(render);
+        tokio::select! {
+            _ = &mut render => panic!("the undrained PTY unexpectedly accepted the frame"),
+            _ = tokio::time::sleep(Duration::from_millis(20)) => {},
+        }
+        assert!(!acked.get());
+        let mut output = Vec::new();
+        let mut done = false;
+        loop {
+            let mut bytes = [0; 8192];
+            match rustix::io::read(&pair.controller, &mut bytes) {
+                Ok(length) => output.extend_from_slice(&bytes[..length]),
+                Err(error) if error == rustix::io::Errno::AGAIN => {}
+                Err(error) => panic!("PTY read: {error}"),
+            }
+            if output.windows(tail.len()).any(|window| window == tail) {
+                break;
+            }
+            tokio::select! {
+                result = &mut render => { result.unwrap(); done = true; break; },
+                _ = tokio::time::sleep(Duration::from_millis(1)) => {},
+            }
+        }
+        if !done {
+            render.await.unwrap();
+        }
+        // The kernel may report the write complete just before the controller drains its tail.
+        while !output.windows(tail.len()).any(|window| window == tail) {
+            let mut bytes = [0; 8192];
+            if let Ok(length) = rustix::io::read(&pair.controller, &mut bytes) {
+                output.extend_from_slice(&bytes[..length]);
+            } else {
+                tokio::task::yield_now().await;
+            }
+        }
+        assert!(acked.get());
+    }
+
     #[test]
     fn history_admission_rejects_queued_run_events() {
         let mut queue = VecDeque::new();
@@ -2166,6 +2694,72 @@ mod tests {
             tokio_tungstenite::tungstenite::Utf8Bytes::from_static("{}"),
         ));
         assert!(!history_queue_safe(&queue));
+    }
+
+    #[test]
+    fn frame_queue_allows_another_pane_but_rejects_same_owner_or_pause() {
+        use crate::projection::FrameKind;
+        let first = Target {
+            pane_id: Uuid::from_u128(1),
+            run_id: Uuid::from_u128(2),
+        };
+        let other = Target {
+            pane_id: Uuid::from_u128(3),
+            run_id: Uuid::from_u128(4),
+        };
+        let mut queue = VecDeque::from([TabEvent::Frame(
+            other,
+            FrameKind::TerminalBegin,
+            "{}".into(),
+        )]);
+        assert!(frame_queue_safe(&queue, first));
+        queue.push_back(TabEvent::Frame(
+            first,
+            FrameKind::TerminalBegin,
+            "{}".into(),
+        ));
+        assert!(!frame_queue_safe(&queue, first));
+        queue.pop_back();
+        queue.push_back(TabEvent::ProjectionsPaused);
+        assert!(!frame_queue_safe(&queue, first));
+    }
+
+    #[tokio::test]
+    async fn graphics_frame_failure_or_signal_never_acknowledges() {
+        let stamp = Stamp {
+            target: Target {
+                pane_id: Uuid::from_u128(11),
+                run_id: Uuid::from_u128(12),
+            },
+            sequence: 1,
+        };
+        for signal in [false, true] {
+            let acked = Cell::new(false);
+            let mut context = ();
+            let result = write_then_ack(
+                &mut context,
+                stamp,
+                "partial",
+                async |_, _, _| {
+                    if signal {
+                        Ok(Some(Exit::Signal))
+                    } else {
+                        Err(Error::ProjectionTimeout)
+                    }
+                },
+                async |_, _| {
+                    acked.set(true);
+                    Ok(None)
+                },
+            )
+            .await;
+            if signal {
+                assert!(matches!(result, Ok(Some(Exit::Signal))));
+            } else {
+                assert!(matches!(result, Err(Error::ProjectionTimeout)));
+            }
+            assert!(!acked.get());
+        }
     }
 
     #[tokio::test]

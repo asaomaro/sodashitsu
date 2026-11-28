@@ -415,7 +415,7 @@ impl Viewer<'_> {
     ) -> Result<Option<Exit>, Error> {
         self.signals.fork_key = None;
         self.signals.fork_branch_keys.clear();
-        self.suspend_for_switch().await;
+        self.suspend_for_switch().await?;
         let endpoint = self.endpoint;
         let session = self.session;
         let mut next = None;

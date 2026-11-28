@@ -885,7 +885,7 @@ impl Viewer<'_> {
                             )
                             .await;
                     }
-                    self.suspend_for_switch().await;
+                    self.suspend_for_switch().await?;
                     self.panes = panes;
                     self.connection = next;
                     self.active = None;
@@ -949,7 +949,7 @@ impl Viewer<'_> {
         if next.targets().count() != 1 {
             return Ok(Wait::Changed);
         }
-        let mut panes = super::projections(&next);
+        let mut panes = super::projections(&next, self.terminal);
         let deadline = Instant::now() + std::time::Duration::from_secs(10);
         let mut displayed = true;
         loop {
@@ -998,7 +998,7 @@ impl Viewer<'_> {
         scope: crate::navigation::TabScope,
         message: &'static str,
     ) -> Result<Option<Exit>, Error> {
-        self.suspend_for_switch().await;
+        self.suspend_for_switch().await?;
         let endpoint = self.endpoint;
         let cookie = self.session;
         let mut next = None;

@@ -5,12 +5,15 @@ use crate::{
         self, ClipboardTarget, Connection, Endpoint, IncomingFrame, KEEPALIVE_INTERVAL, Reader,
         TabScope, UploadError, Writer,
     },
+    graphics,
     interactive::{Interactive, Job, LocalAction},
     navigation::Neighbor,
     projection::{self, Projection},
-    screen::{CursorMode, paint, reconnecting},
-    tty::{Entered, Terminal},
+    screen::{CursorMode, paint, pane_cursor, reconnecting, visible_body},
+    tab_layout::Area,
+    tty::{Entered, ImageFrame, ImageScope, Terminal},
 };
+use futures_util::FutureExt;
 use sodashitsu_protocol::pane_invocation::Target;
 use std::{borrow::Cow, fmt, future::pending, time::Duration};
 use tokio::{
@@ -182,18 +185,6 @@ async fn run_target(
     let mut stop = Stop::new()?;
     let resize = signal(SignalKind::window_change()).map_err(|_| Error::TerminalIo)?;
     let workspace_tabs = matches!(&target, ViewTarget::WorkspaceTab(_));
-    let connection = tokio::select! {
-        biased;
-        _ = stop.wait() => return Ok(Exit::Signal),
-        connection = async {
-            match target {
-                ViewTarget::Pane(pane) => endpoint.connect(pane, session).await.map(Attached::Pane),
-                ViewTarget::Tab(tab) | ViewTarget::WorkspaceTab(tab) => {
-                    endpoint.connect_tab(tab, session).await.map(Attached::Tab)
-                }
-            }
-        } => connection?,
-    };
     let mut quit_prefix = false;
     let mut input = interactive.then(Interactive::new);
     if workspace_tabs && let Some(input) = input.as_mut() {
@@ -213,39 +204,77 @@ async fn run_target(
         Some(Ok(Entered::AlreadyAlternate)) => Err(Error::TerminalBusy),
         Some(Ok(Entered::AlternateUnavailable)) => Err(Error::AlternateUnavailable),
         Some(Ok(Entered::PasteUnavailable)) => Err(Error::PasteUnavailable),
-        Some(Ok(Entered::Viewer(cursor_mode))) => match connection {
-            Attached::Pane(connection) => {
-                TerminalSession {
-                    terminal: &terminal,
-                    endpoint,
-                    session,
-                    stop,
-                    resize,
-                    quit_prefix,
-                    input,
-                    cursor_mode,
+        Some(Ok(Entered::Viewer(cursor_mode))) => {
+            let endpoint = endpoint.with_inline_images(!matches!(
+                terminal.image_mode(),
+                crate::graphics::GraphicsMode::Text
+            ));
+            let connect = async {
+                match target {
+                    ViewTarget::Pane(pane) => {
+                        endpoint.connect(pane, session).await.map(Attached::Pane)
+                    }
+                    ViewTarget::Tab(tab) | ViewTarget::WorkspaceTab(tab) => {
+                        endpoint.connect_tab(tab, session).await.map(Attached::Tab)
+                    }
                 }
-                .drive(connection)
-                .await
-            }
-            Attached::Tab(mut connection) => {
-                if workspace_tabs {
-                    connection.enable_waiting();
-                    connection.enable_questions();
+            };
+            tokio::pin!(connect);
+            let connection = loop {
+                tokio::select! {
+                    biased;
+                    _ = stop.wait() => break Ok(Err(Exit::Signal)),
+                    result = &mut connect => break result.map(Ok).map_err(Error::from),
+                    event = keyboard(&terminal, &mut quit_prefix, input.as_ref(), false) => {
+                        match event {
+                            Err(error) => break Err(error),
+                            Ok(event) => {
+                                if matches!(event.dispatch(input.as_mut()), Some(LocalAction::Quit)) {
+                                    break Ok(Err(Exit::Quit));
+                                }
+                            },
+                        }
+                    }
                 }
-                tab::run(
-                    &terminal,
-                    connection,
-                    stop,
-                    resize,
-                    quit_prefix,
-                    cursor_mode,
-                    input,
-                    (*endpoint, session),
-                )
-                .await
+            };
+            match connection {
+                Err(error) => Err(error),
+                Ok(Err(exit)) => Ok(exit),
+                Ok(Ok(connection)) => match connection {
+                    Attached::Pane(connection) => {
+                        TerminalSession {
+                            terminal: &terminal,
+                            endpoint: &endpoint,
+                            session,
+                            stop,
+                            resize,
+                            quit_prefix,
+                            input,
+                            cursor_mode,
+                        }
+                        .drive(connection)
+                        .await
+                    }
+                    Attached::Tab(mut connection) => {
+                        if workspace_tabs {
+                            connection.enable_waiting();
+                            connection.enable_questions();
+                        }
+                        tab::run(
+                            &terminal,
+                            connection,
+                            stop,
+                            resize,
+                            quit_prefix,
+                            cursor_mode,
+                            input,
+                            (endpoint, session),
+                        )
+                        .await
+                    }
+                },
             }
-        },
+        }
     };
     let restored = terminal.restore().await;
     match (result, restored) {
@@ -297,6 +326,12 @@ impl TerminalSession<'_> {
             let viewed = self
                 .display(connection, &mut waiting_for_first, resuming)
                 .await;
+            if self.terminal.has_images() {
+                self.terminal
+                    .cleanup_images()
+                    .await
+                    .map_err(|_| Error::TerminalIo)?;
+            }
             resuming = false;
             let next = match (viewed, fallback.take()) {
                 (Err(error), Some((previous, tab)))
@@ -529,6 +564,13 @@ struct Viewer<'a> {
     resuming: bool,
 }
 
+struct PreparedFrame {
+    output: String,
+    token: ImageFrame,
+    size: crate::screen::Size,
+    owners: Vec<(Target, Vec<u32>)>,
+}
+
 struct Controls<'a> {
     terminal: &'a Terminal,
     reader: Reader,
@@ -542,7 +584,7 @@ struct Controls<'a> {
 enum Event {
     Socket(Result<IncomingFrame, connection::Error>),
     Outer(Outer),
-    Resize,
+    Resize(bool),
     KeepAlive,
     SendInput,
     Clipboard(ClipboardResult),
@@ -641,7 +683,8 @@ impl Viewer<'_> {
     }
 
     async fn view(&mut self, clipboard: &mut Option<ClipboardJob>) -> Result<Outcome, Error> {
-        let mut projection = Projection::new(self.target);
+        let mut projection =
+            Projection::with_graphics(self.target, self.controls.terminal.graphics_budget());
         let mut deadline = Some(Instant::now() + PROJECTION_TIME);
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -650,13 +693,15 @@ impl Viewer<'_> {
             let input = self.controls.input.as_deref();
             let reply_by = input.and_then(Interactive::reply_by);
             let send_at = input.and_then(Interactive::send_at);
-            let local_repaint =
-                projection.current().is_some() && input.is_some_and(Interactive::repaint_needed);
+            let local_repaint = projection.current().is_some()
+                && (input.is_some_and(Interactive::repaint_needed)
+                    || self.controls.terminal.image_repaint_needed());
             let event = tokio::select! {
                 biased;
                 _ = self.controls.stop.wait() => return Ok(Outcome::End(Exit::Signal)),
                 _ = expiry(deadline) => return Err(Error::ProjectionTimeout),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                _ = self.resize.recv() => Event::Resize(true),
                 outer = keyboard(self.controls.terminal, &mut self.controls.quit_prefix, input, other_first) => {
                     Event::Outer(outer?)
                 }
@@ -674,8 +719,7 @@ impl Viewer<'_> {
                 } => Event::Clipboard(result),
                 _ = expiry(send_at) => Event::SendInput,
                 _ = heartbeat.tick() => Event::KeepAlive,
-                _ = self.resize.recv() => Event::Resize,
-                _ = async {}, if local_repaint => Event::Resize,
+                _ = async {}, if local_repaint => Event::Resize(false),
             };
             other_first = matches!(event, Event::Outer(_));
             match event {
@@ -719,23 +763,57 @@ impl Viewer<'_> {
                             return Ok(exit);
                         }
                     }
-                    let bytes = self.paint(snapshot)?;
+                    let frame_deadline = Instant::now() + Duration::from_millis(2200);
                     check_deadline(deadline)?;
                     deadline = None;
-                    if let Wait::Exit(exit) = self
-                        .controls
-                        .write_frame(bytes.as_bytes(), During::Projection, resume_by)
-                        .await?
-                    {
-                        return Ok(exit);
-                    }
-                    let send = self.writer.ack(snapshot.sequence());
-                    if let Wait::Exit(exit) = self
-                        .controls
-                        .wait(send_with_deadline(send), During::Other, resume_by)
-                        .await?
-                    {
-                        return Ok(exit);
+                    let frame_deadline =
+                        resume_by.map_or(frame_deadline, |at| at.min(frame_deadline));
+                    loop {
+                        if let Wait::Exit(exit) = self
+                            .write_snapshot(snapshot, During::Projection, frame_deadline)
+                            .await?
+                        {
+                            return Ok(exit);
+                        }
+                        self.controls.validate_before_ack()?;
+                        check_deadline(Some(frame_deadline))?;
+                        if self.controls.stop.wait().now_or_never().is_some() {
+                            return Ok(Outcome::End(Exit::Signal));
+                        }
+                        if self.resize.recv().now_or_never().is_some() {
+                            self.controls
+                                .terminal
+                                .resized()
+                                .await
+                                .map_err(|_| Error::TerminalIo)?;
+                            continue;
+                        }
+                        let (result, resized) = ack_with_resize(
+                            send_with_deadline(self.writer.ack(snapshot.sequence())),
+                            async {
+                                self.resize.recv().await;
+                            },
+                        )
+                        .await;
+                        result?;
+                        if resized {
+                            self.controls
+                                .terminal
+                                .resized()
+                                .await
+                                .map_err(|_| Error::TerminalIo)?;
+                            let repaint_deadline = Instant::now() + Duration::from_millis(2200);
+                            if let Wait::Exit(exit) = self
+                                .write_snapshot(snapshot, During::Other, repaint_deadline)
+                                .await?
+                            {
+                                return Ok(exit);
+                            }
+                        }
+                        if self.controls.stop.wait().now_or_never().is_some() {
+                            return Ok(Outcome::End(Exit::Signal));
+                        }
+                        break;
                     }
                     if *self.waiting_for_first {
                         *self.waiting_for_first = false;
@@ -809,12 +887,19 @@ impl Viewer<'_> {
                         Err(error) => input.clipboard_failed(clipboard_notice(error)?),
                     }
                 }
-                Event::Resize => {
+                Event::Resize(resized) => {
+                    self.controls.terminal.consume_image_repaint();
+                    if resized {
+                        self.controls
+                            .terminal
+                            .resized()
+                            .await
+                            .map_err(|_| Error::TerminalIo)?;
+                    }
                     if let Some(snapshot) = projection.current() {
-                        let bytes = self.paint(snapshot)?;
+                        let deadline = Instant::now() + Duration::from_millis(2200);
                         if let Wait::Exit(exit) = self
-                            .controls
-                            .write_frame(bytes.as_bytes(), During::Other, None)
+                            .write_snapshot(snapshot, During::Other, deadline)
                             .await?
                         {
                             return Ok(exit);
@@ -856,7 +941,7 @@ impl Viewer<'_> {
         Ok(None)
     }
 
-    fn paint(&mut self, snapshot: &projection::Snapshot) -> Result<String, Error> {
+    fn paint(&mut self, snapshot: &projection::Snapshot) -> Result<PreparedFrame, Error> {
         let size = self
             .controls
             .terminal
@@ -874,11 +959,201 @@ impl Viewer<'_> {
         } else {
             &self.heading
         };
-        Ok(paint(snapshot, size, text, self.cursor_mode)?)
+        let area = Area {
+            column: 0,
+            row: 1,
+            width: size.columns,
+            height: size.rows.saturating_sub(1),
+        };
+        let body = visible_body(snapshot, area);
+        let plan = graphics::plan(
+            self.controls.terminal.image_mode(),
+            &[body],
+            &self.controls.terminal.free_kitty_ids(ImageScope::Screen),
+        );
+        let (mut output, token) = self
+            .controls
+            .terminal
+            .begin_frame(ImageScope::Screen, plan.kitty_ids, plan.paints_sixel)
+            .map_err(|_| Error::TerminalIo)?;
+        let rendered = paint(snapshot, size, text, self.cursor_mode);
+        let rendered = match rendered {
+            Ok(rendered) => rendered,
+            Err(error) => {
+                self.controls.terminal.abort_frame(token);
+                return Err(error.into());
+            }
+        };
+        output.push_str(&rendered);
+        append_marks(
+            &mut output,
+            &plan.marks,
+            heading_width(text, size.columns),
+            size.columns,
+        );
+        output.push_str(&plan.output);
+        if matches!(self.cursor_mode, CursorMode::Terminal) {
+            pane_cursor(
+                &mut output,
+                snapshot,
+                Area {
+                    column: 0,
+                    row: 0,
+                    width: size.columns,
+                    height: size.rows,
+                },
+            );
+        }
+        let owners = plan
+            .marks
+            .iter()
+            .map(|mark| (mark.target, mark.kitty_ids.clone()))
+            .collect();
+        Ok(PreparedFrame {
+            output,
+            token,
+            size,
+            owners,
+        })
+    }
+
+    async fn write_prepared(
+        &mut self,
+        frame: PreparedFrame,
+        during: During,
+        deadline: Instant,
+    ) -> Result<Option<Wait<()>>, Error> {
+        let terminal = self.controls.terminal;
+        let result = tokio::select! {
+            biased;
+            _ = self.resize.recv() => {
+                terminal.resized().await.map_err(|_| Error::TerminalIo)?;
+                None
+            },
+            result = self.controls.write_frame(frame.output.as_bytes(), during, Some(deadline)) => Some(result),
+        };
+        let size = terminal.size().map_err(|_| Error::TerminalIo);
+        let changed = size
+            .as_ref()
+            .is_ok_and(|size| size.columns != frame.size.columns || size.rows != frame.size.rows);
+        if matches!(&result, Some(Ok(Wait::Done(()))))
+            && size.is_ok_and(|size| {
+                size.columns == frame.size.columns && size.rows == frame.size.rows
+            })
+            && Instant::now() < deadline
+        {
+            terminal.finish_frame(frame.token, frame.owners);
+            return result.transpose();
+        }
+        terminal.abort_frame(frame.token);
+        if changed && result.is_some() {
+            terminal.resized().await.map_err(|_| Error::TerminalIo)?;
+        }
+        terminal
+            .cleanup_images()
+            .await
+            .map_err(|_| Error::TerminalIo)?;
+        match result {
+            None if Instant::now() < deadline => Ok(None),
+            Some(Ok(Wait::Done(()))) if Instant::now() < deadline => Ok(None),
+            None | Some(Ok(Wait::Done(()))) => Err(Error::ProjectionTimeout),
+            Some(other) => other.map(Some),
+        }
+    }
+
+    async fn write_snapshot(
+        &mut self,
+        snapshot: &projection::Snapshot,
+        during: During,
+        deadline: Instant,
+    ) -> Result<Wait<()>, Error> {
+        loop {
+            if Instant::now() >= deadline {
+                return Err(Error::ProjectionTimeout);
+            }
+            let frame = self.paint(snapshot)?;
+            if let Some(result) = self.write_prepared(frame, during, deadline).await? {
+                return Ok(result);
+            }
+        }
+    }
+}
+
+fn append_marks(
+    output: &mut String,
+    marks: &[graphics::BodyMarks],
+    heading_len: usize,
+    columns: usize,
+) {
+    use std::fmt::Write;
+    for mark in marks {
+        for &(column, row) in &mark.cells {
+            let _ = write!(output, "\x1b[0m\x1b[{};{}H*", row + 1, column + 1);
+        }
+        if mark.heading && heading_len < columns {
+            let _ = write!(output, "\x1b[0m\x1b[1;{}H*", columns);
+        }
+    }
+}
+
+fn heading_width(heading: &str, columns: usize) -> usize {
+    heading
+        .chars()
+        .filter(|value| value.is_ascii_graphic() || *value == ' ')
+        .take(columns)
+        .count()
+}
+
+fn validate_pre_ack(
+    queued: bool,
+    mut next: impl FnMut() -> Option<Result<IncomingFrame, connection::Error>>,
+    mut accept: impl FnMut(&Utf8Bytes) -> Result<(), Error>,
+) -> Result<(), Error> {
+    if queued {
+        return Err(projection::Error::Invalid.into());
+    }
+    for _ in 0..512 {
+        match next() {
+            None => return Ok(()),
+            Some(Ok(IncomingFrame::Terminal(_))) => return Err(projection::Error::Invalid.into()),
+            Some(Ok(IncomingFrame::Reply(reply))) => accept(&reply)?,
+            Some(Err(error)) => return Err(error.into()),
+        }
+    }
+    Err(connection::Error::Protocol.into())
+}
+
+async fn ack_with_resize<T>(
+    ack: impl Future<Output = T>,
+    resize: impl Future<Output = ()>,
+) -> (T, bool) {
+    tokio::pin!(ack);
+    tokio::pin!(resize);
+    let mut resized = false;
+    loop {
+        tokio::select! {
+            biased;
+            _ = &mut resize, if !resized => resized = true,
+            result = &mut ack => return (result, resized),
+        }
     }
 }
 
 impl Controls<'_> {
+    fn validate_before_ack(&mut self) -> Result<(), Error> {
+        let reader = &mut self.reader;
+        let input = &mut self.input;
+        validate_pre_ack(
+            self.queued.is_some(),
+            || reader.next_frame().now_or_never(),
+            |reply| {
+                input
+                    .as_mut()
+                    .ok_or(connection::Error::Protocol)?
+                    .accept(reply)
+            },
+        )
+    }
     async fn confirmation(&mut self, deadline: Option<Instant>) -> Result<Wait<()>, Error> {
         let mut other_first = false;
         loop {
@@ -1015,11 +1290,15 @@ async fn keyboard(
     other_first: bool,
 ) -> Result<Outer, Error> {
     let Some(input) = input else {
-        terminal
-            .quit(quit_prefix)
+        let quit = terminal
+            .read_view_input(quit_prefix)
             .await
             .map_err(|_| Error::TerminalIo)?;
-        return Ok(Outer::Quit);
+        return Ok(if quit {
+            Outer::Quit
+        } else {
+            Outer::Bytes(Vec::new())
+        });
     };
     if other_first {
         // Yield on the first poll of this branch, so a ready socket or write
@@ -1063,6 +1342,91 @@ fn check_deadline(deadline: Option<Instant>) -> Result<(), Error> {
 mod tests {
     use super::*;
     use futures_util::FutureExt;
+
+    #[test]
+    fn pre_ack_rejects_queued_and_unexpected_frames_before_following_invalidation() {
+        use std::collections::VecDeque;
+        let mut events = VecDeque::from([
+            Ok(IncomingFrame::Terminal("{}".into())),
+            Err(connection::Error::PaneUnavailable),
+        ]);
+        let mut sent = false;
+        if validate_pre_ack(false, || events.pop_front(), |_| Ok(())).is_ok() {
+            sent = true;
+        }
+        assert!(!sent);
+        assert_eq!(events.len(), 1);
+        assert!(validate_pre_ack(true, || None, |_| Ok(())).is_err());
+        let mut replies = VecDeque::from([
+            Ok(IncomingFrame::Reply("{}".into())),
+            Err(connection::Error::PaneUnavailable),
+        ]);
+        let mut accepted = 0;
+        assert!(
+            validate_pre_ack(
+                false,
+                || replies.pop_front(),
+                |_| {
+                    accepted += 1;
+                    Ok(())
+                }
+            )
+            .is_err()
+        );
+        assert_eq!(accepted, 1);
+        assert!(
+            validate_pre_ack(
+                false,
+                || Some(Err(connection::Error::PaneUnavailable)),
+                |_| Ok(())
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn heading_marks_use_the_filtered_visible_width() {
+        assert_eq!(heading_width("見出し A\n", 10), 2);
+        assert!(heading_width("見出し A\n", 10) < 10);
+        assert_eq!(heading_width("> 12345678 active", 18), 17);
+        assert!(heading_width("> 12345678 active", 18) < 18);
+        assert_eq!(heading_width("> 12345678 active", 17), 17);
+    }
+
+    #[tokio::test]
+    async fn resize_during_ack_waits_for_the_same_send_once() {
+        use std::cell::Cell;
+        use tokio::sync::oneshot;
+        let sends = Cell::new(0);
+        let finished = Cell::new(false);
+        let (started_tx, started_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let (resize_tx, resize_rx) = oneshot::channel();
+        let ack = async {
+            sends.set(sends.get() + 1);
+            started_tx.send(()).unwrap();
+            release_rx.await.unwrap();
+            finished.set(true);
+            Ok::<_, ()>(())
+        };
+        let observer = async {
+            started_rx.await.unwrap();
+            resize_tx.send(()).unwrap();
+            tokio::task::yield_now().await;
+            assert!(!finished.get());
+            assert_eq!(sends.get(), 1);
+            release_tx.send(()).unwrap();
+        };
+        let (result, ()) = tokio::join!(
+            ack_with_resize(ack, async {
+                resize_rx.await.unwrap();
+            }),
+            observer
+        );
+        assert_eq!(result, (Ok(()), true));
+        assert!(finished.get());
+        assert_eq!(sends.get(), 1);
+    }
 
     #[tokio::test]
     async fn an_expired_projection_is_ready_before_the_timer_driver_ticks() {

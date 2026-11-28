@@ -22,7 +22,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::time::{Instant, sleep_until, timeout};
+use tokio::time::{Instant, timeout};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
 
@@ -259,6 +259,7 @@ struct Pending {
 }
 
 pub(crate) struct TabConnection {
+    inline_images: bool,
     socket: Socket,
     connection_id: Uuid,
     pub(crate) selection: TabSelection,
@@ -483,6 +484,7 @@ impl Endpoint {
         let waiting_labels = waiting::labels(&document, selection.scope.workspace);
         let project_dir = project_dir(&document, selection.scope.workspace)?;
         Ok(Some(TabConnection {
+            inline_images: self.inline_images,
             socket,
             connection_id,
             selection,
@@ -924,10 +926,13 @@ impl TabConnection {
     async fn send_projection_control(&mut self, command: Control) -> Result<(), Error> {
         let id = self.request_id()?;
         let message = match command {
-            Control::Subscribe(target) => json!({
-                "id":id, "method":"pane_subscribe",
-                "params":{"pane_id":target.pane_id,"run_id":target.run_id}
-            }),
+            Control::Subscribe(target) => {
+                let mut params = json!({"pane_id":target.pane_id,"run_id":target.run_id});
+                if self.inline_images {
+                    params["inline_images"] = json!(true);
+                }
+                json!({"id":id, "method":"pane_subscribe", "params":params})
+            }
             Control::Confirm(stamp) => {
                 json!({"id":id,"method":"pane_confirm","params":stamp.params()})
             }
@@ -1133,16 +1138,12 @@ impl TabConnection {
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err(Error::Transport);
         }
-        let send = self.send(json!({"id":0,"method":"pane_ack","params":stamp.params()}));
-        if let Some(deadline) = deadline {
-            tokio::select! {
-                biased;
-                _ = sleep_until(deadline) => return Err(Error::Transport),
-                result = send => result?,
-            }
+        // Once started, do not cancel and retry this ACK: the websocket may
+        // already have accepted it even if a deadline or resize arrives.
+        self.send(json!({"id":0,"method":"pane_ack","params":stamp.params()}))
+            .await?;
+        if deadline.is_some() {
             self.starting = None;
-        } else {
-            send.await?;
         }
         self.subscriptions
             .get_mut(&stamp.target.pane_id)
