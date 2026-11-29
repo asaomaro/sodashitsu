@@ -157,6 +157,22 @@
       "scripts/smoke_terminal_workspace_management.py": {
         "sha256": "b3d844a25d2f0a9ae687f6bb2a9828f2bed769c6c6ba0d2ab047607b227f167c",
         "git_object_match": true
+      },
+      "crates/domain/src/lib.rs": {
+        "sha256": "fc05efb5817c6e5ab89f292a8054a10025b0922512051d9db557e4056560e538",
+        "git_object_match": true
+      },
+      "crates/persist/src/operation.rs": {
+        "sha256": "e2b5b68fd454b4ed1de762d2881eb4cd1efedfb425f772a73827c4e6a6770adf",
+        "git_object_match": true
+      },
+      "crates/tui/src/connection.rs": {
+        "sha256": "2b1ac043296067cbc5b98fd8ad853d39c8acb8a3e233d213607e279534006da4",
+        "git_object_match": true
+      },
+      "crates/tui/src/screen.rs": {
+        "sha256": "3627a7aa04551bb7df3c7566c54da0bad86f7df89a4f50b397ae88c477c8cd0a",
+        "git_object_match": true
       }
     }
   }

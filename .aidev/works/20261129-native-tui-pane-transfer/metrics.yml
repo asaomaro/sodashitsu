@@ -5,3 +5,9 @@ events:
   - { ts: 2026-11-29T08:44:12Z, phase: requirements, event: approved, metrics: { doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
   - { ts: 2026-11-29T08:44:37Z, phase: research, event: start }
   - { ts: 2026-11-29T08:57:12Z, phase: research, event: approved }
+  - { ts: 2026-11-29T08:57:26Z, phase: design, event: start }
+  - { ts: 2026-11-29T09:04:17Z, phase: design, event: doccheck, metrics: { stage: start, phase: design, mode: delegated, size: 23950 } }
+  - { ts: 2026-11-29T09:04:49Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 1 } }
+  - { ts: 2026-11-29T09:04:49Z, phase: design, event: doccheck, metrics: { stage: start, phase: design, mode: delegated, size: 24133 } }
+  - { ts: 2026-11-29T09:05:09Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 0 } }
+  - { ts: 2026-11-29T09:05:09Z, phase: design, event: approved, metrics: { doc_check_rounds: 2, doc_check_findings: 1, doc_check_mode: delegated } }
