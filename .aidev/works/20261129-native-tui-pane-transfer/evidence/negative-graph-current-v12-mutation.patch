@@ -1,0 +1,11 @@
+--- crates/server/src/runtime/panes/graph_delivery.rs
++++ crates/server/src/runtime/panes/graph_delivery.rs
+@@ -372,7 +372,7 @@
+         now: Instant,
+     ) -> bool {
+         let pane = target.request().pane_id();
+-        if !owners.contains(&pane) || target.check().is_err() {
++        if !owners.contains(&pane) {
+             return false;
+         }
+         self.observe(pane, observation, now);

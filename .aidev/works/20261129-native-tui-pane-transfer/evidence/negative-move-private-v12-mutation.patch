@@ -1,0 +1,10 @@
+--- crates/domain/src/operations.rs
++++ crates/domain/src/operations.rs
+@@ -112,7 +112,6 @@
+         split_id: Uuid,
+         edge: Edge,
+     },
+-    #[serde(skip_deserializing)]
+     MoveTerminalPane {
+         source: Uuid,
+         workspace_id: Uuid,

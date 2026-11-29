@@ -1,0 +1,22 @@
+{
+  "case": "graph-current",
+  "source": "crates/server/src/runtime/panes/graph_delivery.rs",
+  "selector": "runtime::panes::graph_delivery::tests::stale_settled_sample_cannot_clear_new_membership_observation",
+  "input_manifest": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-fault-teardown-v12.json",
+  "input_manifest_sha256": "9863bcd4a3d81525936c545d50c50d1d0c516bc0190563529ea1de392c57d1ed",
+  "positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+  "positive_sha256": "b127a305c105acde6a0c00a71d7264eb21cd099632d8b90b45de4906f779d01e",
+  "before_sha256": "3f509a5c7b7d597785a935eaeae9bb4ae73a7c7effaf8ce979cc9875ee274e71",
+  "before_mode": "0o644",
+  "positive_before_exit": 0,
+  "mutant_source_sha256": "48549b6b513bd0098322837a0ac88b94b4da14242473ae82f58c7ff2b15da03d",
+  "build_exit": 0,
+  "mutant_binary_sha256": "e154d086f4ee023d26c5739b0766eb9c8914597bb3cdda501a047cf092a9b860",
+  "test_exit": 101,
+  "intended_assertion": true,
+  "restore_cmp_exit": 0,
+  "restored_sha256": "3f509a5c7b7d597785a935eaeae9bb4ae73a7c7effaf8ce979cc9875ee274e71",
+  "restored_mode": "0o644",
+  "all_frozen_inputs_restored": true,
+  "same_saved_positive_exit": 0
+}

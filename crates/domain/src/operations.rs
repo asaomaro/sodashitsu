@@ -113,6 +113,13 @@ pub enum Edit {
         edge: Edge,
     },
     #[serde(skip_deserializing)]
+    MoveTerminalPane {
+        source: Uuid,
+        workspace_id: Uuid,
+        tab_id: Option<Uuid>,
+        reserved_id: Uuid,
+    },
+    #[serde(skip_deserializing)]
     ReplacePane {
         source: Uuid,
         target: Uuid,
@@ -655,6 +662,78 @@ impl SessionDocument {
                 assert!(insert_edge(&mut tab.layout, target, source, split_id, edge));
                 set_focus(&mut s, w, t, source);
                 s.workspaces[w].tabs[t].zoomed_pane_id = zoom;
+            }
+            Edit::MoveTerminalPane {
+                source,
+                workspace_id,
+                tab_id,
+                reserved_id,
+            } => {
+                if contains_entity(&s, reserved_id) {
+                    return Err(EditError::InvalidInput);
+                }
+                let (sw, st, sp) = pane_at(&s, source)?;
+                if s.workspaces[sw].tabs[st].panes[sp]
+                    .content
+                    .terminal()
+                    .is_none()
+                {
+                    return Err(EditError::InvalidInput);
+                }
+                let dw = s
+                    .workspaces
+                    .iter()
+                    .position(|w| w.id == workspace_id)
+                    .ok_or(EditError::NotFound)?;
+                if let Some(id) = tab_id {
+                    let (tw, tt) = tab_at(&s, id)?;
+                    if tw != dw || (sw, st) == (tw, tt) {
+                        return Err(EditError::InvalidInput);
+                    }
+                }
+                let source_tab_id = s.workspaces[sw].tabs[st].id;
+                let pane = s.workspaces[sw].tabs[st].panes[sp].clone();
+                // Create the destination first so the same workspace survives an empty source.
+                let destination_id = if let Some(id) = tab_id {
+                    let (w, t) = tab_at(&s, id)?;
+                    let tab = &mut s.workspaces[w].tabs[t];
+                    let anchor = tab.focused_pane_id;
+                    assert!(split_leaf(
+                        &mut tab.layout,
+                        anchor,
+                        source,
+                        reserved_id,
+                        Direction::Right,
+                        0.5
+                    ));
+                    tab.panes.push(pane);
+                    tab.zoomed_pane_id = None;
+                    id
+                } else {
+                    s.workspaces[dw].tabs.push(Tab {
+                        id: reserved_id,
+                        label: String::new(),
+                        focused_pane_id: source,
+                        zoomed_pane_id: None,
+                        layout: Layout::Pane { pane_id: source },
+                        panes: vec![pane],
+                        views: vec![],
+                    });
+                    reserved_id
+                };
+                let (w, t) = tab_at(&s, source_tab_id)?;
+                if s.workspaces[w].tabs[t].panes.len() == 1 {
+                    remove_tab(&mut s, w, t);
+                } else {
+                    let tab = &mut s.workspaces[w].tabs[t];
+                    remove_tab_pane(tab, source, sp);
+                    if tab.focused_pane_id == source {
+                        tab.focused_pane_id = first_pane(&tab.layout);
+                    }
+                    tab.zoomed_pane_id = None;
+                }
+                let (w, t) = tab_at(&s, destination_id)?;
+                set_focus(&mut s, w, t, source);
             }
             Edit::ReplacePane { source, target } => {
                 let (w, t, _) = pane_at(&s, source)?;

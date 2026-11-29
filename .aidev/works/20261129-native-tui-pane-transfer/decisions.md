@@ -51,3 +51,28 @@
 ## D10　正式スモークとT3コミットの順序を明示
 
 - tasks内部点検R1で、T3検証完了後コミットとコミット済み候補の正式スモークの相互待ちを指摘（must一件）。T3はコードと実TTY検証・固定候補／証跡準備でチェックしてコミットし、test工程でそのコミットの外部worktree正式起動を通す。正式スモーク未合格ではtest/deliverを承認しない。
+
+## D11　保存公開の境界は同期callbackだけで共有する
+
+- 実装準備で、既存static `publish_domain` に `FnOnce` を渡せば、Source／StateFiles／Clientsのcloneを保持したままHubの所属切替を `Replaced` 確認直後・Source公開直前に同期実行できると判明した。rootのrelease型検査が成功した。
+- architectureの保存receipt型とsave/finish二関数への分割は追加せず、既存呼出には空callbackを渡す。保存方法、guard付き保存、fault、publishedとsaved.resultの順序は同じ。追加型・関数なしで同じ責務と順序を満たす簡素化であり、ユーザー向け仕様は変更しない。
+- 後続試験で未置換時callbackなし、置換済み後片付け失敗でもcallbackと公開あり、公開失敗faultを検証する。途中型検査は動作保証の代用にしない。
+
+## D12　所属の照合はworkspace全体を保守的に束縛する
+
+- 実装のSourceとChoiceは、選んだタブとworkspaceのメタデータだけでなく、そのworkspaceの全タブと端末slotを束縛する。saved_msを含めず、全64ペインの現行上限内で比較する。無関係の別タブの明示的変更でも再選択が必要になるが、所属・親の整理・保存フォーカスを別々に見落とすことを避け、現在の有限な構造をそのまま照合できる。
+- 権限の代わりにはせず、元のlive grantと現在の所属の検査は維持する。更新再送・旧互換・独立した編集台帳は導入しない。
+
+## D13　物理完了と実承認の既存fixtureを再利用する
+
+- codingで物理completionの保持点はnotification_reportsではなく `panes/prompt_input/scheduled_tests.rs` にあると判明し、初期アンカーから一件探索し直した。adoption停止点、実notice返信、graph承認の既存fixtureへ移動を追加した。偽の物理証拠や新しい汎用fault基盤は作らない。codingのunplanned_lookupsはこの一件を記録する。
+
+## D14　Git境界の判定と適用入口は組み合わせて検証する
+
+- linked worktreeの全組合せをHTTPに重複させず、実Gitを使う共用判定の結果と、実Prepareが非互換判定を拒否して構成を変えない結果を組み合わせる。判定関数はPrepareとApplyの実経路で同じものを使い、対応をrootがコードで確認する。通常TUIからの移動と保護の最終受入はT3で確認し、ここでは受入基準や重みを変更しない。
+
+## D15　fault時の試験取消と終了を通常時から区別する
+
+- v11の実行ではglobal faultが保留readを先に取り消すため、テストの解除senderが失敗した。faultケースだけ取消済みを許容し、両faultケースでClientsFaultとPTY無入力を確認する。通常時は解除送信の成功を要求する。
+- rootの一次読解で、既存Fixture::finishは終了成功を要求する一方、transportはFault後の全drainを終えてErr(Persistence)を返し、Faultはstopで上書きしないと確認した。faultケースのみその正確な終了結果を確認して所有fixtureを片付ける。これは実行で起きた第三の失敗ではなく、再ビルド前のコード読解による修正である。
+- 変更は試験fixtureだけで製品のfault・権限・所有処理は変更しない。T1独立点検はR1/R2とも指摘0で上限2回に達しているため、この追加fixture差分はcrossと最後の独立reviewで点検する。T1を未検証のまま完了にしない。

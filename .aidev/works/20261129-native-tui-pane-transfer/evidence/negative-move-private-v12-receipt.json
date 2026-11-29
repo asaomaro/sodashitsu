@@ -1,0 +1,22 @@
+{
+  "case": "move-private",
+  "source": "crates/domain/src/operations.rs",
+  "selector": "transfer_inserts_right_and_preserves_remaining_layout",
+  "input_manifest": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-fault-teardown-v12.json",
+  "input_manifest_sha256": "9863bcd4a3d81525936c545d50c50d1d0c516bc0190563529ea1de392c57d1ed",
+  "positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-domain-t1-v12/domain-tests",
+  "positive_sha256": "238647293a289acbf59fdaa838ccca3ae71ef646b5435cfafcd49281cfee147b",
+  "before_sha256": "75f06dd620ecea3e07f18e1a1881eef312d6d65819aaafdd6470375e722df152",
+  "before_mode": "0o644",
+  "positive_before_exit": 0,
+  "mutant_source_sha256": "9522425280b82a61648828785b22cf6585005b9694a58a3ffff23334d98216ac",
+  "build_exit": 0,
+  "mutant_binary_sha256": "88d522ef4a955d7d6df84c867f0be57a7be2989e895fca06352d9e3140cac82a",
+  "test_exit": 101,
+  "intended_assertion": true,
+  "restore_cmp_exit": 0,
+  "restored_sha256": "75f06dd620ecea3e07f18e1a1881eef312d6d65819aaafdd6470375e722df152",
+  "restored_mode": "0o644",
+  "all_frozen_inputs_restored": true,
+  "same_saved_positive_exit": 0
+}

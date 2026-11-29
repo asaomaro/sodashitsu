@@ -1,0 +1,97 @@
+[
+  {
+    "argv": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "check",
+      "--release",
+      "--locked",
+      "-p",
+      "sodashitsu-domain",
+      "-p",
+      "sodashitsu-protocol",
+      "-p",
+      "sodashitsu-server",
+      "--message-format=json"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 40.66363968900987,
+    "attempt": "t1-preparation-check-v1",
+    "input_manifest": ".git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-preparation-v1.json",
+    "source_inputs": 1221,
+    "scope": "intermediate type check only; not functional acceptance"
+  },
+  {
+    "argv": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "check",
+      "--release",
+      "--locked",
+      "-p",
+      "sodashitsu-server",
+      "--message-format=json"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 22.737841642010608,
+    "attempt": "t1-save-cutover-check-v2",
+    "input_manifest": ".git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-save-cutover-v2.json",
+    "source_inputs": 1221,
+    "scope": "intermediate type check only; not functional acceptance"
+  },
+  {
+    "argv": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "check",
+      "--release",
+      "--locked",
+      "-p",
+      "sodashitsu-server",
+      "--message-format=json"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 19.470993283001008,
+    "attempt": "t1-worktree-check-v3",
+    "input_manifest": ".git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-worktree-v3.json",
+    "source_inputs": 1221,
+    "scope": "intermediate type check only; not functional acceptance"
+  },
+  {
+    "argv": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "check",
+      "--release",
+      "--locked",
+      "-p",
+      "sodashitsu-server",
+      "--message-format=json"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 101,
+    "elapsed_seconds": 18.064823313005036,
+    "attempt": "t1-wire-check-v4",
+    "input_manifest": ".git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-wire-v4.json",
+    "source_inputs": 1223,
+    "scope": "intermediate type check only; not functional acceptance"
+  },
+  {
+    "argv": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "check",
+      "--release",
+      "--locked",
+      "-p",
+      "sodashitsu-server",
+      "--tests",
+      "--message-format=json"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 96.16660120699089,
+    "attempt": "t1-tests-check-v5",
+    "input_manifest": ".git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-tests-v5.json",
+    "source_inputs": 1224,
+    "scope": "intermediate type check only; not functional acceptance"
+  }
+]

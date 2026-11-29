@@ -980,3 +980,26 @@ async fn graph_metadata_name(name: &str) {
     assert_eq!(current.common, metadata);
     assert_eq!(current.worktree, metadata);
 }
+
+#[tokio::test]
+async fn transfer_worktree_identity_accepts_unborn_head_without_changing_graph_identity() {
+    use super::graph_identity::Probe;
+    let sandbox = TestDir::new();
+    let unborn = sandbox.0.join("unborn-transfer");
+    let non_git = sandbox.0.join("non-git-transfer");
+    fs::create_dir(&unborn).unwrap();
+    fs::create_dir(&non_git).unwrap();
+    fixture_git(&unborn, &["init", "-q"]);
+    let (graph, transfer, non_git_result) = worker(move |context| {
+        let probe = Probe::detect(Some(Path::new(GIT).parent().unwrap().as_os_str()));
+        (
+            probe.identify(context, &unborn).unwrap(),
+            probe.identify_worktree(context, &unborn).unwrap(),
+            probe.identify_worktree(context, &non_git).unwrap(),
+        )
+    })
+    .await;
+    assert_eq!(graph, None);
+    assert!(transfer.is_some());
+    assert_eq!(non_git_result, None);
+}

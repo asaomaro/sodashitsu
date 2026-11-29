@@ -667,3 +667,80 @@ fn arrangement_preserves_leaves_and_reserves_distinct_split_ids() {
         assert!(serde_json::from_value::<Edit>(value).is_err());
     }
 }
+
+#[test]
+fn transfer_preserves_panes_and_cleans_empty_source() {
+    let (original, wid, old_tab, pane) = initial();
+    let new_tab = sodashitsu_domain::new_id().unwrap();
+    let change = original
+        .plan(
+            Edit::MoveTerminalPane {
+                source: pane,
+                workspace_id: wid,
+                tab_id: None,
+                reserved_id: new_tab,
+            },
+            1,
+        )
+        .unwrap();
+    assert!(change.added.is_empty() && change.removed.is_empty());
+    let s = change.document.snapshot();
+    assert_eq!(s.workspaces.len(), 1);
+    assert_eq!(s.workspaces[0].tabs.len(), 1);
+    assert_ne!(old_tab, new_tab);
+    assert_eq!(s.workspaces[0].tabs[0].id, new_tab);
+    assert_eq!(s.workspaces[0].tabs[0].panes[0].id, pane);
+    assert_eq!(s.focus.as_ref().unwrap().pane_id, pane);
+}
+
+#[test]
+fn transfer_inserts_right_and_preserves_remaining_layout() {
+    let (original, wid, old_tab, pane) = initial();
+    let split = split(&original, pane, Direction::Down);
+    let remaining = split.added[0].id;
+    let added = add(&split.document, wid);
+    let dest = added.document.snapshot().workspaces[0].active_tab_id;
+    let anchor = added.added[0].id;
+    let split_id = sodashitsu_domain::new_id().unwrap();
+    let change = added
+        .document
+        .plan(
+            Edit::MoveTerminalPane {
+                source: pane,
+                workspace_id: wid,
+                tab_id: Some(dest),
+                reserved_id: split_id,
+            },
+            3,
+        )
+        .unwrap();
+    assert!(change.added.is_empty() && change.removed.is_empty());
+    let w = &change.document.snapshot().workspaces[0];
+    let old = w.tabs.iter().find(|t| t.id == old_tab).unwrap();
+    assert_eq!(old.layout, Layout::Pane { pane_id: remaining });
+    let target = w.tabs.iter().find(|t| t.id == dest).unwrap();
+    assert_eq!(
+        target.layout,
+        Layout::Split {
+            id: split_id,
+            direction: Direction::Right,
+            ratio: 0.5,
+            first: Box::new(Layout::Pane { pane_id: anchor }),
+            second: Box::new(Layout::Pane { pane_id: pane })
+        }
+    );
+    assert!(
+        original
+            .plan(
+                Edit::MoveTerminalPane {
+                    source: pane,
+                    workspace_id: wid,
+                    tab_id: None,
+                    reserved_id: pane
+                },
+                3
+            )
+            .is_err()
+    );
+    assert!(serde_json::from_str::<Edit>(&format!(r#"{{"op":"move_terminal_pane","source":"{pane}","workspace_id":"{wid}","tab_id":null,"reserved_id":"{split_id}"}}"#)).is_err());
+}

@@ -28,7 +28,7 @@ fn leaves(node: &Layout, out: &mut Vec<Uuid>) {
         }
     }
 }
-fn screen(
+pub(super) fn screen(
     s: &Snapshot,
     slots: &Slots,
     ws: Uuid,
@@ -81,7 +81,7 @@ fn screen(
         }),
     })
 }
-fn valid_screen(v: &wire::ArrangementScreen) -> bool {
+pub(super) fn valid_screen(v: &wire::ArrangementScreen) -> bool {
     let mut panes = BTreeSet::new();
     let mut runs = BTreeSet::new();
     !v.workspace_id.is_nil()

@@ -64,6 +64,16 @@ impl Supervision {
         self.initialized = true;
     }
 
+    pub(super) fn relocate(&mut self, pane: Uuid, now: Instant) {
+        for (owner, state) in &mut self.groups {
+            if *owner == pane || state.group.members().contains_key(&pane) {
+                state.gate.close();
+                state.gate = Arc::default();
+                state.due = Some(now + DEBOUNCE);
+            }
+        }
+    }
+
     pub(super) fn revoke(&self) {
         for state in self.groups.values() {
             state.gate.close();

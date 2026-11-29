@@ -1,0 +1,12 @@
+[
+  {
+    "path": "crates/server/src/runtime/panes/prompt_input/scheduled_tests.rs",
+    "verified_reconstructed_sha256": "de78da3e7f0006b827ba15f955de2c14ab988f8162075572620a203dde2b4d89",
+    "matches_actual_v10_manifest": true
+  },
+  {
+    "path": "crates/server/src/runtime/bridge/local_tui/tests/pane_transfer.rs",
+    "verified_reconstructed_sha256": "6a7b1058737382ca4b9441620c0741fe8bbd20dc912727e552d4eb21a3d0a944",
+    "matches_actual_v10_manifest": true
+  }
+]

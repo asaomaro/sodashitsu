@@ -41,6 +41,47 @@ impl Probe {
         Self(Some(git))
     }
 
+    /// Identify a worktree without requiring an existing HEAD (pane transfers).
+    pub(in crate::runtime) fn identify_worktree(
+        &self,
+        context: &Context,
+        cwd: &Path,
+    ) -> Result<Option<WorktreeIdentity>> {
+        let git = self.0.as_deref().ok_or(Failure::MissingGit)?;
+        let cwd = ParentDir::open_with_policy(context, cwd, DirectoryPolicy::project())
+            .map_err(io_failure)?;
+        let args = [
+            "--is-inside-work-tree",
+            "--path-format=absolute",
+            "--git-common-dir",
+            "--git-dir",
+        ];
+        let (status, output) = query(context, git, &cwd, "rev-parse", &args, true)?;
+        let identity = match status.code() {
+            Some(0) => {
+                let lines: Vec<_> = output
+                    .strip_suffix(b"\n")
+                    .ok_or(Failure::Failed)?
+                    .split(|&b| b == b'\n')
+                    .collect();
+                if lines.len() == 3 && lines[0] == b"true" {
+                    Some(WorktreeIdentity {
+                        common: metadata_path(lines[1])?,
+                        worktree: metadata_path(lines[2])?,
+                    })
+                } else if lines.first() == Some(&b"true".as_slice()) && lines.len() > 3 {
+                    split_identity(context, git, &cwd, &output, false, false)?
+                } else {
+                    return Err(Failure::Failed);
+                }
+            }
+            Some(128) if output.starts_with(b"fatal: not a git repository (or any ") => None,
+            _ => return Err(Failure::Failed),
+        };
+        cwd.verify_current(context).map_err(io_failure)?;
+        Ok(identity)
+    }
+
     /// A process failure leaves the caller's previous result unknown.
     /// A settled query for a missing repository or HEAD supplies non-membership.
     pub(in crate::runtime) fn identify(
@@ -69,7 +110,7 @@ pub(super) fn identify_at(
                     if output.iter().filter(|&&byte| byte == b'\n').count()
                         > if has_head { 4 } else { 3 } =>
                 {
-                    split_identity(context, git, cwd, &output, has_head)
+                    split_identity(context, git, cwd, &output, has_head, true)
                 }
                 result => result,
             }
@@ -165,6 +206,7 @@ fn split_identity(
     cwd: &ParentDir<'_>,
     output: &[u8],
     has_head: bool,
+    require_head: bool,
 ) -> Result<Option<WorktreeIdentity>> {
     let (inside, paths) = if let Some(paths) = output.strip_prefix(b"true\n") {
         (true, paths)
@@ -207,5 +249,5 @@ fn split_identity(
     if !confirmed {
         return Err(Failure::Changed);
     }
-    Ok((inside && has_head).then_some(WorktreeIdentity { common, worktree }))
+    Ok((inside && (has_head || !require_head)).then_some(WorktreeIdentity { common, worktree }))
 }

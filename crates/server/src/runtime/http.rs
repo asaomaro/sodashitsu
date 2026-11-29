@@ -5,6 +5,8 @@ mod pane_arrangement;
 #[path = "http/pane_management.rs"]
 mod pane_management;
 #[cfg(target_os = "linux")]
+mod pane_transfer;
+#[cfg(target_os = "linux")]
 #[path = "http/tab_management.rs"]
 mod tab_management;
 #[cfg(target_os = "linux")]
@@ -250,6 +252,7 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let mut response = if status.is_client_error() || status.is_server_error() {
         #[cfg(target_os = "linux")]
         let machine = tab_management::sanitize(&response)
+            .or_else(|| pane_transfer::sanitize(&response))
             .or_else(|| machines::sanitize(&response))
             .or_else(|| clipboard_image::sanitize(&response))
             .or_else(|| dropped_file::sanitize(&response))
@@ -291,7 +294,8 @@ async fn receive_body(request: Request, next: Next) -> Response {
         && (request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_TAB_PATH
             || request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_PATH
             || request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_PANE_PATH
-            || request.uri().path() == sodashitsu_protocol::local_tui::ARRANGE_PANE_PATH)
+            || request.uri().path() == sodashitsu_protocol::local_tui::ARRANGE_PANE_PATH
+            || request.uri().path() == sodashitsu_protocol::local_tui::MOVE_PANE_PATH)
     {
         sodashitsu_protocol::local_tui::MANAGE_TAB_BODY_BYTES
     } else if artifacts::namespace(request.uri().path()) {
@@ -1004,6 +1008,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
 pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
     complete_router(
         Router::new()
+            .route(
+                sodashitsu_protocol::local_tui::MOVE_PANE_PATH,
+                post(pane_transfer::manage),
+            )
             .route(
                 sodashitsu_protocol::local_tui::ARRANGE_PANE_PATH,
                 post(pane_arrangement::manage),

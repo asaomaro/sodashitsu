@@ -23,7 +23,7 @@
 
 ## タスク
 
-- [ ] T1: ドメイン編集、private契約、サーバーの適用と所属切替を実装する
+- [x] T1: ドメイン編集、private契約、サーバーの適用と所属切替を実装する
       対象: `crates/domain/src/operations.rs::{Edit,remove_leaf,split_leaf,remove_tab,set_focus}` と `validate.rs`、`crates/protocol/src/local_tui.rs`、`crates/server/src/runtime/{http.rs,http/pane_transfer.rs,panes/{mod,hub,topology,pane_management,pane_transfer,source,notifications,graph_sampling,graph_delivery}.rs}`、`git_history/graph_identity.rs::{Probe,query}` と `panes/graph_worktrees.rs`、`panes/operator_jobs.rs::operator_location_slot`、`panes/graph_delivery/authority.rs::GraphWrite`、`crates/server/src/runtime/bridge/local_tui/tests.rs` と移動の契約試験 / 根拠: research A1–A5、A7、architecture「Hubでの保存と所属切替」「通知と保留中の処理」
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9

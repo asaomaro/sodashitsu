@@ -156,6 +156,86 @@ impl Worktrees {
         }
     }
 
+    /// Perform an uncached two-sided transfer check under one bounded operation.
+    pub(super) async fn transfer_identity(
+        &self,
+        left: Target,
+        right: Target,
+        left_cwd: PathBuf,
+        right_cwd: PathBuf,
+    ) -> Result<([u8; 32], bool), Failure> {
+        let git = self.git.clone();
+        let operation = self
+            .operations
+            .start(Duration::from_secs(2), move |context| {
+                let read = |target: Target| {
+                    let (directory, source) = target.directory(context.deadline());
+                    let identity = git.identify_worktree(context, &directory)?;
+                    let (after, after_source) = target.directory(context.deadline());
+                    if directory != after || source != after_source {
+                        return Err(Failure::Changed);
+                    }
+                    Ok((target.origin, directory, source, identity))
+                };
+                let left_read = read(left.clone());
+                let right_read = read(right.clone());
+                let stable = |target: &Target,
+                              reading: &Result<
+                    (Origin, PathBuf, LocationSource, Option<WorktreeIdentity>),
+                    Failure,
+                >| {
+                    reading.as_ref().is_ok_and(|(_, directory, source, _)| {
+                        target.directory(context.deadline()) == (directory.clone(), *source)
+                    })
+                };
+                if !stable(&left, &left_read) || !stable(&right, &right_read) {
+                    return Ok((Err(Failure::Changed), Err(Failure::Changed)));
+                }
+                Ok((left_read, right_read))
+            })
+            .map_err(|_| Failure::Failed)?;
+        let (left, right) = match operation.wait().await {
+            Outcome::Finished(Ok(value)) => value,
+            _ => return Err(Failure::Failed),
+        };
+        let (lo, ld, ls, li) = left?;
+        let (ro, rd, rs, ri) = right?;
+        let compatible = match (&li, &ri) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => left_cwd == right_cwd,
+            _ => false,
+        };
+        let mut hash = Sha256::new();
+        hash.update(b"sodashitsu:transfer-worktree:v1\0");
+        for (origin, dir, source, identity) in [(lo, ld, ls, li), (ro, rd, rs, ri)] {
+            hash.update(origin.workspace.as_bytes());
+            if let Some((pane, run)) = origin.terminal {
+                hash.update([1]);
+                hash.update(pane.as_bytes());
+                hash.update(run.as_bytes());
+            } else {
+                hash.update([0]);
+            }
+            for path in [Some(origin.opened), origin.cwd_hint, Some(dir)] {
+                let bytes = path.as_ref().map_or(&[][..], |p| p.as_os_str().as_bytes());
+                hash.update((bytes.len() as u64).to_be_bytes());
+                hash.update(bytes);
+            }
+            hash.update([source as u8]);
+            if let Some(identity) = identity {
+                hash.update([1]);
+                for path in [identity.common, identity.worktree] {
+                    let bytes = path.as_os_str().as_bytes();
+                    hash.update((bytes.len() as u64).to_be_bytes());
+                    hash.update(bytes);
+                }
+            } else {
+                hash.update([0]);
+            }
+        }
+        Ok((hash.finalize().into(), compatible))
+    }
+
     pub(super) fn start(
         &mut self,
         targets: &[Target],
@@ -460,6 +540,98 @@ mod tests {
             .unwrap_or_default()
     }
 
+    #[tokio::test]
+    async fn transfer_compares_unborn_git_and_non_git_directories() {
+        use std::{fs, process::Command};
+        let root = std::env::temp_dir().join(format!("soda-transfer-git-{}", Uuid::new_v4()));
+        let repo = root.join("repo");
+        let nested = repo.join("nested");
+        let outside = root.join("outside");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir(&outside).unwrap();
+        assert!(
+            Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let ws = |path: &std::path::Path| {
+            Workspace::single(path.to_str().unwrap().into(), "/bin/sh".into()).unwrap()
+        };
+        let a = ws(&repo);
+        let b = ws(&nested);
+        let c = ws(&outside);
+        let worktrees = Worktrees::new();
+        assert!(
+            worktrees
+                .transfer_identity(
+                    target(&a),
+                    target(&b),
+                    a.cwd.clone().into(),
+                    b.cwd.clone().into()
+                )
+                .await
+                .unwrap()
+                .1
+        );
+        assert!(
+            !worktrees
+                .transfer_identity(
+                    target(&a),
+                    target(&c),
+                    a.cwd.clone().into(),
+                    c.cwd.clone().into()
+                )
+                .await
+                .unwrap()
+                .1
+        );
+        assert!(
+            worktrees
+                .transfer_identity(
+                    target(&c),
+                    target(&c),
+                    c.cwd.clone().into(),
+                    format!("{}/", c.cwd).into()
+                )
+                .await
+                .unwrap()
+                .1
+        );
+        assert!(
+            !worktrees
+                .transfer_identity(target(&c), target(&c), c.cwd.clone().into(), repo.clone())
+                .await
+                .unwrap()
+                .1
+        );
+        crate::runtime::git_history::tests::fixture_git(
+            &repo,
+            &["commit", "-qm", "initial", "--allow-empty"],
+        );
+        let linked = root.join("linked");
+        crate::runtime::git_history::tests::fixture_git(
+            &repo,
+            &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+        );
+        let linked_ws = ws(&linked);
+        assert!(
+            !worktrees
+                .transfer_identity(
+                    target(&a),
+                    target(&linked_ws),
+                    a.cwd.clone().into(),
+                    linked_ws.cwd.clone().into()
+                )
+                .await
+                .unwrap()
+                .1
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn local_worktree_topology_keeps_the_representative_and_rejects_a_retired_origin() {
         let first = Workspace::single("/linked".into(), "/bin/sh".into()).unwrap();
@@ -636,6 +808,46 @@ mod tests {
             "#!/bin/sh\ncase \"$(/bin/pwd)\" in */outside) /bin/sleep 3 ;; esac\nexec /usr/bin/git \"$@\"\n",
         ).unwrap();
         fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(&tool, r#"#!/bin/sh
+case "$(/bin/pwd)" in */main) : > "$0.entered"; while [ ! -f "$0.release" ]; do /bin/sleep .005; done ;; esac
+exec /usr/bin/git "$@"
+"#).unwrap();
+        worktrees.git = Probe::detect(Some(tool_dir.as_os_str()));
+        let transfer = worktrees.transfer_identity(
+            targets[1].clone(),
+            targets[0].clone(),
+            linked.clone(),
+            main.clone(),
+        );
+        let (reading, ()) = tokio::join!(transfer, async {
+            tokio::time::timeout(Duration::from_secs(1), async {
+                while !tool_dir.join("git.entered").is_file() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap();
+            shell
+                .try_write(b"cd ../outside && printf 'CWD_TRANSFER_%s\\n' CHANGED\n")
+                .unwrap();
+            wait_for(&mut shell, "CWD_TRANSFER_CHANGED").await;
+            fs::write(tool_dir.join("git.release"), "").unwrap();
+        });
+        assert!(matches!(reading, Err(Failure::Changed)));
+        shell
+            .try_write(b"cd ../linked && printf 'CWD_TRANSFER_%s\\n' RESTORED\n")
+            .unwrap();
+        wait_for(&mut shell, "CWD_TRANSFER_RESTORED").await;
+        fs::remove_file(tool_dir.join("git.entered")).unwrap();
+        fs::remove_file(tool_dir.join("git.release")).unwrap();
+        fs::write(
+            &tool,
+            r#"#!/bin/sh
+case "$(/bin/pwd)" in */outside) /bin/sleep 3 ;; esac
+exec /usr/bin/git "$@"
+"#,
+        )
+        .unwrap();
         worktrees.git = Probe::detect(Some(tool_dir.as_os_str()));
         shell
             .try_write(b"cd ../outside && printf 'CWD_%s\\n' CHANGED\n")

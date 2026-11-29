@@ -468,8 +468,16 @@ impl State {
         let source = self.source.clone();
         let files = self.files.clone();
         let clients = self.clients.clone();
-        let publish =
-            Self::publish_domain(&source, &files, &clients, expected, document, true, None);
+        let publish = Self::publish_domain(
+            &source,
+            &files,
+            &clients,
+            expected,
+            document,
+            true,
+            || {},
+            None,
+        );
         tokio::pin!(publish);
         let saved = loop {
             tokio::select! {
