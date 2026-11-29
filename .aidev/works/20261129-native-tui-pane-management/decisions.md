@@ -66,3 +66,10 @@ T2のF17準備をrootが直読し、private超過bodyが不正JSONだと上限�
 - 決定: Close overlayの元physical readが単独yであることを消費側へ伝え、結果照合前に編集入力を破棄する。最終照合後は通常再描画を通して閲覧・mouse用witnessを発行する。停止paneのReturnは当初表示の選択も保持する。
 - 理由 / 代替案: デコード後キー数だけの判定やキー入力だけの復帰では操作全体を保証できない。既存のsuspend_for_switch/redraw/TabRestoreを使い、wireは変更しない。
 - 影響: T2内の実装補強で、designの単独確認・入力隔離・証明済み復帰に沿う。scope/進捗重み/タスク分割は変更しない。
+
+## D17: 受付後保存の所有と実TTYの結果不明復帰を対応する試験で照合する
+
+- 背景: 実TTY proxyでHTTP送信前を保留してもactor受付後の保留にはならず、TUI終了後はlease/接続が失効する。HTTP拒否応答や遅延適用を推測して成功と記録するのは誤り。T1には実際の保存を止める既存test-only hookを使ったprivate HTTP試験がある。
+- 決定: 受付後の保存継続はT1の保存保留→caller切断→保存完了試験、利用側はT3の適用済みlost200・送信前timeout・ACK前後・再送ゼロ・beforeへ誤復帰しない観測を合わせて確認する。受付後の保存保留を単一の実TTYケースで再現したとは記録しない。
+- 理由 / 代替案: 製品へ試験専用の停止APIを足さず、実際に保留できる層と実クライアントを組み合わせる。利用者操作や結果不明契約は変えない。
+- 影響: T3試験記述を観測した層へ明確化し、cross/fresh finalでこの組合せとAC対応を点検する。app-only admission fixtureの具体アンカーがresearchで不足していたため探索を1件加算し、coding unplanned_lookupsは計2とする。

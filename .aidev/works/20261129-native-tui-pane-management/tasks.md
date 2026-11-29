@@ -39,12 +39,12 @@
   - 保存Return、context前の無送信例外、元run/layout、描画済みTarget、ACK、最終verifyと入力gateを結線する。通知と応答の前後関係、不明時の再送ゼロ、取消・同read・分割pasteの隔離を検証する。
   - F17の既存2分類器の504とworkspace応答の読取り上限を修正する。型/表示/接続/入力の単体および実HTTPクライアント試験と負対照を通す。独立taskcheckあり。
 
-- [ ] T3: 実TTYの結合fixture、smoke入口と操作手順を整備する
+- [x] T3: 実TTYの結合fixture、smoke入口と操作手順を整備する
       対象: `scripts/smoke_terminal_pane_management.py`（追加）、`scripts/smoke_terminal_workspace_management.py::{one_outer_read,run_case,last_case,exceptional_case,stale_parent_case,fixed_case,remote_case}` のfixture / LocalTap / VT、`scripts/smoke` の既存 `--tui-workspace-management` を参考に追加する `--tui-pane-management` 固定binary入口、`.aidev/config.yml::smokeCommands` の同入口追加、`docs/tui.md` の「同じタブのペインを巡回する」「タブ内の端末を並べて見る」 / 根拠: research F5, F10–F17
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   - 隔離HOME/XDG stateで引数なしの `soda` と `soda --state-dir /absolute/fixture-state` の両方を起動し、`prefix+Tab` で保存focusと違うpaneも選び、日本語名の保存・消去それぞれを再起動後に観測する。単独の確認でそのPIDだけ回収し、存続するrunへfresh入力を届ける。
   - 停止全pane・zoom・最後のpaneの親連鎖、Returnの良否、古い親focus・同UUIDの新run、appのみ残る場合、真の残存ゼロと外側TTY復元を確認する。最終終了は予定afterと最新stateの実在workspace集合を照合する。
   - 確認画面でEnter・paste・mouse・同readの複合キーによる終了がないこと、Escape/Ctrl+C/nの取消、draft破棄と前後の入力隔離を完成VTと実PTYで確認する。
-  - 受付後切断・遅い適用とlost 200を分け、beforeへの誤復帰と再送を検知する。LocalTapのpane_confirmを上流へ送る前に保留してACK未到着を確認する経路と、ACK後の最終verify応答保留の両方で隔離を観測し、実SSHおよび固定tab/paneのnoticeと要求ゼロを観測する。
+  - 受付後切断・保存保留後の完了はT1の実private actor試験、利用側の適用済みlost 200と送信前遅延は実TTYで分けて確認し、beforeへの誤復帰と再送を検知する（D17）。LocalTapのpane_confirmを上流へ送る前に保留してACK未到着を確認する経路と、ACK後の最終verify応答保留の両方で隔離を観測し、実SSHおよび固定tab/paneのnoticeと要求ゼロを観測する。
   - 別worktreeでは固定候補と絶対logdirの環境変数を指定し `./scripts/smoke --tui-pane-management` を正式aidev smokeから呼ぶ。rootが一時的なsmoke対象選択を元configへ実cmp/SHA/modeで戻し、同じケースを重複加算しない。fixture・利用手順と結合入口の変更をcrossとfresh finalで点検する。個別taskcheckはT1、T2に掛ける。

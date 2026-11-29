@@ -288,3 +288,243 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 244 filtered out
 ```
 
 T2独立taskcheck R1は指摘0件。T3の実TTY・外部worktree smoke・cross・fresh finalはこれから実施し、現時点でwork全体は未受入。
+
+### T3 実TTY初回 checkpoint
+
+product release build201.62秒成功。d440b9faのRustソース1267入力を固定した候補 `candidate-v1/soda`（SHA `90c46492a26ece4a0175861e294e8b0737a4b1baf23d390f0faa3d28cf827a03`）を保存。新fixtureのprivateコピーでexplicit happyを実行したが、管理キーを押す前の準備で失敗した。負対照ではない。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v1/smoke_terminal_pane_management.py", line 462, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v1/smoke_terminal_pane_management.py", line 450, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v1/smoke_terminal_pane_management.py", line 432, in <lambda>
+    ('explicit', lambda r, l: persistence(soda, r, l, True)),
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v1/smoke_terminal_pane_management.py", line 68, in persistence
+    start, second_receipt = launch(tty, second, root, log)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 31, in launch
+    fence(tty, receipt, log, 'original-ready')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 95, in fence
+    raise AssertionError(name + ': fresh PTY input was never received')
+AssertionError: original-ready: fresh PTY input was never received
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v1/smoke_terminal_pane_management.py", line 464, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v1/smoke_terminal_pane_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+
+```
+
+rootが保存済み完成VTを開き、上下分割で既存 `receipt_for` が画面全体の最初のCHILD（first）を拾い、active secondのfenceに誤用していることを確認。selected paneの実status PID・runと描画ACKを対応させるfixtureへ修正する。製品失敗としては扱わず、未検証のhappyを成功件数に加算しない。
+
+### T3 private checkpoint v2–v4 / 既存回帰
+
+v2 explicit happy 成功8.58秒。v3ではdefault/explicitが通り、close-and-cancel準備の既存ready helperの全画面erase前提で失敗した。選択pane/runの実ACK・status PIDの完成VT・fresh PTY fenceへ置換したv4では、残り15case中10成功、5失敗（app-only候補取得、競合の誘発時点、zoom完了待ち、受付前遅延の要求数、固定paneの見出し形式）。生出力は次の通り。初期化・期待値の不整合を製品不具合と決めつけず、観測を直して切り分ける。
+
+`tui-pane-all-v3`:
+
+```text
+{"completed": ["default"]}
+{"completed": ["default", "explicit"]}
+READY initial pane_ack request {'pane_id': '2c6cde15-1f70-481f-b5fa-6d29fe7ef561', 'run_id': 'a8e36083-c57e-472f-af06-c15cd12446b8', 'sequence': '1'}
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py", line 593, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py", line 581, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py", line 559, in <lambda>
+    ('close-and-cancel', lambda r, l: close_and_cancel(soda, r, l)),
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py", line 148, in close_and_cancel
+    start, second_receipt = launch_split(tty, url, cookie, second, root, log, True)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py", line 64, in launch_split
+    ack_ready(tty, pane, COLUMNS, ROWS, received=receipt)
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py", line 52, in ready
+    tty.receive(remaining, b'resize frame')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'resize frame'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py", line 595, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+
+```
+
+`tui-pane-v4-app-only`:
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 663, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 651, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 630, in <lambda>
+    ('app-only', lambda r, l: app_only(soda, r, l)),
+                              ^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 587, in app_only
+    candidate = next(c['selection'] for c in catalogue['candidates']
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+StopIteration
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 665, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+
+```
+
+`tui-pane-v4-stale-parent-focus`:
+
+```text
+READY initial pane_ack request {'pane_id': '73c6359e-0639-46c1-9c18-e007135fcd70', 'run_id': 'd9fdef46-2a86-420c-8b77-eed07f07a7c8', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_1877c6952e44403fb8f77b42d2e71190 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 663, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 651, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 634, in <lambda>
+    ('stale-parent-focus', lambda r, l: parent_return(soda, r, l, 'workspace', 'focus')),
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 511, in parent_return
+    tty.until(b'VIEWER_STATUS_0', offset, timeout=20)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'VIEWER_STATUS_0'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 665, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+
+```
+
+`tui-pane-v4-zoom`:
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 663, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 651, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 636, in <lambda>
+    ('zoom', lambda r, l: stopped_and_zoom(soda, r, l, False)),
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 442, in stopped_and_zoom
+    screen = dialog(tty, b'x', log, 'close')
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 42, in dialog
+    return frame(tty, title, log, name, after=offset, predicate=complete)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: close: 'Close pane' absent from completed screen: ['Local / Ctrl+B m / input 2f84c137 / Sodashitsu tab c62fc036', '> 2f84c137 active', 'CHILD_11                                                                                                                           │', 'RESPONSE_Fde4a8a727a                                                                                                               █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   │', '                                                                                                                                   │']
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 665, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+
+```
+
+`tui-pane-v4-delayed-before-send`:
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 663, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 651, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 639, in <lambda>
+    ('delayed-before-send', lambda r, l: delayed_before_send(soda, r, l)),
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 551, in delayed_before_send
+    assert len([x for x in tap.starts if PATH in x]) == 3
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 665, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+
+```
+
+`tui-pane-v4-fixed-pane`:
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 663, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 651, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 641, in <lambda>
+    ('fixed-pane', lambda r, l: fixed(soda, r, l, 'pane')),
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 230, in fixed
+    start, receipt = launch(tty, pane, root, log)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 26, in launch
+    normal(tty, pane, log, 'original')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 17, in normal
+    return frame(tty, 'input ' + pane[:8], log, name, after=after,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: original: 'input b09a5e7b' absent from completed screen: ['Sodashitsu 127.0.0.1:36587 / b09a5e7b / input', 'CHILD_11                                                                                                                            ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ']
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py", line 665, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v4/smoke_terminal_pane_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+
+```
+
+同じ固定候補で、コミット済み外部worktreeの既存fixtureからworkspace10+tab9+split5+direction6+zoom5+tab-navigation6の41caseが成功。起動orchestrationはroot cwd、実行したPythonは外部worktreeの固定ソース。実TTY/専用state/network/PID隔離を使い、Web/Cargo再ビルドなし。詳細 `evidence/t3-existing-regressions.json`。新caseと再実行を重複加算しない。
+
+### T3 private残件修正後の実TTY結果
+
+v5でapp-only、stale-parent-focus、zoom、fixed-paneの4case成功。delayed-before-sendは保留解除後に旧上流接続へのsendが失敗し、relay前に終了して完了イベントを観測できず失敗した（製品失敗・負対照ではない）。生出力:
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v5/smoke_terminal_pane_management.py", line 743, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v5/smoke_terminal_pane_management.py", line 731, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v5/smoke_terminal_pane_management.py", line 719, in <lambda>
+    ('delayed-before-send', lambda r, l: delayed_before_send(soda, r, l)),
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v5/smoke_terminal_pane_management.py", line 613, in delayed_before_send
+    assert tap.before_response_done.wait(20), 'delayed upstream response not observed'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: delayed upstream response not observed
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v5/smoke_terminal_pane_management.py", line 745, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/t3-checkpoint-v5/smoke_terminal_pane_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+
+```
+
+v6はHTTP body全体と操作を記録し、上流の実送信エラー/EOFを観測してから状態を比較する。delayed-before-send・lost・gatesの3case成功。privateのunionは17case成功、再実行を重複計上しない。候補と各caseの最終成功runは `evidence/t3-private-verification.json`。旧回帰41とRust129を含む187 unique。正式な外部worktree smokeと全体点検/最終レビューはまだ実施前。
