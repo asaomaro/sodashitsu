@@ -8,6 +8,10 @@
 
 - T2 R2: R1後に見つけた待機中Quitの限定修正とactual Viewerの回帰試験を、同じ独立Terraが再点検。CHECK: ok / FINDINGS: 0。
 
+## タスク間の独立点検
+
+- cross R1: 実装者・T1/T2点検者とは別のTerra mediumコンテキストで、木編集・private契約・TUI復帰・実TTYの不変条件を点検。CHECK: ok / FINDINGS: 0。正式スモークとfresh finalはこの後に実施。
+
 ## 差分全体の独立レビュー
 
 T2/T3と結合検証が終わった後に行う。現時点でwork全体のreviewは未通過。

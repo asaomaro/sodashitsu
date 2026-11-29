@@ -38,7 +38,7 @@
   - 応答分類と復帰先の照合を結ぶ。元の選択と保存focus、停止選択とnullable入力先を別に持ち、Beginからの元runを候補runで上書きしない。通信10秒・描画ACK待ち20秒、取消／拒否のbefore、成功／不明のafter、再送ゼロ、停止源から可視liveが現れた場合のナビゲーションのみの復帰を検証する。
   - pre-ACK、post-ACKの最終Verify待ち、最後のredrawまでgateが閉じること、FrameWitnessと `resume_input` の順序、証明不能時の安全終了を検証する。既存の共有入力経路の回帰も対象にし、独立taskcheckを掛ける。
 
-- [ ] T3: 実TTYの結合検証、固定候補のスモーク入口、利用手順を整備する
+- [x] T3: 実TTYの結合検証、固定候補のスモーク入口、利用手順を整備する
       対象: `scripts/smoke_terminal_pane_arrangement.py`（新設）、`scripts/smoke_terminal_pane_management.py::{selected_receipt,launch_split,gates,fixed,remote}`、`smoke_terminal_workspace_management.py::one_outer_read`、`smoke_terminal_agent_fork.py::LocalTap`、`scripts/smoke` の `--tui-pane-arrangement` と `.aidev/config.yml::smokeCommands`、`docs/tui.md` / 根拠: research A7、architecture「tasks への申し送り」
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

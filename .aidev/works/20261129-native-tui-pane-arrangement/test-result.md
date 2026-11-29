@@ -2,7 +2,7 @@
 
 ## 状態
 
-T1は35 unique成功、T2は112 unique成功、失敗／ignored0。T1/T2合わせて実負対照4件、独立taskcheckはT1 R1とT2 R1/R2指摘0件を確認した。T3は未着手で、work全体は未受入。コンパイル診断と再実行を合格件数へ加算しない。
+T1は35 unique成功、T2は112 unique成功、失敗／ignored0。T1/T2合わせて実負対照4件、独立taskcheckはT1 R1とT2 R1/R2指摘0件を確認した。T3は実TTY12シナリオと既存8利用経路が成功し、cross・正式スモーク・fresh finalが残るためwork全体は未受入。コンパイル診断と再実行を合格件数へ加算しない。
 
 ## 実行したもの
 
@@ -164,3 +164,116 @@ failures:
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 257 filtered out; finished in 0.00s
 
 ```
+
+## T3初稿の実行診断
+
+privateの既存タブ／workspace検証ラッパーで、依存fixtureがsys.argv[1]をbinaryと解釈する前に種別名を渡していたため、製品起動前に失敗した。ラッパーだけで引数を整え直し、同じ固定製品で既存タブ・workspaceのexplicit利用経路は成功。製品の不具合ではない。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/legacy-flow.py", line 3, in <module>
+    import smoke_terminal_tab_management as tabs
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 20, in <module>
+    from terminal_git_readiness import ready as ack_ready
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py", line 9, in <module>
+    from smoke_terminal_agent_fork import LocalTap
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py", line 21, in <module>
+    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py", line 17, in <module>
+    from smoke_graph_lineage import attach
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py", line 13, in <module>
+    from smoke_operator_requests import call, login, server, setup_screen
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py", line 21, in <module>
+    BINARY = Path(sys.argv[1]).resolve(strict=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1242, in resolve
+    s = self._flavour.realpath(self, strict=strict)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen posixpath>", line 432, in realpath
+  File "<frozen posixpath>", line 476, in _joinrealpath
+FileNotFoundError: [Errno 2] No such file or directory: 'tabs'
+```
+
+v1 explicitの四操作は成功したが、defaultは境界調整画面の待機条件が直前メニューにも一致し、描画の境界前にキーを送り得る初稿で失敗した。v2は比率画面固有の文言を待つ。失敗の生出力は以下。受入件数には含めない。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v1/smoke_terminal_pane_arrangement.py", line 404, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v1/smoke_terminal_pane_arrangement.py", line 393, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v1/smoke_terminal_pane_arrangement.py", line 374, in <lambda>
+    cases = [('default', lambda r,l: operations(soda,r,l,False)),
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v1/smoke_terminal_pane_arrangement.py", line 116, in operations
+    prepare(tty, url, cookie, first, op, target, log, op)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v1/smoke_terminal_pane_arrangement.py", line 76, in prepare
+    screen_step(tty, b'\r', 'Resize boundary to', log, tag + '-confirm', lambda f: 'Enter: confirm / Esc: cancel' in '\n'.join(f['lines']))
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v1/smoke_terminal_pane_arrangement.py", line 61, in screen_step
+    return frame(tty, text, log, tag, after=offset, predicate=lambda f: f['lines'][0] == 'Arrange pane' and (predicate is None or predicate(f)))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: resize-confirm: 'Resize boundary to' absent from completed screen: ['Arrange pane', 'Source f995247b [running]', 'Resize Right: 0.50 → 0.50; Enter', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+```
+
+## T3 v2結合診断
+
+v2は12シナリオ中10成功。未通過は共有remote fixtureで追加引数と既存local変数が同名になったTypeErrorと、停止選択で初回候補描画直後に投入したナビゲーションが届かないケース。後者は最終Verify／描画前後の時点を分けて診断する。製品の入力復帰完了と最初の表示を同一視せず、未解決のまま受け入れない。
+
+```text
+READY initial pane_ack request {'pane_id': 'b40da186-cfca-4593-99f9-007b4fe4a1df', 'run_id': '38b98a0f-aff8-40f0-ba32-d5f64f5345c9', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_20439d94106d4d77b0e70033b34691c6 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py", line 462, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py", line 451, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py", line 442, in <lambda>
+    ('remote', lambda r,l: remote(soda,r,l,(b'A',), PATH))]
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_management.py", line 308, in remote
+    one_outer_read(tty, b'\x02' + key + marker, root, log, f'remote-read-{i}')
+                        ~~~~~~~~^~~~~
+TypeError: can't concat int to bytes
+```
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py", line 462, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py", line 451, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py", line 436, in <lambda>
+    ('stopped-zoom', lambda r,l: stopped_zoom(soda,r,l)),
+                                 ^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py", line 351, in stopped_zoom
+    normal(tty, third, log, 'explicit-live', after=offset)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 17, in normal
+    return frame(tty, 'input ' + pane[:8], log, name, after=after,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: explicit-live: 'input 515f0bf3' absent from completed screen: ['Local / Ctrl+B m / Selected stopped 0556dcea / Ctrl+B Tab / Sodashitsu tab d97ad7b2 / view', '> 0556dcea selected stopped', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '515f0bf3 terminal', 'CHILD_13                                                                                                                            ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ', '                                                                                                                                    ']
+```
+
+## T3実TTYの最終候補
+
+release製品ビルドは161.30秒で成功。保存したsodaのSHA256は `0d10d0c8764158a5a7d72c053ea93d3a517a1d2f29228a13935b3df8bc178ff4`。T2 v5と同じRust/Cargo入力1221件であることを照合した。以後の修正はfixtureと手順だけで、製品の追加修正はない。Python構文確認、shell構文確認、git diff --checkも成功。
+
+新規の実TTYは12 namedシナリオが成功。v2成功から7件、四辺・両軸と停止／遠隔の診断を反映したv3から4件、上下限・Escを足したv4から取消1件を採用する。初稿の失敗や再実行、probeの試行数を成功数へ加算しない。旧ペイン終了・取消、gate、遠隔、分割、方向、拡大、タブ管理とworkspace管理のexplicit利用経路の8入口も同じ固定製品で成功。[実行範囲・要求・候補ACKとrun・画面hash](evidence/t3-verification.json)。
+
+停止選択の初稿では、ACK前の空の候補画面だけを待って選択キーを送っていた。最終Verifyの200応答を元のthird runのACK後に保留し、同じ候補grantによる二回のVerifyと再描画を分けたv3は、新しい選択入力の一回目で成功した。製品コードに回避処理は追加していない。remoteの引数上書きもfixtureだけの修正で解消した。
+
+受入根拠:
+
+- AC1: 三葉のswapを保存葉順・CHILDの画面座標・第三の位置と元run/PIDで照合。
+- AC2: Down／Rightの直近親を調整し、同じsplit UUIDと他split比率を保存木で確認。繰返し入力で0.95／0.05のdraftと限界表示を観測し、Prepare.intentと照合、Esc取消で保存木不変。
+- AC3: Left／Right／Up／Downを各通常入口の同じ利用フロー内で実施。新split UUID、軸、子の順、重複しない葉、CHILDの相対座標を照合。
+- AC4/AC5: 置換の相手UUIDから取得したPIDだけを回収し、全存続run/PIDを保持。両通常入口でサーバーを通常再起動し、配置・比率・生存UUIDと再開後のfresh receiptを確認。
+- AC6: 保存focusと異なる局所選択、停止・拡大と非表示run交代、T1のview保護・focus／label／構成競合を合成。停止元から他のliveが見えても通常byteを送らず、元runのACKと最終Verify後の明示選択で再開。
+- AC7: T1のactor受付後の保存pause／caller切断と保存完了、T3の適用済み200喪失／Apply一回／元runへのfresh receiptを別の証拠として合成。before-sendの保留はactor受付後と区別し、未送信Applyの重複・遅延適用がないことを確認。
+- AC8: 引数なし・絶対state指定の両通常入口、固定pane／固定tab／実SSHで理由・arrange要求0・同read通常入力を確認。旧8利用経路も回帰成功。
+- AC-I1〜I5: 操作・相手・方向・比率の画面、Esc／Ctrl+C／n、単独yと複合read・paste・mouse、40×6未満の確定拒否、64件の末尾選択、preACKとpostACKの分割paste、照合後fresh receiptを確認。正式スモークはこの後コミット済み候補で実施する。

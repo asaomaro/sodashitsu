@@ -221,7 +221,7 @@ def last(soda, root, log):
                 (log / 'outer.bin').write_bytes(tty.data)
 
 
-def fixed(soda, root, log, kind):
+def fixed(soda, root, log, kind, keys=(b'P', b'x'), management_path=PATH):
     from smoke_terminal_tab_management import RecordingTap
     from smoke_terminal_viewer import management_tap, query_session
     state, env, program = setup(root, log)
@@ -250,7 +250,7 @@ def fixed(soda, root, log, kind):
                     else:
                         start, receipt = launch(tty, pane, root, log)
                     before = snapshot(url, cookie)
-                    for i, key in enumerate((b'P', b'x')):
+                    for i, key in enumerate(keys):
                         marker = ('FIXED' + str(i)).encode()
                         offset = len(tty.data)
                         one_outer_read(tty, b'\x02' + key + marker, root, log, f'fixed-read-{i}')
@@ -258,13 +258,13 @@ def fixed(soda, root, log, kind):
                         fixture.until(lambda: marker in receipt.read_bytes(), timeout=20)
                         fence(tty, receipt, log, f'fixed-ready-{i}')
                     assert snapshot(url, cookie) == before
-                    assert not any(PATH in x for x in tap.starts)
+                    assert not any(management_path in x for x in tap.starts)
                     leave(tty, start, attrs)
                 finally:
                     (log / 'outer.bin').write_bytes(tty.data)
 
 
-def remote(soda, root, log):
+def remote(soda, root, log, keys=(b'P', b'x'), management_path=PATH):
     from contextlib import ExitStack
     import smoke_machine_ssh as ssh
     state, env, program = setup(root, log)
@@ -292,17 +292,17 @@ def remote(soda, root, log):
         tty, attrs = stack.enter_context(tapped_outer(soda, ['--state-dir', str(astate)], root / 'viewer.pid', root, aenv, origin=aurl))
         try:
             start, local_receipt = launch(tty, local_pane, root, log, True)
-            for keys, marker in ((b'\x02m', 'Machine / arrows select'), (b'\x1b[B', '> private native B'),
+            for navigation_keys, marker in ((b'\x02m', 'Machine / arrows select'), (b'\x1b[B', '> private native B'),
                                  (b'\r', 'Workspace / arrows select'), (b'\r', 'Tab / arrows select'),
                                  (b'\r', 'Pane / arrows select'), (b'\r', 'private native B')):
                 offset = len(tty.data)
-                send(tty, keys, log)
+                send(tty, navigation_keys, log)
                 frame(tty, marker, log, 'remote-step-' + str(offset), after=offset)
             receipt = receipt_for(tty, root, log, 'remote-child')
             assert receipt != local_receipt
             fence(tty, receipt, log, 'remote-ready')
             before_a, before_b = snapshot(aurl, acookie), snapshot(burl, bcookie)
-            for i, key in enumerate((b'P', b'x')):
+            for i, key in enumerate(keys):
                 marker = ('REMOTE' + str(i)).encode()
                 offset = len(tty.data)
                 one_outer_read(tty, b'\x02' + key + marker, root, log, f'remote-read-{i}')
@@ -311,8 +311,8 @@ def remote(soda, root, log):
                 fence(tty, receipt, log, f'remote-ready-{i}')
             assert snapshot(aurl, acookie) == before_a and snapshot(burl, bcookie) == before_b
             assert any(b'GET /api/v1/ws ' in data for data in requests.values())
-            assert not any(PATH in data for data in requests.values())
-            assert not any(PATH in x for x in tty.git_tap.starts)
+            assert not any(management_path in data for data in requests.values())
+            assert not any(management_path in x for x in tty.git_tap.starts)
             leave(tty, start, attrs)
         finally:
             (log / 'outer.bin').write_bytes(tty.data)
@@ -342,7 +342,7 @@ class OrdinalHandler(LocalTapHandler):
                     assert len(request) < 16384
                 head, body = request.split(b"\r\n\r\n", 1)
                 start, *headers = head.split(b"\r\n")
-                if PATH in start:
+                if self.server.management_path in start:
                     length = next(int(h.split(b':', 1)[1].strip()) for h in headers
                                   if h.split(b':', 1)[0].lower() == b'content-length')
                     while len(body) < length:
@@ -351,6 +351,7 @@ class OrdinalHandler(LocalTapHandler):
                         body.extend(chunk)
                     assert len(body) == length
                     self.server.management_bodies.append(json.loads(body))
+                    self.server.management_grants.append(next((h.split(b':', 1)[1].strip().decode() for h in headers if h.split(b':', 1)[0].lower() == b'soda-connection-id'), None))
                 self.request_seen(start, headers)
                 response = self.local_response(start)
                 if response is not None:
@@ -384,8 +385,8 @@ class OrdinalHandler(LocalTapHandler):
 
     def request_seen(self, start, headers):
         self.server.starts.append(start)
-        if PATH in start:
-            count = sum(PATH in x for x in self.server.starts)
+        if self.server.management_path in start:
+            count = sum(self.server.management_path in x for x in self.server.starts)
             if count == self.server.before_ordinal:
                 self.capture_delayed = True
                 self.server.before_held.set()
@@ -429,10 +430,12 @@ class OrdinalHandler(LocalTapHandler):
 
 
 class OrdinalTap(LocalTap):
-    def __init__(self, origin, state, proxy):
+    def __init__(self, origin, state, proxy, management_path=PATH):
         super().__init__(origin, state, proxy)
+        self.management_path = management_path
         self.starts = []
         self.management_bodies = []
+        self.management_grants = []
         self.before_transport = None
         self.held_ordinal = None
         self.before_ordinal = None
