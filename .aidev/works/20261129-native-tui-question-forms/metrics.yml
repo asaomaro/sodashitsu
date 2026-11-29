@@ -1,0 +1,5 @@
+events:
+  - { ts: 2026-11-29T11:23:17Z, phase: requirements, event: start }
+  - { ts: 2026-11-29T11:26:21Z, phase: requirements, event: doccheck, metrics: { stage: start, phase: requirements, mode: delegated, size: 11365 } }
+  - { ts: 2026-11-29T11:26:58Z, phase: requirements, event: doccheck, metrics: { stage: report, phase: requirements, findings: 0 } }
+  - { ts: 2026-11-29T11:26:58Z, phase: requirements, event: approved, metrics: { doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
