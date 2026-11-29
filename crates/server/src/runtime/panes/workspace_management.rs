@@ -257,3 +257,41 @@ impl State {
         Ok((document, digest, cwd, shell, tab_count, pane_count))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sodashitsu_domain::{AppBinding, PaneContent, SessionDocument, Snapshot, Workspace};
+
+    #[test]
+    fn app_owned_workspace_is_protected_without_blocking_label_edits() {
+        let mut workspace = Workspace::single("/tmp".into(), "/bin/cat".into()).unwrap();
+        let id = workspace.id;
+        workspace.tabs[0].panes[0].content = PaneContent::App {
+            binding: AppBinding {
+                id: sodashitsu_domain::new_id().unwrap(),
+                extension_key: "opaque:fixture".into(),
+            },
+        };
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.workspaces.push(workspace);
+        let document = SessionDocument::new(snapshot).unwrap();
+        let before = document.to_json().unwrap();
+        assert!(matches!(
+            State::plan_edit(&document, Edit::CloseWorkspace { workspace_id: id }),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(map_pre(Error::Conflict), Rejection::TargetChanged));
+        let change = State::plan_edit(
+            &document,
+            Edit::RenameWorkspace {
+                workspace_id: id,
+                label: "アプリ".into(),
+            },
+        )
+        .unwrap();
+        assert!(change.added.is_empty() && change.removed.is_empty());
+        assert_eq!(change.document.snapshot().workspaces[0].label, "アプリ");
+        assert_eq!(document.to_json().unwrap(), before);
+    }
+}

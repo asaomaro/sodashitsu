@@ -2,7 +2,7 @@
 
 ## 状態
 
-T1 検証中。root が凍結した1114ファイル（source-freeze-t1-v1.json）の候補で domain operations 8件、protocol local_tui 5件が合格。サーバーreleaseビルドと private bridge 9 件・共有結果分類1件が合格。関連23件の一次検証が完了し、T1独立点検は指摘0件。実TTY・別worktree smoke・cross・独立最終reviewは未実施。証跡は `.git/aidev-notification-fixtures/workspace-management-primary/`。
+製品実装とT3 fixtureが完成し、Rust126件と実TTY37経路（新規10＋既存回帰27）の計163 uniqueが合格、失敗0・skip0。実際に検出した見出し退行は修正済み。cross独立点検は指摘0件。正式別worktree smokeとfresh finalは次工程で行う。進捗受入にはまだ加算していない。以下のv1/v2節は途中の検証履歴であり、最新の判定は末尾の最終候補節を参照。原証跡は `.git/aidev-notification-fixtures/workspace-management-primary/`。
 
 ## 実行したもの
 
@@ -26,10 +26,12 @@ T1 検証中。root が凍結した1114ファイル（source-freeze-t1-v1.json�
 
 ## 未検証の穴
 
-- T2/T3、負対照、別worktree起動、cross、独立最終reviewは未完了。
-- app所有workspace保護、停止表示の空run、workspace経路のspawn rollback、停止後失敗の物理的な注入はT1初期試験に含まれない。共有する既存topology/分類の検証とT3での観測を照合し、追加検証と残る制限を確定する。
+- 本workはLinux手元の通常TUIでの管理が対象。Windows/macOS、遠隔・固定tabでの管理は受入範囲外（後二者は拒否と通常入力を実TTYで検証）。
+- 物理的な停止後Busy・保存障害を新workspace経路へ直接注入する試験は行っていない。既存apply_change_report/topologyの共通経路と、適用後失敗を不明にする分類試験・ソース照合を根拠とし、これらの障害注入まで実測済みとはしない。
+- app所有workspace保護は純粋計画試験で検証し、実privateからappを終了するE2Eとは扱わない。停止run、起動拒否、切断継続は後続server/TTY試験で補完済み。
+- formal別worktree smokeとfresh finalはまだ実施前。
 
-## T1の検証補強（未実行）
+## T1の検証補強（準備時点の履歴、後続v2で合格）
 
 TUI実装と別ファイルで、app所有workspaceの終了拒否とラベル変更許容を純粋計画で確認する試験、停止した表示元の空runでのinspect/改名、受付後切断で作られた子のrunning/PID生存確認を準備した。これらは初期23件の保存済みバイナリに含まれない。T2/T3のソース固定後に追加のserver候補で検証し、実行前に合格へ数えない。T1の製品コード・wireは不変更。
 
@@ -110,3 +112,205 @@ error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ```
 
 現時点の検証済みは初期T1の23件＋TUIの102件＝125 unique。追加server試験と実TTY・結合検証は未完了であり、正式進捗へ加算していない。
+
+## 実TTY初回: 確認画面を途中まで読んだfixture
+
+既定入口は一連操作を通過したが、明示入口のcreate確認で、fixtureがタイトルだけを見て画面を完成と判定した。保存screenのshell行が途中で、footerも未到着だった。製品のcwd/shell値の不一致と決め付けず、同じVT観測器で操作ごとの最終行とcursor状態まで待つ条件へ直す。固定候補のRustは不変更。原ログはtty-positive-v1.log/json、終了1。
+
+```text
+$ ./scripts/smoke --tui-workspace-management
+READY initial pane_ack request {'pane_id': '15ef5803-c4d1-4dce-96ff-9c5f55894c8a', 'run_id': '62e668cd-4703-45b5-8630-3f273ac126f0', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_dc026e9f3c7f4f1fa2695cd098ed1d6e baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 507, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 489, in main
+    run_case(soda, root / 'explicit', log / 'explicit', True)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 126, in run_case
+    create_dialog(tty, root, program, origin, log)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 86, in create_dialog
+    assert 'cwd: ' + str(root) in lines and 'shell: ' + str(program) in lines
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 509, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+```
+
+## 実TTY再実行: 再起動後のfixture認証
+
+両通常入口・応答喪失・起動拒否を通過後、保存再起動のfixtureが、初回だけ返されるtokenを再起動時の空値で上書きしてloginに失敗した。既存タブ保存fixtureと同じく、初回tokenを保持して通常の認証を行う。Rustは不変更。
+
+```text
+$ ./scripts/smoke --tui-workspace-management
+READY initial pane_ack request {'pane_id': '93ffd0fb-82fb-40a0-8b17-6fef4795e1f7', 'run_id': 'b9fd72db-dd93-426a-9189-d181752172dc', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_b9a05eca036b458996a607803984f7c1 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'e02bb092-05b1-4db6-b767-73a663fcaa40', 'run_id': '315ea836-6fb5-4c46-a424-f26cf83fd365', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_57f518004b994024b2150a26c042c439 baseline bytes 42
+READY initial pane_ack request {'pane_id': '6f52a032-3402-4fd8-a059-166842c3ec69', 'run_id': '0cd22376-372b-457f-9744-fe2d389d25f7', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_29b07ab0e4b9433f9d3edc027425e781 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'b0a31ea0-2b06-4b02-9b55-f27dca9d14e7', 'run_id': 'df44eaa6-c318-444e-b275-3937569e8dac', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_fcbfa600c7794d37bac2db59fdc89261 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 518, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 503, in main
+    persistence_case(soda, root / 'persistence', log / 'persistence')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 293, in persistence_case
+    cookie = login(url, token)
+             ^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 396, in login
+    assert status == 200
+           ^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 520, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+```
+
+## 既存workspace移動の回帰検出（修正前）
+
+同じ既存fixtureはmain保存候補で7経路合格したが、今回のcandidate-v1では51列へresize後の停止画面で失敗した。独立Terraの読解で、追加workspace名が停止状態より前にあり、画面見出しが `no running pan` までで切れる退行を確認した。fixtureの期待値を弱めず、状態をworkspace名より先に表示する。
+
+```text
+$ python3 scripts/smoke_terminal_workspace_navigation.py <candidate-v1/soda>
+ok the shown number retained the same workspace after a preceding row disappeared
+ok Escape, missing number, timeout and resize returned to the original workspace
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py", line 190, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py", line 133, in main
+    picked(terminal, end, url, cookie, delta, b"no running pane")
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py", line 78, in picked
+    terminal.until(printed, after)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'no running pane'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py", line 192, in <module>
+    subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--net", sys.executable,
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+```
+
+mainとの切分け: regression-workspace-baseline-v1.log/json、exit0、7経路合格。タブ移動6・分割5・タブ管理9は同candidate-v1で合格。
+
+## 最終server v2と実TTY v3
+
+- server-build-v2: releaseビルド合格。保存した同じ positive-server-v2/server-tests でprivate bridge9、app所有の純粋計画1、共有結果分類1が合格（server-positive-v2-0〜2.log/json）。停止runの空run inspect/改名と、受付後切断の保存完了・実PID生存を補強した。初期server10を重複加算しない。
+- Rustはdomain8＋protocol5＋server11＋TUI102＝126 unique、失敗0、ignored0。
+- 固定candidate-v1（SHA bd7d260b8c031858c553130d18d9148c7fed24326ba52100e7c39572f28892a1）、fixture凍結v4で `./scripts/smoke --tui-workspace-management`: exit0、42.40秒、10経路合格（tty-positive-v3.log/json）。通常2入口、適用済み応答喪失、起動拒否、通常保存再起動、最後の終了、停止run、固定tab、実SSH、作成元run交代後の安全終了。
+- 原点/子PTYのfresh入力、番兵入力の不達、複数tab/paneの全子PID回収、停止・最後の自然終了とtermios復元を実測。preACKのゲートはpane_confirmを上流へ送る前の保留であり、ACK要求自体の保留とは扱わない。
+
+## 背景run検知の実負対照
+
+Digestから全子run情報を除く変更だけでreleaseを再ビルドし、実private試験が意図したassertで失敗した。元ソースの実cmp0、SHA/mode一致を確認後、同じ保存済み正例server-v2で同ケースが再合格した。
+
+```text
+$ <negative-server-background binary> private_workspace_management_checks_context_and_survives_disconnect --test-threads=1
+
+running 1 test
+test runtime::bridge::local_tui::tests::workspace_management::private_workspace_management_checks_context_and_survives_disconnect ... FAILED
+
+failures:
+
+---- runtime::bridge::local_tui::tests::workspace_management::private_workspace_management_checks_context_and_survives_disconnect stdout ----
+
+thread 'runtime::bridge::local_tui::tests::workspace_management::private_workspace_management_checks_context_and_survives_disconnect' (3) panicked at crates/server/src/runtime/bridge/local_tui/tests/workspace_management.rs:200:5:
+background restart invalidates context
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::local_tui::tests::workspace_management::private_workspace_management_checks_context_and_survives_disconnect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1453 filtered out; finished in 0.66s
+
+```
+
+復元・正例の証明: evidence/negative-server-background.json。コンパイル失敗を負対照へ数えていない。
+
+## focus検知の実負対照
+
+focusを確認digestから除く変更だけでreleaseビルドし、以下の意図したassertで失敗。実cmp0・SHA/mode復元後、同じ保存正例server-v2で同ケース再合格。evidence/negative-server-focus.json。
+
+```text
+$ <negative-server-focus binary> private_workspace_management_checks_context_and_survives_disconnect --test-threads=1
+
+running 1 test
+test runtime::bridge::local_tui::tests::workspace_management::private_workspace_management_checks_context_and_survives_disconnect ... FAILED
+
+failures:
+
+---- runtime::bridge::local_tui::tests::workspace_management::private_workspace_management_checks_context_and_survives_disconnect stdout ----
+
+thread 'runtime::bridge::local_tui::tests::workspace_management::private_workspace_management_checks_context_and_survives_disconnect' (3) panicked at crates/server/src/runtime/bridge/local_tui/tests/workspace_management.rs:132:5:
+None to focus invalidates context
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::local_tui::tests::workspace_management::private_workspace_management_checks_context_and_survives_disconnect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1453 filtered out; finished in 0.25s
+
+```
+
+## 最終候補v2の判定
+
+見出し修正を含むsource-freeze-candidate-v5（旧v4から製品差分はtab.rsの見出し順だけ）からsoda-build-v2でreleaseビルドし、candidate-v2へ固定した。新featureのTTY10経路、既存workspace移動7、tab移動6、分割5、tab管理9が同じ固定candidate-v2で合格。対応ログ: tty-positive-v4、regression-workspace-v2、regression-tab-v2、regression-split-v2、regression-tab-management-v2（各.log/.json）。Rust126＋TTY37＝163 unique。再試行・負対照・起動確認の同ケース再実行は加算しない。
+
+| 基準 | 判定と証明 |
+|---|---|
+| AC1 | pass: 両通常入口で作成、新UUIDと実子PTYのfresh応答、元run生存 |
+| AC2 | pass: UTF-8の改名2回、通常再起動で同UUID・名前 |
+| AC3 | pass: 全子tab/pane/PIDの終了、元runへの入力、最後の自然終了 |
+| AC4 | pass: 配下差替え・背景run・None→focusでdigest拒否、取消と不正確定の不達 |
+| AC5 | pass: spawn拒否、受付後切断の保存継続、適用済み応答喪失時の不明・再送なし、適用後分類 |
+| AC6 | pass: 既存27経路、固定/実SSHで管理要求ゼロ・案内・通常入力 |
+| AC-I1 | pass: 完成確認画面のUUID・配下数・cwd/shell・labelを照合 |
+| AC-I2 | pass: Enter/pasteでclose不可、単独yのみ、取消は副作用なし |
+| AC-I3 | pass: 外側TTYのみで管理と子/元PTYの入力 |
+| AC-I4 | pass: run/layout/focus照合、pane_confirm保留中のACK未到着と入力不達、fresh入力 |
+| AC-I5 | pass: 同read境界unitと、実TTYの取消/確定・後続番兵不達 |
+
+server-v2はT1の追加testのみを反映し製品不変。TUI-v3の102件からの最終製品変更は見出しのみで、関連する完成VTの回帰と新機能全10経路を最終候補で再検証した。既に通った全unitの重複ビルドは行わない。
+
+## D15の修正箇所だけ戻した負対照と復元
+
+修正前のtab.rsへ戻し、対応する既ビルド候補v1で新しい現在画面assertを含む同fixtureを実行。製品の凍結差分はこの一ファイルだけで、両候補SHAも一致。実cmp0・SHA/modeで修正後へ復元し、同じ保存正例v2で再合格。evidence/negative-header.json。
+
+```text
+$ python3 scripts/smoke_terminal_workspace_navigation.py <candidate-v1/soda>
+ok the shown number retained the same workspace after a preceding row disappeared
+ok Escape, missing number, timeout and resize returned to the original workspace
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py", line 193, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py", line 133, in main
+    picked(terminal, end, url, cookie, delta, b"no running pane")
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py", line 78, in picked
+    terminal.until(printed, after)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'no running pane'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py", line 195, in <module>
+    subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--net", sys.executable,
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
+```

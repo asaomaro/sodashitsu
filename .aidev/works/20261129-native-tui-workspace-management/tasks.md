@@ -34,7 +34,7 @@
       検証: 表示元の proof、最新 snapshot と表示接続の focus/run/layout、label のみの再描画、描画と ACK 前の入力遮断、停止画面への復帰、証明不能と残存ゼロの安全終了を確認する。
       点検: 独立 taskcheck。入力所有、復帰情報の寿命、結果分類と再取得、既存タブ管理への影響を点検する。
 
-- [ ] T3: 通常起動の実 PTY fixture と利用手順を整える。
+- [x] T3: 通常起動の実 PTY fixture と利用手順を整える。
       対象: `scripts/smoke_terminal_workspace_management.py`（新規）、`scripts/smoke` の固定バイナリ分岐、`.aidev/config.yml` の smoke 設定、`docs/tui.md`。参照は `scripts/smoke_terminal_tab_management.py`、workspace-navigation fixture、`web/scripts/observe-tui.mjs`。根拠は調査 F12。
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

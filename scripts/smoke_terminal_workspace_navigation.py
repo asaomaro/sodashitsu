@@ -131,6 +131,9 @@ def main(soda):
                 end = open_picker(terminal, ["日本の作業", "DELTA"])
                 os.write(terminal.fd, b"2")
                 picked(terminal, end, url, cookie, delta, b"no running pane")
+                # The status must be visible in the current narrow frame, not
+                # merely present somewhere in the output history.
+                assert "no running pane" in screen(terminal.data)["lines"][0]
                 end = open_picker(terminal, ["日本の作業", "DELTA"])
                 os.write(terminal.fd, b"1")
                 picked(terminal, end, url, cookie, charlie, b"CHARLIE")

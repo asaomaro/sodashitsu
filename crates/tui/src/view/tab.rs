@@ -2250,9 +2250,11 @@ impl Viewer<'_> {
                 if completed { "notices" } else { "waiting" }
             ));
         }
-        if !self.connection.workspace_label.is_empty() {
-            heading.push_str(&format!("workspace {} / ", self.connection.workspace_label));
-        }
+        let workspace_heading = if self.connection.workspace_label.is_empty() {
+            String::new()
+        } else {
+            format!("workspace {} / ", self.connection.workspace_label)
+        };
         let short = tab.simple().to_string();
         let tab_heading = if self.connection.label.is_empty() {
             format!("Sodashitsu tab {}", &short[..8])
@@ -2262,15 +2264,17 @@ impl Viewer<'_> {
         match self.active {
             Some(pane) => {
                 heading.push_str(&format!(
-                    "input {} / {tab_heading}",
+                    "input {} / {workspace_heading}{tab_heading}",
                     &pane.simple().to_string()[..8]
                 ));
             }
             None if self.signals.input.is_some() && !self.require_pane_choice => {
                 heading.push_str("no running pane / ");
+                heading.push_str(&workspace_heading);
                 heading.push_str(&tab_heading);
             }
             None => {
+                heading.push_str(&workspace_heading);
                 heading.push_str(&tab_heading);
                 heading.push_str(" / view");
             }

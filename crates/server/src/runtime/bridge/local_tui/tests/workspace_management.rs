@@ -301,6 +301,9 @@ async fn private_workspace_management_checks_context_and_survives_disconnect() {
         .await
         .unwrap();
     assert!(status["run_id"].is_string());
+    assert_eq!(status["status"], "running");
+    let accepted_pid = status["pid"].as_u64().unwrap();
+    assert!(std::path::Path::new(&format!("/proc/{accepted_pid}")).exists());
 
     // Revoke the connection after the actor has entered persistence: the update
     // was accepted and must be reported as unknown rather than refused.
@@ -354,6 +357,74 @@ async fn private_workspace_management_checks_context_and_survives_disconnect() {
         reply,
         serde_json::json!({"status":"rejected","code":"unauthorized"})
     );
+    // A stopped displayed tab still authorizes metadata edits, while a running
+    // background tab remains part of the workspace's confirmation digest.
+    let mut stopped_socket = websocket(scope, address, &session.credential).await;
+    let welcome = timeout(DEADLINE, stopped_socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    let stopped_connection = welcome["connection_id"].as_str().unwrap().parse().unwrap();
+    let stopped_grant = fixture
+        .server
+        .shared
+        .clients
+        .connection(
+            &fixture.server.shared.auth,
+            session.credential.clone(),
+            stopped_connection,
+        )
+        .unwrap();
+    panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Stop(fixture.pane, fixture.run, stopped_grant.clone()),
+        )
+        .await
+        .unwrap();
+    let mut stopped_focus = focus.clone();
+    stopped_focus["runs"] = serde_json::json!([]);
+    let request = serde_json::from_value(serde_json::json!({
+        "focus": stopped_focus, "action": {"op":"inspect"},
+    }))
+    .unwrap();
+    let stopped_context = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::ManageTerminalWorkspace(request, stopped_grant.clone()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stopped_context["result"]["op"], "context");
+    let request = serde_json::from_value(serde_json::json!({
+        "focus": stopped_focus,
+        "action": {"op":"rename", "digest":stopped_context["result"]["digest"], "label":"停止中"},
+    }))
+    .unwrap();
+    let renamed = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::ManageTerminalWorkspace(request, stopped_grant),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        renamed,
+        serde_json::json!({"status":"ok","result":{"op":"renamed"}})
+    );
+    let stopped_status = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Status(fixture.pane),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stopped_status["status"], "exited");
+    assert_eq!(stopped_status["run_id"], fixture.run.to_string());
+    assert!(stopped_status["pid"].is_null());
+    drop(stopped_socket);
     drop(socket);
     fixture.finish().await;
 }
