@@ -1,0 +1,44 @@
+{
+  "verification_owner": "root",
+  "method": "direct source reading; no external-source review delegation",
+  "typescript_commit": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "rust_product_base": "033184eb3b08d425137a2199e15a3d230d214942",
+  "sources": {
+    "typescript": {
+      "root": "/workspaces/sodashitsu-main-live-assistant-agents",
+      "files": {
+        "packages/tui/src/actions/TuiDispatcher.ts": "0b8ee489c95fe9c0b952562b4e7674b14094c5ee2dd0e085c3d05ee5eda24842",
+        "packages/tui/src/actions/TuiDispatcher.test.ts": "bfd498feb9e9774f0fa4a9dade2f8dd3a6003edfa75bccb73a11e91967e2f9c7",
+        "packages/server/src/surface/methods/pane.ts": "0b9d6a91778abc40d84780b34c0bce2ec286f7c8edabdf43f52296d654fbd590",
+        "packages/server/src/session/SessionModel.ts": "967f72fed16554f9b58778301a8d26694f3f3c081ea1bad2ad31175da1753b12",
+        "packages/server/src/session/SessionService.ts": "20c150d8fbee72a250aa834f2d895fb8d5c9c8a14c6f0a99286f76d5b9896f6b",
+        "packages/protocol/src/messages.ts": "98d187c78fb9dbc4545749485d41d91a934a0fbcb97d6efa37040880764962fe",
+        "docs/tui.md": "19e43658c0d3af02f83187b129c7d9389320cd43f718932b7338ffaaa7aade0f"
+      }
+    },
+    "rust": {
+      "root": "/workspaces/sodashiitsu-rust",
+      "files": {
+        "crates/domain/src/operations.rs": "6bdf6133027c0fb62c9fc0ed44142a377115563d0d0d4bd12224ba4dc145458b",
+        "crates/domain/src/model.rs": "40708ee999d8220e132e8f73cdd24e5ceaec4f5d871b7499a87913ea47078f26",
+        "crates/server/src/runtime/panes/tab_management.rs": "fd74a6c3e90d49efd747894645d3bff63815bae59b2c7f29d9412ab7ae8bdec6",
+        "crates/server/src/runtime/panes/workspace_management.rs": "acf335c624fce80d935d06550bdc21544ad3fb62599398bb1cbca47153ee38ca",
+        "crates/server/src/runtime/panes/topology.rs": "32a182d769b4233a046e7cd0cfb0e2fe041522a0b89c0a59211a83be518f7ca8",
+        "crates/server/src/runtime/panes/hub.rs": "afd491280c89a2d342858230508e5bddacf9348bdada0621c6882ce5582285f5",
+        "crates/server/src/runtime/http/workspace_management.rs": "4a2d863c1469a91ea001f6fa3102e2574499a1ddeb06827c910bafbbebca9345",
+        "crates/tui/src/input.rs": "38b08a91824915c74bd577932d944cec1eef0113396e0f0f931a501deffeac61",
+        "crates/tui/src/interactive.rs": "6eaefe0bb506f18255916759b30f15c9d46e9d2f4227432c56ad0546e9a4171d",
+        "crates/tui/src/view.rs": "bc0186530f39c491781ad6963c6f154d77dee504e6aa7188e55f2de63a8f7948",
+        "crates/tui/src/view/tab.rs": "ec66e845a080a4ea7a475610f2d5fffedaeef48fb7382cce615514161abf28bf",
+        "crates/tui/src/view/tab/tab_management.rs": "61e02e61ba52cc4ec60a313c08af615866f673df40c19e3d2edfa003b0e567cd",
+        "crates/tui/src/view/tab/workspace_management.rs": "2f18534b3a273d77f336a344ea44031ab5533bf19ca9d1d305e44e5fce49417c",
+        "crates/tui/src/view/tab/tab_management/draft.rs": "c2d0674799ac12c05d3d3c7c942d96b3f35957b4b942923850ae929a5a7ea766",
+        "crates/tui/src/connection/tab.rs": "4fb8d929501806c643fa4f3d46a9336ceca0d51c6ead012e8294053089a56c99",
+        "crates/tui/src/connection/workspace_management.rs": "047967740553d580821c9960a5f6a2b13ae53219d017e2c9948c703200635587",
+        "scripts/smoke_terminal_workspace_management.py": "b3d844a25d2f0a9ae687f6bb2a9828f2bed769c6c6ba0d2ab047607b227f167c",
+        "crates/server/src/runtime/bridge/local_tui/tests/workspace_management.rs": "95433cd38ed1d02320e70a889129660f5b40c461bbe7c62620faeb1615ad6ade",
+        "docs/migration/progress.json": "20904c19986bc9abcdd6ad940f782a277b4496badbe1b134de9d4423141e4471"
+      }
+    }
+  }
+}
