@@ -1,0 +1,255 @@
+{
+  "checked_at": "2026-11-29T07:36:17.601582+00:00",
+  "source_freeze": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/source-freeze-t1-v7.json",
+    "files": 1219,
+    "sha256": "d2ce0d70972f3f342ba127f5ab02a12ab22c8c5ef0919bba130c07f36074425f"
+  },
+  "binaries": {
+    "domain": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-domain/da4453c83cda87eb/out/operations-da4453c83cda87eb",
+      "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-v7/domain-tests",
+      "sha256": "c1ee39d53a265e0a6a8a18e6c7a8ff82a33efd7a1467d9a040eb393a9332ef8e",
+      "mode": "0o755",
+      "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/source-freeze-t1-v7.json",
+      "source_freeze_sha256": "d2ce0d70972f3f342ba127f5ab02a12ab22c8c5ef0919bba130c07f36074425f",
+      "source_files": 1219
+    },
+    "protocol": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd",
+      "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-v7/protocol-tests",
+      "sha256": "267b86aa105713c5959fc779a2a2a0860fca1ffb78ac9324867a97eb5bd8b4d3",
+      "mode": "0o755",
+      "build_receipt": "protocol-preparation-build-v4.json",
+      "runtime_receipt": "protocol-preparation-test-v4.json",
+      "unchanged_compiled_scope": "protocol source/manifest plus root Cargo lock/profile/toolchain/config inputs",
+      "unchanged_paths": {
+        "Cargo.lock": "95ce467a0edd781cb5b1d34b6ea5b2c92989339c3f7e37edc1573f233648a8cc",
+        "Cargo.toml": "6985984d3291d9427e8e6fe5407c6754e9da3e6fcbc78bd704c79f0b40110a51",
+        "crates/protocol/Cargo.toml": "de5890881604d519b1a164947aaed498a9a847ec08a5620e9900af91e14357fa",
+        "crates/protocol/examples/native_json_smoke.rs": "4b0aa6dd6d44d349847a61cf5b765c4bf0d921643bdf2744446eccbf004345d7",
+        "crates/protocol/src/agent_conversation.rs": "8a6ba033164963d018eefbfec2fd5d3760662f3447545e82f2293a8c41233e79",
+        "crates/protocol/src/agent_history.rs": "8eed939b3fc50fea567e1e5da3b39ba58e08cbf18b5552f5e45c34800543a02b",
+        "crates/protocol/src/agent_history/tests.rs": "dcb190a2e7deabbb9b2e20ec3429c90dc343de87bc39fe9b0f73e8bb99c93453",
+        "crates/protocol/src/agent_keys.rs": "c02c3fd994b2cfe3ae9474a08ca2d860b8d7f71860d04616c3f20effe2d32e87",
+        "crates/protocol/src/agent_keys/tests.rs": "f5279c07b6fe09c4aa53a31034a14881aaf44c4c08ca4ba9cafcf89fcada9d59",
+        "crates/protocol/src/agent_report.rs": "e6b85586694126563d0e769554f46c4ab8abda2b165c3e6c4b265168c4ec9747",
+        "crates/protocol/src/agent_summary.rs": "ef22b6093c73b6ad1655be656afdaf7308f7db24f31e7dbf0fa73ccec9036474",
+        "crates/protocol/src/agent_transfer.rs": "1a3432c1f1918fa36d09f9d4673b1564b3cc0922b714a460538751c04fa909dc",
+        "crates/protocol/src/agent_transfer/replies.rs": "93a37b83068c58964c93af70f61d70b9c1b1d9b2e8f2bd71654c13fcfbbfdab9",
+        "crates/protocol/src/agent_transfer/tests.rs": "4809d7b1f0872d1bf9d7d193323e514a3dcbd6d03577b48f90a1b5272924fb3c",
+        "crates/protocol/src/agent_usage.rs": "e1fc185d658188811a81b9e8e3dbd5f5510a96d84976f38eaa596e8b5d849d9b",
+        "crates/protocol/src/clipboard_image.rs": "118efebff7959a2779833c0ae98207c57c7995d0a9f41c4f825ca199176e207a",
+        "crates/protocol/src/clipboard_image/remote.rs": "cf4b310923c9cfd18c418f8d9e9bdc367e4edef516134d3a31cb0a4119b8389d",
+        "crates/protocol/src/dropped_file.rs": "6f2d9ccc5424bade188378d79dfdff1fc66f5ebd9e3c160b6ccf9f2782106966",
+        "crates/protocol/src/dropped_file/remote.rs": "0fbbbe5876eca958c8cc593cbe8c5b9c011dd8a5a8d416f1e246cf4b346fe9a6",
+        "crates/protocol/src/git_diff.rs": "189d0c254279fb1b33e84e9a3608ab223671e2f74a80d2ef53c9db6dcd11005b",
+        "crates/protocol/src/git_history.rs": "a5b51a691c903f1d66ce87caa2b4d86fd9752337bc45e3e66a9f6f1e4360cc3e",
+        "crates/protocol/src/json.rs": "2aa53b2895c5de5ecb311d10bb56a6256b922446154f608deea68d4f7984449d",
+        "crates/protocol/src/lib.rs": "08b8e1e78440df3f0577999ceffef4f8b75883414d6e9d7a2b77a35d65340345",
+        "crates/protocol/src/local_tui.rs": "ed9967a2248f18746b721d14f21c97087237f408ae7e9f236fd22daa741f59b5",
+        "crates/protocol/src/notifications.rs": "01dfc12d3dc35e8cd45047ab8e99d44f508694cacf97889e64794c4f584e1e34",
+        "crates/protocol/src/notifications/live.rs": "3349190992677fa8c1b2fafc516748ee5a9a09d3f6695f7155b1026a276b644e",
+        "crates/protocol/src/notifications/reply.rs": "faf7bff8660ae33c9690f65a1eb0d12c0fe8c22f91ccff082cbffe2e1996ae85",
+        "crates/protocol/src/notifications/summary.rs": "78e94ef71f2d98d8d616e303e8f48ccb68ddda5a21f51cce2c3decdc9a7ef5cc",
+        "crates/protocol/src/notifications/tests.rs": "368958b91255517df6c52cc8f86596b8ac79d58c5b1073d8f315d3ef4832163d",
+        "crates/protocol/src/pane_invocation.rs": "793cf4658cbd4bbb332a6220bae2769b6037aebe40c74ebe4eed8d8aab1606d8",
+        "crates/protocol/src/pane_invocation/approval_reply.rs": "e68112fe2502012aa3f00c9ce1fcbf5eab01cf4ba7d147d528decfafcbecdbb3",
+        "crates/protocol/src/pane_invocation/approval_reply/tests.rs": "ee71f24667d0b75105e94ce0b429511bb5b2000d24dfd7edb52b44479d377578",
+        "crates/protocol/src/pane_invocation/display.rs": "d25f1d92b466857b837f3725b99f04142f4da3c631e62b8f5f7374added7fa47",
+        "crates/protocol/src/pane_invocation/project_read.rs": "b2513332f93d3bc18cfc62b670998be5de5856ae9b01ea87c780ec941ff2ca61",
+        "crates/protocol/src/pane_question.rs": "bc1ac0708afc71961652af27988be09d67483407732112d4224d23fffd22f7f7",
+        "crates/protocol/src/pane_question/sources.rs": "7800a1a3b453e6f9fc6630c1901ed04d580502241a3ee424e03fabce0c4effb1",
+        "crates/protocol/src/pane_question/tests.rs": "7580bbcaccca0fd8830f007f711297c22d2a00648c0ca23af0dee50ea78002fe",
+        "crates/protocol/src/project_exec.rs": "da09aea5842df1ca035967a4f63e362cf69e959c9f920325bb47bcd436b58a74",
+        "crates/protocol/src/subagent_report.rs": "69481c26fddba5d9f574ec183b102625ec9f26d758f400c1480498deb30ca9aa",
+        "crates/protocol/src/terminal_files.rs": "33ae6698e1aa2b167ef9615b29b037dad75ab80ce9f4aeb7628d75742333bfc6",
+        "crates/protocol/src/web_preview.rs": "ea9b76c71922cb48d8ec24a2ad4813f37fee0bc40dd557abba9c2fe7c1204d29",
+        "crates/protocol/src/web_preview/app_socket.rs": "548a913f1e2e396149876e3f8f0bc18e00c6bc67322afabd32975f520192e96f",
+        "crates/protocol/src/web_preview/controller.rs": "8e9d413da76e93abb1ac1177b09ee1a912af3e45f9fec611386988668e53369a",
+        "crates/protocol/src/web_preview/helper.rs": "a23081645173498541ab055890ddabd4cf5947981059accc4826cc95d2be5ba6",
+        "crates/protocol/src/web_preview/http.rs": "4411d9229abbcd658e1bf2dc83c728c62106f210a188fd39191a6c61e3b9ef6b",
+        "crates/protocol/src/web_preview/managed.rs": "f3e6d1032175fe1de6427f012729ad0da22de1abb44055118b23cda204e423f0",
+        "crates/protocol/src/web_preview/offers.rs": "4ff5f234f7fdb3ddfe1e8a8442de271e50dc0d1a4ab189703cac75f1334425db",
+        "crates/protocol/src/web_preview/pane_open.rs": "6ae2e852ee8374f2fea38b9eda2c3767f727ca989c9b0edc6223fd710137cefb",
+        "crates/protocol/src/web_preview/preparations.rs": "5aa7d97d9d8fbad379c94c5ff68373a052f95639ac7998e23b4c0b7c922dbe41",
+        "crates/protocol/src/web_preview/probe.rs": "6654976d94e54d46e8b67d979270d03c65ce592528beb940d6e8316e9121b601",
+        "crates/protocol/src/web_preview/tests.rs": "d9ba6902770c330ea18de816eb30b1e5ff5349cd45595c8d516f176685b69ac1",
+        "crates/protocol/src/web_preview/viewers.rs": "b4f8f8171bb95d95536179bd09a785ff0aedd8a709cd5145e97b7cec185b1299",
+        "crates/protocol/src/work_binding.rs": "4408cb9b1626a34aa8592709407399f69d3ec2dcc35b6c119d70d88ee8cf3e99",
+        "crates/protocol/src/work_memory.rs": "635a5f5c8f2426ff4162bcc2c40eb4b23c9781ecb040eb14240df9fd3ee5dad5",
+        "crates/protocol/tests/frames.rs": "c27972c323415766b58a71cf1a20b75fc0151fc77a24f2d214234a387a0f6b27",
+        "crates/protocol/tests/native_json.rs": "ac589691315de942290c075429287b2eab9e669404aac30c682be0e7bcb27460",
+        "rust-toolchain.toml": "6b1cf8341d9a08d76c6deb1e9df90a0b208d0ef0d00ee05e0173e9cd4f0f425d"
+      },
+      "unrelated_source_changes_after_build": "domain and server added tests; no protocol input changes"
+    },
+    "server": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a",
+      "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-v7/server-tests",
+      "sha256": "305499440cbd9b9e64114183a935012e597bdffa55fe86f582258db55aa3d563",
+      "mode": "0o755",
+      "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/source-freeze-t1-v7.json",
+      "source_freeze_sha256": "d2ce0d70972f3f342ba127f5ab02a12ab22c8c5ef0919bba130c07f36074425f",
+      "source_files": 1219
+    }
+  },
+  "counts": {
+    "domain": 9,
+    "protocol": 7,
+    "new_server": 3,
+    "existing_private_bridge": 11,
+    "existing_pane_proof": 4,
+    "existing_applied_error": 1,
+    "unique_total": 35,
+    "failed": 0,
+    "ignored": 0
+  },
+  "runs": {
+    "domain-t1-positive-v7": {
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-v7/domain-tests",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.005238177996943705
+    },
+    "protocol-preparation-test-v4": {
+      "argv": [
+        "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd",
+        "local_tui::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.010653521996573545
+    },
+    "server-t1-positive-v7-new": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-v7/server-tests",
+        "pane_arrangement::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 1.1323926760087488
+    },
+    "server-preparation-test-v4-existing": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-preparation-v4/server-tests",
+        "runtime::bridge::local_tui::tests::",
+        "--skip",
+        "pane_arrangement::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 5.10953113999858
+    },
+    "server-preparation-test-v4-proofs": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-preparation-v4/server-tests",
+        "pane_management::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.026781330001540482
+    },
+    "server-preparation-test-v4-applied-errors": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-preparation-v4/server-tests",
+        "applied_errors_are_unknown_and_incomplete_shutdown_faults_service",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.1258206400088966
+    }
+  },
+  "reused_scope": {
+    "protocol": "57 protocol/rootCargo/config/toolchain inputs unchanged; fixed v4 built binary7pass",
+    "existing_server_tests": "v4 old16pass; v7 production actor exact prefix equals v4 SHA, shared helper only unused mut removed; new/changed tests run v7; no duplicate whole suite",
+    "changed_paths_v4_to_v7": [
+      "crates/domain/tests/operations.rs",
+      "crates/server/src/runtime/bridge/local_tui/tests/pane_arrangement.rs",
+      "crates/server/src/runtime/panes/pane_arrangement.rs",
+      "crates/server/src/runtime/panes/pane_management.rs"
+    ],
+    "actor_prefix_sha_matches_v4": true,
+    "observer_only_unused_mut_removed": true
+  },
+  "negative": {
+    "positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-v7/domain-tests",
+    "positive_sha256": "c1ee39d53a265e0a6a8a18e6c7a8ff82a33efd7a1467d9a040eb393a9332ef8e",
+    "before_sha256": "305e788fc729dacb6cbad9ecce4ca57484e81f4bd4e314cfe75b7227c140fde4",
+    "before_mode": "0o644",
+    "build_exit": 0,
+    "test_exit": 101,
+    "intended_assertion": true,
+    "restore_cmp_exit": 0,
+    "restored_sha256": "305e788fc729dacb6cbad9ecce4ca57484e81f4bd4e314cfe75b7227c140fde4",
+    "restored_mode": "0o644",
+    "same_saved_positive_exit": 0
+  },
+  "taskcheck": {
+    "round": 1,
+    "model": "Terra medium",
+    "check": "ok",
+    "findings": 0
+  },
+  "scope": "T1 only; TUI and realTTY not yet implemented/accepted"
+}

@@ -11,6 +11,9 @@ pub(super) mod fork_child;
 #[path = "graph_lineage.rs"]
 mod graph_lineage;
 #[cfg(target_os = "linux")]
+#[path = "pane_arrangement.rs"]
+mod pane_arrangement;
+#[cfg(target_os = "linux")]
 #[path = "pane_management.rs"]
 mod pane_management;
 #[cfg(target_os = "linux")]
@@ -1732,6 +1735,10 @@ impl State {
                 .create_workspace(cwd, shell)
                 .await
                 .map(|focus| json!(focus)),
+            #[cfg(target_os = "linux")]
+            Operation::ArrangeTerminalPane(request, grant) => {
+                self.arrange_terminal_pane(request, grant).await
+            }
             #[cfg(target_os = "linux")]
             Operation::ManageTerminalPane(request, grant) => {
                 self.manage_terminal_pane(request, grant).await

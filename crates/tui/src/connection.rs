@@ -43,6 +43,8 @@ pub(crate) mod history;
 #[cfg(target_os = "linux")]
 pub(crate) mod machine;
 #[cfg(target_os = "linux")]
+pub(crate) mod pane_arrangement;
+#[cfg(target_os = "linux")]
 pub(crate) mod pane_management;
 #[cfg(target_os = "linux")]
 pub(crate) mod schedules;

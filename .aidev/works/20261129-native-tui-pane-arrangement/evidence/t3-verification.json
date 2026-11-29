@@ -1,0 +1,1493 @@
+{
+  "candidate": {
+    "source": "/workspaces/sodashiitsu-rust/target/release/soda",
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+    "sha256": "0d10d0c8764158a5a7d72c053ea93d3a517a1d2f29228a13935b3df8bc178ff4",
+    "mode": "0o755",
+    "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/source-freeze-t2-v5.json",
+    "source_freeze_sha256": "d233004985882b881ce2d0cab0bb9c8bde48effe25e2a951afe306b3d6c0bb97",
+    "source_files": 1221
+  },
+  "rust_build_inputs_unchanged": true,
+  "new_named_cases_passed": 12,
+  "legacy_flow_entrypoints_passed": 8,
+  "counting": "T3 logical named scenarios and legacy flow entrypoints; step-level assertions or retries are not added to the unique count. Same product candidate for all cases; fixture versions explicit. Formal outside-worktree smoke remains pending.",
+  "new_cases": [
+    {
+      "case": "64",
+      "version": "v2",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 4.352875369004323
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "c0cdb87607ffaabe731c9bd37f8e32b4b502297834d2383ec87d88139f89ec83",
+        "smoke_terminal_pane_management.py": "edb7f2b146372e1def78f17181004863490303ff2df0fed6d5617dbbf0aac138"
+      },
+      "observations": {
+        "cancel.screen.json": {
+          "sha256": "2a2786e10155b9bb40ea6fa16b08aedf8a30411ea4487b7a259e4d44174a9c07"
+        },
+        "confirm.screen.json": {
+          "sha256": "5bea6c21beb78100400a564d1118d61a57bdee99617a1215c78cdf175c8ed19c"
+        },
+        "fresh.screen.json": {
+          "sha256": "e7271f009d66abcdff0fe1faf5cbd2acc682265199c85381a4f2d174763ad298"
+        },
+        "last-peer.screen.json": {
+          "sha256": "5b7d2b61737499d56fd0e0574b37ec84a697ce50e6ac88702b9abec85bcd08fc"
+        },
+        "menu.screen.json": {
+          "sha256": "3002fea1d18291e2114ab4f014d31fb30911e5664eed739b3c290894cda69a9e"
+        },
+        "original-ready.screen.json": {
+          "sha256": "14bf5256935f8773335aa5f7ac6837c50e61c57bbb7eae8af16fd9a6388f2f58"
+        },
+        "original-selected-child.screen.json": {
+          "sha256": "5b0ac50c9db8ff2420151b44512274dfff75baeb63227fae40fc90216e100227"
+        },
+        "original.screen.json": {
+          "sha256": "2a2786e10155b9bb40ea6fa16b08aedf8a30411ea4487b7a259e4d44174a9c07"
+        },
+        "peers.screen.json": {
+          "sha256": "09db410b8b2f66c58a4d91bfd6d6d24a593e8a575a594fd849698b4a7f5cbf3c"
+        }
+      }
+    },
+    {
+      "case": "before-send",
+      "version": "v2",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 12.784735565990559
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "c0cdb87607ffaabe731c9bd37f8e32b4b502297834d2383ec87d88139f89ec83",
+        "smoke_terminal_pane_management.py": "edb7f2b146372e1def78f17181004863490303ff2df0fed6d5617dbbf0aac138"
+      },
+      "observations": {
+        "original-ready.screen.json": {
+          "sha256": "00350cf2335bc65191d62bc50aed2fbedffdcd90c734b964687c289e920eda99"
+        },
+        "original-selected-child.screen.json": {
+          "sha256": "2863fde830a74945fadc090c3c2f594ba086deee23fb7259d3d2570854aa9dbf"
+        },
+        "original.screen.json": {
+          "sha256": "7e014e3ac219b106e13a49445fcbd404584c31f950f5603636e94d1e116ca8ee"
+        },
+        "requests.json": {
+          "ops": [
+            "begin",
+            "prepare",
+            "apply"
+          ],
+          "boundary": "before send; not actor admission",
+          "transport": {
+            "kind": "transport_error",
+            "errno": 32,
+            "message": "[Errno 32] Broken pipe"
+          }
+        },
+        "swap-confirm.screen.json": {
+          "sha256": "67bbed45edf2eba2231aa8a7ba26461e22df1830327604ca2fd25df13d487b87"
+        },
+        "swap-menu.screen.json": {
+          "sha256": "4895be1504e59598908a7506d9d5fccc69a0428e17506850cd3cb27104e06b74"
+        },
+        "swap-peers.screen.json": {
+          "sha256": "5b9fc256d21ba4918249ba86b1ee212c03af59c3101d29a47dce153586b810d9"
+        },
+        "swap-source.screen.json": {
+          "sha256": "4895be1504e59598908a7506d9d5fccc69a0428e17506850cd3cb27104e06b74"
+        },
+        "swap-target.screen.json": {
+          "sha256": "5b9fc256d21ba4918249ba86b1ee212c03af59c3101d29a47dce153586b810d9"
+        }
+      }
+    },
+    {
+      "case": "cancel",
+      "version": "v4",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v4/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 5.561006682997686
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "239101314535baa99dd6ec70d712ac422d62a5c45cb06cd746da819096362275",
+        "smoke_terminal_pane_management.py": "97a273544ba09fa675b18dc11e973f870bb6a4efe52b6ca8046112d789739da6"
+      },
+      "observations": {
+        "cancel-fresh.screen.json": {
+          "sha256": "08363bd8109c85a9d716e95483e874eae1667410f8669364c979ce81f079b739"
+        },
+        "cancel-return.screen.json": {
+          "sha256": "a7bd87de0e9d22f921ebebd2914aa156f9ec3796c94aaed79b8aacb0c8e02c81"
+        },
+        "lower-confirm.screen.json": {
+          "sha256": "38acd71b4d3f72651f347d245ec02ca88fabdf7b41ac01be27fc81044da50884"
+        },
+        "lower-fresh.screen.json": {
+          "sha256": "1f2c323c6f1041af15f22123bc9f89ea18063d9c975c9dfd3ec521dd21fe7747"
+        },
+        "lower-limit.screen.json": {
+          "sha256": "f905012b854b3552cea6d2c6efd0db6b631d8090ffe7dbcdd1bf1c7a448c1098"
+        },
+        "lower-menu.screen.json": {
+          "sha256": "3b806e322ad92530f3d8dc58bfe01b4a2dc911f9de631a930098259ac029cae9"
+        },
+        "lower-ratio.screen.json": {
+          "sha256": "bbffd33ccbe5fde4a5f8f4140ac5e2e815a1e05238f05d203a1cf9fe9952e53f"
+        },
+        "lower-return.screen.json": {
+          "sha256": "a7bd87de0e9d22f921ebebd2914aa156f9ec3796c94aaed79b8aacb0c8e02c81"
+        },
+        "original-ready.screen.json": {
+          "sha256": "656f9af5e47f74e1d3bc73e2c99a191869b38df9783f8ea091bbe9153b2017f9"
+        },
+        "original-selected-child.screen.json": {
+          "sha256": "889d62bbcffea23d5dbea9c41bb2599a5bf7d93127fc679eeac46a6436936c9e"
+        },
+        "original.screen.json": {
+          "sha256": "a7bd87de0e9d22f921ebebd2914aa156f9ec3796c94aaed79b8aacb0c8e02c81"
+        },
+        "replace-confirm.screen.json": {
+          "sha256": "08cf828a49fdefc069ae797b76167d3a3650ee047e3955ec20df6a43a8429dfa"
+        },
+        "replace-menu.screen.json": {
+          "sha256": "3b806e322ad92530f3d8dc58bfe01b4a2dc911f9de631a930098259ac029cae9"
+        },
+        "replace-peers.screen.json": {
+          "sha256": "57b693a421e7775fa79d527f481d16219f24f4b11713046c5461634717617edd"
+        },
+        "replace-source.screen.json": {
+          "sha256": "3b806e322ad92530f3d8dc58bfe01b4a2dc911f9de631a930098259ac029cae9"
+        },
+        "replace-target.screen.json": {
+          "sha256": "57b693a421e7775fa79d527f481d16219f24f4b11713046c5461634717617edd"
+        },
+        "resized-confirm.screen.json": {
+          "sha256": "08cf828a49fdefc069ae797b76167d3a3650ee047e3955ec20df6a43a8429dfa"
+        },
+        "small.screen.json": {
+          "sha256": "e43dba3e495b5724037010b9b81a989e0ed4aee89818fdcaff37fe2525af88a6"
+        },
+        "upper-confirm.screen.json": {
+          "sha256": "8d6f774b7dc3ffbcdb428fc5155ed2188677537302d43dea274f9987fa1420bc"
+        },
+        "upper-fresh.screen.json": {
+          "sha256": "9fddf40805d96edea10a4eb0ff44f7a1c936fbc215485c916aa8c758a4cbe10b"
+        },
+        "upper-limit.screen.json": {
+          "sha256": "c8b51cb2f647ad8f8530be5ea6e8cc965860dc240883c076d63a688713dddf46"
+        },
+        "upper-menu.screen.json": {
+          "sha256": "3b806e322ad92530f3d8dc58bfe01b4a2dc911f9de631a930098259ac029cae9"
+        },
+        "upper-ratio.screen.json": {
+          "sha256": "bbffd33ccbe5fde4a5f8f4140ac5e2e815a1e05238f05d203a1cf9fe9952e53f"
+        },
+        "upper-return.screen.json": {
+          "sha256": "a7bd87de0e9d22f921ebebd2914aa156f9ec3796c94aaed79b8aacb0c8e02c81"
+        }
+      }
+    },
+    {
+      "case": "default",
+      "version": "v3",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v3/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 17.177747174995602
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "62b168a3729154f75c9a59de3e8d4d9d30368eb92b0300b0660246313f19849b",
+        "smoke_terminal_pane_management.py": "97a273544ba09fa675b18dc11e973f870bb6a4efe52b6ca8046112d789739da6"
+      },
+      "observations": {
+        "before-positions.screen.json": {
+          "sha256": "421e11ad72d5c1b4cd033752d7979a4a04965e79ad3edc1b27e453de9062da65"
+        },
+        "move-down-confirm.screen.json": {
+          "sha256": "be25b3b06acd90c14c3280abe87bcbc9d29ed99a4d29a8b6ebad2542e9ec2adc"
+        },
+        "move-down-edge.screen.json": {
+          "sha256": "121e52a7d92acfb360621ba5510d3964534888537fff7d022cb007369421cda8"
+        },
+        "move-down-fresh.screen.json": {
+          "sha256": "d9cd0c5665ec905779703edbcd651b19324c853435955450bfbaac494fb17681"
+        },
+        "move-down-menu.screen.json": {
+          "sha256": "4850de75f3cf0c30c363a15e4e98964e13c0e48a7fd47fb80e39fc5cd2ca24a5"
+        },
+        "move-down-normal.screen.json": {
+          "sha256": "d9c72ba4bcdbbcd18676884a88d4f731a46f66bc7804209c79556627459b3ac0"
+        },
+        "move-down-peers.screen.json": {
+          "sha256": "d3f5459b449fccdfb395970911d5587043dcdf4dc62e3cf9913cbd5e7238da6c"
+        },
+        "move-down-positions.screen.json": {
+          "sha256": "d057857e620a03c75ebc04affa55097d0d6a24c64ec374bd7aa2e35eff41a5cc"
+        },
+        "move-down-source.screen.json": {
+          "sha256": "d057857e620a03c75ebc04affa55097d0d6a24c64ec374bd7aa2e35eff41a5cc"
+        },
+        "move-down-target.screen.json": {
+          "sha256": "d05a4b918abe4c2c568cff07bbd95d7d5c70ac52da5388879c6b283105664e36"
+        },
+        "move-left-confirm.screen.json": {
+          "sha256": "e63b99da72235b3814ed722117a8b0714a4f3b0237099ef28dd08007c520f2e8"
+        },
+        "move-left-edge.screen.json": {
+          "sha256": "121e52a7d92acfb360621ba5510d3964534888537fff7d022cb007369421cda8"
+        },
+        "move-left-fresh.screen.json": {
+          "sha256": "f3fa241095e5ce93ac3f1b6f8da054e4d9d6e1ec20d66a1980ac5f351665fffa"
+        },
+        "move-left-menu.screen.json": {
+          "sha256": "4850de75f3cf0c30c363a15e4e98964e13c0e48a7fd47fb80e39fc5cd2ca24a5"
+        },
+        "move-left-normal.screen.json": {
+          "sha256": "39ea67f096e39efca26a17595fe9019eb3d71014f31c221dd6eb7dcf79e52172"
+        },
+        "move-left-peers.screen.json": {
+          "sha256": "d3f5459b449fccdfb395970911d5587043dcdf4dc62e3cf9913cbd5e7238da6c"
+        },
+        "move-left-positions.screen.json": {
+          "sha256": "e683828dbc6114b9f267e2c9ea99530af1e280dafc8aa58a5fc05987cf9d95d0"
+        },
+        "move-left-source.screen.json": {
+          "sha256": "e683828dbc6114b9f267e2c9ea99530af1e280dafc8aa58a5fc05987cf9d95d0"
+        },
+        "move-left-target.screen.json": {
+          "sha256": "d05a4b918abe4c2c568cff07bbd95d7d5c70ac52da5388879c6b283105664e36"
+        },
+        "move-right-confirm.screen.json": {
+          "sha256": "0f93589483d67398ea4ca62bbdc47909b4b73437f254dc6f8ed462288b051769"
+        },
+        "move-right-edge.screen.json": {
+          "sha256": "121e52a7d92acfb360621ba5510d3964534888537fff7d022cb007369421cda8"
+        },
+        "move-right-fresh.screen.json": {
+          "sha256": "7dccafa0d40264a629227832fe19ac68a6372d51f7b59a44d85c41292e7ed972"
+        },
+        "move-right-menu.screen.json": {
+          "sha256": "4850de75f3cf0c30c363a15e4e98964e13c0e48a7fd47fb80e39fc5cd2ca24a5"
+        },
+        "move-right-normal.screen.json": {
+          "sha256": "a123e6da29474461fd47f87d2456c0aba6721a2c831c12c602c5c76dcd2d1b8d"
+        },
+        "move-right-peers.screen.json": {
+          "sha256": "d3f5459b449fccdfb395970911d5587043dcdf4dc62e3cf9913cbd5e7238da6c"
+        },
+        "move-right-positions.screen.json": {
+          "sha256": "14a426b48015c03b95b93e8b867f5d20d1df91a9c61a379bd666437e0ec1a2bb"
+        },
+        "move-right-source.screen.json": {
+          "sha256": "14a426b48015c03b95b93e8b867f5d20d1df91a9c61a379bd666437e0ec1a2bb"
+        },
+        "move-right-target.screen.json": {
+          "sha256": "d05a4b918abe4c2c568cff07bbd95d7d5c70ac52da5388879c6b283105664e36"
+        },
+        "move-up-confirm.screen.json": {
+          "sha256": "d5c0e1957b352e1af8498a2264bb487538084b32778b9d9a14b35117c6f69acc"
+        },
+        "move-up-edge.screen.json": {
+          "sha256": "121e52a7d92acfb360621ba5510d3964534888537fff7d022cb007369421cda8"
+        },
+        "move-up-fresh.screen.json": {
+          "sha256": "9579b808ba676520fb549b98ecd09cc278ac7af2a3a46d056b4ffa9ecc2bdde0"
+        },
+        "move-up-menu.screen.json": {
+          "sha256": "4850de75f3cf0c30c363a15e4e98964e13c0e48a7fd47fb80e39fc5cd2ca24a5"
+        },
+        "move-up-normal.screen.json": {
+          "sha256": "88b59f70e8c3dcb73d4c73301da10b1a634e8a410e4f6c657396b8c3af9548c5"
+        },
+        "move-up-peers.screen.json": {
+          "sha256": "d3f5459b449fccdfb395970911d5587043dcdf4dc62e3cf9913cbd5e7238da6c"
+        },
+        "move-up-positions.screen.json": {
+          "sha256": "225a1dc64f65dba54af555ca40ff56b27f8fa130978ada9ae1301484c7aa03a7"
+        },
+        "move-up-source.screen.json": {
+          "sha256": "225a1dc64f65dba54af555ca40ff56b27f8fa130978ada9ae1301484c7aa03a7"
+        },
+        "move-up-target.screen.json": {
+          "sha256": "d05a4b918abe4c2c568cff07bbd95d7d5c70ac52da5388879c6b283105664e36"
+        },
+        "original-ready.screen.json": {
+          "sha256": "c6376fd4bdd01277263b839c555fc06e9bcfabba966f3c6b6ee6090b1461f97f"
+        },
+        "original-selected-child.screen.json": {
+          "sha256": "8fe3752b0f2703a2f4da4a1e4561532eeb3e99b12d56033426be8a581a59ecb4"
+        },
+        "original.screen.json": {
+          "sha256": "06e15f6dce40eb1df40be9fcd13891201bde61307404ad508d423934bf379f71"
+        },
+        "replace-confirm.screen.json": {
+          "sha256": "3faa995f3f0a960e00332789a76e390aa4f9c53efc81f62dba466c3e30fcd74c"
+        },
+        "replace-fresh.screen.json": {
+          "sha256": "22f333ec2313469b8498eebf03f4e9ff257f35465700f07c7a922d7eec818c78"
+        },
+        "replace-menu.screen.json": {
+          "sha256": "4850de75f3cf0c30c363a15e4e98964e13c0e48a7fd47fb80e39fc5cd2ca24a5"
+        },
+        "replace-normal.screen.json": {
+          "sha256": "06e15f6dce40eb1df40be9fcd13891201bde61307404ad508d423934bf379f71"
+        },
+        "replace-peers.screen.json": {
+          "sha256": "530f34a515e48ac782960ff7dc4525cf29ac70e0ad991539e6c491f4427a7c81"
+        },
+        "replace-source.screen.json": {
+          "sha256": "c56deed659e1f78b5198e28af42f1fea449c9a9a2f003e1b7822c9a72eb9d767"
+        },
+        "replace-target.screen.json": {
+          "sha256": "530f34a515e48ac782960ff7dc4525cf29ac70e0ad991539e6c491f4427a7c81"
+        },
+        "resize-down-confirm.screen.json": {
+          "sha256": "6ebdf272b359821c6be87be5698e73da259ae2aaa1c0978ecbce0e87c81738b7"
+        },
+        "resize-down-fresh.screen.json": {
+          "sha256": "5460beaa4c1acaf7dcfa7351872f564f6578601f0abeee67ae2bd4c59de27c26"
+        },
+        "resize-down-menu.screen.json": {
+          "sha256": "4850de75f3cf0c30c363a15e4e98964e13c0e48a7fd47fb80e39fc5cd2ca24a5"
+        },
+        "resize-down-normal.screen.json": {
+          "sha256": "29bc2506d58a47bd01cb79a05a3835c2d5a42576014b9e403e1faac61dae54bf"
+        },
+        "resize-down-ratio-draft.screen.json": {
+          "sha256": "f566b9afbe843670c4f9b996eaee6281126a90eae841af0b470e5a42aacedef3"
+        },
+        "resize-down-ratio.screen.json": {
+          "sha256": "a3456008c0a42ea185db975103916e47d2a7ed240ec22b09c6f3556c3871023b"
+        },
+        "resize-down-source.screen.json": {
+          "sha256": "3007027264a95e76ce2a001eee62d51cebf4f7efdbc337977e8c5d1595ae4ea1"
+        },
+        "resize-right-confirm.screen.json": {
+          "sha256": "6ebdf272b359821c6be87be5698e73da259ae2aaa1c0978ecbce0e87c81738b7"
+        },
+        "resize-right-fresh.screen.json": {
+          "sha256": "c96d81f403dd82d29ec212878144e145d7c05e9a1e9d3717f6e7322e104cfbd7"
+        },
+        "resize-right-menu.screen.json": {
+          "sha256": "4850de75f3cf0c30c363a15e4e98964e13c0e48a7fd47fb80e39fc5cd2ca24a5"
+        },
+        "resize-right-normal.screen.json": {
+          "sha256": "2e7694fe921d0ef2409cfa268046a97ac6921be91bd7f0db904d093ca8a4c78f"
+        },
+        "resize-right-ratio-draft.screen.json": {
+          "sha256": "3809212f7ece04c0268f9bd3cbd27e6ccffbb592d307c412f282f48699d8e77d"
+        },
+        "resize-right-ratio.screen.json": {
+          "sha256": "88f8606bbbb40ce7f9dea522b81ac324d29966584461b121b77f2340fec33f4a"
+        },
+        "resize-right-source.screen.json": {
+          "sha256": "3c9b781a7a3f2de083d6c6e83042ff60a73a36b34a0dc13a4e44f3443f336d36"
+        },
+        "restart-fresh.screen.json": {
+          "sha256": "024fd4d6c81269bcfd9dcfd9443ee9e034cf305b7c5dce7b1e106d3bb929adce"
+        },
+        "restored.json": {
+          "id": "91a6510c-31d6-4457-8e55-20009f16d583",
+          "label": "",
+          "focused_pane_id": "0401a633-f486-4834-bece-9e5a3937c6fe",
+          "zoomed_pane_id": null,
+          "layout": {
+            "kind": "split",
+            "id": "44afe4d7-ecd2-4704-989d-60abc160f80d",
+            "direction": "down",
+            "ratio": 0.5,
+            "first": {
+              "kind": "pane",
+              "pane_id": "0401a633-f486-4834-bece-9e5a3937c6fe"
+            },
+            "second": {
+              "kind": "pane",
+              "pane_id": "e9804778-b8ff-4198-90d8-46e4bae0c35b"
+            }
+          },
+          "panes": [
+            {
+              "id": "0401a633-f486-4834-bece-9e5a3937c6fe",
+              "label": null,
+              "content": {
+                "kind": "terminal",
+                "cwd": "/tmp/soda-pane-arrangement-647h0oj9/default",
+                "shell": "/tmp/soda-pane-arrangement-647h0oj9/default/inner"
+              }
+            },
+            {
+              "id": "e9804778-b8ff-4198-90d8-46e4bae0c35b",
+              "label": null,
+              "content": {
+                "kind": "terminal",
+                "cwd": "/tmp/soda-pane-arrangement-647h0oj9/default",
+                "shell": "/tmp/soda-pane-arrangement-647h0oj9/default/inner"
+              }
+            }
+          ],
+          "views": []
+        },
+        "select-source.screen.json": {
+          "sha256": "0b6cf05ea7ba690dcfdcc1b9cfd7db2d0a0ccb826751ee650735c751dc651d46"
+        },
+        "source-child.screen.json": {
+          "sha256": "0b6cf05ea7ba690dcfdcc1b9cfd7db2d0a0ccb826751ee650735c751dc651d46"
+        },
+        "source-ready.screen.json": {
+          "sha256": "421e11ad72d5c1b4cd033752d7979a4a04965e79ad3edc1b27e453de9062da65"
+        },
+        "swap-confirm.screen.json": {
+          "sha256": "d94e4d34a84193830a27658ae7863ecfe3afacb6f3971eda02fe2269b5a1fcb1"
+        },
+        "swap-fresh.screen.json": {
+          "sha256": "9ea416ef9bc3ff75fd7848e640811fc6820bdba67172a6b678aa677511ef7741"
+        },
+        "swap-menu.screen.json": {
+          "sha256": "4850de75f3cf0c30c363a15e4e98964e13c0e48a7fd47fb80e39fc5cd2ca24a5"
+        },
+        "swap-normal.screen.json": {
+          "sha256": "88b59f70e8c3dcb73d4c73301da10b1a634e8a410e4f6c657396b8c3af9548c5"
+        },
+        "swap-peers.screen.json": {
+          "sha256": "e9ad41d0ef8f890c97c8ad9030e2d06d83fa830539f7984f9306e5b2a1377820"
+        },
+        "swap-positions.screen.json": {
+          "sha256": "d056d86785ada8cd3bd4b9b11a0ce62f442bc8275654e4ad11ab653908c87088"
+        },
+        "swap-source.screen.json": {
+          "sha256": "d056d86785ada8cd3bd4b9b11a0ce62f442bc8275654e4ad11ab653908c87088"
+        },
+        "swap-target.screen.json": {
+          "sha256": "e9ad41d0ef8f890c97c8ad9030e2d06d83fa830539f7984f9306e5b2a1377820"
+        }
+      }
+    },
+    {
+      "case": "explicit",
+      "version": "v3",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v3/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 16.53477905401087
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "62b168a3729154f75c9a59de3e8d4d9d30368eb92b0300b0660246313f19849b",
+        "smoke_terminal_pane_management.py": "97a273544ba09fa675b18dc11e973f870bb6a4efe52b6ca8046112d789739da6"
+      },
+      "observations": {
+        "before-positions.screen.json": {
+          "sha256": "33cf7b918278ae5a39c7acfc9fb409900fb00bb97fd29b9077d2c418a61b1cef"
+        },
+        "move-down-confirm.screen.json": {
+          "sha256": "33b46f109daa61018ece92d538254bb8dffd6732de8cc76ec4b9b1464765155c"
+        },
+        "move-down-edge.screen.json": {
+          "sha256": "cbdedf0cb8b48940da76aced22148a299f736994ef6b66aea810118b1dfb1e39"
+        },
+        "move-down-fresh.screen.json": {
+          "sha256": "addd798ebd80e614501473832e8d57ef14dde9b44aa941ea57a63d36160dc93f"
+        },
+        "move-down-menu.screen.json": {
+          "sha256": "701f88c14d533c471cd32a651a1f92019b6ac681a5bcbbb33094e8d4e681d1f3"
+        },
+        "move-down-normal.screen.json": {
+          "sha256": "802c85c6f68f27e77c299310e21ad2787cdc4e0e64f8453be808d1d4b7947617"
+        },
+        "move-down-peers.screen.json": {
+          "sha256": "407e9aa1530e85204d3367598e7c141ba34b91c39b8f793fa7f7a7b28b982d64"
+        },
+        "move-down-positions.screen.json": {
+          "sha256": "7cc6f9a56a31ee65d9fe5a8a8338c26c2ca0d1dcce2d0f2b637776bd298bdb26"
+        },
+        "move-down-source.screen.json": {
+          "sha256": "7cc6f9a56a31ee65d9fe5a8a8338c26c2ca0d1dcce2d0f2b637776bd298bdb26"
+        },
+        "move-down-target.screen.json": {
+          "sha256": "2e726f854765bc844b638370c6e3666f408f7c9f65451c2f8ef5dc0c8d85d769"
+        },
+        "move-left-confirm.screen.json": {
+          "sha256": "88589244b42d72b135ef3f48c7e3d68c347169803e8b6f6fc4f873a51fdb5bf2"
+        },
+        "move-left-edge.screen.json": {
+          "sha256": "cbdedf0cb8b48940da76aced22148a299f736994ef6b66aea810118b1dfb1e39"
+        },
+        "move-left-fresh.screen.json": {
+          "sha256": "3d73a5cd6ccc18f8715c51b56092d064399a8d4bccd179bada1f304bb1ca707e"
+        },
+        "move-left-menu.screen.json": {
+          "sha256": "701f88c14d533c471cd32a651a1f92019b6ac681a5bcbbb33094e8d4e681d1f3"
+        },
+        "move-left-normal.screen.json": {
+          "sha256": "5cc177411bc5f08992c84a27757ddc65611631bfc72b1bf69620cba8de7f5fb8"
+        },
+        "move-left-peers.screen.json": {
+          "sha256": "407e9aa1530e85204d3367598e7c141ba34b91c39b8f793fa7f7a7b28b982d64"
+        },
+        "move-left-positions.screen.json": {
+          "sha256": "d0b590e9180d87b4b2e490eff93ab9c4205103ba1a91f6757cd4caf1877fd565"
+        },
+        "move-left-source.screen.json": {
+          "sha256": "d0b590e9180d87b4b2e490eff93ab9c4205103ba1a91f6757cd4caf1877fd565"
+        },
+        "move-left-target.screen.json": {
+          "sha256": "2e726f854765bc844b638370c6e3666f408f7c9f65451c2f8ef5dc0c8d85d769"
+        },
+        "move-right-confirm.screen.json": {
+          "sha256": "93dc905b124889db4b329fd8e823caa8d44996cb4add90e8e79d62ed132fa30b"
+        },
+        "move-right-edge.screen.json": {
+          "sha256": "cbdedf0cb8b48940da76aced22148a299f736994ef6b66aea810118b1dfb1e39"
+        },
+        "move-right-fresh.screen.json": {
+          "sha256": "9d6ddb104cdad2ddd712ec87f97be905e2e8023a0aa98da5edc0cd79648b9a7f"
+        },
+        "move-right-menu.screen.json": {
+          "sha256": "701f88c14d533c471cd32a651a1f92019b6ac681a5bcbbb33094e8d4e681d1f3"
+        },
+        "move-right-normal.screen.json": {
+          "sha256": "c1e73e49b1c969715e3bb48aededb73a621e5aa8a7e6b9c62abc0f15eef39465"
+        },
+        "move-right-peers.screen.json": {
+          "sha256": "407e9aa1530e85204d3367598e7c141ba34b91c39b8f793fa7f7a7b28b982d64"
+        },
+        "move-right-positions.screen.json": {
+          "sha256": "3211e6f271ede7cd697936b718f0b9595afc0577634f71251f07667719880205"
+        },
+        "move-right-source.screen.json": {
+          "sha256": "3211e6f271ede7cd697936b718f0b9595afc0577634f71251f07667719880205"
+        },
+        "move-right-target.screen.json": {
+          "sha256": "2e726f854765bc844b638370c6e3666f408f7c9f65451c2f8ef5dc0c8d85d769"
+        },
+        "move-up-confirm.screen.json": {
+          "sha256": "2db30c0df4f96194ea44257a6b35bb28623c1737b4ff2e016ef0937ebd659636"
+        },
+        "move-up-edge.screen.json": {
+          "sha256": "cbdedf0cb8b48940da76aced22148a299f736994ef6b66aea810118b1dfb1e39"
+        },
+        "move-up-fresh.screen.json": {
+          "sha256": "9b7e4ad987b612e87deeda59a5b28d775c2582c4ed58a064d868420620a6f898"
+        },
+        "move-up-menu.screen.json": {
+          "sha256": "701f88c14d533c471cd32a651a1f92019b6ac681a5bcbbb33094e8d4e681d1f3"
+        },
+        "move-up-normal.screen.json": {
+          "sha256": "4b1640bb9740bf77bfcb9c35d966ed92653e04cf40939a05c950bb6b38a53696"
+        },
+        "move-up-peers.screen.json": {
+          "sha256": "407e9aa1530e85204d3367598e7c141ba34b91c39b8f793fa7f7a7b28b982d64"
+        },
+        "move-up-positions.screen.json": {
+          "sha256": "16b6c09a1e22cd24d20bf37125d4751c6e2aa25460aeae407e3ed925575fec68"
+        },
+        "move-up-source.screen.json": {
+          "sha256": "16b6c09a1e22cd24d20bf37125d4751c6e2aa25460aeae407e3ed925575fec68"
+        },
+        "move-up-target.screen.json": {
+          "sha256": "2e726f854765bc844b638370c6e3666f408f7c9f65451c2f8ef5dc0c8d85d769"
+        },
+        "original-ready.screen.json": {
+          "sha256": "f458c9c48f4fadc54970a8e6ec34ce1f4cca559b2df847d29f7aea81e654a6ce"
+        },
+        "original-selected-child.screen.json": {
+          "sha256": "62f9ca4944f2d554978fc887b44a4fd7495cb46317ae554910a7a39732079531"
+        },
+        "original.screen.json": {
+          "sha256": "53ab5d864c14fcafbe3d5288078497e95d65ea9b23d1edd6666125920daebbef"
+        },
+        "replace-confirm.screen.json": {
+          "sha256": "a4363ed93aab7ad4955cf2b3a25f6edfb4c02d3d8f547234f41219b28bdfb30c"
+        },
+        "replace-fresh.screen.json": {
+          "sha256": "a1e7443b929c5a80daa9a9912edc252168ae5e0211aff8f6cfc03d7b96d2c3d1"
+        },
+        "replace-menu.screen.json": {
+          "sha256": "701f88c14d533c471cd32a651a1f92019b6ac681a5bcbbb33094e8d4e681d1f3"
+        },
+        "replace-normal.screen.json": {
+          "sha256": "53ab5d864c14fcafbe3d5288078497e95d65ea9b23d1edd6666125920daebbef"
+        },
+        "replace-peers.screen.json": {
+          "sha256": "a5d552593e144173f19a0013126dc9007319de9acf08c88f29f2a021598eb90a"
+        },
+        "replace-source.screen.json": {
+          "sha256": "30f4f855ebd7df782ec10acf344cd8ea597097c600d8ca85a1f3b1355e0a14b2"
+        },
+        "replace-target.screen.json": {
+          "sha256": "a5d552593e144173f19a0013126dc9007319de9acf08c88f29f2a021598eb90a"
+        },
+        "resize-down-confirm.screen.json": {
+          "sha256": "73165e76933172d600ecc0c8772b7c4dbe9bac402e9b5d75248415907847bfd0"
+        },
+        "resize-down-fresh.screen.json": {
+          "sha256": "643949da8a586fa4049d15bd8e78d990aa2648b07c15bf9bc9ad57bc2eff3657"
+        },
+        "resize-down-menu.screen.json": {
+          "sha256": "701f88c14d533c471cd32a651a1f92019b6ac681a5bcbbb33094e8d4e681d1f3"
+        },
+        "resize-down-normal.screen.json": {
+          "sha256": "4c2aed024f1d608448bfe215b2ba964b8d8f6c50e2cfd6425bfa1e9cebe4f152"
+        },
+        "resize-down-ratio-draft.screen.json": {
+          "sha256": "80a40433c1d26cd592d50c084c9bd401ea40dc9ef5d3a4d441d76501ec3c45a2"
+        },
+        "resize-down-ratio.screen.json": {
+          "sha256": "92fc6c5321d9c32b934aaaa0eb84bc8e93bf94c323d454606debf30d4629207c"
+        },
+        "resize-down-source.screen.json": {
+          "sha256": "a5239caa141b732e51622b4990809c8934f76391662e3993ab531ed366909483"
+        },
+        "resize-right-confirm.screen.json": {
+          "sha256": "73165e76933172d600ecc0c8772b7c4dbe9bac402e9b5d75248415907847bfd0"
+        },
+        "resize-right-fresh.screen.json": {
+          "sha256": "2a4cb2b5de94db7787caebf3f6b5b4a3c84751dc93296cce0f699d8559d60ac5"
+        },
+        "resize-right-menu.screen.json": {
+          "sha256": "701f88c14d533c471cd32a651a1f92019b6ac681a5bcbbb33094e8d4e681d1f3"
+        },
+        "resize-right-normal.screen.json": {
+          "sha256": "8ad8071fe74f312b972c339ba75a606355e8cb2729b5273a069a9f11bb0e9003"
+        },
+        "resize-right-ratio-draft.screen.json": {
+          "sha256": "6dbe95e0a8a6e23e448995d7a07868cb115b9fba1901665502665768182e70e3"
+        },
+        "resize-right-ratio.screen.json": {
+          "sha256": "315c4b6e17ccfff11b7c6f0863070a9882d1f638df897eb3c34718f3c8d881e7"
+        },
+        "resize-right-source.screen.json": {
+          "sha256": "a8cf0e01ca2f0324672c6d2c63268a883999f5f131ce2faba12979a2fa2d8abb"
+        },
+        "restart-fresh.screen.json": {
+          "sha256": "e7a55b88f03638464398fb6b5757a6540e6be0e494f730dd0a4598dafd8751b1"
+        },
+        "restored.json": {
+          "id": "22da432c-e64f-4c46-bd69-1307eebc11b5",
+          "label": "",
+          "focused_pane_id": "d0f99af2-73af-4a66-a387-36074ca581d5",
+          "zoomed_pane_id": null,
+          "layout": {
+            "kind": "split",
+            "id": "2b80e205-8b9c-44e5-9541-b40f14031913",
+            "direction": "down",
+            "ratio": 0.5,
+            "first": {
+              "kind": "pane",
+              "pane_id": "d0f99af2-73af-4a66-a387-36074ca581d5"
+            },
+            "second": {
+              "kind": "pane",
+              "pane_id": "35b43e79-5ece-48b0-b43e-15767fdb3ba5"
+            }
+          },
+          "panes": [
+            {
+              "id": "d0f99af2-73af-4a66-a387-36074ca581d5",
+              "label": null,
+              "content": {
+                "kind": "terminal",
+                "cwd": "/tmp/soda-pane-arrangement-np8a2q63/explicit",
+                "shell": "/tmp/soda-pane-arrangement-np8a2q63/explicit/inner"
+              }
+            },
+            {
+              "id": "35b43e79-5ece-48b0-b43e-15767fdb3ba5",
+              "label": null,
+              "content": {
+                "kind": "terminal",
+                "cwd": "/tmp/soda-pane-arrangement-np8a2q63/explicit",
+                "shell": "/tmp/soda-pane-arrangement-np8a2q63/explicit/inner"
+              }
+            }
+          ],
+          "views": []
+        },
+        "select-source.screen.json": {
+          "sha256": "cccdf1556bb19e643ae6c3aec3048d810389a284594aa4c5c6b158af715e6519"
+        },
+        "source-child.screen.json": {
+          "sha256": "cccdf1556bb19e643ae6c3aec3048d810389a284594aa4c5c6b158af715e6519"
+        },
+        "source-ready.screen.json": {
+          "sha256": "33cf7b918278ae5a39c7acfc9fb409900fb00bb97fd29b9077d2c418a61b1cef"
+        },
+        "swap-confirm.screen.json": {
+          "sha256": "21950c5eb1f2b2a56817446c772fcfc8957b1266f5b7cf8637f870819ca14ec1"
+        },
+        "swap-fresh.screen.json": {
+          "sha256": "f721b6bd5b2cc4f024f1adf2a575709b0237561f3004b4b8f8d326be1d6737a5"
+        },
+        "swap-menu.screen.json": {
+          "sha256": "701f88c14d533c471cd32a651a1f92019b6ac681a5bcbbb33094e8d4e681d1f3"
+        },
+        "swap-normal.screen.json": {
+          "sha256": "4b1640bb9740bf77bfcb9c35d966ed92653e04cf40939a05c950bb6b38a53696"
+        },
+        "swap-peers.screen.json": {
+          "sha256": "b73996e3ca14b52bbba7abefbb64fa26d139f9bca38aea4fb77e59d238c3b898"
+        },
+        "swap-positions.screen.json": {
+          "sha256": "5e3b3c5b9f7aaf1a4de7353974a545b81709ef53f83f981eea80c8326b487e26"
+        },
+        "swap-source.screen.json": {
+          "sha256": "5e3b3c5b9f7aaf1a4de7353974a545b81709ef53f83f981eea80c8326b487e26"
+        },
+        "swap-target.screen.json": {
+          "sha256": "b73996e3ca14b52bbba7abefbb64fa26d139f9bca38aea4fb77e59d238c3b898"
+        }
+      }
+    },
+    {
+      "case": "fixed-pane",
+      "version": "v2",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 1.6356376809999347
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "c0cdb87607ffaabe731c9bd37f8e32b4b502297834d2383ec87d88139f89ec83",
+        "smoke_terminal_pane_management.py": "edb7f2b146372e1def78f17181004863490303ff2df0fed6d5617dbbf0aac138"
+      },
+      "observations": {
+        "fixed-0.screen.json": {
+          "sha256": "4b1a0c3f2f3ddac218a279ba53620e1a77e08768038cfeb4ccb3db8dfeb73b14"
+        },
+        "fixed-pane-child.screen.json": {
+          "sha256": "ebdd1b51e083daa7a9a11133d4f0edbb03d4dbcc16b3be6187441e242d97d607"
+        },
+        "fixed-pane-initial.screen.json": {
+          "sha256": "ea41ab25457b38f00338e76f3305f5126ca88ff0e2da9e8aa11f3bb38b0e8b88"
+        },
+        "fixed-pane-ready.screen.json": {
+          "sha256": "10b4ca28a33235fab8419288e71f9602fd55f668e78320a922e819830a682a59"
+        },
+        "fixed-ready-0.screen.json": {
+          "sha256": "d1f9a8ea509edf0e12efa6795767ec869b8a7cc1682f29572234384c5eec22bd"
+        }
+      }
+    },
+    {
+      "case": "fixed-tab",
+      "version": "v2",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 2.121743701005471
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "c0cdb87607ffaabe731c9bd37f8e32b4b502297834d2383ec87d88139f89ec83",
+        "smoke_terminal_pane_management.py": "edb7f2b146372e1def78f17181004863490303ff2df0fed6d5617dbbf0aac138"
+      },
+      "observations": {
+        "fixed-0.screen.json": {
+          "sha256": "738da7222bcb0f4debb2cea0912e587d8bcf6721a556b1a10717be6ff7d4e9c5"
+        },
+        "fixed-ready-0.screen.json": {
+          "sha256": "00e6f5a08377cd17aaa1de30d363032c1d01504fe6c34c1072922ee08af3d3e6"
+        },
+        "original-child.screen.json": {
+          "sha256": "1b21288d528912a6092ca3d54355b5984aa6ce774d06bb019e160dbdf5105549"
+        },
+        "original-ready.screen.json": {
+          "sha256": "a7adc5b800f56665107014c9f3a8770ed3dfe1ea1679da798528ac7c02bf1ee2"
+        },
+        "original.screen.json": {
+          "sha256": "6ae8ecb2742f73598f7ee4d60209c040c6c745800d11cffc295cb0adae3ff8fe"
+        }
+      }
+    },
+    {
+      "case": "gates",
+      "version": "v2",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 3.6756252589984797
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "c0cdb87607ffaabe731c9bd37f8e32b4b502297834d2383ec87d88139f89ec83",
+        "smoke_terminal_pane_management.py": "edb7f2b146372e1def78f17181004863490303ff2df0fed6d5617dbbf0aac138"
+      },
+      "observations": {
+        "fresh.screen.json": {
+          "sha256": "31cd8d8c62672cf6996dafac7f05ff47d5a96af7f0087b881e0de531fc8af2c3"
+        },
+        "original-ready.screen.json": {
+          "sha256": "d84cdc543c58041100d2d58fe6d919ed9a1961f824a8adcd61dcb9bd89b4221a"
+        },
+        "original-selected-child.screen.json": {
+          "sha256": "8f69d2ad06272f427d7ab9e3ead408fb027c7984facdd731e0fa663fa6ed581b"
+        },
+        "original.screen.json": {
+          "sha256": "6a020d32f3452e410d7495bc3062d18fbedc4b3f1546c8281b5b57caa4de8979"
+        },
+        "requests.json": {
+          "ops": [
+            "begin",
+            "prepare",
+            "apply",
+            "verify",
+            "verify"
+          ],
+          "source_run": "71fc46df-0ce0-48ae-bc63-74df0d024ee6",
+          "source_pid": 12,
+          "lost_response": false
+        },
+        "restored.screen.json": {
+          "sha256": "f6f26a422fce44234305eef1ad1ea9668566a3918c047cedc17fd211bfe8a9c0"
+        },
+        "swap-confirm.screen.json": {
+          "sha256": "2871fb77ae5e565120d86b99a2ec57075e80cd9652af8f3d3e2fd896dbdf2d2e"
+        },
+        "swap-menu.screen.json": {
+          "sha256": "99f21a8a052457e87bd5f6cc01f3c8de63ed8c4f30c9a5627a142c2b8c007734"
+        },
+        "swap-peers.screen.json": {
+          "sha256": "3c8d60ee1778df3bf09a43500ce3cc719d7734cb5782f02d764d99f881395da9"
+        },
+        "swap-source.screen.json": {
+          "sha256": "99f21a8a052457e87bd5f6cc01f3c8de63ed8c4f30c9a5627a142c2b8c007734"
+        },
+        "swap-target.screen.json": {
+          "sha256": "3c8d60ee1778df3bf09a43500ce3cc719d7734cb5782f02d764d99f881395da9"
+        }
+      }
+    },
+    {
+      "case": "hidden-run",
+      "version": "v2",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 2.5080550700076856
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "c0cdb87607ffaabe731c9bd37f8e32b4b502297834d2383ec87d88139f89ec83",
+        "smoke_terminal_pane_management.py": "edb7f2b146372e1def78f17181004863490303ff2df0fed6d5617dbbf0aac138"
+      },
+      "observations": {
+        "menu.screen.json": {
+          "sha256": "2f29ceb48f25bbf8fea4e733c4e1e3b726557b927fe358ee23d38432c5e1790f"
+        },
+        "original-ready.screen.json": {
+          "sha256": "71d577dd7112b24e68d4bdcc1b03124fb8e3f057c7045822e50019f5278d69bc"
+        },
+        "original-selected-child.screen.json": {
+          "sha256": "e0c3a568b87c6471e09a93b1b848c66d8590b0d8baac4e73916e08ac0820305b"
+        },
+        "original.screen.json": {
+          "sha256": "763a172ca1640556d52b421266c646f636e0e344caed1df76332d7b624d94fd5"
+        },
+        "peers.screen.json": {
+          "sha256": "2108ec0e2d0b10f70a5dc12c46478fa640cbc07b9768b15502d91b7824fbf713"
+        }
+      }
+    },
+    {
+      "case": "lost",
+      "version": "v2",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v2/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 11.450211731003947
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "c0cdb87607ffaabe731c9bd37f8e32b4b502297834d2383ec87d88139f89ec83",
+        "smoke_terminal_pane_management.py": "edb7f2b146372e1def78f17181004863490303ff2df0fed6d5617dbbf0aac138"
+      },
+      "observations": {
+        "fresh.screen.json": {
+          "sha256": "863a1d73a36ddb3cc2119d5a3f50e7b2969ccb8c8de24c199d09477bd172fa8e"
+        },
+        "original-ready.screen.json": {
+          "sha256": "0f8ec9afc6ef9278da5d5c6b096acd1f0ad6f0599568be4c91922fd4e3092f83"
+        },
+        "original-selected-child.screen.json": {
+          "sha256": "fd45b065031b4136da10b00e29564c7b78d32d14051301728ea6feabf83321ec"
+        },
+        "original.screen.json": {
+          "sha256": "fd743ec4b50a3406770003a1ac453f599635d838c716de593d12d40a6780e1e7"
+        },
+        "requests.json": {
+          "ops": [
+            "begin",
+            "prepare",
+            "apply",
+            "verify",
+            "verify"
+          ],
+          "source_run": "6eee12a7-70e3-4b26-ad31-17359d32c505",
+          "source_pid": 13,
+          "lost_response": true
+        },
+        "restored.screen.json": {
+          "sha256": "37daaf89b404157f1cddbd0c9745a42b46efb3bc082f55aa982099f9d73b5131"
+        },
+        "swap-confirm.screen.json": {
+          "sha256": "7058fdeca05d2813cfbd0bb218029346e4e32cbbe313d7c97b49e223cf06c57c"
+        },
+        "swap-menu.screen.json": {
+          "sha256": "d0ca10cbba73b44ea4b10da752caff7ff3803fc6e9e770483461df9c8ac1cc61"
+        },
+        "swap-peers.screen.json": {
+          "sha256": "3936b02dd8c694b7319aa710a91e9e8150f64186cb3646a76518b5fb1297cf19"
+        },
+        "swap-source.screen.json": {
+          "sha256": "d0ca10cbba73b44ea4b10da752caff7ff3803fc6e9e770483461df9c8ac1cc61"
+        },
+        "swap-target.screen.json": {
+          "sha256": "3936b02dd8c694b7319aa710a91e9e8150f64186cb3646a76518b5fb1297cf19"
+        },
+        "unknown.screen.json": {
+          "sha256": "37daaf89b404157f1cddbd0c9745a42b46efb3bc082f55aa982099f9d73b5131"
+        }
+      }
+    },
+    {
+      "case": "remote",
+      "version": "v3",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v3/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 3.6463462700048694
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "62b168a3729154f75c9a59de3e8d4d9d30368eb92b0300b0660246313f19849b",
+        "smoke_terminal_pane_management.py": "97a273544ba09fa675b18dc11e973f870bb6a4efe52b6ca8046112d789739da6"
+      },
+      "observations": {
+        "original-child.screen.json": {
+          "sha256": "85f93152182483be3cc82e85c10d0cd5c016d77fbb9b608722650a591740fb8a"
+        },
+        "original.screen.json": {
+          "sha256": "70467acdd25dacac929d0b3e1ef3fb560f133006fe2349f17a6964da1880a590"
+        },
+        "remote-0.screen.json": {
+          "sha256": "ac5f8556be5bdc83c8016a8317377cbbfeba078702a84f9c94f4fc54e49cdc14"
+        },
+        "remote-child.screen.json": {
+          "sha256": "d13e12779af8cd1c5d6d76467a0e4d30440786a21166c04ad73a61328de238b9"
+        },
+        "remote-ready-0.screen.json": {
+          "sha256": "d2288c0dcbfe410f584f401d4dc96bc23efe1ec8aabbbf4386b8f8b1735c20ca"
+        },
+        "remote-ready.screen.json": {
+          "sha256": "3486021d8b2c7c4900cc15bd3b0cf47a17b06e11e319d57e4be525d7c7cb2eaf"
+        },
+        "remote-step-16626.screen.json": {
+          "sha256": "2da7e64d1ee36d5e1d03a5a9e20fac1aa4008c512586828dd97a5ca93501e400"
+        },
+        "remote-step-16740.screen.json": {
+          "sha256": "f10fbe8d9b53cfc3ce27d2966829e5065324595afe3d9d6d2193f074a9ac57db"
+        },
+        "remote-step-16815.screen.json": {
+          "sha256": "c3b4a7168f77ce70631f807870d338a5f2db6f46a4dafc6630a74ffdaa7158d3"
+        },
+        "remote-step-16884.screen.json": {
+          "sha256": "3b9878ea792b5ca00344fbf5ca88dafe439f6e9852436fec79dc6dde99de66db"
+        },
+        "remote-step-16954.screen.json": {
+          "sha256": "762b47962befe34b1d550027b79024043b2aff5253661d98bd80c4fe26977673"
+        },
+        "remote-step-8473.screen.json": {
+          "sha256": "9541719ae87c993913998f816ea0f689585e02ef4c2038beb024e31ca2dc09b5"
+        }
+      }
+    },
+    {
+      "case": "stopped-zoom",
+      "version": "v3",
+      "execution": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v3/smoke_terminal_pane_arrangement.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 3.016578288996243
+      },
+      "fixture_sources": {
+        "smoke_terminal_pane_arrangement.py": "62b168a3729154f75c9a59de3e8d4d9d30368eb92b0300b0660246313f19849b",
+        "smoke_terminal_pane_management.py": "97a273544ba09fa675b18dc11e973f870bb6a4efe52b6ca8046112d789739da6"
+      },
+      "observations": {
+        "explicit-live.screen.json": {
+          "sha256": "f5b52cc32f72889c990fcc7cb4070a907ddfc5c38dc8134c2ae2504fca7dbdf8"
+        },
+        "final-redraw.screen.json": {
+          "sha256": "9a9b66f4ed3fae864126355b18bad4af94476471111b67a4015b7e989191f960"
+        },
+        "final-verify.json": {
+          "ops": [
+            "begin",
+            "prepare",
+            "apply",
+            "verify",
+            "verify"
+          ],
+          "candidate_ack": {
+            "id": 0,
+            "method": "pane_ack",
+            "params": {
+              "pane_id": "a91f1b99-634d-4399-bfa1-f99a5cc5bef0",
+              "run_id": "8b370abc-88ff-42b6-9584-d0cac317b66f",
+              "sequence": "1"
+            }
+          },
+          "candidate_run": "8b370abc-88ff-42b6-9584-d0cac317b66f",
+          "candidate_connection": "dd4fa577-6559-425d-af9b-3d8de16f2ee3",
+          "selection_attempts": 1
+        },
+        "fresh.screen.json": {
+          "sha256": "79e29ce5b9c409d7a4dfc36e00ec88e99d41a372a1dbe4c0565d69bf19294f63"
+        },
+        "replace-confirm.screen.json": {
+          "sha256": "76ace71ea543d2b3825db1e2687ec86ff181c09c345478f38ad5aa4d7512954b"
+        },
+        "replace-menu.screen.json": {
+          "sha256": "85867835db707a6b2019fcc9a52f21dc9a917fc67cddd6f9cba8fa564d60e3d9"
+        },
+        "replace-peers.screen.json": {
+          "sha256": "bda7232f9652085832bcfb5910df2490e5a595a76ca7dac64183b748d6d0e2ad"
+        },
+        "replace-source.screen.json": {
+          "sha256": "85867835db707a6b2019fcc9a52f21dc9a917fc67cddd6f9cba8fa564d60e3d9"
+        },
+        "replace-target.screen.json": {
+          "sha256": "bda7232f9652085832bcfb5910df2490e5a595a76ca7dac64183b748d6d0e2ad"
+        },
+        "selected-stopped.screen.json": {
+          "sha256": "81df749d54a15879fdd2499beb9dcc693cdfea64cfdde7c1d919256f533c485e"
+        },
+        "stopped.screen.json": {
+          "sha256": "3f4bb5fbadcd122b6b8212962c9cac419b97726a1521e6583aa168c2d0948929"
+        }
+      }
+    }
+  ],
+  "legacy": {
+    "pane-split": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_split.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+        "--isolated"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 4.981166849000147
+    },
+    "direction-focus": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_direction_focus.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+        "--isolated"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 5.606291931995656
+    },
+    "zoom": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_zoom.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+        "--isolated"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 4.355297179004992
+    },
+    "tab-management-explicit": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/legacy-flow.py",
+        "tabs",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/regression-tabs-v1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 25.909698989009485
+    },
+    "workspace-management-explicit": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/legacy-flow.py",
+        "workspaces",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/regression-workspaces-v1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 9.71694770999602
+    },
+    "pane-close-and-cancel": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-old-regression-v1/smoke_terminal_pane_management.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 8.904812052001944
+    },
+    "pane-gates": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 2.8511855169927003
+    },
+    "pane-remote": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/t3-checkpoint-v3/smoke_terminal_pane_management.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/candidate-v1/soda"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 4.501806885004044
+    }
+  }
+}

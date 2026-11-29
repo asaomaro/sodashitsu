@@ -44,6 +44,7 @@ use tokio::{
 use uuid::Uuid;
 
 mod machine;
+mod pane_arrangement;
 mod pane_management;
 mod scrollback;
 mod tab_management;
@@ -166,6 +167,8 @@ fn new_viewer<'a>(
         machine_label,
         machine_pending: false,
         pane_management_pending: None,
+        pane_arrangement_pending: None,
+        arrangement_stopped_selection: None,
     }
 }
 
@@ -252,6 +255,8 @@ struct Viewer<'a> {
     machine_label: String,
     machine_pending: bool,
     pane_management_pending: Option<pane_management::Pending>,
+    pane_arrangement_pending: Option<pane_arrangement::Pending>,
+    arrangement_stopped_selection: Option<Uuid>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -414,7 +419,9 @@ impl Signals {
                             if keys.iter().any(|k| {
                                 matches!(
                                     k,
-                                    TabManagementKey::PaneRename | TabManagementKey::PaneClose
+                                    TabManagementKey::PaneRename
+                                        | TabManagementKey::PaneClose
+                                        | TabManagementKey::PaneArrange
                                 )
                             }) {
                                 pane_management::UNAVAILABLE
@@ -438,6 +445,7 @@ impl Signals {
                             | TabManagementKey::WorkspaceClose
                             | TabManagementKey::PaneRename
                             | TabManagementKey::PaneClose
+                            | TabManagementKey::PaneArrange
                     )
                 }) {
                     self.cycle = None;
@@ -675,6 +683,7 @@ impl Viewer<'_> {
 
     fn can_reconnect(&self) -> bool {
         self.pane_management_pending.is_none()
+            && self.pane_arrangement_pending.is_none()
             && self.signals.restore_by.is_none()
             && self.queued.is_empty()
             && self.overlay_restore_by.is_none()
@@ -842,6 +851,25 @@ impl Viewer<'_> {
                     return Ok(exit);
                 }
             }
+            if self
+                .pane_arrangement_pending
+                .as_ref()
+                .is_some_and(|p| p.awaiting_draw())
+                && self.signals.restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self.panes.values().all(|p| {
+                    !p.projection.has_pending()
+                        && p.painted
+                        && p.projection
+                            .current()
+                            .is_some_and(|s| p.acknowledged == Some(s.sequence()))
+                })
+            {
+                if let Some(exit) = self.finish_arrangement().await? {
+                    return Ok(exit);
+                }
+            }
             if self.machine_pending {
                 if self.signals.machine_key.take() == Some(MachineKey::Cancel) {
                     return Err(Error::MachineCancel);
@@ -879,7 +907,8 @@ impl Viewer<'_> {
             if self.overlay_restore_by.is_some() {
                 self.resume_input()?;
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
                 && self.queued.is_empty()
@@ -892,7 +921,8 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && self
                     .signals
                     .workspace_key
@@ -902,13 +932,15 @@ impl Viewer<'_> {
             {
                 return Ok(exit);
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && let Some(movement) = self.signals.tab_move.take()
                 && let Some(exit) = self.switch_to(Destination::Tab(movement)).await?
             {
                 return Ok(exit);
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
                 && self.queued.is_empty()
@@ -927,9 +959,12 @@ impl Viewer<'_> {
                             | TabManagementKey::WorkspaceClose
                             | TabManagementKey::PaneRename
                             | TabManagementKey::PaneClose
+                            | TabManagementKey::PaneArrange
                     )
                 }) {
-                    let exit = if matches!(
+                    let exit = if matches!(key, TabManagementKey::PaneArrange) {
+                        self.begin_arrangement().await?
+                    } else if matches!(
                         key,
                         TabManagementKey::PaneRename | TabManagementKey::PaneClose
                     ) {
@@ -950,25 +985,29 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && let Some(edit) = self.signals.edit_tab.take()
                 && let Some(exit) = self.edit_displayed_tab(edit).await?
             {
                 return Ok(exit);
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && let Some(direction) = self.signals.pane_direction.take()
                 && let Some(exit) = self.focus_direction(direction).await?
             {
                 return Ok(exit);
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && let Some(direction) = self.signals.cycle.take()
                 && let Some(exit) = self.focus_next(direction).await?
             {
                 return Ok(exit);
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
                 && self.queued.is_empty()
@@ -984,7 +1023,8 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
                 && self.queued.is_empty()
@@ -1000,7 +1040,8 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
                 && self.queued.is_empty()
@@ -1017,7 +1058,8 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
                 && self.queued.is_empty()
@@ -1033,7 +1075,8 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.signals.reply_by().is_none()
+            if self.pane_arrangement_pending.is_none()
+                && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
                 && self.queued.is_empty()
@@ -1219,6 +1262,19 @@ impl Viewer<'_> {
         if matches!(outer, Outer::Quit) {
             return Ok(Some(Exit::Quit));
         }
+        if self.pane_arrangement_pending.is_some() {
+            if let Some(input) = self.signals.input.as_mut() {
+                let actions = match outer {
+                    Outer::Bytes(bytes) => input.read_batch(&bytes),
+                    Outer::DecodeTimeout => input.expire_batch(),
+                    Outer::Quit => unreachable!(),
+                };
+                if actions.contains(&Action::Quit) {
+                    return Ok(Some(Exit::Quit));
+                }
+            }
+            return Ok(None);
+        }
         let Some(input) = self.signals.input.as_mut() else {
             return Ok(None);
         };
@@ -1374,11 +1430,14 @@ impl Viewer<'_> {
                             | TabManagementKey::WorkspaceClose
                             | TabManagementKey::PaneRename
                             | TabManagementKey::PaneClose
+                            | TabManagementKey::PaneArrange
                     );
                     input.set_priority_notice(Some(Cow::Borrowed(
                         if matches!(
                             key,
-                            TabManagementKey::PaneRename | TabManagementKey::PaneClose
+                            TabManagementKey::PaneRename
+                                | TabManagementKey::PaneClose
+                                | TabManagementKey::PaneArrange
                         ) {
                             pane_management::UNAVAILABLE
                         } else if workspace {
@@ -1507,6 +1566,9 @@ impl Viewer<'_> {
         &mut self,
         mouse: crate::input::scrollback::OuterMouse,
     ) -> Result<Option<Exit>, Error> {
+        if self.pane_arrangement_pending.is_some() {
+            return Ok(None);
+        }
         use crate::input::scrollback::MouseKind;
         use crate::screen::BodyHit;
         use crate::scrollback::{BrowseCommand, SelectUnit};
@@ -2283,6 +2345,12 @@ impl Viewer<'_> {
         if self.machine_enabled {
             heading.push_str(&format!("{} / Ctrl+B m / ", self.machine_label));
         }
+        if let Some(pane) = self.arrangement_stopped_selection {
+            heading.push_str(&format!(
+                "Selected stopped {} / ",
+                &pane.simple().to_string()[..8]
+            ));
+        }
         if self.require_pane_choice {
             heading.push_str("Ctrl+B Tab / ");
         }
@@ -2430,6 +2498,7 @@ impl Viewer<'_> {
             (Cycle::Previous, None) => visible[visible.len() - 1],
         });
         self.require_pane_choice = false;
+        self.arrangement_stopped_selection = None;
         let exit = self.redraw().await?;
         if exit.is_none() {
             self.resume_input()?;
@@ -2471,6 +2540,7 @@ impl Viewer<'_> {
         };
         self.suspend_for_switch().await?;
         self.active = Some(target);
+        self.arrangement_stopped_selection = None;
         self.focus_after_draw = (!self.signals.remote).then_some(target);
         self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         match self.redraw().await? {
@@ -3119,10 +3189,22 @@ impl Viewer<'_> {
 
     async fn display_tab(
         &mut self,
-        mut connection: TabConnection,
+        connection: TabConnection,
         save_focus: bool,
         require_pane_choice: bool,
     ) -> Result<Option<Exit>, Error> {
+        self.display_tab_with_stopped(connection, save_focus, require_pane_choice, None)
+            .await
+    }
+
+    async fn display_tab_with_stopped(
+        &mut self,
+        mut connection: TabConnection,
+        save_focus: bool,
+        require_pane_choice: bool,
+        stopped: Option<Uuid>,
+    ) -> Result<Option<Exit>, Error> {
+        self.arrangement_stopped_selection = stopped;
         if self.connection.selection.scope != connection.selection.scope {
             self.tab_return = None;
         }
@@ -3155,7 +3237,7 @@ impl Viewer<'_> {
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
-        if self.pane_management_pending.is_some() {
+        if self.pane_management_pending.is_some() || self.pane_arrangement_pending.is_some() {
             return Ok(());
         }
         if matches!(self.browse, BrowsePhase::Open(_)) {
@@ -3233,6 +3315,9 @@ impl Viewer<'_> {
     }
 
     async fn send_input(&mut self) -> Result<(), Error> {
+        if self.pane_arrangement_pending.is_some() {
+            return Ok(());
+        }
         let Some(input) = self.signals.input.as_mut() else {
             return Ok(());
         };
@@ -3577,7 +3662,9 @@ impl Viewer<'_> {
         if matches!(self.browse, BrowsePhase::Returning { .. }) && self.active == Some(pane) {
             return "LIVE…".into();
         }
-        let (lead, label) = if self.active == Some(pane) {
+        let (lead, label) = if self.arrangement_stopped_selection == Some(pane) {
+            ("> ", "selected stopped")
+        } else if self.active == Some(pane) {
             ("> ", "active")
         } else if self.panes.contains_key(&pane) {
             ("", "terminal")
@@ -4005,6 +4092,7 @@ impl Viewer<'_> {
         let show_resumed = match self.resume_transition.as_ref() {
             Some(transition) if final_runs_current && transition.valid() && transition.selected => {
                 self.active = Some(transition.child.pane_id);
+                self.arrangement_stopped_selection = None;
                 self.require_pane_choice = false;
                 true
             }

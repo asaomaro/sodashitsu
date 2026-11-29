@@ -970,6 +970,85 @@ impl TabConnection {
         current
     }
 
+    pub(crate) fn arrangement_screen(
+        &self,
+        selected: Uuid,
+        active: Option<Target>,
+    ) -> Result<sodashitsu_protocol::local_tui::ArrangementScreen, Error> {
+        if !self.is_settled() {
+            return Err(Error::PaneUnavailable);
+        }
+        self.arrangement_state(selected, active)
+    }
+
+    fn arrangement_state(
+        &self,
+        selected: Uuid,
+        active: Option<Target>,
+    ) -> Result<sodashitsu_protocol::local_tui::ArrangementScreen, Error> {
+        use sodashitsu_protocol::local_tui::{ArrangementScreen, DisplayedRun, TabManagementFocus};
+        if !self.selection.terminal_order().contains(&selected) {
+            return Err(Error::PaneUnavailable);
+        }
+        let mut visible_runs: Vec<_> = self
+            .targets()
+            .map(|t| DisplayedRun {
+                pane_id: t.pane_id,
+                run_id: t.run_id,
+            })
+            .collect();
+        visible_runs.sort_unstable_by_key(|r| r.pane_id);
+        let input = active.map(|t| DisplayedRun {
+            pane_id: t.pane_id,
+            run_id: t.run_id,
+        });
+        let selected_run = visible_runs.iter().find(|r| r.pane_id == selected);
+        if input.as_ref() != selected_run {
+            return Err(Error::PaneUnavailable);
+        }
+        Ok(ArrangementScreen {
+            workspace_id: self.selection.scope.workspace,
+            tab_id: self.selection.scope.tab,
+            selected_pane_id: selected,
+            layout_digest: self.selection.layout_digest()?,
+            visible_runs,
+            input,
+            saved_focus: self.snapshot_focus.map(|(workspace_id, tab_id, pane_id)| {
+                TabManagementFocus {
+                    workspace_id,
+                    tab_id,
+                    pane_id,
+                }
+            }),
+        })
+    }
+
+    pub(crate) fn arrangement_peer_ids(&self, source: Uuid) -> Vec<Uuid> {
+        let mut order = Vec::new();
+        collect(
+            &self.selection.layout,
+            &self.selection.terminals,
+            &mut order,
+        );
+        order.retain(|id| *id != source);
+        order
+    }
+
+    pub(crate) fn verify_arrangement_screen(
+        &mut self,
+        expected: &sodashitsu_protocol::local_tui::ArrangementScreen,
+    ) -> Result<(), Error> {
+        let active = expected.input.as_ref().map(|r| Target {
+            pane_id: r.pane_id,
+            run_id: r.run_id,
+        });
+        if self.arrangement_state(expected.selected_pane_id, active)? != *expected {
+            return Err(Error::PaneUnavailable);
+        }
+        self.initial_focus = expected.selected_pane_id;
+        Ok(())
+    }
+
     pub(crate) fn restore_proof(&self, active: Option<Target>) -> TabRestore {
         TabRestore {
             selection: self.selection.clone(),
@@ -1639,6 +1718,55 @@ impl PacketHeader<'_> {
 mod tests {
     use super::*;
     use sodashitsu_domain::{Group, Snapshot, Workspace};
+
+    #[tokio::test]
+    async fn arrangement_candidate_can_verify_before_paint_without_replacing_expected_run() {
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio_tungstenite::accept_hdr_async(socket, |_: &Request, mut response: Response| {
+                response.headers_mut().insert(
+                    "sec-websocket-protocol",
+                    sodashitsu_management_client::PROTOCOL.parse().unwrap(),
+                );
+                Ok(response)
+            })
+            .await
+            .unwrap()
+        };
+        let endpoint =
+            sodashitsu_management_client::loopback::Loopback::parse(&format!("http://{address}"))
+                .unwrap();
+        let (socket, _server) = tokio::join!(
+            endpoint.open("Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X"),
+            server
+        );
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let pane = workspace.tabs[0].panes[0].id;
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let target = Target {
+            pane_id: pane,
+            run_id: Uuid::new_v4(),
+        };
+        let mut candidate = test_connection(socket.unwrap(), &document, target);
+        assert!(!candidate.is_settled());
+        assert!(candidate.arrangement_screen(pane, Some(target)).is_err());
+        let expected = candidate.arrangement_state(pane, Some(target)).unwrap();
+        assert!(candidate.verify_arrangement_screen(&expected).is_ok());
+        let mut wrong = expected.clone();
+        wrong.input.as_mut().unwrap().run_id = Uuid::new_v4();
+        wrong.visible_runs[0].run_id = wrong.input.as_ref().unwrap().run_id;
+        assert!(candidate.verify_arrangement_screen(&wrong).is_err());
+        assert_eq!(expected.input.unwrap().run_id, target.run_id);
+    }
 
     #[test]
     fn label_metadata_does_not_change_selection_proof() {

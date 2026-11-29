@@ -889,6 +889,7 @@ impl Viewer<'_> {
                     self.panes = panes;
                     self.connection = next;
                     self.active = None;
+                    self.arrangement_stopped_selection = None;
                     self.require_pane_choice = true;
                     self.focus_after_draw = None;
                     self.queued.clear();

@@ -50,6 +50,142 @@ pub const MANAGE_WORKSPACE_BODY_BYTES: usize = 128 * 1024;
 pub const MANAGE_PANE_PATH: &str = "/api/v1/terminal/manage-pane";
 pub const MANAGE_PANE_BODY_BYTES: usize = 128 * 1024;
 
+pub const ARRANGE_PANE_PATH: &str = "/api/v1/terminal/arrange-pane";
+pub const ARRANGE_PANE_BODY_BYTES: usize = 128 * 1024;
+
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArrangementScreen {
+    pub workspace_id: Uuid,
+    pub tab_id: Uuid,
+    pub selected_pane_id: Uuid,
+    pub layout_digest: [u8; 32],
+    pub visible_runs: Vec<DisplayedRun>,
+    #[serde(deserialize_with = "required_option")]
+    pub input: Option<DisplayedRun>,
+    #[serde(deserialize_with = "required_option")]
+    pub saved_focus: Option<TabManagementFocus>,
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArrangementWitness {
+    pub edit_connection_id: Uuid,
+    pub screen: ArrangementScreen,
+    pub observed_digest: [u8; 32],
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArrangementPeer {
+    pub pane_id: Uuid,
+    #[serde(deserialize_with = "required_option")]
+    pub label: Option<String>,
+    pub running: bool,
+    pub visible: bool,
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangementAxis {
+    Right,
+    Down,
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangementEdge {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArrangementBoundary {
+    pub split_id: Uuid,
+    pub axis: ArrangementAxis,
+    pub ratio: f64,
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ArrangementIntent {
+    Swap {
+        peer_id: Uuid,
+    },
+    MoveEdge {
+        peer_id: Uuid,
+        edge: ArrangementEdge,
+    },
+    Replace {
+        peer_id: Uuid,
+    },
+    Resize {
+        split_id: Uuid,
+        ratio: f64,
+    },
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArrangementPlan {
+    pub before: ArrangementWitness,
+    pub intent: ArrangementIntent,
+    #[serde(deserialize_with = "required_option")]
+    pub split_id: Option<Uuid>,
+    pub after: ArrangementWitness,
+    pub plan_digest: [u8; 32],
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ArrangementRequest {
+    Begin {
+        screen: ArrangementScreen,
+    },
+    Prepare {
+        before: ArrangementWitness,
+        intent: ArrangementIntent,
+    },
+    Apply {
+        plan: ArrangementPlan,
+    },
+    Verify {
+        expected: ArrangementWitness,
+    },
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ArrangementResult {
+    Begun {
+        before: ArrangementWitness,
+        source: ArrangementPeer,
+        peers: Vec<ArrangementPeer>,
+        #[serde(deserialize_with = "required_option")]
+        boundary: Option<ArrangementBoundary>,
+    },
+    Prepared {
+        plan: ArrangementPlan,
+    },
+    NoChange {},
+    Applied {
+        after: ArrangementWitness,
+    },
+    Verified {},
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ArrangementReply {
+    Ok { result: ArrangementResult },
+    Rejected { code: PaneManagementRejection },
+    OutcomeUnknown {},
+}
+
 #[cfg(feature = "json")]
 #[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -174,7 +310,7 @@ pub enum PaneManagementReply {
     OutcomeUnknown {},
 }
 #[cfg(feature = "json")]
-#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaneManagementRejection {
     InvalidInput,
@@ -557,6 +693,23 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn arrangement_wire_requires_nullable_fields_and_rejects_unknowns() {
+        let id = Uuid::from_u128(1);
+        let screen = serde_json::json!({"workspace_id":id,"tab_id":id,"selected_pane_id":id,"layout_digest":vec![0;32],"visible_runs":[],"input":null,"saved_focus":null});
+        let req = serde_json::json!({"op":"begin","screen":screen});
+        assert!(serde_json::from_value::<ArrangementRequest>(req.clone()).is_ok());
+        for field in ["input", "saved_focus"] {
+            let mut missing = req.clone();
+            missing["screen"].as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<ArrangementRequest>(missing).is_err());
+        }
+        let mut extra = req;
+        extra["screen"]["extra"] = true.into();
+        assert!(serde_json::from_value::<ArrangementRequest>(extra).is_err());
     }
 
     #[test]

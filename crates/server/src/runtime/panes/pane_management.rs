@@ -13,8 +13,10 @@ use sodashitsu_protocol::local_tui::{
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-type Slots = BTreeMap<Uuid, (Option<Uuid>, bool)>;
-fn rejection(error: sodashitsu_protocol::local_tui::TabManagementRejection) -> Rejection {
+pub(super) type Slots = BTreeMap<Uuid, (Option<Uuid>, bool)>;
+pub(super) fn rejection(
+    error: sodashitsu_protocol::local_tui::TabManagementRejection,
+) -> Rejection {
     use sodashitsu_protocol::local_tui::TabManagementRejection as R;
     match error {
         R::InvalidInput => Rejection::InvalidInput,
@@ -210,18 +212,24 @@ fn witness(
     })
 }
 impl State {
-    async fn pane_slots(
+    pub(super) async fn pane_slots(
         &mut self,
         s: &Snapshot,
         scope: &[Uuid],
     ) -> std::result::Result<Slots, Rejection> {
-        let mut ids: Vec<_> = s
+        let ids: Vec<_> = s
             .workspaces
             .iter()
             .filter(|w| scope.contains(&w.id))
             .flat_map(|w| &w.tabs)
             .flat_map(terminal_ids)
             .collect();
+        self.observe_terminal_slots(ids).await
+    }
+    pub(super) async fn observe_terminal_slots(
+        &mut self,
+        mut ids: Vec<Uuid>,
+    ) -> std::result::Result<Slots, Rejection> {
         ids.sort_unstable();
         let mut slots = Slots::new();
         for id in ids {

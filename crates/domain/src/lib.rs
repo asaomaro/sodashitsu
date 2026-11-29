@@ -3,7 +3,9 @@ pub mod graph_layout;
 pub mod graph_links;
 mod model;
 mod operations;
-pub use operations::{AppEdit, Change, Edit, EditError, EditOutcome, TaskPane};
+pub use operations::{
+    AppEdit, Change, Edge, Edit, EditError, EditOutcome, TaskPane, nearest_parent_split,
+};
 mod validate;
 pub use model::*;
 use serde::{Deserialize, Serialize};

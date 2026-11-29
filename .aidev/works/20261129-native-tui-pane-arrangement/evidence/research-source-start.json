@@ -1,0 +1,21 @@
+{
+  "owner": "root",
+  "method": "direct reading, fixed TS reference read-only",
+  "typescript_commit": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "rust_base": "bbf449d2",
+  "typescript": {
+    "packages/tui/src/actions/TuiDispatcher.ts": "0b8ee489c95fe9c0b952562b4e7674b14094c5ee2dd0e085c3d05ee5eda24842",
+    "packages/server/src/surface/methods/pane.ts": "0b9d6a91778abc40d84780b34c0bce2ec286f7c8edabdf43f52296d654fbd590",
+    "packages/server/src/session/SessionModel.ts": "967f72fed16554f9b58778301a8d26694f3f3c081ea1bad2ad31175da1753b12",
+    "packages/server/src/session/SessionService.ts": "20c150d8fbee72a250aa834f2d895fb8d5c9c8a14c6f0a99286f76d5b9896f6b",
+    "packages/server/src/session/LayoutTree.ts": "6307e552429a6148aa90f87ab8bd3d932c57f6174c3604111d875565714c6837"
+  },
+  "rust": {
+    "crates/domain/src/operations.rs": "6bdf6133027c0fb62c9fc0ed44142a377115563d0d0d4bd12224ba4dc145458b",
+    "crates/domain/src/model.rs": "40708ee999d8220e132e8f73cdd24e5ceaec4f5d871b7499a87913ea47078f26",
+    "crates/tui/src/navigation.rs": "f66334e3e9dedb8e2124974cf8c91c1da900507362de82ebc2466d867ce9a84b",
+    "crates/tui/src/input.rs": "47c485e142a66f519558dc44c46fa19228795d495a5509ca489e6bbb08633e3c",
+    "crates/tui/src/view/tab/pane_management.rs": "09e0b419c3365d37ec054e5691e2af54e82a4c5fb251ac5b0b0714411f45f2d9",
+    "crates/server/src/runtime/panes/pane_management.rs": "74e6b9a31b5f5992521bef92317fcbd519a174f040fd609e7f62024b5a93e762"
+  }
+}

@@ -100,11 +100,127 @@ pub enum Edit {
         split_id: Uuid,
         ratio: f64,
     },
+    #[serde(skip_deserializing)]
+    SwapPanes {
+        source: Uuid,
+        target: Uuid,
+    },
+    #[serde(skip_deserializing)]
+    MovePaneToEdge {
+        source: Uuid,
+        target: Uuid,
+        split_id: Uuid,
+        edge: Edge,
+    },
+    #[serde(skip_deserializing)]
+    ReplacePane {
+        source: Uuid,
+        target: Uuid,
+    },
     ZoomPane {
         #[serde(deserialize_with = "id")]
         pane_id: Uuid,
         enabled: bool,
     },
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// The immediate split containing this leaf, if one exists.
+pub fn nearest_parent_split(node: &Layout, pane: Uuid) -> Option<(Uuid, Direction, f64)> {
+    match node {
+        Layout::Pane { .. } => None,
+        Layout::Split {
+            id,
+            direction,
+            ratio,
+            first,
+            second,
+        } => {
+            if matches!(first.as_ref(), Layout::Pane { pane_id } if *pane_id == pane)
+                || matches!(second.as_ref(), Layout::Pane { pane_id } if *pane_id == pane)
+            {
+                Some((*id, *direction, *ratio))
+            } else {
+                nearest_parent_split(first, pane).or_else(|| nearest_parent_split(second, pane))
+            }
+        }
+    }
+}
+fn swap_leaves(node: &mut Layout, source: Uuid, target: Uuid) {
+    match node {
+        Layout::Pane { pane_id } => {
+            if *pane_id == source {
+                *pane_id = target;
+            } else if *pane_id == target {
+                *pane_id = source;
+            }
+        }
+        Layout::Split { first, second, .. } => {
+            swap_leaves(first, source, target);
+            swap_leaves(second, source, target);
+        }
+    }
+}
+fn contains_split(node: &Layout, id: Uuid) -> bool {
+    match node {
+        Layout::Pane { .. } => false,
+        Layout::Split {
+            id: current,
+            first,
+            second,
+            ..
+        } => *current == id || contains_split(first, id) || contains_split(second, id),
+    }
+}
+fn contains_entity(s: &Snapshot, id: Uuid) -> bool {
+    id.is_nil()
+        || s.groups.iter().any(|g| g.id == id)
+        || s.workspaces.iter().any(|w| {
+            w.id == id
+                || w.tabs.iter().any(|t| {
+                    t.id == id
+                || contains_split(&t.layout, id)
+                || t.views.iter().any(|v| v.id == id)
+                || t.panes.iter().any(|p| {
+                    p.id == id
+                        || matches!(&p.content, PaneContent::App { binding } if binding.id == id)
+                })
+                })
+        })
+}
+fn insert_edge(node: &mut Layout, target: Uuid, source: Uuid, split_id: Uuid, edge: Edge) -> bool {
+    match node {
+        Layout::Pane { pane_id } if *pane_id == target => {
+            let (first, second) = if matches!(edge, Edge::Left | Edge::Up) {
+                (source, target)
+            } else {
+                (target, source)
+            };
+            *node = Layout::Split {
+                id: split_id,
+                direction: if matches!(edge, Edge::Left | Edge::Right) {
+                    Direction::Right
+                } else {
+                    Direction::Down
+                },
+                ratio: 0.5,
+                first: Box::new(Layout::Pane { pane_id: first }),
+                second: Box::new(Layout::Pane { pane_id: second }),
+            };
+            true
+        }
+        Layout::Split { first, second, .. } => {
+            insert_edge(first, target, source, split_id, edge)
+                || insert_edge(second, target, source, split_id, edge)
+        }
+        _ => false,
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditError {
@@ -261,6 +377,23 @@ fn remove_leaf(node: Layout, target: Uuid) -> Option<Layout> {
         },
     }
 }
+fn remove_tab_pane(tab: &mut Tab, pane_id: Uuid, index: usize) {
+    tab.layout = remove_leaf(tab.layout.clone(), pane_id).expect("remaining leaf");
+    tab.panes.remove(index);
+    let anchor = first_pane(&tab.layout);
+    tab.views.retain_mut(|view| {
+        if view.pane_id != pane_id {
+            return true;
+        }
+        match view.target {
+            ViewTarget::Pane => false,
+            ViewTarget::Tab => {
+                view.pane_id = anchor;
+                true
+            }
+        }
+    });
+}
 fn split_leaf(
     node: &mut Layout,
     target: Uuid,
@@ -415,21 +548,7 @@ impl SessionDocument {
                     removed = remove_tab(&mut s, w, t);
                 } else {
                     let tab = &mut s.workspaces[w].tabs[t];
-                    tab.layout = remove_leaf(tab.layout.clone(), pane_id).expect("remaining leaf");
-                    tab.panes.remove(p);
-                    let anchor = first_pane(&tab.layout);
-                    tab.views.retain_mut(|view| {
-                        if view.pane_id != pane_id {
-                            return true;
-                        }
-                        match view.target {
-                            ViewTarget::Pane => false,
-                            ViewTarget::Tab => {
-                                view.pane_id = anchor;
-                                true
-                            }
-                        }
-                    });
+                    remove_tab_pane(tab, pane_id, p);
                     if tab.focused_pane_id == pane_id {
                         tab.focused_pane_id = first_pane(&tab.layout);
                     }
@@ -499,6 +618,56 @@ impl SessionDocument {
                 }) {
                     return Err(EditError::NotFound);
                 }
+            }
+            Edit::SwapPanes { source, target } | Edit::ReplacePane { source, target }
+                if source == target =>
+            {
+                return Err(EditError::InvalidInput);
+            }
+            Edit::MovePaneToEdge { source, target, .. } if source == target => {
+                return Err(EditError::InvalidInput);
+            }
+            Edit::SwapPanes { source, target } => {
+                let (w, t, _) = pane_at(&s, source)?;
+                let (tw, tt, _) = pane_at(&s, target)?;
+                if (w, t) != (tw, tt) {
+                    return Err(EditError::InvalidInput);
+                }
+                let zoom = s.workspaces[w].tabs[t].zoomed_pane_id;
+                swap_leaves(&mut s.workspaces[w].tabs[t].layout, source, target);
+                set_focus(&mut s, w, t, source);
+                s.workspaces[w].tabs[t].zoomed_pane_id = zoom;
+            }
+            Edit::MovePaneToEdge {
+                source,
+                target,
+                split_id,
+                edge,
+            } => {
+                let (w, t, _) = pane_at(&s, source)?;
+                let (tw, tt, _) = pane_at(&s, target)?;
+                if (w, t) != (tw, tt) || contains_entity(&s, split_id) {
+                    return Err(EditError::InvalidInput);
+                }
+                let tab = &mut s.workspaces[w].tabs[t];
+                let zoom = tab.zoomed_pane_id;
+                tab.layout = remove_leaf(tab.layout.clone(), source).expect("target remains");
+                assert!(insert_edge(&mut tab.layout, target, source, split_id, edge));
+                set_focus(&mut s, w, t, source);
+                s.workspaces[w].tabs[t].zoomed_pane_id = zoom;
+            }
+            Edit::ReplacePane { source, target } => {
+                let (w, t, _) = pane_at(&s, source)?;
+                let (tw, tt, p) = pane_at(&s, target)?;
+                if (w, t) != (tw, tt) {
+                    return Err(EditError::InvalidInput);
+                }
+                let tab = &mut s.workspaces[w].tabs[t];
+                swap_leaves(&mut tab.layout, source, target);
+                remove_tab_pane(tab, target, p);
+                tab.zoomed_pane_id = None;
+                removed.push(target);
+                set_focus(&mut s, w, t, source);
             }
             Edit::ZoomPane { pane_id, enabled } => {
                 let (w, t, _) = pane_at(&s, pane_id)?;

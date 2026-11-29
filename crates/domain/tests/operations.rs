@@ -500,3 +500,170 @@ fn workspace_add_rename_and_close_preserve_other_identity() {
     assert_eq!(last.removed, vec![pid]);
     assert_ne!(new_tid, tid);
 }
+
+#[test]
+fn arrangement_preserves_leaves_and_reserves_distinct_split_ids() {
+    let (doc, _, _, a) = initial();
+    let one = split(&doc, a, Direction::Right);
+    let b = one.added[0].id;
+    let two = split(&one.document, b, Direction::Down);
+    let c = two.added[0].id;
+    let before = two.document;
+    let (parent, axis, ratio) = nearest_parent_split(&tab(&before).layout, c).unwrap();
+    assert_eq!((axis, ratio), (Direction::Down, 0.4));
+    let swapped = before
+        .plan(
+            Edit::SwapPanes {
+                source: a,
+                target: c,
+            },
+            10,
+        )
+        .unwrap();
+    assert!(swapped.added.is_empty() && swapped.removed.is_empty());
+    assert_eq!(
+        nearest_parent_split(&tab(&swapped.document).layout, a)
+            .unwrap()
+            .0,
+        parent
+    );
+    assert_eq!(tab(&swapped.document).panes, tab(&before).panes);
+    let Layout::Split { id: root_id, .. } = &tab(&before).layout else {
+        panic!("root split")
+    };
+    assert_eq!(
+        tab(&swapped.document).layout,
+        Layout::Split {
+            id: *root_id,
+            direction: Direction::Right,
+            ratio: 0.4,
+            first: Box::new(Layout::Pane { pane_id: c }),
+            second: Box::new(Layout::Split {
+                id: parent,
+                direction: Direction::Down,
+                ratio: 0.4,
+                first: Box::new(Layout::Pane { pane_id: b }),
+                second: Box::new(Layout::Pane { pane_id: a }),
+            }),
+        }
+    );
+    for edge in [Edge::Left, Edge::Right, Edge::Up, Edge::Down] {
+        let id = new_id().unwrap();
+        let moved = before
+            .plan(
+                Edit::MovePaneToEdge {
+                    source: a,
+                    target: c,
+                    split_id: id,
+                    edge,
+                },
+                10,
+            )
+            .unwrap();
+        assert!(moved.added.is_empty() && moved.removed.is_empty());
+        assert_eq!(tab(&moved.document).panes, tab(&before).panes);
+        assert_eq!(
+            nearest_parent_split(&tab(&moved.document).layout, a)
+                .unwrap()
+                .0,
+            id
+        );
+        fn find_split(node: &Layout, wanted: Uuid) -> Option<&Layout> {
+            match node {
+                Layout::Split { id, .. } if *id == wanted => Some(node),
+                Layout::Split { first, second, .. } => {
+                    find_split(first, wanted).or_else(|| find_split(second, wanted))
+                }
+                _ => None,
+            }
+        }
+        let Layout::Split {
+            direction,
+            ratio,
+            first,
+            second,
+            ..
+        } = find_split(&tab(&moved.document).layout, id).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            *direction,
+            if matches!(edge, Edge::Left | Edge::Right) {
+                Direction::Right
+            } else {
+                Direction::Down
+            }
+        );
+        assert_eq!(*ratio, 0.5);
+        let (left, right) = if matches!(edge, Edge::Left | Edge::Up) {
+            (a, c)
+        } else {
+            (c, a)
+        };
+        assert_eq!(**first, Layout::Pane { pane_id: left });
+        assert_eq!(**second, Layout::Pane { pane_id: right });
+        assert_eq!(
+            nearest_parent_split(&tab(&moved.document).layout, b)
+                .unwrap()
+                .0,
+            parent
+        );
+        let Layout::Split { first, .. } = &tab(&moved.document).layout else {
+            panic!("outer sibling remains")
+        };
+        assert_eq!(**first, Layout::Pane { pane_id: b });
+        assert!(
+            before
+                .plan(
+                    Edit::MovePaneToEdge {
+                        source: a,
+                        target: c,
+                        split_id: parent,
+                        edge
+                    },
+                    10
+                )
+                .is_err()
+        );
+        assert!(
+            before
+                .plan(
+                    Edit::MovePaneToEdge {
+                        source: a,
+                        target: c,
+                        split_id: a,
+                        edge
+                    },
+                    10
+                )
+                .is_err()
+        );
+    }
+    let replaced = before
+        .plan(
+            Edit::ReplacePane {
+                source: a,
+                target: c,
+            },
+            10,
+        )
+        .unwrap();
+    assert_eq!(replaced.removed, vec![c]);
+    assert_eq!(
+        tab(&replaced.document)
+            .panes
+            .iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>(),
+        vec![a, b]
+    );
+    assert_eq!(tab(&replaced.document).focused_pane_id, a);
+    for value in [
+        serde_json::json!({"op":"swap_panes","source":a,"target":b}),
+        serde_json::json!({"op":"move_pane_to_edge","source":a,"target":b,"split_id":new_id().unwrap(),"edge":"left"}),
+        serde_json::json!({"op":"replace_pane","source":a,"target":b}),
+    ] {
+        assert!(serde_json::from_value::<Edit>(value).is_err());
+    }
+}

@@ -1,0 +1,17 @@
+{
+  "positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t2-v5/tui-tests",
+  "positive_sha256": "50c31ddee8bebdb2a0991d49ed5c741ddc69b0763d85d3dc53858585f46b5ff3",
+  "case": "view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key",
+  "before_sha256": "8b4ee6f5fe0c2e4da2984501ef01e701ed1ba8116e14270b77d67561787a55a2",
+  "before_mode": "0o644",
+  "build_exit": 0,
+  "test_exit": 101,
+  "intended_assertion": true,
+  "restore_cmp_exit": 0,
+  "restored_sha256": "8b4ee6f5fe0c2e4da2984501ef01e701ed1ba8116e14270b77d67561787a55a2",
+  "restored_mode": "0o644",
+  "all_source_inputs_match": true,
+  "same_saved_positive_exit": 0,
+  "mutation": "--- /workspaces/sodashiitsu-rust/crates/tui/src/view/tab.rs\n+++ /workspaces/sodashiitsu-rust/crates/tui/src/view/tab.rs\n@@ -1269,9 +1269,7 @@\n                     Outer::DecodeTimeout => input.expire_batch(),\n                     Outer::Quit => unreachable!(),\n                 };\n-                if actions.contains(&Action::Quit) {\n-                    return Ok(Some(Exit::Quit));\n-                }\n+                let _ = actions;\n             }\n             return Ok(None);\n         }\n",
+  "failure_output": "\nrunning 1 test\ntest view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key ... FAILED\n\nfailures:\n\n---- view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key stdout ----\n\nthread 'view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key' (3) panicked at crates/tui/src/view/tab/machine/ownership_tests.rs:597:5:\nassertion failed: matches!(viewer.handle_normal_outer(Outer::Bytes(b\"\\x02q\".to_vec())).await.unwrap(),\n    Some(Exit::Quit))\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 257 filtered out; finished in 0.00s\n\n"
+}

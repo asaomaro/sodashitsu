@@ -1,6 +1,16 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --tui-pane-arrangement ]; then
+  : "${SODA_TEST_TUI_PANE_ARRANGEMENT_LOGDIR:?set SODA_TEST_TUI_PANE_ARRANGEMENT_LOGDIR to an existing absolute directory}"
+  case "$SODA_TEST_TUI_PANE_ARRANGEMENT_LOGDIR" in /*) ;; *) echo 'log directory must be absolute' >&2; exit 2 ;; esac
+  [ -d "$SODA_TEST_TUI_PANE_ARRANGEMENT_LOGDIR" ] || { echo 'log directory must exist' >&2; exit 2; }
+  : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
+  case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'SODA_TEST_FIXED_BIN_DIR must be absolute' >&2; exit 2 ;; esac
+  [ -x "$SODA_TEST_FIXED_BIN_DIR/soda" ] || { echo 'smoke: fixed soda executable is required' >&2; exit 2; }
+  PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_pane_arrangement.py "$SODA_TEST_FIXED_BIN_DIR/soda"
+  exit 0
+fi
 if [ "${1:-}" = --tui-pane-management ]; then
   : "${SODA_TEST_TUI_PANE_MANAGEMENT_LOGDIR:?set SODA_TEST_TUI_PANE_MANAGEMENT_LOGDIR to an existing absolute directory}"
   case "$SODA_TEST_TUI_PANE_MANAGEMENT_LOGDIR" in /*) ;; *) echo 'log directory must be absolute' >&2; exit 2 ;; esac

@@ -59,6 +59,7 @@ pub(crate) enum TabManagementKey {
     WorkspaceClose,
     PaneRename,
     PaneClose,
+    PaneArrange,
     Key(Vec<u8>),
     Paste(Vec<u8>),
     Invalid,
@@ -175,6 +176,8 @@ pub(crate) enum Overlay {
     Git,
     TabManagementRename,
     TabManagementClose,
+    PaneArrangement,
+    PaneArrangementReplace,
 }
 
 impl Action {
@@ -287,12 +290,18 @@ impl Decoder {
     pub(crate) fn tab_management_open(&self) -> bool {
         matches!(
             self.overlay,
-            Overlay::TabManagementRename | Overlay::TabManagementClose
+            Overlay::TabManagementRename
+                | Overlay::TabManagementClose
+                | Overlay::PaneArrangement
+                | Overlay::PaneArrangementReplace
         )
     }
 
     pub(crate) fn tab_management_close_open(&self) -> bool {
-        self.overlay == Overlay::TabManagementClose
+        matches!(
+            self.overlay,
+            Overlay::TabManagementClose | Overlay::PaneArrangementReplace
+        )
     }
 
     pub(crate) fn branch_editing(&self) -> bool {
@@ -540,9 +549,10 @@ fn route_key(
             Overlay::Schedule => Action::Schedule(ScheduleKey::Cancel),
             Overlay::History => Action::History(HistoryKey::Cancel),
             Overlay::Git => Action::Git(GitKey::Cancel),
-            Overlay::TabManagementRename | Overlay::TabManagementClose => {
-                Action::TabManagement(TabManagementKey::Cancel)
-            }
+            Overlay::TabManagementRename
+            | Overlay::TabManagementClose
+            | Overlay::PaneArrangement
+            | Overlay::PaneArrangementReplace => Action::TabManagement(TabManagementKey::Cancel),
             Overlay::None => unreachable!("no overlay"),
         });
     }
@@ -571,6 +581,8 @@ fn route_key(
                     | Overlay::Git
                     | Overlay::TabManagementRename
                     | Overlay::TabManagementClose
+                    | Overlay::PaneArrangement
+                    | Overlay::PaneArrangementReplace
             ) {
                 return (key == b"q").then_some(Action::Quit);
             }
@@ -607,6 +619,9 @@ fn route_key(
                 }
                 b"D" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::WorkspaceClose))
+                }
+                b"A" if tab_action_allowed => {
+                    Some(Action::TabManagement(TabManagementKey::PaneArrange))
                 }
                 b"P" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::PaneRename))
@@ -683,7 +698,10 @@ fn route_key(
     }
     if matches!(
         overlay,
-        Overlay::TabManagementRename | Overlay::TabManagementClose
+        Overlay::TabManagementRename
+            | Overlay::TabManagementClose
+            | Overlay::PaneArrangement
+            | Overlay::PaneArrangementReplace
     ) {
         return (local && eligible).then(|| {
             if key == [3] {

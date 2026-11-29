@@ -3,7 +3,7 @@
 
 基準: 2026-11-29-v2
 
-集計時点: 2026-11-29T06:19:22Z
+集計時点: 2026-11-29T08:36:27Z
 
 受入重み 54.28/67 (81.0%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 130/225 件（件数は参考値。重み率の分母は行数）
 
@@ -252,7 +252,7 @@
 - macOSのCLIを起動・認証して終了する（重み 1/6）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。配布物による実機の起動・認証・終了。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 
 ### T9.02 スタンドアロンTUIの端末描画・キー・IME・ペイン操作・再接続
-- 残る個別ペインの構造編集を通常TUIで行う（重み 1/36）: 元の構造編集項目のうち個別ペインの作成・改名・終了等の残る提供範囲。受入済みの分割・方向選択・拡大の重みを重複加算しない。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261129-native-tui-pane-management/test-result.md](../../.aidev/works/20261129-native-tui-pane-management/test-result.md)、[.aidev/works/20261129-native-tui-pane-management/review.md](../../.aidev/works/20261129-native-tui-pane-management/review.md)
+- 残る個別ペインの構造編集を通常TUIで行う（重み 1/36）: 元の構造編集項目のうち個別ペインの作成・改名・終了等の残る提供範囲。受入済みの分割・方向選択・拡大の重みを重複加算しない。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261129-native-tui-pane-management/test-result.md](../../.aidev/works/20261129-native-tui-pane-management/test-result.md)、[.aidev/works/20261129-native-tui-pane-management/review.md](../../.aidev/works/20261129-native-tui-pane-management/review.md)、[.aidev/works/20261129-native-tui-pane-arrangement/test-result.md](../../.aidev/works/20261129-native-tui-pane-arrangement/test-result.md)、[.aidev/works/20261129-native-tui-pane-arrangement/review.md](../../.aidev/works/20261129-native-tui-pane-arrangement/review.md)
 - Linuxの追加端末・IMEで入力する（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加キー拡張、Wayland等を実環境で確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - Windowsの端末で通常操作と再接続を行う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画面、IME・キー、構造操作、終了時の端末復元。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - macOSの端末で通常操作と再接続を行う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画面、IME・キー、構造操作、終了時の端末復元。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
@@ -500,4 +500,6 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 
 **T9.02・T9.03・T13.01のLinuxKitty通常TUIの履歴閲覧・選択・コピーを受け入れた。** T1 `15a084e0`、T2 `2e3de77d`、T3 `9fe7d87c`、追加回帰記録 `512e709e` と固定v5で、実OpenSSH/Kitty/clipboard/PTYの一連操作を確認した。295 unique、全角padと早期復帰の2変異、タスク点検の3個別release負対照とカーソルのrelease不検出/checked式対照、同じ保存正例への復元、コミット済み外部worktree起動が成功。cross0、最終独立R1の記録不足must1を解消してR2残指摘0。VTE・OS clipboard helper・他OSや他のTUI操作が残るため、全体45/67（67.2%）、部分19、未受入3は維持する。 [検証](../../.aidev/works/20261128-native-tui-scrollback-copy/test-result.md)
 
-Linux通常TUIの個別ペイン改名・消去・終了は、[ペイン管理の検証](../../.aidev/works/20261129-native-tui-pane-management/test-result.md)に記録した。入替え・比率変更・別tab/workspace移動が残るため、`T9.02.pane-management`の受入重みは加算していない。
+Linux通常TUIの個別ペイン改名・消去・終了は、[ペイン管理の検証](../../.aidev/works/20261129-native-tui-pane-management/test-result.md)に記録した。同一タブ内の配置は下記の作業で実装・検証した。別tab／workspace移動が残るため、`T9.02.pane-management`の受入重みは加算していない。
+
+Linux通常TUIの同一タブ内の配置調整は、[検証結果](../../.aidev/works/20261129-native-tui-pane-arrangement/test-result.md)に記録した。三葉の入替え、縦横の境界、四辺移動、確認付き置換、run/PIDと再起動後の保存、停止・64件・分割paste・応答喪失を確認。Rust147 uniqueと新TTY12／旧8利用入口、4実負対照、正式外部worktree smoke、cross／fresh final指摘0。別tab／workspace移動は未完了として残し、受入率81.00929336003963%・完全受入45/67を維持する。

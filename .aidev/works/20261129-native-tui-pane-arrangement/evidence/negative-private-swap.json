@@ -1,0 +1,13 @@
+{
+  "positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t1-v7/domain-tests",
+  "positive_sha256": "c1ee39d53a265e0a6a8a18e6c7a8ff82a33efd7a1467d9a040eb393a9332ef8e",
+  "before_sha256": "305e788fc729dacb6cbad9ecce4ca57484e81f4bd4e314cfe75b7227c140fde4",
+  "before_mode": "0o644",
+  "build_exit": 0,
+  "test_exit": 101,
+  "intended_assertion": true,
+  "restore_cmp_exit": 0,
+  "restored_sha256": "305e788fc729dacb6cbad9ecce4ca57484e81f4bd4e314cfe75b7227c140fde4",
+  "restored_mode": "0o644",
+  "same_saved_positive_exit": 0
+}

@@ -383,7 +383,9 @@ impl Interactive {
                 if !self.workspace_tabs
                     && matches!(
                         key,
-                        TabManagementKey::PaneRename | TabManagementKey::PaneClose
+                        TabManagementKey::PaneRename
+                            | TabManagementKey::PaneClose
+                            | TabManagementKey::PaneArrange
                     )
                 {
                     self.set_priority_notice(Some(std::borrow::Cow::Borrowed(
@@ -1245,6 +1247,28 @@ mod tests {
         );
         assert!(
             matches!(input.read(b"\x1b[200~y\x1b[201~"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Paste(vec![b'y'])])
+        );
+    }
+
+    #[test]
+    fn arrangement_chord_and_replace_confirmation_require_distinct_reads() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(matches!(
+            input.read_batch(b"\x02Ay").first(),
+            Some(Action::TabManagement(TabManagementKey::PaneArrange))
+        ));
+        input.quarantine_batch_tail();
+        input.begin_overlay(Overlay::PaneArrangementReplace, 0);
+        assert!(
+            matches!(input.read(b"y"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Key(b"y".to_vec())])
+        );
+        assert!(
+            matches!(input.read(b"y\x1b[<0;2;3M"), Some(LocalAction::TabManagement(keys)) if keys.contains(&TabManagementKey::Invalid))
+        );
+        assert!(
+            matches!(input.read(b"\x1b[200~y\x1b[201~"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Paste(b"y".to_vec())])
         );
     }
 
