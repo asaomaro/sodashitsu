@@ -19,3 +19,7 @@ design 独立R1のmust1/should2を反映。submitted前は古い対象で取消�
 ### design R2 の最終結果と限定修正
 
 R2のFINALはshould2件。主担当の置換が、点検直前に確定した「終了差分」の表現に一致せず、app保護のHTTP分類が未修正だった。置換件数をassertし409 target_changedを明記した。fallbackはrun交代だけでなくpane消失・layout不一致・元workspace/tab消失を含む証明不能時すべてにUUID案内付き退出を明記した。R2 reportは新規受領2件と遅着R1の1件を合計3件とし、工程通算6件（実際R1=4/R2=2）。doccheck上限2回のため追加ラウンドは作らず、主担当が限定差分とerror/fallbackの整合を直読した。T1/T2 taskcheckと最終独立reviewでもこの契約を点検する。
+
+## D4: architecture の入力停止と表示メタデータの境界
+
+architecture独立R1 should3件を反映。inspect前の入力停止と証明不成立時の安全退出をシーケンス図へ加え、通常名はT1保存公開→既存state_read/state_changed→T2接続metadata→MetadataChangedの経路、inspect labelは確認専用と明確にした。新しいWSイベントや常駐監視を追加しない。
