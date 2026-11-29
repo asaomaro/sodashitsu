@@ -42,7 +42,7 @@
       検証: 私設Unix listenerで能力なしの接続開始0、四POSTとpane statusのscope/pin・固定パス、本文相関・上限、A/Bの定形エラー、404と正常非稼働、応答途中での取消と切断を照合する。成功POST後だけ選択PJとrunを照合し、既存の期限内で終える。一般HTTPの遠隔拒否とローカルGitの関連試験、固定候補の新結合、N1/N2と同正例の共通条件を確認する。
       点検: taskcheck。能力、対象・認証、サイズとエラー型、接続と取消の所有境界を検査する。
 
-- [ ] T2: 遠隔Gitを既存の閲覧画面と同じ現在runへの復帰に結線する。
+- [x] T2: 遠隔Gitを既存の閲覧画面と同じ現在runへの復帰に結線する。
       対象: `crates/tui/src/view/tab.rs::{Signals,handle_action,paused_overlay_event,display_tab}`、`crates/tui/src/view/tab/git.rs::{Requests,RequestTask,fetch,show_git}`、`crates/tui/src/view/tab/machine.rs::attach_viewer` と同ファイルの `RemoteCapabilities` テスト初期化、`crates/tui/src/view/tab/machine/ownership_tests.rs::signals` の `Signals` 初期化。共有キーと入力の起点は `crates/tui/src/view.rs::{keyboard,expiry}`、`crates/tui/src/input.rs::GitKey` と `crates/tui/src/interactive.rs::{suspend_input,ready}` を参照する。根拠は調査A1/A3、F5/F6と設計の表示・復帰。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

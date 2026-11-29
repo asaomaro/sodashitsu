@@ -4,21 +4,26 @@ use crate::screen::{Size, position};
 use sodashitsu_workspace_files::{FilePath, GitDiffMode, GitObjectId, Id};
 use unicode_width::UnicodeWidthChar;
 
-struct RequestTask(tokio::task::JoinHandle<Result<serde_json::Value, String>>);
+#[derive(Debug, PartialEq, Eq)]
+enum FetchError {
+    Failed(String),
+    Invalidated(String),
+}
+struct RequestTask(tokio::task::JoinHandle<Result<serde_json::Value, FetchError>>);
 impl Drop for RequestTask {
     fn drop(&mut self) {
         self.0.abort();
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 enum Request {
     History,
     Changes,
     Commit(String),
     Worktree(GitDiffMode, Option<String>),
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     History,
     Changes,
@@ -64,8 +69,41 @@ impl GitView {
             last_diff: None,
         }
     }
-    fn frame(&self, size: Size, cursor: CursorMode) -> String {
-        let mut out = clear_and_heading(size, "Git", cursor);
+    fn invalidate(&mut self, notice: &str) {
+        self.page = Page::History;
+        self.from = Page::History;
+        self.history.clear();
+        self.changes.clear();
+        self.history_at = 0;
+        self.changes_at = 0;
+        self.scroll = 0;
+        self.horizontal = 0;
+        self.list_horizontal = 0;
+        self.changes_horizontal = 0;
+        self.text.clear();
+        self.last_diff = None;
+        self.notice = notice.into();
+    }
+    fn invalidate_local(&mut self, notice: &str) {
+        let page = self.page;
+        let from = self.from;
+        self.invalidate(notice);
+        self.page = page;
+        self.from = from;
+    }
+    fn invalid_key(&mut self, key: GitKey, remote: bool) -> bool {
+        if key != GitKey::Cancel {
+            return false;
+        }
+        if !remote && self.page == Page::Diff {
+            self.page = self.from;
+            return false;
+        }
+        true
+    }
+    fn frame(&self, size: Size, cursor: CursorMode, machine: Option<&str>) -> String {
+        let heading = machine.map_or_else(|| "Git".to_owned(), |label| format!("Git / {label}"));
+        let mut out = clear_and_heading(size, &heading, cursor);
         let mode = if self.mode == GitDiffMode::Staged {
             "staged"
         } else {
@@ -344,8 +382,9 @@ impl Requests {
         self.generation = self.generation.wrapping_add(1);
         self.queued = None;
     }
-    fn key(&mut self, view: &mut GitView, key: GitKey) -> bool {
+    fn key(&mut self, view: &mut GitView, key: GitKey, preserve_refresh: bool) -> bool {
         let before = (view.page, view.history_at, view.changes_at, view.mode);
+        let previous_diff = view.last_diff.clone();
         let (close, next) = if key == GitKey::Cancel && view.page == Page::Diff {
             view.page = view.from;
             view.text.clear();
@@ -355,7 +394,8 @@ impl Requests {
             view.key(key)
         };
         if (before.0 == Page::Diff && view.page != Page::Diff)
-            || matches!(next, Some(Request::Commit(_) | Request::Worktree(..)))
+            || (matches!(next, Some(Request::Commit(_) | Request::Worktree(..)))
+                && !(preserve_refresh && before.0 == Page::Diff && next == previous_diff))
         {
             view.text.clear();
             view.scroll = 0;
@@ -398,6 +438,34 @@ impl Requests {
         }
     }
 }
+fn accept_result(
+    view: &mut GitView,
+    requests: &mut Requests,
+    invalid: &mut bool,
+    remote: bool,
+    request: &Request,
+    result: Result<serde_json::Value, FetchError>,
+) {
+    match result {
+        Ok(value) => view.accept(request, value),
+        Err(FetchError::Failed(message)) => {
+            if !remote {
+                view.text.clear();
+            }
+            view.notice = message;
+        }
+        Err(FetchError::Invalidated(message)) => {
+            *invalid = true;
+            requests.invalidate();
+            if remote {
+                view.invalidate(&message);
+            } else {
+                view.invalidate_local(&message);
+            }
+        }
+    }
+}
+
 async fn fetch(
     endpoint: Endpoint,
     session: String,
@@ -406,7 +474,42 @@ async fn fetch(
     pane: Uuid,
     original: Option<sodashitsu_protocol::pane_invocation::Target>,
     request: Request,
-) -> Result<serde_json::Value, String> {
+    remote: bool,
+) -> Result<serde_json::Value, FetchError> {
+    let mut post_succeeded = false;
+    let operation = fetch_inner(
+        endpoint,
+        session,
+        id,
+        project,
+        pane,
+        original,
+        request,
+        &mut post_succeeded,
+    );
+    if remote {
+        match timeout(Duration::from_secs(12), operation).await {
+            Ok(result) => result,
+            Err(_) if post_succeeded => Err(FetchError::Invalidated(
+                "Cannot verify target; close and reopen Git".into(),
+            )),
+            Err(_) => Err(FetchError::Failed("Git request timed out".into())),
+        }
+    } else {
+        operation.await
+    }
+}
+
+async fn fetch_inner(
+    endpoint: Endpoint,
+    session: String,
+    id: Id,
+    project: String,
+    pane: Uuid,
+    original: Option<sodashitsu_protocol::pane_invocation::Target>,
+    request: Request,
+    post_succeeded: &mut bool,
+) -> Result<serde_json::Value, FetchError> {
     let result = match &request {
         Request::History => endpoint
             .git_history(&session, id)
@@ -417,7 +520,8 @@ async fn fetch(
             .await
             .map(|x| x.to_value()),
         Request::Commit(commit) => {
-            let commit = GitObjectId::parse(commit).map_err(|_| "Invalid commit".to_string())?;
+            let commit = GitObjectId::parse(commit)
+                .map_err(|_| FetchError::Failed("Invalid commit".into()))?;
             endpoint
                 .git_commit_diff(&session, id, &commit, None)
                 .await
@@ -428,27 +532,39 @@ async fn fetch(
                 .as_deref()
                 .map(FilePath::parse)
                 .transpose()
-                .map_err(|_| "Invalid path".to_string())?;
+                .map_err(|_| FetchError::Failed("Invalid path".into()))?;
             endpoint
                 .git_worktree_diff(&session, id, *mode, path.as_ref())
                 .await
                 .map(|x| x.to_value())
         }
     }
-    .map_err(|e| format!("Git request: {e:?}"))?;
+    .map_err(|e| match e {
+        connection::git::GitError::TargetInvalidated(code) => {
+            FetchError::Invalidated(format!("Target unavailable ({code}); close and reopen Git"))
+        }
+        other => FetchError::Failed(format!("Git request: {other:?}")),
+    })?;
+    *post_succeeded = true;
     let current = endpoint
         .git_project(&session, id.as_uuid())
         .await
-        .map_err(|_| "Cannot verify project".to_string())?;
+        .map_err(|_| {
+            FetchError::Invalidated("Cannot verify project; close and reopen Git".into())
+        })?;
     if current.as_deref() != Some(&project) {
-        return Err("Project changed; close and reopen Git".into());
+        return Err(FetchError::Invalidated(
+            "Project changed; close and reopen Git".into(),
+        ));
     }
     if !endpoint
         .verify_git_run(&session, pane, original)
         .await
-        .map_err(|_| "Cannot verify run".to_string())?
+        .map_err(|_| FetchError::Invalidated("Cannot verify run; close and reopen Git".into()))?
     {
-        return Err("Run changed; close and reopen Git".into());
+        return Err(FetchError::Invalidated(
+            "Run changed; close and reopen Git".into(),
+        ));
     }
     Ok(result)
 }
@@ -475,8 +591,71 @@ impl Viewer<'_> {
         }
         let mut first = true;
         let mut invalid = false;
+        let owner_epoch = self.connection_epoch;
+        let owner_scope = self.connection.selection.scope;
+        let remote = self.signals.remote;
         loop {
-            if let Some(next) = requests.queued.take() {
+            // Events accepted while drawing can already have changed the owner.
+            if !invalid
+                && (self.connection.project_generation != generation
+                    || self.connection_epoch != owner_epoch
+                    || self.connection.selection.scope != owner_scope)
+            {
+                invalid = true;
+                requests.invalidate();
+                if let Some((_, _, task)) = pending.take() {
+                    task.0.abort();
+                }
+                if remote {
+                    view.invalidate("Project or connection changed; close and reopen Git");
+                } else {
+                    view.invalidate_local("Project changed; close and reopen Git");
+                }
+            }
+            for key in std::mem::take(&mut self.signals.git_keys) {
+                let before = requests.generation;
+                let close = if invalid {
+                    view.invalid_key(key, remote)
+                } else {
+                    requests.key(&mut view, key, remote)
+                };
+                if before != requests.generation {
+                    if let Some((_, _, task)) = pending.take() {
+                        task.0.abort();
+                    }
+                }
+                if close {
+                    requests.invalidate();
+                    if let Some((_, _, task)) = pending.take() {
+                        task.0.abort();
+                    }
+                    if let Some(input) = self.signals.input.as_mut() {
+                        input.suspend_input();
+                    }
+                    let endpoint = self.endpoint;
+                    let session = self.session;
+                    let tab = owner_scope.tab;
+                    let future = endpoint.connect_tab(tab, session);
+                    tokio::pin!(future);
+                    let mut next = loop {
+                        tokio::select! {
+                            biased;
+                            event = self.paused_overlay_event(&mut heartbeat) => {
+                                if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); }
+                            }
+                            result = &mut future => break result?,
+                        }
+                    };
+                    let same = original
+                        .is_some_and(|target| next.targets().any(|current| current == target));
+                    if same {
+                        next.initial_focus = original.unwrap().pane_id;
+                    }
+                    self.signals.git_keys.clear();
+                    return self.display_tab(next, false, !same).await;
+                }
+            }
+            if !invalid && let Some(next) = requests.queued.take() {
                 if let Some((_, _, task)) = pending.take() {
                     task.0.abort();
                 }
@@ -489,13 +668,17 @@ impl Viewer<'_> {
                         requests.generation,
                         next,
                         RequestTask(tokio::spawn(fetch(
-                            endpoint, session, id, project, pane, original, req,
+                            endpoint, session, id, project, pane, original, req, remote,
                         ))),
                     ));
                 }
             }
             let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
-            let frame = view.frame(size, self.cursor_mode);
+            let frame = view.frame(
+                size,
+                self.cursor_mode,
+                remote.then_some(self.machine_label.as_str()),
+            );
             let exit = if first {
                 first = false;
                 self.write_overlay(&frame, Overlay::Git).await?
@@ -508,60 +691,34 @@ impl Viewer<'_> {
                 }
                 return Ok(exit);
             }
+            // During writing, the existing guard may have observed keys or a
+            // state update. Apply those before a ready HTTP result can win.
+            if !self.signals.git_keys.is_empty()
+                || (!invalid
+                    && (self.connection.project_generation != generation
+                        || self.connection_epoch != owner_epoch
+                        || self.connection.selection.scope != owner_scope))
+            {
+                continue;
+            }
             tokio::select! {
-                result = async { match pending.as_mut() { Some((_, _, task)) => Some((&mut task.0).await), None => std::future::pending().await } } => {
+                biased;
+                event = self.paused_overlay_event(&mut heartbeat) => {
+                    if let OverlayEvent::Exit(exit) = event? {
+                        if let Some((_, _, task)) = pending.take() { task.0.abort(); }
+                        return Ok(Some(exit));
+                    }
+                }
+                result = async { match pending.as_mut() {
+                    Some((_, _, task)) => Some((&mut task.0).await),
+                    None => std::future::pending().await,
+                }} => {
                     let (request_generation, req, _) = pending.take().expect("pending request");
                     if !requests.current(request_generation, &req, &view) { continue; }
-                    if self.connection.project_generation != generation { view.history.clear(); view.changes.clear(); view.text.clear(); view.notice = "Project changed; close and reopen Git".into(); }
-                    else { match result { Some(Ok(Ok(value))) => view.accept(&req,value), Some(Ok(Err(e))) => { view.text.clear(); if e == "Project changed; close and reopen Git" || e == "Cannot verify project" || e == "Run changed; close and reopen Git" || e == "Cannot verify run" { invalid = true; view.history.clear(); view.changes.clear(); } view.notice = e; }, _ => { view.notice = "Git request cancelled".into(); } } }
-                },
-                event = self.paused_overlay_event(&mut heartbeat) => match event? { OverlayEvent::Exit(exit) => { if let Some((_,_,task)) = pending.take() { task.0.abort(); } return Ok(Some(exit)); }, _ => () },
-            }
-            if self.connection.project_generation != generation {
-                invalid = true;
-                requests.invalidate();
-                if let Some((_, _, task)) = pending.take() {
-                    task.0.abort();
-                }
-                view.history.clear();
-                view.changes.clear();
-                view.text.clear();
-                view.notice = "Project changed; close and reopen Git".into();
-            }
-            for key in std::mem::take(&mut self.signals.git_keys) {
-                let before = requests.generation;
-                let close = requests.key(&mut view, key);
-                if before != requests.generation {
-                    if let Some((_, _, task)) = pending.take() {
-                        task.0.abort();
+                    match result {
+                        Some(Ok(result)) => accept_result(&mut view, &mut requests, &mut invalid, remote, &req, result),
+                        _ => view.notice = "Git request cancelled".into(),
                     }
-                }
-                if close {
-                    if let Some((_, _, task)) = pending.take() {
-                        task.0.abort();
-                    }
-                    if let Some(input) = self.signals.input.as_mut() {
-                        input.suspend_input();
-                    }
-                    let endpoint = self.endpoint;
-                    let session = self.session;
-                    let tab = self.connection.selection.scope.tab;
-                    let future = endpoint.connect_tab(tab, session);
-                    tokio::pin!(future);
-                    let mut next = loop {
-                        tokio::select! { result = &mut future => break result?, event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); } }
-                    };
-                    let same = original
-                        .is_some_and(|target| next.targets().any(|current| current == target));
-                    if same {
-                        next.initial_focus = original.unwrap().pane_id;
-                    }
-                    self.signals.git_keys.clear();
-                    return self.display_tab(next, false, !same).await;
-                }
-                if invalid || self.connection.project_generation != generation || project.is_none()
-                {
-                    requests.invalidate();
                 }
             }
         }
@@ -572,6 +729,85 @@ impl Viewer<'_> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn remote_refresh_keeps_the_same_diff_on_ordinary_failure_and_invalidates_on_owner_loss() {
+        let mut view = GitView::new();
+        view.page = Page::Diff;
+        view.from = Page::Changes;
+        let request = Request::Worktree(GitDiffMode::Unstaged, None);
+        view.last_diff = Some(request.clone());
+        view.text = "OLD_REMOTE_DIFF".into();
+        view.history.push(Row {
+            label: "history".into(),
+            value: "old".into(),
+            status: String::new(),
+        });
+        view.changes.push(Row {
+            label: "changes".into(),
+            value: "old".into(),
+            status: String::new(),
+        });
+        let mut requests = Requests::new(None);
+        assert!(!requests.key(&mut view, GitKey::Key(b"r".to_vec()), true));
+        assert_eq!(view.text, "OLD_REMOTE_DIFF");
+        let mut invalid = false;
+        accept_result(
+            &mut view,
+            &mut requests,
+            &mut invalid,
+            true,
+            &request,
+            Err(FetchError::Failed("timeout".into())),
+        );
+        assert!(!invalid);
+        assert_eq!(view.text, "OLD_REMOTE_DIFF");
+        assert_eq!(view.notice, "timeout");
+        accept_result(
+            &mut view,
+            &mut requests,
+            &mut invalid,
+            true,
+            &request,
+            Err(FetchError::Invalidated("scope expired".into())),
+        );
+        assert!(invalid);
+        assert!(view.history.is_empty() && view.changes.is_empty() && view.text.is_empty());
+        assert!(view.last_diff.is_none());
+        assert!(requests.queued.is_none());
+        assert_eq!(view.page, Page::History);
+        assert_eq!(view.notice, "scope expired");
+    }
+
+    #[test]
+    fn local_project_invalidation_keeps_diff_back_then_close_and_notice() {
+        let mut view = GitView::new();
+        view.page = Page::Diff;
+        view.from = Page::Changes;
+        view.text = "OLD_PATCH".into();
+        view.invalidate_local("Project changed; close and reopen Git");
+        assert_eq!(view.page, Page::Diff);
+        assert!(view.text.is_empty());
+        assert!(!view.invalid_key(GitKey::Cancel, false));
+        assert_eq!(view.page, Page::Changes);
+        assert_eq!(view.notice, "Project changed; close and reopen Git");
+        assert!(view.invalid_key(GitKey::Cancel, false));
+    }
+
+    #[test]
+    fn remote_git_heading_identifies_the_selected_machine() {
+        let view = GitView::new();
+        let frame = view.frame(
+            Size {
+                columns: 80,
+                rows: 10,
+            },
+            CursorMode::Terminal,
+            Some("SSH-B"),
+        );
+        assert!(frame.contains("Git / SSH-B"));
+        assert!(frame.contains("Loading…"));
+    }
 
     #[test]
     fn distinct_same_path_rows_and_navigation_are_preserved() {
@@ -613,6 +849,7 @@ mod tests {
                 rows: 10,
             },
             CursorMode::Terminal,
+            None,
         );
         assert!(!frame.contains("hello\x1b"));
         view.key(GitKey::Key(b"\x1b[B".to_vec()));
@@ -648,11 +885,11 @@ mod tests {
             json!({"status":"changes","files":[{"path":"file","status":" M"}]}),
         );
         let mut requests = Requests::new(None);
-        assert!(!requests.key(&mut view, GitKey::Key(b"\r".to_vec())));
+        assert!(!requests.key(&mut view, GitKey::Key(b"\r".to_vec()), false));
         let previous = requests.generation;
         let old = requests.queued.take().unwrap(); // Already in flight.
         assert!(requests.current(previous, &old, &view));
-        assert!(!requests.key(&mut view, GitKey::Key(b"s".to_vec())));
+        assert!(!requests.key(&mut view, GitKey::Key(b"s".to_vec()), false));
         assert!(view.page == Page::Changes);
         assert!(requests.generation > previous);
         assert!(!requests.current(previous, &old, &view));
@@ -668,9 +905,9 @@ mod tests {
             json!({"status":"changes","files":[{"path":"file","status":" M"}]}),
         );
         let mut requests = Requests::new(None);
-        assert!(!requests.key(&mut view, GitKey::Key(b"\r".to_vec())));
+        assert!(!requests.key(&mut view, GitKey::Key(b"\r".to_vec()), false));
         let previous = requests.generation;
-        assert!(!requests.key(&mut view, GitKey::Cancel));
+        assert!(!requests.key(&mut view, GitKey::Cancel, false));
         assert!(view.page == Page::Changes);
         assert!(requests.generation > previous);
         assert!(requests.queued.is_none());
@@ -702,9 +939,9 @@ mod tests {
         view.from = Page::Changes;
         view.text = "OLD_PATCH_A".into();
         let mut requests = Requests::new(None);
-        requests.key(&mut view, GitKey::Key(b"c".to_vec()));
-        requests.key(&mut view, GitKey::Key(b"\x1b[B".to_vec()));
-        requests.key(&mut view, GitKey::Key(b"\r".to_vec()));
+        requests.key(&mut view, GitKey::Key(b"c".to_vec()), false);
+        requests.key(&mut view, GitKey::Key(b"\x1b[B".to_vec()), false);
+        requests.key(&mut view, GitKey::Key(b"\r".to_vec()), false);
         assert!(
             matches!(requests.queued, Some(Request::Worktree(_, Some(ref path))) if path == "b")
         );
@@ -716,12 +953,13 @@ mod tests {
                         columns: 80,
                         rows: 12
                     },
-                    CursorMode::Terminal
+                    CursorMode::Terminal,
+                    None
                 )
                 .contains("OLD_PATCH_A")
         );
         view.text = "OLD_PATCH_B".into();
-        requests.key(&mut view, GitKey::Key(b"r".to_vec()));
+        requests.key(&mut view, GitKey::Key(b"r".to_vec()), false);
         assert!(view.text.is_empty());
     }
 }

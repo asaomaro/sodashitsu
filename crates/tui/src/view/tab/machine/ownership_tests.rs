@@ -77,6 +77,7 @@ fn signals() -> Signals {
         machine_cancel_enabled: false,
         machine_realm: None,
         remote: false,
+        git_supported: true,
         question_key: None,
         waiting_key: None,
         fork_key: None,
@@ -978,4 +979,122 @@ async fn real_viewer_cursor_respects_the_shared_body_and_rail() {
             assert!(painted.contains(&format!(";{expected_column}H\x1b[?25h")));
         }
     }
+}
+
+#[tokio::test]
+async fn remote_git_capability_gates_open_before_input_is_suspended() {
+    let mut signals = signals();
+    signals.remote = true;
+    signals.git_supported = false;
+    let input = signals.input.as_mut().unwrap();
+    input.enable_workspace_tabs();
+    input.ready(&crate::input::test_modes(false, false, false), 0);
+    assert!(
+        signals
+            .handle_action(Some(LocalAction::Git(vec![GitKey::Open])), false)
+            .is_none()
+    );
+    assert!(signals.input.as_ref().unwrap().is_ready());
+    assert!(signals.git_keys.is_empty());
+    assert_eq!(
+        signals.input.as_ref().unwrap().priority_notice(),
+        Some("Git unavailable on this machine")
+    );
+    signals.git_supported = true;
+    assert!(
+        signals
+            .handle_action(Some(LocalAction::Git(vec![GitKey::Open])), false)
+            .is_none()
+    );
+    assert!(!signals.input.as_ref().unwrap().is_ready());
+    assert_eq!(signals.git_keys, vec![GitKey::Open]);
+    signals.git_keys.clear();
+    assert!(
+        signals
+            .handle_action(
+                Some(LocalAction::Git(vec![
+                    GitKey::Key(b"h".to_vec()),
+                    GitKey::Cancel
+                ])),
+                false
+            )
+            .is_none()
+    );
+    assert_eq!(
+        signals.git_keys,
+        vec![GitKey::Key(b"h".to_vec()), GitKey::Cancel]
+    );
+    signals.workspace_key = None;
+    assert!(
+        signals
+            .handle_action(Some(LocalAction::Workspace(WorkspaceKey::Open)), false)
+            .is_none()
+    );
+    assert!(signals.workspace_key.is_none());
+}
+
+#[tokio::test]
+async fn remote_unsupported_git_keeps_same_read_keys_for_the_current_pane() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 12,
+            ws_col: 40,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(93),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut state = signals();
+    state.remote = true;
+    state.git_supported = false;
+    state.input.as_mut().unwrap().enable_workspace_tabs();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        state,
+        endpoint,
+        "",
+        CursorMode::Terminal,
+        "SSH-B".into(),
+    );
+    project(&mut viewer, &mut peer, target, b"prompt").await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    peer.next().await.unwrap().unwrap();
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"a\x02Gb".to_vec()))
+        .await
+        .unwrap();
+    assert!(viewer.signals.input.as_ref().unwrap().is_ready());
+    assert!(viewer.signals.git_keys.is_empty());
+    assert!(
+        matches!(viewer.signals.input.as_mut().unwrap().take(), Some(Job::Keys(bytes)) if bytes == b"ab")
+    );
 }

@@ -85,6 +85,7 @@ pub(super) async fn run(
         machine_cancel_enabled: false,
         machine_realm: None,
         remote: false,
+        git_supported: true,
         question_key: None,
         waiting_key: None,
         fork_key: None,
@@ -271,6 +272,7 @@ struct Signals {
     machine_cancel_enabled: bool,
     machine_realm: Option<connection::machine::MachineRealm>,
     remote: bool,
+    git_supported: bool,
     question_key: Option<QuestionKey>,
     waiting_key: Option<WaitingKey>,
     fork_key: Option<ForkKey>,
@@ -337,7 +339,6 @@ impl Signals {
                         | LocalAction::ForkBranch(_)
                         | LocalAction::Schedule(_)
                         | LocalAction::History(_)
-                        | LocalAction::Git(_)
                 )
             )
         {
@@ -380,6 +381,14 @@ impl Signals {
                 None
             }
             Some(LocalAction::Git(keys)) => {
+                if keys.contains(&GitKey::Open) && !self.git_supported {
+                    if let Some(input) = self.input.as_mut() {
+                        input.set_priority_notice(Some(Cow::Borrowed(
+                            "Git unavailable on this machine",
+                        )));
+                    }
+                    return None;
+                }
                 if keys.contains(&GitKey::Open)
                     && let Some(input) = self.input.as_mut()
                 {
@@ -1123,6 +1132,7 @@ impl Viewer<'_> {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
             Action::BrowseOpen => self.witness.is_some() && matches!(self.browse, BrowsePhase::Off),
+            Action::Git(GitKey::Open) if !self.signals.git_supported => false,
             Action::Mouse(mouse) => {
                 let Some(w) = self.witness.as_ref().filter(|w| w.epoch == mouse.epoch) else {
                     return false;
@@ -1220,6 +1230,19 @@ impl Viewer<'_> {
     async fn handle_batch_action(&mut self, action: Action) -> Result<Option<Exit>, Error> {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
+            Action::Git(GitKey::Open) if !self.signals.git_supported => {
+                let pending = self
+                    .signals
+                    .input
+                    .as_ref()
+                    .is_some_and(|input| input.reply_by().is_some());
+                let local = self
+                    .signals
+                    .input
+                    .as_mut()
+                    .and_then(|input| input.route_batch_action(Action::Git(GitKey::Open)));
+                return Ok(self.signals.handle_action(local, pending));
+            }
             Action::BrowseOpen => {
                 if matches!(self.browse, BrowsePhase::Off) && self.witness.is_some() {
                     self.cancel_clipboard_for_browse().await;

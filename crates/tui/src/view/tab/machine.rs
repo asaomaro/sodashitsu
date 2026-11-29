@@ -98,6 +98,7 @@ fn attach_viewer<'a>(
     if let Some(input) = signals.input.as_mut() {
         input.suspend_input();
     }
+    signals.git_supported = endpoint.git_supported();
     signals.quit_prefix = false;
     signals.cycle = None;
     signals.pane_direction = None;
@@ -1120,6 +1121,7 @@ mod tests {
             capabilities: RemoteCapabilities {
                 workspace: true,
                 terminal: true,
+                git_read: true,
             },
         };
         let origin = Origin::Live {
