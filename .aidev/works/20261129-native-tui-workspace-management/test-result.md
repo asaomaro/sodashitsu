@@ -2,7 +2,7 @@
 
 ## 状態
 
-製品実装とT3 fixtureが完成し、Rust126件と実TTY37経路（新規10＋既存回帰27）の計163 uniqueが合格、失敗0・skip0。実際に検出した見出し退行は修正済み。cross独立点検は指摘0件。正式別worktree smokeも合格し、fresh finalへ進む。進捗受入にはまだ加算していない。以下のv1/v2節は途中の検証履歴であり、最新の判定は末尾の最終候補節を参照。原証跡は `.git/aidev-notification-fixtures/workspace-management-primary/`。
+製品実装とT3 fixtureが完成し、Rust126件と実TTY37経路（新規10＋既存回帰27）の計163 uniqueが合格、失敗0・skip0。実際に検出した見出し退行は修正済み。cross独立点検は指摘0件。正式別worktree smokeも合格し、fresh finalはR1 should1を修正しR2残指摘0。固定重みのworkspace-managementを正式受入へ更新済み。以下のv1/v2節は途中の検証履歴であり、最新の判定は末尾の最終候補節を参照。原証跡は `.git/aidev-notification-fixtures/workspace-management-primary/`。
 
 ## 実行したもの
 
@@ -50,7 +50,7 @@ smoke: pass (exit 0)
 - 本workはLinux手元の通常TUIでの管理が対象。Windows/macOS、遠隔・固定tabでの管理は受入範囲外（後二者は拒否と通常入力を実TTYで検証）。
 - 物理的な停止後Busy・保存障害を新workspace経路へ直接注入する試験は行っていない。既存apply_change_report/topologyの共通経路と、適用後失敗を不明にする分類試験・ソース照合を根拠とし、これらの障害注入まで実測済みとはしない。
 - app所有workspace保護は純粋計画試験で検証し、実privateからappを終了するE2Eとは扱わない。停止run、起動拒否、切断継続は後続server/TTY試験で補完済み。
-- formal別worktree smokeは合格。fresh finalの結果はreview.mdで確定する。
+- formal別worktree smokeは合格。fresh finalはR1 should1を修正しR2残指摘0。
 
 ## T1の検証補強（準備時点の履歴、後続v2で合格）
 
@@ -352,3 +352,27 @@ AssertionError
 ```
 
 証明: evidence/negative-last-message.json。2ケースは既存10の内数で件数は163のまま。コミット済み修正の別worktree smokeを再実行してからtestを再承認する。
+
+## 修正後の正式起動確認
+
+コミット30c5ae10の別worktreeと凍結v6の1121ファイルを一致確認し、固定candidate-v3で全新規10経路が合格した。元configは実cmp0・SHA/mode一致で復元。旧候補v2からの製品差分は終了予告文言だけのため、既存回帰27・Rust126は先の合格結果を再利用する。最終163 unique、失敗0、skip0、再実行は加算しない。
+
+```text
+$ ./scripts/aidev smoke
+smoke: 20261129-native-tui-workspace-management
+$ cd /workspaces/sodashiitsu-rust-smoke-workspace-management && ./scripts/smoke --tui-workspace-management
+READY initial pane_ack request {'pane_id': 'f254d061-42ba-45ae-a3d8-6bbe625df76f', 'run_id': '18c358ca-3f49-435c-9948-850e3dfb8725', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_191fc3ad5f2b409eb1d449e11a9bfc7b baseline bytes 42
+READY initial pane_ack request {'pane_id': '2dcdb080-608f-4d90-85f2-5715a8ae44f9', 'run_id': '7c60f1aa-ffae-4d98-bef5-71344bf0968d', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_84529b70abef425785553c83eec979a7 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'fffca2de-0e77-4ae4-a6b8-1d0d3ca82e77', 'run_id': '3fc76708-c922-419a-bb94-73df87b6effe', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_5eac2a3e35c14061ac42c40ab57afd9e baseline bytes 42
+READY initial pane_ack request {'pane_id': 'cadd622d-3fd8-4af5-8e0b-4827868a251c', 'run_id': 'e6825464-c616-447b-bfae-a6c11d38fb66', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a16d1f06bcfe46969bc2c3a7cd3eceeb baseline bytes 42
+READY initial pane_ack request {'pane_id': '096d056e-8d9b-46a3-a447-402b083712eb', 'run_id': 'c090592e-05cf-4962-b02e-461dc1c79f29', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_5691afe35a31492a861b3fd2418980ae baseline bytes 42
+READY initial pane_ack request {'pane_id': 'e5aa0bca-f92f-4858-a644-67009b92455f', 'run_id': '96810e24-292d-4fac-9fe7-e24b666e4e4c', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_9d640eae1daf42bd8f9fac7db3305c63 baseline bytes 42
+ok workspace management: 10 named scenarios completed
+smoke: pass (exit 0)
+```

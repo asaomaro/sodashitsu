@@ -1289,7 +1289,7 @@
     "total": 163
   },
   "reruns_counted": false,
-  "smoke": "pending corrected committed outside-worktree",
+  "smoke": "passed",
   "candidate_v2_history": {
     "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v2/soda",
     "sha256": "86a9c8e3a394b75599cdb2db44e4f5873a34a60e62a1a21cb4cd67b54819c2e6",
@@ -1309,6 +1309,18 @@
     "scope": "outside committed normal TUI; same fixed candidate and matching source freeze v5, no Cargo/Web build; rerun not new unique cases",
     "smoke_exit": 0,
     "elapsed_seconds": 42.52355742600048,
+    "config_restore_exit": 0,
+    "config_restore_sha256": "6b82a893ccbe62fe05bc8c2a04e84099bee2821d60767d3397c2d0de9574db64",
+    "config_restore_mode": "0o644"
+  },
+  "formal_smoke": {
+    "head": "30c5ae109f0e44fa9628980be6f17c7df7258efc",
+    "worktree": "/workspaces/sodashiitsu-rust-smoke-workspace-management",
+    "selected_command": "cd /workspaces/sodashiitsu-rust-smoke-workspace-management && ./scripts/smoke --tui-workspace-management",
+    "candidate_sha256": "29e060c9c70d8b1985384c1da5d1f232769a1e1a90a1578ef379554968d82d88",
+    "scope": "outside committed normal TUI; same fixed candidate and matching source freeze v6, no Cargo/Web build; rerun not new unique cases",
+    "smoke_exit": 0,
+    "elapsed_seconds": 42.20723750200705,
     "config_restore_exit": 0,
     "config_restore_sha256": "6b82a893ccbe62fe05bc8c2a04e84099bee2821d60767d3397c2d0de9574db64",
     "config_restore_mode": "0o644"

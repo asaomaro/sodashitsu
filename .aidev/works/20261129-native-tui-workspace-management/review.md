@@ -21,3 +21,15 @@ fresh Terra medium、全workの要件・価値・正確性・規約・保守性�
 ## 独立最終レビュー R2（修正差分）
 
 同じ独立Terra mediumが実ファイルの文言と完成VTのassertを再点検し、残指摘0件。R1 should1は修正済み。新候補の関連実行と別worktree smokeを再確認してから承認する。
+
+## 着地判定
+
+修正候補v3の別worktree起動を含め163 unique合格、失敗/skip0。独立最終の通算はmust0/should2/nit0でshould修正済み。基準11・gap0。walkthroughで責務・復帰と制限を整理し、固定重みのworkspace-managementだけを受入へ更新した。
+
+## 最終記録照合 R3
+
+- [should] test-result冒頭の未受入という時点記述を、受入済みの進捗台帳・レビュー記録と同期する。 — 根拠: test-result.md:5、docs/migration/progress.jsonのworkspace-management [conv:-]
+
+修正済み。製品・fixture・候補・検証結果は不変。記録の再点検で一致を確認し、同じ163 uniqueと最終正式smokeを再利用する。R1の製品説明should1とR3の記録should1で通算should2。
+
+R4: 同じ独立TerraがR3の記録修正のみを実読し、残指摘0件。全体テストと起動確認の追加実行・再加算はない。
