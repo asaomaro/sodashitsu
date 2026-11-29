@@ -37,6 +37,19 @@ fn nullable_text<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    AddWorkspace {
+        cwd: String,
+        shell: String,
+    },
+    RenameWorkspace {
+        #[serde(deserialize_with = "id")]
+        workspace_id: Uuid,
+        label: String,
+    },
+    CloseWorkspace {
+        #[serde(deserialize_with = "id")]
+        workspace_id: Uuid,
+    },
     AddTab {
         #[serde(deserialize_with = "id")]
         workspace_id: Uuid,
@@ -113,6 +126,11 @@ impl From<Error> for EditError {
 #[derive(Clone, Debug, Serialize)]
 #[serde(untagged)]
 pub enum EditOutcome {
+    Workspace {
+        workspace_id: Uuid,
+        tab_id: Uuid,
+        pane_id: Uuid,
+    },
     Tab {
         tab_id: Uuid,
         pane_id: Uuid,
@@ -296,6 +314,47 @@ impl SessionDocument {
         let mut removed = vec![];
         let mut outcome = EditOutcome::Updated { updated: true };
         match edit {
+            Edit::AddWorkspace { cwd, shell } => {
+                let workspace = Workspace::single(cwd, shell)?;
+                let tab = &workspace.tabs[0];
+                let pane_id = tab.focused_pane_id;
+                outcome = EditOutcome::Workspace {
+                    workspace_id: workspace.id,
+                    tab_id: tab.id,
+                    pane_id,
+                };
+                added.push(tab.panes[0].clone());
+                s.workspaces.push(workspace);
+                let w = s.workspaces.len() - 1;
+                set_focus(&mut s, w, 0, pane_id);
+            }
+            Edit::RenameWorkspace {
+                workspace_id,
+                label,
+            } => {
+                let workspace = s
+                    .workspaces
+                    .iter_mut()
+                    .find(|w| w.id == workspace_id)
+                    .ok_or(EditError::NotFound)?;
+                workspace.label = label;
+            }
+            Edit::CloseWorkspace { workspace_id } => {
+                let w = s
+                    .workspaces
+                    .iter()
+                    .position(|w| w.id == workspace_id)
+                    .ok_or(EditError::NotFound)?;
+                removed = s
+                    .workspaces
+                    .remove(w)
+                    .tabs
+                    .into_iter()
+                    .flat_map(|t| t.panes.into_iter().map(|p| p.id))
+                    .collect();
+                repair_focus(&mut s);
+                outcome = EditOutcome::Closed { closed: true };
+            }
             Edit::AddTab {
                 workspace_id,
                 cwd,

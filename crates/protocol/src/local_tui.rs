@@ -14,7 +14,7 @@ pub const ZOOM_TAB_PATH: &str = "/api/v1/terminal/zoom-tab";
 pub const SPLIT_TAB_PATH: &str = "/api/v1/terminal/split-tab";
 
 #[cfg(feature = "json")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TabFocus {
     pub workspace_id: Uuid,
@@ -44,6 +44,64 @@ pub struct TabSplit {
 
 pub const MANAGE_TAB_PATH: &str = "/api/v1/terminal/manage-tab";
 pub const MANAGE_TAB_BODY_BYTES: usize = 128 * 1024;
+pub const MANAGE_WORKSPACE_PATH: &str = "/api/v1/terminal/manage-workspace";
+pub const MANAGE_WORKSPACE_BODY_BYTES: usize = 128 * 1024;
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceManagementRequest {
+    pub focus: TabFocus,
+    pub action: WorkspaceManagementAction,
+}
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum WorkspaceManagementAction {
+    Inspect {},
+    Add { digest: [u8; 32] },
+    Rename { digest: [u8; 32], label: String },
+    Close { digest: [u8; 32] },
+}
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum WorkspaceManagementReply {
+    Ok { result: WorkspaceManagementResult },
+    Rejected { code: TabManagementRejection },
+    OutcomeUnknown {},
+}
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum WorkspaceManagementResult {
+    Context {
+        label: String,
+        #[serde(deserialize_with = "required_option")]
+        cwd: Option<String>,
+        #[serde(deserialize_with = "required_option")]
+        shell: Option<String>,
+        tab_count: usize,
+        pane_count: usize,
+        last_workspace: bool,
+        digest: [u8; 32],
+    },
+    Added {
+        workspace_id: Uuid,
+        tab_id: Uuid,
+        layout_digest: [u8; 32],
+        selected: DisplayedRun,
+    },
+    Renamed {},
+    Closed {
+        was_focused: bool,
+        #[serde(deserialize_with = "required_option")]
+        focus: Option<TabManagementFocus>,
+    },
+}
 
 #[cfg(feature = "json")]
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -261,6 +319,34 @@ mod tests {
         );
         assert!(
             serde_json::from_str::<TabManagementReply>(
+                r#"{"status":"ok","result":{"op":"closed","was_focused":true,"focus":null}}"#
+            )
+            .is_ok()
+        );
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn workspace_wire_requires_nullable_fields_and_rejects_unknown_fields() {
+        let focus = serde_json::json!({"workspace_id":Uuid::from_u128(1),"tab_id":Uuid::from_u128(2),"pane_id":Uuid::from_u128(3),"layout_digest":vec![0;32],"runs":[]});
+        let request = serde_json::json!({"focus":focus,"action":{"op":"inspect"}});
+        assert!(serde_json::from_value::<WorkspaceManagementRequest>(request.clone()).is_ok());
+        let mut bad = request;
+        bad["action"]["extra"] = true.into();
+        assert!(serde_json::from_value::<WorkspaceManagementRequest>(bad).is_err());
+        let context = serde_json::json!({"status":"ok","result":{"op":"context","label":"","cwd":null,"shell":null,"tab_count":1,"pane_count":1,"last_workspace":true,"digest":vec![0;32]}});
+        assert!(serde_json::from_value::<WorkspaceManagementReply>(context.clone()).is_ok());
+        let mut missing = context;
+        missing["result"].as_object_mut().unwrap().remove("cwd");
+        assert!(serde_json::from_value::<WorkspaceManagementReply>(missing).is_err());
+        assert!(
+            serde_json::from_str::<WorkspaceManagementReply>(
+                r#"{"status":"ok","result":{"op":"closed","was_focused":true}}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<WorkspaceManagementReply>(
                 r#"{"status":"ok","result":{"op":"closed","was_focused":true,"focus":null}}"#
             )
             .is_ok()

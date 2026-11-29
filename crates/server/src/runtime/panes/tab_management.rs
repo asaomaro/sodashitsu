@@ -96,22 +96,12 @@ impl State {
         }
     }
 
-    async fn prepare_tab_management(
+    pub(super) async fn validate_management_focus(
         &mut self,
-        request: TabManagementRequest,
+        focus: &sodashitsu_protocol::local_tui::TabFocus,
         grant: &ConnectionGrant,
-    ) -> std::result::Result<
-        (
-            std::sync::Arc<sodashitsu_domain::SessionDocument>,
-            sodashitsu_domain::Change,
-            Action,
-            bool,
-            uuid::Uuid,
-        ),
-        Rejection,
-    > {
+    ) -> std::result::Result<std::sync::Arc<sodashitsu_domain::SessionDocument>, Rejection> {
         grant.check().map_err(|_| Rejection::Unauthorized)?;
-        let focus = request.focus;
         if focus.workspace_id.is_nil()
             || focus.tab_id.is_nil()
             || focus.pane_id.is_nil()
@@ -122,7 +112,7 @@ impl State {
         }
         let mut expected = BTreeMap::new();
         let mut run_ids = HashSet::new();
-        for run in focus.runs {
+        for run in &focus.runs {
             if run.pane_id.is_nil()
                 || run.run_id.is_nil()
                 || expected.insert(run.pane_id, run.run_id).is_some()
@@ -170,6 +160,36 @@ impl State {
         if observed != expected {
             return Err(Rejection::TargetChanged);
         }
+        Ok(document)
+    }
+
+    async fn prepare_tab_management(
+        &mut self,
+        request: TabManagementRequest,
+        grant: &ConnectionGrant,
+    ) -> std::result::Result<
+        (
+            std::sync::Arc<sodashitsu_domain::SessionDocument>,
+            sodashitsu_domain::Change,
+            Action,
+            bool,
+            uuid::Uuid,
+        ),
+        Rejection,
+    > {
+        let focus = request.focus;
+        let document = self.validate_management_focus(&focus, grant).await?;
+        let snapshot = document.snapshot();
+        let workspace = snapshot
+            .workspaces
+            .iter()
+            .find(|w| w.id == focus.workspace_id)
+            .ok_or(Rejection::TargetChanged)?;
+        let tab = workspace
+            .tabs
+            .iter()
+            .find(|t| t.id == focus.tab_id)
+            .ok_or(Rejection::TargetChanged)?;
         let was_focused = snapshot
             .focus
             .as_ref()
@@ -249,7 +269,7 @@ enum Action {
 fn rejected(code: Rejection) -> Reply {
     Reply::Rejected { code }
 }
-fn map_pre(error: Error) -> Rejection {
+pub(super) fn map_pre(error: Error) -> Rejection {
     match error {
         Error::Unauthorized => Rejection::Unauthorized,
         Error::InvalidInput => Rejection::InvalidInput,
@@ -261,14 +281,21 @@ fn map_pre(error: Error) -> Rejection {
 // authenticated_job normally faults on this error; preserve that effect before
 // turning the accepted operation into a typed outcome.
 fn applied_error(clients: &crate::runtime::lifecycle::Clients, error: Error, add: bool) -> Reply {
+    match applied_rejection(clients, error, add) {
+        Some(code) => rejected(code),
+        None => Reply::OutcomeUnknown {},
+    }
+}
+
+pub(super) fn applied_rejection(
+    clients: &crate::runtime::lifecycle::Clients,
+    error: Error,
+    add: bool,
+) -> Option<Rejection> {
     if matches!(error, Error::ShutdownIncomplete) {
         clients.fault();
     }
-    if add && matches!(error, Error::SpawnFailed) {
-        rejected(Rejection::SpawnFailed)
-    } else {
-        Reply::OutcomeUnknown {}
-    }
+    (add && matches!(error, Error::SpawnFailed)).then_some(Rejection::SpawnFailed)
 }
 
 #[cfg(test)]

@@ -27,3 +27,11 @@ architecture独立R1 should3件を反映。inspect前の入力停止と証明不
 ## D5: タスクの故障注入と観測を具体化
 
 tasks R1 should3件を反映。T1は既存保存ゲートentered後の実HTTP切断、T3は実upstream200後の応答遮断を担当し、段階の実測を混同しない。入力はT2決定論的試験とT3の実ACK/PTY受領を区別し、外部worktree smokeはT3分岐コミット後と明記。主担当は併せて既存domainテストとモジュール登録・共通HTTP失敗処理の対象ファイルを具体化した。
+
+## D6: 結合fixtureの観測段階を既存hookへ合わせる
+
+主担当がLocalTap/ResponseGate/ConfirmationGateと保存ゲートの実装を直読した。inspectとaddは同じHTTPパスなので、作成確認画面の完成後にResponseGateを設定し、Enter後のupstream200を捕捉する。入力遮断は既存hold_confirmationでpane_confirm送信前を止め、子ACK未成立を観測する。これはACKそのものの保留ではないためtasksの表現を具体化した。機能・タスク・ACの追加はない。実装準備の局所メモは.git/aidev-notification-fixtures/workspace-management-primary/fixture-preparation.md。
+
+## D7: T1の検証範囲とwork全体への引継ぎ
+
+T1の初期凍結候補で関連23件と独立taskcheck0を確認した。全workspaceのapp保護はCloseWorkspace→plan_editのprotected差分検査を直読し、実privateのapp所有ケースを試験済みとは呼ばない。新workspace経路の停止run/起動拒否/物理停止後失敗は未観測としてtest-resultへ残し、T2/T3と最終reviewで検証・一次読解・残制限のどれで扱ったかを確定する。新ガードの実負対照は全taskのソース固定後に行う。T1の完了はワークフロー内の実装単位であり、workspace-managementの正式受入を進捗へ加算するものではない。

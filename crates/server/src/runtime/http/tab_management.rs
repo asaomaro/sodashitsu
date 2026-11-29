@@ -12,7 +12,7 @@ use sodashitsu_protocol::local_tui::{
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
-enum Failure {
+pub(super) enum Failure {
     Rejected(Rejection),
     Unknown,
 }
@@ -20,7 +20,7 @@ enum Failure {
 pub(super) fn sanitize(response: &Response) -> Option<Response> {
     response.extensions().get::<Failure>().copied().map(failure)
 }
-fn failure(failure: Failure) -> Response {
+pub(super) fn failure(failure: Failure) -> Response {
     let (status, reply) = match failure {
         Failure::Unknown => (StatusCode::SERVICE_UNAVAILABLE, Reply::OutcomeUnknown {}),
         Failure::Rejected(code) => (

@@ -16,6 +16,9 @@ mod tab_management;
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
+#[path = "workspace_management.rs"]
+mod workspace_management;
+#[cfg(target_os = "linux")]
 use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
     AuthenticatedJob, Job, Operation, Source,
@@ -1726,6 +1729,10 @@ impl State {
                 .create_workspace(cwd, shell)
                 .await
                 .map(|focus| json!(focus)),
+            #[cfg(target_os = "linux")]
+            Operation::ManageTerminalWorkspace(request, grant) => {
+                self.manage_terminal_workspace(request, grant).await
+            }
             #[cfg(target_os = "linux")]
             Operation::ManageTerminalTab(request, grant) => {
                 self.manage_terminal_tab(request, grant).await

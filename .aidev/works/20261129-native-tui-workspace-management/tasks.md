@@ -15,7 +15,7 @@
 
 ## タスク
 
-- [ ] T1: actor がワークスペース全体の確認情報を生成し、照合済みの操作を適用する。
+- [x] T1: actor がワークスペース全体の確認情報を生成し、照合済みの操作を適用する。
       対象: `crates/domain/src/operations.rs::{Edit,Change,SessionDocument::plan}` と `crates/domain/tests/operations.rs`、`crates/protocol/src/local_tui.rs`、`crates/server/src/runtime/http.rs::local_terminal_router` と `http/tab_management.rs` の共通の失敗応答、`crates/server/src/runtime/{http,panes}/workspace_management.rs`（新規）、`crates/server/src/runtime/panes/{mod.rs,hub.rs,tab_management.rs,topology.rs}` と `crates/server/src/runtime/bridge/local_tui/tests.rs`。根拠は調査 F4〜F10。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2
@@ -40,7 +40,7 @@
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       検証: 引数なしと絶対 state dir の外側 TTY から、作成・改名・通常入力・確認付き終了を完成 VT で追う。子に複数タブ・複数ペインを用意し、子内でタブを移動してから終了する。背景タブも含む全子 PID の回収を観測し、元の同一 run に fresh 入力を送り、対象外の実行も残ることを確認する。
       検証: T3 は既存 LocalTap の hold_http_response（参考 `smoke_terminal_tab_management.py::lost_add_reply_case`）で実 upstream HTTP 200 を捕捉してから応答を遮断し、適用済み応答喪失を一回更新・保存・実プロセスで確認する。受付後かつ保存前の切断継続は T1 の entered ゲートの実測結果と突き合わせる。別シナリオで通常再起動の UUID・名前と、最後の workspace の終了で構成・実行が再生成されないことを観測する。固定と実 SSH で案内・管理要求ゼロ・通常応答を確認し、既存の workspace/タブ移動・タブ管理・分割 fixture を候補で確認する。
-      検証: AC-I4/I5 の全イベント組合せは T2 の同 read/ACK 前の決定論的試験を使う。T3 は完成確認画面の後に確定/取消と番兵を同 write で送り、元と子の実 PTY 受信記録に番兵がないこと、別途送った fresh 入力だけが届くことを確認する。ACK は LocalTap で実 request を観測し、保留中に送った入力が両 PTY に届かず、その ACK と描画を通過した後に fresh 入力が届くことを観測する。
+      検証: AC-I4/I5 の全イベント組合せは T2 の同 read/ACK 前の決定論的試験を使う。T3 は完成確認画面の後に確定/取消と番兵を同 write で送り、元と子の実 PTY 受信記録に番兵がないこと、別途送った fresh 入力だけが届くことを確認する。LocalTap の hold_confirmation で pane_confirm を上流へ送る前に止め、子の pane_ack がまだないことを観測する。その間に送った入力が両 PTY に届かず、解放後に実 pane_ack と描画を通過して fresh 入力が届くことを確認する。pane_confirm の保留を pane_ack 自体の保留と呼ばない。
       点検: cross と独立最終レビュー。候補の固定と起動の同一性、完成画面と実 PTY の観測、隔離と片付けを確認する。
 
 ## 進捗の記録
