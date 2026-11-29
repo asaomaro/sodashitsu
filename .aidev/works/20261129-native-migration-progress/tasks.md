@@ -25,7 +25,7 @@
       依存: なし
       AC: AC1, AC4
       点検: taskcheck。親台帳とのID照合、受入証跡の範囲、未受入段階の粒度と正の重み、T12.02の既存証跡による訂正を確認する。
-- [ ] T2: 集計・入力検査・前回版比較のCLIを作る
+- [x] T2: 集計・入力検査・前回版比較のCLIを作る
       対象: `scripts/migration-progress.py`（新規）、入力 `docs/migration/progress.json`
       依存: T1
       AC: AC2, AC3, AC4
