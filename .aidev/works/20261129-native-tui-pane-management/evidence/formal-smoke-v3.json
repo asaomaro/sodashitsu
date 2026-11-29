@@ -1,0 +1,18 @@
+{
+  "head": "8c0e069415fe4735571b1a9bd9939fc9d076d8f3",
+  "worktree": "/workspaces/sodashiitsu-rust-smoke-pane-management",
+  "selected_command": [
+    "cd /workspaces/sodashiitsu-rust-smoke-pane-management && SODA_TEST_TUI_PANE_MANAGEMENT_CASE=close-and-cancel SODA_TEST_TUI_PANE_MANAGEMENT_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/formal-smoke-v3/tty-close-and-cancel ./scripts/smoke --tui-pane-management",
+    "cd /workspaces/sodashiitsu-rust-smoke-pane-management && SODA_TEST_TUI_PANE_MANAGEMENT_CASE=stopped SODA_TEST_TUI_PANE_MANAGEMENT_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/formal-smoke-v3/tty-stopped ./scripts/smoke --tui-pane-management"
+  ],
+  "candidate_sha256": "90c46492a26ece4a0175861e294e8b0737a4b1baf23d390f0faa3d28cf827a03",
+  "scope": "updated2 named pane management scenarios (same total187; other15 already formal passed);1266 committed source/build files match; ignored nested vendor Cargo.lock excluded (workspace uses root Cargo.lock); same fixed binary; no rebuild",
+  "source_manifest_exclusions": [
+    "third_party/alacritty_terminal/Cargo.lock"
+  ],
+  "smoke_exit": 0,
+  "elapsed_seconds": 13.586170644994127,
+  "config_restore_exit": 0,
+  "config_restore_sha256": "49c187ea046b891964c070152929ffd6258f1a64bedcc6de7d5879e36a89e5cb",
+  "config_restore_mode": "0o644"
+}

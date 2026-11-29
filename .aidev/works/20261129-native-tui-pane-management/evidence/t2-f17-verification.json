@@ -1,0 +1,110 @@
+{
+  "source_freeze": {
+    "path": ".git/aidev-notification-fixtures/pane-management-primary/source-freeze-t2-f17-v2.json",
+    "files": 1264,
+    "sha256": "14205752eeee57fa75283345d3dcc82bf49d9ebaa7167437607f828e445bbe42"
+  },
+  "binary": {
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t2-f17-v2/tui-tests",
+    "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-tui/a5c47deeab1c1069/out/sodashitsu_tui-a5c47deeab1c1069",
+    "sha256": "b6558862994eb9141e8aba302fbf7640996c472fe8139fcf4331235665bff068",
+    "mode": "0o755",
+    "source_freeze": "source-freeze-t2-f17-v2.json"
+  },
+  "runs": {
+    "tui-f17-positive-v2-tab": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/isolated-test.sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t2-f17-v2/tui-tests",
+        "connection::tab_management::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.022613510009250604
+    },
+    "tui-f17-positive-v2b-workspace": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/isolated-test.sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t2-f17-v2/tui-tests",
+        "connection::workspace_management::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.05310763399756979
+    }
+  },
+  "counts": {
+    "tab": 2,
+    "workspace": 3,
+    "total_unique": 5
+  },
+  "negatives": {
+    "tab-504": {
+      "build_exit": 0,
+      "negative_exit": 101,
+      "intended_assertion": true,
+      "restore_cmp_exit": 0,
+      "before_sha256": "bf40ddd8a82c796bdabe62e7192d5fbd3f41c5ae141fab91bc22ce5a8f372f2d",
+      "restored_sha256": "bf40ddd8a82c796bdabe62e7192d5fbd3f41c5ae141fab91bc22ce5a8f372f2d",
+      "before_mode": "0o644",
+      "restored_mode": "0o644",
+      "same_saved_positive_exit": 0,
+      "same_saved_positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t2-f17-v2/tui-tests",
+      "saved_positive_sha256": "b6558862994eb9141e8aba302fbf7640996c472fe8139fcf4331235665bff068"
+    },
+    "workspace-504": {
+      "build_exit": 0,
+      "negative_exit": 101,
+      "intended_assertion": true,
+      "restore_cmp_exit": 0,
+      "before_sha256": "15ee8e3fb7c037e499b9ba58b47fbf93c8322e6322a4fcb012d834857ba885a2",
+      "restored_sha256": "15ee8e3fb7c037e499b9ba58b47fbf93c8322e6322a4fcb012d834857ba885a2",
+      "before_mode": "0o644",
+      "restored_mode": "0o644",
+      "same_saved_positive_exit": 0,
+      "same_saved_positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t2-f17-v2/tui-tests",
+      "saved_positive_sha256": "b6558862994eb9141e8aba302fbf7640996c472fe8139fcf4331235665bff068"
+    },
+    "workspace-body": {
+      "build_exit": 0,
+      "negative_exit": 101,
+      "intended_assertion": true,
+      "restore_cmp_exit": 0,
+      "before_sha256": "15ee8e3fb7c037e499b9ba58b47fbf93c8322e6322a4fcb012d834857ba885a2",
+      "restored_sha256": "15ee8e3fb7c037e499b9ba58b47fbf93c8322e6322a4fcb012d834857ba885a2",
+      "before_mode": "0o644",
+      "restored_mode": "0o644",
+      "same_saved_positive_exit": 0,
+      "same_saved_positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t2-f17-v2/tui-tests",
+      "saved_positive_sha256": "b6558862994eb9141e8aba302fbf7640996c472fe8139fcf4331235665bff068"
+    }
+  },
+  "reruns_counted": false,
+  "task_status": "T2 incomplete; pane UI and final verification input gate not yet implemented"
+}

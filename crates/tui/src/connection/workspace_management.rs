@@ -20,10 +20,9 @@ fn valid_path(value: &str) -> bool {
 fn classify(status: StatusCode, bytes: &[u8], action: &Action) -> Outcome {
     let Ok(reply) = serde_json::from_slice::<Reply>(bytes) else {
         return match status {
-            StatusCode::UNAUTHORIZED
-            | StatusCode::FORBIDDEN
-            | StatusCode::PAYLOAD_TOO_LARGE
-            | StatusCode::GATEWAY_TIMEOUT => Outcome::AdmissionRejected(status),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::PAYLOAD_TOO_LARGE => {
+                Outcome::AdmissionRejected(status)
+            }
             _ => Outcome::Unknown,
         };
     };
@@ -125,7 +124,12 @@ impl Endpoint {
             _ => return Ok(Outcome::Unknown),
         };
         let status = response.status();
-        let bytes = match timeout(OPEN_DEADLINE, bounded_body(response)).await {
+        let bytes = match timeout(
+            OPEN_DEADLINE,
+            bounded_body_with_limit(response, PRIVATE_MANAGEMENT_BYTES),
+        )
+        .await
+        {
             Ok(Ok(b)) => b,
             _ => return Ok(Outcome::Unknown),
         };
@@ -136,6 +140,122 @@ impl Endpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gateway_timeout_is_unknown_after_possible_admission() {
+        assert!(
+            matches!(
+                classify(StatusCode::GATEWAY_TIMEOUT, b"", &Action::Inspect {}),
+                Outcome::Unknown
+            ),
+            "504 can occur after the actor accepted the job"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn private_workspace_response_limit_is_larger_than_status_limit() {
+        use sodashitsu_protocol::local_tui::{
+            ACCEPTED, REQUEST_BYTES, Scope, TabFocus, socket_name,
+        };
+        use std::os::linux::net::SocketAddrExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let scope = Scope {
+            instance: Uuid::new_v4(),
+            device: 91,
+            inode: 17,
+        };
+        let (peer, _) = tokio::net::UnixStream::pair().unwrap();
+        let uid = peer.peer_cred().unwrap().uid();
+        let address =
+            std::os::unix::net::SocketAddr::from_abstract_name(socket_name(scope.instance))
+                .unwrap();
+        let listener = tokio::net::UnixListener::bind_addr(&address.into()).unwrap();
+        let local = sodashitsu_management_client::local_tui::LocalSocket::new(scope, uid);
+        let endpoint = Endpoint::local("127.0.0.1:1".parse().unwrap(), local).unwrap();
+        let session = "Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X";
+        let request = Request {
+            focus: TabFocus {
+                workspace_id: Uuid::new_v4(),
+                tab_id: Uuid::new_v4(),
+                pane_id: Uuid::new_v4(),
+                layout_digest: [0; 32],
+                runs: vec![],
+                waiting_notice_id: None,
+            },
+            action: Action::Inspect {},
+        };
+        let server = tokio::spawn(async move {
+            let context = format!(
+                r#"{{"status":"ok","result":{{"op":"context","label":"{}","cwd":null,"shell":null,"tab_count":1,"pane_count":1,"last_workspace":true,"digest":{}}}}}"#,
+                "a".repeat(9000),
+                serde_json::to_string(&[0; 32]).unwrap()
+            );
+            // Keep the oversized private body valid JSON so this assertion
+            // tests the reader limit, rather than merely a JSON parse failure.
+            let oversized_private = format!(
+                "{context}{}",
+                " ".repeat(PRIVATE_MANAGEMENT_BYTES + 1 - context.len())
+            );
+            for body in [context, oversized_private, "x".repeat(STATUS_BYTES + 1)] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut preamble = [0; REQUEST_BYTES];
+                stream.read_exact(&mut preamble).await.unwrap();
+                stream.write_u8(ACCEPTED).await.unwrap();
+                let mut headers = Vec::new();
+                while !headers.ends_with(b"\r\n\r\n") {
+                    headers.push(stream.read_u8().await.unwrap());
+                }
+                let headers = String::from_utf8(headers).unwrap();
+                let length = headers
+                    .lines()
+                    .find_map(|line| {
+                        line.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                    })
+                    .unwrap_or(0);
+                let mut request_body = vec![0; length];
+                stream.read_exact(&mut request_body).await.unwrap();
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            }
+        });
+        assert!(
+            matches!(
+                endpoint
+                    .manage_workspace(session, Uuid::new_v4(), &request)
+                    .await
+                    .unwrap(),
+                Outcome::Success(_)
+            ),
+            "valid workspace context over 8 KiB must be accepted"
+        );
+        assert!(
+            matches!(
+                endpoint
+                    .manage_workspace(session, Uuid::new_v4(), &request)
+                    .await
+                    .unwrap(),
+                Outcome::Unknown
+            ),
+            "private response over 128 KiB must be rejected"
+        );
+        let http = endpoint
+            .request("/status", session)
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+        let response = endpoint.send(http).await.unwrap();
+        assert!(
+            matches!(bounded_body(response).await, Err(Error::Protocol)),
+            "ordinary response over 8 KiB must be rejected"
+        );
+        server.await.unwrap();
+    }
+
     #[test]
     fn strict_context_and_result_classification() {
         let context = br#"{"status":"ok","result":{"op":"context","label":"","cwd":null,"shell":null,"tab_count":1,"pane_count":1,"last_workspace":true,"digest":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}}"#;

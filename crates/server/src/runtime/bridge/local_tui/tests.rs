@@ -879,3 +879,6 @@ async fn manage_tab_checks_proof_and_returns_typed_results() {
 
 #[path = "tests/workspace_management.rs"]
 mod workspace_management;
+
+#[path = "tests/pane_management.rs"]
+mod pane_management;

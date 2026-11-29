@@ -192,6 +192,11 @@ pub(super) enum Operation {
         Option<ObservedNotice>,
     ),
     #[cfg(target_os = "linux")]
+    ManageTerminalPane(
+        sodashitsu_protocol::local_tui::PaneManagementRequest,
+        ConnectionGrant,
+    ),
+    #[cfg(target_os = "linux")]
     ManageTerminalWorkspace(
         sodashitsu_protocol::local_tui::WorkspaceManagementRequest,
         ConnectionGrant,

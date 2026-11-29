@@ -282,18 +282,36 @@ impl Interactive {
 
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Option<LocalAction> {
         let now = Instant::now();
+        let close_overlay = self.decoder.tab_management_close_open();
         let before_ready = self.before_ready.min(bytes.len());
         if before_ready != 0 {
             self.before_ready -= before_ready;
             let previous = self.decoder.feed(&bytes[..before_ready], false, now);
             if let Some(action) = self.route(previous) {
-                return Some(action);
+                return Self::guard_physical_close(Some(action), close_overlay, bytes);
             }
         }
         let eligible =
             self.is_ready() || self.browsing || self.navigation_only || self.decoder.overlay_open();
         let actions = self.decoder.feed(&bytes[before_ready..], eligible, now);
-        self.route(actions)
+        let result = self.route(actions);
+        Self::guard_physical_close(result, close_overlay, bytes)
+    }
+
+    fn guard_physical_close(
+        mut action: Option<LocalAction>,
+        close_overlay: bool,
+        bytes: &[u8],
+    ) -> Option<LocalAction> {
+        if close_overlay
+            && bytes != b"y"
+            && let Some(LocalAction::TabManagement(keys)) = action.as_mut()
+            && keys.len() == 1
+            && matches!(&keys[0], TabManagementKey::Key(key) if key == b"y")
+        {
+            keys.push(TabManagementKey::Invalid);
+        }
+        action
     }
 
     pub(crate) fn expire(&mut self) -> Option<LocalAction> {
@@ -362,6 +380,17 @@ impl Interactive {
         }
         for action in actions {
             if let Action::TabManagement(key) = action {
+                if !self.workspace_tabs
+                    && matches!(
+                        key,
+                        TabManagementKey::PaneRename | TabManagementKey::PaneClose
+                    )
+                {
+                    self.set_priority_notice(Some(std::borrow::Cow::Borrowed(
+                        "Pane management is available in local normal soda",
+                    )));
+                    continue;
+                }
                 return Some(LocalAction::TabManagement(vec![key]));
             }
             if let Action::Git(key) = action {
@@ -1187,6 +1216,36 @@ mod tests {
             matches!(input.read(b"\x02c"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Add])
         );
         assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn fixed_pane_chord_notifies_and_preserves_same_read_input() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(input.read(b"a\x02Pb").is_none());
+        assert!(input.priority_notice().is_some());
+        assert!(matches!(input.take(), Some(Job::Keys(bytes)) if bytes == b"ab"));
+        assert!(input.queue.is_empty());
+    }
+
+    #[test]
+    fn pane_chord_and_confirmation_batches_are_distinct() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        let actions = input.read_batch(b"\x02xy");
+        assert!(matches!(
+            actions.first(),
+            Some(Action::TabManagement(TabManagementKey::PaneClose))
+        ));
+        input.quarantine_batch_tail();
+        input.begin_overlay(Overlay::TabManagementClose, 0);
+        assert!(
+            matches!(input.read(b"y"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Key(vec![b'y'])])
+        );
+        assert!(
+            matches!(input.read(b"\x1b[200~y\x1b[201~"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Paste(vec![b'y'])])
+        );
     }
 
     #[test]

@@ -1,0 +1,150 @@
+{
+  "candidate_sha256": "90c46492a26ece4a0175861e294e8b0737a4b1baf23d390f0faa3d28cf827a03",
+  "scripts_worktree": "/workspaces/sodashiitsu-rust-smoke-pane-management",
+  "scripts_commit": "d440b9fa6018524c7c9e88c9d2d3a6f97e6b7669",
+  "orchestration_cwd": "/workspaces/sodashiitsu-rust",
+  "passed_unique": 41,
+  "failed": 0,
+  "groups": [
+    {
+      "name": "workspace-management",
+      "scenarios": 10,
+      "receipt": {
+        "argv": [
+          "python3",
+          "/workspaces/sodashiitsu-rust-smoke-pane-management/scripts/smoke_terminal_workspace_management.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 54.61489930401149
+      }
+    },
+    {
+      "name": "tab-management",
+      "scenarios": 9,
+      "receipt": {
+        "argv": [
+          "python3",
+          "/workspaces/sodashiitsu-rust-smoke-pane-management/scripts/smoke_terminal_tab_management.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 62.305884676010464
+      }
+    },
+    {
+      "name": "pane_split",
+      "scenarios": 5,
+      "receipt": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/isolated-test.sh",
+          "python3",
+          "/workspaces/sodashiitsu-rust-smoke-pane-management/scripts/smoke_terminal_pane_split.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 5.413546590003534
+      }
+    },
+    {
+      "name": "direction_focus",
+      "scenarios": 6,
+      "receipt": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/isolated-test.sh",
+          "python3",
+          "/workspaces/sodashiitsu-rust-smoke-pane-management/scripts/smoke_terminal_direction_focus.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 5.6609531919966685
+      }
+    },
+    {
+      "name": "zoom",
+      "scenarios": 5,
+      "receipt": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/isolated-test.sh",
+          "python3",
+          "/workspaces/sodashiitsu-rust-smoke-pane-management/scripts/smoke_terminal_zoom.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 4.147945816002903
+      }
+    },
+    {
+      "name": "tab-navigation",
+      "scenarios": 6,
+      "receipt": {
+        "argv": [
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/isolated-test.sh",
+          "python3",
+          "/workspaces/sodashiitsu-rust-smoke-pane-management/scripts/smoke_terminal_tab_navigation.py",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda",
+          "--isolated"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 5.659385859995382
+      }
+    }
+  ]
+}

@@ -14,7 +14,7 @@ pub(super) const UNAVAILABLE: &str = "Workspace management is available in local
 const UNKNOWN: &str = "Workspace operation outcome unknown; inspect current workspaces";
 pub(super) struct Return {
     pub(super) child: Uuid,
-    proof: TabRestore,
+    pub(super) proof: TabRestore,
 }
 
 pub(super) fn keeps_return(child: Uuid, displayed_workspace: Uuid) -> bool {

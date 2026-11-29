@@ -1,0 +1,13 @@
+{
+  "build_exit": 0,
+  "negative_exit": 101,
+  "intended_assertion": true,
+  "restore_cmp_exit": 0,
+  "before_sha256": "f86336d652de3434b1ceb92d1c3b9a9424b1fa8c718e89bfef645e090497e941",
+  "restored_sha256": "f86336d652de3434b1ceb92d1c3b9a9424b1fa8c718e89bfef645e090497e941",
+  "before_mode": "0o644",
+  "restored_mode": "0o644",
+  "same_saved_positive_exit": 0,
+  "same_saved_positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t2-flow-v5/tui-tests",
+  "saved_positive_sha256": "a0ff8b0a5a47ae28b92bee4bdfe5cf4a9daa25dee2645f3bb554b7c3a8df7ad3"
+}

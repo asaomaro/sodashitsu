@@ -1,0 +1,34 @@
+{
+  "candidate": {
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/candidate-v1/soda",
+    "sha256": "90c46492a26ece4a0175861e294e8b0737a4b1baf23d390f0faa3d28cf827a03",
+    "mode": "0o755",
+    "source_manifest": "source-freeze-t2-flow-v5.json",
+    "source_count": 1267,
+    "source_commit": "d440b9fa6018524c7c9e88c9d2d3a6f97e6b7669"
+  },
+  "fixture_sha256": "2e9afdc5fc5d463e67e9a344bd722166032ff9362a92829c41d4c4c6256c74d2",
+  "passed_unique": 17,
+  "latest_positive_case_runs": {
+    "default": "tui-pane-all-v3",
+    "explicit": "tui-pane-all-v3",
+    "last": "tui-pane-v4-last",
+    "tab-return": "tui-pane-v4-tab-return",
+    "workspace-return": "tui-pane-v4-workspace-return",
+    "close-and-cancel": "tui-pane-v4-close-and-cancel",
+    "stale-parent-run": "tui-pane-v4-stale-parent-run",
+    "stopped": "tui-pane-v4-stopped",
+    "gates": "tui-pane-v6-gates",
+    "lost": "tui-pane-v6-lost",
+    "fixed-tab": "tui-pane-v4-fixed-tab",
+    "remote": "tui-pane-v4-remote",
+    "stale-parent-focus": "tui-pane-v5-stale-parent-focus",
+    "zoom": "tui-pane-v5-zoom",
+    "app-only": "tui-pane-v5-app-only",
+    "fixed-pane": "tui-pane-v5-fixed-pane",
+    "delayed-before-send": "tui-pane-v6-delayed-before-send"
+  },
+  "scope": "private fixture checkpoints; repeat successes counted once",
+  "pending": "outside committed worktree full smoke and fresh review",
+  "post_admission_save_validation": "T1 private HTTP actual pause_next_domain_save + caller drop; T3 applied lost200 + pre-send timeout safe exit + no replay, not a single post-admission-pause TTY run"
+}

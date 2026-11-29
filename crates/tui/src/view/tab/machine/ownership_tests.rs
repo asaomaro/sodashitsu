@@ -166,6 +166,12 @@ async fn ownership_case() {
         CursorMode::Terminal,
         "A".into(),
     );
+    viewer.pane_management_pending = Some(pane_management::Pending::test_gate());
+    viewer.resume_input().unwrap();
+    assert!(
+        !viewer.signals.input.as_ref().unwrap().is_ready(),
+        "pane management must gate input before projection and ACK"
+    );
     project(&mut viewer, &mut peer_a, target, b"FROM_A").await;
     viewer
         .present(Stamp {
@@ -176,6 +182,63 @@ async fn ownership_case() {
         .unwrap();
     let ack = peer_a.next().await.unwrap().unwrap().into_text().unwrap();
     assert!(ack.contains("pane_ack"));
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .begin_overlay(Overlay::TabManagementRename, 0);
+    assert!(
+        viewer
+            .signals
+            .input
+            .as_ref()
+            .unwrap()
+            .decoder
+            .overlay_open()
+    );
+    viewer.suspend_for_switch().await.unwrap();
+    assert!(
+        !viewer
+            .signals
+            .input
+            .as_ref()
+            .unwrap()
+            .decoder
+            .overlay_open(),
+        "cancellation must retire the overlay before restoring the pane"
+    );
+    viewer.pane_management_pending = Some(pane_management::Pending::test_gate());
+    viewer.resume_input().unwrap();
+    assert!(
+        !viewer.signals.input.as_ref().unwrap().is_ready(),
+        "pane management must keep input gated after ACK and before final verify"
+    );
+    viewer.pane_management_pending = Some(pane_management::Pending::test_final_verify(
+        viewer.connection_epoch,
+        viewer.connection.selection.scope,
+        target.pane_id,
+    ));
+    assert!(
+        viewer.finish_pane_management().await.unwrap().is_some(),
+        "failed actor verify must exit safely"
+    );
+    assert!(
+        !viewer.signals.input.as_ref().unwrap().is_ready(),
+        "failed final verify must retain the input gate"
+    );
+    viewer.pane_management_pending = Some(pane_management::Pending::test_painted(
+        viewer.connection_epoch,
+    ));
+    assert!(viewer.finish_pane_management().await.unwrap().is_none());
+    assert!(
+        viewer.signals.input.as_ref().unwrap().is_ready(),
+        "verified pane may accept fresh input"
+    );
+    assert!(
+        viewer.witness.is_some(),
+        "verified pane must republish its drawing witness for browse and mouse"
+    );
     let first_connection_epoch = viewer.connection_epoch;
     assert!(viewer.open_browse().unwrap());
     assert!(matches!(viewer.browse, BrowsePhase::Open(_)));

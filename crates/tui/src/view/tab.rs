@@ -44,6 +44,7 @@ use tokio::{
 use uuid::Uuid;
 
 mod machine;
+mod pane_management;
 mod scrollback;
 mod tab_management;
 mod workspace_management;
@@ -164,6 +165,7 @@ fn new_viewer<'a>(
         machine_enabled: true,
         machine_label,
         machine_pending: false,
+        pane_management_pending: None,
     }
 }
 
@@ -249,6 +251,7 @@ struct Viewer<'a> {
     machine_enabled: bool,
     machine_label: String,
     machine_pending: bool,
+    pane_management_pending: Option<pane_management::Pending>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -407,11 +410,20 @@ impl Signals {
                                     | TabManagementKey::WorkspaceClose
                             )
                         });
-                        input.set_priority_notice(Some(Cow::Borrowed(if workspace {
-                            workspace_management::UNAVAILABLE
-                        } else {
-                            tab_management::UNAVAILABLE
-                        })));
+                        input.set_priority_notice(Some(Cow::Borrowed(
+                            if keys.iter().any(|k| {
+                                matches!(
+                                    k,
+                                    TabManagementKey::PaneRename | TabManagementKey::PaneClose
+                                )
+                            }) {
+                                pane_management::UNAVAILABLE
+                            } else if workspace {
+                                workspace_management::UNAVAILABLE
+                            } else {
+                                tab_management::UNAVAILABLE
+                            },
+                        )));
                     }
                     return None;
                 }
@@ -424,6 +436,8 @@ impl Signals {
                             | TabManagementKey::WorkspaceAdd
                             | TabManagementKey::WorkspaceRename
                             | TabManagementKey::WorkspaceClose
+                            | TabManagementKey::PaneRename
+                            | TabManagementKey::PaneClose
                     )
                 }) {
                     self.cycle = None;
@@ -660,7 +674,8 @@ impl Viewer<'_> {
     }
 
     fn can_reconnect(&self) -> bool {
-        self.signals.restore_by.is_none()
+        self.pane_management_pending.is_none()
+            && self.signals.restore_by.is_none()
             && self.queued.is_empty()
             && self.overlay_restore_by.is_none()
             && !self.connection.responding_to_question()
@@ -807,6 +822,26 @@ impl Viewer<'_> {
                     return Ok(exit);
                 }
             }
+            if self
+                .pane_management_pending
+                .as_ref()
+                .is_some_and(|p| p.awaiting_draw)
+                && self.signals.restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self.panes.values().all(|pane| {
+                    !pane.projection.has_pending()
+                        && pane.painted
+                        && pane
+                            .projection
+                            .current()
+                            .is_some_and(|s| pane.acknowledged == Some(s.sequence()))
+                })
+            {
+                if let Some(exit) = self.finish_pane_management().await? {
+                    return Ok(exit);
+                }
+            }
             if self.machine_pending {
                 if self.signals.machine_key.take() == Some(MachineKey::Cancel) {
                     return Err(Error::MachineCancel);
@@ -890,9 +925,16 @@ impl Viewer<'_> {
                             | TabManagementKey::WorkspaceAdd
                             | TabManagementKey::WorkspaceRename
                             | TabManagementKey::WorkspaceClose
+                            | TabManagementKey::PaneRename
+                            | TabManagementKey::PaneClose
                     )
                 }) {
                     let exit = if matches!(
+                        key,
+                        TabManagementKey::PaneRename | TabManagementKey::PaneClose
+                    ) {
+                        self.manage_displayed_pane(key).await?
+                    } else if matches!(
                         key,
                         TabManagementKey::WorkspaceAdd
                             | TabManagementKey::WorkspaceRename
@@ -1106,7 +1148,8 @@ impl Viewer<'_> {
                 Event::Socket(TabEvent::ProjectionsPaused) => {
                     return Err(connection::Error::Protocol.into());
                 }
-                Event::Socket(TabEvent::WaitingChanged | TabEvent::MetadataChanged) => {
+                Event::Socket(TabEvent::MetadataChanged) => self.redraw().await?,
+                Event::Socket(TabEvent::WaitingChanged) => {
                     if self.signals.restore_by.is_some() && self.focus_waiting_notice.is_some() {
                         self.finish_switch().await?
                     } else {
@@ -1329,12 +1372,21 @@ impl Viewer<'_> {
                         TabManagementKey::WorkspaceAdd
                             | TabManagementKey::WorkspaceRename
                             | TabManagementKey::WorkspaceClose
+                            | TabManagementKey::PaneRename
+                            | TabManagementKey::PaneClose
                     );
-                    input.set_priority_notice(Some(Cow::Borrowed(if workspace {
-                        workspace_management::UNAVAILABLE
-                    } else {
-                        tab_management::UNAVAILABLE
-                    })));
+                    input.set_priority_notice(Some(Cow::Borrowed(
+                        if matches!(
+                            key,
+                            TabManagementKey::PaneRename | TabManagementKey::PaneClose
+                        ) {
+                            pane_management::UNAVAILABLE
+                        } else if workspace {
+                            workspace_management::UNAVAILABLE
+                        } else {
+                            tab_management::UNAVAILABLE
+                        },
+                    )));
                 }
                 let _ = key;
                 return self.redraw_after_action().await;
@@ -3103,6 +3155,9 @@ impl Viewer<'_> {
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
+        if self.pane_management_pending.is_some() {
+            return Ok(());
+        }
         if matches!(self.browse, BrowsePhase::Open(_)) {
             return Ok(());
         }
@@ -3531,7 +3586,15 @@ impl Viewer<'_> {
         } else {
             ("", "app")
         };
-        format!("{lead}{} {label}", &pane.simple().to_string()[..8])
+        let name = self
+            .connection
+            .pane_labels
+            .get(&pane)
+            .and_then(Option::as_deref);
+        match name {
+            Some(name) => format!("{lead}{} {label} — {name}", &pane.simple().to_string()[..8]),
+            None => format!("{lead}{} {label}", &pane.simple().to_string()[..8]),
+        }
     }
 
     async fn draw_graphics_frame_once(

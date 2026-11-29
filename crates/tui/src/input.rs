@@ -57,6 +57,8 @@ pub(crate) enum TabManagementKey {
     WorkspaceAdd,
     WorkspaceRename,
     WorkspaceClose,
+    PaneRename,
+    PaneClose,
     Key(Vec<u8>),
     Paste(Vec<u8>),
     Invalid,
@@ -287,6 +289,10 @@ impl Decoder {
             self.overlay,
             Overlay::TabManagementRename | Overlay::TabManagementClose
         )
+    }
+
+    pub(crate) fn tab_management_close_open(&self) -> bool {
+        self.overlay == Overlay::TabManagementClose
     }
 
     pub(crate) fn branch_editing(&self) -> bool {
@@ -601,6 +607,12 @@ fn route_key(
                 }
                 b"D" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::WorkspaceClose))
+                }
+                b"P" if tab_action_allowed => {
+                    Some(Action::TabManagement(TabManagementKey::PaneRename))
+                }
+                b"x" if tab_action_allowed => {
+                    Some(Action::TabManagement(TabManagementKey::PaneClose))
                 }
                 b"c" if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Add)),
                 b"," if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Rename)),
