@@ -22,7 +22,7 @@
 
 ## タスク
 
-- [ ] T1: 共有フォームに形式別の初期値と補足を加え、型付き参照・表示条件・送信検証・正規化結果を結線する。管理WSに `Text` を加え、能力別の受付・通知・確定とCLIの結果検証を通す。定義・入力・期待する送信と結果を共通fixtureに置き、Rustで上限、拒否、接続資格と能力境界を検証する。
+- [x] T1: 共有フォームに形式別の初期値と補足を加え、型付き参照・表示条件・送信検証・正規化結果を結線する。管理WSに `Text` を加え、能力別の受付・通知・確定とCLIの結果検証を通す。定義・入力・期待する送信と結果を共通fixtureに置き、Rustで上限、拒否、接続資格と能力境界を検証する。
       対象: `crates/protocol/src/pane_question.rs::Form,Outcome`、`crates/protocol/src/pane_question/{sources,tests}.rs`、`crates/server/src/runtime/questions.rs::Broker,Screen`、`crates/server/src/runtime/ws.rs::Method` と `ws/questions.rs`、管理ブリッジ入口、`crates/server/src/runtime/panes/tests/pane_question_ws.rs`、`crates/sodactl/src/pane_question.rs::run`、`fixtures/questions/`（共通fixture追加）。根拠: research A1, A2, A5, F9
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8

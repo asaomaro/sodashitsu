@@ -1,0 +1,60 @@
+{
+  "task": "T1",
+  "owner": "root executed release locked validation after author STOP; not whole-work acceptance",
+  "source_manifest": {
+    "files": 1495,
+    "sha256": "607369709a4e13ce5b457a17248bd00c4a463ea79320de6bb72f8a6d14299e7d"
+  },
+  "logs": {
+    "protocol-t1-v2.log": {
+      "sha256": "13a8b2259ac1dfb5547309a38a70be5e93dbc84cb9d91d646d2fab6331298586",
+      "exit": 0,
+      "passed": 19
+    },
+    "server-t1-v2.log": {
+      "sha256": "e7f0bab384eea187dd1d19abb2137b01c7f42c6ddefbf9d0601516eb941a2ed8",
+      "exit": 0,
+      "passed": 23
+    },
+    "cli-t1-v2.log": {
+      "sha256": "9d6ac7ae1147b61f83cfa6f8717ab3749dbe29d24a0510259b089ad00dfd8e73",
+      "exit": 0,
+      "passed": 1
+    }
+  },
+  "unique_passed": 43,
+  "failed": 0,
+  "fmt_check_exit": 0,
+  "taskcheck": {
+    "rounds": 2,
+    "initial_should": 2,
+    "final_findings": 0
+  },
+  "saved_test_binaries": {
+    "protocol": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd",
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/question-forms-primary/positive-t1-v2/protocol-tests",
+      "sha256": "20066833daf6347644e343e9d96d4596f2a9fc831c5b9037ebc2c129daf2ea67"
+    },
+    "server": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a",
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/question-forms-primary/positive-t1-v2/server-tests",
+      "sha256": "8c48f67414666b563c513f8365876862c63848e6bbe39b49e2b8bf87aa1a2352"
+    },
+    "cli": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodactl/8bb89204d8914d18/out/sodactl-8bb89204d8914d18",
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/question-forms-primary/positive-t1-v2/cli-tests",
+      "sha256": "5e9ed323e85e1383f2ae28aa78f3be4caa30ce69a71b1d9fbbf4c4354743ea97"
+    }
+  },
+  "negative_control": {
+    "positive_sha256": "20066833daf6347644e343e9d96d4596f2a9fc831c5b9037ebc2c129daf2ea67",
+    "original_sha256": "1eab2f56fd39aa3864d958d0c32f8b99b5ee52aa433c0309850f1bdc00bf1f88",
+    "mode": 420,
+    "build_exit": 0,
+    "negative_exit": 101,
+    "source_restored": true,
+    "all_sources_exit": 0,
+    "positive_exit": 0
+  }
+}

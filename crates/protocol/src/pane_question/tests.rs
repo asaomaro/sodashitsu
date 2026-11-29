@@ -259,12 +259,18 @@ fn parses_three_kinds_and_preserves_valid_answers_through_cli_result() {
     let result = Outcome::Answered {
         answers,
         edited: Vec::new(),
+        other: Default::default(),
+        comments: Default::default(),
+        note: None,
     }
     .encode()
     .unwrap();
     assert!(result.ends_with(b"\n"));
     let decoded = Outcome::parse(&result).unwrap();
-    let Outcome::Answered { answers, edited } = decoded else {
+    let Outcome::Answered {
+        answers, edited, ..
+    } = decoded
+    else {
         panic!("wrong outcome");
     };
     assert!(edited.is_empty());
@@ -395,7 +401,10 @@ fn directly_decoded_answers_cannot_bypass_the_size_limit() {
     assert!(matches!(
         Outcome::Answered {
             answers,
-            edited: Vec::new()
+            edited: Vec::new(),
+            other: Default::default(),
+            comments: Default::default(),
+            note: None
         }
         .encode(),
         Err(Error::Limit)
@@ -587,4 +596,126 @@ fn outcome_links_edited_ids_to_the_canonical_responses_and_current_form() {
         Outcome::parse(raw.as_bytes()),
         Err(Error::Invalid)
     ));
+}
+
+#[test]
+fn shared_text_fixture_defaults_visibility_supplements_and_canonical_result() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/questions/text-form.json"
+    ))
+    .unwrap();
+    let form = parse(&fixture["form"]).unwrap();
+    assert!(form.is_terminal_text());
+    assert_eq!(
+        serde_json::to_value(form.initial_submission().answers).unwrap(),
+        fixture["initial"]
+    );
+    assert_eq!(
+        serde_json::to_value(form.visible_ids(&form.initial_submission())).unwrap(),
+        fixture["initial_visible"]
+    );
+    let submission: Submission = serde_json::from_value(fixture["submission"].clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(form.visible_ids(&submission)).unwrap(),
+        fixture["visible"]
+    );
+    let outcome = form.submission_outcome(submission).unwrap();
+    assert_eq!(serde_json::to_value(&outcome).unwrap(), fixture["outcome"]);
+    form.check_outcome(&Outcome::parse(&outcome.encode().unwrap()).unwrap())
+        .unwrap();
+    for invalid in fixture["invalid_submissions"].as_array().unwrap() {
+        let submission: Submission = serde_json::from_value(invalid.clone()).unwrap();
+        assert!(form.submission_outcome(submission).is_err());
+    }
+}
+
+#[test]
+fn supplement_rejects_hidden_unknown_null_and_over_budget_values() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/questions/text-form.json"
+    ))
+    .unwrap();
+    let form = parse(&fixture["form"]).unwrap();
+    let mut input = fixture["submission"].clone();
+    input["other"]["missing"] = json!("value");
+    assert!(
+        form.submission_outcome(serde_json::from_value(input).unwrap())
+            .is_err()
+    );
+    let mut input = fixture["submission"].clone();
+    input["answers"]["mode"] = json!("a");
+    input["other"].as_object_mut().unwrap().remove("mode");
+    assert!(
+        form.submission_outcome(serde_json::from_value(input).unwrap())
+            .is_err()
+    );
+    let mut input = fixture["submission"].clone();
+    input["note"] = Value::Null;
+    assert!(serde_json::from_value::<Submission>(input).is_err());
+    let mut input = fixture["submission"].clone();
+    input["note"] = json!("x".repeat(TEXT_BYTES + 1));
+    assert!(
+        form.submission_outcome(serde_json::from_value(input).unwrap())
+            .is_err()
+    );
+}
+
+#[test]
+fn encoded_submission_budget_is_exact_with_and_without_supplements() {
+    let form = parse(&json!({
+        "title":"Encoded boundary", "note":true, "comments":true,
+        "questions":(0..6).map(|i| json!({"id":format!("q{i}"),"label":"Edit","type":"edit","required":true})).chain(std::iter::once(json!({"id":"extra","label":"Extra","type":"multi","required":false,"allow_other":true,"options":[{"value":"known","label":"Known"}]}))).collect::<Vec<_>>()
+    })).unwrap();
+    for with_note in [false, true] {
+        let mut submission = Submission::default();
+        // Newlines exercise JSON escaping: each input byte occupies two wire bytes.
+        for i in 0..5 {
+            submission.answers.0.insert(
+                format!("q{i}"),
+                Answer::Text(format!("{}x", "\n".repeat(3999))),
+            );
+        }
+        if with_note {
+            submission.note = Some("n".repeat(1024));
+            submission.other.insert("extra".into(), "free value".into());
+            submission.comments.insert("q0".into(), "comment".into());
+        }
+        submission
+            .answers
+            .0
+            .insert("q5".into(), Answer::Text(String::new()));
+        let current = serde_json::to_vec(&submission).unwrap().len() - 12;
+        let fill = ANSWER_BYTES - current;
+        assert!(fill <= EDIT_CHARACTERS);
+        submission
+            .answers
+            .0
+            .insert("q5".into(), Answer::Text("x".repeat(fill)));
+        assert_eq!(
+            serde_json::to_vec(&submission).unwrap().len() - 12,
+            ANSWER_BYTES
+        );
+        if !with_note {
+            // The answers-only encoding retains the old 48 KiB limit exactly.
+            assert_eq!(
+                serde_json::to_vec(&submission.answers).unwrap().len(),
+                ANSWER_BYTES
+            );
+        }
+        let outcome = form.submission_outcome(submission.clone()).unwrap();
+        assert!(outcome.encode().unwrap().len() <= RESULT_LINE_BYTES);
+        form.check_outcome(&outcome).unwrap();
+        submission
+            .answers
+            .0
+            .insert("q5".into(), Answer::Text("x".repeat(fill + 1)));
+        assert_eq!(
+            serde_json::to_vec(&submission).unwrap().len() - 12,
+            ANSWER_BYTES + 1
+        );
+        assert!(matches!(
+            form.submission_outcome(submission),
+            Err(Error::Limit)
+        ));
+    }
 }

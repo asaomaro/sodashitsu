@@ -4,7 +4,7 @@ use crate::runtime::questions::{Read, Screen, ScreenKind, media::Media};
 use serde_json::Value;
 use sodashitsu_protocol::{
     pane_invocation::parse_id,
-    pane_question::{ANSWER_BYTES, MediaRead},
+    pane_question::{ANSWER_BYTES, MediaRead, Submission},
 };
 use tokio::sync::watch;
 
@@ -20,6 +20,7 @@ pub(super) fn handles(method: &Method) -> bool {
         method,
         Method::QuestionSubscribe
             | Method::QuestionSubscribeSingle
+            | Method::QuestionSubscribeText
             | Method::QuestionUnsubscribe
             | Method::QuestionList
             | Method::QuestionRead
@@ -49,6 +50,12 @@ struct AnswerParams {
     action: AnswerAction,
     #[serde(default, deserialize_with = "present")]
     answers: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    other: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    comments: Option<Value>,
+    #[serde(default, deserialize_with = "present_string")]
+    note: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +74,12 @@ fn present<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Option<Value>
     }
 }
 
+fn present_string<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(decoder).map(Some)
+}
+
 fn args<T: serde::de::DeserializeOwned>(params: Option<Value>) -> Result<T, Error> {
     serde_json::from_value(params.ok_or(Error::InvalidInput)?).map_err(|_| Error::InvalidInput)
 }
@@ -76,13 +89,31 @@ fn read_id(params: Option<Value>) -> Result<Uuid, Error> {
     parse_id(&params.id).ok_or(Error::InvalidInput)
 }
 
-pub(super) fn response(params: Option<Value>) -> Result<(Uuid, Uuid, Option<Value>), Error> {
+pub(super) fn response(params: Option<Value>) -> Result<(Uuid, Uuid, Option<Submission>), Error> {
     let params: AnswerParams = args(params)?;
     let id = parse_id(&params.id).ok_or(Error::InvalidInput)?;
     let run = parse_id(&params.run_id).ok_or(Error::InvalidInput)?;
-    let answers = match (params.action, params.answers) {
-        (AnswerAction::Answer, Some(answers)) => Some(answers),
-        (AnswerAction::Cancel, None) => None,
+    let answers = match (
+        params.action,
+        params.answers,
+        params.other,
+        params.comments,
+        params.note,
+    ) {
+        (AnswerAction::Answer, Some(answers), other, comments, note) => {
+            let mut value = json!({"answers": answers});
+            if let Some(other) = other {
+                value["other"] = other;
+            }
+            if let Some(comments) = comments {
+                value["comments"] = comments;
+            }
+            if let Some(note) = note {
+                value["note"] = json!(note);
+            }
+            Some(serde_json::from_value(value).map_err(|_| Error::InvalidInput)?)
+        }
+        (AnswerAction::Cancel, None, None, None, None) => None,
         _ => return Err(Error::InvalidInput),
     };
     Ok((id, run, answers))
@@ -107,6 +138,9 @@ fn subscribe(
         } else {
             Err(Error::InvalidInput)
         };
+    }
+    if kind == ScreenKind::Text && shared.actor.is_some() {
+        return Err(Error::Unauthorized);
     }
     let grant = lease.grant(&shared.auth)?;
     let screen = match &shared.actor {
@@ -194,12 +228,16 @@ pub(super) async fn handle(
     let result = match request.method {
         method @ (Method::QuestionSubscribe
         | Method::QuestionSubscribeSingle
+        | Method::QuestionSubscribeText
         | Method::QuestionList)
             if request.params.is_none() =>
         {
             let prepared = match method {
                 Method::QuestionSubscribe => {
                     subscribe(shared, lease, subscription, ScreenKind::Full)
+                }
+                Method::QuestionSubscribeText => {
+                    subscribe(shared, lease, subscription, ScreenKind::Text)
                 }
                 Method::QuestionSubscribeSingle => {
                     subscribe(shared, lease, subscription, ScreenKind::Single)
