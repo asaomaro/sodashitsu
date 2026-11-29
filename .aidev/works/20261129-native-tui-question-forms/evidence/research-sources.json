@@ -1,0 +1,215 @@
+{
+  "owner": "root direct primary-source inspection; selected definitions and tests, not a claim of exhaustive whole-repository audit",
+  "sources": [
+    {
+      "kind": "typescript",
+      "path": "docs/tui.md",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "19e43658c0d3af02f83187b129c7d9389320cd43f718932b7338ffaaa7aade0f",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "docs/tui-parity.md",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "6eb37b32ec1974530ccdbc67504eb14f75f18a9d5cf6ae4fc3f24065fef27168",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/modes/AskController.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "99a6eb1f50ad294402c27d346acf60748d0e864e3735e6c0eca9b60b4c787e59",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/modes/AskFormDialog.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "bf82d30134f873278149025db1c83b161aa9621c9849c0f4b68cc470437550f1",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/modes/AskFormDialog.test.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "252bc73f00cb73527985a84b1fa77d9ee4c16587bc3e51a04f1978c0b5d31692",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/protocol/src/ask.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "e5d0e6297e1514ee653d1d1a030eedc5dbd4dc6b6bc0ebd668f5057cc18acb7a",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/protocol/src/ask.test.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "93e317472960dd801057cec92787b31c1e2c433cc0fb6638c16fb4c8c8322c75",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/image/ImagePaster.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "6be0414fd9e39c26eb93281de0a91b981d8b36461e2d89609ec40a8162b3515d",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/protocol/src/pane_question.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "bc1ac0708afc71961652af27988be09d67483407732112d4224d23fffd22f7f7",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/server/src/runtime/questions.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "9d4fb3331e8b47183e0b00cf59704be7d619c47c4e104e165e6438fe0daace37",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/server/src/runtime/ws/questions.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "3e538a59ff81f6f9f2dcab345bec62e2c4f8f8b4ed693611f99a06f2581a6eea",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/tui/src/connection/tab/questions.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "aa4dd85259bce23b1cd25db885c9504f7166d0df28d981ebfd58570103449cf9",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/tui/src/view/tab/questions.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "46d5c93eb539de3ccc7bdec27777adad725ea847392f7aeb5f699aa1d96170f2",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": ".aidev/works/20261123-native-tui-single-questions/requirements.md",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "4721c068f0567112d7a94a9370a13b46a8d2e4bd0dde7745bea36270c00c8d9b",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/server/src/ask/AskService.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "111c43e3e9656f63d6af76315bdb51738c3dd66b01c2dfd83d57ae6526ecf72d",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/server/src/runtime/ws.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "16aa5beaf57b8e69a8830e9382e002ae0e4cd36196284abf0f5a1e41ec054e83",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/tui/src/connection.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "e7bdfb8dc329dd9d668c42d5ed9f2597cc95b26780272eec25b3f025048926fc",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/tui/src/connection/tab.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "089461cb61f8e673d8f057ed32fc07804492c1893148089b19bd26163c6c781f",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/tui/src/view.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "bc0186530f39c491781ad6963c6f154d77dee504e6aa7188e55f2de63a8f7948",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/tui/src/view/tab/machine.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "7b51c37cea96f19a9648d230ae4f7f5acef41c29ac0bebff6f32f4f5ee00ae08",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/tui/src/view/tab/schedule.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "b83ec524df18d95cceac4b0b41f5cabcd34a86cf9e44756f58b8e9f651718fbe",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/management-client/src/loopback.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "b50c4ceae856f9ed760eef81630331a630580b75ecc9a8b28c7495c62edb9910",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/management-client/src/lib.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "8d6b6edf4034eed7e4668835184916ff05b776298ed135507829584419e38117",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/domain/src/lib.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "fc05efb5817c6e5ab89f292a8054a10025b0922512051d9db557e4056560e538",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/sodactl/src/pane_question.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "2c59b084b4ee9c90a31de8f8cef413d47820abf615fc4bb334ab76cf8f5f5c1c",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "crates/server/src/runtime/machines/proxy/websocket.rs",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "7193d890018a2d7c555dd5baaa9f58d74c8259375f3c2ad477c6d261e2988ec8",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "web/src/pane-questions.ts",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "d00f7fb3adf2949ee6095369a1e361b67f79a6c48f7fe568ffff97afe675d223",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "web/src/components/PaneQuestions.vue",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "8ffef0e83932ec8b29aa38d49a56de59ca67597f7dbb49f673139939cd13ae1f",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust-current",
+      "path": "web/src/question-screen.ts",
+      "head": "b02c166d45e21873af871ece8136acd0af108f74",
+      "sha256": "f1455c6f3566ab8b9d00868127b5ac5b3cc5ce6675e97f1ba28075f3a1990795",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/app/TuiApp.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "7efcdd5dd94163256f2cb755433c23bdea28240e121bb52d6da51cbfff257ab0",
+      "matches_git_object": true
+    }
+  ]
+}
