@@ -60,6 +60,7 @@ pub(crate) enum TabManagementKey {
     PaneRename,
     PaneClose,
     PaneArrange,
+    PaneTransfer,
     Key(Vec<u8>),
     Paste(Vec<u8>),
     Invalid,
@@ -619,6 +620,9 @@ fn route_key(
                 }
                 b"D" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::WorkspaceClose))
+                }
+                b"M" if tab_action_allowed => {
+                    Some(Action::TabManagement(TabManagementKey::PaneTransfer))
                 }
                 b"A" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::PaneArrange))

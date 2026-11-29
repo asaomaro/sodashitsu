@@ -442,6 +442,72 @@ impl NoticeState {
         }
     }
 
+    /// Retire the old scope before publishing the pane's new membership.
+    pub(super) fn transfer(&mut self, changes: WorkspaceChanges, id: Uuid, allow_completed: bool) {
+        let old_changes = self.changes.clone();
+        let old = self.waiting.take();
+        let payload = old.as_ref().and_then(|waiting| {
+            waiting
+                .0
+                .live
+                .while_open_then_close(|| {
+                    let available = !waiting.0.retired.swap(true, Ordering::AcqRel);
+                    (
+                        available.then(|| (waiting.0.notice, waiting.0.proof.clone())),
+                        true,
+                    )
+                })
+                .flatten()
+        });
+        if let Some(waiting) = old {
+            let gate = waiting
+                .0
+                .reply_gate
+                .lock()
+                .ok()
+                .and_then(|gate| gate.as_ref().and_then(Weak::upgrade));
+            if let Some(gate) = gate {
+                gate.close();
+            }
+        }
+        if let Some(empty) = self.empty.take() {
+            empty.close();
+        }
+        if let Some(empty) = self.remote_empty.take() {
+            empty.close();
+        }
+        self.changes = changes.clone();
+        if let Some((mut notice, proof)) = payload {
+            notice.notice_id = id;
+            let make = || {
+                WaitingNotice(Arc::new(Waiting {
+                    notice,
+                    live: Arc::default(),
+                    retired: AtomicBool::new(false),
+                    proof: proof.clone(),
+                    changes: changes.clone(),
+                    summary_actor: Mutex::new(None),
+                    reply_attempt: Mutex::new(None),
+                    reply_gate: Mutex::new(None),
+                }))
+            };
+            self.waiting = match proof.as_ref() {
+                None => Some(make()),
+                Some(proof) if allow_completed => proof
+                    .publish(|| {
+                        proof.attach_changes(changes.clone());
+                        make()
+                    })
+                    .ok(),
+                Some(_) => None,
+            };
+        }
+        old_changes.advance();
+        if !Arc::ptr_eq(&old_changes.0, &changes.0) {
+            changes.advance();
+        }
+    }
+
     pub(super) fn begin_waiting(&mut self) {
         if self
             .waiting
@@ -1465,6 +1531,46 @@ mod waiting_occurrence_tests {
             state.waiting().unwrap().current().unwrap().notice_id,
             first.notice_id
         );
+    }
+
+    #[test]
+    fn transfer_reprojects_only_unconsumed_waiting_and_revokes_old_gates() {
+        let registry = NoticeChanges::default();
+        let old_changes = registry.workspace(Uuid::from_u128(1));
+        let new_changes = registry.workspace(Uuid::from_u128(2));
+        let mut state = NoticeState::new(old_changes.clone());
+        state.begin_waiting();
+        let old_generation = old_changes.current();
+        let new_generation = new_changes.current();
+        let waiting = state.waiting().unwrap();
+        let original = waiting.current().unwrap();
+        let attempt = Arc::new(RunSendGate::default());
+        *waiting.0.reply_gate.lock().unwrap() = Some(Arc::downgrade(&attempt));
+        let id = Uuid::from_u128(3);
+        state.transfer(new_changes.clone(), id, true);
+        let moved = state.waiting().unwrap().current().unwrap();
+        assert_eq!(moved.notice_id, id);
+        assert_eq!(moved.kind, original.kind);
+        assert_eq!(moved.occurred_at, original.occurred_at);
+        assert!(waiting.current().is_none());
+        assert!(attempt.while_open(|| ()).is_none());
+        assert!(old_generation.while_open(|| ()).is_none());
+        assert!(new_generation.while_open(|| ()).is_none());
+        let moved_waiting = state.waiting().unwrap();
+        assert_eq!(
+            moved_waiting.write_and_retire(|| Ok(Some(1))).unwrap(),
+            Some(1)
+        );
+        let changes = registry.workspace(Uuid::from_u128(1));
+        state.transfer(changes, Uuid::from_u128(4), true);
+        assert!(state.waiting().is_none());
+        let mut old_watch = new_changes.subscribe();
+        let mut current_watch = registry.workspace(Uuid::from_u128(1)).subscribe();
+        old_watch.borrow_and_update();
+        current_watch.borrow_and_update();
+        state.begin_waiting();
+        assert!(!old_watch.has_changed().unwrap());
+        assert!(current_watch.has_changed().unwrap());
     }
 
     #[test]

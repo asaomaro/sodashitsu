@@ -1,0 +1,53 @@
+[
+  {
+    "attempt": "domain-preparation-test-v6",
+    "receipt": {
+      "argv": [
+        ".git/aidev-notification-fixtures/pane-transfer-primary/positive-domain-preparation-v6/domain-tests",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.00556054399930872
+    },
+    "passed": 11,
+    "failed": 0,
+    "ignored": 0,
+    "binary": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-domain/da4453c83cda87eb/out/operations-da4453c83cda87eb",
+      "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-domain-preparation-v6/domain-tests",
+      "sha256": "238647293a289acbf59fdaa838ccca3ae71ef646b5435cfafcd49281cfee147b",
+      "mode": "0o755",
+      "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-domain-fixed-v6.json",
+      "source_freeze_sha256": "8673e617cff6e969a12ed78eaa5706c5365d2f2a01cd33a801298ab7fed01dde",
+      "source_files": 1224
+    },
+    "scope": "preparation snapshot, not T1 acceptance"
+  },
+  {
+    "attempt": "protocol-preparation-test-v6",
+    "receipt": {
+      "argv": [
+        ".git/aidev-notification-fixtures/pane-transfer-primary/positive-protocol-preparation-v6/protocol-tests",
+        "local_tui::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.01130651799030602
+    },
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "binary": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd",
+      "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-protocol-preparation-v6/protocol-tests",
+      "sha256": "9d8565a20f0199097c0e6835f063c7bf35c3f40688f7efb8f67dd5a77604cee3",
+      "mode": "0o755",
+      "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-domain-fixed-v6.json",
+      "source_freeze_sha256": "8673e617cff6e969a12ed78eaa5706c5365d2f2a01cd33a801298ab7fed01dde",
+      "source_files": 1224
+    },
+    "scope": "preparation snapshot, not T1 acceptance"
+  }
+]

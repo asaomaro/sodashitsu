@@ -50,6 +50,41 @@ impl State {
                 None,
                 #[cfg(target_os = "linux")]
                 None,
+                #[cfg(target_os = "linux")]
+                None,
+            )
+            .await;
+        super::super::AppReport {
+            result,
+            effect: publication
+                .as_ref()
+                .map_or(sodashitsu_persist::TargetEffect::None, |p| p.saved.effect),
+            cleanup_incomplete: publication
+                .as_ref()
+                .is_some_and(|p| p.saved.cleanup_incomplete),
+            published: publication.as_ref().is_some_and(|p| p.published),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn apply_transfer(
+        &mut self,
+        expected: Arc<SessionDocument>,
+        change: Change,
+        pane: Uuid,
+        old_workspace: Uuid,
+        new_workspace: Uuid,
+        notice_id: Uuid,
+    ) -> super::super::AppReport {
+        let mut publication = None;
+        let result = self
+            .apply_change_inner(
+                expected,
+                change,
+                &mut publication,
+                Some((pane, old_workspace, new_workspace, notice_id)),
+                None,
+                None,
             )
             .await;
         super::super::AppReport {
@@ -72,7 +107,7 @@ impl State {
         source: super::fork_child::ForkSource,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<serde_json::Value> {
-        self.apply_change_inner(expected, change, &mut None, Some(source), Some(live))
+        self.apply_change_inner(expected, change, &mut None, None, Some(source), Some(live))
             .await
     }
 
@@ -83,7 +118,7 @@ impl State {
         change: Change,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<serde_json::Value> {
-        self.apply_change_inner(expected, change, &mut None, None, Some(live))
+        self.apply_change_inner(expected, change, &mut None, None, None, Some(live))
             .await
     }
 
@@ -92,6 +127,7 @@ impl State {
         expected: Arc<SessionDocument>,
         change: Change,
         actual: &mut Option<super::Publication>,
+        #[cfg(target_os = "linux")] transfer: Option<(Uuid, Uuid, Uuid, Uuid)>,
         #[cfg(target_os = "linux")] fork: Option<super::fork_child::ForkSource>,
         #[cfg(target_os = "linux")] mut live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
     ) -> Result<serde_json::Value> {
@@ -198,12 +234,28 @@ impl State {
                         expected,
                         change.document.clone(),
                         false,
+                        || {},
                         None,
                     );
                     self.graph_io(live, save).await
                 }
                 Err(error) => Err(error),
             }
+        } else if let Some((pane, old_workspace, new_workspace, notice_id)) = transfer {
+            let source = self.source.clone();
+            let files = self.files.clone();
+            let clients = self.clients.clone();
+            Self::publish_domain(
+                &source,
+                &files,
+                &clients,
+                expected,
+                change.document.clone(),
+                false,
+                || self.transfer_cutover(pane, old_workspace, new_workspace, notice_id),
+                None,
+            )
+            .await
         } else {
             self.publish(expected, change.document.clone()).await
         };
@@ -232,6 +284,10 @@ impl State {
             )
             .await?;
             return Err(saved_result.err().unwrap_or(Error::Persistence));
+        }
+        #[cfg(target_os = "linux")]
+        if transfer.is_some() {
+            self.refresh_graph_sampling();
         }
         #[cfg(target_os = "linux")]
         let removed_panes = !change.removed.is_empty();

@@ -23,6 +23,7 @@ smokeCommands:
   - ./scripts/smoke --tui-workspace-management
   - ./scripts/smoke --tui-pane-management
   - ./scripts/smoke --tui-pane-arrangement
+  - ./scripts/smoke --tui-pane-transfer
   - ./scripts/smoke --tui-scrollback-copy
   - ./scripts/smoke --tui-remote-git
   - ./scripts/smoke --tui-terminal-input

@@ -1,0 +1,487 @@
+{
+  "source_inputs": 1224,
+  "source_manifest_sha256": "9863bcd4a3d81525936c545d50c50d1d0c516bc0190563529ea1de392c57d1ed",
+  "server_binary": {
+    "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a",
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+    "sha256": "b127a305c105acde6a0c00a71d7264eb21cd099632d8b90b45de4906f779d01e",
+    "mode": "0o755",
+    "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-fault-teardown-v12.json",
+    "source_freeze_sha256": "9863bcd4a3d81525936c545d50c50d1d0c516bc0190563529ea1de392c57d1ed",
+    "source_files": 1224
+  },
+  "server_tests": [
+    {
+      "case": "actor",
+      "exit": 0,
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 0.016394170001149178,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "runtime::panes::hub::pane_transfer::tests::",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 0.016394170001149178
+      }
+    },
+    {
+      "case": "wire",
+      "exit": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 0.13793282100232318,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "runtime::bridge::local_tui::tests::pane_transfer::",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 0.13793282100232318
+      }
+    },
+    {
+      "case": "git",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 0.027124860003823414,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "runtime::git_history::tests::transfer_worktree_identity_accepts_unborn_head_without_changing_graph_identity",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 0.027124860003823414
+      }
+    },
+    {
+      "case": "worktrees",
+      "exit": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 1.6434888980002142,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "runtime::panes::graph_worktrees::tests::",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 1.6434888980002142
+      }
+    },
+    {
+      "case": "notices",
+      "exit": 0,
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 0.012785049999365583,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "runtime::panes::notifications::waiting_occurrence_tests::",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 0.012785049999365583
+      }
+    },
+    {
+      "case": "graph",
+      "exit": 0,
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 0.25602565398730803,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "runtime::panes::graph_delivery::tests::",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 0.25602565398730803
+      }
+    },
+    {
+      "case": "approval",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 6.090619882001192,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "relocation_revokes_delivered_approval_for_the_old_membership",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 6.090619882001192
+      }
+    },
+    {
+      "case": "completed-notice",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 8.448503070001607,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "notification_reply_rejects_changed_screen_before_first_byte",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 8.448503070001607
+      }
+    },
+    {
+      "case": "completion-flight",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 6.745064812988858,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "physical_foreground_reports_create_candidate_and_unproven_continuation_cancels_it",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 6.745064812988858
+      }
+    },
+    {
+      "case": "operator",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 0.32284154400986154,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "actual_operator_launch_once_after_commit_and_supports_other_panes",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 0.32284154400986154
+      }
+    },
+    {
+      "case": "save-regression",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 0.24985964799998328,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 0.24985964799998328
+      }
+    },
+    {
+      "case": "arrangement-regression",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 1.169644163994235,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "runtime::bridge::local_tui::tests::pane_arrangement::",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 1.169644163994235
+      }
+    },
+    {
+      "case": "workspace-regression",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 1.1437484549969668,
+      "receipt": {
+        "argv": [
+          "timeout",
+          "90s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-server-t1-v12/server-tests",
+          "runtime::bridge::local_tui::tests::workspace_management::",
+          "--test-threads=1"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 1.1437484549969668
+      }
+    }
+  ],
+  "domain_binary": {
+    "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-domain/da4453c83cda87eb/out/operations-da4453c83cda87eb",
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-domain-t1-v12/domain-tests",
+    "sha256": "238647293a289acbf59fdaa838ccca3ae71ef646b5435cfafcd49281cfee147b",
+    "mode": "0o755",
+    "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-fault-teardown-v12.json",
+    "source_freeze_sha256": "9863bcd4a3d81525936c545d50c50d1d0c516bc0190563529ea1de392c57d1ed",
+    "source_files": 1224
+  },
+  "domain_run": {
+    "argv": [
+      ".git/aidev-notification-fixtures/pane-transfer-primary/positive-domain-t1-v12/domain-tests",
+      "--test-threads=1"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 0.0035270600055810064
+  },
+  "domain_passed": 11,
+  "protocol_binary": {
+    "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd",
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-protocol-t1-v12/protocol-tests",
+    "sha256": "9de0a9a190963cfc7d0e4079037195afe72059d6f7d4260e5a1640e6af3ab2ee",
+    "mode": "0o755",
+    "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t1-fault-teardown-v12.json",
+    "source_freeze_sha256": "9863bcd4a3d81525936c545d50c50d1d0c516bc0190563529ea1de392c57d1ed",
+    "source_files": 1224
+  },
+  "protocol_run": {
+    "argv": [
+      ".git/aidev-notification-fixtures/pane-transfer-primary/positive-protocol-t1-v12/protocol-tests",
+      "local_tui::tests::",
+      "--test-threads=1"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 0.0036625119973905385
+  },
+  "protocol_passed": 8,
+  "protocol_filtered_out": 149,
+  "total_unique_passed": 50,
+  "failed": 0,
+  "ignored": 0
+}

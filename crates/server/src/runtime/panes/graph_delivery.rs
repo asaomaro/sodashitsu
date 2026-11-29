@@ -363,6 +363,22 @@ impl GraphDelivery {
         Some(self.rules.get(&link)?.approval_reply.as_ref()?.offer.id)
     }
 
+    /// Apply a settled sample only while its original membership is current.
+    pub(super) fn observe_settled(
+        &mut self,
+        owners: &HashSet<Uuid>,
+        target: &crate::runtime::agents::Target,
+        observation: Option<GraphObservation>,
+        now: Instant,
+    ) -> bool {
+        let pane = target.request().pane_id();
+        if !owners.contains(&pane) || target.check().is_err() {
+            return false;
+        }
+        self.observe(pane, observation, now);
+        true
+    }
+
     pub(super) fn observe(
         &mut self,
         pane: Uuid,
@@ -634,6 +650,32 @@ impl GraphDelivery {
         self.update_deadline();
     }
 
+    /// Invalidate in-flight authority and candidates touching a relocated pane,
+    /// retaining trigger history and delivered-turn deduplication.
+    pub(super) fn relocate(&mut self, pane: Uuid, now: Instant) {
+        self.observed.remove(&pane);
+        self.busy.remove(&pane);
+        self.supervision.relocate(pane, now);
+        if let Some(links) = self.by_endpoint.get(&pane) {
+            for id in links {
+                if let Some(rule) = self.rules.get_mut(id) {
+                    rule.gate.close();
+                    rule.gate = Arc::default();
+                    rule.approval_reply = None;
+                    rule.ready = None;
+                    rule.waiting = None;
+                    let event = if rule.link.from == pane {
+                        Event::Source(None)
+                    } else {
+                        Event::Target(None)
+                    };
+                    let _ = rule.trigger.observe(event, now);
+                }
+            }
+        }
+        self.update_deadline();
+    }
+
     fn feed(&mut self, pane: Uuid, sample: Option<GraphObservation>, now: Instant) {
         let Some(links) = self.by_endpoint.get(&pane) else {
             return;
@@ -859,6 +901,210 @@ mod tests {
             .identity()
             .id;
         (document, terminals, link)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn stale_settled_sample_cannot_clear_new_membership_observation() {
+        use crate::runtime::{http::AgentHttpFixture, panes::Operation};
+        use sodashitsu_protocol::local_tui::{
+            ArrangementScreen, DisplayedRun, TabManagementFocus, TransferDestination,
+            TransferReply, TransferRequest, TransferResult,
+        };
+        let f = AgentHttpFixture::new().await;
+        let shared = &f.server.shared;
+        let secret = f.secret();
+        let lease = shared
+            .clients
+            .register(&shared.auth, secret.clone())
+            .unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        let created = shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::Edit(sodashitsu_domain::Edit::AddWorkspace {
+                    cwd: f.root.to_str().unwrap().into(),
+                    shell: "/bin/cat".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        let destination: Uuid = serde_json::from_value(created["workspace_id"].clone()).unwrap();
+        let peer: Uuid = serde_json::from_value(created["pane_id"].clone()).unwrap();
+        let document = shared.panes.source().current().unwrap();
+        let ws = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == f.workspace)
+            .unwrap();
+        let tab = &ws.tabs[0];
+        let old_request = sodashitsu_agent_observation::Request::new(ws.id, f.pane, f.run).unwrap();
+        let old_target = shared
+            .agents
+            .bind(shared.agents.caller(secret.clone()).unwrap(), old_request)
+            .unwrap();
+        let screen = ArrangementScreen {
+            workspace_id: ws.id,
+            tab_id: tab.id,
+            selected_pane_id: f.pane,
+            layout_digest: sodashitsu_domain::terminal_layout_digest(
+                &tab.layout,
+                tab.zoomed_pane_id,
+                [f.pane],
+            )
+            .unwrap(),
+            visible_runs: vec![DisplayedRun {
+                pane_id: f.pane,
+                run_id: f.run,
+            }],
+            input: Some(DisplayedRun {
+                pane_id: f.pane,
+                run_id: f.run,
+            }),
+            saved_focus: document
+                .snapshot()
+                .focus
+                .as_ref()
+                .map(|focus| TabManagementFocus {
+                    workspace_id: focus.workspace_id,
+                    tab_id: focus.tab_id,
+                    pane_id: focus.pane_id,
+                }),
+        };
+        let call = async |request| {
+            shared
+                .panes
+                .call(
+                    secret.clone(),
+                    Operation::TransferTerminalPane(request, grant.clone()),
+                )
+                .await
+                .unwrap()
+        };
+        let begun: TransferReply =
+            serde_json::from_value(call(TransferRequest::Begin { screen }).await).unwrap();
+        let TransferReply::Ok {
+            result: TransferResult::Begun {
+                source, targets, ..
+            },
+        } = begun
+        else {
+            panic!("{begun:?}")
+        };
+        let choice = targets
+            .iter()
+            .find(|t| t.workspace_id == destination)
+            .unwrap()
+            .choices
+            .iter()
+            .find(|c| matches!(c.destination, TransferDestination::NewTab { .. }))
+            .unwrap();
+        let prepared: TransferReply = serde_json::from_value(
+            call(TransferRequest::Prepare {
+                source,
+                destination: choice.destination.clone(),
+                choice_digest: choice.digest,
+            })
+            .await,
+        )
+        .unwrap();
+        let TransferReply::Ok {
+            result: TransferResult::Prepared { plan },
+        } = prepared
+        else {
+            panic!("{prepared:?}")
+        };
+        let applied: TransferReply =
+            serde_json::from_value(call(TransferRequest::Apply { plan }).await).unwrap();
+        assert!(
+            matches!(
+                applied,
+                TransferReply::Ok {
+                    result: TransferResult::Applied { .. }
+                }
+            ),
+            "{applied:?}"
+        );
+        let new_request =
+            sodashitsu_agent_observation::Request::new(destination, f.pane, f.run).unwrap();
+        let new_target = shared
+            .agents
+            .bind(shared.agents.caller(secret.clone()).unwrap(), new_request)
+            .unwrap();
+        assert!(old_target.check().is_err());
+        assert!(new_target.check().is_ok());
+        let terminals = HashSet::from([f.pane, peer]);
+        let patch = serde_json::from_value(json!({"base_revision":0,"operations":[{"op":"add", "from":f.pane, "to":peer, "limit":5,
+            "rule":{"kind":"trigger","on":"done","prompt":"continue","output_lines":null,"when_busy":"wait"}}]})).unwrap();
+        let (document, _) = graph_links::Document::default()
+            .apply(patch, &terminals)
+            .unwrap();
+        let now = Instant::now();
+        let mut delivery = GraphDelivery::default();
+        delivery.reconcile(None, Some(&document), &terminals, now);
+        let owners = HashSet::from([f.pane]);
+        let observation = sample(1001, now, Evidence::ScreenIdle, 4);
+        assert!(delivery.observe_settled(&owners, &new_target, Some(observation), now));
+        assert_eq!(
+            delivery.observed.get(&f.pane).unwrap().state.agent_id,
+            id(1001)
+        );
+        assert!(!delivery.observe_settled(&owners, &old_target, None, now));
+        assert_eq!(
+            delivery.observed.get(&f.pane).unwrap().state.agent_id,
+            id(1001)
+        );
+        drop(lease);
+        f.finish().await;
+    }
+
+    #[test]
+    fn relocating_endpoint_cancels_waiting_and_preserves_completed_baseline() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let (document, terminals, link) = document();
+        let mut graph = GraphDelivery::default();
+        graph.reconcile(None, Some(&document), &terminals, now);
+        graph.observe(
+            id(2),
+            Some(sample(22, at(0), Evidence::ScreenWorking, 0)),
+            at(0),
+        );
+        graph.observe(
+            id(1),
+            Some(sample(11, at(0), Evidence::ScreenIdle, 0)),
+            at(0),
+        );
+        graph.observe(
+            id(1),
+            Some(sample(11, at(1), Evidence::ScreenIdle, 1)),
+            at(1),
+        );
+        assert!(graph.rules[&link].waiting.is_some());
+        let old_gate = graph.rules[&link].gate.clone();
+        graph.relocate(id(1), at(2));
+        assert!(old_gate.while_open(|| ()).is_none());
+        assert!(graph.rules[&link].gate.while_open(|| ()).is_some());
+        assert!(graph.rules[&link].waiting.is_none());
+        assert!(graph.rules[&link].trigger.waiting_deadline().is_none());
+        graph.observe(
+            id(1),
+            Some(sample(11, at(3), Evidence::ScreenIdle, 1)),
+            at(3),
+        );
+        graph.observe(
+            id(2),
+            Some(sample(22, at(4), Evidence::ScreenIdle, 0)),
+            at(4),
+        );
+        assert!(graph.take_ready(at(4)).is_none());
+        graph.observe(
+            id(1),
+            Some(sample(11, at(5), Evidence::ScreenIdle, 2)),
+            at(5),
+        );
+        assert!(graph.take_ready(at(5)).is_some());
     }
 
     #[test]

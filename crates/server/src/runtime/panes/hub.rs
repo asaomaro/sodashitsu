@@ -17,6 +17,9 @@ mod pane_arrangement;
 #[path = "pane_management.rs"]
 mod pane_management;
 #[cfg(target_os = "linux")]
+#[path = "pane_transfer.rs"]
+mod pane_transfer;
+#[cfg(target_os = "linux")]
 #[path = "tab_management.rs"]
 mod tab_management;
 #[path = "topology.rs"]
@@ -903,15 +906,43 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    fn transfer_cutover(
+        &mut self,
+        pane: Uuid,
+        old_workspace: Uuid,
+        new_workspace: Uuid,
+        notice_id: Uuid,
+    ) {
+        let changes = self.notice_changes.workspace(new_workspace);
+        if let Some(slot) = self.slots.get_mut(&pane) {
+            slot.revoke_prompt();
+            let active = slot.run_id.is_some_and(|run| slot.active_run(run));
+            if slot.completion_check.as_ref().is_some_and(|scope| {
+                scope.started.load(std::sync::atomic::Ordering::Acquire) && !scope.is_ready()
+            }) {
+                if let Some(scope) = slot.completion_check.take() {
+                    scope.cancel();
+                }
+            }
+            slot.notices.transfer(changes, notice_id, active);
+        }
+        if old_workspace != new_workspace {
+            self.graph_sampling.remove(pane);
+            self.graph_delivery
+                .relocate(pane, std::time::Instant::now());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn graph_observed(&mut self, result: graph_sampling::Settled) {
-        let pane = result.target.request().pane_id();
-        let observation = if self.graph_owners.contains(&pane) && result.target.check().is_ok() {
-            result.observation
-        } else {
-            None
-        };
-        self.graph_delivery
-            .observe(pane, observation, std::time::Instant::now());
+        if !self.graph_delivery.observe_settled(
+            &self.graph_owners,
+            &result.target,
+            result.observation,
+            std::time::Instant::now(),
+        ) {
+            return;
+        }
         self.kick_graph_delivery();
     }
 
@@ -1293,6 +1324,7 @@ impl State {
             expected,
             document,
             false,
+            || {},
             #[cfg(target_os = "linux")]
             None,
         )
@@ -1306,6 +1338,7 @@ impl State {
         expected: Arc<SessionDocument>,
         document: SessionDocument,
         operator_launch: bool,
+        cutover: impl FnOnce(),
         #[cfg(target_os = "linux")] focus_gates: Option<(
             [Arc<RunSendGate>; 2],
             Option<(Arc<super::CompletionScope>, Instant)>,
@@ -1354,6 +1387,7 @@ impl State {
                 published: false,
             });
         }
+        cutover();
         if let Err(error) = source.publish(&expected, document, clients) {
             // Storage has changed, so the old authority can no longer serve requests.
             clients.fault();
@@ -1665,6 +1699,7 @@ impl State {
                 document,
                 change.document,
                 false,
+                || {},
                 Some(gates),
             )
             .await?;
@@ -1735,6 +1770,10 @@ impl State {
                 .create_workspace(cwd, shell)
                 .await
                 .map(|focus| json!(focus)),
+            #[cfg(target_os = "linux")]
+            Operation::TransferTerminalPane(request, grant) => {
+                self.transfer_terminal_pane(request, grant).await
+            }
             #[cfg(target_os = "linux")]
             Operation::ArrangeTerminalPane(request, grant) => {
                 self.arrange_terminal_pane(request, grant).await

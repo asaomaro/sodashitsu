@@ -15,7 +15,7 @@ pub(crate) enum Outcome {
     Unknown,
 }
 
-fn valid_screen(s: &Screen) -> bool {
+pub(crate) fn valid_screen(s: &Screen) -> bool {
     let mut runs = HashSet::new();
     !s.workspace_id.is_nil()
         && !s.tab_id.is_nil()

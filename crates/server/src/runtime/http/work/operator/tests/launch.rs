@@ -156,6 +156,87 @@ async fn actual_operator_launch_once_after_commit_and_supports_other_panes() {
     let pane_id = json!(selected.focused_pane_id);
     assert_eq!(tabs(&f).tabs.len(), 2);
     assert!(!f.root.join("operator-marker").exists());
+    {
+        use sodashitsu_protocol::local_tui::{
+            ArrangementScreen, TabManagementFocus, TransferDestination, TransferRejection,
+            TransferReply, TransferRequest, TransferResult,
+        };
+        let secret = f.secret();
+        let grant = f
+            .server
+            .shared
+            .clients
+            .connection(&f.server.shared.auth, secret.clone(), id.parse().unwrap())
+            .unwrap();
+        let document = f.server.shared.panes.source().current().unwrap();
+        let screen = ArrangementScreen {
+            workspace_id: f.workspace,
+            tab_id: selected.id,
+            selected_pane_id: selected.focused_pane_id,
+            layout_digest: sodashitsu_domain::terminal_layout_digest(
+                &selected.layout,
+                selected.zoomed_pane_id,
+                [selected.focused_pane_id],
+            )
+            .unwrap(),
+            visible_runs: vec![],
+            input: None,
+            saved_focus: document
+                .snapshot()
+                .focus
+                .as_ref()
+                .map(|v| TabManagementFocus {
+                    workspace_id: v.workspace_id,
+                    tab_id: v.tab_id,
+                    pane_id: v.pane_id,
+                }),
+        };
+        let call = async |request| {
+            f.server
+                .shared
+                .panes
+                .call(
+                    secret.clone(),
+                    crate::runtime::panes::Operation::TransferTerminalPane(request, grant.clone()),
+                )
+                .await
+                .unwrap()
+        };
+        let begun: TransferReply =
+            serde_json::from_value(call(TransferRequest::Begin { screen }).await).unwrap();
+        let TransferReply::Ok {
+            result: TransferResult::Begun {
+                source, targets, ..
+            },
+        } = begun
+        else {
+            panic!("{begun:?}")
+        };
+        let choice = targets
+            .iter()
+            .find(|t| t.workspace_id == f.workspace)
+            .unwrap()
+            .choices
+            .iter()
+            .find(|c| matches!(c.destination, TransferDestination::NewTab { .. }))
+            .unwrap();
+        assert_eq!(choice.disabled, Some(TransferRejection::Busy));
+        let prepared: TransferReply = serde_json::from_value(
+            call(TransferRequest::Prepare {
+                source,
+                destination: choice.destination.clone(),
+                choice_digest: choice.digest,
+            })
+            .await,
+        )
+        .unwrap();
+        assert!(matches!(
+            prepared,
+            TransferReply::Rejected {
+                code: TransferRejection::Busy
+            }
+        ));
+    }
     assert_eq!(
         pane(&f, &pane_id, "start").await.status(),
         StatusCode::TOO_MANY_REQUESTS

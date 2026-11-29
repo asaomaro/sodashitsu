@@ -386,6 +386,7 @@ impl Interactive {
                         TabManagementKey::PaneRename
                             | TabManagementKey::PaneClose
                             | TabManagementKey::PaneArrange
+                            | TabManagementKey::PaneTransfer
                     )
                 {
                     self.set_priority_notice(Some(std::borrow::Cow::Borrowed(

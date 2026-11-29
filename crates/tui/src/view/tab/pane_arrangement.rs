@@ -442,24 +442,14 @@ mod tests {
 
 use crate::connection::pane_arrangement::Outcome;
 use sodashitsu_protocol::local_tui::{
-    ArrangementRequest as Request, ArrangementResult as ResultValue, ArrangementWitness as Witness,
+    ArrangementRequest as Request, ArrangementResult as ResultValue,
 };
 
-pub(super) enum Pending {
-    Editing,
-    Awaiting {
-        expected: Witness,
-        epoch: Uuid,
-        notice: Option<&'static str>,
-    },
-}
-impl Pending {
-    pub(super) fn awaiting_draw(&self) -> bool {
-        matches!(self, Self::Awaiting { .. })
-    }
-}
 impl Viewer<'_> {
-    async fn arrangement_exit(&mut self, message: &'static str) -> Result<Option<Exit>, Error> {
+    pub(super) async fn arrangement_exit(
+        &mut self,
+        message: &'static str,
+    ) -> Result<Option<Exit>, Error> {
         Ok(Some(Exit::TabManagementOutcome(Cow::Borrowed(message))))
     }
     pub(super) async fn begin_arrangement(&mut self) -> Result<Option<Exit>, Error> {
@@ -493,7 +483,7 @@ impl Viewer<'_> {
         };
         let peers = self.connection.arrangement_peer_ids(source);
         let grant = self.connection.management_connection_id();
-        self.pane_arrangement_pending = Some(Pending::Editing);
+        self.layout_pending = Some(layout_restore::Pending::Editing);
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
         }
@@ -543,7 +533,9 @@ impl Viewer<'_> {
             .any(|k| matches!(k, TabManagementKey::Cancel))
         {
             self.signals.tab_management_keys.clear();
-            return self.reconcile_arrangement(before, None).await;
+            return self
+                .reconcile_arrangement(layout_restore::Expected::Arrangement(before), None)
+                .await;
         }
         self.signals.tab_management_keys.clear();
         let mut editor = Editor::new(source_peer, returned_peers, boundary);
@@ -717,7 +709,12 @@ impl Viewer<'_> {
                                     }
                                     _ => (after, Some("Arrangement outcome unknown")),
                                 };
-                                return self.reconcile_arrangement(chosen.0, chosen.1).await;
+                                return self
+                                    .reconcile_arrangement(
+                                        layout_restore::Expected::Arrangement(chosen.0),
+                                        chosen.1,
+                                    )
+                                    .await;
                             }
                             _ => repaint = true,
                         }
@@ -727,226 +724,10 @@ impl Viewer<'_> {
                 Event::Apply => unreachable!(),
             }
         };
-        self.reconcile_arrangement(expected.0, expected.1).await
-    }
-    async fn reconcile_arrangement(
-        &mut self,
-        expected: Witness,
-        notice: Option<&'static str>,
-    ) -> Result<Option<Exit>, Error> {
-        self.overlay_restore_by = None;
-        self.signals.tab_management_keys.clear();
-        self.suspend_for_switch().await?;
-        let endpoint = self.endpoint;
-        let session = self.session;
-        let mut connected = None;
-        let exit = self
-            .signals
-            .guard(self.terminal, async {
-                connected = Some(endpoint.connect_tab(expected.screen.tab_id, session).await);
-                Ok(())
-            })
-            .await?;
-        if exit.is_some() {
-            return Ok(exit);
-        }
-        let mut candidate = match connected {
-            Some(Ok(c)) => c,
-            _ => {
-                return self
-                    .arrangement_exit("Arrangement destination unavailable")
-                    .await;
-            }
-        };
-        if candidate
-            .verify_arrangement_screen(&expected.screen)
-            .is_err()
-        {
-            return self
-                .arrangement_exit("Arrangement destination changed")
-                .await;
-        }
-        let request = Request::Verify {
-            expected: expected.clone(),
-        };
-        let mut verified = None;
-        let grant = candidate.management_connection_id();
-        let exit = self
-            .signals
-            .guard(self.terminal, async {
-                verified = Some(endpoint.arrange_pane(session, grant, &request).await);
-                Ok(())
-            })
-            .await?;
-        if exit.is_some() {
-            return Ok(exit);
-        }
-        if !matches!(
-            verified,
-            Some(Ok(Outcome::Success(ResultValue::Verified {})))
-        ) {
-            return self
-                .arrangement_exit("Arrangement could not be verified")
-                .await;
-        }
-        let stopped = expected
-            .screen
-            .input
-            .is_none()
-            .then_some(expected.screen.selected_pane_id);
-        if let Some(exit) = self
-            .display_tab_with_stopped(candidate, false, stopped.is_some(), stopped)
-            .await?
-        {
-            return Ok(Some(exit));
-        }
-        self.pane_arrangement_pending = Some(Pending::Awaiting {
-            expected,
-            epoch: self.connection_epoch,
-            notice,
-        });
-        Ok(None)
-    }
-    pub(super) fn arrangement_projection_ready(&self) -> bool {
-        self.queued.is_empty()
-            && self.signals.restore_by.is_none()
-            && self.overlay_restore_by.is_none()
-            && self.signals.reply_by().is_none()
-            && self.signals.machine_key.is_none()
-            && self.signals.cycle.is_none()
-            && self.signals.pane_direction.is_none()
-            && self.signals.tab_move.is_none()
-            && self.signals.workspace_key.is_none()
-            && self.signals.question_key.is_none()
-            && self.signals.waiting_key.is_none()
-            && self.signals.fork_key.is_none()
-            && self.signals.fork_branch_keys.is_empty()
-            && self.signals.schedule_keys.is_empty()
-            && self.signals.history_key.is_none()
-            && self.signals.git_keys.is_empty()
-            && self.signals.tab_management_keys.is_empty()
-            && self.signals.edit_tab.is_none()
-            && self.connection.is_settled()
-            && self.panes.values().all(|p| {
-                !p.projection.has_pending()
-                    && p.painted
-                    && p.projection
-                        .current()
-                        .is_some_and(|s| p.acknowledged == Some(s.sequence()))
-            })
-    }
-    fn arrangement_local_matches(&mut self, expected: &Witness, epoch: Uuid) -> bool {
-        let input = expected.screen.input.as_ref();
-        let selected = expected.screen.selected_pane_id;
-        epoch == self.connection_epoch
-            && self
-                .connection
-                .verify_arrangement_screen(&expected.screen)
-                .is_ok()
-            && match input {
-                Some(run) => {
-                    self.active == Some(selected)
-                        && !self.require_pane_choice
-                        && self.arrangement_stopped_selection.is_none()
-                        && self
-                            .panes
-                            .get(&selected)
-                            .is_some_and(|p| p.target.run_id == run.run_id)
-                }
-                None => {
-                    self.active.is_none()
-                        && self.require_pane_choice
-                        && self.arrangement_stopped_selection == Some(selected)
-                }
-            }
-            && self.arrangement_projection_ready()
-    }
-    fn arrangement_final_exit(expected: &Witness, message: &str) -> Option<Exit> {
-        Some(Exit::TabManagementOutcome(Cow::Owned(format!(
-            "{}: {}",
-            &expected.screen.selected_pane_id.simple().to_string()[..8],
-            message
-        ))))
-    }
-    pub(super) async fn finish_arrangement(&mut self) -> Result<Option<Exit>, Error> {
-        let Some(Pending::Awaiting {
-            expected,
-            epoch,
-            notice,
-        }) = self.pane_arrangement_pending.take()
-        else {
-            return Err(connection::Error::Protocol.into());
-        };
-        self.pane_arrangement_pending = Some(Pending::Editing);
-        if !self.arrangement_local_matches(&expected, epoch) {
-            return Ok(Self::arrangement_final_exit(
-                &expected,
-                "Arrangement changed after drawing",
-            ));
-        }
-        let request = Request::Verify {
-            expected: expected.clone(),
-        };
-        let endpoint = self.endpoint;
-        let session = self.session;
-        let grant = self.connection.management_connection_id();
-        let mut verified = None;
-        let exit = self
-            .signals
-            .guard(self.terminal, async {
-                verified = Some(endpoint.arrange_pane(session, grant, &request).await);
-                Ok(())
-            })
-            .await?;
-        if exit.is_some() {
-            return Ok(exit);
-        }
-        if !matches!(
-            verified,
-            Some(Ok(Outcome::Success(ResultValue::Verified {})))
-        ) || !self.arrangement_local_matches(&expected, epoch)
-        {
-            return Ok(Self::arrangement_final_exit(
-                &expected,
-                "Arrangement final verification failed",
-            ));
-        }
-        if let Some(input) = self.signals.input.as_mut() {
-            input.quarantine_batch_tail();
-            if let Some(notice) = notice {
-                input.set_priority_notice(Some(Cow::Borrowed(notice)));
-            }
-        }
-        self.witness = None;
-        if let Some(exit) = self.redraw().await? {
-            return Ok(Some(exit));
-        }
-        if !self.arrangement_local_matches(&expected, epoch) {
-            return Ok(Self::arrangement_final_exit(
-                &expected,
-                "Arrangement changed during redraw",
-            ));
-        }
-        if let Some(run) = &expected.screen.input {
-            let valid = self.witness.as_ref().is_some_and(|w| {
-                w.owner.connection_epoch == epoch
-                    && w.owner.scope == self.connection.selection.scope
-                    && w.owner.target.pane_id == run.pane_id
-                    && w.owner.target.run_id == run.run_id
-                    && self
-                        .panes
-                        .get(&run.pane_id)
-                        .is_some_and(|p| p.acknowledged == Some(w.stamp.sequence))
-            });
-            if !valid {
-                return Ok(Self::arrangement_final_exit(
-                    &expected,
-                    "Arrangement redraw could not be verified",
-                ));
-            }
-        }
-        self.pane_arrangement_pending = None;
-        self.resume_input()?;
-        Ok(None)
+        self.reconcile_arrangement(
+            layout_restore::Expected::Arrangement(expected.0),
+            expected.1,
+        )
+        .await
     }
 }

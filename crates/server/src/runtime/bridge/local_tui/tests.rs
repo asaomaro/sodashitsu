@@ -885,3 +885,4 @@ mod pane_management;
 
 #[path = "tests/pane_arrangement.rs"]
 mod pane_arrangement;
+mod pane_transfer;

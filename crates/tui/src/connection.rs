@@ -46,6 +46,7 @@ pub(crate) mod machine;
 pub(crate) mod pane_arrangement;
 #[cfg(target_os = "linux")]
 pub(crate) mod pane_management;
+pub(crate) mod pane_transfer;
 #[cfg(target_os = "linux")]
 pub(crate) mod schedules;
 #[cfg(target_os = "linux")]

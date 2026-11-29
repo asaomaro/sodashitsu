@@ -16,7 +16,7 @@ const WAIT: Duration = Duration::from_secs(7);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn notification_reply_rejects_changed_screen_before_first_byte() {
-    for mode in [0, 1, 2] {
+    for mode in [0, 1, 2, 3, 4, 5] {
         notification_reply_changed_screen_case(mode).await;
     }
 }
@@ -141,6 +141,7 @@ async fn notification_reply_changed_screen_case(mode: u8) {
         })
         .await
         .unwrap();
+    let old_notice = observed.owner.clone().unwrap();
     let settings = shared.summary_settings.get(&connection).unwrap();
     let (summary, _) = NoticeSummaryAuthority::new(
         &observed,
@@ -190,6 +191,222 @@ async fn notification_reply_changed_screen_case(mode: u8) {
         fixture.show_blocker().await;
     } else if mode == 1 {
         fixture.redraw_body().await;
+    } else if mode >= 3 {
+        use sodashitsu_protocol::local_tui::{
+            ArrangementScreen, DisplayedRun, TabManagementFocus, TransferDestination,
+            TransferReply, TransferRequest, TransferResult,
+        };
+        let document = shared.panes.source().current().unwrap();
+        let ws = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == fixture.workspace)
+            .unwrap();
+        let tab = ws
+            .tabs
+            .iter()
+            .find(|t| t.panes.iter().any(|p| p.id == fixture.pane))
+            .unwrap();
+        let screen = ArrangementScreen {
+            workspace_id: ws.id,
+            tab_id: tab.id,
+            selected_pane_id: fixture.pane,
+            layout_digest: sodashitsu_domain::terminal_layout_digest(
+                &tab.layout,
+                tab.zoomed_pane_id,
+                [fixture.pane],
+            )
+            .unwrap(),
+            visible_runs: vec![DisplayedRun {
+                pane_id: fixture.pane,
+                run_id: fixture.run,
+            }],
+            input: Some(DisplayedRun {
+                pane_id: fixture.pane,
+                run_id: fixture.run,
+            }),
+            saved_focus: document
+                .snapshot()
+                .focus
+                .as_ref()
+                .map(|f| TabManagementFocus {
+                    workspace_id: f.workspace_id,
+                    tab_id: f.tab_id,
+                    pane_id: f.pane_id,
+                }),
+        };
+        let call = async |request| {
+            shared
+                .panes
+                .call(
+                    secret.clone(),
+                    crate::runtime::panes::Operation::TransferTerminalPane(
+                        request,
+                        connection.clone(),
+                    ),
+                )
+                .await
+                .unwrap()
+        };
+        let begun: TransferReply =
+            serde_json::from_value(call(TransferRequest::Begin { screen }).await).unwrap();
+        let TransferReply::Ok {
+            result: TransferResult::Begun {
+                source, targets, ..
+            },
+        } = begun
+        else {
+            panic!("{begun:?}")
+        };
+        let choice = targets
+            .iter()
+            .find(|t| t.workspace_id == fixture.workspace)
+            .unwrap()
+            .choices
+            .iter()
+            .find(|c| matches!(c.destination, TransferDestination::NewTab { .. }))
+            .unwrap();
+        let prepared: TransferReply = serde_json::from_value(
+            call(TransferRequest::Prepare {
+                source,
+                destination: choice.destination.clone(),
+                choice_digest: choice.digest,
+            })
+            .await,
+        )
+        .unwrap();
+        let TransferReply::Ok {
+            result: TransferResult::Prepared { plan },
+        } = prepared
+        else {
+            panic!("{prepared:?}")
+        };
+        if mode == 3 {
+            let applied: TransferReply =
+                serde_json::from_value(call(TransferRequest::Apply { plan }).await).unwrap();
+            assert!(
+                matches!(
+                    applied,
+                    TransferReply::Ok {
+                        result: TransferResult::Applied { .. }
+                    }
+                ),
+                "{applied:?}"
+            );
+            let moved = shared
+                .panes
+                .notification(NotificationRequest {
+                    target,
+                    connection: connection.clone(),
+                    session: secret.clone(),
+                    actor: None,
+                    expected: None,
+                    deadline: Instant::now() + WAIT,
+                    admission: Arc::default(),
+                })
+                .await
+                .unwrap();
+            assert_ne!(
+                moved
+                    .notice
+                    .expect("completion projects to moved pane")
+                    .notice_id,
+                attempt.notice_id
+            );
+        } else {
+            let changes = shared.panes.notice_changes(fixture.workspace);
+            let generation = changes.current();
+            let (ready_save, release_save) = if mode == 4 {
+                shared.files.pause_next_domain_save()
+            } else {
+                shared.files.pause_next_domain_prepared()
+            };
+            let (publish_entered, publish_release) = shared.files.pause_next_domain_publication();
+            let panes = shared.panes.clone();
+            let saved_secret = secret.clone();
+            let saved_connection = connection.clone();
+            let apply = tokio::spawn(async move {
+                panes
+                    .call(
+                        saved_secret,
+                        crate::runtime::panes::Operation::TransferTerminalPane(
+                            TransferRequest::Apply { plan },
+                            saved_connection,
+                        ),
+                    )
+                    .await
+            });
+            tokio::time::timeout(WAIT, ready_save)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(old_notice.current().is_some());
+            assert!(generation.while_open(|| ()).is_some());
+            if mode == 4 {
+                let mut conflicting = document.snapshot().clone();
+                conflicting.saved_ms += 1;
+                let conflicting = sodashitsu_domain::SessionDocument::new(conflicting).unwrap();
+                fs::write(
+                    fixture.http.config.state_dir.join("session.json"),
+                    conflicting.to_json().unwrap(),
+                )
+                .unwrap();
+            } else {
+                let temporary = fs::read_dir(&fixture.http.config.state_dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .find(|p| {
+                        p.file_name()
+                            .unwrap()
+                            .to_str()
+                            .unwrap()
+                            .starts_with(".soda-tmp-")
+                    })
+                    .unwrap();
+                fs::write(temporary.join("foreign"), b"fixture").unwrap();
+            }
+            release_save.send(()).unwrap();
+            tokio::time::timeout(WAIT, publish_entered)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(*shared.panes.source().current().unwrap(), *document);
+            // Test the notice's live gate directly: a global fault can retire the
+            // physical completion proof independently of transfer cutover.
+            assert!(old_notice.live_gate().while_open(|| ()).is_some());
+            assert!(generation.while_open(|| ()).is_some());
+            publish_release.send(()).unwrap();
+            let _ = tokio::time::timeout(WAIT, apply).await.unwrap().unwrap();
+            assert_eq!(
+                shared.clients.status(),
+                crate::runtime::lifecycle::Status::Fault
+            );
+            if mode == 4 {
+                assert_eq!(*shared.panes.source().current().unwrap(), *document);
+            } else {
+                assert!(old_notice.live_gate().while_open(|| ()).is_none());
+                assert!(generation.while_open(|| ()).is_none());
+                assert_ne!(*shared.panes.source().current().unwrap(), *document);
+            }
+        }
+    }
+    if mode >= 4 {
+        let _ = release.send(());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            fs::read(fixture.directory.join("received"))
+                .unwrap()
+                .is_empty()
+        );
+        drop(lease);
+        let root = fixture.http.root.clone();
+        assert!(matches!(
+            fixture.http.server.shutdown().await,
+            Err(crate::runtime::Error::Persistence)
+        ));
+        fs::remove_dir_all(root).unwrap();
+        return;
     }
     release.send(()).unwrap();
     tokio::time::timeout(WAIT, async {
@@ -522,6 +739,134 @@ async fn physical_foreground_reports_create_candidate_and_unproven_continuation_
             .await
     );
     assert_eq!(context.physical_reads_for_test(), initial_reads + 2);
+    // Hold a fresh physical completion while its pane changes membership.
+    fixture.show_composer().await;
+    let delayed = context.pause_completion_adoption_for_test();
+    for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
+        send_physical(Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("relocated").unwrap(),
+            activity,
+        });
+        response().await;
+    }
+    delayed.entered().await;
+    {
+        use sodashitsu_protocol::local_tui::{
+            ArrangementScreen, DisplayedRun, TabManagementFocus, TransferDestination,
+            TransferReply, TransferRequest, TransferResult,
+        };
+        let shared = &fixture.http.server.shared;
+        let secret = fixture.http.secret();
+        let lease = shared
+            .clients
+            .register(&shared.auth, secret.clone())
+            .unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        let document = shared.panes.source().current().unwrap();
+        let ws = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == fixture.workspace)
+            .unwrap();
+        let tab = ws
+            .tabs
+            .iter()
+            .find(|t| t.panes.iter().any(|p| p.id == fixture.pane))
+            .unwrap();
+        let screen = ArrangementScreen {
+            workspace_id: ws.id,
+            tab_id: tab.id,
+            selected_pane_id: fixture.pane,
+            layout_digest: sodashitsu_domain::terminal_layout_digest(
+                &tab.layout,
+                tab.zoomed_pane_id,
+                [fixture.pane],
+            )
+            .unwrap(),
+            visible_runs: vec![DisplayedRun {
+                pane_id: fixture.pane,
+                run_id: fixture.run,
+            }],
+            input: Some(DisplayedRun {
+                pane_id: fixture.pane,
+                run_id: fixture.run,
+            }),
+            saved_focus: document
+                .snapshot()
+                .focus
+                .as_ref()
+                .map(|f| TabManagementFocus {
+                    workspace_id: f.workspace_id,
+                    tab_id: f.tab_id,
+                    pane_id: f.pane_id,
+                }),
+        };
+        let call = async |request| {
+            shared
+                .panes
+                .call(
+                    secret.clone(),
+                    crate::runtime::panes::Operation::TransferTerminalPane(request, grant.clone()),
+                )
+                .await
+                .unwrap()
+        };
+        let begun: TransferReply =
+            serde_json::from_value(call(TransferRequest::Begin { screen }).await).unwrap();
+        let TransferReply::Ok {
+            result: TransferResult::Begun {
+                source, targets, ..
+            },
+        } = begun
+        else {
+            panic!("{begun:?}")
+        };
+        let choice = targets
+            .iter()
+            .find(|t| t.workspace_id == fixture.workspace)
+            .unwrap()
+            .choices
+            .iter()
+            .find(|c| matches!(c.destination, TransferDestination::NewTab { .. }))
+            .unwrap();
+        let prepared: TransferReply = serde_json::from_value(
+            call(TransferRequest::Prepare {
+                source,
+                destination: choice.destination.clone(),
+                choice_digest: choice.digest,
+            })
+            .await,
+        )
+        .unwrap();
+        let TransferReply::Ok {
+            result: TransferResult::Prepared { plan },
+        } = prepared
+        else {
+            panic!("{prepared:?}")
+        };
+        let applied: TransferReply =
+            serde_json::from_value(call(TransferRequest::Apply { plan }).await).unwrap();
+        assert!(
+            matches!(
+                applied,
+                TransferReply::Ok {
+                    result: TransferResult::Applied { .. }
+                }
+            ),
+            "{applied:?}"
+        );
+        delayed.release();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !fixture
+                .panes()
+                .completion_ready_for_test(fixture.pane)
+                .await
+        );
+        drop(lease);
+    }
     let (image_gate, image_release) = context.pause_next_image_check_for_test();
     for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
         send_physical(Event::CodexTurn {
@@ -546,7 +891,7 @@ async fn physical_foreground_reports_create_candidate_and_unproven_continuation_
             .completion_ready_for_test(fixture.pane)
             .await
     );
-    assert_eq!(context.physical_reads_for_test(), initial_reads + 3);
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 4);
     fixture.http.finish().await;
 }
 

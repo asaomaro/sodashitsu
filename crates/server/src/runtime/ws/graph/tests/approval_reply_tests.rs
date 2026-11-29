@@ -240,3 +240,212 @@ async fn approval_reply_cannot_be_redeemed_by_a_replacement_in_the_same_recipien
     drop(socket);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relocation_revokes_delivered_approval_for_the_old_membership() {
+    use crate::runtime::panes::Operation as PaneOperation;
+    use sodashitsu_protocol::local_tui::{
+        ArrangementScreen, DisplayedRun, TabManagementFocus, TransferDestination, TransferReply,
+        TransferRequest, TransferResult,
+    };
+    let fixture = AgentHttpFixture::new().await;
+    let (mut socket, connection) = connected(&fixture).await;
+    let delivered = delegate(&fixture, &mut socket).await;
+    let pane = delivered.recipient.target.pane_id;
+    let run = delivered.recipient.target.run_id;
+    let document = fixture.server.shared.panes.source().current().unwrap();
+    let (workspace, tab) = document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find_map(|ws| {
+            ws.tabs
+                .iter()
+                .find(|tab| tab.panes.iter().any(|p| p.id == pane))
+                .map(|tab| (ws, tab))
+        })
+        .unwrap();
+    let screen = ArrangementScreen {
+        workspace_id: workspace.id,
+        tab_id: tab.id,
+        selected_pane_id: pane,
+        layout_digest: sodashitsu_domain::terminal_layout_digest(
+            &tab.layout,
+            tab.zoomed_pane_id,
+            [pane],
+        )
+        .unwrap(),
+        visible_runs: vec![DisplayedRun {
+            pane_id: pane,
+            run_id: run,
+        }],
+        input: Some(DisplayedRun {
+            pane_id: pane,
+            run_id: run,
+        }),
+        saved_focus: document
+            .snapshot()
+            .focus
+            .as_ref()
+            .map(|f| TabManagementFocus {
+                workspace_id: f.workspace_id,
+                tab_id: f.tab_id,
+                pane_id: f.pane_id,
+            }),
+    };
+    let secret = crate::auth::Secret::parse(fixture.cookie.split_once('=').unwrap().1).unwrap();
+    let grant = fixture
+        .server
+        .shared
+        .clients
+        .connection(&fixture.server.shared.auth, secret.clone(), connection)
+        .unwrap();
+    let old_request = sodashitsu_agent_observation::Request::new(workspace.id, pane, run).unwrap();
+    let old_target = fixture
+        .server
+        .shared
+        .agents
+        .bind(
+            fixture.server.shared.agents.caller(secret.clone()).unwrap(),
+            old_request,
+        )
+        .unwrap();
+    let old_scope = fixture
+        .server
+        .shared
+        .panes
+        .binding_scope(old_target.clone())
+        .await
+        .unwrap();
+    assert!(old_scope.check_run().is_ok());
+    let id = |value: Uuid| sodashitsu_tasks::Id::parse(&value.to_string()).unwrap();
+    let old_location = sodashitsu_tasks::operator::Location {
+        workspace: id(workspace.id),
+        tab: id(tab.id),
+        pane: id(pane),
+        run: id(run),
+    };
+    assert!(
+        fixture
+            .server
+            .shared
+            .panes
+            .operator_binding_run(old_location)
+            .await
+            .is_ok()
+    );
+
+    let call = async |request| {
+        fixture
+            .server
+            .shared
+            .panes
+            .call(
+                secret.clone(),
+                PaneOperation::TransferTerminalPane(request, grant.clone()),
+            )
+            .await
+            .unwrap()
+    };
+    let begun: TransferReply =
+        serde_json::from_value(call(TransferRequest::Begin { screen }).await).unwrap();
+    let TransferReply::Ok {
+        result: TransferResult::Begun {
+            source, targets, ..
+        },
+    } = begun
+    else {
+        panic!("begin: {begun:?}")
+    };
+    let choice = targets
+        .iter()
+        .find(|target| target.workspace_id == fixture.workspace)
+        .unwrap()
+        .choices
+        .iter()
+        .find(|choice| matches!(choice.destination, TransferDestination::NewTab { .. }))
+        .unwrap();
+    let prepared: TransferReply = serde_json::from_value(
+        call(TransferRequest::Prepare {
+            source,
+            destination: choice.destination.clone(),
+            choice_digest: choice.digest,
+        })
+        .await,
+    )
+    .unwrap();
+    let TransferReply::Ok {
+        result: TransferResult::Prepared { plan },
+    } = prepared
+    else {
+        panic!("prepare: {prepared:?}")
+    };
+    let new_tab = plan.reserved_id;
+    let result: TransferReply =
+        serde_json::from_value(call(TransferRequest::Apply { plan }).await).unwrap();
+    assert!(
+        matches!(
+            result,
+            TransferReply::Ok {
+                result: TransferResult::Applied { .. }
+            }
+        ),
+        "{result:?}"
+    );
+    assert!(
+        fixture
+            .server
+            .shared
+            .panes
+            .operator_binding_run(old_location)
+            .await
+            .is_err()
+    );
+    let new_location = sodashitsu_tasks::operator::Location {
+        workspace: id(fixture.workspace),
+        tab: id(new_tab),
+        pane: id(pane),
+        run: id(run),
+    };
+    assert!(
+        fixture
+            .server
+            .shared
+            .panes
+            .operator_binding_run(new_location)
+            .await
+            .is_ok()
+    );
+    assert!(old_scope.check_run().is_err());
+    assert!(old_target.check().is_err());
+    let new_request =
+        sodashitsu_agent_observation::Request::new(fixture.workspace, pane, run).unwrap();
+    let new_target = fixture
+        .server
+        .shared
+        .agents
+        .bind(
+            fixture.server.shared.agents.caller(secret.clone()).unwrap(),
+            new_request,
+        )
+        .unwrap();
+    assert!(
+        fixture
+            .server
+            .shared
+            .panes
+            .binding_scope(new_target)
+            .await
+            .unwrap()
+            .check_run()
+            .is_ok()
+    );
+    let request = Request::new(delivered.request_id, Decision::Approve).unwrap();
+    assert_eq!(
+        read(open(&delivered.recipient, request).await, request).await,
+        Err(Failure::NotFound)
+    );
+    assert!(std::fs::read(&delivered.source_bytes).unwrap().is_empty());
+    drop(socket);
+    fixture.finish().await;
+}

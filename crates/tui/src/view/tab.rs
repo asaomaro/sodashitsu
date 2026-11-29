@@ -43,9 +43,11 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod layout_restore;
 mod machine;
 mod pane_arrangement;
 mod pane_management;
+mod pane_transfer;
 mod scrollback;
 mod tab_management;
 mod workspace_management;
@@ -167,7 +169,7 @@ fn new_viewer<'a>(
         machine_label,
         machine_pending: false,
         pane_management_pending: None,
-        pane_arrangement_pending: None,
+        layout_pending: None,
         arrangement_stopped_selection: None,
     }
 }
@@ -255,7 +257,7 @@ struct Viewer<'a> {
     machine_label: String,
     machine_pending: bool,
     pane_management_pending: Option<pane_management::Pending>,
-    pane_arrangement_pending: Option<pane_arrangement::Pending>,
+    layout_pending: Option<layout_restore::Pending>,
     arrangement_stopped_selection: Option<Uuid>,
 }
 
@@ -422,6 +424,7 @@ impl Signals {
                                     TabManagementKey::PaneRename
                                         | TabManagementKey::PaneClose
                                         | TabManagementKey::PaneArrange
+                                        | TabManagementKey::PaneTransfer
                                 )
                             }) {
                                 pane_management::UNAVAILABLE
@@ -446,6 +449,7 @@ impl Signals {
                             | TabManagementKey::PaneRename
                             | TabManagementKey::PaneClose
                             | TabManagementKey::PaneArrange
+                            | TabManagementKey::PaneTransfer
                     )
                 }) {
                     self.cycle = None;
@@ -683,7 +687,7 @@ impl Viewer<'_> {
 
     fn can_reconnect(&self) -> bool {
         self.pane_management_pending.is_none()
-            && self.pane_arrangement_pending.is_none()
+            && self.layout_pending.is_none()
             && self.signals.restore_by.is_none()
             && self.queued.is_empty()
             && self.overlay_restore_by.is_none()
@@ -852,7 +856,7 @@ impl Viewer<'_> {
                 }
             }
             if self
-                .pane_arrangement_pending
+                .layout_pending
                 .as_ref()
                 .is_some_and(|p| p.awaiting_draw())
                 && self.signals.restore_by.is_none()
@@ -907,7 +911,7 @@ impl Viewer<'_> {
             if self.overlay_restore_by.is_some() {
                 self.resume_input()?;
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
@@ -921,7 +925,7 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && self
                     .signals
@@ -932,14 +936,14 @@ impl Viewer<'_> {
             {
                 return Ok(exit);
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && let Some(movement) = self.signals.tab_move.take()
                 && let Some(exit) = self.switch_to(Destination::Tab(movement)).await?
             {
                 return Ok(exit);
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
@@ -960,9 +964,12 @@ impl Viewer<'_> {
                             | TabManagementKey::PaneRename
                             | TabManagementKey::PaneClose
                             | TabManagementKey::PaneArrange
+                            | TabManagementKey::PaneTransfer
                     )
                 }) {
-                    let exit = if matches!(key, TabManagementKey::PaneArrange) {
+                    let exit = if matches!(key, TabManagementKey::PaneTransfer) {
+                        self.begin_transfer().await?
+                    } else if matches!(key, TabManagementKey::PaneArrange) {
                         self.begin_arrangement().await?
                     } else if matches!(
                         key,
@@ -985,28 +992,28 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && let Some(edit) = self.signals.edit_tab.take()
                 && let Some(exit) = self.edit_displayed_tab(edit).await?
             {
                 return Ok(exit);
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && let Some(direction) = self.signals.pane_direction.take()
                 && let Some(exit) = self.focus_direction(direction).await?
             {
                 return Ok(exit);
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && let Some(direction) = self.signals.cycle.take()
                 && let Some(exit) = self.focus_next(direction).await?
             {
                 return Ok(exit);
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
@@ -1023,7 +1030,7 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
@@ -1040,7 +1047,7 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
@@ -1058,7 +1065,7 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
@@ -1075,7 +1082,7 @@ impl Viewer<'_> {
                 }
                 continue;
             }
-            if self.pane_arrangement_pending.is_none()
+            if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
                 && self.overlay_restore_by.is_none()
@@ -1262,7 +1269,7 @@ impl Viewer<'_> {
         if matches!(outer, Outer::Quit) {
             return Ok(Some(Exit::Quit));
         }
-        if self.pane_arrangement_pending.is_some() {
+        if self.layout_pending.is_some() {
             if let Some(input) = self.signals.input.as_mut() {
                 let actions = match outer {
                     Outer::Bytes(bytes) => input.read_batch(&bytes),
@@ -1431,6 +1438,7 @@ impl Viewer<'_> {
                             | TabManagementKey::PaneRename
                             | TabManagementKey::PaneClose
                             | TabManagementKey::PaneArrange
+                            | TabManagementKey::PaneTransfer
                     );
                     input.set_priority_notice(Some(Cow::Borrowed(
                         if matches!(
@@ -1438,6 +1446,7 @@ impl Viewer<'_> {
                             TabManagementKey::PaneRename
                                 | TabManagementKey::PaneClose
                                 | TabManagementKey::PaneArrange
+                                | TabManagementKey::PaneTransfer
                         ) {
                             pane_management::UNAVAILABLE
                         } else if workspace {
@@ -1566,7 +1575,7 @@ impl Viewer<'_> {
         &mut self,
         mouse: crate::input::scrollback::OuterMouse,
     ) -> Result<Option<Exit>, Error> {
-        if self.pane_arrangement_pending.is_some() {
+        if self.layout_pending.is_some() {
             return Ok(None);
         }
         use crate::input::scrollback::MouseKind;
@@ -3237,7 +3246,7 @@ impl Viewer<'_> {
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
-        if self.pane_management_pending.is_some() || self.pane_arrangement_pending.is_some() {
+        if self.pane_management_pending.is_some() || self.layout_pending.is_some() {
             return Ok(());
         }
         if matches!(self.browse, BrowsePhase::Open(_)) {
@@ -3315,7 +3324,7 @@ impl Viewer<'_> {
     }
 
     async fn send_input(&mut self) -> Result<(), Error> {
-        if self.pane_arrangement_pending.is_some() {
+        if self.layout_pending.is_some() {
             return Ok(());
         }
         let Some(input) = self.signals.input.as_mut() else {

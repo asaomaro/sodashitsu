@@ -186,6 +186,132 @@ pub enum ArrangementReply {
     OutcomeUnknown {},
 }
 
+pub const MOVE_PANE_PATH: &str = "/api/v1/terminal/move-pane";
+pub const MOVE_PANE_BODY_BYTES: usize = 128 * 1024;
+
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TransferDestination {
+    Existing { workspace_id: Uuid, tab_id: Uuid },
+    NewTab { workspace_id: Uuid },
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransferSource {
+    pub screen: ArrangementScreen,
+    pub edit_connection_id: Uuid,
+    pub digest: [u8; 32],
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransferChoice {
+    pub destination: TransferDestination,
+    #[serde(deserialize_with = "required_option")]
+    pub tab_label: Option<String>,
+    #[serde(deserialize_with = "required_option")]
+    pub anchor_id: Option<Uuid>,
+    #[serde(deserialize_with = "required_option")]
+    pub disabled: Option<TransferRejection>,
+    pub digest: [u8; 32],
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransferTargetWorkspace {
+    pub workspace_id: Uuid,
+    pub label: String,
+    pub choices: Vec<TransferChoice>,
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TransferExpected {
+    Before {
+        source: TransferSource,
+    },
+    After {
+        screen: ArrangementScreen,
+        edit_connection_id: Uuid,
+        previous_workspace_id: Uuid,
+        previous_tab_id: Uuid,
+        digest: [u8; 32],
+    },
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransferPlan {
+    pub source: TransferSource,
+    pub destination: TransferDestination,
+    pub choice_digest: [u8; 32],
+    pub scope_digest: [u8; 32],
+    pub reserved_id: Uuid,
+    pub closes_tab: bool,
+    pub closes_workspace: bool,
+    pub after: TransferExpected,
+    pub digest: [u8; 32],
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TransferRequest {
+    Begin {
+        screen: ArrangementScreen,
+    },
+    Prepare {
+        source: TransferSource,
+        destination: TransferDestination,
+        choice_digest: [u8; 32],
+    },
+    Apply {
+        plan: TransferPlan,
+    },
+    Verify {
+        expected: TransferExpected,
+    },
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TransferResult {
+    Begun {
+        source: TransferSource,
+        source_label: String,
+        targets: Vec<TransferTargetWorkspace>,
+    },
+    Prepared {
+        plan: TransferPlan,
+    },
+    Applied {
+        after: TransferExpected,
+    },
+    Verified {},
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransferRejection {
+    InvalidInput,
+    Unauthorized,
+    TargetChanged,
+    Busy,
+    Protected,
+    DifferentWorktree,
+    WorktreeUnavailable,
+    Limit,
+}
+#[cfg(feature = "json")]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TransferReply {
+    Ok { result: TransferResult },
+    Rejected { code: TransferRejection },
+    OutcomeUnknown {},
+}
+
 #[cfg(feature = "json")]
 #[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -710,6 +836,86 @@ mod tests {
         let mut extra = req;
         extra["screen"]["extra"] = true.into();
         assert!(serde_json::from_value::<ArrangementRequest>(extra).is_err());
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn transfer_wire_requires_nullable_fields_and_has_bounded_maximum_choices() {
+        let id = Uuid::from_u128(1);
+        let dest = serde_json::json!({"kind":"new_tab","workspace_id":id});
+        let choice = serde_json::json!({"destination":dest,"tab_label":null,"anchor_id":null,"disabled":null,"digest":vec![0;32]});
+        assert!(serde_json::from_value::<TransferChoice>(choice.clone()).is_ok());
+        for field in ["tab_label", "anchor_id", "disabled"] {
+            let mut missing = choice.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<TransferChoice>(missing).is_err());
+        }
+        let mut extra = choice;
+        extra["extra"] = true.into();
+        assert!(serde_json::from_value::<TransferChoice>(extra).is_err());
+        let source = TransferSource {
+            screen: ArrangementScreen {
+                workspace_id: id,
+                tab_id: Uuid::from_u128(101),
+                selected_pane_id: Uuid::from_u128(201),
+                layout_digest: [255; 32],
+                visible_runs: (0..64)
+                    .map(|i| DisplayedRun {
+                        pane_id: Uuid::from_u128(201 + i),
+                        run_id: Uuid::from_u128(301 + i),
+                    })
+                    .collect(),
+                input: Some(DisplayedRun {
+                    pane_id: Uuid::from_u128(201),
+                    run_id: Uuid::from_u128(301),
+                }),
+                saved_focus: Some(TabManagementFocus {
+                    workspace_id: id,
+                    tab_id: Uuid::from_u128(101),
+                    pane_id: Uuid::from_u128(201),
+                }),
+            },
+            edit_connection_id: Uuid::from_u128(401),
+            digest: [255; 32],
+        };
+        let targets = (0..64)
+            .map(|i| {
+                let workspace_id = Uuid::from_u128(1 + i);
+                let mut choices = Vec::new();
+                if i != 0 {
+                    choices.push(TransferChoice {
+                        destination: TransferDestination::Existing {
+                            workspace_id,
+                            tab_id: Uuid::from_u128(101 + i),
+                        },
+                        tab_label: Some("\\\"".repeat(64)),
+                        anchor_id: Some(Uuid::from_u128(201 + i)),
+                        disabled: None,
+                        digest: [255; 32],
+                    });
+                }
+                choices.push(TransferChoice {
+                    destination: TransferDestination::NewTab { workspace_id },
+                    tab_label: None,
+                    anchor_id: None,
+                    disabled: None,
+                    digest: [255; 32],
+                });
+                TransferTargetWorkspace {
+                    workspace_id,
+                    label: "\\\"".repeat(64),
+                    choices,
+                }
+            })
+            .collect();
+        let reply = TransferReply::Ok {
+            result: TransferResult::Begun {
+                source,
+                source_label: "\\\"".repeat(64),
+                targets,
+            },
+        };
+        assert!(serde_json::to_vec(&reply).unwrap().len() < MOVE_PANE_BODY_BYTES);
     }
 
     #[test]

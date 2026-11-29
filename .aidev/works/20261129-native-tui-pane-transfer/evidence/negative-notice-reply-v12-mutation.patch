@@ -1,0 +1,13 @@
+--- crates/server/src/runtime/panes/notifications.rs
++++ crates/server/src/runtime/panes/notifications.rs
+@@ -466,9 +466,7 @@
+                 .lock()
+                 .ok()
+                 .and_then(|gate| gate.as_ref().and_then(Weak::upgrade));
+-            if let Some(gate) = gate {
+-                gate.close();
+-            }
++            if let Some(_gate) = gate {}
+         }
+         if let Some(empty) = self.empty.take() {
+             empty.close();

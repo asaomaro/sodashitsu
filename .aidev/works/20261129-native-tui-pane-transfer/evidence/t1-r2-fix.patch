@@ -1,0 +1,59 @@
+--- a/crates/server/src/runtime/bridge/local_tui/tests/pane_transfer.rs
++++ b/crates/server/src/runtime/bridge/local_tui/tests/pane_transfer.rs
+@@ -307,7 +307,7 @@
+         .unwrap()
+         .unwrap();
+     let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+-    let candidate_id = welcome["connection_id"].as_str().unwrap();
++    let _candidate_id = welcome["connection_id"].as_str().unwrap();
+     let panes = &fixture.server.shared.panes;
+     let added = panes
+         .call(
+@@ -448,7 +448,7 @@
+         .unwrap()
+         .unwrap();
+     let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+-    let candidate_id = welcome["connection_id"].as_str().unwrap();
++    let _candidate_id = welcome["connection_id"].as_str().unwrap();
+     let panes = &fixture.server.shared.panes;
+     let added = panes
+         .call(
+--- a/crates/server/src/runtime/panes/prompt_input/scheduled_tests.rs
++++ b/crates/server/src/runtime/panes/prompt_input/scheduled_tests.rs
+@@ -322,6 +322,7 @@
+             } else {
+                 shared.files.pause_next_domain_prepared()
+             };
++            let (publish_entered, publish_release) = shared.files.pause_next_domain_publication();
+             let panes = shared.panes.clone();
+             let saved_secret = secret.clone();
+             let saved_connection = connection.clone();
+@@ -366,13 +367,25 @@
+                 fs::write(temporary.join("foreign"), b"fixture").unwrap();
+             }
+             release_save.send(()).unwrap();
++            tokio::time::timeout(WAIT, publish_entered)
++                .await
++                .unwrap()
++                .unwrap();
++            assert_eq!(*shared.panes.source().current().unwrap(), *document);
++            // Test the notice's live gate directly: a global fault can retire the
++            // physical completion proof independently of transfer cutover.
++            assert!(old_notice.live_gate().while_open(|| ()).is_some());
++            assert!(generation.while_open(|| ()).is_some());
++            publish_release.send(()).unwrap();
+             let _ = tokio::time::timeout(WAIT, apply).await.unwrap().unwrap();
+             if mode == 4 {
+-                assert!(old_notice.current().is_some());
+-                assert!(generation.while_open(|| ()).is_some());
+                 assert_eq!(*shared.panes.source().current().unwrap(), *document);
++                assert_eq!(
++                    shared.clients.status(),
++                    crate::runtime::lifecycle::Status::Fault
++                );
+             } else {
+-                assert!(old_notice.current().is_none());
++                assert!(old_notice.live_gate().while_open(|| ()).is_none());
+                 assert!(generation.while_open(|| ()).is_none());
+                 assert_ne!(*shared.panes.source().current().unwrap(), *document);
+             }

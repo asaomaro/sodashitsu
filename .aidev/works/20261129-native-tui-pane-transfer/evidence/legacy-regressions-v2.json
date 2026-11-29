@@ -1,0 +1,255 @@
+{
+  "candidate_sha256": "06c413b5cd0cfadee90382adfe426cded3d19365d40e9c9a2d0e0eff00116af5",
+  "passed": 8,
+  "failed": 0,
+  "cases": [
+    {
+      "name": "arrangement-default",
+      "receipt": {
+        "argv": [
+          "timeout",
+          "180s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+          "arrangement-default",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v2/logs/arrangement-default"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 15.524039083000389
+      },
+      "output": "{\"completed\": \"arrangement-default\"}\n"
+    },
+    {
+      "name": "arrangement-gates",
+      "receipt": {
+        "argv": [
+          "timeout",
+          "180s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+          "arrangement-gates",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v2/logs/arrangement-gates"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 3.0907893530093133
+      },
+      "output": "{\"completed\": \"arrangement-gates\"}\n"
+    },
+    {
+      "name": "arrangement-stopped",
+      "receipt": {
+        "argv": [
+          "timeout",
+          "180s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+          "arrangement-stopped",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v2/logs/arrangement-stopped"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 2.9587798439897597
+      },
+      "output": "{\"completed\": \"arrangement-stopped\"}\n"
+    },
+    {
+      "name": "arrangement-before-send",
+      "receipt": {
+        "argv": [
+          "timeout",
+          "180s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+          "arrangement-before-send",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v2/logs/arrangement-before-send"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 12.252431543995044
+      },
+      "output": "{\"completed\": \"arrangement-before-send\"}\n"
+    },
+    {
+      "name": "pane-explicit",
+      "receipt": {
+        "argv": [
+          "timeout",
+          "180s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+          "pane-explicit",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v2/logs/pane-explicit"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 6.295262098006788
+      },
+      "output": "{\"completed\": \"pane-explicit\"}\n"
+    },
+    {
+      "name": "pane-close-cancel",
+      "receipt": {
+        "argv": [
+          "timeout",
+          "180s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+          "pane-close-cancel",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v2/logs/pane-close-cancel"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 8.652333662990713
+      },
+      "output": "{\"completed\": \"pane-close-cancel\"}\n"
+    },
+    {
+      "name": "tab-default",
+      "receipt": {
+        "argv": [
+          "timeout",
+          "180s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+          "tab-default",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v2/logs/tab-default"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 6.488490143005038
+      },
+      "output": "ok tab-default: add, rename twice, cancel, close and same-run return\n{\"completed\": \"tab-default\"}\n"
+    },
+    {
+      "name": "workspace-default",
+      "receipt": {
+        "argv": [
+          "timeout",
+          "180s",
+          "unshare",
+          "--user",
+          "--map-root-user",
+          "--mount",
+          "--propagation",
+          "private",
+          "--pid",
+          "--fork",
+          "--kill-child",
+          "--mount-proc",
+          "--net",
+          "/bin/sh",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+          "/usr/bin/python3",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+          "workspace-default",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v2/logs/workspace-default"
+        ],
+        "cwd": "/workspaces/sodashiitsu-rust",
+        "exit": 0,
+        "elapsed_seconds": 9.075313787005143
+      },
+      "output": "{\"completed\": \"workspace-default\"}\n"
+    }
+  ]
+}
