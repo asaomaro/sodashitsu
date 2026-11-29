@@ -2,7 +2,7 @@
 
 ## 状態
 
-関連187 unique成功（Rust129 + 既存TTY41 + 新規TTY17）、現候補で失敗/ignored0。初回fixture失敗と修正は下の履歴に残す。6つの実負対照で目的のassertion失敗・実cmp/SHA/mode復元・同じ保存正例の再成功を観測した。T1/T2 taskcheckとcrossは指摘0件。正式な外部worktree smoke17caseは成功。test工程で停止改名と改名→終了の一続きの操作を追加確認中、fresh finalは未実施で、work全体はまだ未受入。
+関連187 unique成功（Rust129 + 既存TTY41 + 新規TTY17）、現候補で失敗/ignored0。初回fixture失敗と修正は下の履歴に残す。6つの実負対照で目的のassertion失敗・実cmp/SHA/mode復元・同じ保存正例の再成功を観測した。T1/T2 taskcheckとcrossは指摘0件。正式な外部worktree smoke17caseは成功。停止改名と改名→終了の一続きの操作の補強も、更新コミットの外部worktreeで正式smoke成功。fresh final R1はmust/should/nit各0で、本workの範囲を受け入れた。
 
 ## 実行したもの
 
@@ -16,11 +16,11 @@
 
 ## 起動確認（smoke）
 
-コミット43c99b4aの外部worktreeで `aidev smoke` が17case成功、82.59秒。生出力は末尾の正式smoke節、receiptは `evidence/formal-smoke-v2.json`。追加確認分は別に記録する。
+コミット43c99b4aの外部worktreeで `aidev smoke` が17case成功、82.59秒。生出力は末尾の正式smoke節、receiptは `evidence/formal-smoke-v2.json`。追加2経路も8c0e0694で正式smoke成功、13.59秒。
 
 ## 未検証の穴 / 検証する層
 
-受付後保存を保留してcallerが切断する経路はT1の実private HTTP/actor試験で観測した。実TTYは適用済みlost200・受付前HTTP送信保留・ACK前後と再送ゼロを観測する。単一実TTYで受付後savepauseを行ったとは主張しない（D17）。app/view保護はT1、app-onlyの自然安全終了は実際の宣言済みappとTUIで確認した。追加2経路とfresh finalの完了後に最終判定を記録する。
+受付後保存を保留してcallerが切断する経路はT1の実private HTTP/actor試験で観測した。実TTYは適用済みlost200・受付前HTTP送信保留・ACK前後と再送ゼロを観測する。単一実TTYで受付後savepauseを行ったとは主張しない（D17）。app/view保護はT1、app-onlyの自然安全終了は実際の宣言済みappとTUIで確認した。追加2経路も正式smoke成功。fresh final R1は指摘0件で、11基準をpassと判定した。
 
 ## T1初回の実行
 
@@ -587,3 +587,35 @@ smoke: pass (exit 0)
 ```text
 error: definition changed without a baseline version change
 ```
+
+## 補強した2経路の正式起動確認 v3
+
+同じ固定候補、更新コミット8c0e0694の外部worktreeで追加2経路のみ実行。root configを実cmp/SHA/modeで元へ復元し、無変更の残り15caseはv2の成功を再利用する。187 uniqueのまま。生出力:
+
+```text
+smoke: 20261129-native-tui-pane-management
+$ cd /workspaces/sodashiitsu-rust-smoke-pane-management && SODA_TEST_TUI_PANE_MANAGEMENT_CASE=close-and-cancel SODA_TEST_TUI_PANE_MANAGEMENT_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/formal-smoke-v3/tty-close-and-cancel ./scripts/smoke --tui-pane-management
+{"completed": ["close-and-cancel"]}
+$ cd /workspaces/sodashiitsu-rust-smoke-pane-management && SODA_TEST_TUI_PANE_MANAGEMENT_CASE=stopped SODA_TEST_TUI_PANE_MANAGEMENT_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/formal-smoke-v3/tty-stopped ./scripts/smoke --tui-pane-management
+{"completed": ["stopped"]}
+smoke: pass (exit 0, 2 本)
+
+```
+
+## 受け入れ基準ごとの判定
+
+| 基準 | 判定と証拠 |
+|---|---|
+| AC1 | pass: default/explicitで局所選択と保存focusを区別し、日本語名・消去を各再起動後に確認。元UUID/runと兄弟名は保持。 |
+| AC2 | pass: 名前付きpaneの確認終了、対象PID回収、兄弟PID/run保持とfresh PTY入力。 |
+| AC3 | pass: 全停止時の日本語改名/消去/終了とsame stopped run・PIDなし、zoom解除、親cascade、残存ゼロ自然終了とtermios復元。 |
+| AC4 | pass: actorのdigest/layout/global focus/run競合、stale Return、確認後focus競合と安全終了。survivor run hashの実負対照。 |
+| AC5 | pass: T1実保存保留/caller切断後の一回の完了、実TTYの適用済みlost200と受付前保留、再送なしと同run照合。D17の層別範囲。 |
+| AC6 | pass: fixed tab/paneと実SSHでnotice、管理要求ゼロ、same-read通常入力保持。既存41case。 |
+| AC-I1 | pass: 実TTYの改名/終了画面の名・短UUID・cursor/footer、Escape/Ctrl+Cとdraft破棄。 |
+| AC-I2 | pass: 改名Enter、physical単独y、Enter/paste/mouse/複合不確定とn/Escape/Ctrl+C。physical guardの実負対照。 |
+| AC-I3 | pass: 選択済みsecondの日本語改名から取消・確認終了・兄弟freshまでclose-and-cancelで一続きに実行。 |
+| AC-I4 | pass: before/after actor verify、元run/Return、実描画ACK後の最終verifyとgate、自然/安全終了。app-onlyでも資源を作り直さない。 |
+| AC-I5 | pass: 同read ghost、split paste、ACK前ConfirmationGateとACK後finalverify ResponseGate中の入力不達、fresh再開。実Viewer gate除去で失敗。 |
+
+機械的coverage: 11/11、task3、no_ac/none/gapsすべて0。関連187成功・0失敗・0ignored。fresh final R1指摘0件で受入。

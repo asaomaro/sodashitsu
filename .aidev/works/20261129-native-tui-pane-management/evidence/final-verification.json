@@ -1,0 +1,33 @@
+{
+  "candidate_sha256": "90c46492a26ece4a0175861e294e8b0737a4b1baf23d390f0faa3d28cf827a03",
+  "positive_tui_sha256": "a0ff8b0a5a47ae28b92bee4bdfe5cf4a9daa25dee2645f3bb554b7c3a8df7ad3",
+  "passed_unique": 187,
+  "failed": 0,
+  "ignored": 0,
+  "rust": 129,
+  "existing_tty": 41,
+  "new_tty": 17,
+  "actual_negative_controls": 6,
+  "taskcheck_findings": {
+    "T1": 0,
+    "T2": 0,
+    "cross": 0
+  },
+  "fresh_final": {
+    "round": 1,
+    "must": 0,
+    "should": 0,
+    "nit": 0
+  },
+  "formal_smoke": [
+    "formal-smoke-v2.json",
+    "formal-smoke-v3.json"
+  ],
+  "progress_baseline": "2026-11-29-v2",
+  "accepted_percent": 81.00929336003963,
+  "complete_rows": 45,
+  "rows": 67,
+  "milestone_change": 0,
+  "remaining_pane_management": "swap, resize, cross-tab/workspace move",
+  "post_admission_validation": "actual private HTTP save pause and caller drop (T1); client lost200 and pre-send delay tested separately (D17)"
+}
