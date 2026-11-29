@@ -1,6 +1,6 @@
 # テスト結果：通常TUIで既存のペインを別のタブへ移す
 
-coding/T1〜T3完了。固定バイナリでRust関連316件（T1:50、TUI:266）、実TTY移動20シナリオと既存経路8件がpass。計344件、最終結果の失敗0・skip0。正式なコミット済み外部worktreeスモークと独立最終レビューは後続工程で実施する。過去の失敗と修正前の生出力は以下に保持する。
+coding/T1〜T3完了。固定バイナリでRust関連316件（T1:50、TUI:266）、実TTY移動20シナリオと既存経路8件がpass。計344件、最終結果の失敗0・skip0。正式なコミット済み外部worktreeスモーク20シナリオもpass。独立最終レビューも指摘0件で通過。過去の失敗と修正前の生出力は以下に保持する。
 
 ## 中間版で実行したもの（履歴）
 
@@ -8,7 +8,7 @@ coding/T1〜T3完了。固定バイナリでRust関連316件（T1:50、TUI:266�
 - v6固定binaryでdomainのoperations全11件、protocol/jsonのlocal_tui関連8件がpass（失敗0、ignored0）。protocolの他149件はfilter対象外。初期準備版の結果であり、サーバー動作・負対照・TUI・最終受入はこれから実施する。[テストの固定記録](evidence/t1-preparation-tests.json)
 - serverの全test targetのrelease型検査もexit 0。リンク／実行を表さず、テスト件数に含めない。
 
-## 受け入れ基準ごとの判定
+## 受け入れ基準ごとの判定（T1中間時点の履歴）
 
 - AC1〜AC9: T1のドメイン／サーバー部分を固定v12で検証。TUIと実TTYを含む総合判定はT2/T3待ち。
 - AC-I1〜AC-I5: TUI／実TTYは未検証。
@@ -37,11 +37,11 @@ exit: 101
 
 ## 起動確認（smoke）
 
-未実施。T3コミット後、test工程で固定候補の外部worktree正式起動を行う。
+T3のコミットb1607f0eを別worktreeで起動し、固定製品と全入力一致で正式smokeを通過した。詳細と全生出力は末尾の正式起動確認を参照。
 
 ## 未検証の穴（skip / 環境不足）
 
-実装途中のため、このworkの受け入れは未実施。検証範囲はLinuxローカル通常TUIで、固定／実SSHでは移動の拒否と通常入力を確認する。
+T1中間時点では実装途中で、workの受入は未実施だった。検証範囲はLinuxローカル通常TUIで、固定／実SSHでは移動の拒否と通常入力を確認する。
 
 ### domain単独のtest build（v5）
 
@@ -991,4 +991,60 @@ exit: 1
 | AC-I4 | gates／stoppedの実candidate pane_confirm／ACK／最終Verify、fresh receiptと明示選択。TUI実Viewerの最終FrameWitnessと実負対照。 |
 | AC-I5 | 同read段階遷移、cancelの尾、gatesの分割paste／pre/postACK／最終Verify待機mouse、before-sendの保留入力と復帰後fresh receipt。TUI共有境界全体も参照。 |
 
-Linuxローカル通常TUIが本workの受入範囲。遠隔の構造編集や他OSは追加対象ではなく、未検証の対象を受入済みとは扱わない。Node互換／移行処理は追加していない。最終の正式smokeは未実施。
+Linuxローカル通常TUIが本workの受入範囲。遠隔の構造編集や他OSは追加対象ではなく、未検証の対象を受入済みとは扱わない。Node互換／移行処理は追加していない。このコミット前記録の時点では正式smokeは未実施。
+
+## 正式起動確認（test工程）
+
+コミット `b1607f0ecd5c5715bb19d399b138ccdf37a23700` の作業フォルダ外worktreeで、同じ固定製品の最終版20シナリオがpass（87.63秒）。Rust/Cargo1227入力と検証用161入力は実行前後とも一致。rootのaidev設定はcmp／SHA／modeで復元した。[固定・起動・復元の全記録](evidence/formal-smoke.json)。全14 ACの検証結果が揃い、最終結果はRust316件＋実TTY20件＋既存8件＝344件pass、失敗0、skip0。正式smokeの同じ20件を別の20件として重複加算しない。正式ラウンドでは失敗は発生していない。独立最終レビューも指摘0件で通過した。
+
+```text
+$ ./scripts/aidev smoke
+smoke: 20261129-native-tui-pane-transfer
+$ cd /workspaces/sodashiitsu-rust-smoke-pane-transfer && ./scripts/smoke --tui-pane-transfer
+{"completed": ["default-same-existing"]}
+{"completed": ["default-same-existing", "absolute-same-new"]}
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing"]}
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new"]}
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected"]}
+READY initial pane_ack request {'pane_id': '6f5cbfeb-05f8-4da8-9ecb-2874a5d739dc', 'run_id': '2553fcba-cc5a-4f84-b817-efb3b75cce96', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_d6442ea7d946490587895d354b89dfb8 baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64"]}
+READY initial pane_ack request {'pane_id': '70422764-084e-4127-af3e-c40d945cc812', 'run_id': 'b36b6d08-7048-4232-8239-e5051da50636', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_abfc03e09b1d4f9eaef9b2a89c5daf4b baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small"]}
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped"]}
+READY initial pane_ack request {'pane_id': '4d2ca3e5-fa24-4dd8-9fe5-984caa89b9f6', 'run_id': 'aefe26f1-21f4-401f-b03f-1788112ceeb6', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_350264dbd46e424c910928edd609ac71 baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel"]}
+READY initial pane_ack request {'pane_id': '777f62d0-49ea-449d-b54e-0949ac57678b', 'run_id': '2a00865e-898d-4789-a595-54099fa75a31', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_e1813819389e488f9cf37895ba6f76d4 baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale"]}
+READY initial pane_ack request {'pane_id': 'ebeac771-9430-4901-8e1f-799fa73279d5', 'run_id': '0ecd7590-a5dc-4038-a0a4-643494fdd58e', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_8c0c64ce31bc44c78e82ffda784c1068 baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree"]}
+READY initial pane_ack request {'pane_id': 'ee617a44-80b4-48ba-b71a-877e9fc346b6', 'run_id': '88c27a69-31cc-4ee4-93a2-505b5c90cebc', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_7e8b55af6dc841efabbb3c601fd86bce baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab"]}
+READY initial pane_ack request {'pane_id': '60f26a88-37fb-484a-b04c-7cdcea542343', 'run_id': '00395964-12c4-4841-8e10-f2d1e9be4f44', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_29a732df7ea144188412ef586836f3ae baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab", "focus-difference"]}
+READY initial pane_ack request {'pane_id': '9abfb011-eaca-4320-b5b6-3a91bde71037', 'run_id': 'afffefe1-c6f2-44c1-ad41-3a9842f1f447', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_59ee154cfbff4665b247a93dc6a82a6a baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab", "focus-difference", "siblings"]}
+READY initial pane_ack request {'pane_id': '143d4fe7-e681-4ab3-ac07-e70c74995f89', 'run_id': '8cc5cf0f-c93b-4fcc-b6d4-ca9aee0b27be', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_5a5ec59db07e422a82906d189dd55ac3 baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab", "focus-difference", "siblings", "before-send"]}
+READY initial pane_ack request {'pane_id': '52c0c90d-47ea-4081-a194-b5d28949ae57', 'run_id': 'b6a6d911-85ce-4d2c-88eb-c9406ffb23f8', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a71556758bce481e99498a6a6cda3e22 baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab", "focus-difference", "siblings", "before-send", "gates"]}
+READY initial pane_ack request {'pane_id': '69e32459-5ff9-4bab-b83d-73e8f34221e6', 'run_id': 'a5d0f876-dd63-4793-af51-b6b7b38729bf', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_e61a7e97d3ad4196a14f1c21f25caa54 baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab", "focus-difference", "siblings", "before-send", "gates", "lost"]}
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab", "focus-difference", "siblings", "before-send", "gates", "lost", "fixed-pane"]}
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab", "focus-difference", "siblings", "before-send", "gates", "lost", "fixed-pane", "fixed-tab"]}
+READY initial pane_ack request {'pane_id': 'aab78087-8504-4d3b-98c2-74c4f9936282', 'run_id': '008fa5cb-e8bf-4072-be7a-2bf24ec468f7', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_f59b8e3bd6c84040ac44891ffe1152dc baseline bytes 42
+{"completed": ["default-same-existing", "absolute-same-new", "absolute-cross-existing", "absolute-cross-new", "protected", "64", "small", "stopped", "cancel", "stale", "different-worktree", "source-other-tab", "focus-difference", "siblings", "before-send", "gates", "lost", "fixed-pane", "fixed-tab", "remote"]}
+smoke: pass (exit 0)
+
+```

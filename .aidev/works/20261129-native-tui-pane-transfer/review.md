@@ -24,3 +24,11 @@ R1の取消と実際の識別子表示／確定抑止の修正を再点検。残
 ### T2点検後の修正と検証
 
 R1の2件とR2の1件は修正済み。固定v6でTUI全266件、単独確認キーと最終描画の実負対照2件、復元後の同じ固定正例を確認した。R1修正の[再点検差分](evidence/t2-r2-fix.patch)、上限後の[拡大案内の最終差分](evidence/t2-post-r2-fix.patch)。後者の独立点検はD16どおりcross／独立最終レビューへ渡す。
+
+## タスク横断点検 cross R1
+
+別コンテキストのTerra mediumで、196e5a6e..b1607f0eのタスク横断不変条件を独立点検した。`CHECK: ok`／`FINDINGS: 0`。保存・同期切替・Source公開、通知と権限、producer/consumerの型とgrant、共有pending／候補描画・ACK・最終証明の整合を対象とした。D15のT1最終fixture差分とD16のT2拡大案内の最終差分も点検へ渡した。全体要件の独立最終レビューは正式smoke後に実施する。
+
+## ラウンド1（独立最終レビュー）
+
+実装・タスク点検を担当していない新しいコンテキストのTerra mediumで、196e5a6e..b1607f0eの全変更と最新の正式smoke／工程記録をレビューした。要件・価値・正確性・規約・保守性が対象。`CHECK: ok`／`FINDINGS: 0`（must0／should0／nit0）。外部／固定TypeScriptの一次照合はrootがresearchで実施済みであり、この独立レビューへ委譲していない。D15／D16の最終差分とテストの整合も含め、未解決指摘なし。coverageは全14 AC、struct0／cover0で基準から変化なし。
