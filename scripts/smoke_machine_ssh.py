@@ -5,7 +5,7 @@ OS peer credentials, realms, HTTP replies, or process completion.
 """
 from pathlib import Path
 import http.client as http_client
-import contextlib, json, os, selectors, signal, socket, struct
+import contextlib, json, os, select, selectors, signal, socket, struct
 import subprocess, sys, tempfile, threading, time, uuid
 if os.environ.get('SODA_TEST_PYTHONPATH'):
     sys.path.insert(0, os.environ['SODA_TEST_PYTHONPATH'])
@@ -535,8 +535,10 @@ class Trace:
                     self.roundtrip = True
 
 class Peer:
-    def __init__(self, root, state, instance):
+    def __init__(self, root, state, instance, *, bridge_argv=None, frame_relay=None):
         self.root, self.state, self.instance = root, state, instance
+        self.bridge_argv = bridge_argv
+        self.frame_relay = frame_relay
         self.identity = paramiko.RSAKey.generate(2048)
         self.host = paramiko.RSAKey.generate(2048)
         self.identity_path = root / 'identity'
@@ -593,6 +595,7 @@ class Peer:
         self.transports.append(transport)
         transport.add_server_key(self.host)
         cli = None
+        relay = None
         stage = 'start SSH relay'
         try:
             try:
@@ -605,8 +608,10 @@ class Peer:
                 self.rejected += 1
                 return
             assert ready.wait(5), 'fixed remote command deadline'
+            relay = self.frame_relay.new_connection() if self.frame_relay else None
             env = {'HOME': str(self.root), 'TMPDIR': str(self.root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
-            cli = subprocess.Popen([binary, 'bridge'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            argv = self.bridge_argv() if self.bridge_argv else [binary, 'bridge']
+            cli = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, bufsize=0, cwd=self.root, env=env)
             self.processes.append(cli)
             trace = Trace(self)
@@ -618,6 +623,8 @@ class Peer:
                         if not data:
                             break
                         trace.add('a', data)
+                        if relay:
+                            relay.observe_input(data)
                         remaining = memoryview(data)
                         while remaining:
                             remaining = remaining[os.write(cli.stdin.fileno(), remaining):]
@@ -632,12 +639,20 @@ class Peer:
             writer.start()
             stage = 'forward remote output'
             while True:
+                if relay:
+                    for packet in relay.poll():
+                        if not channel.closed:
+                            channel.sendall(packet)
+                    if not select.select([cli.stdout], [], [], .02)[0]:
+                        continue
                 data = os.read(cli.stdout.fileno(), 16384)
                 if not data:
                     break
                 trace.add('b', data)
-                if not channel.closed:
-                    channel.sendall(data)
+                packets = relay.feed(data) if relay else [data]
+                for packet in packets:
+                    if not channel.closed:
+                        channel.sendall(packet)
             stage = 'check bridge exit'
             assert cli.wait(timeout=8) == 0, 'actual native bridge CLI exit'
             assert cli.stderr.read() == b'', 'bridge fixed diagnostics only'

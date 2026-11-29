@@ -49,7 +49,7 @@
       検証: 能力なしの `Open` で入力を継続し、対応ありでは `Open`・閲覧キー・Escを通す。機器ラベルと取得中の表示、既存キー、正常な空と失敗の区別を確認する。PJ世代、選択・要求世代、確定した遠隔失効で既表示・遅延結果を無効にし、通常Git失敗とローカルの表示契約を保つ。同じscopeとrunの復帰、対象交代後の再選択、投影描画・ACK前の入力隔離を照合する。固定候補の新結合、N1/N2と同正例の共通条件を確認する。
       点検: taskcheck。画面と要求の所有、観測後の旧内容、入場・閉鎖の入力、復帰先を検査する。
 
-- [ ] T3: 私設の実SSH・実Git・実TTY結合、通常smokeと利用手順を整える。
+- [x] T3: 私設の実SSH・実Git・実TTY結合、通常smokeと利用手順を整える。
       対象: 新規 `scripts/smoke_terminal_remote_git.py`（ドライバとVTフレーム区切り）、新規 `scripts/terminal_remote_git_namespace.py`（私設NSでのサーバー起動・識別・回収）、新規 `scripts/terminal_remote_git_pty.py`（固有出力・PTY受領ログ）、新規 `scripts/terminal_git_readiness.py`（既存LocalTapによるローカル回帰の初回ACK・実PTY fence同期）、`scripts/smoke_terminal_git.py` / `smoke_terminal_git_pending.py` / `smoke_terminal_git_run_change.py` / `smoke_terminal_git_stale_run.py` / `smoke_terminal_git_input_probe.py`（初回起動の同期と、raw受領の前提baselineだけ。既存Gitの期待は維持）、`scripts/smoke_machine_ssh.py::Peer.serve`（B bridge起動方法の私設fixture用差し替え。既定経路を保つ）、`scripts/smoke`（`--tui-remote-git` と使用法）、`.aidev/config.yml::smokeCommands`、`docs/tui.md`、`docs/workspace-git.md`。`scripts/machine_web_fixture.py::{prepare_git,git_snapshot}`、`scripts/smoke_terminal_default_launch.py::outer`、`scripts/smoke_terminal_viewer.py::screen`、`web/scripts/observe-tui.mjs` は再利用先。根拠は調査A4/A5、F7/F8と設計の結合手順。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

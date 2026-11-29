@@ -3,7 +3,8 @@ from pathlib import Path
 from contextlib import ExitStack
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_operator_requests import server, login, call, configure, setup_screen
-from smoke_terminal_default_launch import outer, pane_run
+from smoke_terminal_default_launch import pane_run
+from terminal_git_readiness import outer, ready
 from smoke_terminal_tab_navigation import started
 from smoke_terminal_cycle import edit
 from smoke_terminal_viewer import resize
@@ -25,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='soda-git-run-') as tmp:
     edit(url,cookie,{'op':'focus_pane','pane_id':created['pane_id']})
     pane=created['pane_id']; old=pane_run(url,cookie,pane)
     env={'PATH':os.defpath,'HOME':str(root),'LANG':'C.UTF-8','TERM':'xterm-256color','XDG_STATE_HOME':str(root)}
-    tty,_=stack.enter_context(outer(soda,['--state-dir',str(root/'state')],root/'tui.pid',root,env)); os.write(tty.fd,b'\n'); at=started(tty,b'$'); resize(tty.fd,132,40); tty.until(('input '+pane[:8]).encode(),at,timeout=20)
+    tty,_=stack.enter_context(outer(soda,['--state-dir',str(root/'state')],root/'tui.pid',root,env,origin=url)); os.write(tty.fd,b'\n'); at=started(tty,b'$'); ready(tty,pane,132,40)
     see(tty,b'\x02G',b'RUN_COMMIT')
     os.write(tty.fd,b'\x1b[200~echo RUN_LEAKED\x1b[201~\x1b[<64;20;10M')
     call(url,f'/api/v1/panes/{pane}/stop',cookie=cookie,method='POST',connection=ws.connection,run=old)

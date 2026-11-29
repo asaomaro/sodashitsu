@@ -3,7 +3,7 @@ from pathlib import Path
 from contextlib import ExitStack, contextmanager
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_operator_requests import server, login, call, configure, setup_screen
-from smoke_terminal_default_launch import outer
+from terminal_git_readiness import outer, ready
 from smoke_terminal_tab_navigation import started
 from smoke_terminal_viewer import resize
 soda=str(Path(sys.argv[1]).resolve())
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix='soda-git-pending-') as tmp:
     cookie=login(url,token); created=call(url,'/api/v1/workspaces',{'cwd':str(repo),'shell':'/bin/sh'},cookie=cookie,expected=201)[1]
     ws=setup_screen(stack,url,cookie); configure(url,cookie,ws,created['workspace_id'],repo)
     pane=created['pane_id']; env={'PATH':os.defpath,'HOME':str(root),'LANG':'C.UTF-8','TERM':'xterm-256color','XDG_STATE_HOME':str(root)}
-    tty,_=stack.enter_context(outer(soda,['--state-dir',str(root/'state')],root/'tui.pid',root,env)); os.write(tty.fd,b'\n'); at=started(tty,b'$'); resize(tty.fd,132,40); tty.until(('input '+pane[:8]).encode(),at,timeout=20)
+    tty,_=stack.enter_context(outer(soda,['--state-dir',str(root/'state')],root/'tui.pid',root,env,origin=url)); os.write(tty.fd,b'\n'); at=started(tty,b'$'); ready(tty,pane,132,40)
     see(tty,b'\x02G',b'PENDING_HISTORY_MARK')
     with blocked(repo):
         os.write(tty.fd,b'\r'); child=wait_git(process.pid)

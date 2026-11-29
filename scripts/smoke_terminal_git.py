@@ -3,7 +3,7 @@ from pathlib import Path
 from contextlib import ExitStack
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_operator_requests import server, login, call, configure, setup_screen
-from smoke_terminal_default_launch import outer
+from terminal_git_readiness import outer, ready
 from smoke_terminal_tab_navigation import started
 from smoke_terminal_viewer import resize
 soda=str(Path(sys.argv[1]).resolve())
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='soda-git-t3-') as tmp:
       with ExitStack() as stack:
         ws=setup_screen(stack,url,cookie); configure(url,cookie,ws,created['workspace_id'],project)
         env={'PATH':os.defpath,'HOME':str(root),'LANG':'C.UTF-8','TERM':'xterm-256color','XDG_STATE_HOME':str(root)}
-        tty,_=stack.enter_context(outer(soda,['--state-dir',str(root/'state')],root/'tui.pid',root,env)); os.write(tty.fd,b'\n'); at=started(tty,b'$'); resize(tty.fd,int(os.environ.get('SODA_GIT_TTY_COLS', '132')),int(os.environ.get('SODA_GIT_TTY_ROWS', '40'))); tty.until(('input '+created['pane_id'][:8]).encode(),at,timeout=20)
+        tty,_=stack.enter_context(outer(soda,['--state-dir',str(root/'state')],root/'tui.pid',root,env,origin=url)); os.write(tty.fd,b'\n'); at=started(tty,b'$'); ready(tty,created['pane_id'],int(os.environ.get('SODA_GIT_TTY_COLS', '132')),int(os.environ.get('SODA_GIT_TTY_ROWS', '40')))
         git_start=len(tty.data); see(tty,b'\x02G',merge.encode()); tty.until(b'MERGE_MARK',0,timeout=20)
         for i in range(7): see(tty,b'\x1b[C',b'Git')
         tty.until(parents.split()[-1].encode(), 0, timeout=20)
