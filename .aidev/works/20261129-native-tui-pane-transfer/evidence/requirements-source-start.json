@@ -1,0 +1,31 @@
+{
+  "source": "/workspaces/sodashitsu-main-live-assistant-agents",
+  "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "scope": "root initial primary-source reads for requirements; detailed research follows",
+  "files": {
+    "packages/server/src/surface/methods/pane.ts": {
+      "sha256": "0b9d6a91778abc40d84780b34c0bce2ec286f7c8edabdf43f52296d654fbd590",
+      "git_object_match": true
+    },
+    "packages/server/src/surface/methods/index.test.ts": {
+      "sha256": "be666343d64305ecc6024331780315af34efd78fe4fcba422a8179b699d6f130",
+      "git_object_match": true
+    },
+    "packages/server/src/session/SessionModel.ts": {
+      "sha256": "967f72fed16554f9b58778301a8d26694f3f3c081ea1bad2ad31175da1753b12",
+      "git_object_match": true
+    },
+    "packages/server/src/session/SessionService.ts": {
+      "sha256": "20c150d8fbee72a250aa834f2d895fb8d5c9c8a14c6f0a99286f76d5b9896f6b",
+      "git_object_match": true
+    },
+    "packages/server/src/session/SessionService.test.ts": {
+      "sha256": "1eed1be79790fd76eeaa51a1cb9b2357020efb623038afe77362bd5aa5b54963",
+      "git_object_match": true
+    },
+    "packages/protocol/src/messages.ts": {
+      "sha256": "98d187c78fb9dbc4545749485d41d91a934a0fbcb97d6efa37040880764962fe",
+      "git_object_match": true
+    }
+  }
+}
