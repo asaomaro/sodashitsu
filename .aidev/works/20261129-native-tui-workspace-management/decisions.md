@@ -67,3 +67,7 @@ T3静的確認で、Escapeと直後のASCII番兵を同writeで送るとAltキ�
 ## D15: 名前より操作状態を先に表示する
 
 既存workspace移動fixtureはmain候補で7経路合格、今回の保存候補v1で幅51列の停止先表示に失敗した。新workspace名を先に足したため、実際に停止状態が途中で切れていた。入力対象・停止状態をworkspace名より前へ移し、既存fixtureの停止状態待ちを保持して現在のVT見出しのassertも補強する。独立Terraの原因読解とrootのbaseline実行で照合した。旧候補v1の製品ソースとの差分が見出し修正だけであることを凍結manifestで確認し、同候補の実失敗を修正前の負対照として使う。T2のタスク点検上限に達しているため、変更はcrossおよびfresh finalで再点検する。
+
+## D16: 最後の終了確認でTUI終了を予告する
+
+独立最終R1のshould1に従い、最後のworkspaceの確認行を28列の `Last workspace: TUI will exit` とする。既存実TTYの最後/停止シナリオで現在画面の当該行を確認し、単独y後の自然終了・空状態・termios復元も維持する。状態遷移/wireの変更はない。修正差分の独立R2は残指摘0。

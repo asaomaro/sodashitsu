@@ -336,7 +336,7 @@ def last_case(soda, root, log, stopped=False):
                 else:
                     start, _ = launch(tty, pane, root, log)
                 screen = dialog(tty, b'D', 'Close workspace', log, 'last-confirm')
-                assert 'This is the last workspace' in '\n'.join(screen['lines'])
+                assert 'Last workspace: TUI will exit' in screen['lines'][3]
                 send(tty, b'y', log)
                 tty.until(b'Last workspace closed', start, timeout=20)
                 tty.until(b'VIEWER_STATUS_0', start, timeout=20)

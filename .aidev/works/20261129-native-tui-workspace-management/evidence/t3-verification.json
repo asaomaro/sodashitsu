@@ -1,13 +1,13 @@
 {
   "candidate": {
-    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v2/soda",
-    "sha256": "86a9c8e3a394b75599cdb2db44e4f5873a34a60e62a1a21cb4cd67b54819c2e6",
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v3/soda",
+    "sha256": "29e060c9c70d8b1985384c1da5d1f232769a1e1a90a1578ef379554968d82d88",
     "mode": "0o755",
-    "build": "soda-build-v2.json",
-    "build_freeze": "source-freeze-candidate-v5.json",
-    "test_freeze": "source-freeze-candidate-v5.json",
-    "product_delta_from_v1": [
-      "crates/tui/src/view/tab.rs: D15 header ordering only"
+    "build": "soda-build-v3.json",
+    "build_freeze": "source-freeze-candidate-v6.json",
+    "test_freeze": "source-freeze-candidate-v6.json",
+    "product_delta_from_v2": [
+      "crates/tui/src/view/tab/workspace_management.rs: last-close explanation only"
     ]
   },
   "source_freeze": {
@@ -1084,7 +1084,7 @@
     "crates/tui/src/view/tab/tab_management.rs": "61e02e61ba52cc4ec60a313c08af615866f673df40c19e3d2edfa003b0e567cd",
     "crates/tui/src/view/tab/tab_management/draft.rs": "c2d0674799ac12c05d3d3c7c942d96b3f35957b4b942923850ae929a5a7ea766",
     "crates/tui/src/view/tab/waiting.rs": "0ab6094b5caa8de947e9b7b0f2793793acde35a6f5c40ed85e2511ad395497c2",
-    "crates/tui/src/view/tab/workspace_management.rs": "7f8383b639bd915371b41698bdc6bfbd160a53d39b2739c80dff41bcad3ffd9a",
+    "crates/tui/src/view/tab/workspace_management.rs": "2f18534b3a273d77f336a344ea44031ab5533bf19ca9d1d305e44e5fce49417c",
     "crates/work-inspection/Cargo.toml": "c78dc73e4379994c181f6c5b6dbf1bddf6a5fcab2cd070a42171aff8785b7314",
     "crates/work-inspection/src/catalogue.rs": "f88565b3c8b5f3b7e1ac36b91df736d33f84aecf0a6107a128d5883449124e95",
     "crates/work-inspection/src/catalogue/tests.rs": "e0439283e9563381b5b536148b62114acc3901a05f264b589698fd3a3eb3c49b",
@@ -1128,7 +1128,7 @@
     "crates/workspace-files/src/values.rs": "236b354d1285050e4d70243274bb18d2a6f3fe4405c1be7b9be832c443d28991",
     "crates/workspace-files/tests/values.rs": "e4f302b68084fbf6dec47b2a1b0bec06f3f743e51f120a2cb33aca71d5e638e9",
     "scripts/smoke": "68e29b87d66cdb9eb8ed13e067c2eace252adc0d8d834d217e6a7714ce626b2a",
-    "scripts/smoke_terminal_workspace_management.py": "20bc97159affd7de2530f5bf8ee45d2cc9749287da36bcbfef1e98ed5171a96e",
+    "scripts/smoke_terminal_workspace_management.py": "b3d844a25d2f0a9ae687f6bb2a9828f2bed769c6c6ba0d2ab047607b227f167c",
     "docs/tui.md": "b8f7f6afb0dd0eddb96d2d9ad85eaf3fd02ae1f55a1d25860fdeed62fc1d999f",
     ".aidev/config.yml": "6b82a893ccbe62fe05bc8c2a04e84099bee2821d60767d3397c2d0de9574db64",
     "scripts/smoke_terminal_workspace_navigation.py": "fd447a2a07607fd2f185780638ad33469ec370c5f18a07d51fa2cb25f3a8da04"
@@ -1250,6 +1250,30 @@
       "cwd": "/workspaces/sodashiitsu-rust",
       "exit": 0,
       "elapsed_seconds": 53.76289670000551
+    },
+    "last-cases-positive-v1": {
+      "argv": [
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/last-cases.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v3/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/last-cases-positive-v1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 2.11032630300906
     }
   },
   "unique_counts": {
@@ -1265,5 +1289,28 @@
     "total": 163
   },
   "reruns_counted": false,
-  "smoke": "pending committed outside-worktree"
+  "smoke": "pending corrected committed outside-worktree",
+  "candidate_v2_history": {
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v2/soda",
+    "sha256": "86a9c8e3a394b75599cdb2db44e4f5873a34a60e62a1a21cb4cd67b54819c2e6",
+    "mode": "0o755",
+    "build": "soda-build-v2.json",
+    "build_freeze": "source-freeze-candidate-v5.json",
+    "test_freeze": "source-freeze-candidate-v5.json",
+    "product_delta_from_v1": [
+      "crates/tui/src/view/tab.rs: D15 header ordering only"
+    ]
+  },
+  "formal_smoke_v2_history": {
+    "head": "f7bbafc535fe5bd7cf30f2a262a509beccdea87c",
+    "worktree": "/workspaces/sodashiitsu-rust-smoke-workspace-management",
+    "selected_command": "cd /workspaces/sodashiitsu-rust-smoke-workspace-management && ./scripts/smoke --tui-workspace-management",
+    "candidate_sha256": "86a9c8e3a394b75599cdb2db44e4f5873a34a60e62a1a21cb4cd67b54819c2e6",
+    "scope": "outside committed normal TUI; same fixed candidate and matching source freeze v5, no Cargo/Web build; rerun not new unique cases",
+    "smoke_exit": 0,
+    "elapsed_seconds": 42.52355742600048,
+    "config_restore_exit": 0,
+    "config_restore_sha256": "6b82a893ccbe62fe05bc8c2a04e84099bee2821d60767d3397c2d0de9574db64",
+    "config_restore_mode": "0o644"
+  }
 }

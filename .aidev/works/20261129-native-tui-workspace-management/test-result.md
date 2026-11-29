@@ -2,7 +2,7 @@
 
 ## 状態
 
-製品実装とT3 fixtureが完成し、Rust126件と実TTY37経路（新規10＋既存回帰27）の計163 uniqueが合格、失敗0・skip0。実際に検出した見出し退行は修正済み。cross独立点検は指摘0件。正式別worktree smokeとfresh finalは次工程で行う。進捗受入にはまだ加算していない。以下のv1/v2節は途中の検証履歴であり、最新の判定は末尾の最終候補節を参照。原証跡は `.git/aidev-notification-fixtures/workspace-management-primary/`。
+製品実装とT3 fixtureが完成し、Rust126件と実TTY37経路（新規10＋既存回帰27）の計163 uniqueが合格、失敗0・skip0。実際に検出した見出し退行は修正済み。cross独立点検は指摘0件。正式別worktree smokeも合格し、fresh finalへ進む。進捗受入にはまだ加算していない。以下のv1/v2節は途中の検証履歴であり、最新の判定は末尾の最終候補節を参照。原証跡は `.git/aidev-notification-fixtures/workspace-management-primary/`。
 
 ## 実行したもの
 
@@ -22,14 +22,35 @@
 
 ## 起動確認（smoke）
 
-未実施。
+コミットf7bbafc5の別worktreeで凍結1121ファイルの一致を照合し、候補v2の同じ実TTY10経路を正式aidev smokeで合格。ビルドの追加と件数の重複加算はない。元configは実cmp0・SHA/mode一致で復元。
+
+```text
+$ ./scripts/aidev smoke
+smoke: 20261129-native-tui-workspace-management
+$ cd /workspaces/sodashiitsu-rust-smoke-workspace-management && ./scripts/smoke --tui-workspace-management
+READY initial pane_ack request {'pane_id': '6808c39d-2f3d-4b5e-a0c4-66b424c4db16', 'run_id': '039396a9-eab6-4eba-af57-f9cd57e07afc', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_e3c9e258b594413a875b05b7f5ee4b8a baseline bytes 42
+READY initial pane_ack request {'pane_id': 'b7da4d01-b987-4ce9-b5ea-3d050b31df59', 'run_id': '02d1ae45-5830-41a6-81b8-84262d7ab905', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_2f19ccd217df43f6ba3f85e4d2ace973 baseline bytes 42
+READY initial pane_ack request {'pane_id': '05d67167-d59f-449c-a091-c824c382c722', 'run_id': 'c099a42c-f466-4182-bd70-2717bddbeb3a', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_51ded6fcdd444580a7b97096473c9c61 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'ba9f94f6-da10-4000-9447-3eea2d0774fa', 'run_id': '6d609d0b-a352-49d8-86aa-2a570b38e6fc', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_6197732d90c84f2caf8e6913ff19f6fa baseline bytes 42
+READY initial pane_ack request {'pane_id': 'd04a0df9-ede4-4c22-ac17-1c6370b7aaf3', 'run_id': '338a802c-a69b-4570-8901-3d479a5a89cd', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_41700b5afbee4e26bac3e83f77f8a2a2 baseline bytes 42
+READY initial pane_ack request {'pane_id': '163348c4-d504-4d09-a772-a29e21ba552a', 'run_id': '1dd19074-04a0-4bc3-bcf0-060354b7b2f1', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_d186dc33a6174ef2b562396d99bbcfbe baseline bytes 42
+ok workspace management: 10 named scenarios completed
+smoke: pass (exit 0)
+```
+
 
 ## 未検証の穴
 
 - 本workはLinux手元の通常TUIでの管理が対象。Windows/macOS、遠隔・固定tabでの管理は受入範囲外（後二者は拒否と通常入力を実TTYで検証）。
 - 物理的な停止後Busy・保存障害を新workspace経路へ直接注入する試験は行っていない。既存apply_change_report/topologyの共通経路と、適用後失敗を不明にする分類試験・ソース照合を根拠とし、これらの障害注入まで実測済みとはしない。
 - app所有workspace保護は純粋計画試験で検証し、実privateからappを終了するE2Eとは扱わない。停止run、起動拒否、切断継続は後続server/TTY試験で補完済み。
-- formal別worktree smokeとfresh finalはまだ実施前。
+- formal別worktree smokeは合格。fresh finalの結果はreview.mdで確定する。
 
 ## T1の検証補強（準備時点の履歴、後続v2で合格）
 
@@ -314,3 +335,20 @@ Traceback (most recent call last):
     raise CalledProcessError(retcode, process.args,
 subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/candidate-v1/soda', '--isolated']' returned non-zero exit status 1.
 ```
+
+## 最終レビューR1: 終了予告の補強
+
+最後の確認画面にTUI終了の予告がなかったため、`Last workspace: TUI will exit`（28列）へ変更。wire/状態処理は不変更。独立R2は残指摘0。source-freeze-candidate-v6からcandidate-v3をreleaseビルドし、最後/停止workspaceの完成画面・自然終了・空状態・TTY復元の2ケース合格。旧文言だけへ戻し、対応する既ビルドcandidate-v2で同じ完成画面assertが失敗。実cmp0・SHA/mode復元後、同じ保存正例candidate-v3で2ケース再合格。
+
+```text
+$ <isolated last-cases.py> <candidate-v2/soda>
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/last-cases.py", line 8, in <module>
+    last_case(binary,root/'last',log/'last')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 339, in last_case
+    assert 'Last workspace: TUI will exit' in screen['lines'][3]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+```
+
+証明: evidence/negative-last-message.json。2ケースは既存10の内数で件数は163のまま。コミット済み修正の別worktree smokeを再実行してからtestを再承認する。

@@ -120,7 +120,7 @@ fn frame(
                 ),
             );
             if context.last {
-                line(3, "This is the last workspace");
+                line(3, "Last workspace: TUI will exit");
             }
             line(4, "y: close / n, Esc: cancel (Enter does not close)");
         }

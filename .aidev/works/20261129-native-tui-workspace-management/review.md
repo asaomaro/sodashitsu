@@ -9,3 +9,15 @@
 - T2 R2: D10限定差分を独立再点検し指摘0件。同scope、明示switch_to、別scope、機器のViewer再生成との整合を確認。T2 taskcheck上限2回。
 
 - cross R1: 新規独立Terra medium、指摘0件。全workのproducer→consumer、digest/status、元runへの復帰と入力所有、D15の見出し修正、実TTY fixtureの観測を横断点検。rootが実行中の最終候補検証の結果を先取りして合格と扱わない。
+
+## 独立最終レビュー R1
+
+fresh Terra medium、全workの要件・価値・正確性・規約・保守性を点検。
+
+- [should] 最後のworkspaceの終了確認に、確定するとTUIも終了することを明示する。 — 根拠: crates/tui/src/view/tab/workspace_management.rs:115、design.md「操作画面と入力」 [conv:-]
+
+文言だけを修正し、既存last-workspaceの完成VT観測へ終了予告のassertを補強する。修正差分の独立再レビューと固定候補の関連起動検証を行う。
+
+## 独立最終レビュー R2（修正差分）
+
+同じ独立Terra mediumが実ファイルの文言と完成VTのassertを再点検し、残指摘0件。R1 should1は修正済み。新候補の関連実行と別worktree smokeを再確認してから承認する。
