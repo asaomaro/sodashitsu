@@ -23,3 +23,7 @@ R2のFINALはshould2件。主担当の置換が、点検直前に確定した「
 ## D4: architecture の入力停止と表示メタデータの境界
 
 architecture独立R1 should3件を反映。inspect前の入力停止と証明不成立時の安全退出をシーケンス図へ加え、通常名はT1保存公開→既存state_read/state_changed→T2接続metadata→MetadataChangedの経路、inspect labelは確認専用と明確にした。新しいWSイベントや常駐監視を追加しない。
+
+## D5: タスクの故障注入と観測を具体化
+
+tasks R1 should3件を反映。T1は既存保存ゲートentered後の実HTTP切断、T3は実upstream200後の応答遮断を担当し、段階の実測を混同しない。入力はT2決定論的試験とT3の実ACK/PTY受領を区別し、外部worktree smokeはT3分岐コミット後と明記。主担当は併せて既存domainテストとモジュール登録・共通HTTP失敗処理の対象ファイルを具体化した。
