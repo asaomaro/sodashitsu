@@ -31,8 +31,52 @@ exit 1
 
 ## 起動確認（smoke）
 
-コミット済み別worktreeで後続。
+コミット61c62121の別worktree `/workspaces/sodashiitsu-rust-progress-smoke-61c62121` で、Markdown/JSON/旧JSON比較と正式aidev smokeを実行。参照するscript/data/report/親台帳のコミット内容とSHAを照合した。古い報告の数値をずらすと--checkが意図した失敗を返し、実cmp復元後の同じ--checkは成功。設定も実cmp0で元SHAへ復元。 [記録](evidence/outside-smoke.json)
+
+```text
+smoke: 20261129-native-migration-progress
+$ cd /workspaces/sodashiitsu-rust-progress-smoke-61c62121 && python3 scripts/migration-progress.py --check
+OK: 受入重み 54.22/67 (80.9%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 128/223 件（件数は参考値。重み率の分母は行数）
+smoke: pass (exit 0)
+```
+
+不正な生成報告の生出力（exit1）:
+
+```text
+error: progress.md: generated section differs from ledger
+```
+
+19入力・比較シナリオ＋新領域回帰1＋外部起動の一連確認1＝重複除外21検証が成功。意図した負例と同正例の再実行を成功件数へ追加しない。
 
 ## 未検証の穴
 
 製品コード/稼働サービスへ変更なし。製品の再ビルド・全量試験は対象外。残工数・納期の推定や未検証機能の新規受入は行っていない。台帳のscopeと受入証拠の意味は機械的なファイル存在検査だけでは判定できず独立レビューも必要。分類の等重みと分類間の一部重複を引き継ぐため工数比ではない。
+
+## 最終レビュー後の行weight回帰
+
+最終R1should1に対応し、各行のweightが必須1/1であることを検査。2/1を拒否する一条件テストは修正済みで成功、追加2行だけ除去した負対照で実assert失敗した。
+
+```text
+$ python3 .git/aidev-notification-fixtures/migration-progress-primary/check-row-weight.py
+{
+  "baseline": "2026-11-29-v1",
+  "as_of": "2026-11-29",
+  "accepted_weight": "500999/9240",
+  "rows": 67,
+  "complete_rows": 45,
+  "partial_rows": 20,
+  "unaccepted_rows": 2,
+  "accepted_milestones": 128,
+  "total_milestones": 223,
+  "accepted_percent": 80.92637462040447,
+  "complete_percent": 67.16417910447761
+}
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/migration-progress-primary/check-row-weight.py", line 15, in <module>
+    assert result.returncode != 0 and b'row weight must be 1/1' in result.stderr, 'regression: changed row weight was accepted'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: regression: changed row weight was accepted
+exit 1
+```
+
+実cmp0で復元後、同じ正例が成功。正式台帳・現在値は不変。旧19ケースも修正後に再実行して全成功。新しい回帰は1件で、負対照や再実行を成功数に重複加算しない。合計は22検証（外部起動は修正候補で後続再確認）。

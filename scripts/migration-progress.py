@@ -68,6 +68,8 @@ def validate(data, check_source_lines=True):
         if rid in row_ids:
             fail(f'duplicate row id: {rid}')
         row_ids.add(rid)
+        if row.get('weight') != '1/1':
+            fail(f'{rid}: row weight must be 1/1')
         string(row['title'], f'{rid}.title')
         string(row['legacyStatus'], f'{rid}.legacyStatus')
         repo_path(row['source']['path'])

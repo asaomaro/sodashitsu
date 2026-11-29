@@ -19,7 +19,7 @@
 
 ## インターフェース / データ構造
 
-- JSONは `schemaVersion`、`baseline`（`version` と `reason`）、`as_of`、`rows` を持つ。行は `id`、`title`、親計画への `source`（`path` と `line`）、`milestones` を持つ。各行の重みは一律1。段階は `id`、`title`、受入範囲を示す `note`、分数文字列 `weight`、`status`（`accepted` または `remaining`）、リポジトリ相対の `evidence` を持つ。導入前の状態は `legacyStatus` で参照できる。
+- JSONは `schemaVersion`、`baseline`（`version` と `reason`）、`as_of`、`rows` を持つ。行は `id`、`title`、親計画への `source`（`path` と `line`）、`milestones` を持つ。各行の `weight` は必須の固定文字列 `1/1` で、それ以外を拒否する。各行の重みは一律1。段階は `id`、`title`、受入範囲を示す `note`、分数文字列 `weight`、`status`（`accepted` または `remaining`）、リポジトリ相対の `evidence` を持つ。導入前の状態は `legacyStatus` で参照できる。
 - 段階の入口・OS・環境は既知の範囲を具体的に記述する。未受入段階の記録では、実装済み未検証、未実装、残り範囲不明を区別する。完全受入済みの初版45行は、親計画の受入範囲を重み1の段階として入れる。ほかの初版22行の段階は各 `1/n`。未知の残りも正の重みを持つ未受入段階として数える。分数を使って行内の重み合計1と全体の得点を正確に計算し、表示時に百分率を丸める。
 - CLIは既定でMarkdownを標準出力へ出し、`--json` で同じ集計をJSONとして出す。`--check` は入力を検査し、既定台帳では進捗文書の生成区間と照合する。`--data PATH` で入力を差し替え、`--previous PATH` で前回の入力と比較できる。更新の検証ではGit履歴から取得した前回版を `--previous` で渡す。
 

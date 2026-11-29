@@ -1,0 +1,52 @@
+{
+  "head": "61c621219cc93d139ca6919cea8268113d55977a",
+  "worktree": "/workspaces/sodashiitsu-rust-progress-smoke-61c62121",
+  "sources": {
+    "scripts/migration-progress.py": "46ba79de46d9c6f7ffaba4915a6d0dbae8517adbae4818c6d3ec4f853f91dc8f",
+    "docs/migration/progress.json": "7eb3bea9f9716b4bce0a1a315ce85aaed1128d5d7c3df57673526241b8fa23e8",
+    "docs/migration/progress.md": "94cf52b79ac3c16078244e15ebaf3b1885caef3e5360b42821dea4d30a1545ab",
+    ".aidev/works/20261115-native-sodashitsu/tasks.md": "d11bb87abad7616e2a72eb11919f851363129e2a1566b2f24e16cc946885d2d0"
+  },
+  "commands": [
+    {
+      "label": "json",
+      "argv": [
+        "python3",
+        "scripts/migration-progress.py",
+        "--json"
+      ],
+      "exit": 0
+    },
+    {
+      "label": "markdown",
+      "argv": [
+        "python3",
+        "scripts/migration-progress.py"
+      ],
+      "exit": 0
+    },
+    {
+      "label": "previous",
+      "argv": [
+        "python3",
+        "scripts/migration-progress.py",
+        "--previous",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/migration-progress-primary/previous-at-t1.json",
+        "--json"
+      ],
+      "exit": 0
+    },
+    {
+      "label": "stale-report-negative",
+      "argv": [
+        "python3",
+        "scripts/migration-progress.py",
+        "--check"
+      ],
+      "exit": 1
+    }
+  ],
+  "config_restored_cmp": 0,
+  "doc_restored_cmp": 0,
+  "config_sha256": "4cd35a02527cb2bcb34495c23da414f3380db62a08c8bbf1c8904eb6c0bc2148"
+}

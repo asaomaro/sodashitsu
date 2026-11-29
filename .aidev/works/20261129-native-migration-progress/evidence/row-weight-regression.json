@@ -1,0 +1,126 @@
+{
+  "source_sha256": "48d3609f38ac6989ebda43942840383065bc14996dc3c2bd76a1337d122de5fc",
+  "results": {
+    "checks": [
+      {
+        "name": "baseline",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "same-baseline",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "previous-source-lines",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "synthetic-one-unit",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "missing-evidence",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "duplicate-row",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "duplicate-unit",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "zero-weight",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "wrong-sum",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "unknown-status",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "missing-row",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "wrong-source",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "outside-evidence",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "float-schema",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "scope-drift",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "weight-drift",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "missing-version-reason",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "equivalent-split",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "wrong-split-not-an-acceptance",
+        "exit": 0,
+        "expected_failure": false
+      }
+    ],
+    "source_restored": true,
+    "baseline": {
+      "baseline": "2026-11-29-v1",
+      "as_of": "2026-11-29",
+      "accepted_weight": "500999/9240",
+      "rows": 67,
+      "complete_rows": 45,
+      "partial_rows": 20,
+      "unaccepted_rows": 2,
+      "accepted_milestones": 128,
+      "total_milestones": 223,
+      "accepted_percent": 80.92637462040447,
+      "complete_percent": 67.16417910447761
+    }
+  },
+  "row_weight": {
+    "negative.log": "{\n  \"baseline\": \"2026-11-29-v1\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"500999/9240\",\n  \"rows\": 67,\n  \"complete_rows\": 45,\n  \"partial_rows\": 20,\n  \"unaccepted_rows\": 2,\n  \"accepted_milestones\": 128,\n  \"total_milestones\": 223,\n  \"accepted_percent\": 80.92637462040447,\n  \"complete_percent\": 67.16417910447761\n}\nTraceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/migration-progress-primary/check-row-weight.py\", line 15, in <module>\n    assert result.returncode != 0 and b'row weight must be 1/1' in result.stderr, 'regression: changed row weight was accepted'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: regression: changed row weight was accepted\n",
+    "restored-positive.exit": "0",
+    "command.json": "[\"python3\", \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/migration-progress-primary/check-row-weight.py\"]",
+    "positive.exit": "0",
+    "restoration.json": "{\"cmp_exit\": 0, \"sha256\": \"48d3609f38ac6989ebda43942840383065bc14996dc3c2bd76a1337d122de5fc\"}",
+    "restored-positive.log": "error: T1.01: row weight must be 1/1\nPASS row weight 2/1 rejected\n",
+    "negative.exit": "1",
+    "positive.log": "error: T1.01: row weight must be 1/1\nPASS row weight 2/1 rejected\n"
+  }
+}
