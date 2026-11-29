@@ -528,6 +528,270 @@ async fn real_viewer_quarantines_the_whole_browse_boundary_read() {
 }
 
 #[tokio::test]
+async fn arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 12,
+            ws_col: 80,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "A".into(),
+    );
+    viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    viewer.resume_input().unwrap();
+    assert!(!viewer.signals.input.as_ref().unwrap().is_ready());
+    project(&mut viewer, &mut peer, target, b"ready").await;
+    assert!(!viewer.arrangement_projection_ready());
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let _ = peer.next().await.unwrap().unwrap();
+    assert!(viewer.arrangement_projection_ready());
+    assert!(
+        !viewer.signals.input.as_ref().unwrap().is_ready(),
+        "ACK alone must not release the gate"
+    );
+    viewer.signals.cycle = Some(Cycle::Next);
+    assert!(
+        !viewer.arrangement_projection_ready(),
+        "pending navigation invalidates final verification"
+    );
+    viewer.signals.cycle = None;
+    viewer.suspend_for_switch().await.unwrap();
+    viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    assert!(matches!(
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"\x02q".to_vec()))
+            .await
+            .unwrap(),
+        Some(Exit::Quit)
+    ));
+    assert!(
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"\x02".to_vec()))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"q".to_vec()))
+            .await
+            .unwrap(),
+        Some(Exit::Quit)
+    ));
+    assert!(
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"\x1b[200~\x02q".to_vec()))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"\x1b[201~".to_vec()))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"\x1b[200~blocked".to_vec()))
+        .await
+        .unwrap();
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    viewer.pane_arrangement_pending = None;
+    viewer.redraw().await.unwrap();
+    viewer.resume_input().unwrap();
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"tail\x1b[201~".to_vec()))
+        .await
+        .unwrap();
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"fresh".to_vec()))
+        .await
+        .unwrap();
+    assert!(
+        matches!(viewer.signals.input.as_mut().unwrap().take(), Some(Job::Keys(bytes)) if bytes == b"fresh")
+    );
+}
+
+#[tokio::test]
+async fn arrangement_final_verify_redraw_publishes_fresh_witness_before_resume() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    use sodashitsu_protocol::local_tui::{
+        ACCEPTED, ArrangementWitness, REQUEST_BYTES, Scope, socket_name,
+    };
+    use std::os::linux::net::SocketAddrExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 12,
+            ws_col: 80,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let scope = Scope {
+        instance: Uuid::new_v4(),
+        device: 91,
+        inode: 17,
+    };
+    let (credential, _) = tokio::net::UnixStream::pair().unwrap();
+    let uid = credential.peer_cred().unwrap().uid();
+    let address =
+        std::os::unix::net::SocketAddr::from_abstract_name(socket_name(scope.instance)).unwrap();
+    let listener = tokio::net::UnixListener::bind_addr(&address.into()).unwrap();
+    let endpoint = Endpoint::local(
+        "127.0.0.1:1".parse().unwrap(),
+        sodashitsu_management_client::local_tui::LocalSocket::new(scope, uid),
+    )
+    .unwrap();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        endpoint,
+        "Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X",
+        CursorMode::Terminal,
+        "A".into(),
+    );
+    viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    project(&mut viewer, &mut peer, target, b"ready").await;
+    assert!(!viewer.arrangement_projection_ready());
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let _ = peer.next().await.unwrap().unwrap();
+    assert!(viewer.arrangement_projection_ready());
+    assert!(!viewer.signals.input.as_ref().unwrap().is_ready());
+    let expected = ArrangementWitness {
+        edit_connection_id: Uuid::from_u128(700),
+        screen: viewer
+            .connection
+            .arrangement_screen(target.pane_id, Some(target))
+            .unwrap(),
+        observed_digest: [1; 32],
+    };
+    let epoch = viewer.connection_epoch;
+    let previous = viewer.witness.as_ref().unwrap().epoch;
+    viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Awaiting {
+        expected,
+        epoch,
+        notice: None,
+    });
+    let server = async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut preamble = [0; REQUEST_BYTES];
+        stream.read_exact(&mut preamble).await.unwrap();
+        stream.write_u8(ACCEPTED).await.unwrap();
+        let mut headers = Vec::new();
+        while !headers.ends_with(b"\r\n\r\n") {
+            headers.push(stream.read_u8().await.unwrap());
+        }
+        let headers = String::from_utf8(headers).unwrap().to_ascii_lowercase();
+        assert!(headers.contains(&format!("soda-connection-id: {}", Uuid::from_u128(900))));
+        let length = headers
+            .lines()
+            .find_map(|l| {
+                l.strip_prefix("content-length:")
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+            })
+            .unwrap();
+        let mut body = vec![0; length];
+        stream.read_exact(&mut body).await.unwrap();
+        let request: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(request["op"], "verify");
+        assert_eq!(
+            request["expected"]["edit_connection_id"],
+            Uuid::from_u128(700).to_string()
+        );
+        let body = br#"{"status":"ok","result":{"op":"verified"}}"#;
+        stream
+            .write_all(
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes(),
+            )
+            .await
+            .unwrap();
+        stream.write_all(body).await.unwrap();
+    };
+    let (finished, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(viewer.finish_arrangement(), server)
+    })
+    .await
+    .expect("final verify request and response timed out");
+    assert!(finished.unwrap().is_none());
+    assert!(viewer.pane_arrangement_pending.is_none());
+    assert!(viewer.signals.input.as_ref().unwrap().is_ready());
+    assert!(
+        viewer
+            .witness
+            .as_ref()
+            .is_some_and(|w| w.epoch.0 > previous.0 && w.owner.target == target)
+    );
+}
+
+#[tokio::test]
 async fn real_viewer_preserves_same_read_key_and_mouse_order() {
     use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
     let pair = rustix_openpty::openpty(None, None).unwrap();

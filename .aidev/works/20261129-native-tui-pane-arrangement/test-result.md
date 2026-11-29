@@ -2,7 +2,7 @@
 
 ## 状態
 
-T1は35 unique成功、失敗／ignored0、実負対照1件と独立taskcheck R1指摘0件を確認した。T2/T3は未実装で、work全体は未受入。コンパイル診断と再実行を合格件数へ加算しない。
+T1は35 unique成功、T2は112 unique成功、失敗／ignored0。T1/T2合わせて実負対照4件、独立taskcheckはT1 R1とT2 R1/R2指摘0件を確認した。T3は未着手で、work全体は未受入。コンパイル診断と再実行を合格件数へ加算しない。
 
 ## 実行したもの
 
@@ -88,3 +88,79 @@ final release no-runは379.65秒で成功。固定server SHA256 `305499440cbd9b9
 件数はdomain9＋protocol7＋server新3＋既存bridge11＋既存proof4＋既存error分類1＝35 unique。protocolの57入力はv4以後不変。v4の既存16ケースは再実行せず、v7との変更を全Rust/Cargo manifestで照合した。actorの製品コードは既存v4のhashと完全一致（cfg(test)部分のみ追加）、共有observerの差分は未使用mut除去のみ。v4とv7の試験を一つの候補で全実行したとは主張しない。[実行・再利用範囲と固定binaryの証明](evidence/t1-verification.json)。
 
 T1独立点検はCHECK: ok / FINDINGS: 0、fmt checkも成功。T1を受け入れ、T2/T3と結合・正式スモーク・fresh finalは引き続き実施する。
+
+## T2通信・画面・入力gateの正例と負対照（v4）
+
+rootによるfmtとrelease check --testsは成功。release lib no-runは54.94秒で成功し、固定保存したTUI binary（SHA256 `fd1ead8b84cb902c29babef302c306e439d27721e16f24477058ae02f6622415`）で配置13件と共有入力・接続・描画・所有権の回帰試験を実行した。116実行を試験名で重複排除し、112 unique passed / 0 failed / 0 ignored。入力35、Interactive31、TabConnection11、旧pane通信3、Viewer ownership17、Viewer描画5、旧pane確認1と配置固有13の重複4件を差し引いた。実TTYの全利用フローを受入済みとはしない。
+
+候補の描画前照合を開始画面のsettled必須関数へ戻す変異、およびpending中の貼り付け境界追跡を初稿の破棄だけへ戻す変異は、それぞれビルド成功・狙ったassertion失敗を確認した。各変異の後に実cmp0、SHA256・mode一致、全1221入力の一致、同じ保存正例で対象試験の再成功を確認してから次へ進んだ。[候補照合の実行証明](evidence/negative-candidate-prepaint.json)、[分割貼り付けの実行証明](evidence/negative-pending-paste.json)。生の失敗出力は以下。
+
+```text
+
+running 1 test
+test connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run ... FAILED
+
+failures:
+
+---- connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run stdout ----
+
+thread 'connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run' (3) panicked at crates/tui/src/connection/tab.rs:1763:9:
+assertion failed: candidate.verify_arrangement_screen(&expected).is_ok()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 257 filtered out; finished in 0.00s
+
+```
+
+```text
+
+running 1 test
+test view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key ... FAILED
+
+failures:
+
+---- view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key stdout ----
+
+thread 'view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key' (3) panicked at crates/tui/src/view/tab/machine/ownership_tests.rs:609:5:
+assertion failed: viewer.signals.input.as_mut().unwrap().take().is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 257 filtered out; finished in 0.00s
+
+```
+
+## T2最終の限定修正と受入（v5）
+
+描画待ちでもCtrl+B qを通す限定修正後、release no-runは34.70秒で成功。固定binary SHA256 `50c31ddee8bebdb2a0991d49ed5c741ddc69b0763d85d3dc53858585f46b5ff3`、1221入力のmanifest SHA256 `d233004985882b881ce2d0cab0bb9c8bde48effe25e2a951afe306b3d6c0bb97`。配置13件、Viewer ownership17件、描画5件を再実行し、重複排除33件が成功した。v4からのソース差分はpending入力分岐と、そのactual Viewer試験の2ファイルだけ。未変更の入力・Interactive・接続・旧確認の79件はv4結果を引き継ぎ、T2全体112 uniqueとする。112件を同じ最終binaryで実行したとは主張しない。[候補と実行範囲](evidence/t2-verification.json)。
+
+終了キーの修正だけを外す実変異もビルド0・意図したassertionで101。実cmp0、SHA/modeと全入力の一致、同じ保存正例での再成功を確認した。[実行証明](evidence/negative-pending-quit.json)。修正差分の独立T2 R2は指摘0件。T2を受け入れ、実TTYの全操作・通信保留・保存・正式スモークはT3で続ける。
+
+```text
+
+running 1 test
+test view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key ... FAILED
+
+failures:
+
+---- view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key stdout ----
+
+thread 'view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key' (3) panicked at crates/tui/src/view/tab/machine/ownership_tests.rs:597:5:
+assertion failed: matches!(viewer.handle_normal_outer(Outer::Bytes(b"\x02q".to_vec())).await.unwrap(),
+    Some(Exit::Quit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 257 filtered out; finished in 0.00s
+
+```

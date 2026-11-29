@@ -1,0 +1,935 @@
+{
+  "unique_passed": 112,
+  "failed": 0,
+  "ignored": 0,
+  "final_candidate": {
+    "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-tui/a5c47deeab1c1069/out/sodashitsu_tui-a5c47deeab1c1069",
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t2-v5/tui-tests",
+    "sha256": "50c31ddee8bebdb2a0991d49ed5c741ddc69b0763d85d3dc53858585f46b5ff3",
+    "mode": "0o755",
+    "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/source-freeze-t2-v5.json",
+    "source_freeze_sha256": "d233004985882b881ce2d0cab0bb9c8bde48effe25e2a951afe306b3d6c0bb97",
+    "source_files": 1221
+  },
+  "final_candidate_unique_passed": 33,
+  "earlier_candidate_unique_passed": 112,
+  "reuse_unique_count": 79,
+  "changed_source_v4_to_v5": [
+    "crates/tui/src/view/tab.rs",
+    "crates/tui/src/view/tab/machine/ownership_tests.rs"
+  ],
+  "rerun_scope": "arrangement13 + Viewer ownership17 + Viewer frame5, deduplicated33. v5 changes only pending Quit forwarding and assertions in existing paste ownership test. Remaining79 unchanged input/Interactive/connection/old pane helper cases retain recorded v4 results. Does not claim112 run on same final candidate.",
+  "final_results": {
+    "connection::pane_arrangement::tests::begin_checks_owner_and_stopped_selection_with_other_live_run": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "connection::pane_arrangement::tests::http_accepts_large_valid_reply_and_rejects_above_128k": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "connection::pane_arrangement::tests::http_sends_once_and_preserves_grant": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "connection::pane_arrangement::tests::prepare_checks_runs_no_change_and_replace_hidden_live": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "connection::pane_arrangement::tests::rejects_wrong_status_operation_and_unsorted_runs": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "interactive::tests::arrangement_chord_and_replace_confirmation_require_distinct_reads": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::arrangement_final_verify_redraw_publishes_fresh_witness_before_resume": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      },
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      },
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::pane_arrangement::tests::frame_identifies_source_peer_edge_and_scrolls_to_last_of_64": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::pane_arrangement::tests::phase_transition_drops_same_read_and_replace_requires_single_y": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::pane_arrangement::tests::ratio_uses_nearest_axis_and_draft": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::pane_arrangement::tests::replace_n_cancels_even_when_read_contains_other_keys": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-0.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::managed_child_requires_exact_new_run_and_layout_before_display": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::real_viewer_cursor_respects_the_shared_body_and_rail": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::real_viewer_discards_browse_when_the_same_run_changes_buffer": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::real_viewer_preserves_same_read_key_and_mouse_order": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::real_viewer_quarantines_the_whole_browse_boundary_read": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::remote_git_capability_gates_open_before_input_is_suspended": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::remote_unsupported_git_keeps_same_read_keys_for_the_current_pane": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::same_target_new_realm_requires_new_frame_and_ack_and_discards_old_input": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::tab_label_state_change_emits_display_metadata_without_changing_runs": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::unsupported_tab_navigation_keeps_same_read_keys": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::unsupported_workspace_management_keeps_same_read_keys": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::workspace_label_state_change_emits_display_metadata_without_changing_runs": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::machine::ownership_tests::workspace_management_start_quarantines_same_read": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-1.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::tests::ack_waits_for_the_cursor_tail_of_the_same_frame": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-2.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::tests::frame_queue_allows_another_pane_but_rejects_same_owner_or_pause": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-2.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::tests::graphics_frame_failure_or_signal_never_acknowledges": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-2.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::tests::graphics_frame_writes_the_tty_tail_before_acknowledging": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-2.log",
+        "result": "ok"
+      }
+    ],
+    "view::tab::tests::history_admission_rejects_queued_run_events": [
+      {
+        "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v5-2.log",
+        "result": "ok"
+      }
+    ]
+  },
+  "earlier_results": {
+    "unique_passed": 112,
+    "failed": 0,
+    "ignored": 0,
+    "binary": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-tui/a5c47deeab1c1069/out/sodashitsu_tui-a5c47deeab1c1069",
+      "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/positive-t2-v4/tui-tests",
+      "sha256": "fd1ead8b84cb902c29babef302c306e439d27721e16f24477058ae02f6622415",
+      "mode": "0o755",
+      "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/source-freeze-t2-v4.json",
+      "source_freeze_sha256": "751106e8ed36575bdb381036006dca086083549f5ed64ad1e2a035dea95d128b",
+      "source_files": 1221
+    },
+    "results": {
+      "connection::pane_arrangement::tests::begin_checks_owner_and_stopped_selection_with_other_live_run": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "connection::pane_arrangement::tests::http_accepts_large_valid_reply_and_rejects_above_128k": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "connection::pane_arrangement::tests::http_sends_once_and_preserves_grant": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "connection::pane_arrangement::tests::prepare_checks_runs_no_change_and_replace_hidden_live": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "connection::pane_arrangement::tests::rejects_wrong_status_operation_and_unsorted_runs": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        },
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::arrangement_chord_and_replace_confirmation_require_distinct_reads": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        },
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::arrangement_final_verify_redraw_publishes_fresh_witness_before_resume": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        },
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        },
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::pane_arrangement::tests::frame_identifies_source_peer_edge_and_scrolls_to_last_of_64": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::pane_arrangement::tests::phase_transition_drops_same_read_and_replace_requires_single_y": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::pane_arrangement::tests::ratio_uses_nearest_axis_and_draft": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::pane_arrangement::tests::replace_n_cancels_even_when_read_contains_other_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-arrangement.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::a_local_prefix_has_a_deadline_even_without_another_key": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::a_split_paste_opener_or_utf8_key_is_unfinished_input": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::all_lowercase_bracket_text_survives_a_stale_escape_probe": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::an_ambiguous_escape_probe_does_not_consume_new_bracket_text": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::an_incomplete_csi_from_before_activation_keeps_later_plain_text": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::an_oversized_unconfirmed_string_releases_the_ordinary_bytes": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::an_unconfirmed_control_probe_releases_new_typing_and_keeps_local_quit": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::another_typing_fragment_cannot_extend_the_ambiguous_control_deadline": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::committed_text_control_keys_and_utf8_survive_split_reads": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::cycles_only_for_active_prefix_keys_and_discards_a_started_old_paste": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::delayed_paste_keeps_the_original_eligibility_and_its_body_boundary": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::delayed_reports_never_turn_into_pane_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::each_partial_paste_start_remains_blocked_at_activation_even_after_timeout": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::encoding_uses_the_committed_pane_modes_and_a_single_paste_request": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::even_the_two_byte_csi_introducer_can_hold_a_late_reply": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::extended_characters_drop_invalid_formats_and_do_not_copy_response_bytes": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::extended_characters_started_before_activation_are_discarded_as_units": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::extended_characters_use_ordinary_terminal_bytes_at_every_split": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::extended_local_chords_use_the_original_modifiers_and_input_boundary": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::fragmented_terminal_string_replies_are_consumed_through_the_terminator": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::incomplete_keys_and_paste_from_before_the_first_paint_are_not_replayed": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::malformed_paste_has_no_transferable_body": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::only_live_unwrapped_control_v_is_a_clipboard_request": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::ordinary_cursor_and_status_reports_are_not_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::overlong_terminal_replies_discard_their_tails_without_buffering": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::oversized_paste_discards_the_entire_body_and_recovers_once": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::paste_is_literal_even_across_a_split_end_marker": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::real_string_reports_can_still_complete_after_activation_in_separate_reads": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::split_malformed_extended_input_is_discarded_before_the_next_key": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::split_sgr_uses_the_epoch_at_its_first_escape": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::stale_escape_leaves_unrecognized_string_introducers_as_typing": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::string_reports_keep_every_split_across_activation": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::tab_management_overlay_escape_and_paste_remain_distinct": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::timing_out_an_activation_probe_preserves_a_split_utf8_character": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "input::tests::waits_for_escape_and_sequences_then_routes_only_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-0.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::a_painted_stopped_tab_enables_only_local_navigation": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::an_unfinished_outer_paste_is_not_an_idle_input": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::batch_keeps_first_boundary_candidates_in_order": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::batch_preserves_key_mouse_and_release_order_and_old_mouse_bytes": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::clipboard_reserves_its_position_and_releases_unused_capacity": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::fills_the_byte_limit_without_truncating_or_merging_pastes": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::fixed_pane_chord_notifies_and_preserves_same_read_input": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::focus_direction_requires_a_running_workspace_view_and_unmodified_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::fork_modal_consumes_only_a_fresh_confirm_or_cancel_and_never_pastes": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::git_overlay_quarantines_paste_mouse_and_preexisting_input": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::history_overlay_routes_keys_and_never_pastes_into_pane": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::machine_open_discards_the_whole_read_and_partial_paste": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::machine_open_quarantines_partial_paste_and_utf8_across_reads": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::machine_picker_and_disconnected_keep_cancel_open_and_quit_local": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::machine_reopen_rejects_backlog_and_keeps_fresh_disconnected_controls": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::machine_reopen_requires_both_chord_bytes_to_be_eligible": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::mouse_budget_counts_in_flight_and_only_coalesces_adjacent_matching_moves": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::only_a_painted_workspace_tab_accepts_the_zoom_chord": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::only_enabled_ready_input_routes_unmodified_tab_navigation_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::pane_chord_and_confirmation_batches_are_distinct": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::question_keys_use_the_painted_overlay_and_reject_modified_enter": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::queues_at_most_one_active_request_and_bounds_pending_jobs": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::schedule_overlay_keeps_keys_and_multiline_paste_out_of_pane": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::selection_pause_preserves_working_capacity_and_discards_queued_input": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::splits_require_a_painted_workspace_tab_and_unmodified_direction_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::tab_management_chords_reach_fixed_and_stopped_tabs": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::tab_management_overlays_consume_keys_pastes_and_cancel": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::waiting_list_uses_the_existing_hotkey_and_a_separate_input_boundary": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::workspace_picker_consumes_only_local_keys_after_it_is_displayed": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "interactive::tests::worktree_branch_editor_preserves_key_order_and_consumes_bracketed_paste": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-1.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::an_exact_terminal_is_located_in_its_workspace_even_when_not_active": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::input_and_control_replies_do_not_consume_one_another": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::input_requires_the_acknowledged_target_and_run": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::label_metadata_does_not_change_selection_proof": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::one_packet_header_borrows_event_and_identity_without_choosing_a_frame_target_early": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::pane_candidate_does_not_replace_original_run_proof": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::restore_empty_and_changed_run_require_explicit_selection": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::tab_selection_uses_the_current_workspaces_order_and_wraps": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::unrelated_tabs_do_not_rebind_the_selected_geometry": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::tab::tests::workspace_choices_use_the_rendered_order_and_keep_the_shown_identity": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-2.log",
+          "result": "ok"
+        }
+      ],
+      "connection::pane_management::tests::before_requires_the_original_layout_selection_and_runs": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-3.log",
+          "result": "ok"
+        }
+      ],
+      "connection::pane_management::tests::real_pane_http_preserves_grant_and_nullable_and_bounds_response": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-3.log",
+          "result": "ok"
+        }
+      ],
+      "connection::pane_management::tests::strict_status_shape_operation_and_timeout_classification": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-3.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::managed_child_requires_exact_new_run_and_layout_before_display": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::real_viewer_cursor_respects_the_shared_body_and_rail": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::real_viewer_discards_browse_when_the_same_run_changes_buffer": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::real_viewer_preserves_same_read_key_and_mouse_order": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::real_viewer_quarantines_the_whole_browse_boundary_read": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::remote_git_capability_gates_open_before_input_is_suspended": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::remote_unsupported_git_keeps_same_read_keys_for_the_current_pane": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::same_target_new_realm_requires_new_frame_and_ack_and_discards_old_input": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::tab_label_state_change_emits_display_metadata_without_changing_runs": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::unsupported_tab_navigation_keeps_same_read_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::unsupported_workspace_management_keeps_same_read_keys": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::workspace_label_state_change_emits_display_metadata_without_changing_runs": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::machine::ownership_tests::workspace_management_start_quarantines_same_read": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-4.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::tests::ack_waits_for_the_cursor_tail_of_the_same_frame": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-5.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::tests::frame_queue_allows_another_pane_but_rejects_same_owner_or_pause": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-5.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::tests::graphics_frame_failure_or_signal_never_acknowledges": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-5.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::tests::graphics_frame_writes_the_tty_tail_before_acknowledging": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-5.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::tests::history_admission_rejects_queued_run_events": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-5.log",
+          "result": "ok"
+        }
+      ],
+      "view::tab::pane_management::tests::close_accepts_only_a_distinct_physical_y_read": [
+        {
+          "log": ".git/aidev-notification-fixtures/pane-arrangement-primary/tui-t2-positive-v4-regression-6.log",
+          "result": "ok"
+        }
+      ]
+    },
+    "runtime_scope": "local Linux isolated user/mount/pid/net namespaces; new arrangement13 plus shared input/projection/ownership regression; does not claim real TTY whole flow"
+  }
+}

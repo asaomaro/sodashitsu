@@ -30,7 +30,7 @@
   - Beginの完全なbefore、Prepareの開始状態再照合、Applyの同一計画再計算、候補WSからのVerifyを結ぶ。共有するslot観測は既存改名／終了の証明契約を保つ。非可視runを候補選択中と計画後に差し替え、フォーカス・木の競合、別grantや無効な予定after、同beforeの並行Applyを検証する。
   - local限定、型と必須nullable、128 KiB上限と64件の有界表示名、無許可・不正入力の分類を実HTTPで確認する。 `pause_next_domain_save` で受付済みの保存を保留してcallerを切断し、一回の保存と元runの存続を確認する。独立taskcheckを掛ける。
 
-- [ ] T2: TUIの配置操作と、描画・ACK後の入力復帰を実装する
+- [x] T2: TUIの配置操作と、描画・ACK後の入力復帰を実装する
       対象: `crates/tui/src/{input,interactive,view,connection}.rs` のdecoder・物理入力・固定ペイン分岐・本文上限、`view/tab.rs::{is_boundary,display_tab,resume_input,publish_frame}`、`view/tab/pane_arrangement.rs`（新設）、`connection/tab.rs::TabConnection`、`connection/pane_arrangement.rs`（新設） / 根拠: research A3–A6、architecture「処理フロー / シーケンス」
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
