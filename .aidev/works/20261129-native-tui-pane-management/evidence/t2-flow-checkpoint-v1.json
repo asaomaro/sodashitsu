@@ -1,0 +1,59 @@
+{
+  "candidate": {
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t2-flow-v1/tui-tests",
+    "sha256": "520ca4a16aece391ae4cd8acacb0d3d24ec660879450fb9ecbaa17dc86e71421",
+    "mode": "0o755",
+    "source_manifest": "source-freeze-t2-flow-v1.json"
+  },
+  "build": {
+    "argv": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "test",
+      "--release",
+      "--locked",
+      "-p",
+      "sodashitsu-tui",
+      "--lib",
+      "--no-run",
+      "--message-format=json"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 46.903834967990406
+  },
+  "groups": [
+    {
+      "filter": "input::tests",
+      "receipt": ".git/aidev-notification-fixtures/pane-management-primary/tui-flow-positive-v1-0.json",
+      "passed": 35,
+      "failed": 0
+    },
+    {
+      "filter": "interactive::tests",
+      "receipt": ".git/aidev-notification-fixtures/pane-management-primary/tui-flow-positive-v1-1.json",
+      "passed": 29,
+      "failed": 1
+    },
+    {
+      "filter": "connection::pane_management::tests",
+      "receipt": ".git/aidev-notification-fixtures/pane-management-primary/tui-flow-positive-v1-2.json",
+      "passed": 2,
+      "failed": 0
+    },
+    {
+      "filter": "connection::tab::tests",
+      "receipt": ".git/aidev-notification-fixtures/pane-management-primary/tui-flow-positive-v1-3.json",
+      "passed": 10,
+      "failed": 0
+    },
+    {
+      "filter": "view::tab::machine::ownership_tests",
+      "receipt": ".git/aidev-notification-fixtures/pane-management-primary/tui-flow-positive-v1-4.json",
+      "passed": 15,
+      "failed": 0
+    }
+  ],
+  "status": "checkpoint; T2 not complete",
+  "passed": 91,
+  "failed": 1
+}

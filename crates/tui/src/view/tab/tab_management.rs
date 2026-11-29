@@ -15,8 +15,8 @@ pub(super) const UNAVAILABLE: &str = "Tab management is available in local norma
 const UNKNOWN: &str = "Tab operation outcome unknown; inspect current tabs";
 
 pub(super) struct Return {
-    child: Uuid,
-    proof: TabRestore,
+    pub(super) child: Uuid,
+    pub(super) proof: TabRestore,
 }
 
 impl Return {

@@ -47,3 +47,22 @@ Terraの初稿をrootが全量直読し、(1) 復帰候補の選択がcanonical�
 ## D12: rootが残る保護・親Returnの試験を補う
 
 T1補強を全量確認した後、rootがview anchorの消去/retargetを拒否し名前消去は許可する純粋plan試験と、workspace消失時の有効な元run Return、blocked/staleで他runへfallbackしない実private試験を追加した。sourceを凍結してから実行へ進める。アンカー内の補強でunplanned_lookups=0を維持。
+
+## D13: T2の型付き比較に必要なtraitを対象へ含める
+
+T1で確定したprotocolデータをTUIが同じ型で厳密比較するため、必要ならDebug/PartialEq/Eq等の純粋なderive追加をT2の対象へ明記した。フィールド・wire形式は不変更とし、actorのふるまいを変更しない。T2着手前の対象の補足であり、タスク数・AC・依存は変更しない。
+
+## D14: F17の超過試験を有効JSONで行う
+
+T2のF17準備をrootが直読し、private超過bodyが不正JSONだと上限を失ってもUnknownになり、上限試験にならない点を修正した。正当な9000byte名のcontextに空白を付けた有効JSONで128KiB+1を作り、capだけを試す。追加の依存API照合としてTokioの実装/既存Unix client fixtureを読み、bind_addrの有無と変換を確認した。codingでの追加探索1件として記録する（ここまでunplanned_lookups=1）。pane本体の実装はまだ未着手でありT2は未完了。
+
+## D15: F17 fixtureの認証形式を直す
+
+初回の実HTTP試験は短い文字列sessionを渡したためlocal_json_postのvalidate_sessionでUnauthorizedになった。失敗生出力を先にtest-resultへ保存し、一次コードが要求する43文字のテスト専用値へ修正した。製品の認証を緩めず、private bodyの比較へ到達する。既知アンカーの呼出先読解なので追加のunplanned_lookupsは増やさない。
+
+## D16: 確認の元readと復帰時の描画状態を保持する
+
+- 背景: T2のroot点検で、decoderがmouse/reportを除くと複合readが単独yに見えること、取消後overlayとACK後の描画witnessを明示的に更新する必要を確認した。
+- 決定: Close overlayの元physical readが単独yであることを消費側へ伝え、結果照合前に編集入力を破棄する。最終照合後は通常再描画を通して閲覧・mouse用witnessを発行する。停止paneのReturnは当初表示の選択も保持する。
+- 理由 / 代替案: デコード後キー数だけの判定やキー入力だけの復帰では操作全体を保証できない。既存のsuspend_for_switch/redraw/TabRestoreを使い、wireは変更しない。
+- 影響: T2内の実装補強で、designの単独確認・入力隔離・証明済み復帰に沿う。scope/進捗重み/タスク分割は変更しない。

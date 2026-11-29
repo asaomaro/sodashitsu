@@ -43,6 +43,8 @@ pub(crate) mod history;
 #[cfg(target_os = "linux")]
 pub(crate) mod machine;
 #[cfg(target_os = "linux")]
+pub(crate) mod pane_management;
+#[cfg(target_os = "linux")]
 pub(crate) mod schedules;
 #[cfg(target_os = "linux")]
 pub(crate) mod tab;
@@ -54,6 +56,7 @@ pub(crate) mod workspace_management;
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
 const OPEN_DEADLINE: Duration = Duration::from_secs(10);
 const STATUS_BYTES: usize = 8192;
+const PRIVATE_MANAGEMENT_BYTES: usize = 128 * 1024;
 pub(crate) const INPUT_REQUEST_BYTES: usize = 8192;
 const CONFIRM_ID: u32 = 3;
 
@@ -543,12 +546,19 @@ impl Endpoint {
 }
 
 async fn bounded_body(response: Response<Incoming>) -> Result<Vec<u8>, Error> {
+    bounded_body_with_limit(response, STATUS_BYTES).await
+}
+
+async fn bounded_body_with_limit(
+    response: Response<Incoming>,
+    limit: usize,
+) -> Result<Vec<u8>, Error> {
     let mut body = response.into_body();
     let mut bytes = Vec::new();
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|_| Error::Transport)?;
         let data = frame.into_data().map_err(|_| Error::Protocol)?;
-        if bytes.len() + data.len() > STATUS_BYTES {
+        if bytes.len().saturating_add(data.len()) > limit {
             return Err(Error::Protocol);
         }
         bytes.extend_from_slice(&data);

@@ -14,7 +14,7 @@ pub const ZOOM_TAB_PATH: &str = "/api/v1/terminal/zoom-tab";
 pub const SPLIT_TAB_PATH: &str = "/api/v1/terminal/split-tab";
 
 #[cfg(feature = "json")]
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TabFocus {
     pub workspace_id: Uuid,
@@ -27,7 +27,7 @@ pub struct TabFocus {
 }
 
 #[cfg(feature = "json")]
-#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DisplayedRun {
     pub pane_id: Uuid,
@@ -51,7 +51,7 @@ pub const MANAGE_PANE_PATH: &str = "/api/v1/terminal/manage-pane";
 pub const MANAGE_PANE_BODY_BYTES: usize = 128 * 1024;
 
 #[cfg(feature = "json")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum PaneManagementRequest {
     Manage {
@@ -64,7 +64,7 @@ pub enum PaneManagementRequest {
 }
 
 #[cfg(feature = "json")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PaneManagementAction {
     Inspect {
@@ -84,7 +84,7 @@ pub enum PaneManagementAction {
 }
 
 #[cfg(feature = "json")]
-#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaneManagementIntent {
     Rename,
@@ -92,7 +92,7 @@ pub enum PaneManagementIntent {
 }
 
 #[cfg(feature = "json")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PaneVerifyAction {
     Verify {
@@ -102,14 +102,14 @@ pub enum PaneVerifyAction {
 }
 
 #[cfg(feature = "json")]
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OriginHints {
     pub tab: ReturnHint,
     pub workspace: ReturnHint,
 }
 #[cfg(feature = "json")]
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReturnHint {
     None {},
@@ -117,7 +117,7 @@ pub enum ReturnHint {
     Proof { origin: TabProof },
 }
 #[cfg(feature = "json")]
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TabProof {
     pub workspace_id: Uuid,
@@ -127,7 +127,7 @@ pub struct TabProof {
     pub selected_pane_id: Uuid,
 }
 #[cfg(feature = "json")]
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PaneWitness {
     pub source: TabManagementFocus,
@@ -140,14 +140,14 @@ pub struct PaneWitness {
     pub observed_digest: [u8; 32],
 }
 #[cfg(feature = "json")]
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClosePlan {
     pub impact: CloseImpact,
     pub after: PaneWitness,
 }
 #[cfg(feature = "json")]
-#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CloseImpact {
     Pane,
@@ -156,7 +156,7 @@ pub enum CloseImpact {
     LastWorkspace,
 }
 #[cfg(feature = "json")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PaneLabelCheck {
     Equals {
@@ -166,7 +166,7 @@ pub enum PaneLabelCheck {
     Absent {},
 }
 #[cfg(feature = "json")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PaneManagementReply {
     Ok { result: PaneManagementResult },
@@ -174,7 +174,7 @@ pub enum PaneManagementReply {
     OutcomeUnknown {},
 }
 #[cfg(feature = "json")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaneManagementRejection {
     InvalidInput,
@@ -183,7 +183,7 @@ pub enum PaneManagementRejection {
     Busy,
 }
 #[cfg(feature = "json")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PaneManagementResult {
     Context {
@@ -315,7 +315,7 @@ fn required_option<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>
 }
 
 #[cfg(feature = "json")]
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TabManagementFocus {
     pub workspace_id: Uuid,

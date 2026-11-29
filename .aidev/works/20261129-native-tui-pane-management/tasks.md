@@ -31,8 +31,8 @@
   - inspect/rename/close/verifyを実装し、更新前の証明、計画済みafter、親への影響と非可視run束縛、OriginHints、同期した保存/回収、受付後の所有を検証する。
   - 認証・private範囲・型/nullable・本文制限・停止slot・親cascade・app/view保護を対象にする。競合の無変更、受付後切断の一回の適用、停止後の結果不明、通常保存の明示名とnullを検証する。独立taskcheckあり。
 
-- [ ] T2: TUIのキー・表示・更新分類・証明済み復帰を実装し、入力境界を検証する
-      対象: `crates/tui/src/{input,interactive,view}.rs` のdecoder、`Interactive::read`、`Controls::handle_outer` と `paint`、`view/tab.rs::{focus_next,display_tab,resume_input,pane_heading_text}` と `view/tab/pane_management.rs`（追加）、`view/tab/{tab_management,workspace_management}.rs::Return` と既存draft、`connection/tab.rs::{TabRestore,read_tab_state,open_tab,receive}` と `connection/pane_management.rs`（追加）、`connection.rs::bounded_body`、`connection/{tab_management,workspace_management}.rs::classify` / 根拠: research F1–F2, F5, F8, F10–F13, F16–F17
+- [x] T2: TUIのキー・表示・更新分類・証明済み復帰を実装し、入力境界を検証する
+      対象: `crates/tui/src/{input,interactive,view}.rs` のdecoder、`Interactive::read`、`Controls::handle_outer` と `paint`、`view/tab.rs::{focus_next,display_tab,resume_input,pane_heading_text}` と `view/tab/pane_management.rs`（追加）、`view/tab/{tab_management,workspace_management}.rs::Return` と既存draft、`connection/tab.rs::{TabRestore,read_tab_state,open_tab,receive}` と `connection/pane_management.rs`（追加）、`connection.rs::bounded_body`、`connection/{tab_management,workspace_management}.rs::classify`、`crates/protocol/src/local_tui.rs` のT1データ型（必要な純粋比較用deriveのみ、wire不変更） / 根拠: research F1–F2, F5, F8, F10–F13, F16–F17
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   - UTF-8 draft・確認・無害化表示・pane labelの `MetadataChanged` を結線する。遠隔、固定tab、固定paneは理由を示し、同readの通常入力の順序を維持する。

@@ -79,6 +79,20 @@ fn workspace_label(document: &SessionDocument, scope: TabScope) -> Result<String
         .ok_or(Error::TabUnavailable)
 }
 
+fn pane_labels(
+    document: &SessionDocument,
+    scope: TabScope,
+) -> Result<HashMap<Uuid, Option<String>>, Error> {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|w| w.id == scope.workspace)
+        .and_then(|w| w.tabs.iter().find(|t| t.id == scope.tab))
+        .map(|t| t.panes.iter().map(|p| (p.id, p.label.clone())).collect())
+        .ok_or(Error::TabUnavailable)
+}
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct TabSelection {
     pub(crate) scope: TabScope,
@@ -130,7 +144,7 @@ impl TabSelection {
         order
     }
 
-    fn verify(&self, document: &SessionDocument) -> Result<(), Error> {
+    pub(crate) fn verify(&self, document: &SessionDocument) -> Result<(), Error> {
         if Self::read(document, self.scope.tab)?.0 == *self {
             Ok(())
         } else {
@@ -297,6 +311,7 @@ pub(crate) struct TabConnection {
     pub(crate) initial_focus: Uuid,
     pub(crate) label: String,
     pub(crate) workspace_label: String,
+    pub(crate) pane_labels: HashMap<Uuid, Option<String>>,
     snapshot_focus: Option<(Uuid, Uuid, Uuid)>,
     pub(crate) project_dir: Option<String>,
     pub(crate) project_generation: u64,
@@ -327,6 +342,55 @@ pub(crate) struct TabRestore {
     pub selection: TabSelection,
     pub targets: Vec<Target>,
     pub active: Option<Target>,
+    pub stopped_selection: Option<Uuid>,
+}
+
+impl TabRestore {
+    pub(crate) fn pane_return_proof(&self) -> Option<sodashitsu_protocol::local_tui::TabProof> {
+        use sodashitsu_protocol::local_tui::{DisplayedRun, TabProof};
+        let selected = self.active.map(|t| t.pane_id).or_else(|| {
+            self.targets
+                .is_empty()
+                .then_some(self.stopped_selection)
+                .flatten()
+        })?;
+        if !self.selection.terminal_order().contains(&selected) {
+            return None;
+        }
+        let mut runs: Vec<_> = self
+            .targets
+            .iter()
+            .map(|t| DisplayedRun {
+                pane_id: t.pane_id,
+                run_id: t.run_id,
+            })
+            .collect();
+        runs.sort_unstable_by_key(|r| r.pane_id);
+        Some(TabProof {
+            workspace_id: self.selection.scope.workspace,
+            tab_id: self.selection.scope.tab,
+            layout_digest: self.selection.layout_digest().ok()?,
+            runs,
+            selected_pane_id: selected,
+        })
+    }
+}
+
+fn pane_proof_runs_match(
+    selection: &TabSelection,
+    targets: Vec<Target>,
+    proof: &sodashitsu_protocol::local_tui::TabProof,
+) -> bool {
+    let mut actual: Vec<_> = targets.iter().map(|t| (t.pane_id, t.run_id)).collect();
+    let mut expected: Vec<_> = proof.runs.iter().map(|r| (r.pane_id, r.run_id)).collect();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    actual == expected
+        && selection.terminal_order().contains(&proof.selected_pane_id)
+        && (actual.is_empty()
+            || actual
+                .iter()
+                .any(|(pane, _)| *pane == proof.selected_pane_id))
 }
 
 fn verify_restore_parts(
@@ -562,7 +626,7 @@ impl Endpoint {
             .map_err(|_| Error::Transport)?
     }
 
-    async fn read_tab_state(
+    pub(crate) async fn read_tab_state(
         &self,
         session: &str,
     ) -> Result<(Socket, Uuid, SessionDocument), Error> {
@@ -674,6 +738,7 @@ impl Endpoint {
         let project_dir = project_dir(&document, selection.scope.workspace)?;
         let label = tab_label(&document, selection.scope)?;
         let workspace_label = workspace_label(&document, selection.scope)?;
+        let pane_labels = pane_labels(&document, selection.scope)?;
         Ok(Some(TabConnection {
             inline_images: self.inline_images,
             socket,
@@ -682,6 +747,7 @@ impl Endpoint {
             initial_focus,
             label,
             workspace_label,
+            pane_labels,
             snapshot_focus: snapshot_focus(&document),
             project_dir,
             project_generation: 0,
@@ -725,6 +791,7 @@ pub(crate) fn test_connection(
         connection_id: Uuid::from_u128(900),
         label: tab_label(document, selection.scope).unwrap(),
         workspace_label: workspace_label(document, selection.scope).unwrap(),
+        pane_labels: pane_labels(document, selection.scope).unwrap(),
         snapshot_focus: snapshot_focus(document),
         selection,
         initial_focus: target.pane_id,
@@ -908,8 +975,26 @@ impl TabConnection {
             selection: self.selection.clone(),
             targets: self.targets().collect(),
             active,
+            stopped_selection: Some(self.selection.zoom.unwrap_or(self.initial_focus)),
         }
     }
+    pub(crate) fn verify_pane_proof(
+        &mut self,
+        proof: &sodashitsu_protocol::local_tui::TabProof,
+    ) -> Result<(), Error> {
+        if self.selection.scope.workspace != proof.workspace_id
+            || self.selection.scope.tab != proof.tab_id
+            || self.selection.layout_digest()? != proof.layout_digest
+        {
+            return Err(Error::TabUnavailable);
+        }
+        if !pane_proof_runs_match(&self.selection, self.targets().collect(), proof) {
+            return Err(Error::PaneUnavailable);
+        }
+        self.initial_focus = proof.selected_pane_id;
+        Ok(())
+    }
+
     pub(crate) fn verify_restore(&self, expected: &TabRestore) -> Result<(), Error> {
         verify_restore_parts(&self.selection, self.targets().collect(), expected)
     }
@@ -950,6 +1035,10 @@ impl TabConnection {
             return Err(Error::PaneUnavailable);
         }
         Ok(())
+    }
+
+    pub(crate) fn management_connection_id(&self) -> Uuid {
+        self.connection_id
     }
 
     pub(crate) fn management_snapshot_focus(&self) -> Option<(Uuid, Uuid, Uuid)> {
@@ -1068,7 +1157,7 @@ impl TabConnection {
     ) -> Result<(Uuid, sodashitsu_protocol::local_tui::TabFocus), Error> {
         use sodashitsu_protocol::local_tui::{DisplayedRun, TabFocus};
         let selected = if self.subscriptions.is_empty() {
-            pane == self.initial_focus
+            pane == self.selection.zoom.unwrap_or(self.initial_focus)
         } else {
             self.subscriptions.contains_key(&pane)
         };
@@ -1288,8 +1377,11 @@ impl TabConnection {
                     self.snapshot_focus = snapshot_focus(&document);
                     let label = tab_label(&document, self.selection.scope)?;
                     let workspace_label = workspace_label(&document, self.selection.scope)?;
-                    let label_changed =
-                        self.label != label || self.workspace_label != workspace_label;
+                    let pane_labels = pane_labels(&document, self.selection.scope)?;
+                    let label_changed = self.label != label
+                        || self.workspace_label != workspace_label
+                        || self.pane_labels != pane_labels;
+                    self.pane_labels = pane_labels;
                     self.workspace_label = workspace_label;
                     self.label = label;
                     let project = project_dir(&document, self.selection.scope.workspace)?;
@@ -1298,6 +1390,7 @@ impl TabConnection {
                         self.project_dir = project;
                         self.project_generation = self.project_generation.wrapping_add(1);
                     }
+                    let mut waiting_changed = false;
                     if self.observes_waiting() {
                         let labels = waiting::labels(&document, self.selection.scope.workspace);
                         if labels != self.waiting_labels {
@@ -1307,15 +1400,15 @@ impl TabConnection {
                                 .as_ref()
                                 .is_some_and(|waiting| !waiting.rows().is_empty())
                             {
-                                return Ok(TabEvent::WaitingChanged);
+                                waiting_changed = true;
                             }
                         }
                     }
-                    if changed {
-                        return Ok(TabEvent::WaitingChanged);
-                    }
                     if label_changed {
                         return Ok(TabEvent::MetadataChanged);
+                    }
+                    if changed || waiting_changed {
+                        return Ok(TabEvent::WaitingChanged);
                     }
                 }
                 live::CHANGED => {
@@ -1567,9 +1660,54 @@ mod tests {
         let before = document(workspace.clone());
         let selection = TabSelection::read(&before, tab).unwrap().0;
         workspace.tabs[0].label = "名前\u{1b}".into();
+        let pane = workspace.tabs[0].panes[0].id;
+        workspace.tabs[0].panes[0].label = Some("明示名".into());
         let after = document(workspace);
         assert_eq!(tab_label(&after, scope).unwrap(), "名前\u{1b}");
+        assert_eq!(pane_labels(&before, scope).unwrap().get(&pane), Some(&None));
+        assert_eq!(
+            pane_labels(&after, scope).unwrap().get(&pane),
+            Some(&Some("明示名".into()))
+        );
         assert!(selection.verify(&after).is_ok());
+    }
+
+    #[test]
+    fn pane_candidate_does_not_replace_original_run_proof() {
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let tab = workspace.tabs[0].id;
+        let pane = workspace.tabs[0].panes[0].id;
+        let doc = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let selection = TabSelection::read(&doc, tab).unwrap().0;
+        let old = Target {
+            pane_id: pane,
+            run_id: Uuid::from_u128(1),
+        };
+        let new = Target {
+            pane_id: pane,
+            run_id: Uuid::from_u128(2),
+        };
+        let proof = sodashitsu_protocol::local_tui::TabProof {
+            workspace_id: selection.scope.workspace,
+            tab_id: tab,
+            layout_digest: selection.layout_digest().unwrap(),
+            selected_pane_id: pane,
+            runs: vec![sodashitsu_protocol::local_tui::DisplayedRun {
+                pane_id: pane,
+                run_id: old.run_id,
+            }],
+        };
+        assert!(pane_proof_runs_match(&selection, vec![old], &proof));
+        assert!(
+            !pane_proof_runs_match(&selection, vec![new], &proof),
+            "a newly connected run cannot replace the actor's original run"
+        );
     }
 
     #[test]
@@ -1589,6 +1727,7 @@ mod tests {
             selection: selection.clone(),
             targets: vec![],
             active: None,
+            stopped_selection: Some(pane),
         };
         let old = Target {
             pane_id: pane,
@@ -1599,6 +1738,7 @@ mod tests {
             ..old
         };
         assert_eq!(verify_restore_parts(&selection, vec![], &empty), Ok(()));
+        assert_eq!(empty.pane_return_proof().unwrap().selected_pane_id, pane);
         assert_eq!(
             verify_restore_parts(&selection, vec![new], &empty),
             Err(Error::PaneUnavailable)
@@ -1607,6 +1747,7 @@ mod tests {
             selection: selection.clone(),
             targets: vec![old],
             active: Some(old),
+            stopped_selection: None,
         };
         assert_eq!(verify_restore_parts(&selection, vec![old], &saved), Ok(()));
         assert_eq!(

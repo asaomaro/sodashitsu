@@ -15,10 +15,9 @@ pub(crate) enum Outcome {
 fn classify(status: StatusCode, bytes: &[u8], action: &TabManagementAction) -> Outcome {
     let Ok(reply) = serde_json::from_slice::<TabManagementReply>(bytes) else {
         return match status {
-            StatusCode::UNAUTHORIZED
-            | StatusCode::FORBIDDEN
-            | StatusCode::PAYLOAD_TOO_LARGE
-            | StatusCode::GATEWAY_TIMEOUT => Outcome::AdmissionRejected(status),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::PAYLOAD_TOO_LARGE => {
+                Outcome::AdmissionRejected(status)
+            }
             _ => Outcome::Unknown,
         };
     };
@@ -101,6 +100,21 @@ impl Endpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_timeout_is_unknown_after_possible_admission() {
+        assert!(
+            matches!(
+                classify(
+                    StatusCode::GATEWAY_TIMEOUT,
+                    b"",
+                    &TabManagementAction::Add {}
+                ),
+                Outcome::Unknown
+            ),
+            "504 can occur after the actor accepted the job"
+        );
+    }
 
     #[test]
     fn response_requires_status_and_operation_to_match() {
