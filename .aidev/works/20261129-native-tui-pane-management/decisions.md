@@ -27,3 +27,11 @@ rootが `display_tab→redraw/finish_switch` と `resume_input` の実物を照�
 ## D7: 設計点検R2の3件と上限
 
 独立R2はmust1/should2。context前で更新要求ゼロの取消/失敗に限り、旧TabRestore・最新state/接続・開始global focus・元Targetの投影/ACKを照合してgate解除できる例外を明記した。その他は最終verify必須。appだけが残るtabは候補無しの非最終安全終了、slot/runsはpane_idの16byte昇順とした。doccheck上限2回のためR3を作らず、局所補強の成立をarchitecture/tasks/codingとfresh finalへ引き継ぐ。通算設計指摘は9（R1 must4/should2、R2 must1/should2）。
+
+## D8: 構造設計点検R1の2件を明確にする
+
+独立SolのR1 should2。正規化済み要求名はTUIが送信前に保持し、actorも独立検証する。応答不明時は保持値でLabelCheckする。before/after共通の観測scope IDと、各時点の実在workspace ID集合を区別し、最後の空確認は後者とcount=0に対して行う。
+
+## D9: 構造設計点検R2の1件と上限
+
+R2 should1。「最後」の空確認はbeforeを含む各時点ではなく、計画済みafterと照合時の最新stateに対する条件へ限定して明記した。beforeには削除対象が存在する。doccheck上限2回、通算should3を記録し、最後の終了条件を実装とfresh finalへ引き継ぐ。
