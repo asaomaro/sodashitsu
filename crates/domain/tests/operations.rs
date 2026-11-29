@@ -426,3 +426,77 @@ fn close_wire_requires_explicit_nullable_expectation_and_strict_ids() {
     global["expected_pane_ids"] = serde_json::Value::Null;
     assert!(serde_json::from_value::<Edit>(global).is_ok());
 }
+
+#[test]
+fn workspace_add_rename_and_close_preserve_other_identity() {
+    let (original, wid, tid, pid) = initial();
+    let created = original
+        .plan(
+            Edit::AddWorkspace {
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap();
+    let (new_wid, new_tid, new_pid) = match created.outcome {
+        EditOutcome::Workspace {
+            workspace_id,
+            tab_id,
+            pane_id,
+        } => (workspace_id, tab_id, pane_id),
+        _ => panic!("workspace outcome"),
+    };
+    assert_ne!(new_wid, wid);
+    assert_eq!(created.added[0].id, new_pid);
+    assert_eq!(
+        created
+            .document
+            .snapshot()
+            .focus
+            .as_ref()
+            .unwrap()
+            .workspace_id,
+        new_wid
+    );
+    let renamed = apply(
+        &created.document,
+        Edit::RenameWorkspace {
+            workspace_id: new_wid,
+            label: "作業".into(),
+        },
+    );
+    assert_eq!(renamed.snapshot().workspaces[1].label, "作業");
+    let extra = add(&renamed, new_wid);
+    let extra_pid = extra.added[0].id;
+    let split = split(&extra.document, extra_pid, Direction::Right);
+    let split_pid = split.added[0].id;
+    let focused = apply(&split.document, Edit::FocusPane { pane_id: pid });
+    let closed = focused
+        .plan(
+            Edit::CloseWorkspace {
+                workspace_id: new_wid,
+            },
+            5,
+        )
+        .unwrap();
+    let removed: std::collections::BTreeSet<_> = closed.removed.into_iter().collect();
+    assert_eq!(
+        removed,
+        [new_pid, extra_pid, split_pid].into_iter().collect()
+    );
+    assert_eq!(closed.document.snapshot().workspaces.len(), 1);
+    assert_eq!(closed.document.snapshot().workspaces[0].tabs[0].id, tid);
+    assert_eq!(
+        closed.document.snapshot().focus.as_ref().unwrap().pane_id,
+        pid
+    );
+    let last = closed
+        .document
+        .plan(Edit::CloseWorkspace { workspace_id: wid }, 6)
+        .unwrap();
+    assert!(last.document.snapshot().workspaces.is_empty());
+    assert!(last.document.snapshot().focus.is_none());
+    assert_eq!(last.removed, vec![pid]);
+    assert_ne!(new_tid, tid);
+}

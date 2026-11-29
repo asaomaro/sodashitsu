@@ -1,0 +1,17 @@
+{
+  "intended_assertion": true,
+  "negative_exit": 1,
+  "same_saved_positive_exit": 0,
+  "restore_cmp_exit": 0,
+  "fixed_sha256": "2f18534b3a273d77f336a344ea44031ab5533bf19ca9d1d305e44e5fce49417c",
+  "restored_sha256": "2f18534b3a273d77f336a344ea44031ab5533bf19ca9d1d305e44e5fce49417c",
+  "mode": "0o644",
+  "restored_mode": "0o644",
+  "negative_candidate": "candidate-v2.json",
+  "positive_candidate": "candidate-v3.json",
+  "product_delta": [
+    "crates/tui/src/view/tab/workspace_management.rs:last-close message only"
+  ],
+  "negative_build": "soda-build-v2.json",
+  "positive_build": "soda-build-v3.json"
+}

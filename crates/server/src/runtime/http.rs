@@ -2,6 +2,9 @@ mod agents;
 #[cfg(target_os = "linux")]
 #[path = "http/tab_management.rs"]
 mod tab_management;
+#[cfg(target_os = "linux")]
+#[path = "http/workspace_management.rs"]
+mod workspace_management;
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
@@ -280,7 +283,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
 async fn receive_body(request: Request, next: Next) -> Response {
     let limit = if cfg!(target_os = "linux")
         && request.method() == axum::http::Method::POST
-        && request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_TAB_PATH
+        && (request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_TAB_PATH
+            || request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_PATH)
     {
         sodashitsu_protocol::local_tui::MANAGE_TAB_BODY_BYTES
     } else if artifacts::namespace(request.uri().path()) {
@@ -993,6 +997,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
 pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
     complete_router(
         Router::new()
+            .route(
+                sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_PATH,
+                post(workspace_management::manage),
+            )
             .route(
                 sodashitsu_protocol::local_tui::MANAGE_TAB_PATH,
                 post(tab_management::manage),

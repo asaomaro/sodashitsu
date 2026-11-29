@@ -46,6 +46,7 @@ use uuid::Uuid;
 mod machine;
 mod scrollback;
 mod tab_management;
+mod workspace_management;
 use scrollback::{BrowsePhase, BrowseSession, CopyIntent, ForwardGesture, FrameWitness};
 mod questions;
 use questions::QuestionView;
@@ -154,6 +155,7 @@ fn new_viewer<'a>(
         resume_transition: None,
         history_return_pending: false,
         tab_return: None,
+        workspace_return: None,
         waiting_handoff: false,
         endpoint,
         session,
@@ -238,6 +240,7 @@ struct Viewer<'a> {
     resume_transition: Option<history::Transition>,
     history_return_pending: bool,
     tab_return: Option<tab_management::Return>,
+    workspace_return: Option<workspace_management::Return>,
     waiting_handoff: bool,
     endpoint: Endpoint,
     session: &'a str,
@@ -396,14 +399,31 @@ impl Signals {
                         .is_some_and(Interactive::tab_management_enabled);
                 if !supported {
                     if let Some(input) = self.input.as_mut() {
-                        input.set_priority_notice(Some(Cow::Borrowed(tab_management::UNAVAILABLE)));
+                        let workspace = keys.iter().any(|key| {
+                            matches!(
+                                key,
+                                TabManagementKey::WorkspaceAdd
+                                    | TabManagementKey::WorkspaceRename
+                                    | TabManagementKey::WorkspaceClose
+                            )
+                        });
+                        input.set_priority_notice(Some(Cow::Borrowed(if workspace {
+                            workspace_management::UNAVAILABLE
+                        } else {
+                            tab_management::UNAVAILABLE
+                        })));
                     }
                     return None;
                 }
                 if keys.iter().any(|key| {
                     matches!(
                         key,
-                        TabManagementKey::Add | TabManagementKey::Rename | TabManagementKey::Close
+                        TabManagementKey::Add
+                            | TabManagementKey::Rename
+                            | TabManagementKey::Close
+                            | TabManagementKey::WorkspaceAdd
+                            | TabManagementKey::WorkspaceRename
+                            | TabManagementKey::WorkspaceClose
                     )
                 }) {
                     self.cycle = None;
@@ -864,10 +884,25 @@ impl Viewer<'_> {
                 if let Some(key) = keys.into_iter().find(|key| {
                     matches!(
                         key,
-                        TabManagementKey::Add | TabManagementKey::Rename | TabManagementKey::Close
+                        TabManagementKey::Add
+                            | TabManagementKey::Rename
+                            | TabManagementKey::Close
+                            | TabManagementKey::WorkspaceAdd
+                            | TabManagementKey::WorkspaceRename
+                            | TabManagementKey::WorkspaceClose
                     )
                 }) {
-                    if let Some(exit) = self.manage_displayed_tab(key).await? {
+                    let exit = if matches!(
+                        key,
+                        TabManagementKey::WorkspaceAdd
+                            | TabManagementKey::WorkspaceRename
+                            | TabManagementKey::WorkspaceClose
+                    ) {
+                        self.manage_displayed_workspace(key).await?
+                    } else {
+                        self.manage_displayed_tab(key).await?
+                    };
+                    if let Some(exit) = exit {
                         return Ok(exit);
                     }
                 }
@@ -1289,7 +1324,17 @@ impl Viewer<'_> {
         match action {
             Action::TabManagement(key) if !self.tab_management_supported() => {
                 if let Some(input) = self.signals.input.as_mut() {
-                    input.set_priority_notice(Some(Cow::Borrowed(tab_management::UNAVAILABLE)));
+                    let workspace = matches!(
+                        key,
+                        TabManagementKey::WorkspaceAdd
+                            | TabManagementKey::WorkspaceRename
+                            | TabManagementKey::WorkspaceClose
+                    );
+                    input.set_priority_notice(Some(Cow::Borrowed(if workspace {
+                        workspace_management::UNAVAILABLE
+                    } else {
+                        tab_management::UNAVAILABLE
+                    })));
                 }
                 let _ = key;
                 return self.redraw_after_action().await;
@@ -2205,6 +2250,11 @@ impl Viewer<'_> {
                 if completed { "notices" } else { "waiting" }
             ));
         }
+        let workspace_heading = if self.connection.workspace_label.is_empty() {
+            String::new()
+        } else {
+            format!("workspace {} / ", self.connection.workspace_label)
+        };
         let short = tab.simple().to_string();
         let tab_heading = if self.connection.label.is_empty() {
             format!("Sodashitsu tab {}", &short[..8])
@@ -2214,15 +2264,17 @@ impl Viewer<'_> {
         match self.active {
             Some(pane) => {
                 heading.push_str(&format!(
-                    "input {} / {tab_heading}",
+                    "input {} / {workspace_heading}{tab_heading}",
                     &pane.simple().to_string()[..8]
                 ));
             }
             None if self.signals.input.is_some() && !self.require_pane_choice => {
                 heading.push_str("no running pane / ");
+                heading.push_str(&workspace_heading);
                 heading.push_str(&tab_heading);
             }
             None => {
+                heading.push_str(&workspace_heading);
                 heading.push_str(&tab_heading);
                 heading.push_str(" / view");
             }
@@ -3019,7 +3071,14 @@ impl Viewer<'_> {
         save_focus: bool,
         require_pane_choice: bool,
     ) -> Result<Option<Exit>, Error> {
-        self.tab_return = None;
+        if self.connection.selection.scope != connection.selection.scope {
+            self.tab_return = None;
+        }
+        if self.workspace_return.as_ref().is_some_and(|origin| {
+            !workspace_management::keeps_return(origin.child, connection.selection.scope.workspace)
+        }) {
+            self.workspace_return = None;
+        }
         self.retire_readiness_watch();
         self.panes = projections(&connection, self.terminal);
         let pane = connection.initial_focus;

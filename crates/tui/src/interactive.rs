@@ -880,7 +880,10 @@ mod tests {
                 matches!(input.read(key), Some(LocalAction::MoveTab(actual)) if actual == expected)
             );
         }
-        assert!(input.read(b"\x02N").is_none());
+        assert!(matches!(
+            input.read(b"\x02N"),
+            Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::WorkspaceAdd]
+        ));
         assert!(input.read(b"\x02\x1b[110;5u").is_none());
         assert!(input.read(b"\x1b[200~\x02n\x1b[201~").is_none());
         assert_eq!(input.take(), Some(Job::Paste(b"\x02n".to_vec())));
@@ -1168,6 +1171,9 @@ mod tests {
             (b"\x02c".as_slice(), TabManagementKey::Add),
             (b"\x02,".as_slice(), TabManagementKey::Rename),
             (b"\x02&".as_slice(), TabManagementKey::Close),
+            (b"\x02N".as_slice(), TabManagementKey::WorkspaceAdd),
+            (b"\x02W".as_slice(), TabManagementKey::WorkspaceRename),
+            (b"\x02D".as_slice(), TabManagementKey::WorkspaceClose),
         ] {
             assert!(
                 matches!(input.read(chord), Some(LocalAction::TabManagement(keys)) if keys == vec![expected])

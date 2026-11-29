@@ -1,0 +1,22 @@
+{
+  "rust_head": "db7ed608ae770177b9cc4df09e4df2d98ba78be3",
+  "rust": {
+    "crates/domain/src/operations.rs": "1c00f627caf2cbf5865a3cc40f6e45f52f4acc90fb1577086d70f5bd2285af4e",
+    "crates/domain/src/model.rs": "40708ee999d8220e132e8f73cdd24e5ceaec4f5d871b7499a87913ea47078f26",
+    "crates/domain/src/validate.rs": "517650aa67beeb168c5550adab3795ef1fe4f041f62b4ac6468439cb010de8c2",
+    "crates/server/src/runtime/panes/hub.rs": "7245f52f1f8ed2364179e728cb30a40ec26b36915950a536f2380623b75e7b0b",
+    "crates/server/src/runtime/panes/topology.rs": "32a182d769b4233a046e7cd0cfb0e2fe041522a0b89c0a59211a83be518f7ca8",
+    "crates/server/src/runtime/panes/tab_management.rs": "80c35cc54a1827c80149b738bee9de6cff9ba28df82c7e3b6686530809a3f59a",
+    "crates/server/src/runtime/http/tab_management.rs": "93037f558ae014e21a43f2d305684368eebcdc2c4d0fa1cb088f0073954a757c",
+    "crates/tui/src/connection/tab.rs": "763d426816775c8ae4560524c31bc101f0b53918d47e96141bbb81628b1137cd",
+    "crates/tui/src/connection/tab_management.rs": "7d2974740c7c609f88e69c772f2f9258df90e349a018bd3132d7169d4e128821",
+    "crates/tui/src/view/tab/tab_management.rs": "1aa2717bd2aa1c08d9e4c6755c2b54c6a014df31455bed050ac17e35e8c0d1ec",
+    "crates/tui/src/input.rs": "5c467c319b682f00c8bd2ec708edd4f7514e83c9b2626506a5561a56f9334e26"
+  },
+  "ts_root": "/workspaces/sodashitsu-main-live-assistant-agents",
+  "ts_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "ts": {
+    "packages/client-core/src/keys/bindings.ts": "b39426e81e30d9decf5c83924f3d9a388c2361770d8a325383899abdd977b972",
+    "packages/tui/src/actions/TuiDispatcher.ts": "0b8ee489c95fe9c0b952562b4e7674b14094c5ee2dd0e085c3d05ee5eda24842"
+  }
+}

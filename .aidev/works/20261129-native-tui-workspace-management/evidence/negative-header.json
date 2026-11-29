@@ -1,0 +1,17 @@
+{
+  "intended_assertion": true,
+  "negative_exit": 1,
+  "same_saved_positive_exit": 0,
+  "restore_cmp_exit": 0,
+  "fixed_sha256": "ec66e845a080a4ea7a475610f2d5fffedaeef48fb7382cce615514161abf28bf",
+  "restored_sha256": "ec66e845a080a4ea7a475610f2d5fffedaeef48fb7382cce615514161abf28bf",
+  "mode": "0o644",
+  "old_product_sha256": "eccae0b1a8560cb23e3efb7c21bbb3269eba5032a48387f52e18673ec72b34da",
+  "negative_candidate": "candidate-v1.json",
+  "positive_candidate": "candidate-v2.json",
+  "product_delta": [
+    "crates/tui/src/view/tab.rs"
+  ],
+  "prebuilt_negative_build": "soda-build-v1.json",
+  "prebuilt_positive_build": "soda-build-v2.json"
+}

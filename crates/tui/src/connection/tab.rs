@@ -69,6 +69,16 @@ fn tab_label(document: &SessionDocument, scope: TabScope) -> Result<String, Erro
         .ok_or(Error::TabUnavailable)
 }
 
+fn workspace_label(document: &SessionDocument, scope: TabScope) -> Result<String, Error> {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|w| w.id == scope.workspace)
+        .map(|w| w.label.clone())
+        .ok_or(Error::TabUnavailable)
+}
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct TabSelection {
     pub(crate) scope: TabScope,
@@ -286,6 +296,7 @@ pub(crate) struct TabConnection {
     pub(crate) selection: TabSelection,
     pub(crate) initial_focus: Uuid,
     pub(crate) label: String,
+    pub(crate) workspace_label: String,
     snapshot_focus: Option<(Uuid, Uuid, Uuid)>,
     pub(crate) project_dir: Option<String>,
     pub(crate) project_generation: u64,
@@ -662,6 +673,7 @@ impl Endpoint {
         let waiting_labels = waiting::labels(&document, selection.scope.workspace);
         let project_dir = project_dir(&document, selection.scope.workspace)?;
         let label = tab_label(&document, selection.scope)?;
+        let workspace_label = workspace_label(&document, selection.scope)?;
         Ok(Some(TabConnection {
             inline_images: self.inline_images,
             socket,
@@ -669,6 +681,7 @@ impl Endpoint {
             selection,
             initial_focus,
             label,
+            workspace_label,
             snapshot_focus: snapshot_focus(&document),
             project_dir,
             project_generation: 0,
@@ -711,6 +724,7 @@ pub(crate) fn test_connection(
         socket,
         connection_id: Uuid::from_u128(900),
         label: tab_label(document, selection.scope).unwrap(),
+        workspace_label: workspace_label(document, selection.scope).unwrap(),
         snapshot_focus: snapshot_focus(document),
         selection,
         initial_focus: target.pane_id,
@@ -936,6 +950,10 @@ impl TabConnection {
             return Err(Error::PaneUnavailable);
         }
         Ok(())
+    }
+
+    pub(crate) fn management_snapshot_focus(&self) -> Option<(Uuid, Uuid, Uuid)> {
+        self.snapshot_focus
     }
 
     pub(crate) fn verify_management_focus(
@@ -1269,7 +1287,10 @@ impl TabConnection {
                     self.selection.verify(&document)?;
                     self.snapshot_focus = snapshot_focus(&document);
                     let label = tab_label(&document, self.selection.scope)?;
-                    let label_changed = self.label != label;
+                    let workspace_label = workspace_label(&document, self.selection.scope)?;
+                    let label_changed =
+                        self.label != label || self.workspace_label != workspace_label;
+                    self.workspace_label = workspace_label;
                     self.label = label;
                     let project = project_dir(&document, self.selection.scope.workspace)?;
                     let changed = self.project_dir != project;

@@ -876,3 +876,6 @@ async fn manage_tab_checks_proof_and_returns_typed_results() {
         "published after revoke"
     );
 }
+
+#[path = "tests/workspace_management.rs"]
+mod workspace_management;

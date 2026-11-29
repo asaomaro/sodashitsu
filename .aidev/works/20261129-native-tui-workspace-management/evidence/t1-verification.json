@@ -1,0 +1,89 @@
+{
+  "source_freeze": {
+    "files": 1114,
+    "path": ".git/aidev-notification-fixtures/workspace-management-primary/source-freeze-t1-v1.json",
+    "sha256": "dd46ac4c1fee9c898d2c44ef7b32cff4390f7089df588f6e5608e15c5b9bb4d3"
+  },
+  "binaries": {
+    "positive-t1-v1-protocol.json": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd",
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t1-v1/protocol-tests",
+      "sha256": "a12d0d78e57a44b03554c18b33b997087bda3a88d9808ab03b0155c943522c13",
+      "mode": "0o755",
+      "source_freeze": "source-freeze-t1-v1.json"
+    },
+    "positive-t1-v1-server.json": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a",
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t1-v1/server-tests",
+      "sha256": "f8676ce8f3690460628229ce63ac225c4a83b080c126ce9a38d15f2c5a3e9fce",
+      "mode": "0o755",
+      "source_freeze": "source-freeze-t1-v1.json"
+    }
+  },
+  "runs": {
+    "domain-positive-v1.json": {
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-domain",
+        "--test",
+        "operations"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 7.9757035549992
+    },
+    "protocol-positive-v1.json": {
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t1-v1/protocol-tests",
+        "local_tui::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.002679668992641382
+    },
+    "server-positive-v1-bridge.json": {
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t1-v1/server-tests",
+        "runtime::bridge::local_tui::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 3.2567264669924043
+    },
+    "server-positive-v1-classification.json": {
+      "argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t1-v1/server-tests",
+        "applied_errors_are_unknown_and_incomplete_shutdown_faults_service",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.004182050004601479
+    }
+  },
+  "counts": {
+    "domain": 8,
+    "protocol": 5,
+    "server_private_bridge": 9,
+    "server_shared_classification": 1,
+    "unique": 23
+  },
+  "taskcheck": {
+    "round": 1,
+    "findings": 0
+  },
+  "not_claimed": [
+    "actual workspace app-owned private close",
+    "workspace empty stopped run",
+    "workspace spawn rollback E2E",
+    "physical post-stop Busy/save-failure E2E",
+    "negative controls",
+    "TUI/E2E/final acceptance"
+  ]
+}

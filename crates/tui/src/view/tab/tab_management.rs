@@ -8,7 +8,7 @@ use sodashitsu_protocol::local_tui::{
 };
 use unicode_width::UnicodeWidthChar;
 
-mod draft;
+pub(super) mod draft;
 use draft::{Draft, Edit};
 
 pub(super) const UNAVAILABLE: &str = "Tab management is available in local normal soda";
@@ -17,6 +17,12 @@ const UNKNOWN: &str = "Tab operation outcome unknown; inspect current tabs";
 pub(super) struct Return {
     child: Uuid,
     proof: TabRestore,
+}
+
+impl Return {
+    pub(super) fn new(child: Uuid, proof: TabRestore) -> Self {
+        Self { child, proof }
+    }
 }
 
 fn frame(
@@ -196,15 +202,7 @@ impl Viewer<'_> {
                         return self.resume_paused_tab().await;
                     }
                     if let Some(draft) = draft.as_mut() {
-                        let key = match key {
-                            TabManagementKey::Key(bytes) => crate::input::branch_key(&bytes),
-                            TabManagementKey::Paste(bytes) => Some(
-                                String::from_utf8(bytes)
-                                    .map_or(BranchKey::Invalid, BranchKey::Insert),
-                            ),
-                            TabManagementKey::Invalid => Some(BranchKey::Invalid),
-                            _ => None,
-                        };
+                        let key = draft::input_key(key);
                         if let Some(key) = key {
                             if draft.edit(key) == Edit::Confirm && draft.valid() {
                                 confirmed = true;
@@ -346,10 +344,7 @@ impl Viewer<'_> {
                                     },
                                 )?;
                                 next = Some(connection);
-                                return_to = Some(Return {
-                                    child: tab_id,
-                                    proof: restore.clone(),
-                                });
+                                return_to = Some(Return::new(tab_id, restore.clone()));
                             }
                             TabManagementResult::Renamed {} => {
                                 next = Some(endpoint.connect_restored_tab(session, restore).await?);
@@ -429,7 +424,7 @@ impl Viewer<'_> {
         Ok(exit)
     }
 
-    async fn recover_tab_management(
+    pub(super) async fn recover_tab_management(
         &mut self,
         proof: &TabRestore,
         notice: &'static str,

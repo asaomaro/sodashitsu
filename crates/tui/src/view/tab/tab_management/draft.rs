@@ -1,23 +1,34 @@
 //! UTF-8 tab label editing, independent from terminal input.
-use crate::input::BranchKey;
+use crate::input::{BranchKey, TabManagementKey};
+
+pub(in crate::view::tab) fn input_key(key: TabManagementKey) -> Option<BranchKey> {
+    match key {
+        TabManagementKey::Key(bytes) => crate::input::branch_key(&bytes),
+        TabManagementKey::Paste(bytes) => {
+            Some(String::from_utf8(bytes).map_or(BranchKey::Invalid, BranchKey::Insert))
+        }
+        TabManagementKey::Invalid => Some(BranchKey::Invalid),
+        _ => None,
+    }
+}
 
 const MAX_LABEL_BYTES: usize = 16 * 1024;
 
-pub(super) struct Draft {
+pub(in crate::view::tab) struct Draft {
     text: String,
     cursor: usize,
     invalid: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Edit {
+pub(in crate::view::tab) enum Edit {
     Changed,
     Confirm,
     Cancel,
 }
 
 impl Draft {
-    pub(super) fn new(text: String) -> Self {
+    pub(in crate::view::tab) fn new(text: String) -> Self {
         let cursor = text.len();
         Self {
             text,
@@ -25,16 +36,16 @@ impl Draft {
             invalid: false,
         }
     }
-    pub(super) fn text(&self) -> &str {
+    pub(in crate::view::tab) fn text(&self) -> &str {
         &self.text
     }
-    pub(super) fn cursor(&self) -> usize {
+    pub(in crate::view::tab) fn cursor(&self) -> usize {
         self.cursor
     }
-    pub(super) fn valid(&self) -> bool {
+    pub(in crate::view::tab) fn valid(&self) -> bool {
         !self.invalid
     }
-    pub(super) fn edit(&mut self, key: BranchKey) -> Edit {
+    pub(in crate::view::tab) fn edit(&mut self, key: BranchKey) -> Edit {
         let left = self.text[..self.cursor]
             .char_indices()
             .next_back()
