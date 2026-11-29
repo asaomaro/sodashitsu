@@ -35,7 +35,7 @@ import { displayAck, displayCapabilities, displayFrame, displayFrameReply, displ
 
 import {
   questionAccepted, questionChanged, questionList, questionMediaChunk, questionMediaRequest, questionRead, questionResponse,
-  type PendingQuestion, type QuestionAnswers, type QuestionSummary,
+  type PendingQuestion, type QuestionSubmission, type QuestionSummary,
 } from './pane-questions';
 import {
   clipboardChunkBytes, clipboardChunkData, clipboardImageBytes, clipboardImagePath, clipboardPathReply,
@@ -1729,7 +1729,7 @@ export class Client {
     return questionMediaChunk(result, entry, medium, offset);
   }
 
-  async respondQuestion(entry: PendingQuestion, answers?: QuestionAnswers): Promise<void> {
+  async respondQuestion(entry: PendingQuestion, answers?: QuestionSubmission): Promise<void> {
     questionAccepted(await this.questionControl('question_respond', questionResponse(entry, answers)));
   }
 

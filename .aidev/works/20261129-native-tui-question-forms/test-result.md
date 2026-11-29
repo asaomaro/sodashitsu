@@ -49,3 +49,67 @@ test pane_question::tests::encoded_submission_budget_is_exact_with_and_without_s
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 159 filtered out; finished in 0.00s
 ```
+
+## T2 Vueの候補検証（結合検証前）
+
+初回v1の質問関連unitは19件成功。全体の型検査は、現行Submission型への呼び出し更新が `client.test.ts` の2か所で漏れていたためexit2。raw `web-build-t2-v1.log` を保存した。APIに旧引数を救済する分岐は加えず、同じ現行呼び出し元を更新した。
+
+```text
+tests/client.test.ts(1511,50): error TS2353: Object literal may only specify known properties, and 'reply' does not exist in type 'QuestionSubmission'.
+tests/client.test.ts(1537,53): error TS2353: Object literal may only specify known properties, and 'reply' does not exist in type 'QuestionSubmission'.
+```
+
+独立点検で見つかった空の必須textの条件と、rootの一次点検で見つかった任意singleの「その他」の直接解除も修正した。後者は独立したチェックボックスで解除できるようにし、実CLI/ブラウザー用の検証を追加した。Rustの共有fixtureは変更していない。
+
+v2の `pane-questions.test.ts`・`question-screen.test.ts`・`client.test.ts` は3ファイル193件すべて成功。必要な `pnpm --dir web build`（全体の型検査を含む）もexit0。既存のNode/pnpmと開発依存を使い、インストールしていない。ソース1495ファイルをSHA/modeで固定し実行後一致を確認、manifest SHA `5d33300c5ff1030a385b9356f43701db5f818337dc144d5d9c76344078cdd661`。
+
+### 空文字の条件評価の負対照
+
+修正箇所だけを元に戻して新unitを新規Vitestプロセスで実行し、構文・型エラーではなく `first,follow` と `first` の可視IDの差でexit1。元ソースのbytes・mode・バックアップ一致・SHA、全1495ソース、package/lock、固定のNode/pnpmを確認して復元し、同じ正例の入力ソースと同じテストを再実行してexit0。JSの単体テストでありRustテストbinaryの再利用とは区別する。private `empty-text-control-v1` に全raw/receiptを保持し、再実行は成功件数へ加えない。
+
+```text
+ FAIL  tests/pane-questions.test.ts > pane questions wire > empty required text does not satisfy an empty-string condition
+AssertionError: expected [ 'first', 'follow' ] to deeply equal [ 'first' ]
+
+- Expected
++ Received
+
+  [
+    "first",
++   "follow",
+  ]
+
+ ❯ tests/pane-questions.test.ts:75:74
+     73|     const draft = initialQuestionAnswers(pending.form);
+     74|     expect(draft.first).toBe('');
+     75|     expect(visibleQuestions(pending.form, draft).map(field => field.id…
+       |                                                                          ^
+     76|     expect(() => submitQuestion(pending, { answers: draft })).toThrow(…
+     77|   });
+
+```
+
+実ブラウザー用にweb/distの6ファイルを固定。app.js SHA `9a30b12c442f9df5490d6912223b5bac637cf9b952724ccc144f97a24c3d32c7`。`candidate-t2-v2` の `soda`（SHA `2f072e88984c8ecf3c67e2a8c0e571974af357e38120dd14bb2e9dc556bfd2b1`）・`sodactl`（SHA `5bde116d5b8a61140df3e59e9c3d8bf647d974bac3e15b810a38d695580285b5`）で `web/playwright.pane-questions.config.ts` を実行したところ、18件中17件成功・1件失敗。画像・音声ケースで未選択の任意 `multi` が `aside: []` として送られていた（private `browser-t2-v2.log`）。
+
+## T2 修正済み候補 v3 / v4 と実ブラウザー再検証
+
+`web/src/pane-questions.ts` の `questionResponse` で空の `multi` キーを省略するよう修正し、v3の `pnpm --dir web build`（exit0、`web/dist/assets/app.js` SHA `16aeb5afb3c67a3a00b494daa78ed197e6dbefabbfab59b38ffe8afa5322acd1`）を実行。さらに `web/tests/pane-questions.test.ts` の回帰テスト `omits empty multi selections while enforcing required answers` を `toMatchObject` から `toEqual` による厳密比較へ改め、1495ファイルを `source-freeze-t2-v4.json`（SHA `636e5ae6ca2be615d84885a13a15dd06dc30e75b80629d5a09fdaca42fc909cf`）で固定した。
+
+- Vitest 質問関連3ファイル（`pane-questions.test.ts`・`question-screen.test.ts`・`client.test.ts`）: 194件すべて成功（失敗0件）。
+- 空 `multi` の負対照（`empty-multi-control-v1`）: `questionResponse` の空 `multi` 省略ガードだけを外した版で同テストを実行し、`AssertionError`（`answers: { many: [] }` と `{}` の不一致）で exit1。元ソースの bytes・mode・`t2-v4` 全1495ファイルのSHA一致を確認して復元後、同テストで exit0。
+- 実ブラウザー（`candidate-t2-v3`、`soda` SHA `742bd91238ce8e9e4e1ccaee38a9d7194cd3afb2f0f87c257f9bd8cda97124b3`、`sodactl` SHA `5bde116d5b8a61140df3e59e9c3d8bf647d974bac3e15b810a38d695580285b5`、埋め込みassets一致、`SODA_SERVER_BIN` / `SODA_TEST_SODACTL_BIN` 指定）: `web/playwright.pane-questions.config.ts` で 18 passed (57.5s)、失敗0件。 [実行記録](evidence/t2-validation.json)
+
+```text
+ FAIL  tests/pane-questions.test.ts > pane questions wire > omits empty multi selections while enforcing required answers
+AssertionError: expected { …(4) } to deeply equal { …(4) }
+
+- Expected
++ Received
+
+  {
+    "action": "answer",
+-   "answers": {},
++   "answers": {
++     "many": [],
++   },
+```

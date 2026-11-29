@@ -26,7 +26,7 @@
       対象: `crates/protocol/src/pane_question.rs::Form,Outcome`、`crates/protocol/src/pane_question/{sources,tests}.rs`、`crates/server/src/runtime/questions.rs::Broker,Screen`、`crates/server/src/runtime/ws.rs::Method` と `ws/questions.rs`、管理ブリッジ入口、`crates/server/src/runtime/panes/tests/pane_question_ws.rs`、`crates/sodactl/src/pane_question.rs::run`、`fixtures/questions/`（共通fixture追加）。根拠: research A1, A2, A5, F9
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC6, AC7, AC8
-- [ ] T2: Vueに新しい定義、初期値、入力欄、表示条件・回答処理を結線する。共通fixtureで変換を照合し、ブラウザーで補足を含む下書きの操作と、既存の添付や成果物の描画・回答を確認する。
+- [x] T2: Vueに新しい定義、初期値、入力欄、表示条件・回答処理を結線する。共通fixtureで変換を照合し、ブラウザーで補足を含む下書きの操作と、既存の添付や成果物の描画・回答を確認する。
       対象: `web/src/pane-questions.ts::initialQuestionAnswers,visibleQuestions,questionResponse`、`web/src/{question-screen,client}.ts`、`web/src/components/{PaneQuestions,PaneQuestionChoices}.vue`、`web/tests/{pane-questions.test.ts,question-screen.test.ts,pane-questions.spec.ts}`、`web/playwright.pane-questions.config.ts`、T1の共通fixture。根拠: research A5
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC8

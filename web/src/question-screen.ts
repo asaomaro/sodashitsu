@@ -1,13 +1,13 @@
 import { OperationError } from './client';
 import { ProtocolError, type UUID } from './protocol';
-import { QUESTION_CHUNK_BYTES, type PendingQuestion, type QuestionAnswers, type QuestionSummary } from './pane-questions';
+import { QUESTION_CHUNK_BYTES, type PendingQuestion, type QuestionSubmission, type QuestionSummary } from './pane-questions';
 
 export interface QuestionPort {
   subscribeQuestions(): Promise<QuestionSummary[]>;
   listQuestions(): Promise<QuestionSummary[]>;
   readQuestion(entry: QuestionSummary): Promise<PendingQuestion>;
   readQuestionMedia(entry: PendingQuestion, media: number, offset: number): Promise<Uint8Array>;
-  respondQuestion(entry: PendingQuestion, answers?: QuestionAnswers): Promise<void>;
+  respondQuestion(entry: PendingQuestion, answers?: QuestionSubmission): Promise<void>;
 }
 
 export interface QuestionView {
@@ -229,7 +229,7 @@ export class QuestionScreen {
     return new Blob([bytes], { type: medium.mime });
   }
 
-  async respond(item: PendingQuestion, answers?: QuestionAnswers): Promise<void> {
+  async respond(item: PendingQuestion, answers?: QuestionSubmission): Promise<void> {
     if (this.sending || this.form !== item) return;
     this.sending = true;
     this.feedback = null;
