@@ -11,3 +11,19 @@ Sol mediumの内部一貫性点検はmust1/should2。改名開始から復帰ま
 ## D3: 要件点検R2の2件と上限
 
 R2 should2。AC-I4を取消後と更新完了/応答喪失後に分け、既存の同runと入力権限の再照合、必要な描画・ACK、親tab/workspace消失時と資源残存ゼロ時を区別して明記した。doccheck上限2回のためR3を作らず、これらの補強と復帰情報の寿命をdesignおよび最終レビューで引き継ぐ。ユーザーの方針判断を必要とする残件はない。
+
+## D4: pane管理の最終verifyまで既存描画から入力を開かせない
+
+rootが `display_tab→redraw/finish_switch` と `resume_input` の実物を照合した。表示関数内にも入力再開があるため、後からverifyするだけでは順序が逆転する。局所pane_management_pending gateをresume_inputに加え、管理中の既存再開経路を閉じ、最終照合が通ったときだけ解除する。既存machine_pendingの規範に沿い、汎用の新状態基盤は追加しない。
+
+## D5: 設計点検R1の6件を型と復帰規則へ反映する
+
+独立Sol mediumの内部点検はmust4/should2。beforeが指す元表示、改名各経路のwitness/ラベル値、Return無しと証明不能Returnの区別、候補無しの非最終と最終空状態の区別を型と条件で定める。開始global focusと対象無し読み取り接続のgrantの出所を明記し、新入力の制御文字/サイズ検査をtrim前に置く。主担当が TabConnection::management_snapshot_focus、Endpoint::read_tab_state、HTTP本文/handler両方の504、STATUS_BYTES=8192の実物を直読して確認した。設計作成Solへ局所修正を依頼し、修正後R2へ進む。
+
+## D6: 既存管理の504分類とworkspace読取り上限を併せて修正する
+
+新しいpane契約を照合する過程でF17の2件をrootが実物で発見した。HTTP504は受付後にも発生するため旧tab/workspaceの受付拒否分類をUnknownへ修正する。workspaceは16 KiBの正当な明示名を返せるのに受信上限8 KiBであり、専用128 KiBの上限で読む。通常statusは現行8 KiBのまま。新paneの同じTUI境界で小さく直し、実クライアントの上限と既存classifierの実負対照で確認する。移行/互換コードではなく、現行機能の修正。
+
+## D7: 設計点検R2の3件と上限
+
+独立R2はmust1/should2。context前で更新要求ゼロの取消/失敗に限り、旧TabRestore・最新state/接続・開始global focus・元Targetの投影/ACKを照合してgate解除できる例外を明記した。その他は最終verify必須。appだけが残るtabは候補無しの非最終安全終了、slot/runsはpane_idの16byte昇順とした。doccheck上限2回のためR3を作らず、局所補強の成立をarchitecture/tasks/codingとfresh finalへ引き継ぐ。通算設計指摘は9（R1 must4/should2、R2 must1/should2）。

@@ -24,6 +24,16 @@
 | F14 | scripts/smoke_terminal_workspace_management.py::{run_case,last_case,stale_parent_case}、private bridge tests/workspace_management.rs | 完成VT、実PTY/PID、lost200 response、pane_confirm保留、last自然終了、元run交代、実SSH拒否の素材が揃う。追加はpane単位の対象・残るrun/layout・nullable名の再起動を観測し、全workspaceを閉じる試験と取り違えない。 |
 | F15 | docs/migration/progress.json::T9.02.pane-management、固定TS docsのpane操作表 | 固定1/36は残る個別paneの構造編集であり、TSには入替え・resizeや別tab移動の操作もある。本workは改名/終了の利用経路を受入可能にするが、残るレイアウト編集を含めてこの段階全体をacceptedにはしない。定義/重みは据え置く。 |
 
+### F16: 停止対象の選択と証明の追加照合
+
+`view/tab.rs::{focus_next,focus_direction}` はrunning paneだけを巡回・方向選択する。`validate_management_focus` はnonemptyな可視live集合に選択paneが無い要求を拒否するため、既存の空run受理だけで「live siblingがある停止paneも自由に選べる」とは言えない。pane専用の停止選択を許す場合は、実画面上の選択、focused/zoomed位置、当該slotが非activeであることと他の可視run集合を同時に証明し、既存tab/workspace入口の許容を広げない。全停止または停止paneだけの表示では既存の空run証明を使える。キーだけで選択できる範囲と停止時の理由表示をdesignで明示する。
+
+### F17: 共通管理経路の504と応答サイズ
+
+rootが `http.rs::bounded_body` を直読し、本文読取り5秒とnext.runのhandler10秒の両方が504になることを確認した。`panes/mod.rs::Handle::call` は認証済みjobをキューへ所有移転してreplyを待ち、HTTP側が待つのをやめても `hub.rs::authenticated_job` はexecuteを完結する。一方、`tui/connection/{tab_management,workspace_management}.rs::classify` は非専用bodyの504をAdmissionRejectedとしており、受付済みの可能性がある更新を確実な受付拒否に分類してしまう。両classifierを結果不明へ揃える修正をTUIタスクに含める。
+
+`connection.rs::bounded_body` はSTATUS_BYTES=8192、workspace管理もこれを呼ぶが、workspaceの正当なcontext labelは16 KiBでprivate上限は128 KiB。新paneの専用128 KiB読取りと同じ小さな上限指定helperを用い、workspaceもprivate上限で読む。通常statusの8 KiBは維持し、上限を無条件に緩めない。既存の正当な長名contextの読取りと、通常status/私有管理それぞれの超過拒否を検証する。
+
 ## UIの規範と採る方向
 
 TS dispatcherと現Rust tab/workspaceの2実装を比較した。開く→現在値の編集→Enter、Escape/Ctrl+C取消、更新中の入力所有という既存パターンを使う。終了はRustの常時単独y、n/Escape/Ctrl+C取消、Enter/paste/mouseは確定不可を採る。TSのprefix+P/xは空いており、マウスなしで利用者が既存の分割と方向選択に続けて使える。名前より短UUIDと操作状態を先に表示し、名前が長くても終了対象を隠さない。親tab/workspace/TUIの終了は事前に短い行で予告する。

@@ -37,7 +37,12 @@
         "crates/tui/src/connection/workspace_management.rs": "047967740553d580821c9960a5f6a2b13ae53219d017e2c9948c703200635587",
         "scripts/smoke_terminal_workspace_management.py": "b3d844a25d2f0a9ae687f6bb2a9828f2bed769c6c6ba0d2ab047607b227f167c",
         "crates/server/src/runtime/bridge/local_tui/tests/workspace_management.rs": "95433cd38ed1d02320e70a889129660f5b40c461bbe7c62620faeb1615ad6ade",
-        "docs/migration/progress.json": "20904c19986bc9abcdd6ad940f782a277b4496badbe1b134de9d4423141e4471"
+        "docs/migration/progress.json": "20904c19986bc9abcdd6ad940f782a277b4496badbe1b134de9d4423141e4471",
+        "crates/tui/src/connection.rs": "d17a5ea1a0bf98f73d65199cc82cb4bb84701b00ebc0a4208b537ffbe17a31e4",
+        "crates/tui/src/connection/tab_management.rs": "7d2974740c7c609f88e69c772f2f9258df90e349a018bd3132d7169d4e128821",
+        "crates/server/src/runtime/http.rs": "35751b188e1af7aef04f08fad14a9a5259ef7a71a26989d5dd469f617af22f8b",
+        "crates/server/src/runtime/panes/mod.rs": "4277643918f1b90c01fa97a29515d910cfd271070f4383f0013d627441a0f0e6",
+        "crates/domain/tests/operations.rs": "9eb708ddbc75100437e517f74294ec8d2eca7bad91065f84662d371c20230fd3"
       }
     }
   }
