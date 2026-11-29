@@ -1689,15 +1689,37 @@
           "weight": "1/12"
         },
         {
-          "id": "T9.02.structure-management",
-          "title": "残るworkspace・タブ・ペインの構造編集を行う",
+          "id": "T9.02.tab-management",
+          "title": "Linuxの通常TUIでタブを追加・改名・終了する",
           "status": "remaining",
           "evidence": [
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
-          "note": "受入未完了。通常TUIのタブ追加・改名・閉鎖は未実装（TabEditはZoom/Splitのみ）。ほかの構造操作の実装状況は未棚卸し。作成・改名・終了等の提供範囲を確認。",
-          "weight": "1/12"
+          "note": "同一ワークスペースへの追加、UTF-8名、明示確認での終了、元の同一実行への復帰と通常保存。遠隔・明示固定タブの更新は対象外。",
+          "weight": "1/36"
+        },
+        {
+          "id": "T9.02.workspace-management",
+          "title": "残るワークスペースの構造編集を通常TUIで行う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "元の構造編集項目のうちワークスペースに関する作成・改名・終了等の提供範囲。タブと個別ペインの管理を含まない。",
+          "weight": "1/36"
+        },
+        {
+          "id": "T9.02.pane-management",
+          "title": "残る個別ペインの構造編集を通常TUIで行う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "元の構造編集項目のうち個別ペインの作成・改名・終了等の残る提供範囲。受入済みの分割・方向選択・拡大の重みを重複加算しない。",
+          "weight": "1/36"
         },
         {
           "id": "T9.02.extra-input",
@@ -3268,8 +3290,8 @@
     }
   ],
   "baseline": {
-    "version": "2026-11-29-v1",
-    "reason": "完全受入45/67のみの指標から、旧67分類の重み1を保った利用経路別の受入重みへ再算定。新たな製品受入による増加とは区別する。"
+    "version": "2026-11-29-v2",
+    "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
   "as_of": "2026-11-29",
   "source": {

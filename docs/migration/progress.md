@@ -1,11 +1,11 @@
 <!-- migration-progress:start -->
 # Rust移植の進捗
 
-基準: 2026-11-29-v1
+基準: 2026-11-29-v2
 
 集計時点: 2026-11-29
 
-受入重み 54.22/67 (80.9%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 128/223 件（件数は参考値。重み率の分母は行数）
+受入重み 54.22/67 (80.9%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 128/225 件（件数は参考値。重み率の分母は行数）
 
 定義した受入範囲の達成度であり、工数や残り時間の割合ではありません。
 従来の完全受入率との差は新しい定義による再算定です。
@@ -250,7 +250,9 @@
 - macOSのCLIを起動・認証して終了する（重み 1/6）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。配布物による実機の起動・認証・終了。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 
 ### T9.02 スタンドアロンTUIの端末描画・キー・IME・ペイン操作・再接続
-- 残るworkspace・タブ・ペインの構造編集を行う（重み 1/12）: 受入未完了。通常TUIのタブ追加・改名・閉鎖は未実装（TabEditはZoom/Splitのみ）。ほかの構造操作の実装状況は未棚卸し。作成・改名・終了等の提供範囲を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
+- Linuxの通常TUIでタブを追加・改名・終了する（重み 1/36）: 同一ワークスペースへの追加、UTF-8名、明示確認での終了、元の同一実行への復帰と通常保存。遠隔・明示固定タブの更新は対象外。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
+- 残るワークスペースの構造編集を通常TUIで行う（重み 1/36）: 元の構造編集項目のうちワークスペースに関する作成・改名・終了等の提供範囲。タブと個別ペインの管理を含まない。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
+- 残る個別ペインの構造編集を通常TUIで行う（重み 1/36）: 元の構造編集項目のうち個別ペインの作成・改名・終了等の残る提供範囲。受入済みの分割・方向選択・拡大の重みを重複加算しない。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - Linuxの追加端末・IMEで入力する（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加キー拡張、Wayland等を実環境で確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - Windowsの端末で通常操作と再接続を行う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画面、IME・キー、構造操作、終了時の端末復元。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - macOSの端末で通常操作と再接続を行う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画面、IME・キー、構造操作、終了時の端末復元。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
@@ -351,6 +353,7 @@
 
 ### T12.02 タスク別のローカル履歴を維持して最終push
 - 全体受入後の最終成果物と履歴をGitHubに同期して照合する（重み 1/2）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17を全体で受け入れた最終候補を対象に、履歴を維持して作業ブランチとmainの公開内容を確認。根拠: [AGENTS.md](../../AGENTS.md)、[docs/migration/policy.md](policy.md)、[.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
+
 
 <!-- migration-progress:end -->
 
