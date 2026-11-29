@@ -1,0 +1,20 @@
+{
+  "checked_at": "2026-11-29T06:48:32.017926+00:00",
+  "head": "7ebdd7db76d81900d7c10b5937d6ea0fd1e87b8f",
+  "root_direct_checks": [
+    "float_roundtrip enabled in domain/protocol",
+    "workspace_operation deserializes domain Edit directly",
+    "authenticated_job executes before reply send, does not cancel on caller drop",
+    "ConnectionGrant id/check available",
+    "OPEN_DEADLINE10seconds/RESTORE_TAB_TIME20seconds"
+  ],
+  "files": {
+    "crates/domain/Cargo.toml": "69c42f856168a642247e9b40ceaf5629a2d5cd3f7370e02c00d4940b383f6058",
+    "crates/protocol/Cargo.toml": "de5890881604d519b1a164947aaed498a9a847ec08a5620e9900af91e14357fa",
+    "crates/server/src/runtime/http.rs": "a86f6d53fbb208b087047e37905f0aab8dae713dca057da507f01cff9b32832e",
+    "crates/server/src/runtime/panes/hub.rs": "e3ebf2ef7b99cbd5c9e2336da248a9007ce566c16eb38f4a09dcc8561715bcc2",
+    "crates/server/src/runtime/lifecycle.rs": "ff84ca132b364c6557b4d113600ce15f822f03ec375c3402bde242dde9673699",
+    "crates/tui/src/connection.rs": "7e08198c85e360a73bafb178509d8de0dbcdda86c870ec867fa7f136623fab17",
+    "crates/tui/src/view/tab.rs": "42d0f5484d32b7c2681cd8044517e8d335de41747b77bc36e2188251da0103e6"
+  }
+}
