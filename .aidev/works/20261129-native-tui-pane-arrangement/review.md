@@ -14,4 +14,8 @@
 
 ## 差分全体の独立レビュー
 
-T2/T3と結合検証が終わった後に行う。現時点でwork全体のreviewは未通過。
+R1: 実装・taskcheck・crossとは別のTerra mediumコンテキストで、base `bbf449d2` から `1fbe1bbc` と最終試験記録を点検。要件・価値・正確性・規約・保守性を確認し、CHECK: ok / FINDINGS: 0。must 0 / should 0 / nit 0。rootもAC全13件と実行範囲、対象外と固定受入重みを照合した。
+
+## レビューガイドの要否
+
+複数責務の状態遷移を含むため [walkthrough.md](walkthrough.md) を付けた。確定コードの非自明な証明と入力再開順だけを案内し、実装の逐語再掲はしない。

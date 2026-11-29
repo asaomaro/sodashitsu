@@ -1,0 +1,34 @@
+{
+  "strict": {
+    "argv": [
+      "./scripts/aidev",
+      "verify",
+      "--strict"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 0.23983654000039678
+  },
+  "strict_output": "verify: 20261129-native-tui-pane-arrangement\n  OK\n",
+  "progress": {
+    "baseline": "2026-11-29-v2",
+    "as_of": "2026-11-29T08:36:27Z",
+    "accepted_weight": "1504537/27720",
+    "rows": 67,
+    "complete_rows": 45,
+    "partial_rows": 20,
+    "unaccepted_rows": 2,
+    "accepted_milestones": 130,
+    "total_milestones": 225,
+    "accepted_percent": 81.00929336003963,
+    "complete_percent": 67.16417910447761,
+    "comparison": {
+      "kind": "progress",
+      "previous_weight": "1504537/27720",
+      "previous_rows": 67,
+      "current_weight": "1504537/27720",
+      "current_rows": 67
+    }
+  },
+  "scope": "same-tab pane arrangement delivered; cross-tab/workspace transfer remains pending; fixed acceptance definition and weight unchanged"
+}

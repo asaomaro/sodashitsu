@@ -2,7 +2,7 @@
 
 ## 状態
 
-T1は35 unique成功、T2は112 unique成功、失敗／ignored0。T1/T2合わせて実負対照4件、独立taskcheckはT1 R1とT2 R1/R2指摘0件を確認した。T3は実TTY12シナリオと既存8利用経路が成功し、cross・正式スモーク・fresh finalが残るためwork全体は未受入。コンパイル診断と再実行を合格件数へ加算しない。
+T1は35 unique成功、T2は112 unique成功、失敗／ignored0。T1/T2合わせて実負対照4件、独立taskcheckはT1 R1とT2 R1/R2指摘0件を確認した。T3は実TTY12シナリオと既存8利用経路が成功し、cross指摘0と正式スモークを確認し、fresh final R1も指摘0件で通過した。着地前strict検査も成功し、工程記録をコミットしてmainへ統合する。コンパイル診断と再実行を合格件数へ加算しない。
 
 ## 実行したもの
 
@@ -45,11 +45,31 @@ exit: 101
 
 ## 起動確認（smoke）
 
-未実施。
+コミット `1fbe1bbc` を外部worktree `/workspaces/sodashiitsu-rust-smoke-pane-arrangement` へ固定し、Rust/Cargo全1221入力の一致と製品SHAを確認して実行。新規12 namedシナリオが成功。rootのsmokeCommandsは今回の入口だけへ一時選択し、完了後に実cmp・SHA・modeで完全復元した。ビルドやNode依存導入は行っていない。[実行証明](evidence/formal-smoke.json)。
+
+```text
+smoke: 20261129-native-tui-pane-arrangement
+$ cd /workspaces/sodashiitsu-rust-smoke-pane-arrangement && ./scripts/smoke --tui-pane-arrangement
+{"completed": ["default"]}
+{"completed": ["default", "explicit"]}
+{"completed": ["default", "explicit", "cancel"]}
+{"completed": ["default", "explicit", "cancel", "gates"]}
+{"completed": ["default", "explicit", "cancel", "gates", "lost"]}
+{"completed": ["default", "explicit", "cancel", "gates", "lost", "stopped-zoom"]}
+{"completed": ["default", "explicit", "cancel", "gates", "lost", "stopped-zoom", "64"]}
+{"completed": ["default", "explicit", "cancel", "gates", "lost", "stopped-zoom", "64", "hidden-run"]}
+{"completed": ["default", "explicit", "cancel", "gates", "lost", "stopped-zoom", "64", "hidden-run", "before-send"]}
+{"completed": ["default", "explicit", "cancel", "gates", "lost", "stopped-zoom", "64", "hidden-run", "before-send", "fixed-pane"]}
+{"completed": ["default", "explicit", "cancel", "gates", "lost", "stopped-zoom", "64", "hidden-run", "before-send", "fixed-pane", "fixed-tab"]}
+READY initial pane_ack request {'pane_id': 'd6d6bccb-9e9e-43e6-b8d5-357405bae42c', 'run_id': 'b9f76226-6ad3-493f-aa13-b339ae0eafd1', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_bb840023782e41cf863e5543de6bc315 baseline bytes 42
+{"completed": ["default", "explicit", "cancel", "gates", "lost", "stopped-zoom", "64", "hidden-run", "before-send", "fixed-pane", "fixed-tab", "remote"]}
+smoke: pass (exit 0)
+```
 
 ## 未検証の穴
 
-T2/T3の検証が未完了。現時点では新しいTUI利用経路を受入済みとしない。
+今回のLinuxローカル通常TUIの同一タブ配置は検証完了。別tab／workspace移動、遠隔先の構造編集、Windows/macOSの新操作は今回の対象外で、親の残項目へ引き継ぐ。正式な常駐リソース比較も今回の範囲には含めていない。
 
 ## T1ドメイン最終候補と実負対照
 
@@ -277,3 +297,16 @@ release製品ビルドは161.30秒で成功。保存したsodaのSHA256は `0d10
 - AC7: T1のactor受付後の保存pause／caller切断と保存完了、T3の適用済み200喪失／Apply一回／元runへのfresh receiptを別の証拠として合成。before-sendの保留はactor受付後と区別し、未送信Applyの重複・遅延適用がないことを確認。
 - AC8: 引数なし・絶対state指定の両通常入口、固定pane／固定tab／実SSHで理由・arrange要求0・同read通常入力を確認。旧8利用経路も回帰成功。
 - AC-I1〜I5: 操作・相手・方向・比率の画面、Esc／Ctrl+C／n、単独yと複合read・paste・mouse、40×6未満の確定拒否、64件の末尾選択、preACKとpostACKの分割paste、照合後fresh receiptを確認。正式スモークはこの後コミット済み候補で実施する。
+
+## test工程の判定
+
+T1/T2の147 uniqueと、実TTYの新12 named・旧8利用入口、正式外部worktree smokeが成功。再実行を加算せず、CLIのpassedには合計167（関数単位147＋TTYシナリオ／入口20）を用い、異なる検証単位であることを明示する。失敗0、ignored／skip0。過去の初稿・fixture診断と負対照の意図した失敗は上記に生出力を保持し、成功数へ加算しない。
+
+## 着地前検査
+
+```text
+verify: 20261129-native-tui-pane-arrangement
+  OK
+```
+
+`migration-progress.py --check` と前回JSON比較が成功。固定受入定義は同じで、重み `1504537/27720`、81.00929336003963%、完全受入45/67、130/225 milestoneを維持した。[strictと進捗比較](evidence/delivery-check.json)。別tab／workspace移動の未完了を保持し、作業継続先とする。

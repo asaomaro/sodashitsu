@@ -1,0 +1,30 @@
+{
+  "head": "1fbe1bbcf1a8536137f82fd6270fcb2872a025f6",
+  "worktree": "/workspaces/sodashiitsu-rust-smoke-pane-arrangement",
+  "selected_command": "cd /workspaces/sodashiitsu-rust-smoke-pane-arrangement && ./scripts/smoke --tui-pane-arrangement",
+  "candidate_sha256": "0d10d0c8764158a5a7d72c053ea93d3a517a1d2f29228a13935b3df8bc178ff4",
+  "source_manifest": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-arrangement-primary/source-freeze-t2-v5.json",
+  "all_source_inputs": 1221,
+  "all_inputs_match": true,
+  "scope": "12 complete named pane-arrangement scenarios; committed scripts outside main working tree; fixed saved soda; no rebuild or Node install",
+  "smoke_exit": 0,
+  "elapsed_seconds": 74.81337976398936,
+  "config_restore_exit": 0,
+  "config_restore_sha256": "37d73c6d33ef37e82fb9ad48d7307047a6c21991bbdba8f3123f6de700ae1268",
+  "config_restore_mode": "0o644",
+  "output": "smoke: 20261129-native-tui-pane-arrangement\n$ cd /workspaces/sodashiitsu-rust-smoke-pane-arrangement && ./scripts/smoke --tui-pane-arrangement\n{\"completed\": [\"default\"]}\n{\"completed\": [\"default\", \"explicit\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\", \"lost\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\", \"lost\", \"stopped-zoom\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\", \"lost\", \"stopped-zoom\", \"64\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\", \"lost\", \"stopped-zoom\", \"64\", \"hidden-run\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\", \"lost\", \"stopped-zoom\", \"64\", \"hidden-run\", \"before-send\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\", \"lost\", \"stopped-zoom\", \"64\", \"hidden-run\", \"before-send\", \"fixed-pane\"]}\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\", \"lost\", \"stopped-zoom\", \"64\", \"hidden-run\", \"before-send\", \"fixed-pane\", \"fixed-tab\"]}\nREADY initial pane_ack request {'pane_id': 'd6d6bccb-9e9e-43e6-b8d5-357405bae42c', 'run_id': 'b9f76226-6ad3-493f-aa13-b339ae0eafd1', 'sequence': '1'}\nREADY raw PTY fence received GIT_READY_bb840023782e41cf863e5543de6bc315 baseline bytes 42\n{\"completed\": [\"default\", \"explicit\", \"cancel\", \"gates\", \"lost\", \"stopped-zoom\", \"64\", \"hidden-run\", \"before-send\", \"fixed-pane\", \"fixed-tab\", \"remote\"]}\nsmoke: pass (exit 0)\n",
+  "completed": [
+    "default",
+    "explicit",
+    "cancel",
+    "gates",
+    "lost",
+    "stopped-zoom",
+    "64",
+    "hidden-run",
+    "before-send",
+    "fixed-pane",
+    "fixed-tab",
+    "remote"
+  ]
+}
