@@ -1,0 +1,13 @@
+{
+  "build_exit": 0,
+  "negative_exit": 101,
+  "intended_assertion": true,
+  "restore_cmp_exit": 0,
+  "before_sha256": "74e6b9a31b5f5992521bef92317fcbd519a174f040fd609e7f62024b5a93e762",
+  "restored_sha256": "74e6b9a31b5f5992521bef92317fcbd519a174f040fd609e7f62024b5a93e762",
+  "before_mode": "0o644",
+  "restored_mode": "0o644",
+  "same_saved_positive_exit": 0,
+  "same_saved_positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-management-primary/positive-t1-v1/server-tests",
+  "saved_positive_sha256": "a37952377ca40cf306f2f749659ff97bc98f9417b137f2c4da4e17e051eff6e2"
+}

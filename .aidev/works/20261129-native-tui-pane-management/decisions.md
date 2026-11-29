@@ -39,3 +39,11 @@ R2 should1。「最後」の空確認はbeforeを含む各時点ではなく、�
 ## D10: 作業計画点検R1の2件を明示する
 
 R1 should2。T3の新しい恒久入口を --tui-pane-management、smokeCommands追加と正式外部worktreeコマンドまで指定し、両通常入口を引数なしsodaと絶対state-dir付きsodaの実コマンドで定義した。既存LocalTapの保留はpane_confirmを上流へ送る前のACK未到着であり、ACK自体を保留したとは記録しない。
+
+## D11: T1初稿の主担当点検で証明の順序と結果を補強する
+
+Terraの初稿をrootが全量直読し、(1) 復帰候補の選択がcanonicalなUUID順に引かれていてlayout順と異なる、(2) inspectと成功応答の直前にslot await後のgrant確認がない、(3) witness hashでは対象名を除くため成功時に実際の新名/消失の別照合が必要、(4) 汎用同値比較が両方のserialize失敗を同値にしている、を発見した。独立taskcheckの件数には混ぜず、実装担当へ局所修正と意味のある試験補強を依頼した。rootがfmtを実施した段階で、コンパイル/実行/タスク完了はまだ主張しない。未準備だったcascade/停止/app保護/型境界/grant前後の試験もT1で補う。アンカー内の再読解であり、現時点のunplanned_lookupsは0。
+
+## D12: rootが残る保護・親Returnの試験を補う
+
+T1補強を全量確認した後、rootがview anchorの消去/retargetを拒否し名前消去は許可する純粋plan試験と、workspace消失時の有効な元run Return、blocked/staleで他runへfallbackしない実private試験を追加した。sourceを凍結してから実行へ進める。アンカー内の補強でunplanned_lookups=0を維持。

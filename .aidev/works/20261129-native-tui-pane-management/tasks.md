@@ -24,7 +24,7 @@
 
 ## タスク
 
-- [ ] T1: private pane契約とactorを結線し、server/domainで更新と証明を検証する
+- [x] T1: private pane契約とactorを結線し、server/domainで更新と証明を検証する
       対象: `crates/protocol/src/local_tui.rs` の管理型、`crates/server/src/runtime/http.rs::{local_terminal_router,receive_body}` と `http/pane_management.rs`（追加）、`panes/{mod,hub,pane_management}.rs`（pane管理module追加）・`panes/tab_management.rs::validate_management_focus`・`panes/topology.rs::{plan_edit,apply_change_report}`、`crates/domain/src/operations.rs::{Edit::RenamePane,Edit::ClosePane}`、`crates/server/src/runtime/bridge/local_tui/tests/{workspace_management,pane_management}.rs`（pane試験追加） / 根拠: research F6–F10, F14, F16–F17
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I4
