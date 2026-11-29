@@ -54,6 +54,9 @@ pub(crate) enum TabManagementKey {
     Add,
     Rename,
     Close,
+    WorkspaceAdd,
+    WorkspaceRename,
+    WorkspaceClose,
     Key(Vec<u8>),
     Paste(Vec<u8>),
     Invalid,
@@ -590,6 +593,15 @@ fn route_key(
                 b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
                 b"H" if tab_action_allowed => Some(Action::History(HistoryKey::Open)),
                 b"G" if tab_action_allowed => Some(Action::Git(GitKey::Open)),
+                b"N" if tab_action_allowed => {
+                    Some(Action::TabManagement(TabManagementKey::WorkspaceAdd))
+                }
+                b"W" if tab_action_allowed => {
+                    Some(Action::TabManagement(TabManagementKey::WorkspaceRename))
+                }
+                b"D" if tab_action_allowed => {
+                    Some(Action::TabManagement(TabManagementKey::WorkspaceClose))
+                }
                 b"c" if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Add)),
                 b"," if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Rename)),
                 b"&" if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Close)),

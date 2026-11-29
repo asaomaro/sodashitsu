@@ -25,7 +25,7 @@
       検証: T1 が既存 `StateFiles::pause_next_domain_save` の entered を観測してから実 HTTP の受け手を切断し、保存ゲートを解放して、受付後も保存と処理が完了することを確認する（既存参考 `runtime/mod.rs::disconnected_workspace_create_and_shutdown_settle_child_domain_save_and_lease`）。適用前の grant 拒否、適用後の grant・停止後エラーの結果不明、rollback 済みの起動拒否を確認する。
       点検: 独立 taskcheck。証明・actor 所有・純粋計画・停止/保存後の結果境界を点検する。
 
-- [ ] T2: 通常 TUI に確認画面、結果表示、同一 run への入力復帰をつなぐ。
+- [x] T2: 通常 TUI に確認画面、結果表示、同一 run への入力復帰をつなぐ。
       対象: `crates/tui/src/{input.rs,interactive.rs,connection.rs,connection/tab.rs,view/tab.rs}`、`crates/tui/src/view/tab/tab_management.rs` の draft・描画・入力所有、`crates/tui/src/connection/tab.rs::{verify_management_focus,verify_managed_child}`、`crates/tui/src/{connection,view/tab}/workspace_management.rs`（新規）と同範囲の試験。根拠は調査 F1〜F3、F9〜F11。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

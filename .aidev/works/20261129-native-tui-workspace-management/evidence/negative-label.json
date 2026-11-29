@@ -1,0 +1,11 @@
+{
+  "negative_exit": 101,
+  "intended_assertion": true,
+  "restore_cmp_exit": 0,
+  "before_sha256": "7f8383b639bd915371b41698bdc6bfbd160a53d39b2739c80dff41bcad3ffd9a",
+  "restored_sha256": "7f8383b639bd915371b41698bdc6bfbd160a53d39b2739c80dff41bcad3ffd9a",
+  "before_mode": "0o644",
+  "restored_mode": "0o644",
+  "same_saved_positive_exit": 0,
+  "saved_positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v2/tui-tests"
+}

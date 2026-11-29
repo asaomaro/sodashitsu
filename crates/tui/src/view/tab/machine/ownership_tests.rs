@@ -1140,6 +1140,45 @@ async fn tab_label_state_change_emits_display_metadata_without_changing_runs() {
 }
 
 #[tokio::test]
+async fn workspace_label_state_change_emits_display_metadata_without_changing_runs() {
+    let mut workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(2),
+    };
+    let snapshot = |workspace| {
+        SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap()
+    };
+    let before = snapshot(workspace.clone());
+    let (socket, mut peer) = socket_pair().await;
+    let mut connection = connection::tab::test_connection(socket, &before, target);
+    let proof = connection.restore_proof(Some(target));
+    workspace.label = "操舵室".into();
+    let after = snapshot(workspace);
+    let state: serde_json::Value = serde_json::from_slice(&after.to_json().unwrap()).unwrap();
+    peer.send(Message::Text(
+        json!({"event":"state_changed","state":state})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(2), connection.receive())
+        .await
+        .expect("label-only state change must produce an event for repaint")
+        .unwrap();
+    assert!(matches!(event, TabEvent::MetadataChanged));
+    assert_eq!(connection.workspace_label, "操舵室");
+    connection.verify_restore(&proof).unwrap();
+}
+
+#[tokio::test]
 async fn managed_child_requires_exact_new_run_and_layout_before_display() {
     let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
     let tab = &workspace.tabs[0];
@@ -1279,4 +1318,221 @@ async fn unsupported_tab_navigation_keeps_same_read_keys() {
             matches!(viewer.signals.input.as_mut().unwrap().take(), Some(Job::Keys(bytes)) if bytes == b"ab")
         );
     }
+}
+
+#[tokio::test]
+async fn workspace_management_start_quarantines_same_read() {
+    for remote in [false] {
+        use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        tcsetwinsize(
+            &pair.user,
+            Winsize {
+                ws_row: 12,
+                ws_col: 40,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let target = Target {
+            pane_id: workspace.tabs[0].panes[0].id,
+            run_id: Uuid::from_u128(93),
+        };
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let (socket, mut peer) = socket_pair().await;
+        let connection = connection::tab::test_connection(socket, &document, target);
+        let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+        let mut state = signals();
+        state.remote = remote;
+        state.git_supported = true;
+        state.input.as_mut().unwrap().enable_workspace_tabs();
+        let mut viewer = new_viewer(
+            &terminal,
+            connection,
+            state,
+            endpoint,
+            "",
+            CursorMode::Terminal,
+            "SSH-B".into(),
+        );
+        project(&mut viewer, &mut peer, target, b"prompt").await;
+        viewer
+            .present(Stamp {
+                target,
+                sequence: 1,
+            })
+            .await
+            .unwrap();
+        peer.next().await.unwrap().unwrap();
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"a\x02Nafter".to_vec()))
+            .await
+            .unwrap();
+        assert!(!viewer.signals.input.as_ref().unwrap().is_ready());
+        assert!(matches!(
+            &viewer.signals.tab_management_keys[..],
+            [TabManagementKey::WorkspaceAdd]
+        ));
+        assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    }
+}
+
+#[tokio::test]
+async fn unsupported_workspace_management_keeps_same_read_keys() {
+    for remote in [false, true] {
+        use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        tcsetwinsize(
+            &pair.user,
+            Winsize {
+                ws_row: 12,
+                ws_col: 40,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let target = Target {
+            pane_id: workspace.tabs[0].panes[0].id,
+            run_id: Uuid::from_u128(93),
+        };
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let (socket, mut peer) = socket_pair().await;
+        let connection = connection::tab::test_connection(socket, &document, target);
+        let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+        let mut state = signals();
+        state.remote = remote;
+        state.git_supported = true;
+        if remote {
+            state.input.as_mut().unwrap().enable_workspace_tabs();
+        }
+        let mut viewer = new_viewer(
+            &terminal,
+            connection,
+            state,
+            endpoint,
+            "",
+            CursorMode::Terminal,
+            "SSH-B".into(),
+        );
+        project(&mut viewer, &mut peer, target, b"prompt").await;
+        viewer
+            .present(Stamp {
+                target,
+                sequence: 1,
+            })
+            .await
+            .unwrap();
+        peer.next().await.unwrap().unwrap();
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"a\x02N\x02W\x02Db".to_vec()))
+            .await
+            .unwrap();
+        assert!(viewer.signals.input.as_ref().unwrap().is_ready());
+        assert!(viewer.signals.tab_management_keys.is_empty());
+        assert!(
+            matches!(viewer.signals.input.as_mut().unwrap().take(), Some(Job::Keys(bytes)) if bytes == b"ab")
+        );
+    }
+}
+
+#[tokio::test]
+async fn redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 30,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(77),
+    };
+    let child = workspace.tabs[0].id;
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, _peer) = socket_pair().await;
+    let (same_socket, _same_peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let replacement = connection::tab::test_connection(same_socket, &document, target);
+    let proof = connection.restore_proof(Some(target));
+    let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        endpoint,
+        "",
+        CursorMode::Terminal,
+        "Local".into(),
+    );
+    viewer.tab_return = Some(tab_management::Return::new(child, proof));
+    viewer.display_tab(replacement, false, false).await.unwrap();
+    assert!(
+        viewer.tab_return.is_some(),
+        "redisplaying the same tab must preserve its return proof"
+    );
+
+    let other = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let other_target = Target {
+        pane_id: other.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(78),
+    };
+    let other_document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![other],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (other_socket, _other_peer) = socket_pair().await;
+    let other_connection =
+        connection::tab::test_connection(other_socket, &other_document, other_target);
+    viewer
+        .display_tab(other_connection, false, false)
+        .await
+        .unwrap();
+    assert!(
+        viewer.tab_return.is_none(),
+        "a different displayed scope must discard the return proof"
+    );
 }

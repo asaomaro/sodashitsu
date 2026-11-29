@@ -1,0 +1,199 @@
+{
+  "source_freeze": {
+    "path": ".git/aidev-notification-fixtures/workspace-management-primary/source-freeze-t2-v3.json",
+    "files": 1116,
+    "sha256": "3152e0f2e26af74df77716667b9208eda80d91a9146fd1f4e3c00fc68665e008"
+  },
+  "binary": {
+    "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-tui/a5c47deeab1c1069/out/sodashitsu_tui-a5c47deeab1c1069",
+    "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+    "sha256": "8a7ef72d747a78169212824c603454f0de8ddd5a3b9bc19d8370c77503500b94",
+    "mode": "0o755",
+    "source_freeze": "source-freeze-t2-v3.json"
+  },
+  "runs": {
+    "tui-positive-v3-0.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "input::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.009513259996310808
+    },
+    "tui-positive-v3-1.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "interactive::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.008261868002591655
+    },
+    "tui-positive-v3-2.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "connection::tab::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.0046219659998314455
+    },
+    "tui-positive-v3-3.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "connection::tab_management::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.003203889005817473
+    },
+    "tui-positive-v3-4.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "connection::workspace_management::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.002898482998716645
+    },
+    "tui-positive-v3-5.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "view::tab::tab_management::draft::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.002523574003134854
+    },
+    "tui-positive-v3-6.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "view::tab::machine::ownership_tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.23297412499960046
+    },
+    "tui-positive-v3-7.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "view::tab::workspace_management::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.0033954399987123907
+    },
+    "tui-positive-v3-8.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "input::scrollback::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.0029658580024261028
+    },
+    "tui-positive-v3-9.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "connection::tab::questions::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.003447256996878423
+    },
+    "tui-positive-v3-10.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "connection::tab::waiting::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.003568967993487604
+    },
+    "tui-positive-v3-11.json": {
+      "argv": [
+        "timeout",
+        "30",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests",
+        "view::tab::tab_management::tests::",
+        "--test-threads=1"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 0,
+      "elapsed_seconds": 0.0027839959948323667
+    }
+  },
+  "counts": {
+    "unique": 102,
+    "failed": 0,
+    "ignored": 0
+  },
+  "negative_pairs": {
+    "negative-label": {
+      "negative_exit": 101,
+      "intended_assertion": true,
+      "restore_cmp_exit": 0,
+      "before_sha256": "7f8383b639bd915371b41698bdc6bfbd160a53d39b2739c80dff41bcad3ffd9a",
+      "restored_sha256": "7f8383b639bd915371b41698bdc6bfbd160a53d39b2739c80dff41bcad3ffd9a",
+      "before_mode": "0o644",
+      "restored_mode": "0o644",
+      "same_saved_positive_exit": 0,
+      "saved_positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v2/tui-tests"
+    },
+    "negative-return": {
+      "negative_exit": 101,
+      "intended_assertion": true,
+      "restore_cmp_exit": 0,
+      "before_sha256": "eccae0b1a8560cb23e3efb7c21bbb3269eba5032a48387f52e18673ec72b34da",
+      "restored_sha256": "eccae0b1a8560cb23e3efb7c21bbb3269eba5032a48387f52e18673ec72b34da",
+      "before_mode": "0o644",
+      "restored_mode": "0o644",
+      "same_saved_positive_exit": 0,
+      "saved_positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/workspace-management-primary/positive-t2-v3/tui-tests"
+    }
+  },
+  "taskcheck": {
+    "rounds": 2,
+    "findings": 0
+  },
+  "not_claimed": [
+    "normal real TTY integration",
+    "cross",
+    "fresh final review",
+    "whole-work acceptance"
+  ]
+}
