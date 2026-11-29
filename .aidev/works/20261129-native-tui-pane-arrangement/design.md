@@ -31,7 +31,7 @@ Linuxの通常TUIで `Ctrl+B A` から配置操作を開く。現在のペイン
 ```text
 Screen = { workspace_id, tab_id, selected_pane_id, layout_digest,
            visible_runs: DisplayedRun[], input: DisplayedRun|null, saved_focus: Focus|null }
-Witness = { screen: Screen, observed_digest: Digest }
+Witness = { screen: Screen, edit_connection_id: Uuid, observed_digest: Digest }
 Peer = { pane_id, label: string|null, running: bool, visible: bool }
 Boundary = { split_id, axis: "right" | "down", ratio: number }
 Intent = { kind: "swap", peer_id }
@@ -55,7 +55,7 @@ Reply = { status: "ok", result: Result }
 ```
 
 - `Digest` は32 bytes。 `DisplayedRun` と `Focus` は既存のUUIDの組を使う。全レコードは未知フィールドを拒否し、nullableの欄も存在を必須とする。nil・重複UUID、64件を超えるrun／候補、scope不一致、異なる種別の結果を拒否する。 `visible_runs` はpane UUIDの昇順で、同一pane・runの重複を許さない。 `input` は選択paneに対応するその集合の要素、または選択paneの稼働runが無い場合のnull。 `saved_focus` は別scopeの場合もその値を束縛する。
-- `observed_digest` はdomain分離したSHA-256で、scope、workspaceのcwd・project・active tab、現行の完全なタブ値、保存グローバルフォーカス、タブ内の全端末slotの `(pane_id, run_id|null, active)` のUUID昇順表を束縛する。現行タブ値はフルラベル、ビュー束縛、分割UUIDと比率、拡大状態を含む。`saved_ms` は比較の外にし、画面側の `layout_digest` は既存の計算を使う。可視集合は木と拡大状態に従うlive slotの射影で作る。「全元run」はBegin時に同じタブの各端末が持つ元のrun全件を指し、開始元ペインのrun一件とは区別する。
+- `edit_connection_id` はBeginを行った元WSのnon-nil接続UUIDで、before/afterで同じ値を保持する。Prepare/ApplyではこのIDと現在のgrant IDを一致させる。Verifyは現在のlive grantで認証し、期待値に含む元IDを使って再観測するため、候補WSからも照合できる。`observed_digest` はdomain分離したSHA-256で、この元ID、scope、workspaceのcwd・project・active tab、現行の完全なタブ値、保存グローバルフォーカス、タブ内の全端末slotの `(pane_id, run_id|null, active)` のUUID昇順表を束縛する。現行タブ値はフルラベル、ビュー束縛、分割UUIDと比率、拡大状態を含む。`saved_ms` は比較の外にし、画面側の `layout_digest` は既存の計算を使う。可視集合は木と拡大状態に従うlive slotの射影で作る。「全元run」はBegin時に同じタブの各端末が持つ元のrun全件を指し、開始元ペインのrun一件とは区別する。
 - `peers` は同じタブの元以外の全端末を葉順で返す。アプリは木と証明に残る。 `source/peers.label` は表示用に制御文字を空白へ置き換えてからUTF-8境界で256 bytes以内に制限する。保存ラベルには実値を使う。64件の表示名でも最大16 KiBのラベル本体に収まり、UUID・run・digestとJSONエスケープを含む最大形を128 KiB以下と試験する。
 - `Plan.split_id` は辺移動だけ非null。Prepareが `new_id()` で生成し、Applyは同じ値を使う。 `plan_digest` はdomain分離したSHA-256で元のgrant ID、before、intent、split ID、afterを束縛する。権限は既存grantとアクターの再検証から得る。Plan中のIDやdigestを成功の根拠として単独で信用しない。
 

@@ -22,8 +22,8 @@
 
 ## タスク
 
-- [ ] T1: ドメインの木編集、privateの通信契約、ペインアクターを実装する
-      対象: `crates/domain/{src/operations.rs,tests/operations.rs}` の `Edit/plan/nearest_parent_split`、`crates/protocol/src/local_tui.rs`、`crates/server/src/runtime/{http.rs,http/pane_arrangement.rs,panes/{mod,hub,topology,pane_management,pane_arrangement}.rs}`、`crates/server/src/runtime/bridge/local_tui/tests.rs` と `tests/pane_arrangement.rs`（新設） / 根拠: research A1–A3、A6、architecture「コンポーネント / モジュール」
+- [x] T1: ドメインの木編集、privateの通信契約、ペインアクターを実装する
+      対象: `crates/domain/{src/operations.rs,src/lib.rs,tests/operations.rs}` の `Edit/plan/nearest_parent_split`、`crates/protocol/src/local_tui.rs`、`crates/server/src/runtime/{http.rs,http/pane_arrangement.rs,panes/{mod,hub,topology,pane_management,pane_arrangement}.rs}`、`crates/server/src/runtime/bridge/local_tui/tests.rs` と `tests/pane_arrangement.rs`（新設） / 根拠: research A1–A3、A6、architecture「コンポーネント / モジュール」
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8
   - 入替え・辺移動・置換の内部Editを追加し、直近親の境界調整と既存 `ResizeSplit` を結ぶ。三つ以上の葉、四方向、分割IDの衝突、片側の畳み込み、置換対象だけの回収、全存続UUID/run、app/view保護を検証する。公開の汎用Editが追加variantを拒否することを確認する。

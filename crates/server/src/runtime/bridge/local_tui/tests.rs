@@ -882,3 +882,6 @@ mod workspace_management;
 
 #[path = "tests/pane_management.rs"]
 mod pane_management;
+
+#[path = "tests/pane_arrangement.rs"]
+mod pane_arrangement;

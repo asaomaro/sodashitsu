@@ -35,3 +35,20 @@
 
 - 生の返却はmust1件（designの確認画面仕様／AC4）。確認画面の相手UUIDとfixtureが照合するPIDを一続きに書いたため、画面がPIDを表示する意味に読めた。仕様にPID表示を追加せず、AC4をUUIDに対応するstatus取得と明記した。R1のrun定義には再指摘なし。
 - doccheckは既定2回の上限に達したため3巡目を繰り返さない。技術的な未確定事項はなく、rootが修正文と本文の一致を確認した。architecture/tasksおよび最後の独立reviewへこの観測境界を引き継ぐ。
+
+## D7: domain内部moduleの公開入口をT1へ補足する
+
+- T1準備中に `operations` がprivate moduleで、辺型と直近親helperをサーバーから使うには `crates/domain/src/lib.rs` の再公開が必要と確認した。APIの計画範囲は変えず、対象アンカーに公開入口を補足した（unplanned_lookups=1として記録）。
+- rootの最初のdomain関連release no-runビルドは成功。新規試験とwire/actorはまだ未実装でありT1の受入を意味しない。fmt差分はrootの `cargo fmt` で整形した。実装準備はこの後も同じT1内で続ける。
+
+## D8: statelessな証明に元の編集接続IDを含める
+
+- T1初稿の型具体化で、plan hashだけのgrant束縛ではBeginの証明を別接続でPrepareできると確認した。rootと実装担当が照合し、Witnessに必須のnon-nil `edit_connection_id` を足し、観測hashとbefore/afterに保持する。
+- Beginが元IDを付け、Prepare/Applyは現在grantとの同一性を検査する。候補WSのVerifyは現在のlive認証を使い、期待する元IDからhashを再計算するので別接続で照合できる。これは署名や新しい権限を発行する仕組みではなく、既存の状態比較と認証の元接続を明示するもの。サーバー側の編集台帳・TTLは追加しない。
+- design/architectureの型記述を具体化し、T1の別grant試験とT2のbefore/after分類に引き継ぐ。機能範囲・利用者の操作・AC・タスク数は変えない。
+
+## D9: 実装途中は型診断を優先し、リンクを行う検証をまとめる
+
+- 最初のserver release libテストbinary生成に601.93秒かかった。実試験は新旧16ケースで約5.3秒だったため、途中の細かな変更ごとにno-runを繰り返すとビルド待ちが支配する。
+- 未完成な試験の型診断は既存release targetの `cargo check --release --locked --tests` を優先し、T1の境界試験をまとめてから実行binaryを作る。既存release profileは変更せず、新targetやdebugは増やさない。固定済みbinaryで同じ試験を再実行する場合はビルドし直さない。
+- ビルド中にコンパイル対象ソースを編集しない。実装担当は読み取りとprivate Markdownのコード案準備だけを行い、主担当がビルド・関連試験を終えてから実ソースへ適用する。
