@@ -1691,10 +1691,10 @@
         {
           "id": "T9.02.tab-management",
           "title": "Linuxの通常TUIでタブを追加・改名・終了する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261129-native-tui-tab-management/test-result.md",
+            ".aidev/works/20261129-native-tui-tab-management/review.md"
           ],
           "note": "同一ワークスペースへの追加、UTF-8名、明示確認での終了、元の同一実行への復帰と通常保存。遠隔・明示固定タブの更新は対象外。",
           "weight": "1/36"

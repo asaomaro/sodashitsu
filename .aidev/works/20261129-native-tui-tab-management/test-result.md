@@ -2,7 +2,7 @@
 
 ## 状態
 
-関連 Rust 108 件、新規実 TTY 9 経路、既存の移動・ズーム・分割 16 経路が最終候補で合格。別 worktree の aidev smoke、cross、独立最終レビューと work 全体の着地は未完了。ログ・終了コード・ソース凍結記録は `.git/aidev-notification-fixtures/tui-tab-management-primary/`。
+関連 Rust 108 件、新規実 TTY 9 経路、既存の移動・ズーム・分割 16 経路が最終候補で合格。別 worktree の aidev smoke と cross は合格。独立最終レビューは R1 の記録 should 1 件を修正し、R2 残指摘 0 件。work 全体の着地へ進む。ログ・終了コード・ソース凍結記録は `.git/aidev-notification-fixtures/tui-tab-management-primary/`。
 
 ## 失敗の証跡
 
@@ -102,15 +102,36 @@ error[E0624]: method `tab_management_supported` is private
 | タブ管理の実 TTY（candidate-v11 / fixture v12） | 9 | 0 | 0 |
 | 既存の移動・ズーム・分割（candidate-v11） | 16 | 0 | 0 |
 
-合計 133 個の検証単位。Rust のケースと名前付き TTY シナリオを数え、同じ正例の再実行、負対照、画面のフレーム数は足さない。別 worktree の起動確認は着地前に別途実施する。
+合計 133 個の検証単位。Rust のケースと名前付き TTY シナリオを数え、同じ正例の再実行、負対照、画面のフレーム数は足さない。別 worktree の aidev 起動確認も合格。同じ 9 経路の再実行は unique 件数へ加算しない。
 
 ## 起動確認（smoke）
 
-未実施。
+コミット `723693ca` の別 worktree で、凍結 v12 の全 25 ファイルを照合し、同じ固定候補 v11 を起動した。Cargo/Web build の再実行なし。親の smoke 設定は一時的に対象の外部起動だけへ絞り、実 cmp 0・SHA/mode 一致で復元した。 [記録](evidence/formal-smoke.json)
+
+```text
+smoke: 20261129-native-tui-tab-management
+$ cd /workspaces/sodashiitsu-rust-tui-tab-management-smoke-723693ca && ./scripts/smoke --tui-tab-management
+ok default: add, rename twice, cancel, close and same-run return
+READY initial pane_ack request {'pane_id': '5177b7f2-8f28-472f-b1fd-4af0fe5a3616', 'run_id': 'e47761f4-e5b0-4473-9531-9787a5c9357b', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_f37b399fc45c40ee8cca21df2964caf7 baseline bytes 42
+ok explicit: add, rename twice, cancel, close and same-run return
+READY initial pane_ack request {'pane_id': 'f461ca1e-93be-45f8-94b4-49f267cc633d', 'run_id': 'e0d6d076-cf57-48f8-992f-3e5e6539fcfa', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_8aec169534214840965f110087c175a8 baseline bytes 42
+ok lost-add-reply: applied once, reported unknown, and child remained selectable
+READY initial pane_ack request {'pane_id': 'fc35807b-a967-486f-8c45-cde325ffad3d', 'run_id': '4fbfc55d-7eae-414e-ad4e-8182cab0459a', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a72f44eb20f344368292fca0147258c6 baseline bytes 42
+ok spawn-rejection: add rejected and original run remained usable
+ok persistence: saved tab UUID and name after a separate server restart
+ok last-tab: normal exit without recreating a workspace
+ok stopped tab: rename saved without starting its pane
+ok fixed tab: management refused without a request
+ok remote: tab management refused without a remote request
+smoke: pass (exit 0)
+```
 
 ## 未検証の穴
 
-別 worktree の起動、cross、独立最終レビューは未完了。実 Close Busy の停止と応答の物理的な結合は直接注入していない。適用後 Busy の分類試験と、既存 topology の停止→Busy 判定の一次読解で照合し、実プロセス終了自体は通常 Close の PID 消滅で確認した。Linux ローカル通常 TUI が今回の受入範囲であり、他 OS や遠隔での構造編集は親台帳の残件を維持する。
+別 worktree の起動と cross は完了。独立最終レビュー R2 で残指摘 0 件。実 Close Busy の停止と応答の物理的な結合は直接注入していない。適用後 Busy の分類試験と、既存 topology の停止→Busy 判定の一次読解で照合し、実プロセス終了自体は通常 Close の PID 消滅で確認した。Linux ローカル通常 TUI が今回の受入範囲であり、他 OS や遠隔での構造編集は親台帳の残件を維持する。
 
 ## 関連 Rust 検証（受入前）
 
@@ -881,3 +902,7 @@ test view::tab::machine::ownership_tests::unsupported_tab_navigation_keeps_same_
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 227 filtered out; finished in 0.00s
 
 ```
+
+## 最終レビュー R1 の記録修正後の検証
+
+verification.json の起動確認を passed へ同期し、walkthrough.md を実際の成功記録へ更新した。JSON の再読込み、終了コード0、候補バイナリ SHA、凍結25ファイルの SHA と reruns_counted=false を照合して合格。製品・fixture・候補は不変のため、133 unique の実行結果と正式 smoke を再利用し、全体テストや同じ9経路を再実行・再加算しない。

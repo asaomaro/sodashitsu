@@ -1,0 +1,20 @@
+{
+  "baseline": "2026-11-29-v2",
+  "as_of": "2026-11-29",
+  "accepted_weight": "1503767/27720",
+  "rows": 67,
+  "complete_rows": 45,
+  "partial_rows": 20,
+  "unaccepted_rows": 2,
+  "accepted_milestones": 129,
+  "total_milestones": 225,
+  "accepted_percent": 80.96783399022205,
+  "complete_percent": 67.16417910447761,
+  "comparison": {
+    "kind": "progress",
+    "previous_weight": "500999/9240",
+    "previous_rows": 67,
+    "current_weight": "1503767/27720",
+    "current_rows": 67
+  }
+}

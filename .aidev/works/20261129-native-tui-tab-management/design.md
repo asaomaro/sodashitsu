@@ -10,7 +10,7 @@ Linux ローカルの通常 `soda` と `soda --state-dir ABS` に、同一ワー
 - `crates/server/src/runtime/panes/hub.rs::edit_displayed_terminal_tab` は構成の digest と zoom 可視範囲の稼働 run を照合する。`crates/domain/src/lib.rs::terminal_layout_digest` に名称は入らない。`crates/domain/src/operations.rs::{SessionDocument::plan,remove_tab,repair_focus}` が UUID、追加時の focus、全 pane の終了対象、終了後の構成を決める。`crates/domain/src/{lib.rs,validate.rs}` が 16 KiB の文字列上限、NUL、全体の pane 上限 64 を検査する。
 - `crates/server/src/runtime/panes/topology.rs::{State::plan_edit,State::apply_change_report,State::apply_change_inner}` がアプリ所有境界、起動、保存、公開、対象 run の停止を扱う。`apply_change_inner` は停止を依頼した後に Busy 等で返り得る。結果コードだけから副作用の有無は決まらない。
 - `crates/tui/src/connection/tab.rs::{TabSelection,TabConnection::focus_request,TabConnection::verify_restore,Endpoint::read_selection_state}` から現在の構成・選択・実行を読める。`focus_request` は停止タブの初期 focus に空の run proof を作れる。現在の label は接続に保持されない。
-- `crates/tui/src/view/tab.rs::{is_boundary,handle_batch_action,suspend_for_switch,display_tab,finish_switch,resume_input}` が同じ読み取りバッチの境界と描画後の入力再開を扱う。`view/tab/agent_fork/branch.rs::Draft` の文字境界の編集と `screen.rs::{pane_text,heading}` の文字表示を参照する。キー割り当てと確認方法の調査根拠は research の F8〜F10 にある。[調査](research.md)
+- `crates/tui/src/view/tab.rs::{is_boundary,handle_batch_action,suspend_for_switch,display_tab,finish_switch,resume_input}` が同じ読み取りバッチの境界と描画後の入力再開を扱う。`view/tab/agent_fork/branch.rs::Draft` の文字境界の編集と `screen.rs::{pane_text,clear_and_heading}` の文字表示を参照する。キー割り当てと確認方法の調査根拠は research の F8〜F10 にある。[調査](research.md)
 
 ## 通信とサーバー処理
 

@@ -15,3 +15,7 @@
 `migration-progress.py --check` は合格。v1 との `--json --previous` は定義変更を正しく `incomparable` と返す。これは同一基準の受入実績比較ではない。v2 の受入前 JSON を保存し、製品検証後のタブ受入だけを同一 v2 と比較する。受入前のコミットは後続の受入記録から参照する。
 
 一次記録は `.git/aidev-notification-fixtures/tui-tab-management-primary/` の `progress-v1.json`、`progress-v2-before-acceptance.json`、`progress-baseline-refinement.json`。範囲・重みの保存は work 全体の cross と最終独立レビューでも確認する。
+
+## 正式受入の更新
+
+タブ管理のみを accepted にした。受入前 v2（`51ff711f`）と同じ重みで、500999/9240 → 1503767/27720 行相当、80.9263746204% → 80.9678339902%、+0.0414593698 ポイント。完全受入は45/67のまま。受入状態と証拠以外の JSON は同一であることを照合し、`--check` と `--json --previous` が合格した。[比較](evidence/progress-acceptance.json)

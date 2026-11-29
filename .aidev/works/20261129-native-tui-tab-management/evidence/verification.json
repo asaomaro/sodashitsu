@@ -289,8 +289,9 @@
     "rust": 108,
     "tty_new": 9,
     "tty_regression": 16,
-    "outside_smoke": "pending",
+    "outside_smoke": "passed (9 repeated TTY scenarios; not added to unique count)",
     "reruns_counted": false
   },
-  "scope": "Linux local normal TUI; fixed and SSH management refusal. Other OS and remote editing remain outside this work."
+  "scope": "Linux local normal TUI; fixed and SSH management refusal. Other OS and remote editing remain outside this work.",
+  "outside_smoke_receipt": "formal-smoke.json"
 }

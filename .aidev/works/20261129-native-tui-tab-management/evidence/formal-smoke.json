@@ -1,0 +1,12 @@
+{
+  "head": "723693ca0a938abdfdbfa5d4d3aaebfad04d637a",
+  "worktree": "/workspaces/sodashiitsu-rust-tui-tab-management-smoke-723693ca",
+  "selected_command": "cd /workspaces/sodashiitsu-rust-tui-tab-management-smoke-723693ca && ./scripts/smoke --tui-tab-management",
+  "candidate_sha256": "154746435f5bc0a041265780060665fbc255651e6ccab65f22d82172f3069062",
+  "scope": "outside committed normal TUI; same fixed candidate and matching source freeze v12, no Cargo/Web build; rerun not new unique cases",
+  "smoke_exit": 0,
+  "elapsed_seconds": 56.84547053799906,
+  "config_restore_exit": 0,
+  "config_restore_sha256": "ba547941c338240143b74dcb508555e9c56169ee14d1b20d6fe333a1f8c66eea",
+  "config_restore_mode": "0o644"
+}
