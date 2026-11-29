@@ -31,7 +31,7 @@ exit 1
 
 ## 起動確認（smoke）
 
-コミット61c62121の別worktree `/workspaces/sodashiitsu-rust-progress-smoke-61c62121` で、Markdown/JSON/旧JSON比較と正式aidev smokeを実行。参照するscript/data/report/親台帳のコミット内容とSHAを照合した。古い報告の数値をずらすと--checkが意図した失敗を返し、実cmp復元後の同じ--checkは成功。設定も実cmp0で元SHAへ復元。 [記録](evidence/outside-smoke.json)
+初回はコミット61c62121の別worktree `/workspaces/sodashiitsu-rust-progress-smoke-61c62121` で、Markdown/JSON/旧JSON比較と正式aidev smokeを実行。参照するscript/data/report/親台帳のコミット内容とSHAを照合した。古い報告の数値をずらすと--checkが意図した失敗を返し、実cmp復元後の同じ--checkは成功。設定も実cmp0で元SHAへ復元。 [記録](evidence/outside-smoke.json)
 
 ```text
 smoke: 20261129-native-migration-progress
@@ -79,4 +79,15 @@ AssertionError: regression: changed row weight was accepted
 exit 1
 ```
 
-実cmp0で復元後、同じ正例が成功。正式台帳・現在値は不変。旧19ケースも修正後に再実行して全成功。新しい回帰は1件で、負対照や再実行を成功数に重複加算しない。合計は22検証（外部起動は修正候補で後続再確認）。
+実cmp0で復元後、同じ正例が成功。正式台帳・現在値は不変。旧19ケースも修正後に再実行して全成功。新しい回帰は1件で、負対照や再実行を成功数に重複加算しない。合計は22検証（外部起動は修正候補b11f0823で再確認済み）。
+
+修正コミットb11f0823の別worktreeでもMarkdown/JSON/前回比較・不正生成報告の検出と復元・正式smokeが全成功。 [再起動記録](evidence/outside-smoke-r2.json)
+
+```text
+smoke: 20261129-native-migration-progress
+$ cd /workspaces/sodashiitsu-rust-progress-smoke-b11f0823 && python3 scripts/migration-progress.py --check
+OK: 受入重み 54.22/67 (80.9%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 128/223 件（件数は参考値。重み率の分母は行数）
+smoke: pass (exit 0)
+```
+
+最終の重複除外22検証が成功、失敗0/skip0。意図した不正入力と負対照は成功の受入件数へ加算しない。

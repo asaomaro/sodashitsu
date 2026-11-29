@@ -1,0 +1,4 @@
+smoke: 20261129-native-migration-progress
+$ cd /workspaces/sodashiitsu-rust-progress-smoke-b11f0823 && python3 scripts/migration-progress.py --check
+OK: 受入重み 54.22/67 (80.9%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 128/223 件（件数は参考値。重み率の分母は行数）
+smoke: pass (exit 0)
