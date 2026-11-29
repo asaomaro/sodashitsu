@@ -1,0 +1,3278 @@
+{
+  "schemaVersion": 1,
+  "rows": [
+    {
+      "id": "T1.01",
+      "title": "現行の状態保存とUUID・再読込み",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 118
+      },
+      "milestones": [
+        {
+          "id": "T1.01.accepted",
+          "title": "現行の状態保存とUUID・再読込み",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-session-domain/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T1.02",
+      "title": "認証とセッションの失効、旧状態・認証の廃止",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 119
+      },
+      "milestones": [
+        {
+          "id": "T1.02.accepted",
+          "title": "認証とセッションの失効、旧状態・認証の廃止",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-state-auth/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T2.01",
+      "title": "端末バイナリフレーム",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 125
+      },
+      "milestones": [
+        {
+          "id": "T2.01.accepted",
+          "title": "端末バイナリフレーム",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-terminal-frames/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T2.02",
+      "title": "UTF-8・NDJSON、制限と子プロセスとの通信",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 126
+      },
+      "milestones": [
+        {
+          "id": "T2.02.accepted",
+          "title": "UTF-8・NDJSON、制限と子プロセスとの通信",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-extension-streams/test-result.md",
+            ".aidev/works/20261115-native-extension-rpc/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T2.03",
+      "title": "現行JSON・拡張登録・承認、旧登録処理の撤去",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 127
+      },
+      "milestones": [
+        {
+          "id": "T2.03.accepted",
+          "title": "現行JSON・拡張登録・承認、旧登録処理の撤去",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-extension-registration/test-result.md",
+            ".aidev/works/20261115-native-extension-host-wiring/test-result.md",
+            ".aidev/works/20261115-native-extension-legacy-removal/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T3.01",
+      "title": "通常のVT・Unicode幅・端末応答、compact cell",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 133
+      },
+      "milestones": [
+        {
+          "id": "T3.01.accepted",
+          "title": "通常のVT・Unicode幅・端末応答、compact cell",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-terminal-width/test-result.md",
+            ".aidev/works/20261115-native-terminal-engine/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T3.02",
+      "title": "旧互換テスト基盤の撤去と現行計測経路",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 134
+      },
+      "milestones": [
+        {
+          "id": "T3.02.accepted",
+          "title": "旧互換テスト基盤の撤去と現行計測経路",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-artifact-cleanup/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T4.01",
+      "title": "新規状態からのサーバー起動、HTTP/WS、起動CLI",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 140
+      },
+      "milestones": [
+        {
+          "id": "T4.01.accepted",
+          "title": "新規状態からのサーバー起動、HTTP/WS、起動CLI",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-server-startup/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T4.02",
+      "title": "TLSとホスト・オリジン検査",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 141
+      },
+      "milestones": [
+        {
+          "id": "T4.02.accepted",
+          "title": "TLSとホスト・オリジン検査",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-server-tls/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T5.01",
+      "title": "実PTY、キー・resize・応答、終了・回収",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 147
+      },
+      "milestones": [
+        {
+          "id": "T5.01.accepted",
+          "title": "実PTY、キー・resize・応答、終了・回収",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-terminal-stream/test-result.md",
+            ".aidev/works/20261115-native-server-pty/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T5.02",
+      "title": "スナップショット・再接続・現行状態の通常再起動",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 148
+      },
+      "milestones": [
+        {
+          "id": "T5.02.accepted",
+          "title": "スナップショット・再接続・現行状態の通常再起動",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-live-terminal/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T6.01",
+      "title": "Vueの認証・現行API、端末表示・入力",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 154
+      },
+      "milestones": [
+        {
+          "id": "T6.01.accepted",
+          "title": "Vueの認証・現行API、端末表示・入力",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-web-shell/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T6.02",
+      "title": "タブとペインの構造操作・比率・拡大・同時表示",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 155
+      },
+      "milestones": [
+        {
+          "id": "T6.02.accepted",
+          "title": "タブとペインの構造操作・比率・拡大・同時表示",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-web-workspace-controls/test-result.md",
+            ".aidev/works/20261115-native-web-multipane/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.01",
+      "title": "拡張起動・停止・ログ・承認画面・登録編集",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 161
+      },
+      "milestones": [
+        {
+          "id": "T7.01.accepted",
+          "title": "拡張起動・停止・ログ・承認画面・登録編集",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261115-native-extension-runtime/test-result.md",
+            ".aidev/works/20261115-native-extension-controls/test-result.md",
+            ".aidev/works/20261115-native-extension-editor/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.02",
+      "title": "Rust SDKとJavaScript用Node.js SDK、実stdio",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 162
+      },
+      "milestones": [
+        {
+          "id": "T7.02.accepted",
+          "title": "Rust SDKとJavaScript用Node.js SDK、実stdio",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261116-native-extension-sdk/test-result.md",
+            ".aidev/works/20261116-native-node-extension-sdk/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.03",
+      "title": "拡張パッケージの作成・導入・検証・有効化・削除",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 163
+      },
+      "milestones": [
+        {
+          "id": "T7.03.accepted",
+          "title": "拡張パッケージの作成・導入・検証・有効化・削除",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261116-native-extension-package-format/test-result.md",
+            ".aidev/works/20261116-native-extension-package-install/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.04",
+      "title": "拡張SDKの表示面とVue描画・表示設定",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 164
+      },
+      "milestones": [
+        {
+          "id": "T7.04.accepted",
+          "title": "拡張SDKの表示面とVue描画・表示設定",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261116-native-extension-display/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.05",
+      "title": "拡張からの担当起動依頼、SSH中継、Vue承認、起動結果",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 165
+      },
+      "milestones": [
+        {
+          "id": "T7.05.accepted",
+          "title": "拡張からの担当起動依頼、SSH中継、Vue承認、起動結果",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261119-native-machine-operator-launch/test-result.md",
+            ".aidev/works/20261119-native-machine-operator-web/test-result.md",
+            ".aidev/works/20261119-native-machine-operator-result/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.06",
+      "title": "追加指示の受付・転送・結果、連続投入、PTYの書込み受領",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 166
+      },
+      "milestones": [
+        {
+          "id": "T7.06.accepted",
+          "title": "追加指示の受付・転送・結果、連続投入、PTYの書込み受領",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261119-native-machine-operator-prompt-completion/test-result.md",
+            ".aidev/works/20261119-native-machine-operator-sequential-prompts/test-result.md",
+            ".aidev/works/20261119-native-pty-input-receipt/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.07",
+      "title": "固定PJのファイル参照・一覧・検索・版付き編集",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 167
+      },
+      "milestones": [
+        {
+          "id": "T7.07.accepted",
+          "title": "固定PJのファイル参照・一覧・検索・版付き編集",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-machine-operator-project-file-mcp/test-result.md",
+            ".aidev/works/20261120-native-machine-operator-project-edit-mcp/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.08",
+      "title": "固定PJのGit状態・履歴・未コミット差分・コミット差分",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 168
+      },
+      "milestones": [
+        {
+          "id": "T7.08.accepted",
+          "title": "固定PJのGit状態・履歴・未コミット差分・コミット差分",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-machine-operator-project-git-mcp/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.09",
+      "title": "固定PJの非対話コマンドの開始・照会・停止",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 169
+      },
+      "milestones": [
+        {
+          "id": "T7.09.accepted",
+          "title": "固定PJの非対話コマンドの開始・照会・停止",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-machine-operator-project-exec-a/test-result.md",
+            ".aidev/works/20261120-native-machine-operator-project-exec-mcp/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.10",
+      "title": "Codex・Claude Codeに同梱MCPを自動登録",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 170
+      },
+      "milestones": [
+        {
+          "id": "T7.10.accepted",
+          "title": "Codex・Claude Codeに同梱MCPを自動登録",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-machine-operator-engine-mcp/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.11",
+      "title": "固定PJの規約・スキル・付属資料をCLIとMCPで参照",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 171
+      },
+      "milestones": [
+        {
+          "id": "T7.11.accepted",
+          "title": "固定PJの規約・スキル・付属資料をCLIとMCPで参照",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-machine-operator-project-skill-mcp/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.12",
+      "title": "固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 172
+      },
+      "milestones": [
+        {
+          "id": "T7.12.accepted",
+          "title": "固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-machine-operator-project-memory-mcp/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.13",
+      "title": "実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 173
+      },
+      "milestones": [
+        {
+          "id": "T7.13.accepted",
+          "title": "実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-machine-operator-codex-stop/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.14",
+      "title": "拡張と専用デスクトップの接続",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 174
+      },
+      "milestones": [
+        {
+          "id": "T7.14.app",
+          "title": "Linuxの専用窓で拡張を承認・操作し無効化する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-desktop-extension-webview/test-result.md"
+          ],
+          "note": "実Wry/WebKitGTK。RustとNodeのJS。無効化の失効、別セッションの維持、窓の終了と再ログイン。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T7.14.conversation",
+          "title": "会話から拡張専用の操作をする",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。会話と対象の一致、操作、結果を専用窓で確認。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T7.14.notification",
+          "title": "通知から拡張へ進む",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。通知の発行・失効、対象への導線。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T7.14.windows",
+          "title": "Windowsの専用窓で拡張を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WebViewで承認・操作・失効・終了。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T7.14.macos",
+          "title": "macOSの専用窓で拡張を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WebViewで承認・操作・失効・終了。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T7.14.linux-wsl",
+          "title": "Linuxの追加環境とWSLで専用窓を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既検証のWebKitGTK環境と区別し、追加提供環境を実機で確認。",
+          "weight": "1/6"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.15",
+      "title": "プラグインアプリの画面・操作とplugin CLI",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 175
+      },
+      "milestones": [
+        {
+          "id": "T7.15.accepted",
+          "title": "プラグインアプリの画面・操作とplugin CLI",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261116-native-plugin-applications/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.16",
+      "title": "拡張の成果物登録・取得とVue導線",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 176
+      },
+      "milestones": [
+        {
+          "id": "T7.16.accepted",
+          "title": "拡張の成果物登録・取得とVue導線",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261117-native-extension-artifacts/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T7.17",
+      "title": "拡張タスクの登録・保存・起動とVue導線",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 177
+      },
+      "milestones": [
+        {
+          "id": "T7.17.accepted",
+          "title": "拡張タスクの登録・保存・起動とVue導線",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261117-native-extension-tasks/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.01",
+      "title": "ワークスペースのファイル一覧・検索・閲覧・編集、最小Vue",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 183
+      },
+      "milestones": [
+        {
+          "id": "T8.01.accepted",
+          "title": "ワークスペースのファイル一覧・検索・閲覧・編集、最小Vue",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261117-native-workspace-files/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.02",
+      "title": "現行の作業先調査と候補選択、作業先の固定・解除",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 184
+      },
+      "milestones": [
+        {
+          "id": "T8.02.accepted",
+          "title": "現行の作業先調査と候補選択、作業先の固定・解除",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261117-native-work-inspection/test-result.md",
+            ".aidev/works/20261118-native-work-binding/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.03",
+      "title": "通常ログインの作業メモと版付き保存",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 185
+      },
+      "milestones": [
+        {
+          "id": "T8.03.accepted",
+          "title": "通常ログインの作業メモと版付き保存",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261118-native-work-memory/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.04",
+      "title": "通常ログインのGit履歴、状態、未コミット差分、コミット差分",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 186
+      },
+      "milestones": [
+        {
+          "id": "T8.04.accepted",
+          "title": "通常ログインのGit履歴、状態、未コミット差分、コミット差分",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261118-native-workspace-git-history/test-result.md",
+            ".aidev/works/20261118-native-workspace-git-working-tree/test-result.md",
+            ".aidev/works/20261118-native-workspace-git-commit-diff/test-result.md",
+            ".aidev/works/20261128-native-web-remote-git-review/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.05",
+      "title": "エージェント観測、Claude Code・Codex会話報告、Claude Codeのサブエージェント報告",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 187
+      },
+      "milestones": [
+        {
+          "id": "T8.05.accepted",
+          "title": "エージェント観測、Claude Code・Codex会話報告、Claude Codeのサブエージェント報告",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261117-native-agent-observation/test-result.md",
+            ".aidev/works/20261118-native-agent-reports/test-result.md",
+            ".aidev/works/20261118-native-subagent-reports/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.06",
+      "title": "Claude Code・Codexのペイン別利用状況",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 188
+      },
+      "milestones": [
+        {
+          "id": "T8.06.accepted",
+          "title": "Claude Code・Codexのペイン別利用状況",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261118-native-agent-usage/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.07",
+      "title": "会話メッセージと過去履歴、別作業先への会話転送",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 189
+      },
+      "milestones": [
+        {
+          "id": "T8.07.accepted",
+          "title": "会話メッセージと過去履歴、別作業先への会話転送",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-agent-conversation/test-result.md",
+            ".aidev/works/20261120-native-agent-session-history/test-result.md",
+            ".aidev/works/20261120-native-agent-session-export/test-result.md",
+            ".aidev/works/20261121-native-agent-session-import/test-result.md",
+            ".aidev/works/20261121-native-agent-session-install/test-result.md",
+            ".aidev/works/20261121-native-agent-session-transfer-cli/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.08",
+      "title": "追加エンジンの検出・会話・利用状況、アカウントの利用枠",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 190
+      },
+      "milestones": [
+        {
+          "id": "T8.08.detection",
+          "title": "対応する6種の前面エンジンを識別して表示する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261121-native-additional-agent-detection/test-result.md"
+          ],
+          "note": "Linux実ローカル・Nodeラッパー、OpenSSH、Chromium。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T8.08.copilot-conversation",
+          "title": "Copilotの現在会話を開く",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261121-native-copilot-conversation/test-result.md"
+          ],
+          "note": "固定配布CLI、通常ログイン、実OpenSSH。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T8.08.copilot-usage",
+          "title": "Copilotのペイン別利用状況を読む",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261121-native-copilot-usage/test-result.md"
+          ],
+          "note": "現在run、通常のHTTP・WSと実OpenSSH、機器間と追記の分離。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T8.08.other-conversations",
+          "title": "ほかの追加エンジンの会話を開く",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。エンジン別の取得・履歴・提供範囲を確認。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T8.08.other-usage",
+          "title": "ほかの追加エンジンのペイン別利用状況を読む",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。取得と表示、数値・単位・未提供値をエンジン別に確認。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T8.08.account-quota",
+          "title": "アカウント別の利用枠を確認する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。利用枠の取得と表示を提供エンジン別に確認。",
+          "weight": "1/6"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.09",
+      "title": "システムOpenSSH、Rustブリッジ、接続管理と通常端末・読取り",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 191
+      },
+      "milestones": [
+        {
+          "id": "T8.09.accepted",
+          "title": "システムOpenSSH、Rustブリッジ、接続管理と通常端末・読取り",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261118-native-machine-connections/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.10",
+      "title": "実PTY内のCLI認証と現行runの紐付け",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 192
+      },
+      "milestones": [
+        {
+          "id": "T8.10.accepted",
+          "title": "実PTY内のCLI認証と現行runの紐付け",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261118-native-pane-invocation/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.11",
+      "title": "ローカルの基本質問と文面編集・並べ替え・表の行別選択",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 193
+      },
+      "milestones": [
+        {
+          "id": "T8.11.accepted",
+          "title": "ローカルの基本質問と文面編集・並べ替え・表の行別選択",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261119-native-pane-questions/test-result.md",
+            ".aidev/works/20261119-native-pane-questions-web/test-result.md",
+            ".aidev/works/20261119-native-pane-question-structured/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.12",
+      "title": "質問の画像・音・コード・成果物と条件分岐",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 194
+      },
+      "milestones": [
+        {
+          "id": "T8.12.accepted",
+          "title": "質問の画像・音・コード・成果物と条件分岐",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-pane-question-rich-content/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.13",
+      "title": "ローカルVue端末へのクリップボード画像の受け渡し",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 195
+      },
+      "milestones": [
+        {
+          "id": "T8.13.accepted",
+          "title": "ローカルVue端末へのクリップボード画像の受け渡し",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261119-native-terminal-clipboard-image/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.14",
+      "title": "予約の計算・保存と実行管理",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 196
+      },
+      "milestones": [
+        {
+          "id": "T8.14.accepted",
+          "title": "予約の計算・保存と実行管理",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261119-native-schedule-core/test-result.md",
+            ".aidev/works/20261120-native-schedule-command-runtime/test-result.md",
+            ".aidev/works/20261120-native-schedule-agent-runtime/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.15",
+      "title": "遠隔Webプレビュー",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 197
+      },
+      "milestones": [
+        {
+          "id": "T8.15.accepted",
+          "title": "遠隔Webプレビュー",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261122-native-web-preview-auto-vue/test-result.md",
+            ".aidev/works/20261122-native-web-preview-controller-remote/test-result.md",
+            ".aidev/works/20261122-native-web-preview-controller-local/test-result.md",
+            ".aidev/works/20261122-native-web-preview-loopback-proof/test-result.md",
+            ".aidev/works/20261121-native-web-preview-managed-local/test-result.md",
+            ".aidev/works/20261121-native-web-preview-managed-core/test-result.md",
+            ".aidev/works/20261121-native-web-preview-pane-open/test-result.md",
+            ".aidev/works/20261121-native-web-preview-vue/test-result.md",
+            ".aidev/works/20261121-native-web-preview-gateway/test-result.md",
+            ".aidev/works/20261121-native-web-preview-app-ws/test-result.md",
+            ".aidev/works/20261121-native-web-preview-http-streams/test-result.md",
+            ".aidev/works/20261121-native-web-preview-offers/test-result.md",
+            ".aidev/works/20261121-native-web-preview-open-ownership/test-result.md",
+            ".aidev/works/20261121-native-web-preview-registration/test-result.md",
+            ".aidev/works/20261121-native-web-preview-viewers/test-result.md",
+            ".aidev/works/20261121-native-web-preview-helper/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.16",
+      "title": "リモートデスクトップ共有と操作",
+      "legacyStatus": "未受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 198
+      },
+      "milestones": [
+        {
+          "id": "T8.16.share",
+          "title": "実機のデスクトップを共有して閲覧する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。表示、解像度追従、開始・終了。",
+          "weight": "1/5"
+        },
+        {
+          "id": "T8.16.interact",
+          "title": "対象の共有画面を操作する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。キー、ポインター、フォーカス。",
+          "weight": "1/5"
+        },
+        {
+          "id": "T8.16.audio",
+          "title": "共有先の音を聞く",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で音声・停止を確認。",
+          "weight": "1/5"
+        },
+        {
+          "id": "T8.16.clipboard",
+          "title": "テキストをクリップボードで受け渡す",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実対象・方向・権限を確認。",
+          "weight": "1/5"
+        },
+        {
+          "id": "T8.16.boundary",
+          "title": "共有・操作権限を変更し切断する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。認証、拒否、終了、切断と再接続。",
+          "weight": "1/5"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.17",
+      "title": "会話の要約セッションと通知配信",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 199
+      },
+      "milestones": [
+        {
+          "id": "T8.17.waiting",
+          "title": "Webで入力待ちを受け取り対象へ戻り判断を共有する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261121-native-shared-notification-state/test-result.md",
+            ".aidev/works/20261122-native-notification-vue/test-result.md",
+            ".aidev/works/20261122-native-notification-web-delivery/test-result.md"
+          ],
+          "note": "Linuxの実PTY、実Chromium・OpenSSH、画面とOS通知、先送り・対応済み・再起動。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T8.17.summary",
+          "title": "専用セッションで現在会話の要約を作り更新・取消する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-summary-cache/test-result.md",
+            ".aidev/works/20261122-native-summary-runner/test-result.md",
+            ".aidev/works/20261122-native-summary-vue/test-result.md"
+          ],
+          "note": "Claude CodeとCodex、配布Vue、実Chromium・OpenSSH。モデル・更新・取消・回収。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T8.17.native-waiting",
+          "title": "LinuxのTUI・GTKで入力待ちを確認し判断を共有する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-tui-waiting-list/test-result.md",
+            ".aidev/works/20261123-native-tui-waiting-decisions/test-result.md",
+            ".aidev/works/20261123-native-desktop-waiting-actions/test-result.md",
+            ".aidev/works/20261122-native-desktop-notice-open/test-result.md"
+          ],
+          "note": "実対象runへの復帰、先送り・対応済み。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T8.17.local-codex-completion",
+          "title": "LinuxローカルのCodex完了を見返す",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261127-native-local-notification-followup/test-result.md"
+          ],
+          "note": "0.172.0の --no-daemon と公式フック、隔離モデル。Vue履歴からrunへ戻り、TUI・GTKに完了行を表示。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T8.17.local-reply",
+          "title": "ローカル通知の作業要約を読みGTKから担当へ返信する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261127-native-local-notification-work-reply/test-result.md"
+          ],
+          "note": "資料付き要約と一言を実Vue・GTKで読み、GTKから明示返信・結果照会。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T8.17.default-codex",
+          "title": "既定の共有デーモン構成でCodexの完了を受け取る",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261127-native-local-notification-followup/test-result.md",
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。同じrunと報告元の一致を既定の起動で確認。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T8.17.claude-completion",
+          "title": "Claude Codeの完了を受け取る",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。入力待ちと別に実際の完了・run交代を確認。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T8.17.remote-completion",
+          "title": "遠隔機器の完了を見返す",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。表示・履歴・対象run、機器／接続交代。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T8.17.additional-delivery",
+          "title": "対象となる追加の通知配信を受け取る",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既検証のWeb内／ブラウザーOS通知・Linux GTK/TUI以外の配信先、OS、作業要約・返信の提供範囲を確認。",
+          "weight": "1/9"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.18",
+      "title": "エージェントのforkと連携グラフ",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 200
+      },
+      "milestones": [
+        {
+          "id": "T8.18.claude-fork",
+          "title": "ローカルClaude Codeを同じ場所に分岐する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261124-native-local-agent-fork-claude/test-result.md",
+            ".aidev/works/20261124-native-cli-agent-fork-claude/test-result.md",
+            ".aidev/works/20261124-native-web-agent-fork-claude/test-result.md",
+            ".aidev/works/20261124-native-tui-agent-fork-claude/test-result.md"
+          ],
+          "note": "Linux実PTY・配布CLI／Vue／TUI。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.claude-worktree",
+          "title": "ローカルClaude Codeを新しいworktreeに分岐する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261124-native-agent-fork-worktree-create/test-result.md",
+            ".aidev/works/20261124-native-cli-agent-fork-worktree/test-result.md",
+            ".aidev/works/20261124-native-web-agent-fork-worktree/test-result.md",
+            ".aidev/works/20261124-native-tui-agent-fork-worktree/test-result.md"
+          ],
+          "note": "Linux、実GitとPTY、前確認と専用workspaceの子への通常入力。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.codex-fork",
+          "title": "ローカルCodexを同じ場所に分岐する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261124-native-local-codex-fork/test-result.md"
+          ],
+          "note": "LinuxのCLI・Vue・TUI、元のrun保持と子への通常入力。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.codex-worktree",
+          "title": "ローカルCodexを新しいworktreeに分岐し初回通知を送る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261127-native-local-codex-worktree-fork/test-result.md"
+          ],
+          "note": "Linux実Git・PTY、CLI・Vue・TUI。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.placement",
+          "title": "ローカルWebグラフの端末とworktreeを確認・配置する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-web-graph-local-view/test-result.md",
+            ".aidev/works/20261124-native-web-graph-placement/test-result.md",
+            ".aidev/works/20261124-native-local-graph-worktree-frames/test-result.md",
+            ".aidev/works/20261124-native-local-graph-worktree-move/test-result.md",
+            ".aidev/works/20261124-native-web-graph-revision-refresh/test-result.md"
+          ],
+          "note": "Linuxの配布Vueと実Chromium。囲い、平行移動、競合、複数画面と端末復帰。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.delivery",
+          "title": "ローカルの線を設定して配送・承認と履歴を確認する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-web-graph-links/test-result.md",
+            ".aidev/works/20261123-native-local-graph-trigger-delivery/test-result.md",
+            ".aidev/works/20261123-native-local-graph-approval-notice/test-result.md",
+            ".aidev/works/20261123-native-web-graph-run-events/test-result.md",
+            ".aidev/works/20261123-native-local-approval-delegation/test-result.md",
+            ".aidev/works/20261123-native-local-supervision-notice/test-result.md"
+          ],
+          "note": "実PTY。完了・承認待ち、上限・停止・履歴、承認委任、監督役への通知。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.lineage",
+          "title": "現在の担当ペインから分割した子の連携線を使う",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261124-native-local-agent-lineage-split/test-result.md"
+          ],
+          "note": "Linux配布CLIで子の開始報告から監督線・承認通知線。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.other-forks",
+          "title": "他の対象エンジンと別機器で分岐する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。会話、起動、準備と入力を提供するエンジン・機器で確認。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.other-lineage",
+          "title": "ほかの入口から親子関係を作り確認する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。CLI分割のほかの対象UI・起動方法を検証。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.graph-tui",
+          "title": "端末版の連携グラフを閲覧・操作する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。通常CLIの読取りとは別に、端末画面の提供操作を確認。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T8.18.graph-remote",
+          "title": "別機器のグラフを確認・操作する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機器の現在構成・配送境界。",
+          "weight": "1/11"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.19",
+      "title": "ペイン内プログラムのdisplay入口",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 201
+      },
+      "milestones": [
+        {
+          "id": "T8.19.accepted",
+          "title": "ペイン内プログラムのdisplay入口",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-pane-display/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T8.20",
+      "title": "SSH経由の質問と回答",
+      "legacyStatus": "受入済",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 202
+      },
+      "milestones": [
+        {
+          "id": "T8.20.accepted",
+          "title": "SSH経由の質問と回答",
+          "status": "accepted",
+          "weight": "1/1",
+          "evidence": [
+            ".aidev/works/20261120-native-remote-pane-questions/test-result.md"
+          ],
+          "note": "親台帳に記載された入口・OS・検証範囲で受入済み。"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T9.01",
+      "title": "soda/sodactlの起動・認証と実装済み機能のCLI",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 208
+      },
+      "milestones": [
+        {
+          "id": "T9.01.default-launch",
+          "title": "引数なしsodaでLinuxの既存／新規環境を開く",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-tui-default-launch/test-result.md",
+            ".aidev/works/20261123-native-tui-local-attach/test-result.md"
+          ],
+          "note": "通常起動、絶対state dir、同一ユーザー、新規タブと保存済みタブ、再接続。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T9.01.admin-login",
+          "title": "Linuxの管理CLIから認証して操作を始める",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261115-native-server-startup/test-result.md",
+            ".aidev/works/20261115-native-server-tls/test-result.md",
+            ".aidev/works/20261118-native-pane-invocation/test-result.md"
+          ],
+          "note": "HTTP/TLS、通常資格と実PTY内の資格の境界。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T9.01.pane-requests",
+          "title": "Linuxの実ペインからCLIで質問し応答を受ける",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261119-native-pane-questions/test-result.md",
+            ".aidev/works/20261119-native-pane-question-structured/test-result.md",
+            ".aidev/works/20261120-native-pane-question-rich-content/test-result.md"
+          ],
+          "note": "配布CLIとWebで回答・取消、媒体・成果物。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T9.01.command-contract",
+          "title": "対応コマンド全体の結果と利用手順を照合する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。JSON、終了コード、失敗・取消、通常設定、利用者手順。個別機能CLIはT9.04にも記録。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T9.01.windows",
+          "title": "WindowsのCLIを起動・認証して終了する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。配布物による実機の起動・認証・終了。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T9.01.macos",
+          "title": "macOSのCLIを起動・認証して終了する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。配布物による実機の起動・認証・終了。",
+          "weight": "1/6"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T9.02",
+      "title": "スタンドアロンTUIの端末描画・キー・IME・ペイン操作・再接続",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 209
+      },
+      "milestones": [
+        {
+          "id": "T9.02.single",
+          "title": "Linuxの単一ペインを表示してキー・テキストを送る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-tui-terminal-view/test-result.md",
+            ".aidev/works/20261122-native-tui-terminal-input/test-result.md",
+            ".aidev/works/20261123-native-tui-extended-keys/test-result.md"
+          ],
+          "note": "実PTY、通常VT、UTF-8・テキスト貼付、XTermのmodifyOtherKeys・基本CSI u。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.multipane",
+          "title": "Linuxの複数表示で対象ペインを選び操作する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-tui-tab-view/test-result.md",
+            ".aidev/works/20261122-native-tui-tab-input/test-result.md",
+            ".aidev/works/20261123-native-tui-tab-cursor/test-result.md"
+          ],
+          "note": "実1・9・32ペイン、カーソル、選択、外側のサイズ変更。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.reconnect",
+          "title": "Linuxで切断後に同じペインへ戻る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-tui-reconnect/test-result.md",
+            ".aidev/works/20261123-native-tui-tab-reconnect/test-result.md"
+          ],
+          "note": "単一・分割の再接続、全runの描画・ACK前の入力保留。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.navigation",
+          "title": "Linuxでタブ・ワークスペースを移動する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-tui-tab-navigation/test-result.md",
+            ".aidev/works/20261123-native-tui-workspace-navigation/test-result.md"
+          ],
+          "note": "通常TUIの前後・番号、別ワークスペースのアクティブタブ。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.layout",
+          "title": "Linuxでペインを分割し方向移動・拡大・復帰する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-tui-pane-split/test-result.md",
+            ".aidev/works/20261123-native-tui-direction-focus/test-result.md",
+            ".aidev/works/20261123-native-tui-zoom/test-result.md"
+          ],
+          "note": "実TTYの右／下分割、方向選択、フォーカス。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.japanese-ime",
+          "title": "Linux X11で日本語を確定して入力する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-tui-japanese-ime/test-result.md"
+          ],
+          "note": "GTK VTE＋Fcitx5/Mozcの実機。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.ssh-attach",
+          "title": "Linuxから登録SSH先の端末を開き戻る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-tui-machine-selection/test-result.md"
+          ],
+          "note": "通常TUIの選択、文字・画像表示と通常入力、手元への復帰。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.scrollback",
+          "title": "Linuxでローカル／SSHの履歴を検索・選択して復帰する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-tui-scrollback-copy/test-result.md"
+          ],
+          "note": "Kittyの通常TUIと実SSH、同runの通常入力へ戻る。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.structure-management",
+          "title": "残るworkspace・タブ・ペインの構造編集を行う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。通常TUIのタブ追加・改名・閉鎖は未実装（TabEditはZoom/Splitのみ）。ほかの構造操作の実装状況は未棚卸し。作成・改名・終了等の提供範囲を確認。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.extra-input",
+          "title": "Linuxの追加端末・IMEで入力する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加キー拡張、Wayland等を実環境で確認。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.windows",
+          "title": "Windowsの端末で通常操作と再接続を行う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画面、IME・キー、構造操作、終了時の端末復元。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.02.macos",
+          "title": "macOSの端末で通常操作と再接続を行う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画面、IME・キー、構造操作、終了時の端末復元。",
+          "weight": "1/12"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T9.03",
+      "title": "TUIの画像・ファイル・クリップボード・質問・通知",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 210
+      },
+      "milestones": [
+        {
+          "id": "T9.03.images",
+          "title": "LinuxのTUIで端末画像を見て入力する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-tui-inline-images/test-result.md",
+            ".aidev/works/20261128-native-tui-machine-selection/test-result.md"
+          ],
+          "note": "ローカル既定Kitty PNG・明示Xterm Sixel、選択SSH先の対応画像、同runと切替時解除。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.clipboard",
+          "title": "LinuxのX11とSwayで画像を貼り付ける",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-tui-clipboard-x11/test-result.md",
+            ".aidev/works/20261122-native-tui-clipboard-wayland/test-result.md",
+            ".aidev/works/20261123-native-tui-tab-clipboard/test-result.md"
+          ],
+          "note": "実X11・Wayland単一座席、分割、切替、入力順、取消。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.scrollback-copy",
+          "title": "LinuxのKitty TUIで端末履歴の選択をクリップボードへコピーする",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-tui-scrollback-copy/test-result.md"
+          ],
+          "note": "通常TUIのローカルと登録SSH先で履歴の選択をOSC 52に渡す。実Kittyで既知クリップボードと全角折返しを照合。履歴画面の表示・検索・通常入力への復帰はT9.02の範囲。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.questions",
+          "title": "Linuxの端末版で単純選択の質問に答える",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-question-screen-capability/test-result.md",
+            ".aidev/works/20261123-native-tui-single-questions/test-result.md"
+          ],
+          "note": "発信元、長文、回答、取消、同runへ戻る。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.waiting",
+          "title": "Linuxの端末版で待機一覧の対象へ移り判断を共有する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-tui-waiting-notices/test-result.md",
+            ".aidev/works/20261123-native-tui-waiting-list/test-result.md",
+            ".aidev/works/20261123-native-tui-waiting-decisions/test-result.md"
+          ],
+          "note": "件数、一覧、先送り・対応済み。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.file-transfer",
+          "title": "端末版で任意ファイルを受け渡す",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。転送・取消と対象run、遠隔経路まで確認。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.extra-questions",
+          "title": "端末版で追加質問形式を扱う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。文面、順位、表、媒体・成果物の対応範囲を確認。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.notification-history",
+          "title": "端末版で通知履歴を見返す",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。履歴から対象へ戻る。現在待機・完了行の検証は別途受入済み。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.extra-linux",
+          "title": "追加のLinux端末・Wayland構成で機能を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。単一座席Sway・X11・指定Kitty/XTerm以外の提供範囲を確認。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.windows",
+          "title": "Windowsの端末版でメディア・質問・通知を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画像・クリップボード・ファイルと操作の提供範囲を実機で確認。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T9.03.macos",
+          "title": "macOSの端末版でメディア・質問・通知を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画像・クリップボード・ファイルと操作の提供範囲を実機で確認。",
+          "weight": "1/11"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T9.04",
+      "title": "作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 211
+      },
+      "milestones": [
+        {
+          "id": "T9.04.git-local",
+          "title": "LinuxのTUIで現在PJのGit履歴・変更・差分を確認する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-local-workspace-git-review/test-result.md"
+          ],
+          "note": "実Git、部分PJ・同名削除・未追跡、実TTYへの復帰。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.git-ssh",
+          "title": "LinuxのTUIで選択SSH先のGit履歴・変更・差分を確認する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-tui-remote-git-review/test-result.md"
+          ],
+          "note": "実Git・OpenSSH・TTY・PTY、SSH先を分離し同run入力へ復帰。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.sessions",
+          "title": "LinuxのTUIで過去会話を再開する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261127-native-local-session-resume-controls/test-result.md"
+          ],
+          "note": "Claude Code・Codexのローカル履歴をPJ・元の場所で別タブに開く。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.schedules",
+          "title": "LinuxのTUIでローカル予約を管理して履歴を見返す",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261127-native-local-schedule-controls/test-result.md"
+          ],
+          "note": "実TTY・実shell、登録・編集・削除・実行・再起動後の履歴。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.agents",
+          "title": "LinuxのCLI・TUIでローカル担当を確認・操作・分岐する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-cli-agent-reads/test-result.md",
+            ".aidev/works/20261123-native-cli-agent-send-keys/test-result.md",
+            ".aidev/works/20261123-native-local-approval-delegation/test-result.md",
+            ".aidev/works/20261124-native-cli-agent-fork-claude/test-result.md",
+            ".aidev/works/20261124-native-tui-agent-fork-claude/test-result.md",
+            ".aidev/works/20261124-native-cli-agent-fork-worktree/test-result.md",
+            ".aidev/works/20261124-native-tui-agent-fork-worktree/test-result.md",
+            ".aidev/works/20261124-native-local-codex-fork/test-result.md",
+            ".aidev/works/20261127-native-local-codex-worktree-fork/test-result.md"
+          ],
+          "note": "CLIの担当・利用状況・子件数、入力、承認返答、CLI・TUIのClaude Code／Codex分岐。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.graph",
+          "title": "LinuxのCLIでローカルの連携構成・履歴を確認する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-cli-local-graph-reads/test-result.md"
+          ],
+          "note": "配布CLI、実PTY、現在接続・中断。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.extensions",
+          "title": "Linuxの配布CLIで拡張・プラグインを導入管理する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261116-native-extension-package-install/test-result.md",
+            ".aidev/works/20261116-native-plugin-applications/test-result.md"
+          ],
+          "note": "導入・削除、current package管理CLIとplugin CLI。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.workspace",
+          "title": "残る作業先・ファイル管理をCLI・TUIで行う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。設定・固定、ファイル、Gitの残る一般操作と必要な入口を確認。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.agent-schedule-extensions",
+          "title": "担当・予約・拡張の残る通常管理を行う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加の担当管理、CLI予約、端末版での拡張操作の提供範囲を確認。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.remote",
+          "title": "選択SSH先の残る補助・管理機能を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。作業先、エージェント、予約、拡張、プレビュー等の提供範囲を確認。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.windows",
+          "title": "WindowsのCLI・TUIで対応する管理操作を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T9.04.macos",
+          "title": "macOSのCLI・TUIで対応する管理操作を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。",
+          "weight": "1/12"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T10.01",
+      "title": "立ち絵・会話・通知・設定のネイティブ表示",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 217
+      },
+      "milestones": [
+        {
+          "id": "T10.01.waiting",
+          "title": "LinuxのGTKで待機を受け、対象を開き判断を共有する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-desktop-notice-window/test-result.md",
+            ".aidev/works/20261122-native-desktop-notice-decisions/test-result.md",
+            ".aidev/works/20261123-native-desktop-waiting-actions/test-result.md",
+            ".aidev/works/20261122-native-desktop-notice-open/test-result.md",
+            ".aidev/works/20261127-native-local-notification-followup/test-result.md"
+          ],
+          "note": "隔離X11・実GTK。入力待ち、先送り・対応済み、切断・資格失効、現在runの専用窓、Codexの指定完了行。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.conversation",
+          "title": "LinuxのGTKで現在の会話を閲覧する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-desktop-conversation/test-result.md"
+          ],
+          "note": "現在runの会話をネイティブ窓で読む。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.settings",
+          "title": "LinuxのGTKで次の通知・会話の接続先を設定する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-desktop-connection-settings/test-result.md"
+          ],
+          "note": "対象ローカル接続を選び、次に開く機能へ反映。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.portrait",
+          "title": "LinuxのGTKで立ち絵を開く",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-desktop-portrait/test-result.md"
+          ],
+          "note": "同梱4素材の静的表示。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.portrait-live",
+          "title": "立ち絵を作業の状態と連動させて浮遊表示する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実操作との連動、窓の終了と復帰。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.conversation-actions",
+          "title": "ネイティブ会話から送信して対象を起動する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。閲覧と区別し、対象・結果・取消を確認。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.settings-actions",
+          "title": "音声・外見などのネイティブ設定を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。永続化と利用時への反映を含む。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.reminder",
+          "title": "端末別リマインダーを利用する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。端末・対象run、操作・終了・失効。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.linux-wsl",
+          "title": "Linuxの追加環境とWSLでネイティブ表示を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既検証環境と対応範囲を区別する。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.windows",
+          "title": "Windowsでネイティブ表示と関連操作を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。通知・会話・設定・立ち絵とウィンドウの実機検証。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T10.01.macos",
+          "title": "macOSでネイティブ表示と関連操作を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。通知・会話・設定・立ち絵とウィンドウの実機検証。",
+          "weight": "1/11"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T10.02",
+      "title": "操舵室・エージェント端末のWebViewとウィンドウ連携",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 218
+      },
+      "milestones": [
+        {
+          "id": "T10.02.shell",
+          "title": "Linuxの通常専用窓でログインし端末を操作して閉じる",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-desktop-gtk-webview/test-result.md"
+          ],
+          "note": "実Wry/WebKitGTK、Vue、実キーボード・PTY、同一オリジン、窓・WebKit・管理WSの解放。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T10.02.agent-window",
+          "title": "Linuxで指定runの専用端末を開き操作する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-desktop-agent-webview/test-result.md",
+            ".aidev/works/20261122-native-desktop-notice-open/test-result.md"
+          ],
+          "note": "ワークスペース・ペイン・run固定、GTK待機行から対象を開き通常入力。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T10.02.x11-input",
+          "title": "Linux X11のWebViewで日本語入力と画像貼り付けを行う",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-webview-clipboard-x11/test-result.md",
+            ".aidev/works/20261122-native-webview-japanese-ime/test-result.md"
+          ],
+          "note": "X11 Fcitx5/Mozcと同じrunへの画像入力、失効時の破棄。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T10.02.sway-image",
+          "title": "Linux単一座席SwayのWebViewで画像を貼り付ける",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-webview-clipboard-wayland/test-result.md"
+          ],
+          "note": "実Wayland画像、座席が増えたときの破棄。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T10.02.wayland-input",
+          "title": "Linuxの追加Wayland環境でIMEと画像を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。単一座席Swayの画像を越えるWayland環境・IMEを確認。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T10.02.wsl",
+          "title": "WSLのWebViewと専用窓を実機確認する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。提供水準、入力・画像・終了を記録。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T10.02.windows",
+          "title": "Windowsの通常・専用WebViewを使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機のウィンドウ連携、IME・画像、資格、同じrunと終了。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T10.02.macos",
+          "title": "macOSの通常・専用WebViewを使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機のウィンドウ連携、IME・画像、資格、同じrunと終了。",
+          "weight": "1/8"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T10.03",
+      "title": "録音・画面取得・素材取り込み・OS読み上げ",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 219
+      },
+      "milestones": [
+        {
+          "id": "T10.03.x11-capture",
+          "title": "Linux X11で対象画面を一度取得し確認・保存または取消する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-linux-screen-snapshot/test-result.md"
+          ],
+          "note": "既定外の画面、実画素、RandR差し替えと既存ファイルの保持を実X11で確認。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T10.03.wayland-capture",
+          "title": "Linux Waylandで画面取得する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。権限・選択・確認・取消・保存。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T10.03.windows-capture",
+          "title": "Windowsで画面取得する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機の画面選択、権限、確認、終了。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T10.03.macos-capture",
+          "title": "macOSで画面取得する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機の画面選択、権限、確認、終了。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T10.03.audio-recording",
+          "title": "ネイティブ窓で録音して確認・保存または停止する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。対象OSごとのデバイス、権限、入力・停止・取消。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T10.03.materials",
+          "title": "素材を取り込んで利用する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。関連づけ、形式、取消・エラーと実際の利用。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T10.03.os-speech",
+          "title": "OSの音声で読み上げて停止する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。提供OS別の音声合成、デバイスと停止。",
+          "weight": "1/7"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T10.04",
+      "title": "既存Python音声合成とRust側の再生・停止",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 220
+      },
+      "milestones": [
+        {
+          "id": "T10.04.synthesis",
+          "title": "Linux CLIから既存Pythonで読み上げ音声を作る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-voice-python-worker/test-result.md"
+          ],
+          "note": "VOICEVOX CORE 0.17.1、実WAV、同一ワーカーの複数要求、異常終了と子の回収。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T10.04.playback",
+          "title": "Linux CLIで合成音声を再生し停止する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-voice-alsa-playback/test-result.md"
+          ],
+          "note": "実ALSAとaplayへの全PCM、明示・既定、停止・再生、不可出力と回収。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T10.04.desktop",
+          "title": "デスクトップから合成・再生・停止する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。利用者の通常操作、途中取消、終了を実機確認。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T10.04.linux-wsl",
+          "title": "追加Linux環境とWSLで合成・再生する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。対応デバイス、出力と停止の提供範囲を検証。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T10.04.windows",
+          "title": "WindowsでPython合成から再生・停止する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。サポートする配布物・出力の実機検証。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T10.04.macos",
+          "title": "macOSでPython合成から再生・停止する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。サポートする配布物・出力の実機検証。",
+          "weight": "1/6"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T13.01",
+      "title": "端末内画像表示、任意ファイルの受け渡し、SSH先への画像ペースト",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 226
+      },
+      "milestones": [
+        {
+          "id": "T13.01.png",
+          "title": "LinuxのVueでローカルとSSH先のiTerm2 PNGを表示する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-iterm-inline-png/test-result.md",
+            ".aidev/works/20261128-native-web-remote-inline-png/test-result.md"
+          ],
+          "note": "セル指定の画像・実画素、履歴・再購読、同UUID機器分離、B再起動、文字・通常入力の継続。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.kitty",
+          "title": "LinuxのVueとX11専用窓でKitty画像を表示する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-kitty-cli-images/test-result.md"
+          ],
+          "note": "実Chafa、直接RGBA・c/r・分割転送、ローカル／SSH、履歴・所有・上限・回復。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.sixel",
+          "title": "LinuxのVueとX11専用窓でSixel画像を表示する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-sixel-cli-images/test-result.md"
+          ],
+          "note": "実Chafa、RGB/HLS、分割ST、ローカル／SSH、履歴・取消・回復。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.clipboard",
+          "title": "Linuxの通常Webで画像を対象SSH先に貼る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-remote-clipboard-image/test-result.md",
+            ".aidev/works/20261119-native-terminal-clipboard-image/test-result.md"
+          ],
+          "note": "実Chromium・OpenSSH・PTY、4形式、入力順、切替・失効での破棄。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.file-transfer",
+          "title": "LinuxのVueでファイルをローカルまたはSSHに渡す",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-web-file-transfer/test-result.md",
+            ".aidev/works/20261123-native-local-web-file-drop/test-result.md",
+            ".aidev/works/20261123-native-local-drop-file-ingress/test-result.md"
+          ],
+          "note": "一件・複数、ドロップとOS picker、実256MiB、取消・期限、runと再接続の分離。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.file-links",
+          "title": "LinuxのVueから端末ファイルリンクを開き元パスを扱う",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-web-terminal-file-links/test-result.md"
+          ],
+          "note": "ローカルとSSHの通常環境、ファイルリンク・元パス。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.tui-images",
+          "title": "LinuxのTUIで対応画像を表示し履歴を開く",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-tui-inline-images/test-result.md",
+            ".aidev/works/20261128-native-tui-machine-selection/test-result.md",
+            ".aidev/works/20261128-native-tui-scrollback-copy/test-result.md"
+          ],
+          "note": "既定Kitty PNG・明示Xterm Sixel。ローカルと選択SSH、分割・履歴・通常入力と切替。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.extra-protocols",
+          "title": "受入済みの範囲を越える画像命令を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。KittyとSixelの残る必須範囲と端末の制限を確認する。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.more-linux",
+          "title": "Linux/WSLの追加環境で画像とファイルを扱う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。ブラウザー・WebView・端末、IME・選択の組合せを提供範囲で確認。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.windows",
+          "title": "Windowsで画像とファイルを扱う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機の画像表示、ファイル受け渡し、クリップボード。",
+          "weight": "1/11"
+        },
+        {
+          "id": "T13.01.macos",
+          "title": "macOSで画像とファイルを扱う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機の画像表示、ファイル受け渡し、クリップボード。",
+          "weight": "1/11"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T13.02",
+      "title": "追加質問形式・メディア・成果物と表示パネル・全設定",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 227
+      },
+      "milestones": [
+        {
+          "id": "T13.02.structured",
+          "title": "Vueで編集・並べ替え・表選択の質問に答える",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261119-native-pane-question-structured/test-result.md"
+          ],
+          "note": "ローカルの通常質問、確定・取消と現在端末への復帰。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T13.02.rich",
+          "title": "Vueで媒体や成果物付き・条件付き質問に答える",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261120-native-pane-question-rich-content/test-result.md"
+          ],
+          "note": "Linuxの配布CLI・実Chromium。音・画像・コード・Markdown/HTML等、隔離・確定・取消。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T13.02.display",
+          "title": "ローカルVueの表示面を開いて操作する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261116-native-extension-display/test-result.md",
+            ".aidev/works/20261120-native-pane-display/test-result.md"
+          ],
+          "note": "配布Vueの表示・開閉・設定、所有・再接続、sodactl display入口。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T13.02.extended-questions",
+          "title": "残る追加形式・画面間の質問操作を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。Webで受入済みの形式を除き、配信先・TUI／別画面・遠隔の必須範囲を確認。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T13.02.display-layout",
+          "title": "表示面の残る配置・操作を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。高度配置とその記憶、別画面と端末の操作・フォーカスを確認。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T13.02.terminal-settings",
+          "title": "端末・表示・接続に関する残る設定を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。全設定の現行項目のうち既に受入済みの機能設定を除き、保存・復元と反映を確認。",
+          "weight": "1/7"
+        },
+        {
+          "id": "T13.02.agent-settings",
+          "title": "エージェント・通知・関連機能の残る設定を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。現行機能の設定・保存・復元・失効と対象画面を一覧化して確認。",
+          "weight": "1/7"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T13.03",
+      "title": "ワークスペース・エージェント操作の画面導線、会話・グラフ・利用状況・予約",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 228
+      },
+      "milestones": [
+        {
+          "id": "T13.03.files",
+          "title": "Vueでローカルのファイルを探し、閲覧・編集する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261117-native-workspace-files/test-result.md",
+            ".aidev/works/20261117-native-work-inspection/test-result.md",
+            ".aidev/works/20261118-native-work-binding/test-result.md"
+          ],
+          "note": "Linuxの通常画面、ファイル名・本文検索、版付き保存、作業先候補。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.git",
+          "title": "VueでローカルとSSHのGit履歴・変更・差分を見る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261128-native-local-workspace-git-review/test-result.md",
+            ".aidev/works/20261128-native-web-remote-git-review/test-result.md"
+          ],
+          "note": "Linuxの配布Vue・実Chromium、実GitとSSH読取り、選択機器と同run復帰。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.session-resume",
+          "title": "Vueで過去会話を検索して再開する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261127-native-local-session-resume-controls/test-result.md"
+          ],
+          "note": "LinuxローカルのClaude Code・Codexの対象PJ・子と復帰。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.summary",
+          "title": "Vueで現在会話を要約して取消する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-summary-vue/test-result.md",
+            ".aidev/works/20261122-native-summary-runner/test-result.md"
+          ],
+          "note": "実Chromium・OpenSSH、モデル選択、差分と取消。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.fork",
+          "title": "VueからClaude Code・Codexを分岐して子で操作する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261124-native-web-agent-fork-claude/test-result.md",
+            ".aidev/works/20261124-native-web-agent-fork-worktree/test-result.md",
+            ".aidev/works/20261124-native-local-codex-fork/test-result.md",
+            ".aidev/works/20261127-native-local-codex-worktree-fork/test-result.md"
+          ],
+          "note": "Linuxローカルの同一場所・worktree、Codexの初回通知、通常入力。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.graph",
+          "title": "Vueでローカル連携グラフと配送履歴を使う",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-web-graph-local-view/test-result.md",
+            ".aidev/works/20261123-native-web-graph-links/test-result.md",
+            ".aidev/works/20261124-native-web-graph-placement/test-result.md",
+            ".aidev/works/20261123-native-web-graph-run-events/test-result.md",
+            ".aidev/works/20261123-native-web-graph-limit-notices/test-result.md",
+            ".aidev/works/20261123-native-local-approval-delegation/test-result.md"
+          ],
+          "note": "実Linux、配置・線・停止・履歴・上限・承認委任。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.schedule",
+          "title": "Vueでローカル予約を管理し履歴を見る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261127-native-local-schedule-controls/test-result.md"
+          ],
+          "note": "二つの実Chromium、登録・変更・実行・結果と通常再起動。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.preview",
+          "title": "Vueで接続先のWebプレビューを開く",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261121-native-web-preview-vue/test-result.md",
+            ".aidev/works/20261122-native-web-preview-auto-vue/test-result.md"
+          ],
+          "note": "自動・手動ヘルパー、CLI起動経由、開閉・複数表示。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.conversation-actions",
+          "title": "残る会話・エージェント画面操作を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。別機器や他エンジンと、再開・要約・分岐以外の必須導線。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.usage",
+          "title": "利用状況とアカウント枠を確認する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。個別の受入済みペイン別取得を土台に、ダッシュボード・対象エンジン・機器・アカウント枠を照合。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.remote-operations",
+          "title": "別機器の残るワークスペース・グラフ・予約を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。遠隔Git読取りとプレビューは受入済み。別機器の残る管理導線とリモートデスクトップ表示を確認。",
+          "weight": "1/12"
+        },
+        {
+          "id": "T13.03.other-controls",
+          "title": "作業先・タブ・エージェントの残る画面管理を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既存の画面・機能の受入を照合し、残る配置・任意の work binding 管理・操作の入口を検証。",
+          "weight": "1/12"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T13.04",
+      "title": "モバイル・アクセシビリティ・CLI／デスクトップとの画面連携",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 229
+      },
+      "milestones": [
+        {
+          "id": "T13.04.narrow-terminal",
+          "title": "狭いVue画面で基本の認証・端末・構造操作を行う",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261115-native-web-shell/test-result.md",
+            ".aidev/works/20261115-native-web-multipane/test-result.md"
+          ],
+          "note": "Linux/Chromiumの390px、基本端末と複数ペイン、実狭幅表示。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T13.04.base-input",
+          "title": "Vueの基本画面をキー・IMEで操作して端末に戻る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261115-native-web-shell/test-result.md",
+            ".aidev/works/20261115-native-web-multipane/test-result.md"
+          ],
+          "note": "実Chromiumで基本操作、確定1回・未確定非送信・クリップボード・狭幅のフォーカス。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T13.04.desktop-links",
+          "title": "Linuxのデスクトップ通知から現在の専用画面を開く",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261122-native-desktop-notice-open/test-result.md",
+            ".aidev/works/20261122-native-desktop-gtk-webview/test-result.md"
+          ],
+          "note": "実GTK＋WebViewの専用窓と通常入力へ戻る導線。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T13.04.cli-links",
+          "title": "CLIからWeb画面に処理を出して戻る",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261119-native-pane-questions-web/test-result.md",
+            ".aidev/works/20261121-native-web-preview-vue/test-result.md"
+          ],
+          "note": "限定導線の質問・プレビュー、Linuxの通常画面。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T13.04.mobile-features",
+          "title": "全機能を実モバイル画面と入力で使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。基盤の狭幅検証を越え、追加画面、タッチ・ソフトIME・端末復帰を確認。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T13.04.accessibility",
+          "title": "全機能をキーボード・支援機能で使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。主要画面とモーダルの読み上げ・フォーカス・キーボードの連続操作。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T13.04.cli-desktop-integrations",
+          "title": "残るCLI・デスクトップとの画面連携を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。成果物、追加質問、設定・音声・拡張等の入口と終了時フォーカス。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T13.04.windows",
+          "title": "Windowsで対応ブラウザー・WebViewの画面連携を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機のIME、支援機能と既存CLI・画面連携。",
+          "weight": "1/9"
+        },
+        {
+          "id": "T13.04.macos",
+          "title": "macOSで対応ブラウザー・WebViewの画面連携を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機のIME、支援機能と既存CLI・画面連携。",
+          "weight": "1/9"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T11.01",
+      "title": "Linux、WSL、Windows、macOSの配布と機能別実機検証",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 235
+      },
+      "milestones": [
+        {
+          "id": "T11.01.wsl-core",
+          "title": "WSL2でLinux x86_64 GNUのコアを導入する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-linux-core-release/test-result.md"
+          ],
+          "note": "固定配布物とSHA-256。サーバー・標準TUI・組込みVue・CLI、新規起動・実PTY／TTY。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T11.01.linux-core",
+          "title": "Linuxネイティブの各対応環境でコアを導入する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WSL2と別に実機、配布先・依存、対象機能と起動を照合。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T11.01.wsl-full",
+          "title": "WSLで拡張・音声・デスクトップを含む配布を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。コア以外の利用シナリオを実機検証し、機能別に提供水準を記録。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T11.01.linux-full",
+          "title": "Linuxネイティブで拡張・音声・デスクトップを含む配布を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。機能別の相互動作と環境別の実機台帳。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T11.01.windows",
+          "title": "Windowsで製品を導入し対象機能を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。コア、端末、拡張、音声・デスクトップの提供範囲と実機台帳。",
+          "weight": "1/6"
+        },
+        {
+          "id": "T11.01.macos",
+          "title": "macOSで製品を導入し対象機能を使う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。コア、端末、拡張、音声・デスクトップの提供範囲と実機台帳。",
+          "weight": "1/6"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T11.02",
+      "title": "同条件のNode版とRust版のPSS・CPU・遅延比較",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 236
+      },
+      "milestones": [
+        {
+          "id": "T11.02.idle",
+          "title": "WSL2直結のアイドルCPU・PSSを比較する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-paired-linux-idle/test-result.md"
+          ],
+          "note": "固定条件1・9・32ペイン、18試行で予算内。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.load",
+          "title": "WSL2直結の端末出力負荷CPU・PSSを比較する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-paired-linux-load/test-result.md"
+          ],
+          "note": "同条件の1・9・32ペインを通過。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.keystroke",
+          "title": "WSL2直結の打鍵から表示まで比較する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-paired-linux-input-latency/test-result.md"
+          ],
+          "note": "1・9・32ペインのp95を通過。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.initial-view",
+          "title": "WSL2直結の初回スナップショット・管理取得を比較する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-paired-linux-terminal-snapshot/test-result.md",
+            ".aidev/works/20261123-native-paired-linux-layout-rpc/test-result.md"
+          ],
+          "note": "固定条件、各180標本のp95を通過。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.startup",
+          "title": "WSL2直結の冷温起動から初回応答まで比較する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-paired-linux-startup/test-result.md"
+          ],
+          "note": "360試行、1・9・32ペイン、冷温6条件で予算内。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.stability",
+          "title": "WSL2で30分の連続負荷を比較する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-paired-linux-stability/test-result.md"
+          ],
+          "note": "18試行。Rust全9試行でPSS中央値の増加を5%内に記録。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.wsl-full",
+          "title": "WSL2で拡張・Python・UIを含む製品全体を正式比較する",
+          "status": "remaining",
+          "evidence": [
+            "docs/migration/performance.md",
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC14全体PSS等の固定予算、全試行の保存と未測定の解消。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.linux-native",
+          "title": "Linuxネイティブで対象の性能を正式比較する",
+          "status": "remaining",
+          "evidence": [
+            "docs/migration/performance.md",
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WSL2の結果と区別し、対象群・試行・予算を記録。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.windows",
+          "title": "Windowsで対象の性能を正式比較する",
+          "status": "remaining",
+          "evidence": [
+            "docs/migration/performance.md",
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。対応機能、対象群、メモリ単位、試行、失敗・未測定を記録。",
+          "weight": "1/10"
+        },
+        {
+          "id": "T11.02.macos",
+          "title": "macOSで対象の性能を正式比較する",
+          "status": "remaining",
+          "evidence": [
+            "docs/migration/performance.md",
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。対応機能、対象群、メモリ単位、試行、失敗・未測定を記録。",
+          "weight": "1/10"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T11.03",
+      "title": "新規インストール、Rust版の通常更新・再起動・障害復旧",
+      "legacyStatus": "部分受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 237
+      },
+      "milestones": [
+        {
+          "id": "T11.03.wsl-install",
+          "title": "WSL2で固定Rustコア配布物を新規導入する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-linux-core-release/test-result.md"
+          ],
+          "note": "Linux x86_64 GNU、新規状態、実PTY／TTY。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T11.03.wsl-update",
+          "title": "WSL2でRustコアを通常更新し再起動する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-linux-core-release/test-result.md"
+          ],
+          "note": "二つの固定配布物で現行状態・対象を保持し、旧ペイン終了。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T11.03.wsl-recovery",
+          "title": "WSL2でRustコアの起動障害から復旧する",
+          "status": "accepted",
+          "evidence": [
+            ".aidev/works/20261123-native-linux-core-release/test-result.md"
+          ],
+          "note": "起動失敗時に現行状態を保持し、同じ範囲で復旧。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T11.03.wsl-full",
+          "title": "WSLで全配布要素を含め新規導入・更新・復旧する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。拡張、音声、デスクトップ等の提供範囲で検証。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T11.03.linux-native",
+          "title": "Linuxネイティブで導入・更新・復旧する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で最新の配布範囲、失敗・停止・プロセス所有を確認。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T11.03.windows",
+          "title": "Windowsで導入・通常更新・復旧する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で保存・停止・失敗と状態の保持を確認。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T11.03.macos",
+          "title": "macOSで導入・通常更新・復旧する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で保存・停止・失敗と状態の保持を確認。",
+          "weight": "1/8"
+        },
+        {
+          "id": "T11.03.future-schema",
+          "title": "通常更新時の状態スキーマ境界を確認する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。差のある現行Rust stateが生じた場合の提供範囲を確定し、拒否・復旧・状態保全を検証する。",
+          "weight": "1/8"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T12.01",
+      "title": "全機能の統合受入と初回移行処理が本体にないことの最終確認",
+      "legacyStatus": "未受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 243
+      },
+      "milestones": [
+        {
+          "id": "T12.01.product-acceptance",
+          "title": "全製品でAC1〜AC17の統合受入を行う",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。各入口の連続した独立受入と残る穴、外部起動・E2E、OS、性能、更新、docsを最終成果物に照合。",
+          "weight": "1/3"
+        },
+        {
+          "id": "T12.01.no-initial-migration",
+          "title": "最終成果物に初回Node引継ぎ処理がないことを確認する",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。最終tree、配布物、設定・案内の全体を監査し、現行Rust更新と区別。",
+          "weight": "1/3"
+        },
+        {
+          "id": "T12.01.final-review",
+          "title": "最終の独立レビューと記録の照合を終える",
+          "status": "remaining",
+          "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17、独立レビュー、修正再レビュー、必要な最終スモーク・strict検証。",
+          "weight": "1/3"
+        }
+      ],
+      "weight": "1/1"
+    },
+    {
+      "id": "T12.02",
+      "title": "タスク別のローカル履歴を維持して最終push",
+      "legacyStatus": "未受入",
+      "source": {
+        "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
+        "line": 244
+      },
+      "milestones": [
+        {
+          "id": "T12.02.published-history",
+          "title": "既存のRust開発履歴を作業ブランチとmainで公開する",
+          "status": "accepted",
+          "evidence": [
+            "AGENTS.md",
+            "docs/migration/policy.md",
+            ".aidev/works/20261128-native-tui-remote-git-review/review.md"
+          ],
+          "note": "11月29日指示の現行運用。GitHubへ公開した作業を記録し、採取時のローカル追跡参照でorigin/main・origin/feature/rust-migration-implementationが02b48628に一致。旧「リモートなし・最後のみpush」は失効。",
+          "weight": "1/2"
+        },
+        {
+          "id": "T12.02.final-sync",
+          "title": "全体受入後の最終成果物と履歴をGitHubに同期して照合する",
+          "status": "remaining",
+          "evidence": [
+            "AGENTS.md",
+            "docs/migration/policy.md",
+            ".aidev/works/20261115-native-sodashitsu/tasks.md",
+            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+          ],
+          "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17を全体で受け入れた最終候補を対象に、履歴を維持して作業ブランチとmainの公開内容を確認。",
+          "weight": "1/2"
+        }
+      ],
+      "weight": "1/1"
+    }
+  ],
+  "baseline": {
+    "version": "2026-11-29-v1",
+    "reason": "完全受入45/67のみの指標から、旧67分類の重み1を保った利用経路別の受入重みへ再算定。新たな製品受入による増加とは区別する。"
+  },
+  "as_of": "2026-11-29",
+  "source": {
+    "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
+  }
+}

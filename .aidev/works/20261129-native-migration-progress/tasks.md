@@ -20,7 +20,7 @@
 
 ## タスク
 
-- [ ] T1: 初版JSON台帳の範囲・重み・証跡を固定する
+- [x] T1: 初版JSON台帳の範囲・重み・証跡を固定する
       対象: `docs/migration/progress.json`（新規）、参照 `.aidev/works/20261115-native-sodashitsu/tasks.md:89` と各workの証跡
       依存: なし
       AC: AC1, AC4
