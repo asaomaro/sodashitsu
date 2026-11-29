@@ -1716,7 +1716,9 @@
           "status": "remaining",
           "evidence": [
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261115-native-sodashitsu/requirements.md",
+            ".aidev/works/20261129-native-tui-pane-management/test-result.md",
+            ".aidev/works/20261129-native-tui-pane-management/review.md"
           ],
           "note": "元の構造編集項目のうち個別ペインの作成・改名・終了等の残る提供範囲。受入済みの分割・方向選択・拡大の重みを重複加算しない。",
           "weight": "1/36"
@@ -3293,7 +3295,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-11-29T04:29:30Z",
+  "as_of": "2026-11-29T06:19:22Z",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }

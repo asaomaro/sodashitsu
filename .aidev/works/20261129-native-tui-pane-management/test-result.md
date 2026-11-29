@@ -2,23 +2,25 @@
 
 ## 状態
 
-T1をsource-freeze-t1-v1（1264 Rust/buildファイル）で検証し、関連30 uniqueが合格、失敗/ignored0。T1独立taskcheck R1は指摘0件。T1負対照は意図した失敗と復元後の同一正例の再合格まで完了。T2/T3、cross/fresh final、別worktree smokeは未完了。証跡は `.git/aidev-notification-fixtures/pane-management-primary/`。
+関連187 unique成功（Rust129 + 既存TTY41 + 新規TTY17）、現候補で失敗/ignored0。初回fixture失敗と修正は下の履歴に残す。6つの実負対照で目的のassertion失敗・実cmp/SHA/mode復元・同じ保存正例の再成功を観測した。T1/T2 taskcheckとcrossは指摘0件。正式な外部worktree smoke17caseは成功。test工程で停止改名と改名→終了の一続きの操作を追加確認中、fresh finalは未実施で、work全体はまだ未受入。
 
 ## 実行したもの
 
 - `cargo fmt -- --check`: pass。
+- Rust129: domain8 + protocol6 + server16 + TUI99。TUIは同一固定正例SHA `a0ff8b0a5a47ae28b92bee4bdfe5cf4a9daa25dee2645f3bb554b7c3a8df7ad3`。
+- 実TTY: 新規17と既存41。固定`soda` SHA `90c46492a26ece4a0175861e294e8b0737a4b1baf23d390f0faa3d28cf827a03`、Rust/build1267入力。
 
 ## 失敗の証跡
 
-検証開始時点ではまだ失敗を観測していない。
+初回失敗・修正・実負対照の生出力を下の実行履歴に保持する。現候補の関連検証に未解決の失敗はない。
 
 ## 起動確認（smoke）
 
-未実施。
+コミット43c99b4aの外部worktreeで `aidev smoke` が17case成功、82.59秒。生出力は末尾の正式smoke節、receiptは `evidence/formal-smoke-v2.json`。追加確認分は別に記録する。
 
-## 未検証の穴
+## 未検証の穴 / 検証する層
 
-T1の30件は合格。app/view保護は純粋planであり、実際にappを起動した終了E2Eとは扱わない。親workspace消失時の有効/blocked/stale Return、停止・権限失効と切断継続は実private/actor試験で補完済み。T2/T3の実行、別worktree smoke、cross/fresh finalは未実施。停止後Busy等の全物理障害注入まで検証済みとはしない。
+受付後保存を保留してcallerが切断する経路はT1の実private HTTP/actor試験で観測した。実TTYは適用済みlost200・受付前HTTP送信保留・ACK前後と再送ゼロを観測する。単一実TTYで受付後savepauseを行ったとは主張しない（D17）。app/view保護はT1、app-onlyの自然安全終了は実際の宣言済みappとTUIで確認した。追加2経路とfresh finalの完了後に最終判定を記録する。
 
 ## T1初回の実行
 
@@ -528,3 +530,60 @@ subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user',
 ```
 
 v6はHTTP body全体と操作を記録し、上流の実送信エラー/EOFを観測してから状態を比較する。delayed-before-send・lost・gatesの3case成功。privateのunionは17case成功、再実行を重複計上しない。候補と各caseの最終成功runは `evidence/t3-private-verification.json`。旧回帰41とRust129を含む187 unique。正式な外部worktree smokeと全体点検/最終レビューはまだ実施前。
+
+## 正式な外部worktree起動確認 v2
+
+preflight v1は、gitignoreされた依存vendor内部のCargo.lockが外部worktreeに存在しないため、source1267全一致assertで中止した。構成変更もsmoke起動も行う前のharnessエラーであり、製品エラーではない。v2では実workspaceが使うroot Cargo.lockを含む1266コミット済み入力を照合し、非使用のvendor内部lock1件を明示除外した。
+
+```text
+AssertionError: source-freeze-t2-flow-v5.json の1267入力と外部worktreeを比較
+差分: third_party/alacritty_terminal/Cargo.lock（missing、.git/info/excludeで除外済み）
+```
+
+一時的なsmoke選択後、root configを実cmp・SHA・modeで復元。正規の恒久smokeCommandsへ戻ったことを確認した。正式smoke生出力:
+
+```text
+smoke: 20261129-native-tui-pane-management
+$ cd /workspaces/sodashiitsu-rust-smoke-pane-management && ./scripts/smoke --tui-pane-management
+{"completed": ["default"]}
+{"completed": ["default", "explicit"]}
+{"completed": ["default", "explicit", "close-and-cancel"]}
+{"completed": ["default", "explicit", "close-and-cancel", "last"]}
+READY initial pane_ack request {'pane_id': '388a9378-40c4-4122-a8ba-06bd01f28102', 'run_id': '821ca1ea-0e22-4137-908c-c6120178f322', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_3f6aaebe65784d07addc9baeb5d61f69 baseline bytes 42
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only"]}
+READY initial pane_ack request {'pane_id': 'b9bdb67a-17e0-4577-9b6f-d7dfd7a4ad43', 'run_id': 'eda10c4b-27b0-4a1e-add9-f707f1925ef5', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_9e090306a4dd40118d81b46819dd81d6 baseline bytes 42
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return"]}
+READY initial pane_ack request {'pane_id': '23d2755c-7e3b-4513-a36a-462d87cc923f', 'run_id': '37fa0441-e5a1-4d91-a337-4cbdb3fc2728', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_09ed3599409043509918fa39a7e7f76b baseline bytes 42
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return"]}
+READY initial pane_ack request {'pane_id': 'b8d03777-b76f-4dbd-86aa-6ebe2107aebb', 'run_id': '7fdc4d32-da38-45c3-b81a-7ad2bfbb9a2d', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_f988b6d6030643dcad2d5bc75433fef3 baseline bytes 42
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run"]}
+READY initial pane_ack request {'pane_id': '23ca5e55-3093-43fe-b82e-82548058414d', 'run_id': 'daaaaff2-92c1-4657-9caf-33327c25a4d9', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_f3a95b7c180149db98e1741bc1ad6c95 baseline bytes 42
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus"]}
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus", "stopped"]}
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus", "stopped", "zoom"]}
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus", "stopped", "zoom", "gates"]}
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus", "stopped", "zoom", "gates", "lost"]}
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus", "stopped", "zoom", "gates", "lost", "delayed-before-send"]}
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus", "stopped", "zoom", "gates", "lost", "delayed-before-send", "fixed-tab"]}
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus", "stopped", "zoom", "gates", "lost", "delayed-before-send", "fixed-tab", "fixed-pane"]}
+READY initial pane_ack request {'pane_id': 'fdd15a07-cb1d-4612-9d2c-909e9db87d1e', 'run_id': '60f17b0c-86c7-4095-ac0f-80522e19b45f', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_5c298b8061c945aba944e37d11516410 baseline bytes 42
+{"completed": ["default", "explicit", "close-and-cancel", "last", "app-only", "tab-return", "workspace-return", "stale-parent-run", "stale-parent-focus", "stopped", "zoom", "gates", "lost", "delayed-before-send", "fixed-tab", "fixed-pane", "remote"]}
+smoke: pass (exit 0)
+
+```
+
+### test工程での利用フロー補強
+
+停止全paneでの日本語改名→消去→終了を、毎回同じ停止run/PIDなし・保存値・完成VTで確認した。close-and-cancelは日本語名の確定後に編集取消/close取消で名前を保持し、名前付きの確認から閉じ、兄弟の同runへfresh入力を送る一続きの操作にした。v7の両caseは成功。新しいシナリオへ分割して件数を増やさず、187 uniqueのまま。変更はtest scriptのみで製品バイナリは同一。
+
+進捗台帳の前回比較初回はnoteも基準定義に含むため失敗した。基準を更新せず元noteを復元し、検証リンクだけを追加、実装済み範囲と残範囲は親台帳と生成領域外の注記へ記録した。
+
+```text
+error: definition changed without a baseline version change
+```

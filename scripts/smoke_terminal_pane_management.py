@@ -151,6 +151,10 @@ def close_and_cancel(soda, root, log):
                 start, second_receipt = launch_split(tty, url, cookie, second, root, log, True)
                 first_receipt = root / ('received_' + str(first_status['pid']))
                 fixture.until(first_receipt.exists, timeout=20)
+                rename(tty, url, cookie, second, second_receipt, '操舵の端末', log, 'named-pane')
+                frame(tty, '操舵の端末', log, 'named-pane-heading',
+                      predicate=lambda f: 'input ' + second[:8] in f['lines'][0])
+                assert pane_run(url, cookie, second) == second_run
                 dialog(tty, b'P', log, 'draft-dialog')
                 send(tty, b'\x15DISCARDED', log)
                 frame(tty, 'DISCARDED', log, 'draft')
@@ -158,7 +162,7 @@ def close_and_cancel(soda, root, log):
                 send(tty, b'\x03GHOST_DRAFT', log)
                 normal(tty, second, log, 'draft-cancel', after=offset)
                 fence(tty, second_receipt, log, 'draft-cancel-ready')
-                assert pane_state(url, cookie, second)['label'] is None
+                assert pane_state(url, cookie, second)['label'] == '操舵の端末'
                 dialog(tty, b'P', log, 'draft-again')
                 assert 'DISCARDED' not in '\n'.join(frame(tty, 'Rename pane', log, 'draft-empty')['lines'])
                 send(tty, b'\x1b', log)
@@ -176,7 +180,9 @@ def close_and_cancel(soda, root, log):
                     send(tty, cancel if cancel == b'\x1b' else cancel + b'GHOST_CANCEL', log)
                     normal(tty, second, log, f'cancel-{i}', after=offset)
                     fence(tty, second_receipt, log, f'cancel-ready-{i}')
-                dialog(tty, b'x', log, 'close-final')
+                    assert pane_state(url, cookie, second)['label'] == '操舵の端末'
+                final_dialog = dialog(tty, b'x', log, 'close-final')
+                assert '操舵の端末' in final_dialog['lines'][1]
                 offset = len(tty.data)
                 send(tty, b'y', log)
                 wait_value(lambda: pane_state(url, cookie, second), lambda p: p is None)
@@ -542,6 +548,21 @@ def stopped_and_zoom(soda, root, log, stopped):
                     tty.until(OPEN, start)
                     resize(tty.fd, COLUMNS, ROWS)
                     frame(tty, 'no running pane', log, 'all-stopped')
+                    for tag, label in (('name', '停止中の端末'), ('clear', None)):
+                        dialog(tty, b'P', log, 'stopped-' + tag + '-dialog')
+                        send(tty, b'\x15' + (label or '').encode(), log)
+                        if label:
+                            frame(tty, label, log, 'stopped-draft')
+                        offset = len(tty.data)
+                        send(tty, b'\r', log)
+                        wait_value(lambda: pane_state(url, cookie, second),
+                                   lambda p: p is not None and p['label'] == label)
+                        frame(tty, 'no running pane', log, 'stopped-' + tag + '-normal', after=offset)
+                        if label:
+                            frame(tty, label, log, 'stopped-name-heading')
+                        for pane, run in ((first, first_run), (second, second_run)):
+                            current = status(url, cookie, pane)
+                            assert current['status'] == 'exited' and current['run_id'] == run and current['pid'] is None
                 else:
                     start, _ = launch_split(tty, url, cookie, second, root, log)
                     offset = len(tty.data)
