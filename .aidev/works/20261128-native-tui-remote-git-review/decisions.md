@@ -59,3 +59,9 @@ Git専用HTTP処理でlocal/remoteの四POSTとGit statusを扱い、既存の�
 旧normal driverは最初のGit起動で表示を得られず、今回候補だけでなく前の受入済みscrollback-v5配布物でも同じ失敗を再現した。旧driverは起動時のprobe offsetからresize後のheaderを探すため、resize前のheaderでも先へ進める。現在の入力隔離は投影paint/ACK前の入力を破棄する。これらは起動同期不足と整合するが、記録したTTYだけで破棄の時点を特定したとは扱わない。初回runnerの終了143の送信元も未特定として残す。
 
 ローカルの機能期待を弱めず、既存の私設Unix LocalTapを再利用する準備helperと、5つの既存Git driverの初回同期をT3の対象へ加える。選択paneの投影ACKを観測し、実TTYから1回だけ送る無害な入力の実PTY受領・新promptを前提として、Gitの操作へ進む。raw producerのfenceは受領ログに残し、それをbaselineとしてGit中の追加0と復帰後の識別キーを照合する。固定待機・キーの再送・ログの消去で成功を作らない。ソース準備後に主担当が照合し、同じ配布物を使う。機能の追加やタスク再分割は行わない。アンカー追加の読解を1件として記録する。
+
+## D14: 利用者の最新指示によるGitHub作成・全履歴push
+
+- 背景: 利用者が途中pushを許可し、TypeScript版をsodashitsu-ts、Rust版をsodashitsuと指定した。従前の全移行完了までpushしない指示を今回の公開について上書きする。
+- 決定: asaomaro/sodashitsuをsodashitsu-tsに改名し、同じPUBLICのRust repo asaomaro/sodashitsuを作成。全7ローカルbranchを履歴変更なしでpush、既定mainも70cf3790へfast-forwardした。元TSのコード/未コミット差分は変更せずorigin URLだけ更新。PRは作らない。
+- 影響: 本workの実装61a42bfb・954377f4・70cf3790は既定mainへ既着地。deliverは事後記録としてfiles_changed/insertions/deletionsを0にし、工程記録だけ追加コミットする。最終独立R1指摘0と外部smoke0は本workのreview.md/test-result.mdを参照。

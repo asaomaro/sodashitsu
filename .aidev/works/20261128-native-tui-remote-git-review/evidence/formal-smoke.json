@@ -1,0 +1,10 @@
+{
+  "head": "70cf3790093de699a4c2eaa2da6c18915b16c0e8",
+  "worktree": "/workspaces/sodashiitsu-rust-tui-remote-git-smoke-70cf3790",
+  "selected_command": "cd /workspaces/sodashiitsu-rust-tui-remote-git-smoke-70cf3790 && ./scripts/smoke --tui-remote-git",
+  "candidate_sha256": "5060f677344595188110bb8bab929c04a0996a4edf570f6998e8e2d7d1c19fc6",
+  "scope": "outside committed normal TUI SSH Git, actual Git/TTY/PTY and return-input ownership; fixed saved positive, no Cargo",
+  "smoke_exit": 0,
+  "config_restore_exit": 0,
+  "config_restore_sha256": "f3c44b721c112e838c0420eddf1ab01ac3072ceff76eb2ce16881d297173c2d4"
+}

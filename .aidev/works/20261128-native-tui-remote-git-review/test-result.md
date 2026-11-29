@@ -25,7 +25,7 @@ test view::tab::machine::ownership_tests::remote_git_capability_gates_open_befor
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 217 filtered out; finished in 0.00s
 ```
 
-## 現在の未完了範囲
+## 単体確認終了時点の記録（後続で解消）
 
 配布候補、実SSH・Git・TTY・PTY、4組の負対照と復元後の同正例、関連ローカル回帰、T1/T2独立点検は完了。cross・最終独立レビューとコミット済み別worktreeの起動確認は未完了。以下の途中経過は実行順の記録として残す。単体の成功をwork全体の受入とはしない。
 
@@ -57,7 +57,7 @@ raw: `.git/aidev-notification-fixtures/tui-remote-git-verification/ssh-all-v2-r3
 
 5つの既存driverの初回同期だけを、既存LocalTapの投影ACK要求と、1回の固有printfの実出力/新promptまたはraw fenceの実受領に変更した。raw fenceはbaselineに残し、受領ログを消していない。各driverを独立sessionで実行しPID/PGID/SIDを記録した。今回候補のnormal・partial・pending・run-change・stale-run・inputの6シナリオ全てexit0。既存のPJ失効の文言・Esc二段操作も維持して通過した。raw `local-v2-r2/`。新しく成功と数えるのは6シナリオであり、失敗した旧fixtureや同じ再実行を合計しない。
 
-現時点の重複除外はTUI218件・新実SSH2シナリオ・ローカル6シナリオの計226。負対照・復元、独立点検と最終レビュー、外部worktree起動確認が残っており、まだwork全体の完了ではない。
+ローカル回帰終了時点の重複除外はTUI218件・新実SSH2シナリオ・ローカル6シナリオの計226。負対照・復元、独立点検と最終レビュー、外部worktree起動確認が残っており、まだwork全体の完了ではない。
 
 ## 負対照と復元後の同正例
 
@@ -161,3 +161,40 @@ error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ```
 
 復元cmp0、同じ保存正例exit0、pair_passed=true。変異実行物SHA256 `04bb4482b9515ab74bf77acd0dd38f381ac71aa799423c32e23f36eadb426eaf`。
+
+## 受け入れ基準の対応
+
+| 基準 | 判定と根拠 |
+|---|---|
+| AC1 | pass。実SSH all-r3のB所有フレーム・同可視パス別repo・部分PJ、N1でA誤表示を検出。 |
+| AC2 | pass。実履歴・merge二親/参照、stage/unstage/untracked、全体/単一差分、一覧往復。 |
+| AC3 | pass。実取消/子回収、PJ失効・物理接続交代・run交代、N2の表示済み旧結果検出。認証は既存scope/leaseと今回の401分類/Viewer単体の組合せ。 |
+| AC4 | pass。取得中・能力なし・未設定/非repo/空/上限/期限、A照会0単体とB照会0実SSH、実Git前後不変。 |
+| AC5 | 実SSH/TTY/PTYの同run復帰、4負対照・復元正例と6ローカル回帰、独立taskcheck/cross、利用手順は完了。外部worktree起動とfresh final指摘0を確認し、最終pass。 |
+| AC-I1 | pass。実キーで開く・一覧/差分/閉じる・保留取消。 |
+| AC-I2 | pass。実一覧/差分の選択と取消、空と失敗の区別。 |
+| AC-I3 | pass。実TTYキー操作で履歴・変更・差分・スクロール・更新・復帰。 |
+| AC-I4 | pass。同じB pane/runの現在表示とACK後だけ復帰。run交代時の旧入力0。 |
+| AC-I5 | pass。閲覧中/復帰welcome保持中のキー・paste・scroll0、現在ACK後のfresh1、A不変。 |
+
+## 未検証の穴・対象範囲
+
+選択範囲のignored/skippedは0。Linuxの私設SSH/TTYが対象で、他OSの新規検証は行っていない。投影休止中の観測されないrun/PJのABAや連続inode同一性は保証しない。個別認証lease失効を新しい実SSHシナリオで独立実演したとは主張しない。Web全量・無関係server全量はソース/資産同一性に基づき再実行していない。人間のPRレビューは未実施。
+
+## 起動確認（smoke）
+
+コミット70cf3790の別worktree `/workspaces/sodashiitsu-rust-tui-remote-git-smoke-70cf3790` で凍結1663ソースと配布資産を照合し、同じ固定候補v2を通常起動した。実SSH/実Git/実TTY/PTYで閲覧・失効・取消・同run入力復帰まで成功。Cargo/Web buildの再実行なし。親のsmoke設定は実cmp0・元SHA完全一致で復元した。 [記録](evidence/formal-smoke.json)
+
+```text
+smoke: 20261128-native-tui-remote-git-review
+$ cd /workspaces/sodashiitsu-rust-tui-remote-git-smoke-70cf3790 && ./scripts/smoke --tui-remote-git
+remote Git evidence: /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-remote-git-verification/formal-outside-r1/ssh/remote-git-bfcc69cab21e8f474ea181d2
+PASS real TUI, SSH, same-path Git and private PTYs
+smoke: pass (exit 0)
+```
+
+機能試験226 uniqueに、コミット済み外部起動1件を別枠で加え、最終集計227 passed / 0 failed / 0 skipped。負対照4組とその正例再実行は加算しない。fresh final R1も指摘0で通過した。
+
+## 最終判定
+
+10基準すべてpass。227 unique passed / 0 failed / 0 skipped、4負対照と復元正例は別計数。T1/T2 taskcheck・cross・fresh final R1はいずれも指摘0。途中失敗は上記の履歴と集約証跡に保持し、最終候補の未解決失敗は0。

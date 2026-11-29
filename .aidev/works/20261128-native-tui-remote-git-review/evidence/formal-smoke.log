@@ -1,0 +1,5 @@
+smoke: 20261128-native-tui-remote-git-review
+$ cd /workspaces/sodashiitsu-rust-tui-remote-git-smoke-70cf3790 && ./scripts/smoke --tui-remote-git
+remote Git evidence: /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-remote-git-verification/formal-outside-r1/ssh/remote-git-bfcc69cab21e8f474ea181d2
+PASS real TUI, SSH, same-path Git and private PTYs
+smoke: pass (exit 0)
