@@ -35,7 +35,7 @@
 
 ## タスク
 
-- [ ] T1: 選択済み接続に束縛したGitの四つの読取りとPJ・run確認を実装する。
+- [x] T1: 選択済み接続に束縛したGitの四つの読取りとPJ・run確認を実装する。
       対象: `crates/tui/src/connection/machine.rs::{RemoteCapabilities,parse_scope}`、`crates/tui/src/connection/git.rs::{GitError,Endpoint::git_supported,git_read,current_git_run,verify_git_run}`、`crates/tui/src/connection/tab.rs::git_project`。接続・応答・取消の単体試験は同ファイルの既存テストに置く。`crates/tui/src/connection.rs::{send,current_run,open_socket}`、Aの `crates/server/src/runtime/http/machines/relay.rs`、Bの `crates/server/src/runtime/http/files/git.rs` と `git_history/broker.rs` は参照。根拠は調査A1/A2/A4と設計の選択先・HTTP、エラー処理。
       依存: なし
       AC: AC1, AC2, AC3, AC4
@@ -50,7 +50,7 @@
       点検: taskcheck。画面と要求の所有、観測後の旧内容、入場・閉鎖の入力、復帰先を検査する。
 
 - [ ] T3: 私設の実SSH・実Git・実TTY結合、通常smokeと利用手順を整える。
-      対象: 新規 `scripts/smoke_terminal_remote_git.py`（ドライバとVTフレーム区切り）、新規 `scripts/terminal_remote_git_namespace.py`（私設NSでのサーバー起動・識別・回収）、新規 `scripts/terminal_remote_git_pty.py`（固有出力・PTY受領ログ）、`scripts/smoke_machine_ssh.py::Peer.serve`（B bridge起動方法の私設fixture用差し替え。既定経路を保つ）、`scripts/smoke`（`--tui-remote-git` と使用法）、`.aidev/config.yml::smokeCommands`、`docs/tui.md`、`docs/workspace-git.md`。`scripts/machine_web_fixture.py::{prepare_git,git_snapshot}`、`scripts/smoke_terminal_default_launch.py::outer`、`scripts/smoke_terminal_viewer.py::screen`、`web/scripts/observe-tui.mjs` は再利用先。根拠は調査A4/A5、F7/F8と設計の結合手順。
+      対象: 新規 `scripts/smoke_terminal_remote_git.py`（ドライバとVTフレーム区切り）、新規 `scripts/terminal_remote_git_namespace.py`（私設NSでのサーバー起動・識別・回収）、新規 `scripts/terminal_remote_git_pty.py`（固有出力・PTY受領ログ）、新規 `scripts/terminal_git_readiness.py`（既存LocalTapによるローカル回帰の初回ACK・実PTY fence同期）、`scripts/smoke_terminal_git.py` / `smoke_terminal_git_pending.py` / `smoke_terminal_git_run_change.py` / `smoke_terminal_git_stale_run.py` / `smoke_terminal_git_input_probe.py`（初回起動の同期と、raw受領の前提baselineだけ。既存Gitの期待は維持）、`scripts/smoke_machine_ssh.py::Peer.serve`（B bridge起動方法の私設fixture用差し替え。既定経路を保つ）、`scripts/smoke`（`--tui-remote-git` と使用法）、`.aidev/config.yml::smokeCommands`、`docs/tui.md`、`docs/workspace-git.md`。`scripts/machine_web_fixture.py::{prepare_git,git_snapshot}`、`scripts/smoke_terminal_default_launch.py::outer`、`scripts/smoke_terminal_viewer.py::screen`、`web/scripts/observe-tui.mjs` は再利用先。根拠は調査A4/A5、F7/F8と設計の結合手順。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       検証: 絶対パス指定の `SODA_TEST_FIXED_BIN_DIR` では保存済み `soda` を使い、CargoとWeb buildを起動しない。別repoだけをA/Bの同一可視絶対パスへbindし、同workspace/pane IDと実runの違い、B bridgeのB mount NS、Bの実サーバーPIDとwrapper PIDの違いを確認する。私設Gitの履歴・merge、部分PJ、staged/unstaged/untracked/commit差分と異常表示を実TTYで操作し、作業ツリー・index・refs・objectsの前後を比較する。ログとプログラムはPJ外に置く。実バイトを `CSI 2J` から次のclearまで確定して既存の `screen` に実寸法と渡し、現在フレームで取得中・Bの結果・失効を確認する。PJ変更とSSH上の遅延応答、FIFOで停止したGit子の取消・期限・回収、Bのrun交代と物理接続失効は区別して観測する。認証失効と能力なしの観測は使用した私設fixtureの範囲を記録する。閲覧中のキー・貼付け・PageDown/SGRホイールと、新しい復帰WS `welcome` を保持した間の別のキー・貼付け・スクロールはA/Bの実PTYで各0、解放後に現在の表示と投影ACKを確認して一度だけ送ったキーは同じB runで1と照合する。凍結した正例とN1/N2、各復元後の同正例、関連回帰、別worktreeの通常起動を記録する。

@@ -15,6 +15,7 @@ pub(crate) struct MachineRealm {
 pub(crate) struct RemoteCapabilities {
     pub workspace: bool,
     pub terminal: bool,
+    pub git_read: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RemoteBinding {
@@ -201,6 +202,7 @@ fn parse_scope(bytes: &[u8], expected: OnlineMachine) -> Result<RemoteBinding, E
     let capabilities = RemoteCapabilities {
         workspace: caps.contains("workspace-v1"),
         terminal: caps.contains("terminal-v1"),
+        git_read: caps.contains(sodashitsu_machines::control::GIT_READ_CAPABILITY),
     };
     if !capabilities.workspace || !capabilities.terminal {
         return Err(Error::RemoteUnsupported);
@@ -344,7 +346,20 @@ mod tests {
     fn scope_rejects_each_changed_identity_and_invalid_capabilities() {
         let expected = expected();
         let valid = scope_json(expected);
-        assert!(parse_scope(valid.to_string().as_bytes(), expected).is_ok());
+        assert!(
+            !parse_scope(valid.to_string().as_bytes(), expected)
+                .unwrap()
+                .capabilities
+                .git_read
+        );
+        let mut with_git = valid.clone();
+        with_git["capabilities"] = json!(["workspace-v1", "terminal-v1", "git-read-v1"]);
+        assert!(
+            parse_scope(with_git.to_string().as_bytes(), expected)
+                .unwrap()
+                .capabilities
+                .git_read
+        );
         for field in [
             "runtime_id",
             "machine_id",

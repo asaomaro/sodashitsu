@@ -397,7 +397,12 @@ impl Endpoint {
         session: &str,
         workspace: Uuid,
     ) -> Result<Option<String>, Error> {
-        let (_, _, document) = self.read_tab_state(session).await?;
+        if !self.git_supported() {
+            return Err(Error::RemoteUnsupported);
+        }
+        let (_, _, document) = timeout(OPEN_DEADLINE, self.read_tab_state(session))
+            .await
+            .map_err(|_| Error::Transport)??;
         project_dir(&document, workspace)
     }
     pub(crate) async fn connect_tab(
