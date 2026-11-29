@@ -32,3 +32,7 @@ design独立R1のshould4を反映。個別訂正はmilestone.note/evidenceへ保
 ## D6 上流design点検の上限で実装へ進む
 
 R2should2をreport後、AC4の比較不能方針と仮証跡のrepo内一時配置を最小修正した。上流点検は上限2回のため繰り返さず、修正内容の独立確認は最終reviewへ引き継ぐ。
+
+## D7 報告結線で表示だけを整える
+
+正式生成でgit diff --checkがMarkdown用末尾空白を検出したため、rendererの改行を空行へ変更し、表示上の受入重みを54.22/67と読みやすくした。Fraction計算・JSON結果・入力検査は不変。T2独立点検後のこの表示差分はT3crossとfresh finalで再点検する。親参照の行番号更新も受入scope/weight/status/evidenceが不変であることを照合した。

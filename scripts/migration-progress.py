@@ -156,7 +156,7 @@ def escape(value):
 
 
 def summary(stats):
-    return (f"受入済み段階 {stats['total']}/{stats['count']} "
+    return (f"受入重み {float(stats['total']):.2f}/{stats['count']} "
             f"({percent(stats['total'], stats['count'])}）、完全受入 {stats['complete']}/{stats['count']} "
             f"({percent(Fraction(stats['complete']), stats['count'])})。"
             f"行内訳: 完全 {stats['complete']}、部分 {stats['partial']}、未受入 {stats['unaccepted']}。"
@@ -165,8 +165,8 @@ def summary(stats):
 
 
 def render(data, stats, previous=None):
-    out = ['# Rust移植の進捗', '', f"基準: {data['baseline']['version']}  ",
-           f"集計時点: {data['as_of']}  ", summary(stats), '',
+    out = ['# Rust移植の進捗', '', f"基準: {data['baseline']['version']}", '',
+           f"集計時点: {data['as_of']}", '', summary(stats), '',
            '定義した受入範囲の達成度であり、工数や残り時間の割合ではありません。',
            '従来の完全受入率との差は新しい定義による再算定です。', '']
     if previous:
@@ -190,7 +190,7 @@ def render(data, stats, previous=None):
         for m in row['milestones']:
             if m['status'] == 'accepted':
                 evidence = '、'.join(link(p) for p in m['evidence'])
-                out.append(f"- {row['id']} / {m['title']}（重み {m['weight']}）: {m['note']}。根拠: {evidence}")
+                out.append(f"- {row['id']} / {m['title']}（重み {m['weight']}）: {m['note'].rstrip('。')}。根拠: {evidence}")
     out += ['', '## 未完了の段階', '']
     for row in data['rows']:
         pending = [m for m in row['milestones'] if m['status'] == 'remaining']
@@ -199,7 +199,7 @@ def render(data, stats, previous=None):
         out.append(f"### {row['id']} {row['title']}")
         for m in pending:
             evidence = '、'.join(link(p) for p in m['evidence']) or 'なし'
-            out.append(f"- {m['title']}（重み {m['weight']}）: {m['note']}。根拠: {evidence}")
+            out.append(f"- {m['title']}（重み {m['weight']}）: {m['note'].rstrip('。')}。根拠: {evidence}")
         out.append('')
     return '\n'.join(out) + '\n'
 

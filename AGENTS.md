@@ -9,6 +9,7 @@ Nodeは通常のJS拡張実行、Pythonは音声合成に使う。VueはRust版�
 
 ## 進め方
 - full/autonomous aidev。各taskを検証/必要な独立点検後local commitし、その都度GitHubの作業ブランチへpushする。Rust移行はPR不要。workの結合検証・独立最終review・strict検査を通した後、作業ブランチをmainへ自律的にmergeし、mainもpushする。コミット履歴を保持し、squash/rebase/force pushはしない。mainの更新を取り込んで競合を解消した場合は、影響する検証と独立点検を通してから統合する。利用者判断が必要な場合以外、leaf deliverでも止まらず次へ進む。（2026-11-29の利用者指示。以前の途中push禁止・PR作成を前提とする指示より優先する。）
+- 進捗は `docs/migration/progress.json` の固定重みによる利用経路別受入率を主指標とし、完全受入率も併記する。受入時に台帳・`docs/migration/progress.md`・親台帳を同期し、`python3 scripts/migration-progress.py --check` と前回JSON比較を行う。基準変更による再算定を実績増分とせず、工数や納期の比率には使わない。
 - `./scripts/aidev`がstate/metricsの唯一の更新経路。旧互換移行workはabandoned履歴であり、全機能Rust化はnative親workへ継承した。
 - rootが実装と一次source/依存照合を行い、独立contextはdoccheck/taskcheck/cross/fresh final。重要な状態/保存/権限/所有taskにtaskcheck、doc/見た目/testのみはcrossへ。最後の独立reviewと修正再reviewは省かない。
 - **aidevのworkは、利用者が一連の操作を完了できる機能単位でまとめる。** 同じ機能のサーバー・Vue・CLI・端末版は同じworkに置き、実装と検証はwork内のtaskに分けてローカルコミットする。別workに分ける目安は、それぞれに独立した受け入れ条件があり、単独で検証して完了できること。

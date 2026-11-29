@@ -30,7 +30,7 @@
       依存: T1
       AC: AC2, AC3, AC4
       点検: taskcheck。正確な分数加算、不正入力の拒否、報告rendererと一時生成区間を使う検査の処理、前回版との固定項目・得点比較を確認する。正式報告ファイルとの結線はT3とcrossで確認する。
-- [ ] T3: 報告を生成し、親計画と更新手順を同期する
+- [x] T3: 報告を生成し、親計画と更新手順を同期する
       対象: `docs/migration/progress.md:1`、`.aidev/works/20261115-native-sodashitsu/tasks.md:89`、`AGENTS.md`、`docs/migration/policy.md`、`.aidev/config.yml::smokeCommands`
       依存: T1, T2
       AC: AC1, AC4, AC5

@@ -1,0 +1,202 @@
+{
+  "scope": "19 validation scenarios plus new-domain regression; synthetic acceptance is test-only",
+  "results": {
+    "checks": [
+      {
+        "name": "baseline",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "same-baseline",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "previous-source-lines",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "synthetic-one-unit",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "missing-evidence",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "duplicate-row",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "duplicate-unit",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "zero-weight",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "wrong-sum",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "unknown-status",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "missing-row",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "wrong-source",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "outside-evidence",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "float-schema",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "scope-drift",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "weight-drift",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "missing-version-reason",
+        "exit": 1,
+        "expected_failure": true
+      },
+      {
+        "name": "equivalent-split",
+        "exit": 0,
+        "expected_failure": false
+      },
+      {
+        "name": "wrong-split-not-an-acceptance",
+        "exit": 0,
+        "expected_failure": false
+      }
+    ],
+    "source_restored": true,
+    "baseline": {
+      "baseline": "2026-11-29-v1",
+      "as_of": "2026-11-29",
+      "accepted_weight": "500999/9240",
+      "rows": 67,
+      "complete_rows": 45,
+      "partial_rows": 20,
+      "unaccepted_rows": 2,
+      "accepted_milestones": 128,
+      "total_milestones": 223,
+      "accepted_percent": 80.92637462040447,
+      "complete_percent": 67.16417910447761
+    }
+  },
+  "final_comparison": {
+    "baseline": "2026-11-29-v1",
+    "as_of": "2026-11-29",
+    "accepted_weight": "500999/9240",
+    "rows": 67,
+    "complete_rows": 45,
+    "partial_rows": 20,
+    "unaccepted_rows": 2,
+    "accepted_milestones": 128,
+    "total_milestones": 223,
+    "accepted_percent": 80.92637462040447,
+    "complete_percent": 67.16417910447761,
+    "comparison": {
+      "kind": "progress",
+      "previous_weight": "500999/9240",
+      "previous_rows": 67,
+      "current_weight": "500999/9240",
+      "current_rows": 67
+    }
+  },
+  "source_reference_update": {
+    "only_source_line_changes": true,
+    "before_sha256": "237a95740a98fe4aa2fc1b8ee5eb01ea06c8eb05652ae6218193596f8c5e381e",
+    "after_sha256": "7eb3bea9f9716b4bce0a1a315ce85aaed1128d5d7c3df57673526241b8fa23e8"
+  },
+  "sources": {
+    "scripts/migration-progress.py": "a219ef132c49b661c94ca2d6b6af12a75c4317b0b7ab483eacc60c77c63559d3",
+    "docs/migration/progress.json": "7eb3bea9f9716b4bce0a1a315ce85aaed1128d5d7c3df57673526241b8fa23e8"
+  },
+  "logs": {
+    "verification-r2/zero-weight.log": "error: T1.01.accepted: invalid rational weight\n",
+    "verification-r2/previous-source-lines.log": "{\n  \"baseline\": \"2026-11-29-v1\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"500999/9240\",\n  \"rows\": 67,\n  \"complete_rows\": 45,\n  \"partial_rows\": 20,\n  \"unaccepted_rows\": 2,\n  \"accepted_milestones\": 128,\n  \"total_milestones\": 223,\n  \"accepted_percent\": 80.92637462040447,\n  \"complete_percent\": 67.16417910447761,\n  \"comparison\": {\n    \"kind\": \"progress\",\n    \"previous_weight\": \"500999/9240\",\n    \"previous_rows\": 67,\n    \"current_weight\": \"500999/9240\",\n    \"current_rows\": 67\n  }\n}\n",
+    "verification-r2/weight-drift.log": "error: definition changed without a baseline version change\n",
+    "verification-r2/same-baseline.log": "{\n  \"baseline\": \"2026-11-29-v1\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"500999/9240\",\n  \"rows\": 67,\n  \"complete_rows\": 45,\n  \"partial_rows\": 20,\n  \"unaccepted_rows\": 2,\n  \"accepted_milestones\": 128,\n  \"total_milestones\": 223,\n  \"accepted_percent\": 80.92637462040447,\n  \"complete_percent\": 67.16417910447761,\n  \"comparison\": {\n    \"kind\": \"progress\",\n    \"previous_weight\": \"500999/9240\",\n    \"previous_rows\": 67,\n    \"current_weight\": \"500999/9240\",\n    \"current_rows\": 67\n  }\n}\n",
+    "verification-r2/outside-evidence.exit": "1",
+    "verification-r2/equivalent-split.log": "{\n  \"baseline\": \"v2\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"500999/9240\",\n  \"rows\": 67,\n  \"complete_rows\": 45,\n  \"partial_rows\": 20,\n  \"unaccepted_rows\": 2,\n  \"accepted_milestones\": 129,\n  \"total_milestones\": 224,\n  \"accepted_percent\": 80.92637462040447,\n  \"complete_percent\": 67.16417910447761,\n  \"comparison\": {\n    \"kind\": \"incomparable\",\n    \"previous_weight\": \"500999/9240\",\n    \"previous_rows\": 67,\n    \"current_weight\": \"500999/9240\",\n    \"current_rows\": 67\n  }\n}\n",
+    "verification-r2/outside-evidence.log": "error: not a repository-relative path: /etc/passwd\n",
+    "verification-r2/zero-weight.exit": "1",
+    "verification-r2/float-schema.log": "error: unsupported schemaVersion\n",
+    "verification-r2/float-schema.exit": "1",
+    "verification-r2/wrong-source.log": "error: T1.01: source line does not identify the row\n",
+    "verification-r2/missing-evidence.exit": "1",
+    "verification-r2/baseline.exit": "0",
+    "verification-r2/missing-row.log": "error: parent IDs mismatch: missing=['T12.02'], extra=[]\n",
+    "verification-r2/duplicate-row.log": "error: duplicate row id: T1.01\n",
+    "verification-r2/wrong-sum.exit": "1",
+    "verification-r2/missing-version-reason.log": "error: baseline version change requires a reason\n",
+    "verification-r2/unknown-status.exit": "1",
+    "verification-r2/synthetic-one-unit.log": "{\n  \"baseline\": \"2026-11-29-v1\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"505619/9240\",\n  \"rows\": 67,\n  \"complete_rows\": 46,\n  \"partial_rows\": 19,\n  \"unaccepted_rows\": 2,\n  \"accepted_milestones\": 129,\n  \"total_milestones\": 223,\n  \"accepted_percent\": 81.67264327712088,\n  \"complete_percent\": 68.65671641791045,\n  \"comparison\": {\n    \"kind\": \"progress\",\n    \"previous_weight\": \"500999/9240\",\n    \"previous_rows\": 67,\n    \"current_weight\": \"505619/9240\",\n    \"current_rows\": 67\n  }\n}\n",
+    "verification-r2/wrong-split-not-an-acceptance.log": "{\n  \"baseline\": \"v2\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"503309/9240\",\n  \"rows\": 67,\n  \"complete_rows\": 45,\n  \"partial_rows\": 20,\n  \"unaccepted_rows\": 2,\n  \"accepted_milestones\": 129,\n  \"total_milestones\": 224,\n  \"accepted_percent\": 81.29950894876268,\n  \"complete_percent\": 67.16417910447761,\n  \"comparison\": {\n    \"kind\": \"incomparable\",\n    \"previous_weight\": \"500999/9240\",\n    \"previous_rows\": 67,\n    \"current_weight\": \"503309/9240\",\n    \"current_rows\": 67\n  }\n}\n",
+    "verification-r2/same-baseline.exit": "0",
+    "verification-r2/scope-drift.exit": "1",
+    "verification-r2/duplicate-unit.exit": "1",
+    "verification-r2/weight-drift.exit": "1",
+    "verification-r2/missing-row.exit": "1",
+    "verification-r2/manual-split-audit.json": "{\n  \"original_weight\": \"1/2\",\n  \"wrong_children_weight\": \"3/4\",\n  \"valid_refinement\": false,\n  \"cli_kind\": \"incomparable\",\n  \"scope\": \"CLI reports incomparable; independent reviewer must reject this mapping as a refinement.\"\n}",
+    "verification-r2/wrong-sum.log": "error: T1.01: weights sum to 1/2, not 1\n",
+    "verification-r2/scope-drift.log": "error: definition changed without a baseline version change\n",
+    "verification-r2/equivalent-split.exit": "0",
+    "verification-r2/unknown-status.log": "error: T1.01.accepted: invalid status\n",
+    "verification-r2/duplicate-row.exit": "1",
+    "verification-r2/missing-evidence.log": "error: T1.01.accepted: missing evidence\n",
+    "verification-r2/previous-source-lines.exit": "0",
+    "verification-r2/wrong-split-not-an-acceptance.exit": "0",
+    "verification-r2/wrong-source.exit": "1",
+    "verification-r2/duplicate-unit.log": "error: duplicate milestone id: T1.01.accepted\n",
+    "verification-r2/missing-version-reason.exit": "1",
+    "verification-r2/synthetic-one-unit.exit": "0",
+    "verification-r2/baseline.log": "{\n  \"baseline\": \"2026-11-29-v1\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"500999/9240\",\n  \"rows\": 67,\n  \"complete_rows\": 45,\n  \"partial_rows\": 20,\n  \"unaccepted_rows\": 2,\n  \"accepted_milestones\": 128,\n  \"total_milestones\": 223,\n  \"accepted_percent\": 80.92637462040447,\n  \"complete_percent\": 67.16417910447761\n}\n",
+    "new-domain-regression/negative.log": "error: parent IDs mismatch: missing=['T14.01'], extra=[]\n",
+    "new-domain-regression/restored-positive.exit": "0",
+    "new-domain-regression/command.json": "[\"python3\", \"/workspaces/sodashiitsu-rust/scripts/migration-progress.py\", \"--data\", \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/migration-progress-primary/new-domain-regression/new-data.json\", \"--previous\", \"/workspaces/sodashiitsu-rust/docs/migration/progress.json\", \"--json\"]",
+    "new-domain-regression/positive.exit": "0",
+    "new-domain-regression/restoration.json": "{\n  \"script_cmp_exit\": 0,\n  \"parent_cmp_exit\": 0,\n  \"script_sha256\": \"0a7e7f4dbc6c27548696505cb023cb9465dd724473f7a30d4abaec8db3b17b88\",\n  \"parent_sha256\": \"70f0d50edff75d3371ccb57b899a2643c83b916879f8738b45cc281d4380668f\"\n}",
+    "new-domain-regression/restored-positive.log": "{\n  \"baseline\": \"test-new-domain-v2\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"500999/9240\",\n  \"rows\": 68,\n  \"complete_rows\": 45,\n  \"partial_rows\": 20,\n  \"unaccepted_rows\": 3,\n  \"accepted_milestones\": 128,\n  \"total_milestones\": 224,\n  \"accepted_percent\": 79.73628087598676,\n  \"complete_percent\": 66.17647058823529,\n  \"comparison\": {\n    \"kind\": \"incomparable\",\n    \"previous_weight\": \"500999/9240\",\n    \"previous_rows\": 67,\n    \"current_weight\": \"500999/9240\",\n    \"current_rows\": 68\n  }\n}\n",
+    "new-domain-regression/negative.exit": "1",
+    "new-domain-regression/positive.log": "{\n  \"baseline\": \"test-new-domain-v2\",\n  \"as_of\": \"2026-11-29\",\n  \"accepted_weight\": \"500999/9240\",\n  \"rows\": 68,\n  \"complete_rows\": 45,\n  \"partial_rows\": 20,\n  \"unaccepted_rows\": 3,\n  \"accepted_milestones\": 128,\n  \"total_milestones\": 224,\n  \"accepted_percent\": 79.73628087598676,\n  \"complete_percent\": 66.17647058823529,\n  \"comparison\": {\n    \"kind\": \"incomparable\",\n    \"previous_weight\": \"500999/9240\",\n    \"previous_rows\": 67,\n    \"current_weight\": \"500999/9240\",\n    \"current_rows\": 68\n  }\n}\n"
+  },
+  "final_sources": {
+    "scripts/migration-progress.py": "46ba79de46d9c6f7ffaba4915a6d0dbae8517adbae4818c6d3ec4f853f91dc8f",
+    "docs/migration/progress.json": "7eb3bea9f9716b4bce0a1a315ce85aaed1128d5d7c3df57673526241b8fa23e8"
+  },
+  "final_check": {
+    "log": "OK: 受入重み 54.22/67 (80.9%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 128/223 件（件数は参考値。重み率の分母は行数）\n",
+    "exit": 0
+  }
+}
