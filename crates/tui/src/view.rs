@@ -40,6 +40,7 @@ pub enum Exit {
     Signal,
     PaneEnded,
     ForkOutcome(Cow<'static, str>),
+    TabManagementOutcome(Cow<'static, str>),
 }
 
 impl fmt::Display for Exit {
@@ -47,7 +48,9 @@ impl fmt::Display for Exit {
         match self {
             Self::Quit | Self::Signal => f.write_str("terminal viewer closed"),
             Self::PaneEnded => f.write_str("selected pane's run ended"),
-            Self::ForkOutcome(outcome) => f.write_str(outcome),
+            Self::ForkOutcome(outcome) | Self::TabManagementOutcome(outcome) => {
+                f.write_str(outcome)
+            }
         }
     }
 }
@@ -1228,6 +1231,7 @@ impl Controls<'_> {
             | LocalAction::ForkBranch(_)
             | LocalAction::Schedule(_)
             | LocalAction::History(_)
+            | LocalAction::TabManagement(_)
             | LocalAction::Git(_)
             | LocalAction::EditTab(_)
             | LocalAction::FocusDirection(_) => None,

@@ -27,7 +27,7 @@
       検証: private route と 128 KiB 上限、16 KiB UTF-8 名、停止時の空 proof、古い digest・run・全 pane 集合、public/remote の拒否、既存 Zoom/Split を確認する。適用前の型付き 401/409/429 と適用後の 503 結果不明、grant 再検査、Close の停止後失敗、起動拒否の例外を対象にする。publication 不在から副作用なしを推定しない。
       点検: taskcheck。型と status、適用前後の分類、全 pane 集合と可視 run の役割、アプリ所有、既存経路の範囲を確認する。
 
-- [ ] T2: 通常 TUI に操作画面と入力復帰を結線する。
+- [x] T2: 通常 TUI に操作画面と入力復帰を結線する。
       対象: `crates/tui/src/{input.rs,interactive.rs,navigation.rs,connection.rs,connection/tab.rs,view.rs,view/tab.rs,view/tab/}` のキー処理、`TabConnection` metadata、`Viewer::{is_boundary,handle_batch_action,display_tab,finish_switch,resume_input}` と同じ範囲の試験。自然終了の表示が必要な箇所は `crates/server/src/bin/soda.rs::report_terminal_exit`。根拠は調査 A2/A3、F6–F10 と設計の操作・復帰節。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

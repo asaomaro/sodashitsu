@@ -113,6 +113,7 @@ fn attach_viewer<'a>(
     signals.schedule_keys.clear();
     signals.history_key = None;
     signals.git_keys.clear();
+    signals.tab_management_keys.clear();
     signals.edit_tab = None;
     signals.restore_by = None;
     signals.frame_resized = false;

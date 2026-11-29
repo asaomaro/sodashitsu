@@ -85,6 +85,7 @@ fn signals() -> Signals {
         schedule_keys: vec![],
         history_key: None,
         git_keys: vec![],
+        tab_management_keys: vec![],
         edit_tab: None,
         restore_by: None,
         frame_resized: false,
@@ -1097,4 +1098,185 @@ async fn remote_unsupported_git_keeps_same_read_keys_for_the_current_pane() {
     assert!(
         matches!(viewer.signals.input.as_mut().unwrap().take(), Some(Job::Keys(bytes)) if bytes == b"ab")
     );
+}
+
+#[tokio::test]
+async fn tab_label_state_change_emits_display_metadata_without_changing_runs() {
+    let mut workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::from_u128(2),
+    };
+    let snapshot = |workspace| {
+        SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap()
+    };
+    let before = snapshot(workspace.clone());
+    let (socket, mut peer) = socket_pair().await;
+    let mut connection = connection::tab::test_connection(socket, &before, target);
+    let proof = connection.restore_proof(Some(target));
+    workspace.tabs[0].label = "操舵室のタブ".into();
+    let after = snapshot(workspace);
+    let state: serde_json::Value = serde_json::from_slice(&after.to_json().unwrap()).unwrap();
+    peer.send(Message::Text(
+        json!({"event":"state_changed","state":state})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(2), connection.receive())
+        .await
+        .expect("label-only state change must produce an event for repaint")
+        .unwrap();
+    assert!(matches!(event, TabEvent::MetadataChanged));
+    assert_eq!(connection.label, "操舵室のタブ");
+    connection.verify_restore(&proof).unwrap();
+}
+
+#[tokio::test]
+async fn managed_child_requires_exact_new_run_and_layout_before_display() {
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let tab = &workspace.tabs[0];
+    let pane = tab.panes[0].id;
+    let digest =
+        sodashitsu_domain::terminal_layout_digest(&tab.layout, tab.zoomed_pane_id, [pane]).unwrap();
+    let workspace_id = workspace.id;
+    let tab_id = tab.id;
+    let target = Target {
+        pane_id: pane,
+        run_id: Uuid::from_u128(2),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: Some(sodashitsu_domain::Focus {
+            workspace_id,
+            tab_id,
+            pane_id: pane,
+        }),
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, _peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let added = |run_id, layout_digest| sodashitsu_protocol::local_tui::TabSplit {
+        layout_digest,
+        selected: sodashitsu_protocol::local_tui::DisplayedRun {
+            pane_id: pane,
+            run_id,
+        },
+    };
+    connection
+        .verify_managed_child(workspace_id, tab_id, added(target.run_id, digest))
+        .unwrap();
+    assert!(
+        connection
+            .verify_management_focus(Some((workspace_id, Uuid::from_u128(99), pane)))
+            .is_err(),
+        "a later connection snapshot must retain the expected focus"
+    );
+
+    assert!(
+        connection
+            .verify_managed_child(workspace_id, tab_id, added(Uuid::from_u128(3), digest))
+            .is_err(),
+        "same pane UUID is not proof of the expected run"
+    );
+    assert!(
+        connection
+            .verify_managed_child(workspace_id, tab_id, added(target.run_id, [0; 32]))
+            .is_err()
+    );
+    assert!(
+        connection
+            .verify_managed_child(Uuid::from_u128(4), tab_id, added(target.run_id, digest))
+            .is_err()
+    );
+    let mut changed = document.snapshot().clone();
+    changed.focus = None;
+    let changed = SessionDocument::new(changed).unwrap();
+    let (socket, _changed_peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &changed, target);
+    assert!(
+        connection
+            .verify_managed_child(workspace_id, tab_id, added(target.run_id, digest))
+            .is_err(),
+        "selection changed between response and connection snapshot"
+    );
+}
+
+#[tokio::test]
+async fn unsupported_tab_navigation_keeps_same_read_keys() {
+    for remote in [false, true] {
+        use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        tcsetwinsize(
+            &pair.user,
+            Winsize {
+                ws_row: 12,
+                ws_col: 40,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let target = Target {
+            pane_id: workspace.tabs[0].panes[0].id,
+            run_id: Uuid::from_u128(93),
+        };
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let (socket, mut peer) = socket_pair().await;
+        let connection = connection::tab::test_connection(socket, &document, target);
+        let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+        let mut state = signals();
+        state.remote = remote;
+        state.git_supported = true;
+        if remote {
+            state.input.as_mut().unwrap().enable_workspace_tabs();
+        }
+        let mut viewer = new_viewer(
+            &terminal,
+            connection,
+            state,
+            endpoint,
+            "",
+            CursorMode::Terminal,
+            "SSH-B".into(),
+        );
+        project(&mut viewer, &mut peer, target, b"prompt").await;
+        viewer
+            .present(Stamp {
+                target,
+                sequence: 1,
+            })
+            .await
+            .unwrap();
+        peer.next().await.unwrap().unwrap();
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"a\x02nb".to_vec()))
+            .await
+            .unwrap();
+        assert!(viewer.signals.input.as_ref().unwrap().is_ready());
+        assert!(viewer.signals.tab_move.is_none());
+        assert!(
+            matches!(viewer.signals.input.as_mut().unwrap().take(), Some(Job::Keys(bytes)) if bytes == b"ab")
+        );
+    }
 }

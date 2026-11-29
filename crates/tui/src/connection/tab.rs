@@ -50,6 +50,25 @@ fn project_dir(document: &SessionDocument, workspace: Uuid) -> Result<Option<Str
         .ok_or(Error::TabUnavailable)
 }
 
+fn snapshot_focus(document: &SessionDocument) -> Option<(Uuid, Uuid, Uuid)> {
+    document
+        .snapshot()
+        .focus
+        .as_ref()
+        .map(|f| (f.workspace_id, f.tab_id, f.pane_id))
+}
+
+fn tab_label(document: &SessionDocument, scope: TabScope) -> Result<String, Error> {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.id == scope.workspace)
+        .and_then(|workspace| workspace.tabs.iter().find(|tab| tab.id == scope.tab))
+        .map(|tab| tab.label.clone())
+        .ok_or(Error::TabUnavailable)
+}
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct TabSelection {
     pub(crate) scope: TabScope,
@@ -212,6 +231,7 @@ pub(crate) enum TabEvent {
     Confirmed(Stamp),
     InputReply(Utf8Bytes),
     WaitingChanged,
+    MetadataChanged,
     QuestionChanged,
 }
 
@@ -223,6 +243,7 @@ impl TabEvent {
             | Self::ProjectionsPaused
             | Self::Confirmed(_)
             | Self::WaitingChanged
+            | Self::MetadataChanged
             | Self::QuestionChanged => 0,
         }
     }
@@ -264,6 +285,8 @@ pub(crate) struct TabConnection {
     connection_id: Uuid,
     pub(crate) selection: TabSelection,
     pub(crate) initial_focus: Uuid,
+    pub(crate) label: String,
+    snapshot_focus: Option<(Uuid, Uuid, Uuid)>,
     pub(crate) project_dir: Option<String>,
     pub(crate) project_generation: u64,
     subscriptions: HashMap<Uuid, Subscription>,
@@ -332,6 +355,30 @@ impl Endpoint {
         .await
         .map_err(|_| Error::Transport)?
     }
+    pub(crate) async fn tab_management_context(
+        &self,
+        session: &str,
+        expected: &TabSelection,
+    ) -> Result<(Vec<Uuid>, bool), Error> {
+        let document = self.read_selection_state(session).await?;
+        expected.verify(&document)?;
+        let workspace = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == expected.scope.workspace)
+            .ok_or(Error::TabUnavailable)?;
+        let tab = workspace
+            .tabs
+            .iter()
+            .find(|t| t.id == expected.scope.tab)
+            .ok_or(Error::TabUnavailable)?;
+        Ok((
+            tab.panes.iter().map(|p| p.id).collect(),
+            workspace.tabs.len() == 1,
+        ))
+    }
+
     pub(crate) async fn pane_choices(
         &self,
         session: &str,
@@ -614,12 +661,15 @@ impl Endpoint {
         };
         let waiting_labels = waiting::labels(&document, selection.scope.workspace);
         let project_dir = project_dir(&document, selection.scope.workspace)?;
+        let label = tab_label(&document, selection.scope)?;
         Ok(Some(TabConnection {
             inline_images: self.inline_images,
             socket,
             connection_id,
             selection,
             initial_focus,
+            label,
+            snapshot_focus: snapshot_focus(&document),
             project_dir,
             project_generation: 0,
             subscriptions,
@@ -660,6 +710,8 @@ pub(crate) fn test_connection(
         inline_images: false,
         socket,
         connection_id: Uuid::from_u128(900),
+        label: tab_label(document, selection.scope).unwrap(),
+        snapshot_focus: snapshot_focus(document),
         selection,
         initial_focus: target.pane_id,
         project_dir: None,
@@ -882,6 +934,37 @@ impl TabConnection {
             .ok_or(Error::PaneUnavailable)?;
         if !replacement.contains_target(shown.target) {
             return Err(Error::PaneUnavailable);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn verify_management_focus(
+        &self,
+        expected: Option<(Uuid, Uuid, Uuid)>,
+    ) -> Result<(), Error> {
+        if self.snapshot_focus != expected {
+            return Err(Error::TabUnavailable);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn verify_managed_child(
+        &self,
+        workspace: Uuid,
+        tab: Uuid,
+        added: sodashitsu_protocol::local_tui::TabSplit,
+    ) -> Result<(), Error> {
+        self.verify_management_focus(Some((workspace, tab, added.selected.pane_id)))?;
+        if self.selection.scope != (TabScope { workspace, tab })
+            || self.selection.layout_digest()? != added.layout_digest
+            || self.initial_focus != added.selected.pane_id
+            || self.targets().count() != 1
+            || !self.contains_target(Target {
+                pane_id: added.selected.pane_id,
+                run_id: added.selected.run_id,
+            })
+        {
+            return Err(Error::TabUnavailable);
         }
         Ok(())
     }
@@ -1184,6 +1267,10 @@ impl TabConnection {
                 "state_changed" => {
                     let document = load_state(&text)?;
                     self.selection.verify(&document)?;
+                    self.snapshot_focus = snapshot_focus(&document);
+                    let label = tab_label(&document, self.selection.scope)?;
+                    let label_changed = self.label != label;
+                    self.label = label;
                     let project = project_dir(&document, self.selection.scope.workspace)?;
                     let changed = self.project_dir != project;
                     if changed {
@@ -1205,6 +1292,9 @@ impl TabConnection {
                     }
                     if changed {
                         return Ok(TabEvent::WaitingChanged);
+                    }
+                    if label_changed {
+                        return Ok(TabEvent::MetadataChanged);
                     }
                 }
                 live::CHANGED => {
@@ -1435,6 +1525,31 @@ impl PacketHeader<'_> {
 mod tests {
     use super::*;
     use sodashitsu_domain::{Group, Snapshot, Workspace};
+
+    #[test]
+    fn label_metadata_does_not_change_selection_proof() {
+        let mut workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let tab = workspace.tabs[0].id;
+        let scope = TabScope {
+            workspace: workspace.id,
+            tab,
+        };
+        let document = |workspace| {
+            SessionDocument::new(Snapshot {
+                saved_ms: 0,
+                workspaces: vec![workspace],
+                focus: None,
+                groups: vec![],
+            })
+            .unwrap()
+        };
+        let before = document(workspace.clone());
+        let selection = TabSelection::read(&before, tab).unwrap().0;
+        workspace.tabs[0].label = "名前\u{1b}".into();
+        let after = document(workspace);
+        assert_eq!(tab_label(&after, scope).unwrap(), "名前\u{1b}");
+        assert!(selection.verify(&after).is_ok());
+    }
 
     #[test]
     fn restore_empty_and_changed_run_require_explicit_selection() {

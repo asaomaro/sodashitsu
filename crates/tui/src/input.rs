@@ -46,6 +46,18 @@ pub(crate) enum Action {
     History(HistoryKey),
     Git(GitKey),
     EditTab(TabEdit),
+    TabManagement(TabManagementKey),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TabManagementKey {
+    Add,
+    Rename,
+    Close,
+    Key(Vec<u8>),
+    Paste(Vec<u8>),
+    Invalid,
+    Cancel,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -156,6 +168,8 @@ pub(crate) enum Overlay {
     Schedule,
     History,
     Git,
+    TabManagementRename,
+    TabManagementClose,
 }
 
 impl Action {
@@ -263,6 +277,13 @@ impl Decoder {
 
     pub(crate) fn schedule_editing(&self) -> bool {
         self.overlay == Overlay::Schedule
+    }
+
+    pub(crate) fn tab_management_open(&self) -> bool {
+        matches!(
+            self.overlay,
+            Overlay::TabManagementRename | Overlay::TabManagementClose
+        )
     }
 
     pub(crate) fn branch_editing(&self) -> bool {
@@ -510,6 +531,9 @@ fn route_key(
             Overlay::Schedule => Action::Schedule(ScheduleKey::Cancel),
             Overlay::History => Action::History(HistoryKey::Cancel),
             Overlay::Git => Action::Git(GitKey::Cancel),
+            Overlay::TabManagementRename | Overlay::TabManagementClose => {
+                Action::TabManagement(TabManagementKey::Cancel)
+            }
             Overlay::None => unreachable!("no overlay"),
         });
     }
@@ -536,6 +560,8 @@ fn route_key(
                     | Overlay::Schedule
                     | Overlay::History
                     | Overlay::Git
+                    | Overlay::TabManagementRename
+                    | Overlay::TabManagementClose
             ) {
                 return (key == b"q").then_some(Action::Quit);
             }
@@ -564,6 +590,9 @@ fn route_key(
                 b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
                 b"H" if tab_action_allowed => Some(Action::History(HistoryKey::Open)),
                 b"G" if tab_action_allowed => Some(Action::Git(GitKey::Open)),
+                b"c" if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Add)),
+                b"," if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Rename)),
+                b"&" if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Close)),
                 b"z" if tab_action_allowed => Some(Action::EditTab(TabEdit::Zoom)),
                 b"v" if tab_action_allowed => {
                     Some(Action::EditTab(TabEdit::Split(Direction::Right)))
@@ -628,6 +657,18 @@ fn route_key(
             _ => None,
         };
     }
+    if matches!(
+        overlay,
+        Overlay::TabManagementRename | Overlay::TabManagementClose
+    ) {
+        return (local && eligible).then(|| {
+            if key == [3] {
+                Action::TabManagement(TabManagementKey::Cancel)
+            } else {
+                Action::TabManagement(TabManagementKey::Key(key.to_vec()))
+            }
+        });
+    }
     if overlay == Overlay::Git {
         return (local && eligible).then(|| Action::Git(GitKey::Key(key.to_vec())));
     }
@@ -666,7 +707,7 @@ fn route_key(
     })
 }
 
-fn branch_key(key: &[u8]) -> Option<BranchKey> {
+pub(crate) fn branch_key(key: &[u8]) -> Option<BranchKey> {
     Some(match key {
         b"\r" | b"\n" | b"\x1bOM" => BranchKey::Confirm,
         [0x08 | 0x7f] => BranchKey::Backspace,

@@ -46,6 +46,8 @@ pub(crate) mod machine;
 pub(crate) mod schedules;
 #[cfg(target_os = "linux")]
 pub(crate) mod tab;
+#[cfg(target_os = "linux")]
+pub(crate) mod tab_management;
 
 // Match the existing browser's pacing and stay within the server's 60s idle lease.
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);

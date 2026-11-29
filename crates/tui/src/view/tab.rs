@@ -11,7 +11,7 @@ use crate::{
     graphics,
     input::{
         Action, BranchKey, ForkKey, GitKey, HistoryKey, MachineKey, Overlay, QuestionKey,
-        ScheduleKey, WaitingKey, WorkspaceKey,
+        ScheduleKey, TabManagementKey, WaitingKey, WorkspaceKey,
     },
     interactive::{Interactive, Job, LocalAction, Owner, PaneMouse},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
@@ -45,6 +45,7 @@ use uuid::Uuid;
 
 mod machine;
 mod scrollback;
+mod tab_management;
 use scrollback::{BrowsePhase, BrowseSession, CopyIntent, ForwardGesture, FrameWitness};
 mod questions;
 use questions::QuestionView;
@@ -93,6 +94,7 @@ pub(super) async fn run(
         schedule_keys: Vec::new(),
         history_key: None,
         git_keys: Vec::new(),
+        tab_management_keys: Vec::new(),
         edit_tab: None,
         restore_by: None,
         frame_resized: false,
@@ -151,6 +153,7 @@ fn new_viewer<'a>(
         worktree_entry: None,
         resume_transition: None,
         history_return_pending: false,
+        tab_return: None,
         waiting_handoff: false,
         endpoint,
         session,
@@ -163,9 +166,12 @@ fn new_viewer<'a>(
 }
 
 fn history_queue_safe(queue: &VecDeque<TabEvent>) -> bool {
-    queue
-        .iter()
-        .all(|event| matches!(event, TabEvent::WaitingChanged | TabEvent::QuestionChanged))
+    queue.iter().all(|event| {
+        matches!(
+            event,
+            TabEvent::WaitingChanged | TabEvent::MetadataChanged | TabEvent::QuestionChanged
+        )
+    })
 }
 
 fn frame_queue_safe(queue: &VecDeque<TabEvent>, target: Target) -> bool {
@@ -231,6 +237,7 @@ struct Viewer<'a> {
     worktree_entry: Option<WorktreeOrigin>,
     resume_transition: Option<history::Transition>,
     history_return_pending: bool,
+    tab_return: Option<tab_management::Return>,
     waiting_handoff: bool,
     endpoint: Endpoint,
     session: &'a str,
@@ -280,6 +287,7 @@ struct Signals {
     schedule_keys: Vec<ScheduleKey>,
     history_key: Option<HistoryKey>,
     git_keys: Vec<GitKey>,
+    tab_management_keys: Vec<TabManagementKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
     frame_resized: bool,
@@ -378,6 +386,33 @@ impl Signals {
                 {
                     input.suspend_input();
                 }
+                None
+            }
+            Some(LocalAction::TabManagement(keys)) => {
+                let supported = !self.remote
+                    && self
+                        .input
+                        .as_ref()
+                        .is_some_and(Interactive::tab_management_enabled);
+                if !supported {
+                    if let Some(input) = self.input.as_mut() {
+                        input.set_priority_notice(Some(Cow::Borrowed(tab_management::UNAVAILABLE)));
+                    }
+                    return None;
+                }
+                if keys.iter().any(|key| {
+                    matches!(
+                        key,
+                        TabManagementKey::Add | TabManagementKey::Rename | TabManagementKey::Close
+                    )
+                }) {
+                    self.cycle = None;
+                    self.pane_direction = None;
+                    if let Some(input) = self.input.as_mut() {
+                        input.suspend_input();
+                    }
+                }
+                self.tab_management_keys.extend(keys);
                 None
             }
             Some(LocalAction::Git(keys)) => {
@@ -819,6 +854,26 @@ impl Viewer<'_> {
                 return Ok(exit);
             }
             if self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && !self.signals.tab_management_keys.is_empty()
+            {
+                let keys = std::mem::take(&mut self.signals.tab_management_keys);
+                if let Some(key) = keys.into_iter().find(|key| {
+                    matches!(
+                        key,
+                        TabManagementKey::Add | TabManagementKey::Rename | TabManagementKey::Close
+                    )
+                }) {
+                    if let Some(exit) = self.manage_displayed_tab(key).await? {
+                        return Ok(exit);
+                    }
+                }
+                continue;
+            }
+            if self.signals.reply_by().is_none()
                 && let Some(edit) = self.signals.edit_tab.take()
                 && let Some(exit) = self.edit_displayed_tab(edit).await?
             {
@@ -1016,7 +1071,7 @@ impl Viewer<'_> {
                 Event::Socket(TabEvent::ProjectionsPaused) => {
                     return Err(connection::Error::Protocol.into());
                 }
-                Event::Socket(TabEvent::WaitingChanged) => {
+                Event::Socket(TabEvent::WaitingChanged | TabEvent::MetadataChanged) => {
                     if self.signals.restore_by.is_some() && self.focus_waiting_notice.is_some() {
                         self.finish_switch().await?
                     } else {
@@ -1133,6 +1188,8 @@ impl Viewer<'_> {
         match action {
             Action::BrowseOpen => self.witness.is_some() && matches!(self.browse, BrowsePhase::Off),
             Action::Git(GitKey::Open) if !self.signals.git_supported => false,
+            Action::TabManagement(_) if !self.tab_management_supported() => false,
+            Action::MoveTab(_) if !self.tab_management_supported() => false,
             Action::Mouse(mouse) => {
                 let Some(w) = self.witness.as_ref().filter(|w| w.epoch == mouse.epoch) else {
                     return false;
@@ -1230,6 +1287,13 @@ impl Viewer<'_> {
     async fn handle_batch_action(&mut self, action: Action) -> Result<Option<Exit>, Error> {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
+            Action::TabManagement(key) if !self.tab_management_supported() => {
+                if let Some(input) = self.signals.input.as_mut() {
+                    input.set_priority_notice(Some(Cow::Borrowed(tab_management::UNAVAILABLE)));
+                }
+                let _ = key;
+                return self.redraw_after_action().await;
+            }
             Action::Git(GitKey::Open) if !self.signals.git_supported => {
                 let pending = self
                     .signals
@@ -2141,7 +2205,12 @@ impl Viewer<'_> {
                 if completed { "notices" } else { "waiting" }
             ));
         }
-        let tab_heading = format!("Sodashitsu tab {}", &tab.simple().to_string()[..8]);
+        let short = tab.simple().to_string();
+        let tab_heading = if self.connection.label.is_empty() {
+            format!("Sodashitsu tab {}", &short[..8])
+        } else {
+            format!("Sodashitsu tab {} ({})", self.connection.label, &short[..8])
+        };
         match self.active {
             Some(pane) => {
                 heading.push_str(&format!(
@@ -2318,7 +2387,7 @@ impl Viewer<'_> {
                     _ = expiry(Some(deadline)) => return Err(connection::Error::Transport.into()),
                     event = self.connection.receive() => match event? {
                         TabEvent::ProjectionsPaused => return Ok(()),
-                        TabEvent::QuestionChanged | TabEvent::WaitingChanged => {}
+                        TabEvent::QuestionChanged | TabEvent::WaitingChanged | TabEvent::MetadataChanged => {}
                         _ => return Err(connection::Error::Protocol.into()),
                     }
                 }
@@ -2388,7 +2457,7 @@ impl Viewer<'_> {
                 }
             } => match event? {
                 TabEvent::QuestionChanged => Ok(OverlayEvent::Activity),
-                TabEvent::WaitingChanged => Ok(OverlayEvent::WaitingChanged),
+                TabEvent::WaitingChanged | TabEvent::MetadataChanged => Ok(OverlayEvent::WaitingChanged),
                 _ => Err(connection::Error::Protocol.into()),
             },
             outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
@@ -2844,6 +2913,7 @@ impl Viewer<'_> {
     }
 
     async fn switch_to(&mut self, destination: Destination) -> Result<Option<Exit>, Error> {
+        self.tab_return = None;
         self.suspend_for_switch().await?;
         let endpoint = self.endpoint;
         let from = self.connection.selection.scope;
@@ -2949,6 +3019,7 @@ impl Viewer<'_> {
         save_focus: bool,
         require_pane_choice: bool,
     ) -> Result<Option<Exit>, Error> {
+        self.tab_return = None;
         self.retire_readiness_watch();
         self.panes = projections(&connection, self.terminal);
         let pane = connection.initial_focus;
@@ -3005,6 +3076,7 @@ impl Viewer<'_> {
             || self.signals.fork_key.is_some()
             || !self.signals.schedule_keys.is_empty()
             || self.signals.edit_tab.is_some()
+            || !self.signals.tab_management_keys.is_empty()
             || self.signals.restore_by.is_some()
         {
             return Ok(());

@@ -713,3 +713,29 @@ fn split_sgr_uses_the_epoch_at_its_first_escape() {
         matches!(&events[..], [Action::Key(a), Action::Mouse(down), Action::Mouse(up)] if a == b"a" && down.epoch == DrawEpoch(2) && up.epoch == DrawEpoch(2))
     );
 }
+
+#[test]
+fn tab_management_overlay_escape_and_paste_remain_distinct() {
+    let now = Instant::now();
+    let mut decoder = Decoder::default();
+    decoder.set_overlay(Overlay::TabManagementClose);
+    assert_eq!(
+        decoder.feed(b"\x1b[200~y\x1b[201~", true, now),
+        [Action::Paste(vec![b'y'])]
+    );
+    assert_eq!(
+        decoder.feed(b"\r", true, now),
+        [Action::TabManagement(TabManagementKey::Key(vec![b'\r']))]
+    );
+    assert!(decoder.feed(b"\x1b", true, now).is_empty());
+    assert_eq!(
+        decoder.expire(now + ESC_WAIT),
+        [Action::TabManagement(TabManagementKey::Cancel)]
+    );
+    decoder.set_overlay(Overlay::TabManagementRename);
+    assert_eq!(
+        decoder.feed(b"\x03", true, now),
+        [Action::TabManagement(TabManagementKey::Cancel)]
+    );
+    assert_eq!(decoder.feed(b"\x02c", true, now), []);
+}

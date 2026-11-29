@@ -3,7 +3,8 @@ use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
         Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, GitKey, HistoryKey, MachineKey,
-        Overlay, PASTE_OVERHEAD, QuestionKey, ScheduleKey, WaitingKey, WorkspaceKey,
+        Overlay, PASTE_OVERHEAD, QuestionKey, ScheduleKey, TabManagementKey, WaitingKey,
+        WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -74,6 +75,7 @@ pub(crate) enum LocalAction {
     History(HistoryKey),
     Git(Vec<GitKey>),
     EditTab(TabEdit),
+    TabManagement(Vec<TabManagementKey>),
 }
 
 pub(crate) struct Interactive {
@@ -127,6 +129,10 @@ impl Interactive {
 
     pub(crate) fn enable_workspace_tabs(&mut self) {
         self.workspace_tabs = true;
+    }
+
+    pub(crate) fn tab_management_enabled(&self) -> bool {
+        self.workspace_tabs
     }
 
     pub(crate) fn enable_machine(&mut self) {
@@ -303,6 +309,18 @@ impl Interactive {
         if actions.contains(&Action::Quit) {
             return Some(LocalAction::Quit);
         }
+        if self.decoder.tab_management_open() {
+            let keys: Vec<_> = actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    Action::TabManagement(key) => Some(key),
+                    Action::Paste(bytes) => Some(TabManagementKey::Paste(bytes)),
+                    Action::PasteLimit | Action::PasteInvalid => Some(TabManagementKey::Invalid),
+                    _ => None,
+                })
+                .collect();
+            return (!keys.is_empty()).then_some(LocalAction::TabManagement(keys));
+        }
         if self.decoder.git_open() {
             let keys: Vec<_> = actions
                 .into_iter()
@@ -343,6 +361,9 @@ impl Interactive {
             return (!keys.is_empty()).then_some(LocalAction::ForkBranch(keys));
         }
         for action in actions {
+            if let Action::TabManagement(key) = action {
+                return Some(LocalAction::TabManagement(vec![key]));
+            }
             if let Action::Git(key) = action {
                 if self.workspace_tabs {
                     return Some(LocalAction::Git(vec![key]));
@@ -416,6 +437,7 @@ impl Interactive {
                     return Some(LocalAction::FocusDirection(direction));
                 }
                 Action::FocusDirection(_) => (),
+                Action::TabManagement(_) => unreachable!("tab management action was consumed"),
                 Action::MoveTab(_) => unreachable!("local tab action was consumed"),
                 Action::Machine(_) => unreachable!("machine action was consumed"),
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
@@ -1133,6 +1155,67 @@ mod tests {
                 Some(LocalAction::Question(QuestionKey::Confirm))
             ));
         }
+        assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn tab_management_chords_reach_fixed_and_stopped_tabs() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(!input.tab_management_enabled());
+        for (chord, expected) in [
+            (b"\x02c".as_slice(), TabManagementKey::Add),
+            (b"\x02,".as_slice(), TabManagementKey::Rename),
+            (b"\x02&".as_slice(), TabManagementKey::Close),
+        ] {
+            assert!(
+                matches!(input.read(chord), Some(LocalAction::TabManagement(keys)) if keys == vec![expected])
+            );
+        }
+        input.enable_workspace_tabs();
+        input.suspend_input();
+        input.ready_navigation_only(0);
+        assert!(input.tab_management_enabled());
+        assert!(
+            matches!(input.read(b"\x02c"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Add])
+        );
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn tab_management_overlays_consume_keys_pastes_and_cancel() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        input.read(b"old");
+        input.begin_overlay(Overlay::TabManagementRename, 0);
+        assert!(
+            matches!(input.read(b"\x1b[200~\xe6\x97\xa5\xe6\x9c\xac\x1b[201~"),
+            Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Paste("日本".as_bytes().to_vec())])
+        );
+        assert!(
+            matches!(input.read(b"\r"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Key(vec![b'\r'])])
+        );
+        assert!(
+            matches!(input.read(b"\x03"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Cancel])
+        );
+        assert!(input.take().is_none());
+        assert!(
+            matches!(input.read(b"\x1b[200~\xff\x1b[201~"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Invalid])
+        );
+        let mut too_large = b"\x1b[200~".to_vec();
+        too_large.extend(vec![b'x'; 9000]);
+        too_large.extend_from_slice(b"\x1b[201~");
+        assert!(
+            matches!(input.read(&too_large), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Invalid])
+        );
+        input.begin_overlay(Overlay::TabManagementClose, 0);
+        assert!(
+            matches!(input.read(b"\x1b[200~y\x1b[201~"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Paste(vec![b'y'])])
+        );
+        assert!(
+            matches!(input.read(b"y"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Key(vec![b'y'])])
+        );
         assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
         assert!(input.take().is_none());
     }
