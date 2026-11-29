@@ -42,6 +42,79 @@ pub struct TabSplit {
     pub selected: DisplayedRun,
 }
 
+pub const MANAGE_TAB_PATH: &str = "/api/v1/terminal/manage-tab";
+pub const MANAGE_TAB_BODY_BYTES: usize = 128 * 1024;
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TabManagementRequest {
+    pub focus: TabFocus,
+    pub action: TabManagementAction,
+}
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TabManagementAction {
+    Add {},
+    Rename { label: String },
+    Close { expected_pane_ids: Vec<Uuid> },
+}
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TabManagementReply {
+    Ok { result: TabManagementResult },
+    Rejected { code: TabManagementRejection },
+    OutcomeUnknown {},
+}
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TabManagementResult {
+    Added {
+        tab_id: Uuid,
+        layout_digest: [u8; 32],
+        selected: DisplayedRun,
+    },
+    Renamed {},
+    Closed {
+        was_focused: bool,
+        #[serde(deserialize_with = "required_option")]
+        focus: Option<TabManagementFocus>,
+    },
+}
+
+#[cfg(feature = "json")]
+fn required_option<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    serde::Deserialize::deserialize(d)
+}
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TabManagementFocus {
+    pub workspace_id: Uuid,
+    pub tab_id: Uuid,
+    pub pane_id: Uuid,
+}
+
+#[cfg(feature = "json")]
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabManagementRejection {
+    InvalidInput,
+    Unauthorized,
+    TargetChanged,
+    Busy,
+    SpawnFailed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scope {
     pub instance: Uuid,
@@ -160,6 +233,39 @@ mod tests {
         inode: 0x090a0b0c0d0e0f10,
     };
     const SESSION: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn management_wire_rejects_unknown_fields_and_outcomes() {
+        let focus = serde_json::json!({"workspace_id":Uuid::from_u128(1),"tab_id":Uuid::from_u128(2),"pane_id":Uuid::from_u128(3),"layout_digest":vec![0; 32],"runs":[]});
+        let request = serde_json::json!({"focus":focus,"action":{"op":"add"}});
+        assert!(serde_json::from_value::<TabManagementRequest>(request.clone()).is_ok());
+        let mut bad = request;
+        bad["action"]["extra"] = true.into();
+        assert!(serde_json::from_value::<TabManagementRequest>(bad).is_err());
+        assert!(
+            serde_json::from_str::<TabManagementReply>(
+                r#"{"status":"outcome_unknown","extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<TabManagementReply>(r#"{"status":"rejected","code":"other"}"#)
+                .is_err()
+        );
+        assert!(
+            serde_json::from_str::<TabManagementReply>(
+                r#"{"status":"ok","result":{"op":"closed","was_focused":true}}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<TabManagementReply>(
+                r#"{"status":"ok","result":{"op":"closed","was_focused":true,"focus":null}}"#
+            )
+            .is_ok()
+        );
+    }
 
     #[test]
     fn binds_both_intents_to_the_exact_server_and_state_identity() {

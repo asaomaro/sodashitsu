@@ -20,7 +20,7 @@
 
 ## タスク
 
-- [ ] T1: 既存の表示証明と構成編集を使い、ローカル限定のタブ管理要求を処理する。
+- [x] T1: 既存の表示証明と構成編集を使い、ローカル限定のタブ管理要求を処理する。
       対象: `crates/protocol/src/local_tui.rs` の `TabManagement*`、`crates/server/src/runtime/http.rs::{local_terminal_router,receive_body,edit_displayed_terminal_tab}` とエラーの sanitizer、`crates/server/src/runtime/panes/{mod.rs,hub.rs}` の `TerminalTabEdit` と表示 proof、`crates/server/src/runtime/bridge/local_tui/tests.rs`。参照は `crates/server/src/runtime/panes/topology.rs::{State::plan_edit,State::apply_change_report}` と `crates/domain/src/operations.rs::Edit`。根拠は調査 A1、F1–F5 と設計の通信節。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6

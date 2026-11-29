@@ -191,6 +191,11 @@ pub(super) enum Operation {
         ConnectionGrant,
         Option<ObservedNotice>,
     ),
+    #[cfg(target_os = "linux")]
+    ManageTerminalTab(
+        sodashitsu_protocol::local_tui::TabManagementRequest,
+        ConnectionGrant,
+    ),
     Remove(Uuid),
     Edit(sodashitsu_domain::Edit),
     App(crate::runtime::apps::control::AppJob),

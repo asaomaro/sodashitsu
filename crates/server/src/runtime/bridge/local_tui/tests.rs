@@ -655,3 +655,224 @@ async fn private_local_tui_retains_its_slot_after_websocket_upgrade() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn manage_tab_checks_proof_and_returns_typed_results() {
+    use futures_util::StreamExt;
+    use sodashitsu_protocol::local_tui::MANAGE_TAB_PATH;
+    let fixture = AgentHttpFixture::with_nested_project().await;
+    let scope = scope(&fixture).await;
+    let session = attach(fixture.config.state_dir.clone()).await.unwrap();
+    let address = fixture.server.address();
+    let mut socket = websocket(scope, address, &session.credential).await;
+    let welcome = timeout(DEADLINE, socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    let connection = welcome["connection_id"].as_str().unwrap();
+    let document = fixture.server.shared.panes.source().current().unwrap();
+    let workspace = &document.snapshot().workspaces[0];
+    let tab = &workspace.tabs[0];
+    let focus = serde_json::json!({"workspace_id":workspace.id,"tab_id":tab.id,"pane_id":fixture.pane,"layout_digest":sodashitsu_domain::terminal_layout_digest(&tab.layout,tab.zoomed_pane_id,[fixture.pane]).unwrap(),"runs":[{"pane_id":fixture.pane,"run_id":fixture.run}]});
+    let submit = async |body: serde_json::Value| {
+        let body = body.to_string();
+        let mut stream = http_stream(scope).await;
+        let request = format!(
+            "POST {MANAGE_TAB_PATH} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nCookie: soda_rust_session={}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nsoda-connection-id: {connection}\r\nConnection: close\r\n\r\n{body}",
+            session.credential.expose(),
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        timeout(DEADLINE, stream.read_to_end(&mut response))
+            .await
+            .unwrap()
+            .unwrap();
+        let response = String::from_utf8(response).unwrap();
+        let (head, body) = response.split_once("\r\n\r\n").unwrap();
+        (
+            head.to_owned(),
+            serde_json::from_str::<serde_json::Value>(body).unwrap(),
+        )
+    };
+    let public = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .post(format!("{}{MANAGE_TAB_PATH}", fixture.server.url()))
+        .header(header::ORIGIN, fixture.server.url())
+        .header(
+            header::COOKIE,
+            format!("soda_rust_session={}", session.credential.expose()),
+        )
+        .header("soda-connection-id", connection)
+        .json(&serde_json::json!({"focus":focus,"action":{"op":"add"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(public.status(), reqwest::StatusCode::NOT_FOUND);
+    let mut stale_focus = focus.clone();
+    stale_focus["layout_digest"][0] =
+        serde_json::json!(255 - focus["layout_digest"][0].as_u64().unwrap());
+    let (head, stale) =
+        submit(serde_json::json!({"focus":stale_focus,"action":{"op":"add"}})).await;
+    assert!(head.starts_with("HTTP/1.1 409"));
+    assert_eq!(stale["code"], "target_changed");
+    let mut stale_focus = focus.clone();
+    stale_focus["runs"][0]["run_id"] = serde_json::json!(Uuid::new_v4());
+    let (head, stale) =
+        submit(serde_json::json!({"focus":stale_focus,"action":{"op":"add"}})).await;
+    assert!(head.starts_with("HTTP/1.1 409"));
+    assert_eq!(stale["code"], "target_changed");
+    let (head, bad) = submit(serde_json::json!({"focus":focus,"action":{"op":"close","expected_pane_ids":[fixture.pane,fixture.pane]}})).await;
+    assert!(head.starts_with("HTTP/1.1 400"));
+    assert_eq!(
+        bad,
+        serde_json::json!({"status":"rejected","code":"invalid_input"})
+    );
+    let (head, stale) = submit(serde_json::json!({"focus":focus,"action":{"op":"close","expected_pane_ids":[Uuid::new_v4()]}})).await;
+    assert!(head.starts_with("HTTP/1.1 409"));
+    assert_eq!(stale["code"], "target_changed");
+    let base = serde_json::json!({"focus":focus,"action":{"op":"rename","label":""}}).to_string();
+    let submit_raw = async |body: String| {
+        let mut stream = http_stream(scope).await;
+        let request = format!(
+            "POST {MANAGE_TAB_PATH} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nCookie: soda_rust_session={}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nsoda-connection-id: {connection}\r\nConnection: close\r\n\r\n{body}",
+            session.credential.expose(),
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        timeout(DEADLINE, stream.read_to_end(&mut response))
+            .await
+            .unwrap()
+            .unwrap();
+        String::from_utf8(response).unwrap()
+    };
+    let maximum = sodashitsu_protocol::local_tui::MANAGE_TAB_BODY_BYTES;
+    let exact = format!("{}{}", base, " ".repeat(maximum - base.len()));
+    assert!(submit_raw(exact.clone()).await.starts_with("HTTP/1.1 200"));
+    assert!(
+        submit_raw(format!("{exact} "))
+            .await
+            .starts_with("HTTP/1.1 413")
+    );
+    let label = "\u{0001}".repeat(sodashitsu_domain::MAX_TEXT_BYTES);
+    let (head, renamed) =
+        submit(serde_json::json!({"focus":focus,"action":{"op":"rename","label":label}})).await;
+    assert!(head.starts_with("HTTP/1.1 200"));
+    assert_eq!(
+        renamed,
+        serde_json::json!({"status":"ok","result":{"op":"renamed"}})
+    );
+    let (head, added) = submit(serde_json::json!({"focus":focus,"action":{"op":"add"}})).await;
+    assert!(head.starts_with("HTTP/1.1 200"));
+    assert_eq!(added["result"]["op"], "added");
+    let result = &added["result"];
+    let child_focus = serde_json::json!({"workspace_id":workspace.id,"tab_id":result["tab_id"],"pane_id":result["selected"]["pane_id"],"layout_digest":result["layout_digest"],"runs":[result["selected"]]});
+    let (head, closed) = submit(serde_json::json!({"focus":child_focus,"action":{"op":"close","expected_pane_ids":[result["selected"]["pane_id"]]}})).await;
+    assert!(head.starts_with("HTTP/1.1 200"));
+    assert_eq!(closed["result"]["op"], "closed");
+    assert_eq!(closed["result"]["was_focused"], true);
+    assert_eq!(
+        closed["result"]["focus"]["pane_id"],
+        fixture.pane.to_string()
+    );
+
+    let connection_id: Uuid = connection.parse().unwrap();
+    let grant = fixture
+        .server
+        .shared
+        .clients
+        .connection(
+            &fixture.server.shared.auth,
+            session.credential.clone(),
+            connection_id,
+        )
+        .unwrap();
+    fixture
+        .server
+        .shared
+        .panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Stop(fixture.pane, fixture.run, grant.clone()),
+        )
+        .await
+        .unwrap();
+    let (head, old_run) =
+        submit(serde_json::json!({"focus":focus,"action":{"op":"rename","label":"stale"}})).await;
+    assert!(head.starts_with("HTTP/1.1 409"));
+    assert_eq!(old_run["code"], "target_changed");
+    let mut stopped_focus = focus.clone();
+    stopped_focus["runs"] = serde_json::json!([]);
+    let mut wrong_pane = stopped_focus.clone();
+    wrong_pane["pane_id"] = serde_json::json!(Uuid::new_v4());
+    let (head, _) =
+        submit(serde_json::json!({"focus":wrong_pane,"action":{"op":"rename","label":"wrong"}}))
+            .await;
+    assert!(head.starts_with("HTTP/1.1 409"));
+    let (head, stopped) = submit(
+        serde_json::json!({"focus":stopped_focus,"action":{"op":"rename","label":"stopped"}}),
+    )
+    .await;
+    assert!(head.starts_with("HTTP/1.1 200"));
+    assert_eq!(stopped["result"]["op"], "renamed");
+
+    // Pause after the actor entered apply, revoke its grant, then let the save
+    // finish. The published edit cannot be reported as an unauthorized refusal.
+    let (entered, release) = fixture.server.shared.files.pause_next_domain_save();
+    let request: sodashitsu_protocol::local_tui::TabManagementRequest = serde_json::from_value(serde_json::json!({"focus":stopped_focus,"action":{"op":"rename","label":"published after revoke"}})).unwrap();
+    let hub = fixture.server.shared.panes.clone();
+    let secret = session.credential.clone();
+    let stale_grant = grant.clone();
+    let pending = tokio::spawn(async move {
+        hub.call(secret, panes::Operation::ManageTerminalTab(request, grant))
+            .await
+    });
+    timeout(DEADLINE, entered).await.unwrap().unwrap();
+    fixture
+        .server
+        .shared
+        .clients
+        .cancel_connection_for_test(connection_id);
+    release.send(()).unwrap();
+    let reply = timeout(DEADLINE, pending).await.unwrap().unwrap().unwrap();
+    assert_eq!(reply, serde_json::json!({"status":"outcome_unknown"}));
+    let current = fixture.server.shared.panes.source().current().unwrap();
+    assert_eq!(
+        current.snapshot().workspaces[0].tabs[0].label,
+        "published after revoke"
+    );
+    let rejected_request: sodashitsu_protocol::local_tui::TabManagementRequest = serde_json::from_value(serde_json::json!({"focus":stopped_focus,"action":{"op":"rename","label":"must not apply"}})).unwrap();
+    let rejected = fixture
+        .server
+        .shared
+        .panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::ManageTerminalTab(rejected_request, stale_grant),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        rejected,
+        serde_json::json!({"status":"rejected","code":"unauthorized"})
+    );
+    assert_eq!(
+        fixture
+            .server
+            .shared
+            .panes
+            .source()
+            .current()
+            .unwrap()
+            .snapshot()
+            .workspaces[0]
+            .tabs[0]
+            .label,
+        "published after revoke"
+    );
+}

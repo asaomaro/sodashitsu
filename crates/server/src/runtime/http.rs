@@ -1,4 +1,7 @@
 mod agents;
+#[cfg(target_os = "linux")]
+#[path = "http/tab_management.rs"]
+mod tab_management;
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
@@ -238,7 +241,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let allow = response.headers().get(header::ALLOW).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
         #[cfg(target_os = "linux")]
-        let machine = machines::sanitize(&response)
+        let machine = tab_management::sanitize(&response)
+            .or_else(|| machines::sanitize(&response))
             .or_else(|| clipboard_image::sanitize(&response))
             .or_else(|| dropped_file::sanitize(&response))
             .or_else(|| terminal_files::sanitize(&response));
@@ -274,7 +278,12 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     response
 }
 async fn receive_body(request: Request, next: Next) -> Response {
-    let limit = if artifacts::namespace(request.uri().path()) {
+    let limit = if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_TAB_PATH
+    {
+        sodashitsu_protocol::local_tui::MANAGE_TAB_BODY_BYTES
+    } else if artifacts::namespace(request.uri().path()) {
         0
     } else if let Some(bytes) = files::body_limit(&request) {
         bytes
@@ -984,6 +993,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
 pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
     complete_router(
         Router::new()
+            .route(
+                sodashitsu_protocol::local_tui::MANAGE_TAB_PATH,
+                post(tab_management::manage),
+            )
             .route(
                 sodashitsu_protocol::local_tui::INITIAL_TAB_PATH,
                 post(initial_terminal_tab),

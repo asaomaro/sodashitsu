@@ -10,6 +10,9 @@ pub(super) mod fork_child;
 #[cfg(target_os = "linux")]
 #[path = "graph_lineage.rs"]
 mod graph_lineage;
+#[cfg(target_os = "linux")]
+#[path = "tab_management.rs"]
+mod tab_management;
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
@@ -1723,6 +1726,10 @@ impl State {
                 .create_workspace(cwd, shell)
                 .await
                 .map(|focus| json!(focus)),
+            #[cfg(target_os = "linux")]
+            Operation::ManageTerminalTab(request, grant) => {
+                self.manage_terminal_tab(request, grant).await
+            }
             #[cfg(target_os = "linux")]
             Operation::InitialTerminalTab { cwd, shell } => {
                 self.initial_terminal_tab(cwd, shell).await
