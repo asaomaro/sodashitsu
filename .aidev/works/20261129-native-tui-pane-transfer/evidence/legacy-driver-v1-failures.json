@@ -1,0 +1,250 @@
+[
+  {
+    "name": "arrangement-default",
+    "receipt": {
+      "argv": [
+        "timeout",
+        "180s",
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+        "arrangement-default",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/arrangement-default"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 1,
+      "elapsed_seconds": 0.21013868998852558
+    },
+    "raw": "Traceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py\", line 3, in <module>\n    import smoke_terminal_pane_arrangement as a\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py\", line 10, in <module>\n    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py\", line 10, in <module>\n    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py\", line 20, in <module>\n    from terminal_git_readiness import ready as ack_ready\n  File \"/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py\", line 9, in <module>\n    from smoke_terminal_agent_fork import LocalTap\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py\", line 21, in <module>\n    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py\", line 17, in <module>\n    from smoke_graph_lineage import attach\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py\", line 13, in <module>\n    from smoke_operator_requests import call, login, server, setup_screen\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py\", line 21, in <module>\n    BINARY = Path(sys.argv[1]).resolve(strict=True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1242, in resolve\n    s = self._flavour.realpath(self, strict=strict)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen posixpath>\", line 432, in realpath\n  File \"<frozen posixpath>\", line 476, in _joinrealpath\nFileNotFoundError: [Errno 2] No such file or directory: 'arrangement-default'\n"
+  },
+  {
+    "name": "arrangement-gates",
+    "receipt": {
+      "argv": [
+        "timeout",
+        "180s",
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+        "arrangement-gates",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/arrangement-gates"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 1,
+      "elapsed_seconds": 0.21627869000076316
+    },
+    "raw": "Traceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py\", line 3, in <module>\n    import smoke_terminal_pane_arrangement as a\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py\", line 10, in <module>\n    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py\", line 10, in <module>\n    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py\", line 20, in <module>\n    from terminal_git_readiness import ready as ack_ready\n  File \"/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py\", line 9, in <module>\n    from smoke_terminal_agent_fork import LocalTap\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py\", line 21, in <module>\n    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py\", line 17, in <module>\n    from smoke_graph_lineage import attach\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py\", line 13, in <module>\n    from smoke_operator_requests import call, login, server, setup_screen\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py\", line 21, in <module>\n    BINARY = Path(sys.argv[1]).resolve(strict=True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1242, in resolve\n    s = self._flavour.realpath(self, strict=strict)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen posixpath>\", line 432, in realpath\n  File \"<frozen posixpath>\", line 476, in _joinrealpath\nFileNotFoundError: [Errno 2] No such file or directory: 'arrangement-gates'\n"
+  },
+  {
+    "name": "arrangement-stopped",
+    "receipt": {
+      "argv": [
+        "timeout",
+        "180s",
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+        "arrangement-stopped",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/arrangement-stopped"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 1,
+      "elapsed_seconds": 0.23688433099596296
+    },
+    "raw": "Traceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py\", line 3, in <module>\n    import smoke_terminal_pane_arrangement as a\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py\", line 10, in <module>\n    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py\", line 10, in <module>\n    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py\", line 20, in <module>\n    from terminal_git_readiness import ready as ack_ready\n  File \"/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py\", line 9, in <module>\n    from smoke_terminal_agent_fork import LocalTap\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py\", line 21, in <module>\n    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py\", line 17, in <module>\n    from smoke_graph_lineage import attach\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py\", line 13, in <module>\n    from smoke_operator_requests import call, login, server, setup_screen\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py\", line 21, in <module>\n    BINARY = Path(sys.argv[1]).resolve(strict=True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1242, in resolve\n    s = self._flavour.realpath(self, strict=strict)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen posixpath>\", line 432, in realpath\n  File \"<frozen posixpath>\", line 476, in _joinrealpath\nFileNotFoundError: [Errno 2] No such file or directory: 'arrangement-stopped'\n"
+  },
+  {
+    "name": "arrangement-before-send",
+    "receipt": {
+      "argv": [
+        "timeout",
+        "180s",
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+        "arrangement-before-send",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/arrangement-before-send"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 1,
+      "elapsed_seconds": 0.23206745499919634
+    },
+    "raw": "Traceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py\", line 3, in <module>\n    import smoke_terminal_pane_arrangement as a\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py\", line 10, in <module>\n    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py\", line 10, in <module>\n    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py\", line 20, in <module>\n    from terminal_git_readiness import ready as ack_ready\n  File \"/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py\", line 9, in <module>\n    from smoke_terminal_agent_fork import LocalTap\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py\", line 21, in <module>\n    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py\", line 17, in <module>\n    from smoke_graph_lineage import attach\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py\", line 13, in <module>\n    from smoke_operator_requests import call, login, server, setup_screen\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py\", line 21, in <module>\n    BINARY = Path(sys.argv[1]).resolve(strict=True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1242, in resolve\n    s = self._flavour.realpath(self, strict=strict)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen posixpath>\", line 432, in realpath\n  File \"<frozen posixpath>\", line 476, in _joinrealpath\nFileNotFoundError: [Errno 2] No such file or directory: 'arrangement-before-send'\n"
+  },
+  {
+    "name": "pane-explicit",
+    "receipt": {
+      "argv": [
+        "timeout",
+        "180s",
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+        "pane-explicit",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/pane-explicit"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 1,
+      "elapsed_seconds": 0.21892402300727554
+    },
+    "raw": "Traceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py\", line 3, in <module>\n    import smoke_terminal_pane_arrangement as a\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py\", line 10, in <module>\n    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py\", line 10, in <module>\n    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py\", line 20, in <module>\n    from terminal_git_readiness import ready as ack_ready\n  File \"/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py\", line 9, in <module>\n    from smoke_terminal_agent_fork import LocalTap\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py\", line 21, in <module>\n    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py\", line 17, in <module>\n    from smoke_graph_lineage import attach\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py\", line 13, in <module>\n    from smoke_operator_requests import call, login, server, setup_screen\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py\", line 21, in <module>\n    BINARY = Path(sys.argv[1]).resolve(strict=True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1242, in resolve\n    s = self._flavour.realpath(self, strict=strict)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen posixpath>\", line 432, in realpath\n  File \"<frozen posixpath>\", line 476, in _joinrealpath\nFileNotFoundError: [Errno 2] No such file or directory: 'pane-explicit'\n"
+  },
+  {
+    "name": "pane-close-cancel",
+    "receipt": {
+      "argv": [
+        "timeout",
+        "180s",
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+        "pane-close-cancel",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/pane-close-cancel"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 1,
+      "elapsed_seconds": 0.2283866619982291
+    },
+    "raw": "Traceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py\", line 3, in <module>\n    import smoke_terminal_pane_arrangement as a\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py\", line 10, in <module>\n    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py\", line 10, in <module>\n    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py\", line 20, in <module>\n    from terminal_git_readiness import ready as ack_ready\n  File \"/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py\", line 9, in <module>\n    from smoke_terminal_agent_fork import LocalTap\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py\", line 21, in <module>\n    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py\", line 17, in <module>\n    from smoke_graph_lineage import attach\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py\", line 13, in <module>\n    from smoke_operator_requests import call, login, server, setup_screen\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py\", line 21, in <module>\n    BINARY = Path(sys.argv[1]).resolve(strict=True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1242, in resolve\n    s = self._flavour.realpath(self, strict=strict)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen posixpath>\", line 432, in realpath\n  File \"<frozen posixpath>\", line 476, in _joinrealpath\nFileNotFoundError: [Errno 2] No such file or directory: 'pane-close-cancel'\n"
+  },
+  {
+    "name": "tab-default",
+    "receipt": {
+      "argv": [
+        "timeout",
+        "180s",
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+        "tab-default",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/tab-default"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 1,
+      "elapsed_seconds": 0.2100907610001741
+    },
+    "raw": "Traceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py\", line 3, in <module>\n    import smoke_terminal_pane_arrangement as a\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py\", line 10, in <module>\n    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py\", line 10, in <module>\n    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py\", line 20, in <module>\n    from terminal_git_readiness import ready as ack_ready\n  File \"/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py\", line 9, in <module>\n    from smoke_terminal_agent_fork import LocalTap\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py\", line 21, in <module>\n    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py\", line 17, in <module>\n    from smoke_graph_lineage import attach\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py\", line 13, in <module>\n    from smoke_operator_requests import call, login, server, setup_screen\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py\", line 21, in <module>\n    BINARY = Path(sys.argv[1]).resolve(strict=True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1242, in resolve\n    s = self._flavour.realpath(self, strict=strict)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen posixpath>\", line 432, in realpath\n  File \"<frozen posixpath>\", line 476, in _joinrealpath\nFileNotFoundError: [Errno 2] No such file or directory: 'tab-default'\n"
+  },
+  {
+    "name": "workspace-default",
+    "receipt": {
+      "argv": [
+        "timeout",
+        "180s",
+        "unshare",
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--mount-proc",
+        "--net",
+        "/bin/sh",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+        "/usr/bin/python3",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py",
+        "workspace-default",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/workspace-default"
+      ],
+      "cwd": "/workspaces/sodashiitsu-rust",
+      "exit": 1,
+      "elapsed_seconds": 0.21064223199209664
+    },
+    "raw": "Traceback (most recent call last):\n  File \"/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py\", line 3, in <module>\n    import smoke_terminal_pane_arrangement as a\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py\", line 10, in <module>\n    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py\", line 10, in <module>\n    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py\", line 20, in <module>\n    from terminal_git_readiness import ready as ack_ready\n  File \"/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py\", line 9, in <module>\n    from smoke_terminal_agent_fork import LocalTap\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py\", line 21, in <module>\n    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py\", line 17, in <module>\n    from smoke_graph_lineage import attach\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py\", line 13, in <module>\n    from smoke_operator_requests import call, login, server, setup_screen\n  File \"/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py\", line 21, in <module>\n    BINARY = Path(sys.argv[1]).resolve(strict=True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1242, in resolve\n    s = self._flavour.realpath(self, strict=strict)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen posixpath>\", line 432, in realpath\n  File \"<frozen posixpath>\", line 476, in _joinrealpath\nFileNotFoundError: [Errno 2] No such file or directory: 'workspace-default'\n"
+  }
+]

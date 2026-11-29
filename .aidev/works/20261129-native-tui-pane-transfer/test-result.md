@@ -1,6 +1,6 @@
 # テスト結果：通常TUIで既存のペインを別のタブへ移す
 
-coding/T1完了。固定v12の関連50件と3件の実負対照は合格、復元後の同じ正例もpass。TUIと実TTYを含むwork全体の受入は未完了。
+coding/T1〜T3完了。固定バイナリでRust関連316件（T1:50、TUI:266）、実TTY移動20シナリオと既存経路8件がpass。計344件、最終結果の失敗0・skip0。正式なコミット済み外部worktreeスモークと独立最終レビューは後続工程で実施する。過去の失敗と修正前の生出力は以下に保持する。
 
 ## 中間版で実行したもの（履歴）
 
@@ -723,3 +723,272 @@ exit: 101
 ## T2完了時の判定
 
 TUI全266件と実負対照2件が合格。ソース1227入力の復元一致、同じ固定正例の再実行、最後の `cargo fmt -- --check` と `git diff --check` はexit0。独立taskcheckは2ラウンドで3件を検出し修正済み。D16の最終小差分はcross／最終レビュー待ち。T3の実TTYと正式smoke、work全体の受入は未完了。
+
+## T3 初期チェックポイントv1の実TTY
+
+3経路とも移動・保存・完成VT・移動前後run/PID・fresh receiptと通常終了までは通過。再起動後、通常TUIを再接続する前にrunningを要求する試験前提で失敗した。合格として計上せず、実際に通常TUIを開いて新しいrunと入力を観測するよう直す。修正前の全生出力:
+
+### default-same-existing
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda --isolated
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 210, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 198, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 180, in <lambda>
+    ('default-same-existing', lambda r,l: run_case(soda,r,l,False,False,False)),
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 173, in run_case
+    assert pane_run(url, cookie, source) != source_run
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_default_launch.py", line 94, in pane_run
+    assert status == 200 and body["status"] == "running"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+exit: 1
+```
+
+### absolute-same-new
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda --isolated
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 210, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 198, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 181, in <lambda>
+    ('absolute-same-new', lambda r,l: run_case(soda,r,l,True,False,True)),
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 173, in run_case
+    assert pane_run(url, cookie, source) != source_run
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_default_launch.py", line 94, in pane_run
+    assert status == 200 and body["status"] == "running"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+exit: 1
+```
+
+### absolute-cross-existing
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda --isolated
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 210, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 198, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 182, in <lambda>
+    ('absolute-cross-existing', lambda r,l: run_case(soda,r,l,True,True,False)),
+                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v1/smoke_terminal_pane_transfer.py", line 173, in run_case
+    assert pane_run(url, cookie, source) != source_run
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_default_launch.py", line 94, in pane_run
+    assert status == 200 and body["status"] == "running"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+exit: 1
+```
+
+## T3 チェックポイントv2の追加ケース
+
+通常4経路・gates/lostは6件pass。追加のcancel／64／siblingsはpass、small／stale／stoppedは未完了として失敗を記録する。staleはBeforeが変更済みのため安全終了しており、元画面への復帰を要求する試験前提を確認する。smallのEsc直後resize、stoppedの最終gate前に送るnavigationは物理入力／意味処理の境界を調査する。修正前の全生出力:
+
+### small
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda --isolated
+READY initial pane_ack request {'pane_id': 'cddd9901-f11d-478e-a234-5962e5a6a3d0', 'run_id': '167d77d3-035a-4522-99bf-0ed1eda1e523', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_e935d3bbcbf4405289b3c025d6c280c6 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 463, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 451, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 431, in <lambda>
+    ('small', lambda r,l: small_case(soda,r,l)),
+                          ^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 340, in small_case
+    normal(tty, source, log, 'return', after=offset)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 17, in normal
+    return frame(tty, 'input ' + pane[:8], log, name, after=after,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: return: 'input cddd9901' absent from completed screen: ['Move pane', 'Source cddd9901 running ', 'WS f0c411df ', '8077ffe9 ', 'Close tab:true WS:false', 'y: confirm / Esc: cancel', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+
+exit: 1
+```
+
+### stale
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda --isolated
+READY initial pane_ack request {'pane_id': 'da41988d-62fa-4cf7-81ac-a99c7a6f2397', 'run_id': '7636d10c-40e4-4279-a126-87c77a15f843', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_8c054c49f28a46b5a0f278f9ef10ed03 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 463, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 451, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 434, in <lambda>
+    ('stale', lambda r,l: stale_case(soda,r,l)),
+                          ^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 260, in stale_case
+    normal(tty, source, log, 'return', after=offset)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 17, in normal
+    return frame(tty, 'input ' + pane[:8], log, name, after=after,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: return: 'input da41988d' absent from completed screen: ['OUTER_BASELINE', '', '    Arrangement could not be verified', '', 'VIEWER_STATUS_0', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+
+exit: 1
+```
+
+### stopped
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda --isolated
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 463, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 451, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 432, in <lambda>
+    ('stopped', lambda r,l: stopped_case(soda,r,l)),
+                            ^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v2/smoke_terminal_pane_transfer.py", line 387, in stopped_case
+    normal(tty, live, log, 'selected-live', after=offset)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 17, in normal
+    return frame(tty, 'input ' + pane[:8], log, name, after=after,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: selected-live: 'input 7a42156c' absent from completed screen: ['Local / Ctrl+B m / Selected stopped 8adb0b38 / Ctrl+B Tab / Sodashitsu tab 6762bf88 / view', '7a42156c terminal                                                 > 8adb0b38 selected stopped', 'CHILD_12                                                          ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ', '                                                                  ']
+
+exit: 1
+```
+
+## T3 チェックポイントv3
+
+stopped／different-worktree／focus-difference／protectedは4件pass。smallは取消後の24列見出しから省略されたIDを第0行に要求し、staleはPrepare拒否後の取消キーを送らず安全終了を要求して失敗した。修正前の実出力を保持する。
+
+### small
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda --isolated
+READY initial pane_ack request {'pane_id': 'f3f68a8f-06bb-45d0-8258-e1f6059fea42', 'run_id': 'c1674a0f-8d2f-47d6-991f-5f7fe6819aad', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_51120dc623174958954ae57fcec4bc8e baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py", line 564, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py", line 552, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py", line 531, in <lambda>
+    ('small', lambda r,l: small_case(soda,r,l)),
+                          ^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py", line 353, in small_case
+    assert remaining > 0, current
+           ^^^^^^^^^^^^^
+AssertionError: {'active': 'alternate', 'history': 0, 'cursor': [23, 4], 'cursorHidden': True, 'lines': ['Local / Ctrl+B m / input', '> f3f68a8f active', 'CHILD_11               █', 'RESPONSE_GIT_READY_5112│', '                       │'], 'colors': [[None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None], [None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None], [16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658], [16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658], [16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658, 16316658]], 'inverse': [[False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False], [False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False], [False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False], [False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False], [False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False, False]]}
+
+exit: 1
+```
+
+### stale
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda --isolated
+READY initial pane_ack request {'pane_id': '119fe24b-b2c5-45dd-a8a8-6108749cdd37', 'run_id': '5d2c0bf3-62d3-4355-bd88-6ee6d6ec3e38', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_ddd7d001ebae4d7fbc771a952492de98 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py", line 564, in <module>
+    main(str(binary), log)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py", line 552, in main
+    run(root / name, log / name)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py", line 534, in <lambda>
+    ('stale', lambda r,l: stale_case(soda,r,l)),
+                          ^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/t3-checkpoint-v3/smoke_terminal_pane_transfer.py", line 264, in stale_case
+    tty.until(b'Arrangement could not be verified', offset, timeout=30)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'Arrangement could not be verified'
+
+exit: 1
+```
+
+## 旧経路の検証ドライバーの修正
+
+rootが作成した検証ドライバーの引数順が既存fixtureのimport時規則（argv[1]が製品binary）に合わず、8件とも製品起動前に失敗した。製品の退行・合格件数には含めない。実行8件の全コマンドと生出力は[記録](evidence/legacy-driver-v1-failures.json)。最初の実出力:
+
+```text
+$ timeout 180s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py arrangement-default /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/candidate-v1/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-v1/logs/arrangement-default
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/legacy-case.py", line 3, in <module>
+    import smoke_terminal_pane_arrangement as a
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_arrangement.py", line 10, in <module>
+    from smoke_terminal_workspace_management import setup, normal, one_outer_read, held_ok
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 10, in <module>
+    from smoke_terminal_tab_management import (INNER, COLUMNS, ROWS, OPEN, fixture, login,
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 20, in <module>
+    from terminal_git_readiness import ready as ack_ready
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_git_readiness.py", line 9, in <module>
+    from smoke_terminal_agent_fork import LocalTap
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_fork.py", line 21, in <module>
+    from smoke_agent_fork import captured_notice_bytes, git_at, notice_command, readiness_command, ready
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_fork.py", line 17, in <module>
+    from smoke_graph_lineage import attach
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_graph_lineage.py", line 13, in <module>
+    from smoke_operator_requests import call, login, server, setup_screen
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_operator_requests.py", line 21, in <module>
+    BINARY = Path(sys.argv[1]).resolve(strict=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1242, in resolve
+    s = self._flavour.realpath(self, strict=strict)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen posixpath>", line 432, in realpath
+  File "<frozen posixpath>", line 476, in _joinrealpath
+FileNotFoundError: [Errno 2] No such file or directory: 'arrangement-default'
+
+exit: 1
+```
+
+## T3完了時の判定と受け入れ基準
+
+コミット前の実TTY20シナリオは、変更されない製品候補 `06c413b5cd0cfadee90382adfe426cded3d19365d40e9c9a2d0e0eff00116af5` に対し、[各固定チェックポイント](evidence/t3-precommit-cases.json)で実行した。通常4経路の再起動、停止選択、実ACK・最終Verify、応答不明、固定／実SSHを含む。既存の配置4件、ペイン管理2件、タブ／workspace管理各1件も同じ候補で[全8件pass](evidence/legacy-regressions-v2.json)。最終スクリプトとhelperの[161入力](evidence/t3-final-sources.json)、製品のRust/Cargo1227入力を再照合した。`sh -n scripts/smoke` と `git diff --check` はexit0。正式な `aidev smoke` はT3コミット後に行う（D10）。
+
+以下はコミット前検証の対応であり、work全体の最終受入は正式smoke／独立レビュー後に確定する。
+
+| 基準 | 検証済みの経路・観測 |
+|---|---|
+| AC1 | same-existing／cross-existing／source-other-tab。予約split、元の先ペインが左・移すペインが右、保存focus、完成VT、既存run/PIDを照合。T1 domainとactorも参照。 |
+| AC2 | same-new／cross-new。予約tab UUID、同じ端末UUID・run/PID、同WS親の維持と新focus、保存／通常再起動を照合。 |
+| AC3 | source-other-tab、siblings、4通常経路。空tab／空workspaceの整理、元の別tab・兄弟、同WS新tab作成後の親と全実行の保持を照合。 |
+| AC4 | 全通常経路のrun/PID/fresh receipt／保存・再起動、stoppedのinput:nullと明示live選択。T1 hiddenrun採取とcompletion/report継続も参照。 |
+| AC5 | different-worktree／protectedで実UI理由と0Apply、T1の実Git（同一・linked・unborn・非Git・位置変更・失敗）、binding保護を照合。 |
+| AC6 | focus-difference、staleの非表示run更新後の拒否・安全終了、T1の旧notice/reply/flight/graph/operatorと新watchの検証。 |
+| AC7 | gates／lost／before-sendでApply一回、Beforeしか見えない間の入力停止、予定Afterでの復帰。T1の受付後切断・未置換／置換済み保存異常。 |
+| AC8 | defaultとABSの通常起動、fixed-pane／fixed-tab／実remoteでM拒否、管理要求0・同じ物理readの通常入力receipt。 |
+| AC9 | TUI全266件と既存経路8件。配置・分割・選択・拡大・tab/workspace管理を共有gate変更後に実行。 |
+| AC-I1 | 全通常経路・cancel・small・protected。開始キー、種類／候補一覧、IDと元、取消後の保存無変更。 |
+| AC-I2 | 確認の空親表示、単独y、同read Enter/y／yEXTRA／paste／mouse拒否とcancel。単独キー条件の実負対照も参照。 |
+| AC-I3 | 64候補の末尾、smallの確定抑止・取消、TUI長名／衝突ID／5行表示・拡大案内。 |
+| AC-I4 | gates／stoppedの実candidate pane_confirm／ACK／最終Verify、fresh receiptと明示選択。TUI実Viewerの最終FrameWitnessと実負対照。 |
+| AC-I5 | 同read段階遷移、cancelの尾、gatesの分割paste／pre/postACK／最終Verify待機mouse、before-sendの保留入力と復帰後fresh receipt。TUI共有境界全体も参照。 |
+
+Linuxローカル通常TUIが本workの受入範囲。遠隔の構造編集や他OSは追加対象ではなく、未検証の対象を受入済みとは扱わない。Node互換／移行処理は追加していない。最終の正式smokeは未実施。

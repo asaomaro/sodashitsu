@@ -39,7 +39,7 @@
   - 同タブ配置と移動で `layout_pending` と候補復帰を共用する。元を保持し、確実な未適用はBefore、成功・不明は予定Afterを候補WSで照合する。停止選択は `input:null` のまま表示し、明示的な稼働選択まで通常入力から除外する。Verify中のscope／run変更や応答不明で、安全終了または照合済み復帰を観測する。
   - 画面の実描画、候補ACK、最終Verify、最後の `FrameWitness` 確定まで入力を閉じる。同じreadの後続、cancel待ち、mouse、分割paste、ACK前後、最後の描画中のbyteを観測し、復帰後のfresh入力と区別する。共有gateの既存配置操作と終了キーの回帰を確認する。通常入力の権限・描画／接続の順序を扱うため独立 `taskcheck` を掛ける。
 
-- [ ] T3: 実TTYの結合検証、正式スモーク入口、利用手順と受入証跡を整える
+- [x] T3: 実TTYの結合検証、正式スモーク入口、利用手順と受入証跡を整える
       対象: `scripts/smoke_terminal_pane_transfer.py`（新設）、`scripts/smoke_terminal_pane_{arrangement,management}.py` の既存起動fixture・`OrdinalTap`・固定／実SSH、`scripts/smoke_terminal_workspace_management.py::one_outer_read`、`scripts/smoke` と `.aidev/config.yml::smokeCommands`、`docs/tui.md` / 根拠: research A7、architecture「tasks への申し送り」
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
