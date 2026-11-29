@@ -27,7 +27,7 @@ Node版のprocess/PTY/state/session/資格情報/承認を引き継ぐ処理、�
 - F6: 入力・メモリ・queue・実行並列数を有界にし、取消/停止/失効の所有を最後まで保持する。
 
 ## 非機能要件 / 制約
-full/autonomous aidev、task別local commit、途中push無し、最後に履歴を維持してpush。参照repo/実state/実資格情報/稼働processは不変更。最後の独立reviewと修正再reviewは必須。新旧同条件の性能比較は許容するが、旧挙動の再現を実装条件にしない。記録・過去commitは履歴として保持し、廃止処理は現treeから削除する。
+full/autonomous aidev、task別local commit後に作業ブランチをGitHubへpush。workの検証・独立最終review・strict検査後にPRなしでmainへ自律mergeし、mainもpush。履歴を維持し、squash/rebase/force pushなし（2026-11-29の利用者指示）。参照repo/実state/実資格情報/稼働processは不変更。最後の独立reviewと修正再reviewは必須。新旧同条件の性能比較は許容するが、旧挙動の再現を実装条件にしない。記録・過去commitは履歴として保持し、廃止処理は現treeから削除する。
 
 ## 完了条件 (受け入れ基準)
 - [ ] AC1: サーバ/CLI/TUI/desktop処理がRust配布物で動き、Node/Python/WebViewの通常役割を明記する。

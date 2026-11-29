@@ -1,7 +1,7 @@
 # 計画: native Sodashitsu
 
 ## 方針と分割
-全製品の親計画。各taskは独立aidev workへ分割し、対象とproducer→consumerをそこで具体化する。親のcoding/test/reviewは全機能の統合受入で行い、libraryやcleanupだけで完了にしない。root直列実装/一次照合、重要taskcheckとfresh finalのみ独立context。各task local commit、途中push無し。
+全製品の親計画。各taskは独立aidev workへ分割し、対象とproducer→consumerをそこで具体化する。親のcoding/test/reviewは全機能の統合受入で行い、libraryやcleanupだけで完了にしない。root直列実装/一次照合、重要taskcheckとfresh finalのみ独立context。各task local commit後に作業ブランチをpush。workの検証・独立最終review・strict検査後、PRなしでmainへ自律mergeしてpushする（2026-11-29の利用者指示）。
 
 ## 作業順序と依存
 T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で実PTY/Vue基盤(N3a)へ進む。T7/T8で拡張/サービス、T9/T10でCLI/TUI/desktop/mediaを機能単位に分割し、そのproducerを受けてT13で残Vue機能と全体UI(N3b)を仕上げる。T11/T12はT13を含む全成果物のOS/性能/配布/統合受入。大きい領域はleafの要件時点で数十file以内へ切る。
