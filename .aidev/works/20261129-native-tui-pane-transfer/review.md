@@ -9,3 +9,18 @@
 ## 全体レビュー
 
 未実施。cross、正式起動、最後の独立レビューは全タスク完了後に行う。
+
+## T2 タスク点検 R1
+
+- [must][conv:-] crates/tui/src/view/tab/pane_transfer.rs:418 サイズ／描画条件の検査が先に全キーを捨て、小画面でEsc・Ctrl+C・確認中nの取消ができない。 / 対応: 修正へ
+- [must][conv:-] crates/tui/src/view/tab/pane_transfer.rs:52 長い名前を識別子より先に描画し、空親表示も切り詰められる。details_fit未接続のため読めなくてもApplyできる。 / 対応: 修正へ
+
+## T2 タスク点検 R2
+
+R1の取消と実際の識別子表示／確定抑止の修正を再点検。残指摘1件。
+
+- [should][conv:-] crates/tui/src/view/tab/pane_transfer.rs:130 識別子が長くdetails_fitに収まらないとき、5行一覧と確認で拡大案内が出ず確定キーだけが効かない。 / 対応: 修正へ。修正差分はcrossと独立最終レビューで確認する。
+
+### T2点検後の修正と検証
+
+R1の2件とR2の1件は修正済み。固定v6でTUI全266件、単独確認キーと最終描画の実負対照2件、復元後の同じ固定正例を確認した。R1修正の[再点検差分](evidence/t2-r2-fix.patch)、上限後の[拡大案内の最終差分](evidence/t2-post-r2-fix.patch)。後者の独立点検はD16どおりcross／独立最終レビューへ渡す。

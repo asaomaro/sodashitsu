@@ -297,3 +297,429 @@ exit: 101
 ## T1完了時の判定
 
 固定入力1224件と正例binaryの一致を保ち、server31／domain11／protocol8の計50件、実ビルドによる3件の負対照と各復元後の同一正例を確認した。最後の `cargo fmt -- --check` と `git diff --check` はexit0。独立タスク点検T1は2ラウンドとも指摘0。D15の最終fixture差分はcrossと独立最終レビューで確認する。T2/T3と正式smoke、全体受入は未完了。
+
+## T2 共有復帰処理の抽出時の型検査
+
+最初のrelease型検査で、既存ownership試験の旧フィールド名・型参照11箇所を検出（exit101）。製品・試験の一括改名が必要。修正前の実診断:
+
+```text
+$ /home/asaomaro/.cargo/bin/cargo check --release --locked -p sodashitsu-tui --tests --message-format=json
+error[E0433]: cannot find `Pending` in `pane_arrangement`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:571:62
+    |
+571 |     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    |                                                              ^^^^^^^ could not find `Pending` in `pane_arrangement`
+    |
+note: these structs exist but are inaccessible
+   --> crates/tui/src/connection/tab.rs:300:1
+    |
+300 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::Pending`: not accessible
+    |
+   ::: crates/tui/src/connection/tab/questions.rs:73:1
+    |
+ 73 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::questions::Pending`: not accessible
+    |
+   ::: crates/tui/src/projection.rs:439:1
+    |
+439 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::projection::Pending`: not accessible
+help: consider importing one of these items
+    |
+  1 + use crate::view::tab::layout_restore::Pending;
+    |
+  1 + use crate::view::tab::pane_management::Pending;
+    |
+  1 + use std::future::Pending;
+    |
+help: if you import `Pending`, refer to it directly
+    |
+571 -     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+571 +     viewer.pane_arrangement_pending = Some(Pending::Editing);
+    |
+
+error[E0433]: cannot find `Pending` in `pane_arrangement`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:596:62
+    |
+596 |     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    |                                                              ^^^^^^^ could not find `Pending` in `pane_arrangement`
+    |
+note: these structs exist but are inaccessible
+   --> crates/tui/src/connection/tab.rs:300:1
+    |
+300 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::Pending`: not accessible
+    |
+   ::: crates/tui/src/connection/tab/questions.rs:73:1
+    |
+ 73 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::questions::Pending`: not accessible
+    |
+   ::: crates/tui/src/projection.rs:439:1
+    |
+439 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::projection::Pending`: not accessible
+help: consider importing one of these items
+    |
+  1 + use crate::view::tab::layout_restore::Pending;
+    |
+  1 + use crate::view::tab::pane_management::Pending;
+    |
+  1 + use std::future::Pending;
+    |
+help: if you import `Pending`, refer to it directly
+    |
+596 -     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+596 +     viewer.pane_arrangement_pending = Some(Pending::Editing);
+    |
+
+error[E0433]: cannot find `Pending` in `pane_arrangement`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:715:62
+    |
+715 |     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    |                                                              ^^^^^^^ could not find `Pending` in `pane_arrangement`
+    |
+note: these structs exist but are inaccessible
+   --> crates/tui/src/connection/tab.rs:300:1
+    |
+300 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::Pending`: not accessible
+    |
+   ::: crates/tui/src/connection/tab/questions.rs:73:1
+    |
+ 73 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::questions::Pending`: not accessible
+    |
+   ::: crates/tui/src/projection.rs:439:1
+    |
+439 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::projection::Pending`: not accessible
+help: consider importing one of these items
+    |
+  1 + use crate::view::tab::layout_restore::Pending;
+    |
+  1 + use crate::view::tab::pane_management::Pending;
+    |
+  1 + use std::future::Pending;
+    |
+help: if you import `Pending`, refer to it directly
+    |
+715 -     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+715 +     viewer.pane_arrangement_pending = Some(Pending::Editing);
+    |
+
+error[E0433]: cannot find `Pending` in `pane_arrangement`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:738:62
+    |
+738 |     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Awaiting {
+    |                                                              ^^^^^^^ could not find `Pending` in `pane_arrangement`
+    |
+note: these structs exist but are inaccessible
+   --> crates/tui/src/connection/tab.rs:300:1
+    |
+300 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::Pending`: not accessible
+    |
+   ::: crates/tui/src/connection/tab/questions.rs:73:1
+    |
+ 73 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::questions::Pending`: not accessible
+    |
+   ::: crates/tui/src/projection.rs:439:1
+    |
+439 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::projection::Pending`: not accessible
+help: consider importing one of these items
+    |
+  1 + use crate::view::tab::layout_restore::Pending;
+    |
+  1 + use crate::view::tab::pane_management::Pending;
+    |
+  1 + use std::future::Pending;
+    |
+help: if you import `Pending`, refer to it directly
+    |
+738 -     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Awaiting {
+738 +     viewer.pane_arrangement_pending = Some(Pending::Awaiting {
+    |
+
+error[E0433]: cannot find type `Pending` in this scope
+   --> crates/tui/src/view/tab/pane_arrangement.rs:483:36
+    |
+483 |         self.layout_pending = Some(Pending::Editing);
+    |                                    ^^^^^^^ use of undeclared type `Pending`
+    |
+note: these structs exist but are inaccessible
+   --> crates/tui/src/connection/tab.rs:300:1
+    |
+300 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::Pending`: not accessible
+    |
+   ::: crates/tui/src/connection/tab/questions.rs:73:1
+    |
+ 73 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::questions::Pending`: not accessible
+    |
+   ::: crates/tui/src/projection.rs:439:1
+    |
+439 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::projection::Pending`: not accessible
+help: consider importing one of these items
+    |
+  2 + use crate::view::tab::layout_restore::Pending;
+    |
+  2 + use crate::view::tab::pane_management::Pending;
+    |
+  2 + use std::future::Pending;
+    |
+
+error[E0609]: no field `pane_arrangement_pending` on type `view::tab::Viewer<'_>`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:571:12
+    |
+571 |     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+571 -     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+571 +     viewer.pane_management_pending = Some(pane_arrangement::Pending::Editing);
+    |
+
+error[E0609]: no field `pane_arrangement_pending` on type `view::tab::Viewer<'_>`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:596:12
+    |
+596 |     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+596 -     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+596 +     viewer.pane_management_pending = Some(pane_arrangement::Pending::Editing);
+    |
+
+error[E0609]: no field `pane_arrangement_pending` on type `view::tab::Viewer<'_>`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:637:12
+    |
+637 |     viewer.pane_arrangement_pending = None;
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+637 -     viewer.pane_arrangement_pending = None;
+637 +     viewer.pane_management_pending = None;
+    |
+
+error[E0609]: no field `pane_arrangement_pending` on type `view::tab::Viewer<'_>`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:715:12
+    |
+715 |     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+715 -     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Editing);
+715 +     viewer.pane_management_pending = Some(pane_arrangement::Pending::Editing);
+    |
+
+error[E0609]: no field `pane_arrangement_pending` on type `view::tab::Viewer<'_>`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:738:12
+    |
+738 |     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Awaiting {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+738 -     viewer.pane_arrangement_pending = Some(pane_arrangement::Pending::Awaiting {
+738 +     viewer.pane_management_pending = Some(pane_arrangement::Pending::Awaiting {
+    |
+
+error[E0609]: no field `pane_arrangement_pending` on type `view::tab::Viewer<'_>`
+   --> crates/tui/src/view/tab/machine/ownership_tests.rs:784:20
+    |
+784 |     assert!(viewer.pane_arrangement_pending.is_none());
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+784 -     assert!(viewer.pane_arrangement_pending.is_none());
+784 +     assert!(viewer.pane_management_pending.is_none());
+    |
+
+
+exit: 101
+```
+
+### T2 初期結線の型検査
+
+release検査はexit101。共有Pendingの参照漏れ1件とVerifyへのEndpoint借用漏れ2件。修正前の実診断:
+
+```text
+$ /home/asaomaro/.cargo/bin/cargo check --release --locked -p sodashitsu-tui --tests --message-format=json
+error[E0433]: cannot find type `Pending` in this scope
+   --> crates/tui/src/view/tab/pane_arrangement.rs:483:36
+    |
+483 |         self.layout_pending = Some(Pending::Editing);
+    |                                    ^^^^^^^ use of undeclared type `Pending`
+    |
+note: these structs exist but are inaccessible
+   --> crates/tui/src/connection/tab.rs:300:1
+    |
+300 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::Pending`: not accessible
+    |
+   ::: crates/tui/src/connection/tab/questions.rs:73:1
+    |
+ 73 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::connection::tab::questions::Pending`: not accessible
+    |
+   ::: crates/tui/src/projection.rs:439:1
+    |
+439 | struct Pending {
+    | ^^^^^^^^^^^^^^ `crate::projection::Pending`: not accessible
+help: consider importing one of these items
+    |
+  2 + use crate::view::tab::layout_restore::Pending;
+    |
+  2 + use crate::view::tab::pane_management::Pending;
+    |
+  2 + use std::future::Pending;
+    |
+
+error[E0308]: mismatched types
+   --> crates/tui/src/view/tab/layout_restore.rs:73:40
+    |
+ 73 |                 verified = Some(verify(endpoint, session, grant, &expected).await);
+    |                                 ------ ^^^^^^^^ expected `&Endpoint`, found `Endpoint`
+    |                                 |
+    |                                 arguments to this function are incorrect
+    |
+note: function defined here
+   --> crates/tui/src/view/tab/layout_restore.rs:248:10
+    |
+248 | async fn verify(endpoint: &crate::connection::Endpoint, session: &str, grant: Uuid, expected: &Expected) -> bool {
+    |          ^^^^^^ --------------------------------------
+help: consider borrowing here
+    |
+ 73 |                 verified = Some(verify(&endpoint, session, grant, &expected).await);
+    |                                        +
+
+error[E0308]: mismatched types
+   --> crates/tui/src/view/tab/layout_restore.rs:191:40
+    |
+191 |                 verified = Some(verify(endpoint, session, grant, &expected).await);
+    |                                 ------ ^^^^^^^^ expected `&Endpoint`, found `Endpoint`
+    |                                 |
+    |                                 arguments to this function are incorrect
+    |
+note: function defined here
+   --> crates/tui/src/view/tab/layout_restore.rs:248:10
+    |
+248 | async fn verify(endpoint: &crate::connection::Endpoint, session: &str, grant: Uuid, expected: &Expected) -> bool {
+    |          ^^^^^^ --------------------------------------
+help: consider borrowing here
+    |
+191 |                 verified = Some(verify(&endpoint, session, grant, &expected).await);
+    |                                        +
+
+
+exit: 101
+```
+
+### T2 v4 一覧の狭幅表示
+
+リンク成功・全1227入力一致で固定したv4の一覧3試験中2pass／1fail。長い名前により識別子が消える実表示assertionが失敗。修正前の生出力:
+
+```text
+$ timeout 90s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh .git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh .git/aidev-notification-fixtures/pane-transfer-primary/positive-tui-t2-v4/tui-tests view::tab::pane_transfer::tests:: --test-threads=1
+
+running 3 tests
+test view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste ... ok
+test view::tab::pane_transfer::tests::five_rows_show_identity_before_long_names_and_cancel_survives_small_size ... FAILED
+test view::tab::pane_transfer::tests::kind_transition_discards_tail_and_collision_ids_extend ... ok
+
+failures:
+
+---- view::tab::pane_transfer::tests::five_rows_show_identity_before_long_names_and_cancel_survives_small_size stdout ----
+
+thread 'view::tab::pane_transfer::tests::five_rows_show_identity_before_long_names_and_cancel_survives_small_size' (4) panicked at crates/tui/src/view/tab/pane_transfer.rs:614:9:
+assertion failed: frame.contains("aaaaaaaa") && frame.contains("bbbbbbbb")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::pane_transfer::tests::five_rows_show_identity_before_long_names_and_cancel_survives_small_size
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 262 filtered out; finished in 0.00s
+
+
+exit: 101
+```
+
+## T2 固定v6の正例
+
+TUIのlib全266件がpass（失敗0、ignored0、filter0、4.21秒）。固定入力1227件とSHA一致を確認してコピーした同一バイナリで、移動の通信・一覧・狭幅・衝突ID・取消・物理確認と、共有する旧配置／最終Verify／実描画・ACK・FrameWitnessの関連回帰を含む全体を実行した。[固定と実行](evidence/t2-positive-v6.json)。T3実TTYの総合受入は未完了。
+
+## T2 実負対照
+
+### 確認の単独キー条件
+
+単独キー条件だけを外した実ビルドはexit0、後続キーを含むyの拒否assertionがexit101。cmp／SHA／modeと全1227入力を復元し、同じ固定正例をexit0で再実行した。[変異](evidence/negative-tui-fresh-confirm-v6-mutation.patch)・[実行と復元](evidence/negative-tui-fresh-confirm-v6-receipt.json)。
+
+```text
+$ timeout 90s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/negative-tui-fresh-confirm-v6/mutant-tests view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste --exact --test-threads=1
+
+running 1 test
+test view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste ... FAILED
+
+failures:
+
+---- view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste stdout ----
+
+thread 'view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste' (3) panicked at crates/tui/src/view/tab/pane_transfer.rs:770:9:
+assertion failed: matches!(editor.input(&[TabManagementKey::Key(b"y".to_vec()),
+    TabManagementKey::Invalid]), Event::None)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 265 filtered out; finished in 0.00s
+
+
+exit: 101
+```
+
+### 最終描画と新しい入力先の証明
+
+最終のwitness破棄とredrawだけを外した実ビルドはexit0、実Viewerが新しいFrameWitnessを発行するassertionがexit101。cmp／SHA／modeと全1227入力を復元し、同じ固定正例をexit0で再実行した。[変異](evidence/negative-tui-final-frame-v6-mutation.patch)・[実行と復元](evidence/negative-tui-final-frame-v6-receipt.json)。
+
+```text
+$ timeout 90s unshare --user --map-root-user --mount --propagation private --pid --fork --kill-child --mount-proc --net /bin/sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/negative-tui-final-frame-v6/mutant-tests view::tab::machine::ownership_tests::transfer_final_verify_redraw_publishes_fresh_witness_before_resume --exact --test-threads=1
+
+running 1 test
+test view::tab::machine::ownership_tests::transfer_final_verify_redraw_publishes_fresh_witness_before_resume ... FAILED
+
+failures:
+
+---- view::tab::machine::ownership_tests::transfer_final_verify_redraw_publishes_fresh_witness_before_resume stdout ----
+
+thread 'view::tab::machine::ownership_tests::transfer_final_verify_redraw_publishes_fresh_witness_before_resume' (3) panicked at crates/tui/src/view/tab/machine/ownership_tests.rs:929:5:
+assertion failed: viewer.witness.as_ref().is_some_and(|w|
+        w.epoch.0 > previous.0 && w.owner.target == target)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::machine::ownership_tests::transfer_final_verify_redraw_publishes_fresh_witness_before_resume
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 265 filtered out; finished in 0.00s
+
+
+exit: 101
+```
+
+## T2完了時の判定
+
+TUI全266件と実負対照2件が合格。ソース1227入力の復元一致、同じ固定正例の再実行、最後の `cargo fmt -- --check` と `git diff --check` はexit0。独立taskcheckは2ラウンドで3件を検出し修正済み。D16の最終小差分はcross／最終レビュー待ち。T3の実TTYと正式smoke、work全体の受入は未完了。

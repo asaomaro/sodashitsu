@@ -1,0 +1,106 @@
+--- crates/tui/src/view/tab/pane_transfer.rs
++++ crates/tui/src/view/tab/pane_transfer.rs
+@@ -51,7 +51,7 @@
+         };
+         line(1, &format!("Source {}", self.source));
+         if self.confirming {
+-            if size.columns < 32 || size.rows < 6 {
++            if size.columns < 32 || size.rows < 6 || !self.details_fit(size.columns) {
+                 line(2, "Enlarge terminal to confirm");
+                 return frame;
+             }
+@@ -94,6 +94,10 @@
+                 size.rows.saturating_sub(1),
+                 "Up/Down: kind / Enter: choose / Esc: cancel",
+             );
++            return frame;
++        }
++        if !self.choices().is_empty() && !self.details_fit(size.columns) {
++            line(2, "Enlarge terminal to identify destination");
+             return frame;
+         }
+         line(
+@@ -670,6 +674,83 @@
+         ));
+     }
+     #[test]
++    fn colliding_ids_show_enlarge_and_block_confirmation_but_allow_cancel() {
++        let ws = Uuid::parse_str("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1").unwrap();
++        let collision = Uuid::parse_str("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2").unwrap();
++        let tab = Uuid::from_u128(10);
++        let choice = TransferChoice {
++            destination: TransferDestination::Existing {
++                workspace_id: ws,
++                tab_id: tab,
++            },
++            tab_label: Some("tab".into()),
++            anchor_id: Some(Uuid::from_u128(9)),
++            disabled: None,
++            digest: [0; 32],
++        };
++        let mut editor = Editor {
++            source: "cccccccc running source".into(),
++            targets: vec![
++                TransferTargetWorkspace {
++                    workspace_id: ws,
++                    label: "one".into(),
++                    choices: vec![choice],
++                },
++                TransferTargetWorkspace {
++                    workspace_id: collision,
++                    label: "two".into(),
++                    choices: vec![],
++                },
++            ],
++            kind: 0,
++            choosing_kind: false,
++            selected: 0,
++            confirming: false,
++            closes_tab: false,
++            closes_workspace: false,
++            message: None,
++        };
++        let size = crate::screen::Size {
++            columns: 32,
++            rows: 5,
++        };
++        assert!(
++            editor
++                .frame(size, CursorMode::Terminal)
++                .contains("Enlarge terminal")
++        );
++        assert!(matches!(
++            editor.gated_input(
++                &[TabManagementKey::Key(b"\r".to_vec())],
++                size,
++                Some((32, 5))
++            ),
++            Event::Changed
++        ));
++        editor.confirming = true;
++        let confirm_size = crate::screen::Size {
++            columns: 32,
++            rows: 6,
++        };
++        assert!(
++            editor
++                .frame(confirm_size, CursorMode::Terminal)
++                .contains("Enlarge terminal")
++        );
++        assert!(matches!(
++            editor.gated_input(
++                &[TabManagementKey::Key(b"y".to_vec())],
++                confirm_size,
++                Some((32, 6))
++            ),
++            Event::Changed
++        ));
++        assert!(matches!(
++            editor.gated_input(&[TabManagementKey::Cancel], confirm_size, Some((32, 6))),
++            Event::Cancel
++        ));
++    }
++    #[test]
+     fn confirmation_requires_one_fresh_key_and_rejects_paste() {
+         let mut editor = Editor {
+             source: "source".into(),

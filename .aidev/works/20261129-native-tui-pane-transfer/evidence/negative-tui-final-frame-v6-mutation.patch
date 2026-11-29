@@ -1,0 +1,14 @@
+--- crates/tui/src/view/tab/layout_restore.rs
++++ crates/tui/src/view/tab/layout_restore.rs
+@@ -219,10 +219,7 @@
+                 input.set_priority_notice(Some(Cow::Borrowed(notice)));
+             }
+         }
+-        self.witness = None;
+-        if let Some(exit) = self.redraw().await? {
+-            return Ok(Some(exit));
+-        }
++        // NEGATIVE CONTROL: resume using the previously painted witness.
+         if !self.arrangement_local_matches(&expected, epoch) {
+             return Ok(Self::arrangement_final_exit(
+                 &expected,

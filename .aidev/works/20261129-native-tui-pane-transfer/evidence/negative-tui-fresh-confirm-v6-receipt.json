@@ -1,0 +1,22 @@
+{
+  "case": "fresh-confirm",
+  "source": "crates/tui/src/view/tab/pane_transfer.rs",
+  "selector": "view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste",
+  "input_manifest": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t2-final-v6.json",
+  "input_manifest_sha256": "f339f8873df62f7cb3253632d9770c900f5d38caa446c97f584d3c268430264b",
+  "positive": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-tui-t2-v6/tui-tests",
+  "positive_sha256": "fbb24c532cdce1eb262a3036b31db5f21913303b5b9acdb8d261b4067d69d707",
+  "before_sha256": "e29648bc47f60940814a29c6e8c274ae32babf0129f23e101d999c6c1a1a26f4",
+  "before_mode": "0o644",
+  "positive_before_exit": 0,
+  "mutant_source_sha256": "360a023754fbb392cbdc482ad70f828158a96ce04d6b1802a22d25d83529855f",
+  "build_exit": 0,
+  "mutant_binary_sha256": "f7a8aab2d8603cb8b3941a8c3a03a650a14e5a4104ea462545bf1b35c1af4871",
+  "test_exit": 101,
+  "intended_assertion": true,
+  "restore_cmp_exit": 0,
+  "restored_sha256": "e29648bc47f60940814a29c6e8c274ae32babf0129f23e101d999c6c1a1a26f4",
+  "restored_mode": "0o644",
+  "all_frozen_inputs_restored": true,
+  "same_saved_positive_exit": 0
+}

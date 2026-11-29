@@ -31,7 +31,7 @@
   - 元と全候補の開始時点、選んだ先の全端末slot、予約ID、元／候補grantを照合し、PrepareとApplyで同じ予定を作る。異なるworktree、HEAD未作成、非Git同一／別cwd、片方だけGit、位置変更と判定不能を、隔離したGit・構成fixtureで検証する。局所選択と保存フォーカスの差、非表示run交代、失効grantの場合に変更が起きないことを確認する。
   - 置換前に通知・権限を保持し、置換済みなら公開直前に切り替える。保存未置換と置換後のエラー、受付後切断、同じ予定の競合、旧返信・完了flight・graph観測の遅延、新旧watchとreportの継続を、既存のサーバーfixtureと実PTYで検証する。新旧所属の操作と通知を実際に取得して照合する。実行所有・保存・権限とプロトコルを扱うため独立 `taskcheck` を掛ける。
 
-- [ ] T2: TUIの入口、移動の一覧と確認、共有する入力復帰を実装する
+- [x] T2: TUIの入口、移動の一覧と確認、共有する入力復帰を実装する
       対象: `crates/tui/src/{input.rs,interactive.rs,connection.rs,view/tab.rs}` のprefix・物理入力・制限scope・本文上限・入力再開、`connection/{tab,pane_transfer}.rs` の `arrangement_screen`／`verify_arrangement_screen` とprivate通信、`view/tab/{machine,pane_arrangement,pane_transfer,layout_restore}.rs` の候補表示と復帰 / 根拠: research A2、A6、A7、architecture「Viewerでの復帰」
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

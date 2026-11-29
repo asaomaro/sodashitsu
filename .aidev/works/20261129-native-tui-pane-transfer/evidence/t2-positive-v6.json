@@ -1,0 +1,56 @@
+{
+  "binary": {
+    "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-tui/a5c47deeab1c1069/out/sodashitsu_tui-a5c47deeab1c1069",
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/positive-tui-t2-v6/tui-tests",
+    "sha256": "fbb24c532cdce1eb262a3036b31db5f21913303b5b9acdb8d261b4067d69d707",
+    "mode": "0o755",
+    "source_freeze": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/pane-transfer-primary/source-freeze-t2-final-v6.json",
+    "source_freeze_sha256": "f339f8873df62f7cb3253632d9770c900f5d38caa446c97f584d3c268430264b",
+    "source_files": 1227
+  },
+  "build": {
+    "argv": [
+      "/home/asaomaro/.cargo/bin/cargo",
+      "test",
+      "--release",
+      "--locked",
+      "-p",
+      "sodashitsu-tui",
+      "--lib",
+      "--no-run",
+      "--message-format=json"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 26.523448007996194
+  },
+  "tests": {
+    "argv": [
+      "timeout",
+      "180s",
+      "unshare",
+      "--user",
+      "--map-root-user",
+      "--mount",
+      "--propagation",
+      "private",
+      "--pid",
+      "--fork",
+      "--kill-child",
+      "--mount-proc",
+      "--net",
+      "/bin/sh",
+      ".git/aidev-notification-fixtures/pane-transfer-primary/isolated-test.sh",
+      ".git/aidev-notification-fixtures/pane-transfer-primary/positive-tui-t2-v6/tui-tests",
+      "--test-threads=1"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 4.209002263000002
+  },
+  "passed": 266,
+  "failed": 0,
+  "ignored": 0,
+  "filtered_out": 0,
+  "source_manifest_sha256": "f339f8873df62f7cb3253632d9770c900f5d38caa446c97f584d3c268430264b"
+}

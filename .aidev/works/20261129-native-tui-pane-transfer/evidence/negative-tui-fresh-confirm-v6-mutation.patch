@@ -1,0 +1,11 @@
+--- crates/tui/src/view/tab/pane_transfer.rs
++++ crates/tui/src/view/tab/pane_transfer.rs
+@@ -203,7 +203,7 @@
+             return Event::Cancel;
+         }
+         if self.confirming {
+-            return if keys.len() == 1 && matches!(&keys[0], TabManagementKey::Key(k) if k == b"y") {
++            return if matches!(&keys[0], TabManagementKey::Key(k) if k == b"y") {
+                 Event::Apply
+             } else if keys
+                 .iter()

@@ -1,0 +1,180 @@
+--- crates/tui/src/view/tab/pane_transfer.rs
++++ crates/tui/src/view/tab/pane_transfer.rs
+@@ -58,17 +58,15 @@
+             if let Some((w, c)) = self.choices().get(self.selected) {
+                 line(
+                     2,
+-                    &format!("Destination {} {}", w.label, destination(c, &self.targets)),
++                    &format!("WS {} {}", short(w.workspace_id, &self.targets), w.label),
+                 );
++                line(3, &destination(c, &self.targets));
+             }
+             line(
+-                3,
+-                &format!(
+-                    "Close source tab: {} / workspace: {}",
+-                    self.closes_tab, self.closes_workspace
+-                ),
++                4,
++                &format!("Close tab:{} WS:{}", self.closes_tab, self.closes_workspace),
+             );
+-            line(4, "y: confirm / Esc: cancel");
++            line(5, "y: confirm / Esc: cancel");
+             return frame;
+         }
+         if size.columns < 24 || size.rows < 5 {
+@@ -107,17 +105,21 @@
+             },
+         );
+         let choices = self.choices();
+-        let capacity = size.rows.saturating_sub(4);
++        let capacity = if size.rows == 5 {
++            1
++        } else {
++            size.rows.saturating_sub(5)
++        };
+         let first = self.selected.saturating_add(1).saturating_sub(capacity);
+         for (index, (w, c)) in choices.iter().enumerate().skip(first).take(capacity) {
+             line(
+                 3 + index - first,
+                 &format!(
+-                    "{} {} [{}] {}{}",
++                    "{} {} {} {}{}",
+                     if index == self.selected { ">" } else { " " },
+-                    w.label,
+                     short(w.workspace_id, &self.targets),
+                     destination(c, &self.targets),
++                    w.label,
+                     c.disabled
+                         .as_ref()
+                         .map(|r| format!(" ({r:?})"))
+@@ -128,7 +130,9 @@
+         if choices.is_empty() {
+             line(3, "No destinations");
+         }
+-        if let Some(message) = &self.message {
++        if size.rows > 5
++            && let Some(message) = &self.message
++        {
+             line(size.rows.saturating_sub(2), message);
+         }
+         line(
+@@ -156,6 +160,39 @@
+                     && 3 + ws.len() <= columns
+                     && target.len() <= columns
+             })
++    }
++    fn gated_input(
++        &mut self,
++        keys: &[TabManagementKey],
++        size: crate::screen::Size,
++        painted: Option<(usize, usize)>,
++    ) -> Event {
++        let cancel = keys
++            .iter()
++            .any(|key| matches!(key, TabManagementKey::Cancel))
++            || (self.confirming
++                && keys
++                    .iter()
++                    .any(|key| matches!(key, TabManagementKey::Key(b) if b == b"n")));
++        if cancel {
++            return Event::Cancel;
++        }
++        if size.columns < 24 || size.rows < 5 || painted != Some((size.columns, size.rows)) {
++            return Event::Changed;
++        }
++        let enter = keys
++            .iter()
++            .any(|key| matches!(key, TabManagementKey::Key(b) if b == b"\r" || b == b"\n"));
++        if !self.choosing_kind && !self.confirming && enter && !self.details_fit(size.columns) {
++            self.message = Some("Enlarge terminal to identify destination".into());
++            return Event::Changed;
++        }
++        if self.confirming
++            && (size.columns < 32 || size.rows < 6 || !self.details_fit(size.columns))
++        {
++            return Event::Changed;
++        }
++        self.input(keys)
+     }
+     fn input(&mut self, keys: &[TabManagementKey]) -> Event {
+         if keys.iter().any(|k| matches!(k, TabManagementKey::Cancel)) {
+@@ -236,9 +273,9 @@
+ fn destination(c: &TransferChoice, targets: &[TransferTargetWorkspace]) -> String {
+     match &c.destination {
+         TransferDestination::Existing { tab_id, .. } => format!(
+-            "{} [{}]",
+-            c.tab_label.as_deref().unwrap_or("Tab"),
+-            short(*tab_id, targets)
++            "{} {}",
++            short(*tab_id, targets),
++            c.tab_label.as_deref().unwrap_or("Tab")
+         ),
+         TransferDestination::NewTab { .. } => "New tab".to_string(),
+     }
+@@ -346,14 +383,14 @@
+         self.signals.tab_management_keys.clear();
+         let mut editor = Editor {
+             source: format!(
+-                "{} [{}] {}",
+-                label,
++                "{} {} {}",
+                 short(source.screen.selected_pane_id, &targets),
+                 if source.screen.input.is_some() {
+                     "running"
+                 } else {
+                     "stopped"
+-                }
++                },
++                label
+             ),
+             targets,
+             kind: 0,
+@@ -415,15 +452,7 @@
+                 continue;
+             }
+             let current_size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+-            if current_size.columns < 24
+-                || current_size.rows < 5
+-                || painted_size != Some((current_size.columns, current_size.rows))
+-            {
+-                fresh = true;
+-                repaint = true;
+-                continue;
+-            }
+-            match editor.input(&keys) {
++            match editor.gated_input(&keys, current_size, painted_size) {
+                 Event::Cancel => {
+                     return self
+                         .reconcile_arrangement(layout_restore::Expected::Transfer(before), None)
+@@ -492,6 +521,7 @@
+                     let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                     if size.columns < 32
+                         || size.rows < 6
++                        || !editor.details_fit(size.columns)
+                         || painted_size != Some((size.columns, size.rows))
+                     {
+                         fresh = true;
+@@ -613,8 +643,12 @@
+         );
+         assert!(frame.contains("aaaaaaaa") && frame.contains("bbbbbbbb"));
+         assert!(editor.details_fit(24));
++        let small = crate::screen::Size {
++            columns: 10,
++            rows: 3,
++        };
+         assert!(matches!(
+-            editor.input(&[TabManagementKey::Cancel]),
++            editor.gated_input(&[TabManagementKey::Cancel], small, None),
+             Event::Cancel
+         ));
+         editor.confirming = true;
+@@ -631,7 +665,7 @@
+                 && frame.contains("Close tab:")
+         );
+         assert!(matches!(
+-            editor.input(&[TabManagementKey::Key(b"n".to_vec())]),
++            editor.gated_input(&[TabManagementKey::Key(b"n".to_vec())], small, None),
+             Event::Cancel
+         ));
+     }
