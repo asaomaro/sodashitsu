@@ -34,7 +34,7 @@
       検証: `c`、`,`、`&`、UTF-8 draft、名称のみの現在表示、確認の `y`・Enter 非破壊・取消、同一 read batch、停止タブの navigation を確認する。送信を一度に限り、結果不明・遅い応答・他クライアントの選択・元 run の交代で古い選択や保留入力を使わない。子タブから元の同一 run へ戻る経路、最後のタブを閉じたときの正常終了、遠隔と固定タブで送信前の案内を確認する。
       点検: taskcheck。操作と接続 epoch、復帰先の所有、描画と ACK の前後、通常のキーと貼り付け、遠隔と停止・固定タブの回帰を確認する。
 
-- [ ] T3: 実 PTY の一連の操作を fixture にし、smoke と利用手順へつなぐ。
+- [x] T3: 実 PTY の一連の操作を fixture にし、smoke と利用手順へつなぐ。
       対象: 新規 `scripts/smoke_terminal_tab_management.py`、`scripts/smoke` の `--tui-tab-management`、`.aidev/config.yml::smokeCommands`、`docs/tui.md`。参照は `scripts/smoke_terminal_tab_navigation.py`、`scripts/smoke_terminal_default_launch.py`、`scripts/terminal_git_readiness.py`、`scripts/smoke_terminal_machine_selection.py`、`web/scripts/observe-tui.mjs`。`docs/migration/{progress.json,progress.md}` と親 work `tasks.md` の T9.02 は主担当が同期する。根拠は調査 A4/A5、F11 と設計の作業境界。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

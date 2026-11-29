@@ -1,0 +1,296 @@
+{
+  "source_freeze": {
+    "crates/protocol/src/local_tui.rs": "8f87c4b1fac98cb18a1aefed78a8692da333d5e68150e48f8c7cecb7295f5aa6",
+    "crates/server/src/runtime/bridge/local_tui/tests.rs": "5ffb596e8d94b00b7d2470df2042e40ea4526a05fcfffbdadb316571d6f4ac75",
+    "crates/server/src/runtime/http.rs": "3f5aa1b4da6e40172d036ab63ba2a07c8a2c58922836bc99283b82b8845859df",
+    "crates/server/src/runtime/http/tab_management.rs": "93037f558ae014e21a43f2d305684368eebcdc2c4d0fa1cb088f0073954a757c",
+    "crates/server/src/runtime/panes/hub.rs": "7245f52f1f8ed2364179e728cb30a40ec26b36915950a536f2380623b75e7b0b",
+    "crates/server/src/runtime/panes/mod.rs": "c33d5b1730d4eb303574f934255fbe13eb12e04b606dab4ae9a0f22713104e44",
+    "crates/server/src/runtime/panes/tab_management.rs": "80c35cc54a1827c80149b738bee9de6cff9ba28df82c7e3b6686530809a3f59a",
+    "crates/tui/src/connection.rs": "b38d3f694fa81d19c02847d313d8e459419544c546e8d84c6ee3264b7cfd5d88",
+    "crates/tui/src/connection/tab.rs": "763d426816775c8ae4560524c31bc101f0b53918d47e96141bbb81628b1137cd",
+    "crates/tui/src/connection/tab_management.rs": "7d2974740c7c609f88e69c772f2f9258df90e349a018bd3132d7169d4e128821",
+    "crates/tui/src/input.rs": "5c467c319b682f00c8bd2ec708edd4f7514e83c9b2626506a5561a56f9334e26",
+    "crates/tui/src/input/tests.rs": "fa94380ae70720e4f85e702290c54135dedf252355eaecf90913e6f2e75e4c64",
+    "crates/tui/src/interactive.rs": "73e83cec744ffc53ccf2c69317bbdff13dbb343acf030c98ac07ac5a2c256e1e",
+    "crates/tui/src/view.rs": "bc0186530f39c491781ad6963c6f154d77dee504e6aa7188e55f2de63a8f7948",
+    "crates/tui/src/view/tab.rs": "fd6643d653bd6972daff0606332823349e66adf150307372b1d1d51739472f6e",
+    "crates/tui/src/view/tab/history.rs": "5182db726e976ea31d1d8676242676fd7ccf6dd9ad50f2e4eec6c3fa51459fa6",
+    "crates/tui/src/view/tab/machine.rs": "7b51c37cea96f19a9648d230ae4f7f5acef41c29ac0bebff6f32f4f5ee00ae08",
+    "crates/tui/src/view/tab/machine/ownership_tests.rs": "4804c4bc1c5a9db85dd30a60fcebff951ab5517c2db6ff7b07feff3e431efc39",
+    "crates/tui/src/view/tab/tab_management.rs": "1aa2717bd2aa1c08d9e4c6755c2b54c6a014df31455bed050ac17e35e8c0d1ec",
+    "crates/tui/src/view/tab/tab_management/draft.rs": "500298eaf1d5dd99399da056cbb616dcb259bb7123e5fd62715abdb1b9aabe31",
+    "scripts/smoke": "45818af847c36b2e5eee1bfed134033726d9098f67098dd8f9d1e8dd083c2d86",
+    "scripts/smoke_terminal_tab_management.py": "44140e2bb934669e1d723410d19001da440be5d077a6f293ba6433be01764a3b",
+    "Cargo.lock": "95ce467a0edd781cb5b1d34b6ea5b2c92989339c3f7e37edc1573f233648a8cc",
+    "Cargo.toml": "6985984d3291d9427e8e6fe5407c6754e9da3e6fcbc78bd704c79f0b40110a51",
+    "web/pnpm-lock.yaml": "5817c74aeec7cd523f6a0c95f0555c5d2c9d484f8a08e55293e1c4096a79789c"
+  },
+  "candidate": {
+    "binary": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/candidate-v11/soda",
+    "sha256": "154746435f5bc0a041265780060665fbc255651e6ccab65f22d82172f3069062",
+    "mode": "0o755",
+    "build": "soda-build-v11.json",
+    "build_freeze": "source-freeze-v11.json",
+    "test_freeze": "source-freeze-v12.json",
+    "fixture_only_change": [
+      "scripts/smoke_terminal_tab_management.py"
+    ]
+  },
+  "rust_binaries": {
+    "positive-v3-protocol.json": {
+      "source": "target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd",
+      "saved": ".git/aidev-notification-fixtures/tui-tab-management-primary/positive-v3/protocol-tests",
+      "sha256": "cde5bbec8cf52df0391448dccaa9249ee6faffdb7eb41071459c60552bf015c6",
+      "mode": "0o755"
+    },
+    "positive-v3-server.json": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a",
+      "saved": ".git/aidev-notification-fixtures/tui-tab-management-primary/positive-v3/server-tests",
+      "sha256": "f4e34f260957f23269b04b8682544d78eca56a35be0387ef8097c78bed12cd6b",
+      "mode": "0o755"
+    },
+    "positive-v11-tui.json": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-tui/a5c47deeab1c1069/out/sodashitsu_tui-a5c47deeab1c1069",
+      "saved": ".git/aidev-notification-fixtures/tui-tab-management-primary/positive-v11/tui-tests",
+      "sha256": "2552fea51c64586da719d86dbbd7c7039829661dea05f266adedb9a63b72606b",
+      "mode": "0o755"
+    }
+  },
+  "tty": {
+    "argv": [
+      "./scripts/smoke",
+      "--tui-tab-management"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "fixed_bin": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/candidate-v11",
+    "source_freeze": "source-freeze-v12.json",
+    "logdir": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/tty-positive-v12",
+    "exit": 0,
+    "elapsed": 32.80937147140503
+  },
+  "regressions": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "scripts/smoke_terminal_tab_navigation.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/candidate-v11/soda"
+      ],
+      "exit": 0,
+      "elapsed": 5.593817949295044
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "scripts/smoke_terminal_zoom.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/candidate-v11/soda"
+      ],
+      "exit": 0,
+      "elapsed": 4.288583755493164
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "scripts/smoke_terminal_pane_split.py",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/candidate-v11/soda"
+      ],
+      "exit": 0,
+      "elapsed": 5.298720836639404
+    }
+  ],
+  "negative_pairs": {
+    "negative-protocol-unit": {
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-protocol",
+        "--features",
+        "json",
+        "--lib",
+        "management_wire_rejects_unknown_fields_and_outcomes"
+      ],
+      "negative_exit": 101,
+      "cmp_exit": 0,
+      "restored_sha256": "8f87c4b1fac98cb18a1aefed78a8692da333d5e68150e48f8c7cecb7295f5aa6",
+      "positive_sha256": "8f87c4b1fac98cb18a1aefed78a8692da333d5e68150e48f8c7cecb7295f5aa6",
+      "restored_mode": "0o644",
+      "backup_mode": "0o644",
+      "positive_argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/positive-v3/protocol-tests",
+        "management_wire_rejects_unknown_fields_and_outcomes",
+        "--test-threads=1"
+      ],
+      "positive_exit": 0,
+      "elapsed": 8.85279393196106
+    },
+    "negative-protocol-nullable": {
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-protocol",
+        "--features",
+        "json",
+        "--lib",
+        "management_wire_rejects_unknown_fields_and_outcomes"
+      ],
+      "negative_exit": 101,
+      "cmp_exit": 0,
+      "sha256": "8f87c4b1fac98cb18a1aefed78a8692da333d5e68150e48f8c7cecb7295f5aa6",
+      "backup_sha256": "8f87c4b1fac98cb18a1aefed78a8692da333d5e68150e48f8c7cecb7295f5aa6",
+      "mode": "0o644",
+      "backup_mode": "0o644",
+      "positive_argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/positive-v3/protocol-tests",
+        "management_wire_rejects_unknown_fields_and_outcomes",
+        "--test-threads=1"
+      ],
+      "positive_exit": 0
+    },
+    "negative-tui-focus": {
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-tui",
+        "--lib",
+        "managed_child_requires_exact_new_run_and_layout_before_display",
+        "--",
+        "--test-threads=1"
+      ],
+      "negative_exit": 101,
+      "cmp_exit": 0,
+      "sha256": "763d426816775c8ae4560524c31bc101f0b53918d47e96141bbb81628b1137cd",
+      "backup_sha256": "763d426816775c8ae4560524c31bc101f0b53918d47e96141bbb81628b1137cd",
+      "mode": "0o644",
+      "backup_mode": "0o644",
+      "positive_argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/positive-v4/tui-tests",
+        "managed_child_requires_exact_new_run_and_layout_before_display",
+        "--test-threads=1"
+      ],
+      "positive_exit": 0
+    },
+    "negative-tui-label": {
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-tui",
+        "--lib",
+        "tab_label_state_change_emits_display_metadata_without_changing_runs",
+        "--",
+        "--test-threads=1"
+      ],
+      "negative_exit": 101,
+      "cmp_exit": 0,
+      "sha256": "763d426816775c8ae4560524c31bc101f0b53918d47e96141bbb81628b1137cd",
+      "backup_sha256": "763d426816775c8ae4560524c31bc101f0b53918d47e96141bbb81628b1137cd",
+      "mode": "0o644",
+      "backup_mode": "0o644",
+      "positive_argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/positive-v4/tui-tests",
+        "tab_label_state_change_emits_display_metadata_without_changing_runs",
+        "--test-threads=1"
+      ],
+      "positive_exit": 0
+    },
+    "negative-server-fault": {
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-server",
+        "--lib",
+        "applied_errors_are_unknown_and_incomplete_shutdown_faults_service",
+        "--",
+        "--test-threads=1"
+      ],
+      "negative_exit": 101,
+      "cmp_exit": 0,
+      "sha256": "80c35cc54a1827c80149b738bee9de6cff9ba28df82c7e3b6686530809a3f59a",
+      "backup_sha256": "80c35cc54a1827c80149b738bee9de6cff9ba28df82c7e3b6686530809a3f59a",
+      "mode": "0o644",
+      "backup_mode": "0o644",
+      "positive_argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/positive-v3/server-tests",
+        "applied_errors_are_unknown_and_incomplete_shutdown_faults_service",
+        "--test-threads=1"
+      ],
+      "positive_exit": 0,
+      "elapsed": 181.0987467765808
+    },
+    "negative-server-displayed-run": {
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-server",
+        "--lib",
+        "manage_tab_checks_proof_and_returns_typed_results",
+        "--",
+        "--test-threads=1"
+      ],
+      "negative_exit": 101,
+      "cmp_exit": 0,
+      "sha256": "80c35cc54a1827c80149b738bee9de6cff9ba28df82c7e3b6686530809a3f59a",
+      "backup_sha256": "80c35cc54a1827c80149b738bee9de6cff9ba28df82c7e3b6686530809a3f59a",
+      "mode": "0o644",
+      "backup_mode": "0o644",
+      "positive_argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/positive-v3/server-tests",
+        "manage_tab_checks_proof_and_returns_typed_results",
+        "--test-threads=1"
+      ],
+      "positive_exit": 0,
+      "elapsed": 165.35513949394226
+    },
+    "negative-tui-unsupported-navigation": {
+      "argv": [
+        "/home/asaomaro/.cargo/bin/cargo",
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "sodashitsu-tui",
+        "--lib",
+        "unsupported_tab_navigation_keeps_same_read_keys",
+        "--",
+        "--test-threads=1"
+      ],
+      "negative_exit": 101,
+      "cmp_exit": 0,
+      "sha256": "fd6643d653bd6972daff0606332823349e66adf150307372b1d1d51739472f6e",
+      "backup_sha256": "fd6643d653bd6972daff0606332823349e66adf150307372b1d1d51739472f6e",
+      "mode": "0o644",
+      "backup_mode": "0o644",
+      "positive_argv": [
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-tab-management-primary/positive-v11/tui-tests",
+        "unsupported_tab_navigation_keeps_same_read_keys",
+        "--test-threads=1"
+      ],
+      "positive_exit": 0
+    }
+  },
+  "counts": {
+    "rust": 108,
+    "tty_new": 9,
+    "tty_regression": 16,
+    "outside_smoke": "pending",
+    "reruns_counted": false
+  },
+  "scope": "Linux local normal TUI; fixed and SSH management refusal. Other OS and remote editing remain outside this work."
+}

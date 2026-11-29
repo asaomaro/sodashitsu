@@ -19,6 +19,7 @@ smokeCommands:
   - ./scripts/smoke --tui-terminal-view
   - ./scripts/smoke --tui-inline-images
   - ./scripts/smoke --tui-machine-selection
+  - ./scripts/smoke --tui-tab-management
   - ./scripts/smoke --tui-scrollback-copy
   - ./scripts/smoke --tui-remote-git
   - ./scripts/smoke --tui-terminal-input
