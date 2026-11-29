@@ -35,3 +35,7 @@ rootが `display_tab→redraw/finish_switch` と `resume_input` の実物を照�
 ## D9: 構造設計点検R2の1件と上限
 
 R2 should1。「最後」の空確認はbeforeを含む各時点ではなく、計画済みafterと照合時の最新stateに対する条件へ限定して明記した。beforeには削除対象が存在する。doccheck上限2回、通算should3を記録し、最後の終了条件を実装とfresh finalへ引き継ぐ。
+
+## D10: 作業計画点検R1の2件を明示する
+
+R1 should2。T3の新しい恒久入口を --tui-pane-management、smokeCommands追加と正式外部worktreeコマンドまで指定し、両通常入口を引数なしsodaと絶対state-dir付きsodaの実コマンドで定義した。既存LocalTapの保留はpane_confirmを上流へ送る前のACK未到着であり、ACK自体を保留したとは記録しない。
