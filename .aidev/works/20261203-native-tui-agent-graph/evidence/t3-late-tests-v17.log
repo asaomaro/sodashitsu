@@ -1,0 +1,202 @@
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:60:9
+   |
+58 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+59 |     pub runtime_id: Uuid,
+60 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:885:19
+    |
+849 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+885 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 12 warnings
+    Finished `release` profile [optimized] target(s) in 59.27s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/a5c47deeab1c1069/out/sodashitsu_tui-a5c47deeab1c1069)
+
+running 45 tests
+test connection::tab::graph::tests::late_older_attempt_or_phase_cannot_replace_confirmed_receipt ... ok
+test connection::tab::graph::tests::timed_out_form_request_still_drains_its_late_reply ... ok
+test connection::tab::graph::tests::watch_coalesces_and_discards_a_read_older_than_the_notification ... ok
+test graphics::tests::charges_are_shared_and_released_with_last_owner ... ok
+test graphics::tests::kitty_chunks_are_bounded_and_place_below_text ... ok
+test graphics::tests::ancillary_and_indexed_transparency_are_decoded_without_metadata ... ok
+test graphics::tests::sixel_respects_pixel_bounds_and_transparency ... ok
+test input::tests::graph_window_extended_commands_are_not_folded_into_terminal_keys ... ok
+test interactive::tests::graph_extended_entry_and_tag_keys_preserve_modifiers ... ok
+test graphics::tests::png_decode_rejects_trailing_bytes_and_preserves_alpha ... ok
+test interactive::tests::graph_extended_printable_keys_are_local_form_input ... ok
+test graphics::tests::sixel_work_limit_applies_across_images ... ok
+test interactive::tests::graph_overlay_quarantines_existing_input_and_routes_paste_locally ... ok
+test interactive::tests::graph_window_keeps_split_paste_and_close_in_the_window_batch ... ok
+test projection::tests::browse_geometry_uses_same_rows_for_hits_and_graphics ... ok
+test view::tab::graph::connection_render_tests::both_link_and_fork_connect_to_the_correct_side_after_nodes_are_drawn ... ok
+test view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps ... ok
+test view::tab::graph::forms::tests::app_only_tabs_remain_targets_but_apps_never_become_endpoint_choices ... ok
+test view::tab::graph::forms::tests::add_requires_separate_review_and_freezes_payload ... ok
+test view::tab::graph::forms::tests::conflict_reads_again_and_preserves_draft_without_resending ... ok
+test view::tab::graph::forms::tests::escape_during_add_closes_without_losing_payload_or_late_receipt ... ok
+test view::tab::graph::forms::tests::late_update_reply_does_not_fence_current_form_input ... ok
+test view::tab::graph::forms::tests::paste_only_edits_text_and_narrow_output_filters_controls ... ok
+test view::tab::graph::layout::tests::resize_invalidates_gesture_and_extreme_segments_are_clipped ... ok
+test view::tab::graph::layout::tests::node_and_background_drags_survive_own_redraw_and_never_click_after_motion ... ok
+test view::tab::graph::window::tests::mouse_coordinates_are_limited_to_the_window_and_exclude_history ... ok
+test view::tab::graph::tests::ids_names_keyboard_and_narrow_screen_are_visible_without_control_injection ... ok
+test view::tab::graph::window::tests::queued_mouse_requires_a_sent_press_and_current_generation ... ok
+test projection::tests::graphics_browse_horizontal_clip_uses_source_and_destination_columns ... ok
+test projection::tests::graphics_plan_uses_active_buffer_and_excludes_history ... ok
+test projection::tests::metadata_exhaustion_keeps_text_and_later_graphics_recover ... ok
+test projection::tests::missing_graphics_clears_previously_drawable_image ... ok
+test view::tab::tests::graphics_frame_failure_or_signal_never_acknowledges ... ok
+test view::tab::graph::connection_render_tests::vertically_separated_nodes_keep_both_routes_visible_in_final_cells ... ok
+test view::tab::graph::forms::tests::stale_graph_cannot_confirm_mutation ... ok
+test view::tab::graph::forms::tests::text_cursor_edits_unicode_without_executing_pasted_enter ... ok
+test view::tab::graph::forms::tests::review_transition_fences_the_tail_of_a_single_batch ... ok
+test view::tab::graph::forms::tests::unknown_never_continues_and_partial_requires_explicit_action ... ok
+test view::tab::graph::layout::tests::labels_strip_terminal_and_direction_controls_and_clip_wide_characters ... ok
+test projection::tests::native_commit_ignores_optional_graphics_and_paints_text ... ok
+test projection::tests::invalid_or_missing_graphics_does_not_discard_text_commit ... ok
+test projection::tests::graphics_plan_requires_complete_visible_cells_and_preserves_wide_text ... ok
+test projection::tests::unchanged_graphics_reuses_current_asset_and_bad_png_keeps_only_marker ... ok
+test connection::tab::graph::tests::obsolete_large_read_results_are_evicted_before_mutation_results ... ok
+test view::tab::tests::graphics_frame_writes_the_tty_tail_before_acknowledging ... ok
+
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 273 filtered out; finished in 0.17s
+

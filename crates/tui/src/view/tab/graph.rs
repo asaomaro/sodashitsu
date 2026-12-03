@@ -8,6 +8,19 @@ use crate::screen::{Size, position};
 use layout::{Layout, NODE_H, NODE_W, Point, clipped_segment, safe_label};
 use sodashitsu_protocol::graph::{GraphScreen, PaneKind};
 
+fn apply_graph_form_reply(
+    form: &mut forms::Form,
+    id: u32,
+    result: Result<String, String>,
+    first: &mut bool,
+) -> Option<forms::Command> {
+    if form.pending_id() != Some(id) {
+        return None;
+    }
+    *first = true;
+    form.reply(id, result)
+}
+
 fn connection_ports(source: Point, destination: Point, row: i32) -> (Point, Point, char) {
     let overlap_left = (source.x + 1).max(destination.x + 1);
     let overlap_right = (source.x + NODE_W - 2).min(destination.x + NODE_W - 2);
@@ -517,10 +530,11 @@ impl Viewer<'_> {
             self.connection.graph_progress().await?;
             while let Some(reply) = self.connection.graph_form_reply() {
                 if let Some(form) = form.as_mut() {
-                    if let Some(command) = form.reply(reply.id, reply.result) {
+                    if let Some(command) =
+                        apply_graph_form_reply(form, reply.id, reply.result, &mut first)
+                    {
                         self.send_graph_form(form, command).await;
                     }
-                    first = true;
                 }
             }
             if let Some(form) = form.as_mut() {

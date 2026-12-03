@@ -350,3 +350,98 @@ smoke: fail (exit 1)
 ```
 
 D12修正後のusage-only v16は7.919秒、exit0。実0/2→1/2/同改訂/実paste-CRと既存待ち上限を維持し、サンプリング中も単一readerでouter TTYを読み続けた。[再通過](evidence/t4-usage-positive-v16.log)。1860 inputs SHA `75834989ee2de2ae366f63122ab3e4016b60a3ee05e1a99d75dd19bca8f46fa5` の実行後不変を確認。source変更はこのfixtureのみで、通常配布pairを再buildしていない。正式smoke v2はこれから行う。
+
+## 正式起動確認 v2（未通過）
+
+修正コミットdeb0464fを同じdetached外部WTへ反映し正式smokeを再実行。1860 source/505 runtime/HEAD/binary不変とconfig完全復元を確認。basic両入口、state全経路とusage同改訂配送まで通過したが、transportの保留した旧update応答の解放直後にEscでgraphへ戻る箇所で失敗した。aidev exit4、80.570秒（runner81.536秒）。[全入力/復元監査](evidence/formal-smoke-v2.json)・[正式出力](evidence/formal-smoke-v2.log)。
+
+rootのraw SHA `8d1fe3a4a96690e540ef4d680c6eac66f72ec64e9c615d476135278e76011a07` の最終セルはsettings/Pause/outcome_unknown/Current paused/Confirm resume all。rootはshow_graphのreplyループが、Form.replyがid違いで無視した返信でもfirst=trueにし、write_overlayによる入力フェンス再設定を行い得ることを一次sourceで確認。試験順序で回避せず、期限切れ旧返信の副作用の有無をfresh contextで原因調査してから修正する。
+
+正式smokeの生出力：
+```text
+smoke: 20261203-native-tui-agent-graph
+$ cd /tmp/sodashitsu-graph-smoke-07d57588 && ./scripts/smoke --tui-agent-graph
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok isolated engine in real PTY: failed start then continue same pane, run and supervisor
+ok TUI graph caught up: Supervise, 0/3
+ok supervise edit and fresh graph limit
+ok TUI graph caught up: 2 links
+ok TUI graph caught up: Approval, 0/2
+ok TUI graph caught up: 1 links
+ok approval create, edit mode and limit, delete through TUI forms
+ok node drag and unselected pan keep shared settings and arrangement
+ok click opens the selected live PTY; drag only moves the node
+ok small graph recovery, stale release and closed origin stay in graph
+ok actual graph pane identity
+ok real delivery changes graph 0/2 to 1/2 without settings revision
+ok actual graph pane identity
+ok TUI graph caught up: Current active
+ok TUI graph caught up: Current active
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/formal-smoke-v2/artifacts/graph-transport-_i8hzxu5.tty sha256=8d1fe3a4a96690e540ef4d680c6eac66f72ec64e9c615d476135278e76011a07
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_transport.py", line 263, in <module>
+    main(binary)
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_transport.py", line 169, in main
+    lines = close_to_current_graph(terminal, 'Current paused')
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph.py", line 194, in close_to_current_graph
+    return current_graph(terminal, after, *expected)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph.py", line 184, in current_graph
+    end = terminal.until(GRAPH_HELP, cursor, timeout=remaining)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'Enter window Tab select'
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_transport.py", line 265, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_transport.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.
+smoke: fail (exit 1)
+```
+
+## T3 旧返信の不要なactivationを修正（v17）
+
+全作者STOP後root整形6.322秒、fmt check5.144秒通過。1860inputs SHA `3e73c26bae644351387e0ec761c83bfa643690bd4b890cfdef278ded5e3bf362` を固定。関連TUI graph45件は59.512秒で通過し、TUI unique318、qualified Rust unique成功900件となった。既存preview失敗1件・ignored8件は分離を維持。
+
+旧呼出元の無条件activation policyをproduction helperへ一時復元し、新しいstateful Form回帰の実assert失敗（exit101、42.329秒）を確認。[実出力](evidence/t3-late-negative-old-policy-v17.log)・[復元監査](evidence/t3-late-negative-old-policy-v17-audit.json)。コンパイル/setup失敗ではない。helper自体は今回の抽出であり、旧helperをそのまま戻したとは主張しない。
+
+source bytes/modeを完全復元しfull manifest照合後、**同じ保存済み修正test binary** SHA `c32e97ddc84d20d5608e76410466496eed14133e9f03107a376a83daf46fc452` /0755で対象1件0.003秒、関連45件0.184秒を再通過。前後のbinary hash/mode不変を確認。[対象](evidence/t3-late-fixed-replay-exact-v17.json)・[関連](evidence/t3-late-fixed-replay-graph-v17.json)。この単体は実Formとcallerのactivation判断を通るが、実input decoder/write_overlayそのものは通らない。通常配布pair再buildと実TTYで別に検証する。
+
+旧policyによる実失敗の生出力：
+```text
+running 1 test
+
+thread 'view::tab::graph::forms::tests::late_update_reply_does_not_fence_current_form_input' (2463730) panicked at crates/tui/src/view/tab/graph/forms.rs:1419:9:
+an ignored old reply must not activate the overlay
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test view::tab::graph::forms::tests::late_update_reply_does_not_fence_current_form_input ... FAILED
+
+failures:
+
+failures:
+    view::tab::graph::forms::tests::late_update_reply_does_not_fence_current_form_input
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 317 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```

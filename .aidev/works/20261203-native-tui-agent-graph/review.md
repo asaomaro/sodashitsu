@@ -92,3 +92,5 @@ T1追加差分（D10）: 縦配置の上下portとy中点の経路、最終セ�
 ## タスク横断点検 cross R1
 
 - 独立Terra medium / CHECK: ok / FINDINGS: 0。T1〜T4をまたぐscreen/watchの改訂、parent/child投影と入力所有、form/accepted job/保存受付、D10の追加差分を点検。外部一次資料の照合はrootが担当。全体のfresh final reviewは別途行う。
+
+D13追加差分: 旧pending idへの返信でcallerが無条件activationしていた機構を修正。stateful実Form/production helper回帰と旧policyの実assert負対照、同一保存fixed test binary再通過済み。実decoderの補完、cross R2とfresh全体reviewは未了。T3 taskcheck R3は新設しない。

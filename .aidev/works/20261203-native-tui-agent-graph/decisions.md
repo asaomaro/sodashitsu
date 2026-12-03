@@ -74,3 +74,17 @@
 - 背景: 正式external worktree smokeで待機中のouter write失敗を実rawで確認。source/runtime/binary/configは不変・復元済みだった。fixtureが3.2秒/1.2秒のsleepと配送predicate待ちの間に外側TTYを読まず、再描画bufferを詰まらせた。
 - 決定: 定めたサンプリングの滞留時間と8秒の配送待ち上限を維持し、既存pumpおよびselectで同じreaderを回す。sourceとproductのtimeoutを変更しない。関連usage-onlyを同じ保存配布pairで再検証し、成功後に新しいコミットをexternal WTへ反映して正式smokeを再実行する。
 - 影響: state fixtureだけの修正。crossの製品横断不変条件は変わらず、taskcheck/cross上限を迂回する追加roundを作らない。fresh final reviewへこの最終fixture差分を含める。T4の完了チェックは関連再通過後に復元し、全受入率の更新は全工程通過後に限る。
+
+## デバッグ D2: logic / retry（coding round 2・2026-12-03T22:48:06Z）
+- 根本原因: Form::replyが期限切れ旧idを無視してもshow_graphがfirst=trueにし、write_overlayがinputを再フェンスして有効なEscを破棄し得る。ログの個別競合時点は未計測だが機構はsourceで確認した。
+- 修正方針: 現在のフォームに受理された返信と無視された旧返信を区別し、受理された変更だけがactivation fenceを要求する。接続層の遅延receipt追跡と実変更のfenceは維持。実caller/decoder経路の回帰と旧無条件fenceの負対照を用意。
+- 確認方法: 関連release TUI試験と同じ保存修正test binary再通過、停止TTYと旧update応答解放下の実Esc/no resend、実変更fence維持、通常配布pairと正式external worktree smoke。
+- 確度: high
+- 次の行動: retry
+
+## D13: 無視する旧フォーム返信は入力を再フェンスしない
+
+- 背景: 正式v2の遅延update解放後Esc失敗について、rootとfresh debug D2が実sourceで機構を確認。Form.replyはpending idの違う旧返信を無視するが、その呼出元が無条件first=trueを設定し、write_overlayが現在の入力を隔離・破棄し得た。個別logのEsc受信時刻は未計測で、機構の確認と個別競合の断定を分ける。
+- 決定: show_graphが実際に使うapply_graph_form_replyで現在pending idを照合し、受理される返信だけがfirst=trueを設定する。次のCommandがないSettings受理にも必要なfenceを残す。接続層での旧返信のdrainとaccepted Receipt追跡は変更しない。
+- 検証: 実FormのUpdate期限→Settings→旧成功→Settings受理→旧成功→Escという回帰を追加。旧呼出元の無条件activation policyをfactored helperで一時復元して実assert失敗、source完全復元後に同じ保存fixed binaryで再通過した。新helper自体が旧版に存在したという説明はしない。実decoder/write_overlayの経路は新しい通常pairと実TTY faultで別に補完する。
+- 影響: T3局所修正/新規1ケース。T3 taskcheckを規定2回からR3へ延長せず、残るcross R2とfresh全体reviewへ引き継ぐ。T4では実状態が変わるreadbackの完成を待ってから旧返信を解放し、その後のEscを実行する。遅延結果前に閉じる回避へは変えない。

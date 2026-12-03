@@ -1400,6 +1400,56 @@ mod tests {
         assert!(form.pending.is_none());
     }
     #[test]
+    fn late_update_reply_does_not_fence_current_form_input() {
+        let mut form = fixture();
+        form.page = Page::Save;
+        form.draft.prompt = "keep me".into();
+        form.pending = Some((9, Request::Update));
+        let mut first = false;
+
+        let readback =
+            apply_graph_form_reply(&mut form, 9, Err("outcome_unknown".into()), &mut first)
+                .unwrap();
+        assert!(first);
+        assert_eq!(readback.method, "graph_links_get");
+        form.sent(10, &readback);
+
+        first = false;
+        assert!(apply_graph_form_reply(&mut form, 9, Ok("{}".into()), &mut first).is_none());
+        assert!(!first, "an ignored old reply must not activate the overlay");
+        assert_eq!(form.pending_id(), Some(10));
+        assert!(form.page == Page::Save);
+        assert_eq!(form.draft.prompt, "keep me");
+
+        assert!(
+            apply_graph_form_reply(
+                &mut form,
+                10,
+                Ok(r#"{"revision":3,"paused":false,"links":[]}"#.into()),
+                &mut first,
+            )
+            .is_none()
+        );
+        assert!(
+            first,
+            "an accepted readback must activate the overlay even without a command"
+        );
+        assert_eq!(form.settings.as_ref().unwrap().revision, 3);
+
+        first = false;
+        assert!(apply_graph_form_reply(&mut form, 9, Ok("{}".into()), &mut first).is_none());
+        assert!(!first);
+        // The caller processes queued keys before it draws; an activation here
+        // would clear the eligible Escape in write_overlay instead.
+        if !first {
+            let (close, command, fence) = form.key(GraphKey::Cancel, true);
+            assert!(!close && command.is_none() && fence);
+            assert!(form.page == Page::Edit);
+        } else {
+            panic!("late reply would discard Escape");
+        }
+    }
+    #[test]
     fn paste_only_edits_text_and_narrow_output_filters_controls() {
         let mut form = fixture();
         form.focus = 2;

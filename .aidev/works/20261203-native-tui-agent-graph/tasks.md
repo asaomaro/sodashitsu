@@ -45,7 +45,7 @@
   - 現行パッチによる線の追加・編集・削除と停止・再開をフォームへつなぐ。既存タブを指定する `options/add/receipt/continue`、通常セッション、`target_stamp`、`boot_id`・操作ID・試行番号の所属を揃え、起動と任意の監督線までサーバージョブが保持する。
   - 受入容量・nonce期限、重複操作、期限と資格失効の全段階、未受付取消、受理済み保存・子回収、確実な未適用だけの継続、不明結果での再送なしを小さい状態試験とHub/WS結合で検証する。実engineの既存タブへの結果と通常入口はT4で照合する。保存、所有と権限の独立 `taskcheck` を掛ける。
 
-- [x] T4: 通常TUIで一連の操作を検証し、回帰試験・正式起動入口・利用手順を揃える
+- [ ] T4: 通常TUIで一連の操作を検証し、回帰試験・正式起動入口・利用手順を揃える
       対象: `scripts/smoke_terminal_agent_graph.py`（追加）、`scripts/{smoke_terminal_tab_input,smoke_terminal_notification_inbox,smoke_terminal_notification_inbox_transport,smoke_terminal_agent_fork,smoke_terminal_inline_images,smoke_graph_revision_watch,smoke_agent_graph_links,smoke_cli_graph_reads}.py` の再利用フィクスチャ、`web/tests/{graph-local,graph-links,graph-revision}.spec.ts`、`scripts/smoke`、`.aidev/config.yml::smokeCommands`、`docs/tui.md` / 根拠: research A5、architecture「tasks への申し送り」、design「受け入れ基準との対応」
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
