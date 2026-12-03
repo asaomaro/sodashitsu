@@ -1,0 +1,33 @@
+{
+  "files_match_producer_receipts": true,
+  "files": {
+    "control-t1-v1/server-tests": {
+      "sha256": "e4d7b1f322d132be00e4222d551aa998c077b54ecbc428a0e13a60765a578b5b",
+      "mode": 493,
+      "bytes": 116748736
+    },
+    "control-t1-v1/soda": {
+      "sha256": "9e2c3b773eafac8a4f6c1caabc473bebc9165e8f8dc006700b7390c2e1d01679",
+      "mode": 493,
+      "bytes": 75126400
+    },
+    "candidate-t1-v3/server-tests": {
+      "sha256": "8c30f9bb5026a608a2aa479b735ec592fcf29b1eaee3be4878cc3e40912b078e",
+      "mode": 493,
+      "bytes": 116491296
+    },
+    "candidate-t1-v3/soda": {
+      "sha256": "a26c411be6b147ee3d612b592732d4d7feb52105e8388e3c115863186c849d74",
+      "mode": 493,
+      "bytes": 75140392
+    },
+    "check-due-batch.py": {
+      "sha256": "328e091f7416fdb94f321933b888f8b2c705c49e2c7f327317c6f77827b9986e",
+      "mode": 420,
+      "bytes": 1288
+    }
+  },
+  "source_freeze": "source-freeze-t1-v3.json",
+  "unit_recovery_case_and_helpers_byte_identical": true,
+  "real_api_inputs": "unchanged test program and relative timing; isolated random UUID, login and current UTC time per run"
+}

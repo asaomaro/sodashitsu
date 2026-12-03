@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "run",
+    "--release",
+    "--locked",
+    "--offline",
+    "--manifest-path",
+    ".git/aidev-notification-fixtures/reminders-primary/parse-probe-cargo/Cargo.toml",
+    "--target-dir",
+    "/workspaces/sodashiitsu-rust/target"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 12.784,
+  "log_sha256": "be5aef10966c7a8fc62666ea5140fca774ab0f029abe8bb798ea0f6d6d831090"
+}

@@ -1,0 +1,20 @@
+from pathlib import Path
+import json,sys,tempfile,uuid
+sys.path.insert(0,str(Path.cwd()/"scripts"))
+from smoke_schedule_runtime import start,http,line,clock,until
+with tempfile.TemporaryDirectory(prefix="soda-reminder-batch-") as folder:
+    root=Path(folder); (root/"home").mkdir()
+    with start(str(Path(sys.argv[1]).resolve(strict=True)),root) as (server,url):
+        token=line(server.stderr)["token"]
+        cookie=http(url,"POST","/api/v1/login",{"token":token})[1]["Set-Cookie"].split(";",1)[0]
+        device=str(uuid.uuid4()); base="/api/v1/desktop-reminders/"+device
+        due=clock()+1800
+        ids=[str(uuid.uuid4()) for _ in range(6)]
+        for identity in ids:
+            http(url,"POST",base+"/reservations",{"id":identity,"due_at_ms":due,"title":"同じ期日","body":"六件とも到着する"},cookie,201)
+        until(lambda:clock()>=due+2200,timeout=6)
+        snapshot=http(url,"GET",base,cookie=cookie)[0]
+        arrived={row["id"] for row in snapshot["inbox"]}
+        print(json.dumps({"due_count":len(ids),"arrived_count":len(arrived),"late_ms":clock()-due}),flush=True)
+        assert arrived==set(ids), "one due tick must consume every due reminder, rather than one reminder per second"
+print("ok same-deadline batch delivered together",flush=True)

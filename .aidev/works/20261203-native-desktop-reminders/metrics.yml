@@ -18,3 +18,10 @@ events:
   - { ts: 2026-12-03T04:14:41Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 0 } }
   - { ts: 2026-12-03T04:14:41Z, phase: tasks, event: approved, metrics: { tasks_planned: 3, tasks_anchored: 3, doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated, ac_total: 12, ac_covered: 12, tasks_no_ac: 0, tasks_ac_none: 0 } }
   - { ts: 2026-12-03T04:14:41Z, phase: coding, event: start }
+  - { ts: 2026-12-03T04:23:07Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T1, mode: delegated } }
+  - { ts: 2026-12-03T04:24:04Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T1, findings: 0 } }
+  - { ts: 2026-12-03T04:39:01Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T1, mode: delegated } }
+  - { ts: 2026-12-03T04:39:49Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T1, findings: 0 } }
+  - { ts: 2026-12-03T04:46:47Z, phase: coding, event: debug, metrics: { stage: start, round: 1 } }
+  - { ts: 2026-12-03T04:54:08Z, phase: coding, event: debug, metrics: { stage: report, round: 1, category: config, next_action: retry, confidence: high } }
+  - { ts: 2026-12-03T04:54:08Z, phase: coding, event: start }

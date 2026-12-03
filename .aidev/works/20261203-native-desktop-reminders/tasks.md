@@ -25,7 +25,7 @@
 
 ## タスク
 
-- [ ] T1: 共有wireと、認証済み一回予約・到着・削除・確認済みのサーバー経路を実装する。
+- [x] T1: 共有wireと、認証済み一回予約・到着・削除・確認済みのサーバー経路を実装する。
       対象: `crates/protocol/src/desktop_reminders.rs`（新規）と `lib.rs`、`crates/server/src/runtime/{reminders.rs,http/reminders.rs}`（新規）、`runtime/{mod.rs,http.rs,storage.rs,transport.rs,caller.rs}`。参照: `storage.rs::load_graph_links/save_graph_links/settle_domain`、`schedules/{owner.rs,store.rs}`、`scripts/smoke_schedule_runtime.py`。検証入口: `scripts/smoke_desktop_reminders_runtime.py`（新規）。根拠: research A1・A2・A5、構造設計。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6

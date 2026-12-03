@@ -1,0 +1,7 @@
+{
+  "production_source_sha256": "a325815446685b7f8c24a10593e402652325ab173deec14f9459aeced4f8b6c1",
+  "exact_core_sha256": "cd9c068ec591668d6c205bea91eaed98442b3cbe597776adf93449ddb1ce3939",
+  "exact_tests_sha256": "0e9af2f4474c91f21bd92de1be96456e2b3076b712b5bdaad51a6f8efec656e0",
+  "tests_copied_verbatim": true,
+  "server_transport_owner_excluded": true
+}

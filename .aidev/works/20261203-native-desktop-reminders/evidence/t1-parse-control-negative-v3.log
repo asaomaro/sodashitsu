@@ -1,0 +1,18 @@
+
+running 1 test
+test runtime::reminders::tests::due_delete_ack_and_recovery_keep_one_durable_arrival ... FAILED
+
+failures:
+
+---- runtime::reminders::tests::due_delete_ack_and_recovery_keep_one_durable_arrival stdout ----
+
+thread 'runtime::reminders::tests::due_delete_ack_and_recovery_keep_one_durable_arrival' (1601471) panicked at crates/server/src/runtime/reminders.rs:448:81:
+called `Result::unwrap()` on an `Err` value: InvalidState
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::reminders::tests::due_delete_ack_and_recovery_keep_one_durable_arrival
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1485 filtered out; finished in 0.01s
+

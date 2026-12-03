@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/reminders-primary/check-due-batch.py",
+    ".git/aidev-notification-fixtures/reminders-primary/control-t1-v1/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 4.61,
+  "log_sha256": "c0b39e81463317f01128b323dd34ef4453e16a5d59c424bdc5a7ae3efd078d18"
+}

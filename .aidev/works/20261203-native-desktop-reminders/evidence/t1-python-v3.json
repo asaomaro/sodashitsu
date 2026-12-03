@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "python3",
+    "-c",
+    "import ast,pathlib; ast.parse(pathlib.Path(\"scripts/smoke_desktop_reminders_runtime.py\").read_text()); print(\"ok Python smoke syntax\")"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.034,
+  "log_sha256": "06c036922fe9a52c27280747fc0eccbc8d3ce4b24a0d9e9f42872c401ec834a2"
+}

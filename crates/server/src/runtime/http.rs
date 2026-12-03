@@ -27,6 +27,8 @@ mod machines;
 pub(in crate::runtime) mod preview_origin;
 mod registrations;
 #[cfg(target_os = "linux")]
+mod reminders;
+#[cfg(target_os = "linux")]
 mod schedules;
 #[cfg(target_os = "linux")]
 mod terminal_files;
@@ -64,7 +66,12 @@ pub(super) fn known_bridge_http_error(path: &str, status: StatusCode, code: &str
     if code == fixed_http_error_code(status) {
         return true;
     }
-    if path.starts_with("/api/v1/terminal-files/") {
+    if path.starts_with("/api/v1/desktop-reminders/")
+        && status == StatusCode::SERVICE_UNAVAILABLE
+        && code == "outcome_unknown"
+    {
+        true
+    } else if path.starts_with("/api/v1/terminal-files/") {
         terminal_files::known_bridge_error(status, code)
     } else if path.starts_with("/api/v1/files/") {
         files::known_bridge_error(status, code)
@@ -188,6 +195,16 @@ fn streamed_pane_upload(request: &Request) -> bool {
     }
 }
 
+fn reminder_namespace(_request: &Request) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        reminders::namespace(_request)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
 fn schedule_namespace(_request: &Request) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -232,6 +249,13 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         response
     } else if let Some(response) = machine_preflight(&request, &shared) {
         response
+    } else if cfg!(target_os = "linux") && reminder_namespace(&request) {
+        #[cfg(target_os = "linux")]
+        {
+            reminders::admit(request, &shared, next).await
+        }
+        #[cfg(not(target_os = "linux"))]
+        unreachable!()
     } else if schedule_namespace(&request) {
         #[cfg(target_os = "linux")]
         {
@@ -254,6 +278,7 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         let machine = tab_management::sanitize(&response)
             .or_else(|| pane_transfer::sanitize(&response))
             .or_else(|| machines::sanitize(&response))
+            .or_else(|| reminders::sanitize(&response))
             .or_else(|| clipboard_image::sanitize(&response))
             .or_else(|| dropped_file::sanitize(&response))
             .or_else(|| terminal_files::sanitize(&response));
@@ -1058,7 +1083,8 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .merge(machines::routes())
         .merge(clipboard_image::routes())
         .merge(dropped_file::routes())
-        .merge(schedules::routes());
+        .merge(schedules::routes())
+        .merge(reminders::routes());
     router
         .merge(files::routes())
         .merge(work::routes())
