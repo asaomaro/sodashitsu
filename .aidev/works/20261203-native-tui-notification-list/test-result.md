@@ -2,7 +2,7 @@
 
 ## 状態
 
-T1・T2の関連Rust344件と独立点検、およびT3の通常配布候補による実TTY・配布Vue・実SSHの結合検証を完了。正式な外部worktree smoke5本とcross R2まで通過。最終reviewはこれから行う。本workの受入はまだ進捗台帳へ加算していない。
+T1・T2の関連Rust344件と独立点検、およびT3の通常配布候補による実TTY・配布Vue・実SSHの結合検証を完了。正式な外部worktree smoke（v5の5本と変更経路v6）・cross R2・fresh最終R3まで通過。最終指摘2件を修正し、残指摘0。台帳はdeliverで同期する。
 
 ## T1 — protocol/server
 
@@ -252,3 +252,21 @@ fresh final R2では、ページ操作は解消したが、マウス注入時の
 通常入力先との対応は、最初の一覧（B raw）・横断Enter後（A shellPID/file）・membership移動後（同A runtimePID/file）・transportの確認保留前後（B receiptとA shellfile）を区別した。
 
 v5の正式5本から変わったsourceは今回の通知一覧fixtureのみ。他4経路の製品・試験sourceは不変のため、次の正式実行は明示的な `changed-inbox-only` で新入口1本（full・transport・membershipの3実PTY）を選ぶ。v5の残り4本の証跡を保持し、未実行の反復を加算しない。
+
+## 起動確認（smoke）— 最終の変更経路
+
+最終候補 `ee81e387e573a88ae76e71615f357667c6f38775` の外部worktreeで、変更した新入口1本（full/transport/membershipの3実PTY）を正式実行。exit0、23.231秒。通常pair・source1846件・runtime67件・HEADの前後一致とconfig bytes/mode復元を確認。直前v5の他4本の試験sourceは不変であり、その5/5の証跡と組み合わせて受入する。[最終記録](evidence/formal-smoke-v6.json)
+
+```text
+smoke: 20261203-native-tui-notification-list
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && ./scripts/smoke --tui-notification-inbox
+ok cross-workspace visible identity, Enter unchanged decision and input on the same run
+ok ordered same-name rows, defer, resize guard, paste fence and Delete
+ok TUI restart restored the deferred row; server restart did not revive the old run
+ok reconnect replaced inbox watch and fenced input before target confirmation
+ok logout closed the local connection; 0 in-flight writes made no decision; independent login active
+ok moved selected pane changed tab, invalidated old selection, and reopened same run
+smoke: pass (exit 0)
+```
+
+最後のfresh独立R3は指摘0件。R1/R2のshould計2件は解消し、残指摘0。重複を除く関連Rust344件、実PTY/Vue/SSHの結合、最終sourceの旧通常実identity失敗と同じ固定pairの再実行、外部worktree正式起動を完了。未検証の他OS・新規遠隔横断・性能の範囲は据え置く。
