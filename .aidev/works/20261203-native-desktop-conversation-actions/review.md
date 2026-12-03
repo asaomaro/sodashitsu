@@ -12,3 +12,25 @@ FINDINGS: 0
 source固定ラベル `t1-integrated-v1`、manifest SHA `848434b846b73f063624623f1fdef3a27a4e9ce53168ec1e9ef542dced238af7`。この時点ではserverの実検証が進行中であり、点検0件をタスク受入やtest成功として扱わない。
 
 T1 root検証完了: 440件のRust最終成功と通常default版の開始/送信/停止/再起動probe成功。R1後のproduct変更なし。test-onlyのpoll間隔とfixture初期化修正はtest-result.mdに失敗原文を含め記録。T1受入済み。
+
+### T2 R1 — 独立Terra medium
+
+CHECK: findings
+FINDINGS: 2
+
+- [must][conv:-] `conversation/actions.rs:347,395` actor未確認のObserving/agent_id:nullでも旧run readerの新しい会話を表示し得る。 / 対応: 固定actor未確認時は読取りを停止・回収して本文を取り下げ、確認後に新しく取得する。
+- [should][conv:-] `linux/conversation_window.rs:542,581` 編集入口がinsensitiveの間にgrab_focusするため、送信確定後の編集入口へ戻せない。 / 対応: 操作可否と非表示を更新した後に明示操作のフォーカスを戻す。
+
+rootの初回実コマンドは、test closureのborrow/'staticと実GTK版のkey定数参照でcompile停止。生ログをtest-resultとevidenceへ保存。これは製品実行の失敗や負対照として扱わない。上記2指摘と合わせ修正してから実検証とR2差分点検を行う。
+
+### T2 R2 — 独立Terra medium
+
+CHECK: findings
+FINDINGS: 1
+
+R1のactor未確認の回収と、Ready時のフォーカス順序は修正済み。
+- [should][conv:-] `linux/conversation_window.rs:543,579` 同actorのUnavailableでSentが確定すると、編集入口がinsensitiveで復帰できず、局所的な復帰intentが次のReadyまで保持されない。 / 対応: v4で修正済み。送信由来のfocus intentを同じ確認済み対象の間だけ保持し、ユーザーのfocus変更や失効で取消する。49件実検証成功。実GTKと独立最終reviewへ引き継ぐ。
+
+タスク点検は上限2回に到達したため追加taskcheckを行わず、修正と実GTKの確認を経てcross/独立最終reviewで判断する。work/タスクを増やさない。
+
+T2 root検証完了: 49件成功、actor/draft/uncertainの対照は各1件の狙ったassertion失敗、同一保存済み正例の再実行成功。通常desktop/server/CLI buildと新候補のnative API probe成功。T2受入済み、R2後focus修正の実GTK・独立最終判断をT3/cross/reviewへ引き継ぐ。

@@ -133,3 +133,97 @@ test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 1487 filtered ou
 通知返信を含むprotected input6件は、同じ保存済みlibtestをビルド終了後に `--test-threads=1` で実行し、23.440秒で全件成功。製品・試験source・実行体は変更していない。先の失敗は直列再実行で再現せず、並行負荷/タイミングの影響は候補だが因果を断定しない。元失敗を残し、製品修正や負対照として数えない。[直列生ログ](evidence/t1-legacy-protected-input-serial-v2.log)。
 
 T1の異なるRust caseはdomain/protocol316（compile-fail doctest2を含む）+PTY56+専用統合4+operator17+HTTP operator14+storage11+owner16+protected input6 = **440件**、最終実行失敗0。同一caseの再実行は重複計上しない。fmt/diff check成功。全1818入力のbytes/mode、通常candidateとprobe sourceは実行前後一致。独立T1 taskcheck R1は0件で、その後の変更は試験fixture/診断改善のみ。T1を受け入れ、T2/T3は未受入のまま続行する。
+
+## T2 初回compile
+
+14.965秒、exit101。fixture closureのborrowとGTK key定数の参照がcompileを妨げた。[全生ログ](evidence/t2-desktop-native-tests-v1.log)。実行前後source freeze t2-integrated-v1の1819入力は一致。実行caseは0件で、負対照や製品実行の退行として数えない。修正後の実行で受入を判定する。
+
+## T2 v2: 初回実行成功
+
+`cargo test --release --locked -p sodashitsu-desktop-assistant --features native-ui` は24.020秒でlibrary44+GTK bin3 =47件成功、失敗0。操作票と接続、変更応答喪失後の新boot/Missing明示解除、同票Sent回復、readerのactor未確認での終了・確認後の再開とclose回収、known capacity拒否、草稿版の確定と引数を含む。freeze t2-integrated-v2は1819入力、manifest SHA `0cee1c3fa3e3b254506583d8767fd31a756f32a0ad9fdd14d25b4aa09acca436`、前後一致。実行体2本を不変保存した。独立R1の修正を含むが、T2受入は後述の未知返信の再検証とR2まで保留。
+
+rootの一次読解で、一般errorを確定拒否に落とすと変更受付後の内部エラーも未実行と誤認し得ることを確認した。既知拒否を現在server categoryに絞り、未知/不正応答とunavailableは結果不明の照会へ進める。先の一般拒否分類の依頼をrootが訂正し、codeとfake WSを修正する。現時点で実失敗を捏造せず、同じcaseで旧条件の失敗を確認してから回帰証拠を記録する。
+
+## T2 v3: 不確定応答を保留する
+
+24.725秒、library45+GTK bin3=48件成功、失敗0。unavailable/未知code/null/不正code/余分なerror項目の5パターンを含むcaseで、確定拒否と混同せず同じ票を保持しget/receiptだけを出すことを確認。1819入力はfreeze t2-integrated-v3で前後一致、manifest SHA `a16833200db93361a28a20da7729566a0086b25d771e9a8ddacd464d6be35ee2`。R2に残ったUnavailable時のfocus intentを修正したv4へ引き継ぐ。
+
+## T2 v4: 最終単体候補
+
+23.064秒、library45+GTK bin4=49件成功、失敗0。focus intentの即時/待機/取消を追加した。同じ確認済み対象の作業中から入力可能への変化では送信由来のintentを保持し、ユーザーのfocus移動・非active・切断・対象交代・新操作で取り消す。1819入力のfreeze SHA `9cd500ebdc46da7c0720a5dd4dc56e48f27b75e1ebb29c5679c3fbb3b0e21f58`、前後一致。fixed library/GTK libtest2本を保存し、負対照後にも同じ正例を実行する。これは実GTK focusの代替ではなくT3で観測を引き継ぐ。
+
+## T2 修正条件の負対照
+
+固定v4の49件成功後、修正条件を一つだけ戻した対照を同じrelease/locked targetで再ビルド。未実装APIやcompile不成立ではなく、各caseの狙ったassertion失敗を確認した。試験ごとに全1819入力を不変アーカイブし、対照を終えると正例のbytes/modeへ戻してfreeze照合。同じ保存済みv4 libtestのSHA/modeを照合して該当caseを成功させてから次の対照へ進んだ。これはlibtestの負対照で、通常配布物のGTK観測と混同しない。
+
+actorは未確認のactorを既存readerと同一視する旧条件、draftは旧connection番号一致条件を復元した。uncertainは旧一般errorの確定拒否への分類を、現在型のRejected(Invalid)として復元した（旧表示enumを追加していない）。3件とも同じ公開APIを備えたままで、成功・保留を判定する条件だけが異なる。focusの感度順と作業中の復帰はT3の実GTKで観測し、通常配布物を用いた対照を行う。
+
+### actor
+
+対照exit101（19.257秒）、同じ保存済み正例再実行exit0（4.977秒）。[全生ログ](evidence/t2-control-actor-t2-integrated-v4.log) / [正例再実行](evidence/t2-control-actor-t2-integrated-v4-fixed-replay.log) / [code・mode・binary照合](evidence/t2-control-actor-t2-integrated-v4-audit.json)。
+
+```text
+running 1 test
+
+thread 'conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it' (1820540) panicked at crates/desktop-assistant/src/conversation/actions.rs:950:9:
+assertion `left == right` failed
+  left: Conversation { lines: [Line { id: "1", role: Assistant, text: "old source", at: None }], more: false, partial: false }
+ right: Waiting
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it ... FAILED
+
+failures:
+
+failures:
+    conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 3.68s
+```
+
+### draft
+
+対照exit101（8.706秒）、同じ保存済み正例再実行exit0（0.003秒）。[全生ログ](evidence/t2-control-draft-t2-integrated-v4.log) / [正例再実行](evidence/t2-control-draft-t2-integrated-v4-fixed-replay.log) / [code・mode・binary照合](evidence/t2-control-draft-t2-integrated-v4-audit.json)。
+
+```text
+running 1 test
+
+thread 'linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect' (1821094) panicked at crates/desktop-assistant/src/linux/conversation_window.rs:741:9:
+assertion failed: should_clear_draft(&progress, Some(&observed), Some(&target), 9)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect ... FAILED
+
+failures:
+
+failures:
+    linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+```
+
+### uncertain
+
+対照exit101（13.259秒）、同じ保存済み正例再実行exit0（7.599秒）。[全生ログ](evidence/t2-control-uncertain-t2-integrated-v4.log) / [正例再実行](evidence/t2-control-uncertain-t2-integrated-v4-fixed-replay.log) / [code・mode・binary照合](evidence/t2-control-uncertain-t2-integrated-v4-audit.json)。
+
+```text
+running 1 test
+
+thread 'conversation::actions::tests::uncertain_errors_keep_original_operation_and_only_poll' (1821638) panicked at crates/desktop-assistant/src/conversation/actions.rs:667:13:
+assertion `left == right` failed
+  left: Rejected(Invalid)
+ right: Unknown
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test conversation::actions::tests::uncertain_errors_keep_original_operation_and_only_poll ... FAILED
+
+failures:
+
+failures:
+    conversation::actions::tests::uncertain_errors_keep_original_operation_and_only_poll
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.33s
+```
+
+## T2 受入とT3への固定通常候補
+
+通常版desktop(native-ui) build16.174秒、通常版server+CLI build232.956秒、fmt check8.099秒で成功。test-support無しの同じ候補3本を保存し、bytes/mode/SHAを照合した。server+CLIの依存構成が変わるため、その候補のserverでも専用APIの実PTY開始・送信・停止・再起動probeを実行し、9.779秒で成功。入力1819件と全通常バイナリは前後一致。[通常候補](evidence/t2-ordinary-candidate.json) / [probe生ログ](evidence/t2-ordinary-native-api.log)。
+
+T2は最終49件、三つの狙ったunit負対照と同じ正例再実行、通常版build、fmt/diff検査を満たし受入。独立taskcheckはR1=2件、R2=1件を記録し修正済み。上限2回に従い、最後のfocus修正はT3の実GTK・crossと別コンテキストの独立最終reviewで判断する。T3ではこの通常候補を使って会話本文・キー操作・focus・取消・close・認証失効・結果不明を利用者の画面で判定し、focusの通常配布物対照も観測する。正式な外部worktree smokeは未実施であり、T3は未チェックのまま。

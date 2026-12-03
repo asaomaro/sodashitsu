@@ -1,0 +1,12 @@
+{
+  "kind": "libtest-not-ordinary-distribution",
+  "file": "crates/desktop-assistant/src/linux/conversation_window.rs",
+  "case": "linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect",
+  "expected_exit": 101,
+  "source_sha256": "23d250e59211947d54bb18b15801a16e44616e8c37242af4783f836f9be42d97",
+  "source_mode": 420,
+  "binary_sha256": "4ce16ed37a1c2380afc16bd6379116d1d662f7d87569fcf35f65597f7de6c9a6",
+  "binary_mode": 493,
+  "restored": true,
+  "fixed_replay_binary_sha256": "a361015e131e98c61c36809dc4302e9831686122321f4c9987c0f857f7884347"
+}

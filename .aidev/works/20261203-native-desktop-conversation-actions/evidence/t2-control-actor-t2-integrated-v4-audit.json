@@ -1,0 +1,12 @@
+{
+  "kind": "libtest-not-ordinary-distribution",
+  "file": "crates/desktop-assistant/src/conversation/actions.rs",
+  "case": "conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it",
+  "expected_exit": 101,
+  "source_sha256": "b7e3dfd8d8eb00e6b62d053ac127d35be2a36219cc92d805ae59b0455ee34586",
+  "source_mode": 420,
+  "binary_sha256": "79f1d71dbdff63f054a405b9ea8754c4a78198a6ac66209571efa349db0e77b0",
+  "binary_mode": 493,
+  "restored": true,
+  "fixed_replay_binary_sha256": "75f0aad638b67af6da96e0dc7974849cbdc7d1ac13f57154290c20b72e2201de"
+}

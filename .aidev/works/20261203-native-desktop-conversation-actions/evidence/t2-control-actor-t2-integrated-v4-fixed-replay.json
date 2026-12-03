@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-v4-libtests/library",
+    "conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 4.977,
+  "log_sha256": "3f7905b48460c32385a9a5777af3953fbf3f8b17c25f4c7c9a103b65ab90340c"
+}

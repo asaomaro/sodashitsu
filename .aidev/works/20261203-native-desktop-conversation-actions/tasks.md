@@ -28,7 +28,7 @@
       AC: AC1, AC2, AC3, AC4, AC5
       点検: 保存と公開形式の分離、通常編集後・再起動後の対応、操作票の期限・容量・同時開始と重複、対象移動・交代・認証失効、受付後の切断を確認する。実PTYで起動したactor以外の拒否、本文とEnter、未送信・部分・不明、停止の回収を観測する。既存operator・actor観測・セッション保存の関連テストも通す。
 
-- [ ] T2: 専用会話をGTKに結線し、引数省略での専用入口と固定runの閲覧入口を扱う。
+- [x] T2: 専用会話をGTKに結線し、引数省略での専用入口と固定runの閲覧入口を扱う。
       対象: `crates/desktop-assistant/src/conversation/actions.rs`（新規の専用ワーカー側処理）、`crates/desktop-assistant/src/conversation.rs:follow,Transcript`、`crates/desktop-assistant/src/linux/conversation_window.rs:Options::parse,run,window,render`、`crates/desktop-assistant/src/main.rs:linux::run`、`crates/desktop-assistant/src/preferences.rs:Store::device_id`。参照は `crates/desktop-assistant/src/linux/reminders_window.rs` の確認と取消。根拠はresearch F7、GTKの確認、構造設計。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

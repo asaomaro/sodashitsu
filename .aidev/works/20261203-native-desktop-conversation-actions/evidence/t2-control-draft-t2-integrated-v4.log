@@ -1,0 +1,19 @@
+   Compiling sodashitsu-desktop-assistant v0.1.0 (/workspaces/sodashiitsu-rust/crates/desktop-assistant)
+    Finished `release` profile [optimized] target(s) in 8.66s
+     Running unittests src/main.rs (target/release/build/sodashitsu-desktop-assistant/ce9c389b6eeb1bc9/out/soda_desktop_assistant-ce9c389b6eeb1bc9)
+
+running 1 test
+
+thread 'linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect' (1821094) panicked at crates/desktop-assistant/src/linux/conversation_window.rs:741:9:
+assertion failed: should_clear_draft(&progress, Some(&observed), Some(&target), 9)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect ... FAILED
+
+failures:
+
+failures:
+    linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-desktop-assistant --bin soda-desktop-assistant`

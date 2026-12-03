@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, watch};
 
 struct Options {
     endpoint: Loopback,
-    target: Target,
+    target: Option<Target>,
 }
 
 impl Options {
@@ -36,10 +36,14 @@ impl Options {
         let id = |value: Option<&str>| {
             parse_id(value.ok_or(USAGE)?).ok_or("expected canonical non-nil target UUIDs")
         };
-        let target = Target {
-            workspace_id: id(workspace)?,
-            pane_id: id(pane)?,
-            run_id: id(run)?,
+        let target = match (workspace, pane, run) {
+            (None, None, None) => None,
+            (Some(workspace), Some(pane), Some(run)) => Some(Target {
+                workspace_id: id(Some(workspace))?,
+                pane_id: id(Some(pane))?,
+                run_id: id(Some(run))?,
+            }),
+            _ => return Err(USAGE),
         };
         Ok(Self {
             endpoint: endpoint(url)?,
@@ -61,13 +65,16 @@ pub(super) fn run(args: &[String]) -> ExitCode {
         eprintln!("could not open the Linux desktop display");
         return ExitCode::from(1);
     }
+    let Some(target) = options.target else {
+        return dedicated(options.endpoint, session);
+    };
     let (updates, display) = watch::channel(View::Connecting);
     let (refresh, reload) = mpsc::channel(1);
     let start = Worker::start("soda-conversation", move |cancelled| async move {
         conversation::follow(
             options.endpoint,
             &session,
-            options.target,
+            target,
             updates,
             reload,
             cancelled,
@@ -187,4 +194,707 @@ fn render(status: &gtk::Label, body: &gtk::TextBuffer, refresh: &gtk::Button, vi
     body.set_text(&text);
     refresh.set_label(action);
     refresh.set_sensitive(available);
+}
+
+use sodashitsu_desktop_assistant::{
+    conversation::actions as dedicated_actions, preferences::Store,
+};
+use sodashitsu_protocol::desktop_conversation::{Engine, Outcome, State};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+fn dedicated(endpoint: Loopback, session: String) -> ExitCode {
+    let store = match Store::for_current_user() {
+        Ok(store) => store,
+        Err(_) => {
+            eprintln!("could not locate desktop settings");
+            return ExitCode::from(1);
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(_) => return ExitCode::from(1),
+    };
+    let device = match runtime.block_on(store.device_id()) {
+        Ok(id) => id,
+        Err(_) => {
+            eprintln!("could not read desktop identity");
+            return ExitCode::from(1);
+        }
+    };
+    let (updates, display) = watch::channel(dedicated_actions::Update::default());
+    let (commands, requests) = mpsc::channel(8);
+    let worker = match Worker::start("soda-desktop-actions", move |stop| async move {
+        dedicated_actions::follow(endpoint, &session, device, updates, requests, stop).await;
+    }) {
+        Ok(worker) => worker,
+        Err(_) => return ExitCode::from(1),
+    };
+    let _window = dedicated_window(display, commands);
+    gtk::main();
+    if !worker.stop() {
+        return ExitCode::from(1);
+    }
+    ExitCode::SUCCESS
+}
+
+fn dedicated_window(
+    mut updates: watch::Receiver<dedicated_actions::Update>,
+    commands: mpsc::Sender<dedicated_actions::Command>,
+) -> gtk::Window {
+    use dedicated_actions::{Command, Connection, Progress, Rejection};
+    let window = gtk::Window::builder()
+        .title("操舵室の会話")
+        .default_width(680)
+        .default_height(600)
+        .build();
+    let layout = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    layout.set_border_width(16);
+    window.add(&layout);
+    let status = gtk::Label::new(None);
+    status.set_xalign(0.0);
+    if let Some(a) = status.accessible() {
+        a.set_name("接続と対象の状態");
+    }
+    layout.pack_start(&status, false, false, 0);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let engine = gtk::ComboBoxText::new();
+    engine.append(Some("claude"), "Claude Code");
+    engine.append(Some("codex"), "Codex");
+    engine.set_active(Some(0));
+    if let Some(a) = engine.accessible() {
+        a.set_name("エージェントの種類");
+    }
+    let start = gtk::Button::with_label("開始");
+    let stop = gtk::Button::with_label("停止");
+    row.pack_start(&engine, false, false, 0);
+    row.pack_start(&start, false, false, 0);
+    row.pack_start(&stop, false, false, 0);
+    layout.pack_start(&row, false, false, 0);
+    let conversation_status = gtk::Label::new(None);
+    conversation_status.set_xalign(0.0);
+    layout.pack_start(&conversation_status, false, false, 0);
+    let text = gtk::TextView::builder()
+        .editable(false)
+        .cursor_visible(false)
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .build();
+    if let Some(a) = text.accessible() {
+        a.set_name("会話本文");
+    }
+    let transcript = text.buffer().expect("GTK supplies a text buffer");
+    let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.add(&text);
+    layout.pack_start(&scroll, true, true, 0);
+    let edit = gtk::Button::with_label("本文を編集");
+    layout.pack_start(&edit, false, false, 0);
+    let editor = gtk::TextView::builder()
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .accepts_tab(false)
+        .build();
+    if let Some(a) = editor.accessible() {
+        a.set_name("送信本文");
+    }
+    let draft_buffer = editor.buffer().expect("GTK supplies a text buffer");
+    let draft_scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
+    draft_scroll.set_size_request(-1, 100);
+    draft_scroll.add(&editor);
+    layout.pack_start(&draft_scroll, false, false, 0);
+    let edit_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let cancel = gtk::Button::with_label("編集を取り消す");
+    let send = gtk::Button::with_label("送信");
+    edit_row.pack_start(&cancel, false, false, 0);
+    edit_row.pack_start(&send, false, false, 0);
+    layout.pack_start(&edit_row, false, false, 0);
+    let feedback = gtk::Label::new(None);
+    feedback.set_xalign(0.0);
+    layout.pack_start(&feedback, false, false, 0);
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let refresh = gtk::Button::with_label("更新");
+    let release = gtk::Button::with_label("結果不明のまま戻る");
+    let close = gtk::Button::with_label("閉じる");
+    bottom.pack_start(&refresh, false, false, 0);
+    bottom.pack_start(&release, false, false, 0);
+    bottom.pack_end(&close, false, false, 0);
+    layout.pack_start(&bottom, false, false, 0);
+    let editing = Rc::new(Cell::new(false));
+    let version = Rc::new(Cell::new(0u64));
+    let draft_target = Rc::new(RefCell::new(
+        None::<(
+            uuid::Uuid,
+            Option<uuid::Uuid>,
+            Option<uuid::Uuid>,
+            Option<uuid::Uuid>,
+        )>,
+    ));
+    {
+        let version = version.clone();
+        draft_buffer.connect_changed(move |_| version.set(version.get().wrapping_add(1)));
+    }
+    {
+        let u = updates.clone();
+        let c = commands.clone();
+        let engine = engine.clone();
+        start.connect_clicked(move |_| {
+            if let Some(stamp) = u.borrow().stamp.clone() {
+                let selected = if engine.active_id().as_deref() == Some("codex") {
+                    Engine::Codex
+                } else {
+                    Engine::Claude
+                };
+                let _ = c.try_send(Command::Start {
+                    stamp,
+                    engine: selected,
+                });
+            }
+        });
+    }
+    {
+        let u = updates.clone();
+        let c = commands.clone();
+        let parent = window.clone();
+        stop.connect_clicked(move |origin| {
+            let Some(stamp) = u.borrow().stamp.clone() else {
+                return;
+            };
+            let current = u.borrow().current.clone();
+            let Some(binding) = current.and_then(|v| v.binding) else {
+                return;
+            };
+            let d = gtk::Dialog::builder()
+                .title("エージェントを停止")
+                .transient_for(&parent)
+                .modal(true)
+                .destroy_with_parent(true)
+                .build();
+            let label = gtk::Label::new(Some(&format!(
+                "{} の実行 {} を停止しますか？",
+                engine_label(binding.engine),
+                &binding.run_id.to_string()[..8]
+            )));
+            d.content_area().pack_start(&label, false, false, 12);
+            d.add_button("キャンセル", gtk::ResponseType::Cancel);
+            d.add_button("停止", gtk::ResponseType::Accept);
+            d.set_default_response(gtk::ResponseType::Cancel);
+            let c = c.clone();
+            let origin = origin.clone();
+            d.connect_response(move |dialog, response| {
+                if response == gtk::ResponseType::Accept {
+                    let _ = c.try_send(Command::Stop {
+                        stamp: stamp.clone(),
+                    });
+                }
+                dialog.close();
+                origin.grab_focus();
+            });
+            d.show_all();
+        });
+    }
+    {
+        let u = updates.clone();
+        let editing = editing.clone();
+        let target = draft_target.clone();
+        let editor = editor.clone();
+        let draft_scroll = draft_scroll.clone();
+        let edit_row = edit_row.clone();
+        let send = send.clone();
+        let cancel = cancel.clone();
+        edit.connect_clicked(move |button| {
+            if let Some(stamp) = u.borrow().stamp.as_ref() {
+                *target.borrow_mut() = Some((stamp.boot, stamp.revision, stamp.run, stamp.actor));
+                editing.set(true);
+                draft_scroll.show();
+                edit_row.show();
+                send.set_sensitive(true);
+                cancel.set_sensitive(true);
+                button.set_sensitive(false);
+                editor.grab_focus();
+            }
+        });
+    }
+    {
+        let editing = editing.clone();
+        let target = draft_target.clone();
+        let buffer = draft_buffer.clone();
+        let edit = edit.clone();
+        let draft_scroll = draft_scroll.clone();
+        let edit_row = edit_row.clone();
+        cancel.connect_clicked(move |_| {
+            editing.set(false);
+            *target.borrow_mut() = None;
+            buffer.set_text("");
+            draft_scroll.hide();
+            edit_row.hide();
+            edit.set_sensitive(true);
+            edit.grab_focus();
+        });
+    }
+    {
+        let u = updates.clone();
+        let c = commands.clone();
+        let buffer = draft_buffer.clone();
+        let version = version.clone();
+        send.connect_clicked(move |_| {
+            let Some(stamp) = u.borrow().stamp.clone() else {
+                return;
+            };
+            let text = buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            let _ = c.try_send(Command::Send {
+                stamp,
+                text,
+                draft: version.get(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        editor.connect_key_press_event(move |_, event| {
+            if event.keyval() == gtk::gdk::keys::constants::Return
+                && event.state().contains(gtk::gdk::ModifierType::CONTROL_MASK)
+            {
+                send.clicked();
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+    }
+    {
+        let c = commands.clone();
+        refresh.connect_clicked(move |_| {
+            let _ = c.try_send(Command::Refresh);
+        });
+    }
+    {
+        let u = updates.clone();
+        let c = commands.clone();
+        release.connect_clicked(move |_| {
+            let update = u.borrow();
+            if let (Some(stamp), Some(operation)) = (update.stamp.clone(), update.operation) {
+                let _ = c.try_send(Command::Release { stamp, operation });
+            }
+        });
+    }
+    {
+        let w = window.downgrade();
+        close.connect_clicked(move |_| {
+            if let Some(w) = w.upgrade() {
+                w.close();
+            }
+        });
+    }
+    window.connect_key_press_event(|window, event| {
+        if event.keyval() == gtk::gdk::keys::constants::Escape {
+            window.close();
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    window.show_all();
+    let focus_epoch = Rc::new(Cell::new(0u64));
+    {
+        let epoch = focus_epoch.clone();
+        window.connect_set_focus(move |_, _| epoch.set(epoch.get().wrapping_add(1)));
+    }
+    {
+        let epoch = focus_epoch.clone();
+        window.connect_is_active_notify(move |w| {
+            if !w.is_active() {
+                epoch.set(epoch.get().wrapping_add(1));
+            }
+        });
+    }
+    let parent = window.downgrade();
+    let watcher = glib::MainContext::default().spawn_local(async move {
+        let mut focus_intent: Option<(dedicated_actions::Stamp, Option<glib::WeakRef<gtk::Widget>>, u64)> = None;
+        let mut previous_view = None;
+        loop {
+            let update = updates.borrow_and_update().clone();
+            let connected = update.connection == Connection::Connected;
+            let current = update.current.as_ref();
+            let stamp = update.stamp.as_ref();
+            let same_target = match (draft_target.borrow().as_ref(), stamp) {
+                (Some(old), Some(s)) => *old == (s.boot, s.revision, s.run, s.actor),
+                _ => false,
+            };
+            if update.connection == Connection::AuthorizationRequired
+                || (connected
+                    && draft_target.borrow().is_some()
+                    && !same_target
+                    && stamp.is_some_and(|s| {
+                        s.actor.is_some()
+                            || current.is_some_and(|c| {
+                                matches!(
+                                    c.state,
+                                    State::Changed | State::Stopped | State::Uncreated
+                                )
+                            })
+                    }))
+            {
+                editing.set(false);
+                *draft_target.borrow_mut() = None;
+                draft_buffer.set_text("");
+            }
+            if !connected {
+                editing.set(false);
+            }
+            let clear_draft = should_clear_draft(
+                &update.progress,
+                stamp,
+                draft_target.borrow().as_ref(),
+                version.get(),
+            );
+            let mut create_focus_intent = false;
+            if clear_draft {
+                let was_editing = editing.replace(false);
+                let active_edit = parent.upgrade().is_some_and(|w| {
+                    w.is_active() && w.focused_widget().is_some_and(|focused| focused == editor.clone().upcast::<gtk::Widget>() || focused == send.clone().upcast::<gtk::Widget>())
+                });
+                create_focus_intent = was_editing && active_edit && matches!((&update.progress, stamp),
+                    (Progress::Complete { stamp: sent, .. }, Some(now)) if sent.connection == now.connection);
+                draft_buffer.set_text("");
+                *draft_target.borrow_mut() = None;
+            }
+            let busy = matches!(update.progress, Progress::Pending | Progress::Unknown);
+            let ready = current.is_some_and(|c| {
+                c.state == State::Ready && c.binding.as_ref().is_some_and(|b| b.agent_id.is_some())
+            });
+            let startable = current.is_some_and(|c| {
+                matches!(c.state, State::Uncreated | State::Stopped)
+                    && !c.engines.is_empty()
+                    && c.operation_id.is_some()
+            });
+            if let Some(c) = current {
+                let chosen = if engine.active_id().as_deref() == Some("codex") {
+                    Engine::Codex
+                } else {
+                    Engine::Claude
+                };
+                if !c.engines.contains(&chosen) {
+                    if c.engines.contains(&Engine::Claude) {
+                        engine.set_active_id(Some("claude"));
+                    } else if c.engines.contains(&Engine::Codex) {
+                        engine.set_active_id(Some("codex"));
+                    }
+                }
+            }
+            let stoppable = current.is_some_and(|c| {
+                matches!(c.state, State::Ready | State::Unavailable)
+                    && c.binding.as_ref().is_some_and(|b| b.agent_id.is_some())
+                    && c.operation_id.is_some()
+            });
+            start.set_sensitive(connected && !busy && startable);
+            engine.set_sensitive(connected && !busy && startable);
+            stop.set_sensitive(connected && !busy && stoppable);
+            edit.set_sensitive(connected && !busy && ready && !editing.get());
+            let show_edit = connected && editing.get() && same_target;
+            draft_scroll.set_visible(show_edit);
+            edit_row.set_visible(show_edit);
+            send.set_sensitive(show_edit && ready && !busy);
+            cancel.set_sensitive(show_edit && !busy);
+            release.set_visible(update.can_release);
+            release.set_sensitive(update.can_release);
+            if create_focus_intent {
+                if let (Some(now), Some(parent)) = (stamp, parent.upgrade()) {
+                    focus_intent = Some((now.clone(), parent.focused_widget().map(|w| w.downgrade()), focus_epoch.get()));
+                }
+            }
+            if let Some((original, focused, epoch)) = &focus_intent {
+                let parent = parent.upgrade();
+                let active = parent.as_ref().is_some_and(|w| w.is_active());
+                let same_focus = parent.as_ref().is_some_and(|w| match (focused, w.focused_widget()) {
+                    (Some(old), Some(now)) => old.upgrade().is_some_and(|old| old == now),
+                    (None, None) => true,
+                    _ => false,
+                });
+                match focus_decision(original, stamp, connected, active, same_focus && *epoch == focus_epoch.get(), busy, edit.is_sensitive()) {
+                    FocusDecision::Cancel => focus_intent = None,
+                    FocusDecision::Wait => {},
+                    FocusDecision::Restore => { focus_intent = None; edit.grab_focus(); },
+                }
+            }
+            let label = match (&update.connection, current) {
+                (Connection::Connecting, _) => "接続中".to_string(),
+                (Connection::Disconnected, _) => "接続が切断されました".to_string(),
+                (Connection::AuthorizationRequired, _) => "認証が必要です".to_string(),
+                (_, Some(c)) if c.engines.is_empty() && matches!(c.state, State::Uncreated | State::Stopped) => "直接起動できる Claude Code / Codex がありません。通常の端末で利用してください。".to_string(),
+                (_, Some(c)) => format!(
+                    "{}　{}",
+                    state_label(c.state),
+                    c.binding
+                        .as_ref()
+                        .map(|b| format!(
+                            "{} / {}",
+                            engine_label(b.engine),
+                            &b.run_id.to_string()[..8]
+                        ))
+                        .unwrap_or_else(|| "専用対象なし".to_string())
+                ),
+                _ => "状態を取得中".to_string(),
+            };
+            status.set_text(&label);
+            feedback.set_text(match update.progress {
+                Progress::Idle => "",
+                Progress::Pending => "処理中…",
+                Progress::Unknown => "結果不明です。現在の状態と結果を確認中です。",
+                Progress::Rejected(Rejection::Capacity) => "混み合っています。しばらくしてから操作してください。",
+                Progress::Rejected(Rejection::Changed) => "対象や状態が変わりました。更新して操作し直してください。",
+                Progress::Rejected(Rejection::Invalid) => "入力内容を確認してください。本文は 4 KiB 以内で入力できます。",
+                Progress::Complete {
+                    outcome: Outcome::Started,
+                    ..
+                } => "開始しました。",
+                Progress::Complete {
+                    outcome: Outcome::Stopped,
+                    ..
+                } => "停止しました。",
+                Progress::Complete {
+                    outcome: Outcome::Sent,
+                    ..
+                } => "送信しました。",
+                Progress::Complete {
+                    outcome: Outcome::NotSent,
+                    ..
+                } => "送信されませんでした。",
+                Progress::Complete {
+                    outcome: Outcome::Partial,
+                    ..
+                } => "一部が書き込まれました。端末で確認してください。",
+                Progress::Complete {
+                    outcome: Outcome::Failed,
+                    ..
+                } => "操作に失敗しました。",
+                Progress::Complete {
+                    outcome: Outcome::Unknown,
+                    ..
+                } => "結果不明です。",
+            });
+            if previous_view.as_ref() != Some(&update.transcript) {
+                render(
+                    &conversation_status,
+                    &transcript,
+                    &refresh,
+                    &update.transcript,
+                );
+                previous_view = Some(update.transcript.clone());
+            }
+            if updates.changed().await.is_err() {
+                break;
+            }
+        }
+    });
+    window.connect_destroy(move |_| {
+        watcher.abort();
+        gtk::main_quit();
+    });
+    window
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect() {
+        use dedicated_actions::{Progress, Stamp};
+        let id = |n| uuid::Uuid::from_u128(n);
+        let sent = Stamp {
+            connection: 1,
+            ticket: Some(id(5)),
+            boot: id(1),
+            revision: Some(id(2)),
+            run: Some(id(3)),
+            actor: Some(id(4)),
+        };
+        let progress = Progress::Complete {
+            outcome: Outcome::Sent,
+            draft: Some(9),
+            stamp: sent.clone(),
+        };
+        let target = (sent.boot, sent.revision, sent.run, sent.actor);
+        let mut observed = sent.clone();
+        observed.connection = 2;
+        observed.ticket = Some(id(6));
+        observed.actor = None;
+        assert!(!should_clear_draft(
+            &progress,
+            Some(&observed),
+            Some(&target),
+            9
+        ));
+        observed.actor = sent.actor;
+        assert!(!should_clear_draft(
+            &progress,
+            Some(&observed),
+            Some(&target),
+            10
+        ));
+        assert!(should_clear_draft(
+            &progress,
+            Some(&observed),
+            Some(&target),
+            9
+        ));
+        observed.boot = id(7);
+        assert!(!should_clear_draft(
+            &progress,
+            Some(&observed),
+            Some(&target),
+            9
+        ));
+    }
+    #[test]
+    fn focus_intent_waits_for_ready_and_cancels_on_changed_context() {
+        use dedicated_actions::Stamp;
+        let id = |n| uuid::Uuid::from_u128(n);
+        let stamp = Stamp {
+            connection: 1,
+            ticket: Some(id(5)),
+            boot: id(1),
+            revision: Some(id(2)),
+            run: Some(id(3)),
+            actor: Some(id(4)),
+        };
+        assert_eq!(
+            focus_decision(&stamp, Some(&stamp), true, true, true, false, true),
+            FocusDecision::Restore
+        );
+        assert_eq!(
+            focus_decision(&stamp, Some(&stamp), true, true, true, false, false),
+            FocusDecision::Wait
+        );
+        assert_eq!(
+            focus_decision(&stamp, Some(&stamp), true, true, false, false, true),
+            FocusDecision::Cancel
+        );
+        assert_eq!(
+            focus_decision(&stamp, Some(&stamp), false, true, true, false, true),
+            FocusDecision::Cancel
+        );
+        assert_eq!(
+            focus_decision(&stamp, Some(&stamp), true, false, true, false, true),
+            FocusDecision::Cancel
+        );
+        assert_eq!(
+            focus_decision(&stamp, Some(&stamp), true, true, true, true, true),
+            FocusDecision::Cancel
+        );
+        let mut other = stamp.clone();
+        other.connection += 1;
+        assert_eq!(
+            focus_decision(&stamp, Some(&other), true, true, true, false, true),
+            FocusDecision::Cancel
+        );
+        other = stamp.clone();
+        other.actor = Some(id(6));
+        assert_eq!(
+            focus_decision(&stamp, Some(&other), true, true, true, false, true),
+            FocusDecision::Cancel
+        );
+    }
+    #[test]
+    fn dedicated_or_all_three_fixed_ids_are_accepted() {
+        let url = ["--url".to_string(), "http://127.0.0.1:8080".to_string()];
+        assert!(Options::parse(&url).unwrap().target.is_none());
+        let mut fixed = url.to_vec();
+        for (flag, id) in [
+            ("--workspace", "11111111-1111-4111-8111-111111111111"),
+            ("--pane", "22222222-2222-4222-8222-222222222222"),
+            ("--run", "33333333-3333-4333-8333-333333333333"),
+        ] {
+            fixed.push(flag.into());
+            fixed.push(id.into());
+        }
+        assert!(Options::parse(&fixed).unwrap().target.is_some());
+        fixed.truncate(6);
+        assert!(Options::parse(&fixed).is_err());
+    }
+}
+
+fn engine_label(engine: Engine) -> &'static str {
+    match engine {
+        Engine::Claude => "Claude Code",
+        Engine::Codex => "Codex",
+    }
+}
+fn state_label(state: State) -> &'static str {
+    match state {
+        State::Uncreated => "未作成",
+        State::Starting => "開始中",
+        State::Observing => "状態を確認中",
+        State::Ready => "入力できます",
+        State::Unavailable => "作業中または確認待ち。専用端末で状態を確認してください",
+        State::Stopping => "停止中",
+        State::Stopped => "停止済み",
+        State::Changed => "対象が変わりました。専用端末で確認してください",
+        State::Unknown => "状態を確認できません",
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum FocusDecision {
+    Cancel,
+    Wait,
+    Restore,
+}
+fn focus_decision(
+    original: &dedicated_actions::Stamp,
+    current: Option<&dedicated_actions::Stamp>,
+    connected: bool,
+    active: bool,
+    same_focus: bool,
+    busy: bool,
+    can_edit: bool,
+) -> FocusDecision {
+    let same_target = current.is_some_and(|s| {
+        s.connection == original.connection
+            && s.boot == original.boot
+            && s.revision == original.revision
+            && s.run == original.run
+            && s.actor == original.actor
+    });
+    if !connected || !active || !same_focus || !same_target || busy {
+        FocusDecision::Cancel
+    } else if can_edit {
+        FocusDecision::Restore
+    } else {
+        FocusDecision::Wait
+    }
+}
+
+type DraftTarget = (
+    uuid::Uuid,
+    Option<uuid::Uuid>,
+    Option<uuid::Uuid>,
+    Option<uuid::Uuid>,
+);
+fn should_clear_draft(
+    progress: &dedicated_actions::Progress,
+    current: Option<&dedicated_actions::Stamp>,
+    target: Option<&DraftTarget>,
+    version: u64,
+) -> bool {
+    let dedicated_actions::Progress::Complete {
+        outcome: Outcome::Sent,
+        draft: Some(sent),
+        stamp,
+    } = progress
+    else {
+        return false;
+    };
+    let Some(current) = current else { return false };
+    let key = (stamp.boot, stamp.revision, stamp.run, stamp.actor);
+    *sent == version
+        && stamp.actor.is_some()
+        && target == Some(&key)
+        && (current.boot, current.revision, current.run, current.actor) == key
 }
