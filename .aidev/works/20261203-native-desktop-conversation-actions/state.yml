@@ -1,10 +1,11 @@
 schema: 11
 slug: native-desktop-conversation-actions
-current: coding
-approved: [requirements, research, design, architecture, tasks, coding]
+current: deliver
+approved: [requirements, research, design, architecture, tasks, coding, test, review, deliver]
 mode: autonomous
 profile: full
 humanGates: []
 maxSendBacks: 3
 dependsOn: [20261122-native-desktop-conversation, 20261203-native-desktop-reminders]
 harnessRev: 197e65302d9d
+harnessRevDelivered: 197e65302d9d

@@ -274,3 +274,50 @@ v5 freezeは1820入力、SHA `77b2449dfcd9dbd7ab40dc94ed6c33cbd3f7920c6c72b8bccb
 このworkの受入は隔離Linux・直接native ELFのClaude/Codex候補と、外部AIへ接続しない対話fixtureによる通常配布物の結合。実AIサービスでの応答内容、script/Node wrapper、Windows/macOS/追加Linux・WSLは受け入れていない。親台帳の別の未完了段階は変更しない。既存Node状態の初回移行や互換readerは実装していない。
 
 正式な起動確認はこれから、コミット済み外部worktreeと同じ固定通常候補でaidev smokeを行う。新入口はscripts/smoke --desktop-conversation-actionsとして継続できる。全体既定smokeCommandsへ固定成果物パス/GUI環境を埋め込まず、workの正式検証では外部worktreeを実行する1行を一時選択して元configのbytes/modeへ戻す。既存固定runを含む同じwrapperを使い、入口を起動しない既定smokeだけで合格にはしない。
+
+## 正式な起動確認（smoke）
+
+コミット `f9f5d9d64a0f0b083d69b3e420a0e0ed17bcb217` の外部detached worktreeから、固定した通常release三成果物で実行。新しい専用GTKと従来の固定run閲覧が45.686秒で成功した。1820製品/試験入力、67のaidev runtime入力、HEAD、三成果物のSHA/modeは前後一致。選択したroot configは元のbytes/modeへ復元済み。[全生ログ](evidence/formal-external-smoke.log) / [照合記録](evidence/formal-external-smoke.json)。
+
+最初のdriver起動はrootが誤って転記したHEADの事前assertionで終了し、smokeや設定変更へ到達していない。正しい実HEADで再実行した。製品失敗や負対照として数えない。
+
+実行の生出力:
+
+```text
+smoke: 20261203-native-desktop-conversation-actions
+$ cd /workspaces/sodashiitsu-rust-smoke-desktop-actions-f9f5d9d6 && ./scripts/smoke --desktop-conversation-actions
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[24]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[24]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=33 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 52
+ok dedicated GTK, native PTY input, session sources, focus, cancel, stop, restart and auth
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[18]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[18]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=29 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 47
+ok real GTK paged an isolated conversation, showed roles and literal text, and refreshed through a topology broadcast
+ok a held page from the previous conversation never reappeared after the current source changed
+ok reconnect requalified the exact run, and logout cleared the GTK conversation
+ok close released a held read and kept the same PTY alive; a painted conversation cleared on run replacement
+smoke: pass (exit 0)
+```
+
+全受け入れ基準を上表の範囲で満たす。Rustの異なるcaseは490成功、未解決失敗0。GUIの二経路は別記とし、再実行分は加算しない。外部AIサービス・他OS・script/Node wrapperは受入範囲外。
+
+事前検査の失敗原文（smoke開始前）:
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/formal-smoke-driver.py", line 8, in <module>
+    assert git_head(r)==head and git_head(w)==head
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+```

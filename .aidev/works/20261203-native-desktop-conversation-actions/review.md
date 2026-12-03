@@ -43,3 +43,10 @@ CHECK: ok
 FINDINGS: 0
 
 T1の所有権・認証・操作票/結果照会と、T2のreader停止/回収・未知結果・草稿・フォーカス、T3の実検証との接続を横断点検。D7の受付時focus intentとactor未確認時の表示失効、D8の移動後拒否も対象。実行と状態更新はrootだけが担当。固定形式の再提出を1回依頼し、同じR1の結果として記録した。実装変更なし。
+
+## 最終レビュー R1 — fresh独立Terra medium
+
+- must: 0 / should: 0 / nit: 0
+- 全実装author・taskcheck/crossとは異なる新規contextで、requirementsの価値とAC、design/architecture、判断、AGENTSと索引規約、base `694851c4` からの差分を点検した。操作結果の所有、actor未確認時のreader回収、接続世代/草稿/フォーカス、保存と公開形の分離を重点確認。D7修正とD8結合証跡も対象。rootの一次照合・実行とは独立した内部点検であり、reviewerは実行・編集・状態更新をしていない。
+- coverageは上流と同じ10/10、3タスクすべてAC付き、gap0。関連Rust490件成功とコミット済み外部worktreeの普通版smoke成功を根拠に受入。Linux native ELF限定を超える主張はしない。
+- 差分は複数の所有責務と状態遷移に跨るため、確定コードのwalkthrough.mdを作成する。
