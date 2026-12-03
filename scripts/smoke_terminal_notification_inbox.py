@@ -93,6 +93,22 @@ def main(soda, cli, basic):
             assert any('p ' + target['pane_id'][:8] in line for line in frame), frame
             assert any('Notifications (1)' in line for line in frame), frame
             assert focus(url, cookie) == displayed
+            end = terminal.until(READY, offset)
+            frame = screen(terminal.data[:end], (90, 24))['lines']
+            assert any(line.startswith('>') and target['workspace_id'][:8] in line for line in frame), frame
+            assert any(line.startswith('t ') for line in frame), frame
+            # Actual SGR mouse reports must not change the selection or leak to the active pane.
+            os.write(terminal.fd, b'\x1b[<0;5;2M\x1b[<0;5;2m\x1b[<64;5;2M')
+            observe_for(terminal, .15)
+            frame = screen(terminal.data, (90, 24))['lines']
+            assert any(line.startswith('>') and target['workspace_id'][:8] in line for line in frame), frame
+            assert any('w ' + target['workspace_id'][:8] in line for line in frame), frame
+            assert any(line.startswith('t ') for line in frame), frame
+            assert any('p ' + target['pane_id'][:8] in line for line in frame), frame
+            assert frame[-1].startswith(READY.decode()), frame
+            assert focus(url, cookie) == displayed and probe('state', {}) == before
+            assert received(receipts / displayed) == b'A'
+            end = len(terminal.data)
             os.write(terminal.fd, b'\r')
             end = terminal.until(f"input {target['pane_id'][:8]}".encode(), end)
             fixture.until(lambda: focus(url, cookie) == target['pane_id'])
@@ -151,15 +167,6 @@ def main(soda, cli, basic):
                 assert frame[1].startswith('>') and target['workspace_id'][:8] in frame[1], frame
                 assert frame[2].startswith('w ') and frame[3].startswith('t '), frame
                 assert 'p ' + target['pane_id'][:8] in frame[4] and frame[5].startswith(READY.decode()), frame
-                # Actual SGR mouse press, release and wheel reports must not select or act.
-                os.write(terminal.fd, b'\x1b[<0;5;2M\x1b[<0;5;2m\x1b[<64;5;2M')
-                observe_for(terminal, .15)
-                frame = screen(terminal.data, (90, 6))['lines']
-                assert frame[1].startswith('>') and target['workspace_id'][:8] in frame[1], frame
-                assert 'p ' + target['pane_id'][:8] in frame[4], frame
-                assert probe('state', {}) == saved and received(receipts / displayed) == b'A'
-                assert pane_run(url, cookie, target['pane_id']) == target['run_id']
-                end = len(terminal.data)
                 os.write(terminal.fd, b'\x1b[5~')
                 end = terminal.until(('p ' + other['pane_id'][:8]).encode(), end)
                 end = terminal.until(READY, end)

@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "/usr/bin/env",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_notification_inbox.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/baseline-normal/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/baseline-normal/sodactl",
+    "--basic"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 1.73,
+  "log_sha256": "e68002e0ccf0aae140e49a6573c0d7652c8f4853c9e10ea055977024a6c92c9a"
+}

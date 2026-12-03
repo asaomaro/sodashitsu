@@ -52,6 +52,9 @@ commands=[
    for name,extra in [('smoke_terminal_waiting_list.py',''),('smoke_terminal_waiting_decisions.py',' '+q(str(relay))) ]],
  *['cd '+q(str(worktree))+' && /usr/bin/python3 -B scripts/smoke_ssh_notification_projection.py '+q(str(candidate/'soda'))+' '+q(str(candidate/'sodactl'))+' '+q(str(codex))+' '+mode for mode in ['--tty','--ssh']],
 ]
+if len(sys.argv)>5:
+ assert sys.argv[5]=='changed-inbox-only'
+ commands=commands[:1]
 selected=''.join(lines[:start+1]+['  - '+command+'\n' for command in commands]+lines[end:])
 env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',PYTHONPATH='/home/asaomaro/.local/lib/python3.12/site-packages',SODA_TEST_PYTHONPATH='/home/asaomaro/.local/lib/python3.12/site-packages',SODA_TEST_FIXED_BIN_DIR=str(candidate),SODA_TEST_GUI_PYTHON='/usr/bin/python3',SODA_TEST_NODE='/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node',PLAYWRIGHT_BROWSERS_PATH='/home/asaomaro/.cache/ms-playwright')
 for name in list(env):
