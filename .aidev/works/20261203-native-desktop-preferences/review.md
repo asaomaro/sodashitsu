@@ -28,3 +28,12 @@ rootはD3の文言を明確化したため、R2で差分の内部整合を確認
 CHECK: ok
 FINDINGS: 0
 ```
+
+### architecture R1 — 独立Terra medium
+
+データ定義、保存・音声・GTKの境界と閉鎖シーケンスの内部整合を点検。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
