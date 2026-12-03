@@ -49,3 +49,12 @@ FINDINGS: 0
 ```
 
 サーバー追加ジョブの期限・資格失効の状態表と既知location/継続の責務をarchitectureへ明記し、design R2からの確認事項を引き継いだ。親管理WSと一つの窓の所有、通常の入力復帰と外側TTYを重ねない構造を独立点検。引用先のsourceはrootが直接確認した。
+
+### tasks R1 — fresh Terra medium
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+4タスクの依存・対象・12AC対応と検証分担の内部一貫性を確認。rootも実物の関数・再利用fixtureの存在を確認し、coverage strictの12/12・gap0を確認した。
