@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import subprocess
+import shlex
 import sys
 import tempfile
 import threading
@@ -232,7 +233,7 @@ def terminal_output(url, cookie, target, expected):
         rows = [line.strip() for line in terminal_view(url, cookie, target)["screen"] if line.strip()]
         raise AssertionError(f"expected actual terminal line {expected!r}, observed {rows!r}") from error
 
-def real_vue(soda, desktop, screen, root, stack):
+def real_vue(soda, desktop, screen, root, stack, sodactl=None):
     fixture.binary = str(soda)
     home, project = root / "home", root / "project"
     for path in (home, project):
@@ -252,6 +253,18 @@ def real_vue(soda, desktop, screen, root, stack):
         terminal_output(url, other_session, target, str(project))
         output(observer, target, "echo ws-before-close\r")
         visible_terminal_line(screen, first, "ws-before-close")
+        if sodactl is not None:
+            command = f"{shlex.quote(str(sodactl))} display set gtk-layout --dock left --title GTK_LAYOUT --text webview\r"
+            output(observer, target, command)
+            controls = screen.observe(first.pid, "表示面", "GTK_LAYOUT")
+            assert controls["表示面"].do_action(0)
+            menu = screen.observe(first.pid, "端末に戻る", "たたむ")
+            assert menu["たたむ"].do_action(0)
+            assert menu["端末に戻る"].do_action(0)
+            physical_type("echo gtk_after_layout\n", None)
+            visible_terminal_line(screen, first, "gtk_after_layout")
+            terminal_output(url, other_session, target, "gtk_after_layout")
+            assert pane_status(url, other_session, target["pane_id"])["run_id"] == target["run_id"]
         assert len(trace.browser_sockets) == 1 and not trace.browser_sockets[0].is_set()
         close(screen, first)
         assert trace.browser_sockets[0].wait(3), "closed WebView retained its management WebSocket"
@@ -341,7 +354,7 @@ def policies(desktop, screen):
     print("ok GTK WebView follows same-origin links and refuses cross-origin navigation, redirects, new windows and native IPC")
 
 
-def main(soda, desktop):
+def main(soda, desktop, sodactl=None):
     gui.WINDOW = WINDOW
     with tempfile.TemporaryDirectory(prefix="soda-native-webview-smoke-") as directory, ExitStack() as stack:
         root = Path(directory)
@@ -351,18 +364,21 @@ def main(soda, desktop):
         os.environ.update(display)
         os.environ.update({"GDK_BACKEND": "x11", "NO_AT_BRIDGE": "0"})
         screen = gui.Screen()
-        real_vue(soda, desktop, screen, root, stack)
+        real_vue(soda, desktop, screen, root, stack, sodactl)
         policies(desktop, screen)
 
 
 if __name__ == "__main__":
-    paths = [Path(value).resolve(strict=True) for value in sys.argv[1:3]]
+    isolated = "--isolated" in sys.argv
+    marker = sys.argv.index("--isolated") if isolated else len(sys.argv)
+    paths = [Path(value).resolve(strict=True) for value in sys.argv[1:marker]]
+    assert len(paths) in (2, 3)
     namespaces = [os.readlink(f"/proc/self/ns/{kind}") for kind in ("mnt", "net")]
-    if len(sys.argv) == 6 and sys.argv[3] == "--isolated":
-        assert all(own != parent for own, parent in zip(namespaces, sys.argv[4:], strict=True))
+    if isolated:
+        assert len(sys.argv) == marker + 3
+        assert all(own != parent for own, parent in zip(namespaces, sys.argv[marker + 1:], strict=True))
         main(*paths)
     else:
-        assert len(sys.argv) == 3
         subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private",
                         "--net", "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()),
                         *(str(path) for path in paths), "--isolated", *namespaces], check=True)

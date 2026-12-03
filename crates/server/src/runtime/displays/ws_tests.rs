@@ -530,3 +530,20 @@ async fn an_idle_actual_ws_is_woken_by_author_data_without_any_client_ping_or_ac
     assert_eq!(accepted["queued"], 1);
     assert!(data.is_some());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_ws_metadata_preserves_issuance_and_author_placement() {
+    let mut screen = Screen::new(false).await;
+    screen.command("display.set", json!({"paneId":screen.pane,"name":"earlier-alphabetically","kind":"band","format":"text","content":"b","edge":"bottom"}));
+    screen.command("display.set", json!({"paneId":screen.pane,"name":"status","kind":"panel","format":"text","content":"updated","dock":"float"}));
+    screen.subscribe().await;
+    let message = screen.event("displays_changed").await.unwrap();
+    let entries = message["displays"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["name"], "status");
+    assert_eq!(entries[0]["dock"], "float");
+    assert_eq!(entries[1]["name"], "earlier-alphabetically");
+    assert_eq!(entries[1]["edge"], "bottom");
+    screen.ack(&message).await;
+    screen.finish().await;
+}

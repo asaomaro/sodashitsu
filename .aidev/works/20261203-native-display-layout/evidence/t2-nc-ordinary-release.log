@@ -1,0 +1,34 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-client.test.ts (18 tests | 1 failed | 17 skipped) 12ms
+   ❯ current display resource ownership (16)
+     × releases ordinary hidden and collapsed state when a face becomes an app view 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-client.test.ts > current display resource ownership > releases ordinary hidden and collapsed state when a face becomes an app view
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/display-client.test.ts:99:80
+     97|     f.manager.ordinary(metadata,true,false); expect(f.manager.views[0]…
+     98|     const refused=renderer(); expect(f.manager.attach(metadata,refused…
+     99|     f.manager.releaseOrdinary(metadata); expect(f.manager.views[0]?.co…
+       |                                                                                ^
+    100|     const app=renderer(); f.manager.attach(metadata,app.value)!.ready(…
+    101|     expect(app.renders).toHaveLength(1); f.manager.collapse(metadata,t…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 17 skipped (18)
+   Start at  10:33:46
+   Duration  663ms (transform 86%, import 11%, tests 2%, worker 1%)
+

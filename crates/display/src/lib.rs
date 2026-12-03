@@ -9,7 +9,9 @@ pub use model::{
     Scope, Snapshot, Usage,
 };
 pub use rate::ActionRate;
-pub use types::{Action, ActionName, Content, Data, Format, Id, Kind, Name, Target, Title};
+pub use types::{
+    Action, ActionName, Content, Data, Dock, Edge, Format, Id, Kind, Name, Target, Title,
+};
 pub use wire::{Close, Command, Send, Set};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

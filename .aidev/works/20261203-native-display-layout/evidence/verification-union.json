@@ -1,0 +1,36 @@
+{
+  "rust": {
+    "sharedDisplay": 39,
+    "serverDisplay": 71,
+    "cliPlacement": 1
+  },
+  "vueUnitExpandedCases": {
+    "displays.test.ts": 51,
+    "display-client.test.ts": 18,
+    "display-layout.test.ts": 12,
+    "app-views.test.ts": 5,
+    "display-focus.test.ts": 3,
+    "display-interaction-layout.test.ts": 3
+  },
+  "vueUnitTotal": 92,
+  "chromium": {
+    "componentAndApp": 53,
+    "realCLIAndSDK": 13
+  },
+  "caseTotalExcludingRepeatedRuns": 269,
+  "additionalExecutionGates": [
+    "typecheck",
+    "normal Vue/release build",
+    "fmt",
+    "Python/sh syntax",
+    "GTK/Wry",
+    "SDK mock peer",
+    "pane invocation process smoke",
+    "negative controls",
+    "cross",
+    "formal committed external smoke",
+    "fresh final review"
+  ],
+  "unitInventoryNote": "T1 expanded decoder51 + other final unit41 =92. T5 adds3 unit/3 actual cases. Repeated controls/restorations not added.",
+  "status": "accepted after fixed normal formal smoke and final focused R2 findings0"
+}

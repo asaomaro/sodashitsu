@@ -49,6 +49,7 @@ struct State {
     pane_authors: BTreeMap<Id, pane_author::PaneRun>,
     // 本文やmetadataの別保存は持たず、現在Modelを参照する有限indexだけを持つ。
     targets: BTreeMap<Id, Target>,
+    issuance: Vec<Id>,
     views: view::Views,
     app_faces: BTreeMap<Id, sodashitsu_apps::Id>,
     preferences: Option<settings::Loaded>,
@@ -70,13 +71,19 @@ impl State {
     }
 
     fn installed(&mut self, target: Target) {
+        if !self.targets.contains_key(&target.id()) {
+            self.issuance.push(target.id());
+        }
         self.targets.insert(target.id(), target);
         self.views.replaced(target);
     }
 
     fn metadata(&self, now: Now) -> Business<Vec<Metadata>> {
         let mut metadata = Vec::with_capacity(self.targets.len());
-        for target in self.targets.values() {
+        for id in &self.issuance {
+            let Some(target) = self.targets.get(id) else {
+                continue;
+            };
             match self.model.observe(*target, now) {
                 Ok(snapshot) => metadata.push(snapshot.metadata().clone()),
                 Err(
@@ -95,6 +102,7 @@ impl State {
                 self.views.remove_target(target);
                 if self.targets.get(&target.id()) == Some(&target) {
                     self.targets.remove(&target.id());
+                    self.issuance.retain(|id| *id != target.id());
                     self.app_faces.remove(&target.id());
                 }
                 #[cfg(target_os = "linux")]
@@ -220,6 +228,7 @@ impl Broker {
                 #[cfg(target_os = "linux")]
                 pane_authors: BTreeMap::new(),
                 targets: BTreeMap::new(),
+                issuance: Vec::new(),
                 views: view::Views::default(),
                 app_faces: BTreeMap::new(),
                 preferences: None,

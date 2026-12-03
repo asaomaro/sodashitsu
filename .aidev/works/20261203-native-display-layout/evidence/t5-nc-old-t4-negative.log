@@ -1,0 +1,107 @@
+
+Running 3 tests using 1 worker
+
+(node:1550142) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/3] tests/display-layout-live.spec.ts:163:1 › wide band tray selection shows a later real CLI band without changing panel choice t5-regression
+  1) tests/display-layout-live.spec.ts:163:1 › wide band tray selection shows a later real CLI band without changing panel choice t5-regression 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('region', { name: 'Band two', exact: true }).locator('iframe').contentFrame().getByText('band two body')
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('region', { name: 'Band two', exact: true }).locator('iframe').contentFrame().getByText('band two body') with timeout 8000ms
+      - waiting for getByRole('region', { name: 'Band two', exact: true }).locator('iframe').contentFrame().getByText('band two body')
+
+
+      168 |  await expect.poll(()=>layout.evaluate(element=>{const budget=Math.floor(element.getBoundingClientRect().height/3);return budget>=145&&budget<290;})).toBe(true);
+      169 |  const tray=activePane(page).locator('.display-tray');await tray.getByRole('button',{name:'Panel two',exact:true}).click();await expect(surface(page,'Panel two').frameLocator('iframe').getByText('panel two body')).toBeVisible();await expect(surface(page,'Band one').frameLocator('iframe').getByText('band one body')).toBeVisible();
+    > 170 |  await tray.getByRole('button',{name:'Band two',exact:true}).click();await expect(surface(page,'Band two').frameLocator('iframe').getByText('band two body')).toBeVisible();await expect(tray.getByRole('button',{name:'Band two',exact:true})).toHaveAttribute('aria-pressed','true');await expect(surface(page,'Band one')).not.toBeVisible();await expect(surface(page,'Panel two').frameLocator('iframe').getByText('panel two body')).toBeVisible();
+          |                                                                                                                                                               ^
+      171 |  await activePane(page).getByRole('button',{name:'表示面',exact:true}).click();const hidden=activePane(page).locator('.display-layout-menu > div').filter({hasText:'Band one'});await hidden.getByRole('button',{name:'開く',exact:true}).click();await expect(surface(page,'Band one').frameLocator('iframe').getByText('band one body')).toBeVisible();await expect(surface(page,'Band two')).not.toBeVisible();await expect(surface(page,'Panel two').frameLocator('iframe').getByText('panel two body')).toBeVisible();
+      172 | });
+      173 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:170:159
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/old-t4-negative-artifacts/display-layout-live-wide-b-f7e18--panel-choice-t5-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/old-t4-negative-artifacts/display-layout-live-wide-b-f7e18--panel-choice-t5-regression/error-context.md
+
+
+(node:1550392) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/3] tests/display-layout-live.spec.ts:180:1 › compact bands share the height budget and a selected CLI band remains operable t5-regression
+  2) tests/display-layout-live.spec.ts:180:1 › compact bands share the height budget and a selected CLI band remains operable t5-regression 
+
+    Error: expect(locator).toHaveClass(expected) failed
+
+    Locator: locator('.pane-surface[data-active=true]').locator('.ordinary-layout')
+    Expected pattern: /ordinary-compact/
+    Received string:  "ordinary-layout"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toHaveClass" locator('.pane-surface[data-active=true]').locator('.ordinary-layout') with timeout 8000ms
+      - waiting for locator('.pane-surface[data-active=true]').locator('.ordinary-layout')
+        20 × locator resolved to <div class="ordinary-layout">…</div>
+           - unexpected value "ordinary-layout"
+
+
+      182 |  const top=await displayCommand(page,soda.directory,'set','compact-top','--kind','band','--edge','top','--size','96','--title','Compact top','--format','html','--text','<button data-soda-action="top">Top action</button>');await expect.poll(top).toMatchObject({code:0});
+      183 |  const bottom=await displayCommand(page,soda.directory,'set','compact-bottom','--kind','band','--edge','bottom','--size','96','--title','Compact bottom','--format','html','--text','<button data-soda-action="bottom">Bottom action</button>');await expect.poll(bottom).toMatchObject({code:0});
+    > 184 |  await expect(activePane(page).locator('.ordinary-layout')).toHaveClass(/ordinary-compact/);const tray=activePane(page).locator('.display-tray');await tray.getByRole('button',{name:'Compact bottom',exact:true}).click();
+          |                                                             ^
+      185 |  await clickCompactBand(page,'bottom','Compact bottom','Bottom action',(await bottom())!.value.display.id,'bottom');await expect(tray.getByRole('button',{name:'Compact bottom',exact:true})).toHaveAttribute('aria-pressed','true');
+      186 |  const area=await activePane(page).locator('.ordinary-layout').evaluate(element=>{const area=element.getBoundingClientRect(),bands=[...element.querySelectorAll('.ordinary-bands')].map(e=>e.getBoundingClientRect().height);return {height:area.height,bands};});expect(area.bands.reduce((a,b)=>a+b,0)).toBeLessThanOrEqual(Math.floor(area.height/3)+1);
+      187 |  await tray.getByRole('button',{name:'Compact top',exact:true}).click();await clickCompactBand(page,'top','Compact top','Top action',(await top())!.value.display.id,'top');await expect(tray.getByRole('button',{name:'Compact top',exact:true})).toHaveAttribute('aria-pressed','true');
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:184:61
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/old-t4-negative-artifacts/display-layout-live-compac-21a1f-ains-operable-t5-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/old-t4-negative-artifacts/display-layout-live-compac-21a1f-ains-operable-t5-regression/error-context.md
+
+
+(node:1550582) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[3/3] tests/display-layout-live.spec.ts:191:1 › compact panel with multiple CLI bands reserves a bounded band region t5-regression
+  3) tests/display-layout-live.spec.ts:191:1 › compact panel with multiple CLI bands reserves a bounded band region t5-regression 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 17
+    Received:    322
+
+      196 |  const layout=activePane(page).locator('.ordinary-layout');await expect(layout).toHaveClass(/ordinary-compact/);
+      197 |  const measure=()=>layout.evaluate(element=>({height:element.getBoundingClientRect().height,total:[...element.querySelectorAll('.ordinary-bands')].reduce((sum,e)=>sum+e.getBoundingClientRect().height,0)}));
+    > 198 |  const before=await measure();expect(before.total).toBeLessThanOrEqual(Math.floor(before.height/3)+1);
+          |                                                    ^
+      199 |  await activePane(page).locator('.display-tray').getByRole('button',{name:'Bounded bottom',exact:true}).click();await expect(surface(page,'Bounded bottom').frameLocator('iframe').getByText('bottom body')).toBeVisible();const after=await measure();expect(after.total).toBeLessThanOrEqual(Math.floor(after.height/3)+1);
+      200 | });
+      201 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:198:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/old-t4-negative-artifacts/display-layout-live-compac-b8359-d-band-region-t5-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/old-t4-negative-artifacts/display-layout-live-compac-b8359-d-band-region-t5-regression/error-context.md
+
+
+  3 failed
+    tests/display-layout-live.spec.ts:163:1 › wide band tray selection shows a later real CLI band without changing panel choice t5-regression 
+    tests/display-layout-live.spec.ts:180:1 › compact bands share the height budget and a selected CLI band remains operable t5-regression 
+    tests/display-layout-live.spec.ts:191:1 › compact panel with multiple CLI bands reserves a bounded band region t5-regression 

@@ -1,6 +1,23 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --display-layout-fixed ]; then
+  : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
+  case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac
+  for soda_fixed_binary in soda sodactl soda-desktop-webview display-example; do
+    [ -x "$SODA_TEST_FIXED_BIN_DIR/$soda_fixed_binary" ] || { echo "missing fixed $soda_fixed_binary" >&2; exit 2; }
+  done
+  soda_node=${SODA_TEST_NODE:-$(command -v node)}
+  python3 scripts/smoke_pane_invocation.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl" --pane-display
+  python3 scripts/check_display_examples.py "$SODA_TEST_FIXED_BIN_DIR/display-example" "$soda_node" "$PWD/packages/extension-sdk/examples/display.mjs"
+  (cd web && SODA_SERVER_BIN="$SODA_TEST_FIXED_BIN_DIR/soda" SODA_TEST_SODACTL_BIN="$SODA_TEST_FIXED_BIN_DIR/sodactl" \
+    SODA_TEST_DISPLAY_BIN="$SODA_TEST_FIXED_BIN_DIR/display-example" SODA_TEST_NODE="$soda_node" \
+    "$soda_node" node_modules/@playwright/test/cli.js test --config playwright.pane-display.config.ts)
+  (cd web && SODA_SERVER_BIN="$SODA_TEST_FIXED_BIN_DIR/soda" "$soda_node" node_modules/@playwright/test/cli.js test --config playwright.config.ts display-ui.spec.ts apps-ui.spec.ts)
+  PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_desktop_webview.py \
+    "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/soda-desktop-webview" "$SODA_TEST_FIXED_BIN_DIR/sodactl"
+  exit 0
+fi
 if [ "${1:-}" = --tui-question-forms ]; then
   : "${SODA_TEST_TUI_QUESTION_FORMS_LOGDIR:?set SODA_TEST_TUI_QUESTION_FORMS_LOGDIR to an existing absolute directory}"
   case "$SODA_TEST_TUI_QUESTION_FORMS_LOGDIR" in /*) ;; *) echo 'log directory must be absolute' >&2; exit 2 ;; esac

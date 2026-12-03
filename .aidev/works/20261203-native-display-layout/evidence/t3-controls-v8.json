@@ -1,0 +1,127 @@
+{
+  "candidateSourceSHA256": "6ec707a49b4dba7e62f3569558528a7199e7df3d1e572c5a7f8c80538cf8541c",
+  "files": 1725,
+  "controls": [
+    {
+      "name": "pointer-start-input",
+      "typecheck": {
+        "log": "controls-t3-v8/pointer-start-input-typecheck.log",
+        "exit": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "negative": {
+        "log": "controls-t3-v8/pointer-start-input-negative.log",
+        "exit": 1,
+        "sha256": "2fbc759b38938c4b213bf2718e66d52ef29eaf83881438449ee0b5a8071d5bfd"
+      },
+      "restoredPositive": {
+        "log": "controls-t3-v8/pointer-start-input-restored-positive.log",
+        "exit": 0,
+        "sha256": "21758c40c32d6d0259c73f86920f383d91b521935b9f7b56cf2fde3cd5e4dbef"
+      },
+      "sourceRestored": true,
+      "publicNegativeLog": "evidence/t3-nc-pointer-start-input.log"
+    },
+    {
+      "name": "extended-release",
+      "typecheck": {
+        "log": "controls-t3-v8/extended-release-typecheck.log",
+        "exit": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "negative": {
+        "log": "controls-t3-v8/extended-release-negative.log",
+        "exit": 1,
+        "sha256": "40b91d84046e559f507dd2660797545d14ad39db88af1d53f447e14fa38dbdb2"
+      },
+      "restoredPositive": {
+        "log": "controls-t3-v8/extended-release-restored-positive.log",
+        "exit": 0,
+        "sha256": "12f8f91310cf23b9b8643bf726bca15a76fa4e7fb6f4423d4803c7907f26ddd7"
+      },
+      "sourceRestored": true,
+      "publicNegativeLog": "evidence/t3-nc-extended-release.log"
+    },
+    {
+      "name": "frame-focus",
+      "typecheck": {
+        "log": "controls-t3-v8/frame-focus-typecheck.log",
+        "exit": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "negative": {
+        "log": "controls-t3-v8/frame-focus-negative.log",
+        "exit": 1,
+        "sha256": "080497f4ab6282712154af471346e54a5aec3a915854544e810948a98f4fef4f"
+      },
+      "restoredPositive": {
+        "log": "controls-t3-v8/frame-focus-restored-positive.log",
+        "exit": 0,
+        "sha256": "64964b65d89aef3ffdcabb4b36ab04e71d1b014623e1aeeb707259b3f369ac8b"
+      },
+      "sourceRestored": true,
+      "publicNegativeLog": "evidence/t3-nc-frame-focus.log"
+    },
+    {
+      "name": "float-outside",
+      "typecheck": {
+        "log": "controls-t3-v8/float-outside-typecheck.log",
+        "exit": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "negative": {
+        "log": "controls-t3-v8/float-outside-negative.log",
+        "exit": 1,
+        "sha256": "ae8e547fbd87ab55336b49dd7f98a145a8609a8bfd6b47dbcf663609ba254e94"
+      },
+      "restoredPositive": {
+        "log": "controls-t3-v8/float-outside-restored-positive.log",
+        "exit": 0,
+        "sha256": "9b805545f4b57a7e3aacfd6e8eddab706d44ee659c49230f9a3eeba2b1ef6de7"
+      },
+      "sourceRestored": true,
+      "publicNegativeLog": "evidence/t3-nc-float-outside.log"
+    },
+    {
+      "name": "float-redock",
+      "typecheck": {
+        "log": "controls-t3-v8/float-redock-typecheck.log",
+        "exit": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "negative": {
+        "log": "controls-t3-v8/float-redock-negative.log",
+        "exit": 1,
+        "sha256": "6c880e892e268f5300b8bb90f10568efb67fcb829d013a8d3586cfc69497a45d"
+      },
+      "restoredPositive": {
+        "log": "controls-t3-v8/float-redock-restored-positive.log",
+        "exit": 0,
+        "sha256": "be4cfb5811455f13e432a3e1a382a8613ed39e88a06a6b1bd09d5486d550fbf8"
+      },
+      "sourceRestored": true,
+      "publicNegativeLog": "evidence/t3-nc-float-redock.log"
+    },
+    {
+      "name": "float-eager-initial",
+      "typecheck": {
+        "log": "controls-t3-v8/float-eager-initial-typecheck.log",
+        "exit": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "negative": {
+        "log": "controls-t3-v8/float-eager-initial-negative.log",
+        "exit": 1,
+        "sha256": "e94d2d54dd2f2bc8d29571194afd1744f62f5fe52bba39f017ceecec7665c636"
+      },
+      "restoredPositive": {
+        "log": "controls-t3-v8/float-eager-initial-restored-positive.log",
+        "exit": 0,
+        "sha256": "b859d7e91b99812a588a3e6f2033f0f0432ac45999d6b3844b41c7508ea7a81f"
+      },
+      "sourceRestored": true,
+      "publicNegativeLog": "evidence/t3-nc-float-eager-initial.log"
+    }
+  ],
+  "scope": "Current source Vite fixture, actual Chromium; fake display transport. All six restore exact source/mode and identical positive test. Later separator-only repair separately verified."
+}

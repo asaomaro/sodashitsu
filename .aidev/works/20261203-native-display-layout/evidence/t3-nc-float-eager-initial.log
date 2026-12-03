@@ -1,0 +1,36 @@
+
+Running 1 test using 1 worker
+
+(node:1455573) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:128:1 › float keyboard resize cancellation preserves geometry and iframe t3-regression
+  1) tests/display-ui.spec.ts:128:1 › float keyboard resize cancellation preserves geometry and iframe t3-regression 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 3
+    Received:    147
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      129 |  await page.setViewportSize({width:1200,height:900});await prepare(page,soda);expect(await call(page,'paint')).toBe(true);await call(page,'add');
+      130 |  const opener=page.getByRole('button',{name:'表示面',exact:true});await opener.click();await page.locator('.display-layout-menu').getByLabel('場所').first().selectOption('float');const panel=page.locator('.ordinary-face[data-placement=float]');await expect(panel.locator('iframe')).toBeVisible();
+    > 131 |  await expect.poll(async()=>{const p=await panel.boundingBox(),t=await page.locator('.ordinary-terminal').boundingBox();return p&&t?Math.max(Math.abs(p.width-(Math.max(320,Math.round((t.width-8)*.6))+2)),Math.abs(p.height-(Math.round((t.height-8)*.6)+2))):999;}).toBeLessThanOrEqual(3);
+          |                                                                                                                                                                                                                                                                        ^
+      132 |  await panel.locator('iframe').evaluate(element=>{(window as any).floatFrame=element;});const before=await panel.boundingBox();await page.getByRole('button',{name:'窓の大きさ',exact:true}).click();await page.keyboard.press('ArrowLeft');await page.keyboard.press('Escape');
+      133 |  const after=await panel.boundingBox();expect(after?.width).toBeCloseTo(before!.width,0);expect(await panel.locator('iframe').evaluate(element=>element===(window as any).floatFrame)).toBe(true);
+      134 | });
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:131:264
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-float-keyboard--7bc94-ry-and-iframe-t3-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-float-keyboard--7bc94-ry-and-iframe-t3-regression/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:128:1 › float keyboard resize cancellation preserves geometry and iframe t3-regression 

@@ -1,0 +1,19 @@
+{
+  "typecheck": {
+    "log": "control-t3-v10-separator/typecheck.log",
+    "exit": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "negative": {
+    "log": "control-t3-v10-separator/negative.log",
+    "exit": 1,
+    "sha256": "985eb3bc3017802b8f9edf549fdb22b374dab2d4069cd6af63bd6f049d95d9e8"
+  },
+  "restoredPositive": {
+    "log": "control-t3-v10-separator/restored-positive.log",
+    "exit": 0,
+    "sha256": "a3a79f0282481815e4d29845e5bb5a7bf5f9d27aad345a668bc2cd97f256d2cf"
+  },
+  "sourceRestored": true,
+  "publicNegativeLog": "evidence/t3-nc-separator.log"
+}

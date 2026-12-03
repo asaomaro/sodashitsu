@@ -570,3 +570,23 @@ fn pane_owner_has_one_live_target_and_keeps_extension_names_and_roles_distinct()
     );
     assert!(model.observe(right.target(), now(7)).is_ok());
 }
+
+#[test]
+fn author_placement_survives_metadata_and_updates_without_changing_identity() {
+    let mut m = Model::new(id());
+    let run = owner(&mut m, false);
+    let pane = id();
+    let first = m
+        .set(run, input(pane, "x", "a", json!({"dock":"left"})), now(0))
+        .unwrap();
+    assert_eq!(serde_json::to_value(&first).unwrap()["dock"], "left");
+    let second = m
+        .set(run, input(pane, "x", "b", json!({"dock":"float"})), now(1))
+        .unwrap();
+    assert_eq!(first.target().id(), second.target().id());
+    assert_eq!(serde_json::to_value(&second).unwrap()["dock"], "float");
+    let third = m
+        .set(run, input(pane, "x", "c", json!({})), now(2))
+        .unwrap();
+    assert!(serde_json::to_value(&third).unwrap().get("dock").is_none());
+}

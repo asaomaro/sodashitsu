@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:1477638) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:209:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus
+  1) tests/display-ui.spec.ts:209:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator: locator('.ordinary-face[data-placement=right] iframe').contentFrame().getByRole('textbox', { name: 'Title' })
+    Expected: "unsent draft"
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toHaveValue" locator('.ordinary-face[data-placement=right] iframe').contentFrame().getByRole('textbox', { name: 'Title' }) with timeout 8000ms
+      - waiting for locator('.ordinary-face[data-placement=right] iframe').contentFrame().getByRole('textbox', { name: 'Title' })
+
+
+      209 | test('a child window focus attempt returns to the live static frame that previously held keyboard focus',async({page,soda})=>{
+      210 |  await page.setViewportSize({width:1500,height:1000});await prepare(page,soda);await call(page,'add');await expect.poll(async()=>((await tape(page,'resizeObservations')) as unknown[]).length).toBeGreaterThan(0);await expect(page.locator('.ordinary-layout')).not.toHaveClass(/ordinary-compact/);await expect(page.frameLocator('iframe').getByRole('textbox',{name:'Title'})).toBeVisible();await page.frameLocator('iframe').getByRole('textbox',{name:'Title'}).fill('unsent draft');await page.locator('iframe').evaluate(element=>{(window as any).preservedStaticFrame=element;});
+    > 211 |  await call(page,'body','<p>Script focus target</p>');await call(page,'add','panel',false,'script-html');await page.getByRole('button',{name:'表示面',exact:true}).click();await page.locator('.display-layout-menu').getByLabel('場所').nth(1).selectOption('left');await page.getByRole('button',{name:'表示面',exact:true}).click();await expect(page.getByRole('button',{name:'操作を始める'})).toBeEnabled();await expect(page.frameLocator('.ordinary-face[data-placement=right] iframe').getByRole('textbox',{name:'Title'})).toHaveValue('unsent draft');expect(await page.locator('.ordinary-face[data-placement=right] iframe').evaluate(element=>element===(window as any).preservedStaticFrame)).toBe(true);
+          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        ^
+      212 |  const first=page.frameLocator('.ordinary-face[data-placement=right] iframe').getByRole('textbox',{name:'Title'});await first.click();await expect(first).toBeFocused();
+      213 |  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
+      214 |  // Suppress later parent notifications in this fixture: the bounded fallback
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:211:504
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/control-t4-v3-selection/artifacts/display-ui-a-child-window--bf34d-viously-held-keyboard-focus/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/control-t4-v3-selection/artifacts/display-ui-a-child-window--bf34d-viously-held-keyboard-focus/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:209:1 › a child window focus attempt returns to the live static frame that previously held keyboard focus 

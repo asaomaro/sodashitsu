@@ -1,0 +1,101 @@
+
+Running 4 tests using 1 worker
+
+(node:1436515) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/4] tests/apps-ui.spec.ts:97:1 › composed app fills its available center without ordinary panels t2-regression
+  1) tests/apps-ui.spec.ts:97:1 › composed app fills its available center without ordinary panels t2-regression 
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 603
+    Received: 220
+
+    Expected precision:    0
+    Expected difference: < 0.5
+    Received difference:   383
+
+       99 |  await expect(page.locator('.ordinary-terminal .app-face')).toBeVisible();await expect(page.locator('.display-surface')).toHaveCount(0);
+      100 |  const boxes=await page.evaluate(()=>{const r=(selector:string)=>document.querySelector(selector)!.getBoundingClientRect();const parent=r('.pane-app-regions > .app-region-center'),layout=r('.ordinary-layout'),app=r('.ordinary-terminal');return {parent:parent.height,layout:layout.height,app:app.height};});
+    > 101 |  expect(boxes.layout).toBeCloseTo(boxes.parent,0);expect(boxes.app).toBeCloseTo(boxes.layout,0);
+          |                                                                     ^
+      102 | });
+      103 | test('asynchronous config rejection exposes the fixed current target reason with its actual effect',async({page,soda})=>{
+      104 |  await prepare(page,soda);await call(page,'rejectConfig');const dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();const result=dialog.getByRole('region',{name:'アプリ操作の結果',exact:true});await expect(result.getByRole('status')).toHaveText('create · 拒否');await expect(result).toContainText('処理の反映: 反映なし');await expect(result).toContainText('現在の対象または宣言が変わりました。候補を更新して選び直してください。');expect(await tape(page,'submitted')).toHaveLength(1);
+        at /workspaces/sodashiitsu-rust/web/tests/apps-ui.spec.ts:101:69
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/apps-ui-composed-app-fills-3e4fe-dinary-panels-t2-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/apps-ui-composed-app-fills-3e4fe-dinary-panels-t2-regression/error-context.md
+
+
+(node:1436659) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/4] tests/display-ui.spec.ts:72:1 › minimum-height pane keeps the terminal inside its actual available content height t2-regression
+  2) tests/display-ui.spec.ts:72:1 › minimum-height pane keeps the terminal inside its actual available content height t2-regression 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 119.5
+    Received:    256
+
+      74 |  await page.locator('#fixture').evaluate(element=>{element.style.height='120px';});
+      75 |  const boxes=await page.evaluate(()=>({content:document.querySelector('.ordinary-layout')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.terminal-host')!.getBoundingClientRect().toJSON()}));
+    > 76 |  expect(boxes.terminal.height).toBeGreaterThan(20);expect(boxes.terminal.bottom).toBeLessThanOrEqual(boxes.content.bottom+.5);
+         |                                                                                  ^
+      77 | });
+      78 | test('narrow terminal without display panels uses the full available pane height t2-regression',async({page,soda})=>{
+      79 |  await page.setViewportSize({width:390,height:700});await prepare(page,soda);
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:76:82
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-minimum-height--9a23f-ontent-height-t2-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-minimum-height--9a23f-ontent-height-t2-regression/error-context.md
+
+
+(node:1436820) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[3/4] tests/display-ui.spec.ts:78:1 › narrow terminal without display panels uses the full available pane height t2-regression
+  3) tests/display-ui.spec.ts:78:1 › narrow terminal without display panels uses the full available pane height t2-regression 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 600
+    Received:   220
+
+      79 |  await page.setViewportSize({width:390,height:700});await prepare(page,soda);
+      80 |  const boxes=await page.evaluate(()=>({content:document.querySelector('.ordinary-layout')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.pane-terminal')!.getBoundingClientRect().toJSON()}));
+    > 81 |  expect(boxes.terminal.height).toBeGreaterThan(600);expect(boxes.terminal.height).toBeCloseTo(boxes.content.height,0);
+         |                                ^
+      82 | });
+      83 |
+      84 | test('multiple band heights include chrome while reserving terminal rows t2-regression',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:81:32
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-narrow-terminal-d1f2a-e-pane-height-t2-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-narrow-terminal-d1f2a-e-pane-height-t2-regression/error-context.md
+
+
+(node:1436982) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[4/4] tests/display-ui.spec.ts:84:1 › multiple band heights include chrome while reserving terminal rows t2-regression
+  3 failed
+    tests/apps-ui.spec.ts:97:1 › composed app fills its available center without ordinary panels t2-regression 
+    tests/display-ui.spec.ts:72:1 › minimum-height pane keeps the terminal inside its actual available content height t2-regression 
+    tests/display-ui.spec.ts:78:1 › narrow terminal without display panels uses the full available pane height t2-regression 
+  1 passed (11.4s)

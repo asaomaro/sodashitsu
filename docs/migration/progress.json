@@ -2626,13 +2626,17 @@
         {
           "id": "T13.02.display-layout",
           "title": "表示面の残る配置・操作を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261115-native-sodashitsu/requirements.md",
+            ".aidev/works/20261203-native-display-layout/test-result.md",
+            ".aidev/works/20261203-native-display-layout/evidence/formal-smoke-r2.json",
+            ".aidev/works/20261203-native-display-layout/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。高度配置とその記憶、別画面と端末の操作・フォーカスを確認。",
-          "weight": "1/7"
+          "weight": "1/7",
+          "progressNote": "Linuxローカル通常ブラウザーとGTK/Wryで四辺・上下帯・浮動・配置保存・開閉・作者run分離・実SSHからの復帰・同端末入力を受入。高さ予算内の帯選択と内部scroll、狭幅の実本文操作、現行資格と旧renderer拒否も確認。独立TUI文書窓、遠隔display配信、他OS、incognito host再起動後の保存は対象外。"
         },
         {
           "id": "T13.02.terminal-settings",

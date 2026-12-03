@@ -37,6 +37,7 @@ smokeCommands:
   - ./scripts/smoke --package-format
   - ./scripts/smoke --display
   - ./scripts/smoke --pane-display
+  - ./scripts/smoke --display-layout-fixed
   - ./scripts/smoke --apps
   - ./scripts/smoke --artifacts
   - ./scripts/smoke --tasks

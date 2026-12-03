@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:1454833) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:116:1 › float redock uses the terminal edge and outside release cancels the move t3-regression
+  1) tests/display-ui.spec.ts:116:1 › float redock uses the terminal edge and outside release cancels the move t3-regression 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  locator('.ordinary-face[data-placement=float]:visible')
+    Expected: 0
+    Received: 1
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toHaveCount" locator('.ordinary-face[data-placement=float]:visible') with timeout 8000ms
+      - waiting for locator('.ordinary-face[data-placement=float]:visible')
+        20 × locator resolved to 1 element
+           - unexpected value "1"
+
+
+      123 |  let box=await grip.boundingBox();if(!box)throw Error('missing grip');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+20,box.y+box.height/2+20);await page.mouse.move(0,0);await page.mouse.up();
+      124 |  const after=await panel.boundingBox();expect(after?.x).toBeCloseTo(before.x,0);expect(after?.y).toBeCloseTo(before.y,0);
+    > 125 |  box=await grip.boundingBox();const terminal=await page.locator('.ordinary-terminal').boundingBox();if(!box||!terminal)throw Error('missing drop target');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(terminal.x+terminal.width-8,terminal.y+terminal.height/2,{steps:4});await page.mouse.up();await expect(page.locator('.ordinary-face[data-placement=right]:visible')).toHaveCount(1);await expect(page.locator('.ordinary-face[data-placement=float]:visible')).toHaveCount(0);
+          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^
+      126 | });
+      127 |
+      128 | test('float keyboard resize cancellation preserves geometry and iframe t3-regression',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:125:516
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-float-redock-us-c1d6a-cels-the-move-t3-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-float-redock-us-c1d6a-cels-the-move-t3-regression/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:116:1 › float redock uses the terminal edge and outside release cancels the move t3-regression 

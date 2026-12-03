@@ -5,8 +5,9 @@ import type { DisplayOperations,DisplayOperationView } from '../display-operatio
 import { displayPreferences,type DisplayPreferences } from '../displays';
 import { readTerminalFileLocality, writeTerminalFileLocality, terminalFileLocalityChanged } from '../terminal-file-preferences';
 import type { Locality } from '../terminal-file-api';
+import type { LayoutPreferenceStore, Dock, Edge } from '../display-layout-preferences';
 import DisplayOperationStatus from './DisplayOperationStatus.vue';
-const props=defineProps<{client:Pick<Client,'displayPreferences'|'displayGeneration'>;phase:Phase;open:boolean;owner:DisplayOperations;operations:readonly DisplayOperationView[]}>();
+const props=defineProps<{client:Pick<Client,'displayPreferences'|'displayGeneration'>;phase:Phase;open:boolean;owner:DisplayOperations;operations:readonly DisplayOperationView[];layoutPreferences:LayoutPreferenceStore;layoutRevision:number}>();
 const emit=defineEmits<{close:[]}>();
 const dialog=ref<HTMLDialogElement>(),heading=ref<HTMLElement>(),cancelButton=ref<HTMLButtonElement>(),askButton=ref<HTMLButtonElement>();
 const source=shallowRef<DisplayPreferences|null>(null),draft=ref(false),loading=ref(false),message=ref('');
@@ -17,6 +18,8 @@ window.addEventListener(terminalFileLocalityChanged,localityChanged);
 window.addEventListener('storage',localityChanged);
 function setLocality(event:Event){writeTerminalFileLocality((event.target as HTMLSelectElement).value as Locality);localityChanged();}
 const ready=computed(()=>props.phase==='ready');
+const layoutValue=computed(()=>{void props.layoutRevision;return props.layoutPreferences.value;});
+const layoutUnsaved=computed(()=>{void props.layoutRevision;return props.layoutPreferences.unsaved;});
 let generation=0,sourceEpoch=-1,disposed=false,cancelRead:(()=>void)|null=null,opener:HTMLElement|null=null;
 function usable(element:HTMLElement|null):element is HTMLElement{return !!element?.isConnected&&!!element.getClientRects().length&&!element.matches(':disabled');}
 function stopRead(){generation++;cancelRead?.();cancelRead=null;loading.value=false;}
@@ -51,7 +54,7 @@ function close(){invalidate();message.value='';emit('close');}
 function closed(event:Event){if(event.target===dialog.value&&!dialog.value?.open&&props.open)close();}
 function keyboard(event:KeyboardEvent){
  event.stopPropagation();if(event.key!=='Tab'||!dialog.value?.open)return;
- const stops=[...dialog.value.querySelectorAll<HTMLElement>('button,input,[tabindex]')].filter(element=>element.tabIndex>=0&&usable(element));
+ const stops=[...dialog.value.querySelectorAll<HTMLElement>('button,input,select,[tabindex]')].filter(element=>element.tabIndex>=0&&usable(element));
  const index=stops.indexOf(document.activeElement as HTMLElement);
  if(!stops.length){event.preventDefault();heading.value?.focus();}
  else if(event.shiftKey&&index<=0){event.preventDefault();stops.at(-1)!.focus();}
@@ -72,6 +75,10 @@ onBeforeUnmount(()=>{window.removeEventListener(terminalFileLocalityChanged,loca
  <dialog ref="dialog" class="display-settings" aria-labelledby="display-settings-title" @cancel.prevent="close" @close="closed" @keydown="keyboard" @paste.stop @wheel.stop>
   <div class="extension-header"><h2 id="display-settings-title" ref="heading" tabindex="-1">表示設定</h2><button type="button" class="quiet" @click="close">閉じる</button></div>
   <label>端末のファイルを開く場所 <select :value="locality" @change="setLocality"><option value="auto">自動判定</option><option value="local">同じマシン</option><option value="remote">別のマシン</option></select></label>
+  <h3>このブラウザーの配置</h3>
+  <label>パネルの既定 <select :value="(layoutValue.defaults.dock??'right')" @change="layoutPreferences.defaults(($event.target as HTMLSelectElement).value as Dock,layoutPreferences.value.defaults.edge??'top')"><option v-for="side in ['left','right','top','bottom','float']" :key="side" :value="side">{{side}}</option></select></label>
+  <label>帯の既定 <select :value="(layoutValue.defaults.edge??'top')" @change="layoutPreferences.defaults(layoutPreferences.value.defaults.dock??'right',($event.target as HTMLSelectElement).value as Edge)"><option value="top">上</option><option value="bottom">下</option></select></label>
+  <button type="button" @click="layoutPreferences.reset()">保存した配置を消去</button><p v-if="layoutUnsaved" role="status">保存できませんでした。この画面だけに適用しています。</p>
   <p v-if="!ready" role="status">接続の復旧を待っています。変更は再送しません。</p>
   <p v-if="message" role="status">{{message}}</p>
   <p v-if="loading" role="status">現在の設定を取得中…</p>

@@ -94,6 +94,12 @@ test('served App opens a real Node app without a PTY and routes closure through 
 test('composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces',async({page,soda})=>{
  await page.setViewportSize({width:390,height:820});await prepare(page,soda,true);await expect(page.locator('iframe')).toHaveCount(2);await expect(page.locator('.display-surface')).toHaveCount(0);await expect(page.locator('.terminal-host')).toHaveCount(0);await expect.poll(()=>tape(page,'reads')).toHaveLength(2);expect(await tape(page,'reads')).toContain('sdk-mobile');expect(await tape(page,'reads')).not.toContain('sdk-app');
 });
+test('composed app fills its available center without ordinary panels t2-regression',async({page,soda})=>{
+ await page.setViewportSize({width:1100,height:820});await prepare(page,soda,true);
+ await expect(page.locator('.ordinary-terminal .app-face')).toBeVisible();await expect(page.locator('.display-surface')).toHaveCount(0);
+ const boxes=await page.evaluate(()=>{const r=(selector:string)=>document.querySelector(selector)!.getBoundingClientRect();const parent=r('.pane-app-regions > .app-region-center'),layout=r('.ordinary-layout'),app=r('.ordinary-terminal');return {parent:parent.height,layout:layout.height,app:app.height};});
+ expect(boxes.layout).toBeCloseTo(boxes.parent,0);expect(boxes.app).toBeCloseTo(boxes.layout,0);
+});
 test('asynchronous config rejection exposes the fixed current target reason with its actual effect',async({page,soda})=>{
  await prepare(page,soda);await call(page,'rejectConfig');const dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: アプリ例',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();const result=dialog.getByRole('region',{name:'アプリ操作の結果',exact:true});await expect(result.getByRole('status')).toHaveText('create · 拒否');await expect(result).toContainText('処理の反映: 反映なし');await expect(result).toContainText('現在の対象または宣言が変わりました。候補を更新して選び直してください。');expect(await tape(page,'submitted')).toHaveLength(1);
 });

@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:1456556) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:142:1 › right separator End stays within its current maximum and remains stable t3-regression
+  1) tests/display-ui.spec.ts:142:1 › right separator End stays within its current maximum and remains stable t3-regression 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 556
+    Received:    599
+
+      147 |  const observations=((await tape(page,'resizeObservations')) as unknown[]).length;await separator.focus();await page.keyboard.press('End');
+      148 |  await expect.poll(async()=>((await tape(page,'resizeObservations')) as unknown[]).length).toBeGreaterThan(observations);
+    > 149 |  let now=Number(await separator.getAttribute('aria-valuenow')),max=Number(await separator.getAttribute('aria-valuemax'));expect(now).toBeLessThanOrEqual(max);const first=now;
+          |                                                                                                                                      ^
+      150 |  await page.keyboard.press('End');now=Number(await separator.getAttribute('aria-valuenow'));max=Number(await separator.getAttribute('aria-valuemax'));expect(now).toBeLessThanOrEqual(max);expect(now).toBe(first);
+      151 |  await page.keyboard.press('Escape');await expect(separator).toHaveAttribute('aria-valuenow',String(initial));
+      152 |  await page.keyboard.press('End');await page.keyboard.press('Enter');await expect(separator).toHaveAttribute('aria-valuenow',String(first));
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:149:134
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-right-separator-b87ec-emains-stable-t3-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-right-separator-b87ec-emains-stable-t3-regression/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:142:1 › right separator End stays within its current maximum and remains stable t3-regression 

@@ -1,0 +1,100 @@
+{
+  "positiveInputManifestSHA256": "0f6aa687b978884128ec1d4e63c35f6db254417d361ca659fe960d72881c8691",
+  "savedSourceFiles": [
+    "web/src/components/PaneView.vue",
+    "web/src/display-pane-layout.ts",
+    "web/tests/display-layout.test.ts",
+    "web/tests/display-layout-live.spec.ts",
+    "web/dist/assets/app.js",
+    "scripts/smoke"
+  ],
+  "sourceUnchangedAndSavedPositiveBytesModesMatch": true,
+  "initialPositive": "actual-band-t5-v5.log: 3 passed",
+  "controls": {
+    "old-t4-negative": {
+      "exit": 1,
+      "log": "controls-t5-v3/old-t4-negative.log",
+      "logSHA256": "3ec2868fd35e96dec2601846f691ea0ab591ef8d7d1acd2a197ee8ab76c6f8e8",
+      "command": [
+        "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "--config",
+        "playwright.pane-display.config.ts",
+        "display-layout-live.spec.ts",
+        "--grep",
+        "t5-regression",
+        "--output",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/old-t4-negative-artifacts"
+      ],
+      "binarySHA256": "d25241e4c13d01a369d1ab4ed3f717285e1595189d6ec92409693c2144fb1965",
+      "expectedAppSHA256": "067ef31a20204896163791eb95fa4f6bd4a2ea6a4356a5a435e023b18b1192ff",
+      "sourceAndModesMatch": true,
+      "scope": "old immutable normal compiled product; current test bytes; explicit old-app entry override only"
+    },
+    "current-restored-all": {
+      "exit": 0,
+      "log": "controls-t5-v3/current-restored-all.log",
+      "logSHA256": "1f8afdfa4fd66d41fe8ae5f8faafb0a375fb2fc34a282bf6db9890588dfcd893",
+      "command": [
+        "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "--config",
+        "playwright.pane-display.config.ts",
+        "display-layout-live.spec.ts",
+        "--grep",
+        "t5-regression",
+        "--output",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/current-restored-all-artifacts"
+      ],
+      "binarySHA256": "e5dc83fc72b870db21cedf253002a261f27e847f616bd8cd06c97bf7d057c0bf",
+      "expectedAppSHA256": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+      "sourceAndModesMatch": true,
+      "scope": "saved current normal compiled product; ordinary entry SHA comparison enabled"
+    },
+    "middle-t5v2-negative": {
+      "exit": 1,
+      "log": "controls-t5-v3/middle-t5v2-negative.log",
+      "logSHA256": "2c2245ed27dc51f1d3ffc6943d805bd3fb73ff91c3389b8ff0902a0b686aacf7",
+      "command": [
+        "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "--config",
+        "playwright.pane-display.config.ts",
+        "display-layout-live.spec.ts",
+        "--grep",
+        "compact panel with multiple",
+        "--output",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/middle-t5v2-negative-artifacts"
+      ],
+      "binarySHA256": "835632f453c6be8810fa9d2bd21dfee58fa19c64a7803c6a164f3440d9e0ed58",
+      "expectedAppSHA256": "f00d836bcb83b9c199dded2bd28838ac7c30621a58490e128ecce60b1f0c7e0b",
+      "sourceAndModesMatch": true,
+      "scope": "old immutable normal compiled product; current test bytes; explicit old-app entry override only"
+    },
+    "current-restored-compact": {
+      "exit": 0,
+      "log": "controls-t5-v3/current-restored-compact.log",
+      "logSHA256": "3d845403ceafab0207b9f66475304c2992ac4e86e913ec346a98d78f8346bbff",
+      "command": [
+        "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "--config",
+        "playwright.pane-display.config.ts",
+        "display-layout-live.spec.ts",
+        "--grep",
+        "compact panel with multiple",
+        "--output",
+        "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/current-restored-compact-artifacts"
+      ],
+      "binarySHA256": "e5dc83fc72b870db21cedf253002a261f27e847f616bd8cd06c97bf7d057c0bf",
+      "expectedAppSHA256": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+      "sourceAndModesMatch": true,
+      "scope": "saved current normal compiled product; ordinary entry SHA comparison enabled"
+    }
+  },
+  "scope": "switch immutable normal product selection; old/current embedded product source deltas verified separately; no current source mutation, no stale fixture bundle; old app HTTP SHA audited; always return to the same saved positive before the next control"
+}

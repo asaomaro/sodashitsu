@@ -58,16 +58,22 @@ def exercise(command, kind):
                 result = [{"id": pane, "workspaceId": workspace, "cwd": directory}]
             elif method == "display.set":
                 assert params["paneId"] == pane
-                assert set(params).issubset({"paneId", "name", "kind", "format", "title", "size", "content"})
+                assert set(params).issubset({"paneId", "name", "kind", "format", "title", "size", "content", "dock", "edge"})
                 assert len(params["content"].encode()) <= 2097152
                 name = params["name"]
                 assert name in ("sdk-panel", "sdk-band", "sdk-script")
+                assert (params.get("dock"), params.get("edge")) == {
+                    "sdk-panel": ("left", None), "sdk-band": (None, "bottom"), "sdk-script": ("right", None)
+                }[name]
                 previous = faces.get(name)
                 face = {"pane_id": pane, "id": previous["id"] if previous else new_id(), "version": new_id(),
                         "name": name, "owner": {"run_id": run, "extension_id": "display-example", "scope": "user"},
                         "kind": params["kind"], "format": params["format"], "title": params.get("title"),
                         "size": params.get("size", 320 if params["kind"] == "panel" else 32),
                         "collapsed": False, "expires_at_ms": None}
+                for field in ("dock", "edge"):
+                    if field in params:
+                        face[field] = params[field]
                 faces[name] = face
                 result = {"display": face, "epoch": epoch, "renderers": {"panel": 1, "band": 1, "actions": 1, "scriptHtml": 1, "collapse": 1}}
             elif method == "display.features":

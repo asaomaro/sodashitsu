@@ -1,4 +1,6 @@
-use crate::{Content, Data, Error, Format, Id, Kind, Name, Result, Title, limits, types::*};
+use crate::{
+    Content, Data, Dock, Edge, Error, Format, Id, Kind, Name, Result, Title, limits, types::*,
+};
 use serde_json::Value;
 use sodashitsu_protocol::json::{self as native, Limits};
 use std::fmt;
@@ -18,6 +20,8 @@ pub struct Set {
     pub(crate) size: u16,
     pub(crate) ttl_ms: Option<u64>,
     pub(crate) collapsed: bool,
+    pub(crate) dock: Option<Dock>,
+    pub(crate) edge: Option<Edge>,
 }
 impl Set {
     pub fn pane(&self) -> Id {
@@ -47,6 +51,12 @@ impl Set {
     pub fn collapsed(&self) -> bool {
         self.collapsed
     }
+    pub fn dock(&self) -> Option<Dock> {
+        self.dock
+    }
+    pub fn edge(&self) -> Option<Edge> {
+        self.edge
+    }
     fn parse(value: &Value) -> Result<Self> {
         let fields = object(
             value,
@@ -60,6 +70,8 @@ impl Set {
                 "size",
                 "ttlMs",
                 "collapsed",
+                "dock",
+                "edge",
             ],
             &["paneId", "name", "kind", "format", "content"],
         )?;
@@ -77,6 +89,17 @@ impl Set {
             return Err(Error::Invalid);
         }
         let collapsed = boolean(fields, "collapsed", false)?;
+        let dock = fields
+            .get("dock")
+            .map(|v| Dock::parse(v.as_str().ok_or(Error::Invalid)?))
+            .transpose()?;
+        let edge = fields
+            .get("edge")
+            .map(|v| Edge::parse(v.as_str().ok_or(Error::Invalid)?))
+            .transpose()?;
+        if (kind != Kind::Panel && dock.is_some()) || (kind != Kind::Band && edge.is_some()) {
+            return Err(Error::Invalid);
+        }
         // Allocate the only stored content copy after all other fields validate.
         let content = Content::new(text(fields, "content")?)?;
         Ok(Self {
@@ -89,6 +112,8 @@ impl Set {
             size,
             ttl_ms,
             collapsed,
+            dock,
+            edge,
         })
     }
 }
@@ -104,6 +129,8 @@ impl fmt::Debug for Set {
             .field("size", &self.size)
             .field("ttl_ms", &self.ttl_ms)
             .field("collapsed", &self.collapsed)
+            .field("dock", &self.dock)
+            .field("edge", &self.edge)
             .finish()
     }
 }

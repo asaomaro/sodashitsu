@@ -22,6 +22,7 @@ interface Slot {
   error: string | null; reported: boolean; queued: boolean; closeQueued: boolean; pipeline: boolean;
   body: string | null; wake: Promise<void>; signal: () => void; cancellation: Promise<void>; cancel: () => void;
   job: Promise<void> | null;
+  hidden: boolean; staleData: boolean;
 }
 interface FailedVersion { target: DisplayTarget; kind: DisplayMetadata['kind']; format: Format; reason: string }
 const noCaps: DisplayCapabilities = { panel: false, band: false, actions: false, script_html: false, collapse: false };
@@ -53,6 +54,7 @@ export class DisplayClient {
     });
   }
   get problem(): string | null { return this.#problem; }
+  get layoutLease(): string | null { return this.#active && this.#subscription && this.transport.phase==='ready' ? `${this.transport.displayGeneration}/${this.#subscription}` : null; }
   get views(): readonly DisplayView[] {
     return [...this.#slots.values()].map(slot => ({ metadata: displayMetadata(slot.metadata), instance: slot.instance,
       collapsed: slot.collapsed, phase: slot.error ? 'failed' as const : slot.rendered ? 'ready' as const : slot.pipeline ? 'preparing' as const : 'waiting' as const,
@@ -70,7 +72,7 @@ export class DisplayClient {
       collapsed, cancelled: false, renderer: null, blank: false, rendered: false, error: this.#failureLimit ? 'observation_limit' : failed?.target.version === metadata.version ? failed.reason : null,
       reported: failed?.target.version === metadata.version, queued: false, closeQueued: false, pipeline: false, body: null,
       wake: new Promise<void>(resolve => { signal = resolve; }), signal,
-      cancellation: new Promise<void>(resolve => { cancel = resolve; }), cancel, job: null };
+      cancellation: new Promise<void>(resolve => { cancel = resolve; }), cancel, job: null, hidden: false, staleData: false };
   }
   view(panes: UUID[], capabilities: DisplayCapabilities) {
     if (this.#disposed) return;
@@ -127,7 +129,7 @@ export class DisplayClient {
     if (!this.#active || this.#disposed || packet.subscription !== this.#subscription) return true;
     if (packet.event === 'displays_changed') { this.#metadata(packet.displays); return true; }
     const slot = this.#slots.get(packet.id);
-    if (!slot || !sameDisplay(slot.metadata, packet) || slot.collapsed || slot.cancelled || slot.error) return true;
+    if (!slot || !sameDisplay(slot.metadata, packet) || slot.collapsed || slot.hidden || slot.cancelled || slot.error || slot.staleData) return true;
     if (!slot.rendered || !slot.renderer || slot.metadata.format !== 'script-html') return false;
     return slot.renderer.data(packet.data_json);
   }
@@ -155,9 +157,9 @@ export class DisplayClient {
   }
   attach(target: DisplayTarget, renderer: DisplayRenderer): DisplayAttachment | null {
     const slot = this.#slots.get(target.id);
-    if (!slot || !sameDisplay(slot.metadata, target) || !this.#current(slot) || slot.collapsed || slot.error || slot.renderer || this.#failureLimit) { renderer.close(); return null; }
+    if (!slot || !sameDisplay(slot.metadata, target) || !this.#current(slot) || slot.collapsed || slot.hidden || slot.error || slot.renderer || this.#failureLimit) { renderer.close(); return null; }
     slot.renderer = renderer; this.#pump();
-    const current = () => this.#current(slot) && slot.renderer === renderer && !slot.collapsed;
+    const current = () => this.#current(slot) && slot.renderer === renderer && !slot.collapsed && !slot.hidden;
     return {
       ready: () => { if (current()) { slot.blank = true; slot.signal(); } },
       action: value => {
@@ -173,12 +175,39 @@ export class DisplayClient {
     if (!slot || !sameDisplay(slot.metadata, target) || !this.#listed(slot) || slot.collapsed === collapsed) return;
     this.#collapse.set(target.id, collapsed); this.#replace(slot, collapsed);
   }
+  /** Ordinary-face layout eligibility; independent of the user's persisted collapse. */
+  visibility(target: DisplayTarget, visible: boolean) {
+    const slot = this.#slots.get(target.id);
+    if (!slot || !sameDisplay(slot.metadata, target) || !this.#listed(slot) || slot.hidden === !visible) return;
+    const next = this.#slot(slot.metadata, slot.collapsed);
+    next.hidden = !visible; next.staleData = slot.staleData || slot.queued;
+    this.#slots.set(slot.metadata.id, next); this.#cancelSlot(slot); this.changed(); this.#pump();
+  }
+  /** Apply ordinary layout without changing the independent app disclosure state. */
+  ordinary(target: DisplayTarget, collapsed: boolean, visible: boolean) {
+    const slot = this.#slots.get(target.id);
+    if (!slot || !sameDisplay(slot.metadata, target) || !this.#listed(slot) || (slot.collapsed === collapsed && slot.hidden === !visible)) return;
+    const next = this.#slot(slot.metadata, collapsed);
+    next.hidden = !visible; next.staleData = slot.staleData || slot.queued;
+    this.#slots.set(slot.metadata.id, next); this.#cancelSlot(slot); this.changed(); this.#pump();
+  }
+  /** Return a formerly ordinary face to the app's disclosure and renderer ownership. */
+  releaseOrdinary(target: DisplayTarget) {
+    const slot = this.#slots.get(target.id);
+    if (!slot || !sameDisplay(slot.metadata, target) || !this.#listed(slot)) return;
+    const collapsed = this.#collapse.get(target.id) ?? slot.metadata.collapsed;
+    if (!slot.hidden && slot.collapsed === collapsed) return;
+    const next = this.#slot(slot.metadata, collapsed);
+    next.staleData = slot.staleData || slot.queued;
+    this.#slots.set(slot.metadata.id, next); this.#cancelSlot(slot); this.changed(); this.#pump();
+  }
   retry(target: DisplayTarget) {
     const slot = this.#slots.get(target.id);
     if (slot && sameDisplay(slot.metadata, target) && this.#listed(slot) && slot.error && !slot.reported && !slot.collapsed) this.#replace(slot, false);
   }
   #replace(slot: Slot, collapsed: boolean) {
     const next = this.#slot(slot.metadata, collapsed);
+    next.hidden = slot.hidden; next.staleData = slot.staleData || slot.queued;
     this.#slots.set(slot.metadata.id, next); this.#cancelSlot(slot); this.changed(); this.#pump();
   }
   dismiss(target: DisplayTarget): DisplayOperationView {
@@ -206,9 +235,9 @@ export class DisplayClient {
       const current = this.#slots.get(slot.metadata.id);
       // A newer version / absent face has already invalidated the old server registration.
       if (!current || !sameDisplay(current.metadata, slot.metadata)) return false;
-      if (state === 'ready' && (!this.#current(slot) || slot.collapsed || !slot.renderer)) return false;
+      if (state === 'ready' && (!this.#current(slot) || slot.collapsed || slot.hidden || !slot.renderer)) return false;
       return this.transport.displayFrame(slot.subscription, targetOf(slot.metadata), state, () => {
-        if (state === 'ready' && this.#current(slot) && !slot.collapsed) applied?.();
+        if (state === 'ready' && this.#current(slot) && !slot.collapsed && !slot.hidden) { slot.staleData = false; applied?.(); }
       });
     });
     this.#server.set(key, result);

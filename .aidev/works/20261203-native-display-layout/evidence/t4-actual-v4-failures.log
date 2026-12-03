@@ -1,0 +1,80 @@
+
+Running 8 tests using 1 worker
+
+(node:1518124) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/8] tests/display-browser.spec.ts:25:44 › actual Rust SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[2/8] tests/display-browser.spec.ts:25:44 › actual Node SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[3/8] tests/display-browser.spec.ts:51:1 › global script policy never substitutes for the actual extension allow
+[4/8] tests/display-layout-live.spec.ts:28:1 › CLI and Node author preferences stay isolated across panes and author runs; real clipboard stays with the PTY
+  1) tests/display-layout-live.spec.ts:28:1 › CLI and Node author preferences stay isolated across panes and author runs; real clipboard stays with the PTY 
+
+    Error: expect(received).toContain(expected) // indexOf
+
+    Expected substring: "printf 'LIVE_%s\\n' CLIPBOARD_OK"
+    Received string:    ""
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      52 |  // Use the OS/browser clipboard API and a real Ctrl+V, not a constructed paste event.
+      53 |  const clipboardCommand="printf 'LIVE_%s\\n' CLIPBOARD_OK";await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:soda.url});await page.evaluate(value=>navigator.clipboard.writeText(value),clipboardCommand);
+    > 54 |  await input(page).focus();const clipboardOffset=wire.bytes().length;await input(page).press('Control+v');await expect.poll(()=>wire.bytes().subarray(clipboardOffset).toString()).toContain(clipboardCommand);await input(page).press('Enter');await expect.poll(()=>output(page).innerText()).toMatch(/^\s*LIVE_CLIPBOARD_OK\s*$/m);
+         |                                                                                                                                                                                    ^
+      55 |  const divider=activePane(page).getByRole('separator',{name:'top の大きさ'});await expect(divider).toBeVisible();let boundary=wire.bytes().length;await divider.focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('Escape');expect(wire.bytes().subarray(boundary)).toHaveLength(0);
+      56 |  await selectPlacement(page,'CLI first','float');const paneMenu=activePane(page).getByRole('button',{name:'表示面',exact:true});await paneMenu.click();boundary=wire.bytes().length;await activePane(page).getByRole('button',{name:'窓を移動',exact:true}).click();await page.keyboard.press('ArrowRight');await page.keyboard.press('Escape');expect(wire.bytes().subarray(boundary)).toHaveLength(0);await paneMenu.click();
+      57 |  const grip=surface(page,'CLI first').getByRole('button',{name:'表示面を移動'});await expect(grip).toBeVisible();await input(page).focus();
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:54:180
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v4-artifacts/display-layout-live-CLI-an-8d78b-lipboard-stays-with-the-PTY/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v4-artifacts/display-layout-live-CLI-an-8d78b-lipboard-stays-with-the-PTY/error-context.md
+
+
+(node:1519355) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[5/8] tests/display-layout-live.spec.ts:76:1 › real SSH machine switch excludes local displays and restores local run and layout
+  2) tests/display-layout-live.spec.ts:76:1 › real SSH machine switch excludes local displays and restores local run and layout 
+
+    Error: expect(received).toMatchObject(expected)
+
+    Matcher error: received value must be a non-null object
+
+    Received has value: null
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      79 |   await page.setViewportSize({width:1500,height:1000});const wire=frames(page);await page.goto(f.url);await page.getByLabel('ログイントークン').fill(f.token);await page.getByRole('button',{name:'ログイン',exact:true}).click();
+      80 |   await expect(page.locator(`.pane-surface[data-pane-id="${f.aPane}"]`)).toBeVisible();await expect(input(page)).toBeEnabled();const run=await getPaneRun(page,f.url,f.aPane);
+    > 81 |   const local=await displayCommand(page,f.aDirectory,'set','machine-layout','--dock','left','--title','Local machine face','--text','local-only body');await expect.poll(local).toMatchObject({code:0});const id=(await local())!.value.display.id as string;
+         |                                                                                                                                                                                 ^
+      82 |   await expect(surface(page,'Local machine face').frameLocator('iframe').getByText('local-only body')).toBeVisible();await selectPlacement(page,'Local machine face','right');
+      83 |   await expect(page.locator(`.ordinary-face[data-placement=right] [data-display-id="${id}"]`)).toBeVisible();
+      84 |   await machineSwitch(page,f,true);await expect(surface(page,'Local machine face')).toHaveCount(0);await expect(page.locator('.display-surface')).toHaveCount(0);
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:81:177
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v4-artifacts/display-layout-live-real-S-5f4c6-stores-local-run-and-layout/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v4-artifacts/display-layout-live-real-S-5f4c6-stores-local-run-and-layout/error-context.md
+
+
+(node:1519708) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[6/8] tests/pane-display.spec.ts:51:1 › the served Vue uses the current local display version for actions, reconnect, close and expiry
+[7/8] tests/pane-display.spec.ts:174:1 › the normal display settings control script data in a real iframe alongside a static local display
+[8/8] tests/pane-display.spec.ts:265:1 › real pane author layout survives updates and reload while gestures preserve the current PTY
+  2 failed
+    tests/display-layout-live.spec.ts:28:1 › CLI and Node author preferences stay isolated across panes and author runs; real clipboard stays with the PTY 
+    tests/display-layout-live.spec.ts:76:1 › real SSH machine switch excludes local displays and restores local run and layout 
+  6 passed (2.1m)

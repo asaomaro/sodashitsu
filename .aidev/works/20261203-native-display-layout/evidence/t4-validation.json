@@ -1,0 +1,129 @@
+{
+  "task": "T4",
+  "finalSourceFiles": 1726,
+  "finalSourceManifestSHA256": "37e0e0a940ab3ffffeab775f4191917a9930f772bdc43dabd91903846bed62aa",
+  "normalProductSourceFreezeSHA256": "2b8923a9d361868b98f22f291926e81459ad0166043b4c260eb00def6d02e26f",
+  "changesAfterNormalBuild": [
+    "web/tests/display-layout-live.spec.ts"
+  ],
+  "candidate": {
+    "sourceFreezeSHA256": "2b8923a9d361868b98f22f291926e81459ad0166043b4c260eb00def6d02e26f",
+    "binaries": {
+      "soda": {
+        "source": "target/release/soda",
+        "sha256": "d25241e4c13d01a369d1ab4ed3f717285e1595189d6ec92409693c2144fb1965",
+        "mode": 493,
+        "bytes": 74912664
+      },
+      "sodactl": {
+        "source": "target/release/sodactl",
+        "sha256": "599100855b4d045c537294d35ec4868a107cd2a5c978e1425454707c790b2df8",
+        "mode": 493,
+        "bytes": 12769200
+      },
+      "soda-desktop-webview": {
+        "source": "target/release/soda-desktop-webview",
+        "sha256": "cc9568e367859113190394c3cbecfa71c537a8ebd870207bc06e7dec538724e7",
+        "mode": 493,
+        "bytes": 1971104
+      },
+      "display-example": {
+        "source": "target/release/examples/display",
+        "sha256": "c2d694f14096308794c2189008655eed1c500517d1ce2171a648a645a78c5cc4",
+        "mode": 493,
+        "bytes": 1431760
+      }
+    },
+    "assets": {
+      "assets/app.css": "abcb3866fb30aef65e6e010e5555bc658bb71f9914e781ec15eb4caa581d4c5e",
+      "assets/app.js": "067ef31a20204896163791eb95fa4f6bd4a2ea6a4356a5a435e023b18b1192ff",
+      "display/script.html": "adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c",
+      "display/static.html": "326eb21133b359992b4a042972a1cbb0082be15b1b96671031244f5a7b8dfb49",
+      "display/static.sha256": "1c7a8948dc06a2a7ece101cce3e10a3e28e6d7dfe92f5e842b7ffe3101895b02",
+      "index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d"
+    },
+    "reuse": "Wry unchanged; example targeted T4 build; soda/sodactl normal release current embedded Vue"
+  },
+  "taskcheckFindings": [
+    0
+  ],
+  "typecheckExit": 0,
+  "fmtExit": 0,
+  "normalVueBuildExit": 0,
+  "normalReleaseBuildExit": 0,
+  "chromiumComponentAndAppCases": {
+    "passed": 53,
+    "failed": 0,
+    "scope": "current Vite-built fixture plus older fixed server; normal committed fixed-candidate run follows in formal smoke"
+  },
+  "actualCLIAndSDKBrowserCases": {
+    "passed": 10,
+    "failed": 0,
+    "union": "existing6 v4; author/clipboard+realSSH2 v5; two-float/keyboard1 v7; separate-browser/preferences1 v9; retries not added",
+    "scope": "normal fixed product/current assets, actual Node/Rust SDK and CLI, real remote bridge, browser DOM and frames"
+  },
+  "gtkWebViewExit": 0,
+  "sdkMockPeerExit": 0,
+  "negativeControl": {
+    "typecheck": {
+      "log": "control-t4-v3-selection/typecheck.log",
+      "exit": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "negative": {
+      "log": "control-t4-v3-selection/negative.log",
+      "exit": 1,
+      "sha256": "db42af614625b7ecb38940b96750b2964122caa0b7ab8216afbbdfb6263c7293"
+    },
+    "restoredPositive": {
+      "log": "control-t4-v3-selection/restored-positive.log",
+      "exit": 0,
+      "sha256": "2b0f86c21ee764ee9e4114edad5394925d9d1ff48f0d1e26adfaa944bf9160d3"
+    },
+    "sourceRestored": true,
+    "scope": "Vite-compiled current component fixture; actual Chromium; fixed old server static renderer unchanged; fixture-only SODA_TEST_ASSET_OVERRIDE skips unrelated old app entry check, no served normal app acceptance claimed."
+  },
+  "logs": {
+    "web-components-t4-v3.log": {
+      "sha256": "5ca6559567d4470e65476d418edb67dae7b3f42d14ce25259bbb6892225f6a45"
+    },
+    "web-actual-t4-v4.log": {
+      "sha256": "288ea7f27530d2db71cb26a2303bcb4c36f486f729c3563f90c341ee712738e7"
+    },
+    "web-actual-t4-v5.log": {
+      "sha256": "5a35b9ae72051d2347d852677de97b0e428f20487f41df42ed2c779637ca0ada"
+    },
+    "web-actual-t4-v7.log": {
+      "sha256": "61280885f1e92b3e2114e4c8b48d0f387693e2aff8fda4479ed2155d16d841f8"
+    },
+    "web-actual-t4-v9.log": {
+      "sha256": "da73a99896871aec17a0ed49769d32a95b63acdb38e8681f2302882b43d06b8a"
+    },
+    "gtk-layout-t4-v4.log": {
+      "sha256": "7afb1eb11ab830aea3315e1fc67c4ce42f33451b9fe25b953ba96521e451f10d"
+    },
+    "example-protocol-t4-v2b.log": {
+      "sha256": "4ec8ec98641744c62c38d5d9278d76b6e888ca1011b591a6b9303439e068d413"
+    },
+    "typecheck-t4-v9.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "fmt-t4-final.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "rust-build-t4-v3.log": {
+      "sha256": "4512f4b3c6b2426d5492494576c702939d96ce07fc65db7b004c6230208489e5"
+    },
+    "web-build-t4-v3.log": {
+      "sha256": "c0d0ae355f0c40e820793d5c414b4c1b7c3e53009477dd657bac3c97d75b2bb4"
+    }
+  },
+  "formalSmoke": "passed on committed b019e2c3 external worktree, all10+53 with current normal fixed assets",
+  "crossAndFinalReview": "initial cross0/final R1 found2 band issues; T5 repaired and final focused R2 residual findings0",
+  "scopeExclusions": [
+    "other OS",
+    "WebView host restart preference persistence",
+    "remote display distribution",
+    "independent TUI document layout"
+  ]
+}

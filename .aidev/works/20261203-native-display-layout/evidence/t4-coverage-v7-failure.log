@@ -1,0 +1,50 @@
+
+Running 2 tests using 1 worker
+
+(node:1524020) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/display-layout-live.spec.ts:106:1 › two real browsers keep local layout choices separate while author closure is shared
+  1) tests/display-layout-live.spec.ts:106:1 › two real browsers keep local layout choices separate while author closure is shared 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('region', { name: 'Author face', exact: true }).locator('iframe').contentFrame().getByText('author body')
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('region', { name: 'Author face', exact: true }).locator('iframe').contentFrame().getByText('author body') with timeout 8000ms
+      - waiting for getByRole('region', { name: 'Author face', exact: true }).locator('iframe').contentFrame().getByText('author body')
+
+
+      124 |   await selectPlacement(page,'Author face','left');await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='soda.display-layout.v1')throw new DOMException('fixture quota','QuotaExceededError');return original.call(this,key,value);};});
+      125 |   await page.getByRole('button',{name:'表示面',exact:true}).click();row=page.locator('.display-layout-menu > div').filter({hasText:'Author face'});await row.getByLabel('場所').selectOption('bottom');await expect(page.locator('.display-layout-menu')).toContainText('保存できませんでした');await expect(row.getByLabel('場所')).toHaveValue('bottom');
+    > 126 |   await page.reload();await expect(surface(page,'Author face').frameLocator('iframe').getByText('author body')).toBeVisible();await expect(surface(page,'Author face').locator('..')).toHaveAttribute('data-placement','left');
+          |                                                                                                                 ^
+      127 |   await page.getByRole('button',{name:'表示設定',exact:true}).click();const settings=page.getByRole('dialog',{name:'表示設定',exact:true});await settings.getByRole('button',{name:'保存した配置を消去'}).click();await settings.getByRole('button',{name:'閉じる',exact:true}).click();await expect(surface(page,'Author face').locator('..')).toHaveAttribute('data-placement','right');
+      128 |   const closed=await displayCommand(page,soda.directory,'close','local-author');await expect.poll(closed).toMatchObject({code:0});await expect(surface(page,'Author face')).toHaveCount(0);await expect(surface(other,'Author face')).toHaveCount(0);
+      129 |   expect((await status(page,soda,(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!.panes[0]!.id)).run_id).toBe(run);
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:126:113
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v7-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v7-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v7-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/error-context.md
+
+
+(node:1524296) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/display-layout-live.spec.ts:133:1 › two real CLI float windows preserve frames and support keyboard-only return to the same PTY
+  1 failed
+    tests/display-layout-live.spec.ts:106:1 › two real browsers keep local layout choices separate while author closure is shared 
+  1 passed (31.7s)

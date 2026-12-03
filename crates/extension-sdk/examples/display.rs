@@ -31,8 +31,8 @@ async fn refresh(
     if script_disabled {
         body.push_str("<p>スクリプト表示は許可されていません</p>");
     }
-    call(client,"display.set",json!({"paneId":pane,"name":PANEL,"kind":"panel","format":"html","title":"Rust SDK status","content":body})).await?;
-    call(client,"display.set",json!({"paneId":pane,"name":BAND,"kind":"band","format":"text","title":"Rust SDK progress","size":32,"content":format!("Rust SDK: {count}")})).await?;
+    call(client,"display.set",json!({"paneId":pane,"name":PANEL,"kind":"panel","dock":"left","format":"html","title":"Rust SDK status","content":body})).await?;
+    call(client,"display.set",json!({"paneId":pane,"name":BAND,"kind":"band","edge":"bottom","format":"text","title":"Rust SDK progress","size":32,"content":format!("Rust SDK: {count}")})).await?;
     Ok(())
 }
 async fn send(client: &Client, pane: &str, count: u64) -> Result<(), Box<dyn std::error::Error>> {
@@ -133,7 +133,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .await?
                     .ok_or("missing current result")?;
                 if script_allowed && features["scriptEnabled"] == true {
-                    let result=call(&client,"display.set",json!({"paneId":pane,"name":SCRIPT,"kind":"panel","format":"script-html","title":"Rust SDK script","content":SCRIPT_BODY})).await?;
+                    let result=call(&client,"display.set",json!({"paneId":pane,"name":SCRIPT,"kind":"panel","dock":"right","format":"script-html","title":"Rust SDK script","content":SCRIPT_BODY})).await?;
                     script_target = Some((
                         result["display"]["id"].clone(),
                         result["display"]["version"].clone(),

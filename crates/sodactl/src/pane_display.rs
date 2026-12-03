@@ -1,7 +1,7 @@
 use super::Failure;
 use std::ffi::OsString;
 
-const USAGE: &str = "Usage: sodactl display --features | list | close [--] NAME | close --all\n       sodactl display send NAME [--json JSON]\n       sodactl display wait [--after CURSOR] [--timeout-ms N] [--] [NAME]\n       sodactl display events [--after CURSOR] [--] [NAME ...]\n       sodactl display set NAME [--kind panel|band] [--format text|markdown|html|script-html]\n                           [--text TEXT | --file PATH] [--title TITLE] [--size N] [--ttl-ms N] [--collapsed] [--wait [--timeout-ms N]]";
+const USAGE: &str = "Usage: sodactl display --features | list | close [--] NAME | close --all\n       sodactl display send NAME [--json JSON]\n       sodactl display wait [--after CURSOR] [--timeout-ms N] [--] [NAME]\n       sodactl display events [--after CURSOR] [--] [NAME ...]\n       sodactl display set NAME [--kind panel|band] [--format text|markdown|html|script-html]\n                           [--text TEXT | --file PATH] [--title TITLE] [--dock right|left|top|bottom|float] [--edge top|bottom] [--size N] [--ttl-ms N] [--collapsed] [--wait [--timeout-ms N]]";
 
 #[cfg(target_os = "linux")]
 #[path = "pane_display/events.rs"]
@@ -281,6 +281,8 @@ mod linux {
                 "--kind" => ("kind", json!(utf8(arg)?)),
                 "--format" => ("format", json!(utf8(arg)?)),
                 "--title" => ("title", json!(utf8(arg)?)),
+                "--dock" => ("dock", json!(utf8(arg)?)),
+                "--edge" => ("edge", json!(utf8(arg)?)),
                 "--size" => ("size", json!(unsigned(arg)?)),
                 "--ttl-ms" => ("ttlMs", json!(unsigned(arg)?)),
                 "--timeout-ms" => {
@@ -297,6 +299,21 @@ mod linux {
         }
         params.entry("kind").or_insert_with(|| json!("panel"));
         params.entry("format").or_insert_with(|| json!("text"));
+        let kind = params["kind"].as_str().unwrap_or("");
+        if !matches!(kind, "panel" | "band")
+            || params.get("dock").is_some_and(|v| {
+                kind != "panel"
+                    || !matches!(
+                        v.as_str(),
+                        Some("right" | "left" | "top" | "bottom" | "float")
+                    )
+            })
+            || params
+                .get("edge")
+                .is_some_and(|v| kind != "band" || !matches!(v.as_str(), Some("top" | "bottom")))
+        {
+            return Err(Failure::input("invalid display kind or placement"));
+        }
         params.insert("content".into(), json!(content(source)?));
         if timeout.is_some() && !wait {
             return Err(Failure::input("--timeout-ms requires --wait"));
@@ -363,6 +380,35 @@ mod linux {
             return Err(Failure::input("display content exceeds 2 MiB"));
         }
         String::from_utf8(bytes).map_err(|_| Failure::input("display content must be UTF-8"))
+    }
+
+    #[cfg(test)]
+    mod placement_tests {
+        use super::*;
+        fn args(values: &[&str]) -> Vec<OsString> {
+            values.iter().map(OsString::from).collect()
+        }
+        #[test]
+        fn placement_is_validated_before_content_file_is_opened() {
+            for values in [
+                vec!["x", "--dock", "center"],
+                vec!["x", "--edge", "top"],
+                vec!["x", "--kind", "band", "--dock", "left"],
+                vec!["x", "--dock", "left", "--dock", "right"],
+            ] {
+                let mut input = args(&values);
+                input.extend(args(&["--file", "/definitely-not-a-display-file"]));
+                let error = set_params(&input).unwrap_err();
+                assert_ne!(error.message, "cannot open display content file");
+            }
+            let (panel, _) = set_params(&args(&["x", "--dock", "left", "--text", "ok"])).unwrap();
+            assert_eq!(panel["dock"], "left");
+            let (band, _) = set_params(&args(&[
+                "x", "--kind", "band", "--edge", "bottom", "--text", "ok",
+            ]))
+            .unwrap();
+            assert_eq!(band["edge"], "bottom");
+        }
     }
 
     async fn exchange(

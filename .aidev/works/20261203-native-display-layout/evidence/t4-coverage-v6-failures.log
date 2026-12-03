@@ -1,0 +1,76 @@
+
+Running 2 tests using 1 worker
+
+(node:1522776) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/display-layout-live.spec.ts:100:1 › two real browsers keep local layout choices separate while author closure is shared
+  1) tests/display-layout-live.spec.ts:100:1 › two real browsers keep local layout choices separate while author closure is shared 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('region', { name: 'Author face', exact: true }).locator('iframe').contentFrame().getByText('author body')
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('region', { name: 'Author face', exact: true }).locator('iframe').contentFrame().getByText('author body') with timeout 8000ms
+      - waiting for getByRole('region', { name: 'Author face', exact: true }).locator('iframe').contentFrame().getByText('author body')
+
+
+      106 |   const authored=await displayCommand(page,soda.directory,'set','local-author','--dock','right','--title','Author face','--text','author body');await expect.poll(authored).toMatchObject({code:0});
+      107 |   const band=await displayCommand(page,soda.directory,'set','local-band','--kind','band','--edge','top','--title','Author band','--text','band body');await expect.poll(band).toMatchObject({code:0});
+    > 108 |   await expect(surface(page,'Default face').frameLocator('iframe').getByText('default body')).toBeVisible();await expect(surface(other,'Author face').frameLocator('iframe').getByText('author body')).toBeVisible();
+          |                                                                                                                                                                                                        ^
+      109 |   await expect(surface(page,'Default face').locator('..')).toHaveAttribute('data-placement','left');await expect(surface(page,'Author face').locator('..')).toHaveAttribute('data-placement','right');
+      110 |   await expect(surface(page,'Author band').locator('..').locator('..')).toHaveAttribute('data-edge','top');
+      111 |   await surface(page,'Author face').getByRole('button',{name:'Author face',exact:true}).click();await expect(surface(page,'Author face')).not.toBeVisible();await expect(surface(other,'Author face').frameLocator('iframe').getByText('author body')).toBeVisible();
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:108:200
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v6b-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v6b-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v6b-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/error-context.md
+
+
+(node:1523017) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/display-layout-live.spec.ts:127:1 › two real CLI float windows preserve frames and support keyboard-only return to the same PTY
+  2) tests/display-layout-live.spec.ts:127:1 › two real CLI float windows preserve frames and support keyboard-only return to the same PTY 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 1
+    Received:    16
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      135 |  const beforeResize=await first.boundingBox(),handle=first.locator('[data-handle=se]'),resizeAt=await handle.boundingBox();if(!beforeResize||!resizeAt)throw Error('float resize handle unavailable');await page.mouse.move(resizeAt.x+resizeAt.width/2,resizeAt.y+resizeAt.height/2);await page.mouse.down();await page.mouse.move(resizeAt.x+resizeAt.width/2-30,resizeAt.y+resizeAt.height/2-20,{steps:4});await page.mouse.up();await expect.poll(async()=>beforeResize.width-(await first.boundingBox())!.width).toBeGreaterThan(5);expect(await first.locator('iframe').evaluate(e=>e===(window as any).floatFirstFrame)).toBe(true);
+      136 |  // Begin a keyboard resize, then invalidate its draft by opening an existing modal.
+    > 137 |  await activePane(page).getByRole('button',{name:'表示面',exact:true}).click();const row=activePane(page).locator('.display-layout-menu > div').filter({hasText:'Float one'}),before=await first.boundingBox();await row.getByRole('button',{name:'窓の大きさ',exact:true}).click();await page.keyboard.press('ArrowLeft');await page.getByRole('button',{name:'表示設定',exact:true}).click();const settings=page.getByRole('dialog',{name:'表示設定',exact:true});await expect(settings).toBeVisible();await settings.getByRole('button',{name:'閉じる',exact:true}).click();await expect.poll(async()=>Math.abs((await first.boundingBox())!.width-before!.width)).toBeLessThanOrEqual(1);
+          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^
+      138 |  await page.setViewportSize({width:390,height:850});await expect(activePane(page).locator('.ordinary-layout')).toHaveClass(/ordinary-compact/);await expect(activePane(page).locator('.display-tray')).toBeInViewport();await activePane(page).locator('.display-tray').getByRole('button',{name:'Float one',exact:true}).click();await expect(surface(page,'Float one').frameLocator('iframe').getByText('one body')).toBeVisible();
+      139 |  await page.setViewportSize({width:1500,height:1000});await expect(activePane(page).locator('.ordinary-layout')).not.toHaveClass(/ordinary-compact/);await expect(surface(page,'Float one').frameLocator('iframe').getByText('one body')).toBeVisible();
+      140 |  // Starting at the real terminal, all navigation through the display menu and
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:137:628
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v6b-artifacts/display-layout-live-two-re-091bb-only-return-to-the-same-PTY/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v6b-artifacts/display-layout-live-two-re-091bb-only-return-to-the-same-PTY/error-context.md
+
+
+  2 failed
+    tests/display-layout-live.spec.ts:100:1 › two real browsers keep local layout choices separate while author closure is shared 
+    tests/display-layout-live.spec.ts:127:1 › two real CLI float windows preserve frames and support keyboard-only return to the same PTY 

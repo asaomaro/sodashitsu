@@ -49,6 +49,7 @@ import {viewFace} from '../app-views';
 import { DisplayFocus,displayFocusKey } from '../display-focus';
 import { exactJSONSupported } from '../display-frame/protocol';
 import { DisplayClient, type DisplayView } from '../display-client';
+import { LayoutPreferenceStore, layoutStorageKey } from '../display-layout-preferences';
 import type { DisplayOperationView } from '../display-operations';
 import PaneQuestions from './PaneQuestions.vue';
 import WorkspaceNotifications from './WorkspaceNotifications.vue';
@@ -356,6 +357,12 @@ function showQuestions(): void {
   const id = questionView.value.rows[0]?.id;
   if (id && canOpenQuestions.value) chooseQuestion(id);
 }
+const layoutPreferences = remote ? null : new LayoutPreferenceStore();
+const layoutRevision=ref(0);
+const stopLayout=layoutPreferences?.subscribe(()=>layoutRevision.value++);
+function layoutStorage(event:StorageEvent){if(layoutPreferences&&(event.key===layoutStorageKey||event.key===null))layoutPreferences.receive(event.key===null?null:event.newValue);}
+if(layoutPreferences)window.addEventListener('storage',layoutStorage);
+onBeforeUnmount(()=>{stopLayout?.();window.removeEventListener('storage',layoutStorage);});
 const displayFocus = remote ? null : new DisplayFocus(document);
 if (displayFocus) provide(displayFocusKey, displayFocus);
 const displays:DisplayClient|null=remote?null:new DisplayClient(client,()=>{
@@ -1923,7 +1930,7 @@ onBeforeUnmount(() => { void retire(); });
           :capture-controller="view => previewController(owner, view)" :machine="previewMachine"
           :visible="selected === owner.target.pane_id" :current="() => currentPreview(owner)"
           @close="closePreview(owner)" />
-        <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays??undefined" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" clipboard-images :dropped-files="!remote || capabilities?.includes('dropped-file-upload-v1')" :file-unsupported="remote && !capabilities?.includes('dropped-file-upload-v1')" :file-owner="fileOwner" :terminal-files="(pane,run)=>client.terminalFiles(pane,run)" @clipboard-image="clipboardImage" @dropped-file="droppedFile" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,observation)=>resizeQueue.resize(pane,run,observation)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><template v-if="displays"><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></template></div>
+        <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :layout-preferences="layoutPreferences??undefined" :layout-revision="layoutRevision" :display-manager="displays??undefined" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" clipboard-images :dropped-files="!remote || capabilities?.includes('dropped-file-upload-v1')" :file-unsupported="remote && !capabilities?.includes('dropped-file-upload-v1')" :file-owner="fileOwner" :terminal-files="(pane,run)=>client.terminalFiles(pane,run)" @clipboard-image="clipboardImage" @dropped-file="droppedFile" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,observation)=>resizeQueue.resize(pane,run,observation)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><template v-if="displays"><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></template></div>
         <div v-else-if="workspaceUnavailable" class="empty" role="alert">選択したワークスペースを利用できません。一覧から選び直してください。</div>
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
         <footer class="terminal-footer"><span>{{pending?'操作の結果を確認中…':current?.pane.id.slice(0,8)??'端末未選択'}}</span><span>Ctrl + Shift + M：画面の操作へ</span></footer>
@@ -1956,7 +1963,7 @@ onBeforeUnmount(() => { void retire(); });
     <WorkspaceFiles v-if="files && fileOps" :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" @choose-machine="chooseMachineFromFiles" />
     <AppManager v-if="apps && appOps" ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />
     <ExtensionManager v-if="!remote" :client="client" :phase="phase" :open="extensionOpen" @close="extensionOpen=false" />
-    <DisplaySettings v-if="displays" :client="client" :phase="phase" :open="displaySettingsOpen" :owner="displays.operations" :operations="displayOperations" @close="displaySettingsOpen=false" />
+    <DisplaySettings v-if="displays" :client="client" :phase="phase" :open="displaySettingsOpen" :owner="displays.operations" :operations="displayOperations" :layout-preferences="layoutPreferences!" :layout-revision="layoutRevision" @close="displaySettingsOpen=false" />
     <RegistrationEditor v-if="!remote" :client="client" :phase="phase" :open="registrationOpen" :workspaces="workspaces" @close="registrationOpen=false" />
     <dialog ref="dialog" aria-labelledby="operation-title" @cancel.prevent="closeModal()" @close="dialogClosed">
       <form @submit.prevent="confirm">

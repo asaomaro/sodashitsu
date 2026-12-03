@@ -1,0 +1,188 @@
+{
+  "owner": "root primary source verification; native inventory additionally supplied by read-only Terra",
+  "reference_head": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "reference_worktree_clean": true,
+  "native_head": "b10ab5eb7d7758e71a1af5c9b72f1bb19349b1f3",
+  "method": "source anchors and relevant functions read directly, not all source text is a transplanted specification",
+  "sources": [
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/docs/display.md",
+      "sha256": "24729e74964a530463032cfb1302cdab4dcd93d7698d4d4bdf7ee36ccd39825d"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/protocol/src/display.ts",
+      "sha256": "d82a580a71c308c58ba3711ff5a07862074f9161aa63d6c1e713fbc0d6a14801"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/cli/src/commands/display.ts",
+      "sha256": "5ee50baa8297abfcfdbb4f4a3d12a5f5ccadfb4db8e6d11b81f04092014d3702"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/display/displayPrefs.ts",
+      "sha256": "56e432ecd3940e88d16c65de12dad0832c36655bda9cdbd7fb99e5b0ce0258a0"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/display/displayLayout.ts",
+      "sha256": "dd37e932cce16357c3661cb96042bcf1f899ff8ec25fc89c7811bf8225c9aad7"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/display/paneDisplayLayout.ts",
+      "sha256": "120c3733706e88ac2fcef61a7da24180349395d1f27532c8ce79f5de92573eac"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/display/floatGeometry.ts",
+      "sha256": "371d986bbe2474b17d5f175c81e2387afeb1ee9f215151a303f9a50a33a02323"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/display/dockDrag.ts",
+      "sha256": "6412209c1bbae12a2fa055966991d6902b2b2e523561aa3a232ffba3661e994f"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/components/DisplayFloat.vue",
+      "sha256": "10f78685b1858ac5b36b4a55f1ddf108e093c56e937498e1f14a1ba877e9531d"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/components/DisplayPanelHead.vue",
+      "sha256": "fdda0e1de72b744aea10aff8fc2f7f44edea7c0780d092631e15a6a08f944c0b"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/store/display.ts",
+      "sha256": "5a85b390c4943098712666aa3f88868179eca7106bc05760bb1fd6947e8df4f1"
+    },
+    {
+      "source": "fixed-typescript",
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/web/src/mobile/MobileDisplaySheet.vue",
+      "sha256": "94788669c42d53c9e897e132885e2131a22077c389dbfdba7a5ceff3024df0f5"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/crates/display/src/wire.rs",
+      "sha256": "e0cc4ac7c89efb59738ef0ce6fdcc0e3c763274ce4302f91db54d828f5dbcfe3"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/crates/display/src/model.rs",
+      "sha256": "9eb354d36d1738947fc6eb5c069e13c56e852ca61aad0bbc496a7cef308ca775"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/crates/display/src/types.rs",
+      "sha256": "b01093c8d1119f9fa0d3c8e661b0e4380402f59e3515290c7c4cb4e02f77dd43"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/crates/server/src/runtime/displays/settings.rs",
+      "sha256": "646ddf1d6c3ccb5233b5a24c9eb1f64f7a1b634b2a89627715d07ac66ed418f2"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/crates/sodactl/src/pane_display.rs",
+      "sha256": "bf47812bacb7b1e5a91fa37f08879d2b4e73ab1eb7b8391e5ed2c865cfb7092d"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/displays.ts",
+      "sha256": "03a155cbe9afa438751d915316826bea26244cedad5ccf3f58a52d3c7467e06b"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/display-client.ts",
+      "sha256": "1dec4b6ed2d21e42543763f0be9cec224efb6fbbf4f99809f050b67b5eb1c3bd"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/display-focus.ts",
+      "sha256": "8fb21fd234bd86d14edd34daa09fbafb923d1886600c6c866f65f4fbfc03ad2d"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/components/PaneView.vue",
+      "sha256": "4dc2ac35afe48ee764db72cfc6a4ea7f26350d044e7d2863ddba16060b231951"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/components/DisplaySurface.vue",
+      "sha256": "0359589a427a966b0beaa8418098ade20d69e659222a61c754bcddc9d4dda8e2"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/components/DisplayFrame.vue",
+      "sha256": "c670966c23511dd2a433b5af66ba6468e64d09cc12448246e8989449a18666da"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/components/WorkspaceSession.vue",
+      "sha256": "98f633acbfdddd4e590be8699e8025541d9558c449b810ec61358e83d13da3b0"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/components/TerminalPane.vue",
+      "sha256": "70dbe8b1e6f08febdd286cdad9db6e10b6bc208bfa5496c6a6e677258beb08e4"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/App.vue",
+      "sha256": "f066be12fe8dd354f9fd392dcdab623ce656007b5bc41d153ec75042975010de"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/style.css",
+      "sha256": "3af5d3cfcb1350005da7cb8ce99f3e4ebfb455276f4d8082cfea3648eeb18799"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/terminal-file-preferences.ts",
+      "sha256": "a359a13df611750468019e2901304a70fa9915ccdb6ce3db133bc37a14fe63b8"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/src/app-views.ts",
+      "sha256": "f4e8f2c1a9f1bb59c509dec5b084e4981f70289cc278f487a3cd9aadb5b43bbd"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/crates/desktop-assistant/src/webview_main.rs",
+      "sha256": "f588321adf6251fe9b422ee3b798574034f613c2f09209dc069a5daa9e3e4015"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/crates/desktop-assistant/Cargo.toml",
+      "sha256": "2eaa4afa87217017de328b75621eb77722c01418972d2d64de4e9427cae193cf"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/tests/display-browser.spec.ts",
+      "sha256": "83dbf79baf5edbe5b6b13455176ba5921f8b17c7b8b82f11c42c7d62dd8ffa2e"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/tests/pane-display.spec.ts",
+      "sha256": "57d0fe1a5462bbd90722d55363d2409e7c254cc0a5b8c094d4f1871058450bd9"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/web/tests/fixtures/display-ui.ts",
+      "sha256": "386070cb47eb5a9fdd9149296f9f19da1e98cf8be8dec4294905d52a16d243ed"
+    },
+    {
+      "source": "native-rust-and-vue",
+      "path": "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_webview.py",
+      "sha256": "d3e393fb6bb9467a05c3a7f5e315d168d41314dd3440e920ef1b7780600b6aa5"
+    }
+  ],
+  "official_ui_sources": [
+    "https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/",
+    "https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/"
+  ]
+}

@@ -13,8 +13,8 @@ try{
  const first=panes=>{if(!Array.isArray(panes))throw Error('invalid pane result');if(!panes.length)return null;if(typeof panes[0].id!=='string')throw Error('missing pane id');return panes[0].id;};
  const refresh=async(scriptDisabled=false)=>{
   const content=`<p>Node SDK count ${count}</p><button data-soda-action="increment">増やす</button><button data-soda-action="script">スクリプトを開く</button><button data-soda-action="close">すべて閉じる</button>`+(scriptDisabled?'<p>スクリプト表示は許可されていません</p>':'');
-  await session.call('display.set',{paneId:pane,name:PANEL,kind:'panel',format:'html',title:'Node SDK status',content});
-  await session.call('display.set',{paneId:pane,name:BAND,kind:'band',format:'text',title:'Node SDK progress',size:32,content:`Node SDK: ${count}`});
+  await session.call('display.set',{paneId:pane,name:PANEL,kind:'panel',dock:'left',format:'html',title:'Node SDK status',content});
+  await session.call('display.set',{paneId:pane,name:BAND,kind:'band',edge:'bottom',format:'text',title:'Node SDK progress',size:32,content:`Node SDK: ${count}`});
  };
  const send=async()=>{
   // The SDK encodes BigInt as an exact standard JSON integer.
@@ -34,7 +34,7 @@ try{
    if(count>=Number.MAX_SAFE_INTEGER)throw Error('counter limit');count++;await refresh();if(scriptTarget)await send();
   }else if(value.name===PANEL&&value.action==='script'){
    const features=await session.call('display.features');
-   if(scriptAllowed&&features.scriptEnabled===true){const result=await session.call('display.set',{paneId:pane,name:SCRIPT,kind:'panel',format:'script-html',title:'Node SDK script',content:scriptBody});scriptTarget={id:result.display.id,version:result.display.version};}
+   if(scriptAllowed&&features.scriptEnabled===true){const result=await session.call('display.set',{paneId:pane,name:SCRIPT,kind:'panel',dock:'right',format:'script-html',title:'Node SDK script',content:scriptBody});scriptTarget={id:result.display.id,version:result.display.version};}
    else {await refresh(true);log({event:'display-script-not-enabled'});}
   }else if(value.name===SCRIPT&&value.action==='script-ready'){if(scriptTarget)await send();}
   else if(value.name===PANEL&&value.action==='close'){await session.call('display.close',{paneId:pane,all:true});scriptTarget=null;}

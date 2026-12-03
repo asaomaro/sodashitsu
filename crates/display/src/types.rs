@@ -152,6 +152,42 @@ impl Kind {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Dock {
+    Right,
+    Left,
+    Top,
+    Bottom,
+    Float,
+}
+impl Dock {
+    pub(crate) fn parse(text: &str) -> Result<Self> {
+        match text {
+            "right" => Ok(Self::Right),
+            "left" => Ok(Self::Left),
+            "top" => Ok(Self::Top),
+            "bottom" => Ok(Self::Bottom),
+            "float" => Ok(Self::Float),
+            _ => Err(Error::Invalid),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    Top,
+    Bottom,
+}
+impl Edge {
+    pub(crate) fn parse(text: &str) -> Result<Self> {
+        match text {
+            "top" => Ok(Self::Top),
+            "bottom" => Ok(Self::Bottom),
+            _ => Err(Error::Invalid),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Format {
     Text,
