@@ -41,3 +41,10 @@ localとSSHの保管/relayは既に受入済みで、通常TUIのproducerと入�
 ## design への申し送り
 
 初回はパス入力/追加・削除→対象/サイズ確認→明示送信という一つの画面、prefix+f/Escで完結させる。転送中の通常入力と取消は同じTTYで一意に区別し、入力列・元runと復帰の契約を具体化する。local streaming bodyとremote laneを同じ結果型へ揃え、known prefix/unknown/取消/期限/失効を区別する。source方式とFD変更検出、後着replyの退役と容量をdesignで閉じてから実装へ渡す。サブシステムごとにworkを増やさず、local/SSH/実利用の三〜四task程度にまとめる。
+
+
+## Root設計時の一次追補
+
+- F13: Linux版`crates/server/src/bin/soda.rs::main`（171行）はargs読込み後175行で通常launchへ分岐する。非UIの私有source子を採用する場合、その前に限定dispatchを置ける（実装済みではなく設計上の配置候補）。`crates/pty/src/linux/owned.rs:485,547`は既にprocfsのFD列挙と固定FDのcwdを使用する。
+- F14: 手元の固定rustix1.1.6 sourceの`backend/linux_raw/fs/types.rs:216,242,245`にNONBLOCK/PATH/CLOEXEC、`fs/fd.rs:156`にfstatがある。Linuxの[open(2)](https://man7.org/linux/man-pages/man2/open.2.html)でO_PATHによるFD上のfstat、[proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)でFD参照の再openと元fileの権限検査をrootが確認した。保持したO_PATHをregular検査後procfs経由で再openし、dev/ino/type再照合する方式はこれらからの設計上の推論。procfs不足は明示拒否し、権限を迂回しない。NONBLOCKがregular fileのI/Oを非blockingにするとは主張しない。
+- F15: 手元の固定tokio1.54.1 `process/mod.rs::Child::start_kill`（1247行）はSIGKILL開始だけでwaitせず、`Child::wait`（1379行）で回収する。既存`crates/tui/src/clipboard.rs::capture`（246行）はstart_kill+waitを実装する。ファイルsource子を採用してもkill_on_dropだけで完了扱いにせず、実waitまで一つのowner/枠を保持する。OSで中断不能のI/Oの即時回収は保証できない。
