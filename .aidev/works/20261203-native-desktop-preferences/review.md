@@ -37,3 +37,12 @@ FINDINGS: 0
 CHECK: ok
 FINDINGS: 0
 ```
+
+### tasks R1 — 独立Terra medium
+
+4タスクの対象・依存・完了責務の内部整合を点検。rootのstrict coverageは全12基準対応、gaps 0。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
