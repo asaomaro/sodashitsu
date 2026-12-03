@@ -1,0 +1,6 @@
+{
+  "url": "https://raw.githubusercontent.com/GNOME/gtk/3.24.41/gdk/x11/gdkdisplay-x11.c",
+  "sha256": "d2dccaec5fbb199ad5b80c726edf1d6a3f0080a05e527666f25779e266095020",
+  "rootRead": "857-921",
+  "fact": "Native X11 UnmapNotify becomes GDK_UNMAP; MapNotify becomes GDK_MAP independently from widget logical visibility. Updated portrait owns animation from these native signals."
+}

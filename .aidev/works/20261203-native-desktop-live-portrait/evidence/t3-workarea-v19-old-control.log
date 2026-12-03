@@ -1,0 +1,27 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[33]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[33]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=42 comm="/usr/bin/python3 -c ?import gi?gi.require_version(" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 58
+initial background focus held: 0xc00003 portrait: 0x1000003
+portrait state: 担当がいません
+GET-only portrait physical connections: 1
+portrait state: 入力できます（担当 19577762）
+GET-only portrait physical connections: 1
+dbus-run-session: ignoring unknown child process 90
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py", line 639, in <module>
+    main(*paths)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py", line 334, in main
+    assert label(screen, child.pid).startswith('入力できます')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py", line 651, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/sodactl', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

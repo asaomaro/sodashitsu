@@ -31,3 +31,7 @@ events:
   - { ts: 2026-12-03T11:58:52Z, phase: coding, event: debug, metrics: { stage: start, round: 1 } }
   - { ts: 2026-12-03T12:00:27Z, phase: coding, event: debug, metrics: { stage: report, round: 1, category: logic, next_action: retry, confidence: medium } }
   - { ts: 2026-12-03T12:00:27Z, phase: coding, event: start }
+  - { ts: 2026-12-03T12:22:01Z, phase: coding, event: start }
+  - { ts: 2026-12-03T12:28:49Z, phase: coding, event: debug, metrics: { stage: start, round: 2 } }
+  - { ts: 2026-12-03T12:30:03Z, phase: coding, event: debug, metrics: { stage: report, round: 2, category: test_defect, next_action: retry, confidence: high } }
+  - { ts: 2026-12-03T12:30:03Z, phase: coding, event: start }

@@ -29,15 +29,15 @@ Rust のパスは `crates/desktop-assistant/src/` 基準。通信期限、描画
 
 - `status::follow` は `Loopback`、セッション、device UUID、watch 送信側、oneshot stop を受け取る。通知は接続世代付きの表示状態とし、正常な観測のときだけ専用 `State` および確認結果を保持する。観測対象の比較には `(boot_id, binding_revision, run_id, agent_id)` を使う。切断、再接続開始、認証拒否、観測エラー時は確認結果を外す。bootstrap や worker 起動に失敗したときは GTK の起動元で診断に写し、会話ボタンを無効にする。
 - `Socket` 内では、要求 ID を照合した返信を成功 payload、妥当なエラーコード、不正なエラー構造に分ける。既存 `Socket::call` はそれを従来の `Fault` に写し、未認識コード・不正な error 構造の `Unknown` など、既存の分類と呼出周期を維持する。live 専用 GET は妥当な `run_changed` などを観測エラー、不正な構造をプロトコル失敗として扱う。専用 GET の結果には操作 ticket を含めず、GTK へは `Current` 全体を渡さない。
-- GTK の窓ごとの所有データは閉鎖状態、移動モード（元座標・仮位置）、手動抑制、描画 tick ID、画面・モニター・GTK 設定の signal ID、watcher の MainContext タスク、会話子 slot を持つ。会話子 slot は子の参照と wait 用 Cancellable を一組まで持ち、終了 callback は窓への弱参照だけを持つ。公開プロトコルと設定 schema は変えない。
+- GTK の窓ごとの所有データは閉鎖状態、移動モード（元座標・仮位置）、手動抑制、描画 tick ID、画面・モニター・GTK 設定の signal ID、work area 確認用の GLib SourceId（最大一つ）と直近のモニター・矩形、watcher の MainContext タスク、会話子 slot を持つ。会話子 slot は子の参照と wait 用 Cancellable を一組まで持ち、終了 callback は窓への弱参照だけを持つ。公開プロトコルと設定 schema は変えない。
 
 ## 処理フローと終端
 
 1. 入口が URL と認証入力を確定し GTK を開く。認証入力が有効なら Worker が既存 Store の device UUID を取得し、監視ループへ渡す。停止が先に来た場合は、開始済みの UUID 取得を既存の保存所有規約で収束させ、ソケットを開かず join する。
 2. 監視は一つの socket owner で welcome → GET → idle 受信と次回期限の待機を繰り返す。応答処理と idle は同時に socket を読まない。Ping は同じ owner が上限内で処理し、stop・receiver 消失で抜ける。切断した socket と処理を破棄し、対象なしの更新を通知した後に次の接続世代を始める。
-3. GTK watcher が最新値を読み、状態ラベルと tick の要否を変更する。画面の信号で work area を取り直し、選択モニター変更時に前のモニターの signal を解除して接続し直す。移動中の仮位置は明示操作と work area 補正で更新する。tick は可視性・動き設定・観測状態によって作成と明示解除を行う。
+3. GTK watcher が最新値を読み、状態ラベルと tick の要否を変更する。画面の信号で work area を取り直し、選択モニター変更時に前のモニターの signal を解除して接続し直す。map 時に窓への弱参照を持つ1秒間隔の GLib タイマーを一つ登録し、モニターと矩形の初回取得時、および前回値からの変化時に既存の配置補正を呼ぶ。移動中の仮位置は明示操作と work area 補正で更新する。tick は可視性・動き設定・観測状態によって作成と明示解除を行う。
 4. 「会話を開く」の活性化で最新 watch と子 slot を確認し、同一実行ファイルの専用会話を GIO で spawn する。wait 完了は生存中の窓だけに反映する。通常ログインの環境を引き継ぎ、確定 URL を argv で渡す。専用会話は同じ構成ディレクトリから現在の担当を読む。
-5. destroy は閉鎖状態を先に確定し、tick を外し、画面・モニター・設定の signal を解除し、watcher を abort、子 wait を取消して slot を解放する。それから GTK main を終え、Worker の stop と join を実行する。取消後の wait callback が起きても破棄済みの窓を更新できない。独立会話と専用担当は継続する。
+5. unmap と destroy では work area 確認用の GLib source を明示解除し、直近のモニター・矩形を破棄する。destroy は閉鎖状態を先に確定し、tick を外し、画面・モニター・設定の signal を解除し、watcher を abort、子 wait を取消して slot を解放する。それから GTK main を終え、Worker の stop と join を実行する。取消後の wait callback が起きても破棄済みの窓を更新できない。独立会話と専用担当は継続する。
 
 ## 設計判断
 

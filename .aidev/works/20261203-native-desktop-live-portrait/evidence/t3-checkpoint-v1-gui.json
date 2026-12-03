@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "env",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "SODA_TEST_PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_TEST_XVFB=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/gui/usr/bin/Xvfb",
+    "SODA_TEST_PORTRAIT_GUI_ROOT=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/gui-root",
+    "/usr/bin/python3",
+    "scripts/smoke_desktop_live_portrait.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t2-gtk-v6-normal/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t2-gtk-v6-normal/sodactl",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t2-gtk-v6-normal/soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 2.195,
+  "log_sha256": "f9b254f4c13c893fcc9dd77b3b907f7de5ce5434d512b6383ba764a4250ced30"
+}

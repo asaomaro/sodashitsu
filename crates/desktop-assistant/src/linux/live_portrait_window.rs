@@ -177,6 +177,8 @@ struct Owner {
     child: RefCell<Option<(gio::Subprocess, gio::Cancellable)>>,
     screen: gdk::Screen,
     monitor: RefCell<Option<(gdk::Monitor, glib::SignalHandlerId)>>,
+    workarea_poll: RefCell<Option<glib::SourceId>>,
+    workarea_cache: RefCell<Option<(gdk::Monitor, (i32, i32, i32, i32))>>,
     screen_signals: RefCell<Vec<glib::SignalHandlerId>>,
     settings: Option<gtk::Settings>,
     settings_signal: RefCell<Option<glib::SignalHandlerId>>,
@@ -264,6 +266,41 @@ impl Owner {
             });
             *self.monitor.borrow_mut() = Some((monitor.clone(), id));
         }
+    }
+    fn start_workarea_poll(self: &Rc<Self>) {
+        if self.workarea_poll.borrow().is_some() {
+            return;
+        }
+        self.workarea_cache.borrow_mut().take();
+        let weak = Rc::downgrade(self);
+        let id =
+            glib::timeout_add_seconds_local(1, move || {
+                let Some(owner) = weak.upgrade() else {
+                    return glib::ControlFlow::Break;
+                };
+                if !owner.alive.get() || !owner.mapped.get() {
+                    return glib::ControlFlow::Break;
+                }
+                if let Some(monitor) = owner.current_monitor(None) {
+                    let r = monitor.workarea();
+                    let area = (r.x(), r.y(), r.width(), r.height());
+                    let changed = owner.workarea_cache.borrow().as_ref().is_none_or(
+                        |(old_monitor, old_area)| *old_monitor != monitor || *old_area != area,
+                    );
+                    if changed {
+                        *owner.workarea_cache.borrow_mut() = Some((monitor, area));
+                        owner.place(None);
+                    }
+                }
+                glib::ControlFlow::Continue
+            });
+        *self.workarea_poll.borrow_mut() = Some(id);
+    }
+    fn stop_workarea_poll(&self) {
+        if let Some(id) = self.workarea_poll.borrow_mut().take() {
+            id.remove();
+        }
+        self.workarea_cache.borrow_mut().take();
     }
     fn place(self: &Rc<Self>, position: Option<(i32, i32)>) {
         if self.initial_placement.get() != InitialPlacement::Done
@@ -530,6 +567,8 @@ fn window(
         child: RefCell::new(None),
         screen: screen.clone(),
         monitor: RefCell::new(None),
+        workarea_poll: RefCell::new(None),
+        workarea_cache: RefCell::new(None),
         screen_signals: RefCell::new(Vec::new()),
         settings: settings.clone(),
         settings_signal: RefCell::new(None),
@@ -684,28 +723,25 @@ fn window(
         glib::Propagation::Proceed
     });
     let weak = Rc::downgrade(&owner);
-    window.connect_map(move |_| {
+    window.connect_map_event(move |_, _| {
         if let Some(o) = weak.upgrade() {
             o.mapped.set(true);
-            if o.initial_placement.get() == InitialPlacement::Done {
+            o.start_workarea_poll();
+            if o.initial_placement.get() == InitialPlacement::WaitingMap {
+                if let Some(monitor) = gdk::Display::default()
+                    .and_then(|d| d.primary_monitor().or_else(|| d.monitor(0)))
+                {
+                    o.watch_monitor(&monitor);
+                    if o.fit_size(&monitor) {
+                        o.initial_placement.set(InitialPlacement::WaitingAllocation);
+                    } else {
+                        o.initial_place(o.window.size());
+                    }
+                }
+            } else if o.initial_placement.get() == InitialPlacement::Done {
                 o.place(None);
             }
             o.animation();
-        }
-    });
-    let weak = Rc::downgrade(&owner);
-    window.connect_map_event(move |_, _| {
-        if let Some(o) = weak.upgrade()
-            && o.initial_placement.get() == InitialPlacement::WaitingMap
-            && let Some(monitor) =
-                gdk::Display::default().and_then(|d| d.primary_monitor().or_else(|| d.monitor(0)))
-        {
-            o.watch_monitor(&monitor);
-            if o.fit_size(&monitor) {
-                o.initial_placement.set(InitialPlacement::WaitingAllocation);
-            } else {
-                o.initial_place(o.window.size());
-            }
         }
         glib::Propagation::Proceed
     });
@@ -771,11 +807,13 @@ fn window(
         false
     });
     let weak = Rc::downgrade(&owner);
-    window.connect_unmap(move |_| {
+    window.connect_unmap_event(move |_, _| {
         if let Some(o) = weak.upgrade() {
             o.mapped.set(false);
+            o.stop_workarea_poll();
             o.animation();
         }
+        glib::Propagation::Proceed
     });
     for id in {
         let weak = Rc::downgrade(&owner);
@@ -842,6 +880,7 @@ fn window(
             return;
         };
         owner.alive.set(false);
+        owner.stop_workarea_poll();
         if let Some(id) = owner.tick.borrow_mut().take() {
             id.remove();
         }

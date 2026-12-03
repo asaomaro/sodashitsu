@@ -35,7 +35,7 @@
       検証: native-ui 関連の Rust テストと通常版ビルドを実行する。静的/明示 live CLI、閉鎖時の callback/monitor/worker 回収、GTK の状態と動き抑制、座標クランプ、正常観測が失効した場合の会話起動抑止と子 slot の解放を関連範囲で検証する。実 WM の合否は T3 で判定する。
       点検: 独立 taskcheck。GTK MainContext と worker の境界、認証と URL の親子一致、終了・遅延 callback・連打の競合、独立会話の存続、フォーカスと画面領域の扱いを点検する。
 
-- [ ] T3: 実 WM・GTK・WS・PTY の結合 smoke と利用手順を揃える。
+- [x] T3: 実 WM・GTK・WS・PTY の結合 smoke と利用手順を揃える。
       対象: `scripts/smoke_desktop_live_portrait.py`（新規）、`scripts/smoke:393`（既存静的経路を参照し live 経路を追加）、`docs/desktop-assistant.md`（立ち絵・接続先）。fixture の起点は `scripts/smoke_desktop_portrait.py:observe_drawing,main`、`scripts/smoke_desktop_conversation_actions.py:arm_gate,device,main`、`scripts/desktop_accessibility.py:Screen.observe` と [隔離 WM probe](evidence/research-wm-probe.json)。根拠は research A7・A8 と設計の受け入れ対応。
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
