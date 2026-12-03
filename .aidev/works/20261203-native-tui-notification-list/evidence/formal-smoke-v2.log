@@ -1,0 +1,28 @@
+smoke: 20261203-native-tui-notification-list
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && ./scripts/smoke --tui-notification-inbox
+ok cross-workspace visible identity, Enter unchanged decision and input on the same run
+ok ordered same-name rows, defer, resize guard, paste fence and Delete
+ok TUI restart restored the deferred row; server restart did not revive the old run
+ok reconnect replaced inbox watch and fenced input before target confirmation
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_notification_inbox_transport.py", line 167, in <module>
+    main(*paths)
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_notification_inbox_transport.py", line 142, in main
+    end = drawn(terminal, start, 1)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_notification_inbox.py", line 28, in drawn
+    end = terminal.until(HEADING + str(count).encode() + b')', after)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'Notifications (1)'
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_notification_inbox_transport.py", line 169, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_notification_inbox_transport.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl', '--isolated']' returned non-zero exit status 1.
+smoke: fail (exit 1, 5 本)

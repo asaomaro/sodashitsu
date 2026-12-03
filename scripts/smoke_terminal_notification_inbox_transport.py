@@ -138,6 +138,7 @@ def main(soda, cli):
                    dimensions=(90, 24)) as (terminal, attrs):
             os.write(terminal.fd, b'\n')
             start = started(terminal, marker(displayed))
+            send_when_ready(terminal, receipts / displayed, b'C')
             os.write(terminal.fd, OPEN)
             end = drawn(terminal, start, 1)
             fixture.until(lambda: tap.local_session is not None)
@@ -156,7 +157,7 @@ def main(soda, cli):
             # client. The independent authenticated observer checks acceptance.
             assert probe('state', {}) == before_logout
             assert probe('current', target)['notice']['notice_id'] == notice
-            assert received(receipts / displayed) == b'AB'
+            assert received(receipts / displayed) == b'ABC'
             print(f'ok logout closed the local connection; {len(attempted)} in-flight writes made no decision; independent login active', flush=True)
 
 

@@ -1,0 +1,2 @@
+ok reconnect replaced inbox watch and fenced input before target confirmation
+ok logout closed the local connection; 0 in-flight writes made no decision; independent login active

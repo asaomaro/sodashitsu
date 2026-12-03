@@ -135,3 +135,23 @@ t3-membership-v4（1846 inputs / manifest SHA256 `ed04b5ec0c77eadd83f88e0ead10d2
 - 実Codexはprivate HOME、loopbackモデル、--no-daemonの固定0.172.0のみ。実アカウント・外部モデルサービス・稼働中PTY/state/資格を使っていない。
 - 性能の新規実測は行っていない。zero-watch時の弱参照回収/走査停止はserverの関連試験で確認した。
 - 外部worktree正式smokeと独立cross/fresh finalの結果は次節に記録する。
+
+## 起動確認（smoke）— 初回正式試行は未通過
+
+最初のdriver起動v1はrootがhead引数を誤指定し、head一致の事前条件で停止した。製品・試験は未起動、負対照/検証通過には数えない。正しい完全SHAで再起動したv2は、コミット`37b8d81ebfe9cf3059ab456392dc3078ca129cc7`の外部worktreeを使用。
+
+```text
+$ aidev smoke # root driver selects 5 work-scoped external-WT commands
+ok cross-workspace visible identity, Enter unchanged decision and input on the same run
+ok ordered same-name rows, defer, resize guard, paste fence and Delete
+ok TUI restart restored the deferred row; server restart did not revive the old run
+ok reconnect replaced inbox watch and fenced input before target confirmation
+File "scripts/smoke_terminal_notification_inbox_transport.py", line 142, in main
+  end = drawn(terminal, start, 1)
+AssertionError: outer PTY did not display b'Notifications (1)'
+smoke: fail (exit 1, 5 本)
+```
+
+[完全な生出力](evidence/formal-smoke-v2.log) [入力固定とfinally復元の記録](evidence/formal-smoke-v2.json)。25.085秒、aidev exit4。全source/runtime/HEAD/binaryの前後一致とconfig bytes/mode復元は確認。third viewerの起動だけ実input-ready同期が欠けていたためcodingへ差し戻す。既存5本のうち全てを実行した扱いにしない。
+
+third viewer起動でも実B入力のreceipt Cを待つ2行のfixture修正後、transport v4はexit0、11.880秒。同じ通常固定ペア、source hash/mode一致（manifest `5b88dca22e516cb0e89f9783745c7a259bb50c4d4f6ea5d227bd6e58d552bc47`）。[生出力](evidence/t3-transport-v4.log)。製品sourceは未変更。次の正式smokeはこの修正をコミットした外部worktreeで行う。
