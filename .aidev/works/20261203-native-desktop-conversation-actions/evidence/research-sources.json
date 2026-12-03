@@ -91,6 +91,78 @@
       "sha256": "7b331f78df70afb95ea9b9fc505cd34ae7537a2c84ac0abbdf0cb99e0d64b3e9",
       "mode": "0o644",
       "bytes": 22963
+    },
+    {
+      "path": "crates/tasks/src/io.rs",
+      "sha256": "0d29cf0b1e6191e39b68535a7322ef6db579e5c1fa40954c86504d00d264c10c",
+      "mode": "0o644",
+      "bytes": 9332
+    },
+    {
+      "path": "crates/tasks/src/file.rs",
+      "sha256": "ab7cd0b863d485ce431cea70792213b36b4c29da2b245d7823bb620fb8f22e3e",
+      "mode": "0o644",
+      "bytes": 16839
+    },
+    {
+      "path": "crates/server/src/runtime/transport.rs",
+      "sha256": "20e31d2223c870f0e29b168046c60f92233aa18dbd989f6fecc81aa17aff47c2",
+      "mode": "0o644",
+      "bytes": 18476
+    },
+    {
+      "path": "crates/server/src/runtime/http/preview_origin.rs",
+      "sha256": "f7432d62e27545b1d93322f9efa1516eb7153dfd587ddd7a78000d019f144d02",
+      "mode": "0o644",
+      "bytes": 11024
+    },
+    {
+      "path": "crates/server/src/runtime/panes/hub.rs",
+      "sha256": "cc3ebfe46940ee5e8134b3cae727d9a18825e49b32c8492ca6877e9162178603",
+      "mode": "0o644",
+      "bytes": 126062
+    },
+    {
+      "path": "crates/server/src/runtime/storage.rs",
+      "sha256": "3db9c0f835164bccd747fb99cea6eda588fefc2eabaa25ea78daacd029afa9cf",
+      "mode": "0o644",
+      "bytes": 78516
+    },
+    {
+      "path": "crates/server/src/runtime/operator_requests/machine.rs",
+      "sha256": "f2e9449921379b1d50ad13cc3c96c569598f6de52f4683335d46b7df166fba83",
+      "mode": "0o644",
+      "bytes": 20656
+    },
+    {
+      "path": "crates/server/src/runtime/panes/owner/observation.rs",
+      "sha256": "1a5f3eed6fcef0806e303276e37fcffec29787d5eb14aa9154d79a1f5d87ef53",
+      "mode": "0o644",
+      "bytes": 36293
+    },
+    {
+      "path": "crates/pty/src/linux/observation.rs",
+      "sha256": "294b12caca19777095ec6331ae3c4469f0289eb1e9177411556cbffcc4f523db",
+      "mode": "0o644",
+      "bytes": 19836
+    },
+    {
+      "path": "crates/server/src/runtime/test_graph_pty.rs",
+      "sha256": "1055648dd4f7c0783dd99d8e42ff0fbf0b1d3f6a96a5b0d33c619dd230e0a7fe",
+      "mode": "0o644",
+      "bytes": 5002
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gtk-0.18.2/src/auto/text_view.rs",
+      "sha256": "326b8bc57a9e7e947274c6b63a1b4e53f8b160aa238a4430d5973898aeba939a",
+      "mode": "0o644",
+      "bytes": 72949
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gtk-0.18.2/src/auto/dialog.rs",
+      "sha256": "d497db8741bcbe76a6de3879c3566f2d32252b027087b0a6348d77ee087c7d5c",
+      "mode": "0o644",
+      "bytes": 18840
     }
   ]
 }
