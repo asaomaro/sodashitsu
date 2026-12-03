@@ -48,3 +48,23 @@ FINDINGS: 0
 ```
 
 正式外部worktree smokeとfresh最終レビューは後工程で実施する。
+
+## 最終レビュー R1 — fresh独立Terra medium
+
+対象: base60fbc211から52b5adefまでのwork全差分。著者・個別点検・cross・debugと別のfresh contextで、要件/価値/正確性/規約/保守性、worker→GTK権限と世代、窓/SourceId/tick/子の終端、通常候補と実観測の範囲を確認。外部一次資料照合はrootが実施済み。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+must 0 / should 0 / nit 0。全3タスク・10受入基準を確認。複数モジュールの所有と終端が非自明なため、確定コードのレビューガイドwalkthrough.mdを作る。
+
+### 最終レビュー R1補足 — 着地文書の独立確認
+
+同じfresh独立Terraがwalkthrough、進捗JSON/生成Markdown、親台帳の着地差分だけを確認した。製品は52b5adefから不変。固定基準を変えずportrait-live一段階のみ135→136/225、81.67102797699813→81.80671318731021%、完全45/67を維持。証跡と観測限界の記述に追加指摘なし。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
