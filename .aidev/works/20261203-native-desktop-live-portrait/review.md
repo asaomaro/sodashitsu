@@ -37,3 +37,14 @@ T2点検は上限2回のため追加R3は行わない。修正と局所対照、
 Rust61件と通常build成功後、実GTKのMovecontrols非表示と、初期位置がWM中央になる2件を観測。taskcheckのR3にはせず、同T2の実検証で修正する。位置取消はcontrols非表示により未到達であり、成功と扱わない。raw出力はtest-resultに記録済み。
 
 root修正検証の完了: fresh Solの原因分析を受け新しいTerra contextで初期配置を修正し、取消の実size決着も補完。最終61件と普通版の配置/取消、三組の旧普通版assertion失敗→同一修正済み普通版再成功を確認した。T2を受け入れ、taskcheck上限後の修正はcross/fresh finalの対象とする。実複数monitorは未検証、T3の単一monitorの実workarea確認とpure判断を区別する。
+
+### Cross R1 — 独立Terra medium
+
+対象: base60fbc211からT1/T2/T3の9d666a83まで。正常GET権限のworker→GTK、世代、GET-only監査と実PID、native map/unmapのtick・workarea SourceId、destroy/child独立存続、実候補と観測claimの境界を点検。一次外部資料照合はroot、独立contextは内部整合のみ。個別点検の解消済み指摘は再掲しない。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+正式外部worktree smokeとfresh最終レビューは後工程で実施する。
