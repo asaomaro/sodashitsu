@@ -9,6 +9,15 @@ CHECK: ok
 FINDINGS: 0
 ```
 
+### design R1 — 独立Terra medium
+
+全12 ACの入力、全設定CASと草稿世代、音声一子所有と次回適用の内部整合を点検。rootは研究の一次資料と既存CLI/子群回収の実装を照合した。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
 rootはD3の文言を明確化したため、R2で差分の内部整合を確認する。
 
 ### requirements R2 — 文言の独立再確認
