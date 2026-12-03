@@ -1,0 +1,46 @@
+{
+  "kind": "isolated unchanged Python dependency feasibility; not Rust feature acceptance",
+  "ready": {
+    "ready": true,
+    "version": "0.17.1",
+    "gpu": false
+  },
+  "characters": 52,
+  "styles": 136,
+  "replyBytes": [
+    18747,
+    18747
+  ],
+  "sample": [
+    {
+      "id": 2,
+      "name": "四国めたん",
+      "style": "ノーマル"
+    },
+    {
+      "id": 0,
+      "name": "四国めたん",
+      "style": "あまあま"
+    }
+  ],
+  "twoRequestsSameWorkerStable": true,
+  "unchangedPythonAssets": {
+    "api.py": "082a210cf25b79bc9eb06c950bad368824656865554069775f39f06e93061d55",
+    "cancel_core.py": "3fb4a38ebb001de19fbd51b45aa475e825b2d83ec5e50febbe43f5df5a70cc12",
+    "dispatch.py": "7b207e3e1880b47aca3c9830aab746592cd3b37a0a06f0ae3cd056e9c8c5fb25",
+    "frontend.py": "6b77f3a8051af207385406cd574abc551588d3294d29c9080e4d2133fb1d8ad6",
+    "native_env.py": "035bbfeb1b7e9986cb04fd4037bc57d90b0358e0a3c3de4e32e821af3344d21f",
+    "resident.py": "4dc516675ccf2a0f7bb93b64e98e75cb7ce8e25321b3b6bbe4344547f0994edf",
+    "resources.py": "135a005fedde536189c23ec8f8ef374528efe9318950699059774b10e2269465",
+    "runtime.py": "73b29ae0ac548bf7aea653be13f0cf4f7b60890c067eec464bd80c71da5cbb25",
+    "state.py": "d4070ed56638d3b6f935505937817de5403ec37fde11e658fbd44a468afc1c1f",
+    "state_lock.py": "512ed12f94bd362f3e0955b3eaa3255d38867fe014305bbe62511498f6fcdae1",
+    "validation.py": "8d87a1a8817b12d32d2b14f5e11099b8798e79e2fb1c14f5248241b37d966b37",
+    "waves.py": "a8fa6f173f753eb8644da36ab98476fd643841c088ea126bb9ec9274af1c9edc",
+    "worker.py": "34a4195ca50df6a1c58098bae4550eef26473f66ade35895acf14dd4b8aadf66"
+  },
+  "exit": 0,
+  "privateState": true,
+  "audioPlayback": false,
+  "elapsedSeconds": 1.6004479340044782
+}
