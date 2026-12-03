@@ -260,6 +260,12 @@ enum Method {
     GraphLimitUnwatch,
     AgentSendKeys,
     #[cfg(target_os = "linux")]
+    DesktopConversationGet,
+    #[cfg(target_os = "linux")]
+    DesktopConversationChange,
+    #[cfg(target_os = "linux")]
+    DesktopConversationReceipt,
+    #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
     AgentConversationSourceWatch,
@@ -1075,6 +1081,13 @@ async fn changed(subscriptions: &mut [Subscription], cursor: usize) -> (usize, b
     (indexes[index], result.is_ok())
 }
 
+#[cfg(target_os = "linux")]
+fn desktop_params<T: serde::de::DeserializeOwned>(
+    params: Option<serde_json::Value>,
+) -> Result<T, Error> {
+    serde_json::from_value(params.ok_or(Error::InvalidInput)?).map_err(|_| Error::InvalidInput)
+}
+
 fn category(error: Error) -> &'static str {
     match error {
         Error::OutcomeUnknown => "outcome_unknown",
@@ -1093,6 +1106,7 @@ pub(super) async fn run(
     mut lease: ClientLease,
     _preview_origin: Option<super::http::preview_origin::PreviewOrigin>,
     #[cfg(target_os = "linux")] directly_local_preview: bool,
+    #[cfg(target_os = "linux")] desktop_local: bool,
 ) {
     let display_view = match lease
         .grant(&shared.auth)
@@ -1655,6 +1669,12 @@ pub(super) async fn run(
                     }
                     Method::PaneInput => ORDINARY_INPUT_BYTES,
                     Method::AgentSendKeys => sodashitsu_protocol::agent_keys::REQUEST_BYTES,
+                    #[cfg(target_os = "linux")]
+                    Method::DesktopConversationGet
+                    | Method::DesktopConversationChange
+                    | Method::DesktopConversationReceipt => {
+                        sodashitsu_protocol::desktop_conversation::REQUEST_BYTES
+                    }
                     Method::DisplaySubscribe => 8192,
                     #[cfg(target_os = "linux")]
                     Method::QuestionRespond => questions::RESPOND_BYTES,
@@ -1988,6 +2008,50 @@ pub(super) async fn run(
                         .request(request, &mut socket, &shared, &mut lease)
                         .await
                         .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::DesktopConversationGet
+                        | Method::DesktopConversationChange
+                        | Method::DesktopConversationReceipt
+                ) {
+                    use super::desktop_conversation as desktop;
+                    let result = match request.method {
+                        Method::DesktopConversationGet => match desktop_params(request.params) {
+                            Ok(params) => desktop::get(&shared, &lease, desktop_local, params)
+                                .await
+                                .map(|reply| json!(reply)),
+                            Err(error) => Err(error),
+                        },
+                        Method::DesktopConversationChange => desktop_params(request.params)
+                            .and_then(|params| {
+                                desktop::change(&shared, &lease, desktop_local, params)
+                            })
+                            .map(|reply| json!(reply)),
+                        _ => desktop_params(request.params)
+                            .and_then(|params| {
+                                desktop::receipt(&shared, &lease, desktop_local, params)
+                            })
+                            .map(|reply| json!(reply)),
+                    };
+                    let response = match result {
+                        Ok(result) => json!({"id":request.id,"result":result}),
+                        Err(error) => json!({"id":request.id,"error":{"code":category(error)}}),
+                    };
+                    if json_send(
+                        &mut socket,
+                        &shared,
+                        &mut lease,
+                        &response,
+                        sodashitsu_protocol::desktop_conversation::RESPONSE_BYTES,
+                    )
+                    .await
+                    .is_err()
                     {
                         break;
                     }

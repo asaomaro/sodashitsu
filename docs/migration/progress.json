@@ -2110,13 +2110,15 @@
         {
           "id": "T10.01.conversation-actions",
           "title": "ネイティブ会話から送信して対象を起動する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261203-native-desktop-conversation-actions/test-result.md",
+            ".aidev/works/20261203-native-desktop-conversation-actions/review.md",
+            "docs/desktop-assistant.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。閲覧と区別し、対象・結果・取消を確認。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "Linux GTKの専用会話からnative ELFのClaude/Codexを明示開始し、現在actorへ日本語・複数行を一回送信、確認停止・完全回収後の再開始を受入。古い対象・応答喪失・結果不明・切断・認証失効、草稿とfocus、移動後の拒否を実GTK/PTYで確認。関連Rust490件・コミット済み外部worktreeの通常三成果物の正式smoke・独立最終レビューを通過。他OS・script/Node wrapper・画像/音声添付とモデル設定は別の残機能。"
         },
         {
           "id": "T10.01.settings-actions",

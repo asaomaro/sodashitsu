@@ -1,0 +1,13 @@
+{
+  "kind": "ordinary-default-release-locked",
+  "source_freeze": "t1-integrated-v3-screen-reset",
+  "head": "7175ba054802186c508853868a7434022fc314c5",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t1-normal-v1/soda",
+      "bytes": 75901488,
+      "mode": 493,
+      "sha256": "7d26f513141572cef6696724a4429d04ef897ad2885792d627af0dbf327bb9da"
+    }
+  }
+}

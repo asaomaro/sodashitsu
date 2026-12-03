@@ -1,0 +1,8 @@
+
+running 1 test
+DIAGNOSTIC ONLY: removed persisted approval control after old fixture PID was reaped
+test runtime::desktop_conversation::tests::authenticated_socket_starts_sends_and_stops_the_own_native_actor_once ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1492 filtered out; finished in 5.07s
+
+{'diagnostic_fixture_resets': 1, 'exit': 0}

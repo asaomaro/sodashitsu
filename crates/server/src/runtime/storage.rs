@@ -366,7 +366,9 @@ impl StateFiles {
                 files.read_auth(ctx)?;
                 files
                     .read(ctx, "session.json", sodashitsu_domain::MAX_DOCUMENT_BYTES)?
-                    .map(|bytes| SessionDocument::parse(&bytes).map_err(|_| Error::InvalidState))
+                    .map(|bytes| {
+                        SessionDocument::parse_storage(&bytes).map_err(|_| Error::InvalidState)
+                    })
                     .transpose()
             })
             .await?;
@@ -1205,7 +1207,7 @@ impl StateFiles {
             .try_into()
             .map_err(|_| Error::Internal)?;
         let doc = SessionDocument::empty(now);
-        let bytes = doc.to_json().map_err(|_| Error::InvalidState)?;
+        let bytes = doc.to_storage_json().map_err(|_| Error::InvalidState)?;
         self.work(true, move |ctx, files| {
             // The process lease owns creation; never replace an unexpected new file.
             if files
@@ -1271,7 +1273,7 @@ impl StateFiles {
         let current = self
             .read(ctx, "session.json", sodashitsu_domain::MAX_DOCUMENT_BYTES)?
             .ok_or(Error::InvalidState)?;
-        if SessionDocument::parse(&current).map_err(|_| Error::InvalidState)? != *expected {
+        if SessionDocument::parse_storage(&current).map_err(|_| Error::InvalidState)? != *expected {
             return Err(Error::InvalidState);
         }
         Ok(())
@@ -1294,7 +1296,7 @@ impl StateFiles {
             let _ = gate.release.recv();
         }
         let bytes = opened.read_stable(ctx).map_err(|_| Error::Persistence)?;
-        if SessionDocument::parse(&bytes).map_err(|_| Error::InvalidState)? != *expected {
+        if SessionDocument::parse_storage(&bytes).map_err(|_| Error::InvalidState)? != *expected {
             return Err(Error::InvalidState);
         }
         let current =
@@ -1318,7 +1320,9 @@ impl StateFiles {
             super::lifecycle::ConnectionGrant,
         )>,
     ) -> Result<DomainSave> {
-        let bytes = document.to_json().map_err(|_| Error::InvalidState)?;
+        let bytes = document
+            .to_storage_json()
+            .map_err(|_| Error::InvalidState)?;
         // No work is accepted before this exclusion/admission. After pool.start,
         // a bounded monitor owns the Operation, not the caller's reply future.
         let serial = self.writer.clone().lock_owned().await;

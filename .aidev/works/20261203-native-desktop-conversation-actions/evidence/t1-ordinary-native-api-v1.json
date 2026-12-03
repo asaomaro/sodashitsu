@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/desktop-actions-primary/normal-api-probe.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t1-normal-v1/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 9.41,
+  "log_sha256": "8949a18629617e6229bb32bf804bda032b1d8c1477eb3c74c2303269b3fdd23f"
+}

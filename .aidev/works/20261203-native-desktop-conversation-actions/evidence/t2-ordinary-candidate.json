@@ -1,0 +1,25 @@
+{
+  "kind": "ordinary-release-locked-no-test-support",
+  "source_freeze": "t2-integrated-v4",
+  "head": "e39129036ec652b6e56707b7bbcdcb78ec4fc90d",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/soda",
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "bytes": 75935136,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/sodactl",
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "bytes": 12771760,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/soda-desktop-assistant",
+      "sha256": "682531a533f5539d27d052f9e9d2da81658cf6a27d58866d6a5495f11d771f38",
+      "bytes": 9209448,
+      "mode": 493
+    }
+  }
+}

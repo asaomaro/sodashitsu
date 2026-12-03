@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-v4-libtests/library",
+    "conversation::actions::tests::uncertain_errors_keep_original_operation_and_only_poll",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 7.599,
+  "log_sha256": "f3219191e2d70b6840531e2c26cef4675ee2eefeb96220e7db65f6ec6f7855b4"
+}

@@ -20,6 +20,7 @@ pub struct ObservationProbe {
     closed: Arc<AtomicBool>,
     root: Arc<OnceLock<Arc<proc::Root>>>,
     output: Arc<super::io::Counters>,
+    native_launch_image: Option<ProcessImage>,
 }
 impl ObservationProbe {
     pub(super) fn new(pty: &Pty) -> Self {
@@ -29,7 +30,11 @@ impl ObservationProbe {
             closed: pty.closed.clone(),
             root: pty.observation_root.clone(),
             output: pty.counters.clone(),
+            native_launch_image: pty.native_launch_image.clone(),
         }
+    }
+    pub fn native_launch_image(&self) -> Option<ProcessImage> {
+        self.native_launch_image.clone()
     }
     fn master(&self) -> Result<Arc<super::Master>> {
         if self.closed.load(Ordering::Acquire) {
@@ -428,6 +433,35 @@ pub struct ProcessImage {
 }
 
 impl ProcessImage {
+    pub(super) fn capture_native(
+        pid: u32,
+        executable: &std::os::fd::OwnedFd,
+    ) -> Result<(Arc<proc::Root>, Self)> {
+        let closed = AtomicBool::new(false);
+        let mut budget =
+            proc::Budget::new(Instant::now() + std::time::Duration::from_secs(1), &closed);
+        let root = Arc::new(proc::Root::capture(pid, &mut budget)?);
+        let process = root.process();
+        let pinned = process.pin_executable()?;
+        let selected = rustix::fs::fstat(executable).map_err(|_| E::Unavailable)?;
+        let actual = rustix::fs::fstat(&pinned).map_err(|_| E::Unavailable)?;
+        if (selected.st_dev, selected.st_ino) != (actual.st_dev, actual.st_ino) {
+            return Err(E::Changed);
+        }
+        process.check(&mut budget)?;
+        Ok((
+            root,
+            Self {
+                process,
+                _held_executable: Arc::new(pinned),
+            },
+        ))
+    }
+
+    /// Compare already captured birth and executable identities without I/O.
+    pub fn same_image(&self, other: &Self) -> bool {
+        self.process.identity == other.process.identity && self.process.stat == other.process.stat
+    }
     pub fn in_group(&self, foreground: ForegroundStamp) -> bool {
         self.process.in_group(foreground.0)
     }

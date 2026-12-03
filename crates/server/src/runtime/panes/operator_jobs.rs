@@ -172,12 +172,18 @@ async fn execute(
     #[cfg(test)]
     pause_activation(&mut pause, false).await;
     let launch = job.clone();
-    let handle = match resources
-        .activate_checked(spec, files, Some(initial), move || {
-            launch.verify_before_spawn()
-        })
-        .await
-    {
+    let activated = if matches!(job.as_ref(), OperatorLaunch::Desktop(_)) {
+        resources
+            .activate_native_checked(spec, files, initial, move || launch.verify_before_spawn())
+            .await
+    } else {
+        resources
+            .activate_checked(spec, files, Some(initial), move || {
+                launch.verify_before_spawn()
+            })
+            .await
+    };
+    let handle = match activated {
         Ok(handle) => handle,
         Err(Error::OutcomeUnknown) => {
             clients.fault();
@@ -212,7 +218,9 @@ async fn execute(
     };
     if let Some(mut orphan) = orphan {
         orphan.handle.stop();
-        if orphan.handle.finish().await.is_ok() {
+        if orphan.handle.finish().await.is_ok_and(|pane| {
+            !matches!(job.as_ref(), OperatorLaunch::Desktop(_)) || pane.owner_joined
+        }) {
             return Err(failed(LaunchFailure::Cancelled));
         }
     }
@@ -406,11 +414,15 @@ impl State {
     ) -> LaunchResult<Reservation> {
         job.check().map_err(failed)?;
         let expected = self.current().map_err(preparation_error)?;
+        if let OperatorLaunch::Desktop(desktop) = job.as_ref() {
+            self.check_desktop_start(&expected, desktop).await?;
+        }
         let cwd = job
             .path()
             .to_str()
             .ok_or(failed(LaunchFailure::ProjectChanged))?;
-        let (document, pane, workspace_id, tab_id) = if let Some(workspace_id) = job.workspace() {
+        let (mut document, pane, workspace_id, tab_id) = if let Some(workspace_id) = job.workspace()
+        {
             let change = expected
                 .plan(
                     Edit::AddTab {
@@ -445,7 +457,11 @@ impl State {
                 &expected,
                 cwd.into(),
                 "/bin/sh".into(),
-                Some("接続先の作業"),
+                Some(if matches!(job.as_ref(), OperatorLaunch::Desktop(_)) {
+                    "デスクトップの会話"
+                } else {
+                    "接続先の作業"
+                }),
             )
             .map_err(preparation_error)?
         };
@@ -463,6 +479,14 @@ impl State {
             pane: wire_id(pane_id)?,
             run: wire_id(run.id)?,
         };
+        if let OperatorLaunch::Desktop(desktop) = job.as_ref() {
+            let mut bindings = document.desktop_bindings().to_vec();
+            bindings.retain(|binding| binding.device_id != desktop.device());
+            bindings.push(desktop.binding(location));
+            document
+                .set_desktop_bindings(bindings)
+                .map_err(|_| failed(LaunchFailure::Capacity))?;
+        }
         // Keep topology serialized until the expected document has settled. Only
         // operations on existing terminal owners may proceed in that interval.
         let source = self.source.clone();
@@ -545,6 +569,13 @@ impl State {
         if self.clients.status() != Status::Running {
             return Err(failed(LaunchFailure::Cancelled));
         }
+        if let OperatorLaunch::Desktop(desktop) = job.as_ref() {
+            let expected = desktop.binding(location);
+            let current = self.current().map_err(preparation_error)?;
+            if !super::desktop_conversation::binding_is_current(&current, &expected) {
+                return Err(failed(LaunchFailure::ProjectChanged));
+            }
+        }
         self.slots
             .get_mut(&location.pane.as_uuid())
             .filter(|slot| slot.reserved_for(job))
@@ -564,8 +595,15 @@ impl State {
             self.clients.fault();
             return false;
         };
-        let Some(started) = handoff.take_if(|started| started.run.id == location.run.as_uuid())
-        else {
+        let Some(started) = handoff.take_if(|started| {
+            started.run.id == location.run.as_uuid()
+                && (!matches!(job.as_ref(), OperatorLaunch::Desktop(_))
+                    || started
+                        .handle
+                        .directory_probe()
+                        .native_launch_image()
+                        .is_some())
+        }) else {
             return false;
         };
         slot.operator_hold.take();

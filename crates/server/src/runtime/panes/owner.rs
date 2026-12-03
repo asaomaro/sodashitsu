@@ -51,6 +51,16 @@ enum Control {
         oneshot::Sender<Option<(PinnedActor, Arc<RunSendGate>)>>,
     ),
     #[cfg(target_os = "linux")]
+    DesktopActor(
+        uuid::Uuid,
+        Kind,
+        sodashitsu_pty::ProcessImage,
+        Instant,
+        oneshot::Sender<Option<(uuid::Uuid, PinnedActor)>>,
+    ),
+    #[cfg(target_os = "linux")]
+    DesktopCandidate(uuid::Uuid, Kind, oneshot::Sender<Option<PinnedActor>>),
+    #[cfg(target_os = "linux")]
     GraphTail(GraphTail),
     #[cfg(target_os = "linux")]
     AgentKeys(AgentKeyInput),
@@ -144,6 +154,11 @@ impl ApprovalRecipient {
 #[derive(Clone)]
 pub(super) enum PromptAuthority {
     Operator(Arc<super::PromptScope>),
+    Desktop {
+        authority: Arc<super::hub::desktop_conversation::Authority>,
+        proof: PinnedActor,
+        text: Arc<str>,
+    },
     Supervision {
         scope: Arc<super::graph_delivery::SupervisionWrite>,
         text: Arc<str>,
@@ -187,6 +202,7 @@ impl PromptAuthority {
     ) -> bool {
         match self {
             Self::Operator(_) => true,
+            Self::Desktop { proof, .. } => actor.is_some() && proof.current(),
             Self::Notification { authority, .. } => authority.actor(actor),
             Self::ForkNotice { report, .. } => actor.is_some_and(|actor| {
                 actor.kind
@@ -216,6 +232,7 @@ impl PromptAuthority {
     fn graph_source(&self) -> Option<&observation::PinnedActor> {
         match self {
             Self::Operator(_)
+            | Self::Desktop { .. }
             | Self::Supervision { .. }
             | Self::ForkNotice { .. }
             | Self::Notification { .. } => None,
@@ -236,6 +253,7 @@ impl PromptAuthority {
     fn graph_scope(&self) -> Option<&Arc<super::GraphWrite>> {
         match self {
             Self::Operator(_)
+            | Self::Desktop { .. }
             | Self::Supervision { .. }
             | Self::ForkNotice { .. }
             | Self::Notification { .. } => None,
@@ -247,6 +265,7 @@ impl PromptAuthority {
         match self {
             Self::Operator(scope) => scope.scheduled_text(),
             Self::Graph { text, .. }
+            | Self::Desktop { text, .. }
             | Self::Supervision { text, .. }
             | Self::ForkNotice { text, .. }
             | Self::Notification { text, .. } => Some(text),
@@ -263,6 +282,7 @@ impl PromptAuthority {
     fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Operator(scope) => scope.with_current(write),
+            Self::Desktop { authority, .. } => authority.with_current(write),
             Self::Notification { authority, .. } => authority.current().then(write),
             Self::Graph { scope, .. } => scope.write_if_current(write),
             Self::Supervision { scope, .. } => scope.with_current(write),
@@ -413,6 +433,43 @@ pub(in crate::runtime) struct BindingRun {
 }
 #[cfg(target_os = "linux")]
 impl BindingRun {
+    /// Resolve a fresh tracker identity to the stable dedicated identity and
+    /// physical proof, inside the owner and the manual-input gate.
+    pub(in crate::runtime) async fn desktop_actor(
+        &self,
+        tracker_id: uuid::Uuid,
+        kind: Kind,
+        context: &crate::runtime::agents::Context,
+        deadline: Instant,
+    ) -> Option<(uuid::Uuid, PinnedActor, Instant)> {
+        let (reply, receive) = oneshot::channel();
+        self.control
+            .upgrade()?
+            .try_send(Control::DesktopCandidate(tracker_id, kind, reply))
+            .ok()?;
+        let candidate = receive.await.ok().flatten()?;
+        let deadline = deadline.min(candidate.expires);
+        let verified_at = context
+            .confirm_image(candidate.image.clone(), deadline)
+            .await?;
+        let (reply, receive) = oneshot::channel();
+        self.control
+            .upgrade()?
+            .try_send(Control::DesktopActor(
+                tracker_id,
+                kind,
+                candidate.image,
+                verified_at,
+                reply,
+            ))
+            .ok()?;
+        receive
+            .await
+            .ok()
+            .flatten()
+            .map(|(id, actor)| (id, actor, verified_at))
+    }
+
     pub(super) async fn notice_actor(
         &self,
         id: uuid::Uuid,
@@ -1049,6 +1106,19 @@ impl PreparedStart {
             .await
     }
 
+    /// Dedicated desktop launches require evidence captured before reaping starts.
+    #[cfg(target_os = "linux")]
+    pub(super) async fn activate_native_checked(
+        self,
+        spec: SpawnSpec,
+        files: Arc<StateFiles>,
+        initial: sodashitsu_tasks::InitialLaunch,
+        verify: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Result<Handle> {
+        self.activate_owned(spec, files, StartLocation::Native(initial), verify)
+            .await
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) async fn activate_fork(
         self,
@@ -1141,6 +1211,8 @@ impl PreparedStart {
 enum StartLocation {
     Configured(Option<sodashitsu_tasks::InitialLaunch>),
     #[cfg(target_os = "linux")]
+    Native(sodashitsu_tasks::InitialLaunch),
+    #[cfg(target_os = "linux")]
     Fork(super::ForkSource),
 }
 
@@ -1179,7 +1251,14 @@ fn spawn_inner(
     let _permit = permit;
     // Override every task-specific part from the checked opaque launch object.
     // Holding it in this closure also pins the directory through Command::spawn.
-    if let StartLocation::Configured(Some(initial)) = &location {
+    let initial = match &location {
+        StartLocation::Configured(initial) => initial.as_ref(),
+        #[cfg(target_os = "linux")]
+        StartLocation::Native(initial) => Some(initial),
+        #[cfg(target_os = "linux")]
+        StartLocation::Fork(_) => None,
+    };
+    if let Some(initial) = initial {
         #[cfg(target_os = "linux")]
         {
             initial.verify_before_spawn().map_err(|_| Error::Conflict)?;
@@ -1219,18 +1298,38 @@ fn spawn_inner(
             })
             .transpose()
             .map_err(|_| Error::Conflict)?,
+        StartLocation::Native(initial) => initial
+            .guarded_project()
+            .map(|(path, device, inode, private_root)| {
+                let mut directory =
+                    sodashitsu_pty::ProjectDirectoryGuard::new(path, device, inode)?;
+                if let Some(root) = private_root {
+                    directory = directory.require_private_root(root)?;
+                }
+                Ok::<_, sodashitsu_pty::StartError>(directory)
+            })
+            .transpose()
+            .map_err(|_| Error::Conflict)?,
     };
     #[cfg(target_os = "linux")]
     let pty = if let Some(project) = project {
         use sodashitsu_pty::StartError;
-        Pty::spawn_project_checked(spec, limits, project, || {
-            verify().map_err(|_| StartError::PreflightRejected)
+        let native = matches!(&location, StartLocation::Native(_));
+        let verify = || verify().map_err(|_| StartError::PreflightRejected);
+        (if native {
+            Pty::spawn_native_project_checked(spec, limits, project, verify)
+        } else {
+            Pty::spawn_project_checked(spec, limits, project, verify)
         })
         .map_err(|error| match error {
             StartError::DirectoryChanged | StartError::PreflightRejected => Error::Conflict,
             _ => Error::SpawnFailed,
         })?
     } else {
+        #[cfg(target_os = "linux")]
+        if matches!(&location, StartLocation::Native(_)) {
+            return Err(Error::Conflict);
+        }
         verify()?;
         Pty::spawn(spec, limits).map_err(|_| Error::SpawnFailed)?
     };
@@ -1680,14 +1779,18 @@ impl PromptVerification {
                         if protected.is_some()
                             && !Screen::capture_visible(terminal).is_ok_and(|screen| {
                                 editable_composer(actor.kind, &screen)
-                                    && (!matches!(input.scope, PromptAuthority::ForkNotice { .. })
-                                        || detect(actor.kind, &screen) == Evidence::ScreenIdle)
+                                    && (!matches!(
+                                        input.scope,
+                                        PromptAuthority::ForkNotice { .. }
+                                            | PromptAuthority::Desktop { .. }
+                                    ) || detect(actor.kind, &screen) == Evidence::ScreenIdle)
                             })
                         {
                             return Err(Error::Conflict);
                         }
                         let observed = match &input.scope {
-                            PromptAuthority::ForkNotice { proof, .. } => {
+                            PromptAuthority::ForkNotice { proof, .. }
+                            | PromptAuthority::Desktop { proof, .. } => {
                                 proof.current().then(|| proof.clone())
                             }
                             _ => match input.scope.graph_scope() {
@@ -2134,6 +2237,17 @@ async fn run(
                         let _ = reply.send(observation.key_actor(id, kind));
                     },
                     #[cfg(target_os = "linux")]
+                    Some(Control::DesktopActor(id, kind, image, verified_at, reply)) => {
+                        let result = (verified_at.elapsed() < sodashitsu_pty::INPUT_PROOF_FRESHNESS)
+                            .then(|| observation.desktop_actor(id, kind, &image))
+                            .flatten();
+                        let _ = reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::DesktopCandidate(id, kind, reply)) => {
+                        let _ = reply.send(observation.input_actor(id, kind));
+                    },
+                    #[cfg(target_os = "linux")]
                     Some(Control::ApprovalReply(input)) => {
                         if prompt.start_approval_reply(input, &pty, &terminal, pending.is_empty(), &observation) && !observation.changed() {
                             closing = true;
@@ -2219,6 +2333,14 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::NoticeActor(_, _, reply) => {
+                let _ = reply.send(None);
+            }
+            #[cfg(target_os = "linux")]
+            Control::DesktopActor(_, _, _, _, reply) => {
+                let _ = reply.send(None);
+            }
+            #[cfg(target_os = "linux")]
+            Control::DesktopCandidate(_, _, reply) => {
                 let _ = reply.send(None);
             }
             #[cfg(target_os = "linux")]

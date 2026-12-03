@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "./scripts/smoke",
+    "--desktop-conversation-actions"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 13.374,
+  "log_sha256": "4f7d3e0ac7771875366df737bf71c6242d695a0580afcddf23c2aee447d9e164"
+}

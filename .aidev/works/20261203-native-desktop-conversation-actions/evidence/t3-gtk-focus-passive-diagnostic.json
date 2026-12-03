@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/desktop-actions-primary/diagnose-gtk-focus.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/sodactl",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 13.005,
+  "log_sha256": "3e7bd10c55f55273dbf9710d9794ed986ca8ad5c4653078a8d95dc416edd10b7"
+}

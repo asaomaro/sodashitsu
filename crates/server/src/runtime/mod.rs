@@ -14,6 +14,8 @@ mod caller;
 mod child_group;
 #[cfg(target_os = "linux")]
 mod clipboard_images;
+#[cfg(target_os = "linux")]
+mod desktop_conversation;
 mod displays;
 #[cfg(target_os = "linux")]
 mod dropped_files;
@@ -189,6 +191,10 @@ struct Shared {
     notifications: Arc<notifications::Broker>,
     #[cfg(target_os = "linux")]
     notification_reply_receipts: Arc<ws::notifications::reply_receipts::Receipts>,
+    #[cfg(target_os = "linux")]
+    desktop_conversation: Arc<std::sync::Mutex<desktop_conversation::Registry>>,
+    #[cfg(target_os = "linux")]
+    desktop_engines: Vec<sodashitsu_protocol::desktop_conversation::Engine>,
     #[cfg(target_os = "linux")]
     preview_controller: Arc<ws::PreviewController>,
     #[cfg(target_os = "linux")]
@@ -458,6 +464,10 @@ impl Server {
             operator_cli,
         ));
         #[cfg(target_os = "linux")]
+        let desktop_engines = operator_requests
+            .desktop_engines(files.directory().to_owned())
+            .await;
+        #[cfg(target_os = "linux")]
         let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
             agents,
@@ -475,6 +485,12 @@ impl Server {
             notifications,
             #[cfg(target_os = "linux")]
             notification_reply_receipts: Arc::default(),
+            #[cfg(target_os = "linux")]
+            desktop_conversation: Arc::new(std::sync::Mutex::new(
+                desktop_conversation::Registry::new(),
+            )),
+            #[cfg(target_os = "linux")]
+            desktop_engines,
             #[cfg(target_os = "linux")]
             preview_controller: Arc::default(),
             #[cfg(target_os = "linux")]

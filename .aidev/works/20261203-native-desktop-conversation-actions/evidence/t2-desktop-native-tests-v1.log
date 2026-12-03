@@ -1,0 +1,57 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-desktop-assistant v0.1.0 (/workspaces/sodashiitsu-rust/crates/desktop-assistant)
+error[E0373]: closure may outlive the current function, but it borrows `boot`, which is owned by the current function
+   --> crates/desktop-assistant/src/conversation/actions.rs:539:23
+    |
+539 | ...   let current = |operation| json!({"boot_id":boot,"engines":["claude"],"binding":null,"state":"uncreated","operation_id":operat...
+    |                     ^^^^^^^^^^^                  ---- `boot` is borrowed here
+    |                     |
+    |                     may outlive borrowed value `boot`
+    |
+note: function requires argument type to outlive `'static`
+   --> crates/desktop-assistant/src/conversation/actions.rs:540:22
+    |
+540 |           let server = tokio::spawn(async move {
+    |  ______________________^
+541 | |             let mut first = accept(&listener).await;
+542 | |             let get = read(&mut first).await;
+543 | |             assert_eq!(get["method"], "desktop_conversation_get");
+...   |
+573 | |         });
+    | |__________^
+help: to force the closure to take ownership of `boot` (and any other referenced variables), use the `move` keyword
+    |
+539 |         let current = move |operation| json!({"boot_id":boot,"engines":["claude"],"binding":null,"state":"uncreated","operation_id":operation});
+    |                       ++++
+
+For more information about this error, try `rustc --explain E0373`.
+error: could not compile `sodashitsu-desktop-assistant` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error[E0433]: cannot find `Key` in `gdk`
+   --> crates/desktop-assistant/src/linux/conversation_window.rs:461:44
+    |
+461 |             if event.keyval() == gtk::gdk::Key::Return
+    |                                            ^^^ could not find `Key` in `gdk`
+    |
+help: a type alias with a similar name exists (notice the capitalization)
+    |
+461 -             if event.keyval() == gtk::gdk::Key::Return
+461 +             if event.keyval() == gtk::gdk::key::Return
+    |
+
+error[E0433]: cannot find `Key` in `gdk`
+   --> crates/desktop-assistant/src/linux/conversation_window.rs:496:40
+    |
+496 |         if event.keyval() == gtk::gdk::Key::Escape {
+    |                                        ^^^ could not find `Key` in `gdk`
+    |
+help: a type alias with a similar name exists (notice the capitalization)
+    |
+496 -         if event.keyval() == gtk::gdk::Key::Escape {
+496 +         if event.keyval() == gtk::gdk::key::Escape {
+    |
+
+For more information about this error, try `rustc --explain E0433`.
+error: could not compile `sodashitsu-desktop-assistant` (bin "soda-desktop-assistant" test) due to 2 previous errors

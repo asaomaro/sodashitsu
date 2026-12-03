@@ -1,0 +1,19 @@
+
+running 14 tests
+test runtime::http::work::operator::tests::launch::actual_operator_save_faults_if_the_unmodified_storage_no_longer_matches ... ok
+test runtime::http::work::operator::tests::actual_http_claim_cancels_its_worker_when_the_associated_websocket_disconnects ... ok
+test runtime::http::work::operator::tests::actual_http_rejects_disconnected_screen_and_does_not_persist_the_ledger ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_rejects_project_replaced_before_os_spawn ... ok
+test runtime::http::work::operator::tests::launch::terminal_operation_admitted_behind_pending_operator_save_does_not_wait_for_disk ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_disconnect_before_commit_leaves_only_an_ordinary_shell ... ok
+test runtime::http::work::operator::tests::actual_http_two_websockets_claim_once_and_only_the_winner_can_finish ... ok
+test runtime::http::work::operator::tests::launch::terminal_input_admitted_before_operator_save_ends_reaches_the_pty_first ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_reports_missing_engine_and_os_spawn_failure ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_once_after_commit_and_supports_other_panes ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_reaps_a_child_if_its_reserved_tab_was_closed ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_save_wait_keeps_other_pane_subscription_input_and_stop_available ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_save_timeout_is_reported_when_current_storage_is_verified ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_save_faults_if_recovery_reads_a_replaced_state_file ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1479 filtered out; finished in 5.64s
+

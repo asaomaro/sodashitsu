@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "build",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-server",
+    "--bin",
+    "soda",
+    "-p",
+    "sodactl",
+    "--bin",
+    "sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 232.956,
+  "log_sha256": "d88b3fe819979014b3c4c4446fb2ffc46a32fdd63a993538c91d59260b592767"
+}

@@ -1,0 +1,41 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[23]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[23]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=33 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 52
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 271, in wait_focus
+    fixture.until(lambda: any_focused(screen, child, (name,)))
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 34, in until
+    assert time.monotonic() < deadline, 'private fixture deadline'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: private fixture deadline
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_conversation_actions.py", line 219, in focus_send
+    wait_focus(screen, child, '本文を編集')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 274, in wait_focus
+    raise AssertionError(f"expected focus on {name!r}; states={tree_states(tree)!r}") from error
+AssertionError: expected focus on '本文を編集'; states={'操舵室の会話': '[<enum ATSPI_STATE_ACTIVE of type Atspi.StateType>, <enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_RESIZABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_HORIZONTAL of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '接続と対象の状態': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_MULTI_LINE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', 'エージェントの種類': '[<enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', 'Claude Code': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_SELECTABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', 'Codex': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_SELECTABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '開始': '[<enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '停止': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '会話本文': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_MULTI_LINE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '本文を編集': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '送信本文': '[<enum ATSPI_STATE_EDITABLE of type Atspi.StateType>, <enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSED of type Atspi.StateType>, <enum ATSPI_STATE_MULTI_LINE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '編集を取り消す': '[<enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '送信': '[<enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '送信しました。': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_MULTI_LINE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '更新': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '結果不明のまま戻る': '[<enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>]', '閉じる': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]'}
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_conversation_actions.py", line 508, in <module>
+    main(*paths)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_conversation_actions.py", line 395, in main
+    focus_send(screen, child, body)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_conversation_actions.py", line 221, in focus_send
+    raise AssertionError('FOCUS_AFTER_SENT: expected focus on 本文を編集 after confirmed send') from error
+AssertionError: FOCUS_AFTER_SENT: expected focus on 本文を編集 after confirmed send
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_conversation_actions.py", line 520, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_conversation_actions.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/sodactl', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

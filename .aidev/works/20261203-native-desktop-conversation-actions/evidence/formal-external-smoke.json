@@ -1,0 +1,37 @@
+{
+  "head": "f9f5d9d64a0f0b083d69b3e420a0e0ed17bcb217",
+  "worktree": "/workspaces/sodashiitsu-rust-smoke-desktop-actions-f9f5d9d6",
+  "selectedCommand": "cd /workspaces/sodashiitsu-rust-smoke-desktop-actions-f9f5d9d6 && ./scripts/smoke --desktop-conversation-actions",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-focus-v5-normal/soda",
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "bytes": 75935136,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-focus-v5-normal/sodactl",
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "bytes": 12771760,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-focus-v5-normal/soda-desktop-assistant",
+      "sha256": "a6d1a58c43e458682f41b5122dcce19389c32a1c5c35b13f60458f62a5042c81",
+      "bytes": 9215560,
+      "mode": 493
+    }
+  },
+  "sourceManifestSHA256": "30e769c57ad1188f3ed48f6300072c942399db87b3c63446ecf95c3442499eb4",
+  "sourceInputs": 1820,
+  "runtimeInputs": 67,
+  "allInputsMatchBeforeAndAfter": true,
+  "binariesMatchBeforeAndAfter": true,
+  "headsMatchBeforeAndAfter": true,
+  "scope": "committed external worktree scripts, fixed ordinary release server/desktop, isolated real GTK and actual interactive fixture PTY, no external model or real credentials, no product build or install",
+  "smokeExit": 0,
+  "elapsedSeconds": 45.68617910001194,
+  "configRestoreSHA256": "8f2a5ad95549fd9884831095a743357d77026a339bde1fe32cf6571b5413033e",
+  "configRestoreMode": "0o644",
+  "logSHA256": "c3ba83921d745b34cacaaf16471658f645ff790458f3c34762b4e2754c790351"
+}

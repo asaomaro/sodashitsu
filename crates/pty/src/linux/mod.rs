@@ -33,6 +33,39 @@ pub struct Pty {
     chunk_bytes: usize,
     tracked_split_bytes: usize,
     observation_root: Arc<std::sync::OnceLock<Arc<observation::proc::Root>>>,
+    native_launch_image: Option<ProcessImage>,
+}
+
+/// A directly executable ELF candidate held open before the child is created.
+pub struct NativeExecutable(std::os::fd::OwnedFd);
+impl NativeExecutable {
+    pub fn open(path: &std::path::Path) -> Result<Self, StartError> {
+        use rustix::fs::{self, FileType, Mode, OFlags};
+        let fd = fs::open(
+            path,
+            OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+        .map_err(|e| StartError::Io(e.into()))?;
+        let stat = fs::fstat(&fd).map_err(|e| StartError::Io(e.into()))?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(StartError::PreflightRejected);
+        }
+        let mut magic = [0u8; 4];
+        let mut offset = 0;
+        while offset < magic.len() {
+            match rustix::io::read(&fd, &mut magic[offset..]) {
+                Ok(0) => return Err(StartError::PreflightRejected),
+                Ok(n) => offset += n,
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(e) => return Err(StartError::Io(e.into())),
+            }
+        }
+        if magic != *b"\x7fELF" {
+            return Err(StartError::PreflightRejected);
+        }
+        Ok(Self(fd))
+    }
 }
 /// Completion of a single tracked write, owned by the PTY writer.
 pub struct PendingInput {
@@ -92,7 +125,7 @@ impl Pty {
     pub fn spawn(spec: SpawnSpec, limits: Limits) -> Result<Self, StartError> {
         limits.validate()?;
         let (owned, prepared) = owned::spawn(&spec)?;
-        Ok(Self::from_owned(owned, prepared, limits))
+        Ok(Self::from_owned(owned, prepared, limits, None))
     }
 
     pub fn spawn_project(
@@ -113,10 +146,33 @@ impl Pty {
     ) -> Result<Self, StartError> {
         limits.validate()?;
         let (owned, prepared) = owned::spawn_guarded(&spec, Some(project), verify)?;
-        Ok(Self::from_owned(owned, prepared, limits))
+        Ok(Self::from_owned(owned, prepared, limits, None))
     }
-    fn from_owned(owned: owned::OwnedChild, prepared: owned::Prepared, limits: Limits) -> Self {
+    pub fn spawn_native_project_checked(
+        spec: SpawnSpec,
+        limits: Limits,
+        project: ProjectDirectoryGuard,
+        verify: impl FnOnce() -> Result<(), StartError>,
+    ) -> Result<Self, StartError> {
+        limits.validate()?;
+        spec.validate()?;
+        let executable = NativeExecutable::open(&spec.program)?;
+        let (owned, prepared) = owned::spawn_guarded(&spec, Some(project), verify)?;
+        Ok(Self::from_owned(owned, prepared, limits, Some(executable)))
+    }
+    fn from_owned(
+        owned: owned::OwnedChild,
+        prepared: owned::Prepared,
+        limits: Limits,
+        executable: Option<NativeExecutable>,
+    ) -> Self {
         let pid = owned.group.pid.as_raw_pid() as u32;
+        let observation_root = Arc::new(std::sync::OnceLock::new());
+        let native_launch_image = executable.and_then(|candidate| {
+            let (root, image) = ProcessImage::capture_native(pid, &candidate.0).ok()?;
+            observation_root.set(root).ok()?;
+            Some(image)
+        });
         let (input, input_rx) = mpsc::channel(limits.input_chunks);
         let (output_tx, output) = mpsc::channel(limits.output_chunks);
         let (pause, pause_rx) = watch::channel(false);
@@ -177,11 +233,15 @@ impl Pty {
             closed,
             chunk_bytes: limits.chunk_bytes,
             tracked_split_bytes: limits.tracked_split_bytes.unwrap_or(limits.chunk_bytes),
-            observation_root: Arc::new(std::sync::OnceLock::new()),
+            observation_root,
+            native_launch_image,
         }
     }
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+    pub fn native_launch_image(&self) -> Option<ProcessImage> {
+        self.native_launch_image.clone()
     }
     /// No IO, PID choice or process control. The first bounded sample pins the owned root.
     pub fn observation_probe(&self) -> observation::ObservationProbe {
@@ -455,6 +515,115 @@ mod tests {
             geometry: Geometry::default(),
         }
     }
+    fn tmp_guard() -> ProjectDirectoryGuard {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::metadata("/tmp").unwrap();
+        ProjectDirectoryGuard::new(std::path::Path::new("/tmp"), metadata.dev(), metadata.ino())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn native_launch_proof_tracks_the_initial_image_and_normal_spawn_has_none() {
+        let _serial = SERIAL.lock().await;
+        let ordinary = Pty::spawn(shell("sleep 30"), limits()).unwrap();
+        assert!(ordinary.native_launch_image().is_none());
+        assert!(ordinary.observation_probe().native_launch_image().is_none());
+        ordinary.stop();
+        let mut ordinary_exit = ordinary.exit_observer();
+        timeout(Duration::from_secs(3), ordinary_exit.wait())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let mut spec = shell("printf READY; read line; exec /bin/sleep 30");
+        spec.program = std::fs::canonicalize(&spec.program).unwrap();
+        let mut pty =
+            Pty::spawn_native_project_checked(spec, limits(), tmp_guard(), || Ok(())).unwrap();
+        let initial = pty.native_launch_image().expect("native ELF launch proof");
+        assert!(initial.same_image(&pty.observation_probe().native_launch_image().unwrap()));
+        assert_eq!(
+            timeout(Duration::from_secs(3), pty.read())
+                .await
+                .unwrap()
+                .unwrap(),
+            b"READY"
+        );
+        let probe = pty.observation_probe();
+        let sample = probe
+            .sample(std::time::Instant::now() + Duration::from_secs(1))
+            .unwrap();
+        assert!(
+            sample
+                .processes()
+                .iter()
+                .any(|process| process.matches_image(&initial))
+        );
+        pty.try_write(b"go\n").unwrap();
+        timeout(Duration::from_secs(3), async {
+            loop {
+                if let Ok(mut sample) =
+                    probe.sample(std::time::Instant::now() + Duration::from_secs(1))
+                    && sample
+                        .processes()
+                        .iter()
+                        .any(|process| !process.matches_image(&initial))
+                    && sample
+                        .pin_images(std::time::Instant::now() + Duration::from_secs(1))
+                        .is_ok()
+                    && sample.into_processes().into_iter().any(|mut process| {
+                        process
+                            .take_input_image()
+                            .is_some_and(|image| !image.same_image(&initial))
+                    })
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        pty.stop();
+        let mut exit = pty.exit_observer();
+        assert!(
+            timeout(Duration::from_secs(3), exit.wait())
+                .await
+                .unwrap()
+                .unwrap()
+                .leader_reaped
+        );
+    }
+
+    #[tokio::test]
+    async fn native_script_rejected_before_verify_and_unproven_child_is_reaped() {
+        let _serial = SERIAL.lock().await;
+        let path = std::env::temp_dir().join(format!("soda-native-script-{}", std::process::id()));
+        std::fs::write(&path, b"#!/bin/sh\nexit 0\n").unwrap();
+        let mut spec = shell("exit 0");
+        spec.program = path.clone();
+        let called = std::cell::Cell::new(false);
+        let result = Pty::spawn_native_project_checked(spec, limits(), tmp_guard(), || {
+            called.set(true);
+            Ok(())
+        });
+        assert!(matches!(result, Err(StartError::PreflightRejected)));
+        assert!(!called.get());
+        std::fs::remove_file(path).unwrap();
+
+        let (owned, prepared) = owned::spawn(&shell("sleep 30")).unwrap();
+        let other = NativeExecutable::open(&std::fs::canonicalize("/bin/sleep").unwrap()).unwrap();
+        let pty = Pty::from_owned(owned, prepared, limits(), Some(other));
+        assert!(pty.native_launch_image().is_none());
+        pty.stop();
+        let mut exit = pty.exit_observer();
+        assert!(
+            timeout(Duration::from_secs(3), exit.wait())
+                .await
+                .unwrap()
+                .unwrap()
+                .leader_reaped
+        );
+    }
     async fn drain(pty: &mut Pty) -> Vec<u8> {
         let mut bytes = Vec::new();
         while let Some(chunk) = pty.read().await {
@@ -631,6 +800,7 @@ mod tests {
                 shutdown_timeout: Duration::from_millis(100),
                 ..limits()
             },
+            None,
         );
         let mut observer = pty.exit_observer();
         let report = timeout(Duration::from_secs(3), observer.wait())

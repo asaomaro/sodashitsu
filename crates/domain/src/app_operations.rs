@@ -144,8 +144,10 @@ impl SessionDocument {
                 EditOutcome::Updated { updated: changed }
             }
         };
+        let mut document = SessionDocument::new(s)?;
+        document.set_desktop_bindings(self.desktop_bindings().to_vec())?;
         Ok(Change {
-            document: SessionDocument::new(s)?,
+            document,
             added,
             removed: vec![],
             outcome,

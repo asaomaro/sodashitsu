@@ -1,6 +1,7 @@
 //! Operator launch requests owned by this runtime's current authenticated actors.
 mod launch;
 pub(in crate::runtime) use launch::LaunchJob;
+pub(in crate::runtime) mod desktop;
 mod machine;
 pub(super) mod project_read;
 mod records;
@@ -37,6 +38,7 @@ pub(in crate::runtime) enum OperatorLaunch {
     Local(LaunchJob),
     Machine(machine::Job),
     Resume(resume::ResumeJob),
+    Desktop(desktop::LaunchJob),
 }
 
 pub(in crate::runtime) mod resume;
@@ -45,7 +47,7 @@ impl OperatorLaunch {
     pub(in crate::runtime) fn workspace(&self) -> Option<Uuid> {
         match self {
             Self::Local(job) => Some(job.workspace()),
-            Self::Machine(_) => None,
+            Self::Machine(_) | Self::Desktop(_) => None,
             Self::Resume(job) => Some(job.workspace()),
         }
     }
@@ -55,6 +57,7 @@ impl OperatorLaunch {
             Self::Local(job) => job.path(),
             Self::Machine(job) => job.path(),
             Self::Resume(job) => job.path(),
+            Self::Desktop(job) => job.path(),
         }
     }
 
@@ -63,6 +66,7 @@ impl OperatorLaunch {
             Self::Local(job) => job.deadline(),
             Self::Machine(job) => job.deadline(),
             Self::Resume(job) => job.deadline(),
+            Self::Desktop(job) => job.deadline(),
         }
     }
 
@@ -73,6 +77,7 @@ impl OperatorLaunch {
             Self::Local(job) => job.check(),
             Self::Machine(job) => job.check(),
             Self::Resume(job) => job.check(),
+            Self::Desktop(job) => job.check(),
         }
     }
 
@@ -83,6 +88,7 @@ impl OperatorLaunch {
             Self::Local(job) => job.commit(),
             Self::Machine(job) => job.check(),
             Self::Resume(job) => job.commit(),
+            Self::Desktop(job) => job.check(),
         }
     }
 
@@ -98,6 +104,7 @@ impl OperatorLaunch {
             Self::Local(job) => job.active(),
             Self::Machine(job) => job.active(),
             Self::Resume(job) => job.active(),
+            Self::Desktop(job) => job.active(),
         }
     }
 
@@ -112,6 +119,7 @@ impl OperatorLaunch {
             Self::Local(job) => job.prepare(existing).await,
             Self::Machine(job) => job.prepare(existing).await,
             Self::Resume(job) => job.prepare(existing).await,
+            Self::Desktop(job) => job.prepare(existing).await,
         }
     }
 
@@ -120,6 +128,7 @@ impl OperatorLaunch {
             Self::Local(job) => job.finish(result),
             Self::Machine(job) => job.finish(result),
             Self::Resume(job) => job.finish(result),
+            Self::Desktop(job) => job.finish(result),
         }
     }
 }

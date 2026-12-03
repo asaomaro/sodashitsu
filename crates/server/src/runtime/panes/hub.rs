@@ -1461,7 +1461,10 @@ impl State {
             pane_id: pane.id,
         });
         candidate.workspaces.push(workspace);
-        let candidate = SessionDocument::new(candidate).map_err(|_| Error::InvalidInput)?;
+        let mut candidate = SessionDocument::new(candidate).map_err(|_| Error::InvalidInput)?;
+        candidate
+            .set_desktop_bindings(expected.desktop_bindings().to_vec())
+            .map_err(|_| Error::InvalidInput)?;
         Ok((candidate, pane, workspace_id, tab_id))
     }
     async fn create_workspace(&mut self, cwd: String, shell: String) -> Result<Focus> {
@@ -1850,12 +1853,11 @@ impl State {
                 {
                     candidate.focus = None;
                 }
-                let publication = self
-                    .publish(
-                        expected,
-                        SessionDocument::new(candidate).map_err(|_| Error::Internal)?,
-                    )
-                    .await?;
+                let mut document = SessionDocument::new(candidate).map_err(|_| Error::Internal)?;
+                document
+                    .set_desktop_bindings(expected.desktop_bindings().to_vec())
+                    .map_err(|_| Error::Internal)?;
+                let publication = self.publish(expected, document).await?;
                 if publication.published {
                     for id in ids {
                         self.slots.remove(&id);
@@ -1963,6 +1965,8 @@ impl State {
             }
             // Stops are dispatched with their own retained completion waiter.
             Operation::Stop(..) => Err(Error::Internal),
+            #[cfg(target_os = "linux")]
+            Operation::DesktopStop(..) => Err(Error::Internal),
             Operation::Input(id, run, grant, bytes) => {
                 grant.check()?;
                 if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
@@ -1997,6 +2001,14 @@ impl State {
     }
     async fn job(&mut self, job: Job, _live: &mut mpsc::Receiver<AuthenticatedJob>) {
         match job {
+            #[cfg(target_os = "linux")]
+            Job::DesktopSelection(device, reply) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.desktop_selection(device).await);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::DesktopPrompt(prompt) => self.desktop_prompt(prompt),
             #[cfg(target_os = "linux")]
             Job::PrepareApprovalReply(authenticated, gate, reply, _permit) => {
                 if !reply.is_closed() {
@@ -3054,6 +3066,11 @@ impl State {
         let _ = job.reply.send(result);
     }
     async fn authenticated_job(&mut self, job: super::AuthenticatedJob) {
+        #[cfg(target_os = "linux")]
+        if matches!(&job.operation, Operation::DesktopStop(..)) {
+            self.stop_job(job);
+            return;
+        }
         if matches!(&job.operation, Operation::Stop(..)) {
             self.stop_job(job);
             return;
@@ -3286,6 +3303,9 @@ pub(super) async fn run(
 #[path = "app_tests.rs"]
 mod app_tests;
 
+#[cfg(target_os = "linux")]
+#[path = "desktop_conversation.rs"]
+pub(super) mod desktop_conversation;
 #[cfg(target_os = "linux")]
 #[path = "operator_jobs.rs"]
 pub(super) mod operator_jobs;

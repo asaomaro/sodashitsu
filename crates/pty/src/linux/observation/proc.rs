@@ -170,6 +170,9 @@ impl Root {
     pub(super) fn stat(&self) -> &Stat {
         &self.process.stat
     }
+    pub(super) fn process(&self) -> Arc<Process> {
+        self.process.clone()
+    }
     pub(super) fn current(&self, budget: &mut Budget<'_>) -> Result<Arc<Process>> {
         self.check(budget)?;
         let dir = self.process.dir.try_clone().map_err(|_| E::Unavailable)?;

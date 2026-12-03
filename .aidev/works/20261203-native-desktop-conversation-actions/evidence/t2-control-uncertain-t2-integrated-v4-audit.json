@@ -1,0 +1,12 @@
+{
+  "kind": "libtest-not-ordinary-distribution",
+  "file": "crates/desktop-assistant/src/conversation/actions.rs",
+  "case": "conversation::actions::tests::uncertain_errors_keep_original_operation_and_only_poll",
+  "expected_exit": 101,
+  "source_sha256": "e0975d4afc3c66a878a7b86b79e292bc3e5c791a832625800fdf8cb5790e37fa",
+  "source_mode": 420,
+  "binary_sha256": "dffd6e432672bc1af23ff3d46f362ab7d832930209ec9f3c97f3392ccab37e1f",
+  "binary_mode": 493,
+  "restored": true,
+  "fixed_replay_binary_sha256": "75f0aad638b67af6da96e0dc7974849cbdc7d1ac13f57154290c20b72e2201de"
+}

@@ -1,0 +1,21 @@
+   Compiling sodashitsu-desktop-assistant v0.1.0 (/workspaces/sodashiitsu-rust/crates/desktop-assistant)
+    Finished `release` profile [optimized] target(s) in 15.50s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-desktop-assistant/0d7e639b5c390b64/out/sodashitsu_desktop_assistant-0d7e639b5c390b64)
+
+running 1 test
+
+thread 'conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it' (1820540) panicked at crates/desktop-assistant/src/conversation/actions.rs:950:9:
+assertion `left == right` failed
+  left: Conversation { lines: [Line { id: "1", role: Assistant, text: "old source", at: None }], more: false, partial: false }
+ right: Waiting
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it ... FAILED
+
+failures:
+
+failures:
+    conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 3.68s
+
+error: test failed, to rerun pass `-p sodashitsu-desktop-assistant --lib`

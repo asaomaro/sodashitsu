@@ -1008,6 +1008,9 @@ async fn websocket(
     #[cfg(target_os = "linux")]
     let direct_preview = shared.actor.is_none()
         && peer.is_some_and(|axum::Extension(peer)| peer.qualifies(&headers, origin.as_ref()));
+    #[cfg(target_os = "linux")]
+    let desktop_local =
+        shared.actor.is_none() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
     upgrade.on_upgrade(move |socket| async move {
         #[cfg(target_os = "linux")]
         if let Some(axum::Extension(mode)) = managed {
@@ -1021,6 +1024,8 @@ async fn websocket(
             origin,
             #[cfg(target_os = "linux")]
             direct_preview,
+            #[cfg(target_os = "linux")]
+            desktop_local,
         )
         .await;
     })
