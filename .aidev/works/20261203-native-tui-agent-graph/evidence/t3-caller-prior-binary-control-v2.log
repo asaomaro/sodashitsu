@@ -1,0 +1,18 @@
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper ... 
+thread 'tokio-rt-worker' (2413376) panicked at crates/server/src/runtime/panes/preview/preparations/offers_state.rs:89:18:
+called `Result::unwrap()` on an `Err` value: Timeout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper' (2413373) panicked at crates/server/src/runtime/panes/tests/preview_offers_ws.rs:1036:27:
+called `Result::unwrap()` on an `Err` value: SendError { .. }
+FAILED
+
+failures:
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1492 filtered out; finished in 3.03s
+

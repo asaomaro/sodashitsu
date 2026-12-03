@@ -673,12 +673,19 @@ fn completion_slot_is_durable_without_a_configuration_revision_or_new_public_fie
         )
         .unwrap();
     let identity = document.view(&terms).triggers().next().unwrap().identity();
+    assert_eq!(document.screen_links(&terms)[0].used, 0);
     let (charged, bytes, reservation) = document
         .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
         .unwrap();
     let reopened = Document::parse(&bytes).unwrap();
     assert_eq!(reopened, charged);
     assert_eq!(reopened.revision, document.revision);
+    let compact = serde_json::to_value(reopened.screen_links(&terms)).unwrap();
+    assert_eq!(
+        compact[0],
+        json!({"id":identity.id,"from":identity.from,"to":identity.to,
+        "kind":"trigger","paused":true,"used":1,"limit":1})
+    );
     assert_eq!(
         reopened
             .view(&terms)
@@ -704,6 +711,8 @@ fn completion_slot_is_durable_without_a_configuration_revision_or_new_public_fie
     // valid for the in-flight attempt and can be refunded once if unwritten.
     assert!(!reopened.links[0].paused);
     let (refunded, bytes) = reopened.release_unwritten(reservation).unwrap().unwrap();
+    assert_eq!(refunded.revision, document.revision);
+    assert_eq!(refunded.screen_links(&terms)[0].used, 0);
     assert_eq!(Document::parse(&bytes), Ok(refunded.clone()));
     assert_eq!(refunded, document);
     assert_eq!(refunded.release_unwritten(reservation), Ok(None));

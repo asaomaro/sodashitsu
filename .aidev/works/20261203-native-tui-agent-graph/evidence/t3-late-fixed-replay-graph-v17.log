@@ -1,0 +1,50 @@
+
+running 45 tests
+test connection::tab::graph::tests::watch_coalesces_and_discards_a_read_older_than_the_notification ... ok
+test connection::tab::graph::tests::timed_out_form_request_still_drains_its_late_reply ... ok
+test graphics::tests::kitty_chunks_are_bounded_and_place_below_text ... ok
+test graphics::tests::charges_are_shared_and_released_with_last_owner ... ok
+test graphics::tests::ancillary_and_indexed_transparency_are_decoded_without_metadata ... ok
+test connection::tab::graph::tests::late_older_attempt_or_phase_cannot_replace_confirmed_receipt ... ok
+test graphics::tests::png_decode_rejects_trailing_bytes_and_preserves_alpha ... ok
+test graphics::tests::sixel_respects_pixel_bounds_and_transparency ... ok
+test input::tests::graph_window_extended_commands_are_not_folded_into_terminal_keys ... ok
+test graphics::tests::sixel_work_limit_applies_across_images ... ok
+test interactive::tests::graph_extended_printable_keys_are_local_form_input ... ok
+test interactive::tests::graph_overlay_quarantines_existing_input_and_routes_paste_locally ... ok
+test interactive::tests::graph_extended_entry_and_tag_keys_preserve_modifiers ... ok
+test interactive::tests::graph_window_keeps_split_paste_and_close_in_the_window_batch ... ok
+test projection::tests::browse_geometry_uses_same_rows_for_hits_and_graphics ... ok
+test projection::tests::graphics_browse_horizontal_clip_uses_source_and_destination_columns ... ok
+test projection::tests::graphics_plan_requires_complete_visible_cells_and_preserves_wide_text ... ok
+test view::tab::graph::connection_render_tests::both_link_and_fork_connect_to_the_correct_side_after_nodes_are_drawn ... ok
+test view::tab::graph::forms::tests::add_requires_separate_review_and_freezes_payload ... ok
+test view::tab::graph::forms::tests::review_transition_fences_the_tail_of_a_single_batch ... ok
+test view::tab::graph::forms::tests::app_only_tabs_remain_targets_but_apps_never_become_endpoint_choices ... ok
+test projection::tests::invalid_or_missing_graphics_does_not_discard_text_commit ... ok
+test view::tab::graph::forms::tests::text_cursor_edits_unicode_without_executing_pasted_enter ... ok
+test view::tab::graph::forms::tests::unknown_never_continues_and_partial_requires_explicit_action ... ok
+test view::tab::graph::layout::tests::labels_strip_terminal_and_direction_controls_and_clip_wide_characters ... ok
+test projection::tests::native_commit_ignores_optional_graphics_and_paints_text ... ok
+test view::tab::graph::layout::tests::node_and_background_drags_survive_own_redraw_and_never_click_after_motion ... ok
+test view::tab::graph::layout::tests::resize_invalidates_gesture_and_extreme_segments_are_clipped ... ok
+test view::tab::graph::forms::tests::conflict_reads_again_and_preserves_draft_without_resending ... ok
+test view::tab::graph::window::tests::mouse_coordinates_are_limited_to_the_window_and_exclude_history ... ok
+test view::tab::graph::tests::ids_names_keyboard_and_narrow_screen_are_visible_without_control_injection ... ok
+test view::tab::graph::window::tests::queued_mouse_requires_a_sent_press_and_current_generation ... ok
+test projection::tests::missing_graphics_clears_previously_drawable_image ... ok
+test projection::tests::unchanged_graphics_reuses_current_asset_and_bad_png_keeps_only_marker ... ok
+test view::tab::graph::forms::tests::escape_during_add_closes_without_losing_payload_or_late_receipt ... ok
+test view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps ... ok
+test view::tab::graph::forms::tests::paste_only_edits_text_and_narrow_output_filters_controls ... ok
+test view::tab::graph::forms::tests::late_update_reply_does_not_fence_current_form_input ... ok
+test projection::tests::metadata_exhaustion_keeps_text_and_later_graphics_recover ... ok
+test projection::tests::graphics_plan_uses_active_buffer_and_excludes_history ... ok
+test view::tab::graph::forms::tests::stale_graph_cannot_confirm_mutation ... ok
+test view::tab::tests::graphics_frame_failure_or_signal_never_acknowledges ... ok
+test view::tab::graph::connection_render_tests::vertically_separated_nodes_keep_both_routes_visible_in_final_cells ... ok
+test connection::tab::graph::tests::obsolete_large_read_results_are_evicted_before_mutation_results ... ok
+test view::tab::tests::graphics_frame_writes_the_tty_tail_before_acknowledging ... ok
+
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 273 filtered out; finished in 0.18s
+

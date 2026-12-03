@@ -1,0 +1,9 @@
+{
+  "kind": "saved-fixed-libtest-not-distribution",
+  "binary": ".git/aidev-notification-fixtures/tui-agent-graph-primary/t3-late-fixed-tests-v17/tui-tests",
+  "sha256": "c32e97ddc84d20d5608e76410466496eed14133e9f03107a376a83daf46fc452",
+  "mode": 493,
+  "bytes": 13337376,
+  "source_freeze": "t3-late-formatted-v17",
+  "source_manifest_sha256": "3e73c26bae644351387e0ec761c83bfa643690bd4b890cfdef278ded5e3bf362"
+}

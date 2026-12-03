@@ -1,0 +1,8 @@
+{
+  "kind": "restore previous caller unconditional activation policy in factored production helper; retain stateful regression; does not claim old helper existed",
+  "fixed_sha256": "cdf9edac18e02ded461938e1c518d46b59fc89b5e82457e6ad70bfc7576dee46",
+  "mutant_sha256": "a6ca05e3a8183fe150c61ed4cf2767534a96304cb8874d25b4c249b8aca7a8cf",
+  "exit": 101,
+  "actual_assertion_failure": true,
+  "restored_exact": true
+}

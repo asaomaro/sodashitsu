@@ -86,6 +86,8 @@ fn signals() -> Signals {
         schedule_keys: vec![],
         history_key: None,
         git_keys: vec![],
+        graph_keys: vec![],
+        window_actions: vec![],
         tab_management_keys: vec![],
         edit_tab: None,
         restore_by: None,

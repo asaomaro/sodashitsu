@@ -1,0 +1,11 @@
+{
+  "fixed_file_sha256": "9cf094b28e839065285790aa9a348d1b1d836abf3e7e283b8653a5250e51912f",
+  "old_source_file_sha256": "a02d8986999c0500c20d19a74f3f2cb944e1c32d6c9279fbe458d2e2b7649117",
+  "old_key_sha256": "26cd3940ca854cc9ef25eb07500aa3612c386d654d1aa89b15f0463bdd02d325",
+  "fixed_key_sha256": "b1ade86b105ecb077f30187d0fef5c0a5f83b135355d49ada52b819f79b06bb6",
+  "mutant_file_sha256": "c0b704a72800694f01ca641d86fdfee6f9c955e10224c6b444450275c1eda01b",
+  "kind": "only restore actual previous Form.key; keep new regression test",
+  "exit": 101,
+  "actual_assertion_failure": true,
+  "restored_exact": true
+}

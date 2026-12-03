@@ -1,0 +1,35 @@
+{
+  "kind": "saved-pre-T3-libtest-control-not-current-main-build",
+  "binary": ".git/aidev-notification-fixtures/desktop-actions-primary/t1-integrated-v3-screen-reset-server-tests",
+  "binary_manifest": {
+    "kind": "libtest-not-ordinary-distribution",
+    "sha256": "45ba877b08013693db803e7773a67e39c2eb1b84b7e06dc19c23361e7d45101c",
+    "bytes": 117209856,
+    "mode": 493
+  },
+  "source_receipt": {
+    "head": "7175ba054802186c508853868a7434022fc314c5",
+    "files": 1818,
+    "archiveSHA256": "27d26b5f2fd3df44fefd2de2f5693b3b18765d42f456c138510e617a921e40cc",
+    "manifestSHA256": "2a90e898e3744af19b32e7b8363af8a1e6298249941d1ba0507e54e8f87a4773"
+  },
+  "unchanged_files": {
+    "crates/server/src/runtime/panes/preview/preparations/offers_state.rs": {
+      "prior": {
+        "sha256": "89041d8f94e38901747083a352b62cfa23e7e990ef7b18d8bb6676e27133b499",
+        "mode": 420
+      },
+      "current_sha256": "89041d8f94e38901747083a352b62cfa23e7e990ef7b18d8bb6676e27133b499"
+    },
+    "crates/server/src/runtime/panes/tests/preview_offers_ws.rs": {
+      "prior": {
+        "sha256": "38479ddcff1d72bea1128ffce1d0d199736e7c71f3ef1235c04b8fedd3182cbe",
+        "mode": 420
+      },
+      "current_sha256": "38479ddcff1d72bea1128ffce1d0d199736e7c71f3ef1235c04b8fedd3182cbe"
+    }
+  },
+  "current_failure": "t3-server-caller-tests-v2",
+  "current_isolation": "t3-caller-failure-isolation-v2",
+  "prior_control": "t3-caller-prior-binary-control-v2"
+}

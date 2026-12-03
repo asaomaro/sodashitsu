@@ -45,7 +45,7 @@ impl State {
         let Some(runs) = self.lineage_run_pair(child, parent) else {
             return Ok(());
         };
-        self.persist_graph_settings(candidate, bytes, Some(runs), live)
+        self.persist_graph_settings(candidate, bytes, Some(runs), None, live)
             .await
     }
 

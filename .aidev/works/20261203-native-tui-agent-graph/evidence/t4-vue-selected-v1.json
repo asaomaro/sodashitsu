@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    ".git/aidev-notification-fixtures/tui-agent-graph-primary/run-t4-vue-selected-v1.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 72.441,
+  "log_sha256": "ce78104767b8507c7f0f263c6dfd25bcf354b04acdf60455f48bc2b59b0fc244"
+}

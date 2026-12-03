@@ -196,6 +196,10 @@ pub mod git_diff;
 #[cfg(feature = "json")]
 pub mod git_history;
 #[cfg(feature = "json")]
+pub mod graph;
+#[cfg(feature = "json")]
+pub mod graph_pane;
+#[cfg(feature = "json")]
 pub mod json;
 pub mod local_tui;
 #[cfg(feature = "json")]

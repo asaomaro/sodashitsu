@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "/usr/bin/env",
+    "SODA_GRAPH_IDENTITY_ONLY=1",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_agent_graph.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 3.607,
+  "log_sha256": "92acf8e5250195d2ea04d741c6696bb85e93a07452ba0fd5911dbca930782a0f"
+}

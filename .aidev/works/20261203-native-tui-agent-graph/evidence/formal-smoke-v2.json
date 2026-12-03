@@ -1,0 +1,33 @@
+{
+  "head": "deb0464f129dd50049649d713ccd6b7824d92ce1",
+  "worktree": "/tmp/sodashitsu-graph-smoke-07d57588",
+  "commands": [
+    "cd /tmp/sodashitsu-graph-smoke-07d57588 && ./scripts/smoke --tui-agent-graph"
+  ],
+  "source_inputs": 1860,
+  "source_manifest_sha256": "75834989ee2de2ae366f63122ab3e4016b60a3ee05e1a99d75dd19bca8f46fa5",
+  "runtime_inputs": 505,
+  "runtime_manifest_sha256": "c20e06e832bc3a5ed6f83a2c1f8c392ac86ebf1ae887efa83118b9115185aafa",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda",
+      "sha256": "542bba789c3c837b6f9b140064f0b6ef3164b3919f7f8754b695bafa45d87867",
+      "mode": 493,
+      "bytes": 77013752
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/sodactl",
+      "sha256": "389735afe91c3aede5c7c6f8b0237feb9abaf3d9845ade0476ec5708bef09a96",
+      "mode": 493,
+      "bytes": 12770936
+    }
+  },
+  "all_inputs_match_before_and_after": true,
+  "smoke_exit": 4,
+  "elapsed_seconds": 80.57,
+  "config_restored": true,
+  "config_restore_sha256": "01a878a9445d42e2bfdf2bd1b2c9d450735418a281065830f0cd78c6f39b641b",
+  "config_restore_mode": 420,
+  "failure": null,
+  "log_sha256": "cf02bef824e47b68ba6b56c5c81a1deb78b0178ca6c2c23d577aa0a1dec348ef"
+}

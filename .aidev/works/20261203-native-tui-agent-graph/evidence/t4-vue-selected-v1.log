@@ -1,0 +1,10 @@
+
+Running 6 tests using 1 worker
+
+[1/6] tests/graph-links.spec.ts:82:1 › draws distinct links at real pane borders and follows viewport, tab order and removal
+[2/6] tests/graph-links.spec.ts:186:1 › served settings distinguish real stopped, running and app panes and preserve terminal keyboard ownership
+[3/6] tests/graph-links.spec.ts:346:1 › independent browser edits merge and overlapping edits and stale deletion remain explicit
+[4/6] tests/graph-links.spec.ts:1421:1 › shows the actual graph limit stop at the same revision and keeps the current draft and focus
+[5/6] tests/graph-local.spec.ts:217:1 › local graph opens by keyboard and selects exact same-name stopped and running panes
+[6/6] tests/graph-revision.spec.ts:217:1 › two open graphs share confirmed moves and lines while keeping a draft and ordinary PTY input
+  6 passed (1.2m)

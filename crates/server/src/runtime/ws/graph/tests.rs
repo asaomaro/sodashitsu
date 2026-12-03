@@ -144,6 +144,78 @@ async fn graph_read_uses_current_pty_reports_and_distinguishes_known_zero() {
     fixture.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn graph_screen_is_closed_parameterless_and_keeps_known_zero() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut socket, _) = connected(&fixture).await;
+    assert_eq!(
+        request(&mut socket, 1, "graph_screen_read", Some(json!({}))).await["error"]["code"],
+        "invalid_request"
+    );
+    let first = request(&mut socket, 2, "graph_screen_read", None).await;
+    let bytes = serde_json::to_vec(&first["result"]).unwrap();
+    let screen = sodashitsu_protocol::graph::GraphScreen::decode(&bytes).unwrap();
+    assert_eq!(screen.panes.len(), 1);
+    assert_eq!(screen.panes[0].pane_id, fixture.pane);
+    assert_eq!(screen.panes[0].run_id, Some(fixture.run));
+    assert!(screen.panes[0].subagents.is_none());
+    let reporter = prompt_reporter(&fixture, fixture.pane, fixture.run).await;
+    let session = SessionId::parse("1c0100f1-ad0e-4e8e-96cc-d60c58eef572").unwrap();
+    reporter
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: session.clone(),
+            source: Source::Startup,
+        })
+        .await;
+    let child = Id::parse("graph-screen-child").unwrap();
+    reporter
+        .send(Event::Subagent {
+            session: session.clone(),
+            event: subagent_report::Event::Start {
+                id: child.clone(),
+                kind: Kind::parse("test").unwrap(),
+            },
+        })
+        .await;
+    reporter
+        .send(Event::Subagent {
+            session,
+            event: subagent_report::Event::Stop { id: child },
+        })
+        .await;
+    let zero = request(&mut socket, 3, "graph_screen_read", None).await;
+    assert_eq!(
+        zero["result"]["panes"][0]["subagents"],
+        json!({"count":0,"count_incomplete":false})
+    );
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_screen_does_not_publish_after_grant_revocation() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut reader, lease) = connected(&fixture).await;
+    let shared = &fixture.server.shared;
+    let (blocked, release) = shared.ws_output_test.pause_for(lease);
+    send(&mut reader, json!({"id":1,"method":"graph_screen_read"})).await;
+    timeout(WAIT, blocked).await.unwrap().unwrap();
+    shared.clients.cancel_connection_for_test(lease);
+    release.send(()).unwrap();
+    timeout(WAIT, async {
+        while let Some(Ok(frame)) = reader.next().await {
+            if let Message::Text(text) = frame {
+                let packet: Value = serde_json::from_str(&text).unwrap();
+                assert_ne!(packet["id"], 1);
+            }
+        }
+    })
+    .await
+    .unwrap();
+    fixture.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn graph_read_drops_a_captured_response_on_connection_revocation() {
     let fixture = AgentHttpFixture::new().await;
@@ -2642,3 +2714,373 @@ mod positions_tests;
 mod revision_watch_tests;
 mod supervision_tests;
 mod worktree_topology_tests;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn graph_pane_owner_survives_socket_close_and_add_is_idempotent() {
+    use sodashitsu_protocol::graph_pane::{self, Options, Phase, Receipt};
+    let fixture = AgentHttpFixture::new().await;
+    let tab = fixture
+        .server
+        .shared
+        .panes
+        .source()
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces[0]
+        .tabs[0]
+        .id;
+    let (mut first, _) = connected(&fixture).await;
+    let options = request(
+        &mut first,
+        100,
+        "graph_pane_options",
+        Some(json!({"workspace_id":fixture.workspace,"tab_id":tab})),
+    )
+    .await;
+    let options: Options =
+        graph_pane::decode(&serde_json::to_vec(&options["result"]).unwrap()).unwrap();
+    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"graph test","kind":"shell","supervisor":fixture.pane});
+    let (spawn_admitted, release_spawn) = fixture
+        .server
+        .shared
+        .panes
+        .pause_next_operator_activation(false);
+    send(
+        &mut first,
+        json!({"id":101,"method":"graph_pane_add","params":add.clone()}),
+    )
+    .await;
+    // The acceptance reply, rather than socket lifetime, establishes ownership.
+    let accepted = reply(&mut first, 101).await;
+    let receipt: Receipt =
+        graph_pane::decode(&serde_json::to_vec(&accepted["result"]).unwrap()).unwrap();
+    assert_eq!(receipt.attempt, 1);
+    timeout(WAIT, spawn_admitted).await.unwrap().unwrap();
+    drop(first);
+    release_spawn.send(()).unwrap();
+    let (mut second, _) = connected(&fixture).await;
+    let params = json!({"boot_id":options.boot_id,"operation_id":options.operation_id});
+    let done: Receipt = timeout(WAIT, async {
+        let mut id = 102;
+        loop {
+            let response =
+                request(&mut second, id, "graph_pane_receipt", Some(params.clone())).await;
+            let receipt: Receipt =
+                graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+            if !matches!(
+                receipt.phase,
+                Phase::Creating | Phase::Starting | Phase::Supervising
+            ) {
+                break receipt;
+            }
+            id += 1;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(done.phase, Phase::Ready);
+    let location = done.location.unwrap();
+    assert_eq!(location.workspace_id, fixture.workspace);
+    assert_eq!(location.tab_id, tab);
+    assert!(location.run_id.is_some());
+    let snapshot = fixture.server.shared.panes.source().current().unwrap();
+    let tab = &snapshot.snapshot().workspaces[0].tabs[0];
+    assert_eq!(tab.panes.len(), 2);
+    assert!(
+        tab.panes
+            .iter()
+            .any(|p| p.id == location.pane_id && p.label.as_deref() == Some("graph test"))
+    );
+    let repeated = request(&mut second, 200, "graph_pane_add", Some(add.clone())).await;
+    assert_eq!(repeated["result"]["phase"], "ready");
+    let mut changed = add;
+    changed["name"] = json!("different");
+    assert!(
+        request(&mut second, 201, "graph_pane_add", Some(changed))
+            .await
+            .get("error")
+            .is_some()
+    );
+    let screen = request(&mut second, 202, "graph_screen_read", None).await;
+    assert!(
+        screen["result"]["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|link| link["from"] == json!(location.pane_id)
+                && link["to"] == json!(fixture.pane)
+                && link["kind"] == "supervise")
+    );
+    drop(second);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn graph_start_failure_continues_same_created_pane_once() {
+    use sodashitsu_protocol::graph_pane::{self, Options, Phase, Receipt};
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = AgentHttpFixture::new().await;
+    let bin = fixture.root.join("graph-bin");
+    std::fs::create_dir(&bin).unwrap();
+    let engine = bin.join("codex");
+    let write_engine = || {
+        std::fs::write(&engine, "#!/bin/sh\nexec /bin/cat\n").unwrap();
+        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    write_engine();
+    fixture
+        .server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    let tab = fixture
+        .server
+        .shared
+        .panes
+        .source()
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces[0]
+        .tabs[0]
+        .id;
+    let (mut socket, _) = connected(&fixture).await;
+    let response = request(
+        &mut socket,
+        100,
+        "graph_pane_options",
+        Some(json!({"workspace_id":fixture.workspace,"tab_id":tab})),
+    )
+    .await;
+    let options: Options =
+        graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+    assert!(options.engines.contains(&graph_pane::Kind::Codex));
+    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"recover","kind":"codex","supervisor":null});
+    let (published, release) = fixture.server.shared.files.pause_next_domain_publication();
+    let accepted = request(&mut socket, 101, "graph_pane_add", Some(add)).await;
+    assert_eq!(accepted["result"]["attempt"], 1);
+    timeout(WAIT, published).await.unwrap().unwrap();
+    std::fs::remove_file(&engine).unwrap();
+    release.send(()).unwrap();
+    let params = json!({"boot_id":options.boot_id,"operation_id":options.operation_id});
+    let failed = timeout(WAIT, async {
+        let mut id = 102;
+        loop {
+            let response =
+                request(&mut socket, id, "graph_pane_receipt", Some(params.clone())).await;
+            let result: Receipt =
+                graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+            if !matches!(result.phase, Phase::Creating | Phase::Starting) {
+                break result;
+            }
+            id += 1;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(failed.phase, Phase::StartFailed);
+    let pane = failed.location.unwrap().pane_id;
+    write_engine();
+    let resumed = request(&mut socket, 300, "graph_pane_continue", Some(json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"expected_attempt":1}))).await;
+    assert_eq!(resumed["result"]["attempt"], 2);
+    let done = timeout(WAIT, async {
+        let mut id = 301;
+        loop {
+            let response =
+                request(&mut socket, id, "graph_pane_receipt", Some(params.clone())).await;
+            let result: Receipt =
+                graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+            if result.phase != Phase::Starting {
+                break result;
+            }
+            id += 1;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(done.phase, Phase::Ready);
+    assert_eq!(done.location.unwrap().pane_id, pane);
+    let current = fixture.server.shared.panes.source().current().unwrap();
+    assert_eq!(current.snapshot().workspaces[0].tabs[0].panes.len(), 2);
+    let old = request(&mut socket, 400, "graph_pane_continue", Some(json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"expected_attempt":1}))).await;
+    assert_eq!(old["result"]["attempt"], 2);
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn graph_supervision_failure_continues_without_restarting_pane() {
+    use sodashitsu_protocol::graph_pane::{self, Options, Phase, Receipt};
+    let fixture = AgentHttpFixture::new().await;
+    let tab = fixture
+        .server
+        .shared
+        .panes
+        .source()
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces[0]
+        .tabs[0]
+        .id;
+    let (mut socket, _) = connected(&fixture).await;
+    let response = request(
+        &mut socket,
+        100,
+        "graph_pane_options",
+        Some(json!({"workspace_id":fixture.workspace,"tab_id":tab})),
+    )
+    .await;
+    let options: Options =
+        graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+    fixture.server.shared.files.reject_next_graph_save(false);
+    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"supervised","kind":"shell","supervisor":fixture.pane});
+    assert!(
+        request(&mut socket, 101, "graph_pane_add", Some(add))
+            .await
+            .get("result")
+            .is_some()
+    );
+    let params = json!({"boot_id":options.boot_id,"operation_id":options.operation_id});
+    let failed = timeout(WAIT, async {
+        let mut id = 102;
+        loop {
+            let response =
+                request(&mut socket, id, "graph_pane_receipt", Some(params.clone())).await;
+            let result: Receipt =
+                graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+            if !matches!(
+                result.phase,
+                Phase::Creating | Phase::Starting | Phase::Supervising
+            ) {
+                break result;
+            }
+            id += 1;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(failed.phase, Phase::SupervisionFailed);
+    let original = failed.location.unwrap();
+    let continued = request(&mut socket, 300, "graph_pane_continue", Some(json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"expected_attempt":1}))).await;
+    assert_eq!(continued["result"]["attempt"], 2);
+    let done = timeout(WAIT, async {
+        let mut id = 301;
+        loop {
+            let response =
+                request(&mut socket, id, "graph_pane_receipt", Some(params.clone())).await;
+            let result: Receipt =
+                graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+            if result.phase != Phase::Supervising {
+                break result;
+            }
+            id += 1;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(done.phase, Phase::Ready);
+    assert_eq!(done.location.unwrap(), original);
+    let current = fixture.server.shared.panes.source().current().unwrap();
+    assert_eq!(current.snapshot().workspaces[0].tabs[0].panes.len(), 2);
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn graph_new_options_replace_only_unaccepted_candidate() {
+    use sodashitsu_protocol::graph_pane::{self, Options, Phase, Receipt};
+
+    let fixture = AgentHttpFixture::new().await;
+    let original_tab = fixture
+        .server
+        .shared
+        .panes
+        .source()
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces[0]
+        .tabs[0]
+        .id;
+    let created: Value = fixture.client
+        .post(format!("{}/api/v1/workspace-operations", fixture.server.url()))
+        .header("cookie", &fixture.cookie)
+        .json(&json!({"op":"add_tab","workspace_id":fixture.workspace,"cwd":fixture.root,"shell":"/bin/cat"}))
+        .send().await.unwrap().json().await.unwrap();
+    let other_tab = created["tab_id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let (mut socket, _) = connected(&fixture).await;
+    let first = request(
+        &mut socket,
+        1,
+        "graph_pane_options",
+        Some(json!({"workspace_id":fixture.workspace,"tab_id":original_tab})),
+    )
+    .await;
+    let first: Options =
+        graph_pane::decode(&serde_json::to_vec(&first["result"]).unwrap()).unwrap();
+    let second = request(
+        &mut socket,
+        2,
+        "graph_pane_options",
+        Some(json!({"workspace_id":fixture.workspace,"tab_id":other_tab})),
+    )
+    .await;
+    let second: Options =
+        graph_pane::decode(&serde_json::to_vec(&second["result"]).unwrap()).unwrap();
+    assert_ne!(first.operation_id, second.operation_id);
+    let old_add = json!({"boot_id":first.boot_id,"operation_id":first.operation_id,"workspace_id":fixture.workspace,"tab_id":original_tab,"anchor_pane_id":first.anchor_pane_id,"target_stamp":first.target_stamp,"name":"old","kind":"shell","supervisor":null});
+    assert!(
+        request(&mut socket, 3, "graph_pane_add", Some(old_add))
+            .await
+            .get("error")
+            .is_some()
+    );
+    let add = json!({"boot_id":second.boot_id,"operation_id":second.operation_id,"workspace_id":fixture.workspace,"tab_id":other_tab,"anchor_pane_id":second.anchor_pane_id,"target_stamp":second.target_stamp,"name":"new","kind":"shell","supervisor":null});
+    assert!(
+        request(&mut socket, 4, "graph_pane_add", Some(add.clone()))
+            .await
+            .get("result")
+            .is_some()
+    );
+    let params = json!({"boot_id":second.boot_id,"operation_id":second.operation_id});
+    let completed: Receipt = timeout(WAIT, async {
+        let mut id = 5;
+        loop {
+            let response =
+                request(&mut socket, id, "graph_pane_receipt", Some(params.clone())).await;
+            let receipt: Receipt =
+                graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+            if !matches!(
+                receipt.phase,
+                Phase::Creating | Phase::Starting | Phase::Supervising
+            ) {
+                break receipt;
+            }
+            id += 1;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(completed.phase, Phase::Ready);
+    assert_eq!(completed.location.unwrap().tab_id, other_tab);
+    let reopened = request(
+        &mut socket,
+        200,
+        "graph_pane_options",
+        Some(json!({"workspace_id":fixture.workspace,"tab_id":original_tab})),
+    )
+    .await;
+    assert!(reopened.get("result").is_some());
+    let replay = request(&mut socket, 201, "graph_pane_add", Some(add)).await;
+    assert_eq!(replay["result"]["phase"], "ready");
+    drop(socket);
+    fixture.finish().await;
+}

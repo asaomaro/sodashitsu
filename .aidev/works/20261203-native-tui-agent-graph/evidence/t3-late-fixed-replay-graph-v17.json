@@ -1,0 +1,11 @@
+{
+  "argv": [
+    ".git/aidev-notification-fixtures/tui-agent-graph-primary/t3-late-fixed-tests-v17/tui-tests",
+    "graph",
+    "--nocapture"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.184,
+  "log_sha256": "8ce0a6daa9da77c17a219909dfa2e3b90c505be30e5763b11df705212e202d99"
+}

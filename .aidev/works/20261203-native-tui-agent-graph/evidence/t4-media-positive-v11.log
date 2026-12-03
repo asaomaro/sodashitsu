@@ -1,0 +1,15 @@
+ok actual graph pane identity
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-window-media-_4d3x6yc.tty sha256=dbbecaef9e0688b9398587b4a079ab81ebcd42342da6fa5f571219350b64fdad
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_agent_graph_window_media.py", line 159, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_agent_graph_window_media.py", line 137, in main
+    assert upload_gate.sent.wait(5)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_agent_graph_window_media.py", line 161, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/terminal_agent_graph_window_media.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.

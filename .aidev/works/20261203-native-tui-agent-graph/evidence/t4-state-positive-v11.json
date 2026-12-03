@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "/usr/bin/env",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_agent_graph_state.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 2.163,
+  "log_sha256": "6b6573e1d9045fb798d62fb0cd998cfb378d89585ee25f9b11282831b68810f5"
+}

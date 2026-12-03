@@ -138,6 +138,13 @@ async fn graph_layout_read_drops_a_captured_response_and_update_after_revocation
     assert_eq!(
         shared
             .panes
+            .graph_settings(caller.clone(), GraphSettingsRequest::Screen)
+            .await,
+        Err(Error::Unauthorized)
+    );
+    assert_eq!(
+        shared
+            .panes
             .graph_settings(
                 caller,
                 GraphSettingsRequest::Update {

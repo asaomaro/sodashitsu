@@ -570,41 +570,58 @@ impl StateFiles {
         &self,
         bytes: Vec<u8>,
         lineage_runs: Option<[Arc<super::lifecycle::RunSendGate>; 2]>,
+        admission: Option<(super::caller::CallerGrant, std::time::Instant)>,
     ) -> Result<()> {
-        let serial = self.writer.clone().lock_owned().await;
+        let serial = if let Some((_, deadline)) = admission.as_ref() {
+            tokio::time::timeout_at((*deadline).into(), self.writer.clone().lock_owned())
+                .await
+                .map_err(|_| Error::Unavailable)?
+        } else {
+            self.writer.clone().lock_owned().await
+        };
         let files = self.clone();
-        let operation = self
-            .pool
-            .start_waiting(IO_TIMEOUT, move |ctx| {
-                let _serial = serial;
-                #[cfg(test)]
-                let control = files.graph_links_save.lock().unwrap().take();
-                #[cfg(test)]
-                let lose_result = match control {
-                    Some(GraphLinksSave::Pause { gate, reject }) => {
-                        let _ = gate.entered.send(());
-                        let _ = gate.release.recv();
-                        if reject {
-                            return Ok(Err(Error::Persistence));
-                        }
-                        false
+        let work = move |ctx: &sodashitsu_persist::operation::Context| {
+            let _serial = serial;
+            #[cfg(test)]
+            let control = files.graph_links_save.lock().unwrap().take();
+            #[cfg(test)]
+            let lose_result = match control {
+                Some(GraphLinksSave::Pause { gate, reject }) => {
+                    let _ = gate.entered.send(());
+                    let _ = gate.release.recv();
+                    if reject {
+                        return Ok(Err(Error::Persistence));
                     }
-                    Some(GraphLinksSave::Reject) => return Ok(Err(Error::Persistence)),
-                    Some(GraphLinksSave::LoseResult) => true,
-                    None => false,
-                };
-                let result = match lineage_runs.as_ref() {
-                    Some(runs) => files.replace_lineage(ctx, &bytes, runs),
-                    None => files.replace(ctx, GRAPH_LINKS_FILE, &bytes),
-                };
-                #[cfg(test)]
-                if result.is_ok() && lose_result {
-                    return Ok(Err(Error::Persistence));
+                    false
                 }
-                Ok(result)
-            })
-            .await
-            .map_err(|_| Error::Persistence)?;
+                Some(GraphLinksSave::Reject) => return Ok(Err(Error::Persistence)),
+                Some(GraphLinksSave::LoseResult) => true,
+                None => false,
+            };
+            let result = match lineage_runs.as_ref() {
+                Some(runs) => files.replace_lineage(ctx, &bytes, runs),
+                None => files.replace(ctx, GRAPH_LINKS_FILE, &bytes),
+            };
+            #[cfg(test)]
+            if result.is_ok() && lose_result {
+                return Ok(Err(Error::Persistence));
+            }
+            Ok(result)
+        };
+        let operation = if let Some((caller, deadline)) = admission {
+            caller
+                .with_held_login(|| {
+                    (std::time::Instant::now() < deadline)
+                        .then(|| self.pool.start(IO_TIMEOUT, work))
+                })
+                .ok_or(Error::Unauthorized)?
+                .map_err(|_| Error::Busy)?
+        } else {
+            self.pool
+                .start_waiting(IO_TIMEOUT, work)
+                .await
+                .map_err(|_| Error::Persistence)?
+        };
         let report = settle_domain(operation).await;
         match report.effect {
             TargetEffect::Replaced if report.result.is_ok() && !report.cleanup_incomplete => Ok(()),
@@ -1232,6 +1249,8 @@ impl StateFiles {
             false,
             #[cfg(target_os = "linux")]
             None,
+            #[cfg(target_os = "linux")]
+            None,
         )
         .await
     }
@@ -1247,8 +1266,22 @@ impl StateFiles {
             true,
             #[cfg(target_os = "linux")]
             None,
+            #[cfg(target_os = "linux")]
+            None,
         )
         .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn save_graph_operator_domain(
+        &self,
+        expected: Arc<SessionDocument>,
+        document: Arc<SessionDocument>,
+        caller: super::caller::CallerGrant,
+        deadline: std::time::Instant,
+    ) -> Result<DomainSave> {
+        self.save_domain_with_policy(expected, document, true, None, Some((caller, deadline)))
+            .await
     }
 
     #[cfg(target_os = "linux")]
@@ -1265,6 +1298,7 @@ impl StateFiles {
             document,
             true,
             Some((gates, completion, connection)),
+            None,
         )
         .await
     }
@@ -1319,12 +1353,25 @@ impl StateFiles {
             Option<(Arc<super::panes::CompletionScope>, Instant)>,
             super::lifecycle::ConnectionGrant,
         )>,
+        #[cfg(target_os = "linux")] graph_admission: Option<(
+            super::caller::CallerGrant,
+            std::time::Instant,
+        )>,
     ) -> Result<DomainSave> {
         let bytes = document
             .to_storage_json()
             .map_err(|_| Error::InvalidState)?;
         // No work is accepted before this exclusion/admission. After pool.start,
         // a bounded monitor owns the Operation, not the caller's reply future.
+        #[cfg(target_os = "linux")]
+        let serial = if let Some((_, deadline)) = graph_admission.as_ref() {
+            tokio::time::timeout_at((*deadline).into(), self.writer.clone().lock_owned())
+                .await
+                .map_err(|_| Error::Unavailable)?
+        } else {
+            self.writer.clone().lock_owned().await
+        };
+        #[cfg(not(target_os = "linux"))]
         let serial = self.writer.clone().lock_owned().await;
         let permit = self
             .domain_monitors
@@ -1333,84 +1380,94 @@ impl StateFiles {
             .map_err(|_| Error::Busy)?;
         let files = self.clone();
         let before = keep_when_unchanged.then(|| expected.clone());
-        let operation = self
-            .pool
-            .start(IO_TIMEOUT, move |ctx| {
-                let _serial = serial;
-                let work = || -> Result<()> {
-                    #[cfg(test)]
-                    if let Some(gate) = files.domain_pause.lock().unwrap().take() {
-                        let _ = gate.entered.send(());
-                        let _ = gate.release.recv();
-                        ctx.ensure_live().map_err(|_| Error::Persistence)?;
-                    }
-                    files.verify_domain(ctx, &expected)?;
-                    let parent = files.lease.parent(ctx)?;
-                    let write =
-                        PreparedWrite::prepare(ctx, &parent, Path::new("session.json"), &bytes)
-                            .map_err(|_| Error::Persistence)?;
-                    #[cfg(test)]
-                    if let Some(gate) = files.domain_prepared_pause.lock().unwrap().take() {
-                        let _ = gate.entered.send(());
-                        let _ = gate.release.recv();
-                    }
-                    let committed = write.commit_with_publication(
-                        ctx,
-                        None,
-                        sodashitsu_persist::atomic::CommitMode::Replace,
-                        || {
-                            #[cfg(test)]
-                            if let Some(gate) = files.domain_commit_pause.lock().unwrap().take() {
-                                let _ = gate.entered.send(());
-                                let _ = gate.release.recv();
-                            }
-                            Ok(())
-                        },
-                        |rename| {
-                            #[cfg(target_os = "linux")]
-                            if let Some(([run, notice], completion, connection)) = &focus_gates {
-                                let changed = || {
-                                    sodashitsu_persist::Error::new(
-                                        Kind::ConditionChanged,
-                                        sodashitsu_persist::Stage::Commit,
-                                    )
-                                };
-                                let commit = || {
-                                    // The owner uses run, notice, proof, then manual-input order.
-                                    let _run = run.lock_open().ok_or_else(changed)?;
-                                    let _notice = notice.lock_open().ok_or_else(changed)?;
-                                    let _proof = match completion {
-                                        Some((proof, verified)) => {
-                                            Some(proof.lock_focus(*verified).ok_or_else(changed)?)
-                                        }
-                                        None => None,
-                                    };
-                                    rename()
-                                };
-                                return connection.publish(commit).map_err(|_| changed())?;
-                            }
-                            rename()
-                        },
-                    );
-                    committed.map_err(|error| {
-                        #[cfg(target_os = "linux")]
-                        if focus_gates.is_some() && error.kind == Kind::ConditionChanged {
-                            return Error::Conflict;
-                        }
-                        let _ = error;
-                        Error::Persistence
-                    })?;
-                    Ok(())
-                };
-                Ok(work())
-            })
-            .map_err(|_| {
-                if keep_when_unchanged {
-                    Error::Busy
-                } else {
-                    Error::Persistence
+        let work = move |ctx: &sodashitsu_persist::operation::Context| {
+            let _serial = serial;
+            let work = || -> Result<()> {
+                #[cfg(test)]
+                if let Some(gate) = files.domain_pause.lock().unwrap().take() {
+                    let _ = gate.entered.send(());
+                    let _ = gate.release.recv();
+                    ctx.ensure_live().map_err(|_| Error::Persistence)?;
                 }
-            })?;
+                files.verify_domain(ctx, &expected)?;
+                let parent = files.lease.parent(ctx)?;
+                let write = PreparedWrite::prepare(ctx, &parent, Path::new("session.json"), &bytes)
+                    .map_err(|_| Error::Persistence)?;
+                #[cfg(test)]
+                if let Some(gate) = files.domain_prepared_pause.lock().unwrap().take() {
+                    let _ = gate.entered.send(());
+                    let _ = gate.release.recv();
+                }
+                let committed = write.commit_with_publication(
+                    ctx,
+                    None,
+                    sodashitsu_persist::atomic::CommitMode::Replace,
+                    || {
+                        #[cfg(test)]
+                        if let Some(gate) = files.domain_commit_pause.lock().unwrap().take() {
+                            let _ = gate.entered.send(());
+                            let _ = gate.release.recv();
+                        }
+                        Ok(())
+                    },
+                    |rename| {
+                        #[cfg(target_os = "linux")]
+                        if let Some(([run, notice], completion, connection)) = &focus_gates {
+                            let changed = || {
+                                sodashitsu_persist::Error::new(
+                                    Kind::ConditionChanged,
+                                    sodashitsu_persist::Stage::Commit,
+                                )
+                            };
+                            let commit = || {
+                                // The owner uses run, notice, proof, then manual-input order.
+                                let _run = run.lock_open().ok_or_else(changed)?;
+                                let _notice = notice.lock_open().ok_or_else(changed)?;
+                                let _proof = match completion {
+                                    Some((proof, verified)) => {
+                                        Some(proof.lock_focus(*verified).ok_or_else(changed)?)
+                                    }
+                                    None => None,
+                                };
+                                rename()
+                            };
+                            return connection.publish(commit).map_err(|_| changed())?;
+                        }
+                        rename()
+                    },
+                );
+                committed.map_err(|error| {
+                    #[cfg(target_os = "linux")]
+                    if focus_gates.is_some() && error.kind == Kind::ConditionChanged {
+                        return Error::Conflict;
+                    }
+                    let _ = error;
+                    Error::Persistence
+                })?;
+                Ok(())
+            };
+            Ok(work())
+        };
+        #[cfg(target_os = "linux")]
+        let operation = if let Some((caller, deadline)) = graph_admission {
+            caller
+                .with_held_login(|| {
+                    (std::time::Instant::now() < deadline)
+                        .then(|| self.pool.start(IO_TIMEOUT, work))
+                })
+                .ok_or(Error::Unauthorized)?
+        } else {
+            self.pool.start(IO_TIMEOUT, work)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let operation = self.pool.start(IO_TIMEOUT, work);
+        let operation = operation.map_err(|_| {
+            if keep_when_unchanged {
+                Error::Busy
+            } else {
+                Error::Persistence
+            }
+        })?;
         let owner = DomainOwner {
             files: self.clone(),
             _permit: permit,
@@ -1476,6 +1533,139 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn graph_domain_writer_deadline_prevents_admission_but_accepted_save_settles() {
+        use crate::runtime::http::AgentHttpFixture;
+        let f = AgentHttpFixture::new().await;
+        let files = f.server.shared.files.clone();
+        let caller = f.server.shared.agents.caller(f.secret()).unwrap();
+        let original = f.server.shared.panes.source().current().unwrap();
+        let next = original.clone();
+        let held = files.writer.clone().lock_owned().await;
+        let before = files.pool.in_flight();
+        let rejected = files
+            .save_graph_operator_domain(
+                original.clone(),
+                next.clone(),
+                caller.clone(),
+                Instant::now(),
+            )
+            .await;
+        assert!(matches!(rejected, Err(Error::Unavailable)));
+        assert_eq!(files.pool.in_flight(), before);
+        drop(held);
+
+        let (entered, release) = pause(&files.domain_pause);
+        let writer = files.clone();
+        let task = tokio::spawn(async move {
+            writer
+                .save_graph_operator_domain(
+                    original,
+                    next,
+                    caller,
+                    Instant::now() + Duration::from_millis(100),
+                )
+                .await
+        });
+        entered.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        release.send(()).unwrap();
+        let result = task.await.unwrap().unwrap();
+        assert_eq!(result.effect, TargetEffect::Replaced);
+        assert!(result.result.is_ok());
+        drop(files);
+        f.finish().await;
+    }
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn graph_domain_logout_before_writer_admission_rejects_save() {
+        use crate::{
+            auth::Command,
+            runtime::{auth_command, http::AgentHttpFixture},
+        };
+        let f = AgentHttpFixture::new().await;
+        let files = f.server.shared.files.clone();
+        let secret = f.secret();
+        let caller = f.server.shared.agents.caller(secret.clone()).unwrap();
+        let original = f.server.shared.panes.source().current().unwrap();
+        let held = files.writer.clone().lock_owned().await;
+        let writer = files.clone();
+        let candidate_caller = caller.clone();
+        let task = tokio::spawn(async move {
+            writer
+                .save_graph_operator_domain(
+                    original.clone(),
+                    original,
+                    candidate_caller,
+                    Instant::now() + Duration::from_secs(3),
+                )
+                .await
+        });
+        let auth = f.server.shared.auth.clone();
+        let logout = tokio::spawn(async move {
+            auth_command(&auth, Command::Logout { session_id: secret }).await
+        });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while caller.check().is_ok() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        drop(held);
+        assert!(matches!(task.await.unwrap(), Err(Error::Unauthorized)));
+        logout.await.unwrap().unwrap();
+        drop(caller);
+        drop(files);
+        f.finish().await;
+    }
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn graph_domain_accepted_save_survives_logout() {
+        use crate::{
+            auth::Command,
+            runtime::{auth_command, http::AgentHttpFixture},
+        };
+        let f = AgentHttpFixture::new().await;
+        let files = f.server.shared.files.clone();
+        let secret = f.secret();
+        let caller = f.server.shared.agents.caller(secret.clone()).unwrap();
+        let original = f.server.shared.panes.source().current().unwrap();
+        let (entered, release) = pause(&files.domain_pause);
+        let writer = files.clone();
+        let admitted_caller = caller.clone();
+        let task = tokio::spawn(async move {
+            writer
+                .save_graph_operator_domain(
+                    original.clone(),
+                    original,
+                    admitted_caller,
+                    Instant::now() + Duration::from_secs(3),
+                )
+                .await
+        });
+        entered.await.unwrap();
+        let auth = f.server.shared.auth.clone();
+        let logout = tokio::spawn(async move {
+            auth_command(&auth, Command::Logout { session_id: secret }).await
+        });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while caller.check().is_ok() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        release.send(()).unwrap();
+        let saved = task.await.unwrap().unwrap();
+        assert_eq!(saved.effect, TargetEffect::Replaced);
+        assert!(saved.result.is_ok());
+        logout.await.unwrap().unwrap();
+        drop(caller);
+        drop(files);
+        f.finish().await;
     }
     async fn domain_fixture() -> (DomainFixture, Arc<StateFiles>, Arc<SessionDocument>) {
         let path = std::env::temp_dir().join(format!(

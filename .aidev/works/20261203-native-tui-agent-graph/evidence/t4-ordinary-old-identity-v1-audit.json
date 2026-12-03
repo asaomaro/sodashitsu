@@ -1,0 +1,9 @@
+{
+  "actual_identity_assertion_failure": true,
+  "setup_reached_ordinary_origin_draw_and_input": true,
+  "setup_new_graph_api": false,
+  "source_freeze": "t4-ordinary-candidate-v1",
+  "baseline_reference": "baseline-normal-reference-v1.json",
+  "negative_receipt": "t4-ordinary-old-identity-v1.json",
+  "fixed_pair_replay": "pending ordinary build; not accepted"
+}

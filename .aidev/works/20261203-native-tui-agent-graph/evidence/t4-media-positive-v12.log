@@ -1,0 +1,25 @@
+ok actual graph pane identity
+clipboard: cancelled caller transport closed
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-window-media-979skl1e.tty sha256=944961f52e6fb3a73eaca1321636ac6556b45c50e0d8840c8d381f20fbec97a8
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_agent_graph_window_media.py", line 189, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_agent_graph_window_media.py", line 181, in main
+    leave(terminal, start, attrs)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_default_launch.py", line 83, in leave
+    restored(terminal, start, attrs, 0, owned=True)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_input.py", line 86, in restored
+    end = terminal.until(leave, start)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'\x1b[?1049l\x1b[?25l'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_agent_graph_window_media.py", line 191, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/terminal_agent_graph_window_media.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.

@@ -1,0 +1,5 @@
+ok actual graph pane identity
+ok TUI graph caught up: 2 nodes 0 links / fork 1
+ok controlled fork fixture: real origin drawn, excluded from editable links
+ok fixed-pane entry keeps real input and does not open graph
+ok private OpenSSH remote entry denies graph and keeps input on B

@@ -1,0 +1,20 @@
+{
+  "head": "a5c69f632a4d32018803ea15aa703d2ecfe3f33e",
+  "source_label": "t4-ordinary-candidate-v1",
+  "source_manifest_sha256": "dc9175178c59ae06858d1a41e638e328cb5a9935e87dae46a59b37e651d09743",
+  "build_receipt": "t4-normal-build-v1.json",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda",
+      "sha256": "542bba789c3c837b6f9b140064f0b6ef3164b3919f7f8754b695bafa45d87867",
+      "mode": 493,
+      "bytes": 77013752
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/sodactl",
+      "sha256": "389735afe91c3aede5c7c6f8b0237feb9abaf3d9845ade0476ec5708bef09a96",
+      "mode": 493,
+      "bytes": 12770936
+    }
+  }
+}

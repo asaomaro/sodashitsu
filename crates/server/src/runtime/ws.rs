@@ -235,6 +235,16 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphRead,
     #[cfg(target_os = "linux")]
+    GraphScreenRead,
+    #[cfg(target_os = "linux")]
+    GraphPaneOptions,
+    #[cfg(target_os = "linux")]
+    GraphPaneAdd,
+    #[cfg(target_os = "linux")]
+    GraphPaneReceipt,
+    #[cfg(target_os = "linux")]
+    GraphPaneContinue,
+    #[cfg(target_os = "linux")]
     GraphLinksGet,
     #[cfg(target_os = "linux")]
     GraphForkOriginsGet,
@@ -1685,6 +1695,11 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::GraphLinksUpdate => graph::LINK_UPDATE_BYTES,
                     #[cfg(target_os = "linux")]
+                    Method::GraphPaneOptions
+                    | Method::GraphPaneAdd
+                    | Method::GraphPaneReceipt
+                    | Method::GraphPaneContinue => sodashitsu_protocol::graph_pane::MAX_BYTES,
+                    #[cfg(target_os = "linux")]
                     Method::GraphArrangementMove => graph::ARRANGEMENT_MOVE_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
@@ -1945,6 +1960,11 @@ pub(super) async fn run(
                 if matches!(
                     request.method,
                     Method::GraphLinksGet
+                        | Method::GraphPaneOptions
+                        | Method::GraphPaneAdd
+                        | Method::GraphPaneReceipt
+                        | Method::GraphPaneContinue
+                        | Method::GraphScreenRead
                         | Method::GraphForkOriginsGet
                         | Method::GraphLayoutGet
                         | Method::GraphArrangementGet

@@ -74,6 +74,18 @@ pub struct View<'a> {
     links: Vec<&'a Link>,
 }
 
+/// Compact graph-screen observation. It deliberately excludes rules and reservation IDs.
+#[derive(Serialize)]
+pub struct ScreenLink {
+    pub id: Uuid,
+    pub from: Uuid,
+    pub to: Uuid,
+    pub kind: &'static str,
+    pub paused: bool,
+    pub used: u16,
+    pub limit: u16,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Link {
@@ -397,6 +409,10 @@ impl Document {
         self.revision
     }
 
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
     pub fn view(&self, terminals: &HashSet<Uuid>) -> View<'_> {
         View {
             revision: self.revision,
@@ -407,6 +423,53 @@ impl Document {
                 .filter(|link| link.present(terminals))
                 .collect(),
         }
+    }
+
+    pub fn screen_links(&self, terminals: &HashSet<Uuid>) -> Vec<ScreenLink> {
+        self.links
+            .iter()
+            .filter(|link| link.present(terminals))
+            .map(|link| ScreenLink {
+                id: link.id,
+                from: link.from,
+                to: link.to,
+                kind: match &link.rule {
+                    Rule::Trigger { .. } => "trigger",
+                    Rule::Supervise { .. } => "supervise",
+                    Rule::Approval { .. } => "approval",
+                },
+                paused: link.paused || link.limit_reached(),
+                used: link.usage.used,
+                limit: link.limit,
+            })
+            .collect()
+    }
+
+    /// Prepare a single child-to-supervisor relationship using the current revision.
+    pub fn supervise_patch(&self, child: Uuid, supervisor: Uuid) -> Patch {
+        Patch {
+            base_revision: self.revision,
+            operations: vec![Operation::Add {
+                from: child,
+                to: supervisor,
+                rule: Rule::Supervise {},
+                limit: LINEAGE_LIMIT,
+            }],
+        }
+    }
+
+    pub fn has_supervision(
+        &self,
+        child: Uuid,
+        supervisor: Uuid,
+        terminals: &HashSet<Uuid>,
+    ) -> bool {
+        self.links.iter().any(|link| {
+            link.from == child
+                && link.to == supervisor
+                && matches!(&link.rule, Rule::Supervise { .. })
+                && link.present(terminals)
+        })
     }
 
     pub fn layout(&self, nodes: &HashSet<Uuid>) -> positions::Layout<'_> {

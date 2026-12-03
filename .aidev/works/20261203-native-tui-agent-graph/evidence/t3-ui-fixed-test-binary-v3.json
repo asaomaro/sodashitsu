@@ -1,0 +1,10 @@
+{
+  "kind": "saved-fixed-libtest-not-ordinary-distribution",
+  "binary": ".git/aidev-notification-fixtures/tui-agent-graph-primary/t3-ui-fixed-tests-v3/tui-tests",
+  "sha256": "f47246a1b5343fca37e62b5fa27806931b9020b7a094e06610893d93d0c64018",
+  "mode": 493,
+  "bytes": 13284880,
+  "source_freeze": "t3-ui-boundary-formatted-v3",
+  "source_manifest_sha256": "e89319730bf94480ab061173593ddf1e07eef25420e7575a2af441588dec46e9",
+  "forms_sha256": "9cf094b28e839065285790aa9a348d1b1d836abf3e7e283b8653a5250e51912f"
+}
