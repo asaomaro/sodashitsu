@@ -1,0 +1,23 @@
+   Compiling sodashitsu-desktop-assistant v0.1.0 (/workspaces/sodashiitsu-rust/crates/desktop-assistant)
+    Finished `release` profile [optimized] target(s) in 17.97s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-desktop-assistant/0d7e639b5c390b64/out/sodashitsu_desktop_assistant-0d7e639b5c390b64)
+
+running 1 test
+test settings_voice::receipt_regression::close_retains_accepted_operation_result_after_channel_end ... FAILED
+
+failures:
+
+---- settings_voice::receipt_regression::close_retains_accepted_operation_result_after_channel_end stdout ----
+
+thread 'settings_voice::receipt_regression::close_retains_accepted_operation_result_after_channel_end' (2044858) panicked at crates/desktop-assistant/src/settings_voice.rs:333:9:
+assertion failed: matches!(&*updates.borrow(), Update::Finished
+    { id: 42, epoch: 0, result: Err(_) })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    settings_voice::receipt_regression::close_retains_accepted_operation_result_after_channel_end
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 56 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-desktop-assistant --lib`

@@ -209,6 +209,8 @@ pub mod project_exec;
 #[cfg(feature = "json")]
 pub mod subagent_report;
 #[cfg(feature = "json")]
+pub mod voice_speakers;
+#[cfg(feature = "json")]
 pub mod web_preview;
 #[cfg(feature = "json")]
 pub mod work_binding;

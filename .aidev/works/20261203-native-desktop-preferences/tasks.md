@@ -28,7 +28,7 @@
       AC: AC1, AC2, AC6, AC7
       完了確認: URL未設定の正規文書、URLのみの現行Rust文書、不正形式、全項目の競合とID分離を対象のRust試験で確認する。現行のURL保存で他項目を保つことを確かめる。通常 `soda-desktop-assistant` をビルドし、隔離GTKでオフライン静的表示とCLIの明示優先、連動窓の動きと状態表示の代表例を確認する。`taskcheck` は比較置換と起動値の解決に掛ける。
 
-- [ ] T2: COREの話者照会と試し聞き用の処理所有を作り、リマインダーの保存値を起動時に適用する。
+- [x] T2: COREの話者照会と試し聞き用の処理所有を作り、リマインダーの保存値を起動時に適用する。
       対象: `crates/server/src/runtime/voice/{mod,wire}.rs` の `Worker`、`read_line`、`wav` と `src/bin/soda/voice.rs::{Options, render}`、`crates/protocol/src/voice_speakers.rs`（新規）と `src/lib.rs` の `json` feature登録、`crates/desktop-assistant/src/{voice_profile,settings_voice}.rs`（新規）、`src/reminder_voice.rs::{Profile, Voice}`、`src/linux/reminders_window.rs::run`、desktopの `src/lib.rs` と必要な `Cargo.toml` feature。根拠は research A5〜A9 と構造設計。
       依存: T1
       AC: AC1, AC3, AC4, AC5, AC7

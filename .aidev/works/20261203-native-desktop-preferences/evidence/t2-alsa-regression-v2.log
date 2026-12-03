@@ -1,0 +1,2 @@
+ok CLI cancels blocked actual players on both signals, reaps them, resumes on the same device, and blocks invalid WAV or absent player
+ok real VOICEVOX WAVE matches 45056 bytes of direct ALSA file/null PCM, including default and invalid device

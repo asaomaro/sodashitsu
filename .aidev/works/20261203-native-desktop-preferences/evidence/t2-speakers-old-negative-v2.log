@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/probe-speakers-cli.py", line 93, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/probe-speakers-cli.py", line 39, in main
+    assert result.returncode == 0, ('SPEAKERS_CLI_FAILED', result.returncode, result.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('SPEAKERS_CLI_FAILED', 2, b'Usage: soda voice <synthesize|speak> --python ABS [--python-path ABS]\n       --assets-dir ABS --runtime-dir ABS --data-dir ABS --core-version VERSION\n       --speaker ID --text TEXT\n       synthesize: --output FILE|-    speak: [--device NAME]\n')
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/probe-speakers-cli.py", line 103, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '/usr/bin/python3', '-B', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/probe-speakers-cli.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

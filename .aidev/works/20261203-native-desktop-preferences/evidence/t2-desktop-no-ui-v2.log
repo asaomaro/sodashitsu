@@ -1,0 +1,18 @@
+    Checking bitflags v2.13.2
+    Checking serde_core v1.0.229
+   Compiling nix v0.31.3
+    Checking tokio v1.54.1
+    Checking thiserror v2.0.21
+    Checking futures-util v0.3.34
+    Checking tungstenite v0.29.0
+    Checking uuid v1.29.2
+    Checking serde_json v1.0.154
+    Checking serde v1.0.229
+    Checking sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Checking sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+    Checking hyper v1.12.0
+    Checking tokio-tungstenite v0.29.0
+    Checking hyper-util v0.1.21
+    Checking sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+    Checking sodashitsu-desktop-assistant v0.1.0 (/workspaces/sodashiitsu-rust/crates/desktop-assistant)
+    Finished `release` profile [optimized] target(s) in 8.50s

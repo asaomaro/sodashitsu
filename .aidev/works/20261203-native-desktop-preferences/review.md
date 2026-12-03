@@ -57,3 +57,22 @@ FINDINGS: 0
 CHECK: ok
 FINDINGS: 0
 ```
+
+### T2 R1 — 独立Terra medium
+
+```text
+CHECK: findings
+FINDINGS: 1
+- [must] 終了直後のClosedや次処理のRunningがwatchのFinishedを上書きし、id・世代・結果を消費できない。 — 根拠: settings_voice.rs::run [conv:-]
+```
+
+終了結果の保持と受領確認が必要。rootは修正前の指摘を記録し、実行中の入力固定検証が終了した後に修正する。
+
+### T2 R2 — 終了receipt保持の独立再確認
+
+R1の指摘を、receiptとACKまでの所有保持、閉鎖後の最後の結果の保持で修正。watch参照を解放してからOwnerを操作する契約も明記した。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```

@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "Usage: soda voice <synthesize|speak> --python ABS [--python-path ABS]\n       --assets-dir ABS --runtime-dir ABS --data-dir ABS --core-version VERSION\n       --speaker ID --text TEXT\n       synthesize: --output FILE|-    speak: [--device NAME]";
+const USAGE: &str = "Usage: soda voice <synthesize|speak|speakers> --python ABS [--python-path ABS]\n       --assets-dir ABS --runtime-dir ABS --data-dir ABS --core-version VERSION\n       synthesize|speak: --speaker ID --text TEXT\n       synthesize: --output FILE|-    speak: [--device NAME]";
 
 struct Options {
     profile: Profile,
@@ -26,6 +26,7 @@ struct Options {
 enum Destination {
     FileOrStdout(PathBuf),
     Speaker(Option<String>),
+    Speakers,
 }
 
 impl Options {
@@ -53,8 +54,14 @@ impl Options {
             data_dir: values.remove("--data-dir")?.into(),
             version: values.remove("--core-version")?.to_str()?.to_owned(),
         };
-        let speaker = values.remove("--speaker")?.to_str()?.parse().ok()?;
-        let text = values.remove("--text")?.to_str()?.to_owned();
+        let (speaker, text) = if verb.to_str() == Some("speakers") {
+            (0, String::new())
+        } else {
+            (
+                values.remove("--speaker")?.to_str()?.parse().ok()?,
+                values.remove("--text")?.to_str()?.to_owned(),
+            )
+        };
         let destination = match verb.to_str()? {
             "synthesize" => {
                 let output = values.remove("--output")?;
@@ -75,9 +82,13 @@ impl Options {
                 };
                 Destination::Speaker(device)
             }
+            "speakers" => Destination::Speakers,
             _ => return None,
         };
-        if !values.is_empty() || voice::validate_text(speaker, &text).is_err() {
+        if !values.is_empty()
+            || (!matches!(destination, Destination::Speakers)
+                && voice::validate_text(speaker, &text).is_err())
+        {
             return None;
         }
         Some(Self {
@@ -165,6 +176,23 @@ async fn render(options: Options) -> Result<(), Failure> {
         (Some(code), Err(voice::Error::Cancelled)) => return Err(Failure::Signal(code)),
         (_, result) => result?,
     };
+    if matches!(options.destination, Destination::Speakers) {
+        let rows = tokio::select! {
+            biased;
+            code = signals.wait() => { worker.abort().await?; return Err(Failure::Signal(code)); }
+            result = worker.speakers() => result?,
+        };
+        let shutdown = worker.shutdown();
+        tokio::pin!(shutdown);
+        tokio::select! {
+            biased;
+            code = signals.wait() => { shutdown.await?; return Err(Failure::Signal(code)); }
+            result = &mut shutdown => result?,
+        }
+        let bytes = sodashitsu_protocol::voice_speakers::encode(&rows)
+            .map_err(|_| voice::Error::OutputLimit)?;
+        return publish_speakers(bytes, &mut signals).await;
+    }
     let wav = tokio::select! {
         biased;
         code = signals.wait() => {
@@ -195,6 +223,47 @@ async fn render(options: Options) -> Result<(), Failure> {
                 (_, result) => result.map_err(Failure::Playback),
             }
         }
+        Destination::Speakers => unreachable!(),
+    }
+}
+
+async fn publish_speakers(bytes: Vec<u8>, signals: &mut Signals) -> Result<(), Failure> {
+    let publication = Arc::new(Publication::default());
+    let owner = publication.clone();
+    let output = tokio::task::spawn_blocking(move || {
+        let stdout = io::stdout();
+        let flags =
+            nix::fcntl::fcntl(&stdout, nix::fcntl::FcntlArg::F_GETFL).map_err(io::Error::from)?;
+        let nonblocking = flags & nix::libc::O_NONBLOCK != 0;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut remaining = bytes.as_slice();
+        while !remaining.is_empty() {
+            owner.current()?;
+            if nonblocking && std::time::Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "speaker output timed out",
+                ));
+            }
+            // Write directly: Stdout's line buffering can hide WouldBlock until flush.
+            let result = nix::unistd::write(&stdout, remaining).map_err(io::Error::from);
+            match result {
+                Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
+                Ok(count) => remaining = &remaining[count..],
+                Err(error) if nonblocking && error.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    });
+    tokio::pin!(output);
+    tokio::select! {
+        biased;
+        code = signals.wait() => { publication.cancel(); let _ = output.await; Err(Failure::Signal(code)) }
+        result = &mut output => output_result(result),
     }
 }
 
@@ -298,5 +367,30 @@ mod tests {
         output(&path, b"completed", &completed).unwrap();
         assert!(!completed.cancel());
         assert_eq!(std::fs::read(&path).unwrap(), b"completed");
+    }
+
+    #[test]
+    fn speakers_requires_only_common_profile_flags() {
+        let args = [
+            "speakers",
+            "--python",
+            "/python",
+            "--assets-dir",
+            "/assets",
+            "--runtime-dir",
+            "/runtime",
+            "--data-dir",
+            "/data",
+            "--core-version",
+            "0.17.1",
+        ]
+        .map(OsString::from);
+        assert!(matches!(
+            Options::parse(&args).unwrap().destination,
+            Destination::Speakers
+        ));
+        let mut extra = args.to_vec();
+        extra.extend([OsString::from("--speaker"), OsString::from("1")]);
+        assert!(Options::parse(&extra).is_none());
     }
 }
