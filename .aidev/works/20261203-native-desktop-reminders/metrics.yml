@@ -6,3 +6,7 @@ events:
   - { ts: 2026-12-03T04:03:25Z, phase: research, event: start }
   - { ts: 2026-12-03T04:05:58Z, phase: research, event: approved }
   - { ts: 2026-12-03T04:05:58Z, phase: design, event: start }
+  - { ts: 2026-12-03T04:10:26Z, phase: design, event: doccheck, metrics: { stage: start, phase: design, mode: delegated, size: 17345 } }
+  - { ts: 2026-12-03T04:10:48Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 0 } }
+  - { ts: 2026-12-03T04:10:48Z, phase: design, event: approved, metrics: { doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
+  - { ts: 2026-12-03T04:10:48Z, phase: architecture, event: start }
