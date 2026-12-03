@@ -202,5 +202,6 @@
   },
   "normalVueBuildExit": 0,
   "normalReleaseBuildExit": 0,
-  "codingCrossFormalFinal": "pending focused cross, committed normal formal smoke and final R2"
+  "codingCrossFormalFinal": "cross R2 findings0; committed formal smoke passed; final focused R2 findings0",
+  "formalSmoke": "evidence/formal-smoke-r2.json"
 }

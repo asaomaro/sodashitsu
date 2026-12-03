@@ -67,3 +67,9 @@ R1は `CHECK: ok / FINDINGS: 0`。独立Terra medium contextでT1共有metadata/
 - [must][conv:-] 明示選択のない初期状態で、希望高が予算を超えた帯も部分表示する必要があるという指摘。根拠: display-pane-layout.ts:29。対応: **不採用（根拠不成立）**。design51は空間不足の一時非表示を認め、54はトレイからの到達を求める。既存display-layout.test.ts55–57はheight420/size80で初期非表示、height600で表示を明示検査。D8とSol内部案も明示選択帯だけの部分割当としている。今回のfinal R1mustは非表示自体ではなくトレイから本文へ戻れないこと。初期に全部非表示でもトレイで選べば有界scrollで到達する実compact回帰を行い、最終focused R2で修正の妥当性を再点検する。指摘件数は修正・不採用の判断前にCLIへ1として記録し、0へ書き換えない。
 
 T5 taskcheck R2は `CHECK: ok / FINDINGS: 0`。D10のwide/compact別予算、帯だけの選択時fallback、float fallback再配分とpanel選択独立をfocused点検した。T5の2回上限へ到達し、以後の修正判断は最終focused R2へ渡す。
+
+Cross R2（2/2上限）は `CHECK: ok / FINDINGS: 0`。T5の帯選択→共通割当→PaneViewのmax-height/visible→既存renderer資格、panel選択との独立、固定配布の実CLI/ブラウザーと負対照の継ぎ目をfocused点検した。T5単体指摘の再掲や外部一次照合・実行の再委譲はしていない。以後は最終focused R2へ渡す。
+
+## 最終独立レビュー R2（修正差分）
+
+R1と同じ独立contextのTerra mediumで、R1の帯2件の解消と `b019e2c3..98ea7cc0` の修正差分だけを再点検した。`CHECK: ok / FINDINGS: 0`。帯の選択・高さ制限と関連する検証記録を確認し、今回の修正差分に残るmust/shouldは0。既存の周辺欠陥を新たに広げる点検や、一次TS照合・テストの再実行はしていない。R1の指摘件数は履歴から消さず、review承認は通算must1/should1/nit0で記録する。

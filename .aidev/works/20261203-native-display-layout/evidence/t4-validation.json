@@ -119,7 +119,7 @@
     }
   },
   "formalSmoke": "passed on committed b019e2c3 external worktree, all10+53 with current normal fixed assets",
-  "crossAndFinalReview": "cross R1 findings0; fresh final review pending",
+  "crossAndFinalReview": "initial cross0/final R1 found2 band issues; T5 repaired and final focused R2 residual findings0",
   "scopeExclusions": [
     "other OS",
     "WebView host restart preference persistence",

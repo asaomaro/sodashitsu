@@ -342,3 +342,27 @@ Received:    322
 ```
 
 コンパイル失敗やfixture差異を負例と数えず、すべて実配布物の実assertionで確認した。反復はケース数に加算しない。[負対照receipt](evidence/t5-controls.json)・[T5検証](evidence/t5-validation.json)。T5の実装/検証は完了し、focused crossと新commitの正式smoke・最終focused R2を残す。
+
+## test再検証: 最終T5コミットの正式起動確認
+
+コミット`98ea7cc016d4256d1ea014fb51d2d2f8ad280b34`を同じ外部worktreeへcheckoutし、新しい固定通常候補で正式`aidev smoke`を再実行した。exit0、255.07秒。1726 source・67 runtime入力と4実行物のSHA/modeが前後一致、root設定はbytes/mode/cmpで復元した。[receipt](evidence/formal-smoke-r2.json)・[全生出力](evidence/formal-smoke-r2.log)。固定SDK/CLI/Chromium/GTKの全入口が成功し、実13ケース・部品/apps53ケースが現行配布物で成功した。Playwrightは既存Nodeから直接起動し、前回の依存install試行は発生していない。通常製品の再build/installはせず、部品fixtureはコミット済みの現在ソースからVite構築した。
+
+```text
+smoke: 20261203-native-display-layout
+$ cd /workspaces/sodashiitsu-rust-smoke-display-layout && ./scripts/smoke --display-layout-fixed
+```
+
+末尾の生出力（全体は上のraw logに無改変で保持）:
+
+```text
+ok GTK WebView runs ordinary Vue login and real PTY keys, then releases WebKit while the server and PTY continue
+ok GTK WebView follows same-origin links and refuses cross-origin navigation, redirects, new windows and native IPC
+A connection to the bus can't be made
+smoke: pass (exit 0)
+```
+
+AC3と帯の高さ上限/本文到達は、T5の新3経路・4条件の旧配布物負例・保存した同正例への復帰で追加実証した。全ACのtest判定をpassへ戻す。最終の計数は**Rust111＋Vue unit92＋Chromium66＝269固有ケース**で、前回の263へunit3・実CLI3を加えた。正式smokeや負対照の反復は加算しない。scope内の未解決失敗・skipは0。Linux以外、独立TUI文書配置、遠隔display配信、incognito host再起動後の保存は前述どおり対象外。最終focused R2で修正の独立再点検を行ってから着地する。
+
+## 最終受入と台帳同期
+
+最終focused R2は残指摘0で、R1のmust1/should1はT5で解消済み。strict検査はexit0。固定基準2026-11-29-v2の定義・ID・重み・noteを変えず、T13.02.display-layoutの1/7だけ受入へ更新した。全体は81.39965755637398%（前81.18643794016928%から+0.2132196162046908ポイント）、完全受入45/67は不変。部分20・未受入2、段階133/225。helperのcheckとprevious比較はprogressで一致した。[台帳照合](evidence/progress-acceptance.json)。着地前にdeliver承認後のstrictをもう一度行う。

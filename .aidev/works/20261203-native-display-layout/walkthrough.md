@@ -28,4 +28,4 @@ flowchart LR
 
 ## 確認の入口と制限
 
-[T4検証](test-result.md)と[evidence](evidence/t4-validation.json)に、型・Rust・unit、実CLI/SDKとブラウザー、GTK、修正前負対照の範囲を区別して記録した。部品fixtureは実Vite構築と実Chromiumを使うがfake transportであり、実サーバー経路の代わりにはしない。正式smokeはコミット済みの外部worktreeから固定した通常配布物を使う。初回crossは指摘0。最終R1の帯2件はT5で修正中で、修正後のfocused cross・正式検証・最終R2を完了してから受け入れる。
+[T4検証](test-result.md)と[evidence](evidence/t4-validation.json)に、型・Rust・unit、実CLI/SDKとブラウザー、GTK、修正前負対照の範囲を区別して記録した。部品fixtureは実Vite構築と実Chromiumを使うがfake transportであり、実サーバー経路の代わりにはしない。正式smokeはコミット済みの外部worktreeから固定した通常配布物を使う。初回crossとT5のfocused crossは指摘0。最終R1の帯2件をT5で修正し、修正後の正式スモークと最終R2（残指摘0）を通過した。
