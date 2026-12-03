@@ -12,6 +12,8 @@
 - F6: `panes/stop_jobs.rs::State::stop_job` は現在runを照合し、handle.stop→completion待ち→終了の完全性を確認する。呼出replyの喪失でwaiterを捨てず、部分/不明終了を成功にしない。専用binding/actorの照合は今回の上位口で必要。
 - F7: `desktop-assistant/src/conversation.rs::follow/Transcript` と `linux/conversation_window.rs::window` が単一管理WS、上限100件/1MiB、会話watchの失効、手動更新、窓閉鎖時worker回収を持つ。既存CLIはworkspace/pane/runを必須とし閲覧だけ。`preferences.rs::Store::device_id` はリマインダーで既に安定したインストールUUIDを扱う。
 
+- F8: TS `AssistantSessions.ts::ownAgent/initialAgent/info` は、保存されたrequested/nameだけでactorの所有を証明せず、runtimeのstartedHereとmatchesAgentLaunchで最初を確定し、以後はinstanceIdを固定する。同じkindの別actorが出た場合はconflictで、明示adoptは別操作。本workでも専用runだけで別foreground actorを自動採用しない。
+
 ## UIの既存規範との照合
 - GTK3の既存 `linux/reminders_window.rs` は明示ボタンでdialogを開き、connect_responseで確定/取消を区別し、取消/完了時に起点へgrab_focusする。通信復帰後は入力を自動再開しない。
 - 実依存gtk0.18.2の一次binding `src/auto/text_view.rs::set_accepts_tab`、`src/auto/dialog.rs::set_default_response/connect_response` をrootが確認した。複数行本文はTextView、Tabは部品移動に使う設計が可能。

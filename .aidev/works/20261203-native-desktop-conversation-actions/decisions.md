@@ -5,3 +5,9 @@
 - 決定: 会話の専用対象・開始・送信・停止・GTK・結合検証を一つのfull workで扱う。上流はSol medium、実装と内部独立点検はTerra medium、一次照合と実検証/Git/ゲートはrootが担う。
 - 理由 / 代替案: server/UIごとの別workや個別ボタン単位では一連の利用完了を表せない。共有状態・所有に関わるためlightにしない。
 - 影響: 既存現在形式だけを対象にし、旧Node互換・初回引継ぎは含めない。別worktree通常配布物のsmokeと独立最終review後に統合する。
+
+## D2: 専用bindingをトポロジーと同じ現在保存で確定する
+- 背景: 起動/送信にはinstallation→予約runの対応が必要。公開Snapshotにfield追加するとVue/TUIのstrict wireと多数のtyped buildersへ波及し、別ファイルの対応では位相ずれが残る。
+- 決定: SessionDocumentのprivate metadataを保存専用の現行encode/decodeでsession.jsonへ含め、公開wireは保つ。通常編集は対応を保持し、専用起動予約と同一保存で置換する。端末UUID/Location/run/engineを記録し、移動したrunは操作不可だが生存中の再開始を抑止する。
+- 理由 / 代替案: 原典の型付き専用bindingと先行予約の意図を、Rustの既存トランザクションで満たす。初回移行や旧版形式を読むための処理ではない。current metadataが無ければ未作成とする通常初期値であり、未知shapeは拒否する。
+- 影響: 保存比較と失敗後readbackにもmetadataを含める。公開エクスポートから専用のローカル起動権を輸送しない。状態/保存/起動所有をT1の独立点検対象とする。
