@@ -39,3 +39,8 @@
       対象: `web/src/components/PaneView.vue::moveFace,chooseFace`（結合で見つかった選択修正・D7）、`web/tests/display-layout-live.spec.ts`（追加の実配布経路）、`web/tests/{pane-display,display-browser,display-ui,display-frame,apps-ui}.spec.ts`、`web/playwright.pane-display.config.ts`、`scripts/smoke_pane_invocation.py`、`scripts/smoke_desktop_webview.py`（既存host起動の基点）、`scripts/smoke`（固定成果物の入口）、`.aidev/config.yml`（正式スモーク指定が必要な場合）、`crates/extension-sdk/examples/display.rs` と `packages/extension-sdk/examples/display.mjs`（実拡張の起点）、`docs/display.md`、`docs/sodactl.md`。根拠: research F14, F15, A7、design「受け入れ基準との対応」
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
+
+- [x] T5: 最終レビューR1で見つかった帯のトレイ到達とcompactの高さ予算を修正する。帯の一時選択をpanelから分離し、wide/compactの共通配分と辺別の有界scrollに結線する。広幅で隠れた帯の再表示、パネル選択維持、390pxでの上下帯合計1/3と別帯への本文到達を実CLIで検証し、固定配布物の正負比較と正式smokeへ反映する。状態/計算の修正として独立taskcheckを掛け、修正差分を最終R2で再点検する。
+      対象: `web/src/display-pane-layout.ts::paneLayout`、`web/src/components/PaneView.vue::chooseFace,toggleFace,ordinary-bands`、`web/tests/display-layout.test.ts`、`web/tests/display-layout-live.spec.ts`、`scripts/smoke::--display-layout-fixed`、`docs/display.md`、通常生成assetsと検証記録。根拠: review R1、決定D8・D9、design「配置と通常操作」
+      依存: T4
+      AC: AC2, AC3, AC7, AC-I1, AC-I2, AC-I5

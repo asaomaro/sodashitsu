@@ -1,0 +1,206 @@
+{
+  "task": "T5",
+  "finalSourceFiles": 1726,
+  "finalSourceManifestSHA256": "0f6aa687b978884128ec1d4e63c35f6db254417d361ca659fe960d72881c8691",
+  "normalBuildSourceManifestSHA256": "c68520ab4059a8d0c809b9b92f0f1bdf31cc70f0e2338cb1a8b99deb81162817",
+  "onlyTestChangesAfterNormalBuild": [
+    "web/tests/display-layout-live.spec.ts",
+    "web/tests/display-layout.test.ts"
+  ],
+  "oldCurrentDelta": [
+    "scripts/smoke",
+    "web/dist/assets/app.js",
+    "web/src/components/PaneView.vue",
+    "web/src/display-pane-layout.ts",
+    "web/tests/display-layout-live.spec.ts",
+    "web/tests/display-layout.test.ts"
+  ],
+  "middleCurrentDelta": [
+    "web/dist/assets/app.js",
+    "web/src/display-pane-layout.ts",
+    "web/tests/display-layout-live.spec.ts",
+    "web/tests/display-layout.test.ts"
+  ],
+  "embeddedProductChangesFromOld": [
+    "web/src/components/PaneView.vue",
+    "web/src/display-pane-layout.ts",
+    "web/dist/assets/app.js"
+  ],
+  "candidate": {
+    "sourceFreezeSHA256": "c68520ab4059a8d0c809b9b92f0f1bdf31cc70f0e2338cb1a8b99deb81162817",
+    "binaries": {
+      "soda": {
+        "source": "target/release/soda",
+        "sha256": "e5dc83fc72b870db21cedf253002a261f27e847f616bd8cd06c97bf7d057c0bf",
+        "mode": 493,
+        "bytes": 74912664
+      },
+      "sodactl": {
+        "source": "target/release/sodactl",
+        "sha256": "599100855b4d045c537294d35ec4868a107cd2a5c978e1425454707c790b2df8",
+        "mode": 493,
+        "bytes": 12769200
+      },
+      "soda-desktop-webview": {
+        "source": "target/release/soda-desktop-webview",
+        "sha256": "cc9568e367859113190394c3cbecfa71c537a8ebd870207bc06e7dec538724e7",
+        "mode": 493,
+        "bytes": 1971104
+      },
+      "display-example": {
+        "source": "target/release/examples/display",
+        "sha256": "c2d694f14096308794c2189008655eed1c500517d1ce2171a648a645a78c5cc4",
+        "mode": 493,
+        "bytes": 1431760
+      }
+    },
+    "assets": {
+      "assets/app.css": "abcb3866fb30aef65e6e010e5555bc658bb71f9914e781ec15eb4caa581d4c5e",
+      "assets/app.js": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+      "display/script.html": "adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c",
+      "display/static.html": "326eb21133b359992b4a042972a1cbb0082be15b1b96671031244f5a7b8dfb49",
+      "display/static.sha256": "1c7a8948dc06a2a7ece101cce3e10a3e28e6d7dfe92f5e842b7ffe3101895b02",
+      "index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d"
+    }
+  },
+  "oldAppAudit": {
+    "binarySHA256": "d25241e4c13d01a369d1ab4ed3f717285e1595189d6ec92409693c2144fb1965",
+    "servedAppSHA256": "067ef31a20204896163791eb95fa4f6bd4a2ea6a4356a5a435e023b18b1192ff",
+    "manifestAppSHA256": "067ef31a20204896163791eb95fa4f6bd4a2ea6a4356a5a435e023b18b1192ff",
+    "match": true,
+    "stopExit": 0
+  },
+  "newAppAudit": {
+    "binarySHA256": "e5dc83fc72b870db21cedf253002a261f27e847f616bd8cd06c97bf7d057c0bf",
+    "servedAppSHA256": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+    "manifestAppSHA256": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+    "match": true,
+    "stopExit": 0
+  },
+  "middleAppAudit": {
+    "binarySHA256": "835632f453c6be8810fa9d2bd21dfee58fa19c64a7803c6a164f3440d9e0ed58",
+    "servedAppSHA256": "f00d836bcb83b9c199dded2bd28838ac7c30621a58490e128ecce60b1f0c7e0b",
+    "manifestAppSHA256": "f00d836bcb83b9c199dded2bd28838ac7c30621a58490e128ecce60b1f0c7e0b",
+    "match": true,
+    "stopExit": 0
+  },
+  "taskcheckFindings": [
+    1,
+    0
+  ],
+  "firstTaskcheckDisposition": "root rejected initial autoHidden prohibition, existing design/unit allow it; reason in review.md",
+  "typecheckExit": 0,
+  "layoutUnits": {
+    "passed": 12,
+    "failed": 0,
+    "newCases": 3
+  },
+  "actualNewBandCases": {
+    "passed": 3,
+    "failed": 0,
+    "seconds": 21.4
+  },
+  "negativeControls": {
+    "positiveInputManifestSHA256": "0f6aa687b978884128ec1d4e63c35f6db254417d361ca659fe960d72881c8691",
+    "savedSourceFiles": [
+      "web/src/components/PaneView.vue",
+      "web/src/display-pane-layout.ts",
+      "web/tests/display-layout.test.ts",
+      "web/tests/display-layout-live.spec.ts",
+      "web/dist/assets/app.js",
+      "scripts/smoke"
+    ],
+    "sourceUnchangedAndSavedPositiveBytesModesMatch": true,
+    "initialPositive": "actual-band-t5-v5.log: 3 passed",
+    "controls": {
+      "old-t4-negative": {
+        "exit": 1,
+        "log": "controls-t5-v3/old-t4-negative.log",
+        "logSHA256": "3ec2868fd35e96dec2601846f691ea0ab591ef8d7d1acd2a197ee8ab76c6f8e8",
+        "command": [
+          "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+          "node_modules/@playwright/test/cli.js",
+          "test",
+          "--config",
+          "playwright.pane-display.config.ts",
+          "display-layout-live.spec.ts",
+          "--grep",
+          "t5-regression",
+          "--output",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/old-t4-negative-artifacts"
+        ],
+        "binarySHA256": "d25241e4c13d01a369d1ab4ed3f717285e1595189d6ec92409693c2144fb1965",
+        "expectedAppSHA256": "067ef31a20204896163791eb95fa4f6bd4a2ea6a4356a5a435e023b18b1192ff",
+        "sourceAndModesMatch": true,
+        "scope": "old immutable normal compiled product; current test bytes; explicit old-app entry override only"
+      },
+      "current-restored-all": {
+        "exit": 0,
+        "log": "controls-t5-v3/current-restored-all.log",
+        "logSHA256": "1f8afdfa4fd66d41fe8ae5f8faafb0a375fb2fc34a282bf6db9890588dfcd893",
+        "command": [
+          "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+          "node_modules/@playwright/test/cli.js",
+          "test",
+          "--config",
+          "playwright.pane-display.config.ts",
+          "display-layout-live.spec.ts",
+          "--grep",
+          "t5-regression",
+          "--output",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/current-restored-all-artifacts"
+        ],
+        "binarySHA256": "e5dc83fc72b870db21cedf253002a261f27e847f616bd8cd06c97bf7d057c0bf",
+        "expectedAppSHA256": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+        "sourceAndModesMatch": true,
+        "scope": "saved current normal compiled product; ordinary entry SHA comparison enabled"
+      },
+      "middle-t5v2-negative": {
+        "exit": 1,
+        "log": "controls-t5-v3/middle-t5v2-negative.log",
+        "logSHA256": "2c2245ed27dc51f1d3ffc6943d805bd3fb73ff91c3389b8ff0902a0b686aacf7",
+        "command": [
+          "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+          "node_modules/@playwright/test/cli.js",
+          "test",
+          "--config",
+          "playwright.pane-display.config.ts",
+          "display-layout-live.spec.ts",
+          "--grep",
+          "compact panel with multiple",
+          "--output",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/middle-t5v2-negative-artifacts"
+        ],
+        "binarySHA256": "835632f453c6be8810fa9d2bd21dfee58fa19c64a7803c6a164f3440d9e0ed58",
+        "expectedAppSHA256": "f00d836bcb83b9c199dded2bd28838ac7c30621a58490e128ecce60b1f0c7e0b",
+        "sourceAndModesMatch": true,
+        "scope": "old immutable normal compiled product; current test bytes; explicit old-app entry override only"
+      },
+      "current-restored-compact": {
+        "exit": 0,
+        "log": "controls-t5-v3/current-restored-compact.log",
+        "logSHA256": "3d845403ceafab0207b9f66475304c2992ac4e86e913ec346a98d78f8346bbff",
+        "command": [
+          "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+          "node_modules/@playwright/test/cli.js",
+          "test",
+          "--config",
+          "playwright.pane-display.config.ts",
+          "display-layout-live.spec.ts",
+          "--grep",
+          "compact panel with multiple",
+          "--output",
+          "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/current-restored-compact-artifacts"
+        ],
+        "binarySHA256": "e5dc83fc72b870db21cedf253002a261f27e847f616bd8cd06c97bf7d057c0bf",
+        "expectedAppSHA256": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+        "sourceAndModesMatch": true,
+        "scope": "saved current normal compiled product; ordinary entry SHA comparison enabled"
+      }
+    },
+    "scope": "switch immutable normal product selection; old/current embedded product source deltas verified separately; no current source mutation, no stale fixture bundle; old app HTTP SHA audited; always return to the same saved positive before the next control"
+  },
+  "normalVueBuildExit": 0,
+  "normalReleaseBuildExit": 0,
+  "codingCrossFormalFinal": "pending focused cross, committed normal formal smoke and final R2"
+}

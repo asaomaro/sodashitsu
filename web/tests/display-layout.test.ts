@@ -57,3 +57,29 @@ describe('persistent layout contracts',()=>{
   const enough=paneLayout(faces,900,600,[8,16],{},null,store);expect(enough.visible.has(band.metadata.id)).toBe(true);
  });
 });
+
+describe('bounded and selectable bands',()=>{
+ function band(name:string,edge:'top'|'bottom'='top',size=80):DisplayView{const item=row(name);return {...item,metadata:displayMetadata({...item.metadata,kind:'band',edge,size})};}
+ it('prioritizes an explicitly selected band without changing the selected panel in wide or compact layout',()=>{
+  const store=new LayoutPreferenceStore(storage()),a=band('band-a'),b=band('band-b','bottom'),p=row('panel-a'),q=row('panel-b');const faces=resolveFaces([p,q,a,b],store);
+  for(const width of [390,1000]){const result=paneLayout(faces,width,480,[8,16],{right:q.metadata.id},q.metadata.id,store,true,[0,0],b.metadata.id);
+   expect(result.visible.has(b.metadata.id)).toBe(true);expect(result.visible.has(a.metadata.id)).toBe(false);expect(result.visible.has(q.metadata.id)).toBe(true);expect(result.selected.right).toBe(q.metadata.id);expect(result.bandSizes.top+result.bandSizes.bottom).toBeLessThanOrEqual(160);
+  }
+ });
+ it('gives band-only compact layouts and float fallback a reachable bounded allocation',()=>{
+  const store=new LayoutPreferenceStore(storage()),a=band('chosen','top',96),faces=resolveFaces([a],store);
+  const narrow=paneLayout(faces,390,49,[8,16],{},null,store,true,[0,0],a.metadata.id);expect(narrow.compact).toBe(true);expect(narrow.bandSizes.top).toBe(16);expect(narrow.visible.has(a.metadata.id)).toBe(true);
+  const wide=paneLayout(faces,1000,180,[8,16],{},null,store,true,[0,0],a.metadata.id);expect(wide.compact).toBe(false);expect(wide.bandSizes.top).toBe(20);
+  const short=paneLayout(faces,1000,49,[8,16],{},null,store,true,[0,0],a.metadata.id);expect(short.compact).toBe(true);expect(short.bandSizes.top).toBe(16);
+  expect(paneLayout([],390,49,[8,16],{},null,store).compact).toBe(false);
+  const left=row('left'),right=row('right'),floating=row('floating');store.setFace(left.metadata,{placement:'left'});store.setFace(right.metadata,{placement:'right'});store.setFace(floating.metadata,{placement:'float',collapsed:false});
+  // The initial wide layout fits, but opposite panels leave too little room for the float.
+  const fallback=paneLayout(resolveFaces([left,right,floating,a],store),550,400,[4,30],{},null,store,true,[0,0],a.metadata.id);expect(fallback.compact).toBe(true);expect(fallback.bandSizes.top).toBe(133);expect(fallback.visible.has(a.metadata.id)).toBe(true);
+ });
+ it('clamps a selected oversized band and ignores stale or collapsed selections',()=>{
+  const store=new LayoutPreferenceStore(storage()),a=band('band-a','top',96),b=band('band-b','bottom',24),faces=resolveFaces([a,b],store);
+  const selected=paneLayout(faces,1000,180,[8,16],{},null,store,true,[0,0],a.metadata.id);expect(selected.bandSizes.top).toBe(20);expect(selected.visible.has(a.metadata.id)).toBe(true);expect(selected.visible.has(b.metadata.id)).toBe(false);
+  const stale=paneLayout(faces,1000,300,[8,16],{},null,store,true,[0,0],'missing');expect(stale.visible.has(a.metadata.id)).toBe(false);expect(stale.visible.has(b.metadata.id)).toBe(true);
+  const collapsed=paneLayout([{...faces[0]!,collapsed:true},faces[1]!],1000,300,[8,16],{},null,store,true,[0,0],a.metadata.id);expect(collapsed.visible.has(a.metadata.id)).toBe(false);expect(collapsed.visible.has(b.metadata.id)).toBe(true);
+ });
+});

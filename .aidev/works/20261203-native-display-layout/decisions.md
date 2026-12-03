@@ -48,3 +48,24 @@ requirements再点検R2は背景にも残っていた「並びを調整」の示
 - 決定: T4に、移動先の場所を明示して選択を更新する修正と、別の面のiframe・入力値の維持の回帰検査を含める。これによりT4も保存・選択に触るタスクとなるため、当初のcrossだけの方針を変更し、この新しい修正差分にはT4 taskcheckを掛ける。
 - 理由 / 代替案: 配置の作成・選択・入力の維持は同じ利用単位であり、一つのworkと4タスクのまま検証する。前工程のtaskcheck上限を増やさず、T3の既存修正はcross・fresh finalへ渡す。
 - 影響: T4の対象へPaneViewのmoveFace/chooseFaceを追加する。T3の版・焦点・キー修正を別名で再点検する扱いにはしない。T4の追加実配布specは既存specとファイルを分け、rootが両担当のSTOP後に固定して実行する。
+
+## D8: 最終レビューで見つかった帯の到達と高さ上限を同じ配分で修正する
+
+- 背景: 最終R1のmust1/should1。帯の選択がpanelの一時選択へ混ざり、wideの割当外はトレイでも変化せず、compact分岐は帯の予算を迂回していた。rootが現在実装・design51/54と固定TSのprefix/overflow menuを直読した。旧TSの限界を再現せず、現在ACの直接到達を満たす。
+- 決定: Sol mediumの内部設計案に基づき、現在帯の明示選択をpanelとは別の一時IDで持つ。共通配分をcompact/float fallbackより前に実行し、上下の合計予算を`max(0,floor(min(height/3,height-minH)))`とする。現在の明示帯へ希望高と予算の小さい方を優先配分し、残りは発行順で入る帯を採用する。辺別実割当を返し、既存帯コンテナのmax-height/内部scrollへ適用。描画順は変えず、現在visibleによるrenderer資格を共用する。
+- 理由 / 代替案: 全帯を無限に積む方法と、別window/modalの新設を避け、現在の帯区画で本文へ戻れるようにする。帯の選択はpanelのside/compact選択を変更しない。古いID/折りたたみ/別runは現在の開いた集合との一致で除外する。メニューも空間不足の帯には開く操作を提供する。
+- 影響: 既存ACの修正としてT5を同workへ追加する。レビュー後の新規不具合であり、T2/T3のタスク点検上限を別名でやり直すものではない。現在配分の独立taskcheckとfocused cross、最終R2の修正差分点検を行う。2実CLI回帰とunit、旧固定通常配布物での制御された負例、新配布物の正例・外部worktree smokeを実行する。
+
+## D9: 固定配布スモークでは既存Playwright CLIを直接起動する
+
+- 背景: 正式v2のpnpm execは外部worktreeのnode_modules symlinkを通常のhoistディレクトリと扱えず、自動installを2回試みて警告した。実試験と入力一致は成功したが、固定依存を再利用する検証でinstallを試みる必要はない。
+- 決定: `scripts/smoke --display-layout-fixed` の2つのブラウザー実行だけ、同じ既存Nodeと `web/node_modules/@playwright/test/cli.js` を直接呼ぶ。作業ディレクトリ・config・binary環境・ケースは維持し、他のsmokeやpnpm全体設定を変更しない。
+- 理由 / 代替案: 存在を確かめていないpnpm環境設定へ依存せず、ロック済み実行物を直接使う。製品ビルドを加えず、自動依存installも介在させない。
+- 影響: T5の検証入口として修正差分とformal再実行に含める。過去の成功と警告の原出力は消さず、最終候補は新しいcommitted外部worktree状態で検証する。
+
+## D10: compactの帯には広幅の端末同時予約を課さない
+
+- 背景: T5v2の実390×650で、rootの独立ブラウザー観測は配置域49px・端末220pxの縦scroll・上下帯max-height0を示した。帯選択が有効でも、compactで10行予約を引くと予算0のままになる。design53の40列/10行はwide、54のcompactは端末と本文を縦scrollする設計であり、D8の予算式の適用範囲が広すぎた。
+- 決定: Sol mediumの再検討に基づき帯配分の処理を一箇所へまとめ、compactはfloor(height/3)、wideは従来の端末予約付き予算を使う。浮動によるcompact fallbackも同じ配分関数で再計算する。420px以下・セル未観測の縦並び判定は帯だけのpaneにも適用するが、パネル最低寸法の判定を帯だけへ広げない。
+- 理由 / 代替案: 画面の高さを増やして試験を通すだけでは不具合が残る。bandのみのwideでも選択中の帯が存在し、正の配置高に対して同時予約の予算が0なら、選択帯へ到達するため縦scrollへfallbackする。予算が正のwide（既存180px域の20px予約）と空のpaneは従来の計算を保つ。
+- 影響: D8の共通処理を保ち、予約を適用するモードだけ訂正する。実compact回帰をbandのみとし、49px域の16px割当・wideの20px予約・wide予算0時の選択fallback・空paneをunitで検証する。短い実画面のiframe内クリックと上下合計1/3を確認するまで受入しない。

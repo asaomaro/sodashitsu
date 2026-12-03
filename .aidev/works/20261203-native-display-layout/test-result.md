@@ -246,3 +246,99 @@ v9の型検査0、保存復元・独立ブラウザーの残ケース1 passed/0 
 | 追加受入経路 v7 | 浮動1成功、保存復元1失敗 |
 | 保存復元 v9 | 1成功 |
 | GTK/Wry | exit0 |
+
+## test工程: コミット済み外部worktreeの正式起動確認
+
+コミット`b019e2c35554077a28d533931a18ad66d2d88360`を `/workspaces/sodashiitsu-rust-smoke-display-layout` にcheckoutし、固定配布soda/sodactl/Wry/exampleで `aidev smoke` を実行した。exit0、237.35秒。1726 source入力・67実行基盤入力と4実行物SHA/modeが前後で一致し、rootのaidev設定はbytes/mode/cmpで復元した。[receipt](evidence/formal-smoke.json)・[全生出力](evidence/formal-smoke.log)。
+
+最初のdriver呼出しはrootの完全コミットID指定誤りを事前assertで検出して終了し、試験・設定変更は未実行。実IDをgitから取得して実行した今回だけを正式smokeとして記録する。
+
+pnpmはsymlinkのnode_modulesを通常ディレクトリとして扱えず、起動前の自動依存確認/installを2回失敗して警告した。その後、既存依存を使って10件と53件の実試験がすべて動き成功した。依存のinstall成功とは記録しない。通常製品の再buildはせず、部品fixtureのVite構築だけを実行した。元のdriver receiptの「no product build/install」はこの環境注意で限定し、公開receiptにも明記した。
+
+```text
+smoke: 20261203-native-display-layout
+$ cd /workspaces/sodashiitsu-rust-smoke-display-layout && ./scripts/smoke --display-layout-fixed
+```
+
+この後の全出力を無改変で `evidence/formal-smoke.log` に保存した。末尾の生出力は次のとおり。
+
+```text
+ok GTK WebView runs ordinary Vue login and real PTY keys, then releases WebKit while the server and PTY continue
+ok GTK WebView follows same-origin links and refuses cross-origin navigation, redirects, new windows and native IPC
+A connection to the bus can't be made
+smoke: pass (exit 0)
+```
+
+## 受け入れ基準の判定
+
+| AC | 判定と実証の入口 |
+| --- | --- |
+| AC1 | pass: Rust共有契約39・server display71・CLI1・Vue decoder51、実Rust/Node SDKと実CLIの作者位置を配布画面で確認 |
+| AC2 | pass: 配置計算と実CLI配置ケース、四辺メニュー/実D&D/側size、同runと実stty40列10行以上 |
+| AC3 | pass: 別ブラウザーと浮動ケースの390px往復・トレイ・元の位置/サイズ、Node SDKの390px実本文操作 |
+| AC4 | pass: 既定/作者/利用者優先、面/側/全消去、作者更新/再作成/reload、保存上限・不正行を実ブラウザーで確認 |
+| AC5 | pass: 別paneと作者run、実SSH→local復帰、旧action拒否、codecと実storageの256/128有界化 |
+| AC6 | pass: 実2浮動面の移動/伸縮/重なり/iframe維持/狭幅復帰、キー確定と取消 |
+| AC7 | pass: 実CLI/SDKの本文/データ/許可/失効/終了、53画面ケース、GTK/Wryと同PTY入力・寸法、renderer負対照 |
+| AC-I1 | pass: 独立2認証ブラウザーで片側collapseと他側継続、サーバーcloseが両方へ反映 |
+| AC-I2 | pass: pointer/key確定取消、実storage保存失敗警告とmemory適用・reload後の保存値、版交代の途中取消 |
+| AC-I3 | pass: 実端末からCtrl+Shift+M、Tab/Enter/矢印/Escapeのみで面の開閉・移動取消・同端末復帰と実出力 |
+| AC-I4 | pass: 除去前iframe焦点の部品回帰と負対照、実現在版交代でdraft取消、別pane/run・modalの既存画面境界 |
+| AC-I5 | pass: 操作開始直後と拡張keyupの実イベント、実clipboard、実PTYの操作bytes0と操作後の通常入力/貼付け |
+
+合計はRust111・Vue unit89・Chromium63の**263固有ケース**。displaysのパラメーター展開51と他unit38を足し、T1〜T4の反復は加算しない。追加のGUI/process smoke・型/build/fmt・独立点検・負対照は別のゲート。[計数](evidence/verification-union.json)。
+
+## 未検証の穴 / 提供範囲
+
+対象範囲内の未解決失敗・skipは0。Linuxローカルの通常ブラウザーと既存GTK/Wryが対象。独立TUIの文書配置・遠隔へのdisplay配信・他OS、incognito WebView hostを再起動した後の配置永続性を受入済みとはしない。同側の面選択はpane内の一時状態で、配置・開閉・寸法の保存と別。pnpmの依存確認警告は上記の環境注意として保持する。
+
+## review R1からの差し戻し: 帯の到達と高さ予算
+
+最終独立点検で2件（must1/should1）を確認したため、上のAC3 pass判定とwork全体のtest承認を取り消す。既存263ケースと正式smokeの実成功自体は履歴として保持するが、帯を予算超過させてトレイで選ぶケースと、compactの上下帯合計1/3を確認していなかった。修正と回帰実証、正式smoke・focused最終再レビューを行うまで受入未完了。
+
+rootは現在のpaneLayout/chooseFaceとdesign51/54/61を直読し、2件とも対応対象と判断した。固定TSの `displayLayout.ts::visibleBands` と `paneDisplayLayout.ts:185–210` は発行順prefixと1/3予算、`PaneBands.vue:64–94,239–250` はoverflowを「ほか」の一覧menuへ案内していた。現在Rustはトレイから直接本文へ戻るACを持つため、この限界や新しい別窓を再現せず、現在の帯区画で選択と有界scrollを扱う。
+
+### T5 修正候補v1
+
+bandSelectionの分離、wide/compact共有予算、辺別max-heightを実装した。型検査exit0・関連layout unit11 passed/0 failed・sh構文0。既存9件に選択/panel独立と、過大帯・古いID・折りたたみの2件を追加した。通常配布物はまだ未構築で、実CLI回帰は未実行。広幅ケースの前提は1本145pxが予算内、2本290pxは超える領域として明示確認する。
+
+### T5 通常候補v2の実確認
+
+通常Vue構築0（生成差分app.jsだけ）、release/locked Rust構築0（3m16s）。1726 built入力SHA `7df60887dab70b68574fe313a4510bc465f1ae3f189468203d5f815d0a6b655a` は一致。固定soda SHA `835632f453c6be8810fa9d2bd21dfee58fa19c64a7803c6a164f3440d9e0ed58`、CLI/Wry/exampleは従来と同じSHA。実HTTPのappもmanifestへ一致した。
+
+新規実2ケースは1 passed/1 failed（24.5s）。wideのトレイ・メニューから隠れた帯へ戻る操作とpanel選択維持は成功した。390×650では選択後の帯本文が現れなかった。[生出力](evidence/t5-actual-v2-failure.log)。共有予算がcompactでも40列/10行の同時確保を引き、短い表示域では予算0になる可能性をrootが調査中。画面を広げて通すだけでは閉じず、実寸法を観測して原因を確認する。まだ負対照・受入成功とは記録しない。
+
+### T5 短い配置域の一次観測とv3確認
+
+rootの別ブラウザーprobeで、390×650画面の通常配置域は49px、端末は220pxで縦scroll、上下の帯コンテナはmax-height0・iframeなし・帯トレイaria-pressed falseだった。[無認証情報の実寸JSON](evidence/t5-small-bands-measurement.json)。この実寸を前提にD10でモード別予約を修正した。v3の1726入力SHA `2a857d58166c043acdf05d609b98b3dde263adaa36770dae081501f98e77f038` で型0・layout unit12 passed/0 failed。unitは狭幅49pxの16px割当、wide180pxの20px予約、wide49px選択時fallback、空pane、float fallbackの再配分を扱う。T5 taskcheck R2指摘0。
+
+回帰はwide選択、狭幅の帯のみ、狭幅のpanel＋帯の3実ケースへ分け、旧実装で元の高さ上限違反を先に観測できるよう、panel付きcaseは本文操作より前に上下高を判定する。通常配布物はv3を再構築中で、まだ実成功とは記録しない。
+
+T5v3の実3回帰はwideとpanel付きcompactの2件成功、帯のみcompactの1件は90秒上限に到達し、本文内scroll操作で失敗した。[全生出力](evidence/t5-actual-v3-failure.log)。本文DOMは存在したが、操作到達の確認は未成功。rootは新通常候補で領域clip/scroll/iframe可視性を独立観測する。テストのフレーム除去メッセージはtimeout後の回収時に出ており、それだけで製品のframe再生成とは判定しない。
+
+### T5 iframe内操作のテスト前提切り分け
+
+独立した固定通常候補のブラウザーprobeで、帯regionが画面外y670・高16px、iframeがy734のとき、iframe内要素のscrollIntoViewはstable待ちで止まった。一方、親帯regionを先に画面へscrollし、その中で実mouse wheelを送ってからクリックすると成功した。最終のregionはy596・高16px、内部scrollTop78で、本文ボタンへ到達した。[段階ごとの生測定](evidence/t5-band-scroll-measurement.json)。親の可視化前に画面外iframeの描画フレームを待つテスト前提を修正し、実wheel・クリックとブラウザーPOSTの受理を確認する。製品ソースをこのために変更せず、画面の高さも増やさない。
+
+### T5 実操作v5成功
+
+通常配布の構築後はテストだけを変更し、built sourceから製品ソース・assetsは不変更。最終1726入力SHA `0f6aa687b978884128ec1d4e63c35f6db254417d361ca659fe960d72881c8691` で型検査0、関連unit12成功。float fallbackのunit寸法を初期wide→左右割当後の幅不足→compact再配分100pxから133pxへ移る条件に訂正し、同じ12件が成功した。以前の550×180の値は初期compactを通っていたため、後段fallbackの証拠にしない。
+
+固定最終soda SHA `e5dc83fc72b870db21cedf253002a261f27e847f616bd8cd06c97bf7d057c0bf`、実配信app SHA `43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac` は実HTTPと一致。実CLI回帰は**3 passed/0 failed（21.4s）**。親帯の可視化→実wheel→iframe内の上下2ボタンから、対象ID/actionと相関するブラウザーPOSTの2xx受理まで成功。広幅の帯切替とpanel選択維持、帯のみの狭幅操作、panel付きの狭幅高さ上限を別々に確認した。続けて旧固定配布物の制御負例と、保存した同じ正例への切替復帰を実行する。
+
+### T5 固定通常配布物による負対照
+
+正例3件の成功後、同じテストbytes/modeと全1726入力、現在/旧/中間の4実行物を保存・照合した。ソースを一時書換えする代わりに、該当修正前の通常コンパイル済み配布物へ切り替えた。旧→現在の埋込製品差分はPaneView・paneLayoutと生成app.jsだけ、中間→現在はpaneLayoutとapp.jsだけ。Rust/Cargo/依存・静的renderer/CSS・CLI・Wry・例は不変更。旧appも実HTTPのSHAをmanifestと照合済みで、負例だけはcurrent entryの比較を明示解除した。現在正例では通常のentry比較を有効に戻す。
+
+- 旧T4通常候補: **3 failed**。帯選択後の本文なし、band-onlyのcompact classなし、上下帯高322pxが上限17pxを超過という、それぞれの期待assertionで失敗。[全生出力](evidence/t5-nc-old-t4-negative.log)。
+- 保存した同じ現在候補へ戻す: **3 passed（19.3s）**。全ソース・modeと実行物が一致してから次の条件を確認。
+- 中間T5v2通常候補: **1 failed**。panel付きcompactで帯の上限自体は守るが、端末同時予約で予算0のままになり、帯選択後の本文が無い。[全生出力](evidence/t5-nc-middle-t5v2-negative.log)。
+- 同じ現在候補・同じ1ケースへ戻す: **1 passed（5.5s）**。
+
+```text
+Error: expect(received).toBeLessThanOrEqual(expected)
+Expected: <= 17
+Received:    322
+```
+
+コンパイル失敗やfixture差異を負例と数えず、すべて実配布物の実assertionで確認した。反復はケース数に加算しない。[負対照receipt](evidence/t5-controls.json)・[T5検証](evidence/t5-validation.json)。T5の実装/検証は完了し、focused crossと新commitの正式smoke・最終focused R2を残す。

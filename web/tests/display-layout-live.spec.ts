@@ -159,3 +159,42 @@ test('two real CLI float windows preserve frames and support keyboard-only retur
  const back=activePane(page).getByRole('button',{name:'端末に戻る',exact:true});await keyTo(page,back);await page.keyboard.press('Enter');await expect(input(page)).toBeFocused();expect(wire.bytes().subarray(offset)).toHaveLength(0);
  await page.keyboard.type("printf 'FLOAT_%s\\n' RETURN_OK");await page.keyboard.press('Enter');await expect.poll(()=>output(page).innerText()).toMatch(/^\s*FLOAT_RETURN_OK\s*$/m);expect((await status(page,soda,pane)).run_id).toBe(run);
 });
+
+test('wide band tray selection shows a later real CLI band without changing panel choice t5-regression',async({page,soda})=>{
+ test.setTimeout(90000);await page.setViewportSize({width:1500,height:1000});await login(page,soda);await create(page,soda);
+ const p1=await displayCommand(page,soda.directory,'set','panel-one','--dock','right','--title','Panel one','--text','panel one body');await expect.poll(p1).toMatchObject({code:0});const p2=await displayCommand(page,soda.directory,'set','panel-two','--dock','right','--title','Panel two','--text','panel two body');await expect.poll(p2).toMatchObject({code:0});
+ const b1=await displayCommand(page,soda.directory,'set','band-one','--kind','band','--size','80','--title','Band one','--text','band one body');await expect.poll(b1).toMatchObject({code:0});const b2=await displayCommand(page,soda.directory,'set','band-two','--kind','band','--size','80','--title','Band two','--text','band two body');await expect.poll(b2).toMatchObject({code:0});
+ const layout=activePane(page).locator('.ordinary-layout');await expect(layout).not.toHaveClass(/ordinary-compact/);
+ await expect.poll(()=>layout.evaluate(element=>{const budget=Math.floor(element.getBoundingClientRect().height/3);return budget>=145&&budget<290;})).toBe(true);
+ const tray=activePane(page).locator('.display-tray');await tray.getByRole('button',{name:'Panel two',exact:true}).click();await expect(surface(page,'Panel two').frameLocator('iframe').getByText('panel two body')).toBeVisible();await expect(surface(page,'Band one').frameLocator('iframe').getByText('band one body')).toBeVisible();
+ await tray.getByRole('button',{name:'Band two',exact:true}).click();await expect(surface(page,'Band two').frameLocator('iframe').getByText('band two body')).toBeVisible();await expect(tray.getByRole('button',{name:'Band two',exact:true})).toHaveAttribute('aria-pressed','true');await expect(surface(page,'Band one')).not.toBeVisible();await expect(surface(page,'Panel two').frameLocator('iframe').getByText('panel two body')).toBeVisible();
+ await activePane(page).getByRole('button',{name:'表示面',exact:true}).click();const hidden=activePane(page).locator('.display-layout-menu > div').filter({hasText:'Band one'});await hidden.getByRole('button',{name:'開く',exact:true}).click();await expect(surface(page,'Band one').frameLocator('iframe').getByText('band one body')).toBeVisible();await expect(surface(page,'Band two')).not.toBeVisible();await expect(surface(page,'Panel two').frameLocator('iframe').getByText('panel two body')).toBeVisible();
+});
+
+async function clickCompactBand(page:Page,edge:'top'|'bottom',title:string,label:string,id:string,actionName:string){
+ const region=activePane(page).locator(`.ordinary-bands[data-edge="${edge}"]`);await region.scrollIntoViewIfNeeded({timeout:5000});await expect(region).toBeInViewport();const box=await region.boundingBox();if(!box||box.height<=0)throw Error('band region unavailable');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,90);
+ const response=page.waitForResponse(result=>{if(!new URL(result.url()).pathname.endsWith('/api/v1/displays/action')||result.request().method()!=='POST')return false;try{const body=result.request().postDataJSON() as {id?:string;action?:string};return body.id===id&&body.action===actionName;}catch{return false;}},{timeout:5000});
+ await surface(page,title).frameLocator('iframe').getByRole('button',{name:label}).click({timeout:5000});expect((await response).ok()).toBe(true);
+}
+
+test('compact bands share the height budget and a selected CLI band remains operable t5-regression',async({page,soda})=>{
+ test.setTimeout(90000);await page.setViewportSize({width:390,height:650});await login(page,soda);await create(page,soda);
+ const top=await displayCommand(page,soda.directory,'set','compact-top','--kind','band','--edge','top','--size','96','--title','Compact top','--format','html','--text','<button data-soda-action="top">Top action</button>');await expect.poll(top).toMatchObject({code:0});
+ const bottom=await displayCommand(page,soda.directory,'set','compact-bottom','--kind','band','--edge','bottom','--size','96','--title','Compact bottom','--format','html','--text','<button data-soda-action="bottom">Bottom action</button>');await expect.poll(bottom).toMatchObject({code:0});
+ await expect(activePane(page).locator('.ordinary-layout')).toHaveClass(/ordinary-compact/);const tray=activePane(page).locator('.display-tray');await tray.getByRole('button',{name:'Compact bottom',exact:true}).click();
+ await clickCompactBand(page,'bottom','Compact bottom','Bottom action',(await bottom())!.value.display.id,'bottom');await expect(tray.getByRole('button',{name:'Compact bottom',exact:true})).toHaveAttribute('aria-pressed','true');
+ const area=await activePane(page).locator('.ordinary-layout').evaluate(element=>{const area=element.getBoundingClientRect(),bands=[...element.querySelectorAll('.ordinary-bands')].map(e=>e.getBoundingClientRect().height);return {height:area.height,bands};});expect(area.bands.reduce((a,b)=>a+b,0)).toBeLessThanOrEqual(Math.floor(area.height/3)+1);
+ await tray.getByRole('button',{name:'Compact top',exact:true}).click();await clickCompactBand(page,'top','Compact top','Top action',(await top())!.value.display.id,'top');await expect(tray.getByRole('button',{name:'Compact top',exact:true})).toHaveAttribute('aria-pressed','true');
+ const after=await activePane(page).locator('.ordinary-layout').evaluate(element=>({height:element.getBoundingClientRect().height,total:[...element.querySelectorAll('.ordinary-bands')].reduce((sum,e)=>sum+e.getBoundingClientRect().height,0)}));expect(after.total).toBeLessThanOrEqual(Math.floor(after.height/3)+1);
+});
+
+test('compact panel with multiple CLI bands reserves a bounded band region t5-regression',async({page,soda})=>{
+ test.setTimeout(90000);await page.setViewportSize({width:390,height:650});await login(page,soda);await create(page,soda);
+ const panel=await displayCommand(page,soda.directory,'set','bounded-panel','--title','Bounded panel','--text','panel body');await expect.poll(panel).toMatchObject({code:0});
+ const top=await displayCommand(page,soda.directory,'set','bounded-top','--kind','band','--edge','top','--size','96','--title','Bounded top','--text','top body');await expect.poll(top).toMatchObject({code:0});
+ const bottom=await displayCommand(page,soda.directory,'set','bounded-bottom','--kind','band','--edge','bottom','--size','96','--title','Bounded bottom','--text','bottom body');await expect.poll(bottom).toMatchObject({code:0});
+ const layout=activePane(page).locator('.ordinary-layout');await expect(layout).toHaveClass(/ordinary-compact/);
+ const measure=()=>layout.evaluate(element=>({height:element.getBoundingClientRect().height,total:[...element.querySelectorAll('.ordinary-bands')].reduce((sum,e)=>sum+e.getBoundingClientRect().height,0)}));
+ const before=await measure();expect(before.total).toBeLessThanOrEqual(Math.floor(before.height/3)+1);
+ await activePane(page).locator('.display-tray').getByRole('button',{name:'Bounded bottom',exact:true}).click();await expect(surface(page,'Bounded bottom').frameLocator('iframe').getByText('bottom body')).toBeVisible();const after=await measure();expect(after.total).toBeLessThanOrEqual(Math.floor(after.height/3)+1);
+});

@@ -48,3 +48,22 @@ T3の2回上限を迂回しない。この修正を実イベント回帰と負�
 root一次点検・実再現: 既存kittyKeyはevent-types有効時にkeyupを送るため、keydown/pasteだけの遮断ではxと取消Escapeのreleaseが旧端末へ漏れた。実Chromiumの同じ回帰入力で再現した。キー操作の所有をreleaseまで保ち、解除後の通常入力も検査する。T3のtaskcheck上限を増やさず、修正はcross/finalで点検する。
 
 T4 taskcheck R1（D7の配置移動先選択修正を含む）は独立Terra contextで指摘0件。rootの修正前負対照と復元後成功も記録した。crossと最終reviewは未実施。
+
+## cross 横断点検
+
+R1は `CHECK: ok / FINDINGS: 0`。独立Terra medium contextでT1共有metadata/順序からT2配置・保存と通常/app資格、T3 closed→readyとD6焦点/キーrelease、T4 D7別面保持とCLI/SDK/GTK実経路への接続を点検した。各タスク内で解決した指摘の再計上・一次TS照合の委譲・テストの再実行はしていない。
+
+## 最終独立レビュー R1
+
+新しいTerra medium contextで全差分を点検。`CHECK: findings / FINDINGS: 2`。
+
+- [must][conv:-] 高さ不足で自動非表示になった帯は、トレイを押しても表示されない。帯の割当は発行順で、選択更新はpanelのみのためAC3の到達を満たさない。根拠: PaneView.vue:27,139、display-pane-layout.ts:28。対応: codingへ差し戻して現在bandの選択と有界な表示領域を結線する。
+- [should][conv:-] compact分岐では開いている帯を全てvisibleにし、design51の上下合計1/3以内の制約を適用していない。根拠: display-pane-layout.ts:26、design.md:51。対応: codingへ差し戻し。design54の独立区画は無制限の高さの例外とは明記されていないため、上限と到達の両方を実証する。
+
+### T5 taskcheck R1
+
+`CHECK: findings / FINDINGS: 1`。型検査0・関連unit11成功後、rootが指摘内容を一次照合した。
+
+- [must][conv:-] 明示選択のない初期状態で、希望高が予算を超えた帯も部分表示する必要があるという指摘。根拠: display-pane-layout.ts:29。対応: **不採用（根拠不成立）**。design51は空間不足の一時非表示を認め、54はトレイからの到達を求める。既存display-layout.test.ts55–57はheight420/size80で初期非表示、height600で表示を明示検査。D8とSol内部案も明示選択帯だけの部分割当としている。今回のfinal R1mustは非表示自体ではなくトレイから本文へ戻れないこと。初期に全部非表示でもトレイで選べば有界scrollで到達する実compact回帰を行い、最終focused R2で修正の妥当性を再点検する。指摘件数は修正・不採用の判断前にCLIへ1として記録し、0へ書き換えない。
+
+T5 taskcheck R2は `CHECK: ok / FINDINGS: 0`。D10のwide/compact別予算、帯だけの選択時fallback、float fallback再配分とpanel選択独立をfocused点検した。T5の2回上限へ到達し、以後の修正判断は最終focused R2へ渡す。

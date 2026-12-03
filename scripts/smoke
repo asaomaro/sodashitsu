@@ -10,10 +10,10 @@ if [ "${1:-}" = --display-layout-fixed ]; then
   soda_node=${SODA_TEST_NODE:-$(command -v node)}
   python3 scripts/smoke_pane_invocation.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl" --pane-display
   python3 scripts/check_display_examples.py "$SODA_TEST_FIXED_BIN_DIR/display-example" "$soda_node" "$PWD/packages/extension-sdk/examples/display.mjs"
-  SODA_SERVER_BIN="$SODA_TEST_FIXED_BIN_DIR/soda" SODA_TEST_SODACTL_BIN="$SODA_TEST_FIXED_BIN_DIR/sodactl" \
+  (cd web && SODA_SERVER_BIN="$SODA_TEST_FIXED_BIN_DIR/soda" SODA_TEST_SODACTL_BIN="$SODA_TEST_FIXED_BIN_DIR/sodactl" \
     SODA_TEST_DISPLAY_BIN="$SODA_TEST_FIXED_BIN_DIR/display-example" SODA_TEST_NODE="$soda_node" \
-    pnpm --dir web exec playwright test --config playwright.pane-display.config.ts
-  SODA_SERVER_BIN="$SODA_TEST_FIXED_BIN_DIR/soda" pnpm --dir web exec playwright test --config playwright.config.ts display-ui.spec.ts apps-ui.spec.ts
+    "$soda_node" node_modules/@playwright/test/cli.js test --config playwright.pane-display.config.ts)
+  (cd web && SODA_SERVER_BIN="$SODA_TEST_FIXED_BIN_DIR/soda" "$soda_node" node_modules/@playwright/test/cli.js test --config playwright.config.ts display-ui.spec.ts apps-ui.spec.ts)
   PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_desktop_webview.py \
     "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/soda-desktop-webview" "$SODA_TEST_FIXED_BIN_DIR/sodactl"
   exit 0

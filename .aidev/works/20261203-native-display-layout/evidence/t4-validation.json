@@ -118,8 +118,8 @@
       "sha256": "c0d0ae355f0c40e820793d5c414b4c1b7c3e53009477dd657bac3c97d75b2bb4"
     }
   },
-  "formalSmoke": "pending committed external worktree",
-  "crossAndFinalReview": "pending",
+  "formalSmoke": "passed on committed b019e2c3 external worktree, all10+53 with current normal fixed assets",
+  "crossAndFinalReview": "cross R1 findings0; fresh final review pending",
   "scopeExclusions": [
     "other OS",
     "WebView host restart preference persistence",

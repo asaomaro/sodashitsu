@@ -1,0 +1,39 @@
+
+Running 1 test using 1 worker
+
+(node:1551026) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-layout-live.spec.ts:191:1 › compact panel with multiple CLI bands reserves a bounded band region t5-regression
+  1) tests/display-layout-live.spec.ts:191:1 › compact panel with multiple CLI bands reserves a bounded band region t5-regression 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('region', { name: 'Bounded bottom', exact: true }).locator('iframe').contentFrame().getByText('bottom body')
+    Expected: visible
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('region', { name: 'Bounded bottom', exact: true }).locator('iframe').contentFrame().getByText('bottom body') with timeout 8000ms
+      - waiting for getByRole('region', { name: 'Bounded bottom', exact: true }).locator('iframe').contentFrame().getByText('bottom body')
+
+
+      197 |  const measure=()=>layout.evaluate(element=>({height:element.getBoundingClientRect().height,total:[...element.querySelectorAll('.ordinary-bands')].reduce((sum,e)=>sum+e.getBoundingClientRect().height,0)}));
+      198 |  const before=await measure();expect(before.total).toBeLessThanOrEqual(Math.floor(before.height/3)+1);
+    > 199 |  await activePane(page).locator('.display-tray').getByRole('button',{name:'Bounded bottom',exact:true}).click();await expect(surface(page,'Bounded bottom').frameLocator('iframe').getByText('bottom body')).toBeVisible();const after=await measure();expect(after.total).toBeLessThanOrEqual(Math.floor(after.height/3)+1);
+          |                                                                                                                                                                                                              ^
+      200 | });
+      201 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:199:206
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/middle-t5v2-negative-artifacts/display-layout-live-compac-b8359-d-band-region-t5-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/controls-t5-v3/middle-t5v2-negative-artifacts/display-layout-live-compac-b8359-d-band-region-t5-regression/error-context.md
+
+
+  1 failed
+    tests/display-layout-live.spec.ts:191:1 › compact panel with multiple CLI bands reserves a bounded band region t5-regression 
