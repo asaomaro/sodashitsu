@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "build",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-desktop-assistant",
+    "--features",
+    "native-ui",
+    "--bin",
+    "soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 10.14,
+  "log_sha256": "e4c5c6bfa51a59547409356f16422b188c5cac0c95d939a1eda0bc4d531d7574"
+}

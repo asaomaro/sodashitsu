@@ -1,6 +1,21 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --desktop-reminders ]; then
+  : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
+  case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac
+  for soda_fixed_binary in soda soda-desktop-assistant; do
+    [ -x "$SODA_TEST_FIXED_BIN_DIR/$soda_fixed_binary" ] || { echo "missing fixed $soda_fixed_binary" >&2; exit 2; }
+  done
+  unset SODA_REMINDER_AUTH_UNKNOWN_ONLY SODA_REMINDER_UNKNOWN_ONLY SODA_REMINDER_RACE_ONLY SODA_REMINDER_VOICE_CANCEL_ONLY
+  PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_desktop_reminders.py \
+    "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/soda-desktop-assistant"
+  SODA_REMINDER_UNKNOWN_ONLY=1 PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_desktop_reminders.py \
+    "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/soda-desktop-assistant"
+  SODA_REMINDER_AUTH_UNKNOWN_ONLY=1 PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_desktop_reminders.py \
+    "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/soda-desktop-assistant"
+  exit 0
+fi
 if [ "${1:-}" = --display-layout-fixed ]; then
   : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
   case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac

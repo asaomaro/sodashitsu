@@ -3,6 +3,7 @@ use gtk::atk::prelude::*;
 use gtk::{glib, prelude::*};
 use sodashitsu_desktop_assistant::{
     preferences::Store,
+    reminder_voice::{Event as VoiceEvent, Voice},
     reminders::{self, Action, Change, ChangeResult, Update},
 };
 use sodashitsu_protocol::desktop_reminders::CreateReservation;
@@ -15,14 +16,21 @@ use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
 pub fn run(flags: &[String]) -> ExitCode {
-    let url = match flags {
-        [] => None,
-        [flag, value] if flag == "--url" => Some(value.as_str()),
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
+    let mut url = None;
+    let mut voice_profile = None;
+    let mut args = flags.iter();
+    while let Some(flag) = args.next() {
+        match (flag.as_str(), args.next()) {
+            ("--url", Some(value)) if url.is_none() => url = Some(value.as_str()),
+            ("--voice-profile", Some(value)) if voice_profile.is_none() => {
+                voice_profile = Some(std::path::PathBuf::from(value))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            }
         }
-    };
+    }
     let endpoint = match endpoint(url) {
         Ok(v) => v,
         Err(e) => {
@@ -64,15 +72,45 @@ pub fn run(flags: &[String]) -> ExitCode {
     }
     let (updates, display) = watch::channel(Update::connecting());
     let (actions, requests) = mpsc::channel(1);
+    let voice = Voice::start(voice_profile);
+    let voice_events = voice.events.clone();
+    let follow_voice = voice_events.clone();
+    let voice_status = voice_events.clone();
     let worker = match Worker::start("soda-reminders", move |stop: oneshot::Receiver<()>| {
-        reminders::follow(endpoint, session, device, updates, requests, stop)
+        reminders::follow_with_voice(
+            endpoint,
+            session,
+            device,
+            updates,
+            requests,
+            stop,
+            Some(follow_voice),
+        )
     }) {
         Ok(v) => v,
         Err(_) => return ExitCode::from(1),
     };
-    let _window = window(display, actions);
+    let window = window(display, actions, voice_events, voice_status);
+    let signals: Vec<_> = [nix::libc::SIGINT, nix::libc::SIGTERM]
+        .into_iter()
+        .map(|signal| {
+            let weak = window.downgrade();
+            glib::source::unix_signal_add_local(signal, move || {
+                if let Some(window) = weak.upgrade() {
+                    window.close();
+                }
+                glib::ControlFlow::Continue
+            })
+        })
+        .collect();
     gtk::main();
-    if worker.stop() {
+    let _ = voice.events.send(VoiceEvent::Shutdown);
+    let worker_ok = worker.stop();
+    let voice_ok = voice.shutdown();
+    for signal in signals {
+        signal.remove();
+    }
+    if worker_ok && voice_ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
@@ -167,7 +205,12 @@ fn label(text: &str) -> gtk::Label {
     label.set_line_wrap(true);
     label
 }
-fn window(mut updates: watch::Receiver<Update>, actions: mpsc::Sender<Action>) -> gtk::Window {
+fn window(
+    mut updates: watch::Receiver<Update>,
+    actions: mpsc::Sender<Action>,
+    voice: sodashitsu_desktop_assistant::reminder_voice::Sender,
+    voice_status: sodashitsu_desktop_assistant::reminder_voice::Sender,
+) -> gtk::Window {
     let window = gtk::Window::builder()
         .title("リマインダー")
         .default_width(560)
@@ -179,6 +222,31 @@ fn window(mut updates: watch::Receiver<Update>, actions: mpsc::Sender<Action>) -
     status.set_can_focus(true);
     status.set_selectable(true);
     layout.pack_start(&status, false, false, 0);
+    let audio = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let enabled = gtk::CheckButton::with_label("音声で知らせる");
+    let mute = gtk::CheckButton::with_label("ミュート");
+    let stop_voice = gtk::Button::with_label("音声を停止");
+    let audio_status = label("音声を準備中");
+    audio.pack_start(&enabled, false, false, 0);
+    audio.pack_start(&mute, false, false, 0);
+    audio.pack_start(&stop_voice, false, false, 0);
+    layout.pack_start(&audio, false, false, 0);
+    layout.pack_start(&audio_status, false, false, 0);
+    let sender = voice.clone();
+    enabled.connect_toggled(move |button| {
+        let _ = sender.send(VoiceEvent::Enabled(button.is_active()));
+    });
+    let sender = voice.clone();
+    mute.connect_toggled(move |button| {
+        let _ = sender.send(VoiceEvent::Muted(button.is_active()));
+    });
+    stop_voice.connect_clicked(move |_| {
+        let _ = voice.send(VoiceEvent::Stop);
+    });
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        audio_status.set_text(&voice_status.status());
+        glib::ControlFlow::Continue
+    });
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let create = gtk::Button::with_label("新しい予約");
     create.set_sensitive(false);

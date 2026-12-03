@@ -1,6 +1,6 @@
 # テスト結果: 端末別リマインダー
 
-現在はcoding T1/T2を完了した時点の検証記録。T3音声と全受け入れ経路の結合、正式なtest工程は未完了で、work全体の受け入れ・進捗率にはまだ計上しない。以下の初期・追補の節は、その時点の失敗と修正の履歴を残す。
+現在はcoding T1/T2/T3のタスク検証を完了した時点の記録。全体cross、コミット済み外部worktreeの正式smoke、独立最終レビューはこれからで、work全体の受け入れ・進捗率にはまだ計上しない。以下の初期・追補の節は、その時点の失敗と修正の履歴を残す。
 
 ## 実行したもの
 
@@ -14,8 +14,8 @@ Rustの一意な検証ケースは計32（1+8+23）。補助診断で実行し�
 
 ## 受け入れ基準ごとの判定
 
-- AC1〜AC6: T1サーバー部を検証済み。GTKからの利用を含むwork全体の判定はT2/T3で行う。
-- AC7: 音声はT3で実装・検証する。AC-I1〜AC-I5: T2で入力・取消・本文・明示確認・切断と失効・キーボード・一覧入口の焦点復帰を観測済み。通常の期限前/到着後削除と本文維持、複数行での次行への焦点、Escapeなどを含む全経路の正式判定はT3/testで揃える。
+- AC1〜AC6: サーバーとT2/T3の実GTK経路をタスク単位で検証済み。work全体の正式判定は外部worktreeのsmokeと独立最終レビュー後に行う。
+- AC7・AC-I1〜AC-I5: T3の実CORE/PCM・プロセス所有とGTK全経路のタスク検証を完了。正式判定はtest工程で行う。
 
 ## 失敗の証跡
 
@@ -110,7 +110,7 @@ committed外部worktreeで行う正式な `aidev smoke` は、T3を含むwork全
 - 保存後の結果不明は、実置換後の結果をtest hookで失う制御試験。物理ファイルシステムに不明な結果を起こしたという証拠にはしない。
 - 容量内の全受理予約の到着と保存復元はRustの実モデルで検証した。実APIの大量エスケープ試験は、413・不変・再起動までを観測した。
 - T1のtaskcheck R1/R2は各0件。上限後に確定した設定修正とバイト枠の規則は、rootの実行検証に加えて後続cross・独立最終レビューの対象とする。追加のtaskcheckラウンドは設けない。
-- 本workの完了対象はLinux。GTK T2の対象検証は完了したが、音声と全経路結合のT3・正式smoke・cross・最終レビューは引き続き未完了。
+- 本workの完了対象はLinux。GTK/音声のタスク検証は完了し、正式smoke・cross・最終レビューが残る。
 
 ## T2初期実装の診断（タスク未完了）
 
@@ -244,3 +244,16 @@ Traceback (most recent call last):
     raise CalledProcessError(retcode, process.args,
 subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t1-v3/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t2-final-v1/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.
 ```
+
+## T3完了時の対象検証
+
+- デスクトップは39 lib + 1 binが通過し、T1の32・クライアント7と合わせ、このworkで一意なRustケースは79。音声の2件はUTF-8境界と、10,000回のsnapshot/重複/切断/再接続/停止/ミュート/終了に対する有界状態の検証。イベント10,000件をケース数へ加算しない。[生出力](evidence/t3-desktop-tests-v1.log)。
+- 通常releaseのデスクトップとサーバーを現行ソースでビルドした。デスクトップSHA256 `ccb86fbb4ef5741bd7ff36d3021e2d26a0028641c7fe8eff5a6285a94b9b1084`、8,817,992 bytes。サーバー `e32ab0eb7370220b18c96bb65ca70ebaf1a231d12c20b17958470ae184185192`、75,140,392 bytes。両方mode0755で、test-supportを有効にしていない。[desktop build](evidence/t3-desktop-build-v2.log) [server build](evidence/t3-server-normal-build-v2.log) [通常pair](evidence/t3-normal-pair.json)。
+- 全経路の通常pairスモークが通過した。GTKの期日前/到着後削除・届いた本文の維持・Escapeで未確認を残す閉鎖・Shift+Tab・次行への焦点、実COREの音声、停止/ミュート/通信断/認証失効/窓閉鎖/SIGINT/SIGTERMに加え、結果不明4条件・結果不明の本文からのログアウトを、それぞれ隔離した実サーバーで確認した。[生出力](evidence/t3-all-gtk-voice-v2.log)。
+- 音声は、同一期日の新着2件の件数と最新の見出し/本文を期待する固定文にし、別の隔離dataで実COREから生成したWAVを検査した。GTKが起動した実CLI/ALSA file-nullのPCMが一致し、末尾に許容する少量の無音以外を追加していないことを確認した。起動時無効、重複更新とミュートで再生されないことは、出力のmtime/hashでも検査した。音声設定が不正でも本文を開いてACKできた。スピーカーには送っていない。
+- 制御したPython worker/blocked aplayを使う所有試験は、実CORE/PCMの証拠と区別した。追加の限定実行では、aplayの親が実 `soda voice speak` であり、CLI環境にSODA_SESSIONと試験用sentinelがないことをキーだけで検査した。Python親は再生前に消滅し、推論子は稼働していない。停止/ミュート/切断/失効/閉鎖/各signalごとにCLIとaplay親の `/proc` 消滅、孫と推論子の非稼働を確認した。[生出力](evidence/t3-voice-ownership-v3.log)。
+- fmt check・Python AST・shell syntax・差分の空白検査が通過した。[fmt](evidence/t3-fmt-check-v3.log)。source1,764件と通常pairのhash/modeが実行後も一致し、ビルド時から変わったのは停止観測等の試験スクリプト2件だけ。[最終監査](evidence/t3-final-integrity-v3.json)。
+- Linux向けのoffline依存解決が成功し、既存のnix 0.31.3をdesktopへ追加した。全プラットフォームのmetadataは未キャッシュのmacOS依存をoffline取得できず失敗したためLinuxに限定した。これは製品テストや負対照の失敗に数えない。packageのversion/source/checksumは全て維持した。[記録](evidence/t3-dependency-resolution-v1.json)。
+- 初稿の無制限キュー等は実行前の静的点検で是正した。未実行の旧案を「失敗した負対照」とは扱わない。T3の実行検証では失敗はなかった。T1/T2で確定した実回帰の4組と保存/期限の対照は前述の原出力を維持する。
+
+正式な全体判定は、全taskのcross・外部worktreeの固定通常pairによるsmoke・独立最終レビューを通した後に記録する。Linux以外の画面や物理ファイルシステムの結果不明を観測したという主張はしない。

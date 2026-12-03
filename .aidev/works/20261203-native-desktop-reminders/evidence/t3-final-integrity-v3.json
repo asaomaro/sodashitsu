@@ -1,0 +1,27 @@
+{
+  "source_manifest_sha256": "33a488f97d3065543623d4cbd74edfc9917602d3b12bb16ee4f8877a9f21dda5",
+  "source_files": 1764,
+  "compiled_source_delta": [
+    "scripts/smoke",
+    "scripts/smoke_desktop_reminders.py"
+  ],
+  "binaries": {
+    "soda": {
+      "sha256": "e32ab0eb7370220b18c96bb65ca70ebaf1a231d12c20b17958470ae184185192",
+      "bytes": 75140392,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "sha256": "ccb86fbb4ef5741bd7ff36d3021e2d26a0028641c7fe8eff5a6285a94b9b1084",
+      "bytes": 8817992,
+      "mode": 493
+    }
+  },
+  "validation": {
+    "rust_unique": 79,
+    "desktop_rust": "39 lib + 1 bin, two new voice cases; 10,000 snapshots is one case",
+    "all_gui_pcm": "t3-all-gtk-voice-v2 exit0, full+unknown4+auth, ordinary paired builds",
+    "ownership": "t3-voice-ownership-v3 exit0, CLI/player/Python retirement, credential/sentinel key absence, no values logged",
+    "scope": "Linux isolated namespaces/GTK and file-null ALSA; physical filesystem unknown is not induced"
+  }
+}

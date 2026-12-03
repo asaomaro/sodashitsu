@@ -145,9 +145,32 @@ pub async fn follow(
     session: String,
     device: Uuid,
     updates: watch::Sender<Update>,
+    actions: mpsc::Receiver<Action>,
+    stop: oneshot::Receiver<()>,
+) {
+    follow_with_voice(endpoint, session, device, updates, actions, stop, None).await;
+}
+
+#[cfg(target_os = "linux")]
+type VoiceSender = crate::reminder_voice::Sender;
+#[cfg(not(target_os = "linux"))]
+type VoiceSender = ();
+
+pub async fn follow_with_voice(
+    endpoint: Loopback,
+    session: String,
+    device: Uuid,
+    updates: watch::Sender<Update>,
     mut actions: mpsc::Receiver<Action>,
     mut stop: oneshot::Receiver<()>,
+    voice: Option<VoiceSender>,
 ) {
+    #[cfg(target_os = "linux")]
+    let disconnected = || {
+        if let Some(voice) = &voice {
+            let _ = voice.send(crate::reminder_voice::Event::Disconnected);
+        }
+    };
     let mut state = Update::connecting();
     let mut timer = tokio::time::interval(std::time::Duration::from_secs(5));
     let mut minimum_revision = 0;
@@ -213,6 +236,8 @@ pub async fn follow(
                 }
                 Err(HttpError::Unauthorized) => {
                     reply.send_replace(ChangeResult::Failed);
+                    #[cfg(target_os = "linux")]
+                    disconnected();
                     state.snapshot = None;
                     state.authorized = false;
                     state.status =
@@ -290,9 +315,15 @@ pub async fn follow(
                 } else if matches!(action, Action::Refresh) && !released_notice {
                     state.status = "接続中".into();
                 }
+                #[cfg(target_os = "linux")]
+                if let Some(voice) = &voice {
+                    let _ = voice.send(crate::reminder_voice::Event::Snapshot(snapshot.clone()));
+                }
                 state.snapshot = Some(snapshot);
             }
             Ok(_) => {
+                #[cfg(target_os = "linux")]
+                disconnected();
                 state.snapshot = None;
                 state.unknown_ready = false;
                 releasable = None;
@@ -302,6 +333,8 @@ pub async fn follow(
                 state.status = "現在の一覧を確認できません。更新してください。".into();
             }
             Err(HttpError::Unauthorized) => {
+                #[cfg(target_os = "linux")]
+                disconnected();
                 if let Some(reply) = awaiting_refresh.take() {
                     reply.send_replace(ChangeResult::Unknown);
                 }
@@ -315,6 +348,8 @@ pub async fn follow(
                 state.status = "認証が失効しました。ログインして窓を開き直してください。".into();
             }
             Err(_) => {
+                #[cfg(target_os = "linux")]
+                disconnected();
                 state.snapshot = None;
                 state.unknown_ready = false;
                 releasable = None;
@@ -329,6 +364,8 @@ pub async fn follow(
             reply.send_replace(ChangeResult::Saved);
         }
     }
+    #[cfg(target_os = "linux")]
+    disconnected();
 }
 
 #[cfg(test)]

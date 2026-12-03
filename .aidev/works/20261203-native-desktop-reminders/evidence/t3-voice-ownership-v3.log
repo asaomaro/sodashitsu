@@ -1,0 +1,16 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[19]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[19]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=29 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 49
+dbus-run-session: ignoring unknown child process 57
+dbus-run-session: ignoring unknown child process 65
+dbus-run-session: ignoring unknown child process 73
+dbus-run-session: ignoring unknown child process 83
+dbus-run-session: ignoring unknown child process 102
+dbus-run-session: ignoring unknown child process 120
+dbus-run-session: ignoring unknown child process 138
+ok GTK stop, mute, disconnect, logout, close and signals reap blocked player descendants

@@ -1,0 +1,20 @@
+{
+  "source_freeze": "source-freeze-t3-initial-v2-harness.json",
+  "binaries": {
+    "soda-desktop-assistant": {
+      "sha256": "ccb86fbb4ef5741bd7ff36d3021e2d26a0028641c7fe8eff5a6285a94b9b1084",
+      "bytes": 8817992,
+      "mode": 493
+    },
+    "desktop-tests": {
+      "sha256": "6d10b82c60775b0bb14dd8095fe9f0cb504b123caeadf961877ef98a03fd0e50",
+      "bytes": 4726048,
+      "mode": 493
+    },
+    "desktop-bin-tests": {
+      "sha256": "ef25b320d8f7ca441b133299a142b1eae44a6c085cf0e72157f95de627438e5d",
+      "bytes": 1072976,
+      "mode": 493
+    }
+  }
+}

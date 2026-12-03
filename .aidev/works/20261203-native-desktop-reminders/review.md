@@ -24,3 +24,6 @@
 - T2 root静的追加指摘: 未確定中のdelete-event抑止が認証失効時の閉鎖要求も拒否する可能性を、実装とGTK3公式 [Window.close](https://docs.gtk.org/gtk3/method.Window.close.html) の一次読解で確認した。実GTKの再現はまだ未実施。失効時に先に隠し、同じダイアログの抑止を解除して閉じる経路と、結果不明の本文表示中に失効する試験を追加中。失敗後の再試行でsignal handlerが積まれない所有も点検する。[conv:-]
 
 - T2 R2: delegated、CHECK ok / FINDINGS 0。R1の明示解除・現在値の有無表示、専用結果、切断・失効とsignal回収、焦点復帰をソースで確認した。rootの実GTKではfull・unknown ACK/DELETE4条件・unknown本文からの失効・既存設定画面が通過。後からの試験補助のmap待ち/一回取得の補強はcrossと独立最終reviewで点検する。R1指摘は実操作で解消を確認した。[conv:-]
+
+- T3 実行前のroot点検: 初稿の無制限Event/status channelは1件の保留という仕様を満たさないため、producer側の現在値・取消epoch・最新1件と件数の共有状態へ変更した。回収後に最新状態を読み直し、無処理時はCondvarで待つ。設定は非追従・非ブロッキングで開いて通常ファイルと8KiB上限を検査する。終了signalはworker/CLIの回収後まで保持する。これらはビルド前の静的是正であり、実行した負対照や実障害の検出数に含めない。[conv:-]
+- T3 R1: delegated、CHECK ok / FINDINGS 0。音声の有界状態・現在世代・CLI所有と停止・profile・GTK終了・試験の差分をソースで点検した。rootのRust40件・全GUI/実PCM/停止の実行が通過した。後から追加したPID/環境キーの観測はテストだけの変更であり、crossと独立最終レビューへ引き継ぐ。[conv:-]

@@ -37,7 +37,7 @@
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: IDの同時初期化と不正既存ファイル、日時の変換、認証失効と旧応答、結果不明の再送抑止を検証する。隔離の実GTKでフォーム・本文の開閉、明示操作、キーボードとフォーカスを確認する。
 
-- [ ] T3: 既存音声をGTKの新着と停止へつなぎ、実利用経路と利用手順を揃える。
+- [x] T3: 既存音声をGTKの新着と停止へつなぎ、実利用経路と利用手順を揃える。
       対象: `crates/desktop-assistant/src/reminder_voice.rs`（新規）とT2のワーカー・GTK窓、`scripts/smoke_desktop_reminders.py`、`scripts/smoke`、`docs/desktop-assistant.md`。参照: `crates/server/src/bin/soda/voice.rs::render`、`runtime/voice/player.rs::play_wav`、`scripts/{smoke_voice_python_worker.py,smoke_voice_alsa_playback.py}`。根拠: research A4・A5、設計の音声・受け入れ基準。
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

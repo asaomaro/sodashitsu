@@ -28,7 +28,7 @@ mod linux {
     mod screenshot_window;
     mod settings_window;
 
-    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] --workspace UUID --pane UUID --run UUID\n       soda-desktop-assistant reminders [--url http://IP:PORT]\n       soda-desktop-assistant settings\n       soda-desktop-assistant screenshot\n       soda-desktop-assistant portrait [--character ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices, conversation and reminders.";
+    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] --workspace UUID --pane UUID --run UUID\n       soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-profile ABS]\n       soda-desktop-assistant settings\n       soda-desktop-assistant screenshot\n       soda-desktop-assistant portrait [--character ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices, conversation and reminders.";
 
     fn session() -> Result<String, &'static str> {
         let session = std::env::var("SODA_SESSION").map_err(|_| "SODA_SESSION is required")?;
