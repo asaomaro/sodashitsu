@@ -40,3 +40,12 @@ FINDINGS: 1
 ```
 
 内容を変えず固定返却形式だけを再提出させてからreportした。上限2回のため3回目のdoccheckを重ねない。Solに最小の状態表を補わせ、rootが契約とsourceを再確認し、同じ契約をarchitectureの責務と状態表・独立点検に引き継ぐ。残る疑問はdecisionsと最終reviewにも残す。
+
+### architecture R1 — fresh Terra medium
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+サーバー追加ジョブの期限・資格失効の状態表と既知location/継続の責務をarchitectureへ明記し、design R2からの確認事項を引き継いだ。親管理WSと一つの窓の所有、通常の入力復帰と外側TTYを重ねない構造を独立点検。引用先のsourceはrootが直接確認した。
