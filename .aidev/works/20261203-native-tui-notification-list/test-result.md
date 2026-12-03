@@ -192,3 +192,18 @@ smoke: pass (exit 0, 5 本)
 ## 最終レビュー指摘の実PTY補強
 
 page-mouse v1 — exit0、7.450秒。90×6で通知2件のうち1行だけ見える状態を作り、PageDown→画面外のA行、SGR press/release/wheel注入後の選択・判断・入力不変、PageUp→B行、Esc取消→通常A→90×24の一覧へ再表示し、既存Vue/判断/再起動シナリオまで通過した。完全なw/t/pとREADYfooterを受け取ってから解析し、対象runも照合した。 [出力](evidence/t3-page-mouse-v1.log) [記録](evidence/t3-page-mouse-v1.json) manifest `8e05c26aea898c17db18fbcee8602396cd0fdb4cb00c0bfe252e4c4e62b9a602`、実行後source hash/mode一致。製品と通常binaryは同じT2候補。fresh final R1のshould1はこの実検証で修正し、正式smokeとR2再点検へ進む。
+
+## 起動確認（smoke）— ページ/マウス補強後の正式試行
+
+commit `1cb2538c43eaa89c2c07dd2531ed6fc7daf1fca4`、source/runtime/binary/HEAD前後一致とconfig復元を確認。新しい実ページ/マウスを含むfull・transport・membership、既存一覧・判断保存は通過。localCodex TTYの初回起動の入力同期漏れにより、以下で未通過。53.529秒、aidev exit4、最後のSSH scopeは未実施。 [生出力](evidence/formal-smoke-v4.log) [固定記録](evidence/formal-smoke-v4.json)
+
+```text
+File "scripts/smoke_ssh_notification_projection.py", line 79, in open_tty
+  point = terminal.until(b'd defer r/Delete resolve Enter open Esc close', terminal.until(b'Notifications (1)', start))
+AssertionError: outer PTY did not display b'Notifications (1)'
+smoke: fail (exit 1, 5 本)
+```
+
+対象fixtureのoriginal raw paneでも、初回の実入力receiptを確かめてからOPENするよう修正する。既に通過した各経路を根拠なく再実行するだけでは済ませず、未同期を修正する。
+
+local-TTY v3は通常のraw pane入力receipt後に一覧を開き、移動先の改行なし文字列を実端末画面で観測するまで有界に確認した。exit0、4.341秒、manifest `13504ac8c884150241d56708883727055acad4ded4a6077059e14919dfc717fc`、実行後hash/mode一致。[出力](evidence/t3-local-tty-v3.log)。fixtureの入力準備を補い、製品の入力ガードを緩めていない。
