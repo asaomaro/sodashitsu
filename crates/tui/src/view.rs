@@ -1226,6 +1226,7 @@ impl Controls<'_> {
             | LocalAction::Machine(_)
             | LocalAction::Workspace(_)
             | LocalAction::Question(_)
+            | LocalAction::QuestionForm(_)
             | LocalAction::Waiting(_)
             | LocalAction::Fork(_)
             | LocalAction::ForkBranch(_)

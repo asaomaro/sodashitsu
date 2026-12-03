@@ -304,6 +304,7 @@ struct Pending {
 }
 
 pub(crate) struct TabConnection {
+    local: bool,
     inline_images: bool,
     socket: Socket,
     connection_id: Uuid,
@@ -740,6 +741,7 @@ impl Endpoint {
         let workspace_label = workspace_label(&document, selection.scope)?;
         let pane_labels = pane_labels(&document, selection.scope)?;
         Ok(Some(TabConnection {
+            local: self.remote.is_none(),
             inline_images: self.inline_images,
             socket,
             connection_id,
@@ -786,6 +788,7 @@ pub(crate) fn test_connection(
         },
     );
     TabConnection {
+        local: true,
         inline_images: false,
         socket,
         connection_id: Uuid::from_u128(900),
@@ -814,11 +817,19 @@ pub(crate) fn test_connection(
 
 impl TabConnection {
     pub(crate) fn enable_questions(&mut self) {
-        self.questions.get_or_insert_with(Questions::new);
+        let local = self.local;
+        self.questions.get_or_insert_with(|| Questions::new(local));
     }
 
     pub(crate) fn observes_questions(&self) -> bool {
         self.questions.is_some()
+    }
+
+    pub(crate) fn inherit_questions(&mut self, previous: &Self) {
+        self.questions = previous
+            .questions
+            .as_ref()
+            .map(|questions| Questions::new(questions.text()));
     }
 
     pub(crate) fn active_question(&self) -> Option<Arc<Question>> {
@@ -829,15 +840,27 @@ impl TabConnection {
         self.questions.as_ref().is_some_and(Questions::responding)
     }
 
+    pub(crate) fn take_question_rejection(&mut self) -> bool {
+        self.questions
+            .as_mut()
+            .is_some_and(Questions::take_rejection)
+    }
+
     pub(crate) async fn respond_to_question(
         &mut self,
         question: Uuid,
-        choice: Option<usize>,
+        submission: Option<sodashitsu_protocol::pane_question::Submission>,
     ) -> Result<(), Error> {
         let id = self.request_id()?;
         let questions = self.questions.as_mut().ok_or(Error::Protocol)?;
-        if let Some(message) = questions.respond(id, question, choice)? {
-            self.send(message).await?;
+        if let Some(message) = questions.respond(id, question, submission)? {
+            self.send(message).await.map_err(|error| {
+                if error == Error::Transport {
+                    Error::QuestionUnknown
+                } else {
+                    error
+                }
+            })?;
             self.next_send = Instant::now() + CONTROL_SPACING;
         }
         Ok(())
@@ -1331,7 +1354,14 @@ impl TabConnection {
             .as_ref()
             .and_then(Questions::pending)
             .is_some_and(|(_, deadline)| Instant::now() >= deadline)
-            || self.pending.is_some()
+        {
+            return Err(if self.responding_to_question() {
+                Error::QuestionUnknown
+            } else {
+                Error::Transport
+            });
+        }
+        if self.pending.is_some()
             || self
                 .starting
                 .is_some_and(|(_, deadline)| Instant::now() >= deadline)
@@ -1430,7 +1460,13 @@ impl TabConnection {
 
     pub(crate) async fn receive(&mut self) -> Result<TabEvent, Error> {
         loop {
-            let text = read_text(&mut self.socket).await?;
+            let text = read_text(&mut self.socket).await.map_err(|error| {
+                if error == Error::Transport && self.responding_to_question() {
+                    Error::QuestionUnknown
+                } else {
+                    error
+                }
+            })?;
             let header: PacketHeader<'_> = decode(text.as_bytes())?;
             let event = header.event.unwrap_or_default();
             if let Some(frame) = FrameKind::from_event(event) {

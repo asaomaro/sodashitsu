@@ -22,6 +22,7 @@ const ESC_WAIT: Duration = Duration::from_millis(25);
 const SEQUENCE_WAIT: Duration = Duration::from_millis(150);
 const PREFIX_WAIT: Duration = Duration::from_secs(3);
 const MAX_SEQUENCE: usize = 128;
+const QUESTION_FORM_PASTE_BYTES: usize = 40_000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -39,6 +40,8 @@ pub(crate) enum Action {
     Workspace(WorkspaceKey),
     Machine(MachineKey),
     Question(QuestionKey),
+    QuestionForm(QuestionFormKey),
+    StaleQuestionForm(QuestionFormKey),
     Waiting(WaitingKey),
     Fork(ForkKey),
     ForkBranch(BranchKey),
@@ -144,6 +147,20 @@ pub(crate) enum QuestionKey {
     Scroll(Scroll),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum QuestionFormKey {
+    Cancel,
+    Key(Vec<u8>),
+    Paste(String),
+    InvalidPaste,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct QuestionFormInput {
+    pub(crate) key: QuestionFormKey,
+    pub(crate) fresh: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WaitingKey {
     Open,
@@ -169,6 +186,7 @@ pub(crate) enum Overlay {
     Workspace,
     Machine,
     Question,
+    QuestionForm,
     Waiting,
     Fork,
     ForkBranch,
@@ -247,6 +265,8 @@ pub(crate) struct Decoder {
     overlay: Overlay,
     pending: Vec<u8>,
     blocked: usize,
+    question_form_stale: usize,
+    question_form_drawing: bool,
     pending_until: Option<Instant>,
     prefix: Option<(Instant, bool)>,
     paste: Option<Paste>,
@@ -288,6 +308,10 @@ impl Decoder {
         self.overlay == Overlay::Schedule
     }
 
+    pub(crate) fn question_form_open(&self) -> bool {
+        self.overlay == Overlay::QuestionForm
+    }
+
     pub(crate) fn tab_management_open(&self) -> bool {
         matches!(
             self.overlay,
@@ -310,6 +334,8 @@ impl Decoder {
     }
 
     pub(crate) fn discard_input(&mut self) {
+        self.question_form_stale = 0;
+        self.question_form_drawing = false;
         self.blocked = self.pending.len();
         self.prefix = None;
         self.activation_probe_until = None;
@@ -317,6 +343,16 @@ impl Decoder {
             paste.eligible = false;
             paste.body = None;
         }
+    }
+
+    pub(crate) fn begin_question_form_redraw(&mut self) {
+        self.question_form_drawing = true;
+        self.question_form_stale = self.pending.len();
+    }
+
+    pub(crate) fn finish_question_form_redraw(&mut self, unread: usize) {
+        self.question_form_drawing = false;
+        self.question_form_stale = self.pending.len().saturating_add(unread);
     }
 
     pub(crate) fn pasting(&self) -> bool {
@@ -369,6 +405,9 @@ impl Decoder {
                 };
             }
             self.pending.push(*byte);
+            if self.question_form_drawing {
+                self.question_form_stale = self.pending.len();
+            }
             if !ready || quarantine {
                 self.blocked = self.pending.len();
             }
@@ -453,7 +492,16 @@ impl Decoder {
             };
             let eligible = consumed >= self.blocked;
             match item {
-                Token::Paste => self.paste = Some(Paste::new(eligible)),
+                Token::Paste => {
+                    self.paste = Some(Paste::new(
+                        eligible,
+                        if self.overlay == Overlay::QuestionForm {
+                            QUESTION_FORM_PASTE_BYTES
+                        } else {
+                            REQUEST_BYTES
+                        },
+                    ))
+                }
                 Token::Tail(reply) => self.sequence_tail = Some(reply),
                 Token::DeferredCsi => {
                     self.deferred_escape = true;
@@ -470,7 +518,12 @@ impl Decoder {
                         self.machine_enabled,
                         self.machine_reopen,
                     ) {
-                        actions.push(action);
+                        actions.push(match action {
+                            Action::QuestionForm(key) if consumed < self.question_form_stale => {
+                                Action::StaleQuestionForm(key)
+                            }
+                            other => other,
+                        });
                     }
                     if !eligible && force && ambiguous_escape_prefix(&pending[..length]) {
                         // Preserve the boundary if a report starts before activation.
@@ -486,13 +539,20 @@ impl Decoder {
                             now,
                             &bytes,
                             eligible,
-                            key.allows_local_binding(),
+                            key.allows_local_binding()
+                                || (self.overlay == Overlay::QuestionForm
+                                    && key.allows_question_form()),
                             self.overlay,
                             self.machine_enabled,
                             self.machine_reopen,
                         )
                     {
-                        actions.push(action);
+                        actions.push(match action {
+                            Action::QuestionForm(key) if consumed < self.question_form_stale => {
+                                Action::StaleQuestionForm(key)
+                            }
+                            other => other,
+                        });
                     }
                 }
                 Token::Mouse => {
@@ -514,6 +574,7 @@ impl Decoder {
         }
         self.pending.drain(..consumed);
         self.blocked = self.blocked.saturating_sub(consumed);
+        self.question_form_stale = self.question_form_stale.saturating_sub(consumed);
         self.pending_until = self
             .pending
             .first()
@@ -544,6 +605,7 @@ fn route_key(
             Overlay::Workspace => Action::Workspace(WorkspaceKey::Cancel),
             Overlay::Machine => Action::Machine(MachineKey::Cancel),
             Overlay::Question => Action::Question(QuestionKey::Cancel),
+            Overlay::QuestionForm => Action::QuestionForm(QuestionFormKey::Cancel),
             Overlay::Waiting => Action::Waiting(WaitingKey::Cancel),
             Overlay::Fork => Action::Fork(ForkKey::Cancel),
             Overlay::ForkBranch => Action::ForkBranch(BranchKey::Cancel),
@@ -575,6 +637,7 @@ fn route_key(
                 overlay,
                 Overlay::Machine
                     | Overlay::Question
+                    | Overlay::QuestionForm
                     | Overlay::Waiting
                     | Overlay::ForkBranch
                     | Overlay::Schedule
@@ -675,6 +738,10 @@ fn route_key(
             .then(|| question_key(key))
             .flatten()
             .map(Action::Question);
+    }
+    if overlay == Overlay::QuestionForm {
+        return (local && eligible)
+            .then(|| Action::QuestionForm(QuestionFormKey::Key(key.to_vec())));
     }
     if overlay == Overlay::Waiting {
         if !local || !eligible {
@@ -792,14 +859,16 @@ struct Paste {
     body: Option<Vec<u8>>,
     eligible: bool,
     matched: usize,
+    limit: usize,
 }
 
 impl Paste {
-    fn new(eligible: bool) -> Self {
+    fn new(eligible: bool, limit: usize) -> Self {
         Self {
             body: eligible.then(Vec::new),
             eligible,
             matched: 0,
+            limit,
         }
     }
 
@@ -811,7 +880,7 @@ impl Paste {
         let held = &END_PASTE[..self.matched];
         self.matched = usize::from(byte == ESC);
         if let Some(body) = &mut self.body {
-            if body.len() + held.len() + usize::from(byte != ESC) > REQUEST_BYTES {
+            if body.len() + held.len() + usize::from(byte != ESC) > self.limit {
                 self.body = None;
             } else {
                 body.extend_from_slice(held);

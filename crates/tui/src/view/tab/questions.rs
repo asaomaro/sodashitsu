@@ -1,3 +1,5 @@
+pub(super) mod form;
+
 use crate::{
     connection::tab::Question,
     input::Scroll,
@@ -8,6 +10,7 @@ use unicode_width::UnicodeWidthChar;
 #[derive(Default)]
 pub(super) struct QuestionView {
     pub(super) selected: Option<usize>,
+    pub(super) error: Option<String>,
     offset: usize,
     rows: usize,
     last_offset: usize,
@@ -27,7 +30,9 @@ impl QuestionView {
     }
 
     pub(super) fn frame(&mut self, size: Size, question: &Question, cursor: CursorMode) -> String {
-        let choice = question.choice();
+        let choice = question
+            .choice()
+            .expect("single-choice overlay requires a terminal single-choice form");
         let origin = question.origin();
         let mut lines = Vec::new();
         let columns = size.columns.max(1);
@@ -62,6 +67,9 @@ impl QuestionView {
                 columns,
             );
         }
+        if let Some(error) = &self.error {
+            wrap(&mut lines, error, columns);
+        }
         wrap(&mut lines, instructions, columns);
         self.rows = size.rows.saturating_sub(1);
         self.last_offset = lines.len().saturating_sub(self.rows);
@@ -82,7 +90,7 @@ impl QuestionView {
     }
 }
 
-fn wrap(lines: &mut Vec<String>, text: &str, columns: usize) {
+pub(super) fn wrap(lines: &mut Vec<String>, text: &str, columns: usize) {
     for text in text.split('\n') {
         let mut line = String::new();
         let mut used = 0;

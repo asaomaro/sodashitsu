@@ -30,7 +30,7 @@
       対象: `web/src/pane-questions.ts::initialQuestionAnswers,visibleQuestions,questionResponse`、`web/src/{question-screen,client}.ts`、`web/src/components/{PaneQuestions,PaneQuestionChoices}.vue`、`web/tests/{pane-questions.test.ts,question-screen.test.ts,pane-questions.spec.ts}`、`web/playwright.pane-questions.config.ts`、T1の共通fixture。根拠: research A5
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC8
-- [ ] T3: 通常ローカルTUIの接続を `Text` に登録し、本文・更新・回答と結果不明を6形式のオーバーレイに結線する。描画後の新しい確定・取消、ローカル編集とスクロール、既存入力のACK、閉じた後の復帰を実装する。固定・遠隔経路と単純選択を保ち、Linux専用宣言2か所をそろえる。入力、描画、フィードそれぞれの関連テストを通す。
+- [x] T3: 通常ローカルTUIの接続を `Text` に登録し、本文・更新・回答と結果不明を6形式のオーバーレイに結線する。描画後の新しい確定・取消、ローカル編集とスクロール、既存入力のACK、閉じた後の復帰を実装する。固定・遠隔経路と単純選択を保ち、Linux専用宣言2か所をそろえる。入力、描画、フィードそれぞれの関連テストを通す。
       対象: `crates/tui/src/connection.rs` の `pane_transfer,workspace_management`、`crates/tui/src/connection/tab.rs::TabConnection`、`crates/tui/src/connection/tab/questions.rs::Questions`、`crates/tui/src/view.rs` の `WorkspaceTab`、`crates/tui/src/view/tab.rs::Viewer` と `view/tab/{questions,machine}.rs`、`crates/tui/src/{input,interactive}.rs` と関連テスト。根拠: research A3, A4, A6
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

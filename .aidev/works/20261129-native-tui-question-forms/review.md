@@ -8,3 +8,8 @@
 T1独立再点検R2は `CHECK: ok / FINDINGS: 0`。rootの候補固定後のRust検証43件も成功。work全体のcrossと最終レビューは後続タスク後に実施する。
 
 - [should][conv:-] `web/src/pane-questions.ts::visibleQuestions`。T2 R1。必須textの空文字を条件値に含め、空文字のshow_ifが成立していた。現行Rustの条件に合わせて空textを常に除外し、回帰unitを追加。対応: 修正済み、負対照は意図した可視ID差で失敗し復元後成功。T2 R2は指摘0件。
+
+- [must][conv:-] T3 R1。`view/tab.rs::write_overlay` と `show_question_form` が編集後の描画でもsuspendとpending-input破棄を行い、描画中の次の文字が欠落する。対応: 初回の隔離と再描画時の編集・確定鮮度を分離して修正済み。分割キーを含むunitと実ビルド負対照で確認。
+- [should][conv:-] T3 R1。`view/tab/questions/form.rs::frame` のフォーカス範囲計算が長文欄で先頭を選ぶため、末尾のカーソルに追従できない。対応: 操作中の候補・行・文字カーソルへ追従するよう修正済み。5行画面のunitと実ビルド負対照で確認。
+
+T3独立再点検R2は `CHECK: ok / FINDINGS: 0`。rootの固定候補TUI unit279件成功、2件の負対照が意図した実行時失敗となり、復元後は保存済み同一正例で成功。T4の実PTY結合とcross・fresh finalは未完了。
