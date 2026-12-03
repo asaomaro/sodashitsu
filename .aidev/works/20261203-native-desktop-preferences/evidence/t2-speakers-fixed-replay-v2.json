@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    ".git/aidev-notification-fixtures/desktop-preferences-primary/probe-speakers-cli.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t2-normal-v2/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 3.446,
+  "log_sha256": "f2026d5939c82f96877924261267957176b9fcd654d98a912402f9d9540f73b0"
+}

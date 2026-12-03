@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    ".git/aidev-notification-fixtures/desktop-preferences-primary/probe-settings-cancel-voice.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v2/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v2/soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 1.794,
+  "log_sha256": "fc28603d61f714c8c19ec7c007ec8c77fa8b72011211637754be21bcb546cd16"
+}

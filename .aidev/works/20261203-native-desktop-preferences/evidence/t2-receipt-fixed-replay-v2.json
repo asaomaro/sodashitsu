@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/positive-desktop-lib-tests-v2",
+    "settings_voice::receipt_regression::close_retains_accepted_operation_result_after_channel_end",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.003,
+  "log_sha256": "f81c35e24e460cec68d4ef761137486c7330d1e51338327e4c62407e18098ddf"
+}

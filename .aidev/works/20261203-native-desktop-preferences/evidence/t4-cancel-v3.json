@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "scripts/smoke_desktop_preferences_cancel.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 6.218,
+  "log_sha256": "c62607a5900e04c610fc3f66c66f0e4ba9d7011434dfc7fadafbf796d0f25773"
+}

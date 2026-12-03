@@ -1,0 +1,26 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/." label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[19]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/." label="kernel")
+dbus-daemon[19]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=23 comm="/usr/bin/python3 -c import gi?gi.require_version('" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 41
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.GPhoto2VolumeMonitor' requested by ':1.5' (uid=0 pid=23 comm="/usr/bin/python3 -c import gi?gi.require_version('" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.GPhoto2VolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.MTPVolumeMonitor' requested by ':1.5' (uid=0 pid=23 comm="/usr/bin/python3 -c import gi?gi.require_version('" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.MTPVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.AfcVolumeMonitor' requested by ':1.5' (uid=0 pid=23 comm="/usr/bin/python3 -c import gi?gi.require_version('" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.AfcVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.GoaVolumeMonitor' requested by ':1.5' (uid=0 pid=23 comm="/usr/bin/python3 -c import gi?gi.require_version('" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gnome.OnlineAccounts' requested by ':1.10' (uid=0 pid=62 comm="/usr/libexec/gvfs-goa-volume-monitor" label="kernel")
+goa-daemon-Message: 00:31:53.503: goa-daemon version 3.50.4 starting
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gnome.Identity' requested by ':1.11' (uid=0 pid=67 comm="/usr/libexec/goa-daemon" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gnome.OnlineAccounts'
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gnome.Identity'
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.GoaVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='ca.desrt.dconf' requested by ':1.5' (uid=0 pid=23 comm="/usr/bin/python3 -c import gi?gi.require_version('" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'ca.desrt.dconf'
+pure Gtk location visible: 
+pure Gtk return: -15 stdout: b'response -4\n' stderr: b"\n(-c:23): Gtk-CRITICAL **: 15:31:54.525: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed\n\n(-c:23): Gtk-CRITICAL **: 15:31:54.525: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed\n"
+A connection to the bus can't be made

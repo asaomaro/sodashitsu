@@ -1,0 +1,17 @@
+{
+  "kind": "root primary GTK UI reference; not feature acceptance",
+  "gtkVersion": "3.24.41",
+  "gir": "/usr/share/gir-1.0/Gtk-3.0.gir",
+  "sha256": "958f0cab624ff5d7bff0eab0a63977f46796b0d13b01469eb33fde6e3b97f618",
+  "rootReadSections": {
+    "GtkComboBoxText": "40892-40934: simple text labels with stable item ids",
+    "GtkFileChooserNative": "58838-58880: open/save native dialog abstraction; GtkFileChooserDialog fallback",
+    "GtkSpinButton": "141070-141092: bounded numeric input; width chars recommended"
+  },
+  "comparedPatterns": [
+    "Existing Rust GTK settings explicit Save/Reload/close and its isolated stale-save tests",
+    "Fixed TS desktop settings serialized automatic patch saves and draft voice preview",
+    "Native GTK chooser/combo/spin controls"
+  ],
+  "adoption": "Use established GTK controls and current native explicit save pattern; newer draft/focus and voice generations remain owned explicitly."
+}

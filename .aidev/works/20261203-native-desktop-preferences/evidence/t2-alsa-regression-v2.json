@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    ".git/aidev-notification-fixtures/desktop-preferences-primary/probe-alsa-regression.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t2-normal-v2/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 11.536,
+  "log_sha256": "cd839d474d9540cc435bdf68b4bc32e420c3429cbd3c568116e77abd04a6f43e"
+}

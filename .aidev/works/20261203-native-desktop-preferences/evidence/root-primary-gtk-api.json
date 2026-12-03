@@ -1,0 +1,53 @@
+{
+  "kind": "root resolved GTK 0.18.2 API primary read, not UI acceptance",
+  "files": {
+    "auto/spin_button.rs": {
+      "sha256": "0c0b4579d2d04fa96931c7e4b015f2d3a5f24542348728c9a89ffcb9abc998cc",
+      "rootRead": "48 with_range(f64,f64,f64);762 value_as_int i32;835 set_value f64"
+    },
+    "auto/combo_box.rs": {
+      "sha256": "1999acd825f59843c91df2ae2c8b72a03d51fd94cf3da225115a6e73c424aff3",
+      "rootRead": "442 active_id Option<GString>;574 set_active_id Option<&str> bool"
+    },
+    "auto/combo_box_text.rs": {
+      "sha256": "40207b4b0bd05cd7e95ebfb1782b4d314430b5d634094f8b30c1454b1de33b04",
+      "rootRead": "389 append optional ID/text;471 remove_all"
+    },
+    "auto/file_chooser_native.rs": {
+      "sha256": "2b43176e713301a5ef92fe41d9f99ef833300ed5a21b8e2713c908d337407fdc",
+      "rootRead": "24 new title,parent,action,accept,cancel"
+    },
+    "auto/native_dialog.rs": {
+      "sha256": "f55e625734a67a61615a2a84d8f898c5444b38650e2e11f874ebd9daf94eac9d",
+      "rootRead": "33 safe destroy;80 hide;109 transient parent;119 show;130 response(Self,ResponseType)"
+    },
+    "auto/file_chooser.rs": {
+      "sha256": "19b619487baca4bf91ad8b3836ed4698020679ea5ebd6a47c780ea2a45b2f4e9",
+      "rootRead": "181 filename Option<PathBuf>"
+    },
+    "auto/dialog.rs": {
+      "sha256": "d497db8741bcbe76a6de3879c3566f2d32252b027087b0a6348d77ee087c7d5c",
+      "rootRead": "497 add_button;509 content_area;614 connect_response"
+    },
+    "dialog.rs": {
+      "sha256": "bf640d9581232431a7b8522582d2aada0db3ad834eba61395b580056045a25ef",
+      "rootRead": "15 with_buttons<T:IsA<Window>>;46 add_buttons"
+    },
+    "native_dialog.rs": {
+      "sha256": "9c55015d50bed94b721e1b6a9c7ed1c41a6f12424b5c3e41eda8a276258851dc",
+      "rootRead": "run_future own response connection/show/await/disconnect"
+    },
+    "widget.rs": {
+      "sha256": "ba3882c03325c01031a6cb46c52c191d799ad9b646a15d804792ef68e8f78c03",
+      "rootRead": "226 safety warning;235 unsafe destroy, never query after"
+    },
+    "auto/widget.rs": {
+      "sha256": "3e14eb813c45c10f6be8b8dff2c5750a58dfe195e40c05bc1461caf3974faedc",
+      "rootRead": "2217 delete-event callback -> glib::Propagation"
+    },
+    "auto/window.rs": {
+      "sha256": "7feab490f4d59f06ab9d26d21d665ec45cb91c4bf7a654001d40d96965a2049d",
+      "rootRead": "639 safe close;1148 set_destroy_with_parent"
+    }
+  }
+}

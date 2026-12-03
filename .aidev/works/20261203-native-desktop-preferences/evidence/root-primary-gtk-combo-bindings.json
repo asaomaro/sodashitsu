@@ -1,0 +1,12 @@
+{
+  "checked_by": "root",
+  "source": "https://raw.githubusercontent.com/GNOME/gtk/3.24.41/gtk/gtkcombobox.c",
+  "lines": "691-830",
+  "popup_binding": "Alt+Down",
+  "close_bindings": [
+    "Alt+Up",
+    "Escape"
+  ],
+  "f4_binding_present": false,
+  "application": "correct smoke input to actual toolkit binding; keep menu visibility and complete control coverage assertions"
+}

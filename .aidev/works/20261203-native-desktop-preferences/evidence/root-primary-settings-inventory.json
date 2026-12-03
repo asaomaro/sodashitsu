@@ -1,0 +1,80 @@
+{
+  "kind": "root primary reading before research; not execution acceptance",
+  "typescriptSnapshot": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "typescriptRoot": "/workspaces/sodashitsu-main-live-assistant-agents",
+  "typescript": [
+    {
+      "path": "packages/desktop-assistant/assets/settings.js",
+      "sha256": "4c03368e42f503e720aff5558ddcdd756eca54afb7039ab25e066b47416d6cb1",
+      "bytes": 17128
+    },
+    {
+      "path": "packages/desktop-assistant/src/controller.ts",
+      "sha256": "553ed7a4d2ec691be8090fcf5525131784e5915302b58a58941d35e4ac3fc026",
+      "bytes": 3776
+    },
+    {
+      "path": "packages/desktop-assistant/src/main.ts",
+      "sha256": "64eacda1701d72621ce169d52cc7b2adbd39d643cbc7c8f6b6efb13cf64ef232",
+      "bytes": 106639
+    },
+    {
+      "path": "packages/protocol/src/desktopAssistant.ts",
+      "sha256": "da470d863aa1d476635d526d5222b1a58dec83e156302006ab97b6a9b2d199c9",
+      "bytes": 17184
+    }
+  ],
+  "typescriptReadSections": {
+    "settings.js": "1-167 (60-112 separately reread after bounded output)",
+    "controller.ts": "1-100",
+    "main.ts": "345-389,1825-1846",
+    "desktopAssistant.ts": "120-181"
+  },
+  "rustBase": "5dc1939cb03db0d3353553a4fd78fa4b398d4545",
+  "rust": [
+    {
+      "path": "crates/desktop-assistant/src/main.rs",
+      "sha256": "70f91bec7c241f8706bb1ad55128938b76aaed342ee674deaeb89b6a94dd8f1e"
+    },
+    {
+      "path": "crates/desktop-assistant/src/preferences.rs",
+      "sha256": "7ab6f17ae0dedd7dee97d1aed6df24a7eddb5a1091914796ed2e45b23c93f801"
+    },
+    {
+      "path": "crates/desktop-assistant/src/linux/settings_window.rs",
+      "sha256": "e0dc071bc82ddc921beb5baea3b29300cbac5fbdc1dceeea31f88d2beaa26ab5"
+    },
+    {
+      "path": "crates/desktop-assistant/src/reminder_voice.rs",
+      "sha256": "d3e02fb7074afec691e935568c3a8522a0279bdeae443e51a854e56bb26adf1e"
+    },
+    {
+      "path": "crates/desktop-assistant/src/linux/reminders_window.rs",
+      "sha256": "eef93c98ee6cb858974bca3497757a08d7946ae7a3efd9c99c409e29a5e9e174"
+    },
+    {
+      "path": "crates/server/src/bin/soda/voice.rs",
+      "sha256": "b793b1eca68299bd6de6ae29e939b564575589f5ed42db4a32ccf2e82495509a"
+    },
+    {
+      "path": "crates/server/src/runtime/voice/mod.rs",
+      "sha256": "1a8bafaa8be3a076539a7a00136f90117841fc400575224d5f0b0e9418bd0e05"
+    },
+    {
+      "path": "crates/server/src/runtime/voice/wire.rs",
+      "sha256": "7963ca2a447f22524636c1b839f1facb358d2ea75d795a52f971e59ff46ec7ee"
+    },
+    {
+      "path": "crates/server/assets/voice-core/dispatch.py",
+      "sha256": "7b207e3e1880b47aca3c9830aab746592cd3b37a0a06f0ae3cd056e9c8c5fb25"
+    }
+  ],
+  "facts": [
+    "GTK settings currently saves only loopback URL with atomic/CAS/settled ownership",
+    "Current desktop portrait has CLI built-in/size and session-only reduced motion",
+    "Reminder voice has a bounded owner and validated explicit profile but no user preview request",
+    "soda voice and public Rust Worker currently expose synthesize/speak; unchanged Python dispatch already exposes speakers",
+    "TS serializes changed patches, preserves newer drafts and stops old voice on selected conditions changing"
+  ],
+  "notClaimed": "Full TS preferences parity, implementation availability of the new native settings, speaker query API or any new ordinary validation"
+}

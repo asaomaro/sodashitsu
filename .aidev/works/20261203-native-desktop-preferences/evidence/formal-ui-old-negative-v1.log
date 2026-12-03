@@ -1,0 +1,32 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[20]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[20]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/desktop_accessibility.py", line 56, in observe
+    until(check)
+  File "/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/desktop_accessibility.py", line 10, in until
+    assert time.monotonic() < end, "GTK accessibility deadline"
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: GTK accessibility deadline
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/smoke_desktop_preferences_voice.py", line 456, in <module>
+    main(soda, desktop)
+  File "/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/smoke_desktop_preferences_voice.py", line 321, in main
+    select_by_keys(screen, child, '立ち絵の素材', 2, 'ロボット船長')
+  File "/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/smoke_desktop_preferences_voice.py", line 74, in select_by_keys
+    entry = screen.observe(child.pid, anchor, name)[anchor]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/desktop_accessibility.py", line 58, in observe
+    raise AssertionError(f"expected {names!r} and absence of {absent!r}; observed {list(frame)!r}") from error
+AssertionError: expected ('接続先URL', '立ち絵の素材') and absence of (); observed ['操舵室の設定', '', '接続先', '接続先URL', '保存', '再読込み', '閉じる']
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/smoke_desktop_preferences_voice.py", line 467, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '-B', '/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/smoke_desktop_preferences_voice.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

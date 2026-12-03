@@ -1,0 +1,51 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/s" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[20]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/s" label="kernel")
+dbus-daemon[20]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+2026-12-03T15:26:57.590+00:00 chooser open for cancellation
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 83
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.GPhoto2VolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.GPhoto2VolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.MTPVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.MTPVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.AfcVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.AfcVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.GoaVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gnome.OnlineAccounts' requested by ':1.10' (uid=0 pid=104 comm="/usr/libexec/gvfs-goa-volume-monitor" label="kernel")
+goa-daemon-Message: 00:26:57.720: goa-daemon version 3.50.4 starting
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gnome.Identity' requested by ':1.11' (uid=0 pid=109 comm="/usr/libexec/goa-daemon" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gnome.OnlineAccounts'
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.GoaVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gnome.Identity'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='ca.desrt.dconf' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'ca.desrt.dconf'
+2026-12-03T15:26:58.141+00:00 chooser cancel with Escape
+2026-12-03T15:26:58.326+00:00 chooser open for selection
+2026-12-03T15:26:59.304+00:00 chooser location before input: ''
+2026-12-03T15:27:00.388+00:00 chooser location before Return: '/tmp/settings-voice-ui-mv750qdn/audio/profile.json'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 299, in main
+    fixture.until(lambda: text_value(screen, child, '音声プロファイル') == str(profile))
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 34, in until
+    assert time.monotonic() < deadline, 'private fixture deadline'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: private fixture deadline
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 400, in <module>
+    main(soda, desktop)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 308, in main
+    text = screen.atspi.Text.get_text(node.get_text_iface(), 0, -1)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Argument 0 does not allow None as a value
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 411, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '-B', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

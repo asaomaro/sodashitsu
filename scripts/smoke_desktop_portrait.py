@@ -104,6 +104,9 @@ def main(binary):
             screen = gui.Screen()
             gui.WINDOW = WINDOW
             env = {**display, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TMPDIR": temporary,
+                   "HOME": os.environ["HOME"], "XDG_CONFIG_HOME": os.environ["XDG_CONFIG_HOME"],
+                   "XDG_DATA_HOME": os.environ["XDG_DATA_HOME"], "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+                   "XDG_CACHE_HOME": os.environ["XDG_CACHE_HOME"], "XDG_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"],
                    "DBUS_SESSION_BUS_ADDRESS": os.environ["DBUS_SESSION_BUS_ADDRESS"],
                    "GDK_BACKEND": "x11", "NO_AT_BRIDGE": "0"}
             reject_invalid(binary, env)

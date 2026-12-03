@@ -4,7 +4,7 @@ mod linux {
     use sodashitsu_desktop_assistant::notices::{
         self, Action, DecisionRequest, DecisionState, OpenCheck, OpenRequest, Row, Update, View,
     };
-    use sodashitsu_desktop_assistant::preferences::Store;
+    use sodashitsu_desktop_assistant::preferences::{Preferences, Store};
     use sodashitsu_management_client::loopback::{Loopback, validate_session};
     use sodashitsu_protocol::{
         notifications::{Status, live::Selection},
@@ -42,6 +42,12 @@ mod linux {
             return Loopback::parse(url)
                 .map_err(|_| "expected a numeric HTTP loopback address with a port");
         }
+        load_preferences()?
+            .server_origin
+            .ok_or("use --url or save the desktop connection address in settings")
+    }
+
+    fn load_preferences() -> Result<Preferences, &'static str> {
         let store = Store::for_current_user().map_err(|_| "could not locate desktop settings")?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -49,8 +55,8 @@ mod linux {
             .map_err(|_| "could not read desktop settings")?;
         runtime
             .block_on(store.load())
-            .map_err(|_| "could not read desktop settings")?
-            .ok_or("use --url or save the desktop connection address in settings")
+            .map_err(|_| "could not read desktop settings")
+            .map(Option::unwrap_or_default)
     }
 
     struct Options {

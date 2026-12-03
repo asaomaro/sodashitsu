@@ -1,0 +1,11 @@
+schema: 11
+slug: native-desktop-preferences
+current: deliver
+approved: [requirements, research, design, architecture, tasks, coding, test, review, deliver]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261203-native-desktop-live-portrait, 20261203-native-desktop-reminders, 20261122-native-voice-python-worker, 20261122-native-voice-alsa-playback]
+harnessRev: 197e65302d9d
+harnessRevDelivered: 197e65302d9d

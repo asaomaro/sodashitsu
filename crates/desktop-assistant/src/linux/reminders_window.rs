@@ -1,4 +1,4 @@
-use super::{USAGE, Worker, endpoint, session};
+use super::{USAGE, Worker, endpoint, load_preferences, session};
 use gtk::atk::prelude::*;
 use gtk::{glib, prelude::*};
 use sodashitsu_desktop_assistant::{
@@ -31,7 +31,24 @@ pub fn run(flags: &[String]) -> ExitCode {
             }
         }
     }
-    let endpoint = match endpoint(url) {
+    let preferences = match load_preferences() {
+        Ok(preferences) => Some(preferences),
+        Err(error) => {
+            eprintln!("{error}");
+            None
+        }
+    };
+    let endpoint = match url {
+        Some(url) => endpoint(Some(url)),
+        None => preferences
+            .as_ref()
+            .ok_or("could not read desktop settings")
+            .and_then(|p| {
+                p.server_origin
+                    .ok_or("use --url or save the desktop connection address in settings")
+            }),
+    };
+    let endpoint = match endpoint {
         Ok(v) => v,
         Err(e) => {
             eprintln!("{e}");
@@ -72,7 +89,9 @@ pub fn run(flags: &[String]) -> ExitCode {
     }
     let (updates, display) = watch::channel(Update::connecting());
     let (actions, requests) = mpsc::channel(1);
-    let voice = Voice::start(voice_profile);
+    let saved = preferences.map(|p| p.voice).unwrap_or_default();
+    let (voice_profile, speaker) = resolve_voice(voice_profile, &saved);
+    let voice = Voice::start(voice_profile, speaker, saved.enabled, saved.muted);
     let voice_events = voice.events.clone();
     let follow_voice = voice_events.clone();
     let voice_status = voice_events.clone();
@@ -90,7 +109,14 @@ pub fn run(flags: &[String]) -> ExitCode {
         Ok(v) => v,
         Err(_) => return ExitCode::from(1),
     };
-    let window = window(display, actions, voice_events, voice_status);
+    let window = window(
+        display,
+        actions,
+        voice_events,
+        voice_status,
+        saved.enabled,
+        saved.muted,
+    );
     let signals: Vec<_> = [nix::libc::SIGINT, nix::libc::SIGTERM]
         .into_iter()
         .map(|signal| {
@@ -114,6 +140,19 @@ pub fn run(flags: &[String]) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
+    }
+}
+
+fn resolve_voice(
+    explicit: Option<std::path::PathBuf>,
+    saved: &sodashitsu_desktop_assistant::preferences::VoicePreferences,
+) -> (Option<std::path::PathBuf>, Option<u32>) {
+    match explicit {
+        Some(path) => (Some(path), None),
+        None => (
+            saved.profile.as_ref().map(std::path::PathBuf::from),
+            saved.speaker.map(|v| v as u32),
+        ),
     }
 }
 
@@ -197,6 +236,23 @@ mod tests {
         assert!(local_time_in(&zone, "2027-11-07", "03:30").is_ok());
         assert!(local_time_in(&zone, "2027-02-30", "03:30").is_err());
     }
+    #[test]
+    fn explicit_profile_replaces_saved_profile_and_speaker_together() {
+        let saved = sodashitsu_desktop_assistant::preferences::VoicePreferences {
+            profile: Some("/saved".into()),
+            speaker: Some(23),
+            enabled: true,
+            muted: true,
+        };
+        assert_eq!(
+            resolve_voice(None, &saved),
+            (Some("/saved".into()), Some(23))
+        );
+        assert_eq!(
+            resolve_voice(Some("/explicit".into()), &saved),
+            (Some("/explicit".into()), None)
+        );
+    }
 }
 
 fn label(text: &str) -> gtk::Label {
@@ -210,6 +266,8 @@ fn window(
     actions: mpsc::Sender<Action>,
     voice: sodashitsu_desktop_assistant::reminder_voice::Sender,
     voice_status: sodashitsu_desktop_assistant::reminder_voice::Sender,
+    initial_enabled: bool,
+    initial_muted: bool,
 ) -> gtk::Window {
     let window = gtk::Window::builder()
         .title("リマインダー")
@@ -225,6 +283,8 @@ fn window(
     let audio = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let enabled = gtk::CheckButton::with_label("音声で知らせる");
     let mute = gtk::CheckButton::with_label("ミュート");
+    enabled.set_active(initial_enabled);
+    mute.set_active(initial_muted);
     let stop_voice = gtk::Button::with_label("音声を停止");
     let audio_status = label("音声を準備中");
     audio.pack_start(&enabled, false, false, 0);

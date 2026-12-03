@@ -2,11 +2,14 @@ use gtk::{
     gdk_pixbuf::{InterpType, Pixbuf},
     prelude::*,
 };
+use sodashitsu_desktop_assistant::{
+    portrait_catalog::{ARTWORKS as CATALOG, Character},
+    preferences::PortraitPreferences,
+};
 use std::{io::Cursor, process::ExitCode};
 
 pub(super) struct Artwork {
-    id: &'static str,
-    pub(super) name: &'static str,
+    character: Character,
     bytes: &'static [u8],
     source_size: (i32, i32),
     frame: (i32, i32, i32, i32),
@@ -15,29 +18,25 @@ pub(super) struct Artwork {
 // The first entry is the desktop default. Frames follow the original built-in catalog.
 const ARTWORKS: [Artwork; 4] = [
     Artwork {
-        id: "captain-female",
-        name: "女性船長",
+        character: Character::CaptainFemale,
         bytes: include_bytes!("../../assets/captain-female.png"),
         source_size: (1024, 1536),
         frame: (133, 6, 732, 1521),
     },
     Artwork {
-        id: "captain-male",
-        name: "男性船長",
+        character: Character::CaptainMale,
         bytes: include_bytes!("../../assets/captain-male.png"),
         source_size: (1024, 1536),
         frame: (105, 22, 735, 1501),
     },
     Artwork {
-        id: "captain-robot",
-        name: "ロボット船長",
+        character: Character::CaptainRobot,
         bytes: include_bytes!("../../assets/captain-robot.png"),
         source_size: (1145, 1374),
         frame: (150, 10, 870, 1359),
     },
     Artwork {
-        id: "sodashitsu-icon",
-        name: "操舵室アイコン",
+        character: Character::SodashitsuIcon,
         bytes: include_bytes!("../../assets/sodashitsu-icon.svg"),
         source_size: (256, 256),
         // The SVG renders its 64-unit viewBox at four pixels per unit.
@@ -45,11 +44,21 @@ const ARTWORKS: [Artwork; 4] = [
     },
 ];
 
+impl Artwork {
+    pub(super) fn name(&self) -> &'static str {
+        CATALOG
+            .iter()
+            .find(|(id, _, _)| *id == self.character)
+            .expect("catalog artwork")
+            .2
+    }
+}
+
 const USAGE: &str = "Usage: soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID] [--size N]";
 
 struct Options<'a> {
-    artwork: &'static Artwork,
-    size: i32,
+    character: Option<Character>,
+    size: Option<i32>,
     live: bool,
     url: Option<&'a str>,
 }
@@ -80,12 +89,7 @@ impl<'a> Options<'a> {
             match flag {
                 "--url" if url.is_none() => url = Some(value.as_str()),
                 "--character" if selected.is_none() => {
-                    selected = Some(
-                        ARTWORKS
-                            .iter()
-                            .find(|a| a.id == value)
-                            .ok_or("unknown built-in portrait ID")?,
-                    )
+                    selected = Some(Character::parse(value).ok_or("unknown built-in portrait ID")?)
                 }
                 "--size" if size.is_none() => {
                     size = Some(
@@ -104,11 +108,22 @@ impl<'a> Options<'a> {
             return Err(USAGE);
         }
         Ok(Self {
-            artwork: selected.unwrap_or(&ARTWORKS[0]),
-            size: size.unwrap_or(192),
+            character: selected,
+            size,
             live,
             url,
         })
+    }
+
+    fn resolve(&self, saved: &PortraitPreferences) -> (&'static Artwork, i32) {
+        let character = self.character.unwrap_or(saved.character);
+        (
+            ARTWORKS
+                .iter()
+                .find(|artwork| artwork.character == character)
+                .expect("catalog artwork"),
+            self.size.unwrap_or(saved.size),
+        )
     }
 }
 
@@ -135,16 +150,42 @@ pub(super) fn run(flags: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let (artwork, size) = (options.artwork, options.size);
+    let preferences = match super::load_preferences() {
+        Ok(preferences) => Some(preferences),
+        Err(error) => {
+            eprintln!("{error}");
+            None
+        }
+    };
+    let saved_portrait = preferences
+        .as_ref()
+        .map(|p| p.portrait.clone())
+        .unwrap_or_default();
+    let (artwork, size) = options.resolve(&saved_portrait);
     if options.live {
-        let endpoint = match super::endpoint(options.url) {
+        let endpoint = match options.url {
+            Some(url) => super::endpoint(Some(url)),
+            None => preferences
+                .as_ref()
+                .ok_or("could not read desktop settings")
+                .and_then(|p| {
+                    p.server_origin
+                        .ok_or("use --url or save the desktop connection address in settings")
+                }),
+        };
+        let endpoint = match endpoint {
             Ok(endpoint) => endpoint,
             Err(error) => {
                 eprintln!("{error}");
                 return ExitCode::from(2);
             }
         };
-        return super::live_portrait_window::run(artwork, size, endpoint);
+        return super::live_portrait_window::run(
+            artwork,
+            size,
+            endpoint,
+            saved_portrait.reduced_motion,
+        );
     }
     if gtk::init().is_err() {
         eprintln!("could not open the Linux desktop display");
@@ -164,7 +205,7 @@ pub(super) fn run(flags: &[String]) -> ExitCode {
     let image = gtk::Image::from_pixbuf(Some(&pixbuf));
     image.set_halign(gtk::Align::Center);
     if let Some(accessible) = image.accessible() {
-        accessible.set_name(artwork.name);
+        accessible.set_name(artwork.name());
     }
     layout.pack_start(&image, false, false, 0);
     let close = gtk::Button::with_label("閉じる");
@@ -201,8 +242,8 @@ mod tests {
         ]);
         let parsed = Options::parse(&flags).unwrap();
         assert!(parsed.live);
-        assert_eq!(parsed.size, 512);
-        assert_eq!(parsed.artwork.id, "captain-robot");
+        assert_eq!(parsed.size, Some(512));
+        assert_eq!(parsed.character, Some(Character::CaptainRobot));
         assert_eq!(parsed.url, Some("http://127.0.0.1:1234"));
         for flags in [
             vec!["--live", "--live"],
@@ -223,6 +264,16 @@ mod tests {
         assert!(Options::parse(&args(&["--character", "unknown"])).is_err());
         let defaults = Options::parse(&[]).unwrap();
         assert!(!defaults.live);
-        assert_eq!(defaults.size, 192);
+        let saved = PortraitPreferences {
+            character: Character::CaptainMale,
+            size: 250,
+            reduced_motion: true,
+        };
+        assert_eq!(defaults.resolve(&saved).0.character, Character::CaptainMale);
+        assert_eq!(defaults.resolve(&saved).1, 250);
+        let partial_flags = args(&["--size", "64"]);
+        let partial = Options::parse(&partial_flags).unwrap();
+        assert_eq!(partial.resolve(&saved).0.character, Character::CaptainMale);
+        assert_eq!(partial.resolve(&saved).1, 64);
     }
 }

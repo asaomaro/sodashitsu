@@ -1,0 +1,12 @@
+{
+  "package": "libgtk-3-0t64:amd64",
+  "installed": "3.24.41-4ubuntu1.3",
+  "checked_by": "root",
+  "primary_sources": [
+    "https://raw.githubusercontent.com/GNOME/gtk/3.24.41/gtk/gtkfilechooserwidget.c",
+    "https://raw.githubusercontent.com/GNOME/gtk/3.24.41/gtk/gtksearchentry.c"
+  ],
+  "scope": "API/key bindings and event routing read directly; runtime origin isolated with pure Gtk.FileChooserNative baseline, no claim of exact GTK internal warning call stack",
+  "baseline": "t4-pure-gtk-chooser-v2.log",
+  "no_sodashitsu_process": true
+}

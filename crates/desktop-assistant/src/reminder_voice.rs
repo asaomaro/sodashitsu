@@ -1,138 +1,13 @@
 //! Owns the one local voice process and its bounded pending announcement.
-use serde::Deserialize;
+use crate::voice_profile::Profile;
 use sodashitsu_protocol::desktop_reminders::{Arrival, Snapshot};
 use std::{
-    fs,
-    io::Read,
-    path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    path::PathBuf,
+    process::Child,
     sync::{Arc, Condvar, Mutex},
     thread,
     time::Duration,
 };
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Profile {
-    schema: u8,
-    python: PathBuf,
-    assets_dir: PathBuf,
-    runtime_dir: PathBuf,
-    data_dir: PathBuf,
-    core_version: String,
-    speaker: u32,
-    python_path: Option<PathBuf>,
-    device: Option<String>,
-}
-impl Profile {
-    fn load(path: &Path) -> Result<Self, &'static str> {
-        if !path.is_absolute() {
-            return Err("音声設定のパスは絶対パスで指定してください。");
-        }
-        let fd = nix::fcntl::open(
-            path,
-            nix::fcntl::OFlag::O_RDONLY
-                | nix::fcntl::OFlag::O_NOFOLLOW
-                | nix::fcntl::OFlag::O_NONBLOCK
-                | nix::fcntl::OFlag::O_CLOEXEC,
-            nix::sys::stat::Mode::empty(),
-        )
-        .map_err(|_| "音声設定を開けません。")?;
-        let mut file = fs::File::from(fd);
-        let meta = file.metadata().map_err(|_| "音声設定を読めません。")?;
-        if !meta.is_file() || meta.len() > 8192 {
-            return Err("音声設定は8 KiB以下の通常ファイルにしてください。");
-        }
-        let mut bytes = Vec::new();
-        file.by_ref()
-            .take(8193)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "音声設定を読めません。")?;
-        if bytes.len() > 8192 {
-            return Err("音声設定が大きすぎます。");
-        }
-        let profile: Self = serde_json::from_slice(&bytes).map_err(|_| "音声設定が不正です。")?;
-        if profile.schema != 1
-            || ![
-                &profile.python,
-                &profile.assets_dir,
-                &profile.runtime_dir,
-                &profile.data_dir,
-            ]
-            .iter()
-            .all(|p| p.is_absolute())
-            || profile
-                .python_path
-                .as_ref()
-                .is_some_and(|p| !p.is_absolute())
-            || profile.core_version.is_empty()
-            || profile.core_version.len() > 64
-            || !profile
-                .core_version
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
-            || profile.speaker > i32::MAX as u32
-            || profile
-                .device
-                .as_ref()
-                .is_some_and(|v| v.trim().is_empty() || v.len() > 4096 || v.contains('\0'))
-        {
-            return Err("音声設定が不正です。");
-        }
-        Ok(profile)
-    }
-    fn spawn(&self, text: &str) -> std::io::Result<Child> {
-        let soda = std::env::current_exe()?.with_file_name("soda");
-        let mut cmd = Command::new(soda);
-        cmd.arg("voice")
-            .arg("speak")
-            .arg("--python")
-            .arg(&self.python)
-            .arg("--assets-dir")
-            .arg(&self.assets_dir)
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("--data-dir")
-            .arg(&self.data_dir)
-            .arg("--core-version")
-            .arg(&self.core_version)
-            .arg("--speaker")
-            .arg(self.speaker.to_string())
-            .arg("--text")
-            .arg(text);
-        if let Some(path) = &self.python_path {
-            cmd.arg("--python-path").arg(path);
-        }
-        if let Some(device) = &self.device {
-            cmd.arg("--device").arg(device);
-        }
-        cmd.env_clear();
-        for key in [
-            "PATH",
-            "HOME",
-            "ALSA_CONFIG_PATH",
-            "ALSA_CONFIG_DIR",
-            "XDG_CONFIG_HOME",
-            "XDG_RUNTIME_DIR",
-            "XDG_DATA_HOME",
-            "XDG_DATA_DIRS",
-            "PIPEWIRE_RUNTIME_DIR",
-            "PIPEWIRE_REMOTE",
-            "PULSE_RUNTIME_PATH",
-            "PULSE_SERVER",
-            "PULSE_COOKIE",
-            "PULSE_CLIENTCONFIG",
-        ] {
-            if let Some(value) = std::env::var_os(key) {
-                cmd.env(key, value);
-            }
-        }
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-    }
-}
 
 pub enum Event {
     Snapshot(Snapshot),
@@ -290,19 +165,41 @@ pub struct Voice {
     thread: thread::JoinHandle<()>,
 }
 impl Voice {
-    pub fn start(path: Option<PathBuf>) -> Self {
-        let profile = path.as_deref().map(Profile::load).transpose();
-        let error = match &profile {
-            Ok(Some(_)) => None,
-            Ok(None) => Some("音声設定がありません。".into()),
-            Err(error) => Some((*error).into()),
-        };
+    pub fn start(path: Option<PathBuf>, speaker: Option<u32>, enabled: bool, muted: bool) -> Self {
+        let mut state = State::new(None);
+        state.enabled = enabled;
+        state.muted = muted;
+        state.status = state.idle_status();
         let events = Sender(Arc::new(Shared {
-            state: Mutex::new(State::new(error)),
+            state: Mutex::new(state),
             changed: Condvar::new(),
         }));
         let owner = events.clone();
-        let thread = thread::spawn(move || run(profile.ok().flatten(), owner));
+        let thread = thread::spawn(move || {
+            let profile = path
+                .as_deref()
+                .map(Profile::load)
+                .transpose()
+                .map(|profile| {
+                    profile.map(|mut profile| {
+                        if let Some(speaker) = speaker {
+                            profile.speaker = speaker;
+                        }
+                        profile
+                    })
+                });
+            let error = match &profile {
+                Ok(Some(_)) => None,
+                Ok(None) => Some("音声設定がありません。".into()),
+                Err(error) => Some((*error).into()),
+            };
+            {
+                let mut state = owner.0.state.lock().expect("voice state");
+                state.profile_error = error;
+                state.status = state.idle_status();
+            }
+            run(profile.ok().flatten(), owner)
+        });
         Self { events, thread }
     }
     pub fn shutdown(self) -> bool {

@@ -1,0 +1,20 @@
+   Compiling sodashitsu-desktop-assistant v0.1.0 (/workspaces/sodashiitsu-rust/crates/desktop-assistant)
+error[E0716]: temporary value dropped while borrowed
+   --> crates/desktop-assistant/src/linux/portrait_window.rs:274:39
+    |
+274 |         let partial = Options::parse(&args(&["--size", "64"])).unwrap();
+    |                                       ^^^^^^^^^^^^^^^^^^^^^^^          - temporary value is freed at the end of this statement
+    |                                       |
+    |                                       creates a temporary value which is freed while still in use
+275 |         assert_eq!(partial.resolve(&saved).0.character, Character::CaptainMale);
+    |                    ------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+274 ~         let binding = args(&["--size", "64"]);
+275 ~         let partial = Options::parse(&binding).unwrap();
+    |
+
+For more information about this error, try `rustc --explain E0716`.
+error: could not compile `sodashitsu-desktop-assistant` (bin "soda-desktop-assistant" test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

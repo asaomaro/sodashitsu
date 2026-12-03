@@ -1,0 +1,24 @@
+{
+  "kind": "saved unchanged ordinary pre-preferences candidate; not new feature acceptance",
+  "main": "5dc1939cb03db0d3353553a4fd78fa4b398d4545",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda",
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "bytes": 75935136,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/sodactl",
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "bytes": 12771760,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda-desktop-assistant",
+      "sha256": "75f35b21475f0d1b95cba273b370e51a496b421112dea5ac6811c59a45d8306d",
+      "bytes": 9333352,
+      "mode": 493
+    }
+  }
+}

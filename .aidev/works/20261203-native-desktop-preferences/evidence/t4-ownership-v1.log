@@ -1,0 +1,20 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/s" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[17]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/s" label="kernel")
+dbus-daemon[17]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=20 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 38
+dbus-run-session: ignoring unknown child process 46
+ok controlled synthesis: stop, ownership and retry
+dbus-run-session: ignoring unknown child process 67
+ok controlled synthesis: mute, ownership and retry
+dbus-run-session: ignoring unknown child process 89
+ok controlled synthesis: close, ownership and retry
+dbus-run-session: ignoring unknown child process 126
+ok controlled playback: stop, ownership and retry
+dbus-run-session: ignoring unknown child process 150
+ok controlled playback: mute, ownership and retry
+dbus-run-session: ignoring unknown child process 175
+ok controlled playback: close, ownership and retry

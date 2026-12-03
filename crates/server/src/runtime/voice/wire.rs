@@ -109,6 +109,119 @@ pub(super) fn wav(bytes: &[u8], id: Uuid) -> Result<Vec<u8>, Error> {
     Ok(decoded)
 }
 
+pub(super) fn speakers(
+    bytes: &[u8],
+    id: Uuid,
+) -> Result<Vec<sodashitsu_protocol::voice_speakers::Speaker>, Error> {
+    use sodashitsu_protocol::{
+        json,
+        voice_speakers::{self, Speaker},
+    };
+    let value = json::parse(bytes, voice_speakers::LIMITS).map_err(|_| Error::InvalidResponse)?;
+    let frame = value.as_object().ok_or(Error::InvalidResponse)?;
+    if frame.get("id").and_then(|v| v.as_str()) != Some(id.to_string().as_str()) {
+        return Err(Error::InvalidResponse);
+    }
+    let ok = frame
+        .get("ok")
+        .and_then(|v| v.as_bool())
+        .ok_or(Error::InvalidResponse)?;
+    if !ok {
+        return if frame.len() == 3 && frame.get("error").and_then(|v| v.as_str()).is_some() {
+            Err(Error::Rejected)
+        } else {
+            Err(Error::InvalidResponse)
+        };
+    }
+    if frame.len() != 3 {
+        return Err(Error::InvalidResponse);
+    }
+    let result = frame
+        .get("result")
+        .and_then(|v| v.as_object())
+        .ok_or(Error::InvalidResponse)?;
+    if result.len() != 2 || result.get("kind").and_then(|v| v.as_str()) != Some("json") {
+        return Err(Error::InvalidResponse);
+    }
+    let entries = result
+        .get("value")
+        .and_then(|v| v.as_array())
+        .ok_or(Error::InvalidResponse)?;
+    let mut rows = Vec::new();
+    for entry in entries {
+        let entry = entry.as_object().ok_or(Error::InvalidResponse)?;
+        let name = entry
+            .get("name")
+            .and_then(|v| v.as_str())
+            .filter(|v| voice_speakers::valid_label(v))
+            .ok_or(Error::InvalidResponse)?;
+        let styles = entry
+            .get("styles")
+            .and_then(|v| v.as_array())
+            .ok_or(Error::InvalidResponse)?;
+        for style in styles {
+            let style = style.as_object().ok_or(Error::InvalidResponse)?;
+            let id = style
+                .get("id")
+                .and_then(|v| v.as_u64())
+                .filter(|v| *v <= i32::MAX as u64)
+                .ok_or(Error::InvalidResponse)? as u32;
+            let style_name = style
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|v| voice_speakers::valid_label(v))
+                .ok_or(Error::InvalidResponse)?;
+            let kind = style
+                .get("type")
+                .and_then(|v| v.as_str())
+                .ok_or(Error::InvalidResponse)?;
+            if kind == "talk" {
+                if rows.len() == voice_speakers::MAX_SPEAKERS {
+                    return Err(Error::OutputLimit);
+                }
+                rows.push(Speaker {
+                    id,
+                    name: name.to_owned(),
+                    style: style_name.to_owned(),
+                });
+            }
+        }
+    }
+    if !voice_speakers::validate(&rows) {
+        return Err(Error::InvalidResponse);
+    }
+    Ok(rows)
+}
+
+#[cfg(test)]
+mod speakers_tests {
+    use super::*;
+    #[test]
+    fn strict_frame_projects_only_talk_and_rejects_duplicate_ids() {
+        let id = Uuid::from_u128(1);
+        let body = format!(
+            r#"{{"id":"{id}","ok":true,"result":{{"kind":"json","value":[{{"name":"A","extra":1,"styles":[{{"id":1,"name":"normal","type":"talk"}},{{"id":2,"name":"song","type":"sing"}}]}}]}}}}"#
+        );
+        let rows = speakers(body.as_bytes(), id).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, 1);
+        let duplicate = body.replace(
+            r#"{"id":2,"name":"song","type":"sing"}"#,
+            r#"{"id":1,"name":"song","type":"talk"}"#,
+        );
+        assert!(speakers(duplicate.as_bytes(), id).is_err());
+        assert!(
+            speakers(
+                body.replace("\"ok\":true", "\"ok\":true,\"ok\":true")
+                    .as_bytes(),
+                id
+            )
+            .is_err()
+        );
+        assert!(speakers(body.as_bytes(), Uuid::from_u128(2)).is_err());
+    }
+}
+
 pub(super) fn valid_wav(bytes: &[u8]) -> bool {
     if bytes.len() > MAX_WAV_BYTES {
         return false;

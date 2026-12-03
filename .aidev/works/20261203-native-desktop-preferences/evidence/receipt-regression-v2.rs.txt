@@ -1,0 +1,27 @@
+#[cfg(test)]
+mod receipt_regression {
+    use super::*;
+
+    #[tokio::test]
+    async fn close_retains_accepted_operation_result_after_channel_end() {
+        let (owner, mut updates) = Owner::new();
+        assert!(owner.start(Start {
+            id: 42,
+            epoch: 0,
+            profile: "/nonexistent".into(),
+            operation: Operation::Speakers,
+        }));
+        owner.close();
+        while updates.changed().await.is_ok() {
+            updates.borrow_and_update();
+        }
+        assert!(matches!(
+            &*updates.borrow(),
+            Update::Finished {
+                id: 42,
+                epoch: 0,
+                result: Err(_)
+            }
+        ));
+    }
+}

@@ -1,0 +1,21 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Finished `release` profile [optimized] target(s) in 22.51s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd)
+
+running 1 test
+test voice_speakers::tests::contract_rejects_duplicate_ids_unknown_fields_and_missing_newline ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 162 filtered out; finished in 0.00s
+
+     Running tests/frames.rs (target/release/build/sodashitsu-protocol/0d382e3c76438c43/out/frames-0d382e3c76438c43)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/native_json.rs (target/release/build/sodashitsu-protocol/f7797f88b5b74089/out/native_json-f7797f88b5b74089)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+

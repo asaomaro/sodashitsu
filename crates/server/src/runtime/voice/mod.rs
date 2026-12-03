@@ -25,6 +25,7 @@ use tokio::{
 
 const START_TIME: Duration = Duration::from_secs(60);
 const SYNTHESIS_TIME: Duration = Duration::from_secs(120);
+const SPEAKERS_TIME: Duration = Duration::from_secs(10);
 const SHUTDOWN_TIME: Duration = Duration::from_secs(3);
 const LEASE_TIME: Duration = Duration::from_secs(1);
 const REAP_TIME: Duration = Duration::from_secs(3);
@@ -199,6 +200,57 @@ impl Worker {
         validate_text(speaker, text)?;
         self.synthesize_until(speaker, text, Instant::now() + SYNTHESIS_TIME)
             .await
+    }
+
+    pub async fn speakers(
+        &mut self,
+    ) -> Result<Vec<sodashitsu_protocol::voice_speakers::Speaker>, Error> {
+        if !self.idle || self.group.is_none() {
+            return Err(Error::Closed);
+        }
+        let id = sodashitsu_domain::new_id().map_err(|_| Error::InvalidRequest)?;
+        self.idle = false;
+        let mut lifetime = ActiveRequest {
+            worker: self,
+            runtime: Handle::current(),
+            armed: true,
+        };
+        let deadline = Instant::now() + SPEAKERS_TIME;
+        let result = timeout_at(deadline, async {
+            lifetime
+                .worker
+                .write(&SpeakersRequest {
+                    id,
+                    request: SpeakersOperation {
+                        operation: "speakers",
+                    },
+                })
+                .await?;
+            let line = wire::read_line(
+                &mut lifetime.worker.output,
+                sodashitsu_protocol::voice_speakers::MAX_BYTES,
+            )
+            .await?;
+            let rows = wire::speakers(&line, id)?;
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
+            Ok(rows)
+        })
+        .await
+        .unwrap_or(Err(Error::Timeout));
+        lifetime.armed = false;
+        drop(lifetime);
+        match result {
+            Ok(rows) => {
+                self.idle = true;
+                Ok(rows)
+            }
+            Err(error) => {
+                self.close_lease().await?;
+                Err(error)
+            }
+        }
     }
 
     async fn synthesize_until(
@@ -376,6 +428,16 @@ struct Start<'a> {
 struct Request<'a> {
     id: uuid::Uuid,
     request: Synthesis<'a>,
+}
+
+#[derive(Serialize)]
+struct SpeakersRequest {
+    id: uuid::Uuid,
+    request: SpeakersOperation,
+}
+#[derive(Serialize)]
+struct SpeakersOperation {
+    operation: &'static str,
 }
 
 #[derive(Serialize)]

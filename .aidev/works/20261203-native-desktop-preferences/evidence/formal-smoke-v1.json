@@ -1,0 +1,41 @@
+{
+  "head": "61eb941bfde9f8302b85a340530be22105efd97c",
+  "worktree": "/tmp/sodashitsu-preferences-smoke-61eb941b",
+  "commands": [
+    "cd /tmp/sodashitsu-preferences-smoke-61eb941b && ./scripts/smoke --desktop-preferences",
+    "cd /tmp/sodashitsu-preferences-smoke-61eb941b && /usr/bin/python3 -B scripts/smoke_desktop_connection_settings.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant",
+    "cd /tmp/sodashitsu-preferences-smoke-61eb941b && /usr/bin/python3 -B scripts/smoke_desktop_portrait.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant"
+  ],
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda",
+      "sha256": "b827caca1a6e87ba9cff3750a8c3c5ca58deedc556d18210ef56b6a4a7da9e03",
+      "bytes": 76048728,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/sodactl",
+      "sha256": "5e830e3c5f9e347194bb71b83427f0ece090efabee888d5571fd7a5b4c0012a7",
+      "bytes": 12782416,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant",
+      "sha256": "f89b2dc67f33828adaa6250622e53c16c1f227d0b0f1a98838d67165b15a48a1",
+      "bytes": 9527592,
+      "mode": 493
+    }
+  },
+  "sourceManifestSHA256": "d9b1f46db151cfda022939ebca9fd1571773997d4c62a689710f4d45e3873c70",
+  "sourceInputs": 1838,
+  "runtimeInputs": 67,
+  "allInputsMatchBeforeAndAfter": true,
+  "binariesMatchBeforeAndAfter": true,
+  "headsMatchBeforeAndAfter": true,
+  "smokeExit": 0,
+  "elapsedSeconds": 175.746,
+  "configRestoreSHA256": "8f2a5ad95549fd9884831095a743357d77026a339bde1fe32cf6571b5413033e",
+  "configRestoreMode": "0o644",
+  "logSHA256": "a25cfa9619de419ed7aae03b9567fb7ed886e3fdf4241c6c514c3f52847e732a",
+  "scope": "committed external worktree scripts; fixed ordinary release soda/sodactl/desktop; private namespaces/X11/D-Bus/state and ALSA file/null or FIFO; real CORE/aplay and clearly separated controlled fixtures; no product build/install/live credentials/hardware"
+}

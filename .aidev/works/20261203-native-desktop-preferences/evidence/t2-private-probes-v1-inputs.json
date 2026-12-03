@@ -1,0 +1,22 @@
+{
+  "probe-speakers-cli.py": {
+    "sha256": "352e842068b9b6e4a05ace8812be1b9f184f70d7dd47065cd56d1363d5ed8d1f",
+    "mode": 420
+  },
+  "probe-saved-reminder-voice.py": {
+    "sha256": "af9ec3401ab84b494c958f881dc0f041a16f829b3d0b8b1389bccd4fadf348a7",
+    "mode": 420
+  },
+  "run-command.py": {
+    "sha256": "77a09cc4a7df0f9b82954648029f3d2bcbd1845f4cdf0c30f05ebc800ae15c09",
+    "mode": 420
+  },
+  "freeze-full.py": {
+    "sha256": "bdd3089ec74825598538da9245d9fea8ce95bebcc9928e52b5bc5fa251c110ac",
+    "mode": 420
+  },
+  "archive-source.py": {
+    "sha256": "5cffe033677b673a08718a184061e3f13eaf9d9875db54747b4b76ebdad1d261",
+    "mode": 420
+  }
+}

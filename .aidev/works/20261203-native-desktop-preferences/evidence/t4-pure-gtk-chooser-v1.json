@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    ".git/aidev-notification-fixtures/desktop-preferences-primary/probe-pure-gtk-chooser.py",
+    "/usr/bin/python3"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 11.718,
+  "log_sha256": "8c5e2e266c79404ba87a7e192c8693f02cb8b894e67088360a64325c293c9b68"
+}

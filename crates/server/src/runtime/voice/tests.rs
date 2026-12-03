@@ -24,6 +24,21 @@ async fn a_request_deadline_reaps_the_owned_python_group() {
     );
 }
 
+#[tokio::test]
+async fn speakers_deadline_reaps_the_owned_python_group() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fake_worker(dir, "in-flight");
+    let mut worker = start_worker(dir).await;
+    let (parent, inference) = worker_pids(dir);
+    assert!(is_alive(parent) && is_alive(inference));
+    assert_eq!(worker.speakers().await, Err(Error::Timeout));
+    assert!(dir.join("requested").exists());
+    assert!(!Path::new(&format!("/proc/{parent}")).exists());
+    assert!(!is_alive(inference));
+    assert_eq!(worker.speakers().await, Err(Error::Closed));
+}
+
 async fn start_worker(dir: &Path) -> Worker {
     Worker::start(&Profile {
         python: "/usr/bin/python3".into(),
@@ -87,6 +102,38 @@ async fn dropping_a_request_closes_the_lease_with_worker_still_retained() {
         worker.synthesize(8, "next request").await,
         Err(Error::Closed)
     );
+    worker.abort().await.unwrap();
+}
+
+#[tokio::test]
+async fn dropping_speakers_closes_the_lease_and_reaps_the_group() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fake_worker(dir, "lease-only");
+    let mut worker = start_worker(dir).await;
+    let (parent, inference) = worker_pids(dir);
+    let mut request = Box::pin(worker.speakers());
+    tokio::select! {
+        result = &mut request => panic!("request ended before cancellation: {result:?}"),
+        () = async {
+            timeout(Duration::from_secs(3), async {
+                while !dir.join("requested").exists() {
+                    sleep(Duration::from_millis(5)).await;
+                }
+            }).await.unwrap();
+        } => {},
+    }
+    drop(request);
+    timeout(Duration::from_secs(3), async {
+        while Path::new(&format!("/proc/{parent}")).exists() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(dir.join("lease-closed").exists());
+    assert!(!is_alive(inference));
+    assert_eq!(worker.speakers().await, Err(Error::Closed));
     worker.abort().await.unwrap();
 }
 

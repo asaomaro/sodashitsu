@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "/usr/bin/env",
+    "--chdir=/tmp/sodashitsu-preferences-smoke-61eb941b",
+    "/usr/bin/python3",
+    "-B",
+    "scripts/smoke_desktop_preferences_voice.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 14.607,
+  "log_sha256": "0411efd2a0159a3fd00885634e66812f90c4fba8177c25572dec40c4a144a284"
+}

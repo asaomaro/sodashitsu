@@ -1,0 +1,13 @@
+{
+  "checked_by": "root",
+  "source": "https://man7.org/linux/man-pages/man7/pipe.7.html",
+  "scope": "blocking write completion can require space for requested bytes; unread byte count alone is insufficient to establish writer progress; actual pipe wait point verified at runtime",
+  "runtime_evidence": "t4-real-cancel-v2.log",
+  "observed": {
+    "capacity": 4096,
+    "prefixRead": 512,
+    "unread": 3584,
+    "aplayWchan": "pipe_write",
+    "actualPlayerExeVerified": true
+  }
+}
