@@ -1,0 +1,14 @@
+{
+  "probe-settings-voice-ui.py": {
+    "sha256": "e0cb8cace5610433640009f39c33babe277877cf13213cd06f7d8445666b0465",
+    "mode": 420
+  },
+  "run-command.py": {
+    "sha256": "77a09cc4a7df0f9b82954648029f3d2bcbd1845f4cdf0c30f05ebc800ae15c09",
+    "mode": 420
+  },
+  "freeze-full.py": {
+    "sha256": "bdd3089ec74825598538da9245d9fea8ce95bebcc9928e52b5bc5fa251c110ac",
+    "mode": 420
+  }
+}

@@ -34,7 +34,7 @@
       AC: AC1, AC3, AC4, AC5, AC7
       完了確認: 話者応答の型・ID・上限、期限・停止、パイプの終端と直接子の回収を対象のRust試験で確認する。通常 `soda` と `soda-desktop-assistant` をビルドし、実COREの `soda voice speakers` と実再生の既存経路を隔離出力で確認する。リマインダーの起動時保存値と、明示プロファイルの話者分離を既存のGUI経路で確認する。`taskcheck` はプロトコルと子プロセス所有に掛ける。
 
-- [ ] T3: 設定GTKを結線し、草稿・競合・試し聞きと閉鎖を扱う。
+- [x] T3: 設定GTKを結線し、草稿・競合・試し聞きと閉鎖を扱う。
       対象: `crates/desktop-assistant/src/linux/settings_window.rs::{run, work, window, render}` と `src/linux/settings_window/draft.rs`（新規）。T1の `preferences::Store` と素材カタログ、T2の `settings_voice` を利用する。根拠は research A1・A2・A5・A6、GTK調査と構造設計。
       依存: T1, T2
       AC: AC1, AC2, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

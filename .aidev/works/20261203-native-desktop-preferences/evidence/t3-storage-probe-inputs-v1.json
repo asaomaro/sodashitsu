@@ -1,0 +1,22 @@
+{
+  "probe-settings-save-races.py": {
+    "sha256": "519df7c66067751c597a0be913bccd600714622249f6d50735b03f8949f78eae",
+    "mode": 420
+  },
+  "probe-settings-save-unknown.py": {
+    "sha256": "38489ee4eed03b8748d39cd81a91e9f9374be84a7c51d210dfde6daab920e705",
+    "mode": 420
+  },
+  "settings-rename-once-v1.c": {
+    "sha256": "0c4fb077f37a4cc3ca54069baf13f1a7ae0eeb086f04d260ae171d7cbc6022eb",
+    "mode": 420
+  },
+  "run-command.py": {
+    "sha256": "77a09cc4a7df0f9b82954648029f3d2bcbd1845f4cdf0c30f05ebc800ae15c09",
+    "mode": 420
+  },
+  "freeze-full.py": {
+    "sha256": "bdd3089ec74825598538da9245d9fea8ce95bebcc9928e52b5bc5fa251c110ac",
+    "mode": 420
+  }
+}

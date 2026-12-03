@@ -76,3 +76,22 @@ R1の指摘を、receiptとACKまでの所有保持、閉鎖後の最後の結�
 CHECK: ok
 FINDINGS: 0
 ```
+
+### T3 R1 — 独立Terra medium
+
+```text
+CHECK: findings
+FINDINGS: 1
+- [should] URL等の音声と無関係な草稿だけを取り消しても音声が失効する。 — 根拠: settings_window.rs::Ui::cancel [conv:-]
+```
+
+rootは指摘を受理。音声の編集項目が実際に変わるときだけ失効する修正と、通常GTKの制御した一覧取得中に取り消す負対照を準備する。
+
+### T3 R2 — 音声と無関係な取消の独立再確認
+
+Draftの実音声条件差分がある場合だけ失効するよう修正し、URLの取消と話者の取消の実値を確認するテストを追加。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```

@@ -1,0 +1,34 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/." label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[18]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/." label="kernel")
+dbus-daemon[18]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=21 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 39
+dbus-run-session: ignoring unknown child process 48
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/desktop_accessibility.py", line 56, in observe
+    until(check)
+  File "/workspaces/sodashiitsu-rust/scripts/desktop_accessibility.py", line 10, in until
+    assert time.monotonic() < end, "GTK accessibility deadline"
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: GTK accessibility deadline
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/probe-settings-cancel-voice.py", line 169, in <module>
+    main(soda, desktop)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/probe-settings-cancel-voice.py", line 146, in main
+    screen.observe(child.pid, '話者一覧を取得中です。')
+  File "/workspaces/sodashiitsu-rust/scripts/desktop_accessibility.py", line 58, in observe
+    raise AssertionError(f"expected {names!r} and absence of {absent!r}; observed {list(frame)!r}") from error
+AssertionError: expected ('話者一覧を取得中です。',) and absence of (); observed ['操舵室の設定', '', '接続先URL', '立ち絵の素材', '女性船長', '男性船長', 'ロボット船長', '操舵室アイコン', '立ち絵のサイズ', '動きを抑える', '音声プロファイル', '選ぶ…', '消す', '話者', 'プロファイルの既定', '音声を有効にする', 'ミュート', '話者一覧を取得', '試し聞き', '停止', '音声を停止しました。', '設定は次に開く窓へ適用されます。CLIの明示指定は保存値より優先します。', '変更を取り消しました。', '保存', '再読込み', '変更を取り消す', '閉じる']
+A connection to the bus can't be made
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/probe-settings-cancel-voice.py", line 180, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '-B', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/probe-settings-cancel-voice.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-old-cancel-v1/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-old-cancel-v1/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

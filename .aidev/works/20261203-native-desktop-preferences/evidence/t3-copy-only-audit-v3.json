@@ -1,0 +1,9 @@
+{
+  "changed": [
+    "crates/desktop-assistant/src/linux/settings_window.rs"
+  ],
+  "oldSHA256": "e747284cc3e433c5f96a40c629ba687596bacbd5faaaf2fd282b4823169362e3",
+  "newSHA256": "18c87261c950c4fb580aea6b666b1be3fc4fa05f1ad3d9c761173b50a881d9fe",
+  "onlyTwoVisibleMessagesChanged": true,
+  "stateAndTestsUnchanged": true
+}

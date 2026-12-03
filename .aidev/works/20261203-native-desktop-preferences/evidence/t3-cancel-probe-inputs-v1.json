@@ -1,0 +1,14 @@
+{
+  "probe-settings-cancel-voice.py": {
+    "sha256": "9043dabfbc913dd6267109c1839d3e59e3fade3cf43d2f47cccb8f428ae6f07b",
+    "mode": 420
+  },
+  "run-command.py": {
+    "sha256": "77a09cc4a7df0f9b82954648029f3d2bcbd1845f4cdf0c30f05ebc800ae15c09",
+    "mode": 420
+  },
+  "freeze-full.py": {
+    "sha256": "bdd3089ec74825598538da9245d9fea8ce95bebcc9928e52b5bc5fa251c110ac",
+    "mode": 420
+  }
+}

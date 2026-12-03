@@ -1,0 +1,20 @@
+{
+  "soda": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-old-cancel-v1/soda",
+    "sha256": "b827caca1a6e87ba9cff3750a8c3c5ca58deedc556d18210ef56b6a4a7da9e03",
+    "bytes": 76048728,
+    "mode": 493
+  },
+  "sodactl": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-old-cancel-v1/sodactl",
+    "sha256": "5e830e3c5f9e347194bb71b83427f0ece090efabee888d5571fd7a5b4c0012a7",
+    "bytes": 12782416,
+    "mode": 493
+  },
+  "soda-desktop-assistant": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-old-cancel-v1/soda-desktop-assistant",
+    "sha256": "d08085b2883914dc2123ff0624a995b26e5962a2ac69489be28f1778821ed37c",
+    "bytes": 9530248,
+    "mode": 493
+  }
+}

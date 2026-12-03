@@ -1,0 +1,91 @@
+   Compiling sodashitsu-desktop-assistant v0.1.0 (/workspaces/sodashiitsu-rust/crates/desktop-assistant)
+    Finished `release` profile [optimized] target(s) in 18.47s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-desktop-assistant/0d7e639b5c390b64/out/sodashitsu_desktop_assistant-0d7e639b5c390b64)
+
+running 58 tests
+test conversation::actions::tests::operation_ticket_and_target_are_part_of_command_stamp ... ok
+test conversation::status::tests::every_wire_state_is_normalized_and_actor_is_required ... ok
+test conversation::status::tests::oversized_valid_current_is_protocol_failure ... ok
+test notice_detail::tests::invalidate_preserves_editor_and_ignores_late_generation ... ok
+test notice_detail::tests::replacing_and_resending_require_explicit_actions ... ok
+test notices::detail::tests::nonready_summary_still_proves_recipient_but_rejects_generated_content ... ok
+test notices::detail::tests::reply_and_status_are_bound_to_all_six_ids_and_partial_bytes ... ok
+test notice_detail::tests::verified_recipient_without_generated_draft_can_receive_manual_reply_once ... ok
+test notices::tests::independent_source_watches_invalidate_only_on_known_events ... ok
+test notices::tests::confirm_open_accepts_current_waiting_and_completed_shapes ... ok
+test notices::tests::settings_are_strict_and_confirmed_events_win_over_initial_reply ... ok
+test notices::detail::tests::unsafe_or_mismatched_reply_is_not_sent ... ok
+test conversation::tests::reuses_the_real_cursor_and_replaces_duplicates_without_growing_the_display ... ok
+test preferences::tests::optional_fields_and_url_free_document_use_normal_defaults ... ok
+test notices::tests::source_watch_capacity_covers_every_pane_and_one_detail ... ok
+test conversation::tests::skips_topology_broadcasts_without_raising_the_conversation_page_limit ... ok
+test notices::tests::unauthorized_listener_stops_reconnecting_and_publishes_no_rows ... ok
+test conversation::tests::display_bytes_are_bounded_across_multiple_protocol_pages ... ok
+test reminder_voice::tests::truncation_respects_utf8_and_normalizes_lines ... ok
+test reminder_voice::tests::bounded_mailbox_preserves_latest_control_and_accumulates_new_arrivals ... ok
+test conversation::status::tests::receiver_drop_cancels_inflight_and_closes_socket ... ok
+test reminders::tests::held_refresh_cannot_deliver_old_create_result_to_new_ack ... ok
+test reminders::tests::missing_delete_target_does_not_prove_an_unknown_operation ... ok
+test reminders::tests::older_snapshot_cannot_complete_a_receipt ... ok
+test reminders::tests::only_a_fixed_error_envelope_is_trusted ... ok
+test reminders::tests::unknown_ack_and_remove_can_be_released_only_after_current_read ... ok
+test reminders::tests::unknown_change_is_not_retried_and_busy_attempt_gets_own_failure ... ok
+test screenshot::tests::bounds_physical_pixels_before_reading_and_handles_overflow ... ok
+test screenshot::tests::only_a_valid_unexpired_choice_reads_once ... ok
+test screenshot::tests::png_keeps_only_the_pixels_under_the_streamed_byte_limit ... ok
+test screenshot::tests::rejects_equal_rectangle_with_a_different_monitor_or_changed_state ... ok
+test settings_voice::receipt_regression::close_retains_accepted_operation_result_after_channel_end ... ok
+test settings_voice::tests::acknowledgement_releases_only_the_matching_completed_operation ... ok
+test settings_voice::tests::invalidated_request_cannot_start_and_close_stops_acceptance ... ok
+test settings_voice::tests::invalidation_before_execution_wins_over_profile_validation ... ok
+test preferences::tests::reports_a_real_committed_write_even_if_staging_cleanup_fails ... ok
+test reminders::tests::disconnect_invalidates_unknown_observation_until_new_get ... ok
+test preferences::tests::stores_the_canonical_endpoint_and_rejects_an_outdated_writer ... ok
+test preferences::tests::device_identity_is_stable_and_refuses_invalid_existing_data ... ok
+test preferences::tests::refuses_invalid_current_documents_without_replacing_them ... ok
+test preferences::tests::simultaneous_device_initialization_publishes_one_identity ... ok
+test notices::tests::the_window_waits_for_both_feeds_and_matches_only_current_decisions ... ok
+test notices::tests::open_checks_cannot_cross_a_watch_or_recover_after_the_row_has_disappeared ... ok
+test conversation::actions::tests::capacity_is_a_known_rejection_not_an_unknown_result ... ok
+test reminders::tests::authorization_failure_completes_queued_action_without_sending_it ... ok
+test notices::tests::a_desktop_mutation_requires_receipt_and_publication_and_retires_old_clicks ... ok
+test conversation::status::tests::wrong_id_disconnects_and_stop_cancels_pending_reply ... ok
+test preferences::tests::timed_out_settings_wait_for_the_owned_worker_to_finish ... ok
+test notices::tests::only_the_current_socket_watch_and_revision_can_publish_rows ... ok
+test conversation::actions::tests::lost_change_is_never_resent_and_missing_requires_explicit_release ... ok
+test conversation::actions::tests::lost_send_receipt_is_recovered_without_resending ... ok
+test conversation::status::tests::http_auth_rejection_ends_without_retry ... ok
+test conversation::actions::tests::periodic_readiness_changes_keep_one_reader_and_stop_reclaims_it ... ok
+test notices::tests::a_lost_desktop_receipt_blocks_writes_after_resubscribe_but_keeps_open_available ... ok
+test conversation::actions::tests::uncertain_errors_keep_original_operation_and_only_poll ... ok
+test conversation::status::tests::serial_get_only_errors_and_disconnect_invalidate_target ... ok
+test conversation::status::tests::successful_unknown_and_changed_are_distinct_from_rpc_errors ... ok
+test conversation::status::tests::deadline_discards_old_target_and_old_connection_cannot_replace_new_target ... ok
+
+test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.01s
+
+     Running unittests src/main.rs (target/release/build/sodashitsu-desktop-assistant/ce9c389b6eeb1bc9/out/soda_desktop_assistant-ce9c389b6eeb1bc9)
+
+running 13 tests
+test linux::conversation_window::tests::dedicated_or_all_three_fixed_ids_are_accepted ... ok
+test linux::conversation_window::tests::focus_intent_follows_send_through_observation_and_cancels_on_user_or_target_change ... ok
+test linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect ... ok
+test linux::live_portrait_window::tests::animation_requires_confirmed_actor_and_every_motion_permission ... ok
+test linux::live_portrait_window::tests::configure_refreshes_monitor_on_move_without_reclamping ... ok
+test linux::live_portrait_window::tests::workarea_clamps_negative_coordinates_and_oversized_windows ... ok
+test linux::portrait_window::tests::portrait_options_accept_order_and_reject_invalid_combinations ... ok
+test linux::reminders_window::tests::explicit_profile_replaces_saved_profile_and_speaker_together ... ok
+test linux::settings_window::draft::tests::cancel_during_save_does_not_erase_the_accepted_snapshot ... ok
+test linux::settings_window::draft::tests::reload_keeps_dirty_and_later_edits_and_reports_same_field_conflicts ... ok
+test linux::settings_window::draft::tests::save_completion_preserves_later_edits_and_cancel_uses_new_base ... ok
+test linux::settings_window::draft::tests::separate_windows_keep_different_fields_when_reloading_after_conflict ... ok
+test linux::reminders_window::tests::rejects_missing_and_ambiguous_local_times ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sodashitsu_desktop_assistant
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
