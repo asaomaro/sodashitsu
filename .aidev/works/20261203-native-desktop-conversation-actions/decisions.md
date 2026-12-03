@@ -17,3 +17,9 @@
 - 決定: architecture工程を実施し、既存処理の再説明は抑えて保存/公開・runtime/WS・GTK/workerの境界を一枚の図と責務表で確定する。
 - 理由 / 代替案: 新機能ごとのwork増加ではなく、同じ利用操作の実装を迷わず3tasksに落とすため。既存構造の利用だけを理由に省くと、保存比較や受理後の回収担当が曖昧に残る。
 - 影響: architectureの独立内部点検後、tasksへ進める。実装scopeは増やさない。
+
+## D4: 最初の専用操作は直接起動できるnative ELFで証明する
+- 背景: 起動を依頼したrunと後から観測したactorを同一視すると、初回観測前のexecやPID再利用を区別できない。既存のlazy Rootは端末rootのexecを許す。rootが実機CLIのsymlink先とformatを読み取り、Codex standaloneとClaude Codeが共にnative ELFであることを確認した（evidence/native-cli-candidates.json、実行なし）。
+- 決定: この経路のavailableは直接起動できるClaude/Codexのnative ELFに限定する。script/任意wrapperは利用不可として案内し、推測で起動・採用しない。fork前に選択した実行ファイルのFD/inodeを保持し、reaping前に起動rootのbirthと同じ実行imageを固定する。初回はそのroot自身のfresh観測と手動入力世代0を同じowner境界で照合する。以後も固定物理imageに一致する観測だけを許す。
+- 理由 / 代替案: wrapperの完全な起動鎖検証を新規発明するより、現在実機で利用する主要経路を既存PTYの証拠に結ぶ。名前/PIDだけの照合や、後から得た同種actorの自動採用は選ばない。wrapper対応は追加環境として残し、検証済みと主張しない。
+- 影響: PTYに専用opt-inのnative起動証拠と純比較APIを追加する。通常PTYの起動/exec許容は維持する。証拠捕捉が失敗した子も通常の所有者が回収し、未証明のactorをReadyにしない。利用可能な種別の判定・起動前検査・利用手順に制限を明示する。

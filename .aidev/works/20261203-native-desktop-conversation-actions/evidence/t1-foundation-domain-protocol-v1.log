@@ -1,0 +1,390 @@
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Finished `release` profile [optimized] target(s) in 48.53s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-domain/3239a14b45ceb3cf/out/sodashitsu_domain-3239a14b45ceb3cf)
+
+running 92 tests
+test desktop_binding_tests::private_binding_roundtrips_without_changing_public_wire ... ok
+test desktop_binding_tests::storage_rejects_duplicate_and_invalid_binding_ids ... ok
+test graph_layout::tests::arrangement_applies_the_returned_translation_only_to_the_trapped_workspace ... ok
+test graph_layout::arrangement::tests::unplaced_first_node_is_tried_again_after_other_workspaces_get_their_first_point ... ok
+test graph_layout::tests::arrangement_preserves_current_points_and_omits_deleted_or_unplaceable_nodes ... ok
+test graph_layout::tests::drop_uses_one_correction_for_all_requested_nodes_and_preserves_fractional_offsets ... ok
+test graph_layout::tests::edge_candidates_are_bounded_and_use_signed_ties_after_combining_axes ... ok
+test graph_layout::tests::initial_arrangement_places_the_first_node_of_every_workspace_before_filling_the_rest ... ok
+test graph_layout::tests::initial_placement_matches_the_fixed_typescript_cell_oracle ... ok
+test graph_layout::tests::intended_drop_is_kept_under_existing_overlap_when_no_pair_grows ... ok
+test graph_layout::tests::frame_pairs_include_siblings_and_top_levels_without_comparing_children_with_parents ... ok
+test graph_layout::tests::invalid_or_gone_targets_are_rejected_before_considering_the_drop ... ok
+test graph_layout::tests::jointly_moved_workspaces_cannot_create_a_new_overlap_between_themselves ... ok
+test graph_layout::tests::local_arrangement_uses_current_split_leaves_and_does_not_turn_manual_groups_into_worktrees ... ok
+test graph_layout::tests::only_a_trapped_workspace_moves_and_its_relative_positions_match_the_oracle ... ok
+test graph_layout::tests::only_current_bounded_panes_contribute_to_frames ... ok
+test graph_layout::tests::rectangles_match_the_fixed_typescript_frame_oracle ... ok
+test graph_layout::tests::relocating_from_a_boundary_checks_final_coordinates_and_reports_no_space ... ok
+test graph_layout::tests::symmetric_drops_choose_smaller_signed_y_and_do_not_expand_worktree_sibling_overlap ... ok
+test graph_links::fork_origins::tests::confirmed_origins_roundtrip_once_without_delivery_rules ... ok
+test graph_links::fork_origins::tests::rejects_bad_and_excess_origins_before_changing_the_graph ... ok
+test graph_links::message::tests::a_full_final_line_is_preserved_with_an_exact_omitted_byte_count ... ok
+test graph_links::message::tests::an_escape_opened_before_the_selected_tail_does_not_leak_into_it ... ok
+test graph_links::message::tests::approval_does_not_build_a_trigger_message ... ok
+test graph_links::message::tests::chooses_the_requested_tail_then_trims_blank_lines_and_row_end_space ... ok
+test graph_links::message::tests::csi_continues_across_formatting_and_stops_on_explicit_cancellation ... ok
+test graph_links::message::tests::disabled_or_empty_tail_replaces_each_slot_without_sending_a_blank_instruction ... ok
+test graph_links::message::tests::local_approval_notice_uses_the_current_label_and_bounded_plain_tail ... ok
+test graph_links::message::tests::removes_escape_sequences_controls_and_bidi_as_literal_text ... ok
+test graph_links::message::tests::removing_controls_from_the_body_cannot_make_an_output_slot ... ok
+test graph_links::message::tests::sequences_can_cross_rows_and_bell_only_closes_osc ... ok
+test graph_links::message::tests::tiny_output_budget_fits_only_whole_unicode_chars ... ok
+test graph_links::message::tests::without_a_slot_appends_or_uses_the_tail_as_the_only_body ... ok
+test graph_links::supervision::tests::notice_preserves_whole_utf8_rows_and_reserves_omissions_and_cli_in_the_budget ... ok
+test graph_links::positions::tests::coordinate_admits_only_finite_bounded_values_and_normalizes_zero ... ok
+test graph_links::tests::a_limit_notice_matches_only_the_current_charged_slot_and_present_endpoints ... ok
+test graph_links::tests::approval_reservations_require_the_current_supported_delivery_kind ... ok
+test graph_links::supervision::tests::notice_reuses_single_line_names_and_only_advertises_current_cli ... ok
+test graph_links::tests::admission_rejects_invalid_individual_operations_and_leaves_source_unchanged ... ok
+test graph_links::tests::arrangement_document_rejects_overlap_between_origins_and_enforces_total_limit ... ok
+test graph_links::tests::arrangement_moves_only_additional_scope_and_preserves_each_points_origin ... ok
+test graph_links::tests::arrangement_projects_the_worktree_and_current_members_with_one_positioned_child ... ok
+test graph_links::tests::closed_panes_hide_both_link_directions_and_next_write_prunes_them ... ok
+test graph_links::tests::arrangement_reports_only_finally_unplaced_current_ids_and_keeps_same_revision ... ok
+test graph_links::tests::completion_count_survives_edit_pause_and_reopen_until_explicit_link_resume ... ok
+test graph_links::tests::completion_slot_is_durable_without_a_configuration_revision_or_new_public_fields ... ok
+test graph_links::tests::computed_positions_and_manual_lines_share_one_durable_revision ... ok
+test graph_links::tests::corrected_movement_finishes_initial_arrangement_in_the_same_revision ... ok
+test graph_links::tests::corrected_movement_fills_space_opened_by_the_move_in_the_same_revision ... ok
+test graph_links::tests::corrected_movement_keeps_fractional_spacing_and_preserves_nonoverlapping_requests ... ok
+test graph_links::tests::corrected_movement_reports_the_missing_legal_placement_without_writing ... ok
+test graph_links::tests::corrected_movement_uses_the_first_existing_point_in_request_order ... ok
+test graph_links::tests::direct_movement_rejects_the_whole_mixed_update_when_any_frame_pair_increases ... ok
+test graph_links::tests::corrected_movement_uses_automatic_positions_and_stores_only_the_selected_panes_as_manual ... ok
+test graph_links::tests::duplicate_directions_and_distinct_supervisors_are_final_state_constraints ... ok
+test graph_links::tests::lineage_adds_both_default_lines_in_one_revision ... ok
+test graph_links::tests::lineage_preserves_an_existing_parent_and_an_inverse_line_by_kind ... ok
+test graph_links::tests::lowering_a_limit_discounts_only_the_current_pending_slot ... ok
+test graph_links::tests::lowering_a_limit_only_uses_the_final_individual_settings ... ok
+test graph_links::tests::lineage_does_not_use_the_last_available_link_for_a_two_line_plan ... ok
+test graph_links::tests::observation_scope_uses_only_unpaused_executable_links_with_live_endpoints ... ok
+test graph_links::tests::movement_rejects_invalid_targets_and_cannot_commit_for_an_old_revision ... ok
+test graph_links::tests::position_changes_reject_conflicts_duplicates_and_unknown_nodes_atomically ... ok
+test graph_links::tests::position_updates_reclassify_and_clear_auto_points_without_touching_other_nodes ... ok
+test graph_links::tests::positions_round_trip_separately_from_links_and_preserve_unedited_nodes ... ok
+test graph_links::tests::reservation_rechecks_rule_identity_and_current_terminal_scope ... ok
+test graph_links::tests::supervision_groups_only_current_links_and_include_paused_members ... ok
+test graph_links::tests::the_limit_notice_accepts_the_same_line_across_a_global_pause_only ... ok
+test graph_links::tests::whole_patch_is_published_once_and_round_trips_all_pause_fields ... ok
+test graph_links::tests::persisted_positions_reject_duplicate_ids_nonfinite_values_and_excess_rows ... ok
+test graph_links::tests::worktree_movement_requires_the_current_complete_group_and_preserves_relative_positions ... ok
+test graph_links::trigger::tests::busy_wait_is_replaced_and_same_target_blocking_keeps_the_original_deadline ... ok
+test graph_links::trigger::tests::a_new_completion_during_target_approval_does_not_send_the_old_wait ... ok
+test graph_links::trigger::tests::firing_ignores_absent_initially_blocked_and_skip_busy_targets ... ok
+test graph_links::trigger::tests::switching_to_approval_treats_current_round_as_baseline_and_disallows_other_link_settings ... ok
+test graph_links::trigger::tests::approval_notification_and_delegation_hold_working_target_and_keep_action ... ok
+test graph_links::trigger::tests::target_observation_at_the_hold_boundary_uses_the_arriving_state_once ... ok
+test graph_links::trigger::tests::waiting_cannot_retarget_a_new_actor_or_absent_endpoint ... ok
+test graph_links::trigger::tests::closure_reports_a_cancelled_wait_without_leaving_a_live_state ... ok
+test graph_links::trigger::tests::approval_correction_for_older_clock_does_not_clear_current_round ... ok
+test graph_links::trigger::tests::approval_has_a_full_one_second_hold_and_initial_round_is_a_baseline ... ok
+test graph_links::trigger::tests::committed_pause_or_exhausted_limit_retires_waiting_without_replay ... ok
+test graph_links::trigger::tests::completion_baseline_never_rewinds_or_replays_on_first_or_replacement ... ok
+test graph_links::trigger::tests::exactly_expired_target_cannot_release_waiting ... ok
+test graph_links::trigger::tests::temporary_source_disappearance_with_same_identity_does_not_rearm_old_completion ... ok
+test graph_links::trigger::tests::approval_new_round_retires_old_wait_and_a_resolved_round_cannot_be_rearmed ... ok
+test graph_links::message::tests::slots_share_a_global_budget_and_each_insertion_has_an_independent_cap ... ok
+test graph_links::tests::line_budget_allows_512_distinct_links_and_refuses_the_next_one ... ok
+test graph_links::tests::strict_shape_budget_and_safe_revision_apply_to_disk_and_edits ... ok
+test graph_links::message::tests::a_long_line_and_whitespace_keep_only_the_bounded_suffix ... ok
+test graph_links::tests::prompt_bytes_and_escaped_document_bytes_have_separate_limits ... ok
+test graph_links::tests::setting_admission_leaves_room_for_all_reservations_near_the_document_limit ... ok
+
+test result: ok. 92 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/app_operations.rs (target/release/build/sodashitsu-domain/047164590ab71e26/out/app_operations-047164590ab71e26)
+
+running 7 tests
+test closing_anchor_drops_pane_views_but_reanchors_same_tab_views_without_new_ids ... ok
+test app_plan_creates_only_a_new_app_tab_and_never_a_fake_terminal ... ok
+test distinct_view_instances_move_and_remove_without_changing_panes_or_identity ... ok
+test invalid_or_cross_tab_targets_and_invalid_keys_do_not_modify_the_document ... ok
+test project_planning_is_explicit_nullable_and_rejects_invalid_paths_non_destructively ... ok
+test ordinary_wire_edits_cannot_bypass_app_admission ... ok
+test pure_plan_enforces_limits_before_returning_effects ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/app_values.rs (target/release/build/sodashitsu-domain/77cc0a6a0f4ff238/out/app_values-77cc0a6a0f4ff238)
+
+running 6 tests
+test binding_debug_does_not_disclose_author_key_or_view_name ... ok
+test current_content_project_and_all_placements_roundtrip_without_reassigning_ids ... ok
+test instances_share_global_uuid_uniqueness_and_require_a_real_same_tab_anchor ... ok
+test project_key_and_declaration_bounds_are_validated_without_granting_authority ... ok
+test total_panes_and_per_tab_and_total_views_have_distinct_budgets ... ok
+test app_wire_requires_every_current_field_and_rejects_unknown_or_old_pane_shape ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/graph_trigger_rules.rs (target/release/build/sodashitsu-domain/0c37ffd330349f56/out/graph_trigger_rules-0c37ffd330349f56)
+
+running 3 tests
+test committed_pause_mutation_and_count_limit_stop_a_wait_from_the_loaded_rule ... ok
+test current_document_rule_binds_a_completion_candidate_and_formats_its_output ... ok
+test persisted_proxy_kind_waits_for_a_fresh_round_then_rejects_a_replacement_target ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/operations.rs (target/release/build/sodashitsu-domain/da4453c83cda87eb/out/operations-da4453c83cda87eb)
+
+running 11 tests
+test arrangement_preserves_leaves_and_reserves_distinct_split_ids ... ok
+test cascade_closes_exact_process_set_without_recreating_workspace ... ok
+test close_wire_requires_explicit_nullable_expectation_and_strict_ids ... ok
+test conditional_close_requires_the_exact_confirmed_set_before_deletion ... ok
+test focus_zoom_names_ratio_and_relative_order_are_current_intents ... ok
+test nested_close_preserves_sibling_identity_and_background_focus ... ok
+test invalid_edits_never_change_source_or_bypass_domain_budgets ... ok
+test transfer_preserves_panes_and_cleans_empty_source ... ok
+test transfer_inserts_right_and_preserves_remaining_layout ... ok
+test wire_requires_exact_fields_and_canonical_identifiers ... ok
+test workspace_add_rename_and_close_preserve_other_identity ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/session.rs (target/release/build/sodashitsu-domain/8bba85cd04eb3085/out/session-8bba85cd04eb3085)
+
+running 10 tests
+test dangling_and_cross_scope_references_are_rejected ... ok
+test layout_requires_exact_pane_set_and_finite_ratio ... ok
+test ids_are_globally_unique_and_non_nil ... ok
+test layout_depth_boundary ... ok
+test malformed_json_and_nul_errors_do_not_expose_input ... ok
+test multiple_workspaces_and_tabs_preserve_local_focus ... ok
+test native_creation_uuid_and_roundtrip_preserve_state ... ok
+test nullable_current_fields_are_required_even_when_empty ... ok
+test required_fields_unknown_fields_and_types_are_rejected ... ok
+test byte_text_entity_and_json_depth_limits ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/task_operations.rs (target/release/build/sodashitsu-domain/c3f899e48a07960a/out/task_operations-c3f899e48a07960a)
+
+running 8 tests
+test app_anchor_can_get_a_terminal_sibling_without_changing_app_binding ... ok
+test background_task_does_not_switch_active_tab_or_sibling_pane_focus ... ok
+test pane_limit_rejects_65th_task_and_keeps_existing_topology ... ok
+test background_task_keeps_other_workspace_focus_and_target_tab_focus ... ok
+test task_pane_is_adjacent_new_uuid_and_original_document_unchanged ... ok
+test public_edit_does_not_accept_task_intent_or_internal_launch_parameters ... ok
+test wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation ... ok
+test layout_depth_limit_rejects_task_without_mutating_deep_valid_document ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd)
+
+running 162 tests
+test agent_conversation::tests::copilot_conversation_uses_the_exact_uuid_reported_in_the_pane ... ok
+test agent_conversation::tests::request_only_accepts_current_identifiers_and_bounded_cursors ... ok
+test agent_conversation::tests::wire_has_an_end_checkpoint_and_reuses_it_for_continuation ... ok
+test agent_history::tests::catalogue_does_not_advertise_an_unusable_resume_id ... ok
+test agent_history::tests::kind_and_query_find_titles_paths_engines_and_session_ids ... ok
+test agent_history::tests::requests_reject_unknown_fields_nulls_and_cli_shaped_identifiers ... ok
+test agent_keys::tests::named_and_modified_keys_match_the_typescript_sequences ... ok
+test agent_keys::tests::receipts_match_a_single_target_and_verified_byte_count ... ok
+test agent_keys::tests::the_request_requires_canonical_distinct_current_ids_and_only_named_keys ... ok
+test agent_keys::tests::an_invalid_item_rejects_the_entire_sequence_and_the_count_is_bounded ... ok
+test agent_report::tests::children_belong_to_the_current_claude_parent_until_it_ends_or_changes ... ok
+test agent_keys::tests::their_plain_and_application_arrow_bytes_match_the_native_pty_contract ... ok
+test agent_report::tests::copilot_start_changes_the_report_without_granting_input_waiting ... ok
+test agent_report::tests::codex_stop_requires_current_turn_and_does_not_rearm_consumed_waiting ... ok
+test agent_report::tests::input_waiting_is_current_fresh_and_revoked_separately_from_parent_changes ... ok
+test agent_report::tests::only_the_current_matching_end_can_clear_a_report ... ok
+test agent_report::tests::opaque_session_ids_are_bounded_and_do_not_admit_paths ... ok
+test agent_report::tests::overflowing_codex_turn_history_keeps_old_turns_ineligible ... ok
+test agent_summary::tests::saved_settings_require_closed_explicit_fields_and_revision ... ok
+test agent_summary::tests::summary_model_catalog_uses_only_the_current_pane_and_supported_engine ... ok
+test agent_summary::tests::summary_requests_require_one_source_and_closed_settings ... ok
+test agent_summary::tests::summary_view_watch_uses_a_canonical_id_and_cancel_uses_an_issued_number ... ok
+test agent_transfer::tests::a_handoff_offer_and_receipt_keep_the_selected_source_and_literal_location ... ok
+test agent_transfer::tests::handoff_install_results_match_the_exact_archive_and_argv ... ok
+test agent_transfer::tests::chunk_replies_use_standard_base64_and_the_exact_last_byte ... ok
+test agent_transfer::tests::import_accepts_the_export_manifest_and_returns_a_literal_archive_path ... ok
+test agent_transfer::tests::install_uses_the_existing_export_manifest_and_receipt ... ok
+test agent_transfer::tests::metadata_rejects_duplicate_names_excessive_files_and_codex_memories ... ok
+test agent_transfer::tests::install_replies_keep_instructions_and_project_names_in_fixed_argument_boundaries ... ok
+test agent_transfer::tests::import_chunk_cannot_cross_the_end_of_its_resource ... ok
+test agent_transfer::tests::read_uses_exact_bounded_positions_and_safe_memory_names ... ok
+test agent_transfer::tests::handoff_parts_match_the_actual_encoded_length_and_next_offset ... ok
+test clipboard_image::remote::tests::selection_correlates_only_canonical_ids_even_on_malformed_requests ... ok
+test clipboard_image::tests::content_type_requires_the_matching_complete_signature ... ok
+test clipboard_image::tests::generated_names_are_literal_canonical_nonnil_ids ... ok
+test agent_usage::tests::pane_usage_payload_carries_only_current_ids_and_numeric_summary ... ok
+test clipboard_image::tests::path_must_be_an_absolute_control_free_utf8_sequence ... ok
+test desktop_conversation::tests::changes_require_canonical_ids_explicit_revision_and_safe_text ... ok
+test agent_transfer::tests::metadata_has_no_payload_and_its_size_is_independent_of_file_lengths ... ok
+test agent_transfer::tests::start_selects_one_report_with_canonical_ids_and_no_paths ... ok
+test desktop_reminders::tests::strict_request_rejects_duplicates_unknown_fields_null_and_noncanonical_id ... ok
+test dropped_file::tests::exact_decimal_ranges_keep_empty_files_and_bound_large_ones ... ok
+test dropped_file::tests::only_exact_managed_names_and_safe_absolute_output_are_accepted ... ok
+test agent_transfer::tests::import_chunk_checks_both_wire_and_decoded_bounds ... ok
+test clipboard_image::remote::tests::begin_checks_full_canonical_target_format_and_length ... ok
+test git_history::tests::empty_repository_differs_from_a_directory_without_git ... ok
+test dropped_file::tests::wire_names_retain_literals_but_never_create_paths_or_internal_records ... ok
+test git_history::tests::framing_is_strict_and_text_cannot_contain_terminal_controls ... ok
+test git_history::tests::graph_uses_complete_native_ids_and_keeps_full_decorations_as_one_label ... ok
+test local_tui::tests::binds_both_intents_to_the_exact_server_and_state_identity ... ok
+test local_tui::tests::pane_wire_requires_explicit_nullable_and_exact_shapes ... ok
+test git_diff::tests::object_check_requires_full_ids_and_exact_missing_queries ... ok
+test local_tui::tests::workspace_wire_requires_nullable_fields_and_rejects_unknown_fields ... ok
+test git_diff::tests::patch_preserves_lines_tabs_and_removes_control_sequences ... ok
+test notifications::live::completion_wire_tests::completion_round_trip_requires_a_valid_occurrence_time ... ok
+test notifications::live::tests::both_envelopes_share_the_canonical_on_wire_representation ... ok
+test git_history::tests::a_complete_sentinel_distinguishes_150_from_a_longer_log ... ok
+test local_tui::tests::arrangement_wire_requires_nullable_fields_and_rejects_unknowns ... ok
+test clipboard_image::tests::accepts_the_exact_byte_limit_and_rejects_any_larger_body ... ok
+test local_tui::tests::transfer_wire_requires_nullable_fields_and_has_bounded_maximum_choices ... ok
+test notifications::live::tests::parse_validates_both_snapshot_envelopes_with_the_same_live_contract ... ok
+test notifications::live::tests::bounds_both_envelopes_to_the_existing_active_pane_limit ... ok
+test local_tui::tests::rejects_unknown_versions_intents_and_lengths ... ok
+test notifications::live::tests::rejects_invalid_or_duplicated_rows_before_constructing_either_envelope ... ok
+test notifications::reply::tests::request_is_closed_and_rejects_unsafe_text ... ok
+test notifications::summary::tests::requires_all_sections_and_existing_sources ... ok
+test agent_history::tests::listing_stops_at_count_or_encoded_frame_capacity ... ok
+test notifications::tests::a_notification_receipt_binds_revision_target_and_intent ... ok
+test local_tui::tests::accepts_only_a_bounded_exact_loopback_bootstrap ... ok
+test local_tui::tests::management_wire_rejects_unknown_fields_and_outcomes ... ok
+test notifications::tests::notification_storage_rejects_duplicate_and_invalid_records ... ok
+test notifications::tests::shared_notification_decisions_require_the_entire_live_identity ... ok
+test notifications::live::tests::requires_exact_canonical_workspace_and_watch_ids ... ok
+test notifications::tests::waiting_occurrence_is_optional_for_stored_records_and_validated_when_present ... ok
+test notifications::reply::tests::status_requires_all_exact_non_nil_ids ... ok
+test dropped_file::remote::tests::strict_wire_boundaries ... ok
+test pane_invocation::approval_reply::tests::accepts_only_an_exact_id_and_one_of_the_two_single_byte_decisions ... ok
+test notifications::tests::notification_late_deferred_retains_resolved_and_commits_a_new_order_and_time ... ok
+test pane_invocation::display::tests::wait_requires_one_bounded_current_cursor_and_one_complete_version ... ok
+test pane_invocation::approval_reply::tests::receipts_bind_the_id_decision_and_exact_written_byte ... ok
+test notifications::tests::notification_eviction_uses_commit_order_even_when_the_clock_has_moved_back ... ok
+test notifications::tests::notification_retains_both_decisions_until_exactly_seven_days ... ok
+test pane_invocation::tests::child_report_accepts_the_maximum_fields_and_only_the_claude_shape ... ok
+test notifications::tests::notification_requests_are_exact_and_require_current_target_and_nonnil_ids ... ok
+test pane_invocation::tests::input_activity_is_a_closed_local_report_without_payload ... ok
+test pane_invocation::tests::request_and_reply_round_trip_without_returning_the_capability ... ok
+test pane_invocation::tests::split_requires_both_credentials_and_a_fixed_direction ... ok
+test pane_invocation::tests::agent_report_has_a_distinct_bounded_and_strict_wire_shape ... ok
+test pane_question::tests::answers_enforce_types_choices_required_and_escaping_limits ... ok
+test pane_invocation::tests::project_headers_are_closed_and_contain_only_the_existing_pane_credentials ... ok
+test pane_invocation::tests::reply_rejects_ambiguous_success_or_unknown_failure ... ok
+test pane_question::tests::attachment_origins_are_typed_and_stay_out_of_the_browser_form ... ok
+test pane_invocation::project_read::tests::request_requires_an_exact_bounded_relative_path ... ok
+test pane_question::tests::attachment_input_rejects_ambiguous_views_paths_and_wrong_field_shapes ... ok
+test pane_question::tests::conditions_follow_the_definition_order_and_only_use_accepted_answers ... ok
+test pane_question::tests::definitions_reject_missing_and_duplicate_ids_unknown_fields_and_invalid_choices ... ok
+test pane_question::tests::checks_edit_scalar_count_and_serialized_aggregate_independently ... ok
+test clipboard_image::remote::tests::chunk_accepts_exact_capacity_and_rejects_noncanonical_or_oversize_data ... ok
+test pane_question::tests::conditions_normalize_string_candidates_and_reject_invalid_types_and_ids ... ok
+test pane_question::tests::outcome_links_edited_ids_to_the_canonical_responses_and_current_form ... ok
+test pane_question::tests::parses_three_kinds_and_preserves_valid_answers_through_cli_result ... ok
+test pane_question::tests::shared_text_fixture_defaults_visibility_supplements_and_canonical_result ... ok
+test pane_question::tests::supplement_rejects_hidden_unknown_null_and_over_budget_values ... ok
+test pane_question::tests::rejects_mismatched_structured_fields_defaults_and_duplicate_rows ... ok
+test pane_question::tests::structured_questions_round_trip_and_validate_order_rows_and_editing ... ok
+test pane_question::tests::terminal_single_choice_classifies_only_its_visible_plain_form ... ok
+test pane_question::tests::deadline_and_line_framing_reject_outside_current_contract ... ok
+test pane_invocation::tests::request_rejects_unknown_duplicate_or_noncanonical_inputs ... ok
+test pane_invocation::project_read::tests::reply_requires_the_requested_path_and_exactly_one_bounded_utf8_result ... ok
+test subagent_report::tests::saturation_reuses_retired_space_but_cannot_recover_an_exact_count ... ok
+test git_diff::tests::git_stdout_and_encoded_patch_have_separate_budgets ... ok
+test web_preview::app_socket::tests::preview_app_socket_protocols_are_unique_ascii_tokens_with_bounded_count_and_length ... ok
+test subagent_report::tests::child_id_and_kind_have_distinct_limits ... ok
+test web_preview::controller::tests::controller_methods_are_distinct_from_the_helper_lease ... ok
+test web_preview::controller::tests::exact_requests_only_accept_a_proof_where_it_can_be_used ... ok
+test terminal_files::relay_tests::attachment_round_trips_unicode_and_rejects_header_injection ... ok
+test web_preview::controller::tests::remote_binding_uses_the_browser_view_and_an_exact_machine_scope ... ok
+test web_preview::controller::tests::viewer_binding_accepts_only_the_canonical_secret_string ... ok
+test web_preview::helper::tests::helper_ready_requires_the_exact_current_ids_and_a_management_origin ... ok
+test terminal_files::relay_tests::rejects_mismatched_ids_duplicate_keys_and_non_null_transport ... ok
+test terminal_files::tests::strict_request_rejects_duplicate_unknown_and_missing_fields ... ok
+test web_preview::helper::tests::helper_requests_require_only_canonical_named_ids ... ok
+test web_preview::app_socket::tests::preview_app_socket_begin_preserves_protocol_order_and_requires_the_exact_lease ... ok
+test web_preview::http::tests::preview_http_begin_requires_its_exact_helper_and_origin_relative_request ... ok
+test web_preview::app_socket::tests::preview_app_socket_max_begin_fits_the_control_envelope ... ok
+test web_preview::managed::tests::bridge_selection_requires_both_ids_and_does_not_echo_binding_in_description ... ok
+test web_preview::app_socket::tests::preview_app_socket_payload_requires_canonical_encoding_and_text_utf8 ... ok
+test web_preview::offers::tests::offers_accept_only_the_canonical_loopback_bootstrap ... ok
+test web_preview::http::tests::preview_http_headers_bound_names_single_values_repeated_values_and_total ... ok
+test web_preview::offers::tests::preview_readiness_only_accepts_the_current_closed_shapes ... ok
+test web_preview::preparations::tests::active_preview_snapshot_uses_the_same_lease_and_only_unique_ids ... ok
+test web_preview::preparations::tests::preparation_accepts_only_its_current_candidate_and_optional_named_viewer ... ok
+test web_preview::preparations::tests::preparation_reply_keeps_one_bounded_registered_candidate_or_an_empty_job ... ok
+test web_preview::offers::tests::offers_only_the_single_view_response_carries_the_bootstrap ... ok
+test web_preview::preparations::tests::preparation_work_and_cancellation_do_not_accept_unknown_fields ... ok
+test web_preview::offers::tests::offers_requests_use_exact_ids_and_a_closed_field_set ... ok
+test web_preview::probe::tests::locator_contains_only_a_canonical_id_and_its_exact_loopback_url ... ok
+test web_preview::probe::tests::proof_requires_canonical_unpadded_base64url_for_exactly_32_bytes ... ok
+test pane_question::tests::directly_decoded_answers_cannot_bypass_the_size_limit ... ok
+test web_preview::tests::preview_scope_and_mutation_use_exact_targets_and_generation ... ok
+test web_preview::viewers::tests::only_watch_accepts_a_canonical_managed_binding ... ok
+test web_preview::viewers::tests::viewer_requests_accept_only_current_target_view_and_exact_expected_id ... ok
+test work_binding::tests::each_action_requires_only_its_explicit_fields ... ok
+test web_preview::http::tests::preview_http_chunk_and_read_sizes_keep_closed_input_and_output_budgets ... ok
+test work_binding::tests::only_a_current_binding_exposes_the_target_workspace ... ok
+test work_binding::tests::overlong_ambiguous_and_noncanonical_input_is_rejected ... ok
+test work_memory::tests::listing_caps_count_requires_unique_sorted_names_and_replies_are_minimal ... ok
+test web_preview::tests::maximum_wire_app_list_fits_including_the_envelope_and_newline ... ok
+test work_memory::tests::work_memory_write_requires_explicit_create_or_lowercase_digest ... ok
+test web_preview::tests::pane_preview_open_is_a_closed_request_in_the_current_run ... ok
+test web_preview::tests::preview_registration_matches_the_fixed_name_and_port_boundaries ... ok
+test web_preview::tests::pane_preview_open_acceptance_reports_only_a_correlated_exact_receipt ... ok
+test pane_question::tests::encoded_submission_budget_is_exact_with_and_without_supplements ... ok
+test work_memory::tests::memo_names_are_single_literal_portable_names ... ok
+test work_memory::tests::request_requires_current_scope_and_exact_action_fields ... ok
+test web_preview::app_socket::tests::preview_app_socket_max_message_fits_both_control_envelopes ... ok
+test notifications::tests::shared_notification_views_validate_the_current_wire_records ... ok
+test pane_question::tests::code_uses_the_scalar_limit_and_form_size_independently_of_the_answer_limit ... ok
+test pane_question::tests::maximum_number_of_defined_table_rows_and_choices_fit_the_json_node_limit ... ok
+test notifications::tests::notification_caps_ordered_state_and_real_encoded_envelopes ... ok
+test work_memory::tests::maximum_escaped_text_survives_the_wire_and_one_more_byte_fails ... ok
+test git_history::tests::json_has_its_own_measured_limit_after_lossy_decoding ... ok
+
+test result: ok. 162 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/frames.rs (target/release/build/sodashitsu-protocol/0d382e3c76438c43/out/frames-0d382e3c76438c43)
+
+running 5 tests
+test invalid_magic_version_type_nil_and_snapshot_are_rejected ... ok
+test every_incomplete_header_is_rejected ... ok
+test raw_frames_roundtrip_and_borrow_binary_body ... ok
+test snapshot_retains_unicode_bom_dimensions_and_borrow ... ok
+test byte_budget_exact_and_over_for_all_kinds ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/native_json.rs (target/release/build/sodashitsu-protocol/f7797f88b5b74089/out/native_json-f7797f88b5b74089)
+
+running 9 tests
+test decoded_duplicate_object_keys_are_rejected ... ok
+test depth_and_nodes_apply_during_parse_and_to_existing_values ... ok
+test f64_bits_including_negative_zero_survive_roundtrip ... ok
+test invalid_limits_are_explicit_for_parse_and_encode ... ok
+test standard_values_unicode_escape_keys_and_integer_boundaries_roundtrip ... ok
+test pure_validation_reports_nodes_without_promising_serialized_size ... ok
+test malformed_and_nonstandard_json_is_rejected_without_input_leak ... ok
+test hard_node_limit_stops_before_a_large_tail_is_parsed ... ok
+test input_and_output_exact_and_over_budgets ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+   Doc-tests sodashitsu_domain
+
+running 2 tests
+test crates/domain/src/task_operations.rs - operations::tasks::TaskPane (line 6) - compile fail ... ok
+test crates/domain/src/app_operations.rs - operations::apps::AppEdit (line 7) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+   Doc-tests sodashitsu_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

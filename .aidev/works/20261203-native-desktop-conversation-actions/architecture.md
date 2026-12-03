@@ -12,6 +12,7 @@ GTKの専用会話は通常管理WSを使う。サーバーは端末別の操作
 | `server/src/runtime/desktop_conversation.rs` とWSの専用分岐 | WS入口で実ソケットのloopback、通常の管理セッションと接続を照合する。runtime側が起動世代、未使用操作票、受理した要求の指紋と結果、枠を所有し、問い合わせに答える。 |
 | `server/src/runtime/panes/desktop_conversation.rs` | `Source` の保存済み対応とHubの現在runを照合する。元runの生存・回収状況、起動直後のプロセス証拠と固定actorを扱い、既存の観測・入力・停止へ接続する。 |
 | `domain/src/lib.rs::SessionDocument` と `runtime/storage.rs::StateFiles` | private bindingの保存と復元。保存比較にも含め、公開 `Snapshot` と公開serdeの形を維持する。 |
+| `pty/src/linux` の専用native起動 | fork前のELF FDと、supervisorへ子を渡す前のroot birth/imageを保持する。既存ProcessImageの純比較を提供し、通常PTYはopt-inしない。 |
 | `operator_requests.rs::OperatorLaunch::Desktop` | 起動種別・専用作業ディレクトリ・受付の現在性を既存 `operator_jobs.rs::execute` へ供給する。起動結果は共通の取り付けまたは回収が終わった時点でruntime側へ返す。 |
 | `desktop-assistant/src/conversation.rs` とGTK会話窓 | 専用モードはTokio側が状態取得、受理結果の追跡、表示世代を管理し、GTK側が編集版・明示操作・フォーカスを持つ。固定runモードは従来の `follow` で閲覧し、両モードで既存の会話取得と `Transcript` を使う。 |
 

@@ -1,0 +1,22 @@
+[
+  {
+    "name": "codex",
+    "resolved": "/home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex",
+    "format": "ELF",
+    "bytes": 321244472,
+    "sha256": "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
+    "mode": "0o755",
+    "inspection_only": true,
+    "executed": false
+  },
+  {
+    "name": "claude",
+    "resolved": "/home/asaomaro/.local/share/claude/versions/2.1.319",
+    "format": "ELF",
+    "bytes": 340226576,
+    "sha256": "dabafec82ca1319fa43d8be36a10fc61b1d11821cb98ad5df04ad95e199b8eed",
+    "mode": "0o755",
+    "inspection_only": true,
+    "executed": false
+  }
+]
