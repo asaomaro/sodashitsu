@@ -325,6 +325,8 @@ fn dedicated_window(
     layout.pack_start(&bottom, false, false, 0);
     let editing = Rc::new(Cell::new(false));
     let version = Rc::new(Cell::new(0u64));
+    let focus_intent = Rc::new(RefCell::new(None::<FocusIntent>));
+    let rendering = Rc::new(Cell::new(false));
     let draft_target = Rc::new(RefCell::new(
         None::<(
             uuid::Uuid,
@@ -341,7 +343,9 @@ fn dedicated_window(
         let u = updates.clone();
         let c = commands.clone();
         let engine = engine.clone();
+        let intent = focus_intent.clone();
         start.connect_clicked(move |_| {
+            *intent.borrow_mut() = None;
             if let Some(stamp) = u.borrow().stamp.clone() {
                 let selected = if engine.active_id().as_deref() == Some("codex") {
                     Engine::Codex
@@ -359,7 +363,9 @@ fn dedicated_window(
         let u = updates.clone();
         let c = commands.clone();
         let parent = window.clone();
+        let intent = focus_intent.clone();
         stop.connect_clicked(move |origin| {
+            *intent.borrow_mut() = None;
             let Some(stamp) = u.borrow().stamp.clone() else {
                 return;
             };
@@ -405,7 +411,9 @@ fn dedicated_window(
         let edit_row = edit_row.clone();
         let send = send.clone();
         let cancel = cancel.clone();
+        let intent = focus_intent.clone();
         edit.connect_clicked(move |button| {
+            *intent.borrow_mut() = None;
             if let Some(stamp) = u.borrow().stamp.as_ref() {
                 *target.borrow_mut() = Some((stamp.boot, stamp.revision, stamp.run, stamp.actor));
                 editing.set(true);
@@ -425,7 +433,9 @@ fn dedicated_window(
         let edit = edit.clone();
         let draft_scroll = draft_scroll.clone();
         let edit_row = edit_row.clone();
+        let intent = focus_intent.clone();
         cancel.connect_clicked(move |_| {
+            *intent.borrow_mut() = None;
             editing.set(false);
             *target.borrow_mut() = None;
             buffer.set_text("");
@@ -440,7 +450,15 @@ fn dedicated_window(
         let c = commands.clone();
         let buffer = draft_buffer.clone();
         let version = version.clone();
-        send.connect_clicked(move |_| {
+        let editing = editing.clone();
+        let intent = focus_intent.clone();
+        let parent = window.downgrade();
+        let editor = editor.clone();
+        let rendering = rendering.clone();
+        send.connect_clicked(move |button| {
+            if !button.is_mapped() || !button.is_sensitive() || !editing.get() {
+                return;
+            }
             let Some(stamp) = u.borrow().stamp.clone() else {
                 return;
             };
@@ -448,11 +466,34 @@ fn dedicated_window(
                 .text(&buffer.start_iter(), &buffer.end_iter(), true)
                 .map(|s| s.to_string())
                 .unwrap_or_default();
-            let _ = c.try_send(Command::Send {
-                stamp,
-                text,
-                draft: version.get(),
+            let draft = version.get();
+            let owns_focus = parent.upgrade().is_some_and(|w| {
+                w.is_active()
+                    && w.focused_widget().is_some_and(|focused| {
+                        focused == editor.clone().upcast::<gtk::Widget>()
+                            || focused == button.clone().upcast::<gtk::Widget>()
+                    })
             });
+            *intent.borrow_mut() = None;
+            if c.try_send(Command::Send {
+                stamp: stamp.clone(),
+                text,
+                draft,
+            })
+            .is_ok()
+            {
+                if owns_focus {
+                    *intent.borrow_mut() = Some(FocusIntent {
+                        stamp,
+                        draft,
+                        version: draft,
+                        sent: false,
+                    });
+                }
+                rendering.set(true);
+                button.set_sensitive(false);
+                rendering.set(false);
+            }
         });
     }
     {
@@ -501,25 +542,29 @@ fn dedicated_window(
         }
     });
     window.show_all();
-    let focus_epoch = Rc::new(Cell::new(0u64));
     {
-        let epoch = focus_epoch.clone();
-        window.connect_set_focus(move |_, _| epoch.set(epoch.get().wrapping_add(1)));
+        let intent = focus_intent.clone();
+        let rendering = rendering.clone();
+        window.connect_set_focus(move |_, _| {
+            if !rendering.get() {
+                *intent.borrow_mut() = None;
+            }
+        });
     }
     {
-        let epoch = focus_epoch.clone();
+        let intent = focus_intent.clone();
         window.connect_is_active_notify(move |w| {
             if !w.is_active() {
-                epoch.set(epoch.get().wrapping_add(1));
+                *intent.borrow_mut() = None;
             }
         });
     }
     let parent = window.downgrade();
     let watcher = glib::MainContext::default().spawn_local(async move {
-        let mut focus_intent: Option<(dedicated_actions::Stamp, Option<glib::WeakRef<gtk::Widget>>, u64)> = None;
         let mut previous_view = None;
         loop {
             let update = updates.borrow_and_update().clone();
+            rendering.set(true);
             let connected = update.connection == Connection::Connected;
             let current = update.current.as_ref();
             let stamp = update.stamp.as_ref();
@@ -554,14 +599,8 @@ fn dedicated_window(
                 draft_target.borrow().as_ref(),
                 version.get(),
             );
-            let mut create_focus_intent = false;
             if clear_draft {
-                let was_editing = editing.replace(false);
-                let active_edit = parent.upgrade().is_some_and(|w| {
-                    w.is_active() && w.focused_widget().is_some_and(|focused| focused == editor.clone().upcast::<gtk::Widget>() || focused == send.clone().upcast::<gtk::Widget>())
-                });
-                create_focus_intent = was_editing && active_edit && matches!((&update.progress, stamp),
-                    (Progress::Complete { stamp: sent, .. }, Some(now)) if sent.connection == now.connection);
+                editing.set(false);
                 draft_buffer.set_text("");
                 *draft_target.borrow_mut() = None;
             }
@@ -604,25 +643,21 @@ fn dedicated_window(
             cancel.set_sensitive(show_edit && !busy);
             release.set_visible(update.can_release);
             release.set_sensitive(update.can_release);
-            if create_focus_intent {
-                if let (Some(now), Some(parent)) = (stamp, parent.upgrade()) {
-                    focus_intent = Some((now.clone(), parent.focused_widget().map(|w| w.downgrade()), focus_epoch.get()));
+            let mut restore = false;
+            {
+                let mut held = focus_intent.borrow_mut();
+                if let Some(intent) = held.as_mut() {
+                    let active = parent.upgrade().is_some_and(|w| w.is_active());
+                    let observed_version = if clear_draft { intent.version } else { version.get() };
+                    match focus_decision(intent, &update.progress, stamp, current.map(|c| c.state), connected, active, observed_version, ready && edit.is_sensitive()) {
+                        FocusDecision::Cancel => *held = None,
+                        FocusDecision::Wait => { if clear_draft { intent.version = version.get(); } },
+                        FocusDecision::Restore => { *held = None; restore = true; },
+                    }
                 }
             }
-            if let Some((original, focused, epoch)) = &focus_intent {
-                let parent = parent.upgrade();
-                let active = parent.as_ref().is_some_and(|w| w.is_active());
-                let same_focus = parent.as_ref().is_some_and(|w| match (focused, w.focused_widget()) {
-                    (Some(old), Some(now)) => old.upgrade().is_some_and(|old| old == now),
-                    (None, None) => true,
-                    _ => false,
-                });
-                match focus_decision(original, stamp, connected, active, same_focus && *epoch == focus_epoch.get(), busy, edit.is_sensitive()) {
-                    FocusDecision::Cancel => focus_intent = None,
-                    FocusDecision::Wait => {},
-                    FocusDecision::Restore => { focus_intent = None; edit.grab_focus(); },
-                }
-            }
+            rendering.set(false);
+            if restore { edit.grab_focus(); }
             let label = match (&update.connection, current) {
                 (Connection::Connecting, _) => "接続中".to_string(),
                 (Connection::Disconnected, _) => "接続が切断されました".to_string(),
@@ -753,8 +788,8 @@ mod tests {
         ));
     }
     #[test]
-    fn focus_intent_waits_for_ready_and_cancels_on_changed_context() {
-        use dedicated_actions::Stamp;
+    fn focus_intent_follows_send_through_observation_and_cancels_on_user_or_target_change() {
+        use dedicated_actions::{Progress, Stamp};
         let id = |n| uuid::Uuid::from_u128(n);
         let stamp = Stamp {
             connection: 1,
@@ -764,40 +799,110 @@ mod tests {
             run: Some(id(3)),
             actor: Some(id(4)),
         };
+        let mut intent = FocusIntent {
+            stamp: stamp.clone(),
+            draft: 7,
+            version: 7,
+            sent: false,
+        };
         assert_eq!(
-            focus_decision(&stamp, Some(&stamp), true, true, true, false, true),
-            FocusDecision::Restore
+            focus_decision(
+                &mut intent,
+                &Progress::Pending,
+                Some(&stamp),
+                Some(State::Ready),
+                true,
+                true,
+                7,
+                false
+            ),
+            FocusDecision::Wait
         );
+        let mut observing = stamp.clone();
+        observing.actor = None;
         assert_eq!(
-            focus_decision(&stamp, Some(&stamp), true, true, true, false, false),
+            focus_decision(
+                &mut intent,
+                &Progress::Pending,
+                Some(&observing),
+                Some(State::Observing),
+                true,
+                true,
+                7,
+                false
+            ),
+            FocusDecision::Wait
+        );
+        let sent = Progress::Complete {
+            outcome: Outcome::Sent,
+            draft: Some(7),
+            stamp: stamp.clone(),
+        };
+        assert_eq!(
+            focus_decision(
+                &mut intent,
+                &sent,
+                Some(&observing),
+                Some(State::Observing),
+                true,
+                true,
+                7,
+                false
+            ),
             FocusDecision::Wait
         );
         assert_eq!(
-            focus_decision(&stamp, Some(&stamp), true, true, false, false, true),
+            focus_decision(
+                &mut intent,
+                &sent,
+                Some(&stamp),
+                Some(State::Ready),
+                true,
+                true,
+                7,
+                true
+            ),
+            FocusDecision::Restore
+        );
+        assert_eq!(
+            focus_decision(
+                &mut intent,
+                &sent,
+                Some(&stamp),
+                Some(State::Ready),
+                true,
+                false,
+                7,
+                true
+            ),
             FocusDecision::Cancel
         );
         assert_eq!(
-            focus_decision(&stamp, Some(&stamp), false, true, true, false, true),
-            FocusDecision::Cancel
-        );
-        assert_eq!(
-            focus_decision(&stamp, Some(&stamp), true, false, true, false, true),
-            FocusDecision::Cancel
-        );
-        assert_eq!(
-            focus_decision(&stamp, Some(&stamp), true, true, true, true, true),
+            focus_decision(
+                &mut intent,
+                &sent,
+                Some(&stamp),
+                Some(State::Ready),
+                true,
+                true,
+                8,
+                true
+            ),
             FocusDecision::Cancel
         );
         let mut other = stamp.clone();
-        other.connection += 1;
+        other.actor = Some(id(9));
         assert_eq!(
-            focus_decision(&stamp, Some(&other), true, true, true, false, true),
-            FocusDecision::Cancel
-        );
-        other = stamp.clone();
-        other.actor = Some(id(6));
-        assert_eq!(
-            focus_decision(&stamp, Some(&other), true, true, true, false, true),
+            focus_decision(
+                &mut intent,
+                &sent,
+                Some(&other),
+                Some(State::Ready),
+                true,
+                true,
+                7,
+                true
+            ),
             FocusDecision::Cancel
         );
     }
@@ -840,6 +945,13 @@ fn state_label(state: State) -> &'static str {
     }
 }
 
+#[derive(Clone)]
+struct FocusIntent {
+    stamp: dedicated_actions::Stamp,
+    draft: u64,
+    version: u64,
+    sent: bool,
+}
 #[derive(Debug, PartialEq, Eq)]
 enum FocusDecision {
     Cancel,
@@ -847,24 +959,48 @@ enum FocusDecision {
     Restore,
 }
 fn focus_decision(
-    original: &dedicated_actions::Stamp,
+    intent: &mut FocusIntent,
+    progress: &dedicated_actions::Progress,
     current: Option<&dedicated_actions::Stamp>,
+    state: Option<State>,
     connected: bool,
     active: bool,
-    same_focus: bool,
-    busy: bool,
+    version: u64,
     can_edit: bool,
 ) -> FocusDecision {
-    let same_target = current.is_some_and(|s| {
-        s.connection == original.connection
-            && s.boot == original.boot
-            && s.revision == original.revision
-            && s.run == original.run
-            && s.actor == original.actor
-    });
-    if !connected || !active || !same_focus || !same_target || busy {
-        FocusDecision::Cancel
-    } else if can_edit {
+    let Some(now) = current else {
+        return FocusDecision::Cancel;
+    };
+    let original = &intent.stamp;
+    if !connected
+        || !active
+        || now.connection != original.connection
+        || now.boot != original.boot
+        || now.revision != original.revision
+        || now.run != original.run
+        || now.actor.is_some_and(|a| Some(a) != original.actor)
+        || (now.actor.is_none() && state != Some(State::Observing))
+        || matches!(
+            state,
+            Some(State::Changed | State::Stopped | State::Uncreated)
+        )
+        || version != intent.version
+    {
+        return FocusDecision::Cancel;
+    }
+    match progress {
+        dedicated_actions::Progress::Pending | dedicated_actions::Progress::Unknown => {}
+        dedicated_actions::Progress::Complete {
+            outcome: Outcome::Sent,
+            draft: Some(draft),
+            stamp,
+        } if *draft == intent.draft && stamp == original => intent.sent = true,
+        dedicated_actions::Progress::Idle if !intent.sent => {}
+        dedicated_actions::Progress::Complete { stamp, .. }
+            if !intent.sent && stamp.ticket != original.ticket => {}
+        _ => return FocusDecision::Cancel,
+    }
+    if intent.sent && now.actor == original.actor && can_edit {
         FocusDecision::Restore
     } else {
         FocusDecision::Wait

@@ -1,0 +1,53 @@
+{
+  "oldBuildSource": "t2-integrated-v4",
+  "fixedBuildSource": "t2-focus-v5",
+  "runHarnessSource": "t2-focus-v5",
+  "productDifferences": [
+    "crates/desktop-assistant/src/linux/conversation_window.rs"
+  ],
+  "negative": "t3-normal-old-focus-negative",
+  "negativeExit": 1,
+  "fixedReplay": "t3-normal-focus-fixed-replay",
+  "fixedReplayExit": 0,
+  "allSourcesAndBinariesUnchanged": true,
+  "oldBinaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/soda",
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "bytes": 75935136,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/sodactl",
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "bytes": 12771760,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-normal-v1/soda-desktop-assistant",
+      "sha256": "682531a533f5539d27d052f9e9d2da81658cf6a27d58866d6a5495f11d771f38",
+      "bytes": 9209448,
+      "mode": 493
+    }
+  },
+  "fixedBinaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-focus-v5-normal/soda",
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "bytes": 75935136,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-focus-v5-normal/sodactl",
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "bytes": 12771760,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-actions-primary/candidate-t2-focus-v5-normal/soda-desktop-assistant",
+      "sha256": "a6d1a58c43e458682f41b5122dcce19389c32a1c5c35b13f60458f62a5042c81",
+      "bytes": 9215560,
+      "mode": 493
+    }
+  }
+}

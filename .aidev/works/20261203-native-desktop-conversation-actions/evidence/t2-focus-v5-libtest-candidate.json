@@ -1,0 +1,12 @@
+{
+  "library": {
+    "sha256": "75f0aad638b67af6da96e0dc7974849cbdc7d1ac13f57154290c20b72e2201de",
+    "bytes": 5481800,
+    "mode": 493
+  },
+  "gtk-bin": {
+    "sha256": "a64ed7309c57b301fb0c1324c46ce5e94cfe99a6efae3eb3ede8348fd4383417",
+    "bytes": 1532040,
+    "mode": 493
+  }
+}

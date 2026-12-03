@@ -227,3 +227,21 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out;
 通常版desktop(native-ui) build16.174秒、通常版server+CLI build232.956秒、fmt check8.099秒で成功。test-support無しの同じ候補3本を保存し、bytes/mode/SHAを照合した。server+CLIの依存構成が変わるため、その候補のserverでも専用APIの実PTY開始・送信・停止・再起動probeを実行し、9.779秒で成功。入力1819件と全通常バイナリは前後一致。[通常候補](evidence/t2-ordinary-candidate.json) / [probe生ログ](evidence/t2-ordinary-native-api.log)。
 
 T2は最終49件、三つの狙ったunit負対照と同じ正例再実行、通常版build、fmt/diff検査を満たし受入。独立taskcheckはR1=2件、R2=1件を記録し修正済み。上限2回に従い、最後のfocus修正はT3の実GTK・crossと別コンテキストの独立最終reviewで判断する。T3ではこの通常候補を使って会話本文・キー操作・focus・取消・close・認証失効・結果不明を利用者の画面で判定し、focusの通常配布物対照も観測する。正式な外部worktree smokeは未実施であり、T3は未チェックのまま。
+
+## T3 初回GTKとfocus診断
+
+v1は5.378秒で試験のoutput import不足により停止。rootが1行修正したv2は13.374秒で、実native開始、正規hookによる二sourceの会話表示、日本語複数行の送信確定まで成功した後、`FOCUS_AFTER_SENT` が失敗した。[v1](evidence/t3-ordinary-gtk-v1.log) / [v2](evidence/t3-ordinary-gtk-v2.log)。v2の1820入力と通常3バイナリは実行前後一致。
+
+製品/試験sourceと普通候補を変えず、別の隔離診断driverがManagementHandler.response_seenへ受動ログだけを追加。13.005秒で同じfocus assertionが失敗し、GET id5 Ready/actorあり→CHANGE id6 Pending→GET id7 Observing/actorなし→receipt id8 Pending→id9 Sent→GET id10以後Ready/actorありを観測した。AT-SPIは窓ACTIVE、編集入口SENSITIVE、hidden editorにFOCUSEDが残る。Sol mediumのread-only原因分析とも一致し、D7で受付時のfocus所有へ修正する。[診断](evidence/t3-gtk-focus-passive-diagnostic.log)。診断は正式pass・負対照ではない。T2のチェックをいったん戻し、修正・普通版の成功後に同じ最終試験で負対照を締める。
+
+## D7修正の実GTK確認と通常配布物の対照
+
+v5はRust49件が26.086秒で成功、普通GTK build12.999秒で成功。同じ通常server/CLIと新しい普通GTKを固定し、専用操作と既存固定run閲覧を全て含むwrapperが37.840秒で成功した。初回Sent、Unavailable→Ready、利用者が別focusへ移した場合、会話切替、複数行、取消と窓閉鎖、停止と再開始、2設定、結果照会、実server再起動後のMissing明示解除、非空の会話/草稿からのログアウトを実GTK/PTYで判定した。既存固定runのページ・旧source失効・再接続・run交代も成功。[普通版全生ログ](evidence/t3-ordinary-gtk-focus-v5.log)。
+
+続けて、ビルド元を保存済みの旧普通GTK（23acea9a、source t2-integrated-v4）を同じserver/CLI・同じ試験に与え、13.439秒で `FOCUS_AFTER_SENT` が失敗した。API未実装やcompile失敗ではなく、送信済み表示の後、実窓ACTIVE・編集入口SENSITIVE・hidden editor FOCUSEDの観測に基づくassertion失敗。旧candidateとv5の製品入力差はGTKの1fileだけで、試験の変更2fileはそのまま両方へ与えた。1820入力と旧/修正済み通常3本のSHA/modeを再照合し、**同じ保存済み修正済み普通pair**でwrapperを37.594秒で再び全成功させた。対照でsourceの書換えやバイナリの差し替えはしていない。[旧普通版負対照](evidence/t3-normal-old-focus-negative.log) / [同じ修正版の再成功](evidence/t3-normal-focus-fixed-replay.log) / [照合記録](evidence/t3-normal-focus-control-audit.json) / [実行したharness source写し（監査用）](evidence/t3-focus-harness-source.py)。
+
+```text
+AssertionError: FOCUS_AFTER_SENT: expected focus on 本文を編集 after confirmed send
+```
+
+v5 freezeは1820入力、SHA `77b2449dfcd9dbd7ab40dc94ed6c33cbd3f7920c6c72b8bccbfd5271395f5fa1`、実行前後一致。D7のT2修正を再受入する。T3ではさらに新しい編集版の保持と、手入力介在で本文だけ書かれたPartialを実GTKへ加える。既存のfocus試験は期待値を変えず保持し、cross/正式別worktree smoke/fresh finalはこれから実施する。

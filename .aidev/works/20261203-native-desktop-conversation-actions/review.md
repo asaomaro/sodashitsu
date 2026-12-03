@@ -34,3 +34,5 @@ R1のactor未確認の回収と、Ready時のフォーカス順序は修正済�
 タスク点検は上限2回に到達したため追加taskcheckを行わず、修正と実GTKの確認を経てcross/独立最終reviewで判断する。work/タスクを増やさない。
 
 T2 root検証完了: 49件成功、actor/draft/uncertainの対照は各1件の狙ったassertion失敗、同一保存済み正例の再実行成功。通常desktop/server/CLI buildと新候補のnative API probe成功。T2受入済み、R2後focus修正の実GTK・独立最終判断をT3/cross/reviewへ引き継ぐ。
+
+D7のroot実検証: 49 Rust casesと普通GTKの全wrapper成功、保存済み旧普通GTKで同じfocus assertion失敗、同じ保存済み修正済み候補で再成功。T2を再受入。独立taskcheckはR2上限までの記録を保持し、D7差分はcross/fresh finalの対象へ渡す。

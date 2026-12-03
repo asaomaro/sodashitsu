@@ -35,3 +35,9 @@
 - 決定: actorを確認できないGETではreaderを停止・joinし、本文を取り下げる。固定actorを再確認した後にsourceの先頭から取得する。actorが確認済みのReady/Unavailable間では同readerを維持する。
 - 理由 / 代替案: 再取得の頻度を抑える案より、設計のactor一致と表示世代の条件を優先する。別プロセスのsourceを取り込んだ表示や、未知を一致として扱うことを避ける。
 - 影響: T2 coordinatorとfake WSに未確認→回収→再確認の検証を含める。task/workを分割せず、T3実GTKで表示・フォーカスの観測を引き継ぐ。
+
+## D7: 送信時のフォーカス所有を同じ実行の再確認まで保持する
+- 背景: T3の実GTKで日本語送信後のFOCUS_AFTER_SENTが失敗した。同じ通常候補に受動的なWS traceだけを加えた診断で、Ready→送信受付→Observing/actorなし→Sent→Readyの順を確認した。receipt時のfocused_widget再判定では、途中で隠したeditorのフォーカス所有を復元できない。
+- 決定: 明示sendをキューへ渡せた時点のstamp・draft版とフォーカス意図を保持する。同じ接続/boot/revision/runの一時Observingは意図だけを保留し、確認済みactorとSentと現在の草稿版の一致を待つ。reader停止と旧編集の非表示はD6のまま維持する。ユーザーの別focus、非active、切断、対象交代、新しい操作で取消する。
+- 理由 / 代替案: receipt時に見えているwidgetだけで送信時の意図を推定しない。安全のための非表示・再確認と、明示操作に伴うフォーカス復帰を別に持つ。readerの安全条件や試験の期待値を緩めない。
+- 影響: T2を再開し、GTKの同じ所有経路とテストを修正して通常配布物で再検証する。追加task/workやtaskcheck R3は作らず、T3・cross・fresh finalへ修正差分を引き継ぐ。修正済み通常候補の成功後、同じ試験で保存済み旧通常候補の狙ったfocus失敗と同じ修正済み候補の再成功を確認する。
