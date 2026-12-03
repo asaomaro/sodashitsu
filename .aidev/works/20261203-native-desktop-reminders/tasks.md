@@ -31,7 +31,7 @@
       AC: AC1, AC2, AC3, AC4, AC5, AC6
       点検: 状態・HTTPテストで期限、容量、削除と到着の競合、確認、認証・端末一致、保存の確定/不明、壊れた専用文書の局所障害を検証する。Pythonの隔離実サーバー試験で認証済みHTTP、再起動、一般予約の共存を観測する。
 
-- [ ] T2: GTKの予約・到着一覧と操作を、有界の管理HTTPと永続の端末IDにつなぐ。
+- [x] T2: GTKの予約・到着一覧と操作を、有界の管理HTTPと永続の端末IDにつなぐ。
       対象: `crates/management-client/src/loopback.rs`、`crates/desktop-assistant/src/{main.rs,lib.rs,preferences.rs}`（端末ID保存を含む）、`crates/desktop-assistant/src/{reminders.rs,linux/reminders_window.rs}`（新規）。参照: `linux/{settings_window.rs,notice_detail_ui.rs}`、`scripts/{smoke_desktop_connection_settings.py,desktop_accessibility.py}`。検証入口: `scripts/smoke_desktop_reminders.py`（新規・T3で拡張）。根拠: research A3・A5・U4、構造設計。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

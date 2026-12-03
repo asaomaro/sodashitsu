@@ -1,0 +1,45 @@
+{
+  "source_manifest_sha256": "004f4dbb38f83581d62f3108752faeb0a8a52434138948fb338023d1998d68af",
+  "selected_source_files": 1763,
+  "compiled_v6_inputs_changed_only": [
+    "scripts/smoke_desktop_reminders.py"
+  ],
+  "artifacts": {
+    "candidate-t1-v3/soda": {
+      "sha256": "a26c411be6b147ee3d612b592732d4d7feb52105e8388e3c115863186c849d74",
+      "bytes": 75140392,
+      "mode": 493
+    },
+    "candidate-t2-initial-v1/soda-desktop-assistant": {
+      "sha256": "78259afc83ae9221b3ea11a092f51ddc91df2f4db4f78ed3ad9ab740a701dcaa",
+      "bytes": 8631392,
+      "mode": 493
+    },
+    "candidate-t2-final-v1/soda-desktop-assistant": {
+      "sha256": "aefc10f441fba2ba98f46698e03c3d840ccdf21407ff79be9000c0e8966e9e37",
+      "bytes": 8665528,
+      "mode": 493
+    },
+    "candidate-t2-final-v4/soda-desktop-assistant": {
+      "sha256": "640ae971008fbe95f10daaf89df3a6b328860b32ee0b58180e86ab6642d19437",
+      "bytes": 8684776,
+      "mode": 493
+    },
+    "candidate-t2-final-v6/soda-desktop-assistant": {
+      "sha256": "a5fadf69295b6cbded63e88e35a67b5abcc2a980524907c0cac575bbf2e9fab0",
+      "bytes": 8692424,
+      "mode": 493
+    }
+  },
+  "current_script": {
+    "sha256": "32ec96b4a59288f34af40e046d2f964d74e91461dff91e4d4d2611389c8285f1",
+    "mode": 420
+  },
+  "controls": {
+    "global_saved_race": "archived v3 script: fixed0 old-initial1(actual ACK dialog closed) samefixed0",
+    "authentication": "archived v7 script AUTH_UNKNOWN_ONLY: fixed0 old-v4 1(actual old body remains visible) samefixed0",
+    "unknown_release": "current v8 script UNKNOWN_ONLY: fixed0 old-v1 1(actual New reservation insensitive) samefixed0",
+    "focus": "current v8 FULL: fixed0 old-v1 1(actual focus did not return with all states) samefixed0"
+  },
+  "conditions": "Each comparison uses one immutable script and relevant mode; independently generated isolated state/UUID/login/current UTC. Full source and all binary modes/digests audited; no working source mutants."
+}

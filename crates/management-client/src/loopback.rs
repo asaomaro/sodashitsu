@@ -1,6 +1,6 @@
 //! Numeric local connections to the current management WebSocket.
 use super::{MESSAGE_BYTES, PROTOCOL, accepted_upgrade, before_deadline};
-use http_body_util::Empty;
+use http_body_util::{BodyExt, Empty, Full};
 use hyper::{Request, StatusCode, body::Bytes, client::conn::http1, header, upgrade::Upgraded};
 use hyper_util::rt::TokioIo;
 use std::{future::Future, net::SocketAddr, time::Duration};
@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 const CONNECT_TIME: Duration = Duration::from_secs(10);
 pub type WebSocket = WebSocketStream<TokioIo<Upgraded>>;
+pub type HttpMethod = hyper::Method;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -61,7 +62,108 @@ impl MachineRoute {
 #[derive(Clone, Copy)]
 pub struct Loopback(SocketAddr);
 
+/// HTTP errors distinguish requests which could not start from changes whose
+/// response was lost after sending. Never automatically retry the latter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HttpError {
+    Unauthorized,
+    BeforeSend,
+    Unknown,
+    Rejected(u16),
+    Unavailable,
+}
+
+#[derive(Clone, Debug)]
+pub struct HttpResponse {
+    pub status: StatusCode,
+    pub body: Vec<u8>,
+}
+
 impl Loopback {
+    /// An owned one-request HTTP/1 connection; no redirects or detached driver.
+    pub async fn reminder_request(
+        self,
+        session: &str,
+        method: hyper::Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
+        if validate_session(session).is_err() {
+            return Err(HttpError::Unauthorized);
+        }
+        if !path.starts_with("/api/v1/desktop-reminders/")
+            || path.chars().any(|c| matches!(c, '\r' | '\n' | '?' | '#'))
+            || body.len() > 32 * 1024
+        {
+            return Err(HttpError::BeforeSend);
+        }
+        let host = self.0.to_string();
+        let request = Request::builder()
+            .method(method.clone())
+            .uri(path)
+            .header(header::HOST, &host)
+            .header(header::COOKIE, format!("soda_rust_session={session}"))
+            .header(header::ORIGIN, format!("http://{host}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::CONNECTION, "close")
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|_| HttpError::BeforeSend)?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let stream = tokio::time::timeout_at(deadline, TcpStream::connect(self.0))
+            .await
+            .map_err(|_| HttpError::BeforeSend)?
+            .map_err(|_| HttpError::BeforeSend)?;
+        let (mut sender, connection) =
+            tokio::time::timeout_at(deadline, http1::handshake(TokioIo::new(stream)))
+                .await
+                .map_err(|_| HttpError::BeforeSend)?
+                .map_err(|_| HttpError::BeforeSend)?;
+        let exchange = async move {
+            let mut response = sender
+                .send_request(request)
+                .await
+                .map_err(|_| HttpError::Unknown)?;
+            let status = response.status();
+            if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+                return Err(HttpError::Unauthorized);
+            }
+            let mut bytes = Vec::new();
+            while let Some(frame) = response.body_mut().frame().await {
+                let frame = frame.map_err(|_| HttpError::Unknown)?;
+                if let Some(data) = frame.data_ref() {
+                    if data.len() > 4 * 1024 * 1024 - bytes.len() {
+                        return Err(HttpError::Unknown);
+                    }
+                    bytes.extend_from_slice(data);
+                }
+            }
+            Ok(HttpResponse {
+                status,
+                body: bytes,
+            })
+        };
+        let drive = async move {
+            tokio::pin!(exchange);
+            tokio::select! {
+                biased;
+                result = &mut exchange => result,
+                result = connection => {
+                    result.map_err(|_| HttpError::Unknown)?;
+                    exchange.await
+                }
+            }
+        };
+        let response = tokio::time::timeout_at(deadline, drive)
+            .await
+            .map_err(|_| HttpError::Unknown)??;
+        if matches!(
+            response.status,
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+        ) {
+            return Err(HttpError::Unauthorized);
+        }
+        Ok(response)
+    }
     pub fn parse(url: &str) -> Result<Self, Error> {
         let address = url.strip_prefix("http://").ok_or(Error::Address)?;
         let address: SocketAddr = address
@@ -262,6 +364,63 @@ mod tests {
         assert!(MachineRoute::new(Uuid::nil(), id).is_err());
         assert!(MachineRoute::new(id, Uuid::nil()).is_err());
         assert!(MachineRoute::new(id, id).is_ok());
+    }
+
+    #[tokio::test]
+    async fn reminder_http_sends_cookie_and_origin_without_following_redirects() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let endpoint = Loopback::parse(&format!("http://{address}")).unwrap();
+        let server = async {
+            let (mut peer, _) = listener.accept().await.unwrap();
+            let mut data = Vec::new();
+            while !data.ends_with(b"\r\n\r\n") {
+                data.push(peer.read_u8().await.unwrap());
+            }
+            let request = String::from_utf8(data).unwrap().to_lowercase();
+            assert!(request.starts_with("get /api/v1/desktop-reminders/"));
+            assert!(request.contains(&format!("origin: http://{address}")));
+            assert!(request.contains(&format!(
+                "cookie: soda_rust_session={}",
+                SESSION.to_lowercase()
+            )));
+            peer.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://example.invalid/\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+        };
+        let client = async {
+            let response = endpoint
+                .reminder_request(
+                    SESSION,
+                    HttpMethod::GET,
+                    "/api/v1/desktop-reminders/00000000-0000-4000-8000-000000000001",
+                    vec![],
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status, StatusCode::FOUND);
+        };
+        tokio::join!(server, client);
+    }
+
+    #[tokio::test]
+    async fn reminder_http_reports_lost_response_as_unknown() {
+        use tokio::io::AsyncReadExt;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let endpoint = Loopback::parse(&format!("http://{address}")).unwrap();
+        let server = async {
+            let (mut peer, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            while !bytes.ends_with(b"\r\n\r\n") {
+                bytes.push(peer.read_u8().await.unwrap());
+            }
+            drop(peer);
+        };
+        let client = async {
+            let result = endpoint.reminder_request(SESSION, HttpMethod::DELETE, "/api/v1/desktop-reminders/00000000-0000-4000-8000-000000000001/reservations/00000000-0000-4000-8000-000000000002", vec![]).await;
+            assert!(matches!(result, Err(HttpError::Unknown)));
+        };
+        tokio::join!(server, client);
     }
 
     #[tokio::test]

@@ -1,0 +1,31 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[17]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[17]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.6' (uid=0 pid=30 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 54
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 526, in main
+    fixture.until(lambda: any_focused(screen, first, ("保存しました。", "接続中")))
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 34, in until
+    assert time.monotonic() < deadline, 'private fixture deadline'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: private fixture deadline
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 602, in <module>
+    main(*paths)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 530, in main
+    raise AssertionError(f"focus did not return to the list entrance; states={states!r}") from error
+AssertionError: focus did not return to the list entrance; states={'リマインダー': '[<enum ATSPI_STATE_ACTIVE of type Atspi.StateType>, <enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_RESIZABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_VERTICAL of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '接続中': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_MULTI_LINE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '新しい予約': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '更新': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '入力を再開': '[<enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '予約': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_MULTI_LINE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '2026-12-03 07:03:56\u3000GTK reminder test（到着済み）': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_MULTI_LINE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '削除': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '届いたお知らせ': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_MULTI_LINE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]', '閉じる': '[<enum ATSPI_STATE_ENABLED of type Atspi.StateType>, <enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SENSITIVE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]'}
+A connection to the bus can't be made
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 614, in <module>
+    subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()), *(str(path) for path in paths), "--isolated", *namespaces], env=env, check=True)
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t1-v3/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t2-final-v1/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

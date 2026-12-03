@@ -16,3 +16,11 @@
 全タスク完了後にcross、test、別コンテキストでの独立最終レビューを実施する。上のrootの実行指摘を独立taskcheckの発見数へ混ぜない。
 
 - T1 最終root検証: protocol1/server8/既存関連23、通常release実API、復元と同一期日の固定成果物負対照が通過した。ソースfreeze・各binary・試験コードのhash/modeも一致。T1を完了扱いにし、T2/T3・cross・fresh finalを続ける。[実行記録](test-result.md)
+
+- [must] T2 R1 delegated FINDINGS 1: 削除・確認済みの結果不明後、再取得しても未解決の保留が残り、本文の読取りと以後の変更が同じ窓で利用不能になる。対象の現在状態を成否と区別して表示し、変更を再送しない明示的な保留解除が必要。根拠: `crates/desktop-assistant/src/reminders.rs` の `reconciled/follow`、`linux/reminders_window.rs` の一覧無効化と `wait_change`。[conv:-]
+
+- T2 root追加観測: v3実GTKで本文確認後、親窓をPID指定で有効化しても子のFOCUSED状態がない。製品の復帰処理を診断・修正中。[全状態の生出力](evidence/t2-final-gtk-v3.log)。rootはGTK3公式の [Widget.grab_focus](https://docs.gtk.org/gtk3/method.Widget.grab_focus.html) と [Window.set_focus](https://docs.gtk.org/gtk3/method.Window.set_focus.html) を直読し、対象がfocusableかつmapped/realizedであることと、窓内のフォーカス設定を確認した。Labelだけが真因とする断定はしていない。[conv:-]
+
+- T2 root静的追加指摘: 未確定中のdelete-event抑止が認証失効時の閉鎖要求も拒否する可能性を、実装とGTK3公式 [Window.close](https://docs.gtk.org/gtk3/method.Window.close.html) の一次読解で確認した。実GTKの再現はまだ未実施。失効時に先に隠し、同じダイアログの抑止を解除して閉じる経路と、結果不明の本文表示中に失効する試験を追加中。失敗後の再試行でsignal handlerが積まれない所有も点検する。[conv:-]
+
+- T2 R2: delegated、CHECK ok / FINDINGS 0。R1の明示解除・現在値の有無表示、専用結果、切断・失効とsignal回収、焦点復帰をソースで確認した。rootの実GTKではfull・unknown ACK/DELETE4条件・unknown本文からの失効・既存設定画面が通過。後からの試験補助のmap待ち/一回取得の補強はcrossと独立最終reviewで点検する。R1指摘は実操作で解消を確認した。[conv:-]

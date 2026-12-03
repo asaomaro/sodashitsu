@@ -1,0 +1,34 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[18]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[18]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=28 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 47
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 204, in wait_sensitive
+    fixture.until(lambda: node_state(screen, child, name, screen.atspi.StateType.SENSITIVE, expected), timeout=timeout)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 34, in until
+    assert time.monotonic() < deadline, 'private fixture deadline'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: private fixture deadline
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 602, in <module>
+    main(*paths)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 413, in main
+    exercise_unknown(screen, desktop, root, a, url, cookie, proxy)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 322, in exercise_unknown
+    wait_sensitive(screen, child, "新しい予約")
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 212, in wait_sensitive
+    raise AssertionError(f"{name!r} {'disabled' if expected else 'enabled'} or missing; states={states}; tree={list(tree)!r}") from error
+AssertionError: '新しい予約' disabled or missing; states=[<enum ATSPI_STATE_FOCUSABLE of type Atspi.StateType>, <enum ATSPI_STATE_SHOWING of type Atspi.StateType>, <enum ATSPI_STATE_VISIBLE of type Atspi.StateType>]; tree=['リマインダー', '', '結果不明です。対象を一覧で確認してください。', '新しい予約', '更新', '入力を再開', '予約', '2026-12-03 07:02:12\u3000unknown ack True（到着済み）', '削除', '届いたお知らせ', 'unknown ack True', '本文を開く', '閉じる']
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 614, in <module>
+    subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()), *(str(path) for path in paths), "--isolated", *namespaces], env=env, check=True)
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t1-v3/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t2-final-v1/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

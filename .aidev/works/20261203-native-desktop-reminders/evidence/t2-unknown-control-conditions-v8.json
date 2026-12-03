@@ -1,0 +1,12 @@
+{
+  "script_sha256": "32ec96b4a59288f34af40e046d2f964d74e91461dff91e4d4d2611389c8285f1",
+  "script_mode": "0o644",
+  "sequence": [
+    "t2-final-unknown-v8 fixedpositive0 all4conditions",
+    "t2-unknown-control-negative-v8 oldfixedv1actualdisablednewreservationassert1",
+    "t2-unknown-control-positive-v8 samefixedpositive0 all4conditions"
+  ],
+  "scope": "UNKNOWN_ONLY=1 same script, fresh isolated state/login/UUID/current time per run; old absent new-message is only intermediate, final judgment is actual insensitive New reservation control",
+  "pending_final_artifact_audit": false,
+  "final_artifact_audit": "t2-final-integrity-v8.json"
+}
