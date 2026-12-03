@@ -16,7 +16,7 @@ import tempfile
 import time
 
 from smoke_terminal_agent_fork import LocalTap
-from smoke_terminal_agent_graph import (DIMENSIONS, GRAPH_HELP, WINDOW_CLOSE,
+from smoke_terminal_agent_graph import (DIMENSIONS, FORM_HELP, GRAPH_HELP, WINDOW_CLOSE,
     ObserverWebSocket, capture_failure, choose, close_to_current_graph,
     form_with, identity, open_current_form, settings, until_bytes)
 from smoke_terminal_cycle import edit
@@ -155,6 +155,19 @@ def main(soda):
                 assert gate_update.held.wait(5), 'graph update reply was not held'
                 fixture.until(lambda: settings(observer, 201)['paused'])
                 terminal.until(b'unknown', form, timeout=30)
+                # Finish the legitimate settings readback and its redraw fence
+                # before forwarding the stale update response.
+                deadline = time.monotonic() + 8
+                cursor = form
+                while True:
+                    remaining = deadline - time.monotonic()
+                    assert remaining > 0, 'current paused form was not painted'
+                    completed = terminal.until(FORM_HELP, cursor, timeout=remaining)
+                    lines = screen(terminal.data[:completed], DIMENSIONS)['lines']
+                    if (any('Current: paused' in line for line in lines)
+                            and any('Confirm resume all' in line for line in lines)):
+                        break
+                    cursor = completed
                 os.write(terminal.fd, b'rr')
                 time.sleep(.2)
                 writes = [(peer, row) for peer, row in tap.physical_commands[gate_update.physical_first:]

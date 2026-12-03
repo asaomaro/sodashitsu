@@ -445,3 +445,38 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 317 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ```
+
+## T4 遅延返信修正後の通常配布ペア（v18）
+
+D13製品修正後に通常配布pairを224.299秒で再build。soda SHA `3a2b002b27cdf7b885539637e9c719160e7082dcdabf7e2f020db31b95dfc642`、sodactl SHA `389735afe91c3aede5c7c6f8b0237feb9abaf3d9845ade0476ec5708bef09a96`、両方0755。作者STOP、1860 source inputs SHA `e5c423bf853212b36db20788a84d074afeb673fb135dac2e630b7cb6eaeef54a` の前後一致、pairの実bytes/mode一致を確認。
+
+実TTYの遅延・競合・確認前入力・接続切断・資格失効経路は17.019秒で通過。unknown後の正当なsettings読戻しについて、Current pausedとConfirm resume allを含む完成frameを確認してから、保持した旧Update返信を解放する。旧返信解放後にEscを送り、グラフへの復帰を実際に観測する。通常起動と明示state-dir起動の一連のグラフ操作も23.649秒で通過。これは固定修正pairの実TTY正例であり、旧pairを用いた決定的負対照とは呼ばない。
+
+[build](evidence/t4-normal-build-v18.json)・[pair](evidence/candidate-t4-normal-v18.json)・[実TTY通信](evidence/t4-transport-positive-v18.json)・[通常入口](evidence/t4-ordinary-positive-v18.json)。正式外部worktreeスモークはこのpairで別途実行する。
+
+t4-transport-positive-v18 の実出力：
+```text
+ok actual graph pane identity
+ok TUI graph caught up: Current active
+ok TUI graph caught up: Current active
+ok TUI graph caught up: Current paused
+ok graph window confirmation and transition input boundaries
+```
+
+t4-ordinary-positive-v18 の実出力：
+```text
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+```
