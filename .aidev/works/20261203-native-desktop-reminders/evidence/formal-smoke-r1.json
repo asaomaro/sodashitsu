@@ -1,0 +1,29 @@
+{
+  "head": "fac64e7833b64d67e796cc4e9d72a850cb426930",
+  "worktree": "/workspaces/sodashiitsu-rust-smoke-desktop-reminders",
+  "selectedCommand": "cd /workspaces/sodashiitsu-rust-smoke-desktop-reminders && ./scripts/smoke --desktop-reminders",
+  "binaries": {
+    "soda": {
+      "sha256": "e32ab0eb7370220b18c96bb65ca70ebaf1a231d12c20b17958470ae184185192",
+      "bytes": 75140392,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "sha256": "ccb86fbb4ef5741bd7ff36d3021e2d26a0028641c7fe8eff5a6285a94b9b1084",
+      "bytes": 8817992,
+      "mode": 493
+    }
+  },
+  "sourceManifestSHA256": "33a488f97d3065543623d4cbd74edfc9917602d3b12bb16ee4f8877a9f21dda5",
+  "sourceInputs": 1764,
+  "runtimeInputs": 67,
+  "allInputsMatchBeforeAndAfter": true,
+  "binariesMatchBeforeAndAfter": true,
+  "headsMatchBeforeAndAfter": true,
+  "scope": "committed external worktree scripts, fixed ordinary release server/desktop, isolated real GTK/CORE/ALSA file-null plus explicitly controlled lifecycle fixtures, no product build or install",
+  "smokeExit": 0,
+  "elapsedSeconds": 128.95927785598906,
+  "configRestoreSHA256": "8f2a5ad95549fd9884831095a743357d77026a339bde1fe32cf6571b5413033e",
+  "configRestoreMode": "0o644",
+  "logSHA256": "34ca0be03c9daceea659a38db1c46a64708b53b59fbab7e9d194ee77bc47fcc7"
+}

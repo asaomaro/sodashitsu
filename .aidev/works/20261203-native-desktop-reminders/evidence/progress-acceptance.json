@@ -1,0 +1,16 @@
+{
+  "baseline": "2026-11-29-v2",
+  "definitions_unchanged": true,
+  "accepted_ids": [
+    "T10.01.reminder"
+  ],
+  "weight_delta": "1/11",
+  "previous_percent": 81.39965755637398,
+  "current_percent": 81.53534276668606,
+  "percentage_point_delta": 0.1356852103120758,
+  "complete_rows": 45,
+  "partial_rows": 20,
+  "unaccepted_rows": 2,
+  "accepted_milestones": 134,
+  "total_milestones": 225
+}

@@ -1,6 +1,6 @@
 # テスト結果: 端末別リマインダー
 
-現在はcoding T1/T2/T3のタスク検証を完了した時点の記録。全体cross、コミット済み外部worktreeの正式smoke、独立最終レビューはこれからで、work全体の受け入れ・進捗率にはまだ計上しない。以下の初期・追補の節は、その時点の失敗と修正の履歴を残す。
+全3タスク・全体cross・正式testが通過した記録。独立最終レビューとstrict検査・着地はこれからで、移行進捗率への受け入れ計上はまだ行っていない。以下の初期・追補の節は、その時点の失敗と修正の履歴を残す。
 
 ## 実行したもの
 
@@ -257,3 +257,73 @@ subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user',
 - 初稿の無制限キュー等は実行前の静的点検で是正した。未実行の旧案を「失敗した負対照」とは扱わない。T3の実行検証では失敗はなかった。T1/T2で確定した実回帰の4組と保存/期限の対照は前述の原出力を維持する。
 
 正式な全体判定は、全taskのcross・外部worktreeの固定通常pairによるsmoke・独立最終レビューを通した後に記録する。Linux以外の画面や物理ファイルシステムの結果不明を観測したという主張はしない。
+
+## 正式test R1（コミット済み外部worktree）
+
+コミット `fac64e7833b64d67e796cc4e9d72a850cb426930` を `/workspaces/sodashiitsu-rust-smoke-desktop-reminders` にdetached checkoutし、同じ固定通常release pairを使用した。`aidev smoke` はexit0。1,764 source inputsとharness67 inputs、HEAD、両binaryのhash/modeが実行前後で一致した。一時的なsmokeCommands指定は元のbytes/modeへ完全復元した（SHA256 `8f2a5ad95549fd9884831095a743357d77026a339bde1fe32cf6571b5413033e`、0644）。[正式receipt](evidence/formal-smoke-r1.json)。
+
+通常のsmokeCommandsへ常時追加しない理由: 本入口の全検証には、Linux GTK、実CORE/Python、隔離ALSAの明示環境が必要になる。永続の再現入口は `scripts/smoke --desktop-reminders` とし、このworkの正式実行で固定pairと隔離環境を明示して選択した。製品のbuild/installをスモーク中に実行していない。
+
+### 受け入れ基準の正式判定
+
+| AC | 判定 | 根拠 |
+|---|---|---|
+| AC1 | pass | 厳格なwire/時刻・容量のunitと実API、実GTKの入力/不正日付/一回到着、期限処理はモデル/PTY起動なしというsource確認。 |
+| AC2 | pass | 期日前の削除確定と期日越えの到着なし、到着後削除でも本文が残ることと明示ACKを実GTK/実APIで確認。 |
+| AC3 | pass | 同じstate/端末IDの再起動、期日前のサーバー停止を検査し、停止中の期日後の到着とACKを確認。 |
+| AC4 | pass | 実GTK二インストール、HTTPの別端末ID/対象の食い違いと無認証/失効の拒否。UUIDをcredentialとせず通常loginで認可する。 |
+| AC5 | pass | 保存前失敗/制御した保存結果喪失、実HTTP応答喪失後の有無4条件/再送なし/明示解除、失効時の本文非表示。物理FSの不明結果は誘発していない。 |
+| AC6 | pass | T1の同一実サーバーで一般コマンド予約とリマインダー、既存関連23件。一般schedule契約を変えていないsource確認。 |
+| AC7 | pass | 実COREからの期待PCMとGUI/実ALSA出力の一致、2件の新着/最新本文、初期無効/重複抑止/ミュート、制御した別fixtureでCLI/Python/playerと子の退役・資格情報非継承。 |
+| AC-I1 | pass | 未送信フォーム取消、本文をEscapeで閉じても未確認の維持、明示ACK。 |
+| AC-I2 | pass | 保存/削除/ACKの実操作、入力保持と結果不明の明示解除をGET/送信数で照合。 |
+| AC-I3 | pass | X11の実キーで日時入力・Tab/Enter・Shift+Tab/Escapeと本文/ACKの一巡。 |
+| AC-I4 | pass | 入力/本文の初期焦点と、閉じた後の一覧入口/残る次行への焦点復帰。 |
+| AC-I5 | pass | 背後の設定ウィンドウに入力中の到着/再接続で入力先を維持し、実入力の続きも一致。 |
+
+正式起動確認の原出力:
+
+```text
+smoke: 20261203-native-desktop-reminders
+$ cd /workspaces/sodashiitsu-rust-smoke-desktop-reminders && ./scripts/smoke --desktop-reminders
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[19]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[19]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.6' (uid=0 pid=29 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 55
+ok GTK confirmed deletion, retained body, Escape and next-row focus
+ok GTK voice initial off and real CORE ALSA file/null playback
+dbus-run-session: ignoring unknown child process 269
+dbus-run-session: ignoring unknown child process 277
+dbus-run-session: ignoring unknown child process 285
+dbus-run-session: ignoring unknown child process 295
+dbus-run-session: ignoring unknown child process 314
+dbus-run-session: ignoring unknown child process 332
+dbus-run-session: ignoring unknown child process 350
+ok GTK stop, mute, disconnect, logout, close and signals reap blocked player descendants
+ok GTK reminder creation, delivery, acknowledgement and installation isolation
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[18]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[18]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=28 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 48
+ok unknown ACK and DELETE reconciliation without replay
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[17]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust-smok" label="kernel")
+dbus-daemon[17]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=28 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 48
+ok unknown ACK closes private body on logout without replay
+smoke: pass (exit 0)
+```
+
+正式test R1では失敗が発生していない。過去のcoding時の失敗・無効な補助の対照・有効な負対照は上の記録と原出力を維持する。対象はLinux、選択した関連Rust79件は全てpassed/failed0/ignored0。formal smokeもskipを申告していない。

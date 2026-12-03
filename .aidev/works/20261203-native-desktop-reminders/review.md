@@ -27,3 +27,11 @@
 
 - T3 実行前のroot点検: 初稿の無制限Event/status channelは1件の保留という仕様を満たさないため、producer側の現在値・取消epoch・最新1件と件数の共有状態へ変更した。回収後に最新状態を読み直し、無処理時はCondvarで待つ。設定は非追従・非ブロッキングで開いて通常ファイルと8KiB上限を検査する。終了signalはworker/CLIの回収後まで保持する。これらはビルド前の静的是正であり、実行した負対照や実障害の検出数に含めない。[conv:-]
 - T3 R1: delegated、CHECK ok / FINDINGS 0。音声の有界状態・現在世代・CLI所有と停止・profile・GTK終了・試験の差分をソースで点検した。rootのRust40件・全GUI/実PCM/停止の実行が通過した。後から追加したPID/環境キーの観測はテストだけの変更であり、crossと独立最終レビューへ引き継ぐ。[conv:-]
+
+- cross R1: delegated、CHECK ok / FINDINGS 0。8MiBと将来のエスケープ予算から端末別GET、変更応答/再取得、認証とGTK、音声baseline/取消/所有までの横断不変条件を現行sourceで点検した。taskの既済指摘は重複計上していない。全3taskとcrossを根拠にcodingを承認し、正式test R1の外部worktree smokeも通過した。[conv:-]
+
+## 独立最終レビュー R1
+
+- 別の新規context `/root/reminders_fresh_final_terra`（Terra medium）、READ ONLY。CHECK ok / FINDINGS 0、must0/should0/nit0。要件・設計・構造・決定・task、AGENTSと2条項、base `0368d066` から `fac64e78` までの製品差分、全検証入口と正式証跡を点検した。既済のtask指摘を再計上していない。
+- 8MiBの将来到着予算、単一所有者と通常認証、変更結果不明と再読込、GTKの非表示/明示解除、音声のbaseline/取消/子回収の境界に新しい実不具合を認めなかった。レビューcontextは実行検証を行っていない。物理FSの結果不明を誘発していないという証跡の制約は維持する。
+- 差分が複数責務を横断するため、autonomousの判断でwalkthroughを作成する。利用者の承認を必要とする方針変更はない。

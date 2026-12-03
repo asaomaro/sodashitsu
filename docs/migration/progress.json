@@ -2132,13 +2132,15 @@
         {
           "id": "T10.01.reminder",
           "title": "端末別リマインダーを利用する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261203-native-desktop-reminders/test-result.md",
+            ".aidev/works/20261203-native-desktop-reminders/review.md",
+            "docs/desktop-assistant.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。端末・対象run、操作・終了・失効。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "Linux GTKの端末別一回予約・削除・本文保持と明示ACK、停止中の期日・再起動・結果不明の再取得と明示解除、実CORE/隔離ALSAの音声とCLI/Python/playerの回収を受入。通常loginと独立インストールUUIDを使い、旧run形式や初回移行は含めない。関連Rust79件・コミット済み外部worktreeの通常pair正式smoke・独立最終レビューを通過。"
         },
         {
           "id": "T10.01.linux-wsl",
