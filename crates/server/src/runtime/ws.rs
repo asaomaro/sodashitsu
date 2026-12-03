@@ -373,6 +373,8 @@ enum Method {
     NotificationSubscribe,
     NotificationUpdate,
     NotificationLiveSubscribe,
+    NotificationInboxSubscribe,
+    NotificationInboxUnsubscribe,
     #[cfg(target_os = "linux")]
     NotificationSummary,
     #[cfg(target_os = "linux")]
@@ -466,6 +468,8 @@ impl Method {
             Self::NotificationSubscribe => Notice::Subscribe,
             Self::NotificationUpdate => Notice::Update,
             Self::NotificationLiveSubscribe => return Some(ScreenMethod::Live),
+            Self::NotificationInboxSubscribe => return Some(ScreenMethod::Inbox),
+            Self::NotificationInboxUnsubscribe => return Some(ScreenMethod::InboxUnsubscribe),
             Self::NotificationSummary => return Some(ScreenMethod::Summary),
             Self::NotificationReply => return Some(ScreenMethod::Reply),
             Self::NotificationReplyStatus => return Some(ScreenMethod::ReplyStatus),
@@ -2221,6 +2225,8 @@ pub(super) async fn run(
                     | Method::NotificationSubscribe
                     | Method::NotificationUpdate
                     | Method::NotificationLiveSubscribe
+                    | Method::NotificationInboxSubscribe
+                    | Method::NotificationInboxUnsubscribe
                     | Method::GraphLimitWatch
                     | Method::GraphLimitUnwatch
                     | Method::AgentSendKeys => Err(Error::Unavailable),

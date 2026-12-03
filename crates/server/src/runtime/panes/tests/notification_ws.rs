@@ -676,3 +676,241 @@ async fn notification_live_ws_removes_the_current_notice_without_closing_the_soc
     screen.close().await;
     f.finish().await;
 }
+
+fn inbox_selection(watch: Uuid) -> Option<Value> {
+    Some(json!({"watch_id":watch}))
+}
+
+async fn inbox_changed(socket: &mut Socket, watch: Uuid) -> Value {
+    timeout(WAIT, async {
+        loop {
+            let frame = socket.value().await;
+            if frame["event"] == "notification_inbox_changed" {
+                assert_eq!(frame["watch_id"], json!(watch));
+                return frame;
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_inbox_ws_spans_workspaces_and_keeps_live_subscription_independent() {
+    use sodashitsu_protocol::notifications::{inbox, live};
+    let f = AgentHttpFixture::new().await;
+    let other = f
+        .server
+        .shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Create {
+                cwd: f.root.to_str().unwrap().to_owned(),
+                shell: "/bin/cat".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    let other_workspace: Uuid = serde_json::from_value(other["workspace_id"].clone()).unwrap();
+    let other_pane: Uuid = serde_json::from_value(other["pane_id"].clone()).unwrap();
+    let (_, child) = super::child_scope(&f.server, &f.secret(), other_pane).await;
+    let other_run = child.target.run_id;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let live_watch = Uuid::from_u128(10);
+    let inbox_watch = Uuid::from_u128(11);
+    assert_eq!(
+        screen
+            .call(live::SUBSCRIBE, live_selection(f.workspace, live_watch))
+            .await["result"]["notices"],
+        json!([])
+    );
+    assert_eq!(
+        screen
+            .call(inbox::SUBSCRIBE, inbox_selection(inbox_watch))
+            .await["result"]["notices"],
+        json!([])
+    );
+    announce(&f).await;
+    let first = inbox_changed(&mut screen, inbox_watch).await;
+    assert_eq!(first["notices"][0]["workspace_id"], json!(f.workspace));
+    let reporter = prompt_reporter(&f, other_pane, other_run).await;
+    let session = SessionId::parse(A_SESSION).unwrap();
+    reporter
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: session.clone(),
+            source: Source::Startup,
+        })
+        .await;
+    reporter
+        .send(Event::InputActivity {
+            engine: Engine::Claude,
+            session,
+            state: InputActivity::Waiting,
+        })
+        .await;
+    let both = inbox_changed(&mut screen, inbox_watch).await;
+    let rows = both["notices"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .any(|row| row["workspace_id"] == json!(f.workspace) && row["run_id"] == json!(f.run))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row["workspace_id"] == json!(other_workspace)
+                && row["run_id"] == json!(other_run))
+    );
+    assert_eq!(
+        screen
+            .call(inbox::UNSUBSCRIBE, inbox_selection(inbox_watch))
+            .await["result"],
+        json!({"watch_id":inbox_watch})
+    );
+    let input = screen
+        .call(
+            "pane_input",
+            Some(json!({"pane_id":f.pane,"run_id":f.run,"data_base64":"Cg"})),
+        )
+        .await;
+    assert_eq!(input["result"]["accepted_bytes"], 1);
+    let changed = live_changed(&mut screen, live_watch).await;
+    assert_eq!(changed["notices"], json!([]));
+    screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_inbox_ws_cancels_pending_replaces_and_ignores_old_unsubscribe() {
+    use sodashitsu_protocol::notifications::inbox;
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let (held, release) = f
+        .server
+        .shared
+        .notifications
+        .pause(Point::BeforeInboxCandidate);
+    let old = Uuid::from_u128(20);
+    let pending = screen
+        .send_call(inbox::SUBSCRIBE, inbox_selection(old))
+        .await;
+    timeout(WAIT, held).await.unwrap().unwrap();
+    let unsub = screen
+        .send_call(inbox::UNSUBSCRIBE, inbox_selection(old))
+        .await;
+    rejected(screen.reply(pending).await, "unavailable");
+    assert_eq!(screen.reply(unsub).await["result"], json!({"watch_id":old}));
+    let new = Uuid::from_u128(21);
+    assert_eq!(
+        screen.call(inbox::SUBSCRIBE, inbox_selection(new)).await["result"]["watch_id"],
+        json!(new)
+    );
+    assert_eq!(
+        screen.call(inbox::UNSUBSCRIBE, inbox_selection(old)).await["result"],
+        json!({"watch_id":old})
+    );
+    release.send(()).unwrap();
+    announce(&f).await;
+    let event = inbox_changed(&mut screen, new).await;
+    assert_eq!(event["notices"][0]["run_id"], json!(f.run));
+    screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_inbox_ws_revokes_held_candidate_at_logout() {
+    use sodashitsu_protocol::notifications::inbox;
+    let f = AgentHttpFixture::new().await;
+    let cookie = super::pane_question_ws::another_cookie(&f).await;
+    let mut screen = Socket::open(&f, &cookie).await;
+    let (held, release) = f
+        .server
+        .shared
+        .notifications
+        .pause(Point::BeforeInboxCandidate);
+    let pending = screen
+        .send_call(inbox::SUBSCRIBE, inbox_selection(Uuid::from_u128(31)))
+        .await;
+    timeout(WAIT, held).await.unwrap().unwrap();
+    let response = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert!(response.status().is_success());
+    release.send(()).unwrap();
+    screen.closed_without_reply(pending).await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_inbox_ws_replaces_pending_and_rechecks_stale_candidates() {
+    use sodashitsu_protocol::notifications::inbox;
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let old = Uuid::from_u128(40);
+    let new = Uuid::from_u128(41);
+    let (held, release) = f
+        .server
+        .shared
+        .notifications
+        .pause(Point::BeforeInboxCandidate);
+    let first = screen
+        .send_call(inbox::SUBSCRIBE, inbox_selection(old))
+        .await;
+    timeout(WAIT, held).await.unwrap().unwrap();
+    let second = screen
+        .send_call(inbox::SUBSCRIBE, inbox_selection(new))
+        .await;
+    rejected(screen.reply(first).await, "unavailable");
+    assert_eq!(screen.reply(second).await["result"]["watch_id"], json!(new));
+    release.send(()).unwrap();
+
+    let (held, release) = f
+        .server
+        .shared
+        .notifications
+        .pause(Point::BeforeInboxCandidate);
+    announce(&f).await;
+    timeout(WAIT, held).await.unwrap().unwrap();
+    let secret = f.secret();
+    let lease = f
+        .server
+        .shared
+        .clients
+        .register(&f.server.shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&f.server.shared.auth).unwrap();
+    f.server
+        .shared
+        .panes
+        .call(
+            secret,
+            Operation::Input(f.pane, f.run, grant, b"\n".to_vec()),
+        )
+        .await
+        .unwrap();
+    release.send(()).unwrap();
+    // The stale waiting candidate must not be sent after its run input retired it.
+    let heartbeat = screen.send_call("ping", None).await;
+    timeout(WAIT, async {
+        loop {
+            let frame = screen.value().await;
+            if frame["event"] == inbox::CHANGED {
+                assert_eq!(frame["watch_id"], json!(new));
+                assert_eq!(frame["notices"], json!([]));
+            }
+            if frame["id"] == heartbeat {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    drop(lease);
+    screen.close().await;
+    f.finish().await;
+}

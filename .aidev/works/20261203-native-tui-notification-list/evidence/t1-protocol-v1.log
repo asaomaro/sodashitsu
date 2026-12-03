@@ -1,0 +1,41 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Finished `release` profile [optimized] target(s) in 33.17s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-protocol/c70d7e4cf33d67fd/out/sodashitsu_protocol-c70d7e4cf33d67fd)
+
+running 21 tests
+test notifications::inbox::tests::rejects_bad_watch_ids_revisions_and_envelopes ... ok
+test notifications::live::tests::both_envelopes_share_the_canonical_on_wire_representation ... ok
+test notifications::live::completion_wire_tests::completion_round_trip_requires_a_valid_occurrence_time ... ok
+test notifications::live::tests::parse_validates_both_snapshot_envelopes_with_the_same_live_contract ... ok
+test notifications::live::tests::rejects_invalid_or_duplicated_rows_before_constructing_either_envelope ... ok
+test notifications::live::tests::bounds_both_envelopes_to_the_existing_active_pane_limit ... ok
+test notifications::inbox::tests::bounded_cross_workspace_snapshots_validate_both_envelopes ... ok
+test notifications::reply::tests::request_is_closed_and_rejects_unsafe_text ... ok
+test notifications::live::tests::requires_exact_canonical_workspace_and_watch_ids ... ok
+test notifications::reply::tests::status_requires_all_exact_non_nil_ids ... ok
+test notifications::summary::tests::requires_all_sections_and_existing_sources ... ok
+test notifications::tests::a_notification_receipt_binds_revision_target_and_intent ... ok
+test notifications::tests::notification_late_deferred_retains_resolved_and_commits_a_new_order_and_time ... ok
+test notifications::tests::notification_requests_are_exact_and_require_current_target_and_nonnil_ids ... ok
+test notifications::tests::notification_retains_both_decisions_until_exactly_seven_days ... ok
+test notifications::tests::notification_storage_rejects_duplicate_and_invalid_records ... ok
+test notifications::tests::shared_notification_decisions_require_the_entire_live_identity ... ok
+test notifications::tests::waiting_occurrence_is_optional_for_stored_records_and_validated_when_present ... ok
+test notifications::tests::notification_eviction_uses_commit_order_even_when_the_clock_has_moved_back ... ok
+test notifications::tests::shared_notification_views_validate_the_current_wire_records ... ok
+test notifications::tests::notification_caps_ordered_state_and_real_encoded_envelopes ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 144 filtered out; finished in 0.03s
+
+     Running tests/frames.rs (target/release/build/sodashitsu-protocol/0d382e3c76438c43/out/frames-0d382e3c76438c43)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/native_json.rs (target/release/build/sodashitsu-protocol/f7797f88b5b74089/out/native_json-f7797f88b5b74089)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+

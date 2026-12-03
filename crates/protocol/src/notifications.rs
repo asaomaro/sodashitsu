@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use uuid::Uuid;
 
+pub mod inbox;
 pub mod live;
 pub mod reply;
 pub mod summary;

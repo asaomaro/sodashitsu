@@ -2639,17 +2639,24 @@ impl State {
                 .snapshot()
                 .workspaces
                 .iter()
-                .find(|workspace| workspace.id == job.workspace);
+                .find(|workspace| Some(workspace.id) == job.workspace);
             if job.require_workspace && workspace.is_none() {
                 return Err(Failure::NotFound);
             }
             let mut rows = Vec::new();
             let mut runs = Vec::new();
             let mut notices = Vec::new();
-            for pane in workspace
-                .into_iter()
-                .flat_map(|workspace| &workspace.tabs)
-                .flat_map(|tab| &tab.panes)
+            for (workspace_id, pane) in document
+                .snapshot()
+                .workspaces
+                .iter()
+                .filter(|workspace| job.workspace.is_none() || Some(workspace.id) == job.workspace)
+                .flat_map(|workspace| {
+                    workspace
+                        .tabs
+                        .iter()
+                        .flat_map(move |tab| tab.panes.iter().map(move |pane| (workspace.id, pane)))
+                })
             {
                 let Some(slot) = self.slots.get_mut(&pane.id) else {
                     continue;
@@ -2684,7 +2691,7 @@ impl State {
                 }
                 rows.push(LiveNotice {
                     target: Target {
-                        workspace_id: job.workspace,
+                        workspace_id,
                         pane_id: pane.id,
                         run_id,
                     },
@@ -2699,7 +2706,10 @@ impl State {
                 notices,
                 document,
                 revision,
-                changes: self.notice_changes.workspace(job.workspace).current(),
+                changes: match job.workspace {
+                    Some(id) => self.notice_changes.workspace(id).current(),
+                    None => self.notice_changes.global().current(),
+                },
                 source: self.source.clone(),
                 connection: job.connection.clone(),
                 admission: job.admission.clone(),

@@ -22,7 +22,7 @@
 
 ## タスク
 
-- [ ] T1: 現行通知の有界な横断購読を管理WSへ追加し、所有と公開境界を検証する
+- [x] T1: 現行通知の有界な横断購読を管理WSへ追加し、所有と公開境界を検証する
       対象: `crates/protocol/src/notifications/live.rs::{Selection,Snapshot,LiveNotice}` に隣接する横断型、`crates/server/src/runtime/ws.rs::Method` と `ws/notifications/live.rs::Live::{subscribe,receive,deliver}`、`runtime/panes/{hub.rs::live_notice_lookup,notifications.rs::{NoticeChanges,WorkspaceChanges,ObservedLiveNotices}}`、`runtime/ws/publication.rs::queue_live_notices`、`runtime/lifecycle.rs::ConnectionGrant::is_normal_for`、`runtime/panes/tests/notification_ws.rs`、参照 `crates/domain/src/validate.rs::snapshot` / 根拠: research A1、A2
       依存: なし
       AC: AC1, AC3, AC4, AC5, AC-I1

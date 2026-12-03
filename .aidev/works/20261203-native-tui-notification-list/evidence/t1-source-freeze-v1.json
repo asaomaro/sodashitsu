@@ -1,0 +1,7 @@
+{
+  "label": "t1-formatted-v1",
+  "files": 1840,
+  "manifest_sha256": "055c91b1e91edd6b4fab1bcbe14639fa8683f8ed76dc2bfb09e99ea8b927ec0c",
+  "private_manifest_path": ".git/aidev-notification-fixtures/tui-notification-list-primary/source-freeze-t1-formatted-v1.json",
+  "description": "root formatting後、実装者STOP・source固定。Cargo実行前/後にhash+modeを検査。"
+}
