@@ -6,7 +6,7 @@
 
 ## 作業順序と依存関係
 
-下の `依存:` に従い直列で進める。契約を確認してから通常面を結線し、同じ配置と可視性の処理に浮動・入力操作を足す。正例を固定して検証している間は、対象のRust・Vueソースを変更しない。負対照では別途保存した入力・正例を使い、編集担当を止めてからrootが対象条件だけを一時変更し、実ビルド・失敗の確認後に元のbytes・modeと全入力SHAへ復元する。T1の共有契約・順序、T2の保存・選択・renderer回収、T3の入力所有・フォーカスはタスクごとに独立点検する。T4の結合テストと文書は全タスク後の `cross` で点検する。
+下の `依存:` に従い直列で進める。契約を確認してから通常面を結線し、同じ配置と可視性の処理に浮動・入力操作を足す。正例を固定して検証している間は、対象のRust・Vueソースを変更しない。負対照では別途保存した入力・正例を使い、編集担当を止めてからrootが対象条件だけを一時変更し、実ビルド・失敗の確認後に元のbytes・modeと全入力SHAへ復元する。T1の共有契約・順序、T2の保存・選択・renderer回収、T3の入力所有・フォーカスはタスクごとに独立点検する。T4の結合テストと文書は全タスク後の `cross` で点検する。結合で見つかった移動時の選択修正は保存・状態に触るため、決定D7に従いT4 taskcheckも掛ける。
 
 ## リスク / 留意点
 
@@ -35,7 +35,7 @@
       対象: `web/src/display-pane-layout.ts`（T2の配置計算と操作）、`web/src/components/PaneView.vue` と通常面の操作部品・浮動ホスト（追加先）、`web/src/components/DisplaySurface.vue`、`web/src/display-focus.ts::DisplayFocus`、`web/src/components/TerminalPane.vue::focus,fit`、`web/src/components/WorkspaceSession.vue::choose,inputBlocked,input`、`web/tests/display-focus.test.ts` と操作の関連unit。根拠: research A3–A5, A8、architecture「処理フロー / シーケンス」、決定 D4
       依存: T2
       AC: AC2, AC3, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
-- [ ] T4: 固定した配布物で実ペインCLI、通常Rust・Node SDK拡張、実Chromium、既存GTK/Wryの結合ケースを用意して実行する。配置・復元・作者交代・遠隔からの復帰・本文回収・端末復帰を、画面と実PTY、現在の管理応答で判定する。所有・入力・rendererに必要な負の対照を記録する。作者指定、メニューとキーボード、設定の消去・失敗、提供画面と保存寿命を利用文書に反映し、固定候補で動くスモークと共に別worktreeの正式検証へ渡す。
-      対象: `web/tests/{pane-display,display-browser,display-ui,display-frame,apps-ui}.spec.ts`、`web/playwright.pane-display.config.ts`、`scripts/smoke_pane_invocation.py`、`scripts/smoke_desktop_webview.py`（既存host起動の基点）、`scripts/smoke`（固定成果物の入口）、`.aidev/config.yml`（正式スモーク指定が必要な場合）、`crates/extension-sdk/examples/display.rs` と `packages/extension-sdk/examples/display.mjs`（実拡張の起点）、`docs/display.md`、`docs/sodactl.md`。根拠: research F14, F15, A7、design「受け入れ基準との対応」
+- [x] T4: 固定した配布物で実ペインCLI、通常Rust・Node SDK拡張、実Chromium、既存GTK/Wryの結合ケースを用意して実行する。配置・復元・作者交代・遠隔からの復帰・本文回収・端末復帰を、画面と実PTY、現在の管理応答で判定する。所有・入力・rendererに必要な負の対照を記録する。作者指定、メニューとキーボード、設定の消去・失敗、提供画面と保存寿命を利用文書に反映し、固定候補で動くスモークと共に別worktreeの正式検証へ渡す。
+      対象: `web/src/components/PaneView.vue::moveFace,chooseFace`（結合で見つかった選択修正・D7）、`web/tests/display-layout-live.spec.ts`（追加の実配布経路）、`web/tests/{pane-display,display-browser,display-ui,display-frame,apps-ui}.spec.ts`、`web/playwright.pane-display.config.ts`、`scripts/smoke_pane_invocation.py`、`scripts/smoke_desktop_webview.py`（既存host起動の基点）、`scripts/smoke`（固定成果物の入口）、`.aidev/config.yml`（正式スモーク指定が必要な場合）、`crates/extension-sdk/examples/display.rs` と `packages/extension-sdk/examples/display.mjs`（実拡張の起点）、`docs/display.md`、`docs/sodactl.md`。根拠: research F14, F15, A7、design「受け入れ基準との対応」
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

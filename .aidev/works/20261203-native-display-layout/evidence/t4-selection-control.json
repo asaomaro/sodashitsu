@@ -1,0 +1,19 @@
+{
+  "typecheck": {
+    "log": "control-t4-v3-selection/typecheck.log",
+    "exit": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "negative": {
+    "log": "control-t4-v3-selection/negative.log",
+    "exit": 1,
+    "sha256": "db42af614625b7ecb38940b96750b2964122caa0b7ab8216afbbdfb6263c7293"
+  },
+  "restoredPositive": {
+    "log": "control-t4-v3-selection/restored-positive.log",
+    "exit": 0,
+    "sha256": "2b0f86c21ee764ee9e4114edad5394925d9d1ff48f0d1e26adfaa944bf9160d3"
+  },
+  "sourceRestored": true,
+  "scope": "Vite-compiled current component fixture; actual Chromium; fixed old server static renderer unchanged; fixture-only SODA_TEST_ASSET_OVERRIDE skips unrelated old app entry check, no served normal app acceptance claimed."
+}

@@ -1,0 +1,44 @@
+
+Running 1 test using 1 worker
+
+(node:1525018) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-layout-live.spec.ts:106:1 › two real browsers keep local layout choices separate while author closure is shared
+  1) tests/display-layout-live.spec.ts:106:1 › two real browsers keep local layout choices separate while author closure is shared 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator: getByRole('region', { name: 'Author face', exact: true }).locator('..')
+    Expected: "right"
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toHaveAttribute" getByRole('region', { name: 'Author face', exact: true }).locator('..') with timeout 8000ms
+      - waiting for getByRole('region', { name: 'Author face', exact: true }).locator('..')
+
+
+      126 |   await page.reload();await expect.poll(()=>page.evaluate(()=>{const saved=JSON.parse(localStorage.getItem('soda.display-layout.v1')!);return saved.faces.find((row:{name:string})=>row.name==='local-author')?.placement;})).toBe('left');
+      127 |   await activePane(page).locator('.display-tray').getByRole('button',{name:'Author face',exact:true}).click();await expect(surface(page,'Author face').frameLocator('iframe').getByText('author body')).toBeVisible();await expect(surface(page,'Author face').locator('..')).toHaveAttribute('data-placement','left');
+    > 128 |   await page.getByRole('button',{name:'表示設定',exact:true}).click();const settings=page.getByRole('dialog',{name:'表示設定',exact:true});await settings.getByRole('button',{name:'保存した配置を消去'}).click();await settings.getByRole('button',{name:'閉じる',exact:true}).click();await expect(surface(page,'Author face').locator('..')).toHaveAttribute('data-placement','right');
+          |                                                                                                                                                                                                                                                                                                                             ^
+      129 |   // Exercise current-format invalid and excessive rows through the real browser store.
+      130 |   await page.evaluate(()=>{const key='soda.display-layout.v1',saved=JSON.parse(localStorage.getItem(key)!);for(let i=0;i<260;i++)saved.faces.push({pane:crypto.randomUUID(),run:crypto.randomUUID(),kind:'panel',name:`extra${i}`,updated:i});for(let i=0;i<132;i++)saved.sides.push({pane:crypto.randomUUID(),run:crypto.randomUUID(),side:'left',size:200,updated:i});saved.faces.push({pane:crypto.randomUUID(),run:crypto.randomUUID(),kind:'panel',name:'invalid name!',updated:Number.MAX_SAFE_INTEGER});localStorage.setItem(key,JSON.stringify(saved));});
+      131 |   await page.reload();await activePane(page).locator('.display-tray').getByRole('button',{name:'Author face',exact:true}).click();await expect(surface(page,'Author face').frameLocator('iframe').getByText('author body')).toBeVisible();
+        at /workspaces/sodashiitsu-rust/web/tests/display-layout-live.spec.ts:128:317
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v8-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v8-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../.git/aidev-notification-fixtures/display-layout-primary/actual-t4-v8-artifacts/display-layout-live-two-re-6b54d-le-author-closure-is-shared/error-context.md
+
+
+  1 failed
+    tests/display-layout-live.spec.ts:106:1 › two real browsers keep local layout choices separate while author closure is shared 

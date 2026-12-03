@@ -189,3 +189,60 @@ T3の部品検証は異なる48件（unit38・Chromium10）で、再実行を加
 通常バイナリと埋込元assetsをコピーしてSHA/mode/サイズを固定。既存releaseのWry hostとdisplay exampleはソース不変更の実行物をコピーし、最終結合はT4で行う。固定soda/sodactlのhelpはexit0でCLIのdock/edge表示を確認。隔離state・動的loopback portで固定sodaを起動し、実HTTPが返すapp.js/CSSとstatic/script rendererのSHAが固定assetsとすべて一致、停止exit0を確認した。これは作業中の起動確認で、コミット済み外部worktreeの正式smokeの代用ではない。
 
 固定soda SHA `45651140e1f2d0a91374c64398b9f1c262a57d4c6bd897c540a20de6648be870`、sodactl SHA `599100855b4d045c537294d35ec4868a107cd2a5c978e1425454707c790b2df8`。候補の全実行物・assets・実行生ログSHAは [T3 evidence](evidence/t3-validation.json) に記録した。
+
+## T4 初回結合検証v1〜v2（継続中）
+
+v1はfmt0・型検査0・Python構文0・SDK display exampleのtargeted release build0。部品/appsの実Chromium53件は50 passed/3 failed。セル観測前のcompactをワイドとして扱う前提と、同側非選択の新面が即attachされる前提を修正した。v2の同じ3件は2 passed/1 failed。他50件の成功を重複加算しない。残る二iframe焦点ケースから、移動先を反映する前に元の側を一時選択して無関係な面を再取得する問題をrootが一次読解した。D7に従い修正する。
+
+v2固定候補の実CLI/SDK6件は5 passed/1 failed。Rust・Node各SDK、拡張allowと全体許可の分離、CLI更新・再接続と閉鎖・期限、および新しい配置・再読込・再作成・新run・D&D・キー・実sttyの利用経路が成功した。残る静的帯のケースはSDKの帯とローカルの帯の2本が高さ予算を超えて後者が一時非表示だったので、十分な画面でpolicyの本文寿命を検査する前提へ直す。
+
+SDK stdio例のfake peer確認は使用中のNode26.13.1でRust/Node両方成功。最初にrootが `/usr/bin/node` を指定した実行はSDKのNode24以上という前提を満たさず、例の実行前に失敗した。GUIも最初はXvfbの指定漏れで実行前に失敗し、既存開発用の `.git/aidev-notification-fixtures/gui/usr/bin/Xvfb` を明示して再実行した。隔離X11/GTK/Wryで実CLI面・メニューたたみ・端末へ戻る・物理キー入力・同run存続、窓の閉鎖とWebKit/socket回収が成功した。これら環境前提の失敗を負対照や製品退行とは数えない。
+
+### T4 移動先選択の修正確認v3
+
+D7の修正で別面のiframeと未送信の入力を保持し、子窓の焦点ケースが成功した。移動時の`chooseFace(id,placement)`だけを元の`chooseFace(id)`へ戻す負対照は型検査exit0の後、実Vite部品構築・Chromiumで期待したassertionによりexit1。正例のbytes/modeと1726入力SHAを一致復元し、同じケースがexit0になった。[生出力](evidence/t4-nc-move-selection.log)・[結果](evidence/t4-selection-control.json)。これは明示fake transportの部品確認で、以前の固定server/static rendererを使うため旧app entry照合だけをfixture用に省いた。通常配布版の受入を代用しない。
+
+通常Vue構築は型検査を含めexit0。前後の入力差分は生成app.js/CSSだけ。固定source 1726件のbuilt manifest SHAは`2b8923a9d361868b98f22f291926e81459ad0166043b4c260eb00def6d02e26f`。
+
+### T4 通常配布候補v3とテスト補強v4
+
+通常release/locked soda+sodactl構築exit0（3m40s）。前後の1726入力が一致した。固定soda SHAは`d25241e4c13d01a369d1ab4ed3f717285e1595189d6ec92409693c2144fb1965`、CLI・Wry・例のSHAはv2から不変更。T4v3部品/apps全53ケースは53 passed/0 failed。部品ケースは実Vite構築と旧固定serverの明示fixtureを使い、通常配布版の証明は別の実経路で行う。
+
+その後の変更は追加live spec一つだけで、コマンドechoと出力を区別するマーカー、実clipboard送信bytes、分割後の現在runとwide到達待ちを補強した。型検査exit0。1726入力SHA `9e9a7953b7767b1856b6e1f27da0bed2b0445be12483c5120558c519534580e3`。製品ソース・埋込assetsは固定候補から不変更。
+
+この通常配布候補によるGTK/Wryもexit0。共有Vueの通常面配置・たたみ・端末復帰、物理入力と同PTY継続、窓の閉鎖とWebKit回収を確認した。isolated X11のDRI3/EGLとDBus終了時警告はあるが実検証は成功。実ブラウザー8ケースは実行中であり、まだ受入判定しない。
+
+### T4 実経路v4: 既存6成功・新規2失敗
+
+実8件は6 passed/2 failed。[全生出力](evidence/t4-actual-v4-failures.log)。clipboardはCtrl+Vで`\x16`が送られ、想定した文字列が無かった。rootがTerminalPane.vue206–224と既存terminal-clipboard.specの実テストを一次照合し、文字貼付けはCtrl+Shift+V、Ctrl+Vは画像または通常制御キーという現行仕様を確認した。新テストのchordを修正する。SSHケースは最初のローカル面作成のreceiptがnull。接続・pane枠だけで端末初回観測を待っていなかったため、既存machine-terminal-file-links.specの描画prompt待ちと入力focus確認を確認し、同じ前提で再検証する。これらはまだ製品退行とは判定していない。
+
+### T4 追加実経路v5成功
+
+テストだけを修正した1726入力SHA `fa02747846c93546a08c2b2664be653a3a6b1639a54d9f19cfd6519aea5dd870` で型検査exit0。新2ケースだけを同じ通常配布候補で再実行し、2 passed/0 failed（40.7s）。実clipboard文字列はこのブラウザーの送信bytesと、echoに現れない実行結果の独立行で確認した。分割先の別pane/runと拡張作者の設定分離、終了後の新runリセットが成功。同じTerminalPaneに戻った後の実キー・実貼付けと表示操作中の非漏洩、実SSH経由のremote入力、localへ戻った元id/run/配置と実入力が成功。現時点で実8ケースをすべて成功確認済みで、反復は加算していない。追加の要件被覆を棚卸し中。
+
+### 追加の受入被覆点検
+
+実8ケース成功だけではdesignの全12ACを完了しない。別contextでテストとdesignを読み、別profile2ブラウザーのlocal折りたたみとserver閉鎖、既定/面/側の消去と全初期化、同一画面wide→390→wide、2浮動面の重なり、端末からキーだけの一連操作がまだ実製品で完結していないと確認した。unit・部品fixtureの成功を実配布経路の成功とせず、T4内の利用単位2ケースへ追加する。workやタスクの細分化、受入定義の変更はしない。
+
+### T4 受入補完2ケースv6（継続中）
+
+型検査0。最初のroot指定grepは追加タイトルと一致せずNo tests found（試験未実行）。正しい2タイトルで実行すると2 failed。[生出力](evidence/t4-coverage-v6-failures.log)。Bの同側に2面を出したあと、非選択の後発面を即可視と仮定していた。Bでも明示選択する。浮動キーresize中に設定ボタンをクリックした場合は、modalが開く前のfocus離脱で16px確定される。design61のblur確定と実finishKeyDraftをrootが照合し、これをmodalによる途中取消の証拠にしない。実CLIの現在版交代を、既存draftのフォーカスを動かさずに発生させ、取消を検証する。
+
+補完v7は型検査0、実2ケースで1 passed/1 failed（31.7s）。2浮動面のポインター移動・伸縮・前景化とiframe維持、実CLI版交代による取消、狭幅往復、端末からキーだけの開閉・移動取消と端末復帰・実出力まで成功。残る保存失敗後reloadのケースでは、保存済み配置leftへ戻ったが同側の先発面が選ばれ、後発面の本文を未選択のまま期待した。[生出力](evidence/t4-coverage-v7-failure.log)。同側の選択はpane内の一時状態（PaneView.sideSelection）であり、保存対象は配置・開閉・寸法なので、保存値を先に照合してからトレイで本文を選ぶ。
+
+補完v8は型0、残る1ケースは全配置初期化後に先発・後発の両面がrightへ戻るため、非選択面をgetByRoleの可視対象として探して失敗。保存失敗→reload復元は成功した。同じ選択前提を初期化後にも適用する。[生出力](evidence/t4-coverage-v8-failure.log)。
+
+### T4 結合タスクの最終確認
+
+v9の型検査0、保存復元・独立ブラウザーの残ケース1 passed/0 failed（17.4s）。192 KiB未満の現行形式でface260・side132と不正faceをブラウザーへ投入し、再読込・画面操作後の保存が256/128以内で不正行を除くことも成功。fmt0・変更Python2ファイル構文0・sh構文0。最終1726入力はSHA `37e0e0a940ab3ffffeab775f4191917a9930f772bdc43dabd91903846bed62aa` と一致し、通常配布構築後の差分は追加live specだけだった。
+
+実配布CLI/SDKのブラウザー10ケース、部品/appsのChromium53ケースがすべて成功した。実GTK/WryとSDK mockpeerの成功は別の確認であり、同じケースの反復を加算しない。タスク独立点検T4 R1は指摘0。変更した選択条件の実負対照も成功。未解決の製品/テスト失敗なし。正式なコミット済み外部worktree smokeとcross/fresh finalは次工程として残す。[機械可読記録](evidence/t4-validation.json)。
+
+| 実行単位 | 記録の照合（再実行は加算しない） |
+| --- | --- |
+| component/apps v3 | 53成功 |
+| 実CLI/SDK v4 | 既存6成功、新規2失敗 |
+| 新規2経路 v5 | 2成功 |
+| 追加受入経路 v7 | 浮動1成功、保存復元1失敗 |
+| 保存復元 v9 | 1成功 |
+| GTK/Wry | exit0 |

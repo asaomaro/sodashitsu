@@ -26,13 +26,15 @@ for(const kind of ['Rust','Node'] as const)test(`actual ${kind} SDK drives curre
  test.setTimeout(60000);if(kind==='Node')await page.setViewportSize({width:390,height:900});
  const wire=frames(page);await configure(page,soda,kind);
  const panel=page.getByRole('region',{name:`${kind} SDK status`,exact:true}),script=page.getByRole('region',{name:`${kind} SDK script`,exact:true});
- await expect(panel.frameLocator('iframe').getByText(`${kind} SDK count 0`,{exact:true})).toBeVisible();await expect(panel.locator('.display-owner')).toContainText(`${kind.toLowerCase()}-display · 全体`);await expect(input(page)).toBeFocused();
+ await expect(panel.frameLocator('iframe').getByText(`${kind} SDK count 0`,{exact:true})).toBeVisible();
+ await expect.poll(()=>wire.received.some(event=>event.event==='displays_changed'&&(event.displays as any[]).some(item=>item.name==='sdk-panel'&&item.dock==='left')&&(event.displays as any[]).some(item=>item.name==='sdk-band'&&item.edge==='bottom'))).toBe(true);await expect(panel.locator('.display-owner')).toContainText(`${kind.toLowerCase()}-display · 全体`);await expect(input(page)).toBeFocused();
  await command(page,'printf "SODA_DISPLAY_BEFORE\\n"','SODA_DISPLAY_BEFORE');const before=wire.bytes().length;expect(before).toBeGreaterThan(0);
  await panel.frameLocator('iframe').getByRole('button',{name:'増やす',exact:true}).click();await expect(panel.frameLocator('iframe').getByText(`${kind} SDK count 1`,{exact:true})).toBeVisible();
  await panel.frameLocator('iframe').getByRole('button',{name:'スクリプトを開く',exact:true}).click();
  // Visible author feedback proves the actual SDK handled the forbidden attempt.
  await expect(panel.frameLocator('iframe').getByText('スクリプト表示は許可されていません')).toBeVisible();await expect(script).toHaveCount(0);
  await policy(page,true,wire);await panel.frameLocator('iframe').getByRole('button',{name:'スクリプトを開く',exact:true}).click();
+ if(kind==='Node')await page.locator('.display-tray').getByRole('button',{name:`${kind} SDK script`,exact:true}).click();
  await expect(script.frameLocator('iframe').locator('#data')).toHaveText('1 / 18446744073709551615 / bigint');const firstId=await script.getAttribute('data-display-id');expect(firstId).toBeTruthy();
  await engage(script);await script.frameLocator('iframe').getByRole('textbox',{name:'Script input'}).click();await page.keyboard.type('editor-text');await expect(script.frameLocator('iframe').getByRole('textbox')).toHaveValue('editor-text');
  await script.locator('iframe').evaluate(element=>{(window as unknown as {sdkFrame:Element}).sdkFrame=element;});
@@ -41,7 +43,8 @@ for(const kind of ['Rust','Node'] as const)test(`actual ${kind} SDK drives curre
  await page.getByRole('button',{name:'再接続',exact:true}).click();await expect(page.locator('.connection')).toHaveText('接続済み');await expect(script.frameLocator('iframe').locator('#data')).toHaveText('2 / 18446744073709551615 / bigint');expect(await script.getAttribute('data-display-id')).toBe(firstId);
  await policy(page,false,wire);await expect(script).toHaveCount(0);await expect(panel).toBeVisible();
  await policy(page,true,wire);await expect(script).toHaveCount(0); // Enabling does not recreate a closed face.
- await panel.frameLocator('iframe').getByRole('button',{name:'スクリプトを開く',exact:true}).click();await expect(script.frameLocator('iframe').locator('#data')).toHaveText('2 / 18446744073709551615 / bigint');expect(await script.getAttribute('data-display-id')).not.toBe(firstId);
+ await panel.frameLocator('iframe').getByRole('button',{name:'スクリプトを開く',exact:true}).click();if(kind==='Node')await page.locator('.display-tray').getByRole('button',{name:`${kind} SDK script`,exact:true}).click();await expect(script.frameLocator('iframe').locator('#data')).toHaveText('2 / 18446744073709551615 / bigint');expect(await script.getAttribute('data-display-id')).not.toBe(firstId);
+ if(kind==='Node')await page.locator('.display-tray').getByRole('button',{name:`${kind} SDK status`,exact:true}).click();
  await panel.frameLocator('iframe').getByRole('button',{name:'すべて閉じる',exact:true}).click();await expect(page.locator('.display-surface')).toHaveCount(0);expect(wire.bytes().length).toBe(before);
  await input(page).click();await command(page,'printf "SODA_DISPLAY_AFTER\\n"','SODA_DISPLAY_AFTER');
 });

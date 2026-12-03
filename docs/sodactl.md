@@ -88,7 +88,7 @@ sodactl display close progress
 
 | コマンド | 入力と結果 |
 | --- | --- |
-| `set NAME` | `--kind panel\|band`、`--format text\|markdown\|html\|script-html`。既定はpanelとtext。任意で `--title`、`--size`、`--ttl-ms`、`--collapsed` を指定。本文は `--text`、`--file PATH`、パイプのいずれか。成功時に `display` と `cursor` を返す |
+| `set NAME` | `--kind panel\|band`、`--format text\|markdown\|html\|script-html`。既定はpanelとtext。任意で `--title`、`--size`、`--ttl-ms`、`--collapsed`、panelに `--dock right|left|top|bottom|float`、bandに `--edge top|bottom` を指定。種類の異なる指定や未知の値は拒否。本文は `--text`、`--file PATH`、パイプのいずれか。成功時に `display` と `cursor` を返す |
 | `list` | 自分の面の `displays`、現在の `cursor` とサーバーの `epoch`。本文なし |
 | `close [--] NAME` / `close --all` | 対象を閉じ、`closed` に実際に閉じた名前を返す |
 | `send NAME [--json JSON]` | パイプのJSONも可。CLIが選んだ表示ID・版の準備済みスクリプト面へ送る。 `queued` は配信の受付件数 |

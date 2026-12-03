@@ -46,3 +46,5 @@ T3 R2: `CHECK: findings / FINDINGS: 1`。R1の3件は修正確認済み。
 T3の2回上限を迂回しない。この修正を実イベント回帰と負対照で検証し、crossとfresh finalで独立点検する。別名のT3点検やR3は作らない。
 
 root一次点検・実再現: 既存kittyKeyはevent-types有効時にkeyupを送るため、keydown/pasteだけの遮断ではxと取消Escapeのreleaseが旧端末へ漏れた。実Chromiumの同じ回帰入力で再現した。キー操作の所有をreleaseまで保ち、解除後の通常入力も検査する。T3のtaskcheck上限を増やさず、修正はcross/finalで点検する。
+
+T4 taskcheck R1（D7の配置移動先選択修正を含む）は独立Terra contextで指摘0件。rootの修正前負対照と復元後成功も記録した。crossと最終reviewは未実施。
