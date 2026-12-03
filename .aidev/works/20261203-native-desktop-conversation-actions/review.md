@@ -36,3 +36,10 @@ R1のactor未確認の回収と、Ready時のフォーカス順序は修正済�
 T2 root検証完了: 49件成功、actor/draft/uncertainの対照は各1件の狙ったassertion失敗、同一保存済み正例の再実行成功。通常desktop/server/CLI buildと新候補のnative API probe成功。T2受入済み、R2後focus修正の実GTK・独立最終判断をT3/cross/reviewへ引き継ぐ。
 
 D7のroot実検証: 49 Rust casesと普通GTKの全wrapper成功、保存済み旧普通GTKで同じfocus assertion失敗、同じ保存済み修正済み候補で再成功。T2を再受入。独立taskcheckはR2上限までの記録を保持し、D7差分はcross/fresh finalの対象へ渡す。
+
+## cross R1 — 独立Terra medium
+
+CHECK: ok
+FINDINGS: 0
+
+T1の所有権・認証・操作票/結果照会と、T2のreader停止/回収・未知結果・草稿・フォーカス、T3の実検証との接続を横断点検。D7の受付時focus intentとactor未確認時の表示失効、D8の移動後拒否も対象。実行と状態更新はrootだけが担当。固定形式の再提出を1回依頼し、同じR1の結果として記録した。実装変更なし。
