@@ -209,3 +209,79 @@ v9は同じ保存済み通常pairで23.713秒、exit0。引数なしの既定pri
 全source作者停止、候補1856inputs SHA `ccd34ae0b51fcc0bb5b3bb5afbd92ca4e3be8319097b82d3f638607fddca5827` の実行後不変と、保存pairのSHA/mode不変を確認した。scriptのみを修正して同じ配布バイナリを再利用し、再buildしていない。
 
 T4は部分検証のcheckpointであり未完了のまま。engine追加、approval/supervise編集、元タブ消失、接続失効/古い入力、private clipboard/画像、部分成功継続/unknown等の追加検証、最終scriptでの旧通常負対照と同じfixed pair再実行、正式外部worktree、cross/独立最終reviewは残る。全体進捗の受入は増やしていない。
+
+### T4 通常旧版と同一保存済み修正pairの識別回帰
+
+identity-only候補v10（1856 inputs / SHA `0b8723bb6b0bf4bfb752f74017321c12e89b1383a27663bb7162ecdd3282c305`）を固定。同じ試験分岐で旧通常pairは3.176秒で実際の別workspace pane ID assertionに失敗した。通常起動・実入力完了後の識別であり、新graph RPCや旧版にない見出しの待機では失敗させていない。完成graph frameがあればその完了位置までを任意で解析し、旧版に無ければ受信済みの通常画面から実IDを判定する。[旧出力](evidence/t4-ordinary-old-identity-v10.log)。
+
+続けて**同じ保存済み修正通常pair**を同じidentity-only分岐で再実行し、両入口の実IDを確認、5.423秒で通過した。[同じfixed再通過](evidence/t4-same-fixed-identity-v10.log)。両pairのfile SHA/modeを前後検証しsource不変を確認。通常の全操作はv9で別途23.713秒通過している。T4の残る経路は引き続き未受入。
+
+旧通常の実失敗の生出力：
+```text
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-default-6xon2wfc.tty sha256=e9bb77e89568c14ff42f7ef2b2ca940f40b143175d403474333cef8bd23603e2
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 497, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 489, in main
+    run_case(soda, root / 'default', False)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 384, in run_case
+    graph_start, lines = identity(terminal, (first, second))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 314, in identity
+    assert any(pane[:8] in line for line in lines), ('graph pane identity', pane)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('graph pane identity', '83f75898-6de4-4fac-9c7d-f3520c5b8a41')
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 499, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda', '--isolated']' returned non-zero exit status 1.
+```
+
+## T4 追加経路の実行v11
+
+1859inputs SHA `d660abf54f26c11e2bd50adae6a753a6d31b2a3ae3b1b92ff4b8759c2e224f2b` を固定し、全作者STOP、Python ASTとshell構文を確認後、独立したprivate namespaceで3系統を同時実行。全て終了後source不変を確認した。通常配布pairは再buildせず再利用。
+
+- transportは15.341秒で通過。物理peer/要求IDで保留した設定更新がunknownとなり自動再送されず改訂一回だけであること、window確認前入力と同read開閉tail/分割paste/旧SGR解放の遮断、実child接続の切断後も独立sessionの入力が同じrunへ届くこと、実親session logout/TTY復元/no pane_stop/独立入力継続を確認。[出力](evidence/t4-transport-positive-v11.log)。確認ゲートだけでpost-confirm/pre-paint ACKの証明とはせず、画像経路で別に検証する。
+- stateは2.163秒で対象tab表示のassertionに失敗。fixtureは切替後のgenericな選択案内だけを待ち、目的tabが描画された完成frameを待っていなかった。目的tab IDと案内が同一完成frameに出る待機へ修正する。[出力](evidence/t4-state-positive-v11.log)。
+- mediaは8.300秒で取消済みclipboard HTTPのsent flag待ちに失敗。実画像frameを停止TTYへ送った間のACKなし、描画・cursor後のmatching peer ACKまでは進んだ。window取消によるHTTP呼出元closeは正常になり得るので、同じclipboard POSTのpeerを識別し「実応答送信」または「該当caller transport終了」を観測する。遅延pathの入力なしと両PTYのbyte照合は維持する。[出力](evidence/t4-media-positive-v11.log)。
+
+### T4 追加経路v12/v13
+
+v12は1859inputs SHA `3aae5bb36bdaa1fcfdac0387d89325e2975bb1eb50500df040fa392be9f23237` を固定し実行後不変。stateの前半は隔離engineの実PTYで作成後開始失敗→同じpaneの明示Continue、第二既存tab・一意UUID・cwd/run/PID/TTY、監督線、supervise上限編集、approval notify→delegate/上限編集/削除、node dragとpanの共有状態不変、実クリック窓入力、小画面復帰と古い解放、元tab閉鎖後の継続を通過した。その後、使用回数caseの開始待機が34.744秒時点で失敗した。実promptはviewport最下行の `›` で、待っていたhelpは表示範囲外だった。[state v12](evidence/t4-state-positive-v12.log)。
+
+media v12は画像write→matching ACK、私有PNGの保留upload呼出元終了と遅延入力なしを通過したが、11.145秒でTTY復元列の固定期待に失敗。root rawの実出力は1049l/25hとVIEWER_STATUS_0。fixtureがcursor visibleを応答し、outerの実hiddenと矛盾していた。専用のquery replyを実hiddenへ修正し、厳密なrestore検査は維持した。[media v12](evidence/t4-media-positive-v12.log)。
+
+v13は1859inputs SHA `026c583b3eff5d21cf8aa462e6630642191f39721c9b9147097478a31a81877d` を固定し、影響caseだけ再実行。usage-onlyは8.851秒で通過。実Codex画面fixtureのworking→idle、別の実PTYへのpaste/CR配送、TUIの0/2→1/2、graph screenと設定改訂の不変を確認。[usage](evidence/t4-usage-positive-v13.log)。mediaは4.311秒で通過し、画像生成・停止TTYでのACKなし・実writeとcursor後ACK、正確なclipboard caller socket終了・両PTYと送信要求の遅延pathなし、同runと厳密なTTY復元を確認した。[media](evidence/t4-media-positive-v13.log)。sourceの実行後不変を確認。前半stateや不変なtransportを重複実行していない。
+
+未完了: forkの実表示/設定候補除外、SSH/fixed入口のgraph拒否、成功するclipboard画像paste、実修飾windowキー、実際の未確定draft取消と同時改訂拒否の追加確認、正式smoke/cross/最終review。T4の全ACをまだ受け入れていない。
+
+### T4 残る入口・成功経路・競合
+
+v14（1860inputs / SHA `a5e902ab5596106ab7641c2101e3a89f94feb7b4ca40045ada4f2225ffd915d5`）: transportは15.941秒通過。未確定pause確認の取消で保存と入力が不変、実親の更新要求を保留中に別sessionで改訂を進め、旧base要求を解放して明示revision_conflictと現在paused/Resume表示、一度だけのUI要求・自動再送なしを観測。その後は既存のunknown/接続cut/logout経路も通過。[transport](evidence/t4-transport-positive-v14.log)。このpause確認を、編集可能テキストdraftの保持を実TTYで検証したという説明にはしない。テキストdraftはTUIの実Form.key単体とVueの実編集競合で確認している。
+
+mediaは3.870秒通過。私有wl-paste PNGから実raw PTYへ届いた正確な保存path・private clipboard-images内のPNG bytes・他PTY不変、CSI-uのAlt+EscとCtrl+Enter、通常タブの対象input見出し/同run、画像write→ACK、clipboard取消とTTY復元を確認。[media](evidence/t4-media-positive-v14.log)。
+
+entry v14はcontrolled forkの実originと編集対象外まで通ったが、13.648秒、終了前に単独Escの処理を待たずQuitを送りform内に残り失敗。完了graph frameを待ってから一度だけ終了するfixture修正とした。[失敗](evidence/t4-entry-positive-v14.log)。v15（1860inputs / SHA `14f2cbad97354d240265dc1ccc619407f6ed021820c72d1a4a80ede5665ba830`）は24.832秒通過。既存のcontrolled Codex fixtureを実PTYと公開preview/start/readinessで起こし、fork originの実線と空の編集可能list、固定pane入口の継続入力/実管理WSのgraph要求0件、private OpenSSH Bへの機器選択とBの実入力/A不変、機器scopeのgraph要求拒否とTTY復元を確認。[entry](evidence/t4-entry-positive-v15.log)。SSHについてTUI自身のWSのgraph要求0件を直接記録したわけではなく、実画面/実入力/同じscopeの拒否/既存source guardを組み合わせる。
+
+各run後source不変、保存ordinary pairのSHA/mode不変を確認。v10の識別比較に用いたbasic scriptはv15までhash/modeが同一であり、旧通常の実assert失敗と同一保存fixed pair再通過は現行の識別入口の証拠として維持する。
+
+## 受け入れ基準の対応（coding終了時、正式smokeとreviewは未実施）
+
+| 基準 | 観測と既存結果 |
+|---|---|
+| AC1 | basic v9両入口/実ID、state v12の小画面・engine、usage v13の実配送/同改訂、entry v15 fork。64/512/nullable/known-zeroはT1/T3のprotocol/serverと最終セル試験を再利用。 |
+| AC2 | basic v9 tag/矢印/背景、state v12 node drag/実click/旧resize解放、共有settings/arrangement不変。 |
+| AC3 | basic v9同PID/UTF8/paste/SGR/通常復帰、transport v14 child cut/独立入力/logout、media v14 PNG画像paste。 |
+| AC4 | basic trigger CRUD/pause、state v12 supervise/approval CRUD、entry v15 fork除外、transport v14同時改訂拒否/unknown/非再送、Vue6とCLI strict。 |
+| AC5 | basic shell+監督、state v12第二既存tab/隔離engine開始部分成功/明示Continue/一意paneとrun、T3 serverのsocket-close所有・重複Add・supervision retryを再利用。 |
+| AC6 | transport v14の親/子の別physical peer、切断/資格失効/独立正常client/古いtailなし、T2/T3のscope/run/epoch/期限状態試験。 |
+| AC7 | Vue6自身DOM/WSとCLI strict、entry v15固定入口とprivate OpenSSH/同scope拒否。 |
+| AC-I1 | basic prefix/段階復帰/legacy代替、media v14実Alt+Esc/Ctrl+Enter、state v12元tabなしの理由。 |
+| AC-I2 | transport v14未確定取消/確定後unknownと非再送、state v12部分成功と明示Continue。 |
+| AC-I3 | basic keyboard選択/フォーム、state v12未選択keyboard pan/段階Esc、legacy窓キー。 |
+| AC-I4 | transport v14 confirm要求保留中の両PTY入力なし、media v14実画像frame/停止TTY/実writeとcursor後の同peer ACK、basic通常復帰の入力。 |
+| AC-I5 | transport v14同read開閉tail/分割paste/旧SGR/cut、media v14遅延clipboard破棄と現在窓の正常path、単体split-paste/世代試験。 |
+
+未完了の工程: cross、committed external worktreeでの正式aidev smoke、fresh全体reviewと必要な修正再review、strict、台帳受入/merge。Linux以外、公式vendor CLI自体の新動作、性能をこのworkの新受入とはしない。旧previewの範囲外失敗1件とignored8件はD9の通り別記を維持。

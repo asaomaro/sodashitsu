@@ -304,7 +304,8 @@ def identity(terminal, panes):
     os.write(terminal.fd, GRAPH)
     if os.environ.get('SODA_GRAPH_IDENTITY_ONLY') == '1':
         pump(terminal, 1.5)
-        end = len(terminal.data)
+        completed = terminal.data.rfind(GRAPH_HELP, offset)
+        end = completed + len(GRAPH_HELP) if completed >= 0 else len(terminal.data)
     else:
         current = terminal.until(b'Current', offset)
         end = terminal.until(GRAPH_HELP, current)

@@ -1,0 +1,19 @@
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-default-6xon2wfc.tty sha256=e9bb77e89568c14ff42f7ef2b2ca940f40b143175d403474333cef8bd23603e2
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 497, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 489, in main
+    run_case(soda, root / 'default', False)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 384, in run_case
+    graph_start, lines = identity(terminal, (first, second))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 314, in identity
+    assert any(pane[:8] in line for line in lines), ('graph pane identity', pane)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('graph pane identity', '83f75898-6de4-4fac-9c7d-f3520c5b8a41')
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 499, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda', '--isolated']' returned non-zero exit status 1.

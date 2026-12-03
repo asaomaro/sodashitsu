@@ -61,3 +61,10 @@
 - 確認方法: 同じ保存済み通常pairで実TTY pause/resumeとEsc、線CRUD・shell追加・窓入力を実行し、生TTYと実保存結果を照合する。
 - 確度: high
 - 次の行動: retry
+
+## D11: T4の残る実操作は二つの独立したfixtureへまとめ、既存の状態検証を重複させない
+
+- 背景: 通常2入口の一連の基本経路、Vue/CLI、旧通常の実ID負対照と同一保存pair再通過を確認した。12ACの残りについてSol mediumが既存のT3結果と照合し、実TTYで追加観測が必要な経路を整理した。
+- 決定: 同じT4の中で、local state/form/engineの追加経路と、transport/entry/clipboard/imageの境界経路を別の試験ファイルでTerra mediumに準備させる。前者は新state scriptとsmoke入口、後者は新transport/entry scriptのみを担当し、編集先は重ねない。rootが一次source照合、全作者STOP後の固定・実行・工程記録・Gitを所有する。T4完了も受入率もまだ増やさない。
+- 理由 / 代替案: 新workや細かいtaskへ増殖させず、既存serverのsocket-close所有・start/supervision retry・storage admission・nullable/bounds検証を再利用する。engine失敗はpreflightで拒否されるファイル削除を使わず、実行可能fixtureのprivate shebang interpreterだけを未作成にして、作成後の確実なexec失敗と同じpaneの明示Continueを観測する。rootが実装sourceの前後のpreflightとexec点を確認した。
+- 影響: product Rustの変更は許可しない。必要なら不具合を該当T1〜T3へ戻して記録し、D10のcross/独立最終reviewへ引き継ぐ。全ての追加fixtureは同じ通常pairを使い、runtime source入力が変わるだけで再buildしない。

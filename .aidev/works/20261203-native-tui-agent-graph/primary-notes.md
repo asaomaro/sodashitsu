@@ -64,3 +64,9 @@ rootがT3検証待ちにT1のport選択と実際の描画順を再照合。`grap
 rootがgraph.rsのframe/mouseを直読。上部の `[p] [l] [a]` はmouse Downとキーから既存フォームへ到達するが、下部helpにT1時点の `p/l/a unavailable` が残っていた。T3の表示追補として同work内で修正し、通常幅の実セルと操作をT4で照合する。タスク点検上限を延長せず、D10のcross/最終独立reviewへ含める。
 
 通常候補のbuildは全作者停止・source固定後に1回だけ既存release targetで実施する。既存Vueのgraph-local/links/revision試験は自身のDOMと物理WSを観測するため候補pairで再利用する。harnessの環境継承に対してrootでprivate HOME/XDGと資格なしの環境を明示する。旧通常pairの負対照setupは既存APIだけを使い、graphの他workspace実pane識別のassertionを失敗点とする。
+
+## T4 engine部分成功の一次照合
+
+operator_jobs.rs::graph_execute は graph.prepare をreserve前と実activate前に呼ぶ。従って候補取得後にengineファイルを削除する方法は作成前preflightで拒否され、開始部分成功の観測に使えない。tasks/file.rs::InitialLaunch::interactive/revalidateは実行ファイルpathとproject directoryを照合するがshebang interpreterを実行しない。rootはこの実sourceを直読し、privateな未作成interpreterのshebangを持つ実行可能engine fixture→作成後のexec失敗→private interpreterの作成→同じpaneでの明示Continueという試験方針を確認した。生のengine markerは既存smoke_operator_launch.py::ENGINEを再利用する。
+
+T4完了時の未計画探索: 元T3で作者報告4件、transport作者のgraph.rs文言検索1件、state/entry作者の追加0件で計5件。root一次資料照合を二重計上しない。T4はtest/doc/入口のみのため計画通りtaskcheckを新設せずcross/独立最終reviewに含める。source固定と実行の全責任はrootが担当し、全実行前に作者を停止した。

@@ -1,0 +1,3 @@
+ok actual graph pane identity
+clipboard: cancelled caller transport closed
+ok graph-window image write before ACK and delayed clipboard cancellation

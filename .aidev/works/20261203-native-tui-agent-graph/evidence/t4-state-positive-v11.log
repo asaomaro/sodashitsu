@@ -1,0 +1,20 @@
+ok actual graph pane identity
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-state-0llltzhc.tty sha256=146141b2041d337d32fe891ad905a21a60d99082dcc7c7dde23f74b8c167af5c
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph_state.py", line 372, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph_state.py", line 363, in main
+    run(soda, root)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph_state.py", line 304, in run
+    lines = engine_failure_and_continue(terminal, url, cookie, ws, root, source, target_tab, source)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph_state.py", line 59, in engine_failure_and_continue
+    assert any('Tab:' in line and target_tab[:8] in line for line in lines), lines
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ['Agent graph / settings', 'Add pane', 'Choose fields, then review', '> Tab:  /  8955a2d2', '  Kind: shell', '  Name: ', '  Supervisor: none', '  Review pane creation', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Tab/arrows move']
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph_state.py", line 374, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph_state.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.

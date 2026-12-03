@@ -7,7 +7,12 @@ if [ "${1:-}" = --tui-agent-graph ]; then
   for soda_fixed_binary in soda sodactl; do
     [ -x "$SODA_TEST_FIXED_BIN_DIR/$soda_fixed_binary" ] || { echo "missing fixed $soda_fixed_binary" >&2; exit 2; }
   done
+  unset SODA_GRAPH_IDENTITY_ONLY SODA_GRAPH_TRACE
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_agent_graph.py "$SODA_TEST_FIXED_BIN_DIR/soda"
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_agent_graph_state.py "$SODA_TEST_FIXED_BIN_DIR/soda"
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_agent_graph_transport.py "$SODA_TEST_FIXED_BIN_DIR/soda"
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/terminal_agent_graph_window_media.py "$SODA_TEST_FIXED_BIN_DIR/soda"
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_agent_graph_entry.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl"
   exit 0
 fi
 if [ "${1:-}" = --tui-notification-inbox ]; then
