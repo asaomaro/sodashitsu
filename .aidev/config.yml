@@ -75,6 +75,7 @@ smokeCommands:
   - ./scripts/smoke --operator-requests
   - ./scripts/smoke --operator-launch
   - ./scripts/smoke --pane-questions
+  - ./scripts/smoke --tui-question-forms
   - ./scripts/smoke --pane-questions-web
   - ./scripts/smoke --web-file-transfer
   - ./scripts/smoke --web-terminal-file-links

@@ -124,8 +124,8 @@ describe('question screen ownership', () => {
     f.screen.open(P);
     await flush();
     const original = f.view.form!;
-    const write = f.screen.respond(original, { notes: 'Japan' });
-    await f.screen.respond(original, { notes: 'Duplicate' });
+    const write = f.screen.respond(original, { answers: { notes: 'Japan' } });
+    await f.screen.respond(original, { answers: { notes: 'Duplicate' } });
     expect(f.view.busy).toBe(true);
     f.screen.reset();
     f.screen.start();
@@ -149,7 +149,7 @@ describe('question screen ownership', () => {
     f.screen.open(P);
     await flush();
     const active = f.view.form!;
-    await f.screen.respond(active, { notes: 'invalid' });
+    await f.screen.respond(active, { answers: { notes: 'invalid' } });
     expect(f.view.form).toBe(active);
     expect(f.view.feedback).toBe('invalid_request');
     f.port.listQuestions.mockResolvedValueOnce([second]);

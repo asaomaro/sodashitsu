@@ -27,7 +27,7 @@ async function openProbeServer(observe: (request: IncomingMessage) => void) {
   };
 }
 
-async function launch(page: Page, soda: Harness, title: string, timeout = 8000, delayed = false, questions?: unknown[], view?: unknown) {
+async function launch(page: Page, soda: Harness, title: string, timeout = 8000, delayed = false, questions?: unknown[], view?: unknown, formFields?: Record<string, unknown>) {
   const id = randomUUID();
   const form = join(soda.directory, id + '.json');
   const result = join(soda.directory, id + '.result');
@@ -36,6 +36,7 @@ async function launch(page: Page, soda: Harness, title: string, timeout = 8000, 
   const pid = join(soda.directory, id + '.pid');
   await writeFile(form, JSON.stringify({
     title, intro: '一行目\n二行目',
+    ...formFields,
     ...(view === undefined ? {} : { view }),
     questions: questions ?? [
       { id: 'note', type: 'text', label: '回答メモ', required: true },
@@ -67,6 +68,62 @@ async function waitRegistration(wire: ReturnType<typeof frames>) {
   await expect.poll(() => wire.sent.some(frame => frame.method === 'question_subscribe' &&
     wire.received.some(reply => reply.id === frame.id && 'result' in reply))).toBe(true);
 }
+
+
+test('shared six-kind form sends supplemental draft and preserves hidden inputs', async ({ page, soda }) => {
+  const fixture = JSON.parse(await readFile(join(root, 'fixtures/questions/text-form.json'), 'utf8'));
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const run = await launch(page, soda, fixture.form.title, 8000, false, fixture.form.questions, undefined,
+    { comments: fixture.form.comments, note: fixture.form.note });
+  const dialog = questionDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Text', { exact: true })).toHaveCount(0);
+  await dialog.locator('[data-question-field="mode"]').getByLabel('その他', { exact: true }).check();
+  await dialog.getByLabel('Mode その他').fill(' custom ');
+  await expect(dialog.getByLabel('Text', { exact: true })).toHaveValue('hello');
+  await dialog.getByLabel('Text', { exact: true }).fill('retained');
+  await dialog.getByLabel('Mode', { exact: true }).selectOption('a');
+  await expect(dialog.getByLabel('Text', { exact: true })).toHaveCount(0);
+  await dialog.locator('[data-question-field="mode"]').getByLabel('その他', { exact: true }).check();
+  await expect(dialog.getByLabel('Mode その他')).toHaveValue(' custom ');
+  await expect(dialog.getByLabel('Text', { exact: true })).toHaveValue('retained');
+  await dialog.getByLabel('Text', { exact: true }).fill('hello');
+  await dialog.locator('[data-question-field="targets"]').getByLabel('その他', { exact: true }).check();
+  await dialog.getByLabel('Targets その他').fill(' extra ');
+  await dialog.getByLabel('Targets コメント').fill(' comment ');
+  await dialog.getByLabel('備考', { exact: true }).fill(' note ');
+  await dialog.getByLabel('Edit', { exact: true }).fill('changed  \n');
+  await dialog.getByRole('button', { name: '回答を送る' }).click();
+  await expect.poll(run.result).toEqual(fixture.outcome);
+  const sent = wire.sent.filter(frame => frame.method === 'question_respond');
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ params: fixture.submission });
+});
+
+test('optional single other can be unchecked and submitted without an answer', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const run = await launch(page, soda, '任意の質問', 8000, false, [
+    { id: 'choice', type: 'single', label: '選択', required: false, allow_other: true,
+      options: [{ value: 'a', label: 'A' }] },
+  ]);
+  const dialog = questionDialog(page);
+  await expect(dialog).toBeVisible();
+  const other = dialog.getByLabel('その他', { exact: true });
+  await other.check();
+  await dialog.getByLabel('選択 その他').fill('自由回答');
+  await other.uncheck();
+  await expect(dialog.getByLabel('選択 その他')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '回答を送る' }).click();
+  await expect.poll(run.result).toEqual({ status: 'answered', answers: {} });
+  expect(wire.sent.filter(frame => frame.method === 'question_respond')).toHaveLength(1);
+  expect(wire.sent.find(frame => frame.method === 'question_respond')).toMatchObject({ params: { answers: {} } });
+});
 
 test('actual CLI receives optional, multi and IME responses with terminal input isolated', async ({ page, context, soda }) => {
   const wire = frames(page);

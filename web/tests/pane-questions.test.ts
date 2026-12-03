@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ProtocolError } from '../src/protocol';
-import { initialQuestionAnswers, questionAccepted, questionChanged, questionList, questionMediaChunk, questionRead, questionResponse, visibleQuestions, type QuestionAnswers } from '../src/pane-questions';
+import { initialQuestionAnswers, questionAccepted, questionChanged, questionList, questionMediaChunk, questionRead, questionResponse as submitQuestion, visibleQuestions, type PendingQuestion, type QuestionAnswers } from '../src/pane-questions';
+
+const questionResponse = (item: PendingQuestion, answers?: QuestionAnswers) => submitQuestion(item, answers === undefined ? undefined : { answers });
 
 const id = (n: number) => `a1c21809-325a-4190-8012-${String(n).padStart(12, '0')}`;
 const origin = {
@@ -19,6 +21,77 @@ const open = (questions: unknown[] = fields, reply: unknown = entry) =>
   questionRead({ question: reply, form: { title: '判断', intro: '一行目\n二行目', questions } }, entry);
 
 describe('pane questions wire', () => {
+
+  it('shares defaults, visibility and raw submission with the six-kind Rust fixture', () => {
+    const fixture = JSON.parse(readFileSync(new URL('../../fixtures/questions/text-form.json', import.meta.url), 'utf8'));
+    const pending = questionRead({ question: entry, form: fixture.form }, entry);
+    expect(initialQuestionAnswers(pending.form)).toEqual(fixture.initial);
+    expect(visibleQuestions(pending.form, fixture.initial).map(field => field.id)).toEqual(fixture.initial_visible);
+    expect(visibleQuestions(pending.form, fixture.submission.answers, fixture.submission.other).map(field => field.id)).toEqual(fixture.visible);
+    expect(submitQuestion(pending, fixture.submission)).toEqual({ id: entry.id, run_id: origin.run_id, action: 'answer', ...fixture.submission });
+    const normalized = { ...fixture.submission, answers: { ...fixture.submission.answers, edit: fixture.submission.answers.edit.replace(/\p{White_Space}+$/u, '') },
+      other: Object.fromEntries(Object.entries(fixture.submission.other).map(([id, value]) => [id, (value as string).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')])),
+      comments: { targets: 'comment' }, note: 'note', status: 'answered', edited: ['edit'] };
+    expect(normalized).toEqual(fixture.outcome);
+    for (const invalid of fixture.invalid_submissions.slice(0, 2)) expect(() => submitQuestion(pending, invalid)).toThrow(ProtocolError);
+    const hidden = submitQuestion(pending, { ...fixture.submission, answers: { ...fixture.submission.answers, mode: 'a' }, other: {}, comments: { targets: ' ', text: 'stale' }, note: ' ' });
+    expect(hidden).toMatchObject({ answers: { targets: ['a'] } });
+    if (hidden.action !== 'answer') throw new Error('expected answer');
+    expect(hidden.answers).not.toHaveProperty('text');
+    expect(hidden.comments).toBeUndefined();
+    expect(hidden.note).toBeUndefined();
+  });
+
+  it('validates supplemental values, overrides and the combined byte budget', () => {
+    const form = { title: '補足', comments: true, note: true, questions: [
+      { id: '__proto__', type: 'single', label: '選択', required: true, options, allow_other: true, comment: false },
+      { id: 'many', type: 'multi', label: '複数', required: true, options, allow_other: true },
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `edit${i}`, type: 'edit', label: `編集${i}`, required: false })),
+    ] };
+    const pending = questionRead({ question: entry, form }, entry);
+    const answers = initialQuestionAnswers(pending.form);
+    const other = Object.assign(Object.create(null), { ['__proto__']: ' custom ', many: 'extra' });
+    const response = submitQuestion(pending, { answers, other, comments: { many: '  comment  ' }, note: '  note  ' });
+    expect(response).toMatchObject({ other, comments: { many: '  comment  ' }, note: '  note  ' });
+    if (response.action !== 'answer') throw new Error('expected answer');
+    expect(Object.hasOwn(response.answers, 'many')).toBe(false);
+    expect(() => submitQuestion(pending, { answers, other: { ...other, many: ' a ' } })).toThrow(ProtocolError);
+    expect(() => submitQuestion(pending, { answers, other: { ...other, many: '  ' } })).toThrow(ProtocolError);
+    expect(() => submitQuestion(pending, { answers, other, comments: { ['__proto__']: 'not allowed' } })).toThrow(ProtocolError);
+    const large = Object.assign(Object.create(null), answers);
+    for (let i = 0; i < 10; i++) large[`edit${i}`] = '\n'.repeat(2400);
+    expect(() => submitQuestion(pending, { answers: large, other })).not.toThrow();
+    large.edit9 += '\n'.repeat(2100);
+    expect(() => submitQuestion(pending, { answers: large, other })).toThrow(ProtocolError);
+  });
+
+  it('omits empty multi selections while enforcing required answers', () => {
+    const field = { type: 'multi', id: 'many', label: 'Many', required: false, allow_other: true, options };
+    const optional = open([field]);
+    const answers = initialQuestionAnswers(optional.form);
+    expect(answers.many).toEqual([]);
+    expect(submitQuestion(optional, { answers })).toEqual({ id: entry.id, run_id: origin.run_id, action: 'answer', answers: {} });
+    expect(submitQuestion(optional, { answers, other: { many: 'extra' } })).toEqual({
+      id: entry.id, run_id: origin.run_id, action: 'answer', answers: {}, other: { many: 'extra' },
+    });
+    const required = open([{ ...field, required: true }]);
+    expect(() => submitQuestion(required, { answers })).toThrow(ProtocolError);
+    expect(submitQuestion(required, { answers, other: { many: 'extra' } })).toEqual({
+      id: entry.id, run_id: origin.run_id, action: 'answer', answers: {}, other: { many: 'extra' },
+    });
+  });
+
+  it('empty required text does not satisfy an empty-string condition', () => {
+    const pending = open([
+      { id: 'first', type: 'text', label: 'First', required: true },
+      { id: 'follow', type: 'text', label: 'Follow', required: false, show_if: { first: [''] } },
+    ]);
+    const draft = initialQuestionAnswers(pending.form);
+    expect(draft.first).toBe('');
+    expect(visibleQuestions(pending.form, draft).map(field => field.id)).toEqual(['first']);
+    expect(() => submitQuestion(pending, { answers: draft })).toThrow(ProtocolError);
+  });
+
   it('strictly correlates every medium and its canonical chunk length and keys', () => {
     const reply = {
       question: entry, form: { title: '確認', questions: fields },
@@ -58,7 +131,7 @@ describe('pane questions wire', () => {
     for (const item of fixture.cases) {
       expect(visibleQuestions(pending.form, item.draft).map(field => field.id), item.name).toEqual(item.visible);
       expect(questionResponse(pending, item.draft), item.name).toEqual({
-        id: entry.id, run_id: origin.run_id, action: 'answer', answers: item.answers,
+        id: entry.id, run_id: origin.run_id, action: 'answer', answers: { ...item.answers, ...(Array.isArray(item.answers['__proto__']) ? { ['__proto__']: pending.form.questions.find(field => field.id === '__proto__')!.type === 'multi' ? (pending.form.questions.find(field => field.id === '__proto__') as { options: {value: string}[] }).options.filter(option => (item.answers['__proto__'] as string[]).includes(option.value)).map(option => option.value) : item.answers['__proto__'] } : {}) },
       });
       if (item.emptyOptionalText) {
         const omitted = { ...item.draft };
@@ -140,7 +213,7 @@ describe('pane questions wire', () => {
     const pending = open();
     const answers = { say: '日本語\n\t回答', ['__proto__']: ['b', 'a'] };
     const result = questionResponse(pending, answers);
-    expect(result).toEqual({ id: entry.id, run_id: origin.run_id, action: 'answer', answers });
+    expect(result).toEqual({ id: entry.id, run_id: origin.run_id, action: 'answer', answers: { ...answers, ['__proto__']: ['a', 'b'] } });
     if (result.action === 'answer') expect(Object.getPrototypeOf(result.answers)).toBeNull();
     expect(questionResponse(pending)).toEqual({ id: entry.id, run_id: origin.run_id, action: 'cancel' });
     for (const invalid of [

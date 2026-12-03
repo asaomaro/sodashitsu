@@ -10,8 +10,8 @@ use crate::{
     },
     graphics,
     input::{
-        Action, BranchKey, ForkKey, GitKey, HistoryKey, MachineKey, Overlay, QuestionKey,
-        ScheduleKey, TabManagementKey, WaitingKey, WorkspaceKey,
+        Action, BranchKey, ForkKey, GitKey, HistoryKey, MachineKey, Overlay, QuestionFormInput,
+        QuestionKey, ScheduleKey, TabManagementKey, WaitingKey, WorkspaceKey,
     },
     interactive::{Interactive, Job, LocalAction, Owner, PaneMouse},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
@@ -93,6 +93,7 @@ pub(super) async fn run(
         remote: false,
         git_supported: true,
         question_key: None,
+        question_form_keys: Vec::new(),
         waiting_key: None,
         fork_key: None,
         fork_branch_keys: Vec::new(),
@@ -294,6 +295,7 @@ struct Signals {
     remote: bool,
     git_supported: bool,
     question_key: Option<QuestionKey>,
+    question_form_keys: Vec<QuestionFormInput>,
     waiting_key: Option<WaitingKey>,
     fork_key: Option<ForkKey>,
     fork_branch_keys: Vec<BranchKey>,
@@ -324,6 +326,27 @@ enum OverlayEvent {
     WaitingChanged,
     Activity,
     Exit(Exit),
+}
+
+fn question_form_batch(
+    view: &mut questions::form::FormView,
+    form: &sodashitsu_protocol::pane_question::Form,
+    keys: Vec<QuestionFormInput>,
+    repaint: bool,
+) -> (bool, Option<bool>) {
+    use questions::form::FormAction;
+    let mut edited = false;
+    let mut decision = None;
+    for input in keys {
+        match view.key(form, input.key) {
+            FormAction::None => {}
+            FormAction::Edited => edited = true,
+            FormAction::Submit if input.fresh => decision = Some(true),
+            FormAction::Cancel if input.fresh => decision = Some(false),
+            FormAction::Submit | FormAction::Cancel => {}
+        }
+    }
+    (edited, if edited || repaint { None } else { decision })
 }
 
 #[derive(Clone, Copy)]
@@ -372,6 +395,10 @@ impl Signals {
             Some(LocalAction::Quit) => Some(Exit::Quit),
             Some(LocalAction::Question(key)) => {
                 self.question_key = Some(key);
+                None
+            }
+            Some(LocalAction::QuestionForm(keys)) => {
+                self.question_form_keys.extend(keys);
                 None
             }
             Some(LocalAction::Waiting(key)) => {
@@ -775,9 +802,7 @@ impl Viewer<'_> {
         let mut replacement = replacement.ok_or(connection::Error::Protocol)?;
         self.connection.verify_reconnected(&replacement)?;
         replacement.inherit_waiting(&self.connection);
-        if self.connection.observes_questions() {
-            replacement.enable_questions();
-        }
+        replacement.inherit_questions(&self.connection);
         self.connection = replacement;
         for pane in self.panes.values_mut() {
             pane.projection =
@@ -2587,6 +2612,7 @@ impl Viewer<'_> {
         self.forward_gesture = None;
         self.invalidate_frame();
         self.signals.question_key = None;
+        self.signals.question_form_keys.clear();
         self.signals.waiting_key = None;
         self.signals
             .input
@@ -2651,6 +2677,7 @@ impl Viewer<'_> {
 
     async fn resume_paused_tab(&mut self) -> Result<Option<Exit>, Error> {
         self.signals.question_key = None;
+        self.signals.question_form_keys.clear();
         self.signals.waiting_key = None;
         if let Some(input) = self.signals.input.as_mut() {
             input.suspend_input();
@@ -2670,7 +2697,20 @@ impl Viewer<'_> {
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
         }
+        if question.choice().is_none() {
+            return self.show_question_form(question).await;
+        }
         let mut form = QuestionView::default();
+        if let Some(choice) = question.choice()
+            && let Some(sodashitsu_protocol::pane_question::Answer::Text(default)) = question
+                .form()
+                .initial_submission()
+                .answers
+                .0
+                .get(choice.question_id)
+        {
+            form.selected = choice.choices().position(|option| option.value == default);
+        }
         let mut repaint = true;
         let mut heartbeat = overlay_heartbeat();
         while self
@@ -2678,6 +2718,10 @@ impl Viewer<'_> {
             .active_question()
             .is_some_and(|current| current.id() == question.id())
         {
+            if self.connection.take_question_rejection() {
+                form.error = Some("The server rejected this answer; please correct it.".to_owned());
+                repaint = true;
+            }
             if repaint {
                 let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
                 let frame = form.frame(size, &question, self.cursor_mode);
@@ -2699,15 +2743,25 @@ impl Viewer<'_> {
                 continue;
             }
             match key {
-                QuestionKey::Choose(index) if index < question.choice().choices().len() => {
+                QuestionKey::Choose(index)
+                    if index < question.choice().unwrap().choices().len() =>
+                {
                     form.selected = Some(index);
+                    form.error = None;
                     repaint = true;
                 }
                 QuestionKey::Choose(_) => (),
                 QuestionKey::Scroll(movement) => repaint |= form.scroll(movement),
                 QuestionKey::Confirm if form.selected.is_some() => {
+                    let choice = question.choice().unwrap();
+                    let value = choice.choices().nth(form.selected.unwrap()).unwrap().value;
+                    let mut submission = question.form().initial_submission();
+                    submission.answers.0.insert(
+                        choice.question_id.to_owned(),
+                        sodashitsu_protocol::pane_question::Answer::Text(value.to_owned()),
+                    );
                     self.connection
-                        .respond_to_question(question.id(), form.selected)
+                        .respond_to_question(question.id(), Some(submission))
                         .await?;
                 }
                 QuestionKey::Confirm => (),
@@ -2715,6 +2769,82 @@ impl Viewer<'_> {
                     self.connection
                         .respond_to_question(question.id(), None)
                         .await?
+                }
+            }
+        }
+        self.resume_paused_tab().await
+    }
+
+    async fn show_question_form(&mut self, question: Arc<Question>) -> Result<Option<Exit>, Error> {
+        use questions::form::FormView;
+        let mut form = FormView::new(question.form());
+        let mut repaint = true;
+        let mut initial = true;
+        let mut heartbeat = overlay_heartbeat();
+        while self
+            .connection
+            .active_question()
+            .is_some_and(|current| current.id() == question.id())
+        {
+            if self.connection.take_question_rejection() {
+                form.set_error("The server rejected this answer; please correct it.");
+                repaint = true;
+            }
+            if repaint {
+                let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                let frame = form.frame(size, &question, self.cursor_mode);
+                if initial {
+                    if let Some(exit) = self.write_overlay(&frame, Overlay::QuestionForm).await? {
+                        return Ok(Some(exit));
+                    }
+                    initial = false;
+                } else {
+                    self.signals
+                        .input
+                        .as_mut()
+                        .ok_or(connection::Error::Protocol)?
+                        .begin_question_form_redraw();
+                    if let Some(exit) = self.write(&frame, None).await? {
+                        return Ok(Some(exit));
+                    }
+                    let unread = self
+                        .terminal
+                        .pending_input()
+                        .map_err(|_| Error::TerminalIo)?;
+                    self.signals
+                        .input
+                        .as_mut()
+                        .ok_or(connection::Error::Protocol)?
+                        .finish_question_form_redraw(unread);
+                }
+                repaint = false;
+            }
+            if self.signals.question_form_keys.is_empty() {
+                match self.paused_overlay_event(&mut heartbeat).await? {
+                    OverlayEvent::Exit(exit) => return Ok(Some(exit)),
+                    OverlayEvent::Redraw => repaint = true,
+                    OverlayEvent::WaitingChanged | OverlayEvent::Activity => {}
+                }
+            }
+            let keys = std::mem::take(&mut self.signals.question_form_keys);
+            if self.connection.responding_to_question() {
+                continue;
+            }
+            let (edited, decision) = question_form_batch(&mut form, question.form(), keys, repaint);
+            repaint |= edited;
+            if let Some(submit) = decision {
+                if submit {
+                    if let Some(submission) = form.prepare_submission(question.form()) {
+                        self.connection
+                            .respond_to_question(question.id(), Some(submission))
+                            .await?;
+                    } else {
+                        repaint = true;
+                    }
+                } else {
+                    self.connection
+                        .respond_to_question(question.id(), None)
+                        .await?;
                 }
             }
         }
@@ -3229,9 +3359,7 @@ impl Viewer<'_> {
         self.require_pane_choice = require_pane_choice;
         self.focus_after_draw = save_focus.then_some(pane);
         connection.inherit_waiting(&self.connection);
-        if self.connection.observes_questions() {
-            connection.enable_questions();
-        }
+        connection.inherit_questions(&self.connection);
         self.connection = connection;
         self.connection_epoch = Uuid::new_v4();
         self.browse = BrowsePhase::Off;

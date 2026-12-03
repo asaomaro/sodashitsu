@@ -63,7 +63,7 @@ import {
 import { emptyNotificationView, NotificationScreen, sameNotice, type Notice, type NotificationView } from '../notifications';
 import PreviewViewer from './PreviewViewer.vue';
 import { QuestionScreen, type QuestionView } from '../question-screen';
-import type { PendingQuestion, QuestionAnswers } from '../pane-questions';
+import type { PendingQuestion, QuestionSubmission } from '../pane-questions';
 
 const props = defineProps<{
   environment?: Environment;
@@ -349,7 +349,7 @@ const questions = questionsSupported ? new QuestionScreen(client, view => { ques
 const loadQuestionMedia = (item: PendingQuestion, id: number, signal: AbortSignal) =>
   questions!.loadMedia(item, id, signal);
 function chooseQuestion(id: UUID): void { questions?.open(id); }
-function answerQuestion(answers?: QuestionAnswers): void {
+function answerQuestion(answers?: QuestionSubmission): void {
   if (questionView.value.form) void questions?.respond(questionView.value.form, answers);
 }
 function showQuestions(): void {

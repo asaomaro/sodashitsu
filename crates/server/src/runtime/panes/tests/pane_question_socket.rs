@@ -100,8 +100,12 @@ async fn actual_pane_socket_ask_validates_both_lines_and_retracts_on_disconnect(
         .unwrap();
     let question = &view.list().unwrap()[0];
     assert_eq!(question.origin.pane_id, f.pane);
-    view.respond(question.id, f.run, Some(json!({"confirm":"見ました"})))
-        .unwrap();
+    view.respond(
+        question.id,
+        f.run,
+        Some(serde_json::from_value(json!({"answers":{"confirm":"見ました"}})).unwrap()),
+    )
+    .unwrap();
     let reply = read(peer).await;
     assert_eq!(
         serde_json::from_slice::<Value>(&reply).unwrap(),

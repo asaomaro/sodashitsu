@@ -6,8 +6,9 @@ use super::{
     panes::{QuestionAuthor, QuestionOrigin},
 };
 use serde::Serialize;
-use serde_json::Value;
-use sodashitsu_protocol::pane_question::{Cancellation, Form, MediaRead, Outcome, Unavailable};
+use sodashitsu_protocol::pane_question::{
+    Cancellation, Form, MediaRead, Outcome, Submission, Unavailable,
+};
 #[cfg(test)]
 use std::time::Duration;
 use std::{
@@ -31,6 +32,7 @@ pub(super) struct Broker {
     records: Mutex<Records>,
     changes: watch::Sender<()>,
     single_changes: watch::Sender<()>,
+    text_changes: watch::Sender<()>,
     pub(super) media: Workers,
     #[cfg(test)]
     test_close: Mutex<Option<Arc<CloseGate>>>,
@@ -102,12 +104,13 @@ pub(super) struct Screen {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScreenKind {
     Full,
+    Text,
     Single,
 }
 
 impl ScreenKind {
     fn supports(self, required: Self) -> bool {
-        self == Self::Full || self == required
+        self == Self::Full || self == required || self == Self::Text && required == Self::Single
     }
 }
 
@@ -145,12 +148,14 @@ impl Broker {
     pub(super) fn new(clients: Arc<Clients>, issuer: Arc<agents::Context>) -> Arc<Self> {
         let (changes, _) = watch::channel(());
         let (single_changes, _) = watch::channel(());
+        let (text_changes, _) = watch::channel(());
         Arc::new(Self {
             clients,
             issuer,
             records: Mutex::default(),
             changes,
             single_changes,
+            text_changes,
             media: Workers::default(),
             #[cfg(test)]
             test_close: Mutex::new(None),
@@ -165,6 +170,9 @@ impl Broker {
 
     fn notify(&self, required: ScreenKind) {
         self.changes.send_replace(());
+        if required != ScreenKind::Full {
+            self.text_changes.send_replace(());
+        }
         if required == ScreenKind::Single {
             self.single_changes.send_replace(());
         }
@@ -209,7 +217,10 @@ impl Broker {
         kind: ScreenKind,
     ) -> Result<Screen> {
         use sodashitsu_machines::control::Role;
-        if actor.role() != Role::TerminalClient || !connection.belongs_to(&self.clients) {
+        if kind == ScreenKind::Text
+            || actor.role() != Role::TerminalClient
+            || !connection.belongs_to(&self.clients)
+        {
             return Err(Error::Unauthorized);
         }
         let secret = actor.secret().ok_or(Error::Unauthorized)?;
@@ -255,6 +266,8 @@ impl Broker {
         let form = Arc::new(form);
         let required_screen = if media.is_none() && form.is_terminal_single_choice() {
             ScreenKind::Single
+        } else if media.is_none() && form.is_terminal_text() {
+            ScreenKind::Text
         } else {
             ScreenKind::Full
         };
@@ -457,6 +470,7 @@ impl Screen {
         match self.kind() {
             ScreenKind::Full => self.broker.changes.subscribe(),
             ScreenKind::Single => self.broker.single_changes.subscribe(),
+            ScreenKind::Text => self.broker.text_changes.subscribe(),
         }
     }
 
@@ -546,7 +560,7 @@ impl Screen {
         })
     }
 
-    pub(super) fn respond(&self, id: Uuid, run: Uuid, answers: Option<Value>) -> Result<()> {
+    pub(super) fn respond(&self, id: Uuid, run: Uuid, answers: Option<Submission>) -> Result<()> {
         let read = self.read(id)?;
         if read.summary.origin.run_id != run {
             return Err(Error::NotFound);
@@ -554,7 +568,7 @@ impl Screen {
         let outcome = match answers {
             Some(answers) => read
                 .form
-                .answer_outcome(answers)
+                .submission_outcome(answers)
                 .map_err(|_| Error::InvalidInput)?,
             None => Outcome::Cancelled {
                 reason: Cancellation::ScreenCancelled,

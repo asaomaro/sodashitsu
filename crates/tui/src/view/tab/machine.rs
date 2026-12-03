@@ -107,6 +107,7 @@ fn attach_viewer<'a>(
     signals.machine_key = None;
     signals.machine_cancel_enabled = false;
     signals.question_key = None;
+    signals.question_form_keys.clear();
     signals.waiting_key = None;
     signals.fork_key = None;
     signals.fork_branch_keys.clear();
@@ -140,6 +141,9 @@ fn reason(error: &Error) -> &'static str {
         Error::Connection(connection::Error::MachineChanged) => "machine changed; select again",
         Error::Connection(connection::Error::InputUnknown) | Error::InputTimeout => {
             "input outcome unknown; select again"
+        }
+        Error::Connection(connection::Error::QuestionUnknown) => {
+            "question response outcome unknown; select again"
         }
         Error::Connection(
             connection::Error::PaneUnavailable | connection::Error::TabUnavailable,

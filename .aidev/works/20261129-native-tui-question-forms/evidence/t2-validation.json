@@ -1,0 +1,58 @@
+{
+  "task": "T2",
+  "owner": "root executed web unit, negative controls, release build, and Playwright browser tests; not whole-work acceptance",
+  "source_manifest": {
+    "name": "source-freeze-t2-v4.json",
+    "files": 1495,
+    "sha256": "636e5ae6ca2be615d84885a13a15dd06dc30e75b80629d5a09fdaca42fc909cf"
+  },
+  "web_unit": {
+    "files": [
+      "web/tests/pane-questions.test.ts",
+      "web/tests/question-screen.test.ts",
+      "web/tests/client.test.ts"
+    ],
+    "passed": 194,
+    "failed": 0,
+    "exit": 0
+  },
+  "web_build": {
+    "command": "pnpm --dir web build",
+    "exit": 0,
+    "app_js_sha256": "16aeb5afb3c67a3a00b494daa78ed197e6dbefabbfab59b38ffe8afa5322acd1",
+    "app_css_sha256": "4c874817a1def1f87d8dd38f9b33432e3e33d5a8fcb84c521a9fff4bf3bb53bc"
+  },
+  "negative_controls": [
+    {
+      "name": "empty-text-control-v1",
+      "negative_exit": 1,
+      "source_restored": true,
+      "all_sources_exit": 0,
+      "positive_exit": 0
+    },
+    {
+      "name": "empty-multi-control-v1",
+      "positive_source_sha256": "66f229ec3f46df6d1b1da8e1d0daeac455c1847c706877091cf9c1731509a486",
+      "test_source_sha256": "2cd9e477fc2b73642c4027ec9f078a71ff86a3d7082750550cf90c49a58f5f33",
+      "negative_exit": 1,
+      "source_restored": true,
+      "all_sources_exit": 0,
+      "positive_exit": 0
+    }
+  ],
+  "browser_e2e": {
+    "config": "web/playwright.pane-questions.config.ts",
+    "candidate": "candidate-t2-v3",
+    "soda_sha256": "742bd91238ce8e9e4e1ccaee38a9d7194cd3afb2f0f87c257f9bd8cda97124b3",
+    "sodactl_sha256": "5bde116d5b8a61140df3e59e9c3d8bf647d974bac3e15b810a38d695580285b5",
+    "passed": 18,
+    "failed": 0,
+    "exit": 0
+  },
+  "taskcheck": {
+    "rounds": 2,
+    "initial_should": 1,
+    "final_findings": 0,
+    "post_r2_fix": "D7 (cross & fresh final review)"
+  }
+}

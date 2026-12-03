@@ -24,7 +24,7 @@ export interface QuestionOrigin {
 }
 export interface QuestionSummary { id: UUID; origin: QuestionOrigin }
 type Conditions = Record<string, string[]>;
-interface QuestionFields { id: string; label: string; required: boolean; help?: string; show_if?: Conditions }
+interface QuestionFields { id: string; label: string; required: boolean; help?: string; show_if?: Conditions; comment?: boolean }
 export interface Choice { value: string; label: string; code?: string; lang?: string; group?: string }
 interface Row extends Choice { default?: string }
 export type ChoiceQuestion = QuestionFields & {
@@ -32,15 +32,17 @@ export type ChoiceQuestion = QuestionFields & {
   options: Choice[];
   preview?: 'inline' | 'side';
   thumb?: number;
+  allow_other?: boolean;
+  default?: string | string[];
 };
 export type Question = QuestionFields & (
-  { type: 'text' } |
+  { type: 'text'; default?: string } |
   { type: 'edit'; text?: string; rows?: number; mono?: boolean } |
   ChoiceQuestion |
   { type: 'rank'; options: Choice[]; default?: string[] } |
   { type: 'table'; options: Choice[]; rows: Row[]; default?: string; row_label?: string; pick_label?: string }
 );
-export interface QuestionForm { title: string; intro?: string; questions: Question[] }
+export interface QuestionForm { title: string; intro?: string; comments?: boolean; note?: boolean; questions: Question[] }
 export interface QuestionMedium {
   id: number;
   mime: string;
@@ -59,8 +61,9 @@ export interface PendingQuestion { question: QuestionSummary; form: QuestionForm
 export type TableAnswer = Record<string, string>;
 export type QuestionAnswer = string | string[] | TableAnswer;
 export type QuestionAnswers = Record<string, QuestionAnswer>;
+export interface QuestionSubmission { answers: QuestionAnswers; other?: Record<string, string>; comments?: Record<string, string>; note?: string }
 export type QuestionResponse = { id: UUID; run_id: UUID } &
-  ({ action: 'answer'; answers: QuestionAnswers } | { action: 'cancel' });
+  ({ action: 'answer' } & QuestionSubmission | { action: 'cancel' });
 
 function invalid(): never { throw new ProtocolError(); }
 
@@ -98,6 +101,8 @@ function questionText(value: unknown, limit: number, multiline: boolean): string
   }
   return line;
 }
+
+function trimmed(line: string): string { return line.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, ''); }
 
 function blank(line: string): boolean { return /^\p{White_Space}*$/u.test(line); }
 
@@ -184,12 +189,12 @@ function question(value: unknown): Question {
   if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'type')) invalid();
   const kind = (value as Record<string, unknown>).type;
   const required = ['id', 'label', 'type', 'required'];
-  const optional = ['help', 'show_if'];
+  const optional = ['help', 'show_if', 'comment'];
   switch (kind) {
-    case 'text': break;
+    case 'text': optional.push('default'); break;
     case 'edit': optional.push('text', 'rows', 'mono'); break;
     case 'single':
-    case 'multi': required.push('options'); optional.push('preview', 'thumb'); break;
+    case 'multi': required.push('options'); optional.push('preview', 'thumb', 'allow_other', 'default'); break;
     case 'rank': required.push('options'); optional.push('default'); break;
     case 'table':
       required.push('options', 'rows');
@@ -199,14 +204,16 @@ function question(value: unknown): Question {
   }
   const raw = optionalObject(value, required, optional);
   if (typeof raw.required !== 'boolean') invalid();
+  if (Object.hasOwn(raw, 'comment') && (typeof raw.comment !== 'boolean' || (kind === 'text' && raw.comment))) invalid();
   const common = {
+    ...(Object.hasOwn(raw, 'comment') ? { comment: raw.comment as boolean } : {}),
     id: identifier(raw.id),
     label: label(raw.label),
     required: raw.required,
     ...(Object.hasOwn(raw, 'help') ? { help: questionText(raw.help, 1024, true) } : {}),
     ...(Object.hasOwn(raw, 'show_if') ? { show_if: conditions(raw.show_if) } : {}),
   };
-  if (kind === 'text') return { ...common, type: kind };
+  if (kind === 'text') return { ...common, type: kind, ...(Object.hasOwn(raw, 'default') ? { default: questionText(raw.default, 2048, true) } : {}) };
   if (kind === 'edit') {
     const mono = raw.mono;
     if (Object.hasOwn(raw, 'mono') && typeof mono !== 'boolean') invalid();
@@ -221,9 +228,16 @@ function question(value: unknown): Question {
   const options = unique(boundedArray(raw.options, 1, CHOICE_COUNT).map(choice), item => item.value);
   if (kind === 'single' || kind === 'multi') {
     const preview = raw.preview;
+    if (Object.hasOwn(raw, 'allow_other') && typeof raw.allow_other !== 'boolean') invalid();
+    const accepted = new Set(options.map(item => item.value));
+    const defaultValue = !Object.hasOwn(raw, 'default') ? undefined : kind === 'single'
+      ? choiceId(raw.default, accepted)
+      : unique(boundedArray(raw.default, 0, CHOICE_COUNT).map(item => choiceId(item, accepted)), id => id);
     if (Object.hasOwn(raw, 'preview') && preview !== 'inline' && preview !== 'side') invalid();
     return {
       ...common, type: kind, options,
+      ...(Object.hasOwn(raw, 'allow_other') ? { allow_other: raw.allow_other as boolean } : {}),
+      ...(defaultValue === undefined ? {} : { default: defaultValue }),
       ...(preview === 'inline' || preview === 'side' ? { preview } : {}),
       ...(Object.hasOwn(raw, 'thumb') ? { thumb: integer(raw.thumb, 20, 2000) } : {}),
     };
@@ -253,8 +267,12 @@ function question(value: unknown): Question {
 }
 
 function form(value: unknown): QuestionForm {
-  const raw = optionalObject(value, ['title', 'questions'], ['intro']);
+  const raw = optionalObject(value, ['title', 'questions'], ['intro', 'comments', 'note']);
+  if (Object.hasOwn(raw, 'comments') && typeof raw.comments !== 'boolean') invalid();
+  if (Object.hasOwn(raw, 'note') && typeof raw.note !== 'boolean') invalid();
   const form = {
+    ...(Object.hasOwn(raw, 'comments') ? { comments: raw.comments as boolean } : {}),
+    ...(Object.hasOwn(raw, 'note') ? { note: raw.note as boolean } : {}),
     title: label(raw.title),
     questions: unique(boundedArray(raw.questions, 1, 12).map(question), item => item.id),
     ...(Object.hasOwn(raw, 'intro') ? { intro: questionText(raw.intro, 1024, true) } : {}),
@@ -363,6 +381,9 @@ export function questionMediaChunk(value: unknown, item: PendingQuestion, medium
 export function initialQuestionAnswers(form?: QuestionForm): QuestionAnswers {
   const draft: QuestionAnswers = Object.create(null);
   for (const field of form?.questions ?? []) {
+    if (field.type === 'single' && typeof field.default === 'string') draft[field.id] = field.default;
+    if (field.type === 'multi') draft[field.id] = Array.isArray(field.default) ? field.default.slice() : [];
+    if (field.type === 'text') draft[field.id] = field.default ?? '';
     if (field.type === 'edit') draft[field.id] = field.text ?? '';
     if (field.type === 'rank') draft[field.id] = field.default?.slice() ?? field.options.map(item => item.value);
     if (field.type === 'table') {
@@ -374,7 +395,7 @@ export function initialQuestionAnswers(form?: QuestionForm): QuestionAnswers {
   return draft;
 }
 
-export function visibleQuestions(form: QuestionForm, answers: QuestionAnswers): Question[] {
+export function visibleQuestions(form: QuestionForm, answers: QuestionAnswers, other: Record<string, string> = Object.create(null)): Question[] {
   const visible: Question[] = [];
   const seen = new Map<string, string | string[]>();
   for (const field of form.questions) {
@@ -384,9 +405,15 @@ export function visibleQuestions(form: QuestionForm, answers: QuestionAnswers): 
     });
     if (!matches) continue;
     visible.push(field);
+    const extra = Object.hasOwn(other, field.id) ? trimmed(other[field.id]!) : undefined;
+    if ((field.type === 'single' || field.type === 'multi') && field.allow_other && extra) {
+      const answer = answers[field.id];
+      seen.set(field.id, field.type === 'multi' && Array.isArray(answer) ? [...answer, extra] : extra);
+      continue;
+    }
     if (!Object.hasOwn(answers, field.id)) continue;
     const answer = answers[field.id];
-    if (typeof answer === 'string' && (field.type !== 'text' || answer !== '' || field.required)) {
+    if (typeof answer === 'string' && (field.type !== 'text' || answer !== '')) {
       seen.set(field.id, field.type === 'edit' ? answer.replace(/\p{White_Space}+$/u, '') : answer);
     } else if (Array.isArray(answer)) {
       seen.set(field.id, answer);
@@ -395,15 +422,28 @@ export function visibleQuestions(form: QuestionForm, answers: QuestionAnswers): 
   return visible;
 }
 
-export function questionResponse(item: PendingQuestion, answers?: QuestionAnswers): QuestionResponse {
+export function questionResponse(item: PendingQuestion, submission?: QuestionSubmission): QuestionResponse {
   const base = { id: item.question.id, run_id: item.question.origin.run_id };
-  if (answers === undefined) return { ...base, action: 'cancel' };
+  if (submission === undefined) return { ...base, action: 'cancel' };
+  const { answers, other = Object.create(null), comments = Object.create(null), note } = submission;
   const fields = new Set(item.form.questions.map(field => field.id));
-  if (Object.keys(answers).some(id => !fields.has(id))) invalid();
+  if ([answers, other, comments].some(map => Object.keys(map).some(id => !fields.has(id)))) invalid();
   const checked: QuestionAnswers = Object.create(null);
-  for (const field of visibleQuestions(item.form, answers)) {
+  const extras: Record<string, string> = Object.create(null);
+  const remarks: Record<string, string> = Object.create(null);
+  for (const field of visibleQuestions(item.form, answers, other)) {
+    const extra = Object.hasOwn(other, field.id) ? questionText(other[field.id], 2048, true) : undefined;
+    if (extra !== undefined) {
+      if ((field.type !== 'single' && field.type !== 'multi') || !field.allow_other || blank(extra) || field.options.some(option => option.value === trimmed(extra))) invalid();
+      extras[field.id] = extra;
+    }
+    if (Object.hasOwn(comments, field.id)) {
+      if (field.type === 'text' || !(field.comment ?? item.form.comments ?? false)) invalid();
+      const comment = questionText(comments[field.id], 2048, true);
+      if (!blank(comment)) remarks[field.id] = comment;
+    }
     if (!Object.hasOwn(answers, field.id)) {
-      if (field.required || field.type === 'edit' || field.type === 'rank' || field.type === 'table') invalid();
+      if ((field.required && extra === undefined) || field.type === 'edit' || field.type === 'rank' || field.type === 'table') invalid();
       continue;
     }
     const value = answers[field.id];
@@ -418,6 +458,7 @@ export function questionResponse(item: PendingQuestion, answers?: QuestionAnswer
     } else {
       const expected = new Set(field.options.map(option => option.value));
       if (field.type === 'single') {
+        if (extra !== undefined) invalid();
         checked[field.id] = choiceId(value, expected);
       } else if (field.type === 'rank') {
         checked[field.id] = orderedChoices(value, expected);
@@ -428,13 +469,22 @@ export function questionResponse(item: PendingQuestion, answers?: QuestionAnswer
         for (const row of rowIds) rows[row] = choiceId(input[row], expected);
         checked[field.id] = rows;
       } else {
-        checked[field.id] = unique(boundedArray(value, field.required ? 1 : 0, CHOICE_COUNT)
+        const selected = unique(boundedArray(value, field.required && extra === undefined ? 1 : 0, CHOICE_COUNT)
           .map(item => choiceId(item, expected)), id => id);
+        if (selected.length) checked[field.id] = field.options.filter(option => selected.includes(option.value)).map(option => option.value);
       }
     }
   }
-  if (encoder.encode(JSON.stringify(checked)).length > ANSWER_BYTES) invalid();
-  return { ...base, action: 'answer', answers: checked };
+  if (note !== undefined && !item.form.note) invalid();
+  const checkedNote = note === undefined ? undefined : questionText(note, 2048, true);
+  const result: QuestionSubmission = { answers: checked,
+    ...(Object.keys(extras).length ? { other: extras } : {}),
+    ...(Object.keys(remarks).length ? { comments: remarks } : {}),
+    ...(checkedNote !== undefined && !blank(checkedNote) ? { note: checkedNote } : {}),
+  };
+  const size = encoder.encode(JSON.stringify(result)).length - encoder.encode('{"answers":').length - 1;
+  if (size > ANSWER_BYTES) invalid();
+  return { ...base, action: 'answer', ...result };
 }
 
 export function questionAccepted(value: unknown): void {

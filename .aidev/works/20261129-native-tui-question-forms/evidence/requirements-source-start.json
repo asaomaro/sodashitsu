@@ -1,0 +1,103 @@
+{
+  "owner": "root direct primary-source inspection; selected definitions and tests, not a claim of exhaustive whole-repository audit",
+  "sources": [
+    {
+      "kind": "typescript",
+      "path": "docs/tui.md",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "19e43658c0d3af02f83187b129c7d9389320cd43f718932b7338ffaaa7aade0f",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "docs/tui-parity.md",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "6eb37b32ec1974530ccdbc67504eb14f75f18a9d5cf6ae4fc3f24065fef27168",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/modes/AskController.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "99a6eb1f50ad294402c27d346acf60748d0e864e3735e6c0eca9b60b4c787e59",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/modes/AskFormDialog.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "bf82d30134f873278149025db1c83b161aa9621c9849c0f4b68cc470437550f1",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/modes/AskFormDialog.test.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "252bc73f00cb73527985a84b1fa77d9ee4c16587bc3e51a04f1978c0b5d31692",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/protocol/src/ask.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "e5d0e6297e1514ee653d1d1a030eedc5dbd4dc6b6bc0ebd668f5057cc18acb7a",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/protocol/src/ask.test.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "93e317472960dd801057cec92787b31c1e2c433cc0fb6638c16fb4c8c8322c75",
+      "matches_git_object": true
+    },
+    {
+      "kind": "typescript",
+      "path": "packages/tui/src/image/ImagePaster.ts",
+      "head": "176b20258b2082fa92b70abebc07e08e3023caef",
+      "sha256": "6be0414fd9e39c26eb93281de0a91b981d8b36461e2d89609ec40a8162b3515d",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/protocol/src/pane_question.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "bc1ac0708afc71961652af27988be09d67483407732112d4224d23fffd22f7f7",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/server/src/runtime/questions.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "9d4fb3331e8b47183e0b00cf59704be7d619c47c4e104e165e6438fe0daace37",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/server/src/runtime/ws/questions.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "3e538a59ff81f6f9f2dcab345bec62e2c4f8f8b4ed693611f99a06f2581a6eea",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/tui/src/connection/tab/questions.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "aa4dd85259bce23b1cd25db885c9504f7166d0df28d981ebfd58570103449cf9",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": "crates/tui/src/view/tab/questions.rs",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "46d5c93eb539de3ccc7bdec27777adad725ea847392f7aeb5f699aa1d96170f2",
+      "matches_git_object": true
+    },
+    {
+      "kind": "rust",
+      "path": ".aidev/works/20261123-native-tui-single-questions/requirements.md",
+      "head": "a4395b10a0115986abada31a86f3590759129071",
+      "sha256": "4721c068f0567112d7a94a9370a13b46a8d2e4bd0dde7745bea36270c00c8d9b",
+      "matches_git_object": true
+    }
+  ]
+}

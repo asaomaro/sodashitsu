@@ -3,8 +3,8 @@ use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
         Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, GitKey, HistoryKey, MachineKey,
-        Overlay, PASTE_OVERHEAD, QuestionKey, ScheduleKey, TabManagementKey, WaitingKey,
-        WorkspaceKey,
+        Overlay, PASTE_OVERHEAD, QuestionFormInput, QuestionFormKey, QuestionKey, ScheduleKey,
+        TabManagementKey, WaitingKey, WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -68,6 +68,7 @@ pub(crate) enum LocalAction {
     Workspace(WorkspaceKey),
     Machine(MachineKey),
     Question(QuestionKey),
+    QuestionForm(Vec<QuestionFormInput>),
     Waiting(WaitingKey),
     Fork(ForkKey),
     ForkBranch(Vec<BranchKey>),
@@ -152,6 +153,14 @@ impl Interactive {
         self.suspend_input();
         self.decoder.set_overlay(overlay);
         self.before_ready = pending;
+    }
+
+    pub(crate) fn begin_question_form_redraw(&mut self) {
+        self.decoder.begin_question_form_redraw();
+    }
+
+    pub(crate) fn finish_question_form_redraw(&mut self, unread: usize) {
+        self.decoder.finish_question_form_redraw(unread);
     }
 
     pub(crate) fn allow_machine_reopen(&mut self) {
@@ -349,6 +358,26 @@ impl Interactive {
                 .collect();
             return (!keys.is_empty()).then_some(LocalAction::Git(keys));
         }
+        if self.decoder.question_form_open() {
+            let keys: Vec<_> = actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    Action::QuestionForm(key) => Some(QuestionFormInput { key, fresh: true }),
+                    Action::StaleQuestionForm(key) => Some(QuestionFormInput { key, fresh: false }),
+                    Action::Paste(bytes) => Some(QuestionFormInput {
+                        key: String::from_utf8(bytes)
+                            .map_or(QuestionFormKey::InvalidPaste, QuestionFormKey::Paste),
+                        fresh: true,
+                    }),
+                    Action::PasteLimit | Action::PasteInvalid => Some(QuestionFormInput {
+                        key: QuestionFormKey::InvalidPaste,
+                        fresh: true,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            return (!keys.is_empty()).then_some(LocalAction::QuestionForm(keys));
+        }
         if self.decoder.schedule_editing() {
             let keys: Vec<_> = actions
                 .into_iter()
@@ -429,6 +458,18 @@ impl Interactive {
             if let Action::Question(key) = action {
                 return Some(LocalAction::Question(key));
             }
+            if let Action::QuestionForm(key) = action {
+                return Some(LocalAction::QuestionForm(vec![QuestionFormInput {
+                    key,
+                    fresh: true,
+                }]));
+            }
+            if let Action::StaleQuestionForm(key) = action {
+                return Some(LocalAction::QuestionForm(vec![QuestionFormInput {
+                    key,
+                    fresh: false,
+                }]));
+            }
             if let Action::Waiting(key) = action {
                 if self.workspace_tabs {
                     return Some(LocalAction::Waiting(key));
@@ -474,6 +515,9 @@ impl Interactive {
                 Action::Machine(_) => unreachable!("machine action was consumed"),
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
                 Action::Question(_) => unreachable!("local question action was consumed"),
+                Action::QuestionForm(_) | Action::StaleQuestionForm(_) => {
+                    unreachable!("question form action already consumed")
+                }
                 Action::Waiting(_) => unreachable!("local waiting action was consumed"),
                 Action::Fork(_) => unreachable!("local fork action was consumed"),
                 Action::ForkBranch(_) => unreachable!("branch action outside its overlay"),
@@ -1192,6 +1236,124 @@ mod tests {
         }
         assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
         assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn question_form_batches_keys_and_pastes_and_drops_pre_paint_bytes() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        input.read(b"QUEUED");
+        input.begin_overlay(Overlay::QuestionForm, 2);
+        assert!(input.read(b"ab").is_none());
+        assert!(input.take().is_none());
+        assert!(matches!(
+            input.read(b"c\x1b[200~hello\x1b[201~\x13"),
+            Some(LocalAction::QuestionForm(keys)) if keys == vec![
+                QuestionFormInput { key: QuestionFormKey::Key(b"c".to_vec()), fresh: true },
+                QuestionFormInput { key: QuestionFormKey::Paste("hello".into()), fresh: true },
+                QuestionFormInput { key: QuestionFormKey::Key(b"\x13".to_vec()), fresh: true },
+            ]
+        ));
+        assert!(input.read(b"\x1b").is_none());
+        let deadline = input.decoder.deadline().unwrap();
+        let actions = input.decoder.expire(deadline);
+        assert!(
+            matches!(input.route(actions), Some(LocalAction::QuestionForm(keys)) if keys == vec![QuestionFormInput { key: QuestionFormKey::Cancel, fresh: true }])
+        );
+        assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
+    }
+
+    #[test]
+    fn question_form_redraw_preserves_edits_and_marks_old_decisions() {
+        let mut input = Interactive::new();
+        input.begin_overlay(Overlay::QuestionForm, 0);
+        input.begin_question_form_redraw();
+        let Some(LocalAction::QuestionForm(first)) = input.read(b"abc\x13") else {
+            panic!("first read")
+        };
+        let Some(LocalAction::QuestionForm(second)) = input.read(b"de") else {
+            panic!("second read")
+        };
+        assert!(first.iter().chain(&second).all(|key| !key.fresh));
+        assert_eq!(first.len(), 4);
+        assert_eq!(second.len(), 2);
+        input.finish_question_form_redraw(2);
+        let Some(LocalAction::QuestionForm(keys)) = input.read(b"f\x13g\x13") else {
+            panic!("unread prefix")
+        };
+        assert_eq!(
+            keys.iter().map(|key| key.fresh).collect::<Vec<_>>(),
+            [false, false, true, true]
+        );
+        assert!(
+            matches!(input.read(b"\x13"), Some(LocalAction::QuestionForm(keys)) if keys[0].fresh)
+        );
+    }
+
+    #[test]
+    fn question_form_stale_escape_and_split_extended_key_stay_stale() {
+        let mut input = Interactive::new();
+        input.begin_overlay(Overlay::QuestionForm, 0);
+        input.begin_question_form_redraw();
+        assert!(input.read(b"\x1b").is_none());
+        input.finish_question_form_redraw(0);
+        let deadline = input.decoder.deadline().unwrap();
+        let actions = input.decoder.expire(deadline);
+        assert!(
+            matches!(input.route(actions), Some(LocalAction::QuestionForm(keys)) if keys[0].key == QuestionFormKey::Cancel && !keys[0].fresh)
+        );
+        input.begin_question_form_redraw();
+        assert!(input.read(b"\x1b[115;").is_none());
+        input.finish_question_form_redraw(0);
+        assert!(
+            matches!(input.read(b"5u"), Some(LocalAction::QuestionForm(keys)) if keys[0].key == QuestionFormKey::Key(b"\x13".to_vec()) && !keys[0].fresh)
+        );
+    }
+
+    #[test]
+    fn question_form_long_utf8_paste_across_reads_is_bounded() {
+        let mut input = Interactive::new();
+        input.begin_overlay(Overlay::QuestionForm, 0);
+        let text = "🦀".repeat(9_999);
+        assert!(input.read(b"\x1b[200~").is_none());
+        for chunk in text.as_bytes().chunks(1000) {
+            assert!(input.read(chunk).is_none());
+        }
+        assert!(
+            matches!(input.read(b"\x1b[201~"), Some(LocalAction::QuestionForm(keys)) if keys[0].key == QuestionFormKey::Paste(text))
+        );
+        assert!(input.read(b"\x1b[200~").is_none());
+        for chunk in "🦀".repeat(10_001).as_bytes().chunks(1000) {
+            assert!(input.read(chunk).is_none());
+        }
+        assert!(
+            matches!(input.read(b"\x1b[201~"), Some(LocalAction::QuestionForm(keys)) if keys[0].key == QuestionFormKey::InvalidPaste)
+        );
+    }
+
+    #[test]
+    fn question_form_extended_text_and_edit_keys_are_delivered_without_alt_or_meta() {
+        let mut input = Interactive::new();
+        input.begin_overlay(Overlay::QuestionForm, 0);
+        for (wire, expected) in [
+            (b"\x1b[120u".as_slice(), b"x".as_slice()),
+            (b"\x1b[12354u", "あ".as_bytes()),
+            (b"\x1b[97;2u", b"A"),
+            (b"\x1b[127u", b"\x7f"),
+            (b"\x1b[27;1;120~", b"x"),
+            (b"\x1b[27;2;97~", b"A"),
+            (b"\x1b[27;1;127~", b"\x7f"),
+            (b"\x1b[115;5u", b"\x13"),
+        ] {
+            assert!(
+                matches!(input.read(wire), Some(LocalAction::QuestionForm(keys))
+                if keys.len() == 1 && keys[0].fresh && keys[0].key == QuestionFormKey::Key(expected.to_vec())),
+                "{wire:?}"
+            );
+        }
+        for wire in [b"\x1b[120;3u".as_slice(), b"\x1b[120;9u", b"\x1b[27;3;120~"] {
+            assert!(input.read(wire).is_none(), "{wire:?}");
+        }
     }
 
     #[test]

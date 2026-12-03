@@ -6,6 +6,7 @@ import PaneQuestionCode from './PaneQuestionCode.vue';
 const props = defineProps<{
   field: ChoiceQuestion;
   answer?: QuestionAnswer;
+  otherSelected?: boolean;
   description?: string;
   media?: ReadonlyMap<string, QuestionChoiceMedia>;
   mediaUrls: ReadonlyMap<number, string | null>;
@@ -72,7 +73,7 @@ function leaveChoice(event: FocusEvent): void {
   <div class="question-choices" :class="{ 'question-choices-side': side }">
     <div class="question-choice-options">
       <label v-if="field.type === 'single' && !field.required" class="question-choice">
-        <input type="radio" :name="radioName" :checked="answer === undefined" @change="emit('pick', undefined)">
+        <input type="radio" :name="radioName" :checked="answer === undefined && !otherSelected" @change="emit('pick', undefined)">
         回答を省略
       </label>
       <div v-for="(block, index) in groups" :key="index" :role="block.group ? 'group' : undefined" :aria-label="block.group">

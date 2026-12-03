@@ -1508,7 +1508,7 @@ describe('pane questions on the current workspace socket', () => {
     expect(f.hooks.questionsChanged).toHaveBeenCalledTimes(1);
     expect(await f.c.listQuestions()).toEqual([question]);
     const selected = await f.c.readQuestion(question);
-    await expect(f.c.respondQuestion(selected, { reply: '日本語' })).resolves.toBeUndefined();
+    await expect(f.c.respondQuestion(selected, { answers: { reply: '日本語' } })).resolves.toBeUndefined();
     f.c.dispose();
     current.frame({ event: 'questions_changed' });
     await tick();
@@ -1534,7 +1534,7 @@ describe('pane questions on the current workspace socket', () => {
       if (request.method === 'question_read') old.reply(request.id, { question, form });
     };
     const selected = await f.c.readQuestion(question);
-    const sending = f.c.respondQuestion(selected, { reply: '一回' });
+    const sending = f.c.respondQuestion(selected, { answers: { reply: '一回' } });
     const observed = expect(sending).rejects.toMatchObject({ code: 'stale_connection' });
     await tick();
     const answer = old.sent.find(frame => frame.method === 'question_respond')!;

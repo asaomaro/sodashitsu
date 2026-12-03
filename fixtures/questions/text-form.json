@@ -1,0 +1,275 @@
+{
+  "form": {
+    "title": "Six kinds",
+    "comments": true,
+    "note": true,
+    "questions": [
+      {
+        "id": "mode",
+        "label": "Mode",
+        "type": "single",
+        "required": true,
+        "allow_other": true,
+        "default": "a",
+        "options": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ]
+      },
+      {
+        "id": "targets",
+        "label": "Targets",
+        "type": "multi",
+        "required": true,
+        "allow_other": true,
+        "default": [
+          "a"
+        ],
+        "options": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ]
+      },
+      {
+        "id": "text",
+        "label": "Text",
+        "type": "text",
+        "required": false,
+        "default": "hello",
+        "show_if": {
+          "mode": [
+            "custom"
+          ]
+        }
+      },
+      {
+        "id": "edit",
+        "label": "Edit",
+        "type": "edit",
+        "required": true,
+        "text": "before\n"
+      },
+      {
+        "id": "rank",
+        "label": "Rank",
+        "type": "rank",
+        "required": true,
+        "options": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ],
+        "default": [
+          "b",
+          "a"
+        ]
+      },
+      {
+        "id": "table",
+        "label": "Table",
+        "type": "table",
+        "required": true,
+        "options": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ],
+        "rows": [
+          {
+            "value": "r1",
+            "label": "Row 1",
+            "default": "b"
+          },
+          {
+            "value": "r2",
+            "label": "Row 2"
+          }
+        ],
+        "default": "a"
+      }
+    ]
+  },
+  "initial": {
+    "mode": "a",
+    "targets": [
+      "a"
+    ],
+    "text": "hello",
+    "edit": "before\n",
+    "rank": [
+      "b",
+      "a"
+    ],
+    "table": {
+      "r1": "b",
+      "r2": "a"
+    }
+  },
+  "initial_visible": [
+    "mode",
+    "targets",
+    "edit",
+    "rank",
+    "table"
+  ],
+  "submission": {
+    "answers": {
+      "targets": [
+        "a"
+      ],
+      "text": "hello",
+      "edit": "changed  \n",
+      "rank": [
+        "b",
+        "a"
+      ],
+      "table": {
+        "r1": "b",
+        "r2": "a"
+      }
+    },
+    "other": {
+      "mode": " custom ",
+      "targets": " extra "
+    },
+    "comments": {
+      "targets": " comment "
+    },
+    "note": " note "
+  },
+  "visible": [
+    "mode",
+    "targets",
+    "text",
+    "edit",
+    "rank",
+    "table"
+  ],
+  "outcome": {
+    "status": "answered",
+    "answers": {
+      "targets": [
+        "a"
+      ],
+      "text": "hello",
+      "edit": "changed",
+      "rank": [
+        "b",
+        "a"
+      ],
+      "table": {
+        "r1": "b",
+        "r2": "a"
+      }
+    },
+    "other": {
+      "mode": "custom",
+      "targets": "extra"
+    },
+    "comments": {
+      "targets": "comment"
+    },
+    "note": "note",
+    "edited": [
+      "edit"
+    ]
+  },
+  "invalid_submissions": [
+    {
+      "answers": {
+        "targets": [
+          "a"
+        ],
+        "text": "hello",
+        "edit": "changed  \n",
+        "rank": [
+          "b",
+          "a"
+        ],
+        "table": {
+          "r1": "b",
+          "r2": "a"
+        }
+      },
+      "other": {
+        "mode": "a"
+      },
+      "comments": {
+        "targets": " comment "
+      },
+      "note": " note "
+    },
+    {
+      "answers": {
+        "targets": [
+          "a"
+        ],
+        "text": "hello",
+        "edit": "changed  \n",
+        "rank": [
+          "b",
+          "a"
+        ],
+        "table": {
+          "r1": "b",
+          "r2": "a"
+        }
+      },
+      "other": {
+        "mode": " custom ",
+        "targets": " extra "
+      },
+      "comments": {
+        "text": "not allowed"
+      },
+      "note": " note "
+    },
+    {
+      "answers": {
+        "targets": [
+          "a"
+        ],
+        "text": "hello",
+        "edit": "changed  \n",
+        "rank": [
+          "b",
+          "a"
+        ],
+        "table": {
+          "r1": "b",
+          "r2": "a"
+        }
+      },
+      "other": {
+        "mode": " custom ",
+        "targets": " extra "
+      },
+      "comments": {
+        "targets": " comment "
+      },
+      "note": "  "
+    }
+  ]
+}

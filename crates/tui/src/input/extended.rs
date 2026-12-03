@@ -97,6 +97,17 @@ impl ExtendedKey {
                 | (CONTROL, 'b' | 'B' | 'n' | 'N' | 'v' | 'V')
         )
     }
+
+    pub(super) fn allows_question_form(&self) -> bool {
+        match self.modifiers {
+            0 | SHIFT => {
+                !self.character.is_control()
+                    || matches!(self.character, '\t' | '\r' | '\x1b' | '\x08' | '\x7f')
+            }
+            CONTROL => self.character.eq_ignore_ascii_case(&'s'),
+            _ => false,
+        }
+    }
 }
 
 fn number(field: &[u8]) -> Option<u32> {

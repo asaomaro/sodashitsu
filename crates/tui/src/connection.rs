@@ -46,6 +46,7 @@ pub(crate) mod machine;
 pub(crate) mod pane_arrangement;
 #[cfg(target_os = "linux")]
 pub(crate) mod pane_management;
+#[cfg(target_os = "linux")]
 pub(crate) mod pane_transfer;
 #[cfg(target_os = "linux")]
 pub(crate) mod schedules;
@@ -53,6 +54,7 @@ pub(crate) mod schedules;
 pub(crate) mod tab;
 #[cfg(target_os = "linux")]
 pub(crate) mod tab_management;
+#[cfg(target_os = "linux")]
 pub(crate) mod workspace_management;
 
 // Match the existing browser's pacing and stay within the server's 60s idle lease.
@@ -71,6 +73,7 @@ pub enum Error {
     TabUnavailable,
     InputRejected,
     InputUnknown,
+    QuestionUnknown,
     Protocol,
     Transport,
     MachineChanged,
@@ -87,6 +90,7 @@ impl fmt::Display for Error {
             Self::TabUnavailable => f.write_str("selected tab is unavailable or has changed"),
             Self::InputRejected => f.write_str("selected pane rejected input"),
             Self::InputUnknown => f.write_str("pane input outcome is unknown"),
+            Self::QuestionUnknown => f.write_str("question response outcome unknown"),
             Self::Protocol => f.write_str("invalid current management response"),
             Self::MachineChanged => f.write_str("machine connection changed"),
             Self::MachineUnavailable => f.write_str("machine unavailable"),

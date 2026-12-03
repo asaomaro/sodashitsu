@@ -79,6 +79,7 @@ fn signals() -> Signals {
         remote: false,
         git_supported: true,
         question_key: None,
+        question_form_keys: Vec::new(),
         waiting_key: None,
         fork_key: None,
         fork_branch_keys: vec![],

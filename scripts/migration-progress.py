@@ -89,6 +89,8 @@ def validate(data, check_source_lines=True):
             milestone_ids.add(mid)
             string(m['title'], f'{mid}.title')
             string(m['note'], f'{mid}.note')
+            if 'progressNote' in m:
+                string(m['progressNote'], f'{mid}.progressNote')
             if m['status'] not in ('accepted', 'remaining'):
                 fail(f'{mid}: invalid status')
             weight = m['weight']
@@ -192,7 +194,7 @@ def render(data, stats, previous=None):
         for m in row['milestones']:
             if m['status'] == 'accepted':
                 evidence = '、'.join(link(p) for p in m['evidence'])
-                out.append(f"- {row['id']} / {m['title']}（重み {m['weight']}）: {m['note'].rstrip('。')}。根拠: {evidence}")
+                out.append(f"- {row['id']} / {m['title']}（重み {m['weight']}）: {m.get('progressNote', m['note']).rstrip('。')}。根拠: {evidence}")
     out += ['', '## 未完了の段階', '']
     for row in data['rows']:
         pending = [m for m in row['milestones'] if m['status'] == 'remaining']
@@ -201,7 +203,7 @@ def render(data, stats, previous=None):
         out.append(f"### {row['id']} {row['title']}")
         for m in pending:
             evidence = '、'.join(link(p) for p in m['evidence']) or 'なし'
-            out.append(f"- {m['title']}（重み {m['weight']}）: {m['note'].rstrip('。')}。根拠: {evidence}")
+            out.append(f"- {m['title']}（重み {m['weight']}）: {m.get('progressNote', m['note']).rstrip('。')}。根拠: {evidence}")
         out.append('')
     return '\n'.join(out) + '\n'
 

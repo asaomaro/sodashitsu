@@ -117,6 +117,16 @@ async fn actual_terminal_client_bridge_answers_the_live_pty_through_the_normal_q
         .unwrap();
     assert_eq!(response.status(), 101);
     assert_eq!(receive(&mut socket).await["event"], "welcome");
+    assert!(
+        rpc(&mut socket, 100, "question_subscribe_text", None)
+            .await
+            .get("error")
+            .is_some()
+    );
+    assert_eq!(
+        result(ask(&fixture.f).await).await,
+        json!({"status":"unavailable","reason":"no_screen"})
+    );
     assert_eq!(
         rpc(&mut socket, 1, "question_subscribe", None).await["result"]["questions"],
         json!([])

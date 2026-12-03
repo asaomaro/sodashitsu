@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import {
   choiceGroups, initialQuestionAnswers, visibleQuestions, type ChoiceQuestion, type PendingQuestion, type Question,
   type QuestionAnswer, type QuestionAnswers, type QuestionAsset, type QuestionChoiceMedia,
-  type QuestionOrigin, type TableAnswer,
+  type QuestionOrigin, type TableAnswer, type QuestionSubmission,
 } from '../pane-questions';
 import PaneQuestionChoices from './PaneQuestionChoices.vue';
 import PaneQuestionArtifacts from './PaneQuestionArtifacts.vue';
@@ -17,7 +17,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   select: [id: UUID];
-  respond: [answers?: QuestionAnswers];
+  respond: [answers?: QuestionSubmission];
   close: [];
   focusFallback: [];
 }>();
@@ -26,8 +26,17 @@ const dialog = ref<HTMLDialogElement>();
 const heading = ref<HTMLElement>();
 const composing = ref(false);
 const draft = shallowRef<QuestionAnswers>(Object.create(null));
+const otherSelected = shallowRef<Record<string, boolean>>(Object.create(null));
+const otherDraft = shallowRef<Record<string, string>>(Object.create(null));
+const comments = shallowRef<Record<string, string>>(Object.create(null));
+const note = ref('');
+const activeOther = computed(() => {
+  const result: Record<string, string> = Object.create(null);
+  for (const id of Object.keys(otherSelected.value)) if (otherSelected.value[id]) result[id] = otherDraft.value[id] ?? '';
+  return result;
+});
 const record = computed(() => props.view.form);
-const fields = computed(() => record.value ? visibleQuestions(record.value.form, draft.value) : []);
+const fields = computed(() => record.value ? visibleQuestions(record.value.form, draft.value, activeOther.value) : []);
 const sources = computed(() => {
   const fields = new Map<string, Map<string, QuestionChoiceMedia>>();
   for (const choice of record.value?.presentation?.choices ?? []) {
@@ -102,6 +111,24 @@ function toggle(id: string, option: string, selected: boolean): void {
   const choices = Array.isArray(answer) ? answer : [];
   const next = selected ? [...choices, option] : choices.filter(value => value !== option);
   update(id, next.length ? next : undefined);
+}
+
+function setOther(field: ChoiceQuestion, selected: boolean): void {
+  otherSelected.value = Object.assign(Object.create(null), otherSelected.value, { [field.id]: selected });
+  if (selected && field.type === 'single') update(field.id, undefined);
+}
+
+function pick(field: ChoiceQuestion, answer: QuestionAnswer | undefined): void {
+  if (field.type === 'single') setOther(field, false);
+  update(field.id, answer);
+}
+
+function updateOther(id: string, value: string): void {
+  otherDraft.value = Object.assign(Object.create(null), otherDraft.value, { [id]: value });
+}
+
+function updateComment(id: string, value: string): void {
+  comments.value = Object.assign(Object.create(null), comments.value, { [id]: value });
 }
 
 function hasChoicePresentation(field: ChoiceQuestion): boolean {
@@ -233,6 +260,10 @@ function dismiss(): void {
 watch(record, value => {
   clearMedia();
   draft.value = initialQuestionAnswers(value?.form);
+  otherSelected.value = Object.create(null);
+  otherDraft.value = Object.create(null);
+  comments.value = Object.create(null);
+  note.value = '';
   composing.value = false;
   dragging.value = undefined;
 });
@@ -321,11 +352,12 @@ onBeforeUnmount(() => {
           v-else-if="(field.type === 'single' || field.type === 'multi') && hasChoicePresentation(field)"
           :field="field"
           :answer="draft[field.id]"
+          :other-selected="!!otherSelected[field.id]"
           :description="field.help ? `pane-question-help-${index}` : undefined"
           :media="sources.get(field.id)"
           :media-urls="mediaUrls"
           @request-media="id => requestMedia(record!, id)"
-          @pick="value => update(field.id, value)"
+          @pick="value => pick(field, value)"
           @toggle="(value, selected) => toggle(field.id, value, selected)"
         />
         <select
@@ -334,7 +366,7 @@ onBeforeUnmount(() => {
           :aria-describedby="field.help ? `pane-question-help-${index}` : undefined"
           :aria-required="field.required"
           :value="value(field.id)"
-          @change="update(field.id, ($event.target as HTMLSelectElement).value || undefined)"
+          @change="pick(field, ($event.target as HTMLSelectElement).value || undefined)"
         >
           <option value="">{{ field.required ? '選択してください' : '回答を省略' }}</option>
           <option v-for="choice in field.options" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
@@ -428,7 +460,22 @@ onBeforeUnmount(() => {
           >
           <span>{{ choice.label }}</span>
         </label>
+        <template v-if="(field.type === 'single' || field.type === 'multi') && field.allow_other">
+          <label class="pane-question-choice">
+            <input type="checkbox"
+              :checked="!!otherSelected[field.id]" @change="setOther(field, ($event.target as HTMLInputElement).checked)">
+            <span>その他</span>
+          </label>
+          <textarea v-if="otherSelected[field.id]" :aria-label="`${field.label} その他`" :value="otherDraft[field.id] ?? ''"
+            @input="updateOther(field.id, ($event.target as HTMLTextAreaElement).value)" />
+        </template>
+        <label v-if="field.type !== 'text' && (field.comment ?? record.form.comments ?? false)">
+          {{ field.label }} コメント
+          <textarea :aria-label="`${field.label} コメント`" :value="comments[field.id] ?? ''"
+            @input="updateComment(field.id, ($event.target as HTMLTextAreaElement).value)" />
+        </label>
       </fieldset>
+      <label v-if="record.form.note">備考<textarea aria-label="備考" v-model="note" :disabled="view.busy" /></label>
     </div>
     <PaneQuestionArtifacts v-if="record.presentation?.views.length" :key="record.question.id"
       :presentation="record.presentation" :origin="source(record.question.origin)" :assets="mediaAssets"
@@ -438,7 +485,7 @@ onBeforeUnmount(() => {
     <div class="dialog-actions">
       <button type="button" class="quiet" :disabled="view.busy" @click="dismiss">閉じる</button>
       <button type="button" class="danger quiet" :disabled="!record || view.busy || composing" @click="emit('respond')">質問を取り消す</button>
-      <button type="button" :disabled="!record || view.busy || composing" @click="emit('respond', draft)">回答を送る</button>
+      <button type="button" :disabled="!record || view.busy || composing" @click="emit('respond', { answers: draft, other: activeOther, comments, note: record?.form.note ? note : undefined })">回答を送る</button>
     </div>
   </dialog>
 </template>

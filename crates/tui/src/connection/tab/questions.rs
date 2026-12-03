@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, value::RawValue};
 use sodashitsu_protocol::{
     pane_invocation::parse_id,
-    pane_question::{Form, SUBSCRIBE_SINGLE, TerminalSingleChoice},
+    pane_question::{Form, SUBSCRIBE_SINGLE, SUBSCRIBE_TEXT, Submission, TerminalSingleChoice},
 };
 use std::sync::Arc;
 use tokio::time::Instant;
@@ -56,10 +56,12 @@ impl Question {
         &self.summary.origin
     }
 
-    pub(crate) fn choice(&self) -> TerminalSingleChoice<'_> {
-        self.form
-            .terminal_single_choice()
-            .expect("only classified forms become native questions")
+    pub(crate) fn form(&self) -> &Form {
+        &self.form
+    }
+
+    pub(crate) fn choice(&self) -> Option<TerminalSingleChoice<'_>> {
+        self.form.terminal_single_choice()
     }
 }
 
@@ -77,18 +79,26 @@ struct Pending {
 }
 
 pub(super) struct Questions {
+    text: bool,
     subscribed: bool,
     dirty: bool,
+    last_rejected: bool,
     pending: Option<Pending>,
     list: Vec<Summary>,
     current: Option<Arc<Question>>,
 }
 
 impl Questions {
-    pub(super) fn new() -> Self {
+    pub(super) fn text(&self) -> bool {
+        self.text
+    }
+
+    pub(super) fn new(text: bool) -> Self {
         Self {
+            text,
             subscribed: false,
             dirty: false,
+            last_rejected: false,
             pending: None,
             list: Vec::new(),
             current: None,
@@ -97,6 +107,10 @@ impl Questions {
 
     pub(super) fn changed(&mut self) {
         self.dirty = true;
+    }
+
+    pub(super) fn take_rejection(&mut self) -> bool {
+        std::mem::take(&mut self.last_rejected)
     }
 
     pub(super) fn pending(&self) -> Option<(u32, Instant)> {
@@ -119,7 +133,14 @@ impl Questions {
             return None;
         }
         let (kind, method) = if !self.subscribed {
-            (Request::Subscribe, SUBSCRIBE_SINGLE)
+            (
+                Request::Subscribe,
+                if self.text {
+                    SUBSCRIBE_TEXT
+                } else {
+                    SUBSCRIBE_SINGLE
+                },
+            )
         } else if std::mem::take(&mut self.dirty) {
             (Request::List, "question_list")
         } else {
@@ -147,7 +168,7 @@ impl Questions {
         &mut self,
         id: u32,
         question_id: Uuid,
-        index: Option<usize>,
+        submission: Option<Submission>,
     ) -> Result<Option<Value>, Error> {
         if self.pending.is_some() || self.dirty {
             return Ok(None);
@@ -160,16 +181,28 @@ impl Questions {
             return Ok(None);
         };
         let mut params = json!({
-            "id":question_id,
-            "run_id":question.summary.origin.run_id,
-            "action":"cancel"
+            "id": question_id,
+            "run_id": question.summary.origin.run_id,
+            "action": "cancel"
         });
-        if let Some(index) = index {
-            let choice = question.choice();
-            let selected = choice.choices().nth(index).ok_or(Error::Protocol)?;
-            params["action"] = json!("answer");
-            params["answers"] = json!({choice.question_id: selected.value});
+        if let Some(submission) = submission {
+            question
+                .form
+                .check_submission(&submission)
+                .map_err(|_| Error::InputRejected)?;
+            let encoded = serde_json::to_value(&submission).map_err(|_| Error::Protocol)?;
+            let Value::Object(fields) = encoded else {
+                return Err(Error::Protocol);
+            };
+            let Value::Object(target) = &mut params else {
+                return Err(Error::Protocol);
+            };
+            target.insert("action".to_owned(), json!("answer"));
+            for (key, value) in fields {
+                target.insert(key, value);
+            }
         }
+        self.last_rejected = false;
         self.begin(id, Request::Respond);
         Ok(Some(
             json!({"id":id,"method":"question_respond","params":params}),
@@ -187,6 +220,10 @@ impl Questions {
     pub(super) fn reply(&mut self, result: Result<&RawValue, Error>) -> Result<(), Error> {
         let pending = self.pending.take().ok_or(Error::Protocol)?;
         if Instant::now() >= pending.deadline {
+            if matches!(pending.kind, Request::Respond) {
+                self.current = None;
+                return Err(Error::QuestionUnknown);
+            }
             return Err(Error::Transport);
         }
         match (pending.kind, result) {
@@ -199,6 +236,14 @@ impl Questions {
                 self.current = None;
                 self.dirty = true;
                 Ok(())
+            }
+            (Request::Respond, Err(Error::InputRejected)) => {
+                self.last_rejected = true;
+                Ok(())
+            }
+            (Request::Respond, Err(Error::InputUnknown | Error::Transport)) => {
+                self.current = None;
+                Err(Error::QuestionUnknown)
             }
             (Request::Respond, Ok(body)) => {
                 #[derive(Deserialize)]
@@ -256,7 +301,12 @@ impl Questions {
             return Err(Error::Protocol);
         }
         let form = Form::parse(read.form.get().as_bytes()).map_err(|_| Error::Protocol)?;
-        if !form.is_terminal_single_choice() {
+        let eligible = if self.text {
+            form.is_terminal_text()
+        } else {
+            form.is_terminal_single_choice()
+        };
+        if !eligible {
             return Err(Error::Protocol);
         }
         if !self.dirty {
@@ -296,11 +346,15 @@ mod tests {
         feed.reply(Ok(&raw))
     }
 
+    use sodashitsu_protocol::pane_question::{Answer, Answers};
+
     fn start(feed: &mut Questions) {
-        assert_eq!(
-            feed.progress(2),
-            Some(json!({"id":2,"method":SUBSCRIBE_SINGLE}))
-        );
+        let expected = if feed.text {
+            SUBSCRIBE_TEXT
+        } else {
+            SUBSCRIBE_SINGLE
+        };
+        assert_eq!(feed.progress(2), Some(json!({"id":2,"method":expected})));
         reply(feed, json!({"questions":[summary()]})).unwrap();
         assert_eq!(
             feed.progress(3),
@@ -308,9 +362,20 @@ mod tests {
         );
     }
 
+    fn choice_submission(value: &str) -> Submission {
+        let mut answers = Answers::default();
+        answers
+            .0
+            .insert("choice".to_owned(), Answer::Text(value.to_owned()));
+        Submission {
+            answers,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn changes_during_a_read_refresh_the_list_before_presenting() {
-        let mut feed = Questions::new();
+        let mut feed = Questions::new(true);
         start(&mut feed);
         feed.changed();
         feed.changed();
@@ -328,7 +393,7 @@ mod tests {
 
     #[test]
     fn current_id_and_origin_are_required_and_response_is_sent_once() {
-        let mut invalid = Questions::new();
+        let mut invalid = Questions::new(false);
         start(&mut invalid);
         let mut changed = summary();
         changed["origin"]["run_id"] = json!(OTHER);
@@ -337,22 +402,31 @@ mod tests {
             Err(Error::Protocol)
         );
 
-        let mut feed = Questions::new();
+        let mut feed = Questions::new(true);
         start(&mut feed);
         reply(&mut feed, json!({"question":summary(),"form":form()})).unwrap();
         let question = feed.active().unwrap();
         assert_eq!(question.origin().pane_label.as_deref(), Some("Pane"));
         assert!(
-            feed.respond(4, Uuid::parse_str(OTHER).unwrap(), Some(0))
+            feed.respond(
+                4,
+                Uuid::parse_str(OTHER).unwrap(),
+                Some(choice_submission("one"))
+            )
+            .unwrap()
+            .is_none()
+        );
+        feed.changed();
+        assert!(
+            feed.respond(5, question.id(), Some(choice_submission("one")))
                 .unwrap()
                 .is_none()
         );
-        feed.changed();
-        assert!(feed.respond(5, question.id(), Some(0)).unwrap().is_none());
         assert_eq!(feed.progress(6).unwrap()["method"], "question_list");
         reply(&mut feed, json!({"questions":[summary()]})).unwrap();
         assert_eq!(
-            feed.respond(7, question.id(), Some(0)).unwrap(),
+            feed.respond(7, question.id(), Some(choice_submission("one")))
+                .unwrap(),
             Some(json!({
                 "id":7,"method":"question_respond",
                 "params":{"id":Q,"run_id":RUN,"action":"answer","answers":{"choice":"one"}}
@@ -366,15 +440,53 @@ mod tests {
     }
 
     #[test]
+    fn invalid_input_retains_current_question_and_unknown_outcome_clears_it() {
+        let mut feed = Questions::new(true);
+        start(&mut feed);
+        let text_form = json!({
+            "title":"Text","note":true,"questions":[{"id":"say","label":"Say","type":"text","required":true}]
+        });
+        reply(&mut feed, json!({"question":summary(),"form":text_form})).unwrap();
+        let question = feed.active().unwrap();
+        let mut answers = Answers::default();
+        answers
+            .0
+            .insert("say".to_owned(), Answer::Text("hello".to_owned()));
+        let sub = Submission {
+            answers,
+            note: Some("note".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(
+            feed.respond(4, question.id(), Some(sub.clone())).unwrap(),
+            Some(json!({
+                "id":4,"method":"question_respond",
+                "params":{"id":Q,"run_id":RUN,"action":"answer","answers":{"say":"hello"},"note":"note"}
+            }))
+        );
+        feed.reply(Err(Error::InputRejected)).unwrap();
+        assert!(feed.take_rejection());
+        assert!(!feed.take_rejection());
+        assert_eq!(feed.active().unwrap().id(), question.id());
+
+        assert!(feed.respond(5, question.id(), Some(sub)).unwrap().is_some());
+        assert_eq!(
+            feed.reply(Err(Error::Transport)),
+            Err(Error::QuestionUnknown)
+        );
+        assert!(feed.active().is_none());
+    }
+
+    #[test]
     fn replies_with_presentation_and_repeated_list_ids_are_rejected() {
-        let mut feed = Questions::new();
+        let mut feed = Questions::new(true);
         feed.progress(2).unwrap();
         assert_eq!(
             reply(&mut feed, json!({"questions":[summary(), summary()]})),
             Err(Error::Protocol)
         );
 
-        let mut feed = Questions::new();
+        let mut feed = Questions::new(true);
         start(&mut feed);
         assert_eq!(
             reply(
