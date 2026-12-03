@@ -21,7 +21,7 @@
 
 ## タスク
 
-- [ ] T1: 既存の専用会話 WS を再利用する GET 専用監視を実装する。
+- [x] T1: 既存の専用会話 WS を再利用する GET 専用監視を実装する。
       対象: `crates/desktop-assistant/src/conversation.rs:2`、`crates/desktop-assistant/src/conversation/actions.rs:128,197,204,241,255,344`、`crates/desktop-assistant/src/conversation/status.rs`（新規）。契約の参照は `crates/protocol/src/desktop_conversation.rs:39,125,139,157` と `crates/server/src/runtime/desktop_conversation.rs:190,201`。根拠は research A3・A4、構造設計の共有 WS 境界。
       依存: なし
       AC: AC1, AC3, AC5

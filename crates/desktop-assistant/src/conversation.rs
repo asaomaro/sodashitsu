@@ -1,5 +1,6 @@
 //! Read the current conversation over one authenticated local management connection.
 pub mod actions;
+pub mod status;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

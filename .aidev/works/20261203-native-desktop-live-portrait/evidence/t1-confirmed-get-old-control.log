@@ -1,0 +1,21 @@
+   Compiling sodashitsu-desktop-assistant v0.1.0 (/workspaces/sodashiitsu-rust/crates/desktop-assistant)
+    Finished `release` profile [optimized] target(s) in 15.76s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-desktop-assistant/0d7e639b5c390b64/out/sodashitsu_desktop_assistant-0d7e639b5c390b64)
+
+running 1 test
+
+thread 'conversation::status::tests::successful_unknown_and_changed_are_distinct_from_rpc_errors' (1911791) panicked at crates/desktop-assistant/src/conversation/status.rs:582:13:
+assertion `left != right` failed: successful GET and RPC error must be distinguishable
+  left: Update { generation: 1, observation: Unknown }
+ right: Update { generation: 1, observation: Unknown }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test conversation::status::tests::successful_unknown_and_changed_are_distinct_from_rpc_errors ... FAILED
+
+failures:
+
+failures:
+    conversation::status::tests::successful_unknown_and_changed_are_distinct_from_rpc_errors
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 52 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-desktop-assistant --lib`

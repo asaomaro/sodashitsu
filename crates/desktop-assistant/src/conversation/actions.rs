@@ -194,18 +194,79 @@ pub async fn follow(
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Fault {
+pub(super) enum Fault {
     Unauthorized,
     Transport,
     Protocol,
     Rejected(Rejection),
     Unknown,
 }
-struct Socket {
+pub(super) struct Socket {
     socket: WebSocket,
     id: u32,
 }
 impl Socket {
+    pub(super) fn new(socket: WebSocket) -> Self {
+        Self { socket, id: 0 }
+    }
+
+    // Only unsolicited events may arrive between requests. The same owner also
+    // processes ping/close through frame(), so no competing socket reader exists.
+    pub(super) async fn idle(&mut self) -> Result<(), Fault> {
+        let value = self.frame().await?;
+        if value.get("event").and_then(Value::as_str).is_some() {
+            Ok(())
+        } else {
+            Err(Fault::Protocol)
+        }
+    }
+
+    pub(super) async fn get(&mut self, device: Uuid) -> Result<Current, Fault> {
+        self.id = self.id.checked_add(1).ok_or(Fault::Protocol)?;
+        let id = self.id;
+        let request = json!({"id": id, "method": "desktop_conversation_get", "params": {"device_id": device}});
+        timeout(
+            Duration::from_secs(3),
+            self.socket.send(Message::Text(request.to_string().into())),
+        )
+        .await
+        .map_err(|_| Fault::Transport)?
+        .map_err(|_| Fault::Transport)?;
+        timeout(Duration::from_secs(8), async {
+            loop {
+                let mut frame = self.frame().await?;
+                if frame.get("event").is_some() {
+                    continue;
+                }
+                if frame["id"].as_u64() != Some(u64::from(id)) {
+                    return Err(Fault::Protocol);
+                }
+                if let Some(error) = frame.get("error") {
+                    let object = error.as_object().ok_or(Fault::Protocol)?;
+                    if object.len() != 1 || frame.get("result").is_some() {
+                        return Err(Fault::Protocol);
+                    }
+                    let code = object
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .ok_or(Fault::Protocol)?;
+                    return Err(match code {
+                        "authentication_required" => Fault::Unauthorized,
+                        "run_changed" => Fault::Rejected(Rejection::Changed),
+                        "capacity" | "observation_limit" => Fault::Rejected(Rejection::Capacity),
+                        _ => Fault::Unknown,
+                    });
+                }
+                let result = frame
+                    .as_object_mut()
+                    .and_then(|v| v.remove("result"))
+                    .ok_or(Fault::Protocol)?;
+                return serde_json::from_value(result).map_err(|_| Fault::Protocol);
+            }
+        })
+        .await
+        .map_err(|_| Fault::Transport)?
+    }
     async fn frame(&mut self) -> Result<Value, Fault> {
         loop {
             match self.socket.next().await {
@@ -238,7 +299,7 @@ impl Socket {
             }
         }
     }
-    async fn welcome(&mut self) -> Result<(), Fault> {
+    pub(super) async fn welcome(&mut self) -> Result<(), Fault> {
         let value = timeout(Duration::from_secs(8), self.frame())
             .await
             .map_err(|_| Fault::Transport)??;
