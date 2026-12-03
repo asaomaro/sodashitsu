@@ -1,0 +1,34 @@
+# root一次照合メモ（上流工程への入力・未承認）
+
+## 選定と出所
+
+全体移行の残件T8.18.graph-tuiを、通常Linux端末でグラフを開き、状況と連携を見て設定し、同じ実行を操作して戻れる利用単位として扱う。固定基準の重み・タイトルを変更しない。Node拡張/Python合成/Vue維持、新規利用者向けで互換reader無し。既存のfull/autonomous・各task commit/push・noff main統合を継続。charter.md無し。
+
+固定TS `/workspaces/sodashitsu-main-live-assistant-agents` のHEAD `176b20258b2082fa92b70abebc07e08e3023caef` をrootが直接読んだ。TSを変更しない。
+
+- `packages/tui/src/modes/GraphView.ts:16` 以降。24×5のセルノード、選択・pan・client-local positions、タブタグ、node/background D&D、クリックの既存pane、3秒refreshとgeneration無効化、Escの段階解除、Tab/矢印、全体pause/resume、a/lのフォーム入口を実装。Webの位置には書かない。
+- `packages/tui/src/modes/GraphDialog.ts:29` 以降。実際にはpane追加と線の追加/編集/削除フォームがある。graph rev、from/to/kind、trigger条件・本文・出力・busy、approvalのmode/lines、実行上限など。pane側は追加先tab・shell/利用可能engine・name・supervisor、作成済みpaneIDとstart済みを保持して二重作成を避ける。submitは205〜345行。Rust current APIの正確な欄・範囲はresearchで別途照合し、旧RPC aliasを導入しない。
+- `packages/tui/src/modes/GraphTerminal.ts:40` 以降。既存paneのライブ窓は1つ。添付/購読/resizeを所有し、同じpaneの前ownerのdetach/unsub後に再開。閉じてもpaneを止めない。Alt+Escで閉じ、Ctrl+Enterで通常画面へ。同paneのkey/paste/mouse/scrollbackは既存VT部品を再利用し、lostで閉じる。
+- `packages/tui/src/app/TuiApp.ts:1289` はGraphDialogを実際に結線している。
+- `docs/agent-graph.md:534` 以降の端末説明は、描画・移動・設定・pane追加・既存paneの窓まで記載している。
+- `docs/tui-parity.md:158 W30` は線の追加編集を提供しないと書いており、実物GraphDialog/TuiAppと上の現行利用説明より古い。W30だけを根拠に既存実装を落とさず、動いているコードを正とする。
+
+rootの初回rg表示を限定したためGraphView不存在と誤推論したが、再照合で上記固定HEADの実在を確認した。別revisionだったとは扱わない。これは探索結果と実物の読解を分けるためのメモ。
+
+## Rustの現在
+
+通常TUIの `input.rs::Overlay` / `view/tab.rs` にgraph入口・画面は無い（graphicsは端末画像用）。serverの `runtime/ws/graph.rs` とsodactlのgraph_reads、既存Vueの連携UIがある。正確なAPI・認証/owner・上限はresearchでrootがcurrent sourceを照合する。汎用グラフ基盤を再発明せず、既存server/CLIのモデル・revision・通知・状態編集・通常TUIのVT/描画ACK/入力境界を再利用する。
+
+## 受入の境界
+
+Linuxローカル通常sodaを対象とし、読む・新しい線設定・pane追加・既存runの窓と通常画面への移動を一連で検証する。他OS・新規遠隔graph/fork/lineageの受入を同時に加算しない。実アカウント/稼働state/実資格/外部AIサービスは使わない。テストはprivate HOME/state/port/namespace/実PTY、実ブラウザーまたはクライアント自身の描画/WSを観測する。ソースfreeze後にrootだけ実行し、旧通常の実アサート失敗と同じ保存fixedpairの再確認、コミット済み外部worktree smoke、独立最終reviewまで行う。
+
+## Rustアンカーの一次追補
+
+- `crates/server/src/runtime/ws.rs:236` のgraph_read、links_get/update、fork_origins_get、settings/history/limit watchが現行の入口。旧TS `graph.get/update` をaliasとして復元しない。`runtime/ws/graph.rs:110` のstartはactorを拒否し、lease grantと1pending・取得2秒/保存8秒を所有する。Hub `panes/hub.rs:1886` がnormal grantを検査しgraph_observationを返す。公開前は既存queue_connectionで認証世代を検査。
+- `panes/graph.rs` のObservationはworkspaces/tabs/panes。paneはkind、run_id、agent(Claude/Codex/Copilot)、subagentsを持つが、TSのagent作業フェーズは持たない。`web/src/agent-graph.ts` は閉じたshape/UUID/64paneを検査、`web/src/components/GraphPaneCard.vue` はrun_idから稼働/停止を表示。状態粒度を研究で明記し、存在しない詳細state APIを前提にしない。
+- `crates/sodactl/src/graph_reads/wire.rs` はprojection/settings/link/historyの厳格なdecode・上限を既に持つ。private型をTUIへコピーするより共有化可能性を先に評価する。`crates/domain/src/graph_links.rs` のPatchはrevisionと有界operations、MAX_LINKS512、MAX_OPERATIONS64、MAX_PROMPT_BYTES8192、MAX_EXECUTIONS100。JSONのkind/欄は旧TSと違う。
+- `crates/tui/src/view/tab/git.rs` はread-onlyoverlay、request ownerと取消、描画部品の既存例。mutable graph操作はDrop=abortだけをコピーせず、受理済み保存と結果不明を維持する。
+- `input.rs::Action/Overlay` にgraphはない。mouseやVT/ACK/貼付のルーターは既存を使う。
+
+追補：graph_linksのDocument内部Usageにusedはあるが、serialize_public_linksはusageを省き、現行CLI/Web Settings型もusedを持たない。実行回数をhistory件数から推測しない。researchで現在の正本から必要な公開観測を得る方法と既存consumerへの影響を評価する（新規要件の実装対象であり、既存APIに既にあると書かない）。
