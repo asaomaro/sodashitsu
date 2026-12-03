@@ -1,0 +1,27 @@
+{
+  "head": "9f409be0d5f1b725445e92beccc09a771b9bd240",
+  "worktree": "/workspaces/sodashiitsu-rust-smoke-question-forms",
+  "selected_command": "cd /workspaces/sodashiitsu-rust-smoke-question-forms && ./scripts/smoke --tui-question-forms",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/question-forms-primary/candidate-t4-emptytext-v1/soda",
+      "sha256": "fa9adc9a4c6e6550ef30b05ad87521d9095ffd407ab93cea4b8e303c78506aea"
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/question-forms-primary/candidate-t4-emptytext-v1/sodactl",
+      "sha256": "5bde116d5b8a61140df3e59e9c3d8bf647d974bac3e15b810a38d695580285b5"
+    }
+  },
+  "source_manifest_sha256": "06ab083baa7678002c8963099f1b212bf6acf619817002e90660b9171e45f65f",
+  "source_inputs": 1498,
+  "runtime_inputs": 173,
+  "all_inputs_match_before_and_after": true,
+  "binaries_match_before_and_after": true,
+  "scope": "3 committed final terminal scripts in external worktree, fixed saved product, reuse existing node_modules only, no rebuild or install",
+  "smoke_exit": 0,
+  "elapsed_seconds": 17.87986836201162,
+  "config_restore_exit": 0,
+  "config_restore_sha256": "f28638a604fdff78cead8760cdfac05623ab1ebcc4a3fcbb2f2234e41a09ac2a",
+  "config_restore_mode": "0o644",
+  "output": "smoke: 20261129-native-tui-question-forms\n$ cd /workspaces/sodashiitsu-rust-smoke-question-forms && ./scripts/smoke --tui-question-forms\nok real answer across the existing management socket, with blocked paint and input/paste fenced\nok narrow real terminal can scroll long Unicode choices and Esc cancels the original CLI\nok another screen's answer and a real deadline restored the same interactive tab\nok Ctrl+B q restored the outer terminal while the last question expired without a duplicate answer\nok fixed tabs do not register, a fresh default attachment does, and origin run stop closes the form\nsix-kind identity: {\"question_id\": \"f372d2d1-1883-401b-aefb-9ba364b50a78\", \"run_id\": \"8483b0fb-fc51-44cd-8557-baa2419e5727\"}\nok six-kind shared fixture over real CLI and TUI PTYs\nok same-read decision fence and lost response with no replay\nsmoke: pass (exit 0)\n"
+}

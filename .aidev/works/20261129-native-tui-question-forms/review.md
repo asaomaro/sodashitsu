@@ -17,3 +17,11 @@ T3独立再点検R2は `CHECK: ok / FINDINGS: 0`。rootの固定候補TUI unit27
 ## 全タスク横断点検
 
 独立cross R1: `CHECK: ok / FINDINGS: 0`。共有Submission、表示条件、既定値とVue/TUI変換、能力分類、接続・送信所有を照合。D7の空multi・D9の空text修正を含む。外部一次資料の照合と実行はrootが担当する。fresh finalは正式test後に別コンテキストで行う。
+
+## 最終独立レビュー R1
+
+実装・crossとは別の新しいTerra mediumコンテキストで全差分と要件・仕様・13AC・実行記録を点検。`CHECK: ok / FINDINGS: 0`。残るmust/should/nitはいずれも0。レビュー補助文書は不要と判断し、test-resultのAC表とevidenceを導線とする。rootの一次TS照合と実行結果にも追加の未解決事項はない。
+
+## deliver時の進捗補助変更のfocused独立再点検
+
+同じ独立レビュー担当が新しい4行の集計補助差分・親台帳・progressNote・対象外を点検し `CHECK: ok / FINDINGS: 0`。固定note・重みは不変で、得点加算はT9.03の1段階のみ。製品コードの変更はない。

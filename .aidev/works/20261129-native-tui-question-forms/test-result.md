@@ -1,4 +1,4 @@
-# 検証記録（実装中）
+# 検証記録：Linux通常TUIのテキスト質問フォーム
 
 ## T1 初回候補 v1
 
@@ -475,3 +475,71 @@ Running 1 test using 1 worker
 ```
 
 [機械可読T4検証記録](evidence/t4-validation.json)。正式なコミット済み外部worktreeスモークは次工程で行う。初回失敗・負対照と修正後の繰り返しを成功件数に二重計上しない。
+
+## 正式起動確認と受け入れ基準
+
+コミット `9f409be0d5f1b725445e92beccc09a771b9bd240` の外部worktreeで、同じ固定製品を使う正式 `aidev smoke` がexit0。1498入力と実行用173入力、バイナリSHAは実行前後に一致し、rootのaidev設定はbytes・mode・cmpで復元した。Node依存は既存node_modulesを参照し、インストール・Web再ビルドはしていない。[正式receipt](evidence/formal-smoke.json)
+
+```text
+$ ./scripts/aidev smoke
+smoke: 20261129-native-tui-question-forms
+$ cd /workspaces/sodashiitsu-rust-smoke-question-forms && ./scripts/smoke --tui-question-forms
+ok real answer across the existing management socket, with blocked paint and input/paste fenced
+ok narrow real terminal can scroll long Unicode choices and Esc cancels the original CLI
+ok another screen's answer and a real deadline restored the same interactive tab
+ok Ctrl+B q restored the outer terminal while the last question expired without a duplicate answer
+ok fixed tabs do not register, a fresh default attachment does, and origin run stop closes the form
+six-kind identity: {"question_id": "f372d2d1-1883-401b-aefb-9ba364b50a78", "run_id": "8483b0fb-fc51-44cd-8557-baa2419e5727"}
+ok six-kind shared fixture over real CLI and TUI PTYs
+ok same-read decision fence and lost response with no replay
+smoke: pass (exit 0)
+```
+
+| 基準 | 判定と根拠 |
+| --- | --- |
+| AC1 | pass: 実CLI・実PTYで6形式と取消、実管理WSの質問ID・runと本文取得の一致、厳密JSONと終了0。 |
+| AC2 | pass: 順・表の既定と変更、条件hide-returnと非表示除外、必須訂正、変更済み・未変更editのedited。 |
+| AC3 | pass: 同時接続した2TUIをペインに保ち、実ブラウザーの画像・音声・成果物を閲覧・回答・取消。T1能力・ブリッジとT2既存媒体18件も照合。 |
+| AC4 | pass: 2TUIとブラウザー同一問、実応答を競合させ先着のみ確定し後着not_found、次問・旧下書き破棄、期限・run終了・明示的接続再取得を実行。登録資格と遠隔境界はT1の実WS試験。 |
+| AC5 | pass: 受理済み入力ACK待ち、描画前・中の入力、同一read決定の破棄、実応答喪失でunknown表示・終了1、送出1回、次の明示接続から次問。 |
+| AC6 | pass: 12問、1920-byte日本語・結合文字、超過貼付け拒否、狭幅で末尾まで到達・編集・リサイズ後の同じJSON。合計の実バイト境界はT1。 |
+| AC7 | pass: 実CLIで1・9候補の番号、別入力Enter、Esc、元runの描画・通常入力。 |
+| AC8 | pass: 共通fixtureの初期値・Other・コメント・備考、TUI/VueとCLI結果、T1の無許可・未知・非表示・衝突の拒否。 |
+| AC-I1 | pass: 発信元・ID/run表示、他画面完了と期限・run失効で閉じる、次問に旧下書きなし。 |
+| AC-I2 | pass: Enter改行、Ctrl+Sと送信行Enter、Esc、必須エラーからの訂正。 |
+| AC-I3 | pass: Tab/逆Tab・候補・順位・表・Unicode本文・スクロール・リサイズ・送信・復帰を実PTYキーで操作。 |
+| AC-I4 | pass: 条件欄非表示・再表示、必須エラーの焦点、12問の末尾到達とresize、閉鎖後に同じ現runへ入力。 |
+| AC-I5 | pass: 番兵の受信を厳密照合しフォームキー・貼付けの漏出なし。Ctrl+B q・unknown終了後に外側画面とtermiosを復元。 |
+
+件数は固有539件（T1 Rust43、T2 Web unit194、T3/T4 TUI279＋新規1、既存ブラウザー18、新規ブラウザー1、実PTYスクリプト3）。TUIの関連7件再実行、正式スモークの同じ3本、候補再試行・負対照は重複加算しない。最終失敗0・skip0。過去の失敗は本文に保持した。
+
+## 未検証の穴と対象外
+
+本workの受入対象はLinuxローカル通常起動TUI。固定ペイン・タブは新規購読しないことを確認。既存SSHのSingle範囲は保持し、新規Textは遠隔ブリッジに登録しない。Windows/macOS、独立TUIの遠隔Text拡張は受入済みにしない。fresh final reviewは別コンテキストで残指摘0。main統合はdeliverで行う。
+
+## deliverの進捗同期検証
+
+集計補助のprogressNoteを導入し、固定noteは元の定義に復元。初回比較の生出力は次のとおり。受入得点をこの失敗した比較から算出していない。
+
+```text
+error: definition changed without a baseline version change
+```
+
+修正後の `python3 scripts/migration-progress.py --check` と元JSONとの `--previous ... --json` はexit0、比較kindはprogress。基準・重みを変更せず81.18643794016928%、132/225段階、45/67完全受入。補足だけを除いた場合のscore・定義不変、受入/未完了双方の表示、空補足の拒否、固定note変更の拒否の4条件も成功。[進捗差分](evidence/progress-delta.json) [補助検証](evidence/progress-note-validation.json)
+
+```text
+ok progressNote does not change score, definitions, weights or comparison classification
+ok accepted and remaining narratives use progressNote
+ok blank progressNote rejected
+ok fixed baseline note mutation still rejected
+```
+
+これはdeliverの集計補助の確認であり、製品固有539件とは分けて記録する。独立focused再点検は残指摘0。
+
+## 最終strict検査
+
+```text
+$ ./scripts/aidev verify --strict
+verify: 20261129-native-tui-question-forms
+  OK
+```
