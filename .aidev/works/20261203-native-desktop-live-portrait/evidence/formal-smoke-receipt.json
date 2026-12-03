@@ -1,0 +1,34 @@
+{
+  "head": "06bafb4356dc0371407cfd9d69d2d142834eb778",
+  "worktree": "/tmp/sodashitsu-live-portrait-smoke-06bafb43",
+  "selectedCommand": "cd /tmp/sodashitsu-live-portrait-smoke-06bafb43 && ./scripts/smoke --desktop-live-portrait",
+  "binaries": {
+    "sodactl": {
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "mode": 493,
+      "bytes": 12771760
+    },
+    "soda-desktop-assistant": {
+      "sha256": "75f35b21475f0d1b95cba273b370e51a496b421112dea5ac6811c59a45d8306d",
+      "mode": 493,
+      "bytes": 9333352
+    },
+    "soda": {
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "mode": 493,
+      "bytes": 75935136
+    }
+  },
+  "sourceManifestSHA256": "e3a4775f73122610542d8f8124e5d26c5382509b55b2a4b795f500e78c568954",
+  "sourceInputs": 1824,
+  "runtimeInputs": 67,
+  "allInputsMatchBeforeAndAfter": true,
+  "binariesMatchBeforeAndAfter": true,
+  "headsMatchBeforeAndAfter": true,
+  "scope": "committed external worktree scripts, fixed ordinary release server/desktop, isolated real GTK and actual interactive fixture PTY, no external model or real credentials, no product build or install",
+  "smokeExit": 0,
+  "elapsedSeconds": 52.66306506699766,
+  "configRestoreSHA256": "8f2a5ad95549fd9884831095a743357d77026a339bde1fe32cf6571b5413033e",
+  "configRestoreMode": "0o644",
+  "logSHA256": "4975765b053053806d391091bb50fc4f0df4ca2c916f3e6b67361eeb5b32331c"
+}

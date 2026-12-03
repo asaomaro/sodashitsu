@@ -990,3 +990,52 @@ hidden中のroot画素の静止は内部tickの直接計測ではない。停止
 保留した旧応答は旧接続の期限後に解放したもので、閉じたsocketへ実配信できたという主張はしない。新世代のGTK表示が旧Readyへ戻らないことを観測した。
 
 新しい固定入口 `./scripts/smoke --desktop-live-portrait` はビルドせず、絶対パスの固定普通三成果物と隔離WMの前提を要求する。既定のsmokeCommandsへ常時追加しない理由はこの前提が通常のヘッドレス起動確認とは異なるため。正式testではコミット済み外部worktreeのこの入口をaidev smokeから実行する。現在はその正式smoke・cross・fresh finalは未実施。
+
+## 正式test — コミット済み外部worktreeの通常配布物smoke
+
+固定commit `06bafb4356dc0371407cfd9d69d2d142834eb778` を作業フォルダ外の `/tmp/sodashitsu-live-portrait-smoke-06bafb43` にcheckoutし、aidev smokeから `./scripts/smoke --desktop-live-portrait` を実行した。live全GTK/WS/PTY経路と既存静的4素材がexit0、52.663秒。製品1824入力とaidev runtime67入力、両HEAD、通常三実行体のSHA/modeを前後照合し一致した。製品build/installは行わず、設定は元bytes/modeへ復元した。関連Rustは現製品sourceの61 unique/0failed、GUIと静的素材は別の受入経路として扱い、再実行数を加算しない。cross R1は指摘0。fresh最終レビューは次工程。
+
+```text
+smoke: 20261203-native-desktop-live-portrait
+$ cd /tmp/sodashitsu-live-portrait-smoke-06bafb43 && ./scripts/smoke --desktop-live-portrait
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-live-portrait-smo" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[33]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-live-portrait-smo" label="kernel")
+dbus-daemon[33]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=41 comm="/usr/bin/python3 -c ?import gi?gi.require_version(" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 57
+initial background focus held: 0xc00003 portrait: 0x1000003
+portrait state: 担当がいません
+GET-only portrait physical connections: 1
+portrait state: 入力できます（担当 4e751208）
+GET-only portrait physical connections: 1
+portrait state: 入力できます（担当 4e751208）
+portrait state: 入力できます（担当 4e751208）
+portrait state: 入力できます（担当 4e751208）
+small workarea normal geometry: (932, 416, 176, 584)
+small workarea moving geometry: (932, 416, 211, 564)
+small workarea moving geometry: (931, 416, 211, 564)
+portrait state: 停止済み
+dbus-run-session: ignoring unknown child process 89
+portrait/child socket PIDs: [65, 89]
+GET-only portrait physical connections: 1
+portrait state: 入力できます（担当 0199075d）
+GET-only portrait physical connections: 2
+GET-only portrait physical connections: 3
+ok two devices, actor restart, stale reply, reconnect, server restart and auth
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-live-portrait-smo" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+ok unknown portraits, invalid sizes and duplicate arguments failed before GTK initialization
+dbus-daemon[17]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-live-portrait-smo" label="kernel")
+dbus-daemon[17]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=25 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 41
+ok four original assets painted at the expected visible aspect and size in real Gtk windows
+ok closing one offline portrait left the other window drawn and able to close independently
+smoke: pass (exit 0)
+
+```
