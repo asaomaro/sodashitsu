@@ -1,0 +1,82 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[17]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[17]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=18 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 35
+ok actual saved artwork pixels and size, per-field CLI override, next-launch application and offline no-child/no-device
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/s" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[20]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/s" label="kernel")
+dbus-daemon[20]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 75
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.UDisks2VolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+
+(process:86): GVFS-UDisks2-WARNING **: 00:18:32.534: Failed to connect to UDisks: Could not connect: No such file or directory
+
+(process:86): GVFS-RemoteVolumeMonitorDaemon-WARNING **: 00:18:32.534: monitor says it's not supported
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.UDisks2VolumeMonitor'
+
+(process:86): GVFS-RemoteVolumeMonitorDaemon-WARNING **: 00:18:32.538: monitor says it's not supported
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.GPhoto2VolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.GPhoto2VolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.MTPVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.MTPVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.AfcVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.AfcVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.GoaVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gnome.OnlineAccounts' requested by ':1.11' (uid=0 pid=111 comm="/usr/libexec/gvfs-goa-volume-monitor" label="kernel")
+goa-daemon-Message: 00:18:32.705: goa-daemon version 3.50.4 starting
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gnome.Identity' requested by ':1.12' (uid=0 pid=116 comm="/usr/libexec/goa-daemon" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gnome.OnlineAccounts'
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gnome.Identity'
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.GoaVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='ca.desrt.dconf' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'ca.desrt.dconf'
+
+** (process:151): WARNING **: 00:18:33.036: Error initializing Avahi: Daemon not running
+
+** (process:140): WARNING **: 00:18:33.038: Couldn't create directory monitor on dns-sd://local/. Error: Automount failed: Unable to initialize avahi
+
+** (process:156): WARNING **: 00:18:33.214: Failed to spawn the wsdd daemon: Failed to execute child process “wsdd” (No such file or directory)
+
+** (process:140): WARNING **: 00:18:33.215: Couldn't create directory monitor on wsdd:///. Error: Automount failed: Failed to spawn the underlying wsdd daemon.
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/desktop_accessibility.py", line 56, in observe
+    until(check)
+  File "/workspaces/sodashiitsu-rust/scripts/desktop_accessibility.py", line 10, in until
+    assert time.monotonic() < end, "GTK accessibility deadline"
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: GTK accessibility deadline
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 279, in <module>
+    main(soda, desktop)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 189, in main
+    screen.observe(child.pid, '音声プロファイルを選ぶ')
+  File "/workspaces/sodashiitsu-rust/scripts/desktop_accessibility.py", line 58, in observe
+    raise AssertionError(f"expected {names!r} and absence of {absent!r}; observed {list(frame)!r}") from error
+AssertionError: expected ('音声プロファイルを選ぶ',) and absence of (); observed []
+A connection to the bus can't be made
+A connection to the bus can't be made
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 290, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '-B', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences.py", line 29, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences.py", line 25, in main
+    subprocess.run([sys.executable, '-B', str(scripts / name), *(str(arg) for arg in args)], check=True)
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['/usr/bin/python3', '-B', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant']' returned non-zero exit status 1.

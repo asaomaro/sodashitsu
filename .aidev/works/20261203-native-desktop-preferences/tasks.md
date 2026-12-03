@@ -40,7 +40,7 @@
       AC: AC1, AC2, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       完了確認: 保存・再読込みと後続の編集、旧音声操作結果、閉鎖時の受付済み処理を対象のRust試験で確認する。通常のGTKをビルドし、パス選択から試し聞き・停止・保存・再表示までを実キー操作で通す。別窓競合の再読込みと、受理済み保存または音声処理中の閉鎖を隔離環境で確認する。`taskcheck` は草稿の世代と各処理の終了順に掛ける。
 
-- [ ] T4: 通常利用の結合試験と利用手順を揃える。
+- [x] T4: 通常利用の結合試験と利用手順を揃える。
       対象: `scripts/smoke_desktop_preferences.py`（新規）、`scripts/smoke` の `--desktop-reminders` と `--desktop-live-portrait` 周辺、`scripts/smoke_desktop_connection_settings.py::{expect_document, save, close_during_save}`、`docs/desktop-assistant.md` の設定・立ち絵・リマインダー。参照入口は `scripts/desktop_accessibility.py::Screen`、`scripts/smoke_desktop_live_portrait_gui.py::{frame, focused_key}`、`scripts/smoke_desktop_reminders.py`。根拠は設計の受け入れ基準対応と構造設計。
       依存: T3
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

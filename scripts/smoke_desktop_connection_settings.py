@@ -23,7 +23,7 @@ SAVED = "保存しました。"
 SAVING = "保存中"
 BAD_ADDRESS = "このPCの数値ループバックURLとポートを入力してください。"
 CONFLICT = "別の窓で設定が変わりました。再読込みしてください。"
-BAD_FILE = "設定ファイルの形式を読み取れませんでした。"
+BAD_FILE = "設定ファイルの形式を読み取れませんでした。再読込みしてください。"
 WRITE_FAILED = "設定を読み書きできませんでした。"
 
 
@@ -72,7 +72,9 @@ def close(screen, child, title):
 
 
 def expect_document(path, origin):
-    assert json.loads(path.read_text()) == {"schema": 1, "server_origin": origin}
+    assert json.loads(path.read_text()) == {"schema": 1, "server_origin": origin,
+        "portrait": {"character": "captain-female", "size": 192, "reduced_motion": False},
+        "voice": {"profile": None, "speaker": None, "enabled": False, "muted": False}}
     assert path.stat().st_mode & 0o777 == 0o600
 
 
@@ -111,11 +113,12 @@ def choose_connection(screen, desktop, env, config, tap_a, tap_b, target_a, targ
             assert len(tap_a.browser_sockets) == 1 and not tap_b.browser_sockets
             save(screen, local, tap_b.url, tap_b.url, config)
 
-            enter(screen, peer, tap_a.url)
+            enter(screen, peer, "http://127.0.0.1:1")
             choose(screen, peer, SETTINGS, "保存")
             screen.observe(peer.pid, CONFLICT)
             expect_document(config, tap_b.url)
             choose(screen, peer, SETTINGS, "再読込み")
+            choose(screen, peer, "再読込み", "破棄して再読込み")
             read_entry(screen, peer, tap_b.url)
 
             with window(desktop, env, args_for_conversation(target_b), cookie_b) as viewer:
@@ -155,7 +158,14 @@ def held_lock(config):
 
 def x11_has_settings_window():
     windows = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, timeout=1)
-    return f'"{SETTINGS}"' in windows
+    for line in windows.splitlines():
+        if f'"{SETTINGS}"' not in line:
+            continue
+        window_id = line.strip().split()[0]
+        details = subprocess.check_output(["xwininfo", "-id", window_id], text=True, timeout=1)
+        if "Map State: IsViewable" in details:
+            return True
+    return False
 
 
 def close_during_save(screen, desktop, env, config, original, requested):

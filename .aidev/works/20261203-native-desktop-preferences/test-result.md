@@ -121,3 +121,186 @@ AssertionError: ('SPEAKERS_CLI_FAILED', 2, b'Usage: soda voice <synthesize|speak
 最終v3 source1,829入力SHA `a7ddd0a3020366f5a180e95ac3677cb72487c6b40dac0d5e1752c2ec2aa7eb83` は前後一致。通常desktop SHA `f89b2dc67f33828adaa6250622e53c16c1f227d0b0f1a98838d67165b15a48a1`。soda/sodactlはT2の同一通常成果物。関連Rust試験はT2の80件とT3のDraft5件の計85件で、workspace全数ではない。[通常成果物](evidence/candidate-t3-normal-v3.json) [入力archive receipt](evidence/source-t3-native-v3-receipt.json)
 
 T3の実装と独立点検は完了。T4の通常smoke・利用手順と、work全体の正式な別worktree受入・最終レビューは未完了。進捗台帳の受入率はまだ変更しない。
+
+取消の負対照の生出力（末尾のassertion）:
+
+```text
+AssertionError: expected ('話者一覧を取得中です。',) and absence of (); observed ['操舵室の設定', '', '接続先URL', '立ち絵の素材', '女性船長', '男性船長', 'ロボット船長', '操舵室アイコン', '立ち絵のサイズ', '動きを抑える', '音声プロファイル', '選ぶ…', '消す', '話者', 'プロファイルの既定', '音声を有効にする', 'ミュート', '話者一覧を取得', '試し聞き', '停止', '音声を停止しました。', '設定は次に開く窓へ適用されます。CLIの明示指定は保存値より優先します。', '変更を取り消しました。', '保存', '再読込み', '変更を取り消す', '閉じる']
+```
+
+## T4: 通常smokeの組込み
+
+最初の通常入口 `./scripts/smoke --desktop-preferences` は固定v3の3成果物で16.260秒exit1。source1,835入力SHA `27d1b1546eb715771ab6447177e951002836c0967fb3153f9d68cd1513170813` は前後一致。保存値を使った静的立ち絵の画素・CLI優先・次回起動は成功したが、音声試験は最初のネイティブファイル選択窓のAT-SPI観測で停止した。CORE一覧・試聴まで到達していない。通常のScreenが受ける窓roleと実chooserの情報を切り分ける。これを製品不具合や機能の負対照とは判定しない。[全生出力](evidence/t4-smoke-v1.log) [実行記録](evidence/t4-smoke-v1.json)
+
+```text
+File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 189, in main
+    screen.observe(child.pid, '音声プロファイルを選ぶ')
+AssertionError: expected ('音声プロファイルを選ぶ',) and absence of (); observed []
+```
+
+ファイル選択専用のAT-SPI観測を加えたv2では、取消と起点への焦点復帰、実ファイル選択、実話者取得・試し聞き・保存・再読込みまで到達した。21.838秒exit1は設定窓の終了時の厳格なstderr検査で発生。子自体はexit0/stdout空だが、私有セッションのGVFS接続警告とGtkのイベント警告が記録されている。これを無視して合格とせず、HOME/XDGの整合と発生段階を調べる。source1,835入力SHA `165e374eb1ce668a5eaf272db0cc0ce3f4f3895965036b24ecf9c8249a82ae11` は前後一致。[全生出力](evidence/t4-chooser-v2.log)
+
+```text
+File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 282, in main
+    screen.close(child)
+File "/workspaces/sodashiitsu-rust/scripts/desktop_accessibility.py", line 65, in close
+    assert child.returncode == 0 and not stdout and not stderr, (child.returncode, stdout, stderr)
+Gtk-CRITICAL **: 15:19:56.807: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed
+```
+
+v3の私有HOME/XDGとlocal GIOを揃えた音声試験は29.961秒exit1。GVFSの子stderr警告は解消し、Gtk警告だけが残った。位相の時刻から、警告は設定終了時ではなくファイル選択のパス入力中だった。次は場所の入力欄をCtrl+Lで明示してから入力し、暗黙の場所入力開始と連続キーの干渉を切り分ける。stderr検査は緩めない。[生出力](evidence/t4-chooser-v3.log)
+
+```text
+2026-12-03T15:21:51.368+00:00 chooser open for selection
+Gtk-CRITICAL **: 15:21:51.999: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed
+2026-12-03T15:21:53.796+00:00 chooser selection complete and focus restored
+```
+
+同じ固定入力で、拡張した保存競合（同一項目の最新値表示、keep/discardを含む）は9.107秒exit0、制御した一覧取得中のミュート変更・回収・再試行と閉鎖は6.218秒exit0だった。いずれも別々の私有名前空間で実行し、製品の共有状態はない。source1,835入力SHA `632e2b20831564eec623f6cbce298d846fca97f0f6ba147dab6eed284760d48b` は各実行後も一致。[保存競合](evidence/t4-races-v3.log) [音声所有](evidence/t4-cancel-v3.log)
+
+v4のchooser試験は10.478秒exit1。新しい観測ヘルパーが既存 `fixture.until` の戻り値を使ったが、その関数は値を返さないため、Ctrl+Lの検証前に試験側が失敗した。対象ノードを保持して返す局所修正を行う。機能の負対照とはしない。[生出力](evidence/t4-chooser-v4.log)
+
+```text
+fixture.until(lambda: chooser.get_state_set().contains(screen.atspi.StateType.SHOWING))
+AttributeError: 'NoneType' object has no attribute 'get_state_set'
+```
+
+同じ固定入力のリマインダー試験は56.546秒exit0。**実GTK設定画面で話者2と有効を保存**し、通常リマインダーの新着音声が実COREの期待PCMと一致した。CLIプロファイルの話者8、保存ミュート・無効時の本文確認、設定と元プロファイル不変、端末UUIDの再起動保持も成功。観測された子孫の終了確認であり、短命な全子孫の完全捕捉ではない。[生出力](evidence/t4-reminders-v4.log)
+
+既存の接続先設定smokeも16.919秒exit0。IPv4/IPv6、二つの実サーバーの保存/明示URL、既存窓の接続保持、競合拒否、受付済み保存中の閉鎖、ロック失敗と再試行、閉鎖後の失敗通知、不正形式と明示URLの独立利用を維持した。source1,835入力SHA `e71e23efbe20bab7ba6b78875a77336caa0330829c6ef8c68cfd8bd21ad46258` は全実行後一致。[生出力](evidence/t4-connection-v4.log)
+
+v5はヘルパーの戻り値を修正してchooser表示・WM焦点・場所欄の観測まで到達したが、パス確定後の設定値更新待ちで18.922秒exit1。場所欄の既存文字と実入力文字を観測してから確定するよう試験を修正する。source1,835入力SHA `dccb7f66b14c741b906ff18d683e2c940fc7a62cd949767969ef730335737629` は前後一致。[生出力](evidence/t4-chooser-v5.log)
+
+```text
+File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_voice.py", line 293, in main
+    fixture.until(lambda: text_value(screen, child, '音声プロファイル') == str(profile))
+AssertionError: private fixture deadline
+```
+
+v6のchooser試験は16.290秒exit1。場所欄が入力前は空、確定前は期待する絶対パスと一致することまで観測したが、Enter後の設定値更新待ちで失敗し、追加診断にもText interfaceのNone扱いの誤りがあった。明示の［選ぶ］操作と診断のNone処理を修正する。[生出力](evidence/t4-chooser-v6.log)
+
+```text
+2026-12-03T15:26:59.304+00:00 chooser location before input: ''
+2026-12-03T15:27:00.388+00:00 chooser location before Return: '/tmp/settings-voice-ui-mv750qdn/audio/profile.json'
+AssertionError: private fixture deadline
+TypeError: Argument 0 does not allow None as a value
+```
+
+既存の静的立ち絵smokeは1.530秒exit0。4素材の実画素・寸法、引数エラーのGTK前拒否、片方を閉じても別窓を保持する経路を確認した。隔離したHOME/XDGを渡す変更で、通常の保存値読込みに必要な環境を保つ。source1,835入力SHA `c184fd64277bc4d98918f73808e033b2778a19ace6f12675f0f501db152f1524` は前後一致。[生出力](evidence/t4-static-regression-v6.log)
+
+v7は明示の［選ぶ］で確定し、場所欄と設定値の一致、焦点復帰、実CORE試聴、保存・再読込みまで成功。30.050秒exit1の理由はGTKイベント警告2行だけだった。[生出力](evidence/t4-chooser-v7.log)
+
+rootはSodashitsuを一切起動しない最小GTKで切り分けた。最初の診断11.718秒exit1は観測対象タイトルをセットし忘れ、chooser以前で停止。指定を直した最小プログラムは2.959秒exit0で、同じ警告2行を再現した。この診断exit0は「警告再現のassertion成功」であり、アプリの終了成功を意味しない（診断の純GTK子は後片付けのSIGTERM終了）。[最小コード](evidence/probe-pure-gtk-chooser.py) [初回失敗](evidence/t4-pure-gtk-chooser-v1.log) [再現出力](evidence/t4-pure-gtk-chooser-v2.log) [一次確認](evidence/root-primary-gtk-chooser-warning.json)
+
+```text
+pure Gtk location visible:
+pure Gtk return: -15 stdout: b'response -4\n' stderr: b"\n(-c:23): Gtk-CRITICAL **: 15:31:54.525: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed\n\n(-c:23): Gtk-CRITICAL **: 15:31:54.525: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed\n"
+```
+
+D11に従い、該当環境・完全一致の警告だけを局所的に明示記録する。その他のstderr、終了失敗や機能の不一致は合格にしない。
+
+v8はchooserと音声の機能を通過した後、局所終了ヘルパーの版確認で33.235秒exit1。試験側がgi.require_versionなしでGtk4をimportしていた。実製品と同じGtk3を明示して確認するよう修正し、警告の版条件は緩めない。[生出力](evidence/t4-chooser-v8.log)
+
+```text
+PyGIWarning: Gtk was imported without specifying a version first. Use gi.require_version('Gtk', '4.0') before import to ensure that the right version gets loaded.
+assert (Gtk.get_major_version(), Gtk.get_minor_version(), Gtk.get_micro_version()) == (3, 24, 41)
+AssertionError
+```
+
+### chooserから実試聴・保存・通常立ち絵まで成功
+
+v9は29.881秒exit0。ネイティブ選択のEscape取消と起点の焦点復帰、Ctrl+Lの場所欄への実キー入力、明示［選ぶ］での確定、実CORE一覧と話者2の草稿試聴、ミュート抑止、停止・再試行、保存・再読込み・再起動を通した。**設定画面で保存した同じ文書を通常の静的立ち絵が読み、ロボット96の実画素を確認した。** 管理接続は0件、元プロファイル不変。再起動した設定窓と立ち絵は従来のstderr空検査を通過した。[生出力](evidence/t4-chooser-v9.log)
+
+D11の既知GTK警告2行は完全一致と版を検査して生出力に記録した。これ以外の警告は許容していない。source1,835入力SHA `685601353c6ad544639e5e15f401a8cdbade7c74464686907a5d4ae62f72345d` は前後一致。本体Rustと通常成果物はT3v3のまま。T4は残る所有中の停止・WM/PTY非干渉の受入を続け、まだ完了にはしない。
+
+### 合成要求中・再生中の所有と回収
+
+制御した私有worker/playerを通常GTKと同梱sodaの実プロトコルへ接続し、合成要求受信後・playerがWAVを受け取った後のそれぞれで、停止・ミュート変更・閉鎖の6ケースを確認した。初回9.644秒exit0は生存しない状態までの確認だったため、既知PIDが `/proc` から消えるまで待つ条件へ強めた。修正版9.651秒exit0。停止後と再試行の正常完了後、観測して保持したCLI、worker、inference、playerとその子が全て消失し、開始ボタンの抑止・古い完了表示の不採用・再試行を確認した。設定ファイルは不変。source1,836入力SHA `361ac9879bc84fade498ffd7f696aa708b67b696220233084b9ec559e56ae9ec` は前後一致。[初回](evidence/t4-ownership-v1.log) [修正版](evidence/t4-ownership-v2.log)
+
+ここは実CORE/実aplayではなく、同期点を制御した試験である。実CORE/ALSAの正常経路の証拠と区別する。観測できない短命な子孫を全件捕捉したとも主張しない。
+
+### WM・会話・PTYと設定の結合確認
+
+初回focus試験は6.054秒exit1。35回のTab操作でコンボ2項目の焦点を記録できず、最初の操作一覧assertionで停止した。Screenの名前→要素辞書が同名の無名内部要素を上書きするため、コンボ内部の焦点ノードを落としている可能性を切り分ける。名前で平坦化せず実ツリーを走査する局所修正を行う。以降の保存・会話・PTY・連動立ち絵のケースは未実行。source1,837入力SHA `ac5694eae1b38bdd0e5cc2d9c30f0b77afa1a7f226e3b210bf95d4e99bedde5d` は前後一致。[生出力](evidence/t4-focus-v1.log)
+
+```text
+assert required <= names, (required - names, names)
+AssertionError: ({'話者', '立ち絵の素材'}, {'', '接続先URL', '操舵室の設定', '選ぶ…', '音声プロファイル', '話者一覧を取得', '変更を取り消す', '再読込み', 'soda-desktop-assistant', '動きを抑える', '消す', 'main', '音声を有効にする', 'ミュート', '保存', '閉じる', '試し聞き', '立ち絵のサイズ'})
+```
+
+focus v2の実ツリー走査でもコンボ2項目のFOCUSED状態は得られず、6.241秒exit1。実ツリーではコンボは有効・表示中だがFOCUSED/FOCUSABLE状態を持たず、内部メニューにも焦点ノードを公開していないことを観測した。名前辞書だけが原因という初回の仮説はこの結果では支持されなかった。全操作欄の要件を維持し、コンボについてはTab後の実キーで選択変更・メニュー開閉を観測するよう変更する。通常の操作欄は従来のFOCUSED観測を続ける。[全診断出力](evidence/t4-focus-v2.log)
+
+focus v3は素材のTab到達と男性選択→女性復元を実際の選択値で確認したが、話者メニューにF4を送った後の表示待ちで14.413秒exit1。rootがGTK 3.24.41の一次ソースを直読し、実際の既定キーがAlt+Downで、F4の登録がないことを確認した。試験入力を実仕様に合わせ、メニュー表示・閉鎖と全操作欄の期待は維持する。source1,837入力SHA `de196d09929b7916f159711354d2706009b91d4199810ba5a3b174f9b6d355d7` は前後一致。[生出力](evidence/t4-focus-v3.log) [一次照合](evidence/root-primary-gtk-combo-bindings.json)
+
+```text
+Tab reached portrait combo: male selected, female restored
+fixture.until(lambda: speaker_menu_visible(screen, settings))
+AssertionError: private fixture deadline
+```
+
+focus v4はTabと両コンボの操作確認を通過し、空URLのGUI保存、女性96/抑制→ロボット160/非抑制の保存と既存静的窓保持・次回描画、未保存ダイアログのEscape復帰、実会話の草稿と背景保存完了時の焦点保持、別PTYへの前後入力まで到達した。20.026秒exit1は連動立ち絵の保存済み抑制を手動解除した後、画素変化を待つ箇所で発生。初期抑制のチェックと静止画は観測したが、解除後に確定actorを表示しているかを待っていなかった。実状態の表示と解除状態を追加で観測し、単なる準備不足か製品問題かを切り分ける。source1,837入力SHA `0950f10d790fd8e10e274a634433a3c97663609d3622969450384fca312069fb` は前後一致。[全生出力](evidence/t4-focus-v4.log)
+
+```text
+Tab reached portrait combo: male selected, female restored
+Tab reached speaker combo: menu opened and dismissed, default retained
+File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_focus.py", line 306, in main
+    paint.changing(screen, live)
+AssertionError: GTK accessibility deadline
+```
+
+### WM・会話・別PTY・保存した連動抑制の結合成功
+
+focus v5は12.554秒exit0。実連動窓の「入力できます（担当 …）」を待ってから、保存した抑制の初期静止、手動解除後の実画素変化、システム設定による抑制と解除後の再開を確認した。先の画素待ち失敗は、確定担当の表示前から検査していた試験の準備不足だった。ソース1,837入力SHA `c6620c3b53116a4748f0180c6e29f4391949fd0d4c0e798991b49f4255d15c0e` は前後一致。[生出力](evidence/t4-focus-v5.log)
+
+同じ一連の実行で、空URLからの設定保存とオフライン描画、GUIから2組の外見を保存した既存窓保持・次回適用、16種の有効操作欄へのTab到達（コンボは実キー操作で確認）、未保存の再読込み/閉鎖確認のEscapeと起点への焦点復帰を確認した。背景の保存完了が実会話のWM/入力焦点と入力中の「beforeafter」を保ち、設定のキー・スクロールがactor入力へ流れず、別の実PTYにも前後の入力を送れた。非アクティブ試聴の完了、前面設定窓のWM閉鎖による元窓への復帰、連動窓を開いたままの別外見保存は追加の確認に残す。
+
+focus v6は非アクティブ設定での制御試聴完了中も会話の焦点・追加入力とactor入力不変を保ち、設定窓を前面にしたAlt+F4終了後に会話へ焦点を戻すケースを通過した。23.305秒exit1は連動画像のcanvas寸法を静的GtkImageと同じと仮定した検査で発生。rootが実描画を読むと、live DrawingAreaの幅はコントロールに合わせて広がり、画像は中央に置かれる。保存サイズの長辺と元画像の画素照合を保ち、canvasそのものの幅と画像幅を区別するよう試験を修正する。ソース1,837入力SHA `ec05e39efbdcdc8ae3043b33d0a1e955bc2fa5f73f6dcee1a60c12d68ab0fdad` は前後一致。[生出力](evidence/t4-focus-v6.log)
+
+```text
+File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_preferences_focus.py", line 399, in main
+    live_image(screen, live, '立ち絵 女性船長', (46, 96))
+AssertionError: private fixture deadline
+```
+
+focus v7は16.064秒exit1。実画素を読む前の期待サンプル生成で、alpha255を要求したため女性素材の対象点が0となった。rootが実PNGの同じcrop/縮小を調べ、alpha250以上なら女性39点/26色、ロボット483点/124色、alpha255なら両方0点であることを確認した。既存の静的画像試験も250以上を使っている。元PNGとの実RGB照合、十分な点数・色数、保存サイズの長辺を保ち、縮小後のalphaだけを実データへ合わせる。[生出力](evidence/t4-focus-v7.log) [描画とPNGの一次確認](evidence/root-primary-live-image.json)
+
+```text
+assert len(samples) >= 30 and len({rgb for _, _, rgb in samples}) >= 5, (filename, len(samples))
+AssertionError: ('captain-female.png', 0)
+```
+
+### 非アクティブ試聴・WM閉鎖復帰・連動窓の次回適用まで成功
+
+focus v8は20.195秒exit0。非アクティブな設定の制御試聴完了が、実会話のWM/入力焦点と「beforeafterpreview」の草稿を保った。前面の設定窓への実Alt+F4で通常終了0/stdout/stderr空となり、元の会話と編集欄に焦点が戻った。別PTYへの後続入力も成功した。[生出力](evidence/t4-focus-v8.log)
+
+連動窓を開いたままGUIで別外見を保存した後も、旧窓は女性96と窓内の一時解除を維持し、新窓はロボット160と保存した抑制で起動した。実canvasは幅206で、画像の高さは96/160。元PNGをcrop/縮小した不透明な平坦画素と中央の実描画を照合し、女性39/39点、ロボット483/483点、再表示した旧女性39/39点が一致した。全操作欄、オフライン2組、ダイアログ、背景保存、既存の抑制/解除も同じ実行で成功。source1,837入力SHA `c10b9af886c2d9fa412d92eb895363db77e5bcc0aeaad628454adc670d7bc6e1` は前後一致。残りは実CORE・実aplayの途中回収と正式なwork全体の検証・点検である。
+
+### 実CORE・実aplayの途中停止と再試行
+
+real-cancel v1は28.051秒exit1。実COREのresidentとinferenceが生存し、playerはまだ始まっていない点でGTK停止→既知3PIDの消失→実PCM一致の再試行は成功。実aplayも期待PCMの先頭512 bytesをFIFOへ出したが、残byte数が4096になることを待つ試験で失敗した。rootがpipe(7)の書込み待ちを確認し、byte数だけでなく実playerの待機位置を観測するよう修正した。[初回生出力](evidence/t4-real-cancel-v1.log) [一次確認](evidence/root-primary-pipe-blocking.json)
+
+```text
+real CORE worker and inference before aplay: (78, 79, 80)
+ok real CORE/ALSA synthesis stop, known PID reap and matching retry
+fixture.until(pipe_full, timeout=15)
+AssertionError: private fixture deadline
+```
+
+v2は18.803秒exit0。COREの再生前停止に加え、**実aplayの実行ファイルを/procで照合**し、先頭PCMの期待値一致、私有FIFO容量4096、残3584とplayerの `pipe_write` 待ちを同時に観測した後、GTKの［停止］でCLIとplayerの `/proc` 消失を確認。通常ファイルへ戻した同じ設定の再試行で期待PCM全体が一致した。音声ハードウェアを使わず、Python資産も変更していない。CORE側の停止位置はPython起動後・再生前であり、特定の内部C合成関数への到達は主張しない。合成要求中の厳密な制御点は前掲の制御worker試験で扱う。[修正版生出力](evidence/t4-real-cancel-v2.log)
+
+```text
+real CORE worker and inference before aplay: (79, 80, 81)
+ok real CORE/ALSA synthesis stop, known PID reap and matching retry
+real aplay produced 512 FIFO bytes and waits in pipe_write: (134, 169) {'remaining': 3584, 'wchan': 'pipe_write'}
+ok real CORE/ALSA playback stop, known PID reap and matching retry
+```
+
+### 利用不能な音声資産と本文操作
+
+リマインダー5ケースの最新版は48.209秒exit0。追加した正規プロファイルの資産ディレクトリだけを私有の存在しない場所へ向け、有効のまま新着を受けた。画面の音声エラー後も本文を開き確認済みにでき、PCMは発生せず、設定・元プロファイル・端末UUIDの再起動保持を確認した。既存のGUI保存話者・CLIプロファイル・ミュート・無効も維持。source1,838入力SHA `d9b1f46db151cfda022939ebca9fd1571773997d4c62a689710f4d45e3873c70` は前後一致。[生出力](evidence/t4-reminders-v5.log)
+
+T4の候補上の検証と利用手順は揃った。新しいsmoke入口は絶対パスの通常3成果物を要求し、ビルドしない。実CORE・私有ALSA・GUIを要求するため、通常ヘッドレス用のsmokeCommandsへ常時追加しない。正式testではコミット済みの外部worktreeの新入口と関連の接続先設定・静的描画をaidev smokeで実行する。今は全体cross、正式外部smoke、fresh最終reviewは未実施。
+
+T3v3から現在までのRust/Cargo/Python資産入力と通常3成果物のSHA/modeは不変。T4は試験入口と補助スクリプト、利用手順だけの変更で、成功済み85件の関連Rust試験を再実行していない。連動画像の閾値は実測が全点一致だった根拠から98%へ強め、正式smokeでその条件も検証する。[再利用監査](evidence/t4-product-reuse-audit-v1.json)
+
+cross R1の独立横断点検は指摘0。候補上の検証を終えたT4をコミットしてから、coding承認・正式外部worktree testへ進む。

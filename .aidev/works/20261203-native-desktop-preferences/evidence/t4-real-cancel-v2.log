@@ -1,0 +1,12 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/s" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[19]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /workspaces/sodashiitsu-rust/s" label="kernel")
+dbus-daemon[19]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=55 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 73
+real CORE worker and inference before aplay: (79, 80, 81)
+ok real CORE/ALSA synthesis stop, known PID reap and matching retry
+real aplay produced 512 FIFO bytes and waits in pipe_write: (134, 169) {'remaining': 3584, 'wchan': 'pipe_write'}
+ok real CORE/ALSA playback stop, known PID reap and matching retry

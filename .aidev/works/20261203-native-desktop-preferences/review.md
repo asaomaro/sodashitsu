@@ -95,3 +95,14 @@ Draftの実音声条件差分がある場合だけ失効するよう修正し、
 CHECK: ok
 FINDINGS: 0
 ```
+
+### cross R1 — 独立Terra medium
+
+全4タスクの差分について、設定全体CASと起動時解決、CLIの項目別優先と音声プロファイル/話者の組、話者契約、終了receipt/ACKとGTK側の受領、世代失効と保存・音声の独立所有、通常smokeの結線を横断点検した。外部原典の照合はrootが担当し、委譲先は内部一貫性だけを見る。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+正式なコミット済み外部worktree smokeとfresh全差分最終レビューは後続工程に残る。

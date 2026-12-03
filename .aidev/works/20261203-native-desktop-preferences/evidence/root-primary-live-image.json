@@ -1,0 +1,48 @@
+{
+  "checked_by": "root",
+  "drawing_source": "crates/desktop-assistant/src/linux/live_portrait_window.rs:607",
+  "canvas_allocation": "vertical box children may fill width larger than requested image; drawing centers pixbuf, fit <=1",
+  "source_png_analysis": {
+    "captain-female.png": {
+      "crop": [
+        133,
+        6,
+        732,
+        1521
+      ],
+      "size": [
+        46,
+        96
+      ],
+      "alpha250_flat8": {
+        "samples": 39,
+        "colors": 26
+      },
+      "alpha254_flat8": 0,
+      "alpha255_flat8": 0
+    },
+    "captain-robot.png": {
+      "crop": [
+        150,
+        10,
+        870,
+        1359
+      ],
+      "size": [
+        102,
+        160
+      ],
+      "alpha250_flat8": {
+        "samples": 483,
+        "colors": 124
+      },
+      "alpha254_flat8": {
+        "samples": 116,
+        "colors": 16
+      },
+      "alpha255_flat8": 0
+    }
+  },
+  "sampler": "GdkPixbuf.BILINEAR; grid step2; interior2; all four direct neighbors alpha>=threshold and per-channel delta<=8",
+  "use": "test oracle correction, no product source change"
+}

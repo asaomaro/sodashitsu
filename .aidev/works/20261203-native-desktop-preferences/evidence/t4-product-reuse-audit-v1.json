@@ -1,0 +1,29 @@
+{
+  "ordinaryCandidate": "candidate-t3-normal-v3",
+  "sourceBeforeSHA256": "a7ddd0a3020366f5a180e95ac3677cb72487c6b40dac0d5e1752c2ec2aa7eb83",
+  "sourceAfterSHA256": "d9b1f46db151cfda022939ebca9fd1571773997d4c62a689710f4d45e3873c70",
+  "changedExisting": [
+    "scripts/smoke",
+    "scripts/smoke_desktop_connection_settings.py",
+    "scripts/smoke_desktop_portrait.py"
+  ],
+  "added": [
+    "scripts/smoke_desktop_preferences.py",
+    "scripts/smoke_desktop_preferences_cancel.py",
+    "scripts/smoke_desktop_preferences_focus.py",
+    "scripts/smoke_desktop_preferences_ownership.py",
+    "scripts/smoke_desktop_preferences_portrait.py",
+    "scripts/smoke_desktop_preferences_races.py",
+    "scripts/smoke_desktop_preferences_real_cancel.py",
+    "scripts/smoke_desktop_preferences_reminders.py",
+    "scripts/smoke_desktop_preferences_voice.py"
+  ],
+  "removed": [],
+  "allCratesRustCargoAndPythonAssetsInputsUnchanged": true,
+  "binariesSHAAndModeMatch": true,
+  "guideOutsideCodeManifest": {
+    "path": "docs/desktop-assistant.md",
+    "sha256": "82aa6ef4f79fadc537cf2c599f50e5e414b26b29ca9c2aa4478119921ff88d3c"
+  },
+  "scope": "T4 code input changes only test entry/helpers, user guide tracked separately; reuse actual normal T3v3 binaries, no duplicate Rust build/tests"
+}
