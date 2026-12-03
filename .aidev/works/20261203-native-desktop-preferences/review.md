@@ -1,0 +1,21 @@
+# レビュー記録: ネイティブの外見とCORE音声設定
+
+## 上流文書の独立点検
+
+### requirements R1 — 独立Terra medium
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+rootはD3の文言を明確化したため、R2で差分の内部整合を確認する。
+
+### requirements R2 — 文言の独立再確認
+
+通信を起こさない対象を管理サーバーと担当操作に揃え、既存Python IPCと矛盾しないことを文書内部で確認。AC/スコープは不変。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
