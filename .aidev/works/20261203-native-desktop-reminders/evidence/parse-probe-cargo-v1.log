@@ -1,0 +1,7 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling soda-private-reminder-parse-probe v0.0.0 (/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/parse-probe-cargo)
+    Finished `release` profile [optimized] target(s) in 12.75s
+     Running `target/release/soda-private-reminder-parse-probe`
+limits_bytes=16777216 parse_empty=Err(InvalidLimits)
+limits_bytes=8388608 parse_empty=Ok(Object {})
+original flatten with shared strict DTO roundtrip passes

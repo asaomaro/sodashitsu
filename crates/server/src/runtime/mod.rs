@@ -43,6 +43,8 @@ mod project_exec;
 #[cfg(target_os = "linux")]
 mod questions;
 #[cfg(target_os = "linux")]
+mod reminders;
+#[cfg(target_os = "linux")]
 mod schedules;
 mod storage;
 mod tasks;
@@ -191,6 +193,8 @@ struct Shared {
     preview_controller: Arc<ws::PreviewController>,
     #[cfg(target_os = "linux")]
     schedules: schedules::Broker,
+    #[cfg(target_os = "linux")]
+    reminders: reminders::Broker,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
@@ -345,6 +349,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let schedule_store = schedules::Store::load(files.clone(), schedules::now()?).await?;
         #[cfg(target_os = "linux")]
+        let reminder_data = files.load_reminders().await;
+        #[cfg(target_os = "linux")]
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
         #[cfg(target_os = "linux")]
@@ -418,6 +424,9 @@ impl Server {
         #[cfg(target_os = "linux")]
         let (schedules, scheduler) =
             schedules::Broker::prepare(schedule_store, panes.clone(), clients.clone())?;
+        #[cfg(target_os = "linux")]
+        let (reminders, reminder_owner) =
+            reminders::Broker::prepare(files.clone(), clients.clone(), reminder_data);
         let agents = panes.agent_context();
         #[cfg(target_os = "linux")]
         let clipboard_images = clipboard_images::Broker::new(files.clone(), panes.clone());
@@ -470,6 +479,8 @@ impl Server {
             preview_controller: Arc::default(),
             #[cfg(target_os = "linux")]
             schedules,
+            #[cfg(target_os = "linux")]
+            reminders,
             auth,
             clients: clients.clone(),
             files,
@@ -557,6 +568,7 @@ impl Server {
             {
                 let invocations = invocation_endpoint.start(owned.clone());
                 let schedules = tokio::spawn(scheduler.run());
+                let reminders = tokio::spawn(reminder_owner.run());
                 transport::run(
                     listener,
                     owned,
@@ -566,6 +578,7 @@ impl Server {
                     machine_owner,
                     invocations,
                     schedules,
+                    reminders,
                 )
                 .await
             }

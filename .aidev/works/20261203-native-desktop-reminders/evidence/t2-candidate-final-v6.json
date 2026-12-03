@@ -1,0 +1,10 @@
+{
+  "source_freeze": "source-freeze-t2-final-v6-complete.json",
+  "binaries": {
+    "soda-desktop-assistant": {
+      "sha256": "a5fadf69295b6cbded63e88e35a67b5abcc2a980524907c0cac575bbf2e9fab0",
+      "bytes": 8692424,
+      "mode": 493
+    }
+  }
+}

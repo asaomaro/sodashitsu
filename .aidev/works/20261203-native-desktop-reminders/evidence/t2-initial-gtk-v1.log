@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 12, in <module>
+    from smoke_agent_conversation import login
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_conversation.py", line 15, in <module>
+    from machine_question_fixture import workspace
+  File "/workspaces/sodashiitsu-rust/scripts/machine_question_fixture.py", line 16, in <module>
+    import smoke_machine_ssh as ssh
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 12, in <module>
+    import paramiko
+ModuleNotFoundError: No module named 'paramiko'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py", line 96, in <module>
+    subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()), *(str(path) for path in paths), "--isolated", *namespaces], env=env, check=True)
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_reminders.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t1-v3/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t2-initial-v1/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

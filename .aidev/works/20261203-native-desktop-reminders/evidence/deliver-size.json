@@ -1,0 +1,10 @@
+{
+  "base": "0368d066e8082dd20333222fc8ec45501a99dde4",
+  "excludes": [
+    ".aidev/"
+  ],
+  "measurement": "cumulative staged diff from work base",
+  "files_changed": 24,
+  "insertions": 5069,
+  "deletions": 12
+}

@@ -1,0 +1,28 @@
+
+running 23 tests
+test runtime::bridge::mux::driver::tests::idle_live_link_only_schedules_heartbeat_and_silence_deadline ... ok
+test runtime::http::schedules::tests::schedule_authentication_rejects_unread_body_and_revoked_session ... ok
+test runtime::bridge::service_tests::actual_terminal_bridge_cannot_manage_or_watch_local_schedules ... ok
+test runtime::http::schedules::tests::schedule_current_rest_and_opt_in_socket_share_only_committed_revision ... ok
+test runtime::schedules::agent_tests::schedule_agent_expiry_and_maximum_paste_are_visible_at_the_real_pty ... ok
+test runtime::schedules::agent_tests::schedule_agent_failed_commit_changes_neither_revision_nor_terminal ... ok
+test runtime::schedules::agent_tests::schedule_agent_and_commands_share_four_slots_and_auto_survives_logout ... ok
+test runtime::schedules::agent_tests::schedule_agent_rest_delivers_only_after_the_run_commit_and_records_partial ... ok
+test runtime::schedules::agent_tests::schedule_agent_suppresses_enter_when_the_same_agent_draws_an_approval ... ok
+test runtime::schedules::owner::tests::due_automatic_job_wins_over_the_continuously_ready_request_queue ... ok
+test runtime::schedules::store::tests::schedule_failed_replacement_keeps_the_last_published_revision ... ok
+test runtime::schedules::store::tests::schedule_store_persists_then_publishes_and_recovers_the_same_run ... ok
+test runtime::schedules::store::tests::schedule_store_rejects_an_invalid_current_file_and_preserves_it ... ok
+test runtime::schedules::tests::an_owned_spawn_orders_concurrent_stop_after_the_launch ... ok
+test runtime::schedules::tests::failed_cleanup_of_another_worker_prevents_an_admitted_spawn ... ok
+test runtime::schedules::tests::four_children_block_fifth_manual_and_hold_fifth_auto_until_one_slot_frees ... ok
+test runtime::schedules::agent_tests::schedule_agent_waits_for_an_unrelated_source_publication ... ok
+test runtime::schedules::tests::physical_name_replacement_after_worker_open_is_rejected_at_final_check ... ok
+test runtime::schedules::tests::pinned_directory_replacement_prevents_shell_spawn ... ok
+test runtime::schedules::tests::save_failure_does_not_launch_and_accepted_disconnect_does_not_cancel ... ok
+test runtime::schedules::tests::stop_between_directory_check_and_spawn_prevents_new_child ... ok
+test runtime::schedules::tests::stopping_reaps_a_live_group_before_an_unrelated_schedule_save_resumes ... ok
+test runtime::schedules::tests::stores_timeout_and_workspace_removal_after_reaping_real_shell_group ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 1466 filtered out; finished in 9.08s
+

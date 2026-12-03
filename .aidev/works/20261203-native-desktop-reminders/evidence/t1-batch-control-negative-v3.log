@@ -1,0 +1,6 @@
+{"due_count": 6, "arrived_count": 3, "late_ms": 2209}
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/check-due-batch.py", line 19, in <module>
+    assert arrived==set(ids), "one due tick must consume every due reminder, rather than one reminder per second"
+           ^^^^^^^^^^^^^^^^^
+AssertionError: one due tick must consume every due reminder, rather than one reminder per second

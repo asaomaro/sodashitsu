@@ -16,6 +16,7 @@ use std::{
 };
 
 const FILE: &str = "desktop.json";
+const DEVICE_FILE: &str = "desktop-device.json";
 const SCHEMA: u8 = 1;
 const LIMIT: usize = 1024;
 const IO_TIME: Duration = Duration::from_secs(3);
@@ -114,6 +115,44 @@ impl Store {
         .map_err(Error::from)
     }
 
+    /// The installation identifier is a routing namespace, not a credential.
+    pub async fn device_id(&self) -> Result<uuid::Uuid, Error> {
+        let root = self.root.clone();
+        settled(self.pool.start(IO_TIME, move |context| {
+            let parent = ParentDir::create_private(context, &root)?;
+            let name = Path::new(DEVICE_FILE);
+            let lease = LockLease::acquire(context, &parent, name, LockOptions::default())?;
+            let result = (|| {
+                if let Some(id) = load_device(context, &parent)? {
+                    return Ok(id);
+                }
+                let id = sodashitsu_domain::new_id()
+                    .map_err(|_| persist::Error::new(Kind::InvalidLimit, Stage::Prepare))?;
+                let bytes = serde_json::to_vec(&DeviceDocument {
+                    schema: SCHEMA,
+                    device_id: id.to_string(),
+                })
+                .map_err(|_| persist::Error::new(Kind::InvalidLimit, Stage::Prepare))?;
+                let result = PreparedWrite::prepare(context, &parent, name, &bytes)?
+                    .commit_with_check(context, Some(&lease), CommitMode::CreateOnly, || Ok(()));
+                match result {
+                    Ok(_) => {}
+                    Err(error) if error.effect == TargetEffect::Replaced => {}
+                    Err(error) => return Err(error),
+                }
+                load_device(context, &parent)?
+                    .ok_or_else(|| persist::Error::new(Kind::InvalidLimit, Stage::Read))
+            })();
+            let released = lease.release();
+            match (result, released) {
+                (Ok(id), Ok(())) => Ok(id),
+                (Err(error), _) | (_, Err(error)) => Err(error),
+            }
+        })?)
+        .await
+        .map_err(Error::from)
+    }
+
     pub async fn save(
         &self,
         expected: Option<Loopback>,
@@ -148,6 +187,33 @@ impl Store {
         })?;
         saved(settled(active).await)
     }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeviceDocument {
+    schema: u8,
+    device_id: String,
+}
+
+fn load_device(context: &Context, parent: &ParentDir<'_>) -> persist::Result<Option<uuid::Uuid>> {
+    let Some(file) = absent(BoundedFile::open_at(
+        context,
+        parent,
+        Path::new(DEVICE_FILE),
+        ReadPolicy::private(256)?,
+    ))?
+    else {
+        return Ok(None);
+    };
+    let invalid = || persist::Error::new(Kind::InvalidLimit, Stage::Read);
+    let document: DeviceDocument =
+        serde_json::from_slice(&file.read_stable(context)?).map_err(|_| invalid())?;
+    let id = uuid::Uuid::parse_str(&document.device_id).map_err(|_| invalid())?;
+    if document.schema != SCHEMA || id.is_nil() || id.to_string() != document.device_id {
+        return Err(invalid());
+    }
+    Ok(Some(id))
 }
 
 fn saved(result: persist::Result<Saved>) -> Result<Saved, Error> {
@@ -223,6 +289,30 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[tokio::test]
+    async fn device_identity_is_stable_and_refuses_invalid_existing_data() {
+        let fixture = Fixture::new();
+        let first = fixture.store.device_id().await.unwrap();
+        assert!(!first.is_nil());
+        assert_eq!(fixture.store.device_id().await.unwrap(), first);
+        let path = fixture.store.root.join(DEVICE_FILE);
+        let invalid = br#"{"schema":1,"device_id":"00000000-0000-0000-0000-000000000000"}"#;
+        fs::write(&path, invalid).unwrap();
+        assert_eq!(fixture.store.device_id().await, Err(Error::InvalidDocument));
+        assert_eq!(fs::read(&path).unwrap(), invalid);
+    }
+
+    #[tokio::test]
+    async fn simultaneous_device_initialization_publishes_one_identity() {
+        let fixture = Fixture::new();
+        let second = Store {
+            root: fixture.store.root.clone(),
+            pool: OperationPool::new(),
+        };
+        let (a, b) = tokio::join!(fixture.store.device_id(), second.device_id());
+        assert_eq!(a.unwrap(), b.unwrap());
     }
 
     #[tokio::test]

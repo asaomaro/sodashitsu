@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "scripts/smoke_desktop_reminders.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t1-v3/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t2-final-v6/soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 7.439,
+  "log_sha256": "efb198b6faa17b8ad3d56e63f0c97cec2f3f76cf52bbe655004fff5b9c8ef688"
+}

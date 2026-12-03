@@ -1,0 +1,13 @@
+{
+  "scope": "Linux dependency setup, no build/test is counted here",
+  "all_platform_metadata": {
+    "exit": 101,
+    "reason": "offline metadata required uncached macOS core-foundation v0.10.1"
+  },
+  "linux_metadata": {
+    "exit": 0,
+    "command": "cargo metadata --offline --filter-platform x86_64-unknown-linux-gnu --format-version 1"
+  },
+  "package_versions_unchanged": true,
+  "lock_delta": "desktop adds existing nix 0.31.3; server dependency names are sorted without membership change"
+}

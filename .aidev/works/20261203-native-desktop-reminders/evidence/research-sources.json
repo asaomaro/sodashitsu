@@ -1,0 +1,204 @@
+{
+  "native_base": "0368d066e8082dd20333222fc8ec45501a99dde4",
+  "ts_base": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "files": [
+    {
+      "tree": "native",
+      "path": "crates/desktop-assistant/Cargo.toml",
+      "bytes": 1708,
+      "sha256": "2eaa4afa87217017de328b75621eb77722c01418972d2d64de4e9427cae193cf"
+    },
+    {
+      "tree": "native",
+      "path": "crates/desktop-assistant/src/main.rs",
+      "bytes": 22938,
+      "sha256": "f787b7d7431177b8c1f81a5ddbf51541d63c6be36196b1221891a37c453789e9"
+    },
+    {
+      "tree": "native",
+      "path": "crates/desktop-assistant/src/preferences.rs",
+      "bytes": 11934,
+      "sha256": "c67b26bcbafb67f970b3d317255ee99303537d8972ec0aef02145745f5402752"
+    },
+    {
+      "tree": "native",
+      "path": "crates/desktop-assistant/src/notices.rs",
+      "bytes": 61252,
+      "sha256": "f6c6c8a0a6a2467ebf669a72c867262b2107d22266095e638572487d8f8d69cf"
+    },
+    {
+      "tree": "native",
+      "path": "crates/desktop-assistant/src/conversation.rs",
+      "bytes": 18942,
+      "sha256": "996e59ddc1a0654aab055184ea1738b6f69a57f07d32e5736bae3193c50e9d0a"
+    },
+    {
+      "tree": "native",
+      "path": "crates/desktop-assistant/src/linux/settings_window.rs",
+      "bytes": 9087,
+      "sha256": "e0dc071bc82ddc921beb5baea3b29300cbac5fbdc1dceeea31f88d2beaa26ab5"
+    },
+    {
+      "tree": "native",
+      "path": "crates/desktop-assistant/src/linux/notice_detail_ui.rs",
+      "bytes": 30657,
+      "sha256": "314da4879171ed4968550420228c0d58d3019c00212e33f4d679f4c8d6f1666a"
+    },
+    {
+      "tree": "native",
+      "path": "crates/schedules/src/definition.rs",
+      "bytes": 8771,
+      "sha256": "112ea1b30ac3336473e5447d9f55926919c014c940bb92a307af16d43e924fa9"
+    },
+    {
+      "tree": "native",
+      "path": "crates/schedules/src/state.rs",
+      "bytes": 10468,
+      "sha256": "68d6b67fd6ecbc028b66cddfaed9b1f147422cc36323839fb57400011b7e2012"
+    },
+    {
+      "tree": "native",
+      "path": "crates/schedules/src/state/wire.rs",
+      "bytes": 6818,
+      "sha256": "2ce348ba0fc46022bb4d8a74df97c71cbb7e221f680319679936ec22e8ccf4d4"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/runtime/caller.rs",
+      "bytes": 2371,
+      "sha256": "8ff4dad33fb2a31635774fdef743c1b5c09206c0d73bf572943b34bc92cc4d0a"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/runtime/http/schedules.rs",
+      "bytes": 4408,
+      "sha256": "710894ec2c62486a8d0814d0c4434b66efe6ebcf406d7dc24b40c1b16e0deb96"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/runtime/schedules.rs",
+      "bytes": 3086,
+      "sha256": "2b17c09dc1bd9602af20431c1cfb63eb76280075793d2cff43077b66ae8b6027"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/runtime/schedules/owner.rs",
+      "bytes": 13283,
+      "sha256": "0b977c649aa6a75cc216d657548a37e13a4dbfd84fac8ecd85ad2ddb09c91514"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/runtime/schedules/store.rs",
+      "bytes": 2254,
+      "sha256": "5f71489443cc0b1bbbfa0c89a33820945867165370cad874eb7cb7fd26b6cf29"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/runtime/storage.rs",
+      "bytes": 75001,
+      "sha256": "8ce6df7fd08463371473234f68501532387d4234908e76d31860887b42c72ba5"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/runtime/voice/mod.rs",
+      "bytes": 12254,
+      "sha256": "1a8bafaa8be3a076539a7a00136f90117841fc400575224d5f0b0e9418bd0e05"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/runtime/voice/player.rs",
+      "bytes": 12428,
+      "sha256": "d0646efe59e34c9fde7e7a166b46ce94de9c7c5ddfb7c58706dbdc6439e70ebf"
+    },
+    {
+      "tree": "native",
+      "path": "crates/server/src/bin/soda/voice.rs",
+      "bytes": 9781,
+      "sha256": "b793b1eca68299bd6de6ae29e939b564575589f5ed42db4a32ccf2e82495509a"
+    },
+    {
+      "tree": "native",
+      "path": "crates/management-client/src/loopback.rs",
+      "bytes": 13077,
+      "sha256": "b50c4ceae856f9ed760eef81630331a630580b75ecc9a8b28c7495c62edb9910"
+    },
+    {
+      "tree": "native",
+      "path": "scripts/smoke_desktop_connection_settings.py",
+      "bytes": 13976,
+      "sha256": "d29dbb21173c202464550b7b9588f6129960220187906cec082808726530ef6b"
+    },
+    {
+      "tree": "native",
+      "path": "scripts/smoke_voice_python_worker.py",
+      "bytes": 6273,
+      "sha256": "d050da75b34903af6e0d0a150eaa276bad5d7f9e70deff173b35e892b6e6e791"
+    },
+    {
+      "tree": "native",
+      "path": "scripts/smoke_voice_alsa_playback.py",
+      "bytes": 6662,
+      "sha256": "ccf7f8e2619884182880a0ca04aa57a1f33ca01015357b02739ef2ffddc79dc3"
+    },
+    {
+      "tree": "ts",
+      "path": "docs/desktop-assistant.md",
+      "bytes": 73567,
+      "sha256": "82bdcf15ffb49131551829db1d23c13b6261c1ad1cab67b531319360b91bd97d"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/desktop-assistant/src/deviceIdentity.ts",
+      "bytes": 1233,
+      "sha256": "e4caf227505c179cb7beddd6d61c84db6049862eae2ade025e5d4425ef5297ac"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/desktop-assistant/src/reminders.ts",
+      "bytes": 3245,
+      "sha256": "1abe8b8e67946c5e1420e0f19b8301a2e0283ecd714f13b7dc02582323ccb0ed"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/desktop-assistant/src/main.ts",
+      "bytes": 106639,
+      "sha256": "64eacda1701d72621ce169d52cc7b2adbd39d643cbc7c8f6b6efb13cf64ef232"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/desktop-assistant/src/assistantRpc.ts",
+      "bytes": 11302,
+      "sha256": "da0d908bf68083ff8a993d076afd688024c9a590edf074ecff970b888877303a"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/server/src/surface/methods/assistant.ts",
+      "bytes": 14349,
+      "sha256": "04a2e7ceb587f48c0ef7300c677d847b0008f36de5a69524abdfb2e2037257f9"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/server/src/schedule/Scheduler.ts",
+      "bytes": 10017,
+      "sha256": "f1ee7977c645a0f54ae04fd7281da76147663addf2bac94c7222fd5bb5683c26"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/server/src/composeServer.ts",
+      "bytes": 113208,
+      "sha256": "6264503096fbd6d7f2b098e766e566a0227a3d04cdc61bdc568c9b8c08d81c79"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/server/src/ws/WsGateway.ts",
+      "bytes": 12157,
+      "sha256": "64181602df54d9401bb63498a099457fcec088e60c6fc728ade4876774766f7c"
+    },
+    {
+      "tree": "ts",
+      "path": "packages/server/src/ws/WsServerWs.ts",
+      "bytes": 11834,
+      "sha256": "1703fb72760806d623e5ffee666b41998fe4c011b48ed640cf68f70a95ca58c7"
+    }
+  ]
+}

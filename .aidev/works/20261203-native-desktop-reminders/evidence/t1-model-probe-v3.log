@@ -1,0 +1,13 @@
+   Compiling soda-private-reminder-model-probe v0.0.0 (/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/model-probe-cargo)
+    Finished `release` profile [optimized] target(s) in 6.39s
+     Running unittests src/main.rs (target/release/build/soda-private-reminder-model-probe/a67203332814c72f/out/soda_private_reminder_model_probe-a67203332814c72f)
+
+running 5 tests
+test model::due_delete_ack_and_recovery_keep_one_durable_arrival ... ok
+test model::empty_and_saved_documents_roundtrip ... ok
+test model::same_deadline_delivers_all_due_in_one_revision_and_order ... ok
+test model::bounds_identity_and_invalid_persisted_shape_are_strict ... ok
+test model::escaped_body_budget_rejects_without_mutation_and_all_accepted_arrive ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+

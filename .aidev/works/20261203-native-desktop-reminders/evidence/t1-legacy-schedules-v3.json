@@ -1,0 +1,11 @@
+{
+  "argv": [
+    ".git/aidev-notification-fixtures/reminders-primary/candidate-t1-v3/server-tests",
+    "schedules",
+    "--test-threads=2"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 9.091,
+  "log_sha256": "ff9cc4631c3a0c22eb1b47fb66b4666ff8cce2ade56fd7be16525485acb94bbf"
+}

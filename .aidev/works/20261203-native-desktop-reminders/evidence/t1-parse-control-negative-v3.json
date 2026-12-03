@@ -1,0 +1,11 @@
+{
+  "argv": [
+    ".git/aidev-notification-fixtures/reminders-primary/control-t1-v1/server-tests",
+    "--exact",
+    "runtime::reminders::tests::due_delete_ack_and_recovery_keep_one_durable_arrival"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 0.133,
+  "log_sha256": "b043f140c1f361f31f41bc14bef4f79ea12b4328af15377a5d579a649bf83d1a"
+}

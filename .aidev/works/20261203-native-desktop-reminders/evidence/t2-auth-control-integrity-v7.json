@@ -1,0 +1,28 @@
+{
+  "artifacts": {
+    "candidate-t1-v3/soda": {
+      "sha256": "a26c411be6b147ee3d612b592732d4d7feb52105e8388e3c115863186c849d74",
+      "mode": 493,
+      "bytes": 75140392
+    },
+    "candidate-t2-final-v4/soda-desktop-assistant": {
+      "sha256": "640ae971008fbe95f10daaf89df3a6b328860b32ee0b58180e86ab6642d19437",
+      "mode": 493,
+      "bytes": 8684776
+    },
+    "candidate-t2-final-v6/soda-desktop-assistant": {
+      "sha256": "a5fadf69295b6cbded63e88e35a67b5abcc2a980524907c0cac575bbf2e9fab0",
+      "mode": 493,
+      "bytes": 8692424
+    }
+  },
+  "script_sha256": "64ac4e3af63aa41d0e0a2e716b8c07f337dac241b45c23e6c2abfd27ab9d52b7",
+  "script_mode": "0o644",
+  "sequence": [
+    "t2-final-auth-v7 positive0",
+    "t2-auth-control-negative-v7 actual old body remains visible after logout assertion1",
+    "t2-auth-control-positive-v7 same fixednormal0"
+  ],
+  "conditions": "same frozen script AUTH_UNKNOWN_ONLY=1, independent isolated state, fresh UUID/login/current-time each run",
+  "source_working_mutant": false
+}

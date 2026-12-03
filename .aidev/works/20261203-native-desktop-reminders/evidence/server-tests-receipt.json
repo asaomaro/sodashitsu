@@ -1,0 +1,12 @@
+{
+  "source_freeze": "source-freeze-t1-v3.json",
+  "binary": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/reminders-primary/candidate-t1-v3/server-tests",
+    "bytes": 116491296,
+    "mode": 493,
+    "sha256": "8c30f9bb5026a608a2aa479b735ec592fcf29b1eaee3be4878cc3e40912b078e"
+  },
+  "recovery_case_sha256": "0bfe2a3549e810f6e7188f7590cb32e040c86d82b22db095876cec17aadd873f",
+  "helpers_sha256": "37830c760a6aa341d51aef53dfdaccde26433612b8af26620d4c7b65e07dd690",
+  "existing_case_and_helpers_exact": true
+}

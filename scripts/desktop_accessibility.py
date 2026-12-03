@@ -33,6 +33,12 @@ class Screen:
             window = next(
                 node for node in children(desktop)
                 if node.get_name() == WINDOW and node.get_process_id() == pid
+                and node.get_role() in (
+                    self.atspi.Role.FRAME,
+                    self.atspi.Role.DIALOG,
+                    self.atspi.Role.ALERT,
+                    self.atspi.Role.WINDOW,
+                )
             )
             return {item.get_name(): item for item in children(window)}
         except (StopIteration, RuntimeError, AttributeError):

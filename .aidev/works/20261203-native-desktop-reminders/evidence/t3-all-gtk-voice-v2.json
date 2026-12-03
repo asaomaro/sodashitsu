@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "./scripts/smoke",
+    "--desktop-reminders"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 131.591,
+  "log_sha256": "d26745b239ce724e223947b6f848a76579d41b5defa1e86c9fd699f7632f8904"
+}

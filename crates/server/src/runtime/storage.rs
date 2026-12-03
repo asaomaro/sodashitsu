@@ -23,6 +23,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 #[cfg(target_os = "linux")]
 const SCHEDULE_FILE: &str = "schedules.json";
 #[cfg(target_os = "linux")]
+const REMINDERS_FILE: &str = "desktop-reminders.json";
+#[cfg(target_os = "linux")]
 const NOTIFICATIONS_FILE: &str = "notifications.json";
 #[cfg(target_os = "linux")]
 const GRAPH_LINKS_FILE: &str = "graph-links.json";
@@ -197,6 +199,10 @@ pub(super) struct StateFiles {
     #[cfg(all(test, target_os = "linux"))]
     graph_links_save: Arc<std::sync::Mutex<Option<GraphLinksSave>>>,
     #[cfg(all(test, target_os = "linux"))]
+    reminder_save_control: Arc<std::sync::atomic::AtomicU8>,
+    #[cfg(all(test, target_os = "linux"))]
+    reminder_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(all(test, target_os = "linux"))]
     graph_arrangement_compute: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(all(test, target_os = "linux"))]
     graph_arrangement_budget: Arc<std::sync::atomic::AtomicUsize>,
@@ -336,6 +342,10 @@ impl StateFiles {
             fail_summary_after_replace: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             graph_links_save: Arc::default(),
+            #[cfg(all(test, target_os = "linux"))]
+            reminder_save_control: Arc::default(),
+            #[cfg(all(test, target_os = "linux"))]
+            reminder_pause: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             graph_arrangement_compute: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
@@ -1051,6 +1061,89 @@ impl StateFiles {
     pub(super) fn fail_after_next_notification_replace(&self) {
         self.fail_notification_after_replace
             .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn pause_next_reminder_save(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, receiver) = tokio::sync::oneshot::channel();
+        let (sender, release) = std::sync::mpsc::channel();
+        assert!(
+            self.reminder_pause
+                .lock()
+                .unwrap()
+                .replace(PausedSave { entered, release })
+                .is_none()
+        );
+        (receiver, sender)
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn fail_next_reminder_save(&self, after_replace: bool) {
+        self.reminder_save_control.store(
+            if after_replace { 2 } else { 1 },
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_reminders(&self) -> Result<super::reminders::Document> {
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start_waiting(IO_TIMEOUT, move |ctx| {
+                Ok(files
+                    .read(ctx, REMINDERS_FILE, super::reminders::MAX_DOCUMENT_BYTES)
+                    .and_then(|bytes| match bytes {
+                        Some(bytes) => super::reminders::Document::parse(&bytes),
+                        None => Ok(super::reminders::Document::default()),
+                    }))
+            })
+            .await
+            .map_err(|_| Error::Persistence)?;
+        settle(operation).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn save_reminders(&self, bytes: Vec<u8>) -> Result<()> {
+        let serial = self.writer.clone().lock_owned().await;
+        let files = self.clone();
+        #[cfg(test)]
+        let control = self
+            .reminder_save_control
+            .swap(0, std::sync::atomic::Ordering::SeqCst);
+        let operation = self
+            .pool
+            .start_waiting(IO_TIMEOUT, move |ctx| {
+                let _serial = serial;
+                #[cfg(test)]
+                if let Some(gate) = files.reminder_pause.lock().unwrap().take() {
+                    let _ = gate.entered.send(());
+                    let _ = gate.release.recv();
+                }
+                #[cfg(test)]
+                if control == 1 {
+                    return Ok(Err(Error::Persistence));
+                }
+                Ok(files.replace(ctx, REMINDERS_FILE, &bytes))
+            })
+            .await
+            .map_err(|_| Error::Persistence)?;
+        let report = settle_domain(operation).await;
+        #[cfg(test)]
+        if control == 2 && report.effect == TargetEffect::Replaced {
+            return Err(Error::OutcomeUnknown);
+        }
+        match report.effect {
+            TargetEffect::Replaced => Ok(()),
+            TargetEffect::None if !report.cleanup_incomplete => {
+                Err(report.result.err().unwrap_or(Error::Persistence))
+            }
+            _ => Err(Error::OutcomeUnknown),
+        }
     }
 
     #[cfg(target_os = "linux")]

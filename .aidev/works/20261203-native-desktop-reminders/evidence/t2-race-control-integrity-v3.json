@@ -1,0 +1,28 @@
+{
+  "binaries": {
+    "candidate-t1-v3": {
+      "sha256": "a26c411be6b147ee3d612b592732d4d7feb52105e8388e3c115863186c849d74",
+      "mode": "0755",
+      "bytes": 75140392
+    },
+    "candidate-t2-initial-v1": {
+      "sha256": "78259afc83ae9221b3ea11a092f51ddc91df2f4db4f78ed3ad9ab740a701dcaa",
+      "mode": "0755",
+      "bytes": 8631392
+    },
+    "candidate-t2-final-v1": {
+      "sha256": "aefc10f441fba2ba98f46698e03c3d840ccdf21407ff79be9000c0e8966e9e37",
+      "mode": "0755",
+      "bytes": 8665528
+    }
+  },
+  "script_sha256": "f739e49e8006ea4455b4e92f78c8bf9dbf48b91e4036739c6dba5618abc51b29",
+  "script_mode": "0o644",
+  "relative_conditions": "same frozen Python program RACE_ONLY=1 and relative future deadline; fresh isolated UUID/login/current-time per run",
+  "sequence": [
+    "t2-race-initial-positive-v3: exit0",
+    "t2-race-control-negative-v3: actual ACK dialog assertion exit1",
+    "t2-race-control-positive-v3: same fixed binary exit0"
+  ],
+  "working_source_mutated": false
+}
