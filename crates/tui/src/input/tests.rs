@@ -699,6 +699,31 @@ fn extended_local_chords_use_the_original_modifiers_and_input_boundary() {
 }
 
 #[test]
+fn graph_window_extended_commands_are_not_folded_into_terminal_keys() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    decoder.set_overlay(Overlay::GraphWindow);
+    assert_eq!(
+        decoder.feed(b"\x1b[27;5;13~\x1b[27;3;27~", true, now),
+        vec![
+            Action::Window(WindowKey::ToTab),
+            Action::Window(WindowKey::Close)
+        ]
+    );
+    assert_eq!(
+        decoder.feed(b"\x02g\x02\r", true, now),
+        vec![
+            Action::Window(WindowKey::Close),
+            Action::Window(WindowKey::ToTab)
+        ]
+    );
+    assert_eq!(decoder.feed(b"\r", true, now), vec![key(b"\r")]);
+    assert_eq!(decoder.feed(b"\x1b[13;1u", true, now), vec![key(b"\r")]);
+    decoder.set_overlay(Overlay::None);
+    assert_eq!(decoder.feed(b"\x1b[13;5u", true, now), vec![key(b"\r")]);
+}
+
+#[test]
 fn split_sgr_uses_the_epoch_at_its_first_escape() {
     use super::scrollback::DrawEpoch;
     let now = Instant::now();

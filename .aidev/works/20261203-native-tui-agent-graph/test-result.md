@@ -2,7 +2,7 @@
 
 ## 現在の状態
 
-T1の実装・関連試験・独立点検を完了。T2ライブ窓とT3編集・追加は未完了で、現時点の画面では入口を無効表示している。T4の通常binary実TTY・Vue/CLI/SSH・負対照・正式smoke、crossと独立最終レビューはまだ実施していない。work全体と台帳のグラフ利用経路は未受入。
+T1の実装・関連試験・独立点検を完了。T2ライブ窓の実装・関連試験・独立点検を完了。T3編集・追加は未完了で、現時点の画面ではその入口を無効表示している。T4の通常binary実TTY・Vue/CLI/SSH・負対照・正式smoke、crossと独立最終レビューはまだ実施していない。work全体と台帳のグラフ利用経路は未受入。
 
 ## T1 backend中間候補
 
@@ -36,3 +36,17 @@ T1の実装・関連試験・独立点検を完了。T2ライブ窓とT3編集�
 - 実行後の1850 inputsを再照合し、上記v2 manifestから不変。
 - T1はTUI299件＋backend215件＝514のunique関連ケースを確認した。backend初回2失敗と同一binary単独通過の履歴は上記の通り残す。新しい送出検査を通る2件は修正後も再通過した。単一の514件連続実行が通ったという意味にはしない。
 - 独立T1点検R1の1件を修正し、R2は0件。元タブ消失・窓の実入力先などの通常binary受入はT4へ引き継ぐ。
+
+## T2ライブ窓候補v1
+
+- author停止、root整形後1851 inputs、manifest `f55b0880b0237f22897e2f6500b1e85fccea471a6351803a547b1a9d72c1944c`。全実行終了後にsourceの不変を確認。
+- `cargo fmt` exit0、5.480秒。`cargo fmt -- --check` exit0、5.947秒。
+- `cargo test --release --locked -p sodashitsu-tui --lib`：exit0、56.759秒、303/303通過。[記録](evidence/t2-window-tui-tests-v1.json)・[生ログ](evidence/t2-window-tui-tests-v1.log)。通常CRと修飾窓操作、legacy代替、同一batch・分割paste、window領域のhistory座標、描画世代/target/buffer/寸法の遅延所有と送信済み押下の照合を含む。
+- server差分なしのためbackend試験を繰り返さない。T2 taskcheckR1実施中。実TTY・画像/clipboard・同PIDはT4で確認し、この単体試験だけで受入にしない。
+
+### T2修正候補v2・確定結果
+
+- 窓戻り直後にlayout/epochを失効させ、外側loopの最新size取得へ戻す。全author停止、1851 inputs、manifest `cd20e60c965e143b9e2b52ea8d6b57ddb55ad4816dca615904e567b842ce3e5e`。実行後source不変を確認。
+- `cargo fmt` exit0、5.286秒、`cargo fmt -- --check` exit0、5.924秒。
+- `cargo test --release --locked -p sodashitsu-tui --lib graph`：exit0、48.281秒、30/30通過。[記録](evidence/t2-window-tui-tests-v2.json)・[生ログ](evidence/t2-window-tui-tests-v2.log)。v1全体303件から新規なし、TUI uniqueは303件。
+- 独立T2点検R1の1件を修正、R2指摘0。窓resize→close直後の最新graph描画・mouse hitを含む実TTY操作はT4で観測する。描画中リサイズ・資格/transport・画像/clipboardは単体試験だけで受入にしない。

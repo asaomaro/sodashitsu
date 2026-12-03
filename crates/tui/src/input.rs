@@ -49,6 +49,7 @@ pub(crate) enum Action {
     History(HistoryKey),
     Git(GitKey),
     Graph(GraphKey),
+    Window(WindowKey),
     EditTab(TabEdit),
     TabManagement(TabManagementKey),
 }
@@ -84,6 +85,12 @@ pub(crate) enum GraphKey {
     Key(Vec<u8>),
     Mouse(OuterMouse),
     Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowKey {
+    Close,
+    ToTab,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,6 +211,7 @@ pub(crate) enum Overlay {
     History,
     Git,
     Graph,
+    GraphWindow,
     TabManagementRename,
     TabManagementClose,
     PaneArrangement,
@@ -317,6 +325,10 @@ impl Decoder {
 
     pub(crate) fn graph_open(&self) -> bool {
         self.overlay == Overlay::Graph
+    }
+
+    pub(crate) fn graph_window_open(&self) -> bool {
+        self.overlay == Overlay::GraphWindow
     }
 
     pub(crate) fn schedule_editing(&self) -> bool {
@@ -549,6 +561,14 @@ impl Decoder {
                 Token::Extended => {
                     let prefix_pending = self.prefix.is_some();
                     if let Some(key) = ExtendedKey::parse(&pending[..length])
+                        && self.overlay == Overlay::GraphWindow
+                        && let Some(window) = key.graph_window_binding()
+                    {
+                        self.prefix = None;
+                        if eligible {
+                            actions.push(Action::Window(window));
+                        }
+                    } else if let Some(key) = ExtendedKey::parse(&pending[..length])
                         && let Some(bytes) = key.encode()
                         && let Some(action) = route_key(
                             &mut self.prefix,
@@ -560,6 +580,8 @@ impl Decoder {
                                     self.overlay == Overlay::Graph,
                                     prefix_pending,
                                 )
+                                || (self.overlay == Overlay::GraphWindow
+                                    && key.allows_graph_window_prefix(prefix_pending))
                                 || (self.overlay == Overlay::QuestionForm
                                     && key.allows_question_form()),
                             self.overlay,
@@ -619,7 +641,12 @@ fn route_key(
     machine_enabled: bool,
     machine_reopen: bool,
 ) -> Option<Action> {
-    if overlay != Overlay::None && local && eligible && key == [ESC] {
+    if overlay != Overlay::None
+        && overlay != Overlay::GraphWindow
+        && local
+        && eligible
+        && key == [ESC]
+    {
         *prefix = None;
         return Some(match overlay {
             Overlay::Workspace => Action::Workspace(WorkspaceKey::Cancel),
@@ -633,6 +660,7 @@ fn route_key(
             Overlay::History => Action::History(HistoryKey::Cancel),
             Overlay::Git => Action::Git(GitKey::Cancel),
             Overlay::Graph => Action::Graph(GraphKey::Cancel),
+            Overlay::GraphWindow => unreachable!("window escape is terminal input"),
             Overlay::TabManagementRename
             | Overlay::TabManagementClose
             | Overlay::PaneArrangement
@@ -644,6 +672,16 @@ fn route_key(
         if now < deadline {
             if !local {
                 return None;
+            }
+            if overlay == Overlay::GraphWindow {
+                return match key {
+                    b"g" if eligible_prefix && eligible => Some(Action::Window(WindowKey::Close)),
+                    b"\r" | b"\n" if eligible_prefix && eligible => {
+                        Some(Action::Window(WindowKey::ToTab))
+                    }
+                    b"q" => Some(Action::Quit),
+                    _ => None,
+                };
             }
             if overlay == Overlay::Machine
                 && machine_reopen

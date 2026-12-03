@@ -38,3 +38,13 @@ Linuxローカル通常sodaを対象とし、読む・新しい線設定・pane�
 rootはT1の送出型・domain正本・TUI差分と新規graphモジュールを直接確認した。独立点検R1の初報は矢印方向の根拠が誤っていたため訂正を求め、最終の問題は左側宛先への区間がノードを横断して上書きされることと確認。別途、ノード内22セルにshortID8＋空白＋`Claude child:0`を描くと23セルとなりknownzeroの0が消えること、Appをterminal/stoppedと扱う表示を修正対象とした。独立指摘の件数には加算せずroot一次照合として作者へ依頼した。
 
 `input.rs` Token::Extended は `ExtendedKey::allows_local_binding()` を local 引数に渡す。既存allowlistに新入口a・タグtがなくCSI-u等の拡張表現だけを使用すると新キーが無視されるため、新graph導線の最小許可と試験もT1作者へ依頼した。既存の他overlay全般を改修する範囲には広げない。
+
+## T3に向けたrootの現行起動経路照合
+
+T2作者が描画を実装している間にrootが `runtime/operator_requests.rs`、`operator_requests/records.rs`、`panes/operator_jobs.rs`、`domain/operations.rs`、`tasks/file.rs::InitialLaunch::interactive`、`runtime/caller.rs` を直接読んだ。
+
+- `OperatorLaunch` はLocal/Machine/Resume/Desktopを持ち、Brokerの `launch_slots` と `launch_pool` はCAPACITY=2を共有。既存 `prepare` はengine用の必須InitialLaunchを返すため、新しいshell種別へ架空のengineを割り当てない。Graph variantで必要な段階を扱いつつ既存の容量・spawn/install/cleanupを利用する。
+- `Hub::launch_operator_job` はspawnされたownerがexecute→job.finishを保持する。Reserveの保存はoneshotの受信側が閉じても待ち、startedのInstallが失敗した場合は未設置のhandleをstop/finishして回収し、判定不能ならUnknownとruntime faultにする。保存・子の回収前に枠を解放しない原則を維持する。
+- `reserve_operator_pane` は現状workspace指定時にAddTabを計画する。Graphの追加はここをそのまま使って新tabを作らず、既存の選択tab/anchorへSplitPaneを計画する局所分岐が必要。
+- `Edit::SplitPane` はlabelを持たず、新paneのlabel=Noneで計画する。名前も同じ保存へ入れるには、作成予定documentへRenamePaneの計画を合成してから一度だけ公開する等、既存の計画APIを利用できる。公開Editのwireへ既定値や互換フィールドを足す必要はない。
+- `InitialLaunch::interactive` はClaude/Codexのprogram解決とDirectory::openを行いspawnしない。revalidateとverify_before_spawnでdirectory/programを再照合する。CallerGrantは物理WSと独立し、checkは通常sessionとruntime Running、owner_currentはidleを更新せず観測する。これを受付済みownerへ持たせ、物理WSのgrantだけへ寿命を結び付けない。

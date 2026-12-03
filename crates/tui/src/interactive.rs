@@ -76,6 +76,7 @@ pub(crate) enum LocalAction {
     History(HistoryKey),
     Git(Vec<GitKey>),
     Graph(Vec<GraphKey>),
+    Window(Vec<Action>),
     EditTab(TabEdit),
     TabManagement(Vec<TabManagementKey>),
 }
@@ -337,6 +338,9 @@ impl Interactive {
         if actions.contains(&Action::Quit) {
             return Some(LocalAction::Quit);
         }
+        if self.decoder.graph_window_open() {
+            return (!actions.is_empty()).then_some(LocalAction::Window(actions));
+        }
         if self.decoder.tab_management_open() {
             let keys: Vec<_> = actions
                 .into_iter()
@@ -543,6 +547,7 @@ impl Interactive {
                 Action::History(_) => unreachable!("history action already consumed"),
                 Action::Git(_) => unreachable!("git action already consumed"),
                 Action::Graph(_) => unreachable!("graph action already consumed"),
+                Action::Window(_) => unreachable!("window action outside its overlay"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -573,6 +578,20 @@ impl Interactive {
             return;
         }
         self.enqueue(Job::Mouse(mouse));
+    }
+
+    pub(crate) fn window_input(&mut self, action: Action) {
+        let Some(modes) = self.modes.as_ref() else {
+            return;
+        };
+        match action.encode(modes) {
+            Action::Key(bytes) => self.enqueue(Job::Keys(bytes)),
+            Action::Paste(bytes) => self.enqueue(Job::Paste(bytes)),
+            Action::Clipboard => self.enqueue(Job::Clipboard),
+            Action::PasteLimit => self.set_notice(Some("paste too large")),
+            Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
+            _ => (),
+        }
     }
 
     pub(crate) fn drop_taken(&mut self) {
@@ -1199,6 +1218,21 @@ mod tests {
             assert!(input.read(b"\x1b[116;3u").is_none());
             assert!(input.take().is_none());
         }
+    }
+
+    #[test]
+    fn graph_window_keeps_split_paste_and_close_in_the_window_batch() {
+        let mut input = Interactive::new();
+        input.begin_overlay(Overlay::GraphWindow, 0);
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(input.read(b"\x1b[200~hello").is_none());
+        assert!(
+            matches!(input.read(b" world\x1b[201~\x02g"), Some(LocalAction::Window(actions)) if actions == [Action::Paste(b"hello world".to_vec()), Action::Window(crate::input::WindowKey::Close)])
+        );
+        assert!(input.take().is_none());
+        input.begin_switch();
+        assert!(input.read(b"x").is_none());
+        assert!(input.take().is_none());
     }
 
     #[test]

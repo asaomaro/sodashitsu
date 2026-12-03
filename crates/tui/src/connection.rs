@@ -63,7 +63,7 @@ const OPEN_DEADLINE: Duration = Duration::from_secs(10);
 const STATUS_BYTES: usize = 8192;
 const PRIVATE_MANAGEMENT_BYTES: usize = 128 * 1024;
 pub(crate) const INPUT_REQUEST_BYTES: usize = 8192;
-const CONFIRM_ID: u32 = 3;
+pub(crate) const CONFIRM_ID: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -677,6 +677,18 @@ pub struct Writer {
 }
 
 impl Writer {
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn unsubscribe(&mut self) -> Result<u32, Error> {
+        self.acknowledged = None;
+        let id = self.next_input_id;
+        self.next_input_id = id.checked_add(1).ok_or(Error::Protocol)?;
+        send_json(
+            &mut self.sink,
+            json!({"id":id,"method":"pane_unsubscribe","params":{"pane_id":self.target.pane_id}}),
+        )
+        .await?;
+        Ok(id)
+    }
     #[cfg(target_os = "linux")]
     pub(crate) async fn confirm(&mut self, sequence: u64) -> Result<(), Error> {
         send_json(&mut self.sink, json!({

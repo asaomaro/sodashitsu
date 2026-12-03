@@ -1,5 +1,6 @@
 //! Local graph screen. The management socket remains the only owner of reads.
 mod layout;
+mod window;
 use super::*;
 use crate::input::scrollback::{DrawEpoch, MouseKind};
 use crate::screen::{Size, position};
@@ -42,6 +43,7 @@ struct GraphView {
     epoch: Option<DrawEpoch>,
     previous_epoch: Option<DrawEpoch>,
     notice: String,
+    open: Option<Uuid>,
 }
 impl GraphView {
     fn new() -> Self {
@@ -53,6 +55,7 @@ impl GraphView {
             epoch: None,
             previous_epoch: None,
             notice: String::new(),
+            open: None,
         }
     }
     fn key(&mut self, key: GraphKey, graph: Option<&GraphScreen>, size: Size) -> (bool, bool) {
@@ -110,7 +113,8 @@ impl GraphView {
             }
             b"0" => self.layout.reset(),
             b"r" => return (false, true),
-            b"p" | b"l" | b"a" | b"\r" | b"\n" => self.notice = "Unavailable in this stage".into(),
+            b"\r" | b"\n" => self.open = self.layout.selected,
+            b"p" | b"l" | b"a" => self.notice = "Unavailable in this stage".into(),
             _ => (),
         }
         (false, false)
@@ -165,9 +169,7 @@ impl GraphView {
                 self.layout.drag(point, false);
             }
             MouseKind::Up if mouse.button == 0 => {
-                if self.layout.drag(point, true).is_some() {
-                    self.notice = "Live terminal unavailable in this stage".into();
-                }
+                self.open = self.layout.drag(point, true);
             }
             MouseKind::Wheel => self
                 .layout
@@ -423,7 +425,7 @@ impl GraphView {
                 )
             });
         position(&mut out, 0, rows - 1);
-        out.push_str(&safe_label(&format!("{detail} | Tab select t tag arrows move r refresh 0 reset Esc close | p/l/a unavailable"), columns));
+        out.push_str(&safe_label(&format!("{detail} | Enter window Tab select t tag arrows move r refresh 0 reset Esc close | p/l/a unavailable"), columns));
         if out.len() > 256 * 1024 {
             self.nodes.clear();
             self.tags.clear();
@@ -497,6 +499,72 @@ impl Viewer<'_> {
                     }
                     return self.resume_paused_tab().await;
                 }
+            }
+            if let Some(id) = view.open.take() {
+                let target = window::pane_target(self, id);
+                let outcome = self.graph_window(id, &mut heartbeat).await?;
+                view.layout.invalidate();
+                view.epoch = None;
+                view.previous_epoch = None;
+                match outcome {
+                    window::Outcome::Exit(exit) => return Ok(Some(exit)),
+                    window::Outcome::Back(reason) => {
+                        view.notice = reason.into();
+                        first = true;
+                    }
+                    window::Outcome::ToTab => {
+                        let Some((scope, expected)) = target else {
+                            view.notice = "Pane changed".into();
+                            first = true;
+                            continue;
+                        };
+                        let endpoint = self.endpoint;
+                        let session = self.session;
+                        let connect = endpoint.connect_tab(scope.tab, session);
+                        tokio::pin!(connect);
+                        let next = loop {
+                            tokio::select! {
+                                event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
+                                result = &mut connect => break result,
+                            }
+                        };
+                        let Ok(mut next) = next else {
+                            view.notice = "Target tab unavailable".into();
+                            first = true;
+                            continue;
+                        };
+                        if next.selection.scope != scope
+                            || !next.targets().any(|current| current == expected)
+                        {
+                            view.notice = "Pane changed".into();
+                            first = true;
+                            continue;
+                        }
+                        next.initial_focus = expected.pane_id;
+                        let deadline = Instant::now() + Duration::from_secs(4);
+                        loop {
+                            self.connection.graph_unwatch().await?;
+                            self.connection.graph_expire()?;
+                            let channel = self.connection.graph_channel();
+                            if channel.watch_pending.is_none()
+                                && channel.read_pending.is_none()
+                                && channel.unwatch_pending.is_none()
+                                && channel.watch.is_none()
+                            {
+                                break;
+                            }
+                            tokio::select! {
+                                _ = sleep_until(deadline) => return Err(connection::Error::Transport.into()),
+                                _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
+                                event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
+                            }
+                        }
+                        self.signals.graph_keys.clear();
+                        self.signals.window_actions.clear();
+                        return self.display_tab(next, false, false).await;
+                    }
+                }
+                continue;
             }
             let channel = self.connection.graph_channel();
             let frame = view.frame(

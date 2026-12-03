@@ -70,3 +70,11 @@ R1指摘の根拠訂正：reviewerが初報の「矢印の向き自体が逆」�
 ### T1 ラウンド2
 
 R1の接続端・矢印の修正と直接の描画影響、root照合で修正した子数・App・拡張キーを再点検。`CHECK: ok / FINDINGS: 0`。R1指摘はコード修正済み。rootの修正後試験は実行中であり、この独立点検の結果だけで試験通過・タスク完了とはしない。
+
+### T2 ラウンド1
+
+- [should][conv:-] `crates/tui/src/view/tab/graph.rs:458,505,568` 窓で外側端末をリサイズして閉じた後、窓を開く前に取得したsizeでグラフを描く。resize通知は窓が消費しており次イベントまで描画とmouse座標が実寸とずれる。 / 対応: 未修正。戻り先の描画前に現在のsizeを得る修正と再点検を行い、T4の実TTYで窓resize→閉じる→graph描画・hitを確認する。
+
+### T2 ラウンド2
+
+R1の修正差分を再点検。window戻り直後にlayout/epochを無効化し、BackおよびToTab失敗は外側loopの最新size取得を必ず通す。`CHECK: ok / FINDINGS: 0`。R1の指摘はコード修正済み。実TTYの窓resize→close→graph最新描画とhitはT4で観測する。

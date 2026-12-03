@@ -103,6 +103,7 @@ pub(super) async fn run(
         history_key: None,
         git_keys: Vec::new(),
         graph_keys: Vec::new(),
+        window_actions: Vec::new(),
         tab_management_keys: Vec::new(),
         edit_tab: None,
         restore_by: None,
@@ -306,6 +307,7 @@ struct Signals {
     history_key: Option<HistoryKey>,
     git_keys: Vec<GitKey>,
     graph_keys: Vec<GraphKey>,
+    window_actions: Vec<Action>,
     tab_management_keys: Vec<TabManagementKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
@@ -519,6 +521,27 @@ impl Signals {
                     }
                 }
                 self.graph_keys.extend(keys);
+                None
+            }
+            Some(LocalAction::Window(actions)) => {
+                let cost = |action: &Action| match action {
+                    Action::Key(bytes) | Action::Paste(bytes) => bytes.len(),
+                    _ => 128,
+                };
+                let mut used: usize = self.window_actions.iter().map(cost).sum();
+                for action in actions {
+                    let bytes = cost(&action);
+                    if self.window_actions.len() >= 64 || used.saturating_add(bytes) > 64 * 1024 {
+                        if let Some(input) = self.input.as_mut() {
+                            input.set_priority_notice(Some(Cow::Borrowed(
+                                "window input queue full",
+                            )));
+                        }
+                        break;
+                    }
+                    used += bytes;
+                    self.window_actions.push(action);
+                }
                 None
             }
             Some(LocalAction::Schedule(keys)) => {

@@ -31,7 +31,7 @@
   - `graph_screen_read` の閉じた形・通常grant・64/512/512・256KiBと、設定改訂を変えない利用枠観測を結線する。公開境界、使用数の増減、旧閉形の回帰、過剰・不正入力を関連の型試験とWS結合で押さえる。
   - 親WSで機器全体の構成と設定watchを所有し、開画面中だけ有界に取得する。画面を閉じた後の旧結果、元タブが閉じても残るグラフ、読直し・期限、タグと選択、ノード／背景のドラッグ、古い座標、狭幅と極値クリッピングを確認する。描画・所有・プロトコルの独立 `taskcheck` を掛ける。
 
-- [ ] T2: 一つのライブ端末窓を開き、同じ実行とグラフ・通常画面の間を戻れるようにする
+- [x] T2: 一つのライブ端末窓を開き、同じ実行とグラフ・通常画面の間を戻れるようにする
       対象: `crates/tui/src/view/tab/graph/window.rs`（追加）、`view/tab/graph.rs`、`view/tab.rs::{pause_for_overlay,resume_paused_tab,handle_mouse,draw_graphics_frame}`、`connection.rs::Endpoint::connect_in_tab`、`connection/tab.rs::{confirm,ack,open_tab}`、`{projection,screen,interactive,input}.rs`、`input/extended.rs::ExtendedKey`。参照 `crates/server/src/runtime/ws.rs::Method::{PaneSubscribe,PaneConfirm,PaneUnsubscribe}` / 根拠: research A3・F8〜F11、architecture「グラフ、窓、通常画面」
       依存: T1
       AC: AC3, AC6, AC7, AC-I1, AC-I3, AC-I4, AC-I5

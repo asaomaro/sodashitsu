@@ -113,6 +113,18 @@ impl ExtendedKey {
         self.modifiers == 0
             && ((prefix_pending && self.character == 'a') || (graph_open && self.character == 't'))
     }
+
+    pub(super) fn graph_window_binding(&self) -> Option<super::WindowKey> {
+        match (self.modifiers, self.character) {
+            (ALT, '\x1b') => Some(super::WindowKey::Close),
+            (CONTROL, '\r' | '\n') => Some(super::WindowKey::ToTab),
+            _ => None,
+        }
+    }
+
+    pub(super) fn allows_graph_window_prefix(&self, pending: bool) -> bool {
+        pending && self.modifiers == 0 && self.character == 'g'
+    }
 }
 
 fn number(field: &[u8]) -> Option<u32> {
