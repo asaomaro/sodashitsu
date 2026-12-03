@@ -54,3 +54,10 @@
 - 決定: T3完了前に送信待ちmutationのEscは画面閉鎖だけとし、不変操作と結果の追跡を維持する。状態/理由を利用者向け文言へする。T1の縦portはT3確定後、同work内の局所追補として通常pairビルド前に確認・修正する。
 - 理由 / 代替案: pending操作を未受付と推測して取消・再適用しない。work/taskを増やして点検上限を回避したり、タスク点検R3を作ったりしない。関連する実コードを通る試験と保存済み修正binの再通過で確かめる。
 - 影響: T3の追加修正はforms.rsだけで、server検証候補から他sourceが不変なことをmanifestで確認し既存結果を再利用する。T1/T3の追加差分はcrossと独立最終reviewへ明示し、そこでの修正にも再reviewを掛ける。T4の実TTY・通常binary受入は省かない。
+
+## デバッグ D1: test_defect / retry（coding round 1・2026-12-03T21:50:59Z）
+- 根本原因: フォームの設定readback完了だけで再開Enterを送ったが、graph screenの鮮度と同revisionが未同期で、実TTYにstale拒否が出ていた。独立WSの10ms pollingは管理20件毎秒上限も超え得る。
+- 修正方針: 新しい実装contextで、TUI自身の最新graph完成frameまたは同UI物理WSの改訂同期を待って次の確定へ進む。独立WS照会を上限内へ抑え、control frameを区別して記録する。固定sleepや独立WS状態だけで入力準備を推測しない。
+- 確認方法: 同じ保存済み通常pairで実TTY pause/resumeとEsc、線CRUD・shell追加・窓入力を実行し、生TTYと実保存結果を照合する。
+- 確度: high
+- 次の行動: retry

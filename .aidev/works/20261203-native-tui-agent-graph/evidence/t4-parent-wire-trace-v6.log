@@ -1,0 +1,30 @@
+trace-only proxy for default; not an ordinary entry acceptance
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-default-t2vh9lfl.tty sha256=e8fc25b0abeb0115a4524ac708443b69b1838d9f50c3aba3c7f5e6f23ef523da
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-default-trace-9gdoj7k4.json sha256=fea5a5ca7d8aa5f97dff56d5fc11906b59e9f4d6d20f115f08c69421c9d49ec1 (trace-only proxy)
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 452, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 444, in main
+    run_case(soda, root / 'default', False)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 358, in run_case
+    edit_forms(terminal, ws, cookie, url)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 203, in edit_forms
+    form_with(terminal, saved, link['id'][:8].encode())
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 57, in form_with
+    state = terminal.until(marker, after)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'74085bfe'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 454, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.

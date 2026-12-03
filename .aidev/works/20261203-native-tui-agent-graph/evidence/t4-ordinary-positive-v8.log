@@ -1,0 +1,29 @@
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-default-azezp6mp.tty sha256=e74e6fd847eebc352f7784ee02354e29766ff18ae6618d926a24d1788979fb2f
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 490, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 482, in main
+    run_case(soda, root / 'default', False)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 459, in run_case
+    press(terminal, b'\x1b', GRAPH_HELP)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 92, in press
+    return terminal.until(marker, after)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'Enter window Tab select'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 492, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.

@@ -1,0 +1,24 @@
+{
+  "diagnostic_only": true,
+  "trace_sha256": "fea5a5ca7d8aa5f97dff56d5fc11906b59e9f4d6d20f115f08c69421c9d49ec1",
+  "records": 56,
+  "dropped": 0,
+  "parent_peer": 2,
+  "all_requests": 23,
+  "management_requests": 21,
+  "excluded_separate_acks_and_input": [
+    "pane_ack",
+    "pane_input"
+  ],
+  "duration_seconds": 0.5451920460327528,
+  "last_management_request": {
+    "id": 22,
+    "method": "graph_links_get"
+  },
+  "observed_close_code": 1008,
+  "observed_close_reason": "closed",
+  "last_successful_update_id": 21,
+  "last_successful_revision": 3,
+  "source_freeze": "t4-trace-candidate-v6",
+  "normal_pair": "candidate-t4-normal-v1"
+}

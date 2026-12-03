@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    ".git/aidev-notification-fixtures/tui-agent-graph-primary/run-t4-cli-strict-v1.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 6.68,
+  "log_sha256": "6e97fa8f61383bb2ba79e584b6b3076ce44a01debcd1e4ce18902d54e408d8f2"
+}

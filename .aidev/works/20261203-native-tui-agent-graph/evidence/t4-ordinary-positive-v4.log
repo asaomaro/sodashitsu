@@ -1,0 +1,33 @@
+ok actual graph pane identity
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/t4-ordinary-v2-artifacts/graph-default-ivi25h13.tty sha256=902d0e56e93fd6b21bdc71ec7cd69a8186c35e2095fb60cc99edeafc81ca688e
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 386, in <module>
+    main(binary)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 378, in main
+    run_case(soda, root / 'default', False)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 293, in run_case
+    edit_forms(terminal, ws, cookie, url)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 130, in edit_forms
+    fixture.until(lambda: not settings(ws, 41)['paused'])
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_ssh.py", line 33, in until
+    while not predicate():
+              ^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 130, in <lambda>
+    fixture.until(lambda: not settings(ws, 41)['paused'])
+                              ^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 112, in settings
+    reply = ws.request(sequence, 'graph_links_get', maximum=4 * 1024 * 1024)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/native_ws.py", line 95, in request
+    event=self.event()
+          ^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/native_ws.py", line 75, in event
+    opcode,data=self.frame();assert opcode==1
+                                    ^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py", line 388, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_agent_graph.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.

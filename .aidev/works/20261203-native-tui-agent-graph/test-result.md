@@ -169,3 +169,43 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 316 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ```
+
+## T4 通常ペアと統合検証の初回
+
+全作者停止後の `t4-ordinary-candidate-v1`（1855 inputs、SHA `dc9175178c59ae06858d1a41e638e328cb5a9935e87dae46a59b37e651d09743`）を固定。Python構文検査、fmt check通過。通常 `soda`/`sodactl` のrelease buildは246.605秒、exit0。[build](evidence/t4-normal-build-v1.json)・[固定ペア](evidence/candidate-t4-normal-v1.json)。以後のscript修正だけで再buildしない。各実行後にsource hash/mode不変を確認した。
+
+- 旧通常ペアのidentity負対照は3.607秒で実際の別workspace pane IDのassertionに失敗。通常画面の描画と実入力を確認し、新しいgraph APIをsetupに使用していない。[生出力](evidence/t4-ordinary-old-identity-v1.log)。ただし次項の修正版失敗があるため、この準備版だけで負対照を受入済みとしない。最終scriptで旧通常と同じ保存済み修正ペアを再照合する。
+- 修正通常ペアの初回positiveは1.711秒、exit1。同じidentity assertionで失敗した。実セルはAgent graph/Current/2ノードの枠を示すが、内部文字・footerがなく、描画完了前の観測の可能性を含め原因未確定。生出力保存と完了観測を足してfixture/製品を切り分ける。[初回出力](evidence/t4-ordinary-positive-v1.log)。この失敗を製品の退行や負対照とは扱わない。
+- 配布Vueの関連6件は72.441秒ですべて通過。実際の線描画/設定、同名ペイン識別、独立編集競合、同改訂での実上限、2画面の共有更新をVue自身のDOMと送受信WSで観測。private HOME/XDG/資格なし、PID/net/mount namespaceの環境で固定通常pairを使用した。[出力](evidence/t4-vue-selected-v1.log)。他の全Vue試験を実施したという扱いではない。
+
+T4は継続中。engine追加・部分成功・元タブ消失・clipboard/画像・古いframe入力などはまだ未実施であり、全ACを受け入れていない。
+
+### T4 fixtureの描画完了照合
+
+- v2のfixed positiveは1.414秒、identity assertionで再失敗した。保存したraw TTY SHA `4984b016b85927db59e167d7f23fba04608433c38a2c2f120c625e783227d200` をrootで解析。Currentはoffset6045、完了footer10622の後に次のgraph描画10740が始まり、raw末尾14179はcanvas途中だった。fixtureが完了位置を待ちながら受信buffer全体を解析し、次の途中描画でセルを消していた。完了位置までsliceする試験側の修正とし、製品sourceは不変。[v2](evidence/t4-ordinary-positive-v2.json)
+- v3では実pane identityを通過。9.489秒でpause/resume後のEsc待ちが失敗した。raw SHA `a41900e04bd872f10604a09c2c68e0740ebf88bfb2a6c23bb95e2a035e202bb4` の最終セルはCurrent active/Confirm pause allのform。独立WSの保存確認をTTY入力準備完了の代わりに使っていた可能性を調べ、UI自身の完了を待つ同期へ修正中。まだ製品のEsc不具合と断定していない。[v3](evidence/t4-ordinary-positive-v3.json)
+- 既存graph CLIの実PTYとstrict wire試験は6.680秒で通過。2つの実PTY、配送とEnter、上限イベント、table/JSON、停止ペイン、削除とlogout、および不正返信・ID・上限の検証を使用。[CLI](evidence/t4-cli-strict-v1.log)
+
+scriptのみの変更をmanifestで照合し、通常pairは同じ保存fileのSHA/modeを検証して再利用した。T4は引き続き未完了。
+
+T4 v4: 1.654秒、exit1。実pane identityは通過したが、resume後の独立WS観測が非text frameで失敗した。`native_ws.py::event` のopcode==1 assertionが発生。これを描画完了のみの問題と推測して変更を重ねず、aidev debug coding R1を開始し、試行履歴なしのfresh Terraへ原因調査だけを委譲。[生出力](evidence/t4-ordinary-positive-v4.log)。source `t4-observe-candidate-v4`（1855 inputs / SHA `c7d22fe365870e9c9f75d11ab91143dc64694da7d099739b77e4646fc5bc86eb`）は実行後不変。全source作者とruntimeは停止。
+
+T4 debug R1（fresh Terra、原因のみ）をrootで一次確認。raw v4に `Current: paused`（offset26010）、`Confirm resume all`（26033）、`Graph is stale; refresh before confirming`（26180）が存在する。フォームの設定readbackだけではgraph channelの同改訂・鮮度を証明せず、次のEnterは正しく未適用として拒否されていた。`forms.rs` のfresh検査、`graph.rs` のchannel鮮度とsettings改訂照合をrootが直読し確認。WSの非text frameについてはclose code未観測で、10ms照会と管理20件/秒上限による切断は有力だが未確定。debug reportはtest_defect/retry/highとしてCLI記録済み。新しいTerra実装contextへUI自身の改訂同期と照会頻度制限の修正を委譲した。製品の安全なstale拒否を緩めない。
+
+T4 v5: 同じ保存済みpairで9.764秒、exit1。TUI自身の完成graph frameで `Current paused` と `Current active` を観測し、停止・再開の問題は解消した。trigger追加は独立WSから保存済み一件を確認したが、TUIの設定再読込み前後に管理接続が閉鎖し、link IDの表示待ちに失敗。raw SHA `b49d366c79c87955cb448f847c506f6dc77a30bc6cb603694df7a8526540723d` の最終画面は `management connection closed or unavailable` / `VIEWER_STATUS_1`。source `t4-sync-candidate-v5`（1855 inputs、SHA `530fd09acff04f474c7649c2961e8a9dea56591df19aa12d85b90fe4a04ca26d`）は実行後不変。[v5](evidence/t4-ordinary-positive-v5.log)。
+
+fresh調査は、現行public設定shapeとform decoderの一致、およびdecode拒否表示がないことを確認。親物理WSのclose codeと要求頻度は未観測なので原因を断定せず、同じpairの診断用透過traceを準備する。通常入口の受入は透過traceなしの実行を別途必須とし、診断を通常入口の合格で代用しない。
+
+T4 trace v6（診断専用、通常入口の合格には数えない）: 同じpairで10.196秒、exit1。全56records、欠落0。TUI親peer2が0.55秒以内に23要求を送り、別枠のpane_ack/pane_inputを除く管理要求が21件。更新id21はrevision3で成功し、その後のgraph_links_get id22に対し実際にclose code1008 / reason closed、EOFを観測。管理20件/秒の既存制限との一致をrootがsource照合した。[監査](evidence/t4-parent-wire-trace-v6-audit.json)・[本文/資格なしのframe記録](evidence/t4-parent-wire-trace-v6-frames.json)。fixtureの自動キー操作に明示的な頻度budgetを設ける。これは入力準備完了の証拠には使わず、引き続き実際の完了セルを確認する。制限緩和や製品の変更は行わない。
+
+T4 v7（proxyなしの通常起動）: 10.483秒、exit1。実pane識別、全体pause/resume、trigger追加・limit2へ編集・削除、shell追加と監督線の保存確認まで進んだ。次のノード選択試験で失敗。rootはraw SHA `d27639b61f7d73e2494a35fb6548f449388ec1ffa9cc3c495ccfa86dc77421fa` の最後の**完成frame**で目的ノードGRAPH_BETAに選択印があることを確認した。fixture chooseが最初の新frame（前操作の描画のことがある）をすぐ次操作の結果と扱い、最後に受けた完成frameを再評価せず失敗していた。またタグ強調の選択印とノード選択を分ける必要がある。実行後source `t4-paced-candidate-v7` SHA `0b0bea6312d666887a97aa8f179b63128056d15eed70f2621d917124e60139e8` /1856 inputsは不変。選択変化を実完成セルから待つfixture修正へ進む。[出力](evidence/t4-ordinary-positive-v7.log)。通過途中の観測をT4全受入とは数えない。
+
+T4 v8: 19.865秒、exit1。通常起動の既存フォームに加え、ノード選択・矢印移動・背景ドラッグ、ライブ窓へのUTF-8/括弧付きpaste/SGRマウス入力、対象の同PID/run保持、窓リサイズ後の最初のgraph frameの寸法と実ボタンhitまで進んだ。最後のボタンから開いたpause formで、見出しだけを待ってEscを送り、入力fenceにより取消が受け付けられなかった。root raw SHA `e74e6fd847eebc352f7784ee02354e29766ff18ae6618d926a24d1788979fb2f` の100×24最終セルはCurrent settingsを表示するpause form。そこでの完成frame待ちを修正する。source `t4-select-candidate-v8` SHA `f8316557e4ea16a6a560301551aae25edea947070da920ce1e85cb3457f00e2b` は実行後不変。[出力](evidence/t4-ordinary-positive-v8.log)。両通常入口の全経路完走はまだ未通過。
+
+### T4 通常2入口の一連の経路を通過
+
+v9は同じ保存済み通常pairで23.713秒、exit0。引数なしの既定private stateと、絶対state-dirの両方で、他workspaceの実pane識別、pause/resume、trigger追加/編集/削除、同じ既存タブへの名前付きshell追加とchild→監督役の線、tag/選択/矢印/背景drag、ライブ窓のUTF-8/paste/SGR入力と同PID/run、window resize後の最初のgraph frame寸法とボタンhitを通過。再表示した窓で実PTYへのW受領を確認した後、Ctrl+B Enterで**通常タブの対象input見出し**とマーカーを確認し、実T受領・同runとTTY復元まで通過した。[実出力](evidence/t4-ordinary-positive-v9.log)。
+
+全source作者停止、候補1856inputs SHA `ccd34ae0b51fcc0bb5b3bb5afbd92ca4e3be8319097b82d3f638607fddca5827` の実行後不変と、保存pairのSHA/mode不変を確認した。scriptのみを修正して同じ配布バイナリを再利用し、再buildしていない。
+
+T4は部分検証のcheckpointであり未完了のまま。engine追加、approval/supervise編集、元タブ消失、接続失効/古い入力、private clipboard/画像、部分成功継続/unknown等の追加検証、最終scriptでの旧通常負対照と同じfixed pair再実行、正式外部worktree、cross/独立最終reviewは残る。全体進捗の受入は増やしていない。

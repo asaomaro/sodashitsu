@@ -58,3 +58,9 @@ T3作者のアンカー外探索申告は4回（概算、同じ検索batchを1�
 ## T4前に追加確認するグラフの縦配置
 
 rootがT3検証待ちにT1のport選択と実際の描画順を再照合。`graph.rs::connection_ports` はxの比較だけで左右を選び、source=(2,2)、destination=(2,10)、幅24/高さ5の通常縦配置ではlinkのports=(26,4)→(1,12)、中間x=13となりノード内部を横断する。ラベルを後から描くため、左右以外の配置で線が切り離される場合が残る。T1の既存試験は左右の最終cellであり縦ケースはない。T3実行中は製品を変えず、T3検証/コミット後・T4通常pairビルド前に局所的な上下port選択と、実ラベル後の最終cellの縦・逆縦・横方向重なりの試験を追加確認する。汎用ルーティング基盤は追加しない。T1点検は規定2ラウンド済みのため、この追加差分と判断はworkのcross/独立最終レビューへ引き継ぐ。
+
+## T4準備中の追加一次照合
+
+rootがgraph.rsのframe/mouseを直読。上部の `[p] [l] [a]` はmouse Downとキーから既存フォームへ到達するが、下部helpにT1時点の `p/l/a unavailable` が残っていた。T3の表示追補として同work内で修正し、通常幅の実セルと操作をT4で照合する。タスク点検上限を延長せず、D10のcross/最終独立reviewへ含める。
+
+通常候補のbuildは全作者停止・source固定後に1回だけ既存release targetで実施する。既存Vueのgraph-local/links/revision試験は自身のDOMと物理WSを観測するため候補pairで再利用する。harnessの環境継承に対してrootでprivate HOME/XDGと資格なしの環境を明示する。旧通常pairの負対照setupは既存APIだけを使い、graphの他workspace実pane識別のassertionを失敗点とする。

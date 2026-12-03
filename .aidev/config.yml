@@ -38,6 +38,7 @@ smokeCommands:
   - ./scripts/smoke --display
   - ./scripts/smoke --pane-display
   - ./scripts/smoke --tui-notification-inbox
+  - ./scripts/smoke --tui-agent-graph
   - ./scripts/smoke --display-layout-fixed
   - ./scripts/smoke --apps
   - ./scripts/smoke --artifacts

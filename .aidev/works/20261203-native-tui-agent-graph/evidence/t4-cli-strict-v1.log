@@ -1,0 +1,2 @@
+ok actual graph CLI: two real PTYs, exact delivery and Enter, limit event, table and JSON, stopped terminal, removal and logout
+ok fixed replies: same-socket ordering, missing endpoint, disconnect, rejected auth, malformed data, prefix and limit bounds

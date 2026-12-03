@@ -484,7 +484,7 @@ impl GraphView {
                 )
             });
         position(&mut out, 0, rows - 1);
-        out.push_str(&safe_label(&format!("{detail} | Enter window Tab select t tag arrows move r refresh 0 reset Esc close | p/l/a unavailable"), columns));
+        out.push_str(&safe_label(&format!("{detail} | Enter window Tab select t tag arrows move r refresh 0 reset Esc close | p pause l links a add pane"), columns));
         if out.len() > 256 * 1024 {
             self.nodes.clear();
             self.tags.clear();
