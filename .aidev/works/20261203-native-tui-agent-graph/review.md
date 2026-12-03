@@ -21,3 +21,22 @@ FINDINGS: 0
 ```
 
 R1の閉じるキー・状態ディレクトリ・回数とfork線の区別を修正。内部一貫性を点検し、一次参照の照合はrootのprimary-notesに分けている。
+
+### design R1 — Terra medium
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+内部点検と別にrootの一次設計点検で、supervisorを追加要求に含めて受理する一方、その段階がclientの後送に依存している点を修正対象とした。フォームを閉じた後も受理済みの一連の効果を所有する境界をサーバーの既存jobへ揃え、active処理の有限上限と新要求の型/bytesも明記してR2で点検する。
+
+### design R2 — Terra medium
+
+```text
+CHECK: findings
+FINDINGS: 1
+- [should] 20秒期限または資格失効が作成後・起動前、または起動後・監督保存前に生じた場合のphase/reason/continueを定義し、確実な未適用と不明・既知locationを区別する。[conv:-]
+```
+
+内容を変えず固定返却形式だけを再提出させてからreportした。上限2回のため3回目のdoccheckを重ねない。Solに最小の状態表を補わせ、rootが契約とsourceを再確認し、同じ契約をarchitectureの責務と状態表・独立点検に引き継ぐ。残る疑問はdecisionsと最終reviewにも残す。
