@@ -1,0 +1,96 @@
+{
+  "rust_base": "20e35edf2bf6d7cacf3a431727bbf45804a6cc87",
+  "ts_reference": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "sources": [
+    {
+      "path": "crates/domain/src/lib.rs",
+      "sha256": "fc05efb5817c6e5ab89f292a8054a10025b0922512051d9db557e4056560e538",
+      "mode": "0o644",
+      "bytes": 5863
+    },
+    {
+      "path": "crates/domain/src/model.rs",
+      "sha256": "40708ee999d8220e132e8f73cdd24e5ceaec4f5d871b7499a87913ea47078f26",
+      "mode": "0o644",
+      "bytes": 6365
+    },
+    {
+      "path": "crates/server/src/runtime/operator_requests.rs",
+      "sha256": "b31c682d90f26c3f90839914f73ecd064d29f8ecfe4f090c005dede06663ee68",
+      "mode": "0o644",
+      "bytes": 21500
+    },
+    {
+      "path": "crates/server/src/runtime/operator_requests/launch.rs",
+      "sha256": "e8e37d62261d4276694fdd842f5b4f43a9288d2d2644bf9c771f30e45b58f783",
+      "mode": "0o644",
+      "bytes": 10820
+    },
+    {
+      "path": "crates/server/src/runtime/panes/operator_jobs.rs",
+      "sha256": "04254530d326a8b740ea01de5dff547a35cebccf6be98f006945a8813970dc9d",
+      "mode": "0o644",
+      "bytes": 21566
+    },
+    {
+      "path": "crates/server/src/runtime/panes/prompt_input.rs",
+      "sha256": "c3cec317c56c5d614f7222673d424d16181593fcd2b8b633d3d78c68defc3d4b",
+      "mode": "0o644",
+      "bytes": 13259
+    },
+    {
+      "path": "crates/server/src/runtime/panes/owner.rs",
+      "sha256": "669d5f915d525d732c35585fe0c82454a092755f87d1b0383235940f50bbe072",
+      "mode": "0o644",
+      "bytes": 96038
+    },
+    {
+      "path": "crates/server/src/runtime/panes/stop_jobs.rs",
+      "sha256": "cb4ff6783c69c01006d9039bfee9f2a49ca213a3d38b86442083cc0e5f3091e3",
+      "mode": "0o644",
+      "bytes": 2913
+    },
+    {
+      "path": "crates/desktop-assistant/src/conversation.rs",
+      "sha256": "996e59ddc1a0654aab055184ea1738b6f69a57f07d32e5736bae3193c50e9d0a",
+      "mode": "0o644",
+      "bytes": 18942
+    },
+    {
+      "path": "crates/desktop-assistant/src/linux/conversation_window.rs",
+      "sha256": "f41b553736e6588631764450047f8240c3f3a06b96e328bb8119b00a23458a36",
+      "mode": "0o644",
+      "bytes": 6680
+    },
+    {
+      "path": "crates/desktop-assistant/src/preferences.rs",
+      "sha256": "7ab6f17ae0dedd7dee97d1aed6df24a7eddb5a1091914796ed2e45b23c93f801",
+      "mode": "0o644",
+      "bytes": 15684
+    },
+    {
+      "path": "scripts/smoke_operator_launch.py",
+      "sha256": "a0a51f9154ab9f2038e09929f4f1128a465c19d1d183208446349feb555846db",
+      "mode": "0o644",
+      "bytes": 5833
+    },
+    {
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/server/src/assistant/AssistantSessions.ts",
+      "sha256": "ba2217a4252862f3e1ab2ad3cd64c3ffbf2beb1bcc54f83b321f8e43dd34aad8",
+      "mode": "0o644",
+      "bytes": 28909
+    },
+    {
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/desktop-assistant/src/assistantChat.ts",
+      "sha256": "dfb5d2e9bc7e3f82c0aa4c0197b98ee6fe03a90a57bb22c7dd8f5a0ea2b02c79",
+      "mode": "0o644",
+      "bytes": 22267
+    },
+    {
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/desktop-assistant/assets/bubble.js",
+      "sha256": "7b331f78df70afb95ea9b9fc505cd34ae7537a2c84ac0abbdf0cb99e0d64b3e9",
+      "mode": "0o644",
+      "bytes": 22963
+    }
+  ]
+}
