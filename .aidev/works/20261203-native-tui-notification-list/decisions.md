@@ -41,3 +41,17 @@
 - 決定: 保存している解除意図とexactなSelectionの応答を照合し、不正・対象不一致・エラーは接続を継続せず破棄して所有を回収する。古い正常な解除応答では新しい購読を変えない。
 - 理由・代替案: 画面だけ閉じてサーバーの購読所有が残る不明状態を成功と取り違えない。解除応答を無条件に信用しない。
 - 影響: replyの結果を受信処理へ伝え、接続終了経路へ接続する。正常な古い応答、不一致、不正な形と失敗を単体で確認する。
+
+## D7: 通常TUIのUnix接続の障害試験に既存LocalTapを再利用
+
+- 背景: 通常TUIのlocal_terminal_sessionはブラウザーとは別の実資格であり、TCP relay/exampleの失効だけを横断一覧の受入とすることはできない。rootが `bridge/local_tui.rs::{attach,issue_session}`、`auth/worker.rs::logout`、`protocol/local_tui.rs::Bootstrap` を一次照合し、上流Sol mediumでも方針を点検した。
+- 決定: 既存 `scripts/smoke_terminal_agent_fork.py::{LocalTap,LocalTapHandler}` のprivate proxy rootと同UID Unix中継、実発行資格のlease、既存ManagementHandlerのWS gateを再利用する。元の実server stateを変えず、別のprivate proxy_state/bridge.jsonはfixtureとしてだけ生成する。直接の通常バイナリによる基本操作は別に検証済み。
+- 理由・代替案: 新しいnetns代理、strace、LD_PRELOADや製品flagを導入する必要がない。ネットワーク名前空間で同名abstract socketを分離できることは一次資料とprivate実験で確認したが、既存のprivate proxy rootを利用できるため採用しない。中継の実peerはproxyであり、直結したTUI PIDの証明とはしない。
+- 影響: op1 leaseは管理WSの物理切断と分けて維持する。Bootstrapは `[1,address_len] + address + 43byte session` を実serverから中継し、そのfixture資格はprivate memoryだけで取り扱う。資格失効はその資格で実logout、physical reconnectはop2の対象WSだけ、保留はTUIが受ける実frameへ行う。送信前のサーバー証明はT1のインプロセス試験と区別する。T3でこの既存アンカーの追加探索が必要だったためcodingのunplanned_lookupsを1件とする。
+
+## デバッグ D1: test_defect / retry（coding round 1・2026-12-03T18:03:58Z）
+- 根本原因: 第二の実PTYの未排出による書込期限2.2秒超過が有力。TerminalIoはerrnoを集約しログだけでは断定不可。独立PTYと正しいviewer PIDを確認した。
+- 修正方針: 各PTYの読み手を一つに保ち操作対象でない側を継続排出し、thread例外を親へ伝搬する。製品sourceを変更しない。
+- 確認方法: 同じ固定通常ペアでmembership実PTY試験を再実行し、実move・選択解除・同run/PID入力を確認する。
+- 確度: medium
+- 次の行動: retry

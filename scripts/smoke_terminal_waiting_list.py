@@ -19,7 +19,7 @@ from smoke_terminal_zoom import send_when_ready
 from smoke_web_preview_registration import pane
 
 OPEN_LIST = b"\x02O"
-HEADING = b"Waiting for input "
+HEADING = b"Notifications "
 CLEAR = b"\x1b[2J"
 PROBE = b"background-check"
 PAINT = b"\x1b[2;1HWAIT_BACKGROUND"
@@ -32,7 +32,7 @@ def focused(url, cookie):
 
 def row_drawn(terminal, label, after):
     row = terminal.until(label, terminal.until(HEADING + b"(1)", after))
-    footer = terminal.until(b"Enter opens  Esc closes", row)
+    footer = terminal.until(b"d defer r/Delete resolve Enter open Esc close", row)
     time.sleep(.025)
     return footer
 
@@ -73,7 +73,7 @@ def main(soda, cli):
         record = receipts / displayed
         layout = root / "viewer.pid"
 
-        with outer(soda, [], layout, root, env) as (terminal, attrs):
+        with outer(soda, [], layout, root, env, dimensions=(90, 24)) as (terminal, attrs):
             os.write(terminal.fd, b"\n")
             start = started(terminal, marker(displayed))
             send_when_ready(terminal, record, b"A")
@@ -89,10 +89,10 @@ def main(soda, cli):
                 wait_tty_input_drained(slave)
                 assert received(record) == b"A"
             end = row_drawn(terminal, b"WAIT_ORIGIN", end)
-            assert f"tab {author_tab[:8]}".encode() in terminal.data[terminal.data.rfind(HEADING, 0, end):end]
+            assert f"t {author_tab[:8]}".encode() in terminal.data[terminal.data.rfind(HEADING, 0, end):end]
             resize(terminal.fd, 18, 8)
-            end = terminal.until(f"t {author_tab[:8]}".encode(), end)
-            resize(terminal.fd, COLUMNS, ROWS)
+            end = terminal.until(b"Widen or resize", end)
+            resize(terminal.fd, 90, 24)
             end = row_drawn(terminal, b"WAIT_ORIGIN", end)
             assert focused(url, cookie) == displayed
             assert inner_sockets(pid) == sockets
@@ -108,16 +108,12 @@ def main(soda, cli):
 
             os.write(terminal.fd, OPEN_LIST)
             end = row_drawn(terminal, b"WAIT_RENAMED", end)
-            os.write(terminal.fd, b"\x1b[B")
-            end = row_drawn(terminal, b"WAIT_RENAMED", end)
             os.write(terminal.fd, b"\x1b[13u")
             end = terminal.until(f"input {author_pane[:8]}".encode(), end)
             fixture.until(lambda: focused(url, cookie) == author_pane)
             assert pane_run(url, cookie, author_pane) == target["run_id"]
 
             os.write(terminal.fd, OPEN_LIST)
-            end = row_drawn(terminal, b"WAIT_RENAMED", end)
-            os.write(terminal.fd, b"\x1b[B")
             end = row_drawn(terminal, b"WAIT_RENAMED", end)
             os.write(terminal.fd, b"\r")
             end = terminal.until(f"input {author_pane[:8]}".encode(), end)

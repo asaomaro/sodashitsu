@@ -36,7 +36,7 @@
   - 開閉時の購読、同期表示、全ワークスペースの構成によるラベル、時刻順、狭幅の操作ガードとキーを結線する。再並び・消失・同名・途中リサイズ、旧世代の応答、時刻不明、制御文字を狙った単体試験で確かめる。
   - `Decisions` に先送りと対応済みを委ねる。通知・所属・runを照合して対象に戻る操作は描画・ACKまで扱い、取消・失効・応答不明と通常入力の隔離を確認する。判断保存・接続所有・通常入力境界を扱うため独立 `taskcheck` を掛ける。
 
-- [ ] T3: 実TTY・配布Vue・実SSHの結合試験、正式起動入口、利用手順を整える
+- [x] T3: 実TTY・配布Vue・実SSHの結合試験、正式起動入口、利用手順を整える
       対象: `scripts/smoke_terminal_waiting_list.py`、`scripts/smoke_terminal_waiting_decisions.py`、`scripts/smoke_ssh_notification_projection.py` の実PTY・管理WSのフィクスチャ、`web/tests/notifications.spec.ts`、`scripts/smoke`、`.aidev/config.yml::smokeCommands`、`docs/tui.md` / 根拠: research A3〜A5、「影響範囲」、design「受け入れ基準との対応」
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

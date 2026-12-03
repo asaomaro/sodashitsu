@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "/usr/bin/env",
+    "SODA_TEST_PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_notification_inbox.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl",
+    "--basic"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 2.283,
+  "log_sha256": "3b55e03100ff285a58e46da92700337d48c6b70bfdf09f7899ef8c8431461d46"
+}

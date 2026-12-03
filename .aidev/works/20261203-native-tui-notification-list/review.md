@@ -19,3 +19,22 @@ FINDINGS: 0
 ```
 
 対象はT2のcrates/tui差分のみ。same-WSのon-demand購読、解除ACKの照合、選択の完全な所属、共有判断、入力復帰、既存scopeを点検。root候補 t2-formatted-v2（1842 inputs / SHA256 a51f6976e3bb089b1e954a6afdb1a874986af6e19f8c860f08adebab10815a73）。この時点でTUI release試験はコンパイル中。
+
+### cross R1 — 独立Terra medium
+
+```text
+CHECK: findings
+FINDINGS: 1
+- [should] .aidev/config.ymlのsmokeCommandsに新しい固定候補入口が未登録。tasksの正式入口対象を満たさない。[conv:-]
+```
+
+新入口を既存の固定バイナリsmokeと同じsmokeCommandsへ登録した。SODA_TEST_FIXED_BIN_DIR、Node/Playwright・Python依存は既存の固定候補試験と同様に利用者が指定する。正式実行ではworkの対象5コマンドを一時選択しconfig bytes/modeをfinally復元するroot driverを使用する。R2はこの修正のみを点検する。
+
+### cross R2 — 修正差分の独立再点検
+
+```text
+CHECK: ok
+FINDINGS: 0
+```
+
+smokeCommandsへの新入口登録を確認。正式実行は次工程であり、点検を実行済みと数えない。

@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox.py", line 134, in <module>
+    main(*paths, basic)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox.py", line 75, in main
+    assert any('SAME_PANE' in line and 'W' in line for line in frame), frame
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ['Notifications (1)', '> W  0s a244be82', '', '', '', '', '', '', 'w b7cb14ac', 't b24a0dde', 'p a244be82', 'd defer r/Delete resolve Enter open Esc close', '', '', '', '', '', '', '', '', '', '', '', '']
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox.py", line 137, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl', '--basic', '--isolated']' returned non-zero exit status 1.

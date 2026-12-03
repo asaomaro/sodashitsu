@@ -17,12 +17,15 @@ from smoke_terminal_reconnect import reconnect_tap
 from smoke_terminal_tab_input import observe_for
 from smoke_terminal_tab_navigation import document, inner_sockets, received, started
 from smoke_terminal_viewer import FrameGate, fixture, login, query_session, resize
-from smoke_terminal_waiting_list import HEADING, OPEN_LIST
+from smoke_terminal_waiting_list import OPEN_LIST
 from smoke_terminal_waiting_notices import ready_tab
 from smoke_terminal_zoom import send_when_ready
 from smoke_web_preview_registration import pane
 
 READY = b"d defer r resolve"
+HEADING = b"Waiting for input "
+INBOX = b"Notifications "
+INBOX_READY = b"d defer r/Delete resolve Enter open Esc close"
 UNKNOWN = b"decision outcome unknown"
 SELECT = b"\x1b[B"
 ESC = b"\x1b"
@@ -74,26 +77,25 @@ def live_client(soda, cli, root, env, record, rendered, t_origin, p_origin, orig
         ordinary(terminal, record, b"A", b"A")
         pid = int(pid_path.read_text())
         sockets = inner_sockets(pid)
-        after = open_waits(terminal, start)
+        os.write(terminal.fd, OPEN_LIST)
+        after = terminal.until(INBOX_READY, terminal.until(INBOX + b"(1)", start))
         os.write(terminal.fd, b"\x1b[200~dr\x1b[201~\x16x")
         observe_for(terminal, 0.12)
         assert probe("state", {}) == {"revision": "0", "notices": []}
-        after = select_wait(terminal, after, p_origin)
         os.write(terminal.fd, b"ddd")
         fixture.until(lambda: probe("state", {})["revision"] == "1")
         first = event_at(watcher, "1")["notices"][0]
         assert first["notice_id"] == notice and first["status"] == "deferred"
         assert inner_sockets(pid) == sockets
-        after = terminal.until(f"{p_origin[:8]} deferred tab {t_origin[:8]}".encode(), after)
+        after = terminal.until(b"> WD", after)
         resize(terminal.fd, 23, 8)
-        after = terminal.until(f"D {t_origin[:8]}".encode(), after)
-        assert f"> {p_origin[:8]}".encode() in terminal.data[terminal.data.rfind(HEADING, 0, after):after]
+        after = terminal.until(b"Widen or resize", after)
         resize(terminal.fd, 90, 24)
-        after = terminal.until(READY, after)
+        after = terminal.until(INBOX_READY, after)
         assert probe("state", {})["revision"] == "1"
         second = probe("update", dict(target, notice_id=notice, status="resolved"))
         assert second["revision"] == "2" and second["record"]["status"] == "resolved"
-        after = terminal.until(HEADING + b"(0)", after)
+        after = terminal.until(INBOX + b"(0)", after)
         os.write(terminal.fd, b"r\r")
         assert received(record) == b"A"
         os.write(terminal.fd, ESC)
@@ -105,13 +107,14 @@ def live_client(soda, cli, root, env, record, rendered, t_origin, p_origin, orig
         assert following != notice
         third = probe("update", dict(target, notice_id=following, status="deferred"))
         assert third["revision"] == "3"
-        after = open_waits(terminal, len(terminal.data))
-        assert f"{p_origin[:8]} deferred tab {t_origin[:8]}".encode() in terminal.data[terminal.data.rfind(HEADING, 0, after):after]
-        after = select_wait(terminal, after, p_origin)
+        offset = len(terminal.data)
+        os.write(terminal.fd, OPEN_LIST)
+        after = terminal.until(INBOX_READY, terminal.until(INBOX + b"(1)", offset))
+        assert b"> WD" in terminal.data[terminal.data.rfind(INBOX, 0, after):after]
         os.write(terminal.fd, b"\x1b[114u")
         fourth = event_at(watcher, "4")["notices"][-1]
         assert fourth["notice_id"] == following and fourth["status"] == "resolved"
-        terminal.until(HEADING + b"(0)", after)
+        terminal.until(INBOX + b"(0)", after)
         leave(terminal, start, attrs)
     print("ok real default TUI and another authenticated screen each deferred and resolved an exact notice, narrow IDs and input fences held", flush=True)
     return notice, following

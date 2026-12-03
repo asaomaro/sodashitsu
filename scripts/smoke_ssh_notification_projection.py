@@ -76,10 +76,8 @@ def open_tty(root, soda, url, cookie, target, current, env):
         os.write(terminal.fd, b'\n')
         start = started(terminal, marker(original))
         os.write(terminal.fd, b'\x02O')
-        point = terminal.until(b'Enter opens  Esc closes', terminal.until(b'Notifications (1)', start))
-        assert target['pane_id'][:8].encode() in terminal.data[point-600:point]
-        os.write(terminal.fd, b'\x1b[B')
-        point = terminal.until(('> ' + target['pane_id'][:8]).encode(), point)
+        point = terminal.until(b'd defer r/Delete resolve Enter open Esc close', terminal.until(b'Notifications (1)', start))
+        assert ('p ' + target['pane_id'][:8]).encode() in terminal.data[point-1200:point]
         os.write(terminal.fd, b'\r')
         point = terminal.until(('input ' + target['pane_id'][:8]).encode(), point)
         terminal.until(b'\x1b[?25h', point)

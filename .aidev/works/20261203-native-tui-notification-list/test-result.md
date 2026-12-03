@@ -2,7 +2,7 @@
 
 ## 状態
 
-T1・T2の関連検証と独立点検を完了。結合受入・正式smoke・最終reviewは未実施であり、本workの受入を進捗台帳へ加算していない。
+T1・T2の関連Rust344件と独立点検、およびT3の通常配布候補による実TTY・配布Vue・実SSHの結合検証を完了。正式な外部worktree smokeとcross・最終reviewはこれから行う。本workの受入はまだ進捗台帳へ加算していない。
 
 ## T1 — protocol/server
 
@@ -32,3 +32,106 @@ T1の重複を除くRust検証は54件（protocol21 + server33）。実行後に
 - T2独立R1 — CHECK ok / FINDINGS 0。検証後もsource hash/mode一致。
 
 重複を除く現在のRust試験は344件（protocol21 + server33 + TUI290）。T1server/protocolの製品sourceにT2で変更はなく、全体試験を重複実行していない。通常バイナリと実PTY・配布Vue・SSHの結合、旧通常の実アサート失敗、正式smoke、cross/fresh finalは引き続き未実施。
+
+## T2の通常配布候補
+
+`cargo build --release --locked -p sodashitsu-server --bin soda -p sodactl --bin sodactl` はexit0、243.278秒。commit `68fd054c`、t2-formatted-v2のsource hash/modeを再確認してから通常のsoda/sodactlを固定ペアへコピーした。 [build記録](evidence/t2-normal-build-v1.json) [通常候補](evidence/candidate-t2-normal-v2.json) 以降の結合検証はこの同じ候補を使用し、T3の試験・案内変更だけで製品を再buildしない。
+
+## T3 — 最初の基本経路の試行
+
+T3 basic v1（1843 inputs / manifest SHA256 `737022671cf24024b14515e28e6bf4cc4c62a9af90505d21c73a07628adb79c9`）を固定し、通常候補t2-normal-v2で実TTY起動。2.397秒、exit1。利用画面に他workspaceの通知1件とw/t/p IDが実描画されたが、nameのアサートは失敗した。原因はfixture.outerの子が48x12を設定する前に親から90x24へresizeしていた競合で、実画面は48x12、観測器だけ90x24となっていた。これは初期寸法のfixture不一致であり、製品の退行や旧通常バイナリの負対照と数えない。 [出力](evidence/t3-basic-positive-v1.log) [記録](evidence/t3-basic-positive-v1.json) 実行後source hash/mode一致、製品sourceはT2から不変。
+
+## T3 — 初期寸法を揃えた固定候補の実TTY
+
+outerの子で初期寸法を指定するようfixtureを修正し、t3-basic-v2（1843 inputs / manifest SHA256 `1ed88a37cd2bd3f44ae96bd1e44896f504f9b5518e1fa392b56f196006ae2caf`）で実施。製品sourceはT2と不変。
+
+- basic正例 — exit0、2.283秒。Bの通常TUIからAの通知・所属を実描画し、Enterで共有判断を変えず、同runと前後のシェルPIDを照合した。Aのprivatefileへ通常入力が届き、Bのreceiptは初期文字のみ。 [記録](evidence/t3-basic-positive-v2.json)
+- 第一段full正例 — exit0、2.495秒。新しいA/Bの同名通知を発生順で読み、Betaの正確な通知を先送り・Delete対応済み。狭幅で確定を止め、括弧付き貼付が判断・通常PTYに漏れないことを確認。 [出力](evidence/t3-full-positive-v2.log)
+- 旧通常候補basic — exit1、9.642秒。fixtureの起動・現在通知取得・通常B表示後に、新しい横断一覧の表示アサート `outer PTY did not display b'Notifications (1)'` が失敗。setup/compilerの失敗ではない。 [出力](evidence/t3-old-basic-negative-v2.log)
+- 同じ保存済み修正候補basic再実行 — exit0。再build無し。 [記録](evidence/t3-basic-fixed-replay-v2.json)
+
+実行後source hash/modeと両候補のbinary SHA/modeを照合した。 [バイナリ照合](evidence/t3-binary-integrity-v2.json) 旧候補での最終負対照は、captionだけの相違に依存しない対象IDアサートでも再確認する。Vue・SSH・再接続等を含むT3全体と正式受入はまだ完了していない。
+
+## T3 — VueとUnix中継の最初の結合試行
+
+候補t3-broad-v1（1845 inputs / manifest SHA256 `75cc122330bbb560225c1bc53ca77c94e1de74670c070e17c33f99301c3a50a3`）、同じ通常固定ペア。実行後source hash/mode一致。
+
+- Vue full v1 — 16.557秒、exit1。実ブラウザーによるTUI→Vue先送り→Vue対応済み、Vue先送り→TUI対応済みまで到達したが、child終了のwaitが10秒でTimeoutExpiredとなった。Node側のreadline/stdinの終了を調査・修正する。全full成功としない。 [出力](evidence/t3-vue-full-v1.log)
+- ordinary Unix transport v1 — 18.052秒、exit1。op1 leaseと独立したop2管理WSの物理切断、再接続の新peer/watch、ターゲットconfirm保留中のキーとpaste隔離は通過した。unknown判断のレシートrelease直後のEsc復帰でマーカーを待てず、TUIの新しいフレームと操作の順序を調査する。資格失効シナリオは未到達。 [出力](evidence/t3-transport-v1.log)
+- 現在sourceの既存test-only workspace_tab_smoke relay — release build exit0、1.667秒。通常配布ペアの再buildではない。現在TUI libの旧scope回帰用fixtureとして保存した。 [来歴](evidence/current-relay-v1.json)
+
+## T3 — 結合候補v2の未通過記録
+
+t3-broad-v2（1846 inputs / manifest SHA256 `b738fdad2fb03d1c9403304261c14a96ec77dbddfc5965325a96300758692f35`）。全試行終了後にsource hash/mode一致を確認。通常候補はT2と同じ固定ペア。以下はいずれも未通過であり、受入済みには数えない。
+
+- Vue full v2 — exit1、14.311秒。最初の横断表示・同run/PID入力、相互判断、並び・消失・狭幅等は通過。2度目の通常TUI起動後の一覧 `Notifications (1)` の観測でtimeout。 [出力](evidence/t3-vue-full-v2.log)
+- transport v2 — exit1、11.524秒。物理再接続、confirm保留中の入力隔離、unknown判断の非再送と解除までは通過。実local資格logout直後のclient送信を一切認めないassertが失敗。server受入/拒否・永続判断・client失効認識の境界を調査する。 [出力](evidence/t3-transport-v2.log)
+- membership v1 — exit1、22.599秒。別の通常TUIの起動後、Move paneの画面が開かなかった。移動自体と古い選択解除の受入には未到達。 [出力](evidence/t3-membership-v1.log)
+
+実装担当は試験fixtureのsource読解と修正のみを再開。rootの実行検証と並行して製品sourceを変更しない。
+
+## T3 — 結合候補v3と既存経路
+
+t3-broad-v3（1846 inputs / manifest SHA256 `c1a61f10649befe18c4560cb39f646329f7798cd11cf0ed6dc8e3445a8864162`）、実行後hash/mode一致。同じ通常候補を使用。
+
+- t3-vue-full-v3 — exit1、12.972秒。[出力](evidence/t3-vue-full-v3.log)
+- t3-transport-v3 — exit0、12.235秒。[出力](evidence/t3-transport-v3.log)
+- t3-membership-v2 — exit1、22.968秒。[出力](evidence/t3-membership-v2.log)
+- t3-existing-list-v1 — exit0、7.554秒。[出力](evidence/t3-existing-list-v1.log)
+- t3-existing-decisions-v1 — exit0、11.476秒。[出力](evidence/t3-existing-decisions-v1.log)
+- t3-ssh-tty-v1 — exit1、12.994秒。[出力](evidence/t3-ssh-tty-v1.log)
+
+transportの切断・confirm前の入力隔離・unknown非再送・local資格logout後の接続終了と判断不変更は通過。既存の現workspace待機一覧、固定tabのscope、現TUIライブラリのrelay、判断保存とserver再起動も通過。fullは今回は初回A復帰後の再OPENで未到達。membershipは第二viewerのouter I/O終了を確認し未通過。SSHの固定実Codex完了1回は確認したが、TUI経路が旧help文字列を期待して停止し、SSH全経路を成功としない。残るfixtureの原因をsourceと実画面から調査中。
+
+## T3 — 描画・入力準備とPTY排出を分けた候補v4
+
+t3-broad-v4（1846 inputs / manifest SHA256 `91e2d8ff71c033205998c5888fd3af89b139fb0d2f60c700b0f3b66b2196ac98`）、試行後source hash/mode一致。製品入力はT2から不変、通常・旧通常・relayのSHA/modeを照合。 [照合記録](evidence/t3-product-and-binary-integrity-v4.json)
+
+- t3-vue-full-v4 — exit0、7.423秒。[生出力](evidence/t3-vue-full-v4.log)
+- t3-membership-v3 — exit1、4.793秒。[生出力](evidence/t3-membership-v3.log)
+- t3-ssh-tty-v2 — exit0、4.962秒。[生出力](evidence/t3-ssh-tty-v2.log)
+- t3-identity-basic-positive-v1 — exit0、2.247秒。[生出力](evidence/t3-identity-basic-positive-v1.log)
+- t3-identity-old-negative-v1 — exit1、1.932秒。[生出力](evidence/t3-identity-old-negative-v1.log)
+- t3-identity-fixed-replay-v1 — exit0、2.347秒。[生出力](evidence/t3-identity-fixed-replay-v1.log)
+
+配布Vueの自身のWS・DOMによる双方向の判断、TUI通常再起動後の先送りの再取得、実server再起動後の保存判断保持と旧run拒否が通過。固定実Codex0.172.0によるローカル完了1回と通常TUIから同runへ実入力する経路が通過。membershipは実際の移動・旧選択解除と旧r/Enter拒否を通過し、新tab詳細の描画途中でp詳細のassertを行ったため未通過。footerまで待つ試験修正のみを継続。
+
+最終負対照はcaptionより前の実ID・名前アサートで失敗した。旧通常候補は通常起動し、同じhelpを表示したが、他workspaceの対象行が無い。raw出力抜粋：
+
+```text
+assert any('SAME_PANE' in line and target['workspace_id'][:8] in line for line in frame), frame
+AssertionError: ['Waiting for input (0)', '', ..., 'd defer r']
+```
+
+完全な生出力はリンク先に保存。同じ保存済み修正候補で再buildなしに再通過。コンパイル・setup失敗やcaption変更だけを負対照にしていない。
+
+## T3 — 残る結合検証の通過
+
+t3-membership-v4（1846 inputs / manifest SHA256 `ed04b5ec0c77eadd83f88e0ead10d20d34c68f17f8b7c740cc6541739db16e91`）、実行後source hash/mode一致。製品はT2の同じ保存済み通常ペア。
+
+- membership v4 — exit0、4.153秒。別の通常TUIで選択中の実ペインを新tabへ移動。第一TUIで古い選択が外れ、旧r/Enterが判断・入力を変えず、選び直すと新tabの完全なw/t/p詳細から同run/PIDへ入力できた。 [生出力](evidence/t3-membership-v4.log)
+- SSH scope v1 — exit0、20.819秒。実 `/usr/bin/ssh` とprivate試験SSH server、隔離した固定実Codex0.172.0・loopbackモデルを使用。attachされた機器の待機live/current/subscribe/state、local完了を公開しないこと、直接通知確認の拒否を確認。 [生出力](evidence/t3-ssh-scope-v1.log)
+
+`--tty`はローカル完了からTUIで同runへ戻る別経路であり、実SSH経路そのものとは区別した。今回の`--ssh`通過をもって登録先の通知scope回帰を確認した。
+
+## 受け入れ基準ごとの判定（正式smoke前）
+
+| AC | 検証 |
+| --- | --- |
+| AC1 | protocol21/server33/TUI290：有界64件、shape・revision・古い購読・失効・未知時刻・ID/制御文字。実fullで別workspaceの同名・順序・所属を描画。 |
+| AC2 | 実fullでd/r/Deleteと配布Vue自身のDOM/WSを相互照合。basicでEnter前後の判断不変。transportでunknown更新の非再送。 |
+| AC3 | 実PTYの同run/シェルPIDと入力先、membershipの所属変更による旧選択解除、transportのconfirm前キー隔離・logout後不変。 |
+| AC4 | fullの通常TUI再起動と実server再起動、transportの物理WS再接続とlocal資格logout、T1/T2の旧世代・所有単体検証。 |
+| AC5 | 既存一覧・判断回帰2本、配布Vueの実画面、実SSH通知scopeとlocal完了TUIの別検証を通過。 |
+| AC-I1 | 通常Ctrl+B Shift+O/Escと一覧再取得、T1/T2の初回/解除/不完全/遅延境界、実再接続。 |
+| AC-I2 | 実fullの明示判断・行消失・並び替え、membershipの旧確定拒否、transportの受理済みunknown非再送。 |
+| AC-I3 | TUI単体で上下・ページ・狭幅/高さ・同名ID、実fullで上下/リサイズ/取消/同run復帰を確認。ページ移動単独を実TTYシナリオとして重複計上しない。 |
+| AC-I4 | 実Enterの同run/PID入力、transportのターゲット描画/confirm保留中隔離、membershipの所属変化。 |
+| AC-I5 | TUI入力単体のキー/マウス報告/貼付境界、実full/transportで狭幅・貼付・確認前のキーとpasteが通常PTY/判断に漏れないこと。 |
+
+## 未検証の穴（skip / 環境不足）
+
+- 対象はLinuxのローカル通常TUI。登録先の既存scopeは実SSH回帰で確認したが、遠隔の横断一覧や他OSを新規受入していない。
+- 実Codexはprivate HOME、loopbackモデル、--no-daemonの固定0.172.0のみ。実アカウント・外部モデルサービス・稼働中PTY/state/資格を使っていない。
+- 性能の新規実測は行っていない。zero-watch時の弱参照回収/走査停止はserverの関連試験で確認した。
+- 外部worktree正式smokeと独立cross/fresh finalの結果は次節に記録する。

@@ -486,6 +486,9 @@ class LocalTap(ManagementTap):
         self.fork_replies = []
         self.connections = {}
         self.closed_connections = set()
+        self.capture_local_session = False
+        self.local_session = None
+        self.lease_peer = None
         super().__init__(origin, f"\0soda-tui-{instance}", LocalTapHandler)
         self.idle_timeout = 45
 
@@ -532,6 +535,7 @@ class LocalTapHandler(ManagementHandler):
                 yield upstream
                 return
             # The actual server issues and owns the private terminal session lease.
+            bootstrap = bytearray()
             while True:
                 readers, _, _ = select.select([local, upstream], [], [], 45)
                 if not readers:
@@ -541,6 +545,15 @@ class LocalTapHandler(ManagementHandler):
                     if not content:
                         yield None
                         return
+                    if self.server.capture_local_session and source is upstream and self.server.local_session is None:
+                        bootstrap.extend(content)
+                        if len(bootstrap) >= 2:
+                            assert bootstrap[0] == 1
+                            length = 2 + bootstrap[1] + 43
+                            if len(bootstrap) >= length:
+                                self.server.local_session = bytes(bootstrap[length - 43:length]).decode('ascii')
+                                self.server.lease_peer = self.client_address
+                                bootstrap.clear()
                     target = upstream if source is local else local
                     target.sendall(content)
             yield None

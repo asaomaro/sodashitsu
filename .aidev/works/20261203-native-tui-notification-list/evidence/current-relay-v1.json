@@ -1,0 +1,8 @@
+{
+  "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/current-relay-v1/workspace_tab_smoke",
+  "sha256": "9ea1986a8165deb0f5527b10b9e7048ccb0aeaa9c7ba3c4473122da61b42cff3",
+  "mode": 493,
+  "source_head": "68fd054c2491b207bbd521c2f5e9f7361faa38ce",
+  "build": "t3-current-relay-build-v1.json",
+  "note": "現在のproduction TUI libを使う既存のtest-only TCP relay driver。通常soda binaryとは区別。"
+}
