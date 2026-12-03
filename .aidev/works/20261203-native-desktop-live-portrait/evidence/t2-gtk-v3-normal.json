@@ -1,0 +1,21 @@
+{
+  "kind": "ordinary-release-locked-no-test-support",
+  "source": "t2-gtk-v3",
+  "binaries": {
+    "soda": {
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "mode": 493,
+      "bytes": 75935136
+    },
+    "sodactl": {
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "mode": 493,
+      "bytes": 12771760
+    },
+    "soda-desktop-assistant": {
+      "sha256": "cb83fe6234c07d5ccd8ee9460d480c4f1428a07db6e4d82cc0c226bfb5223f02",
+      "mode": 493,
+      "bytes": 9359584
+    }
+  }
+}

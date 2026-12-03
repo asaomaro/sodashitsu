@@ -1,0 +1,35 @@
+{
+  "candidate": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal",
+  "manifest": {
+    "kind": "ordinary-release-locked-no-test-support",
+    "source": "t3-gtk-v9",
+    "binaries": {
+      "sodactl": {
+        "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+        "mode": 493,
+        "bytes": 12771760
+      },
+      "soda-desktop-assistant": {
+        "sha256": "ca001b0b08ba40c7d1dd9e39cb07e51c8a61a3811f277ad0a53affdf53ac7213",
+        "mode": 493,
+        "bytes": 9339192
+      },
+      "soda": {
+        "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+        "mode": 493,
+        "bytes": 75935136
+      }
+    }
+  },
+  "harness": {
+    "scripts/smoke_desktop_live_portrait.py": {
+      "sha256": "53b4980f3cd0ba7bca27d036738bec6cf7856fec73c23c42800d8195e96bc07b",
+      "mode": 420
+    },
+    "scripts/smoke_desktop_live_portrait_gui.py": {
+      "sha256": "f375360765338d7509a0360be84498a27a8e04a7c688c2d9dd1599209c634fd3",
+      "mode": 420
+    }
+  },
+  "auditedBeforeAndAfter": true
+}

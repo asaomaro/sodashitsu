@@ -1,0 +1,16 @@
+{
+  "library": {
+    "kind": "libtest-not-ordinary-distribution",
+    "sha256": "6db49a7733c8612ff1073d14b3f5d24f39266bd26aecf96f7a0356bd8f676581",
+    "mode": 493,
+    "bytes": 5906728,
+    "sourceLabel": "t2-gtk-v3"
+  },
+  "gtk-bin": {
+    "kind": "libtest-not-ordinary-distribution",
+    "sha256": "bfa0052411bb33b7dd03886e5c4d7b3390d2689d72536d8bc6c02b74f1bc282d",
+    "mode": 493,
+    "bytes": 6399384,
+    "sourceLabel": "t2-gtk-v3"
+  }
+}

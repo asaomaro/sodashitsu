@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/sodactl",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 14.529,
+  "log_sha256": "223aa6e2b0c2c426a6719171c33780701bf9b751c8b63550ad8a77a9d2caa734"
+}

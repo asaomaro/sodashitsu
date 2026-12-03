@@ -1,0 +1,16 @@
+{
+  "kind": "libtest-not-ordinary-distribution",
+  "file": "crates/desktop-assistant/src/conversation/status.rs",
+  "case": "conversation::status::tests::successful_unknown_and_changed_are_distinct_from_rpc_errors",
+  "expectedExit": 101,
+  "control": "actual saved v1 production prefix plus identical v2 regression tests, no stub or API adaptation",
+  "oldProductionPrefixSHA256": "c655a3dfaa0e820e3416fa7834d81eeff2f41e58b2a8a75b0bb44c5240c8fd4d",
+  "sameTestSuffixSHA256": "e249b5e237d0d9bedad743302ed831698c46fe6ac5428ebf2dfd863d7711df41",
+  "sourceSHA256": "24ed00ed01b011f827440d12eebc748a72d84ef951f7f4c3ff14f00d4d6ebaa7",
+  "sourceMode": 420,
+  "controlBinarySHA256": "8cbde495a44bbf390f587a7b3e6e618859fcb10bf566c5817cc5afceb4cefde4",
+  "controlBinaryMode": 493,
+  "sourceRestored": true,
+  "fixedReplayBinarySHA256": "6db49a7733c8612ff1073d14b3f5d24f39266bd26aecf96f7a0356bd8f676581",
+  "fixedReplayScope": "entire same saved fixed library suite"
+}

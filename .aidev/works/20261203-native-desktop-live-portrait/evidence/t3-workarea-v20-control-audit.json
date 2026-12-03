@@ -1,0 +1,42 @@
+{
+  "kind": "ordinary-positive-old-negative-same-saved-positive",
+  "labels": [
+    "t3-gui-v20-positive",
+    "t3-gui-v20-old-control",
+    "t3-gui-v20-fixed-replay"
+  ],
+  "exits": [
+    0,
+    1,
+    0
+  ],
+  "elapsedSeconds": [
+    48.408,
+    17.679,
+    53.775
+  ],
+  "allHarnessesIdentical": true,
+  "positiveBinariesIdentical": true,
+  "sourceModesAndBinaryModesAuditedBeforeAfter": true,
+  "oldOrdinarySource": "t3-gtk-v9",
+  "fixedOrdinarySource": "t3-workarea-v19",
+  "allSourceDifferences": [
+    "crates/desktop-assistant/src/linux/live_portrait_window.rs",
+    "scripts/smoke_desktop_live_portrait.py",
+    "scripts/smoke_desktop_live_portrait_gui.py"
+  ],
+  "productDifferences": [
+    "crates/desktop-assistant/src/linux/live_portrait_window.rs"
+  ],
+  "negativeAssertion": "SMALL_WORKAREA_FIT",
+  "harness": {
+    "scripts/smoke_desktop_live_portrait.py": {
+      "sha256": "7550d8b45a229d02a407209b2616207e77f829e4bae6801e43ab868c6e7c264a",
+      "mode": 420
+    },
+    "scripts/smoke_desktop_live_portrait_gui.py": {
+      "sha256": "f375360765338d7509a0360be84498a27a8e04a7c688c2d9dd1599209c634fd3",
+      "mode": 420
+    }
+  }
+}

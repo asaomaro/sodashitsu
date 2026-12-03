@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/probe-initial-position-confirmed.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 9.291,
+  "log_sha256": "e24040181e43fe85e670c89808f8bf0337cdf9c831bde82048427e4364a621be"
+}

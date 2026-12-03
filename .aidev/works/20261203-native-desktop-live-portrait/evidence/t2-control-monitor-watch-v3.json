@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-desktop-assistant",
+    "--features",
+    "native-ui",
+    "--bin",
+    "soda-desktop-assistant",
+    "linux::live_portrait_window::tests::configure_refreshes_monitor_on_move_without_reclamping",
+    "--",
+    "--exact",
+    "--nocapture"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 5.945,
+  "log_sha256": "a196183a71ec9a57abba4f98aa0b85202cc4f3548df38a0b9c3e963eb5eb1c9c"
+}

@@ -1,0 +1,66 @@
+{
+  "reader": "root",
+  "scope": "直接読解した箇所の索引。ファイル全体を検証済みと主張しない。",
+  "fixedTSHead": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "typescript": [
+    {
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/desktop-assistant/src/controller.ts",
+      "sha256": "553ed7a4d2ec691be8090fcf5525131784e5915302b58a58941d35e4ac3fc026"
+    },
+    {
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/desktop-assistant/src/main.ts",
+      "sha256": "64eacda1701d72621ce169d52cc7b2adbd39d643cbc7c8f6b6efb13cf64ef232"
+    },
+    {
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/desktop-assistant/src/geometry.ts",
+      "sha256": "1245d6d07afe00c4d05da4e5aa099f930e083d154fd48c8bb671c266f9beca84"
+    },
+    {
+      "path": "/workspaces/sodashitsu-main-live-assistant-agents/packages/desktop-assistant/assets/character.js",
+      "sha256": "c5e1d9236ebbc2eba23174516de3b0b754ddeb4e998c0c43a0647d2706cfc1b9"
+    }
+  ],
+  "lockedDependency": [
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gtk-0.18.2/src/widget.rs",
+      "sha256": "ba3882c03325c01031a6cb46c52c191d799ad9b646a15d804792ef68e8f78c03"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gtk-0.18.2/src/auto/window.rs",
+      "sha256": "7feab490f4d59f06ab9d26d21d665ec45cb91c4bf7a654001d40d96965a2049d"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gtk-0.18.2/src/auto/settings.rs",
+      "sha256": "1d3b88c04a26a9f8202dab9aa7346fe08dcae5450a591f3112d779cc41a043ec"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gdk-0.18.2/src/auto/screen.rs",
+      "sha256": "3ca3dd0d05d729d70dafe7711a1797431c769a68b635410e6836363b5b72e17e"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gdk-0.18.2/src/auto/monitor.rs",
+      "sha256": "c4d887d9c0524bb658e4b12e03c46efa1ab149b9605675e0a4c74bc193915daf"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gdk-0.18.2/src/auto/display.rs",
+      "sha256": "493a681c1abf285fa7d0b124e2933225f63ed394e507d14e542fafa5427ee4fa"
+    },
+    {
+      "path": "/usr/share/gir-1.0/Gio-2.0.gir",
+      "sha256": "fa2901d0b41381e97d10811bb25112314c9899f1cd41b0faf880a49c79ef473e"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gio-0.18.4/src/auto/subprocess.rs",
+      "sha256": "d5ef2da4da421590672b59fd60a013a194b08ac807f389cbfa4272bd394ed291"
+    }
+  ],
+  "readAnchors": [
+    "controller.ts render/initialize/update",
+    "main.ts characterState/localWindow/adapter.character",
+    "geometry.ts characterBounds",
+    "character.js full",
+    "GTK tick callback/window focus/move/above API、settings animation property、GDK composited API",
+    "GDK monitor.rs103/338 workarea/notify、screen.rs132/154 monitor/size変更、display.rs122/134 point/window monitor選択",
+    "Gio GIR114609..114612 automatic child reap、115444..115457 cancellingwaitdoesnotkill; gio0.18.4 subprocess.rs354..406 wait_check_async context/cancellable"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "unchangedControlledRegressionPrefix": true,
+  "markerAfterTargetAssertion": "# Exercise the slot with ordinary child processes:",
+  "prefixSHA256": "55c9767ee1f5e8af821f1ae6b73443662003a21a522c7c53e1fec794cad45fc2",
+  "changeScope": "keyboard-only Move story added after the controlled workarea case; controlled v20 harness preserved separately; production code unchanged"
+}

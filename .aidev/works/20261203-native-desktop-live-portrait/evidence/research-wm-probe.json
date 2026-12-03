@@ -1,0 +1,8 @@
+{
+  "kind": "private isolated X11/WM/compositor feasibility only, no product acceptance",
+  "wm": "openbox3.6.1-12build5",
+  "compositor": "xcompmgr1.1.8-1",
+  "wmProperty": "_NET_SUPPORTING_WM_CHECK(WINDOW): window id # 0x60011f",
+  "composited": true,
+  "rgbaVisual": true
+}

@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/live-portrait/probe-geometry-confirmed.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 9.793,
+  "log_sha256": "404353a67f8b1bfa06d65e41afd1d36b643359586b2516c986234b8fa7e6d8c4"
+}

@@ -2099,13 +2099,15 @@
         {
           "id": "T10.01.portrait-live",
           "title": "立ち絵を作業の状態と連動させて浮遊表示する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261203-native-desktop-live-portrait/test-result.md",
+            ".aidev/works/20261203-native-desktop-live-portrait/review.md",
+            "docs/desktop-assistant.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実操作との連動、窓の終了と復帰。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "Linux GTKのlive立ち絵を実専用PTYの状態と連動させ、文字/動き・手動/システム抑制・WM移動と取消・実workarea変更・背景focus・明示会話起動と子の独立存続を受入。2インストール分離、GET-only全接続監査、旧応答/切断/認証失効/server再起動、子異常/起動失敗を実GTK/WS/PTYで確認。関連Rust61件、固定通常三成果物によるコミット済み外部worktreeの正式smoke、旧通常版負対照と同保存正例replay、crossとfresh最終レビューが成功。他OS・追加環境・実複数モニター・声/口パク/素材設定は含めない。"
         },
         {
           "id": "T10.01.conversation-actions",

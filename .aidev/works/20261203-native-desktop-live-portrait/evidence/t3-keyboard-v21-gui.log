@@ -1,0 +1,27 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[33]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[33]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=42 comm="/usr/bin/python3 -c ?import gi?gi.require_version(" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 58
+initial background focus held: 0xc00003 portrait: 0xe00003
+portrait state: 担当がいません
+GET-only portrait physical connections: 1
+portrait state: 入力できます（担当 9807111c）
+GET-only portrait physical connections: 1
+portrait state: 入力できます（担当 9807111c）
+portrait state: 入力できます（担当 9807111c）
+portrait state: 入力できます（担当 9807111c）
+small workarea normal geometry: (932, 416, 176, 584)
+small workarea moving geometry: (932, 416, 211, 564)
+small workarea moving geometry: (931, 416, 211, 584)
+portrait state: 停止済み
+dbus-run-session: ignoring unknown child process 89
+portrait/child socket PIDs: [65, 89]
+GET-only portrait physical connections: 1
+portrait state: 入力できます（担当 109ba5cc）
+GET-only portrait physical connections: 2
+GET-only portrait physical connections: 3
+ok two devices, actor restart, stale reply, reconnect, server restart and auth

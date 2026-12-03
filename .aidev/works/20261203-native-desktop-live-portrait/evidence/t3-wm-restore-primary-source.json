@@ -1,0 +1,14 @@
+{
+  "sourceURL": "https://archive.ubuntu.com/ubuntu/pool/universe/o/openbox/openbox_3.6.1.orig.tar.gz",
+  "archiveSHA256": "8b4ac0760018c77c0044fab06a4f0c510ba87eae934d9983b10878483bde7ef7",
+  "files": {
+    "openbox-event-3.6.1.c": "d291cfe3df797d6a6cb480160abacfd60e08c5c48f3fac31f283dd2bbbb47481",
+    "openbox-client-3.6.1.c": "db8a4069508f7d41faa4801fc7a9b3c3b23ad60d21eb5dea2393acab759f024f"
+  },
+  "rootRead": [
+    "event.c:1392-1399 iconic MapRequest calls client_activate(...user=TRUE)",
+    "client.c:4084-4120 client_present calls client_focus",
+    "client.c:4025-4082 XSetInputFocus and WM_TAKE_FOCUS"
+  ],
+  "conclusion": "XMapWindow on iconic client is explicit activation in this WM. The tested restoration is not evidence of passive product focus stealing."
+}

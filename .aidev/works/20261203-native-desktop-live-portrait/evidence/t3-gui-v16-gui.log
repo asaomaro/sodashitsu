@@ -1,0 +1,63 @@
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[33]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /workspaces/sodashiitsu-rust/scri" label="kernel")
+dbus-daemon[33]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=42 comm="/usr/bin/python3 -c ?import gi?gi.require_version(" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 58
+initial background focus held: 0xc00003 portrait: 0xe00003
+portrait state: 担当がいません
+GET-only portrait physical connections: 1
+portrait state: 入力できます（担当 6bc8c691）
+GET-only portrait physical connections: 1
+_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DOCK
+_NET_WM_STRUT_PARTIAL(CARDINAL) = 0, 0, 550, 0, 0, 0, 0, 0, 0, 1279, 0, 0
+
+_NET_WORKAREA(CARDINAL) = 0, 512, 1280, 512, 0, 0, 1280, 1024, 0, 0, 1280, 1024, 0, 0, 1280, 1024
+_NET_CURRENT_DESKTOP(CARDINAL) = 0
+
+
+xwininfo: Window id: 0x800001 (has no name)
+
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Relative upper-left X:  0
+  Relative upper-left Y:  0
+  Width: 1280
+  Height: 550
+  Depth: 24
+  Visual: 0x21
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+  Colormap: 0x20 (installed)
+  Bit Gravity State: ForgetGravity
+  Window Gravity State: NorthWestGravity
+  Backing Store State: NotUseful
+  Save Under State: no
+  Map State: IsViewable
+  Override Redirect State: no
+  Corners:  +0+0  -0+0  -0-474  +0-474
+  -geometry 1280x550+0+0
+
+
+GDK workarea: 0 512 1280 512
+dbus-run-session: ignoring unknown child process 91
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py", line 632, in <module>
+    main(*paths)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py", line 388, in main
+    desktop_until(lambda: monitor.get_workarea().y >= 550)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py", line 67, in desktop_until
+    gui.until(refreshed)
+  File "/workspaces/sodashiitsu-rust/scripts/desktop_accessibility.py", line 10, in until
+    assert time.monotonic() < end, "GTK accessibility deadline"
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: GTK accessibility deadline
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py", line 644, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'dbus-run-session', '--', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_desktop_live_portrait.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/sodactl', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-gtk-v9-normal/soda-desktop-assistant', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.

@@ -1,0 +1,7 @@
+{
+  "head": "86170bc0785c7905b0ecf9d395b2603f84c5f1c2",
+  "files": 1824,
+  "archiveSHA256": "3beb533802b38628c33e6e9b62d8a684a3d008af57e04d69ccf569debcea186c",
+  "manifestSHA256": "e4508bf7981779c151d92eb421b1a29a65a45cf99b91fd25041a8d80027985e8",
+  "reconstruction": "byte-and-mode verified frozen v8 archive plus the sole frozen v9 unused-variable rename; every resulting entry checked against original v9 manifest"
+}

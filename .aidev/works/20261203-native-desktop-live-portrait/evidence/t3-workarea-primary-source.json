@@ -1,0 +1,17 @@
+{
+  "urls": [
+    "https://raw.githubusercontent.com/GNOME/gtk/3.24.41/gdk/x11/gdkmonitor-x11.c",
+    "https://raw.githubusercontent.com/GNOME/gtk/3.24.41/gdk/x11/gdkscreen-x11.c",
+    "https://raw.githubusercontent.com/GNOME/gtk/3.24.41/gdk/x11/gdkdisplay-x11.c"
+  ],
+  "rootRead": [
+    "gdkmonitor-x11.c:60-92",
+    "gdkscreen-x11.c:238-410,678-680,875-877,1019-1022",
+    "gdkdisplay-x11.c:1041-1083"
+  ],
+  "sha256": {
+    "gdkmonitor-x11-3.24.41.c": "7976419d34c72e9d5c4532899e5ff2629302cd35df4a82ca11e6e073f16a89f9",
+    "gdkscreen-x11-3.24.41.c": "4169c6c4f5d23ed7325600daeb007b6d409febf3ade37da9388e33610d38bddf",
+    "gdkdisplay-x11-3.24.41.c": "d2dccaec5fbb199ad5b80c726edf1d6a3f0080a05e527666f25779e266095020"
+  }
+}

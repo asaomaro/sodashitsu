@@ -1,0 +1,10 @@
+{
+  "url": "https://raw.githubusercontent.com/GNOME/gtk/3.24.41/gdk/x11/gdkwindow-x11.c",
+  "sha256": "a661a625710ec54bdefcb5d143b238118d8222c287ca7c6e2ec20fa3f5d73c1f",
+  "readSections": [
+    "950-985",
+    "1648-1686",
+    "3588-3634"
+  ],
+  "localGtkGIR": "/usr/share/gir-1.0/Gtk-3.0.gir:205849,205862,205930"
+}
