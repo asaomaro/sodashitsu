@@ -4,3 +4,5 @@ events:
   - { ts: 2026-12-03T04:03:25Z, phase: requirements, event: doccheck, metrics: { stage: report, phase: requirements, findings: 0 } }
   - { ts: 2026-12-03T04:03:25Z, phase: requirements, event: approved, metrics: { doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
   - { ts: 2026-12-03T04:03:25Z, phase: research, event: start }
+  - { ts: 2026-12-03T04:05:58Z, phase: research, event: approved }
+  - { ts: 2026-12-03T04:05:58Z, phase: design, event: start }
