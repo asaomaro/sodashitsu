@@ -33,6 +33,8 @@ use uuid::Uuid;
 #[cfg(target_os = "linux")]
 mod clipboard;
 #[cfg(target_os = "linux")]
+pub(crate) mod dropped_file;
+#[cfg(target_os = "linux")]
 pub use clipboard::{ClipboardTarget, UploadError};
 #[cfg(target_os = "linux")]
 pub(crate) mod fork;

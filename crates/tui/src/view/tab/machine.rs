@@ -1127,6 +1127,7 @@ mod tests {
                 workspace: true,
                 terminal: true,
                 git_read: true,
+                dropped_file: true,
             },
         };
         let origin = Origin::Live {

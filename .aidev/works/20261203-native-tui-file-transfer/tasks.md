@@ -23,7 +23,7 @@
 
 ## タスク
 
-- [ ] T1: 有界な手元読取と現行local/SSHの保存クライアントをつなぐ
+- [x] T1: 有界な手元読取と現行local/SSHの保存クライアントをつなぐ
       対象: `crates/tui/src/file_source.rs`、`crates/tui/src/connection/dropped_file.rs`（追加）、`crates/tui/src/lib.rs` のモジュール登録、`crates/server/src/bin/soda.rs::main` の内部入口、`crates/tui/src/connection.rs::Endpoint::{open_socket,connect_http}`、`crates/tui/src/connection/tab.rs::TabConnection::{request_id,receive}`、`crates/tui/src/connection/machine.rs::{RemoteCapabilities,parse_scope}`。参照 `crates/tui/Cargo.toml`、`crates/tui/src/connection/clipboard.rs::Endpoint::post_image`、`crates/protocol/src/dropped_file.rs`、`crates/protocol/src/dropped_file/remote.rs` / 根拠: research A1・A2、F2〜F8・F12〜F15、architecture「手元ファイル」「保管」「WS相関」
       依存: なし
       AC: AC1, AC3, AC4, AC5, AC6

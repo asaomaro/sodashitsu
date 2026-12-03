@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-tui",
+    "--lib"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 25.345,
+  "log_sha256": "41d343973b32795835dd5099610005f6c12fddef2cf597c36bbc8c63cdd80814"
+}

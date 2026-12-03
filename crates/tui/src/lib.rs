@@ -5,6 +5,8 @@
 pub mod clipboard;
 pub mod connection;
 #[cfg(target_os = "linux")]
+pub mod file_source;
+#[cfg(target_os = "linux")]
 mod graphics;
 #[cfg(target_os = "linux")]
 mod input;

@@ -171,6 +171,14 @@ async fn run(action: Action) -> Result<(), Error> {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(target_os = "linux")]
+    if args.len() == 1 && args[0] == sodashitsu_tui::file_source::INTERNAL_ARG {
+        return if sodashitsu_tui::file_source::child_main().is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
+    }
+    #[cfg(target_os = "linux")]
     if args.first().is_none_or(|flag| flag == "--state-dir") {
         return launch::run(&args);
     }

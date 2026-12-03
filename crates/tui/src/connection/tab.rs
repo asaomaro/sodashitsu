@@ -346,6 +346,7 @@ pub(crate) struct TabConnection {
     questions: Option<Questions>,
     next_send: Instant,
     next_id: u32,
+    file_lane: super::dropped_file::FileLane,
 }
 
 pub(crate) struct PaneChoice {
@@ -792,6 +793,7 @@ impl Endpoint {
             questions: None,
             next_send: Instant::now() + CONTROL_SPACING,
             next_id: 2,
+            file_lane: Default::default(),
         }))
     }
 }
@@ -843,6 +845,7 @@ pub(crate) fn test_connection(
         questions: None,
         next_send: Instant::now(),
         next_id: 2,
+        file_lane: Default::default(),
     }
 }
 
@@ -1688,6 +1691,12 @@ impl TabConnection {
                         return Ok(TabEvent::InputReply(text));
                     }
                     let id = reply_id(&text)?;
+                    if let Some(wake) = self.file_lane.reply(id, &text)? {
+                        if wake {
+                            return Ok(TabEvent::MetadataChanged);
+                        }
+                        continue;
+                    }
                     if self.graph.forms.reply(id, &text) {
                         return Ok(TabEvent::MetadataChanged);
                     }
@@ -1847,6 +1856,58 @@ impl TabConnection {
         Ok(id)
     }
 
+    pub(crate) fn file_available(&self) -> bool {
+        self.file_lane.available()
+    }
+
+    pub(crate) fn file_retire(&mut self, bundle: Uuid) {
+        self.file_lane.retire(bundle);
+    }
+
+    pub(crate) fn file_reply(&mut self) -> Option<super::dropped_file::FileReply> {
+        self.file_lane.take()
+    }
+
+    pub(crate) async fn file_send(
+        &mut self,
+        bundle: Uuid,
+        transfer: Uuid,
+        kind: super::dropped_file::FileKind,
+        params: serde_json::Value,
+    ) -> Result<(), Error> {
+        use super::dropped_file::FileKind;
+        if self.local {
+            return Err(Error::RemoteUnsupported);
+        }
+        if params.get("transfer_id").and_then(|v| v.as_str()) != Some(transfer.to_string().as_str())
+        {
+            return Err(Error::Protocol);
+        }
+        use sodashitsu_protocol::dropped_file::remote;
+        let valid = match kind {
+            FileKind::Begin => remote::Begin::parse(params.clone()).is_ok(),
+            FileKind::Chunk { next_offset } => {
+                remote::Chunk::parse(params.clone()).is_ok_and(|chunk| {
+                    chunk.offset.checked_add(chunk.bytes.len() as u64) == Some(next_offset)
+                })
+            }
+            FileKind::Commit | FileKind::Cancel => remote::Selection::parse(params.clone()).is_ok(),
+        };
+        if !valid {
+            return Err(Error::Protocol);
+        }
+        let method = match kind {
+            FileKind::Begin => "dropped_file_begin",
+            FileKind::Chunk { .. } => "dropped_file_chunk",
+            FileKind::Commit => "dropped_file_commit",
+            FileKind::Cancel => "dropped_file_cancel",
+        };
+        let id = self.request_id()?;
+        self.file_lane.register(id, bundle, transfer, kind)?;
+        self.send(json!({"id": id, "method": method, "params": params}))
+            .await
+    }
+
     async fn send(&mut self, value: serde_json::Value) -> Result<(), Error> {
         timeout(WRITE_TIME, send_json(&mut self.socket, value))
             .await
@@ -1907,6 +1968,87 @@ impl PacketHeader<'_> {
 mod tests {
     use super::*;
     use sodashitsu_domain::{Group, Snapshot, Workspace};
+
+    #[tokio::test]
+    async fn retired_file_reply_does_not_steal_input_or_frames_on_real_socket() {
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio_tungstenite::accept_hdr_async(socket, |_: &Request, mut response: Response| {
+                response.headers_mut().insert(
+                    "sec-websocket-protocol",
+                    sodashitsu_management_client::PROTOCOL.parse().unwrap(),
+                );
+                Ok(response)
+            })
+            .await
+            .unwrap()
+        };
+        let endpoint =
+            sodashitsu_management_client::loopback::Loopback::parse(&format!("http://{address}"))
+                .unwrap();
+        let (socket, mut peer) = tokio::join!(
+            endpoint.open("Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X"),
+            server
+        );
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let target = Target {
+            pane_id: workspace.tabs[0].panes[0].id,
+            run_id: Uuid::new_v4(),
+        };
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let mut connection = test_connection(socket.unwrap(), &document, target);
+        let bundle = Uuid::new_v4();
+        let transfer = Uuid::new_v4();
+        connection
+            .file_lane
+            .register(
+                2,
+                bundle,
+                transfer,
+                super::super::dropped_file::FileKind::Chunk { next_offset: 4 },
+            )
+            .unwrap();
+        connection.file_retire(bundle);
+        connection.input_id = Some(3);
+        peer.send(Message::Text(
+            json!({"id":2,"result":{"next_offset":4}})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        peer.send(Message::Text(
+            json!({"id":3,"result":{"accepted_bytes":1}})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        peer.send(Message::Text(
+            json!({"event":"terminal_begin","pane_id":target.pane_id,"run_id":target.run_id})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        assert!(matches!(
+            connection.receive().await.unwrap(),
+            TabEvent::InputReply(_)
+        ));
+        assert!(connection.file_available());
+        assert!(
+            matches!(connection.receive().await.unwrap(), TabEvent::Frame(actual, FrameKind::TerminalBegin, _) if actual == target)
+        );
+    }
 
     #[tokio::test]
     async fn arrangement_candidate_can_verify_before_paint_without_replacing_expected_run() {
