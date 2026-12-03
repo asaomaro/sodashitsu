@@ -98,3 +98,11 @@ D13追加差分: 旧pending idへの返信でcallerが無条件activationして�
 ## タスク横断点検 cross R2
 
 独立Terra medium（既存cross担当、実装者とは別context）。D12の単一reader排出、D13の返信IDとactivation、正当なsettings読戻し完成frameを待って旧Update返信を解放するT4差分を含め、work全体のタスク間不変条件を再点検。実行・編集・外部一次照合は委譲しない。返却は `CHECK: ok` / `FINDINGS: 0`。CLI report済み。タスク単位R3へ延長せず、独立最終全体reviewは引き続き別contextで行う。
+
+## ラウンド1：fresh独立最終レビュー
+
+実装・taskcheck・cross・debugの担当と異なる新しいTerra medium contextで、base d444249aから9c623ccfまでの全work差分と正式v3証拠をレビュー。要件・価値・正確性・規約・保守性の観点で、受付済み処理/重複/continue、保存の実admission、描画確認/ACK/入力所有、旧返信と画面遷移、有界な配置、統合境界を重点的に確認した。対応が必要な指摘0件（must0/should0/nit0）。AC1〜AC7とAC-I1〜AC-I5は実TTY・unit/WS・Vue/CLIを組み合わせた記録に対応し、具体的な未充足条件は見つからなかった。
+
+900 distinct successes・既存preview診断失敗1・ignored8を全スイート通過と取り違えない。レビューは大きな差分のリスクを重点的に読んだもので、全分岐の逐行証明ではない。実行/編集や外部一次照合は委譲せずrootが担当した。rootはD8の同期pool.startを覆うwith_held_login、graph_addの受付後owner、D13 helperの実呼出を再直読し、正式v3の全入力不変/設定完全復元と生出力を確認した。
+
+補助文書は複数責務と状態遷移を跨ぐためwalkthrough.mdを作成する。

@@ -2,7 +2,9 @@
 
 ## 現在の状態
 
-T1・T2の実装とT3の線/追加フォーム・受付済み処理の実装を関連試験で確認した。T1はrootが追加で見つけた縦配置の線を追補するため再開し、T4の通常binary実TTY・Vue/CLI/SSH・負対照・正式smoke、crossと独立最終レビューは未完了。work全体と台帳のグラフ利用経路は未受入。T3の範囲拡張diagnosticにはpreviewの既存失敗1件とlocator不足の8ignoredを明示し、全サーバー試験通過とは扱わない。
+T1〜T4の実装・関連試験とcross R2が完了した。D13の遅延返信activation修正を含む通常配布pairを、コミット9c623ccfの外部worktreeから正式スモークv3で実行し、一連の全5スクリプトが通過した。独立最終レビューとstrict/台帳受入/main統合はこれから行う。
+
+Rustの重複除外成功は900件（domain93・protocol170・TUI318・server319）。範囲拡張診断で見つかった既存remote-preview失敗1件と環境locator不足のignored8件はD9の通り分離し、900/900の単一スイート通過や全サーバー通過とは扱わない。testメトリクスには診断の失敗も含めpassed=900/failed=1として残す。今回のgraph受入に関わる未解決失敗はなく、既存previewの独立対応をこのグラフ経路の受入へ混ぜない。
 
 ## T1 backend中間候補
 
@@ -480,3 +482,60 @@ ok TUI graph caught up: Trigger, 0/2
 ok TUI graph caught up: 0 links
 ok ordinary entry graph identity, movement, window, input and resized first frame
 ```
+
+## 正式起動確認 v3（通過）
+
+コミット `9c623ccf507c96d3d4d25cbe04e7f76facec30e8` の別worktreeから正式 `./scripts/aidev smoke` を実行。通常入口両方、state/usage、transport、media、entryの全5スクリプトが通過した（runner103.610秒、起動wrapper113.519秒）。1860 source inputs、505 runtime inputs、両HEADとv18通常配布pairのbytes/modeが前後一致し、root設定も完全復元した。[正式出力](evidence/formal-smoke-v3.log)・[固定と復元の監査](evidence/formal-smoke-v3.json)。
+
+上記AC対応表のbasic/state/transport/media/entryはこの最新pairでも一続きに再通過。Vue6とCLI strictは無変更のserver/protocolを検証した既存結果を再利用する。独立最終レビューは別contextで行う。Linux以外・性能・公式vendor CLI新動作をこのworkで受け入れない。D9の旧preview失敗とignored8は引き続き既知の範囲外として残す。
+
+```text
+smoke: 20261203-native-tui-agent-graph
+$ cd /tmp/sodashitsu-graph-smoke-07d57588 && ./scripts/smoke --tui-agent-graph
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok isolated engine in real PTY: failed start then continue same pane, run and supervisor
+ok TUI graph caught up: Supervise, 0/3
+ok supervise edit and fresh graph limit
+ok TUI graph caught up: 2 links
+ok TUI graph caught up: Approval, 0/2
+ok TUI graph caught up: 1 links
+ok approval create, edit mode and limit, delete through TUI forms
+ok node drag and unselected pan keep shared settings and arrangement
+ok click opens the selected live PTY; drag only moves the node
+ok small graph recovery, stale release and closed origin stay in graph
+ok actual graph pane identity
+ok real delivery changes graph 0/2 to 1/2 without settings revision
+ok actual graph pane identity
+ok TUI graph caught up: Current active
+ok TUI graph caught up: Current active
+ok TUI graph caught up: Current paused
+ok graph window confirmation and transition input boundaries
+ok actual graph pane identity
+ok actual graph pane identity
+clipboard: cancelled caller transport closed
+ok graph-window image write before ACK and delayed clipboard cancellation
+ok actual graph pane identity
+ok TUI graph caught up: 2 nodes 0 links / fork 1
+ok controlled fork fixture: real origin drawn, excluded from editable links
+ok fixed-pane entry keeps real input and does not open graph
+ok private OpenSSH remote entry denies graph and keeps input on B
+smoke: pass (exit 0)
+```
+
+## 着地判定
+
+正式v3・独立最終指摘0・strict OKを確認し、AC12件を受入済みにした。固定基準・重み・元noteを変更せずT8.18.graph-tui一件だけを受入へ変更し、台帳checkと前回比較（kind=progress）が通過。重み率82.32683982683983%、139/225、完全受入45/67。Linux以外・遠隔graph・性能は据置。利用者の継続指示によりPR不要、task履歴を保持したno-ff main統合とpushを行い、次の未受入利用経路へ継続する。

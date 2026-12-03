@@ -1,0 +1,44 @@
+smoke: 20261203-native-tui-agent-graph
+$ cd /tmp/sodashitsu-graph-smoke-07d57588 && ./scripts/smoke --tui-agent-graph
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok isolated engine in real PTY: failed start then continue same pane, run and supervisor
+ok TUI graph caught up: Supervise, 0/3
+ok supervise edit and fresh graph limit
+ok TUI graph caught up: 2 links
+ok TUI graph caught up: Approval, 0/2
+ok TUI graph caught up: 1 links
+ok approval create, edit mode and limit, delete through TUI forms
+ok node drag and unselected pan keep shared settings and arrangement
+ok click opens the selected live PTY; drag only moves the node
+ok small graph recovery, stale release and closed origin stay in graph
+ok actual graph pane identity
+ok real delivery changes graph 0/2 to 1/2 without settings revision
+ok actual graph pane identity
+ok TUI graph caught up: Current active
+ok TUI graph caught up: Current active
+ok TUI graph caught up: Current paused
+ok graph window confirmation and transition input boundaries
+ok actual graph pane identity
+ok actual graph pane identity
+clipboard: cancelled caller transport closed
+ok graph-window image write before ACK and delayed clipboard cancellation
+ok actual graph pane identity
+ok TUI graph caught up: 2 nodes 0 links / fork 1
+ok controlled fork fixture: real origin drawn, excluded from editable links
+ok fixed-pane entry keeps real input and does not open graph
+ok private OpenSSH remote entry denies graph and keeps input on B
+smoke: pass (exit 0)
