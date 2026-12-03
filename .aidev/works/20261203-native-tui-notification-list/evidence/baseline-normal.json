@@ -1,0 +1,26 @@
+{
+  "head": "6cdf3f60662a29b4075cacd7eb17d80f12ad7742",
+  "base_main": "650b620224734cd220a11d12c0136d07c3c1a346",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/baseline-normal/soda",
+      "sha256": "b827caca1a6e87ba9cff3750a8c3c5ca58deedc556d18210ef56b6a4a7da9e03",
+      "bytes": 76048728,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/baseline-normal/sodactl",
+      "sha256": "5e830e3c5f9e347194bb71b83427f0ece090efabee888d5571fd7a5b4c0012a7",
+      "bytes": 12782416,
+      "mode": 493
+    }
+  },
+  "source_freeze": {
+    "files": 1838,
+    "sha256": "d9b1f46db151cfda022939ebca9fd1571773997d4c62a689710f4d45e3873c70",
+    "path": ".git/aidev-notification-fixtures/tui-notification-list-primary/source-freeze-baseline-main-v1.json",
+    "producer_work": "20261203-native-desktop-preferences",
+    "producer_candidate": "candidate-t3-normal-v3",
+    "note": "前workのT4で製品source再利用監査を通し、main650b6202までRust/runtime sourceに追加変更無し。今回の負対照用の通常配布候補。新buildではない。"
+  }
+}
