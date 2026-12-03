@@ -34,7 +34,7 @@
       対象: `crates/tui/src/connection.rs` の `pane_transfer,workspace_management`、`crates/tui/src/connection/tab.rs::TabConnection`、`crates/tui/src/connection/tab/questions.rs::Questions`、`crates/tui/src/view.rs` の `WorkspaceTab`、`crates/tui/src/view/tab.rs::Viewer` と `view/tab/{questions,machine}.rs`、`crates/tui/src/{input,interactive}.rs` と関連テスト。根拠: research A3, A4, A6
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
-- [ ] T4: 実CLI・実PTY・ブラウザーで操作とCLI結果を照合できる結合ケースを整え、固定した実バイナリで試す。`RICH_FORM`、添付の `no_screen`、外部回答、入力漏れ・結果不明の境界を確認し、通常起動とキー操作、対応範囲、現行の結果を文書化する。本段階のテストと文書をコミットし、別worktreeの正式検証へ渡す。
+- [x] T4: 実CLI・実PTY・ブラウザーで操作とCLI結果を照合できる結合ケースを整え、固定した実バイナリで試す。`RICH_FORM`、添付の `no_screen`、外部回答、入力漏れ・結果不明の境界を確認し、通常起動とキー操作、対応範囲、現行の結果を文書化する。本段階のテストと文書をコミットし、別worktreeの正式検証へ渡す。
       対象: `scripts/smoke`（固定成果物の入口）、`.aidev/config.yml`（必要な正式スモーク指定）、`scripts/smoke_terminal_questions.py:77,166`、`scripts/smoke_pane_questions.py`、`web/tests/pane-questions.spec.ts`、`web/playwright.pane-questions.config.ts` と `web/playwright.config.ts`、`docs/tui.md:154`、`docs/sodactl.md:73`、`docs/pane-questions.md`。根拠: research A3–A5、design「受け入れ基準との対応」
       依存: T2, T3
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

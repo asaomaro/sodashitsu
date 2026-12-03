@@ -1,6 +1,19 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --tui-question-forms ]; then
+  : "${SODA_TEST_TUI_QUESTION_FORMS_LOGDIR:?set SODA_TEST_TUI_QUESTION_FORMS_LOGDIR to an existing absolute directory}"
+  case "$SODA_TEST_TUI_QUESTION_FORMS_LOGDIR" in /*) ;; *) echo 'log directory must be absolute' >&2; exit 2 ;; esac
+  [ -d "$SODA_TEST_TUI_QUESTION_FORMS_LOGDIR" ] || { echo 'log directory must exist' >&2; exit 2; }
+  : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
+  case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac
+  [ -x "$SODA_TEST_FIXED_BIN_DIR/soda" ] && [ -x "$SODA_TEST_FIXED_BIN_DIR/sodactl" ] || { echo 'fixed soda and sodactl executables are required' >&2; exit 2; }
+  sha256sum "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl" > "$SODA_TEST_TUI_QUESTION_FORMS_LOGDIR/binaries.sha256"
+  PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_questions.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl"
+  PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_question_forms.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl"
+  PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_question_ownership.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl"
+  exit 0
+fi
 if [ "${1:-}" = --tui-pane-transfer ]; then
   : "${SODA_TEST_TUI_PANE_TRANSFER_LOGDIR:?set SODA_TEST_TUI_PANE_TRANSFER_LOGDIR to an existing absolute directory}"
   case "$SODA_TEST_TUI_PANE_TRANSFER_LOGDIR" in /*) ;; *) echo 'log directory must be absolute' >&2; exit 2 ;; esac

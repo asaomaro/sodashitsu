@@ -33,10 +33,14 @@ BACKGROUND_PAINT = b"\x1b[2;1H" + UPDATED
 def questions(cli, author, target, project):
     sequence = itertools.count(1)
 
-    def submit(title, *, timeout=6000, rich=False, long=False):
+    def submit(title, *, timeout=6000, rich=False, long=False, full=False, count=2):
         source = project / f"question-{next(sequence)}.json"
         result = source.with_suffix(".result")
         options = [{"value": "one", "label": "first"}, {"value": "two", "label": "second"}]
+        if count == 1:
+            options = options[:1]
+        elif count == 9:
+            options = [{"value": f"v{i}", "label": f"choice{i}"} for i in range(1, 10)]
         if long:
             options[1]["label"] = "長い選択肢" * 9 + " CHOICE_END"
         question = {"id": "pick", "label": "Choose a value", "required": True,
@@ -44,14 +48,21 @@ def questions(cli, author, target, project):
         form = {"title": title, "intro": "Intro text", "questions": [question]}
         if rich:
             form["questions"].append({"id": "text", "label": "Details", "required": False, "type": "text"})
+        if full:
+            form["view"] = {"text": "Browser-only artifact"}
         source.write_text(json.dumps(form))
         command = shlex.join([cli, "ask", "--timeout", str(timeout)])
         temporary = source.with_suffix(".tmp")
-        output(author, target, f"{command} < {source.name} > {temporary.name} && mv {temporary.name} {result.name}\n")
+        status = source.with_suffix(".status")
+        output(author, target, f"{command} < {source.name} > {temporary.name}; "
+               f"printf '%s\n' $? > {status.name}; mv {temporary.name} {result.name}\n")
 
         def finish(expected):
             fixture.until(result.exists)
-            assert json.loads(result.read_text()) == expected
+            fixture.until(status.exists)
+            assert status.read_text().strip() == "0", f"sodactl exit {status.read_text()}"
+            actual = json.loads(result.read_text())
+            assert actual == expected, f"CLI result actual={actual!r} expected={expected!r}"
 
         return finish, result
 
@@ -163,9 +174,30 @@ def main(soda, cli):
             end = redraw(terminal, end, marker(displayed))
             print("ok narrow real terminal can scroll long Unicode choices and Esc cancels the original CLI", flush=True)
 
+            resize(terminal.fd, 100, 30)
+            for count, selected, answer in ((1, b'1', 'one'), (9, b'9', 'v9')):
+                finish, _ = submit(f'SINGLE_{count}', count=count)
+                end = redraw(terminal, end, f'SINGLE_{count}'.encode())
+                end = terminal.until(f'{count}. '.encode(), end)
+                os.write(terminal.fd, selected)
+                end = redraw(terminal, end, f'{count} selected'.encode())
+                os.write(terminal.fd, b'\r')
+                finish({'status': 'answered', 'answers': {'pick': answer}})
+                end = redraw(terminal, end, marker(displayed))
+
             finish, _ = submit("RICH_FORM", rich=True)
+            end = redraw(terminal, end, b"RICH_FORM")
+            end = terminal.until(b"PgUp/PgDn: scroll", end)
+            os.write(terminal.fd, b" ")
+            end = redraw(terminal, end, b"RICH_FORM")
+            end = terminal.until(b"PgUp/PgDn: scroll", end)
+            os.write(terminal.fd, b"\x13")
+            finish({"status": "answered", "answers": {"pick": "one"}})
+            end = redraw(terminal, end, marker(displayed))
+
+            finish, _ = submit("FULL_ONLY", full=True)
             finish({"status": "unavailable", "reason": "no_screen"})
-            assert b"RICH_FORM" not in terminal.data
+            assert b"FULL_ONLY" not in terminal.data
 
             browser = with_socket(url, cookie)
             stack.callback(browser.socket.close)

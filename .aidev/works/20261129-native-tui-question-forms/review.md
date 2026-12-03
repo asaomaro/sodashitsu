@@ -13,3 +13,7 @@ T1独立再点検R2は `CHECK: ok / FINDINGS: 0`。rootの候補固定後のRust
 - [should][conv:-] T3 R1。`view/tab/questions/form.rs::frame` のフォーカス範囲計算が長文欄で先頭を選ぶため、末尾のカーソルに追従できない。対応: 操作中の候補・行・文字カーソルへ追従するよう修正済み。5行画面のunitと実ビルド負対照で確認。
 
 T3独立再点検R2は `CHECK: ok / FINDINGS: 0`。rootの固定候補TUI unit279件成功、2件の負対照が意図した実行時失敗となり、復元後は保存済み同一正例で成功。T4の実PTY結合とcross・fresh finalは未完了。
+
+## 全タスク横断点検
+
+独立cross R1: `CHECK: ok / FINDINGS: 0`。共有Submission、表示条件、既定値とVue/TUI変換、能力分類、接続・送信所有を照合。D7の空multi・D9の空text修正を含む。外部一次資料の照合と実行はrootが担当する。fresh finalは正式test後に別コンテキストで行う。

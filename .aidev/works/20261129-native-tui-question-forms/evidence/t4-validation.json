@@ -1,0 +1,64 @@
+{
+  "task": "T4",
+  "scope": "root actual tests before formal committed outside-worktree smoke",
+  "source_manifest": {
+    "name": "source-freeze-t4-final-v2.json",
+    "files": 1498,
+    "sha256": "06ab083baa7678002c8963099f1b212bf6acf619817002e90660b9171e45f65f"
+  },
+  "runtime_inputs": {
+    "files": 173,
+    "sha256": "1484db73ffdf24e8c2b40be59ca89cfd98b5c55f22fccef764836af9df9b9de7",
+    "matched": true
+  },
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/question-forms-primary/candidate-t4-emptytext-v1/soda",
+      "sha256": "fa9adc9a4c6e6550ef30b05ad87521d9095ffd407ab93cea4b8e303c78506aea"
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/question-forms-primary/candidate-t4-emptytext-v1/sodactl",
+      "sha256": "5bde116d5b8a61140df3e59e9c3d8bf647d974bac3e15b810a38d695580285b5"
+    }
+  },
+  "tui_form_filtered": {
+    "passed": 8,
+    "failed": 0,
+    "new_unique_test": 1,
+    "all_tui_unique_tests_across_t3_t4": 280,
+    "positive_binary_sha256": "489e4951d7d7bd6ba0636c22cea5b4843a75e6f38c77ecad2104de2fae64b5a9"
+  },
+  "empty_text_regression": {
+    "unchanged_final_script_sha256": "39c652f691a2ec17e9437fc0ea7b82168238d52a834ebeb8fe69dbe262b1a769",
+    "original_candidate_soda_sha256": "fe79fb91bb62768232d24d0c29334f7754fabdaffee1c5a7019d093d950e25d3",
+    "original_build_exit": 0,
+    "original_final_script_exit": 1,
+    "expected_failure": "optional text empty string unexpectedly included in CLI answer",
+    "fixed_candidate_same_script_exit": 0,
+    "strategy": "actual saved original/fixed product binaries; no additional Rust mutation or rebuild for negative control"
+  },
+  "precommit_terminal_scripts": {
+    "command": "./scripts/smoke --tui-question-forms",
+    "passed_scripts": 3,
+    "failed": 0,
+    "exit": 0
+  },
+  "browser_tui": {
+    "command": "pnpm exec playwright test --config playwright.question-tui.config.ts",
+    "passed": 1,
+    "failed": 0,
+    "exit": 0,
+    "coverage": [
+      "two actual default TUI PTYs and actual browser same question/run",
+      "real browser/TUI competing responses; late response not_found",
+      "draft cleared and next question works",
+      "image/audio/artifact read, answer and cancel while TUI remains in pane"
+    ]
+  },
+  "web_typecheck_exit": 0,
+  "fmt_check_exit": 0,
+  "cross": {
+    "rounds": 1,
+    "findings": 0
+  }
+}

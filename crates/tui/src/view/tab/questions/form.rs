@@ -110,6 +110,8 @@ impl FormView {
         for (id, answer) in raw.answers.0 {
             if visible_set.contains(id.as_str())
                 && !matches!(&answer, Answer::List(values) if values.is_empty())
+                && !matches!(&answer, Answer::Text(value) if value.is_empty()
+                    && form.questions().any(|question| question.id() == id && question.kind() == Kind::Text))
             {
                 answers.insert(id, answer);
             }
@@ -1231,6 +1233,34 @@ mod tests {
             Some("custom")
         );
         assert!(!submission.answers.0.contains_key("m"));
+    }
+
+    #[test]
+    fn empty_optional_text_is_omitted_without_dropping_empty_edit_or_showing_condition() {
+        let raw = json!({"title":"Answers", "questions":[
+            {"id":"text", "label":"Text", "type":"text", "required":false},
+            {"id":"dependent", "label":"Dependent", "type":"text", "required":false,
+             "default":"kept", "show_if":{"text":"activate"}},
+            {"id":"edit", "label":"Edit", "type":"edit", "required":false, "text":""}
+        ]});
+        let form = Form::parse(&serde_json::to_vec(&raw).unwrap()).unwrap();
+        let mut view = FormView::new(&form);
+        let submission = view.prepare_submission(&form).unwrap();
+        assert!(!submission.answers.0.contains_key("text"));
+        assert!(!submission.answers.0.contains_key("dependent"));
+        assert!(
+            matches!(submission.answers.0.get("edit"), Some(Answer::Text(value)) if value.is_empty())
+        );
+
+        view.answers
+            .insert("text".into(), Answer::Text("activate".into()));
+        let submission = view.prepare_submission(&form).unwrap();
+        assert!(
+            matches!(submission.answers.0.get("text"), Some(Answer::Text(value)) if value == "activate")
+        );
+        assert!(
+            matches!(submission.answers.0.get("dependent"), Some(Answer::Text(value)) if value == "kept")
+        );
     }
 
     #[test]
