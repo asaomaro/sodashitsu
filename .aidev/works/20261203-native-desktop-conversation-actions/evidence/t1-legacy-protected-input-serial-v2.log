@@ -1,0 +1,11 @@
+
+running 6 tests
+test runtime::panes::hub::prompt_input::scheduled::tests::completion_live_survives_unavailable_image_check_with_waiting_peer ... ok
+test runtime::panes::hub::prompt_input::scheduled::tests::notification_reply_rejects_changed_screen_before_first_byte ... ok
+test runtime::panes::hub::prompt_input::scheduled::tests::physical_foreground_reports_create_candidate_and_unproven_continuation_cancels_it ... ok
+test runtime::panes::hub::prompt_input::scheduled::tests::replaced_run_cannot_adopt_a_held_completion_image ... ok
+test runtime::panes::hub::prompt_input::scheduled::tests::scheduled_current_agent_scope_requires_the_original_run_and_empty_foreground ... ok
+test runtime::panes::hub::prompt_input::scheduled::tests::unproven_turn_is_accepted_without_creating_a_completion_candidate ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1487 filtered out; finished in 23.43s
+

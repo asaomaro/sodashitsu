@@ -22,7 +22,7 @@
 
 ## タスク
 
-- [ ] T1: 専用会話のWS契約、保存、開始・送信・停止と結果回収を実装する。
+- [x] T1: 専用会話のWS契約、保存、開始・送信・停止と結果回収を実装する。
       対象: `crates/protocol/src/desktop_conversation.rs`、`crates/server/src/runtime/desktop_conversation.rs`、`crates/server/src/runtime/panes/desktop_conversation.rs`、`crates/server/src/runtime/panes/tests/desktop_conversation.rs`（新規）。既存の入口は `crates/pty/src/linux/mod.rs:Pty::from_owned`、`crates/pty/src/linux/observation.rs:ProcessImage`（専用native起動証拠と純比較）、`crates/domain/src/lib.rs:SessionDocument`、`crates/server/src/runtime/storage.rs:StateFiles`、`crates/server/src/runtime/transport.rs:accepted`、`crates/server/src/runtime/ws.rs:json_send`、`crates/server/src/runtime/operator_requests.rs:OperatorLaunch`、`crates/server/src/runtime/operator_requests/machine.rs:WorkingDirectory`、`crates/server/src/runtime/panes/hub.rs:State::publish_domain`、`crates/server/src/runtime/panes/operator_jobs.rs:execute`、`crates/server/src/runtime/panes/prompt_input.rs:PromptScope`、`crates/server/src/runtime/panes/owner.rs:PromptAuthority`、`crates/server/src/runtime/panes/stop_jobs.rs:State::stop_job`。根拠はresearch F3–F6と構造設計。
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5

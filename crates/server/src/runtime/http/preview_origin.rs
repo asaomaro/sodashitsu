@@ -23,6 +23,10 @@ pub(in crate::runtime) struct AcceptedPeer {
 
 #[cfg(target_os = "linux")]
 impl AcceptedPeer {
+    pub(in crate::runtime) fn is_loopback(self) -> bool {
+        self.remote.ip().to_canonical().is_loopback()
+            && self.local.ip().to_canonical().is_loopback()
+    }
     pub(in crate::runtime) fn of(socket: &tokio::net::TcpStream, tls: bool) -> Option<Self> {
         Some(Self {
             remote: socket.peer_addr().ok()?,

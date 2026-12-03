@@ -1,0 +1,16 @@
+
+running 11 tests
+test runtime::storage::tests::domain_report_preserves_actual_replacement_and_expected_document_conflict ... ok
+test runtime::storage::tests::domain_started_commit_finishes_after_deadline_with_actual_report ... ok
+test runtime::storage::tests::cancelled_io_keeps_process_lease_until_worker_settles ... ok
+test runtime::storage::tests::domain_monitor_capacity_is_bounded_and_counted_until_report_reclaimed ... ok
+test runtime::storage::tests::domain_cleanup_failure_after_real_rename_retains_replaced_effect_and_foreign_entry ... ok
+test runtime::storage::tests::accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease ... ok
+test runtime::storage::tests::unreceived_replaced_cleanup_failure_is_faulted_by_the_monitor ... ok
+test runtime::storage::tests::waiting_focus_does_not_commit_after_disconnect_or_logout ... ok
+test runtime::storage::tests::waiting_focus_does_not_commit_after_the_run_or_notice_has_ended ... ok
+test runtime::storage::tests::parallel_writers_wait_and_started_writer_cancellation_keeps_exclusion ... ok
+test runtime::storage::tests::hub_publishes_replaced_domain_before_cleanup_failure_can_stop_scope ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1482 filtered out; finished in 0.26s
+

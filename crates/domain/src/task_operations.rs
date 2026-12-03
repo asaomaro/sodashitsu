@@ -48,8 +48,10 @@ impl SessionDocument {
         tab.panes.push(pane.clone());
         // Keep global focus, active tab and this tab's focused pane unchanged.
         snapshot.saved_ms = saved_ms;
+        let mut document = SessionDocument::new(snapshot)?;
+        document.set_desktop_bindings(self.desktop_bindings().to_vec())?;
         Ok(Change {
-            document: SessionDocument::new(snapshot)?,
+            document,
             added: vec![pane.clone()],
             removed: vec![],
             outcome: EditOutcome::Split {

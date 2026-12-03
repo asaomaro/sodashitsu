@@ -203,6 +203,8 @@ pub(super) struct Observation {
     graph_input: Option<DeliveryPin>,
     #[cfg(target_os = "linux")]
     key_actor: Option<(Uuid, Arc<RunSendGate>)>,
+    #[cfg(target_os = "linux")]
+    desktop_actor: Option<(Uuid, ProcessImage)>,
 }
 #[cfg(target_os = "linux")]
 struct DeliveryPin {
@@ -256,6 +258,8 @@ impl Observation {
             graph_input: None,
             #[cfg(target_os = "linux")]
             key_actor: None,
+            #[cfg(target_os = "linux")]
+            desktop_actor: None,
         }
     }
     pub(super) fn changed(&mut self) -> bool {
@@ -299,7 +303,7 @@ impl Observation {
     }
 
     #[cfg(target_os = "linux")]
-    fn input_actor(&self, id: Uuid, kind: Kind) -> Option<PinnedActor> {
+    pub(super) fn input_actor(&self, id: Uuid, kind: Kind) -> Option<PinnedActor> {
         let (foreground, image, expires) =
             self.tracker.as_ref()?.actor_of(id, kind, Instant::now())?;
         (self.probe.foreground().ok()? == foreground).then(|| PinnedActor {
@@ -308,6 +312,38 @@ impl Observation {
             image,
             expires,
         })
+    }
+
+    /// Keep a dedicated identity separate from the short-lived tracker ID.
+    /// Both the initial capture and each subsequent proof require the current
+    /// foreground observation to identify the exact native launch image.
+    #[cfg(target_os = "linux")]
+    pub(super) fn desktop_actor(
+        &mut self,
+        id: Uuid,
+        kind: Kind,
+        confirmed: &ProcessImage,
+    ) -> Option<(Uuid, PinnedActor)> {
+        let activity = self.activity.clone();
+        let _manual = activity.manual_input_gate.lock().ok()?;
+        let actor = self.input_actor(id, kind)?;
+        let launched = self.probe.native_launch_image()?;
+        if !launched.same_image(&actor.image)
+            || !confirmed.same_image(&actor.image)
+            || !actor.current()
+        {
+            return None;
+        }
+        if self.desktop_actor.is_none() {
+            if activity.manual_input.load(Ordering::Acquire) != 0 {
+                return None;
+            }
+            self.desktop_actor = Some((Uuid::new_v4(), launched));
+        }
+        let (desktop_id, image) = self.desktop_actor.as_ref()?;
+        image
+            .same_image(&actor.image)
+            .then_some((*desktop_id, actor))
     }
 
     #[cfg(target_os = "linux")]

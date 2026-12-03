@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/desktop-actions-primary/diagnose-screen-reset.py",
+    ".git/aidev-notification-fixtures/desktop-actions-primary/t1-integrated-v2-paced-server-tests"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 5.165,
+  "log_sha256": "52f6c07b8a14d3fcf7246d8b6f2e78f112d772f9f251e08f010ac35b4f2fb8dc"
+}

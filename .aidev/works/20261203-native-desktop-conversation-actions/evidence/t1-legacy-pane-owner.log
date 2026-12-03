@@ -1,0 +1,21 @@
+
+running 16 tests
+test runtime::panes::owner::observation::tests::stop_arbitrates_both_acceptance_orders_and_keeps_active_ownership_until_release ... ok
+test runtime::panes::owner::task_tests::cancelled_resource_waiter_does_not_consume_later_permit ... ok
+test runtime::panes::owner::task_tests::preparation_is_child_free_and_drop_returns_spawn_permit ... ok
+test runtime::panes::owner::tests::unknown_child_outcome_keeps_namespace_closed_until_runtime_ownership_ends ... ok
+test runtime::panes::owner::task_tests::actual_spawn_failure_reclaims_directory_permit_and_server_lease ... ok
+test runtime::panes::owner::tests::owner_eof_discards_incomplete_graphics_even_when_poisoned ... ok
+test runtime::panes::owner::task_tests::unknown_blocking_spawn_panic_keeps_namespace_until_runtime_ends ... ok
+test runtime::panes::owner::tests::aborted_pane_owner_stops_child_and_joins_independent_lease_owner ... ok
+test runtime::panes::owner::tests::owner_eof_flushes_sync_and_discards_incomplete_graphics ... ok
+test runtime::panes::owner::tests::owner_revokes_a_prompt_before_acknowledging_a_manual_enqueue ... ok
+test runtime::panes::owner::tests::cold_result_drop_keeps_new_process_lease_until_independent_observer_settles ... ok
+test runtime::panes::owner::tests::natural_pane_eof_closes_the_send_gate_before_draining_controls ... ok
+test runtime::panes::owner::task_tests::caller_drop_before_actual_spawn_keeps_directory_and_namespace_until_settlement ... ok
+test runtime::panes::owner::task_tests::actual_task_uses_literal_snapshot_pinned_cwd_and_no_directory_fd_leak ... ok
+test runtime::panes::owner::tests::owner_reclaims_idle_kitty_at_its_deadline ... ok
+test runtime::panes::owner::tests::owner_reclaims_idle_sixel_at_its_deadline ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1477 filtered out; finished in 10.47s
+

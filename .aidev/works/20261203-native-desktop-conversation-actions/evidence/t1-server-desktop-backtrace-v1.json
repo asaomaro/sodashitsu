@@ -1,0 +1,12 @@
+{
+  "argv": [
+    ".git/aidev-notification-fixtures/desktop-actions-primary/t1-integrated-v1-server-tests",
+    "--exact",
+    "runtime::desktop_conversation::tests::authenticated_socket_starts_sends_and_stops_the_own_native_actor_once",
+    "--nocapture"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 0.794,
+  "log_sha256": "55242747938119190f52d476dc32ac880dcd1900147698b7d7c72a6d60711f18"
+}

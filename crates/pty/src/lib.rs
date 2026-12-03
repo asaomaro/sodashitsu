@@ -8,7 +8,7 @@ pub use model::*;
 mod linux;
 #[cfg(all(feature = "process", target_os = "linux"))]
 pub use linux::{
-    ExitObserver, OutputStamp, PendingInput, ProjectDirectoryGuard, Pty, ReadyFd,
+    ExitObserver, NativeExecutable, OutputStamp, PendingInput, ProjectDirectoryGuard, Pty, ReadyFd,
     observation::{
         ObservationProbe, ObservationSample, ProcessDirectory, ProcessImage, ProcessObservation,
         completion_reporter, posix_shell_name, reporter_ancestry,

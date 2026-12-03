@@ -154,6 +154,8 @@ use super::{
 };
 use crate::auth::{AuthService, Secret};
 #[cfg(target_os = "linux")]
+pub(in crate::runtime) use hub::desktop_conversation::ActionTarget as DesktopActionTarget;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) use owner::{BindingRun, GraphSelection, PinnedActor};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
@@ -229,6 +231,8 @@ pub(super) enum Operation {
     #[cfg(target_os = "linux")]
     UploadRun(Uuid, Uuid, ConnectionGrant, oneshot::Sender<BindingRun>),
     Stop(Uuid, Uuid, ConnectionGrant),
+    #[cfg(target_os = "linux")]
+    DesktopStop(DesktopActionTarget),
     Input(Uuid, Uuid, ConnectionGrant, Vec<u8>),
     Resize(Uuid, Uuid, ConnectionGrant, Geometry),
     Observe(
@@ -248,6 +252,7 @@ impl Operation {
                 | Self::GraphRead(_)
                 | Self::ConfirmProjection(..)
                 | Self::Stop(..)
+                | Self::DesktopStop(..)
                 | Self::Input(..)
                 | Self::Resize(..)
                 | Self::Observe(..)
@@ -300,6 +305,13 @@ struct ReportRead {
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
 enum Job {
+    #[cfg(target_os = "linux")]
+    DesktopSelection(
+        Uuid,
+        oneshot::Sender<Result<hub::desktop_conversation::Selection>>,
+    ),
+    #[cfg(target_os = "linux")]
+    DesktopPrompt(hub::desktop_conversation::DesktopPrompt),
     #[cfg(target_os = "linux")]
     ForkChild(hub::fork_child::Job),
     #[cfg(target_os = "linux")]

@@ -1,0 +1,11 @@
+{
+  "argv": [
+    ".git/aidev-notification-fixtures/desktop-actions-primary/t1-integrated-v3-screen-reset-server-tests",
+    "runtime::panes::hub::prompt_input",
+    "--test-threads=1"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 23.44,
+  "log_sha256": "2afb6e041365043448f0ebc31569c745067569783e2c5ec91bb4d2d000624bd4"
+}
