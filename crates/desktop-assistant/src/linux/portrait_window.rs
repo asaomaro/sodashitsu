@@ -4,9 +4,9 @@ use gtk::{
 };
 use std::{io::Cursor, process::ExitCode};
 
-struct Artwork {
+pub(super) struct Artwork {
     id: &'static str,
-    name: &'static str,
+    pub(super) name: &'static str,
     bytes: &'static [u8],
     source_size: (i32, i32),
     frame: (i32, i32, i32, i32),
@@ -45,35 +45,74 @@ const ARTWORKS: [Artwork; 4] = [
     },
 ];
 
-fn options(flags: &[String]) -> Result<(&'static Artwork, i32), &'static str> {
-    let mut selected = None;
-    let mut size = None;
-    for pair in flags.chunks(2) {
-        match pair {
-            [flag, id] if flag == "--character" && selected.is_none() => {
-                selected = Some(
-                    ARTWORKS
-                        .iter()
-                        .find(|artwork| artwork.id == id)
-                        .ok_or("unknown built-in portrait ID")?,
-                );
+const USAGE: &str = "Usage: soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID] [--size N]";
+
+struct Options<'a> {
+    artwork: &'static Artwork,
+    size: i32,
+    live: bool,
+    url: Option<&'a str>,
+}
+impl<'a> Options<'a> {
+    fn parse(flags: &'a [String]) -> Result<Self, &'static str> {
+        let mut selected = None;
+        let mut size = None;
+        let mut live = false;
+        let mut url = None;
+        let mut index = 0;
+        while index < flags.len() {
+            let flag = flags[index].as_str();
+            if flag == "--live" {
+                if live {
+                    return Err(USAGE);
+                }
+                live = true;
+                index += 1;
+                continue;
             }
-            [flag, value] if flag == "--size" && size.is_none() => {
-                size = Some(
-                    value
-                        .parse::<i32>()
-                        .ok()
-                        .filter(|value| (64..=512).contains(value))
-                        .ok_or("portrait size must be an integer from 64 to 512")?,
-                );
+            if !matches!(flag, "--url" | "--character" | "--size") {
+                return Err(USAGE);
             }
-            _ => return Err("Usage: soda-desktop-assistant portrait [--character ID] [--size N]"),
+            let value = flags
+                .get(index + 1)
+                .filter(|v| !v.starts_with("--"))
+                .ok_or(USAGE)?;
+            match flag {
+                "--url" if url.is_none() => url = Some(value.as_str()),
+                "--character" if selected.is_none() => {
+                    selected = Some(
+                        ARTWORKS
+                            .iter()
+                            .find(|a| a.id == value)
+                            .ok_or("unknown built-in portrait ID")?,
+                    )
+                }
+                "--size" if size.is_none() => {
+                    size = Some(
+                        value
+                            .parse::<i32>()
+                            .ok()
+                            .filter(|v| (64..=512).contains(v))
+                            .ok_or("portrait size must be an integer from 64 to 512")?,
+                    )
+                }
+                _ => return Err(USAGE),
+            }
+            index += 2;
         }
+        if !live && url.is_some() {
+            return Err(USAGE);
+        }
+        Ok(Self {
+            artwork: selected.unwrap_or(&ARTWORKS[0]),
+            size: size.unwrap_or(192),
+            live,
+            url,
+        })
     }
-    Ok((selected.unwrap_or(&ARTWORKS[0]), size.unwrap_or(192)))
 }
 
-fn portrait(artwork: &Artwork, size: i32) -> Option<Pixbuf> {
+pub(super) fn portrait(artwork: &Artwork, size: i32) -> Option<Pixbuf> {
     let source = Pixbuf::from_read(Cursor::new(artwork.bytes)).ok()?;
     if (source.width(), source.height()) != artwork.source_size {
         return None;
@@ -89,13 +128,24 @@ fn portrait(artwork: &Artwork, size: i32) -> Option<Pixbuf> {
 }
 
 pub(super) fn run(flags: &[String]) -> ExitCode {
-    let (artwork, size) = match options(flags) {
+    let options = match Options::parse(flags) {
         Ok(options) => options,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(2);
         }
     };
+    let (artwork, size) = (options.artwork, options.size);
+    if options.live {
+        let endpoint = match super::endpoint(options.url) {
+            Ok(endpoint) => endpoint,
+            Err(error) => {
+                eprintln!("{error}");
+                return ExitCode::from(2);
+            }
+        };
+        return super::live_portrait_window::run(artwork, size, endpoint);
+    }
     if gtk::init().is_err() {
         eprintln!("could not open the Linux desktop display");
         return ExitCode::from(1);
@@ -130,4 +180,49 @@ pub(super) fn run(flags: &[String]) -> ExitCode {
     window.show_all();
     gtk::main();
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|s| (*s).to_owned()).collect()
+    }
+    #[test]
+    fn portrait_options_accept_order_and_reject_invalid_combinations() {
+        let flags = args(&[
+            "--size",
+            "512",
+            "--url",
+            "http://127.0.0.1:1234",
+            "--live",
+            "--character",
+            "captain-robot",
+        ]);
+        let parsed = Options::parse(&flags).unwrap();
+        assert!(parsed.live);
+        assert_eq!(parsed.size, 512);
+        assert_eq!(parsed.artwork.id, "captain-robot");
+        assert_eq!(parsed.url, Some("http://127.0.0.1:1234"));
+        for flags in [
+            vec!["--live", "--live"],
+            vec!["--url", "http://127.0.0.1:1"],
+            vec!["--live", "--url"],
+            vec!["--size"],
+            vec!["--character", "--live"],
+            vec!["--unknown"],
+            vec!["--size", "64", "--size", "64"],
+            vec!["--live", "--url", "a", "--url", "b"],
+        ] {
+            assert!(
+                matches!(Options::parse(&args(&flags)), Err(USAGE)),
+                "{flags:?}"
+            );
+        }
+        assert!(Options::parse(&args(&["--size", "63"])).is_err());
+        assert!(Options::parse(&args(&["--character", "unknown"])).is_err());
+        let defaults = Options::parse(&[]).unwrap();
+        assert!(!defaults.live);
+        assert_eq!(defaults.size, 192);
+    }
 }

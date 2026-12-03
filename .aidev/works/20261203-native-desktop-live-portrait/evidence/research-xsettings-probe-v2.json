@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/live-portrait/probe-xsettings.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.653,
+  "log_sha256": "26613d67a4c342c4109b94e3827dadbe51ac77ef4f4d6e9dec5cb4de1656ccc8"
+}

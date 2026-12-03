@@ -1,0 +1,15 @@
+{
+  "kind": "libtest-not-ordinary-distribution",
+  "file": "crates/desktop-assistant/src/linux/live_portrait_window.rs",
+  "case": "linux::live_portrait_window::tests::configure_refreshes_monitor_on_move_without_reclamping",
+  "control": "restore previous size-only gate in production decision actually called by GTK handler; no test stub",
+  "fixedExpression": "resized || moved || monitor_changed",
+  "oldExpression": "resized",
+  "sourceSHA256": "0760041f5481e7da99dffc87ad006404f8e9afcd462a0bb19cea43e05be64d1e",
+  "sourceMode": 420,
+  "controlBinarySHA256": "3994531b7d880ad31dbc41d60ad1bd4d8aa26f1019943643e713176e000be191",
+  "controlBinaryMode": 493,
+  "sourceRestored": true,
+  "fixedReplayBinarySHA256": "bfa0052411bb33b7dd03886e5c4d7b3390d2689d72536d8bc6c02b74f1bc282d",
+  "fixedReplayScope": "entire same saved fixed GTK binary test suite"
+}

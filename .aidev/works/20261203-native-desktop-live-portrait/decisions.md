@@ -20,3 +20,17 @@
 - 決定: Updateに正常authenticated GETの確認を追加し、エラーと接続変化で解除する。操作票や変更APIは渡さない。Socketのcall本体は維持し、getと既存callはframe/welcome/入力限度を共有する。
 - 理由 / 代替案: 表示ラベルに権限の意味を兼ねさせず、接続世代と確認を一緒に伝える。旧productionのまま実行可能な公開Updateの比較試験で不足を検出する。
 - 影響: T2の会話起動は最新Update.get_succeededも確認する。回帰対照はコンパイル失敗やstubを使わず、実v1 productと同じテストのassert_ne失敗を観測。
+
+## D4: monitor切替の購読・素材fit・配置をまとめて判断する
+
+- 背景: T2の独立点検R1は位置だけの変更で購読が古いこと、R2は購読だけを直しても小さい移動先で素材fitが古いことを指摘。
+- 決定: 位置だけのconfigureで新monitorの購読を更新し、monitor変更時は新workareaに合わせて素材寸法を再評価する。同monitorの通常dragでは位置を強制しない。実sizeが変わったら最新領域へ配置を補正する。
+- 理由 / 代替案: 全configureで常に旧座標へ戻す実装を避け、必要な境界だけを更新する。XvfbはGDK複数monitorを生成できなかったため、純粋な実production判断の回帰と単一monitor/workareaの実GTKを併用し、実複数monitorの受入を主張しない。
+- 影響: T2点検2round上限に従いR3を作らず、修正と対照・実GTKの後はcross/fresh finalに委ねる。
+
+## デバッグ D1: logic / retry（coding round 1・2026-12-03T12:00:27Z）
+- 根本原因: 初回configure内でplaceを二度呼び、positionedを要求時に確定するため、WM反映前の中央座標から二度目のmoveを発行できる。mapからのidleもWM map完了を保証しない。
+- 修正方針: map-eventを起点にfit後の実size確定から初期目標を一度要求し、WM反映前の古いconfigureからgeneric clamp/moveを発行しない。初期配置と通常configureを排他にする。
+- 確認方法: 固定した通常GTKの実Openbox/xcompmgr診断で右下座標、移動取消、小workareaとfocusを観測。同じ旧通常候補のassertion失敗と同一修正済み候補の再成功を行う。
+- 確度: medium
+- 次の行動: retry

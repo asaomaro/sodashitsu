@@ -15,3 +15,25 @@ CHECK: ok
 FINDINGS: 0
 
 正常GETの確認をget_succeededに含め、接続/認証/観測エラーではfalseに戻す修正を点検。R1のproducer型の不足は解消。rootは57件成功、実v1のproduct prefixと同一の新testのassertion失敗、元のsourceと保存済み正例library全53件の再成功、fmtとdiff検査を確認した。T1受入。通常配布物/GTKの受入はT2/T3へ残す。
+
+### T2 R1 — 独立Terra medium
+
+CHECK: findings
+FINDINGS: 1
+
+- [must][conv:-] `linux/live_portrait_window.rs:612` configure handlerが位置だけの変更を無視するため、WM dragで別monitorへ移動後、確定前は旧monitorのworkareaを購読し続ける。移動先のworkarea変更で再クランプされず操作部が領域外に残り得る。 / 対応: 位置変更時の購読更新と、size/area変更時のplacement補正を分離して修正する。
+
+### T2 R2 — 独立Terra medium
+
+CHECK: findings
+FINDINGS: 1
+
+- [must][conv:-] `linux/live_portrait_window.rs:642` 移動でmonitor購読は切り替わるが、小さい新workareaに合わせた素材/窓の縮小が走らず操作部が領域外へ残り得る。 / 対応: 監視先の更新、画像fit、placement補正を一緒に点検し、monitor変更時の画像寸法更新と実size変更後の配置補正を実装する。
+
+T2点検は上限2回のため追加R3は行わない。修正と局所対照、実GTKを経てcross/fresh finalに判断を引き継ぐ。同じ窓配置のwork/タスクを増やさない。
+
+### rootの普通GTK診断（coding中）
+
+Rust61件と通常build成功後、実GTKのMovecontrols非表示と、初期位置がWM中央になる2件を観測。taskcheckのR3にはせず、同T2の実検証で修正する。位置取消はcontrols非表示により未到達であり、成功と扱わない。raw出力はtest-resultに記録済み。
+
+root修正検証の完了: fresh Solの原因分析を受け新しいTerra contextで初期配置を修正し、取消の実size決着も補完。最終61件と普通版の配置/取消、三組の旧普通版assertion失敗→同一修正済み普通版再成功を確認した。T2を受け入れ、taskcheck上限後の修正はcross/fresh finalの対象とする。実複数monitorは未検証、T3の単一monitorの実workarea確認とpure判断を区別する。

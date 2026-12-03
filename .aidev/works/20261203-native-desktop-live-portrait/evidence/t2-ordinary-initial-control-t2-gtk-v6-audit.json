@@ -1,0 +1,88 @@
+{
+  "scope": "ordinary release native GTK geometry only, isolated real Openbox/xcompmgr/X11; not backend or PTY acceptance",
+  "kind": "initial",
+  "sourceLabel": "t2-gtk-v6",
+  "oldSourceLabel": "t2-gtk-v4",
+  "productSourceDifferences": [
+    "crates/desktop-assistant/src/linux/live_portrait_window.rs"
+  ],
+  "harness": "probe-initial-position-confirmed.py",
+  "harnessSHA256": "540931c274c48f15506e540d488cbed4cf1896927a8baa70a04214241b472843",
+  "fixedBinaries": {
+    "soda": {
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "mode": 493,
+      "bytes": 75935136
+    },
+    "sodactl": {
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "mode": 493,
+      "bytes": 12771760
+    },
+    "soda-desktop-assistant": {
+      "sha256": "a7480b7a24f67862ac5df624d076e080a708865c05eeae2614aa1bf9a18dec8d",
+      "mode": 493,
+      "bytes": 9345536
+    }
+  },
+  "oldBinaries": {
+    "soda": {
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "mode": 493,
+      "bytes": 75935136
+    },
+    "sodactl": {
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "mode": 493,
+      "bytes": 12771760
+    },
+    "soda-desktop-assistant": {
+      "sha256": "0fcf21383c3f145430196625c75f1e67b5259f41898ce26c4bd46d840d68ba96",
+      "mode": 493,
+      "bytes": 9358480
+    }
+  },
+  "fixedSource": {
+    "head": "5676e6485ed502eabbe48575ac5d6deb2f004f21",
+    "files": 1822,
+    "archiveSHA256": "63b357153402decd3c13069905110a6204bbd680b6d4916625a0ea3c475fc6e0",
+    "manifestSHA256": "91d3dec1f07d91c83e348017b189797c704b89c94348d344254511c688793e8c"
+  },
+  "oldSource": {
+    "head": "5676e6485ed502eabbe48575ac5d6deb2f004f21",
+    "files": 1822,
+    "archiveSHA256": "c54a9a8da2b29b50b87e082d5eb2ef5c072ded7158807b3d2a602a544184f92b",
+    "manifestSHA256": "e90c34b4b0cda8bbdfd60e5e6089c40b542ea6599272f82994588208e1dd681c"
+  },
+  "positive": {
+    "argv": [
+      "python3",
+      "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/probe-initial-position-confirmed.py"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 1.431,
+    "log_sha256": "30903b101d7843d290f10a9b8ab99c12a098b5b390c757d9229f7291e87dcbff"
+  },
+  "negative": {
+    "argv": [
+      "python3",
+      "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/probe-initial-position-confirmed.py"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 1,
+    "elapsed_seconds": 9.291,
+    "log_sha256": "e24040181e43fe85e670c89808f8bf0337cdf9c831bde82048427e4364a621be"
+  },
+  "sameFixedReplay": {
+    "argv": [
+      "python3",
+      "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/probe-initial-position-confirmed.py"
+    ],
+    "cwd": "/workspaces/sodashiitsu-rust",
+    "exit": 0,
+    "elapsed_seconds": 1.347,
+    "log_sha256": "8751193d1dd825275e3c3d3f893c138c70cf24d45e536f1ed7f57af847d0b2e6"
+  },
+  "allSourceBinariesModesAndHarnessUnchanged": true
+}

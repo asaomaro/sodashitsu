@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t2-gtk-v3-libtests/gtk-bin"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.003,
+  "log_sha256": "853aaff52046ad87e16b97334bee85ef9fe69b3577e9a6c99b780eb37c2006da"
+}

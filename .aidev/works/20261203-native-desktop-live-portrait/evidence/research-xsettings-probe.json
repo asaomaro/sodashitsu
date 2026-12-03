@@ -1,0 +1,9 @@
+{
+  "kind": "private isolated XSettings feasibility, not product acceptance",
+  "program": "xsettingsd1.0.2-1build1",
+  "selectionOwner": true,
+  "gtkAnimationsNotifications": [
+    false,
+    true
+  ]
+}

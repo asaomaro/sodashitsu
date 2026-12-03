@@ -20,6 +20,11 @@
       "file": "xcompmgr_1.1.8-1_amd64.deb",
       "sha256": "f5fb62fa71692259f4f294c340c42720041d91bde4ea9cd524ec71c539c22d2f",
       "bytes": 17992
+    },
+    {
+      "file": "xsettingsd_1.0.2-1build1_amd64.deb",
+      "sha256": "043975abd5ac2baffbae186bd39d4822fa7aef62143b9bc0ca4259be00e26050",
+      "bytes": 27004
     }
   ]
 }

@@ -1,0 +1,13 @@
+
+running 8 tests
+test linux::conversation_window::tests::dedicated_or_all_three_fixed_ids_are_accepted ... ok
+test linux::conversation_window::tests::focus_intent_follows_send_through_observation_and_cancels_on_user_or_target_change ... ok
+test linux::live_portrait_window::tests::animation_requires_confirmed_actor_and_every_motion_permission ... ok
+test linux::conversation_window::tests::sent_receipt_waits_for_same_target_and_unchanged_draft_even_after_reconnect ... ok
+test linux::live_portrait_window::tests::configure_refreshes_monitor_on_move_without_reclamping ... ok
+test linux::live_portrait_window::tests::workarea_clamps_negative_coordinates_and_oversized_windows ... ok
+test linux::portrait_window::tests::portrait_options_accept_order_and_reject_invalid_combinations ... ok
+test linux::reminders_window::tests::rejects_missing_and_ambiguous_local_times ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

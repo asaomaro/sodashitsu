@@ -28,7 +28,7 @@
       検証: 現行 actions の関連テストと専用監視の WS fixture を実行する。直列 GET と限度、応答 ID/構造不正・未知エラー、通信断と再接続、旧応答の失効、認証拒否と停止、活動中の socket 回収を観測する。監視接続からの change・receipt・本文購読/取得は0件。
       点検: 独立 taskcheck。既存のエラー分類、呼出周期、会話本文と操作 coordinator の挙動を維持すること、および新監視の接続と応答の所有を点検する。
 
-- [ ] T2: live GTK 立ち絵を入口から結線し、表示・操作・独立会話の起動と回収を実装する。
+- [x] T2: live GTK 立ち絵を入口から結線し、表示・操作・独立会話の起動と回収を実装する。
       対象: `crates/desktop-assistant/src/main.rs:31,33,39,88,141`、`crates/desktop-assistant/src/linux/portrait_window.rs:16,48,76,91`、`crates/desktop-assistant/src/linux/live_portrait_window.rs`（新規）。接続と所有の参照は `preferences.rs:Store::device_id`、`linux/conversation_window.rs:run,dedicated_window` と `main.rs:Launcher::launch_verified`（いずれも同 crate の `src` 基準）。根拠は research A1・A2・A5・A6・A8、構造設計の GTK 所有。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
