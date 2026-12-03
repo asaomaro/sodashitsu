@@ -26,7 +26,9 @@ use tokio::time::{Instant, timeout};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
 
+mod inbox;
 mod waiting;
+pub(crate) use inbox::InboxStatus;
 use waiting::Waiting;
 pub(crate) use waiting::{DecisionDisplay, WaitingLabel};
 mod questions;
@@ -39,6 +41,15 @@ const CONTROL_SPACING: Duration = Duration::from_millis(80);
 const WRITE_TIME: Duration = Duration::from_millis(600);
 const REPLY_TIME: Duration = Duration::from_secs(3);
 const FIRST_PROJECTION_TIME: Duration = Duration::from_secs(5);
+
+fn sort_inbox(rows: &mut [LiveNotice]) {
+    rows.sort_by(|a, b| {
+        b.notice
+            .occurred_at
+            .cmp(&a.notice.occurred_at)
+            .then_with(|| a.notice.notice_id.cmp(&b.notice.notice_id))
+    });
+}
 
 fn project_dir(document: &SessionDocument, workspace: Uuid) -> Result<Option<String>, Error> {
     document
@@ -170,7 +181,7 @@ enum TabRequest {
     Exact(Uuid),
     Move(TabScope, TabMove),
     Workspace(TabScope, Uuid),
-    Waiting(LiveNotice),
+    Waiting(LiveNotice, Uuid),
     ForkChild(sodashitsu_management_client::agent_fork::Location),
 }
 
@@ -324,6 +335,7 @@ pub(crate) struct TabConnection {
     projections_paused: bool,
     input_id: Option<u32>,
     waiting: Option<Waiting>,
+    inbox: inbox::Inbox,
     waiting_labels: HashMap<Uuid, WaitingLabel>,
     questions: Option<Questions>,
     next_send: Instant,
@@ -573,6 +585,7 @@ impl Endpoint {
     pub(crate) async fn open_waiting_notice(
         &self,
         notice: LiveNotice,
+        expected_tab: Uuid,
         session: &str,
     ) -> Result<Option<TabConnection>, Error> {
         if self.remote.is_some() {
@@ -581,7 +594,8 @@ impl Endpoint {
         if self.local.is_none() {
             return Err(Error::Address);
         }
-        self.request_tab(TabRequest::Waiting(notice), session).await
+        self.request_tab(TabRequest::Waiting(notice, expected_tab), session)
+            .await
     }
 
     pub(crate) async fn connect_fork_child(
@@ -667,12 +681,15 @@ impl Endpoint {
                 };
                 id
             }
-            TabRequest::Waiting(notice) => {
+            TabRequest::Waiting(notice, expected_tab) => {
                 let target = notice.target;
                 let Some(id) = tab_for_terminal(&document, target.workspace_id, target.pane_id)
                 else {
                     return Ok(None);
                 };
+                if id != expected_tab {
+                    return Ok(None);
+                }
                 required_target = Some(Target {
                     pane_id: target.pane_id,
                     run_id: target.run_id,
@@ -761,6 +778,7 @@ impl Endpoint {
             projections_paused: false,
             input_id: None,
             waiting: None,
+            inbox: inbox::Inbox::default(),
             waiting_labels,
             questions: None,
             next_send: Instant::now() + CONTROL_SPACING,
@@ -808,6 +826,7 @@ pub(crate) fn test_connection(
         projections_paused: false,
         input_id: None,
         waiting: None,
+        inbox: inbox::Inbox::default(),
         waiting_labels: HashMap::new(),
         questions: None,
         next_send: Instant::now(),
@@ -962,10 +981,66 @@ impl TabConnection {
         })
     }
 
+    pub(crate) async fn open_inbox(&mut self) -> Result<(), Error> {
+        let id = self.request_id()?;
+        let watch = sodashitsu_domain::new_id().map_err(|_| Error::Protocol)?;
+        let message = self.inbox.open(id, watch).ok_or(Error::Protocol)?;
+        self.send(message).await
+    }
+    pub(crate) async fn close_inbox(&mut self) -> Result<(), Error> {
+        let id = self.request_id()?;
+        if let Some(message) = self.inbox.close(id) {
+            self.send(message).await?;
+        }
+        Ok(())
+    }
+    pub(crate) fn inbox_status(&self) -> InboxStatus {
+        self.inbox.status()
+    }
+    pub(crate) fn inbox_rows(&self) -> Vec<LiveNotice> {
+        let mut rows: Vec<_> = self
+            .inbox
+            .rows()
+            .iter()
+            .copied()
+            .filter(|row| self.waiting_status(*row) != Some(Status::Resolved))
+            .collect();
+        sort_inbox(&mut rows);
+        rows
+    }
+    pub(crate) async fn decide_inbox(
+        &mut self,
+        row: LiveNotice,
+        status: Status,
+    ) -> Result<bool, Error> {
+        if self.inbox.status() != InboxStatus::Ready
+            || !self.inbox_rows().contains(&row)
+            || !self.waiting_editable()
+        {
+            return Ok(false);
+        }
+        let id = self.request_id()?;
+        let message = self
+            .waiting
+            .as_mut()
+            .and_then(|waiting| waiting.decisions.start(id, row, status, Instant::now()))
+            .ok_or(Error::Protocol)?;
+        self.send(message).await?;
+        self.next_send = Instant::now() + CONTROL_SPACING;
+        Ok(true)
+    }
+
     pub(crate) fn waiting_editable(&self) -> bool {
         self.waiting
             .as_ref()
             .is_some_and(|waiting| waiting.decisions.editable())
+    }
+
+    pub(crate) fn waiting_identities(&self) -> Vec<(Uuid, Uuid, Uuid)> {
+        self.waiting_labels
+            .iter()
+            .map(|(pane, label)| (label.workspace_id, label.tab_id, *pane))
+            .collect()
     }
 
     pub(crate) fn waiting_label(&self, pane: Uuid) -> Option<&WaitingLabel> {
@@ -1510,10 +1585,11 @@ impl TabConnection {
                         let labels = waiting::labels(&document, self.selection.scope.workspace);
                         if labels != self.waiting_labels {
                             self.waiting_labels = labels;
-                            if self
-                                .waiting
-                                .as_ref()
-                                .is_some_and(|waiting| !waiting.rows().is_empty())
+                            if self.inbox.status() != InboxStatus::Closed
+                                || self
+                                    .waiting
+                                    .as_ref()
+                                    .is_some_and(|waiting| !waiting.rows().is_empty())
                             {
                                 waiting_changed = true;
                             }
@@ -1523,6 +1599,11 @@ impl TabConnection {
                         return Ok(TabEvent::MetadataChanged);
                     }
                     if changed || waiting_changed {
+                        return Ok(TabEvent::WaitingChanged);
+                    }
+                }
+                notifications::inbox::CHANGED => {
+                    if self.inbox.changed(&text) {
                         return Ok(TabEvent::WaitingChanged);
                     }
                 }
@@ -1552,6 +1633,16 @@ impl TabConnection {
                 "" => {
                     if take_input_reply(&mut self.input_id, &text)? {
                         return Ok(TabEvent::InputReply(text));
+                    }
+                    let id = reply_id(&text)?;
+                    if let Some(changed) = self
+                        .inbox
+                        .reply(id, response(&text, id).ok().map(|body| body.get()))?
+                    {
+                        if changed {
+                            return Ok(TabEvent::WaitingChanged);
+                        }
+                        continue;
                     }
                     if let Some(waiting) = self.waiting.as_mut()
                         && let Some(id) = waiting.pending()

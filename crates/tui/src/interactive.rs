@@ -1049,6 +1049,10 @@ mod tests {
             input.read(b"\x1b[114u"),
             Some(LocalAction::Waiting(WaitingKey::Resolve))
         ));
+        assert!(matches!(
+            input.read(b"\x1b[3~"),
+            Some(LocalAction::Waiting(WaitingKey::Delete))
+        ));
         input.suspend_input();
         assert!(input.read(b"dr").is_none());
         assert!(input.take().is_none());

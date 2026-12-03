@@ -13,28 +13,30 @@ use decisions::Decisions;
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct WaitingLabel {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) workspace: String,
     pub(crate) tab_id: Uuid,
     pub(crate) tab: String,
     pub(crate) pane: Option<String>,
     pub(crate) visible: bool,
 }
 
-pub(super) fn labels(document: &SessionDocument, workspace: Uuid) -> HashMap<Uuid, WaitingLabel> {
+pub(super) fn labels(document: &SessionDocument, _workspace: Uuid) -> HashMap<Uuid, WaitingLabel> {
     document
         .snapshot()
         .workspaces
         .iter()
-        .find(|entry| entry.id == workspace)
-        .into_iter()
-        .flat_map(|entry| &entry.tabs)
-        .flat_map(|tab| {
+        .flat_map(|entry| entry.tabs.iter().map(move |tab| (entry, tab)))
+        .flat_map(|(entry, tab)| {
             tab.panes
                 .iter()
                 .filter(|pane| pane.content.terminal().is_some())
-                .map(|pane| {
+                .map(move |pane| {
                     (
                         pane.id,
                         WaitingLabel {
+                            workspace_id: entry.id,
+                            workspace: entry.label.clone(),
                             tab_id: tab.id,
                             tab: tab.label.clone(),
                             pane: pane.label.clone(),
@@ -217,5 +219,26 @@ mod tests {
         assert!(!refused.accept_reply(None));
         assert_eq!(refused.start(11), None);
         assert!(!refused.changed(&snapshot(selection, 7, true).event().to_string()));
+    }
+    #[test]
+    fn labels_cover_all_workspaces_and_track_membership_changes() {
+        use sodashitsu_domain::{SessionDocument, Snapshot, Workspace};
+        let a = Workspace::single("/a".into(), "/bin/sh".into()).unwrap();
+        let b = Workspace::single("/b".into(), "/bin/sh".into()).unwrap();
+        let pane = b.tabs[0].panes[0].id;
+        let tab = b.tabs[0].id;
+        let workspace = b.id;
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![a.clone(), b],
+            groups: vec![],
+            focus: None,
+        })
+        .unwrap();
+        let labels = super::labels(&document, a.id);
+        let label = labels.get(&pane).unwrap();
+        assert_eq!(label.workspace_id, workspace);
+        assert_eq!(label.tab_id, tab);
+        assert!(labels.contains_key(&a.tabs[0].panes[0].id));
     }
 }

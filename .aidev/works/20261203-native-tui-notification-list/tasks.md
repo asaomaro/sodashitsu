@@ -29,7 +29,7 @@
   - 新規横断の開始・解除・更新を追加し、通常管理WSの認証、1接続1購読、全64件、65件・不正形式の拒否、閉じた後の回収と零購読時の負荷を確認する。現workspaceの既存購読は同じ接続で独立して維持する。
   - 現行の通知証跡と送信直前の保護を再利用する。旧候補の遅延と置換、通知・run・構成・認証失効、アタッチ・ブリッジの拒否、完了投影の範囲をプロトコル試験とサーバーの結合試験で確かめる。プロトコル・所有・失効を扱うため独立 `taskcheck` を掛ける。
 
-- [ ] T2: 通常TUIの一覧、共有判断、横断移動と端末復帰を結線する
+- [x] T2: 通常TUIの一覧、共有判断、横断移動と端末復帰を結線する
       対象: `crates/tui/src/connection/tab.rs::{enable_waiting,inherit_waiting,visible_waiting_rows,Endpoint::open_tab}` と `TabRequest::Waiting`、`connection/tab/waiting.rs::labels`、`connection/tab/waiting/decisions.rs::Decisions`、`connection/machine.rs::Endpoint::supports_machine_selection`、`view/tab.rs::{show_waiting,open_waiting}` と `focus_waiting_notice`、`view/tab/waiting.rs::WaitingView`、`input.rs::route_key` / 根拠: research A3、A4、A5
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

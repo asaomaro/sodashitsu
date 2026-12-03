@@ -167,6 +167,7 @@ pub(crate) enum WaitingKey {
     Choose(Scroll),
     Defer,
     Resolve,
+    Delete,
     Confirm,
     Cancel,
 }
@@ -750,6 +751,7 @@ fn route_key(
         let action = match key {
             b"d" => WaitingKey::Defer,
             b"r" => WaitingKey::Resolve,
+            b"\x1b[3~" => WaitingKey::Delete,
             _ => match question_key(key)? {
                 QuestionKey::Confirm => WaitingKey::Confirm,
                 QuestionKey::Scroll(movement) => WaitingKey::Choose(movement),
