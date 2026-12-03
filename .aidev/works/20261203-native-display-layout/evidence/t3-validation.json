@@ -1,0 +1,88 @@
+{
+  "task": "T3",
+  "inputFiles": 1725,
+  "beforeBuildSourceManifestSHA256": "7fc8199d85fdecf8592d3ffb4cbe13f0c08ab2fd4899f40064bb0eaf34332baf",
+  "builtSourceManifestSHA256": "5fa2f64c753519c428ea7abac9129c23a0fcd69d4b2080f3712c70921b4df51f",
+  "generatedChanges": [
+    "web/dist/assets/app.js",
+    "web/dist/assets/app.css"
+  ],
+  "passed": {
+    "unit": 38,
+    "chromiumComponentCases": 10
+  },
+  "typecheckExit": 0,
+  "normalVueBuildExit": 0,
+  "releaseSodaSodactlBuildExit": 0,
+  "taskcheckFindings": [
+    3,
+    1
+  ],
+  "fixedFindingsReview": "both task rounds used; fixes verified by actual regressions and seven controls, independent cross and fresh final remain required",
+  "unplannedLookup": "DisplayFrame before-close source path: 1",
+  "candidate": {
+    "sourceFreezeSHA256": "5fa2f64c753519c428ea7abac9129c23a0fcd69d4b2080f3712c70921b4df51f",
+    "binaries": {
+      "soda": {
+        "source": "target/release/soda",
+        "sha256": "45651140e1f2d0a91374c64398b9f1c262a57d4c6bd897c540a20de6648be870",
+        "mode": 493,
+        "bytes": 74912664
+      },
+      "sodactl": {
+        "source": "target/release/sodactl",
+        "sha256": "599100855b4d045c537294d35ec4868a107cd2a5c978e1425454707c790b2df8",
+        "mode": 493,
+        "bytes": 12769200
+      },
+      "soda-desktop-webview": {
+        "source": "target/release/soda-desktop-webview",
+        "sha256": "cc9568e367859113190394c3cbecfa71c537a8ebd870207bc06e7dec538724e7",
+        "mode": 493,
+        "bytes": 1971104
+      },
+      "display-example": {
+        "source": "target/release/examples/display",
+        "sha256": "3c34019d4b6752b8e720c47cead00c1536cc5acb6859cef96237d4cad4e51c02",
+        "mode": 493,
+        "bytes": 1423592
+      }
+    },
+    "assets": {
+      "assets/app.css": "d1dc73516883c0ec5b356e46592b17d76ed47a7391720a47966b40b5d23161b5",
+      "assets/app.js": "f9a909b6125c571731e54c7eb8f3c41d392d58c86d2d36dc2983df3520393098",
+      "display/script.html": "adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c",
+      "display/static.html": "326eb21133b359992b4a042972a1cbb0082be15b1b96671031244f5a7b8dfb49",
+      "display/static.sha256": "1c7a8948dc06a2a7ece101cce3e10a3e28e6d7dfe92f5e842b7ffe3101895b02",
+      "index.html": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d"
+    },
+    "hostAndExampleReused": "existing release; sources unchanged in this task; final integration still required"
+  },
+  "startup": {
+    "soda-help": 0,
+    "display-help": 0,
+    "assets/app.js": "f9a909b6125c571731e54c7eb8f3c41d392d58c86d2d36dc2983df3520393098",
+    "assets/app.css": "d1dc73516883c0ec5b356e46592b17d76ed47a7391720a47966b40b5d23161b5",
+    "display/static.html": "326eb21133b359992b4a042972a1cbb0082be15b1b96671031244f5a7b8dfb49",
+    "display/script.html": "adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c",
+    "isolatedStop": 0
+  },
+  "logs": {
+    "web-typecheck-t3-v10.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "web-unit-t3-v10.log": {
+      "sha256": "59026625d4a6dbfae7256ad9ac5a55e7f5e5f32bc9891f91f5059d31848b4988"
+    },
+    "web-dom-t3-v10.log": {
+      "sha256": "bfdb1725a16636635e049e36eadc807f7ad3d3c942cb21e64dfa8c76fa3a8f03"
+    },
+    "web-build-t3-v10.log": {
+      "sha256": "633bc0edc904c8efe8762a29d709baa8a786e59287157b87e652edc82e11197a"
+    },
+    "rust-build-t3-v10.log": {
+      "sha256": "7346c9e9c56de00451d9c4a8c8158ede47f7a2e1beb9623c3b38261a571e8dad"
+    }
+  },
+  "scope": "Task component validation and fixed normal artifacts; real SDK/CLI/GTK user-flow acceptance and formal external worktree smoke remain T4/test stage."
+}

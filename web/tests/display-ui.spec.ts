@@ -91,6 +91,68 @@ test('multiple band heights include chrome while reserving terminal rows t2-regr
  expect(bounds.terminal+1).toBeGreaterThanOrEqual(bounds.cellHeight*10);
 });
 
+test('held drag blocks terminal keys and paste even before threshold t3-regression',async({page,soda})=>{
+ await page.setViewportSize({width:1100,height:900});await prepare(page,soda);expect(await call(page,'paint')).toBe(true);await call(page,'add');
+ await expect.poll(async()=>((await tape(page,'resizeObservations')) as unknown[]).length).toBeGreaterThan(0);await expect(page.locator('.ordinary-layout')).not.toHaveClass(/ordinary-compact/);
+ const terminal=page.locator('.terminal-host textarea');await terminal.focus();const grip=page.getByRole('button',{name:'表示面を移動'});await expect(grip).toBeVisible();
+ await grip.evaluate(element=>{element.addEventListener('pointerdown',event=>{(element as HTMLElement).dataset.testPointer=String((event as PointerEvent).pointerId);},{once:true});});
+ const box=await grip.boundingBox();if(!box)throw Error('missing drag grip');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+ await expect.poll(()=>grip.evaluate(element=>{const id=(element as HTMLElement).dataset.testPointer;return id!==undefined&&element.hasPointerCapture(Number(id));})).toBe(true);
+ await page.keyboard.type('x');const delivered=await page.evaluate(()=>{const data=new DataTransfer();data.setData('text/plain','pasted text');return document.activeElement!.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));});expect(delivered).toBe(false);expect(await tape(page,'inputs')).toEqual([]);
+ await page.keyboard.press('Escape');await page.mouse.up();await terminal.focus();await page.keyboard.type('y');await expect.poll(async()=>((await tape(page,'inputs')) as number[][]).flat()).toContain(121);
+});
+test('held drag blocks extended key releases and paste through escape t3-regression',async({page,soda})=>{
+ await page.setViewportSize({width:1100,height:900});await prepare(page,soda);expect(await call(page,'paint',true)).toBe(true);await call(page,'add');
+ await expect.poll(async()=>((await tape(page,'resizeObservations')) as unknown[]).length).toBeGreaterThan(0);await expect(page.locator('.ordinary-layout')).not.toHaveClass(/ordinary-compact/);
+ const terminal=page.locator('.terminal-host textarea');await terminal.focus();const grip=page.getByRole('button',{name:'表示面を移動'});await expect(grip).toBeVisible();
+ await grip.evaluate(element=>{element.addEventListener('pointerdown',event=>{(element as HTMLElement).dataset.testPointer=String((event as PointerEvent).pointerId);},{once:true});});
+ const box=await grip.boundingBox();if(!box)throw Error('missing drag grip');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+ await expect.poll(()=>grip.evaluate(element=>{const id=(element as HTMLElement).dataset.testPointer;return id!==undefined&&element.hasPointerCapture(Number(id));})).toBe(true);
+ await page.keyboard.type('x');const delivered=await page.evaluate(()=>{const data=new DataTransfer();data.setData('text/plain','pasted text');return document.activeElement!.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));});expect(delivered).toBe(false);
+ await page.keyboard.press('Escape');await page.mouse.up();expect(await tape(page,'inputs')).toEqual([]);
+ await terminal.focus();await page.keyboard.type('y');await expect.poll(async()=>((await tape(page,'inputs')) as number[][]).flat().length).toBeGreaterThan(0);
+});
+
+test('float redock uses the terminal edge and outside release cancels the move t3-regression',async({page,soda})=>{
+ await page.setViewportSize({width:1200,height:900});await prepare(page,soda);expect(await call(page,'paint')).toBe(true);await call(page,'add');await call(page,'add');await expect(page.locator('.ordinary-layout')).not.toHaveClass(/ordinary-compact/);
+ await page.getByRole('button',{name:'表示面',exact:true}).click();await page.locator('.display-layout-menu').getByLabel('場所').first().selectOption('float');
+ const panel=page.locator('.ordinary-face[data-placement=float]'),grip=panel.getByRole('button',{name:'表示面を移動'});await expect(panel).toBeVisible();
+ await expect.poll(async()=>{const p=await panel.boundingBox(),t=await page.locator('.ordinary-terminal').boundingBox();return p&&t?Math.max(Math.abs(p.width-(Math.max(320,Math.round((t.width-8)*.6))+2)),Math.abs(p.height-(Math.round((t.height-8)*.6)+2))):999;}).toBeLessThanOrEqual(3);
+ const opened=await panel.boundingBox();if(!opened)throw Error('missing float');await page.getByRole('button',{name:'表示面',exact:true}).click();await expect.poll(async()=>{const current=await panel.boundingBox();return current?Math.max(Math.abs(current.width-opened.width),Math.abs(current.height-opened.height)):999;}).toBeLessThanOrEqual(1);
+ const before=await panel.boundingBox();if(!before)throw Error('missing float');
+ let box=await grip.boundingBox();if(!box)throw Error('missing grip');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+20,box.y+box.height/2+20);await page.mouse.move(0,0);await page.mouse.up();
+ const after=await panel.boundingBox();expect(after?.x).toBeCloseTo(before.x,0);expect(after?.y).toBeCloseTo(before.y,0);
+ box=await grip.boundingBox();const terminal=await page.locator('.ordinary-terminal').boundingBox();if(!box||!terminal)throw Error('missing drop target');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(terminal.x+terminal.width-8,terminal.y+terminal.height/2,{steps:4});await page.mouse.up();await expect(page.locator('.ordinary-face[data-placement=right]:visible')).toHaveCount(1);await expect(page.locator('.ordinary-face[data-placement=float]:visible')).toHaveCount(0);
+});
+
+test('float keyboard resize cancellation preserves geometry and iframe t3-regression',async({page,soda})=>{
+ await page.setViewportSize({width:1200,height:900});await prepare(page,soda);expect(await call(page,'paint')).toBe(true);await call(page,'add');
+ const opener=page.getByRole('button',{name:'表示面',exact:true});await opener.click();await page.locator('.display-layout-menu').getByLabel('場所').first().selectOption('float');const panel=page.locator('.ordinary-face[data-placement=float]');await expect(panel.locator('iframe')).toBeVisible();
+ await expect.poll(async()=>{const p=await panel.boundingBox(),t=await page.locator('.ordinary-terminal').boundingBox();return p&&t?Math.max(Math.abs(p.width-(Math.max(320,Math.round((t.width-8)*.6))+2)),Math.abs(p.height-(Math.round((t.height-8)*.6)+2))):999;}).toBeLessThanOrEqual(3);
+ await panel.locator('iframe').evaluate(element=>{(window as any).floatFrame=element;});const before=await panel.boundingBox();await page.getByRole('button',{name:'窓の大きさ',exact:true}).click();await page.keyboard.press('ArrowLeft');await page.keyboard.press('Escape');
+ const after=await panel.boundingBox();expect(after?.width).toBeCloseTo(before!.width,0);expect(await panel.locator('iframe').evaluate(element=>element===(window as any).floatFrame)).toBe(true);
+});
+
+test('a replaced focused surface returns focus within the same pane t3-regression',async({page,soda})=>{
+ await prepare(page,soda);expect(await call(page,'paint')).toBe(true);await call(page,'add');const input=page.frameLocator('.ordinary-face iframe').getByRole('textbox',{name:'Title'});await input.focus();await expect(input).toBeFocused();await call(page,'update','<form data-soda-action="save"><label>Title<input name="title"></label><button>保存</button></form>');await expect(page.locator('.display-disclosure')).toBeFocused();
+ const input2=page.frameLocator('.ordinary-face iframe').getByRole('textbox',{name:'Title'});await expect(input2).toBeVisible();await input2.focus();await expect(input2).toBeFocused();await call(page,'remove');await expect(page.locator('.display-tray button').first().or(page.locator('.pane-heading button').first())).toBeFocused();
+ await call(page,'add');const input3=page.frameLocator('.ordinary-face iframe').getByRole('textbox',{name:'Title'});await input3.focus();await page.locator('#settings-opener').focus();await call(page,'update');await expect(page.locator('#settings-opener')).toBeFocused();
+});
+
+test('right separator End stays within its current maximum and remains stable t3-regression',async({page,soda})=>{
+ await page.setViewportSize({width:1200,height:900});await prepare(page,soda);expect(await call(page,'paint')).toBe(true);await call(page,'add');
+ await expect.poll(async()=>((await tape(page,'resizeObservations')) as unknown[]).length).toBeGreaterThan(0);await expect(page.locator('.ordinary-layout')).not.toHaveClass(/ordinary-compact/);
+ const separator=page.getByRole('separator',{name:'right の大きさ'});await expect(separator).toBeVisible();const initial=Number(await separator.getAttribute('aria-valuenow'));
+ await page.locator('.terminal-host textarea').evaluate(element=>{(window as any).separatorTerminal=element;});await page.locator('.ordinary-face iframe').evaluate(element=>{(window as any).separatorFrame=element;});
+ const observations=((await tape(page,'resizeObservations')) as unknown[]).length;await separator.focus();await page.keyboard.press('End');
+ await expect.poll(async()=>((await tape(page,'resizeObservations')) as unknown[]).length).toBeGreaterThan(observations);
+ let now=Number(await separator.getAttribute('aria-valuenow')),max=Number(await separator.getAttribute('aria-valuemax'));expect(now).toBeLessThanOrEqual(max);const first=now;
+ await page.keyboard.press('End');now=Number(await separator.getAttribute('aria-valuenow'));max=Number(await separator.getAttribute('aria-valuemax'));expect(now).toBeLessThanOrEqual(max);expect(now).toBe(first);
+ await page.keyboard.press('Escape');await expect(separator).toHaveAttribute('aria-valuenow',String(initial));
+ await page.keyboard.press('End');await page.keyboard.press('Enter');await expect(separator).toHaveAttribute('aria-valuenow',String(first));
+ expect(await page.locator('.terminal-host textarea').evaluate(element=>element===(window as any).separatorTerminal)).toBe(true);expect(await page.locator('.ordinary-face iframe').evaluate(element=>element===(window as any).separatorFrame)).toBe(true);
+});
+
 test('script interaction starts only after a trusted parent gesture and Escape restores the live head',async({page,soda})=>{
  await prepare(page,soda);await call(page,'body','<label>Script text<input></label><script>document.addEventListener("keydown",e=>{if(e.key==="Escape")e.stopImmediatePropagation()},true)</script>');await call(page,'add','panel',false,'script-html');
  const start=page.getByRole('button',{name:'操作を始める',exact:true}),head=page.getByRole('button',{name:'作業パネル',exact:true}),frame=page.frameLocator('iframe');

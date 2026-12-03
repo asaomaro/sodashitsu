@@ -4,7 +4,7 @@ import { displayFocusKey, type DisplayFocusLease } from '../display-focus';
 import { FrameHost } from '../display-frame/host';
 import type { DisplayAttachment, DisplayClient, DisplayView } from '../display-client';
 const props=defineProps<{entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement}>();
-const emit=defineEmits<{escape:[];problem:[]}>();
+const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement]}>();
 const focus=inject(displayFocusKey,null),engaged=ref(false),visible=ref(false);
 const scripted=computed(()=>props.entry.metadata.format==='script-html');
 let focusLease:DisplayFocusLease|null=null,visibility:IntersectionObserver|null=null;
@@ -20,7 +20,7 @@ onMounted(()=>{
  const currentHost=host;
  lease=props.manager.attach(props.entry.metadata,{
   render:(format,content)=>{const accepted=currentHost.render(format,content);focusLease?.check();return accepted;},
-  data:raw=>currentHost.data(raw),close:()=>{focusLease?.close();currentHost.close();},
+  data:raw=>currentHost.data(raw),close:()=>{if(document.activeElement===currentHost.element)emit('closing',currentHost.element);focusLease?.close();currentHost.close();},
  });
  if(scripted.value){
   if(!focus)lease?.failed('unsupported');

@@ -1,0 +1,40 @@
+
+Running 1 test using 1 worker
+
+(node:1452180) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:94:1 › held drag blocks terminal keys and paste even before threshold t3-regression
+  1) tests/display-ui.spec.ts:94:1 › held drag blocks terminal keys and paste even before threshold t3-regression 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 5
+
+    - Array []
+    + Array [
+    +   Array [
+    +     120,
+    +   ],
+    + ]
+
+       99 |  const box=await grip.boundingBox();if(!box)throw Error('missing drag grip');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+      100 |  await expect.poll(()=>grip.evaluate(element=>{const id=(element as HTMLElement).dataset.testPointer;return id!==undefined&&element.hasPointerCapture(Number(id));})).toBe(true);
+    > 101 |  await page.keyboard.type('x');const delivered=await page.evaluate(()=>{const data=new DataTransfer();data.setData('text/plain','pasted text');return document.activeElement!.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));});expect(delivered).toBe(false);expect(await tape(page,'inputs')).toEqual([]);
+          |                                                                                                                                                                                                                                                                                                                                               ^
+      102 |  await page.keyboard.press('Escape');await page.mouse.up();await terminal.focus();await page.keyboard.type('y');await expect.poll(async()=>((await tape(page,'inputs')) as number[][]).flat()).toContain(121);
+      103 | });
+      104 | test('held drag blocks extended key releases and paste through escape t3-regression',async({page,soda})=>{
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:101:335
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-held-drag-block-e96d5-ore-threshold-t3-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-held-drag-block-e96d5-ore-threshold-t3-regression/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:94:1 › held drag blocks terminal keys and paste even before threshold t3-regression 

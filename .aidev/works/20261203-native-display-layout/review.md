@@ -30,3 +30,19 @@ T2 R1: `CHECK: findings / FINDINGS: 3`。
 T2 R2は `CHECK: ok / FINDINGS: 0`。通常面とappの開閉を分離し、通常面から外れた資格を解除する処理、app・面なし端末の高さ、帯の総高とCSSの対応をfocused再点検した。点検後のテストselector修正とrootの同時刻キー順の修正はcross・最終レビューへ含める。2回上限を別名で迂回しない。
 
 root一次点検: 同時刻の保存行をlocaleCompareで整理すると実行環境の照合順へ依存するため、仕様のキー昇順をコードポイント比較へ具体化し、上限での `-`/`A`/`_`/`a` の残り方を検査した。
+
+T3 R1: `CHECK: findings / FINDINGS: 3`。
+
+- [must][conv:-] pointerdownで旧端末の焦点を保つ一方、6px閾値未達ではキーを通し、貼り付けのcaptureもない。開始から終了までの入力ゲートを整合する。根拠: PaneView.vue:41–42。
+- [must][conv:-] 浮動の再dockをlayout全体で判定し、端末内の浮動領域の縁で候補が出ない。実端末領域に合わせる。根拠: PaneView.vue:46、design浮動表示。
+- [should][conv:-] 領域外で浮動ドラッグを終えると取消でなく丸めたrectが確定される。根拠: PaneView.vue:50。
+
+root一次点検: dockのpointerupでも実座標を再判定せず、最後のpointermoveの候補を保存し得る。参照TSは離した座標で再判定する。また閉鎖・版交代で焦点を持った入口が消えたときの同paneの見出し/トレイ/pane見出しへの復帰が未結線。T3の修正と実イベント検査へ含める。
+
+T3 R2: `CHECK: findings / FINDINGS: 1`。R1の3件は修正確認済み。
+
+- [must][conv:-] DisplayClientのmetadata更新はchanged通知の前に旧FrameHostを同期閉鎖してiframeをremoveするため、PaneViewのwatchがactiveElementを読んでも既にbodyへ戻っている。iframeを除去する前の焦点所有を保持し、現在接続・paneと別の場所への焦点移動を照合して復帰する必要がある。根拠: PaneView.vue:73、DisplayClient.#metadata/#cancelSlot、FrameHost.close。
+
+T3の2回上限を迂回しない。この修正を実イベント回帰と負対照で検証し、crossとfresh finalで独立点検する。別名のT3点検やR3は作らない。
+
+root一次点検・実再現: 既存kittyKeyはevent-types有効時にkeyupを送るため、keydown/pasteだけの遮断ではxと取消Escapeのreleaseが旧端末へ漏れた。実Chromiumの同じ回帰入力で再現した。キー操作の所有をreleaseまで保ち、解除後の通常入力も検査する。T3のtaskcheck上限を増やさず、修正はcross/finalで点検する。

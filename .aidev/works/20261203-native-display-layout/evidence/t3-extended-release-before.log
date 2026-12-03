@@ -1,0 +1,60 @@
+
+Running 1 test using 1 worker
+
+(node:1448615) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:101:1 › held drag blocks extended key releases and paste through escape t3-regression
+  1) tests/display-ui.spec.ts:101:1 › held drag blocks extended key releases and paste through escape t3-regression 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  -  1
+    + Received  + 25
+
+    - Array []
+    + Array [
+    +   Array [
+    +     27,
+    +     91,
+    +     49,
+    +     50,
+    +     48,
+    +     59,
+    +     49,
+    +     58,
+    +     51,
+    +     117,
+    +   ],
+    +   Array [
+    +     27,
+    +     91,
+    +     50,
+    +     55,
+    +     59,
+    +     49,
+    +     58,
+    +     51,
+    +     117,
+    +   ],
+    + ]
+
+      104 |  const box=await grip.boundingBox();if(!box)throw Error('missing drag grip');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+      105 |  await page.keyboard.type('x');const delivered=await page.evaluate(()=>{const data=new DataTransfer();data.setData('text/plain','pasted text');return document.activeElement!.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));});expect(delivered).toBe(false);
+    > 106 |  await page.keyboard.press('Escape');await page.mouse.up();expect(await tape(page,'inputs')).toEqual([]);
+          |                                                                                              ^
+      107 |  await terminal.focus();await page.keyboard.type('y');await expect.poll(async()=>((await tape(page,'inputs')) as number[][]).flat().length).toBeGreaterThan(0);
+      108 | });
+      109 |
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:106:94
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-held-drag-block-54bda-hrough-escape-t3-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-held-drag-block-54bda-hrough-escape-t3-regression/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:101:1 › held drag blocks extended key releases and paste through escape t3-regression 

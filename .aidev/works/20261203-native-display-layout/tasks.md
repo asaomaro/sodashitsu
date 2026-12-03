@@ -31,7 +31,7 @@
       対象: `web/src/display-layout-preferences.ts`、`web/src/display-pane-layout.ts`（新規）、`web/src/components/WorkspaceSession.vue::displays,displayAnchors`、`web/src/components/PaneView.vue::ordinary` と同`DisplaySurface.vue,DisplayFrame.vue,DisplaySettings.vue,TerminalPane.vue`、`web/src/app-views.ts::ordinaryFaces`、`web/src/display-client.ts::DisplayClient`（slotとresource処理）、`web/src/style.css`、`web/tests/display-client.test.ts` と新規の配置・設定unit。根拠: research A3–A6、architecture「コンポーネント / モジュール」、決定 D2–D4
       依存: T1
       AC: AC2, AC3, AC4, AC5, AC7, AC-I1, AC-I2
-- [ ] T3: 通常ペインで見出しD&Dとつまみのポインター・キー操作を使い、浮動面を位置・大きさ・重なりまで調整して端末へ戻れるようにする。T2の配置操作を共用し、確定・取消、選択・版・購読の交代、フォーカスと入力の所有を結線する。キーだけで開く・選ぶ・動かす・たたむ・現在runへ戻るところまで通す。既存スクリプト面と通常貼り付けの境界を関連unit・型検査で確認し、配布用正例を固定して結合ケースへ渡す。
+- [x] T3: 通常ペインで見出しD&Dとつまみのポインター・キー操作を使い、浮動面を位置・大きさ・重なりまで調整して端末へ戻れるようにする。T2の配置操作を共用し、確定・取消、選択・版・購読の交代、フォーカスと入力の所有を結線する。キーだけで開く・選ぶ・動かす・たたむ・現在runへ戻るところまで通す。既存スクリプト面と通常貼り付けの境界を関連unit・型検査で確認し、配布用正例を固定して結合ケースへ渡す。
       対象: `web/src/display-pane-layout.ts`（T2の配置計算と操作）、`web/src/components/PaneView.vue` と通常面の操作部品・浮動ホスト（追加先）、`web/src/components/DisplaySurface.vue`、`web/src/display-focus.ts::DisplayFocus`、`web/src/components/TerminalPane.vue::focus,fit`、`web/src/components/WorkspaceSession.vue::choose,inputBlocked,input`、`web/tests/display-focus.test.ts` と操作の関連unit。根拠: research A3–A5, A8、architecture「処理フロー / シーケンス」、決定 D4
       依存: T2
       AC: AC2, AC3, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

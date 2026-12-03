@@ -54,6 +54,7 @@ export class DisplayClient {
     });
   }
   get problem(): string | null { return this.#problem; }
+  get layoutLease(): string | null { return this.#active && this.#subscription && this.transport.phase==='ready' ? `${this.transport.displayGeneration}/${this.#subscription}` : null; }
   get views(): readonly DisplayView[] {
     return [...this.#slots.values()].map(slot => ({ metadata: displayMetadata(slot.metadata), instance: slot.instance,
       collapsed: slot.collapsed, phase: slot.error ? 'failed' as const : slot.rendered ? 'ready' as const : slot.pipeline ? 'preparing' as const : 'waiting' as const,

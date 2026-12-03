@@ -43,6 +43,12 @@ describe('persistent layout contracts',()=>{
   const disk=storage(),one=row('one'),a=new LayoutPreferenceStore(disk),b=new LayoutPreferenceStore(disk);a.setFace(one.metadata,{collapsed:true});b.receive(disk.getItem(layoutStorageKey));expect(b.face(one.metadata)?.collapsed).toBe(true);b.receive(null);expect(b.face(one.metadata)).toBeUndefined();
   const failed=new LayoutPreferenceStore(null);failed.setFace(one.metadata,{placement:'left'});failed.setFace(one.metadata,{collapsed:true});expect(failed.unsaved).toBe(true);expect(failed.face(one.metadata)).toMatchObject({placement:'left',collapsed:true});
  });
+ it('retains an open float on wide layouts and uses compact selection at narrow width',()=>{
+  const store=new LayoutPreferenceStore(storage()),one=row('float');store.setFace(one.metadata,{placement:'float',collapsed:false});const faces=resolveFaces([one],store);
+  expect(paneLayout(faces,1000,700,[8,16],{},null,store).visible.has(one.metadata.id)).toBe(true);
+  const compact=paneLayout(faces,390,700,[8,16],{},one.metadata.id,store);expect(compact.compact).toBe(true);expect(compact.visible.has(one.metadata.id)).toBe(true);
+  expect(paneLayout(faces,1000,700,[8,16],{},null,store).visible.has(one.metadata.id)).toBe(true);
+ });
  it('keeps empty panes at full height and reserves the whole band including its fixed chrome',()=>{
   const store=new LayoutPreferenceStore(storage());expect(paneLayout([],390,400,null,{},null,store).compact).toBe(false);expect(paneLayout([],390,400,null,{},null,store,false).compact).toBe(false);
   const panel=resolveFaces([row('panel')],store);expect(paneLayout(panel,900,700,null,{},null,store,false).compact).toBe(false);

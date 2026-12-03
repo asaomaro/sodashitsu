@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:1453471) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/display-ui.spec.ts:136:1 › a replaced focused surface returns focus within the same pane t3-regression
+  1) tests/display-ui.spec.ts:136:1 › a replaced focused surface returns focus within the same pane t3-regression 
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('.display-disclosure')
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('.display-disclosure') with timeout 8000ms
+      - waiting for locator('.display-disclosure')
+        20 × locator resolved to <button aria-expanded="true" class="quiet display-disclosure" aria-controls="display-6d666752-0524-4d1c-aa5a-bb894648523a-content">…</button>
+           - unexpected value "inactive"
+
+
+      135 |
+      136 | test('a replaced focused surface returns focus within the same pane t3-regression',async({page,soda})=>{
+    > 137 |  await prepare(page,soda);expect(await call(page,'paint')).toBe(true);await call(page,'add');const input=page.frameLocator('.ordinary-face iframe').getByRole('textbox',{name:'Title'});await input.focus();await expect(input).toBeFocused();await call(page,'update','<form data-soda-action="save"><label>Title<input name="title"></label><button>保存</button></form>');await expect(page.locator('.display-disclosure')).toBeFocused();
+          |                                                                                                                                                                                                                                                                                                                                                                                                                              ^
+      138 |  const input2=page.frameLocator('.ordinary-face iframe').getByRole('textbox',{name:'Title'});await expect(input2).toBeVisible();await input2.focus();await expect(input2).toBeFocused();await call(page,'remove');await expect(page.locator('.display-tray button').first().or(page.locator('.pane-heading button').first())).toBeFocused();
+      139 |  await call(page,'add');const input3=page.frameLocator('.ordinary-face iframe').getByRole('textbox',{name:'Title'});await input3.focus();await page.locator('#settings-opener').focus();await call(page,'update');await expect(page.locator('#settings-opener')).toBeFocused();
+      140 | });
+        at /workspaces/sodashiitsu-rust/web/tests/display-ui.spec.ts:137:414
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/display-ui-a-replaced-focu-f1d9c-the-same-pane-t3-regression/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/display-ui-a-replaced-focu-f1d9c-the-same-pane-t3-regression/error-context.md
+
+
+  1 failed
+    tests/display-ui.spec.ts:136:1 › a replaced focused surface returns focus within the same pane t3-regression 
