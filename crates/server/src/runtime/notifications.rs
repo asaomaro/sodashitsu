@@ -263,6 +263,7 @@ pub(super) enum Point {
     AfterAttempt,
     BeforeCurrentPublication,
     BeforeLiveCandidate,
+    BeforeInboxCandidate,
 }
 
 #[cfg(test)]
@@ -270,7 +271,7 @@ type Pause = (oneshot::Sender<()>, oneshot::Receiver<()>);
 
 #[cfg(test)]
 #[derive(Default)]
-struct Gate(std::sync::Mutex<[Option<Pause>; 5]>);
+struct Gate(std::sync::Mutex<[Option<Pause>; 6]>);
 
 #[cfg(test)]
 impl Gate {

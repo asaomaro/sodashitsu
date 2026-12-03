@@ -1,0 +1,3 @@
+ok cross-workspace visible identity, Enter unchanged decision and input on the same run
+ok ordered same-name rows, defer, resize guard, paste fence and Delete
+ok TUI restart restored the deferred row; server restart did not revive the old run

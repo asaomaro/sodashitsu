@@ -1,0 +1,234 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-schedules v0.1.0 (/workspaces/sodashiitsu-rust/crates/schedules)
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+   Compiling sodashitsu-agent-usage v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-usage)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:60:9
+   |
+58 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+59 |     pub runtime_id: Uuid,
+60 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:824:19
+    |
+818 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+824 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: `sodashitsu-tui` (lib) generated 11 warnings
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 4 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 8m 22s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a)
+
+running 33 tests
+test runtime::extensions::tests::stop_notification_keeps_polled_management_future_until_actual_completion ... ok
+test runtime::bridge::endpoint::tests::cancelled_root_validation_waiter_keeps_failure_notification_and_actual_monitor_owned ... ok
+test runtime::panes::notifications::completion_candidate_tests::accepted_turn_requires_matching_proof_and_continuation_cancels_without_proof ... ok
+test runtime::panes::notifications::inbox_change_tests::global_generation_exists_only_while_owned_and_observes_each_workspace ... ok
+test runtime::panes::notifications::waiting_occurrence_tests::external_retirement_revokes_attempt_after_self_retirement ... ok
+test runtime::panes::notifications::waiting_occurrence_tests::repeated_waiting_report_preserves_first_id_and_occurrence ... ok
+test runtime::panes::notifications::waiting_occurrence_tests::transfer_reprojects_only_unconsumed_waiting_and_revokes_old_gates ... ok
+test runtime::ws::notifications::projection_tests::completion_only_decisions_do_not_change_attached_revision_or_emit ... ok
+test runtime::ws::notifications::reply_receipts::tests::exact_session_and_target_only_and_terminal_result_is_stable ... ok
+test runtime::ws::notifications::reply_receipts::tests::only_settled_receipts_expire ... ok
+test runtime::ws::notifications::reply_receipts::tests::reservation_is_hidden_until_queue_accepts_and_can_roll_back ... ok
+test runtime::ws::notifications::reply_receipts::tests::pending_and_unexpired_receipts_are_not_evicted ... ok
+test runtime::bridge::endpoint::tests::namespace_monitor_stays_owned_after_fs_settlement_until_actual_fault_notification_finishes ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_live_ws_reports_only_current_waiting_on_the_same_pty_run ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_live_ws_revokes_a_held_snapshot_on_logout_and_preserves_another_login ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_live_ws_supersedes_an_old_a_candidate_and_preserves_a_peer ... ok
+test runtime::machines::scope::tests::new_peer_notification_revokes_old_pin_immediately_and_closes_actual_old_realm ... ok
+test runtime::machines::scope::tests::issued_scope_rejects_actual_mux_loss_before_link_notification ... ok
+test runtime::machines::metadata::tests::selected_online_catalog_rejects_actual_mux_loss_before_manager_notification ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_inbox_ws_cancels_pending_replaces_and_ignores_old_unsubscribe ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_writer_bounds_backlog_while_an_update_waits_for_pane_admission ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_inbox_ws_revokes_held_candidate_at_logout ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_open_refuses_resolved_before_the_decision_event_can_reach_the_socket ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_inbox_ws_spans_workspaces_and_keeps_live_subscription_independent ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_inbox_ws_replaces_pending_and_rechecks_stale_candidates ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_will_not_publish_the_previous_waiting_id ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_uncertain_save_closes_without_publishing_and_reopens_disk_state ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_live_ws_removes_the_current_notice_without_closing_the_socket ... ok
+test runtime::panes::hub::topology::tests::reports::notification_reports::notification_hub_attests_only_the_current_pty_waiting_event ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_distinguishes_close_before_and_after_pane_admission ... ok
+test runtime::machines::operations::tests::committed_cancellation_blocks_replacement_even_before_notification ... ok
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_preserves_the_durable_decision_across_clients_and_save_failure ... ok
+test runtime::panes::hub::prompt_input::scheduled::tests::notification_reply_rejects_changed_screen_before_first_byte ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 1469 filtered out; finished in 9.52s
+

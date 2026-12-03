@@ -1,0 +1,35 @@
+{
+  "head": "ee81e387e573a88ae76e71615f357667c6f38775",
+  "worktree": "/tmp/sodashitsu-inbox-smoke-37b8d81e",
+  "commands": [
+    "cd /tmp/sodashitsu-inbox-smoke-37b8d81e && ./scripts/smoke --tui-notification-inbox"
+  ],
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda",
+      "source": "/workspaces/sodashiitsu-rust/target/release/soda",
+      "sha256": "d2a38a3bd7c63352fc6f303347e0b7c507da520e5525cc0e0bbb49bea18d42a3",
+      "bytes": 76093568,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl",
+      "source": "/workspaces/sodashiitsu-rust/target/release/sodactl",
+      "sha256": "606da0c654c58b9d78bcc2dfb44581c21a132e89f0332969c4de27d383ce69d8",
+      "bytes": 12772168,
+      "mode": 493
+    }
+  },
+  "sourceManifestSHA256": "e559a60941f543104435cd42ef9bf020895a66953aadc8a177c32b6ea8a515ea",
+  "sourceInputs": 1846,
+  "runtimeInputs": 67,
+  "allInputsMatchBeforeAndAfter": true,
+  "binariesMatchBeforeAndAfter": true,
+  "headsMatchBeforeAndAfter": true,
+  "smokeExit": 0,
+  "elapsedSeconds": 23.231,
+  "configRestoreSHA256": "d128536947c939e95d1d8350b858e22b6028b663b7e4be6547528583399b7255",
+  "configRestoreMode": "0o644",
+  "logSHA256": "0f0f66b13571dc7f098f65ecb33929e8badd10634623de2281e004c9e6154d31",
+  "scope": "committed external worktree scripts; fixed ordinary release soda/sodactl and current test-only relay; private HOME/state/user/mount/net/pid namespaces; real PTYs, Chromium own DOM/WS, private SSH server with actual ssh client, pinned Codex loopback model --no-daemon; no product build/install/live credentials/services"
+}

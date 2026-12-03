@@ -16,6 +16,7 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+mod inbox;
 mod live;
 mod reply;
 pub(in crate::runtime) mod reply_receipts;
@@ -26,6 +27,8 @@ const DEADLINE: Duration = Duration::from_secs(4);
 pub(super) enum ScreenMethod {
     Shared(Method),
     Live,
+    Inbox,
+    InboxUnsubscribe,
     Summary,
     Reply,
     ReplyStatus,
@@ -38,6 +41,7 @@ pub(super) struct Screen {
     reply_pending: Option<Pending>,
     subscription: Option<Subscription>,
     live: Option<live::Live>,
+    inbox: Option<inbox::Inbox>,
     projection: Option<(Snapshot, u64)>,
 }
 
@@ -65,10 +69,16 @@ impl Drop for Pending {
 
 pub(super) enum Event {
     Response(u32, Reply),
+    CancelledAndUnsubscribed(
+        u32,
+        u32,
+        sodashitsu_protocol::notifications::inbox::Selection,
+    ),
     Current(u32, ObservedNotice, Option<Open>),
     Summary(u32, summary::ResultValue),
     Changed(Arc<Snapshot>),
     Live(agents::Result<ObservedLiveNotices>),
+    Inbox(agents::Result<ObservedLiveNotices>),
     End,
 }
 
@@ -79,6 +89,7 @@ impl Screen {
         self.reply_pending = None;
         self.subscription = None;
         self.live = None;
+        self.inbox = None;
         self.projection = None;
     }
 
@@ -93,6 +104,56 @@ impl Screen {
             ScreenMethod::Shared(method) => method,
             ScreenMethod::Live => {
                 return live::Live::subscribe(&mut self.live, request, shared, lease);
+            }
+            ScreenMethod::Inbox => {
+                return inbox::Inbox::subscribe(&mut self.inbox, request, shared, lease);
+            }
+            ScreenMethod::InboxUnsubscribe => {
+                let id = request.id;
+                let connection = match lease.grant(&shared.auth) {
+                    Ok(connection)
+                        if shared.actor.is_none() && connection.is_normal_for(&shared.clients) =>
+                    {
+                        connection
+                    }
+                    Ok(_) => {
+                        return Some(Event::Response(
+                            id,
+                            Err(Failure::Target(agents::Failure::Unauthorized)),
+                        ));
+                    }
+                    Err(error) => {
+                        return Some(Event::Response(
+                            id,
+                            Err(Failure::Target(agents::runtime(error))),
+                        ));
+                    }
+                };
+                if let Err(error) = connection.check() {
+                    return Some(Event::Response(
+                        id,
+                        Err(Failure::Target(agents::runtime(error))),
+                    ));
+                }
+                let Some(selection) = request.params.and_then(|p| {
+                    sodashitsu_protocol::notifications::inbox::Selection::parse(p).ok()
+                }) else {
+                    return Some(Event::Response(
+                        id,
+                        Err(Failure::Target(agents::Failure::Invalid)),
+                    ));
+                };
+                if self
+                    .inbox
+                    .as_ref()
+                    .is_some_and(|inbox| inbox.matches(selection))
+                {
+                    let previous = self.inbox.take().and_then(|inbox| inbox.initial());
+                    if let Some(previous) = previous {
+                        return Some(Event::CancelledAndUnsubscribed(previous, id, selection));
+                    }
+                }
+                return Some(Event::Response(id, Ok(json!(selection))));
             }
             ScreenMethod::Summary => {
                 let id = request.id;
@@ -207,6 +268,7 @@ impl Screen {
             reply = next_reply(&mut self.reply_pending) => reply,
             snapshot = next_snapshot(&mut self.subscription) => snapshot,
             current = live::Live::next(&mut self.live) => current,
+            current = inbox::Inbox::next(&mut self.inbox) => current,
         }
     }
 
@@ -218,6 +280,11 @@ impl Screen {
         lease: &mut ClientLease,
     ) -> Result<(), ()> {
         let value: Value = match event {
+            Event::CancelledAndUnsubscribed(previous, id, selection) => {
+                let value = json!({"id":previous,"error":{"code":Failure::Target(agents::Failure::Cancelled).code()}});
+                send(&value, socket, shared, lease).await?;
+                json!({"id":id,"result":selection})
+            }
             Event::Response(id, Ok(value)) => json!({"id":id,"result":value}),
             Event::Response(id, Err(error)) => json!({"id":id,"error":{"code":error.code()}}),
             Event::Current(id, notice, opening) => {
@@ -240,6 +307,10 @@ impl Screen {
             }
             Event::Live(current) => {
                 return live::Live::deliver(&mut self.live, current, socket, shared, lease).await;
+            }
+            Event::Inbox(current) => {
+                return inbox::Inbox::deliver(&mut self.inbox, current, socket, shared, lease)
+                    .await;
             }
             Event::End => return Ok(()),
         };

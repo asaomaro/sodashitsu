@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox_membership.py", line 130, in <module>
+    main(*paths)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox_membership.py", line 78, in main
+    choose(second, root, log, old_workspace['id'])
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_pane_transfer.py", line 39, in choose
+    frame(tty, 'Move pane', log, 'kind', after=offset,
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: kind: 'Move pane' absent from completed screen: ['OUTER_BASELINE', '', '    outer terminal I/O failed', '', 'VIEWER_STATUS_1', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox_membership.py", line 132, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox_membership.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl', '--isolated']' returned non-zero exit status 1.

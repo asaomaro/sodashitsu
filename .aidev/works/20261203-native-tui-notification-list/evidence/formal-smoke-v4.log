@@ -1,0 +1,40 @@
+smoke: 20261203-native-tui-notification-list
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && ./scripts/smoke --tui-notification-inbox
+ok cross-workspace visible identity, Enter unchanged decision and input on the same run
+ok ordered same-name rows, defer, resize guard, paste fence and Delete
+ok TUI restart restored the deferred row; server restart did not revive the old run
+ok reconnect replaced inbox watch and fenced input before target confirmation
+ok logout closed the local connection; 1 in-flight writes made no decision; independent login active
+ok moved selected pane changed tab, invalidated old selection, and reopened same run
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && /usr/bin/python3 -B scripts/smoke_terminal_waiting_list.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl
+ok live labels and a background update kept the same list, and physical restoration fenced old input
+ok Enter selected the same real waiting run across tabs and again within the selected tab
+ok a retired wait could not activate an old row and retained the same displayed run
+ok an explicit tab kept its scope and ordinary input
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && /usr/bin/python3 -B scripts/smoke_terminal_waiting_decisions.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/current-relay-v1/workspace_tab_smoke
+ok real default TUI and another authenticated screen each deferred and resolved an exact notice, narrow IDs and input fences held
+ok idle reconnect retained decisions; a lost receipt kept d/r disabled, another screen still updated the same live view, and ordinary input recovered
+ok the three exact waiting decisions persisted across a real server restart
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && /usr/bin/python3 -B scripts/smoke_ssh_notification_projection.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl /home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --tty
+Codex 0.172.0: completed exactly once for the same workspace, pane, and run
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_ssh_notification_projection.py", line 360, in <module>
+    main(*paths, mode, desktop)
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_ssh_notification_projection.py", line 271, in main
+    open_tty(root, soda, burl, bc, target, direct, env)
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_ssh_notification_projection.py", line 79, in open_tty
+    point = terminal.until(b'd defer r/Delete resolve Enter open Esc close', terminal.until(b'Notifications (1)', start))
+                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'Notifications (1)'
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_ssh_notification_projection.py", line 378, in <module>
+    subprocess.run([
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', 'sh', '-c', '/usr/sbin/ip link set lo up && exec "$@"', 'sh', '/usr/bin/python3', '/tmp/sodashitsu-inbox-smoke-37b8d81e/scripts/smoke_ssh_notification_projection.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl', '/home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex', '--tty', '--isolated', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.
+smoke: fail (exit 1, 5 本)

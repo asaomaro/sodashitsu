@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "/usr/bin/env",
+    "SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+    "PLAYWRIGHT_BROWSERS_PATH=/home/asaomaro/.cache/ms-playwright",
+    "SODA_TEST_PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_notification_inbox.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 7.423,
+  "log_sha256": "2fb4ecbe26045413f0b8df52f70ddb68287e7a8acfde672d3fe21aebbd0eb811"
+}

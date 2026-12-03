@@ -389,39 +389,71 @@ impl WaitingNotice {
     }
 }
 
+#[derive(Default)]
+struct ChangeRegistry {
+    workspaces: HashMap<Uuid, Weak<watch::Sender<Arc<RunSendGate>>>>,
+    global: Weak<watch::Sender<Arc<RunSendGate>>>,
+}
 #[derive(Clone, Default)]
-pub(super) struct NoticeChanges(Arc<Mutex<HashMap<Uuid, Weak<watch::Sender<Arc<RunSendGate>>>>>>);
-
+pub(super) struct NoticeChanges(Arc<Mutex<ChangeRegistry>>);
 impl NoticeChanges {
     pub(super) fn workspace(&self, id: Uuid) -> WorkspaceChanges {
-        let mut workspaces = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(scope) = workspaces.get(&id).and_then(Weak::upgrade) {
-            return WorkspaceChanges(scope);
-        }
-        workspaces.retain(|_, scope| scope.strong_count() != 0);
-        let scope = Arc::new(watch::channel(Arc::default()).0);
-        workspaces.insert(id, Arc::downgrade(&scope));
-        WorkspaceChanges(scope)
+        let mut registry = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let scope = if let Some(scope) = registry.workspaces.get(&id).and_then(Weak::upgrade) {
+            scope
+        } else {
+            registry
+                .workspaces
+                .retain(|_, scope| scope.strong_count() != 0);
+            let scope = Arc::new(watch::channel(Arc::default()).0);
+            registry.workspaces.insert(id, Arc::downgrade(&scope));
+            scope
+        };
+        WorkspaceChanges(scope, Some(self.clone()))
+    }
+    pub(super) fn global(&self) -> WorkspaceChanges {
+        let mut registry = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let scope = if let Some(scope) = registry.global.upgrade() {
+            scope
+        } else {
+            let scope = Arc::new(watch::channel(Arc::default()).0);
+            registry.global = Arc::downgrade(&scope);
+            scope
+        };
+        WorkspaceChanges(scope, None)
     }
 }
-
 #[derive(Clone)]
-pub(in crate::runtime) struct WorkspaceChanges(Arc<watch::Sender<Arc<RunSendGate>>>);
-
+pub(in crate::runtime) struct WorkspaceChanges(
+    Arc<watch::Sender<Arc<RunSendGate>>>,
+    Option<NoticeChanges>,
+);
 impl WorkspaceChanges {
     pub(in crate::runtime) fn subscribe(&self) -> watch::Receiver<Arc<RunSendGate>> {
         self.0.subscribe()
     }
-
     pub(super) fn current(&self) -> Arc<RunSendGate> {
         self.0.borrow().clone()
     }
-
     fn advance(&self) {
         self.0.send_modify(|generation| {
             generation.close();
             *generation = Arc::default();
         });
+        if let Some(registry) = &self.1 {
+            let global = registry
+                .0
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .global
+                .upgrade();
+            if let Some(global) = global {
+                global.send_modify(|generation| {
+                    generation.close();
+                    *generation = Arc::default();
+                });
+            }
+        }
     }
 }
 
@@ -1219,7 +1251,7 @@ pub(super) struct Lookup {
 }
 
 pub(super) struct LiveLookup {
-    pub(super) workspace: Uuid,
+    pub(super) workspace: Option<Uuid>,
     pub(super) require_workspace: bool,
     pub(super) connection: ConnectionGrant,
     pub(super) admission: Arc<RunSendGate>,
@@ -1421,8 +1453,36 @@ impl Hub {
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::LiveNotices(LiveLookup {
-                workspace,
+                workspace: Some(workspace),
                 require_workspace,
+                connection,
+                admission,
+                deadline,
+                reply,
+            }))
+            .map_err(super::queue_error)
+            .map_err(agents::runtime)?;
+        Ok(receive)
+    }
+
+    pub(in crate::runtime) fn inbox_changes(&self) -> WorkspaceChanges {
+        self.notice_changes.global()
+    }
+    pub(in crate::runtime) fn inbox_notices(
+        &self,
+        connection: ConnectionGrant,
+        admission: Arc<RunSendGate>,
+        deadline: Instant,
+    ) -> agents::Result<oneshot::Receiver<agents::Result<ObservedLiveNotices>>> {
+        if !connection.is_normal_for(&self.clients) {
+            return Err(agents::Failure::Unauthorized);
+        }
+        connection.check().map_err(agents::runtime)?;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::LiveNotices(LiveLookup {
+                workspace: None,
+                require_workspace: false,
                 connection,
                 admission,
                 deadline,
@@ -1587,5 +1647,30 @@ mod waiting_occurrence_tests {
         assert!(attempt.while_open(|| ()).is_some());
         notice.retire();
         assert!(attempt.while_open(|| ()).is_none());
+    }
+}
+
+#[cfg(test)]
+mod inbox_change_tests {
+    use super::*;
+    #[test]
+    fn global_generation_exists_only_while_owned_and_observes_each_workspace() {
+        let registry = NoticeChanges::default();
+        let a = registry.workspace(Uuid::from_u128(1));
+        let b = registry.workspace(Uuid::from_u128(2));
+        assert!(registry.0.lock().unwrap().global.upgrade().is_none());
+        a.advance();
+        assert!(registry.0.lock().unwrap().global.upgrade().is_none());
+        let global = registry.global();
+        let first = global.current();
+        a.advance();
+        assert!(first.while_open(|| ()).is_none());
+        let second = global.current();
+        b.advance();
+        assert!(second.while_open(|| ()).is_none());
+        drop(global);
+        assert!(registry.0.lock().unwrap().global.upgrade().is_none());
+        b.advance();
+        assert!(registry.0.lock().unwrap().global.upgrade().is_none());
     }
 }

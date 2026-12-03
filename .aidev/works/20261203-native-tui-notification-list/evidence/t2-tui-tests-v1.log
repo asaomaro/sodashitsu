@@ -1,0 +1,36 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-domain v0.1.0 (/workspaces/sodashiitsu-rust/crates/domain)
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-schedules v0.1.0 (/workspaces/sodashiitsu-rust/crates/schedules)
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+error[E0308]: mismatched types
+  --> crates/tui/src/connection/tab/inbox.rs:74:21
+   |
+71 | /                 if let Some(snapshot) =
+72 | |                     valid.filter(|snapshot| snapshot.selection().watch_id == watch)
+73 | |                 {
+74 | |                     self.apply(snapshot)
+   | |                     ^^^^^^^^^^^^^^^^^^^^- help: consider using a semicolon here: `;`
+   | |                     |
+   | |                     expected `()`, found `bool`
+...  |
+78 | |                     self.revision = None;
+79 | |                 }
+   | |_________________- expected this to be `()`
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `sodashitsu-tui` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sodashitsu-tui` (lib test) due to 1 previous error

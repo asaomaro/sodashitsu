@@ -56,6 +56,7 @@ mod questions;
 use questions::QuestionView;
 mod git;
 mod history;
+mod inbox;
 mod schedule;
 mod waiting;
 use waiting::WaitingView;
@@ -3020,6 +3021,12 @@ impl Viewer<'_> {
     }
 
     async fn show_waiting(&mut self) -> Result<Option<Exit>, Error> {
+        if self.machine_enabled
+            && self.endpoint.supports_machine_selection()
+            && !self.signals.remote
+        {
+            return self.show_inbox().await;
+        }
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
         }
@@ -3086,7 +3093,89 @@ impl Viewer<'_> {
                                 .waiting_label(selected.target.pane_id)
                                 .is_some_and(|label| label.visible)
                     }) {
-                        return self.open_waiting(selected).await;
+                        let tab = self
+                            .connection
+                            .waiting_label(selected.target.pane_id)
+                            .map(|label| label.tab_id)
+                            .ok_or(connection::Error::Protocol)?;
+                        return self.open_waiting(selected, tab).await;
+                    }
+                }
+                Some(WaitingKey::Open | WaitingKey::Delete) | None => {}
+            }
+        }
+    }
+
+    async fn show_inbox(&mut self) -> Result<Option<Exit>, Error> {
+        if let Some(exit) = self.pause_for_overlay().await? {
+            return Ok(Some(exit));
+        }
+        self.connection.open_inbox().await?;
+        let mut list = inbox::InboxView::new();
+        let mut repaint = true;
+        let mut heartbeat = overlay_heartbeat();
+        loop {
+            if repaint {
+                let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                let frame = list.frame(size, &self.connection, self.cursor_mode);
+                if let Some(exit) = self.write_overlay(&frame, Overlay::Waiting).await? {
+                    return Ok(Some(exit));
+                }
+                repaint = false;
+                continue;
+            }
+            let event = match self.paused_overlay_event(&mut heartbeat).await {
+                Err(Error::Connection(connection::Error::Transport)) => {
+                    self.signals.waiting_key = None;
+                    self.signals.quit_prefix = false;
+                    return self.reconnect().await;
+                }
+                event => event?,
+            };
+            match event {
+                OverlayEvent::Exit(exit) => return Ok(Some(exit)),
+                OverlayEvent::WaitingChanged | OverlayEvent::Redraw => {
+                    list.invalidate();
+                    repaint = true;
+                    continue;
+                }
+                OverlayEvent::Activity => {}
+            }
+            match self.signals.waiting_key.take() {
+                Some(WaitingKey::Cancel) => {
+                    self.connection.close_inbox().await?;
+                    return self.resume_paused_tab().await;
+                }
+                Some(WaitingKey::Choose(movement)) => {
+                    list.choose(&self.connection, movement);
+                    repaint = true;
+                }
+                Some(key @ (WaitingKey::Defer | WaitingKey::Resolve | WaitingKey::Delete)) => {
+                    if let Some(selected) = list.chosen(&self.connection) {
+                        let status = if key == WaitingKey::Defer {
+                            Status::Deferred
+                        } else {
+                            Status::Resolved
+                        };
+                        match self.connection.decide_inbox(selected.notice, status).await {
+                            Ok(sent) => repaint = sent,
+                            Err(connection::Error::Transport) => return self.reconnect().await,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
+                }
+                Some(WaitingKey::Confirm) => {
+                    if matches!(
+                        self.connection.decision_display(),
+                        DecisionDisplay::Saving
+                            | DecisionDisplay::Unconfirmed
+                            | DecisionDisplay::Blocked
+                    ) {
+                        continue;
+                    }
+                    if let Some(selected) = list.chosen(&self.connection) {
+                        self.connection.close_inbox().await?;
+                        return self.open_waiting(selected.notice, selected.tab_id).await;
                     }
                 }
                 Some(WaitingKey::Open) | None => {}
@@ -3094,7 +3183,11 @@ impl Viewer<'_> {
         }
     }
 
-    async fn open_waiting(&mut self, notice: LiveNotice) -> Result<Option<Exit>, Error> {
+    async fn open_waiting(
+        &mut self,
+        notice: LiveNotice,
+        expected_tab: Uuid,
+    ) -> Result<Option<Exit>, Error> {
         self.suspend_for_switch().await?;
         let endpoint = self.endpoint;
         let session = self.session;
@@ -3102,7 +3195,11 @@ impl Viewer<'_> {
         let exit = self
             .signals
             .guard(self.terminal, async {
-                replacement = Some(endpoint.open_waiting_notice(notice, session).await);
+                replacement = Some(
+                    endpoint
+                        .open_waiting_notice(notice, expected_tab, session)
+                        .await,
+                );
                 Ok(())
             })
             .await?;

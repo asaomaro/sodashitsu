@@ -1853,13 +1853,15 @@
         {
           "id": "T9.03.notification-history",
           "title": "端末版で通知履歴を見返す",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261115-native-sodashitsu/requirements.md",
+            ".aidev/works/20261203-native-tui-notification-list/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。履歴から対象へ戻る。現在待機・完了行の検証は別途受入済み。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "Linuxローカル通常TUIで機器内の別workspaceの現行待機・完了・先送りを新着順に再発見し、Vueと判断を共有、Enterで判断を変えず同じrun/PIDへ戻る。所属変化、切断、応答不明、資格失効、通常再起動、ページ・マウス・貼付隔離、旧通常の実identity失敗と固定正例再通過、外部worktree正式起動とfresh最終レビューを確認。監査履歴のDB・他OS・新規遠隔横断は受入に加えない。"
         },
         {
           "id": "T9.03.extra-linux",
@@ -3317,7 +3319,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-12-04T01:22:08+09:00",
+  "as_of": "2026-12-03T18:27:48Z",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }

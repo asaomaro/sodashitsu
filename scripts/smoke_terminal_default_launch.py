@@ -38,11 +38,11 @@ STARTED = MARKER.encode()
 
 
 @contextmanager
-def outer(soda, arguments, pid_path, cwd, environment):
+def outer(soda, arguments, pid_path, cwd, environment, *, dimensions=(COLUMNS, ROWS)):
     pid, fd = pty.fork()
     if pid == 0:
         try:
-            resize(0, COLUMNS, ROWS)
+            resize(0, *dimensions)
             os.chdir(cwd)
             os.execve("/bin/sh", ["/bin/sh", "-c", OUTER, "viewer", str(pid_path),
                                   soda, *arguments], environment)

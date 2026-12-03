@@ -1,0 +1,19 @@
+ok cross-workspace visible identity, Enter unchanged decision and input on the same run
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox.py", line 230, in <module>
+    main(*paths, basic)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox.py", line 165, in main
+    assert child.wait(timeout=10) == 0
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1264, in wait
+    return self._wait(timeout=timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2045, in _wait
+    raise TimeoutExpired(self.args, timeout)
+subprocess.TimeoutExpired: Command '['/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node', '/workspaces/sodashiitsu-rust/scripts/notification_inbox_browser.mjs']' timed out after 10 seconds
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox.py", line 233, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_notification_inbox.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl', '--isolated']' returned non-zero exit status 1.

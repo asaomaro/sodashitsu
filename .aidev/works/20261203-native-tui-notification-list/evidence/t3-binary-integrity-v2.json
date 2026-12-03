@@ -1,0 +1,22 @@
+{
+  "baseline-normal.json": {
+    "soda": {
+      "sha256": "b827caca1a6e87ba9cff3750a8c3c5ca58deedc556d18210ef56b6a4a7da9e03",
+      "mode": 493
+    },
+    "sodactl": {
+      "sha256": "5e830e3c5f9e347194bb71b83427f0ece090efabee888d5571fd7a5b4c0012a7",
+      "mode": 493
+    }
+  },
+  "candidate-t2-normal-v2.json": {
+    "soda": {
+      "sha256": "d2a38a3bd7c63352fc6f303347e0b7c507da520e5525cc0e0bbb49bea18d42a3",
+      "mode": 493
+    },
+    "sodactl": {
+      "sha256": "606da0c654c58b9d78bcc2dfb44581c21a132e89f0332969c4de27d383ce69d8",
+      "mode": 493
+    }
+  }
+}

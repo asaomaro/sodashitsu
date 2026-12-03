@@ -65,6 +65,7 @@ def open_tty(root, soda, url, cookie, target, current, env):
     from smoke_terminal_waiting_notices import ready_tab
     from smoke_terminal_cycle import edit
     from smoke_terminal_viewer import query_session
+    from smoke_terminal_zoom import send_when_ready
 
     program = root / 'inner'
     program.write_text(INNER)
@@ -75,16 +76,18 @@ def open_tty(root, soda, url, cookie, target, current, env):
     with outer(str(soda), [], root / 'viewer.pid', root, viewer_env) as (terminal, attributes):
         os.write(terminal.fd, b'\n')
         start = started(terminal, marker(original))
+        send_when_ready(terminal, root / 'receipts' / original, b'A')
         os.write(terminal.fd, b'\x02O')
-        point = terminal.until(b'Enter opens  Esc closes', terminal.until(b'Notifications (1)', start))
-        assert target['pane_id'][:8].encode() in terminal.data[point-600:point]
-        os.write(terminal.fd, b'\x1b[B')
-        point = terminal.until(('> ' + target['pane_id'][:8]).encode(), point)
+        point = terminal.until(b'd defer r/Delete resolve Enter open Esc close', terminal.until(b'Notifications (1)', start))
+        assert ('p ' + target['pane_id'][:8]).encode() in terminal.data[point-1200:point]
         os.write(terminal.fd, b'\r')
         point = terminal.until(('input ' + target['pane_id'][:8]).encode(), point)
         terminal.until(b'\x1b[?25h', point)
         assert pane_run(url, cookie, target['pane_id']) == target['run_id']
-        os.write(terminal.fd, b'COMPLETION_TTY_INPUT')
+        deadline = time.monotonic() + 8
+        while not engine.terminal_has(url, cookie, target, 'COMPLETION_TTY_INPUT') and time.monotonic() < deadline:
+            os.write(terminal.fd, b'COMPLETION_TTY_INPUT')
+            time.sleep(.1)
         ssh.until(lambda: engine.terminal_has(url, cookie, target, 'COMPLETION_TTY_INPUT'), 8)
         assert current('current', target) == {'notice': None}
         leave(terminal, start, attributes)

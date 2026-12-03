@@ -1,0 +1,9 @@
+smoke: 20261203-native-tui-notification-list
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && ./scripts/smoke --tui-notification-inbox
+ok cross-workspace visible identity, Enter unchanged decision and input on the same run
+ok ordered same-name rows, defer, resize guard, paste fence and Delete
+ok TUI restart restored the deferred row; server restart did not revive the old run
+ok reconnect replaced inbox watch and fenced input before target confirmation
+ok logout closed the local connection; 0 in-flight writes made no decision; independent login active
+ok moved selected pane changed tab, invalidated old selection, and reopened same run
+smoke: pass (exit 0)
