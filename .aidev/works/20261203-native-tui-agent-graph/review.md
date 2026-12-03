@@ -78,3 +78,11 @@ R1の接続端・矢印の修正と直接の描画影響、root照合で修正�
 ### T2 ラウンド2
 
 R1の修正差分を再点検。window戻り直後にlayout/epochを無効化し、BackおよびToTab失敗は外側loopの最新size取得を必ず通す。`CHECK: ok / FINDINGS: 0`。R1の指摘はコード修正済み。実TTYの窓resize→close→graph最新描画とhitはT4で観測する。
+
+### T3 ラウンド1
+
+- [must][conv:-] `crates/tui/src/view/tab/graph/forms.rs:328,895`・`crates/server/src/runtime/operator_requests/graph.rs:149` 追加先タブを切り替えると新optionsを要求するが、同sessionの未使用IDでBusyとなり元候補も消える。閉じて開き直しても5分の期限まで追加不能。 / 対応: 未修正。未受付の同owner候補だけを新optionsで差し替え、旧IDを無効にする。受付済み操作・他ownerは保持する。rootもLedger::issueのpending-owner拒否とUI options_commandの消去を直読し確認した。
+
+### T3 ラウンド2
+
+R1の同owner未受付nonce置換と、その容量・他owner/受付済み保持・旧nonce拒否の直接影響を再点検。`CHECK: ok / FINDINGS: 0`。R1指摘はコード修正済み。サーバー関連試験は別途実行中であり、この点検だけでT3完了にはしない。

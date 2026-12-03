@@ -1,0 +1,242 @@
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:60:9
+   |
+58 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+59 |     pub runtime_id: Uuid,
+60 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:885:19
+    |
+849 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+885 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: `sodashitsu-tui` (lib) generated 13 warnings
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 4 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 0.23s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a)
+
+running 22 tests
+test runtime::agents::tests::actual_probe_result_is_discarded_after_caller_revocation ... ok
+test runtime::agents::tests::owner_tests::cancelled_stop_caller_keeps_owned_completion_and_repeated_stop_does_not_add_waiters ... ok
+test runtime::apps::control::tests::shutdown_waits_for_caller_independent_actual_app_save_before_joining_journal_and_releasing_lease ... ok
+test runtime::apps::tests::caller_capability_is_a_real_session_and_catalog_requires_its_live_connection ... ok
+test runtime::apps::tests::caller_session_is_independent_of_screens_but_foreign_session_grants_are_rejected ... ok
+test runtime::artifacts::tests::caller_drop_after_real_file_open_cannot_publish_a_late_reference ... ok
+test runtime::caller::tests::actual_login_creates_session_caller_and_bootstrap_token_is_not_a_session ... ok
+test runtime::caller::tests::actual_logout_and_rotation_revoke_existing_caller_clones ... ok
+test runtime::caller::tests::stopped_clients_reject_a_previously_valid_actual_session ... ok
+test runtime::files::tests::a_real_session_from_another_native_runtime_is_not_this_brokers_caller ... ok
+test runtime::git_history::broker::tests::git_history_broker_rechecks_workspace_generation_and_rejects_foreign_caller ... ok
+test runtime::machines::catalog::tests::stale_revision_foreign_runtime_and_revoked_actual_caller_never_enter_save ... ok
+test runtime::machines::operations::tests::actual_replaced_catalog_publishes_and_keeps_effect_even_after_caller_logout ... ok
+test runtime::machines::operations::tests::foreign_runtime_caller_and_old_boot_are_rejected_before_job_or_save_admission ... ok
+test runtime::machines::operations::tests::logout_while_queued_rechecks_actual_caller_before_any_save ... ok
+test runtime::machines::scope::tests::caller_drop_after_acceptance_still_owns_late_ready_until_actual_close_ack ... ok
+test runtime::panes::hub::topology::tests::accepted_add_and_close_survive_callers_cancelled_while_saving ... ok
+test runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper ... FAILED
+test runtime::panes::owner::task_tests::caller_drop_before_actual_spawn_keeps_directory_and_namespace_until_settlement ... ok
+test runtime::reminders::tests::accepted_save_survives_caller_drop_and_queued_revoked_caller_is_rejected ... ok
+test runtime::storage::tests::accepted_domain_save_survives_caller_drop_and_retains_monitor_and_lease ... ok
+test runtime::tasks::tests::caller_drop_keeps_owned_prepare_and_cancel_blocks_late_ready ... ok
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper stdout ----
+
+thread 'tokio-rt-worker' (2411858) panicked at crates/server/src/runtime/panes/preview/preparations/offers_state.rs:89:18:
+called `Result::unwrap()` on an `Err` value: Timeout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper' (2411857) panicked at crates/server/src/runtime/panes/tests/preview_offers_ws.rs:1036:27:
+called `Result::unwrap()` on an `Err` value: SendError { .. }
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper
+
+test result: FAILED. 21 passed; 1 failed; 0 ignored; 0 measured; 1497 filtered out; finished in 15.19s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

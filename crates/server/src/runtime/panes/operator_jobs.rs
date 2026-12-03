@@ -15,6 +15,24 @@ use tokio::sync::oneshot;
 type LaunchResult<T> = std::result::Result<T, Activation>;
 
 pub(in crate::runtime::panes) enum OperatorJob {
+    GraphInspectContinue(
+        crate::runtime::caller::CallerGrant,
+        crate::runtime::operator_requests::graph::Target,
+        sodashitsu_protocol::graph_pane::AddRequest,
+        sodashitsu_protocol::graph_pane::Receipt,
+        oneshot::Sender<Result<()>>,
+    ),
+    GraphResume(
+        Arc<OperatorLaunch>,
+        oneshot::Sender<LaunchResult<Reservation>>,
+    ),
+    GraphSupervise(Arc<OperatorLaunch>, Location, oneshot::Sender<Result<()>>),
+    GraphTarget(
+        crate::runtime::caller::CallerGrant,
+        Uuid,
+        Uuid,
+        oneshot::Sender<Result<crate::runtime::operator_requests::graph::Target>>,
+    ),
     Binding(Location, oneshot::Sender<Result<BindingRun>>),
     Reserve(
         Arc<OperatorLaunch>,
@@ -118,6 +136,18 @@ impl Hub {
         #[cfg(test)]
         let pause = self.operator_pause.lock().unwrap().take();
         tokio::spawn(async move {
+            if matches!(job.as_ref(), OperatorLaunch::Graph(_)) {
+                graph_execute_owned(
+                    &send,
+                    &clients,
+                    &publications,
+                    &job,
+                    #[cfg(test)]
+                    pause,
+                )
+                .await;
+                return;
+            }
             let result = execute(
                 &send,
                 &clients,
@@ -228,6 +258,215 @@ async fn execute(
     Err(Activation::Unknown)
 }
 
+async fn graph_execute_owned(
+    send: &mpsc::Sender<Job>,
+    clients: &Clients,
+    publications: &Arc<Mutex<usize>>,
+    job: &Arc<OperatorLaunch>,
+    #[cfg(test)] pause: Option<ActivationPause>,
+) {
+    use sodashitsu_protocol::graph_pane::{Phase, Reason};
+    let OperatorLaunch::Graph(graph) = job.as_ref() else {
+        return;
+    };
+    let result = graph_execute(
+        send,
+        clients,
+        publications,
+        job,
+        #[cfg(test)]
+        pause,
+    )
+    .await;
+    if let Err(failure) = result {
+        let location = graph.current_receipt().and_then(|r| r.location);
+        match failure {
+            Activation::Unknown => {
+                graph.finish(Phase::Unknown, location, Some(Reason::OutcomeUnknown))
+            }
+            _ => {
+                let phase = match location.as_ref() {
+                    None => Phase::Rejected,
+                    Some(location) if location.run_id.is_none() => Phase::StartFailed,
+                    Some(_) => Phase::SupervisionFailed,
+                };
+                let reason = match (graph.failure_reason(), failure) {
+                    (Reason::Deadline, _) => Reason::Deadline,
+                    (Reason::Unauthorized, _) => Reason::Unauthorized,
+                    (_, Activation::Failed(LaunchFailure::Capacity)) => Reason::Capacity,
+                    (_, Activation::Failed(LaunchFailure::ProjectChanged)) => Reason::Changed,
+                    (_, Activation::Failed(LaunchFailure::SaveFailed)) => Reason::SaveFailed,
+                    (_, Activation::Failed(LaunchFailure::Internal)) => Reason::Internal,
+                    _ => Reason::StartFailed,
+                };
+                graph.finish(phase, location, Some(reason));
+            }
+        }
+    }
+}
+
+async fn graph_execute(
+    send: &mpsc::Sender<Job>,
+    clients: &Clients,
+    publications: &Arc<Mutex<usize>>,
+    job: &Arc<OperatorLaunch>,
+    #[cfg(test)] mut pause: Option<ActivationPause>,
+) -> LaunchResult<()> {
+    use sodashitsu_protocol::graph_pane::{Location as GraphLocation, Phase};
+    let OperatorLaunch::Graph(graph) = job.as_ref() else {
+        return Err(Activation::Unknown);
+    };
+    let receipt = graph.current_receipt().ok_or(Activation::Unknown)?;
+    if receipt.phase == Phase::Supervising {
+        let known = receipt.location.ok_or(Activation::Unknown)?;
+        let location = graph_running_location(&known)?;
+        return graph_apply_supervisor(send, job, location, known).await;
+    }
+    if receipt.phase == Phase::Starting {
+        graph.begin_start();
+    }
+    let initial = graph.prepare(None).await.map_err(failed)?;
+    let (reply, receive) = oneshot::channel();
+    if receipt.phase == Phase::Starting {
+        enqueue(send, OperatorJob::GraphResume(job.clone(), reply))?;
+    } else {
+        PublicationRouting::enqueue(send, publications, |routing| {
+            Job::Operator(OperatorJob::Reserve(job.clone(), routing, reply))
+        })
+        .map_err(preparation_error)?;
+    }
+    let Reservation {
+        location,
+        run,
+        spec,
+        files,
+        spawns,
+        render_budget,
+    } = receive.await.map_err(|_| Activation::Unknown)??;
+    let start_deadline = graph.begin_start();
+    let resources = tokio::time::timeout(
+        start_deadline.saturating_duration_since(std::time::Instant::now()),
+        owner::prepare_start(spawns, render_budget),
+    )
+    .await
+    .map_err(|_| failed(LaunchFailure::Cancelled))?
+    .map_err(preparation_error)?;
+    let initial = graph.prepare(initial).await.map_err(failed)?;
+    let (reply, receive) = oneshot::channel();
+    enqueue(send, OperatorJob::Commit(job.clone(), location, reply))?;
+    receive.await.map_err(|_| Activation::Unknown)??;
+    #[cfg(test)]
+    pause_activation(&mut pause, false).await;
+    let handle = match resources
+        .activate_checked(spec, files, initial, || Ok(()))
+        .await
+    {
+        Ok(handle) => handle,
+        Err(Error::OutcomeUnknown) => {
+            clients.fault();
+            return Err(Activation::Unknown);
+        }
+        Err(Error::Conflict) => return Err(failed(LaunchFailure::ProjectChanged)),
+        Err(_) => return Err(failed(LaunchFailure::SpawnFailed)),
+    };
+    #[cfg(test)]
+    pause_activation(&mut pause, true).await;
+    let started = Arc::new(Mutex::new(Some(Started { run, handle })));
+    let (reply, receive) = oneshot::channel();
+    let installed = send
+        .send(Job::Operator(OperatorJob::Install(
+            job.clone(),
+            location,
+            started.clone(),
+            reply,
+        )))
+        .await
+        .is_ok()
+        && receive.await == Ok(true);
+    if !installed {
+        let orphan = started.lock().map_err(|_| Activation::Unknown)?.take();
+        if let Some(mut orphan) = orphan {
+            orphan.handle.stop();
+            if orphan.handle.finish().await.is_ok() {
+                return Err(Activation::Unknown);
+            }
+        }
+        clients.fault();
+        return Err(Activation::Unknown);
+    }
+    let known = GraphLocation {
+        workspace_id: location.workspace.as_uuid(),
+        tab_id: location.tab.as_uuid(),
+        pane_id: location.pane.as_uuid(),
+        run_id: Some(location.run.as_uuid()),
+    };
+    if graph.request.supervisor.is_none() {
+        graph.finish(Phase::Ready, Some(known), None);
+        return Ok(());
+    }
+    graph
+        .report(Phase::Supervising, Some(known.clone()), None)
+        .map_err(|_| Activation::Unknown)?;
+    graph_apply_supervisor(send, job, location, known).await
+}
+
+fn graph_running_location(
+    known: &sodashitsu_protocol::graph_pane::Location,
+) -> LaunchResult<Location> {
+    let wire = |id: Uuid| Id::parse(&id.to_string()).map_err(|_| Activation::Unknown);
+    Ok(Location {
+        workspace: wire(known.workspace_id)?,
+        tab: wire(known.tab_id)?,
+        pane: wire(known.pane_id)?,
+        run: wire(known.run_id.ok_or(Activation::Unknown)?)?,
+    })
+}
+
+async fn graph_apply_supervisor(
+    send: &mpsc::Sender<Job>,
+    job: &Arc<OperatorLaunch>,
+    location: Location,
+    known: sodashitsu_protocol::graph_pane::Location,
+) -> LaunchResult<()> {
+    use sodashitsu_protocol::graph_pane::{Phase, Reason};
+    let OperatorLaunch::Graph(graph) = job.as_ref() else {
+        return Err(Activation::Unknown);
+    };
+    if graph.check().is_err() {
+        graph.finish(
+            Phase::SupervisionFailed,
+            Some(known),
+            Some(graph.failure_reason()),
+        );
+        return Ok(());
+    }
+    let (reply, receive) = oneshot::channel();
+    enqueue(
+        send,
+        OperatorJob::GraphSupervise(job.clone(), location, reply),
+    )?;
+    match receive.await.map_err(|_| Activation::Unknown)? {
+        Ok(()) => graph.finish(Phase::Ready, Some(known), None),
+        Err(Error::OutcomeUnknown) => {
+            graph.finish(Phase::Unknown, Some(known), Some(Reason::OutcomeUnknown))
+        }
+        Err(error) => {
+            let reason = match graph.failure_reason() {
+                Reason::Deadline => Reason::Deadline,
+                Reason::Unauthorized => Reason::Unauthorized,
+                _ => match error {
+                    Error::Conflict | Error::NotFound => Reason::Changed,
+                    Error::Busy | Error::ResourceLimit => Reason::Capacity,
+                    Error::Persistence => Reason::SaveFailed,
+                    _ => Reason::Internal,
+                },
+            };
+            graph.finish(Phase::SupervisionFailed, Some(known), Some(reason));
+        }
+    }
+    Ok(())
+}
+
 fn enqueue(send: &mpsc::Sender<Job>, job: OperatorJob) -> LaunchResult<()> {
     send.try_send(Job::Operator(job))
         .map_err(|error| match error {
@@ -237,6 +476,37 @@ fn enqueue(send: &mpsc::Sender<Job>, job: OperatorJob) -> LaunchResult<()> {
 }
 
 impl Hub {
+    pub(in crate::runtime) async fn graph_inspect_continue(
+        &self,
+        caller: crate::runtime::caller::CallerGrant,
+        target: crate::runtime::operator_requests::graph::Target,
+        request: sodashitsu_protocol::graph_pane::AddRequest,
+        receipt: sodashitsu_protocol::graph_pane::Receipt,
+    ) -> Result<()> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::Operator(OperatorJob::GraphInspectContinue(
+                caller, target, request, receipt, reply,
+            )))
+            .map_err(super::super::queue_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+
+    pub(in crate::runtime) async fn graph_operator_target(
+        &self,
+        caller: crate::runtime::caller::CallerGrant,
+        workspace: Uuid,
+        tab: Uuid,
+    ) -> Result<crate::runtime::operator_requests::graph::Target> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::Operator(OperatorJob::GraphTarget(
+                caller, workspace, tab, reply,
+            )))
+            .map_err(super::super::queue_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+
     pub(in crate::runtime) async fn operator_binding_run(
         &self,
         location: Location,
@@ -324,6 +594,264 @@ impl Drop for PublicationRouting {
 }
 
 impl State {
+    async fn graph_operator_target(
+        &mut self,
+        caller: &crate::runtime::caller::CallerGrant,
+        workspace: Uuid,
+        tab: Uuid,
+    ) -> Result<crate::runtime::operator_requests::graph::Target> {
+        caller.check()?;
+        let document = self.current()?;
+        let anchor = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == workspace)
+            .and_then(|w| w.tabs.iter().find(|t| t.id == tab))
+            .map(|t| t.focused_pane_id)
+            .ok_or(Error::NotFound)?;
+        let run = if let Some(slot) = self.slots.get_mut(&anchor) {
+            slot.refresh().await?;
+            slot.run_id.filter(|run| slot.active_run(*run))
+        } else {
+            None
+        };
+        caller.check()?;
+        crate::runtime::operator_requests::graph::Target::capture(&document, workspace, tab, run)
+            .map_err(|_| Error::Conflict)
+    }
+
+    fn graph_inspect_continue(
+        &mut self,
+        caller: &crate::runtime::caller::CallerGrant,
+        target: &crate::runtime::operator_requests::graph::Target,
+        request: &sodashitsu_protocol::graph_pane::AddRequest,
+        receipt: &sodashitsu_protocol::graph_pane::Receipt,
+    ) -> Result<()> {
+        use sodashitsu_protocol::graph_pane::Phase;
+        caller.check()?;
+        let location = receipt.location.as_ref().ok_or(Error::Conflict)?;
+        let document = self.current()?;
+        let workspace = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == location.workspace_id)
+            .ok_or(Error::Conflict)?;
+        let tab = workspace
+            .tabs
+            .iter()
+            .find(|t| t.id == location.tab_id)
+            .ok_or(Error::Conflict)?;
+        let pane = tab
+            .panes
+            .iter()
+            .find(|p| p.id == location.pane_id)
+            .ok_or(Error::Conflict)?;
+        if pane.content.terminal() != Some((target.cwd.as_str(), target.shell.as_str())) {
+            return Err(Error::Conflict);
+        }
+        match receipt.phase {
+            Phase::StartFailed => {
+                if Some(terminal_tab_digest(tab)?) != target.post_digest {
+                    return Err(Error::Conflict);
+                }
+                let anchor = tab
+                    .panes
+                    .iter()
+                    .find(|p| p.id == target.anchor_pane_id)
+                    .ok_or(Error::Conflict)?;
+                let terminal = anchor.content.terminal();
+                let cwd = workspace
+                    .project_dir
+                    .as_deref()
+                    .or_else(|| terminal.map(|v| v.0))
+                    .unwrap_or(&workspace.cwd);
+                let shell = terminal.map(|v| v.1).unwrap_or("/bin/sh");
+                let run = self
+                    .slots
+                    .get(&anchor.id)
+                    .and_then(|s| s.run_id.filter(|run| s.active_run(*run)));
+                let slot = self.slots.get(&pane.id).ok_or(Error::Conflict)?;
+                if cwd != target.cwd
+                    || shell != target.shell
+                    || run != target.anchor_run
+                    || slot.handle.is_some()
+                    || slot.operator_pending()
+                {
+                    return Err(Error::Conflict);
+                }
+            }
+            Phase::SupervisionFailed => {
+                let run = location.run_id.ok_or(Error::Conflict)?;
+                if !self
+                    .slots
+                    .get(&pane.id)
+                    .is_some_and(|slot| slot.active_run(run))
+                {
+                    return Err(Error::Conflict);
+                }
+                let supervisor = request.supervisor.ok_or(Error::Conflict)?;
+                if !document
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .flat_map(|w| &w.tabs)
+                    .flat_map(|t| &t.panes)
+                    .any(|p| p.id == supervisor && p.content.terminal().is_some())
+                {
+                    return Err(Error::Conflict);
+                }
+            }
+            _ => return Err(Error::Conflict),
+        }
+        caller.check()
+    }
+
+    fn graph_resume_reservation(&mut self, job: &Arc<OperatorLaunch>) -> LaunchResult<Reservation> {
+        let OperatorLaunch::Graph(graph) = job.as_ref() else {
+            return Err(failed(LaunchFailure::Internal));
+        };
+        graph.check().map_err(failed)?;
+        let receipt = graph.current_receipt().ok_or(Activation::Unknown)?;
+        let known = receipt
+            .location
+            .filter(|v| v.run_id.is_none())
+            .ok_or(failed(LaunchFailure::ProjectChanged))?;
+        let document = self.current().map_err(preparation_error)?;
+        let workspace = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == known.workspace_id)
+            .ok_or(failed(LaunchFailure::ProjectChanged))?;
+        let tab = workspace
+            .tabs
+            .iter()
+            .find(|t| t.id == known.tab_id)
+            .ok_or(failed(LaunchFailure::ProjectChanged))?;
+        if Some(terminal_tab_digest(tab).map_err(preparation_error)?) != graph.target.post_digest {
+            return Err(failed(LaunchFailure::ProjectChanged));
+        }
+        let pane = tab
+            .panes
+            .iter()
+            .find(|p| p.id == known.pane_id)
+            .cloned()
+            .ok_or(failed(LaunchFailure::ProjectChanged))?;
+        if pane.content.terminal() != Some((graph.target.cwd.as_str(), graph.target.shell.as_str()))
+        {
+            return Err(failed(LaunchFailure::ProjectChanged));
+        }
+        let anchor = tab
+            .panes
+            .iter()
+            .find(|p| p.id == graph.target.anchor_pane_id)
+            .ok_or(failed(LaunchFailure::ProjectChanged))?;
+        let terminal = anchor.content.terminal();
+        let cwd = workspace
+            .project_dir
+            .as_deref()
+            .or_else(|| terminal.map(|v| v.0))
+            .unwrap_or(&workspace.cwd);
+        let shell = terminal.map(|v| v.1).unwrap_or("/bin/sh");
+        let anchor_run = self
+            .slots
+            .get(&anchor.id)
+            .and_then(|slot| slot.run_id.filter(|run| slot.active_run(*run)));
+        if cwd != graph.target.cwd
+            || shell != graph.target.shell
+            || anchor_run != graph.target.anchor_run
+        {
+            return Err(failed(LaunchFailure::ProjectChanged));
+        }
+        let slot = self
+            .slots
+            .get(&pane.id)
+            .ok_or(failed(LaunchFailure::ProjectChanged))?;
+        if slot.handle.is_some() || slot.operator_pending() {
+            return Err(failed(LaunchFailure::ProjectChanged));
+        }
+        let run = self.prepare_run().map_err(preparation_error)?;
+        let spec = self
+            .interactive_spawn(&pane, &run)
+            .map_err(preparation_error)?;
+        let wire =
+            |id: Uuid| Id::parse(&id.to_string()).map_err(|_| failed(LaunchFailure::Internal));
+        let location = Location {
+            workspace: wire(known.workspace_id)?,
+            tab: wire(known.tab_id)?,
+            pane: wire(known.pane_id)?,
+            run: wire(run.id)?,
+        };
+        self.slots
+            .get_mut(&pane.id)
+            .ok_or(failed(LaunchFailure::ProjectChanged))?
+            .operator_hold = Some(Arc::downgrade(job));
+        Ok(Reservation {
+            location,
+            run,
+            spec,
+            files: self.files.clone(),
+            spawns: self.operator_spawns.clone(),
+            render_budget: self.render_budget.clone(),
+        })
+    }
+
+    async fn graph_operator_supervise(
+        &mut self,
+        job: &Arc<OperatorLaunch>,
+        location: Location,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        let OperatorLaunch::Graph(graph) = job.as_ref() else {
+            return Err(Error::InvalidInput);
+        };
+        let save_deadline = graph
+            .deadline()
+            .min(std::time::Instant::now() + std::time::Duration::from_secs(8));
+        graph.check().map_err(|_| Error::Unauthorized)?;
+        let supervisor = graph.request.supervisor.ok_or(Error::InvalidInput)?;
+        self.operator_location_slot(location)?;
+        self.ensure_graph_links(live).await?;
+        graph.check().map_err(|_| Error::Unauthorized)?;
+        self.operator_location_slot(location)?;
+        let document = self.current()?;
+        let terminals = graph_tabs(&document).flat_map(terminal_ids).collect();
+        let child = location.pane.as_uuid();
+        let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
+        if saved.has_supervision(child, supervisor, &terminals) {
+            return Ok(());
+        }
+        let (candidate, bytes) = saved
+            .apply(saved.supervise_patch(child, supervisor), &terminals)
+            .map_err(graph_settings_error)?;
+        graph.check().map_err(|_| Error::Unauthorized)?;
+        if std::time::Instant::now() >= save_deadline {
+            return Err(Error::Unavailable);
+        }
+        let result = self
+            .persist_graph_settings(
+                candidate,
+                bytes,
+                None,
+                Some((graph.caller().clone(), save_deadline)),
+                live,
+            )
+            .await;
+        if result == Err(Error::OutcomeUnknown) {
+            self.ensure_graph_links(live)
+                .await
+                .map_err(|_| Error::OutcomeUnknown)?;
+            let saved = self.graph_links.as_ref().ok_or(Error::OutcomeUnknown)?;
+            if saved.has_supervision(child, supervisor, &terminals) {
+                return Ok(());
+            }
+            return Err(Error::OutcomeUnknown);
+        }
+        result
+    }
+
     pub(super) fn operator_location_slot(&mut self, location: Location) -> Result<&mut Slot> {
         let document = self.current()?;
         let exists = document
@@ -357,6 +885,22 @@ impl State {
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) {
         match job {
+            OperatorJob::GraphInspectContinue(caller, target, request, receipt, reply) => {
+                let result = self.graph_inspect_continue(&caller, &target, &request, &receipt);
+                let _ = reply.send(result);
+            }
+            OperatorJob::GraphResume(job, reply) => {
+                let result = self.graph_resume_reservation(&job);
+                let _ = reply.send(result);
+            }
+            OperatorJob::GraphSupervise(job, location, reply) => {
+                let result = self.graph_operator_supervise(&job, location, live).await;
+                let _ = reply.send(result);
+            }
+            OperatorJob::GraphTarget(caller, workspace, tab, reply) => {
+                let result = self.graph_operator_target(&caller, workspace, tab).await;
+                let _ = reply.send(result);
+            }
             OperatorJob::Binding(location, reply) => {
                 if !reply.is_closed() {
                     let binding = self.operator_location_slot(location).and_then(|slot| {
@@ -421,8 +965,59 @@ impl State {
             .path()
             .to_str()
             .ok_or(failed(LaunchFailure::ProjectChanged))?;
-        let (mut document, pane, workspace_id, tab_id) = if let Some(workspace_id) = job.workspace()
+        let (mut document, pane, workspace_id, tab_id) = if let OperatorLaunch::Graph(graph) =
+            job.as_ref()
         {
+            let current = self
+                .graph_operator_target(
+                    graph.caller(),
+                    graph.request.workspace_id,
+                    graph.request.tab_id,
+                )
+                .await
+                .map_err(preparation_error)?;
+            if current.target_stamp != graph.target.target_stamp {
+                return Err(failed(LaunchFailure::ProjectChanged));
+            }
+            graph.check().map_err(failed)?;
+            let change = expected
+                .plan(
+                    Edit::SplitPane {
+                        pane_id: graph.request.anchor_pane_id,
+                        direction: sodashitsu_domain::Direction::Right,
+                        ratio: 0.5,
+                        cwd: graph.target.cwd.clone(),
+                        shell: graph.target.shell.clone(),
+                    },
+                    now().map_err(preparation_error)?,
+                )
+                .map_err(|_| failed(LaunchFailure::ProjectChanged))?;
+            let EditOutcome::Split { pane_id, .. } = change.outcome else {
+                return Err(failed(LaunchFailure::Internal));
+            };
+            let mut pane = change
+                .added
+                .into_iter()
+                .find(|pane| pane.id == pane_id)
+                .ok_or(failed(LaunchFailure::Internal))?;
+            let named = change
+                .document
+                .plan(
+                    Edit::RenamePane {
+                        pane_id,
+                        label: Some(graph.request.name.clone()),
+                    },
+                    now().map_err(preparation_error)?,
+                )
+                .map_err(|_| failed(LaunchFailure::ProjectChanged))?;
+            pane.label = Some(graph.request.name.clone());
+            (
+                named.document,
+                pane,
+                graph.request.workspace_id,
+                graph.request.tab_id,
+            )
+        } else if let Some(workspace_id) = job.workspace() {
             let change = expected
                 .plan(
                     Edit::AddTab {
@@ -465,6 +1060,18 @@ impl State {
             )
             .map_err(preparation_error)?
         };
+        let graph_post_digest = if let OperatorLaunch::Graph(graph) = job.as_ref() {
+            let tab = document
+                .snapshot()
+                .workspaces
+                .iter()
+                .find(|w| w.id == graph.request.workspace_id)
+                .and_then(|w| w.tabs.iter().find(|t| t.id == graph.request.tab_id))
+                .ok_or(failed(LaunchFailure::ProjectChanged))?;
+            Some(terminal_tab_digest(tab).map_err(preparation_error)?)
+        } else {
+            None
+        };
         super::super::preflight(&document).map_err(|_| failed(LaunchFailure::Capacity))?;
         let pane_id = pane.id;
         let run = self.prepare_run().map_err(preparation_error)?;
@@ -501,6 +1108,10 @@ impl State {
             true,
             || {},
             None,
+            match job.as_ref() {
+                OperatorLaunch::Graph(graph) => Some((graph.caller().clone(), graph.deadline())),
+                _ => None,
+            },
         );
         tokio::pin!(publish);
         let saved = loop {
@@ -517,6 +1128,7 @@ impl State {
                 | Error::InvalidInput
                 | Error::InvalidState
                 | Error::Unavailable
+                | Error::Unauthorized
                 | Error::Busy,
             ) => {
                 return Err(failed(LaunchFailure::SaveFailed));
@@ -543,6 +1155,27 @@ impl State {
         if publication.saved.effect == TargetEffect::Unknown {
             return Err(Activation::Unknown);
         }
+        if let OperatorLaunch::Graph(graph) = job.as_ref() {
+            if publication.published {
+                graph
+                    .set_post_digest(graph_post_digest.ok_or(Activation::Unknown)?)
+                    .map_err(|_| Activation::Unknown)?;
+                graph
+                    .report(
+                        sodashitsu_protocol::graph_pane::Phase::Starting,
+                        Some(sodashitsu_protocol::graph_pane::Location {
+                            workspace_id,
+                            tab_id,
+                            pane_id,
+                            run_id: None,
+                        }),
+                        None,
+                    )
+                    .map_err(|_| Activation::Unknown)?;
+            } else if !publication.saved.unchanged_verified {
+                return Err(Activation::Unknown);
+            }
+        }
         if !publication.published
             || publication.saved.result.is_err()
             || publication.saved.cleanup_incomplete
@@ -568,6 +1201,48 @@ impl State {
     ) -> LaunchResult<&mut Slot> {
         if self.clients.status() != Status::Running {
             return Err(failed(LaunchFailure::Cancelled));
+        }
+        if let OperatorLaunch::Graph(graph) = job.as_ref() {
+            let current = self.current().map_err(preparation_error)?;
+            let target = graph.current_target().ok_or(Activation::Unknown)?;
+            let workspace = current
+                .snapshot()
+                .workspaces
+                .iter()
+                .find(|w| w.id == location.workspace.as_uuid())
+                .ok_or(failed(LaunchFailure::ProjectChanged))?;
+            let tab = workspace
+                .tabs
+                .iter()
+                .find(|t| t.id == location.tab.as_uuid())
+                .ok_or(failed(LaunchFailure::ProjectChanged))?;
+            if !tab.panes.iter().any(|p| {
+                p.id == location.pane.as_uuid()
+                    && p.content.terminal() == Some((target.cwd.as_str(), target.shell.as_str()))
+            }) || Some(terminal_tab_digest(tab).map_err(preparation_error)?)
+                != target.post_digest
+            {
+                return Err(failed(LaunchFailure::ProjectChanged));
+            }
+            let anchor = tab
+                .panes
+                .iter()
+                .find(|p| p.id == target.anchor_pane_id)
+                .ok_or(failed(LaunchFailure::ProjectChanged))?;
+            let terminal = anchor.content.terminal();
+            let cwd = workspace
+                .project_dir
+                .as_deref()
+                .or_else(|| terminal.map(|v| v.0))
+                .unwrap_or(&workspace.cwd);
+            let shell = terminal.map(|v| v.1).unwrap_or("/bin/sh");
+            let run = self
+                .slots
+                .get(&anchor.id)
+                .and_then(|s| s.run_id.filter(|run| s.active_run(*run)));
+            if cwd != target.cwd || shell != target.shell || run != target.anchor_run {
+                return Err(failed(LaunchFailure::ProjectChanged));
+            }
         }
         if let OperatorLaunch::Desktop(desktop) = job.as_ref() {
             let expected = desktop.binding(location);

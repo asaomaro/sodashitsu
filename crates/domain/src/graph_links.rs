@@ -445,6 +445,33 @@ impl Document {
             .collect()
     }
 
+    /// Prepare a single child-to-supervisor relationship using the current revision.
+    pub fn supervise_patch(&self, child: Uuid, supervisor: Uuid) -> Patch {
+        Patch {
+            base_revision: self.revision,
+            operations: vec![Operation::Add {
+                from: child,
+                to: supervisor,
+                rule: Rule::Supervise {},
+                limit: LINEAGE_LIMIT,
+            }],
+        }
+    }
+
+    pub fn has_supervision(
+        &self,
+        child: Uuid,
+        supervisor: Uuid,
+        terminals: &HashSet<Uuid>,
+    ) -> bool {
+        self.links.iter().any(|link| {
+            link.from == child
+                && link.to == supervisor
+                && matches!(&link.rule, Rule::Supervise { .. })
+                && link.present(terminals)
+        })
+    }
+
     pub fn layout(&self, nodes: &HashSet<Uuid>) -> positions::Layout<'_> {
         positions::Layout {
             revision: self.revision,

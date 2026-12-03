@@ -110,8 +110,8 @@ impl ExtendedKey {
     }
 
     pub(super) fn allows_graph_binding(&self, graph_open: bool, prefix_pending: bool) -> bool {
-        self.modifiers == 0
-            && ((prefix_pending && self.character == 'a') || (graph_open && self.character == 't'))
+        (self.modifiers == 0 && prefix_pending && self.character == 'a')
+            || (graph_open && self.allows_question_form())
     }
 
     pub(super) fn graph_window_binding(&self) -> Option<super::WindowKey> {

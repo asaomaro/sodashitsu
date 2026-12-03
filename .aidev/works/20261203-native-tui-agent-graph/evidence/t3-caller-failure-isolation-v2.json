@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a",
+    "runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper",
+    "--exact",
+    "--test-threads=1",
+    "--nocapture"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 3.083,
+  "log_sha256": "90937397eaf35d76e193d70c2c61754ec10b36ae4c25432eb8b86626e1bd9249"
+}

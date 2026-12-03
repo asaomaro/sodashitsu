@@ -1,4 +1,5 @@
 //! Operator launch requests owned by this runtime's current authenticated actors.
+pub(in crate::runtime) mod graph;
 mod launch;
 pub(in crate::runtime) use launch::LaunchJob;
 pub(in crate::runtime) mod desktop;
@@ -39,6 +40,7 @@ pub(in crate::runtime) enum OperatorLaunch {
     Machine(machine::Job),
     Resume(resume::ResumeJob),
     Desktop(desktop::LaunchJob),
+    Graph(graph::GraphJob),
 }
 
 pub(in crate::runtime) mod resume;
@@ -49,6 +51,7 @@ impl OperatorLaunch {
             Self::Local(job) => Some(job.workspace()),
             Self::Machine(_) | Self::Desktop(_) => None,
             Self::Resume(job) => Some(job.workspace()),
+            Self::Graph(job) => Some(job.request.workspace_id),
         }
     }
 
@@ -58,6 +61,7 @@ impl OperatorLaunch {
             Self::Machine(job) => job.path(),
             Self::Resume(job) => job.path(),
             Self::Desktop(job) => job.path(),
+            Self::Graph(job) => std::path::Path::new(&job.target.cwd),
         }
     }
 
@@ -67,6 +71,7 @@ impl OperatorLaunch {
             Self::Machine(job) => job.deadline(),
             Self::Resume(job) => job.deadline(),
             Self::Desktop(job) => job.deadline(),
+            Self::Graph(job) => job.deadline(),
         }
     }
 
@@ -78,6 +83,7 @@ impl OperatorLaunch {
             Self::Machine(job) => job.check(),
             Self::Resume(job) => job.check(),
             Self::Desktop(job) => job.check(),
+            Self::Graph(job) => job.check(),
         }
     }
 
@@ -89,6 +95,7 @@ impl OperatorLaunch {
             Self::Machine(job) => job.check(),
             Self::Resume(job) => job.commit(),
             Self::Desktop(job) => job.check(),
+            Self::Graph(job) => job.commit(),
         }
     }
 
@@ -105,6 +112,7 @@ impl OperatorLaunch {
             Self::Machine(job) => job.active(),
             Self::Resume(job) => job.active(),
             Self::Desktop(job) => job.active(),
+            Self::Graph(job) => job.active(),
         }
     }
 
@@ -120,6 +128,7 @@ impl OperatorLaunch {
             Self::Machine(job) => job.prepare(existing).await,
             Self::Resume(job) => job.prepare(existing).await,
             Self::Desktop(job) => job.prepare(existing).await,
+            Self::Graph(_) => Err(sodashitsu_tasks::operator::LaunchFailure::Internal),
         }
     }
 
@@ -129,6 +138,11 @@ impl OperatorLaunch {
             Self::Machine(job) => job.finish(result),
             Self::Resume(job) => job.finish(result),
             Self::Desktop(job) => job.finish(result),
+            Self::Graph(job) => job.finish(
+                sodashitsu_protocol::graph_pane::Phase::Unknown,
+                None,
+                Some(sodashitsu_protocol::graph_pane::Reason::OutcomeUnknown),
+            ),
         }
     }
 }
@@ -181,6 +195,7 @@ pub(super) struct Broker {
     clients: Arc<Clients>,
     clock: Arc<dyn Clock>,
     records: Mutex<Records>,
+    graph_records: Mutex<graph::Ledger>,
     machine_ledger: Mutex<sodashitsu_tasks::machine_launch::Ledger>,
     slots: Arc<Semaphore>,
     pool: OperationPool,
@@ -298,6 +313,7 @@ impl Broker {
             clients,
             clock,
             records: Mutex::default(),
+            graph_records: Mutex::default(),
             machine_ledger: Mutex::default(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             pool: OperationPool::new(),

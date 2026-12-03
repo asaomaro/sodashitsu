@@ -1,6 +1,155 @@
 //! Graph reads and watch, owned by the existing tab-management socket.
 use super::*;
 use sodashitsu_protocol::graph::GraphScreen;
+use sodashitsu_protocol::graph_pane::{self, AddRequest, Receipt};
+
+pub(crate) fn receipt_advances(old: &Receipt, new: &Receipt) -> bool {
+    use graph_pane::Phase;
+    if let (Some(before), Some(after)) = (&old.location, &new.location) {
+        if before.workspace_id != after.workspace_id
+            || before.tab_id != after.tab_id
+            || before.pane_id != after.pane_id
+            || before.run_id.is_some_and(|run| after.run_id != Some(run))
+        {
+            return false;
+        }
+    } else if old.location.is_some() && new.location.is_none() {
+        return false;
+    }
+    if new.attempt != old.attempt {
+        return new.attempt > old.attempt;
+    }
+    let rank = |phase| match phase {
+        Phase::Creating => 0,
+        Phase::Starting => 1,
+        Phase::Supervising => 2,
+        _ => 3,
+    };
+    let (before, after) = (rank(old.phase), rank(new.phase));
+    after > before || (after == before && (before < 3 || old.phase == new.phase))
+}
+pub(crate) fn receipt_matches(operation: &AddRequest, receipt: &Receipt) -> bool {
+    receipt.boot_id == operation.boot_id
+        && receipt.operation_id == operation.operation_id
+        && receipt.location.as_ref().is_none_or(|location| {
+            location.workspace_id == operation.workspace_id && location.tab_id == operation.tab_id
+        })
+}
+
+/// Form requests share the management socket and outlive the form that sent them.
+#[derive(Default)]
+pub(super) struct FormRequests {
+    pending: Vec<FormPending>,
+    results: VecDeque<FormReply>,
+    tracked: Option<(AddRequest, Option<Receipt>)>,
+}
+struct FormPending {
+    id: u32,
+    deadline: Option<Instant>,
+    pane: bool,
+    mutation: bool,
+    update: bool,
+    request: Option<serde_json::Value>,
+}
+pub(crate) struct FormReply {
+    pub id: u32,
+    pub result: Result<String, String>,
+    mutation: bool,
+}
+impl FormRequests {
+    fn push(&mut self, reply: FormReply) {
+        let size = |reply: &FormReply| match &reply.result {
+            Ok(s) | Err(s) => s.len(),
+        };
+        while self.results.len() >= 32
+            || self.results.iter().map(size).sum::<usize>() + size(&reply) > 16 * 1024 * 1024
+        {
+            let Some(index) = self.results.iter().position(|r| !r.mutation) else {
+                break;
+            };
+            self.results.remove(index);
+        }
+        if self.results.len() < 32
+            && self.results.iter().map(size).sum::<usize>() + size(&reply) <= 16 * 1024 * 1024
+        {
+            self.results.push_back(reply);
+        }
+    }
+    pub(super) fn reply(&mut self, id: u32, text: &str) -> bool {
+        let Some(index) = self.pending.iter().position(|p| p.id == id) else {
+            return false;
+        };
+        let pending = self.pending.swap_remove(index);
+        let result = serde_json::from_str::<serde_json::Value>(text)
+            .ok()
+            .and_then(|v| {
+                let object = v.as_object()?;
+                if object.len() != 2 || object.get("id")?.as_u64()? != u64::from(id) {
+                    return None;
+                }
+                if let Some(result) = object.get("result") {
+                    let encoded = serde_json::to_string(result).ok()?;
+                    let limit = if pending.pane {
+                        8 * 1024
+                    } else {
+                        sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192
+                    };
+                    if encoded.len() > limit {
+                        return None;
+                    }
+                    if pending.update {
+                        result
+                            .get("revision")?
+                            .as_u64()
+                            .filter(|n| *n < (1 << 53))?;
+                        return Some(Ok("{}".into()));
+                    }
+                    return Some(Ok(encoded));
+                }
+                let error = object.get("error")?.as_object()?;
+                if error.len() != 1 {
+                    return None;
+                }
+                Some(Err(error.get("code")?.as_str()?.to_owned()))
+            })
+            .unwrap_or_else(|| Err("invalid_response".into()));
+        if pending.pane {
+            if let (Some((operation, latest)), Ok(raw)) = (&mut self.tracked, &result) {
+                if let Some(receipt) = graph_pane::decode::<Receipt>(raw.as_bytes()).filter(|r| {
+                    receipt_matches(operation, r)
+                        && latest.as_ref().is_none_or(|old| receipt_advances(old, r))
+                }) {
+                    *latest = Some(receipt);
+                }
+            }
+        }
+        self.push(FormReply {
+            id,
+            result,
+            mutation: pending.mutation,
+        });
+        true
+    }
+    fn expire(&mut self, now: Instant) {
+        let mut expired = Vec::new();
+        for pending in &mut self.pending {
+            if pending.deadline.is_some_and(|d| now >= d) {
+                pending.deadline = None;
+                expired.push(FormReply {
+                    id: pending.id,
+                    result: Err("outcome_unknown".into()),
+                    mutation: pending.mutation,
+                });
+            }
+        }
+        for reply in expired {
+            self.push(reply);
+        }
+    }
+    fn deadline(&self) -> Option<Instant> {
+        self.pending.iter().filter_map(|p| p.deadline).min()
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Channel {
@@ -20,6 +169,7 @@ pub(crate) struct Channel {
     unwatch_failed: bool,
     generation: u64,
     read_generation: u64,
+    pub(super) forms: FormRequests,
 }
 impl Channel {
     fn state(&mut self, value: &serde_json::Value) -> bool {
@@ -163,17 +313,169 @@ mod tests {
         assert!(!channel.fresh(Instant::now() + Duration::from_secs(6)));
         assert!(!channel.reply(11, Some(&old)));
     }
+    #[test]
+    fn timed_out_form_request_still_drains_its_late_reply() {
+        let mut requests = FormRequests::default();
+        requests.pending.push(FormPending {
+            id: 12,
+            deadline: Some(Instant::now()),
+            pane: true,
+            mutation: true,
+            update: false,
+            request: None,
+        });
+        requests.expire(Instant::now());
+        assert_eq!(
+            requests.results.pop_front().unwrap().result.unwrap_err(),
+            "outcome_unknown"
+        );
+        assert!(requests.reply(12, &json!({"id":12,"result":{"state":"late"}}).to_string()));
+        assert_eq!(requests.results.pop_front().unwrap().id, 12);
+        assert!(!requests.reply(12, "{}"));
+    }
+    #[test]
+    fn obsolete_large_read_results_are_evicted_before_mutation_results() {
+        let mut requests = FormRequests::default();
+        requests.push(FormReply {
+            id: 1,
+            result: Ok("accepted".into()),
+            mutation: true,
+        });
+        for id in 2..8 {
+            requests.push(FormReply {
+                id,
+                result: Ok("x".repeat(4 * 1024 * 1024)),
+                mutation: false,
+            });
+        }
+        assert!(requests.results.iter().any(|r| r.id == 1));
+        assert!(
+            requests
+                .results
+                .iter()
+                .map(|r| r.result.as_ref().map_or_else(|s| s.len(), |s| s.len()))
+                .sum::<usize>()
+                <= 16 * 1024 * 1024
+        );
+    }
+    #[test]
+    fn late_older_attempt_or_phase_cannot_replace_confirmed_receipt() {
+        use graph_pane::{Location, Phase, Reason};
+        let id = Uuid::from_u128(1);
+        let location = Location {
+            workspace_id: id,
+            tab_id: id,
+            pane_id: id,
+            run_id: Some(id),
+        };
+        let ready = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 2,
+            phase: Phase::Ready,
+            location: Some(location),
+            reason: None,
+        };
+        let mut earlier = ready.clone();
+        earlier.attempt = 1;
+        assert!(!receipt_advances(&ready, &earlier));
+        earlier.attempt = 2;
+        earlier.phase = Phase::Unknown;
+        earlier.reason = Some(Reason::OutcomeUnknown);
+        assert!(!receipt_advances(&ready, &earlier));
+        earlier = ready.clone();
+        earlier.location.as_mut().unwrap().pane_id = Uuid::from_u128(2);
+        assert!(!receipt_advances(&ready, &earlier));
+    }
 }
 impl TabConnection {
+    pub(crate) async fn graph_form_request(
+        &mut self,
+        method: &'static str,
+        params: Option<serde_json::Value>,
+    ) -> Result<u32, Error> {
+        if self.graph.forms.pending.len() >= 32 {
+            return Err(Error::Transport);
+        }
+        let id = self.request_id()?;
+        let pane = method.starts_with("graph_pane_");
+        let mut request = json!({"id":id,"method":method});
+        if let Some(params) = params {
+            request["params"] = params;
+        }
+        if pane
+            && serde_json::to_vec(&request)
+                .map_err(|_| Error::Protocol)?
+                .len()
+                > 8 * 1024
+        {
+            return Err(Error::Protocol);
+        }
+        let update = method == "graph_links_update";
+        let mutation = update || method == "graph_pane_add" || method == "graph_pane_continue";
+        self.graph.forms.pending.push(FormPending {
+            id,
+            deadline: None,
+            pane,
+            mutation,
+            update,
+            request: Some(request),
+        });
+        self.graph_progress().await?;
+        Ok(id)
+    }
+    pub(crate) fn graph_form_cancel_unsent(&mut self, id: u32) {
+        if let Some(index) = self
+            .graph
+            .forms
+            .pending
+            .iter()
+            .position(|p| p.id == id && p.request.is_some())
+        {
+            self.graph.forms.pending.swap_remove(index);
+        }
+    }
+    pub(crate) fn graph_tracked_operation(&self) -> Option<(AddRequest, Option<Receipt>)> {
+        self.graph.forms.tracked.clone()
+    }
+    pub(crate) fn inherit_graph_operation(&mut self, previous: &Self) {
+        // A Viewer keeps the same local endpoint and normal session. Never copy
+        // across its remote-machine boundary or transfer socket request IDs.
+        if self.local && previous.local {
+            self.graph.forms.tracked = previous.graph.forms.tracked.clone();
+        }
+    }
+    pub(crate) fn graph_forget_finished_operation(&mut self) {
+        if self
+            .graph
+            .forms
+            .tracked
+            .as_ref()
+            .and_then(|(_, r)| r.as_ref())
+            .is_some_and(|r| {
+                matches!(
+                    r.phase,
+                    graph_pane::Phase::Ready | graph_pane::Phase::Rejected
+                )
+            })
+        {
+            self.graph.forms.tracked = None;
+        }
+    }
+    pub(crate) fn graph_form_reply(&mut self) -> Option<FormReply> {
+        self.graph.forms.results.pop_front()
+    }
     pub(crate) async fn graph_watch(&mut self) -> Result<(), Error> {
         let id = self.request_id()?;
         let retired = std::mem::take(&mut self.graph.retired);
+        let forms = std::mem::take(&mut self.graph.forms);
         self.graph = Channel {
             stale: true,
             watch_pending: Some(id),
             watch_deadline: Some(Instant::now() + REPLY_TIME),
             queued: true,
             retired,
+            forms,
             ..Channel::default()
         };
         self.send(json!({"id":id,"method":"graph_settings_watch"}))
@@ -195,9 +497,43 @@ impl TabConnection {
         self.graph_progress().await
     }
     pub(crate) async fn graph_progress(&mut self) -> Result<(), Error> {
+        if self.graph.read_pending.is_none()
+            && !self
+                .graph
+                .forms
+                .pending
+                .iter()
+                .any(|p| p.deadline.is_some())
+        {
+            if let Some(pending) = self
+                .graph
+                .forms
+                .pending
+                .iter_mut()
+                .find(|p| p.request.is_some())
+            {
+                let request = pending.request.take().ok_or(Error::Protocol)?;
+                pending.deadline = Some(Instant::now() + Duration::from_secs(12));
+                if request["method"] == "graph_pane_add" {
+                    if let Ok(bytes) = serde_json::to_vec(&request["params"]) {
+                        if let Some(operation) = graph_pane::decode::<AddRequest>(&bytes) {
+                            self.graph.forms.tracked = Some((operation, None));
+                        }
+                    }
+                }
+                self.send(request).await?;
+                return Ok(());
+            }
+        }
         if self.graph_active
             && self.graph.watch.is_some()
             && self.graph.read_pending.is_none()
+            && !self
+                .graph
+                .forms
+                .pending
+                .iter()
+                .any(|p| p.deadline.is_some() || p.request.is_some())
             && self.graph.queued
         {
             let id = self.request_id()?;
@@ -227,6 +563,7 @@ impl TabConnection {
             self.graph.deadline,
             self.graph.watch_deadline,
             self.graph.unwatch_deadline,
+            self.graph.forms.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -234,6 +571,7 @@ impl TabConnection {
     }
     pub(crate) fn graph_expire(&mut self) -> Result<(), Error> {
         let now = Instant::now();
+        self.graph.forms.expire(now);
         if self.graph.unwatch_failed {
             return Err(Error::Transport);
         }

@@ -368,6 +368,8 @@ impl Interactive {
                 .into_iter()
                 .filter_map(|action| match action {
                     Action::Graph(key) => Some(key),
+                    Action::Paste(bytes) => Some(GraphKey::Paste(bytes)),
+                    Action::PasteLimit | Action::PasteInvalid => Some(GraphKey::InvalidPaste),
                     Action::Mouse(mouse) => Some(GraphKey::Mouse(mouse)),
                     _ => None,
                 })
@@ -1183,7 +1185,7 @@ mod tests {
     }
 
     #[test]
-    fn graph_overlay_quarantines_existing_input_and_never_forwards_paste() {
+    fn graph_overlay_quarantines_existing_input_and_routes_paste_locally() {
         let mut input = Interactive::new();
         input.enable_workspace_tabs();
         input.ready(&crate::input::test_modes(false, false, false), 0);
@@ -1195,7 +1197,9 @@ mod tests {
         assert!(
             matches!(input.read(b"\t"), Some(LocalAction::Graph(keys)) if keys == [GraphKey::Key(vec![b'\t'])])
         );
-        assert!(input.read(b"\x1b[200~danger\x1b[201~").is_none());
+        assert!(
+            matches!(input.read(b"\x1b[200~danger\x1b[201~"), Some(LocalAction::Graph(keys)) if keys == [GraphKey::Paste(b"danger".to_vec())])
+        );
         assert!(input.take().is_none());
     }
 
@@ -1218,6 +1222,16 @@ mod tests {
             assert!(input.read(b"\x1b[116;3u").is_none());
             assert!(input.take().is_none());
         }
+    }
+
+    #[test]
+    fn graph_extended_printable_keys_are_local_form_input() {
+        let mut input = Interactive::new();
+        input.begin_overlay(Overlay::Graph, 0);
+        assert!(
+            matches!(input.read(b"\x1b[120u"), Some(LocalAction::Graph(keys)) if keys == [GraphKey::Key(b"x".to_vec())])
+        );
+        assert!(input.take().is_none());
     }
 
     #[test]

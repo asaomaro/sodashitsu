@@ -776,7 +776,7 @@ impl State {
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<()> {
         grant.publish(|| check_graph_deadline(deadline))??;
-        self.persist_graph_settings(candidate, bytes, None, live)
+        self.persist_graph_settings(candidate, bytes, None, None, live)
             .await
     }
 
@@ -786,11 +786,12 @@ impl State {
         candidate: graph_links::Document,
         bytes: Vec<u8>,
         lineage_runs: Option<[Arc<RunSendGate>; 2]>,
+        admission: Option<(crate::runtime::caller::CallerGrant, Instant)>,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<()> {
         let files = self.files.clone();
         match self
-            .graph_io(live, files.save_graph_links(bytes, lineage_runs))
+            .graph_io(live, files.save_graph_links(bytes, lineage_runs, admission))
             .await
         {
             Ok(()) => {
@@ -816,7 +817,7 @@ impl State {
     ) -> Result<()> {
         let files = self.files.clone();
         match self
-            .graph_io(live, files.save_graph_links(bytes, Some(runs)))
+            .graph_io(live, files.save_graph_links(bytes, Some(runs), None))
             .await
         {
             Ok(()) => {
@@ -1347,6 +1348,8 @@ impl State {
             || {},
             #[cfg(target_os = "linux")]
             None,
+            #[cfg(target_os = "linux")]
+            None,
         )
         .await
     }
@@ -1363,6 +1366,10 @@ impl State {
             [Arc<RunSendGate>; 2],
             Option<(Arc<super::CompletionScope>, Instant)>,
             ConnectionGrant,
+        )>,
+        #[cfg(target_os = "linux")] graph_admission: Option<(
+            crate::runtime::caller::CallerGrant,
+            Instant,
         )>,
     ) -> Result<Publication> {
         let document = Arc::new(document);
@@ -1387,9 +1394,29 @@ impl State {
         let mut saved = if let Some(saved) = guarded {
             saved
         } else if operator_launch {
-            files
-                .save_operator_domain(expected.clone(), document.clone())
-                .await?
+            #[cfg(target_os = "linux")]
+            {
+                if let Some((caller, deadline)) = graph_admission {
+                    files
+                        .save_graph_operator_domain(
+                            expected.clone(),
+                            document.clone(),
+                            caller,
+                            deadline,
+                        )
+                        .await?
+                } else {
+                    files
+                        .save_operator_domain(expected.clone(), document.clone())
+                        .await?
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                files
+                    .save_operator_domain(expected.clone(), document.clone())
+                    .await?
+            }
         } else {
             files
                 .save_domain(expected.clone(), document.clone())
@@ -1724,6 +1751,7 @@ impl State {
                 false,
                 || {},
                 Some(gates),
+                None,
             )
             .await?;
             publication.saved.result?;

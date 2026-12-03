@@ -2,7 +2,7 @@
 
 ## 現在の状態
 
-T1の実装・関連試験・独立点検を完了。T2ライブ窓の実装・関連試験・独立点検を完了。T3編集・追加は未完了で、現時点の画面ではその入口を無効表示している。T4の通常binary実TTY・Vue/CLI/SSH・負対照・正式smoke、crossと独立最終レビューはまだ実施していない。work全体と台帳のグラフ利用経路は未受入。
+T1・T2の実装とT3の線/追加フォーム・受付済み処理の実装を関連試験で確認した。T1はrootが追加で見つけた縦配置の線を追補するため再開し、T4の通常binary実TTY・Vue/CLI/SSH・負対照・正式smoke、crossと独立最終レビューは未完了。work全体と台帳のグラフ利用経路は未受入。T3の範囲拡張diagnosticにはpreviewの既存失敗1件とlocator不足の8ignoredを明示し、全サーバー試験通過とは扱わない。
 
 ## T1 backend中間候補
 
@@ -50,3 +50,95 @@ T1の実装・関連試験・独立点検を完了。T2ライブ窓の実装・�
 - `cargo fmt` exit0、5.286秒、`cargo fmt -- --check` exit0、5.924秒。
 - `cargo test --release --locked -p sodashitsu-tui --lib graph`：exit0、48.281秒、30/30通過。[記録](evidence/t2-window-tui-tests-v2.json)・[生ログ](evidence/t2-window-tui-tests-v2.log)。v1全体303件から新規なし、TUI uniqueは303件。
 - 独立T2点検R1の1件を修正、R2指摘0。窓resize→close直後の最新graph描画・mouse hitを含む実TTY操作はT4で観測する。描画中リサイズ・資格/transport・画像/clipboardは単体試験だけで受入にしない。
+
+## T3候補v1
+
+- 両作者STOP後、root整形。1854 inputs、manifest `d082b8cd89555f44e37ec9e16d1dda4a7033c2987896065db14c32ee7795aaa1`。実行終了後source不変を確認。
+- fmt exit0 6.407秒、fmt check exit0 8.806秒。
+- `cargo test --release --locked -p sodashitsu-protocol -p sodashitsu-domain -p sodashitsu-tui --lib`：exit0 73.862秒、domain93/93、protocol170/170、TUI315/315、合計578/578通過。[記録](evidence/t3-libraries-tests-v1.json)・[生ログ](evidence/t3-libraries-tests-v1.log)。
+- 独立T3R1で同sessionの未使用options更新不能を指摘。サーバーgraph試験は実行前のreleaseコンパイル中だったため、自分が起動したhelperのCargo/rustc子だけを検証してSIGTERMで停止した（100.187秒、exit -15）。[停止理由と対象](evidence/t3-server-graph-tests-v1-cancel.json)・[実行記録](evidence/t3-server-graph-tests-v1.json)・[生ログ](evidence/t3-server-graph-tests-v1.log)。**試験失敗、負対照、server検証済みとは扱わない**。後続storage/operator/caller試験はこの実行では開始していない。
+
+### T3サーバー候補v2
+
+- 未受付optionsの同owner置換を修正。両作者停止、root整形後1854 inputs、manifest `154584848ba35ff96d4c676e02d7d13cd4bae9d662fe61cca7f9b8ce216b8095`。全実行後source不変を確認。fmt exit0 6.729秒、fmt check exit0 6.771秒。
+- graph：137/137通過、826.811秒（リリースビルド430秒＋試験394.90秒）。storage：53/53通過、37.475秒。operator：129通過/8 ignored、264.196秒。caller：21通過/1失敗、実行記録と失敗証跡は下記。フィルター間の重複を除くserverは **319通過・1失敗・8 ignored**。[集計とcase名](evidence/t3-server-results-v2.json)。
+- ignored 8件はNode/SDK example/CLI実行file locatorを要する既存の別surface。通過や今回のgraph受入に含めない。
+- callerの1失敗は既存remote-previewのcaller終了/close競合試験。今回の固定bin単独でも同じ3秒fixture待機で再現し、**今回より前の保存済みserver試験bin**でも同じ失敗を再現した。保存binのSHA/mode、当時manifestと今回のpreview実装・試験の両file SHAが一致することを確認。[control出所の照合](evidence/t3-caller-prior-binary-audit-v2.json)。現在mainの再ビルド結果と取り違えない。新graphの退行とは分けた範囲外の既知失敗として残し、全サーバー試験通過とは書かない。
+- T3独立R1のnonce1件を修正、R2は0件。rootの追加一次照合では、pending Add中のEscでform.operationを消し既知の後着receiptを不明扱いにするUI境界を確認したため、T3完了check/commit前に局所修正とTUI再検証を行う。
+
+## 失敗の証跡（coding中の範囲拡張診断）
+
+現在candidateのcallerフィルターの生出力は [full log](evidence/t3-server-caller-tests-v2.log)。同じ保存binで1件だけ再実行したコマンドと生出力：
+
+```text
+target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper --exact --test-threads=1 --nocapture
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper ... 
+thread 'tokio-rt-worker' (2412636) panicked at crates/server/src/runtime/panes/preview/preparations/offers_state.rs:89:18:
+called `Result::unwrap()` on an `Err` value: Timeout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper' (2412634) panicked at crates/server/src/runtime/panes/tests/preview_offers_ws.rs:1036:27:
+called `Result::unwrap()` on an `Err` value: SendError { .. }
+FAILED
+
+failures:
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1518 filtered out; finished in 3.07s
+
+```
+
+```text
+.git/aidev-notification-fixtures/desktop-actions-primary/t1-integrated-v3-screen-reset-server-tests runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper --exact --test-threads=1 --nocapture
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper ... 
+thread 'tokio-rt-worker' (2413376) panicked at crates/server/src/runtime/panes/preview/preparations/offers_state.rs:89:18:
+called `Result::unwrap()` on an `Err` value: Timeout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper' (2413373) panicked at crates/server/src/runtime/panes/tests/preview_offers_ws.rs:1036:27:
+called `Result::unwrap()` on an `Err` value: SendError { .. }
+FAILED
+
+failures:
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1492 filtered out; finished in 3.03s
+
+```
+
+### T3 UI境界修正v3・確定結果
+
+- pending mutation中のEscは画面を閉じ、不変の操作を保持する。phase/reasonは利用者向けの表示へ変更。1854 inputs、manifest `e89319730bf94480ab061173593ddf1e07eef25420e7575a2af441588dec46e9`。server候補v2からのsource差分はforms.rsだけと照合し、backendの関連結果を再利用した。
+- fmt exit0 5.166秒、fmt check exit0 15.987秒、TUI `--lib graph` 43/43通過 55.424秒。[記録](evidence/t3-tui-tests-v3.json)。新規1件が加わりTUI uniqueは316件。domain93/protocol170/TUI316/server319のunique成功ケースは898件。範囲外既存失敗1件/ignored8件と、実TTY未実施の境界は別記のまま。
+- 回帰の負対照: 元候補v1の**実際のForm.key関数だけ**を一時復元し、新しい試験を残してreleaseで再ビルド。`escape_during_add_closes_without_losing_payload_or_late_receipt` が実際に1件のアサーション失敗となった（45.646秒）。コンパイル・setup失敗ではない。[生ログ](evidence/t3-ui-negative-old-key-v3.log)・[関数/復元照合](evidence/t3-ui-negative-old-key-v3-audit.json)。
+- 固定済みtest実行file SHA `f47246a1b5343fca37e62b5fa27806931b9020b7a094e06610893d93d0c64018`、mode0755を再実行の前後で確認。[出所](evidence/t3-ui-fixed-test-binary-v3.json)。ソースをbyte/modeとも復元しfull manifest不変確認後、**同じ保存済み修正test実行file**で対象1件通過0.003秒、関連43件通過0.204秒。[対象再通過](evidence/t3-ui-fixed-replay-exact-v3.json)・[関連再通過](evidence/t3-ui-fixed-replay-graph-v3.json)。再buildした別fixed実行fileへすり替えていない。
+- T3 taskcheck R1のnonce更新不能1件は修正、R2は0件。root追加のEsc・表示差分はD10に従いcross/独立最終reviewで点検。実TTYでのフォーム閉鎖後job継続・同run・部分成功・通常入口はT4で観測する。
+
+負対照の実コマンドと失敗末尾（全出力は上記log）：
+```text
+/home/asaomaro/.cargo/bin/cargo test --release --locked -p sodashitsu-tui --lib escape_during_add_closes_without_losing_payload_or_late_receipt -- --nocapture
+
+running 1 test
+
+thread 'view::tab::graph::forms::tests::escape_during_add_closes_without_losing_payload_or_late_receipt' (2416530) panicked at crates/tui/src/view/tab/graph/forms.rs:1325:9:
+assertion failed: close && command.is_none() && fence
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test view::tab::graph::forms::tests::escape_during_add_closes_without_losing_payload_or_late_receipt ... FAILED
+
+failures:
+
+failures:
+    view::tab::graph::forms::tests::escape_during_add_closes_without_losing_payload_or_late_receipt
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 315 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```

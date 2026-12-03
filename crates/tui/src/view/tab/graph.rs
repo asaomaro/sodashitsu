@@ -1,4 +1,5 @@
 //! Local graph screen. The management socket remains the only owner of reads.
+mod forms;
 mod layout;
 mod window;
 use super::*;
@@ -44,6 +45,7 @@ struct GraphView {
     previous_epoch: Option<DrawEpoch>,
     notice: String,
     open: Option<Uuid>,
+    open_form: Option<u8>,
 }
 impl GraphView {
     fn new() -> Self {
@@ -56,6 +58,7 @@ impl GraphView {
             previous_epoch: None,
             notice: String::new(),
             open: None,
+            open_form: None,
         }
     }
     fn key(&mut self, key: GraphKey, graph: Option<&GraphScreen>, size: Size) -> (bool, bool) {
@@ -114,7 +117,7 @@ impl GraphView {
             b"0" => self.layout.reset(),
             b"r" => return (false, true),
             b"\r" | b"\n" => self.open = self.layout.selected,
-            b"p" | b"l" | b"a" => self.notice = "Unavailable in this stage".into(),
+            b"p" | b"l" | b"a" => self.open_form = key.first().copied(),
             _ => (),
         }
         (false, false)
@@ -134,7 +137,13 @@ impl GraphView {
         match mouse.kind {
             MouseKind::Down if mouse.button == 0 => {
                 if mouse.y == 0 && mouse.x >= size.columns.min(240).saturating_sub(18) {
-                    self.notice = "Controls unavailable in this stage".into();
+                    let offset = mouse.x - size.columns.min(240).saturating_sub(18);
+                    self.open_form = match offset {
+                        0..=2 => Some(b'p'),
+                        4..=6 => Some(b'l'),
+                        8..=10 => Some(b'a'),
+                        _ => None,
+                    };
                     return;
                 }
                 if let Some((id, _, _)) = self
@@ -200,7 +209,7 @@ impl GraphView {
             return out;
         }
         position(&mut out, columns.saturating_sub(18), 0);
-        out.push_str("[p] [l] [a] off");
+        out.push_str("[p] [l] [a]");
         let status = if graph.is_none() {
             "Loading"
         } else if fresh {
@@ -446,6 +455,7 @@ impl Viewer<'_> {
         }
         self.connection.graph_watch().await?;
         let mut view = GraphView::new();
+        let mut form: Option<forms::Form> = None;
         let mut first = true;
         let mut heartbeat = overlay_heartbeat();
         let mut poll = interval_at(
@@ -455,49 +465,111 @@ impl Viewer<'_> {
         poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             self.connection.graph_progress().await?;
+            while let Some(reply) = self.connection.graph_form_reply() {
+                if let Some(form) = form.as_mut() {
+                    if let Some(command) = form.reply(reply.id, reply.result) {
+                        self.send_graph_form(form, command).await;
+                    }
+                    first = true;
+                }
+            }
+            if let Some(form) = form.as_mut() {
+                if let Some(command) = form.poll() {
+                    self.send_graph_form(form, command).await;
+                }
+            }
             let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
             for key in std::mem::take(&mut self.signals.graph_keys) {
-                if let GraphKey::Mouse(mouse) = key {
-                    view.mouse(mouse, size);
+                if let Some(active) = form.as_mut() {
+                    let channel = self.connection.graph_channel();
+                    let fresh = size.columns >= 27
+                        && size.rows >= 11
+                        && channel.fresh(Instant::now())
+                        && channel
+                            .screen
+                            .as_ref()
+                            .is_some_and(|s| active.settings_current(s.revision));
+                    let (close, command, fence) = active.key(key, fresh);
+                    if active.take_forget_finished() {
+                        self.connection.graph_forget_finished_operation();
+                    }
+                    if let Some(command) = command {
+                        self.send_graph_form(active, command).await;
+                    }
+                    if close {
+                        if let Some(id) = active.pending_id() {
+                            self.connection.graph_form_cancel_unsent(id);
+                        }
+                        form = None;
+                    }
+                    if fence {
+                        first = true;
+                        break;
+                    }
                     continue;
                 }
-                let (close, refresh) =
-                    view.key(key, self.connection.graph_channel().screen.as_ref(), size);
-                if refresh {
-                    self.connection.graph_refresh().await?;
+                if let GraphKey::Mouse(mouse) = key {
+                    view.mouse(mouse, size);
+                } else {
+                    let (close, refresh) =
+                        view.key(key, self.connection.graph_channel().screen.as_ref(), size);
+                    if refresh {
+                        self.connection.graph_refresh().await?;
+                    }
+                    if close {
+                        if self.connection.graph_end().is_err() {
+                            view.notice = "Original tab unavailable; graph remains open".into();
+                            continue;
+                        }
+                        // Return to graph mode while outstanding read/watch replies drain.
+                        self.connection.graph_begin()?;
+                        let deadline = Instant::now() + Duration::from_secs(4);
+                        loop {
+                            self.connection.graph_unwatch().await?;
+                            self.connection.graph_expire()?;
+                            let channel = self.connection.graph_channel();
+                            if channel.watch_pending.is_none()
+                                && channel.read_pending.is_none()
+                                && channel.unwatch_pending.is_none()
+                                && channel.watch.is_none()
+                            {
+                                break;
+                            }
+                            tokio::select! {
+                                _ = sleep_until(deadline) => return Err(connection::Error::Transport.into()),
+                                _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
+                                event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
+                            }
+                        }
+                        self.signals.graph_keys.clear();
+                        if self.connection.graph_end().is_err() {
+                            view.notice = "Original tab unavailable; graph remains open".into();
+                            self.connection.graph_watch().await?;
+                            continue;
+                        }
+                        return self.resume_paused_tab().await;
+                    }
                 }
-                if close {
-                    if self.connection.graph_end().is_err() {
-                        view.notice = "Original tab unavailable; graph remains open".into();
-                        continue;
-                    }
-                    // Return to graph mode while outstanding read/watch replies drain.
-                    self.connection.graph_begin()?;
-                    let deadline = Instant::now() + Duration::from_secs(4);
-                    loop {
-                        self.connection.graph_unwatch().await?;
-                        self.connection.graph_expire()?;
-                        let channel = self.connection.graph_channel();
-                        if channel.watch_pending.is_none()
-                            && channel.read_pending.is_none()
-                            && channel.unwatch_pending.is_none()
-                            && channel.watch.is_none()
-                        {
-                            break;
+                if let Some(key) = view.open_form.take() {
+                    let channel = self.connection.graph_channel();
+                    if channel.fresh(Instant::now()) && size.columns >= 27 && size.rows >= 11 {
+                        if let Some(screen) = channel.screen.as_ref() {
+                            let (mut active, command) = forms::Form::open(
+                                key,
+                                screen,
+                                self.connection.graph_metadata(),
+                                self.connection.graph_tracked_operation(),
+                            );
+                            if let Some(command) = command {
+                                self.send_graph_form(&mut active, command).await;
+                            }
+                            form = Some(active);
                         }
-                        tokio::select! {
-                            _ = sleep_until(deadline) => return Err(connection::Error::Transport.into()),
-                            _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
-                            event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
-                        }
+                    } else {
+                        view.notice = "Graph is stale; refresh before editing".into();
                     }
-                    self.signals.graph_keys.clear();
-                    if self.connection.graph_end().is_err() {
-                        view.notice = "Original tab unavailable; graph remains open".into();
-                        self.connection.graph_watch().await?;
-                        continue;
-                    }
-                    return self.resume_paused_tab().await;
+                    first = true;
+                    break;
                 }
             }
             if let Some(id) = view.open.take() {
@@ -567,16 +639,22 @@ impl Viewer<'_> {
                 continue;
             }
             let channel = self.connection.graph_channel();
-            let frame = view.frame(
-                size,
-                channel.screen.as_ref(),
-                self.connection.graph_metadata(),
-                channel.fresh(Instant::now()),
-                self.cursor_mode,
-            );
+            let frame = if let Some(form) = form.as_ref() {
+                form.frame(size, self.cursor_mode)
+            } else {
+                view.frame(
+                    size,
+                    channel.screen.as_ref(),
+                    self.connection.graph_metadata(),
+                    channel.fresh(Instant::now()),
+                    self.cursor_mode,
+                )
+            };
             let exit = if first {
                 first = false;
-                self.write_overlay(&frame, Overlay::Graph).await?
+                let exit = self.write_overlay(&frame, Overlay::Graph).await?;
+                self.signals.graph_keys.clear();
+                exit
             } else {
                 self.write(&frame, None).await?
             };
@@ -605,6 +683,17 @@ impl Viewer<'_> {
                     OverlayEvent::Activity => (),
                 },
             }
+        }
+    }
+
+    async fn send_graph_form(&mut self, form: &mut forms::Form, command: forms::Command) {
+        match self
+            .connection
+            .graph_form_request(command.method, command.params.clone())
+            .await
+        {
+            Ok(id) => form.sent(id, &command),
+            Err(_) => form.send_failed(),
         }
     }
 }

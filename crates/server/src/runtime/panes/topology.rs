@@ -236,6 +236,7 @@ impl State {
                         false,
                         || {},
                         None,
+                        None,
                     );
                     self.graph_io(live, save).await
                 }
@@ -253,6 +254,7 @@ impl State {
                 change.document.clone(),
                 false,
                 || self.transfer_cutover(pane, old_workspace, new_workspace, notice_id),
+                None,
                 None,
             )
             .await

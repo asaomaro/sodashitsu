@@ -843,6 +843,7 @@ impl Viewer<'_> {
         self.connection.verify_reconnected(&replacement)?;
         replacement.inherit_waiting(&self.connection);
         replacement.inherit_questions(&self.connection);
+        replacement.inherit_graph_operation(&self.connection);
         self.connection = replacement;
         for pane in self.panes.values_mut() {
             pane.projection =
@@ -3516,6 +3517,7 @@ impl Viewer<'_> {
         self.focus_after_draw = save_focus.then_some(pane);
         connection.inherit_waiting(&self.connection);
         connection.inherit_questions(&self.connection);
+        connection.inherit_graph_operation(&self.connection);
         self.connection = connection;
         self.connection_epoch = Uuid::new_v4();
         self.browse = BrowsePhase::Off;

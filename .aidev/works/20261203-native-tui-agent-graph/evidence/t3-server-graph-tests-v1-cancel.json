@@ -1,0 +1,14 @@
+{
+  "reason": "stop own unfinished build to fix confirmed T3 unused-options replacement defect; not a test failure or negative control",
+  "anchor": 2396497,
+  "terminated_descendants": [
+    {
+      "pid": 2397183,
+      "command": "/home/asaomaro/.rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc --crate-name sodashitsu_server --edition=2024 crates/server/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs"
+    },
+    {
+      "pid": 2396498,
+      "command": "/home/asaomaro/.rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/cargo test --release --locked -p sodashitsu-server --lib graph -- --test-threads=1 "
+    }
+  ]
+}

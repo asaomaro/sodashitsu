@@ -106,6 +106,19 @@ fn history_result(id: u32, runs: impl IntoIterator<Item = impl Serialize>) -> Re
     )])))
 }
 
+fn graph_pane_error(error: crate::runtime::operator_requests::Failure) -> Error {
+    use crate::runtime::operator_requests::Failure;
+    match error {
+        Failure::Invalid => Error::InvalidInput,
+        Failure::Unauthorized => Error::Unauthorized,
+        Failure::NotFound => Error::NotFound,
+        Failure::Changed => Error::Conflict,
+        Failure::Busy => Error::Busy,
+        Failure::Cancelled | Failure::Unavailable => Error::Unavailable,
+        Failure::Internal => Error::Internal,
+    }
+}
+
 pub(super) fn start(
     request: Request,
     occupied: bool,
@@ -121,6 +134,83 @@ pub(super) fn start(
     }
     let grant = lease.grant(&shared.auth).map_err(|error| (id, error))?;
     let started = Instant::now();
+    if matches!(
+        request.method,
+        Method::GraphPaneOptions
+            | Method::GraphPaneAdd
+            | Method::GraphPaneReceipt
+            | Method::GraphPaneContinue
+    ) {
+        use sodashitsu_protocol::graph_pane::{
+            self, AddRequest, ContinueRequest, OptionsRequest, ReceiptRequest,
+        };
+        let bytes = request
+            .params
+            .as_ref()
+            .and_then(|v| serde_json::to_vec(v).ok())
+            .ok_or((id, Error::InvalidInput))?;
+        let caller = shared
+            .agents
+            .caller(lease.secret())
+            .map_err(|_| (id, Error::Unauthorized))?;
+        let authority = grant.clone();
+        let broker = shared.operator_requests.clone();
+        let query: Query = match request.method {
+            Method::GraphPaneOptions => {
+                let params: OptionsRequest =
+                    graph_pane::decode(&bytes).ok_or((id, Error::InvalidInput))?;
+                Box::pin(async move {
+                    serde_json::to_value(
+                        broker
+                            .graph_options(caller, &authority, params)
+                            .await
+                            .map_err(graph_pane_error)?,
+                    )
+                    .map_err(|_| Error::Internal)
+                })
+            }
+            Method::GraphPaneAdd => {
+                let params: AddRequest =
+                    graph_pane::decode(&bytes).ok_or((id, Error::InvalidInput))?;
+                Box::pin(async move {
+                    serde_json::to_value(
+                        broker
+                            .graph_add(caller, &authority, params)
+                            .await
+                            .map_err(graph_pane_error)?,
+                    )
+                    .map_err(|_| Error::Internal)
+                })
+            }
+            Method::GraphPaneReceipt => {
+                let params: ReceiptRequest =
+                    graph_pane::decode(&bytes).ok_or((id, Error::InvalidInput))?;
+                Box::pin(async move {
+                    serde_json::to_value(
+                        broker
+                            .graph_receipt(&caller, &authority, params)
+                            .map_err(graph_pane_error)?,
+                    )
+                    .map_err(|_| Error::Internal)
+                })
+            }
+            Method::GraphPaneContinue => {
+                let params: ContinueRequest =
+                    graph_pane::decode(&bytes).ok_or((id, Error::InvalidInput))?;
+                Box::pin(async move {
+                    serde_json::to_value(
+                        broker
+                            .graph_continue(caller, &authority, params)
+                            .await
+                            .map_err(graph_pane_error)?,
+                    )
+                    .map_err(|_| Error::Internal)
+                })
+            }
+            _ => unreachable!(),
+        };
+        return Ok(Pending { id, grant, query });
+    }
     if matches!(request.method, Method::GraphHistory) {
         let filter = history_params(request.params).map_err(|error| (id, error))?;
         let panes = shared.panes.clone();

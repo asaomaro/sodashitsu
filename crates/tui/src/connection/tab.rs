@@ -32,6 +32,7 @@ pub(crate) use inbox::InboxStatus;
 use waiting::Waiting;
 pub(crate) use waiting::{DecisionDisplay, WaitingLabel};
 mod graph;
+pub(crate) use graph::{receipt_advances, receipt_matches};
 mod questions;
 pub(crate) use questions::Question;
 use questions::Questions;
@@ -1687,6 +1688,9 @@ impl TabConnection {
                         return Ok(TabEvent::InputReply(text));
                     }
                     let id = reply_id(&text)?;
+                    if self.graph.forms.reply(id, &text) {
+                        return Ok(TabEvent::MetadataChanged);
+                    }
                     if self
                         .graph
                         .reply(id, response(&text, id).ok().map(|body| body.get()))

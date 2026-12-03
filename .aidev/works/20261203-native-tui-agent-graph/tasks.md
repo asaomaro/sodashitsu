@@ -24,7 +24,7 @@
 
 ## タスク
 
-- [x] T1: 現行のグラフと使用枠を取得し、通常TUIのグラフ画面を結線する
+- [ ] T1: 現行のグラフと使用枠を取得し、通常TUIのグラフ画面を結線する
       対象: `crates/protocol/src/graph.rs`（追加、`lib.rs`から公開）、`crates/domain/src/graph_links.rs::{serialize_public_links,reserve_delivery,release_unwritten}`、`crates/server/src/runtime/{ws.rs::Method,ws/graph.rs::{start,respond_projection,deliver},ws/graph/runs.rs::Screen,panes/graph.rs,panes/hub.rs::{graph_observation,publish_graph_revision},panes/mod.rs}`。TUIの `crates/tui/src/{input.rs::Overlay,interactive.rs::LocalAction,connection/tab.rs::TabConnection,view/tab.rs::Viewer,view/tab/graph.rs}`（`graph.rs` 追加）。既存wireの照合先 `crates/sodactl/src/graph_reads/wire.rs::Projection`、`web/src/graph-links.ts::graphLinks` / 根拠: research A1、A2、A3、architecture「グラフ、窓、通常画面」
       依存: なし
       AC: AC1, AC2, AC6, AC7, AC-I1, AC-I3, AC-I5
@@ -38,7 +38,7 @@
   - 子WSの単一所有を既存投影・VTに結線する。表示先頭とマウス変換、画像とclipboardの所有、確認・実描画・ACK、窓の解除と有効な通常画面への復帰を共用する。対象の終了・移動や別クライアントで実PTYを引き継いだ際の誤入力を防ぐ。
   - 修飾入力を折り畳む前の識別とlegacyの代替キー、複合read・マウス描画世代・分割貼り付け・遅延clipboardを有界なTUI試験で確認する。実TTYでの同PIDと実際の受け手はT4で観測する。接続と入力所有の独立 `taskcheck` を掛ける。
 
-- [ ] T3: 連携線の設定と既存タブへのペイン追加を操作できるようにする
+- [x] T3: 連携線の設定と既存タブへのペイン追加を操作できるようにする
       対象: `crates/protocol/src/graph.rs`、`crates/domain/src/{graph_links.rs::Patch,operations.rs::Edit}`、`crates/server/src/runtime/{ws/graph.rs,panes/hub.rs::{terminal_tab_digest,persist_graph_settings},panes/operator_jobs.rs::{reserve_operator_pane,install_operator_pane},operator_requests.rs::{Broker,OperatorLaunch},operator_requests/{graph.rs,records.rs},caller.rs::CallerGrant}`（`operator_requests/graph.rs` 追加）、参照 `crates/tasks/src/file.rs::InitialLaunch::interactive`。TUIの `crates/tui/src/{connection/tab.rs,view/tab/graph.rs,input.rs,interactive.rs}` のフォームと受付結果 / 根拠: research A1、A4、architecture「ペイン追加と段階結果」、設計の期限・失効表
       依存: T2
       AC: AC4, AC5, AC6, AC7, AC-I2, AC-I3, AC-I5
@@ -51,3 +51,7 @@
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   - 通常の二つの起動方法で、セル上の関係と使用枠の確認、ノードと背景のドラッグ、元タブがなくなったときの表示、1窓と同じPIDでの入力・マウス・貼り付け・クリック・キー代替、線とペインの変更、通常画面への復帰を一連の実操作として観測する。物理接続・認証失効と部分成功を隔離フィクスチャで再現し、状態表の網羅はT3の結果を引き継ぐ。
   - 配布Vue自身の描画・WS、CLIと既存SSHの機器境界を確認する。旧通常ペアのグラフ識別失敗と同一修正ペアでの再実行、正式外部worktreeスモーク入口を用意し、通常の使い方と制限を文書化する。製品コードは各担当タスクで扱い、ここは試験・入口・利用手順の差分を `cross` と独立最終レビューで点検する。
+
+## 実装中の追加照合
+
+T3確定後、rootが同列ノードのport/最終描画を追加確認したためT1を再開する。上下portの局所修正と最終cell試験を通常pair build前に行う。task/workは増やさず、規定2回済みのtaskcheckをR3へ延長せずD10の通りcross/独立最終reviewへ明示する。T4の実TTY受入は引き続き必須。

@@ -48,3 +48,13 @@ T2作者が描画を実装している間にrootが `runtime/operator_requests.r
 - `reserve_operator_pane` は現状workspace指定時にAddTabを計画する。Graphの追加はここをそのまま使って新tabを作らず、既存の選択tab/anchorへSplitPaneを計画する局所分岐が必要。
 - `Edit::SplitPane` はlabelを持たず、新paneのlabel=Noneで計画する。名前も同じ保存へ入れるには、作成予定documentへRenamePaneの計画を合成してから一度だけ公開する等、既存の計画APIを利用できる。公開Editのwireへ既定値や互換フィールドを足す必要はない。
 - `InitialLaunch::interactive` はClaude/Codexのprogram解決とDirectory::openを行いspawnしない。revalidateとverify_before_spawnでdirectory/programを再照合する。CallerGrantは物理WSと独立し、checkは通常sessionとruntime Running、owner_currentはidleを更新せず観測する。これを受付済みownerへ持たせ、物理WSのgrantだけへ寿命を結び付けない。
+
+T3補足ガイドをSol mediumから受け取り、rootが `launch.rs:226`、`owner.rs:1056/1098`、`hub.rs:1354` を直読して再確認した。`prepare_io` は物理ConnectionGrantのcancellationを監視するため、受付済Graphにはその切断条件を流用しない。既存launch_pool/settledは共用しGraphのCallerGrantとruntime/段階期限へ局所適用する。`PreparedStart::activate_checked` はInitialLaunchをOptionで受けるためshellはNone、engineのみSomeでよく、generic executeの必須prepare前でGraphへ分岐できる。`Publication.published` と `saved.effect/unchanged_verified` で作成の確定・未適用・不明を判定し、単なるエラーを未作成と扱わない。これらはapproved contractを変えず、唯一のT3作者Terraへ実装ガイドとして渡した。
+
+T3作者がstorage.rsへアンカー外探索1件を報告。rootはsave_graph_linksのwriter.lock_owned待ちとasync start_waiting、save_operator_domain→save_domain_with_policyを実物で確認した。Graph用held-loginはfuture生成ではなく同期の実pool.startを囲み、受付後はmonitor/settledを保持する必要がある。D8へ判断を記録し、rootの最終一次点検と関連試験へ引き継ぐ。
+
+T3作者のアンカー外探索申告は4回（概算、同じ検索batchを1回とする）：storage既存実装の範囲読直し2回、graph_jobs/graph_lineage呼出検索1回、topology呼出範囲読1回。新規helper作成自体は探索に数えない。coding metricsはこの申告を根拠に集計し、rootの権威照合読解を重ねて数えない。
+
+## T4前に追加確認するグラフの縦配置
+
+rootがT3検証待ちにT1のport選択と実際の描画順を再照合。`graph.rs::connection_ports` はxの比較だけで左右を選び、source=(2,2)、destination=(2,10)、幅24/高さ5の通常縦配置ではlinkのports=(26,4)→(1,12)、中間x=13となりノード内部を横断する。ラベルを後から描くため、左右以外の配置で線が切り離される場合が残る。T1の既存試験は左右の最終cellであり縦ケースはない。T3実行中は製品を変えず、T3検証/コミット後・T4通常pairビルド前に局所的な上下port選択と、実ラベル後の最終cellの縦・逆縦・横方向重なりの試験を追加確認する。汎用ルーティング基盤は追加しない。T1点検は規定2ラウンド済みのため、この追加差分と判断はworkのcross/独立最終レビューへ引き継ぐ。

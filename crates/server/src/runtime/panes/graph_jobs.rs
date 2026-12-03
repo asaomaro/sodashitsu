@@ -720,7 +720,7 @@ impl State {
     ) -> Result<()> {
         let files = self.files.clone();
         match self
-            .graph_io(live, files.save_graph_links(bytes, None))
+            .graph_io(live, files.save_graph_links(bytes, None, None))
             .await
         {
             Ok(()) => {

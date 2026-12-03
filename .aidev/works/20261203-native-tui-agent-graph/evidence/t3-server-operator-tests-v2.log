@@ -1,0 +1,341 @@
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:60:9
+   |
+58 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+59 |     pub runtime_id: Uuid,
+60 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:885:19
+    |
+849 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+885 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: `sodashitsu-tui` (lib) generated 13 warnings
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 4 warnings (run `cargo fix --lib -p sodashitsu-server --tests` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 0.18s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a)
+
+running 137 tests
+test runtime::bridge::service_tests::operator_actor_is_revoked_before_detach_and_never_transferred_by_resume ... ok
+test runtime::bridge::service_tests::operator_exec::operator_project_exec_acceptance_survives_a_lost_http_response ... ok
+test runtime::bridge::service_tests::operator_exec::operator_project_exec_rejects_replaced_project_after_reply_encoding ... ok
+test runtime::bridge::service_tests::operator_exec::operator_project_exec_routes_require_private_post_and_bound_ingestion ... ok
+test runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas ... ok
+test runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_uses_the_original_b_pane_and_serializes_commits ... ok
+test runtime::bridge::service_tests::operator_memory::operator_project_memory_holds_its_physical_slot_after_the_observer_is_cancelled ... ok
+test runtime::bridge::service_tests::operator_project_edit_finishes_after_the_accepted_channel_is_closed ... ok
+test runtime::bridge::service_tests::operator_project_edit_routes_have_dedicated_roles_and_body_limits ... ok
+test runtime::bridge::service_tests::operator_project_git_checks_terminal_scope_through_publication ... ok
+test runtime::bridge::service_tests::operator_project_git_history_rechecks_an_absent_repository ... ok
+test runtime::bridge::service_tests::operator_request_channels_are_separate_in_the_live_bridge ... ok
+test runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results ... ok
+test runtime::git_history::diff::tests::git_commit_diff_scoped_operator_requires_a_visible_commit_before_reading_the_patch ... ok
+test runtime::http::work::extension_operator::tests::extension_operator_http_lists_rejects_and_paginates_a_live_extension ... ok
+test runtime::http::work::extension_operator::tests::extension_operator_node_sdk_uses_live_transport ... ignored, requires an absolute Node binary in SODA_OPERATOR_NODE
+test runtime::http::work::extension_operator::tests::extension_operator_rust_sdk_uses_live_transport ... ignored, requires built SDK example configured with SODA_OPERATOR_RUST_EXAMPLE
+test runtime::http::work::operator::tests::actual_http_claim_cancels_its_worker_when_the_associated_websocket_disconnects ... ok
+test runtime::http::work::operator::tests::actual_http_rejects_disconnected_screen_and_does_not_persist_the_ledger ... ok
+test runtime::http::work::operator::tests::actual_http_two_websockets_claim_once_and_only_the_winner_can_finish ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_disconnect_before_commit_leaves_only_an_ordinary_shell ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_once_after_commit_and_supports_other_panes ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_reaps_a_child_if_its_reserved_tab_was_closed ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_rejects_project_replaced_before_os_spawn ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_launch_reports_missing_engine_and_os_spawn_failure ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_save_faults_if_recovery_reads_a_replaced_state_file ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_save_faults_if_the_unmodified_storage_no_longer_matches ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_save_timeout_is_reported_when_current_storage_is_verified ... ok
+test runtime::http::work::operator::tests::launch::actual_operator_save_wait_keeps_other_pane_subscription_input_and_stop_available ... ok
+test runtime::http::work::operator::tests::launch::terminal_input_admitted_before_operator_save_ends_reaches_the_pty_first ... ok
+test runtime::http::work::operator::tests::launch::terminal_operation_admitted_behind_pending_operator_save_does_not_wait_for_disk ... ok
+test runtime::machines::scope::tests::actual_operator_relay_checks_selected_scope_screen_and_physical_send ... ok
+test runtime::machines::scope::tests::actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is_lost ... ok
+test runtime::machines::scope::tests::machine_launch::actual_operator_edit_relay_tracks_unsent_and_lost_save_replies ... ok
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_closes_partial_save_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_mcp_handles_lost_save_and_competing_cli_writer ... ignored, requires the built sodactl executable in SODA_TEST_SODACTL_BIN
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_mcp_preserves_rpc_id_after_held_login_revocation ... ignored, requires the built sodactl executable in SODA_TEST_SODACTL_BIN
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_reports_unknown_save_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_retains_known_unsent_save_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_read_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_status_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_exec::actual_operator_exec_fences_submission_recovery_and_pane_publication ... ok
+test runtime::machines::scope::tests::machine_launch::operator_exec::actual_operator_exec_withholds_b_refusal_after_physical_disconnect ... ok
+test runtime::machines::scope::tests::machine_launch::operator_file_publication::file_publication_closes_an_incomplete_line_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_file_publication::file_publication_mcp_preserves_request_id_after_held_login_revocation ... ignored, requires the built sodactl executable in SODA_TEST_SODACTL_BIN
+test runtime::machines::scope::tests::machine_launch::operator_file_publication::file_publication_suppresses_b_refusal_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_file_publication::file_publication_suppresses_complete_body_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_git_publication::git_publication_does_not_append_to_a_partial_reply_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_git_publication::git_publication_mcp_preserves_rpc_id_before_and_after_partial_write ... ignored, requires the built sodactl executable in SODA_TEST_SODACTL_BIN
+test runtime::machines::scope::tests::machine_launch::operator_git_publication::git_publication_suppresses_b_refusal_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_git_publication::git_publication_suppresses_data_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_fences_the_physical_send_after_scope_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_mcp_keeps_rpc_ids_when_a_write_is_unsent_or_loses_a_reply ... ignored, requires the built sodactl executable in SODA_TEST_SODACTL_BIN
+test runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_preserves_an_unsent_write_refusal ... ok
+test runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_reads_one_committed_write_after_losing_the_reply ... ok
+test runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_stops_reads_and_writes_at_each_logout_boundary ... ok
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_mcp_preserves_rpc_id_and_withholds_b_content_after_logout ... ignored, requires the built sodactl executable in SODA_TEST_SODACTL_BIN
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_stops_an_incomplete_read_reply_after_logout ... ok
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout ... ok
+test runtime::operator_requests::graph::tests::completed_eviction_never_reissues_the_old_operation ... ok
+test runtime::operator_requests::graph::tests::duplicate_add_is_read_only_and_active_is_not_expired ... ok
+test runtime::operator_requests::graph::tests::issued_ids_are_bound_expire_and_cannot_be_reconstructed ... ok
+test runtime::operator_requests::graph::tests::only_failed_latest_attempt_can_continue ... ok
+test runtime::operator_requests::graph::tests::pending_capacity_and_session_owner_are_bounded ... ok
+test runtime::operator_requests::graph::tests::replacement_at_capacity_preserves_other_owners_and_accepted_operations ... ok
+test runtime::operator_requests::graph::tests::stamp_binds_run_cwd_shell_layout_and_tab ... ok
+test runtime::operator_requests::graph::tests::unknown_and_in_progress_cannot_continue_or_release_admission ... ok
+test runtime::operator_requests::launch::tests::claimed_launch_is_owned_once_and_only_the_winner_may_retry ... ok
+test runtime::operator_requests::launch::tests::claimed_launch_rechecks_physical_project_and_current_operation_before_commit ... ok
+test runtime::operator_requests::launch::tests::lost_launch_owner_is_visible_as_unknown_without_a_second_execution ... ok
+test runtime::operator_requests::machine::tests::followup_file_cleanup_outlives_a_waiter_dropped_after_publication ... ok
+test runtime::operator_requests::machine::tests::followup_file_cleanup_waits_for_transient_storage_capacity ... ok
+test runtime::operator_requests::machine::tests::followup_file_deadline_releases_waiter_while_the_private_file_stays_owned ... ok
+test runtime::operator_requests::machine::tests::followup_file_keeps_the_exact_snapshot_and_has_a_fixed_terminal_notice ... ok
+test runtime::operator_requests::machine::tests::followup_file_rejects_a_replaced_entry_and_does_not_touch_the_new_work_directory ... ok
+test runtime::operator_requests::machine::tests::followup_files_keep_two_cleanup_batches_owned_during_storage_saturation ... ok
+test runtime::operator_requests::machine::tests::work_directory_is_private_and_scoped_to_one_peer_and_workspace ... ok
+test runtime::operator_requests::machine::tests::working_directory_rejects_links_and_never_launches_in_a_replacement ... ok
+test runtime::operator_requests::tests::actual_claim_cannot_report_a_result_at_its_deadline ... ok
+test runtime::operator_requests::tests::actual_claim_is_bound_to_one_connection_and_cannot_be_reissued ... ok
+test runtime::operator_requests::tests::actual_ledger_bounds_records_and_does_not_reclaim_a_valid_request_for_overflow ... ok
+test runtime::operator_requests::tests::actual_origin_deduplicates_and_releases_expired_pending_requests ... ok
+test runtime::operator_requests::tests::actual_project_checks_admit_two_workers_and_shutdown_waits_for_cancellation ... ok
+test runtime::operator_requests::tests::current_runtime_and_physical_origin_are_checked_at_every_change ... ok
+test runtime::panes::hub::operator_jobs::routing_tests::graph_publications_allow_live_progress_with_multiple_other_reservations ... ok
+test runtime::panes::hub::operator_jobs::routing_tests::the_last_save_takes_only_the_previously_admitted_live_jobs_before_normal_routing ... ok
+test runtime::tasks::hub_tests::check_operator_prompt_accepts_only_the_current_handoff ... ok
+test runtime::tasks::hub_tests::finish_operator_prompt_rejects_a_project_replaced_at_the_final_check ... ok
+test runtime::tasks::hub_tests::finish_operator_prompt_requires_the_handoff_and_keeps_the_result_after_disconnect ... ok
+test runtime::tasks::hub_tests::machine_operator_check_retires_a_changed_project_and_expired_requests ... ok
+test runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner ... ok
+test runtime::tasks::hub_tests::machine_operator_does_not_consume_the_request_when_the_link_closes_during_project_io ... ok
+test runtime::tasks::hub_tests::machine_operator_finishes_once_and_keeps_the_result_only_for_the_current_project ... ok
+test runtime::tasks::hub_tests::operator_edit::operator_project_edit_reauthorizes_before_replacement_and_releases_the_writer ... ok
+test runtime::tasks::hub_tests::operator_edit::operator_project_edit_rechecks_the_managed_root_before_issuing_a_ticket ... ok
+test runtime::tasks::hub_tests::operator_edit::operator_project_edit_rejects_a_replaced_root_and_retires_its_documents ... ok
+test runtime::tasks::hub_tests::operator_edit::operator_project_edit_reports_an_unknown_effect_without_replaying ... ok
+test runtime::tasks::hub_tests::operator_edit::operator_project_edit_uses_one_current_version_and_shared_write_slot ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_cancels_live_children_and_drains_on_shutdown ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_correlates_one_shell_and_rejects_foreign_scope ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_loses_physical_proof_while_project_io_stays_busy ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_preserves_ids_when_the_result_detail_is_evicted ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_reaps_live_child_when_parent_request_expires ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_revocation_at_the_launch_boundary_prevents_spawn ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_stops_after_physical_project_replacement_without_polling ... ok
+test runtime::tasks::hub_tests::operator_project_list_requires_current_actor_run_and_original_root ... ok
+test runtime::tasks::hub_tests::operator_project_read_discards_buffered_text_and_retires_a_replaced_project ... ok
+test runtime::tasks::hub_tests::operator_project_read_uses_only_the_launched_run_actor_and_project ... ok
+test runtime::tasks::hub_tests::operator_project_search_uses_the_current_actor_and_rejects_changed_project_results ... ok
+test runtime::tasks::hub_tests::operator_prompt_confines_content_to_a_live_launch_and_immutable_receipt ... ok
+test runtime::tasks::hub_tests::operator_prompt_finish_rejects_project_replacement_after_initial_proof ... ok
+test runtime::tasks::hub_tests::operator_prompt_history_rejects_project_replacement_after_initial_proof ... ok
+test runtime::tasks::hub_tests::operator_prompt_keeps_a_project_invalidation_observed_inside_the_read ... ok
+test runtime::tasks::hub_tests::operator_prompt_keeps_sequential_receipts_and_rejects_new_names_at_capacity ... ok
+test runtime::tasks::hub_tests::operator_prompt_rejects_claims_without_success_and_reclaims_expired_content ... ok
+test runtime::tasks::hub_tests::operator_prompt_serializes_overlapping_submissions_and_retires_a_changed_project ... ok
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_failed_capacity_admission_preserves_the_previous_catalogue ... ok
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_keeps_one_current_catalogue_through_publication ... ok
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_shares_physical_io_through_cancellation_and_timeout ... ok
+test runtime::tasks::hub_tests::slow_final_operator_prompt_io_releases_scope_without_finishing ... ok
+test runtime::tasks::hub_tests::slow_final_operator_prompt_io_retires_a_late_symlink_retarget ... ok
+test runtime::tasks::hub_tests::take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot ... ok
+test runtime::tasks::hub_tests::take_operator_prompt_never_returns_the_body_after_a_delayed_project_change ... ok
+test runtime::tasks::hub_tests::take_operator_prompt_retires_a_project_replaced_before_transfer ... ok
+test runtime::tasks::operator::machine::project_read::tests::operator_project_read_publication_rejects_a_finished_but_late_response ... ok
+test runtime::tasks::operator::machine::project_skill::tests::catalogue_byte_and_count_budgets_are_independent ... ok
+test runtime::tasks::tests::extension_operator_admits_a_different_file_after_the_project_is_replaced ... ok
+test runtime::tasks::tests::extension_operator_finishes_preparation_when_the_source_is_publishing ... ok
+test runtime::tasks::tests::extension_operator_holds_the_first_file_and_needs_no_local_engine ... ok
+test runtime::tasks::tests::extension_operator_invalidates_the_physical_project_without_reading_new_instructions ... ok
+test runtime::tasks::tests::extension_operator_never_revives_after_losing_access_to_a_project ... ok
+test runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage ... ok
+test runtime::tasks::tests::extension_operator_records_share_the_existing_per_generation_limit_and_expire ... ok
+test runtime::tasks::tests::extension_operator_retires_observed_replacement_during_source_publication ... ok
+test runtime::tasks::tests::extension_operator_returns_timeout_with_the_worker_still_in_flight ... ok
+test runtime::tasks::tests::extension_operator_reuses_the_cancelled_request_in_either_uuid_order ... ok
+test runtime::tasks::tests::extension_operator_stale_list_cannot_retire_the_new_project_request ... ok
+
+test result: ok. 129 passed; 0 failed; 8 ignored; 0 measured; 1382 filtered out; finished in 263.86s
+

@@ -83,6 +83,8 @@ pub(crate) enum GitKey {
 pub(crate) enum GraphKey {
     Open,
     Key(Vec<u8>),
+    Paste(Vec<u8>),
+    InvalidPaste,
     Mouse(OuterMouse),
     Cancel,
 }

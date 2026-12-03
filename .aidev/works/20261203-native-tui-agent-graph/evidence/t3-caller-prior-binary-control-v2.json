@@ -1,0 +1,13 @@
+{
+  "argv": [
+    ".git/aidev-notification-fixtures/desktop-actions-primary/t1-integrated-v3-screen-reset-server-tests",
+    "runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper",
+    "--exact",
+    "--test-threads=1",
+    "--nocapture"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 3.046,
+  "log_sha256": "3ff60fdbd6b8d00ccbe35a4335519d85da2eec9129d0be93eb908227478918e2"
+}
