@@ -82,6 +82,26 @@ describe('current display resource ownership', () => {
     oldReady.resolve(true); await tick(); expect(f.frames.map(v => v.state)).toEqual(['ready', 'closed', 'ready']);
     expect(old.renders).toEqual([]); expect(current.renders).toHaveLength(1);
   });
+  it('acknowledges already-sent old data while a same-version hidden renderer is replaced', async () => {
+    const f=fixture(), metadata=meta(P,'script-html'), closed=deferred<boolean>(false);
+    f.setFrame((_s,_t,state)=>state==='closed'?closed.promise:Promise.resolve(true));
+    await f.view(); f.snapshot([metadata]); const old=renderer(); f.manager.attach(metadata,old.value)!.ready(); await tick();
+    f.manager.visibility(metadata,false); expect(old.closed()).toBe(true); expect(f.data(metadata,'{"old":1}')).toBe(true);
+    f.manager.visibility(metadata,true); const current=renderer(); f.manager.attach(metadata,current.value)!.ready(); await tick();
+    expect(f.data(metadata,'{"old":2}')).toBe(true); expect(current.data).toEqual([]); expect(current.renders).toEqual([]);
+    closed.resolve(true); await tick(); expect(f.frames.map(frame=>frame.state)).toEqual(['ready','closed','ready']);
+    expect(f.data(metadata,'{"new":1}')).toBe(true); expect(current.data).toEqual(['{"new":1}']);
+  });
+  it('releases ordinary hidden and collapsed state when a face becomes an app view', async () => {
+    const f=fixture(), metadata=meta(); await f.view(); f.snapshot([metadata]);
+    f.manager.ordinary(metadata,true,false); expect(f.manager.views[0]?.collapsed).toBe(true);
+    const refused=renderer(); expect(f.manager.attach(metadata,refused.value)).toBeNull();
+    f.manager.releaseOrdinary(metadata); expect(f.manager.views[0]?.collapsed).toBe(false);
+    const app=renderer(); f.manager.attach(metadata,app.value)!.ready(); await tick();
+    expect(app.renders).toHaveLength(1); f.manager.collapse(metadata,true);
+    f.manager.ordinary(metadata,false,true); f.manager.releaseOrdinary(metadata);
+    expect(f.manager.views[0]?.collapsed).toBe(true);
+  });
   it('rejects old version callbacks/data after update and never renders a late old body', async () => {
     const f = fixture(), oldMeta = meta(P, 'script-html'), currentMeta = displayMetadata({ ...oldMeta, version: crypto.randomUUID(), title: 'new' }), oldBody = deferred<string>('cancelled fixture');
     let bodies = 0; f.setBody(() => ++bodies === 1 ? oldBody.promise : Promise.resolve('current'));

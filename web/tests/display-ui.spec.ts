@@ -69,16 +69,26 @@ test('local body errors offer a read-only retry and narrow panes keep terminal a
  await expect(page.getByRole('button',{name:'表示を閉じる',exact:true})).toBeInViewport();
 });
 
-test('minimum-height pane keeps the terminal inside its actual available content height',async({page,soda})=>{
+test('minimum-height pane keeps the terminal inside its actual available content height t2-regression',async({page,soda})=>{
  await prepare(page,soda);
  await page.locator('#fixture').evaluate(element=>{element.style.height='120px';});
- const boxes=await page.evaluate(()=>({content:document.querySelector('.pane-content')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.terminal-host')!.getBoundingClientRect().toJSON()}));
+ const boxes=await page.evaluate(()=>({content:document.querySelector('.ordinary-layout')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.terminal-host')!.getBoundingClientRect().toJSON()}));
  expect(boxes.terminal.height).toBeGreaterThan(20);expect(boxes.terminal.bottom).toBeLessThanOrEqual(boxes.content.bottom+.5);
 });
-test('narrow terminal without display panels uses the full available pane height',async({page,soda})=>{
+test('narrow terminal without display panels uses the full available pane height t2-regression',async({page,soda})=>{
  await page.setViewportSize({width:390,height:700});await prepare(page,soda);
- const boxes=await page.evaluate(()=>({content:document.querySelector('.pane-content')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.pane-terminal')!.getBoundingClientRect().toJSON()}));
+ const boxes=await page.evaluate(()=>({content:document.querySelector('.ordinary-layout')!.getBoundingClientRect().toJSON(),terminal:document.querySelector('.pane-terminal')!.getBoundingClientRect().toJSON()}));
  expect(boxes.terminal.height).toBeGreaterThan(600);expect(boxes.terminal.height).toBeCloseTo(boxes.content.height,0);
+});
+
+test('multiple band heights include chrome while reserving terminal rows t2-regression',async({page,soda})=>{
+ await page.setViewportSize({width:1100,height:1400});await prepare(page,soda);
+ await page.locator('#fixture').evaluate(element=>{element.style.height='1100px';});
+ expect(await call(page,'paint')).toBe(true);await expect.poll(async()=>((await tape(page,'resizeObservations')) as unknown[]).length).toBeGreaterThan(0);
+ await call(page,'add','band');await call(page,'add','band');await expect(page.locator('.ordinary-bands .display-surface:visible')).toHaveCount(2);
+ const bounds=await page.evaluate(()=>{const rect=(q:string)=>document.querySelector(q)!.getBoundingClientRect();const area=rect('.ordinary-layout'),terminal=rect('.ordinary-terminal'),bands=[...document.querySelectorAll('.ordinary-bands .display-surface')].map(e=>e.getBoundingClientRect());const observations=(globalThis as any).ui.resizeObservations;const [cols,rows,pixelWidth,pixelHeight]=observations.at(-1).size;return {height:area.height,terminal:terminal.height,bands:bands.map(r=>r.height),cellHeight:pixelHeight/rows,cols,pixelWidth};});
+ expect(bounds.bands).toEqual([145,145]);expect(bounds.bands.reduce((a,b)=>a+b,0)).toBeLessThanOrEqual(bounds.height/3+1);
+ expect(bounds.terminal+1).toBeGreaterThanOrEqual(bounds.cellHeight*10);
 });
 
 test('script interaction starts only after a trusted parent gesture and Escape restores the live head',async({page,soda})=>{

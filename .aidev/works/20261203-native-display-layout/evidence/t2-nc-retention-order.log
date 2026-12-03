@@ -1,0 +1,39 @@
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/display-layout.test.ts (8 tests | 1 failed | 7 skipped) 22ms
+   ❯ persistent layout contracts (5)
+     × orders equal timestamps by code point at the retention boundary 21ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/display-layout.test.ts > persistent layout contracts > orders equal timestamps by code point at the retention boundary
+AssertionError: expected [ '_', '-', 'a' ] to deeply equal [ '-', 'A', '_' ]
+
+- Expected
++ Received
+
+  [
+-   "-",
+-   "A",
+    "_",
++   "-",
++   "a",
+  ]
+
+ ❯ tests/display-layout.test.ts:30:72
+     28|   const result=decodeLayout(JSON.stringify({version:1,defaults:{},face…
+     29|   expect(result.faces).toHaveLength(256);
+     30|   expect(result.faces.filter(row=>row.updated===1).map(row=>row.name))…
+       |                                                                        ^
+     31|  });
+     32|  it('reuses a same author face after reload and isolates pane, run and…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 skipped (8)
+   Start at  10:35:08
+   Duration  435ms (transform 76%, import 15%, tests 8%, worker 1%)
+

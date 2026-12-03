@@ -27,7 +27,7 @@
       対象: `crates/display/src/wire.rs::Set::parse`、`crates/display/src/types.rs::Kind`、`crates/display/src/model.rs::Metadata,Model::set,Model::list`、`crates/sodactl/src/pane_display.rs::set_params`、`crates/server/src/runtime/pane_invocation/display.rs::parse_body`、`crates/server/src/runtime/displays/pane_author.rs::Broker::pane_command`、`crates/server/src/runtime/displays/mod.rs::State::{installed,metadata,removed}` と同`delivery.rs`、`web/src/displays.ts::displayMetadata`、各関連テスト。根拠: research A1, A2, A3、architecture「インターフェース / データモデル」
       依存: なし
       AC: AC1, AC2, AC5
-- [ ] T2: 通常のペインで、四辺のパネルと上下の帯をメニューで選び、面をたたんでトレイから開けるようにする。作者初期値、設定に明示した既定、面・側の記憶と消去を結線し、同じ作者の再作成や再読込で復元する。発行順、同側選択、420pxの縦並びと幅を戻したときの選択を実装する。可視性をDisplayClientの回収・再登録へつなぎ、同じTerminalPaneで実領域が変わる構造を維持する。保存・配置計算と旧rendererが再使用されないことを関連unitと型検査で確認する。
+- [x] T2: 通常のペインで、四辺のパネルと上下の帯をメニューで選び、面をたたんでトレイから開けるようにする。作者初期値、設定に明示した既定、面・側の記憶と消去を結線し、同じ作者の再作成や再読込で復元する。発行順、同側選択、420pxの縦並びと幅を戻したときの選択を実装する。可視性をDisplayClientの回収・再登録へつなぎ、同じTerminalPaneで実領域が変わる構造を維持する。保存・配置計算と旧rendererが再使用されないことを関連unitと型検査で確認する。
       対象: `web/src/display-layout-preferences.ts`、`web/src/display-pane-layout.ts`（新規）、`web/src/components/WorkspaceSession.vue::displays,displayAnchors`、`web/src/components/PaneView.vue::ordinary` と同`DisplaySurface.vue,DisplayFrame.vue,DisplaySettings.vue,TerminalPane.vue`、`web/src/app-views.ts::ordinaryFaces`、`web/src/display-client.ts::DisplayClient`（slotとresource処理）、`web/src/style.css`、`web/tests/display-client.test.ts` と新規の配置・設定unit。根拠: research A3–A6、architecture「コンポーネント / モジュール」、決定 D2–D4
       依存: T1
       AC: AC2, AC3, AC4, AC5, AC7, AC-I1, AC-I2
