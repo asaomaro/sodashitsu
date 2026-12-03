@@ -8,3 +8,5 @@
 - [should][conv:-] design R1、四辺の選択からコンパクトの1面へ移るときの選び方と、再拡張時の扱いが未定義。対応: コンパクトの全panel候補・最後の明示選択・自動変更は履歴不更新・再拡張時は各側の明示選択へ戻る規則を明示。
 
 design R2は `CHECK: ok / FINDINGS: 0`。12/12 ACのdesign入力をcoverageで確認済み。
+
+architecture R1は `CHECK: ok / FINDINGS: 0`。rootはD4の一次照合に加え、DisplayClientの本文取得→ready→実応答時renderとclosed/ACKの現在経路を直読して図との対応を確認した。
