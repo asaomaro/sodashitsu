@@ -1,0 +1,53 @@
+smoke: 20261203-native-tui-agent-graph
+$ cd /tmp/sodashitsu-graph-smoke-07d57588 && ./scripts/smoke --tui-agent-graph
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok isolated engine in real PTY: failed start then continue same pane, run and supervisor
+ok TUI graph caught up: Supervise, 0/3
+ok supervise edit and fresh graph limit
+ok TUI graph caught up: 2 links
+ok TUI graph caught up: Approval, 0/2
+ok TUI graph caught up: 1 links
+ok approval create, edit mode and limit, delete through TUI forms
+ok node drag and unselected pan keep shared settings and arrangement
+ok click opens the selected live PTY; drag only moves the node
+ok small graph recovery, stale release and closed origin stay in graph
+ok actual graph pane identity
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/formal-smoke-v1/artifacts/graph-usage-yhx4khac.tty sha256=db115597023416543f131de1c42af213a536e9ed3d15b8cfaf847d48c2e388f7
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 390, in <module>
+    main(binary, usage_only)
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 380, in main
+    usage(soda, Path(directory) / 'case')
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 363, in usage
+    lines = completed_graph(terminal, after,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 40, in completed_graph
+    end = terminal.until(GRAPH_HELP, cursor, timeout=remaining)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'Enter window Tab select'
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 392, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.
+smoke: fail (exit 1)

@@ -285,3 +285,68 @@ entry v14はcontrolled forkの実originと編集対象外まで通ったが、13
 | AC-I5 | transport v14同read開閉tail/分割paste/旧SGR/cut、media v14遅延clipboard破棄と現在窓の正常path、単体split-paste/世代試験。 |
 
 未完了の工程: cross、committed external worktreeでの正式aidev smoke、fresh全体reviewと必要な修正再review、strict、台帳受入/merge。Linux以外、公式vendor CLI自体の新動作、性能をこのworkの新受入とはしない。旧previewの範囲外失敗1件とignored8件はD9の通り別記を維持。
+
+## 正式起動確認 v1（未通過）
+
+コミット07d57588の外部worktree `/tmp/sodashitsu-graph-smoke-07d57588` で正式 `aidev smoke` を実行した。1860source inputsと505runtime inputs、root/WT HEAD、同一保存配布pairのhash/modeが前後不変、configの完全復元を確認。正式入口はbasic両起動とstate前半を通過したが、usageの状態待ち中に外側PTYを読まずbufferが詰まり、実TUIが `outer terminal I/O failed` / VIEWER_STATUS_1で終了した。aidev exit4、66.449秒（runner全体70.689秒）。[正式出力](evidence/formal-smoke-v1.log)・[全入力/復元監査](evidence/formal-smoke-v1.json)。正式入口のpassとは扱わずtest→codingへ戻す。
+
+rootはraw `graph-usage-yhx4khac.tty` SHA `db115597023416543f131de1c42af213a536e9ed3d15b8cfaf847d48c2e388f7` の最終画面・実write失敗を確認した。usage fixtureの3.2秒/1.2秒sleepとdelivery predicate待ちの間も唯一のouter readerを回す必要がある。製品のwrite期限を緩めたり待機上限だけを延ばしたりしない。
+
+正式smokeの生出力：
+```text
+smoke: 20261203-native-tui-agent-graph
+$ cd /tmp/sodashitsu-graph-smoke-07d57588 && ./scripts/smoke --tui-agent-graph
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok isolated engine in real PTY: failed start then continue same pane, run and supervisor
+ok TUI graph caught up: Supervise, 0/3
+ok supervise edit and fresh graph limit
+ok TUI graph caught up: 2 links
+ok TUI graph caught up: Approval, 0/2
+ok TUI graph caught up: 1 links
+ok approval create, edit mode and limit, delete through TUI forms
+ok node drag and unselected pan keep shared settings and arrangement
+ok click opens the selected live PTY; drag only moves the node
+ok small graph recovery, stale release and closed origin stay in graph
+ok actual graph pane identity
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/formal-smoke-v1/artifacts/graph-usage-yhx4khac.tty sha256=db115597023416543f131de1c42af213a536e9ed3d15b8cfaf847d48c2e388f7
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 390, in <module>
+    main(binary, usage_only)
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 380, in main
+    usage(soda, Path(directory) / 'case')
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 363, in usage
+    lines = completed_graph(terminal, after,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 40, in completed_graph
+    end = terminal.until(GRAPH_HELP, cursor, timeout=remaining)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'Enter window Tab select'
+Traceback (most recent call last):
+  File "/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py", line 392, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/tmp/sodashitsu-graph-smoke-07d57588/scripts/smoke_terminal_agent_graph_state.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-agent-graph-primary/candidate-t4-normal-v1/soda', '--isolated']' returned non-zero exit status 1.
+smoke: fail (exit 1)
+```
+
+D12修正後のusage-only v16は7.919秒、exit0。実0/2→1/2/同改訂/実paste-CRと既存待ち上限を維持し、サンプリング中も単一readerでouter TTYを読み続けた。[再通過](evidence/t4-usage-positive-v16.log)。1860 inputs SHA `75834989ee2de2ae366f63122ab3e4016b60a3ee05e1a99d75dd19bca8f46fa5` の実行後不変を確認。source変更はこのfixtureのみで、通常配布pairを再buildしていない。正式smoke v2はこれから行う。

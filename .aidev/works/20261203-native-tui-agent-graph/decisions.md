@@ -68,3 +68,9 @@
 - 決定: 同じT4の中で、local state/form/engineの追加経路と、transport/entry/clipboard/imageの境界経路を別の試験ファイルでTerra mediumに準備させる。前者は新state scriptとsmoke入口、後者は新transport/entry scriptのみを担当し、編集先は重ねない。rootが一次source照合、全作者STOP後の固定・実行・工程記録・Gitを所有する。T4完了も受入率もまだ増やさない。
 - 理由 / 代替案: 新workや細かいtaskへ増殖させず、既存serverのsocket-close所有・start/supervision retry・storage admission・nullable/bounds検証を再利用する。engine失敗はpreflightで拒否されるファイル削除を使わず、実行可能fixtureのprivate shebang interpreterだけを未作成にして、作成後の確実なexec失敗と同じpaneの明示Continueを観測する。rootが実装sourceの前後のpreflightとexec点を確認した。
 - 影響: product Rustの変更は許可しない。必要なら不具合を該当T1〜T3へ戻して記録し、D10のcross/独立最終reviewへ引き継ぐ。全ての追加fixtureは同じ通常pairを使い、runtime source入力が変わるだけで再buildしない。
+
+## D12: 使用回数fixtureはサンプリング待ち中も外側PTYの単一readerを維持する
+
+- 背景: 正式external worktree smokeで待機中のouter write失敗を実rawで確認。source/runtime/binary/configは不変・復元済みだった。fixtureが3.2秒/1.2秒のsleepと配送predicate待ちの間に外側TTYを読まず、再描画bufferを詰まらせた。
+- 決定: 定めたサンプリングの滞留時間と8秒の配送待ち上限を維持し、既存pumpおよびselectで同じreaderを回す。sourceとproductのtimeoutを変更しない。関連usage-onlyを同じ保存配布pairで再検証し、成功後に新しいコミットをexternal WTへ反映して正式smokeを再実行する。
+- 影響: state fixtureだけの修正。crossの製品横断不変条件は変わらず、taskcheck/cross上限を迂回する追加roundを作らない。fresh final reviewへこの最終fixture差分を含める。T4の完了チェックは関連再通過後に復元し、全受入率の更新は全工程通過後に限る。

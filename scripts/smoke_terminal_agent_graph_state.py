@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ from smoke_cli_graph_reads import change_screen, terminals
 from smoke_terminal_agent_graph import (
     DIMENSIONS, GRAPH_HELP, WINDOW_CLOSE, ObserverWebSocket, capture_failure, choose,
     close_to_current_graph, form_key, form_with, graph_frame, graph_selection_after,
-    identity, mouse, open_current_form, position, press, selected_nodes, settings,
+    identity, mouse, open_current_form, position, press, pump, selected_nodes, settings,
 )
 from smoke_terminal_cycle import edit
 from smoke_terminal_default_launch import leave, outer, pane_run
@@ -353,13 +354,18 @@ def usage(soda, root):
             assert any('Trigger' in line and '0/2' in line for line in lines), lines
             # Existing actual Codex-screen fixture needs stable samples on both
             # sides of its working-to-idle transition and debounce interval.
-            time.sleep(3.2)
+            pump(terminal, 3.2)
             change_screen(phase, 'working')
-            time.sleep(1.2)
+            pump(terminal, 1.2)
             after = len(terminal.data)
             change_screen(phase, 'idle')
             expected = b'\x1b[200~GRAPH_USAGE_DELIVERY\x1b[201~\r'
-            fixture.until(lambda: capture.read_bytes() == expected, timeout=8)
+            deadline = time.monotonic() + 8
+            while capture.read_bytes() != expected:
+                remaining = deadline - time.monotonic()
+                assert remaining > 0, 'expected graph delivery was not received'
+                if select.select([terminal.fd], [], [], min(remaining, .1))[0]:
+                    terminal.receive(min(remaining, .25), b'graph output')
             lines = completed_graph(terminal, after,
                 lambda frame: any('Trigger' in line and '1/2' in line for line in frame))
             projection = ws.request(202, 'graph_screen_read')['result']

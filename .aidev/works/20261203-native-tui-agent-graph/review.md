@@ -88,3 +88,7 @@ R1の修正差分を再点検。window戻り直後にlayout/epochを無効化し
 R1の同owner未受付nonce置換と、その容量・他owner/受付済み保持・旧nonce拒否の直接影響を再点検。`CHECK: ok / FINDINGS: 0`。R1指摘はコード修正済み。サーバー関連試験は別途実行中であり、この点検だけでT3完了にはしない。
 
 T1追加差分（D10）: 縦配置の上下portとy中点の経路、最終セル回帰を追加。関連44件通過、実旧関数でassertion失敗、source完全復元と同一保存済み修正binary再通過。規定2回のtaskcheckを延長せず、cross/独立最終reviewの点検対象へ明示する。
+
+## タスク横断点検 cross R1
+
+- 独立Terra medium / CHECK: ok / FINDINGS: 0。T1〜T4をまたぐscreen/watchの改訂、parent/child投影と入力所有、form/accepted job/保存受付、D10の追加差分を点検。外部一次資料の照合はrootが担当。全体のfresh final reviewは別途行う。
