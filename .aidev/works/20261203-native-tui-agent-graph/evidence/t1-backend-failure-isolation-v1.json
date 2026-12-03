@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "python3",
+    "-c",
+    "import subprocess,sys; binary=\"target/release/build/sodashitsu-server/aa233ad3e935e66a/out/sodashitsu_server-aa233ad3e935e66a\"; names=[\"runtime::agents::tests::owner_tests::graph_approval_waiting_for_a_working_target_is_cancelled_by_source_resolution\",\"runtime::ws::graph::tests::manual_placement_tests::graph_manual_placement_accepts_all_sixty_four_current_panes_on_one_socket\"]; results=[subprocess.run([binary,name,\"--exact\",\"--nocapture\",\"--test-threads=1\"]).returncode for name in names]; sys.exit(any(results))"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 7.694,
+  "log_sha256": "ea65d84de564a6e5be1269950a747240c2338185fb54f2c19f70924359ae5241"
+}

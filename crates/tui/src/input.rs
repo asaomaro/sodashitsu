@@ -48,6 +48,7 @@ pub(crate) enum Action {
     Schedule(ScheduleKey),
     History(HistoryKey),
     Git(GitKey),
+    Graph(GraphKey),
     EditTab(TabEdit),
     TabManagement(TabManagementKey),
 }
@@ -74,6 +75,14 @@ pub(crate) enum TabManagementKey {
 pub(crate) enum GitKey {
     Open,
     Key(Vec<u8>),
+    Cancel,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum GraphKey {
+    Open,
+    Key(Vec<u8>),
+    Mouse(OuterMouse),
     Cancel,
 }
 
@@ -194,6 +203,7 @@ pub(crate) enum Overlay {
     Schedule,
     History,
     Git,
+    Graph,
     TabManagementRename,
     TabManagementClose,
     PaneArrangement,
@@ -303,6 +313,10 @@ impl Decoder {
 
     pub(crate) fn git_open(&self) -> bool {
         self.overlay == Overlay::Git
+    }
+
+    pub(crate) fn graph_open(&self) -> bool {
+        self.overlay == Overlay::Graph
     }
 
     pub(crate) fn schedule_editing(&self) -> bool {
@@ -533,6 +547,7 @@ impl Decoder {
                     }
                 }
                 Token::Extended => {
+                    let prefix_pending = self.prefix.is_some();
                     if let Some(key) = ExtendedKey::parse(&pending[..length])
                         && let Some(bytes) = key.encode()
                         && let Some(action) = route_key(
@@ -541,6 +556,10 @@ impl Decoder {
                             &bytes,
                             eligible,
                             key.allows_local_binding()
+                                || key.allows_graph_binding(
+                                    self.overlay == Overlay::Graph,
+                                    prefix_pending,
+                                )
                                 || (self.overlay == Overlay::QuestionForm
                                     && key.allows_question_form()),
                             self.overlay,
@@ -613,6 +632,7 @@ fn route_key(
             Overlay::Schedule => Action::Schedule(ScheduleKey::Cancel),
             Overlay::History => Action::History(HistoryKey::Cancel),
             Overlay::Git => Action::Git(GitKey::Cancel),
+            Overlay::Graph => Action::Graph(GraphKey::Cancel),
             Overlay::TabManagementRename
             | Overlay::TabManagementClose
             | Overlay::PaneArrangement
@@ -644,6 +664,7 @@ fn route_key(
                     | Overlay::Schedule
                     | Overlay::History
                     | Overlay::Git
+                    | Overlay::Graph
                     | Overlay::TabManagementRename
                     | Overlay::TabManagementClose
                     | Overlay::PaneArrangement
@@ -676,6 +697,7 @@ fn route_key(
                 b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
                 b"H" if tab_action_allowed => Some(Action::History(HistoryKey::Open)),
                 b"G" if tab_action_allowed => Some(Action::Git(GitKey::Open)),
+                b"a" if tab_action_allowed => Some(Action::Graph(GraphKey::Open)),
                 b"N" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::WorkspaceAdd))
                 }
@@ -786,6 +808,9 @@ fn route_key(
     }
     if overlay == Overlay::Git {
         return (local && eligible).then(|| Action::Git(GitKey::Key(key.to_vec())));
+    }
+    if overlay == Overlay::Graph {
+        return (local && eligible).then(|| Action::Graph(GraphKey::Key(key.to_vec())));
     }
     if overlay == Overlay::History {
         if !local || !eligible {

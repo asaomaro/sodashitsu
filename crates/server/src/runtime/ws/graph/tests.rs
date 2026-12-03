@@ -144,6 +144,78 @@ async fn graph_read_uses_current_pty_reports_and_distinguishes_known_zero() {
     fixture.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn graph_screen_is_closed_parameterless_and_keeps_known_zero() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut socket, _) = connected(&fixture).await;
+    assert_eq!(
+        request(&mut socket, 1, "graph_screen_read", Some(json!({}))).await["error"]["code"],
+        "invalid_request"
+    );
+    let first = request(&mut socket, 2, "graph_screen_read", None).await;
+    let bytes = serde_json::to_vec(&first["result"]).unwrap();
+    let screen = sodashitsu_protocol::graph::GraphScreen::decode(&bytes).unwrap();
+    assert_eq!(screen.panes.len(), 1);
+    assert_eq!(screen.panes[0].pane_id, fixture.pane);
+    assert_eq!(screen.panes[0].run_id, Some(fixture.run));
+    assert!(screen.panes[0].subagents.is_none());
+    let reporter = prompt_reporter(&fixture, fixture.pane, fixture.run).await;
+    let session = SessionId::parse("1c0100f1-ad0e-4e8e-96cc-d60c58eef572").unwrap();
+    reporter
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: session.clone(),
+            source: Source::Startup,
+        })
+        .await;
+    let child = Id::parse("graph-screen-child").unwrap();
+    reporter
+        .send(Event::Subagent {
+            session: session.clone(),
+            event: subagent_report::Event::Start {
+                id: child.clone(),
+                kind: Kind::parse("test").unwrap(),
+            },
+        })
+        .await;
+    reporter
+        .send(Event::Subagent {
+            session,
+            event: subagent_report::Event::Stop { id: child },
+        })
+        .await;
+    let zero = request(&mut socket, 3, "graph_screen_read", None).await;
+    assert_eq!(
+        zero["result"]["panes"][0]["subagents"],
+        json!({"count":0,"count_incomplete":false})
+    );
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_screen_does_not_publish_after_grant_revocation() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut reader, lease) = connected(&fixture).await;
+    let shared = &fixture.server.shared;
+    let (blocked, release) = shared.ws_output_test.pause_for(lease);
+    send(&mut reader, json!({"id":1,"method":"graph_screen_read"})).await;
+    timeout(WAIT, blocked).await.unwrap().unwrap();
+    shared.clients.cancel_connection_for_test(lease);
+    release.send(()).unwrap();
+    timeout(WAIT, async {
+        while let Some(Ok(frame)) = reader.next().await {
+            if let Message::Text(text) = frame {
+                let packet: Value = serde_json::from_str(&text).unwrap();
+                assert_ne!(packet["id"], 1);
+            }
+        }
+    })
+    .await
+    .unwrap();
+    fixture.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn graph_read_drops_a_captured_response_on_connection_revocation() {
     let fixture = AgentHttpFixture::new().await;

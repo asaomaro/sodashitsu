@@ -108,6 +108,11 @@ impl ExtendedKey {
             _ => false,
         }
     }
+
+    pub(super) fn allows_graph_binding(&self, graph_open: bool, prefix_pending: bool) -> bool {
+        self.modifiers == 0
+            && ((prefix_pending && self.character == 'a') || (graph_open && self.character == 't'))
+    }
 }
 
 fn number(field: &[u8]) -> Option<u32> {

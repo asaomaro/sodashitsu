@@ -451,8 +451,28 @@ impl State {
             return Err(Error::Unauthorized);
         }
         grant.check()?;
-        let current = self.current()?;
         self.ensure_graph_links(live).await?;
+        let current = self.current()?;
+        if matches!(request, GraphSettingsRequest::Screen) {
+            let terminals = graph_tabs(&current).flat_map(terminal_ids).collect();
+            let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
+            let origins = serde_json::to_value(saved.fork_origins(&terminals))
+                .map_err(|_| Error::Internal)?;
+            let result = json!({
+                "revision": saved.revision(),
+                "paused": saved.paused(),
+                "panes": self.graph_observation(&current).screen_panes(),
+                "links": saved.screen_links(&terminals),
+                "origins": origins["origins"],
+            });
+            let bytes = serde_json::to_vec(&result).map_err(|_| Error::Internal)?;
+            if bytes.len() + 32 > sodashitsu_protocol::graph::MAX_BYTES {
+                return Err(Error::Internal);
+            }
+            sodashitsu_protocol::graph::GraphScreen::decode(&bytes).ok_or(Error::Internal)?;
+            grant.check()?;
+            return Ok(result);
+        }
         match request {
             GraphSettingsRequest::Arrangement { deadline } => {
                 return self

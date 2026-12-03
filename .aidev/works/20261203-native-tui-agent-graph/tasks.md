@@ -24,7 +24,7 @@
 
 ## タスク
 
-- [ ] T1: 現行のグラフと使用枠を取得し、通常TUIのグラフ画面を結線する
+- [x] T1: 現行のグラフと使用枠を取得し、通常TUIのグラフ画面を結線する
       対象: `crates/protocol/src/graph.rs`（追加、`lib.rs`から公開）、`crates/domain/src/graph_links.rs::{serialize_public_links,reserve_delivery,release_unwritten}`、`crates/server/src/runtime/{ws.rs::Method,ws/graph.rs::{start,respond_projection,deliver},ws/graph/runs.rs::Screen,panes/graph.rs,panes/hub.rs::{graph_observation,publish_graph_revision},panes/mod.rs}`。TUIの `crates/tui/src/{input.rs::Overlay,interactive.rs::LocalAction,connection/tab.rs::TabConnection,view/tab.rs::Viewer,view/tab/graph.rs}`（`graph.rs` 追加）。既存wireの照合先 `crates/sodactl/src/graph_reads/wire.rs::Projection`、`web/src/graph-links.ts::graphLinks` / 根拠: research A1、A2、A3、architecture「グラフ、窓、通常画面」
       依存: なし
       AC: AC1, AC2, AC6, AC7, AC-I1, AC-I3, AC-I5

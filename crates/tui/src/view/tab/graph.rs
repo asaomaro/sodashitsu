@@ -1,0 +1,735 @@
+//! Local graph screen. The management socket remains the only owner of reads.
+mod layout;
+use super::*;
+use crate::input::scrollback::{DrawEpoch, MouseKind};
+use crate::screen::{Size, position};
+use layout::{Layout, NODE_H, NODE_W, Point, clipped_segment, safe_label};
+use sodashitsu_protocol::graph::{GraphScreen, PaneKind};
+
+fn connection_ports(source: Point, destination: Point, row: i32) -> (Point, Point, char) {
+    if destination.x < source.x {
+        (
+            Point {
+                x: source.x - 1,
+                y: source.y + row,
+            },
+            Point {
+                x: destination.x + NODE_W,
+                y: destination.y + row,
+            },
+            '<',
+        )
+    } else {
+        (
+            Point {
+                x: source.x + NODE_W,
+                y: source.y + row,
+            },
+            Point {
+                x: destination.x - 1,
+                y: destination.y + row,
+            },
+            '>',
+        )
+    }
+}
+
+struct GraphView {
+    layout: Layout,
+    tag: Option<Uuid>,
+    nodes: Vec<(Uuid, Point)>,
+    tags: Vec<(Uuid, usize, usize)>,
+    epoch: Option<DrawEpoch>,
+    previous_epoch: Option<DrawEpoch>,
+    notice: String,
+}
+impl GraphView {
+    fn new() -> Self {
+        Self {
+            layout: Layout::default(),
+            tag: None,
+            nodes: vec![],
+            tags: vec![],
+            epoch: None,
+            previous_epoch: None,
+            notice: String::new(),
+        }
+    }
+    fn key(&mut self, key: GraphKey, graph: Option<&GraphScreen>, size: Size) -> (bool, bool) {
+        if matches!(key, GraphKey::Cancel) {
+            if self.layout.selected.take().is_some() || self.tag.take().is_some() {
+                return (false, false);
+            }
+            return (true, false);
+        }
+        if size.columns < 27 || size.rows < 11 {
+            return (false, false);
+        }
+        let GraphKey::Key(key) = key else {
+            return (false, false);
+        };
+        let ids: Vec<_> = graph
+            .into_iter()
+            .flat_map(|g| g.panes.iter().map(|p| p.pane_id))
+            .collect();
+        match key.as_slice() {
+            b"\t" | b"\x1b[Z" if !ids.is_empty() => {
+                let current = self
+                    .layout
+                    .selected
+                    .and_then(|id| ids.iter().position(|v| *v == id));
+                let index = if key == b"\t" {
+                    current.map_or(0, |i| (i + 1) % ids.len())
+                } else {
+                    current.map_or(ids.len() - 1, |i| (i + ids.len() - 1) % ids.len())
+                };
+                self.layout.selected = Some(ids[index]);
+            }
+            b"\x1b[A" | b"\x1bOA" => self.layout.move_by(0, -1),
+            b"\x1b[B" | b"\x1bOB" => self.layout.move_by(0, 1),
+            b"\x1b[C" | b"\x1bOC" => self.layout.move_by(2, 0),
+            b"\x1b[D" | b"\x1bOD" => self.layout.move_by(-2, 0),
+            b"t" => {
+                let mut tags = Vec::new();
+                for pane in graph.into_iter().flat_map(|g| &g.panes) {
+                    if !tags.contains(&pane.tab_id) {
+                        tags.push(pane.tab_id);
+                    }
+                }
+                self.tag = if tags.is_empty() {
+                    None
+                } else {
+                    Some(
+                        tags[self
+                            .tag
+                            .and_then(|id| tags.iter().position(|v| *v == id))
+                            .map_or(0, |i| (i + 1) % tags.len())],
+                    )
+                };
+                self.layout.selected = None;
+            }
+            b"0" => self.layout.reset(),
+            b"r" => return (false, true),
+            b"p" | b"l" | b"a" | b"\r" | b"\n" => self.notice = "Unavailable in this stage".into(),
+            _ => (),
+        }
+        (false, false)
+    }
+    fn mouse(&mut self, mouse: crate::input::scrollback::OuterMouse, size: Size) {
+        let carried_drag = self.layout.dragging()
+            && self.previous_epoch == Some(mouse.epoch)
+            && matches!(mouse.kind, MouseKind::Move | MouseKind::Up);
+        if (self.epoch != Some(mouse.epoch) && !carried_drag) || size.columns < 27 || size.rows < 11
+        {
+            return;
+        }
+        let point = Point {
+            x: mouse.x.min(i32::MAX as usize) as i32,
+            y: mouse.y.min(i32::MAX as usize) as i32,
+        };
+        match mouse.kind {
+            MouseKind::Down if mouse.button == 0 => {
+                if mouse.y == 0 && mouse.x >= size.columns.min(240).saturating_sub(18) {
+                    self.notice = "Controls unavailable in this stage".into();
+                    return;
+                }
+                if let Some((id, _, _)) = self
+                    .tags
+                    .iter()
+                    .find(|(_, x, w)| mouse.y == 2 && mouse.x >= *x && mouse.x < *x + *w)
+                {
+                    self.tag = Some(*id);
+                    self.layout.selected = None;
+                    return;
+                }
+                if mouse.y < 3
+                    || mouse.y >= size.rows.saturating_sub(1).min(83)
+                    || mouse.x >= size.columns.min(240)
+                {
+                    return;
+                }
+                let target = self
+                    .nodes
+                    .iter()
+                    .rev()
+                    .find(|(_, p)| {
+                        point.x >= p.x
+                            && point.x < p.x + NODE_W
+                            && point.y >= p.y
+                            && point.y < p.y + NODE_H
+                    })
+                    .map(|(id, _)| *id);
+                self.layout.begin(target, point);
+            }
+            MouseKind::Move => {
+                self.layout.drag(point, false);
+            }
+            MouseKind::Up if mouse.button == 0 => {
+                if self.layout.drag(point, true).is_some() {
+                    self.notice = "Live terminal unavailable in this stage".into();
+                }
+            }
+            MouseKind::Wheel => self
+                .layout
+                .move_by(0, if mouse.button == 64 { 2 } else { -2 }),
+            _ => (),
+        }
+    }
+    fn frame(
+        &mut self,
+        size: Size,
+        graph: Option<&GraphScreen>,
+        metadata: &sodashitsu_domain::SessionDocument,
+        fresh: bool,
+        cursor: CursorMode,
+    ) -> String {
+        let columns = size.columns.min(240);
+        let rows = size.rows.min(83);
+        let mut out = clear_and_heading(size, "Agent graph", cursor);
+        self.nodes.clear();
+        self.tags.clear();
+        if columns < 27 || rows < 11 {
+            position(&mut out, 0, 1);
+            out.push_str(&safe_label(
+                "Graph requires 27 columns and 11 rows; Esc closes",
+                columns,
+            ));
+            self.layout.invalidate();
+            return out;
+        }
+        position(&mut out, columns.saturating_sub(18), 0);
+        out.push_str("[p] [l] [a] off");
+        let status = if graph.is_none() {
+            "Loading"
+        } else if fresh {
+            "Current"
+        } else {
+            "Stale - actions disabled"
+        };
+        let paused = graph.map_or("", |g| if g.paused { " paused" } else { " active" });
+        position(&mut out, 0, 1);
+        out.push_str(&safe_label(
+            &format!("{status}{paused}  {}", self.notice),
+            columns,
+        ));
+        let Some(graph) = graph else {
+            return out;
+        };
+        let ids: Vec<_> = graph.panes.iter().map(|p| p.pane_id).collect();
+        self.layout.sync(&ids, columns, rows);
+        let mut x = 0;
+        for pane in &graph.panes {
+            if self.tags.iter().any(|(id, _, _)| *id == pane.tab_id) {
+                continue;
+            }
+            let label = metadata
+                .snapshot()
+                .workspaces
+                .iter()
+                .find(|w| w.id == pane.workspace_id)
+                .and_then(|w| w.tabs.iter().find(|t| t.id == pane.tab_id))
+                .map(|t| t.label.as_str())
+                .unwrap_or("syncing");
+            let text = format!(
+                "[{}:{}]",
+                safe_label(label, 10),
+                &pane.tab_id.to_string()[..8]
+            );
+            let text = safe_label(&text, columns.saturating_sub(x));
+            let width = unicode_width::UnicodeWidthStr::width(text.as_str());
+            if width < 3 {
+                break;
+            }
+            position(&mut out, x, 2);
+            out.push_str(&text);
+            self.tags.push((pane.tab_id, x, width));
+            x += width + 1;
+        }
+        let canvas_h = rows - 4;
+        let mut cells = vec![vec![' '; columns]; canvas_h];
+        let node_pos = |id: Uuid| {
+            self.layout.positions.get(&id).map(|p| Point {
+                x: p.x.saturating_add(self.layout.pan.x),
+                y: p.y.saturating_add(self.layout.pan.y),
+            })
+        };
+        for link in &graph.links {
+            let (Some(a), Some(b)) = (node_pos(link.from), node_pos(link.to)) else {
+                continue;
+            };
+            let (a, b, arrow) = connection_ports(a, b, 2);
+            let mid = (a.x + b.x) / 2;
+            for (p, q) in [
+                (a, Point { x: mid, y: a.y }),
+                (Point { x: mid, y: a.y }, Point { x: mid, y: b.y }),
+                (Point { x: mid, y: b.y }, b),
+            ] {
+                for c in clipped_segment(p, q, columns, canvas_h) {
+                    cells[c.y as usize][c.x as usize] = if p.x == q.x { '|' } else { '-' };
+                }
+            }
+            if b.x >= 0 && b.x < columns as i32 && b.y >= 0 && b.y < canvas_h as i32 {
+                cells[b.y as usize][b.x as usize] = arrow;
+            }
+        }
+        for origin in &graph.origins {
+            let (Some(a), Some(b)) = (
+                node_pos(origin.source_pane_id),
+                node_pos(origin.child_pane_id),
+            ) else {
+                continue;
+            };
+            let (a, b, arrow) = connection_ports(a, b, 3);
+            let mid = (a.x + b.x) / 2;
+            for (p, q) in [
+                (a, Point { x: mid, y: a.y }),
+                (Point { x: mid, y: a.y }, Point { x: mid, y: b.y }),
+                (Point { x: mid, y: b.y }, b),
+            ] {
+                for c in clipped_segment(p, q, columns, canvas_h) {
+                    cells[c.y as usize][c.x as usize] = ':';
+                }
+            }
+            if b.x >= 0 && b.x < columns as i32 && b.y >= 0 && b.y < canvas_h as i32 {
+                cells[b.y as usize][b.x as usize] = arrow;
+            }
+        }
+        for pane in &graph.panes {
+            let Some(p) = node_pos(pane.pane_id) else {
+                continue;
+            };
+            if p.x < 0 || p.y < 0 || p.x + NODE_W > columns as i32 || p.y + NODE_H > canvas_h as i32
+            {
+                continue;
+            }
+            let (x, y) = (p.x as usize, p.y as usize);
+            for dx in 0..NODE_W as usize {
+                cells[y][x + dx] = '-';
+                cells[y + 4][x + dx] = '-';
+            }
+            for dy in 0..NODE_H as usize {
+                cells[y + dy][x] = '|';
+                cells[y + dy][x + 23] = '|';
+            }
+            for (dx, dy) in [(0, 0), (23, 0), (0, 4), (23, 4)] {
+                cells[y + dy][x + dx] = '+';
+            }
+            self.nodes
+                .push((pane.pane_id, Point { x: p.x, y: p.y + 3 }));
+        }
+        for (y, row) in cells.iter().enumerate() {
+            position(&mut out, 0, y + 3);
+            out.extend(row.iter());
+        }
+        for link in &graph.links {
+            if let Some(p) = node_pos(link.from) {
+                let x = p.x + NODE_W;
+                let y = p.y + 1;
+                if x >= 0 && x < columns as i32 && y >= 0 && y < canvas_h as i32 {
+                    position(&mut out, x as usize, y as usize + 3);
+                    out.push_str(&safe_label(
+                        &format!("{:?} {}/{}", link.kind, link.used, link.limit),
+                        columns - x as usize,
+                    ));
+                }
+            }
+        }
+        for origin in &graph.origins {
+            if let Some(p) = node_pos(origin.source_pane_id) {
+                let x = p.x + NODE_W;
+                let y = p.y;
+                if x >= 0 && x < columns as i32 && y >= 0 && y < canvas_h as i32 {
+                    position(&mut out, x as usize, y as usize + 3);
+                    out.push_str(&safe_label("fork", columns - x as usize));
+                }
+            }
+        }
+        for pane in &graph.panes {
+            let Some((_, p)) = self.nodes.iter().find(|(id, _)| *id == pane.pane_id) else {
+                continue;
+            };
+            let joined = metadata
+                .snapshot()
+                .workspaces
+                .iter()
+                .find(|w| w.id == pane.workspace_id)
+                .and_then(|w| {
+                    w.tabs.iter().find(|t| t.id == pane.tab_id).and_then(|t| {
+                        t.panes
+                            .iter()
+                            .find(|p| p.id == pane.pane_id)
+                            .map(|p| (&w.label, &t.label, p.label.as_deref()))
+                    })
+                });
+            let label = match joined.as_ref() {
+                Some((_, _, Some(label))) => *label,
+                Some(_) if pane.kind == PaneKind::App => "app",
+                Some(_) => "terminal",
+                None => "syncing",
+            };
+            let selected =
+                self.layout.selected == Some(pane.pane_id) || self.tag == Some(pane.tab_id);
+            let mut agent = pane.agent.map(|a| format!("{:?}", a)).unwrap_or_else(|| {
+                if pane.kind == PaneKind::App {
+                    "app".into()
+                } else if pane.run_id.is_some() {
+                    "running".into()
+                } else {
+                    "stopped".into()
+                }
+            });
+            if let Some(children) = &pane.subagents {
+                agent.push_str(&format!(
+                    " c:{}{}",
+                    children.count,
+                    if children.count_incomplete { "+" } else { "" }
+                ));
+            }
+            for (offset, text) in [
+                format!("{} {}", if selected { ">" } else { " " }, label),
+                format!("{} {}", &pane.pane_id.to_string()[..8], agent),
+                joined
+                    .map(|(w, t, _)| format!("{w} / {t}"))
+                    .unwrap_or_else(|| "syncing".into()),
+            ]
+            .iter()
+            .enumerate()
+            {
+                position(&mut out, p.x as usize + 1, p.y as usize + 1 + offset);
+                out.push_str(&safe_label(text, 22));
+            }
+        }
+        let detail = self
+            .layout
+            .selected
+            .and_then(|id| graph.links.iter().find(|l| l.from == id || l.to == id))
+            .map(|l| {
+                format!(
+                    "{:?} {}>{} {}/{}{}",
+                    l.kind,
+                    &l.from.to_string()[..8],
+                    &l.to.to_string()[..8],
+                    l.used,
+                    l.limit,
+                    if l.paused { " paused" } else { "" }
+                )
+            })
+            .unwrap_or_else(|| {
+                format!(
+                    "{} nodes {} links / fork {}",
+                    graph.panes.len(),
+                    graph.links.len(),
+                    graph.origins.len()
+                )
+            });
+        position(&mut out, 0, rows - 1);
+        out.push_str(&safe_label(&format!("{detail} | Tab select t tag arrows move r refresh 0 reset Esc close | p/l/a unavailable"), columns));
+        if out.len() > 256 * 1024 {
+            self.nodes.clear();
+            self.tags.clear();
+            self.layout.invalidate();
+            self.epoch = None;
+            self.previous_epoch = None;
+            return clear_and_heading(size, "Graph frame too large", cursor);
+        }
+        out
+    }
+}
+
+impl Viewer<'_> {
+    pub(super) async fn show_graph(&mut self) -> Result<Option<Exit>, Error> {
+        self.connection.graph_begin()?;
+        if let Some(exit) = self.pause_for_overlay().await? {
+            return Ok(Some(exit));
+        }
+        self.connection.graph_watch().await?;
+        let mut view = GraphView::new();
+        let mut first = true;
+        let mut heartbeat = overlay_heartbeat();
+        let mut poll = interval_at(
+            Instant::now() + Duration::from_secs(3),
+            Duration::from_secs(3),
+        );
+        poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            self.connection.graph_progress().await?;
+            let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+            for key in std::mem::take(&mut self.signals.graph_keys) {
+                if let GraphKey::Mouse(mouse) = key {
+                    view.mouse(mouse, size);
+                    continue;
+                }
+                let (close, refresh) =
+                    view.key(key, self.connection.graph_channel().screen.as_ref(), size);
+                if refresh {
+                    self.connection.graph_refresh().await?;
+                }
+                if close {
+                    if self.connection.graph_end().is_err() {
+                        view.notice = "Original tab unavailable; graph remains open".into();
+                        continue;
+                    }
+                    // Return to graph mode while outstanding read/watch replies drain.
+                    self.connection.graph_begin()?;
+                    let deadline = Instant::now() + Duration::from_secs(4);
+                    loop {
+                        self.connection.graph_unwatch().await?;
+                        self.connection.graph_expire()?;
+                        let channel = self.connection.graph_channel();
+                        if channel.watch_pending.is_none()
+                            && channel.read_pending.is_none()
+                            && channel.unwatch_pending.is_none()
+                            && channel.watch.is_none()
+                        {
+                            break;
+                        }
+                        tokio::select! {
+                            _ = sleep_until(deadline) => return Err(connection::Error::Transport.into()),
+                            _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
+                            event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
+                        }
+                    }
+                    self.signals.graph_keys.clear();
+                    if self.connection.graph_end().is_err() {
+                        view.notice = "Original tab unavailable; graph remains open".into();
+                        self.connection.graph_watch().await?;
+                        continue;
+                    }
+                    return self.resume_paused_tab().await;
+                }
+            }
+            let channel = self.connection.graph_channel();
+            let frame = view.frame(
+                size,
+                channel.screen.as_ref(),
+                self.connection.graph_metadata(),
+                channel.fresh(Instant::now()),
+                self.cursor_mode,
+            );
+            let exit = if first {
+                first = false;
+                self.write_overlay(&frame, Overlay::Graph).await?
+            } else {
+                self.write(&frame, None).await?
+            };
+            if exit.is_some() {
+                return Ok(exit);
+            }
+            if let Some(input) = self.signals.input.as_mut() {
+                let epoch = input.next_draw_epoch().ok_or(connection::Error::Protocol)?;
+                let pending = self
+                    .terminal
+                    .pending_input()
+                    .map_err(|_| Error::TerminalIo)?;
+                input.publish_mouse_frame(epoch, pending);
+                view.previous_epoch = view.epoch;
+                view.epoch = Some(epoch);
+            }
+            if !self.signals.graph_keys.is_empty() {
+                continue;
+            }
+            tokio::select! {
+                _ = poll.tick() => self.connection.graph_refresh().await?,
+                _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
+                event = self.paused_overlay_event(&mut heartbeat) => match event? {
+                    OverlayEvent::Exit(exit) => return Ok(Some(exit)),
+                    OverlayEvent::Redraw | OverlayEvent::WaitingChanged => { view.layout.invalidate(); view.epoch = None; view.previous_epoch = None; },
+                    OverlayEvent::Activity => (),
+                },
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn ids_names_keyboard_and_narrow_screen_are_visible_without_control_injection() {
+        let mut workspace =
+            sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        workspace.label = "work".into();
+        workspace.tabs[0].label = "tab".into();
+        workspace.tabs[0].panes[0].label = Some("猫\u{202e}name".into());
+        let workspace_id = workspace.id;
+        let tab = workspace.tabs[0].id;
+        let pane = workspace.tabs[0].panes[0].id;
+        let metadata = sodashitsu_domain::SessionDocument::new(sodashitsu_domain::Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            groups: vec![],
+            focus: None,
+        })
+        .unwrap();
+        let value = json!({"revision":0,"paused":false,"panes":[{"workspace_id":workspace_id,"tab_id":tab,"pane_id":pane,"kind":"terminal","run_id":null,"agent":null,"subagents":null}],"links":[],"origins":[]});
+        let graph = GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).unwrap();
+        let mut view = GraphView::new();
+        let size = Size {
+            columns: 80,
+            rows: 24,
+        };
+        let frame = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);
+        assert!(frame.contains(&pane.to_string()[..8]));
+        assert!(frame.contains("猫name"));
+        assert!(!frame.contains('\u{202e}'));
+        view.key(GraphKey::Key(vec![b'\t']), Some(&graph), size);
+        assert_eq!(view.layout.selected, Some(pane));
+        assert!(!view.key(GraphKey::Cancel, Some(&graph), size).0);
+        assert!(view.key(GraphKey::Cancel, Some(&graph), size).0);
+        let small = view.frame(
+            Size {
+                columns: 26,
+                rows: 10,
+            },
+            Some(&graph),
+            &metadata,
+            true,
+            CursorMode::Terminal,
+        );
+        assert!(small.contains("27 columns"));
+        assert!(view.nodes.is_empty());
+        let mut incomplete = graph.clone();
+        incomplete.panes[0].workspace_id = Uuid::from_u128(700);
+        let syncing = view.frame(
+            size,
+            Some(&incomplete),
+            &metadata,
+            true,
+            CursorMode::Terminal,
+        );
+        assert!(syncing.contains("syncing"));
+        assert!(!syncing.contains("猫name"));
+    }
+}
+
+#[cfg(test)]
+mod connection_render_tests {
+    use super::*;
+    use serde_json::json;
+
+    // Interpret the cursor-positioning sequences used by frame(), including the
+    // text written after the canvas, so assertions see the final visible cells.
+    fn cells(frame: &str, columns: usize, rows: usize) -> Vec<Vec<char>> {
+        let mut grid = vec![vec![' '; columns]; rows];
+        let (mut x, mut y) = (0usize, 0usize);
+        let mut chars = frame.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\x1b' {
+                if chars.next() != Some('[') {
+                    continue;
+                }
+                let mut params = String::new();
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        if c == 'H' {
+                            let mut parts = params.split(';');
+                            if let (Some(row), Some(col)) = (parts.next(), parts.next()) {
+                                if let (Ok(row), Ok(col)) =
+                                    (row.parse::<usize>(), col.parse::<usize>())
+                                {
+                                    y = row.saturating_sub(1);
+                                    x = col.saturating_sub(1);
+                                }
+                            }
+                        }
+                        break;
+                    }
+                    params.push(c);
+                }
+            } else if !ch.is_control() {
+                if y < rows && x < columns {
+                    grid[y][x] = ch;
+                }
+                x += 1;
+            }
+        }
+        grid
+    }
+
+    #[test]
+    fn both_link_and_fork_connect_to_the_correct_side_after_nodes_are_drawn() {
+        let left = sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let right = sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let left_pane = left.tabs[0].panes[0].id;
+        let right_pane = right.tabs[0].panes[0].id;
+        let pane = |w: &sodashitsu_domain::Workspace| json!({"workspace_id":w.id,"tab_id":w.tabs[0].id,"pane_id":w.tabs[0].panes[0].id,"kind":"terminal","run_id":null,"agent":null,"subagents":null});
+        let value = json!({"revision":0,"paused":false,"panes":[pane(&left),pane(&right)],"links":[{"id":Uuid::from_u128(800),"from":right_pane,"to":left_pane,"kind":"trigger","paused":false,"used":0,"limit":1}],"origins":[{"source_pane_id":right_pane,"child_pane_id":left_pane}]});
+        let mut graph = GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).unwrap();
+        let metadata = sodashitsu_domain::SessionDocument::new(sodashitsu_domain::Snapshot {
+            saved_ms: 0,
+            workspaces: vec![left, right],
+            groups: vec![],
+            focus: None,
+        })
+        .unwrap();
+        let mut view = GraphView::new();
+        view.layout
+            .positions
+            .insert(left_pane, Point { x: 2, y: 2 });
+        view.layout
+            .positions
+            .insert(right_pane, Point { x: 32, y: 2 });
+        let size = Size {
+            columns: 80,
+            rows: 24,
+        };
+        let rendered = cells(
+            &view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal),
+            80,
+            24,
+        );
+        assert_eq!(rendered[7][25], '|');
+        assert_eq!(&rendered[7][26..32], &['<', '-', '-', '-', '-', '-']);
+        assert_eq!(rendered[7][32], '|');
+        assert_eq!(&rendered[8][26..32], &['<', ':', ':', ':', ':', ':']);
+        graph.links[0].from = left_pane;
+        graph.links[0].to = right_pane;
+        graph.origins[0].source_pane_id = left_pane;
+        graph.origins[0].child_pane_id = right_pane;
+        let rendered = cells(
+            &view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal),
+            80,
+            24,
+        );
+        assert_eq!(&rendered[7][26..32], &['-', '-', '-', '-', '-', '>']);
+        assert_eq!(rendered[7][32], '|');
+        assert_eq!(&rendered[8][26..32], &[':', ':', ':', ':', ':', '>']);
+    }
+
+    #[test]
+    fn visible_node_text_keeps_child_counts_and_distinguishes_apps() {
+        let workspace =
+            sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let pane = workspace.tabs[0].panes[0].id;
+        let value = json!({"revision":0,"paused":false,"panes":[{"workspace_id":workspace.id,"tab_id":workspace.tabs[0].id,"pane_id":pane,"kind":"terminal","run_id":Uuid::from_u128(900),"agent":"claude","subagents":{"count":0,"count_incomplete":false}}],"links":[],"origins":[]});
+        let mut graph = GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).unwrap();
+        let metadata = sodashitsu_domain::SessionDocument::new(sodashitsu_domain::Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            groups: vec![],
+            focus: None,
+        })
+        .unwrap();
+        let mut view = GraphView::new();
+        let size = Size {
+            columns: 80,
+            rows: 24,
+        };
+        let short = &pane.to_string()[..8];
+        let frame = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);
+        assert!(frame.contains(&format!("{short} Claude c:0")));
+        graph.panes[0].subagents.as_mut().unwrap().count = 256;
+        graph.panes[0].subagents.as_mut().unwrap().count_incomplete = true;
+        let frame = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);
+        assert!(frame.contains(&format!("{short} Claude c:256+")));
+        graph.panes[0].kind = PaneKind::App;
+        graph.panes[0].run_id = None;
+        graph.panes[0].agent = None;
+        graph.panes[0].subagents = None;
+        let frame = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);
+        assert!(frame.contains(&format!("{short} app")));
+        assert!(!frame.contains(&format!("{short} stopped")));
+        assert!(!frame.contains(" terminal"));
+    }
+}

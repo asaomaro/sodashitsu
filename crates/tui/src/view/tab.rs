@@ -10,8 +10,8 @@ use crate::{
     },
     graphics,
     input::{
-        Action, BranchKey, ForkKey, GitKey, HistoryKey, MachineKey, Overlay, QuestionFormInput,
-        QuestionKey, ScheduleKey, TabManagementKey, WaitingKey, WorkspaceKey,
+        Action, BranchKey, ForkKey, GitKey, GraphKey, HistoryKey, MachineKey, Overlay,
+        QuestionFormInput, QuestionKey, ScheduleKey, TabManagementKey, WaitingKey, WorkspaceKey,
     },
     interactive::{Interactive, Job, LocalAction, Owner, PaneMouse},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
@@ -55,6 +55,7 @@ use scrollback::{BrowsePhase, BrowseSession, CopyIntent, ForwardGesture, FrameWi
 mod questions;
 use questions::QuestionView;
 mod git;
+mod graph;
 mod history;
 mod inbox;
 mod schedule;
@@ -101,6 +102,7 @@ pub(super) async fn run(
         schedule_keys: Vec::new(),
         history_key: None,
         git_keys: Vec::new(),
+        graph_keys: Vec::new(),
         tab_management_keys: Vec::new(),
         edit_tab: None,
         restore_by: None,
@@ -303,6 +305,7 @@ struct Signals {
     schedule_keys: Vec<ScheduleKey>,
     history_key: Option<HistoryKey>,
     git_keys: Vec<GitKey>,
+    graph_keys: Vec<GraphKey>,
     tab_management_keys: Vec<TabManagementKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
@@ -504,6 +507,18 @@ impl Signals {
                     input.suspend_input();
                 }
                 self.git_keys.extend(keys);
+                None
+            }
+            Some(LocalAction::Graph(keys)) => {
+                if keys.contains(&GraphKey::Open) {
+                    if self.remote {
+                        return None;
+                    }
+                    if let Some(input) = self.input.as_mut() {
+                        input.suspend_input();
+                    }
+                }
+                self.graph_keys.extend(keys);
                 None
             }
             Some(LocalAction::Schedule(keys)) => {
@@ -729,6 +744,7 @@ impl Viewer<'_> {
             && self.signals.waiting_key.is_none()
             && self.signals.history_key.is_none()
             && self.signals.git_keys.is_empty()
+            && self.signals.graph_keys.is_empty()
             && self.resume_transition.is_none()
             && !self.history_return_pending
             && self.signals.fork_key.is_none()
@@ -936,6 +952,26 @@ impl Viewer<'_> {
             }
             if self.overlay_restore_by.is_some() {
                 self.resume_input()?;
+            }
+            if self.layout_pending.is_none()
+                && self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self
+                    .signals
+                    .graph_keys
+                    .iter()
+                    .any(|key| *key == GraphKey::Open)
+            {
+                self.signals.graph_keys.clear();
+                if self.endpoint.supports_machine_selection() {
+                    if let Some(exit) = self.show_graph().await? {
+                        return Ok(exit);
+                    }
+                }
+                continue;
             }
             if self.layout_pending.is_none()
                 && self.signals.reply_by().is_none()

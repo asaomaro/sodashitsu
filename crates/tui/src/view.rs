@@ -1234,6 +1234,7 @@ impl Controls<'_> {
             | LocalAction::History(_)
             | LocalAction::TabManagement(_)
             | LocalAction::Git(_)
+            | LocalAction::Graph(_)
             | LocalAction::EditTab(_)
             | LocalAction::FocusDirection(_) => None,
             LocalAction::Cycle(direction) => {

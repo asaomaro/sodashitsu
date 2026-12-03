@@ -268,6 +268,7 @@ struct AuthenticatedJob {
 
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) enum GraphSettingsRequest {
+    Screen,
     Links,
     ForkOrigins,
     Layout,

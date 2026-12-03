@@ -32,3 +32,9 @@ Linuxローカル通常sodaを対象とし、読む・新しい線設定・pane�
 - `input.rs::Action/Overlay` にgraphはない。mouseやVT/ACK/貼付のルーターは既存を使う。
 
 追補：graph_linksのDocument内部Usageにusedはあるが、serialize_public_linksはusageを省き、現行CLI/Web Settings型もusedを持たない。実行回数をhistory件数から推測しない。researchで現在の正本から必要な公開観測を得る方法と既存consumerへの影響を評価する（新規要件の実装対象であり、既存APIに既にあると書かない）。
+
+## T1候補のroot照合（実装中）
+
+rootはT1の送出型・domain正本・TUI差分と新規graphモジュールを直接確認した。独立点検R1の初報は矢印方向の根拠が誤っていたため訂正を求め、最終の問題は左側宛先への区間がノードを横断して上書きされることと確認。別途、ノード内22セルにshortID8＋空白＋`Claude child:0`を描くと23セルとなりknownzeroの0が消えること、Appをterminal/stoppedと扱う表示を修正対象とした。独立指摘の件数には加算せずroot一次照合として作者へ依頼した。
+
+`input.rs` Token::Extended は `ExtendedKey::allows_local_binding()` を local 引数に渡す。既存allowlistに新入口a・タグtがなくCSI-u等の拡張表現だけを使用すると新キーが無視されるため、新graph導線の最小許可と試験もT1作者へ依頼した。既存の他overlay全般を改修する範囲には広げない。

@@ -31,6 +31,7 @@ mod waiting;
 pub(crate) use inbox::InboxStatus;
 use waiting::Waiting;
 pub(crate) use waiting::{DecisionDisplay, WaitingLabel};
+mod graph;
 mod questions;
 pub(crate) use questions::Question;
 use questions::Questions;
@@ -333,6 +334,10 @@ pub(crate) struct TabConnection {
     validation: Option<Stamp>,
     pending: Option<Pending>,
     projections_paused: bool,
+    // The graph retains the management connection even if its origin tab closes.
+    graph_active: bool,
+    graph_metadata: SessionDocument,
+    graph: graph::Channel,
     input_id: Option<u32>,
     waiting: Option<Waiting>,
     inbox: inbox::Inbox,
@@ -776,6 +781,9 @@ impl Endpoint {
             validation: None,
             pending: None,
             projections_paused: false,
+            graph_active: false,
+            graph_metadata: document.clone(),
+            graph: graph::Channel::default(),
             input_id: None,
             waiting: None,
             inbox: inbox::Inbox::default(),
@@ -824,6 +832,9 @@ pub(crate) fn test_connection(
         validation: None,
         pending: None,
         projections_paused: false,
+        graph_active: false,
+        graph_metadata: document.clone(),
+        graph: graph::Channel::default(),
         input_id: None,
         waiting: None,
         inbox: inbox::Inbox::default(),
@@ -835,6 +846,36 @@ pub(crate) fn test_connection(
 }
 
 impl TabConnection {
+    pub(crate) fn graph_begin(&mut self) -> Result<(), Error> {
+        if !self.local || self.graph_active {
+            return Err(Error::Protocol);
+        }
+        self.graph_active = true;
+        Ok(())
+    }
+
+    pub(crate) fn graph_metadata(&self) -> &SessionDocument {
+        &self.graph_metadata
+    }
+
+    pub(crate) fn graph_end(&mut self) -> Result<(), Error> {
+        self.selection.verify(&self.graph_metadata)?;
+        self.snapshot_focus = snapshot_focus(&self.graph_metadata);
+        self.label = tab_label(&self.graph_metadata, self.selection.scope)?;
+        self.workspace_label = workspace_label(&self.graph_metadata, self.selection.scope)?;
+        self.pane_labels = pane_labels(&self.graph_metadata, self.selection.scope)?;
+        if self.observes_waiting() {
+            self.waiting_labels =
+                waiting::labels(&self.graph_metadata, self.selection.scope.workspace);
+        }
+        let project = project_dir(&self.graph_metadata, self.selection.scope.workspace)?;
+        if project != self.project_dir {
+            self.project_dir = project;
+            self.project_generation = self.project_generation.wrapping_add(1);
+        }
+        self.graph_active = false;
+        Ok(())
+    }
     pub(crate) fn enable_questions(&mut self) {
         let local = self.local;
         self.questions.get_or_insert_with(|| Questions::new(local));
@@ -1561,8 +1602,19 @@ impl TabConnection {
                 return Ok(TabEvent::Frame(target, frame, text));
             }
             match event {
+                "graph_settings_changed" => {
+                    if self.graph.changed(&text) {
+                        return Ok(TabEvent::MetadataChanged);
+                    }
+                }
                 "state_changed" => {
                     let document = load_state(&text)?;
+                    // The graph joins names by all three IDs and must observe the
+                    // complete document before checking the former tab selection.
+                    self.graph_metadata = document.clone();
+                    if self.graph_active {
+                        return Ok(TabEvent::MetadataChanged);
+                    }
                     self.selection.verify(&document)?;
                     self.snapshot_focus = snapshot_focus(&document);
                     let label = tab_label(&document, self.selection.scope)?;
@@ -1635,6 +1687,12 @@ impl TabConnection {
                         return Ok(TabEvent::InputReply(text));
                     }
                     let id = reply_id(&text)?;
+                    if self
+                        .graph
+                        .reply(id, response(&text, id).ok().map(|body| body.get()))
+                    {
+                        return Ok(TabEvent::MetadataChanged);
+                    }
                     if let Some(changed) = self
                         .inbox
                         .reply(id, response(&text, id).ok().map(|body| body.get()))?

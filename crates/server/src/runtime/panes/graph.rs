@@ -64,6 +64,29 @@ pub(super) struct Observation<'a> {
     workspaces: Vec<Workspace<'a>>,
 }
 
+impl Observation<'_> {
+    pub(super) fn screen_panes(&self) -> Vec<serde_json::Value> {
+        self.workspaces
+            .iter()
+            .flat_map(|workspace| {
+                workspace.tabs.iter().flat_map(move |tab| {
+                    tab.panes.iter().map(move |pane| {
+                        serde_json::json!({
+                            "workspace_id": workspace.workspace_id,
+                            "tab_id": tab.tab_id,
+                            "pane_id": pane.pane_id,
+                            "kind": pane.kind,
+                            "run_id": pane.run_id,
+                            "agent": pane.agent,
+                            "subagents": pane.subagents,
+                        })
+                    })
+                })
+            })
+            .collect()
+    }
+}
+
 #[derive(Serialize)]
 pub(super) struct ArrangementObservation<'a> {
     #[serde(flatten)]

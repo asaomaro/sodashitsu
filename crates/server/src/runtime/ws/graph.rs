@@ -137,6 +137,11 @@ pub(super) fn start(
         return Ok(Pending { id, grant, query });
     }
     let (settings, deadline, timeout_error) = match request.method {
+        Method::GraphScreenRead if request.params.is_none() => (
+            GraphSettingsRequest::Screen,
+            started + CAPTURE_TIME,
+            Error::Unavailable,
+        ),
         Method::GraphLinksGet if request.params.is_none() => (
             GraphSettingsRequest::Links,
             started + CAPTURE_TIME,

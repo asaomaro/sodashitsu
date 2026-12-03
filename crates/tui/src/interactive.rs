@@ -2,9 +2,9 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{
-        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, GitKey, HistoryKey, MachineKey,
-        Overlay, PASTE_OVERHEAD, QuestionFormInput, QuestionFormKey, QuestionKey, ScheduleKey,
-        TabManagementKey, WaitingKey, WorkspaceKey,
+        Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, GitKey, GraphKey, HistoryKey,
+        MachineKey, Overlay, PASTE_OVERHEAD, QuestionFormInput, QuestionFormKey, QuestionKey,
+        ScheduleKey, TabManagementKey, WaitingKey, WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -75,6 +75,7 @@ pub(crate) enum LocalAction {
     Schedule(Vec<ScheduleKey>),
     History(HistoryKey),
     Git(Vec<GitKey>),
+    Graph(Vec<GraphKey>),
     EditTab(TabEdit),
     TabManagement(Vec<TabManagementKey>),
 }
@@ -358,6 +359,17 @@ impl Interactive {
                 .collect();
             return (!keys.is_empty()).then_some(LocalAction::Git(keys));
         }
+        if self.decoder.graph_open() {
+            let keys: Vec<_> = actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    Action::Graph(key) => Some(key),
+                    Action::Mouse(mouse) => Some(GraphKey::Mouse(mouse)),
+                    _ => None,
+                })
+                .collect();
+            return (!keys.is_empty()).then_some(LocalAction::Graph(keys));
+        }
         if self.decoder.question_form_open() {
             let keys: Vec<_> = actions
                 .into_iter()
@@ -428,6 +440,12 @@ impl Interactive {
             if let Action::Git(key) = action {
                 if self.workspace_tabs {
                     return Some(LocalAction::Git(vec![key]));
+                }
+                continue;
+            }
+            if let Action::Graph(key) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::Graph(vec![key]));
                 }
                 continue;
             }
@@ -524,6 +542,7 @@ impl Interactive {
                 Action::Schedule(_) => unreachable!("schedule action already consumed"),
                 Action::History(_) => unreachable!("history action already consumed"),
                 Action::Git(_) => unreachable!("git action already consumed"),
+                Action::Graph(_) => unreachable!("graph action already consumed"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -1142,6 +1161,44 @@ mod tests {
         input.ready(&crate::input::test_modes(false, false, false), 0);
         assert!(input.read(b"x").is_none());
         assert!(matches!(input.take(), Some(Job::Keys(bytes)) if bytes == b"x"));
+    }
+
+    #[test]
+    fn graph_overlay_quarantines_existing_input_and_never_forwards_paste() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(
+            matches!(input.read(b"\x02a"), Some(LocalAction::Graph(keys)) if keys == [GraphKey::Open])
+        );
+        input.begin_overlay(Overlay::Graph, 3);
+        assert!(input.read(b"old").is_none());
+        assert!(
+            matches!(input.read(b"\t"), Some(LocalAction::Graph(keys)) if keys == [GraphKey::Key(vec![b'\t'])])
+        );
+        assert!(input.read(b"\x1b[200~danger\x1b[201~").is_none());
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn graph_extended_entry_and_tag_keys_preserve_modifiers() {
+        for entry in [&b"\x02\x1b[97u"[..], &b"\x02\x1b[27;1;97~"[..]] {
+            let mut input = Interactive::new();
+            input.enable_workspace_tabs();
+            input.ready(&crate::input::test_modes(false, false, false), 0);
+            assert!(
+                matches!(input.read(entry), Some(LocalAction::Graph(keys)) if keys == [GraphKey::Open])
+            );
+            input.begin_overlay(Overlay::Graph, 0);
+            assert!(
+                matches!(input.read(b"\x1b[116u"), Some(LocalAction::Graph(keys)) if keys == [GraphKey::Key(b"t".to_vec())])
+            );
+            assert!(
+                matches!(input.read(b"\x1b[27;1;116~"), Some(LocalAction::Graph(keys)) if keys == [GraphKey::Key(b"t".to_vec())])
+            );
+            assert!(input.read(b"\x1b[116;3u").is_none());
+            assert!(input.take().is_none());
+        }
     }
 
     #[test]

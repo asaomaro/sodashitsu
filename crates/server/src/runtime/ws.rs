@@ -235,6 +235,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphRead,
     #[cfg(target_os = "linux")]
+    GraphScreenRead,
+    #[cfg(target_os = "linux")]
     GraphLinksGet,
     #[cfg(target_os = "linux")]
     GraphForkOriginsGet,
@@ -1945,6 +1947,7 @@ pub(super) async fn run(
                 if matches!(
                     request.method,
                     Method::GraphLinksGet
+                        | Method::GraphScreenRead
                         | Method::GraphForkOriginsGet
                         | Method::GraphLayoutGet
                         | Method::GraphArrangementGet
