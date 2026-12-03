@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    ".git/aidev-notification-fixtures/desktop-preferences-primary/probe-portrait-settings.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t1-normal-v2/soda-desktop-assistant"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 1.59,
+  "log_sha256": "8be647f2fbc5d61982614d625596bec6d4ddc6d982b7ff581adf3ffcdb6a812b"
+}

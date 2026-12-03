@@ -1,20 +1,20 @@
 use super::Worker;
 use gtk::{glib, prelude::*};
-use sodashitsu_desktop_assistant::preferences::{Error, Store, origin};
+use sodashitsu_desktop_assistant::preferences::{Error, Preferences, Store, origin};
 use sodashitsu_management_client::loopback::Loopback;
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 use tokio::sync::{mpsc, oneshot, watch};
 
 enum Request {
     Reload,
-    Save(Loopback),
+    Save(Option<Loopback>),
 }
 
 #[derive(Clone, Copy)]
 enum Update {
     Loading,
     Loaded(Option<Loopback>),
-    Saved(Loopback, bool),
+    Saved(Option<Loopback>, bool),
     Failed { error: Error, may_save: bool },
 }
 
@@ -88,16 +88,18 @@ async fn work(
                 continue;
             }
             Some(Request::Save(endpoint)) => {
-                let Some(previous) = expected else {
+                let Some(previous) = expected.clone() else {
                     updates.send_replace(Update::Failed {
                         error: Error::Unavailable,
                         may_save: false,
                     });
                     continue;
                 };
-                match store.save(previous, endpoint).await {
+                let mut candidate = previous.clone().unwrap_or_default();
+                candidate.server_origin = endpoint;
+                match store.save(previous, candidate.clone()).await {
                     Ok(result) => {
-                        expected = Some(Some(endpoint));
+                        expected = Some(Some(candidate));
                         Update::Saved(endpoint, result.cleanup_incomplete)
                     }
                     Err(error) => {
@@ -120,10 +122,12 @@ async fn work(
     }
 }
 
-async fn load(store: &Store, updates: &watch::Sender<Update>) -> Option<Option<Loopback>> {
+async fn load(store: &Store, updates: &watch::Sender<Update>) -> Option<Option<Preferences>> {
     match store.load().await {
         Ok(endpoint) => {
-            updates.send_replace(Update::Loaded(endpoint));
+            updates.send_replace(Update::Loaded(
+                endpoint.as_ref().and_then(|p| p.server_origin),
+            ));
             Some(endpoint)
         }
         Err(error) => {
@@ -188,9 +192,14 @@ fn window(
             return;
         }
         let text = save_entry.text();
-        let Ok(endpoint) = Loopback::parse(text.trim()) else {
-            save_status.set_label("このPCの数値ループバックURLとポートを入力してください。");
-            return;
+        let endpoint = if text.trim().is_empty() {
+            None
+        } else {
+            let Ok(endpoint) = Loopback::parse(text.trim()) else {
+                save_status.set_label("このPCの数値ループバックURLとポートを入力してください。");
+                return;
+            };
+            Some(endpoint)
         };
         if save_commands.try_send(Request::Save(endpoint)).is_ok() {
             saving.set(Activity::Saving);
@@ -253,7 +262,7 @@ fn render(
             ("", true)
         }
         Update::Saved(endpoint, cleanup_incomplete) => {
-            entry.set_text(&origin(endpoint));
+            entry.set_text(&endpoint.map(origin).unwrap_or_default());
             let message = if cleanup_incomplete {
                 SAVE_CLEANUP
             } else {

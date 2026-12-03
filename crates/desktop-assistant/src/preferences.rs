@@ -1,4 +1,5 @@
-//! The current local desktop connection preference, with no credentials.
+//! Current local desktop preferences, with no credentials.
+use crate::portrait_catalog::Character;
 use serde::{Deserialize, Serialize};
 use sodashitsu_management_client::loopback::Loopback;
 use sodashitsu_persist::{
@@ -18,7 +19,7 @@ use std::{
 const FILE: &str = "desktop.json";
 const DEVICE_FILE: &str = "desktop-device.json";
 const SCHEMA: u8 = 1;
-const LIMIT: usize = 1024;
+const LIMIT: usize = 16 * 1024;
 const IO_TIME: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,31 +49,118 @@ pub struct Saved {
     pub cleanup_incomplete: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PortraitPreferences {
+    pub character: Character,
+    pub size: i32,
+    pub reduced_motion: bool,
+}
+
+impl Default for PortraitPreferences {
+    fn default() -> Self {
+        Self {
+            character: Character::default(),
+            size: 192,
+            reduced_motion: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VoicePreferences {
+    pub profile: Option<String>,
+    pub speaker: Option<i32>,
+    pub enabled: bool,
+    pub muted: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct Preferences {
+    pub server_origin: Option<Loopback>,
+    pub portrait: PortraitPreferences,
+    pub voice: VoicePreferences,
+}
+
+impl PartialEq for Preferences {
+    fn eq(&self, other: &Self) -> bool {
+        self.server_origin.map(Loopback::address) == other.server_origin.map(Loopback::address)
+            && self.portrait == other.portrait
+            && self.voice == other.voice
+    }
+}
+impl Eq for Preferences {}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Document {
     schema: u8,
-    server_origin: String,
+    #[serde(default)]
+    server_origin: Option<String>,
+    #[serde(default)]
+    portrait: PortraitPreferences,
+    #[serde(default)]
+    voice: VoicePreferences,
 }
 
 impl Document {
-    fn decode(bytes: &[u8]) -> persist::Result<Loopback> {
+    fn decode(bytes: &[u8]) -> persist::Result<Preferences> {
         let invalid = || persist::Error::new(Kind::InvalidLimit, Stage::Read);
         let document: Self = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         if document.schema != SCHEMA {
             return Err(invalid());
         }
-        Loopback::parse(&document.server_origin).map_err(|_| invalid())
+        let server_origin = document
+            .server_origin
+            .as_deref()
+            .map(Loopback::parse)
+            .transpose()
+            .map_err(|_| invalid())?;
+        let preferences = Preferences {
+            server_origin,
+            portrait: document.portrait,
+            voice: document.voice,
+        };
+        preferences.validate().map_err(|_| invalid())?;
+        Ok(preferences)
     }
 
-    fn encode(endpoint: Loopback) -> Vec<u8> {
+    fn encode(preferences: &Preferences) -> persist::Result<Vec<u8>> {
+        preferences
+            .validate()
+            .map_err(|_| persist::Error::new(Kind::InvalidLimit, Stage::Prepare))?;
         let mut bytes = serde_json::to_vec(&Self {
             schema: SCHEMA,
-            server_origin: origin(endpoint),
+            server_origin: preferences.server_origin.map(origin),
+            portrait: preferences.portrait.clone(),
+            voice: preferences.voice.clone(),
         })
-        .expect("the settings document contains one string and its version");
+        .map_err(|_| persist::Error::new(Kind::InvalidLimit, Stage::Prepare))?;
         bytes.push(b'\n');
-        bytes
+        if bytes.len() > LIMIT {
+            return Err(persist::Error::new(Kind::InvalidLimit, Stage::Prepare));
+        }
+        Ok(bytes)
+    }
+}
+
+impl Preferences {
+    fn validate(&self) -> Result<(), ()> {
+        if !(64..=512).contains(&self.portrait.size) {
+            return Err(());
+        }
+        if let Some(path) = &self.voice.profile {
+            if path.len() > 4096 || path.contains('\0') || !Path::new(path).is_absolute() {
+                return Err(());
+            }
+        }
+        if self.voice.speaker.is_some_and(|speaker| speaker < 0)
+            || (self.voice.speaker.is_some() && self.voice.profile.is_none())
+        {
+            return Err(());
+        }
+        Ok(())
     }
 }
 
@@ -103,7 +191,7 @@ impl Store {
         })
     }
 
-    pub async fn load(&self) -> Result<Option<Loopback>, Error> {
+    pub async fn load(&self) -> Result<Option<Preferences>, Error> {
         let root = self.root.clone();
         settled(self.pool.start(IO_TIME, move |context| {
             let Some(parent) = absent(ParentDir::open(context, &root))? else {
@@ -155,15 +243,15 @@ impl Store {
 
     pub async fn save(
         &self,
-        expected: Option<Loopback>,
-        endpoint: Loopback,
+        expected: Option<Preferences>,
+        candidate: Preferences,
     ) -> Result<Saved, Error> {
         let root = self.root.clone();
         let active = self.pool.start(IO_TIME, move |context| {
             let parent = ParentDir::create_private(context, &root)?;
             let name = Path::new(FILE);
             let lease = LockLease::acquire(context, &parent, name, LockOptions::default())?;
-            let bytes = Document::encode(endpoint);
+            let bytes = Document::encode(&candidate)?;
             let report = PreparedWrite::prepare(context, &parent, name, &bytes)?
                 .commit_with_final_check(
                     context,
@@ -172,7 +260,7 @@ impl Store {
                     || Ok(()),
                     || {
                         let actual = load(context, &parent)?;
-                        if actual.map(Loopback::address) == expected.map(Loopback::address) {
+                        if actual == expected {
                             Ok(())
                         } else {
                             Err(persist::Error::new(Kind::ConditionChanged, Stage::Commit))
@@ -245,7 +333,7 @@ fn absent<T>(result: persist::Result<T>) -> persist::Result<Option<T>> {
     }
 }
 
-fn load(context: &Context, parent: &ParentDir<'_>) -> persist::Result<Option<Loopback>> {
+fn load(context: &Context, parent: &ParentDir<'_>) -> persist::Result<Option<Preferences>> {
     let policy = ReadPolicy::private(LIMIT)?;
     let Some(file) = absent(BoundedFile::open_at(
         context,
@@ -297,6 +385,10 @@ mod tests {
         let first = fixture.store.device_id().await.unwrap();
         assert!(!first.is_nil());
         assert_eq!(fixture.store.device_id().await.unwrap(), first);
+        let mut preferences = Preferences::default();
+        preferences.portrait.size = 320;
+        fixture.store.save(None, preferences).await.unwrap();
+        assert_eq!(fixture.store.device_id().await.unwrap(), first);
         let path = fixture.store.root.join(DEVICE_FILE);
         let invalid = br#"{"schema":1,"device_id":"00000000-0000-0000-0000-000000000000"}"#;
         fs::write(&path, invalid).unwrap();
@@ -322,28 +414,50 @@ mod tests {
         assert!(store.load().await.unwrap().is_none());
         let first = Loopback::parse("http://[::1]:4000/").unwrap();
         let other = Loopback::parse("http://127.0.0.1:4001").unwrap();
-        assert!(!store.save(None, first).await.unwrap().cleanup_incomplete);
-        assert_eq!(
-            origin(store.load().await.unwrap().unwrap()),
-            "http://[::1]:4000"
-        );
-        assert_eq!(store.save(None, other).await, Err(Error::Conflict));
-        assert_eq!(
-            store.load().await.unwrap().unwrap().address(),
-            first.address()
-        );
+        let initial = Preferences {
+            server_origin: Some(first),
+            ..Preferences::default()
+        };
         assert!(
             !store
-                .save(Some(first), other)
+                .save(None, initial.clone())
                 .await
                 .unwrap()
                 .cleanup_incomplete
         );
-        let bytes = fs::read(store.root.join(FILE)).unwrap();
         assert_eq!(
-            bytes,
-            b"{\"schema\":1,\"server_origin\":\"http://127.0.0.1:4001\"}\n"
+            origin(store.load().await.unwrap().unwrap().server_origin.unwrap()),
+            "http://[::1]:4000"
         );
+        let mut updated = initial.clone();
+        updated.portrait.size = 300;
+        updated.voice.profile = Some("/tmp/voice.json".into());
+        updated.voice.speaker = Some(7);
+        store
+            .save(Some(initial.clone()), updated.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            store.save(Some(initial), updated.clone()).await,
+            Err(Error::Conflict)
+        );
+        assert_eq!(
+            store
+                .load()
+                .await
+                .unwrap()
+                .unwrap()
+                .server_origin
+                .unwrap()
+                .address(),
+            first.address()
+        );
+        let mut candidate = updated.clone();
+        candidate.server_origin = Some(other);
+        store.save(Some(updated.clone()), candidate).await.unwrap();
+        let loaded = store.load().await.unwrap().unwrap();
+        assert_eq!(loaded.portrait, updated.portrait);
+        assert_eq!(loaded.voice, updated.voice);
     }
 
     #[tokio::test]
@@ -351,18 +465,27 @@ mod tests {
         let fixture = Fixture::new();
         let store = &fixture.store;
         let valid = Loopback::parse("http://127.0.0.1:4000").unwrap();
-        store.save(None, valid).await.unwrap();
+        let valid = Preferences {
+            server_origin: Some(valid),
+            ..Preferences::default()
+        };
+        store.save(None, valid.clone()).await.unwrap();
         let path = store.root.join(FILE);
         let cases = [
             br#"{"schema":2,"server_origin":"http://127.0.0.1:4000"}"#.as_slice(),
             br#"{"schema":1,"server_origin":"http://127.0.0.1:4000","token":"not-stored"}"#,
             br#"{"schema":1,"server_origin":"http://192.0.2.1:4000"}"#,
+            br#"{"schema":1,"portrait":{"size":63}}"#,
+            br#"{"schema":1,"portrait":{"character":"unknown"}}"#,
+            br#"{"schema":1,"voice":{"speaker":1}}"#,
+            br#"{"schema":1,"voice":{"profile":"relative"}}"#,
+            br#"{"schema":1,"voice":{"unknown":true}}"#,
         ];
         for bytes in cases {
             fs::write(&path, bytes).unwrap();
             assert_eq!(store.load().await.err(), Some(Error::InvalidDocument));
             assert_eq!(
-                store.save(Some(valid), valid).await,
+                store.save(Some(valid.clone()), valid.clone()).await,
                 Err(Error::InvalidDocument)
             );
             assert_eq!(fs::read(&path).unwrap(), bytes);
@@ -374,7 +497,11 @@ mod tests {
         let fixture = Fixture::new();
         let root = fixture.store.root.clone();
         let endpoint = Loopback::parse("http://127.0.0.1:4002").unwrap();
-        let bytes = Document::encode(endpoint);
+        let preferences = Preferences {
+            server_origin: Some(endpoint),
+            ..Preferences::default()
+        };
+        let bytes = Document::encode(&preferences).unwrap();
         let target = root.join(FILE);
         let outcome = fixture
             .store
@@ -409,7 +536,29 @@ mod tests {
         let result = settled(outcome).await;
         assert_eq!(result.as_ref().unwrap_err().effect, TargetEffect::Replaced);
         assert!(saved(result).unwrap().cleanup_incomplete);
-        assert_eq!(fs::read(target).unwrap(), Document::encode(endpoint));
+        assert_eq!(
+            fs::read(target).unwrap(),
+            Document::encode(&preferences).unwrap()
+        );
+    }
+
+    #[test]
+    fn optional_fields_and_url_free_document_use_normal_defaults() {
+        let url =
+            Document::decode(br#"{"schema":1,"server_origin":"http://127.0.0.1:4000/"}"#).unwrap();
+        assert_eq!(origin(url.server_origin.unwrap()), "http://127.0.0.1:4000");
+        assert_eq!(url.portrait, PortraitPreferences::default());
+        let mut offline = Preferences::default();
+        offline.portrait.size = 512;
+        let decoded = Document::decode(&Document::encode(&offline).unwrap()).unwrap();
+        assert!(decoded.server_origin.is_none());
+        assert_eq!(decoded.portrait.size, 512);
+        offline.voice.profile = Some(format!("/{}", "x".repeat(4096)));
+        assert!(Document::encode(&offline).is_err());
+        offline.voice.profile = Some(format!("/{}", "\"".repeat(4095)));
+        assert!(Document::encode(&offline).is_ok());
+        offline.voice.profile = Some(format!("/{}", "\u{0001}".repeat(4095)));
+        assert!(Document::encode(&offline).is_err());
     }
 
     #[tokio::test]

@@ -17,7 +17,12 @@ use std::{
 };
 use tokio::sync::watch;
 
-pub(super) fn run(artwork: &Artwork, size: i32, endpoint: Loopback) -> ExitCode {
+pub(super) fn run(
+    artwork: &Artwork,
+    size: i32,
+    endpoint: Loopback,
+    reduced_motion: bool,
+) -> ExitCode {
     if gtk::init().is_err() {
         eprintln!("could not open the Linux desktop display");
         return ExitCode::from(1);
@@ -67,7 +72,14 @@ pub(super) fn run(artwork: &Artwork, size: i32, endpoint: Loopback) -> ExitCode 
             None
         }
     };
-    let (_window, _owner) = window(pixbuf, artwork.name, endpoint, display, diagnostic);
+    let (_window, _owner) = window(
+        pixbuf,
+        artwork.name(),
+        endpoint,
+        display,
+        diagnostic,
+        reduced_motion,
+    );
     gtk::main();
     if worker.is_some_and(|worker| !worker.stop()) {
         eprintln!("the portrait connection ended unexpectedly");
@@ -461,6 +473,7 @@ fn window(
     endpoint: Loopback,
     mut updates: watch::Receiver<Update>,
     mut diagnostics: watch::Receiver<&'static str>,
+    reduced_motion: bool,
 ) -> (gtk::Window, Rc<Owner>) {
     let window = gtk::Window::builder()
         .title("操舵室の立ち絵")
@@ -518,6 +531,7 @@ fn window(
     let open = gtk::Button::with_label("会話を開く");
     let move_button = gtk::Button::with_label("移動");
     let reduced = gtk::ToggleButton::with_label("動きを抑える");
+    reduced.set_active(reduced_motion);
     let close = gtk::Button::with_label("閉じる");
     controls.pack_start(&open, false, false, 0);
     controls.pack_start(&move_button, false, false, 0);

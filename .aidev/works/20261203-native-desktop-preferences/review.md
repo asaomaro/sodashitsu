@@ -46,3 +46,14 @@ FINDINGS: 0
 CHECK: ok
 FINDINGS: 0
 ```
+
+## タスク点検ログ
+
+### T1 R1 — 独立Terra medium
+
+設定ストア全体CAS、既存URL画面の他項目保持、静的・連動の起動値解決を点検。root検出の新テストE0716は独立指摘に重複計上しない。実装本体は点検後不変更。
+
+```text
+CHECK: ok
+FINDINGS: 0
+```

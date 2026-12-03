@@ -22,7 +22,7 @@
 
 ## タスク
 
-- [ ] T1: 設定の全項目を比較保存し、立ち絵を次回起動時に適用する。
+- [x] T1: 設定の全項目を比較保存し、立ち絵を次回起動時に適用する。
       対象: `crates/desktop-assistant/src/preferences.rs::{Document, Store::load, Store::save, settled}`、`src/portrait_catalog.rs`（新規）と `src/lib.rs`、`src/main.rs::endpoint`、`src/linux/portrait_window.rs::{Options::parse, run}`、`src/linux/live_portrait_window.rs::{run, animates}`、`src/linux/settings_window.rs::{work, load, render}` の既存呼出しの最小適応。根拠は research A1〜A4 と構造設計。
       依存: なし
       AC: AC1, AC2, AC6, AC7
