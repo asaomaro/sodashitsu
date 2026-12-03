@@ -13,6 +13,7 @@ from smoke_notification_state import begin_report, browser
 from smoke_terminal_cycle import edit
 from smoke_terminal_default_launch import leave, outer, pane_run
 from smoke_terminal_pane_split import INNER, marker
+from smoke_terminal_tab_input import observe_for
 from smoke_terminal_tab_navigation import document, received, started
 from smoke_terminal_viewer import fixture, login, resize, screen
 from smoke_terminal_waiting_notices import ready_tab
@@ -131,6 +132,55 @@ def main(soda, cli, basic):
                 assert len(rows) == 2 and other['workspace_id'][:8] in rows[0], frame
                 assert target['workspace_id'][:8] in rows[1], frame
                 assert any('p ' + other['pane_id'][:8] in line for line in frame), frame
+
+                # A six-line terminal has room for only one notification row.
+                saved = probe('state', {})
+                offset = len(terminal.data)
+                resize(terminal.fd, 90, 6)
+                end = terminal.until(HEADING + b'2)', offset)
+                end = terminal.until(('p ' + other['pane_id'][:8]).encode(), end)
+                end = terminal.until(READY, end)
+                frame = screen(terminal.data[:end], (90, 6))['lines']
+                assert frame[1].startswith('>') and other['workspace_id'][:8] in frame[1], frame
+                assert frame[2].startswith('w ') and frame[3].startswith('t '), frame
+                assert 'p ' + other['pane_id'][:8] in frame[4] and frame[5].startswith(READY.decode()), frame
+                os.write(terminal.fd, b'\x1b[6~')
+                end = terminal.until(('p ' + target['pane_id'][:8]).encode(), end)
+                end = terminal.until(READY, end)
+                frame = screen(terminal.data[:end], (90, 6))['lines']
+                assert frame[1].startswith('>') and target['workspace_id'][:8] in frame[1], frame
+                assert frame[2].startswith('w ') and frame[3].startswith('t '), frame
+                assert 'p ' + target['pane_id'][:8] in frame[4] and frame[5].startswith(READY.decode()), frame
+                # Actual SGR mouse press, release and wheel reports must not select or act.
+                os.write(terminal.fd, b'\x1b[<0;5;2M\x1b[<0;5;2m\x1b[<64;5;2M')
+                observe_for(terminal, .15)
+                frame = screen(terminal.data, (90, 6))['lines']
+                assert frame[1].startswith('>') and target['workspace_id'][:8] in frame[1], frame
+                assert 'p ' + target['pane_id'][:8] in frame[4], frame
+                assert probe('state', {}) == saved and received(receipts / displayed) == b'A'
+                assert pane_run(url, cookie, target['pane_id']) == target['run_id']
+                end = len(terminal.data)
+                os.write(terminal.fd, b'\x1b[5~')
+                end = terminal.until(('p ' + other['pane_id'][:8]).encode(), end)
+                end = terminal.until(READY, end)
+                frame = screen(terminal.data[:end], (90, 6))['lines']
+                assert frame[1].startswith('>') and other['workspace_id'][:8] in frame[1], frame
+                assert frame[2].startswith('w ') and frame[3].startswith('t '), frame
+                assert 'p ' + other['pane_id'][:8] in frame[4] and frame[5].startswith(READY.decode()), frame
+                os.write(terminal.fd, b'\x1b')
+                end = terminal.until(f"input {target['pane_id'][:8]}".encode(), end)
+                end = terminal.until(b'\x1b[?25h', end)
+                assert probe('state', {}) == saved and received(receipts / displayed) == b'A'
+                assert pane_run(url, cookie, target['pane_id']) == target['run_id']
+                offset = len(terminal.data)
+                resize(terminal.fd, 90, 24)
+                end = terminal.until(f"input {target['pane_id'][:8]}".encode(), offset)
+                terminal.until(b'\x1b[?25h', end)
+                offset = len(terminal.data)
+                os.write(terminal.fd, OPEN)
+                end = drawn(terminal, offset, 2)
+                frame = screen(terminal.data[:end], (90, 24))['lines']
+                assert any(line.startswith('>') and other['workspace_id'][:8] in line for line in frame), frame
                 os.write(terminal.fd, b'd')
                 fixture.until(lambda: any(n['notice_id'] == beta_notice and n['status'] == 'deferred'
                                           for n in probe('state', {})['notices']))

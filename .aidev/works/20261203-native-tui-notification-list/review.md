@@ -38,3 +38,13 @@ FINDINGS: 0
 ```
 
 smokeCommandsへの新入口登録を確認。正式実行は次工程であり、点検を実行済みと数えない。
+
+## 最終レビュー R1 — fresh独立Terra medium
+
+```text
+CHECK: findings
+FINDINGS: 1
+- [should] 実PTYのページ移動とマウス報告注入がdesign AC-I3/I5で必須なのに、test-resultは単体試験だけで通過扱い。実外側PTYで画面外の行へのページ移動・確定/取消と、マウス報告の選択・判断・入力隔離を確認する。[conv:-]
+```
+
+製品の不具合は観測されていない。試験範囲と受入主張の不一致としてcodingへ戻し、要件・設計を緩めずT3実PTY試験を補う。修正差分の独立再レビューを掛ける。

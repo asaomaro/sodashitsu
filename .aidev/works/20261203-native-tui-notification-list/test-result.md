@@ -2,7 +2,7 @@
 
 ## 状態
 
-T1・T2の関連Rust344件と独立点検、およびT3の通常配布候補による実TTY・配布Vue・実SSHの結合検証を完了。正式な外部worktree smokeとcross・最終reviewはこれから行う。本workの受入はまだ進捗台帳へ加算していない。
+T1・T2の関連Rust344件と独立点検、およびT3の通常配布候補による実TTY・配布Vue・実SSHの結合検証を完了。正式な外部worktree smoke5本とcross R2まで通過。最終reviewはこれから行う。本workの受入はまだ進捗台帳へ加算していない。
 
 ## T1 — protocol/server
 
@@ -125,9 +125,9 @@ t3-membership-v4（1846 inputs / manifest SHA256 `ed04b5ec0c77eadd83f88e0ead10d2
 | AC5 | 既存一覧・判断回帰2本、配布Vueの実画面、実SSH通知scopeとlocal完了TUIの別検証を通過。 |
 | AC-I1 | 通常Ctrl+B Shift+O/Escと一覧再取得、T1/T2の初回/解除/不完全/遅延境界、実再接続。 |
 | AC-I2 | 実fullの明示判断・行消失・並び替え、membershipの旧確定拒否、transportの受理済みunknown非再送。 |
-| AC-I3 | TUI単体で上下・ページ・狭幅/高さ・同名ID、実fullで上下/リサイズ/取消/同run復帰を確認。ページ移動単独を実TTYシナリオとして重複計上しない。 |
+| AC-I3 | TUI単体に加え、実fullの90×6で1行だけ表示しPageDownで画面外の別workspace行へ、PageUpで元行へ移動。w/t/pと完全footerを確認しEsc取消→通常画面→一覧再表示を実施。 |
 | AC-I4 | 実Enterの同run/PID入力、transportのターゲット描画/confirm保留中隔離、membershipの所属変化。 |
-| AC-I5 | TUI入力単体のキー/マウス報告/貼付境界、実full/transportで狭幅・貼付・確認前のキーとpasteが通常PTY/判断に漏れないこと。 |
+| AC-I5 | TUI入力単体に加え、実fullの選択行へSGR press/release/wheel報告を注入し、行選択・共有判断・Bの実入力receipt・Aのrun不変を確認。実full/transportの貼付・確認前キー隔離も確認。 |
 
 ## 未検証の穴（skip / 環境不足）
 
@@ -155,3 +155,40 @@ smoke: fail (exit 1, 5 本)
 [完全な生出力](evidence/formal-smoke-v2.log) [入力固定とfinally復元の記録](evidence/formal-smoke-v2.json)。25.085秒、aidev exit4。全source/runtime/HEAD/binaryの前後一致とconfig bytes/mode復元は確認。third viewerの起動だけ実input-ready同期が欠けていたためcodingへ差し戻す。既存5本のうち全てを実行した扱いにしない。
 
 third viewer起動でも実B入力のreceipt Cを待つ2行のfixture修正後、transport v4はexit0、11.880秒。同じ通常固定ペア、source hash/mode一致（manifest `5b88dca22e516cb0e89f9783745c7a259bb50c4d4f6ea5d227bd6e58d552bc47`）。[生出力](evidence/t3-transport-v4.log)。製品sourceは未変更。次の正式smokeはこの修正をコミットした外部worktreeで行う。
+
+## 起動確認（smoke）— 修正後の正式通過
+
+commit `f122b98a215ab136c56302161a6d611458faeedb` を作業フォルダ外のdetached worktreeへcheckoutし、同じ保存済み通常ペアで実行。製品の再buildなし。選択した5本はすべて通過、66.712秒。source1846件・aidev runtime67件・通常binary・HEADの前後一致、config bytes/modeのfinally復元を確認。 [実行記録](evidence/formal-smoke-v3.json)
+
+```text
+smoke: 20261203-native-tui-notification-list
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && ./scripts/smoke --tui-notification-inbox
+ok cross-workspace visible identity, Enter unchanged decision and input on the same run
+ok ordered same-name rows, defer, resize guard, paste fence and Delete
+ok TUI restart restored the deferred row; server restart did not revive the old run
+ok reconnect replaced inbox watch and fenced input before target confirmation
+ok logout closed the local connection; 0 in-flight writes made no decision; independent login active
+ok moved selected pane changed tab, invalidated old selection, and reopened same run
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && /usr/bin/python3 -B scripts/smoke_terminal_waiting_list.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl
+ok live labels and a background update kept the same list, and physical restoration fenced old input
+ok Enter selected the same real waiting run across tabs and again within the selected tab
+ok a retired wait could not activate an old row and retained the same displayed run
+ok an explicit tab kept its scope and ordinary input
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && /usr/bin/python3 -B scripts/smoke_terminal_waiting_decisions.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/current-relay-v1/workspace_tab_smoke
+ok real default TUI and another authenticated screen each deferred and resolved an exact notice, narrow IDs and input fences held
+ok idle reconnect retained decisions; a lost receipt kept d/r disabled, another screen still updated the same live view, and ordinary input recovered
+ok the three exact waiting decisions persisted across a real server restart
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && /usr/bin/python3 -B scripts/smoke_ssh_notification_projection.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl /home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --tty
+Codex 0.172.0: completed exactly once for the same workspace, pane, and run
+TUI: opened the completed notification and typed into its original Codex run
+$ cd /tmp/sodashitsu-inbox-smoke-37b8d81e && /usr/bin/python3 -B scripts/smoke_ssh_notification_projection.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-notification-list-primary/candidate-t2-normal-v2/sodactl /home/asaomaro/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --ssh
+Codex 0.172.0: completed exactly once for the same workspace, pane, and run
+attached projection live/current/subscribe/state and direct rejection OK
+smoke: pass (exit 0, 5 本)
+```
+
+初回失敗のv2記録を保持し、今回の成功で上書きしていない。重複を除くRust試験344件に、smokeの反復を足して水増ししていない。cross R2は指摘0、fresh final reviewは次工程。Linuxローカル通常TUIと既存SSH scope以外の受入範囲は据置。
+
+## 最終レビュー指摘の実PTY補強
+
+page-mouse v1 — exit0、7.450秒。90×6で通知2件のうち1行だけ見える状態を作り、PageDown→画面外のA行、SGR press/release/wheel注入後の選択・判断・入力不変、PageUp→B行、Esc取消→通常A→90×24の一覧へ再表示し、既存Vue/判断/再起動シナリオまで通過した。完全なw/t/pとREADYfooterを受け取ってから解析し、対象runも照合した。 [出力](evidence/t3-page-mouse-v1.log) [記録](evidence/t3-page-mouse-v1.json) manifest `8e05c26aea898c17db18fbcee8602396cd0fdb4cb00c0bfe252e4c4e62b9a602`、実行後source hash/mode一致。製品と通常binaryは同じT2候補。fresh final R1のshould1はこの実検証で修正し、正式smokeとR2再点検へ進む。
