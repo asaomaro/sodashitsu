@@ -44,6 +44,14 @@
     {
       "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gdk-0.18.2/src/auto/display.rs",
       "sha256": "493a681c1abf285fa7d0b124e2933225f63ed394e507d14e542fafa5427ee4fa"
+    },
+    {
+      "path": "/usr/share/gir-1.0/Gio-2.0.gir",
+      "sha256": "fa2901d0b41381e97d10811bb25112314c9899f1cd41b0faf880a49c79ef473e"
+    },
+    {
+      "path": "/home/asaomaro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gio-0.18.4/src/auto/subprocess.rs",
+      "sha256": "d5ef2da4da421590672b59fd60a013a194b08ac807f389cbfa4272bd394ed291"
     }
   ],
   "readAnchors": [
@@ -52,6 +60,7 @@
     "geometry.ts characterBounds",
     "character.js full",
     "GTK tick callback/window focus/move/above API、settings animation property、GDK composited API",
-    "GDK monitor.rs103/338 workarea/notify、screen.rs132/154 monitor/size変更、display.rs122/134 point/window monitor選択"
+    "GDK monitor.rs103/338 workarea/notify、screen.rs132/154 monitor/size変更、display.rs122/134 point/window monitor選択",
+    "Gio GIR114609..114612 automatic child reap、115444..115457 cancellingwaitdoesnotkill; gio0.18.4 subprocess.rs354..406 wait_check_async context/cancellable"
   ]
 }
