@@ -325,3 +325,37 @@ fn debug_and_limits_do_not_leak_content_titles_or_action_data() {
     assert!(caps.get("waitMaxMs").is_none());
     assert!(caps.get("features").is_none());
 }
+
+#[test]
+fn placement_is_typed_optional_and_kind_checked() {
+    use sodashitsu_display::{Dock, Edge};
+    let mut panel = set();
+    assert_eq!(parsed(&panel).dock(), None);
+    for (value, expected) in [
+        ("right", Dock::Right),
+        ("left", Dock::Left),
+        ("top", Dock::Top),
+        ("bottom", Dock::Bottom),
+        ("float", Dock::Float),
+    ] {
+        panel["dock"] = json!(value);
+        assert_eq!(parsed(&panel).dock(), Some(expected));
+    }
+    for value in [json!(null), json!("center"), json!(1)] {
+        panel["dock"] = value;
+        assert!(Command::from_value("display.set", Some(&panel)).is_err());
+    }
+    panel.as_object_mut().unwrap().remove("dock");
+    panel["edge"] = json!("top");
+    assert!(Command::from_value("display.set", Some(&panel)).is_err());
+    panel["kind"] = json!("band");
+    for (value, expected) in [("top", Edge::Top), ("bottom", Edge::Bottom)] {
+        panel["edge"] = json!(value);
+        assert_eq!(parsed(&panel).edge(), Some(expected));
+    }
+    panel["dock"] = json!("right");
+    assert!(Command::from_value("display.set", Some(&panel)).is_err());
+    panel.as_object_mut().unwrap().remove("dock");
+    panel["edge"] = json!(null);
+    assert!(Command::from_value("display.set", Some(&panel)).is_err());
+}

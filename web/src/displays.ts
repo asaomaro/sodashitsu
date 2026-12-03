@@ -6,6 +6,7 @@ export type DisplayOwner = { run_id: UUID; scope: 'pane' }
   | { run_id: UUID; extension_id: string; scope: 'user' | 'project' };
 export interface DisplayMetadata extends DisplayTarget {
   name: string; owner: DisplayOwner;
+  dock?: 'right' | 'left' | 'top' | 'bottom' | 'float'; edge?: 'top' | 'bottom';
   kind: 'panel' | 'band'; format: Format; title: string | null; size: number; collapsed: boolean; expires_at_ms: number | null;
 }
 export interface DisplayCapabilities { panel: boolean; band: boolean; actions: boolean; script_html: boolean; collapse: boolean }
@@ -46,16 +47,19 @@ function displayOwner(value: unknown): DisplayOwner {
   return { run_id: uuid(owner.run_id), extension_id, scope };
 }
 export function displayMetadata(value: unknown): DisplayMetadata {
-  const o = object(value, [...TARGET, 'name', 'owner', 'kind', 'format', 'title', 'size', 'collapsed', 'expires_at_ms']);
+  const optional = value && typeof value === 'object' && !Array.isArray(value) ? ['dock', 'edge'].filter(k => Object.hasOwn(value, k)) : [];
+  const o = object(value, [...TARGET, 'name', 'owner', 'kind', 'format', 'title', 'size', 'collapsed', 'expires_at_ms', ...optional]);
   const name = text(o.name, 32); if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) fail();
   const kind = choice(o.kind, ['panel', 'band']);
+  if ((kind !== 'panel' && Object.hasOwn(o, 'dock')) || (kind !== 'band' && Object.hasOwn(o, 'edge'))) fail();
+  const placement = { ...(Object.hasOwn(o, 'dock') ? { dock: choice(o.dock, ['right', 'left', 'top', 'bottom', 'float']) } : {}), ...(Object.hasOwn(o, 'edge') ? { edge: choice(o.edge, ['top', 'bottom']) } : {}) };
   const title = nullable(o.title, v => {
     const s = text(v, 320);
     if ([...s].length > 80 || /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/.test(s)) fail();
     return s;
   });
   return { pane_id: uuid(o.pane_id), id: uuid(o.id), version: uuid(o.version), name,
-    owner: displayOwner(o.owner),
+    owner: displayOwner(o.owner), ...placement,
     kind, format: choice(o.format, ['text', 'markdown', 'html', 'script-html']), title,
     size: kind === 'panel' ? integer(o.size, 160, 800) : integer(o.size, 24, 96), collapsed: bool(o.collapsed),
     expires_at_ms: nullable(o.expires_at_ms, v => integer(v, 0, Number.MAX_SAFE_INTEGER)) };

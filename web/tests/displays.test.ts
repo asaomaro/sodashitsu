@@ -19,6 +19,12 @@ describe('current display wire', () => {
     expect(displayKey(target)).toBe(`${P}/${I}/${V}`); expect(sameDisplay(target, { ...target })).toBe(true);
     expect(sameDisplay(target, { ...target, version: S })).toBe(false);
   });
+  it('accepts only placement belonging to its display kind', () => {
+    for (const dock of ['right', 'left', 'top', 'bottom', 'float']) expect(displayMetadata({ ...metadata(), dock }).dock).toBe(dock);
+    for (const edge of ['top', 'bottom']) expect(displayMetadata({ ...metadata(), kind: 'band', size: 32, edge }).edge).toBe(edge);
+    for (const patch of [{ dock: null }, { dock: 'center' }, { edge: 'top' }, { kind: 'band', size: 32, dock: 'left' }, { kind: 'band', size: 32, edge: null }, { kind: 'band', size: 32, edge: 'left' }])
+      expect(() => displayMetadata({ ...metadata(), ...patch })).toThrow(ProtocolError);
+  });
   it('identifies a pane run author without accepting extension fields or privileges', () => {
     const pane = { ...metadata(), owner: { run_id: S, scope: 'pane' } };
     expect(packet({ ...changed(), displays: [pane] })).toMatchObject({ displays: [pane] });

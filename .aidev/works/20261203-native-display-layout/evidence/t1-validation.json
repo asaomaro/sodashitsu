@@ -1,0 +1,51 @@
+{
+  "task": "T1",
+  "sourceFiles": 1705,
+  "sourceManifestSHA256": "5a4e269fbfe94914dbc8d7c4125181b97aba8a7c005033c86720d4fbee463264",
+  "changedFromFirstCandidate": [
+    "crates/server/src/runtime/pane_invocation/display.rs (new test framing only)"
+  ],
+  "passed": {
+    "display": 39,
+    "webMetadata": 51,
+    "cliPlacement": 1,
+    "serverDisplay": 71
+  },
+  "typecheckExit": 0,
+  "formatExit": 0,
+  "diffCheckExit": 0,
+  "taskcheckFindings": [
+    0,
+    0
+  ],
+  "serverTestBinarySHA256": "0292f4659c5434ab16f617469a7a23dcf592d9a9635336c4bea5bfb118958349",
+  "initialFailures": {
+    "count": 2,
+    "testFraming": "all cases LF repaired; product parser unchanged",
+    "policyRestart": "initial parallel StateInUse; same original binary isolated success and final same parallel scope success; cause undetermined"
+  },
+  "logs": {
+    "display-t1-v1.log": {
+      "sha256": "6f781a3a4e013719bf185010c8aa73a474a9f3be062b2582749fa8ec095bdfc7"
+    },
+    "web-metadata-t1-v1.log": {
+      "sha256": "1040d4cde2d4a77a28a6b13e7a03b054906f341962b8aac58dc65464ec3ae386"
+    },
+    "web-typecheck-t1-v1.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "cli-placement-t1-v1.log": {
+      "sha256": "22ba1335005952808471855dc089cf2a2242253c199117fa5e4d6e472ca3aac8"
+    },
+    "server-display-t1-v1.log": {
+      "sha256": "19c5edcd484fe0b8decac1924986a6358d6ca2d5ed78b0105f82b6e8354e1118"
+    },
+    "policy-current-isolated-v1.log": {
+      "sha256": "d8aeb3879cb887bb1f1bb46f3a63beba8a761d4658ef157888d793dd3170fc75"
+    },
+    "server-display-t1-v2.log": {
+      "sha256": "8948add14e03fa8c97dbb86f22cd89be51071a72d9a3c789b29931906b008a78"
+    }
+  },
+  "scope": "Task validation only; no layout UI or work acceptance yet"
+}

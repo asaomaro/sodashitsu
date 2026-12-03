@@ -116,6 +116,10 @@ pub struct Metadata {
     title: Option<Title>,
     size: u16,
     collapsed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dock: Option<crate::Dock>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edge: Option<crate::Edge>,
     expires_at_ms: Option<u64>,
 }
 impl Metadata {
@@ -142,6 +146,12 @@ impl Metadata {
     }
     pub fn collapsed(&self) -> bool {
         self.collapsed
+    }
+    pub fn dock(&self) -> Option<crate::Dock> {
+        self.dock
+    }
+    pub fn edge(&self) -> Option<crate::Edge> {
+        self.edge
     }
     pub fn expires_at_ms(&self) -> Option<u64> {
         self.expires_at_ms
@@ -427,6 +437,8 @@ impl Model {
             title: input.title,
             size: input.size,
             collapsed: input.collapsed,
+            dock: input.dock,
+            edge: input.edge,
             expires_at_ms,
         };
         let entry = Entry {

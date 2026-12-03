@@ -23,7 +23,7 @@
 
 ## タスク
 
-- [ ] T1: 作者がCLIと通常拡張から初期位置を指定して面を出せるようにする。`dock`・`edge` の任意指定と不正入力を共有検査し、Set/Listと管理metadataに含める。管理購読の発行順を現在の有界indexに保持し、更新・閉鎖・再作成に結線する。Vueのdecoderまで現在契約を通し、CLIの引数検査、所有・ソケットの共通入口、発行順の維持と回収を重点検証する。
+- [x] T1: 作者がCLIと通常拡張から初期位置を指定して面を出せるようにする。`dock`・`edge` の任意指定と不正入力を共有検査し、Set/Listと管理metadataに含める。管理購読の発行順を現在の有界indexに保持し、更新・閉鎖・再作成に結線する。Vueのdecoderまで現在契約を通し、CLIの引数検査、所有・ソケットの共通入口、発行順の維持と回収を重点検証する。
       対象: `crates/display/src/wire.rs::Set::parse`、`crates/display/src/types.rs::Kind`、`crates/display/src/model.rs::Metadata,Model::set,Model::list`、`crates/sodactl/src/pane_display.rs::set_params`、`crates/server/src/runtime/pane_invocation/display.rs::parse_body`、`crates/server/src/runtime/displays/pane_author.rs::Broker::pane_command`、`crates/server/src/runtime/displays/mod.rs::State::{installed,metadata,removed}` と同`delivery.rs`、`web/src/displays.ts::displayMetadata`、各関連テスト。根拠: research A1, A2, A3、architecture「インターフェース / データモデル」
       依存: なし
       AC: AC1, AC2, AC5

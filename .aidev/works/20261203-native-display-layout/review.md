@@ -14,3 +14,9 @@ architecture R1は `CHECK: ok / FINDINGS: 0`。rootはD4の一次照合に加え
 - [should][conv:-] tasks R1、検証中のソース不変更と負対照の一時変更の関係が不明瞭。対応: 正例固定の不変更と、編集停止後にrootが実施する限定変異・実ビルド・復元を区別した。
 
 tasks R2は `CHECK: ok / FINDINGS: 0`。4つの直列タスク、12/12 AC、struct/cover gap0を確認した。
+
+## タスク点検ログ
+
+T1 R1は `CHECK: ok / FINDINGS: 0`。実装者とは別のTerra mediumで共有型・CLI・発行順と回収・管理配信・Vueの正確性と規約を点検した。runtime実行の根拠はrootのtest-resultを参照する。
+
+T1 R2は `CHECK: ok / FINDINGS: 0`。追加paneテストの末尾LF修正のみを独立再点検した。正例と負例が同じ実フレーミングを通り、正例の成功とedge検査が入口での一律失敗を排除する。製品parser変更なし。

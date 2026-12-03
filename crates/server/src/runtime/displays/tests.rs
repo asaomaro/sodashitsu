@@ -379,3 +379,38 @@ async fn display_authority_uses_the_current_explicit_project_binding() {
         "current explicit project was replaced by a cwd-only binding"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn metadata_issuance_order_survives_updates_and_reclaims_closed_and_expired() {
+    let f = Fixture::new().await;
+    let first = f.set(0, "z", "text", json!({"dock":"left"})).unwrap();
+    let second = f.set(1, "a", "text", json!({"ttlMs":1000})).unwrap();
+    let names = || {
+        f.broker
+            .state
+            .lock()
+            .unwrap()
+            .metadata(Now::new(f.clock.monotonic_ms(), f.clock.utc_ms()).unwrap())
+            .unwrap()
+            .into_iter()
+            .map(|m| m.name().as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(), vec!["z", "a"]);
+    assert_eq!(first["display"]["dock"], "left");
+    assert!(f.set(1, "z", "text", json!({"dock":"right"})).is_err());
+    let updated = f.set(0, "z", "text", json!({"dock":"right"})).unwrap();
+    assert_eq!(target(&first).id(), target(&updated).id());
+    assert_eq!(names(), vec!["z", "a"]);
+    f.request(0, "display.close", json!({"paneId":f.pane,"name":"z"}))
+        .unwrap();
+    let recreated = f.set(0, "z", "text", json!({})).unwrap();
+    assert_ne!(target(&first).id(), target(&recreated).id());
+    assert_eq!(names(), vec!["a", "z"]);
+    f.clock.mono.store(1001, Ordering::SeqCst);
+    f.set(0, "last", "text", json!({})).unwrap();
+    assert_eq!(names(), vec!["z", "last"]);
+    assert_ne!(target(&second).id(), target(&recreated).id());
+    assert_eq!(f.broker.state.lock().unwrap().issuance.len(), 2);
+    f.finish().await;
+}

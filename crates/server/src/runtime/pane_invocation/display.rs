@@ -215,6 +215,28 @@ mod tests {
     use sodashitsu_protocol::pane_invocation::{Capability, Operation as Header, Request};
     use tokio::{io::AsyncReadExt, net::UnixStream};
 
+    #[test]
+    fn pane_socket_set_shares_strict_placement_validation() {
+        let pane = Id::new().unwrap();
+        let valid =
+            br#"{"name":"status","format":"text","kind":"band","edge":"bottom","content":"body"}"#;
+        let frame = |body: &[u8]| [body, b"\n"].concat();
+        let Body::Command(Command::Set(set)) =
+            parse_body(Operation::Set, pane, &frame(valid), limits::REQUEST_BYTES).unwrap()
+        else {
+            panic!("expected set")
+        };
+        assert_eq!(set.edge(), Some(sodashitsu_display::Edge::Bottom));
+        for invalid in [
+            br#"{"name":"x","kind":"panel","format":"text","content":"x","edge":"top"}"#.as_slice(),
+            br#"{"name":"x","kind":"panel","format":"text","content":"x","dock":null}"#.as_slice(),
+        ] {
+            assert!(
+                parse_body(Operation::Set, pane, &frame(invalid), limits::REQUEST_BYTES).is_err()
+            );
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn stopped_run_cannot_publish_its_already_prepared_socket_replies() {
         let fixture = AgentHttpFixture::new().await;
