@@ -1,0 +1,159 @@
+smoke: 20261203-native-desktop-preferences
+$ cd /tmp/sodashitsu-preferences-smoke-61eb941b && ./scripts/smoke --desktop-preferences
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-preferences-smoke" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[17]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-preferences-smoke" label="kernel")
+dbus-daemon[17]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=18 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 35
+ok actual saved artwork pixels and size, per-field CLI override, next-launch application and offline no-child/no-device
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[20]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[20]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+2026-12-03T16:12:13.289+00:00 chooser open for cancellation
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 83
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.GPhoto2VolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.GPhoto2VolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.MTPVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.MTPVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.AfcVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.AfcVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.GoaVolumeMonitor' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gnome.OnlineAccounts' requested by ':1.10' (uid=0 pid=104 comm="/usr/libexec/gvfs-goa-volume-monitor" label="kernel")
+goa-daemon-Message: 01:12:13.518: goa-daemon version 3.50.4 starting
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gnome.Identity' requested by ':1.11' (uid=0 pid=109 comm="/usr/libexec/goa-daemon" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gnome.OnlineAccounts'
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.GoaVolumeMonitor'
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gnome.Identity'
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='ca.desrt.dconf' requested by ':1.5' (uid=0 pid=57 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'ca.desrt.dconf'
+2026-12-03T16:12:14.093+00:00 chooser cancel with Escape
+2026-12-03T16:12:14.221+00:00 chooser open for selection
+2026-12-03T16:12:15.381+00:00 chooser location before input: ''
+2026-12-03T16:12:16.443+00:00 chooser location before accept: '/tmp/settings-voice-ui-_ntduwlp/audio/profile.json'
+2026-12-03T16:12:17.241+00:00 chooser selection complete and focus restored
+2026-12-03T16:12:32.083+00:00 closing settings after save and reload
+known GTK chooser warnings: 2
+
+(soda-desktop-assistant:57): Gtk-CRITICAL **: 16:12:14.920: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed
+
+(soda-desktop-assistant:57): Gtk-CRITICAL **: 16:12:14.922: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed
+ok GTK saved draft, speaker 2 preview PCM, mute, stop, reload, restart and no management connection
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[18]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[18]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=27 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 45
+ok saved-speaker: saved controls, arrival, PCM, unchanged config and device restart
+ok cli-profile: saved controls, arrival, PCM, unchanged config and device restart
+ok saved-muted: saved controls, arrival, PCM, unchanged config and device restart
+ok saved-disabled: saved controls, arrival, PCM, unchanged config and device restart
+ok saved-unavailable: saved controls, arrival, PCM, unchanged config and device restart
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[19]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[19]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=21 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 39
+dbus-run-session: ignoring unknown child process 54
+dbus-run-session: ignoring unknown child process 77
+ok URL-only cancel leaves held speaker lookup active and completes it
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[18]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[18]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=20 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 38
+dbus-run-session: ignoring unknown child process 44
+ok controlled synthesis: stop, ownership and retry
+dbus-run-session: ignoring unknown child process 65
+ok controlled synthesis: mute, ownership and retry
+dbus-run-session: ignoring unknown child process 88
+ok controlled synthesis: close, ownership and retry
+dbus-run-session: ignoring unknown child process 126
+ok controlled playback: stop, ownership and retry
+dbus-run-session: ignoring unknown child process 151
+ok controlled playback: mute, ownership and retry
+dbus-run-session: ignoring unknown child process 174
+ok controlled playback: close, ownership and retry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[19]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[19]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=55 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 73
+real CORE worker and inference before aplay: (79, 80, 81)
+ok real CORE/ALSA synthesis stop, known PID reap and matching retry
+real aplay produced 512 FIFO bytes and waits in pipe_write: (134, 169) {'remaining': 3584, 'wchan': 'pipe_write'}
+ok real CORE/ALSA playback stop, known PID reap and matching retry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[27]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[27]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=28 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 46
+Tab reached portrait combo: male selected, female restored
+Tab reached speaker combo: menu opened and dismissed, default retained
+portrait state: 入力できます（担当 ef3eceff）
+live source captain-female.png: 39 samples, 26 colors
+live image 立ち絵 女性船長: {'canvas': (1054, 647, 202, 96), 'matches': [(78, 39, 39), (78, 39, 39)]}
+portrait state: 入力できます（担当 ef3eceff）
+live source captain-robot.png: 483 samples, 124 colors
+live image 立ち絵 ロボット船長: {'canvas': (1054, 606, 202, 160), 'matches': [(50, 483, 483), (50, 483, 483)]}
+live source captain-female.png: 39 samples, 26 colors
+live image 立ち絵 女性船長: {'canvas': (1054, 647, 202, 96), 'matches': [(78, 39, 39), (78, 39, 39)]}
+ok WM settings controls, drafts, offline saved portraits, conversation/PTy and live reduced motion
+A connection to the bus can't be made
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[18]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 -B /tmp/sodashitsu-preferences-sm" label="kernel")
+dbus-daemon[18]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=20 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 39
+ok settings conflict, save during edits, accepted close, failure and retry
+$ cd /tmp/sodashitsu-preferences-smoke-61eb941b && /usr/bin/python3 -B scripts/smoke_desktop_connection_settings.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-preferences-smoke" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[17]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-preferences-smoke" label="kernel")
+dbus-daemon[17]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.6' (uid=0 pid=40 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 64
+ok GTK saved and reloaded IPv4 and IPv6 addresses, rejected a stale save, and selected two real management destinations
+ok closing GTK waited for the accepted write, and restart restored the committed address
+ok a timed-out save kept the old document intact and the same window could retry
+ok a save that failed after closing GTK reported the error and kept the old document
+ok invalid settings stayed untouched and an explicit endpoint worked independently
+$ cd /tmp/sodashitsu-preferences-smoke-61eb941b && /usr/bin/python3 -B scripts/smoke_desktop_portrait.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-preferences-smoke" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.a11y.Bus'
+ok unknown portraits, invalid sizes and duplicate arguments failed before GTK initialization
+dbus-daemon[17]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=3 comm="/usr/bin/python3 /tmp/sodashitsu-preferences-smoke" label="kernel")
+dbus-daemon[17]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[2]: [session uid=0 pid=2] Activating service name='org.gtk.vfs.Daemon' requested by ':1.5' (uid=0 pid=25 comm="/workspaces/sodashiitsu-rust/.git/aidev-notificati" label="kernel")
+dbus-daemon[2]: [session uid=0 pid=2] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-run-session: ignoring unknown child process 42
+ok four original assets painted at the expected visible aspect and size in real Gtk windows
+ok closing one offline portrait left the other window drawn and able to close independently
+smoke: pass (exit 0, 3 本)

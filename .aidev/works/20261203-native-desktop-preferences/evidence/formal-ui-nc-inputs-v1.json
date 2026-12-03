@@ -1,0 +1,50 @@
+{
+  "oldBinaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda",
+      "sha256": "1acde22c1589bc0af42040096c14fad258e4aa202f2b0fb96bed13ef2030350a",
+      "bytes": 75935136,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/sodactl",
+      "sha256": "b481b4826b7aaa63c62d2c4a603fe8343ff4017cbda63482cbffef8d6d3a1f50",
+      "bytes": 12771760,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/live-portrait/candidate-t3-workarea-v19-normal/soda-desktop-assistant",
+      "sha256": "75f35b21475f0d1b95cba273b370e51a496b421112dea5ac6811c59a45d8306d",
+      "bytes": 9333352,
+      "mode": 493
+    }
+  },
+  "fixedBinaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda",
+      "sha256": "b827caca1a6e87ba9cff3750a8c3c5ca58deedc556d18210ef56b6a4a7da9e03",
+      "bytes": 76048728,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/sodactl",
+      "sha256": "5e830e3c5f9e347194bb71b83427f0ece090efabee888d5571fd7a5b4c0012a7",
+      "bytes": 12782416,
+      "mode": 493
+    },
+    "soda-desktop-assistant": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/desktop-preferences-primary/candidate-t3-normal-v3/soda-desktop-assistant",
+      "sha256": "f89b2dc67f33828adaa6250622e53c16c1f227d0b0f1a98838d67165b15a48a1",
+      "bytes": 9527592,
+      "mode": 493
+    }
+  },
+  "script": "/tmp/sodashitsu-preferences-smoke-61eb941b/scripts/smoke_desktop_preferences_voice.py",
+  "scriptSHA256": "289937856a6cbd8d47deb54ff5790e469d5d5ac8cab98b40a07f9034d00b60e8",
+  "positive": "formal-smoke-v1.log",
+  "allSourceAndBinaryIdentitiesMatchAfter": true,
+  "bothHeadsAfter": "61eb941bfde9f8302b85a340530be22105efd97c",
+  "sourceManifestSHA256": "d9b1f46db151cfda022939ebca9fd1571773997d4c62a689710f4d45e3873c70",
+  "negativeReached": "actual old GTK settings showed only URL/save/reload/close, missing portrait controls",
+  "fixedReplay": "same saved normal binaries and same committed external worktree script"
+}
