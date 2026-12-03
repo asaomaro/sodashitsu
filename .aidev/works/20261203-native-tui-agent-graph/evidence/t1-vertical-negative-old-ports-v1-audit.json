@@ -1,0 +1,12 @@
+{
+  "baseline_commit": "1a38a4657a474fc7d6abdd3f652320cddb23c793",
+  "kind": "restore actual previous connection_ports only; keep new final-cell regression; retained segment helper selects identical old x-mid routing for old arrows",
+  "fixed_file_sha256": "e42333102189294245ddadd9da413ea77d02de03a9c56855c747289335a89646",
+  "baseline_file_sha256": "55e54e4f160d93debd1a79ad7f29d8eaccb500d51b299ea13bcd196f50bb9b4b",
+  "old_ports_sha256": "2e2f0626cda35fa322d9d7d94682aed863e0d73ed7cba752d517a03bf03b5031",
+  "fixed_ports_sha256": "bba5810164e42535cde9e38affaaf351bb3f9a93ba7bade2d3cd56f9c255e576",
+  "mutant_file_sha256": "5d2528cf1622fceca041d083f12130d27bfddb20ac8f5d34b41853fc1cbae59b",
+  "exit": 101,
+  "actual_assertion_failure": true,
+  "restored_exact": true
+}

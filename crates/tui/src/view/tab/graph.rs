@@ -9,6 +9,48 @@ use layout::{Layout, NODE_H, NODE_W, Point, clipped_segment, safe_label};
 use sodashitsu_protocol::graph::{GraphScreen, PaneKind};
 
 fn connection_ports(source: Point, destination: Point, row: i32) -> (Point, Point, char) {
+    let overlap_left = (source.x + 1).max(destination.x + 1);
+    let overlap_right = (source.x + NODE_W - 2).min(destination.x + NODE_W - 2);
+    let overlap = source.x < destination.x + NODE_W && destination.x < source.x + NODE_W;
+    let separated_y = source.y + NODE_H < destination.y || destination.y + NODE_H < source.y;
+    if overlap && separated_y {
+        // Give links and fork origins distinct columns where the overlapping
+        // interior permits it; both ports then remain outside the node boxes.
+        let x = (overlap_left + row - 2).min(overlap_right);
+        let (source_x, destination_x) = if overlap_left > overlap_right {
+            (source.x + row, destination.x + row)
+        } else if overlap_left == overlap_right && row == 3 {
+            let other = |left: i32| if left + 1 == x { left + 2 } else { left + 1 };
+            (other(source.x), other(destination.x))
+        } else {
+            (x, x)
+        };
+        return if destination.y > source.y {
+            (
+                Point {
+                    x: source_x,
+                    y: source.y + NODE_H,
+                },
+                Point {
+                    x: destination_x,
+                    y: destination.y - 1,
+                },
+                'v',
+            )
+        } else {
+            (
+                Point {
+                    x: source_x,
+                    y: source.y - 1,
+                },
+                Point {
+                    x: destination_x,
+                    y: destination.y + NODE_H,
+                },
+                '^',
+            )
+        };
+    }
     if destination.x < source.x {
         (
             Point {
@@ -33,6 +75,24 @@ fn connection_ports(source: Point, destination: Point, row: i32) -> (Point, Poin
             },
             '>',
         )
+    }
+}
+
+fn connection_segments(a: Point, b: Point, arrow: char) -> [(Point, Point); 3] {
+    if matches!(arrow, '^' | 'v') {
+        let mid = (a.y + b.y) / 2;
+        [
+            (a, Point { x: a.x, y: mid }),
+            (Point { x: a.x, y: mid }, Point { x: b.x, y: mid }),
+            (Point { x: b.x, y: mid }, b),
+        ]
+    } else {
+        let mid = (a.x + b.x) / 2;
+        [
+            (a, Point { x: mid, y: a.y }),
+            (Point { x: mid, y: a.y }, Point { x: mid, y: b.y }),
+            (Point { x: mid, y: b.y }, b),
+        ]
     }
 }
 
@@ -269,12 +329,7 @@ impl GraphView {
                 continue;
             };
             let (a, b, arrow) = connection_ports(a, b, 2);
-            let mid = (a.x + b.x) / 2;
-            for (p, q) in [
-                (a, Point { x: mid, y: a.y }),
-                (Point { x: mid, y: a.y }, Point { x: mid, y: b.y }),
-                (Point { x: mid, y: b.y }, b),
-            ] {
+            for (p, q) in connection_segments(a, b, arrow) {
                 for c in clipped_segment(p, q, columns, canvas_h) {
                     cells[c.y as usize][c.x as usize] = if p.x == q.x { '|' } else { '-' };
                 }
@@ -291,12 +346,7 @@ impl GraphView {
                 continue;
             };
             let (a, b, arrow) = connection_ports(a, b, 3);
-            let mid = (a.x + b.x) / 2;
-            for (p, q) in [
-                (a, Point { x: mid, y: a.y }),
-                (Point { x: mid, y: a.y }, Point { x: mid, y: b.y }),
-                (Point { x: mid, y: b.y }, b),
-            ] {
+            for (p, q) in connection_segments(a, b, arrow) {
                 for c in clipped_segment(p, q, columns, canvas_h) {
                     cells[c.y as usize][c.x as usize] = ':';
                 }
@@ -852,6 +902,89 @@ mod connection_render_tests {
         assert_eq!(&rendered[7][26..32], &['-', '-', '-', '-', '-', '>']);
         assert_eq!(rendered[7][32], '|');
         assert_eq!(&rendered[8][26..32], &[':', ':', ':', ':', ':', '>']);
+    }
+
+    #[test]
+    fn vertically_separated_nodes_keep_both_routes_visible_in_final_cells() {
+        let mut first =
+            sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let mut second =
+            sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        first.tabs[0].panes[0].label = Some("A long pane label covering the node interior".into());
+        second.tabs[0].panes[0].label = Some("Another long label covering the destination".into());
+        let from = first.tabs[0].panes[0].id;
+        let to = second.tabs[0].panes[0].id;
+        let pane = |w: &sodashitsu_domain::Workspace| json!({"workspace_id":w.id,"tab_id":w.tabs[0].id,"pane_id":w.tabs[0].panes[0].id,"kind":"terminal","run_id":null,"agent":null,"subagents":null});
+        let value = json!({"revision":0,"paused":false,"panes":[pane(&first),pane(&second)],"links":[{"id":Uuid::from_u128(800),"from":from,"to":to,"kind":"trigger","paused":false,"used":0,"limit":1}],"origins":[{"source_pane_id":from,"child_pane_id":to}]});
+        let graph = GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).unwrap();
+        let metadata = sodashitsu_domain::SessionDocument::new(sodashitsu_domain::Snapshot {
+            saved_ms: 0,
+            workspaces: vec![first, second],
+            groups: vec![],
+            focus: None,
+        })
+        .unwrap();
+        let size = Size {
+            columns: 90,
+            rows: 28,
+        };
+        for (source, destination, arrow) in [
+            (Point { x: 2, y: 2 }, Point { x: 2, y: 10 }, 'v'),
+            (Point { x: 2, y: 10 }, Point { x: 2, y: 2 }, '^'),
+            (Point { x: 2, y: 2 }, Point { x: 20, y: 10 }, 'v'),
+            (Point { x: 2, y: 2 }, Point { x: 25, y: 10 }, 'v'),
+        ] {
+            let mut view = GraphView::new();
+            view.layout.positions.insert(from, source);
+            view.layout.positions.insert(to, destination);
+            let rendered = cells(
+                &view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal),
+                90,
+                28,
+            );
+            let mut no_edges = graph.clone();
+            no_edges.links.clear();
+            no_edges.origins.clear();
+            let baseline = cells(
+                &view.frame(size, Some(&no_edges), &metadata, true, CursorMode::Terminal),
+                90,
+                28,
+            );
+            for node in [source, destination] {
+                for y in node.y..node.y + NODE_H {
+                    for x in node.x..node.x + NODE_W {
+                        assert_eq!(
+                            rendered[(y + 3) as usize][x as usize],
+                            baseline[(y + 3) as usize][x as usize],
+                            "edge crossed node at {x},{y}"
+                        );
+                    }
+                }
+            }
+            for (row, stroke) in [(2, '|'), (3, ':')] {
+                let (start_y, end_y) = if arrow == 'v' {
+                    (source.y + NODE_H, destination.y - 1)
+                } else {
+                    (source.y - 1, destination.y + NODE_H)
+                };
+                if destination.x == 25 {
+                    assert_eq!(
+                        rendered[(start_y + 3) as usize][(source.x + row) as usize],
+                        stroke
+                    );
+                    assert_eq!(
+                        rendered[(end_y + 3) as usize][(destination.x + row) as usize],
+                        arrow
+                    );
+                    continue;
+                }
+                let x = (source.x.max(destination.x) + row - 1) as usize;
+                for y in start_y.min(end_y)..=start_y.max(end_y) {
+                    let expected = if y == end_y { arrow } else { stroke };
+                    assert_eq!(rendered[(y + 3) as usize][x], expected, "route at {x},{y}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -142,3 +142,30 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 315 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ```
+
+## T1 縦配置の追加回帰検証
+
+- 最終セルで上下・部分重なり・端だけの重なりを検証。関連44/44通過、fmt check通過。full source 1854 inputs SHA `2d3b47cfad76b86fb8bd8aec87c5dab0e03e5b123d7694f4571c6a835e4d1978` を前後照合。TUI unique317件、既存の範囲限定結果を含めunique成功899件。実TTY受入はT4で実施する。
+- 実際の旧 `connection_ports` 関数だけを復元し、新試験のアサーション失敗を確認。コンパイル・setup失敗ではない。修正版sourceのbytes/modeを完全復元した。[負対照と復元](evidence/t1-vertical-negative-old-ports-v1-audit.json)
+- 保存済みの同一修正test実行file SHA `3ebd2f62670b07b2384e9cf440809c8b9c8b7b18e41efb5660f8cb17c105904d` / mode0755を前後検証。対象1件と関連44件を再実行し通過。[対象](evidence/t1-vertical-fixed-replay-exact-v1.json)・[関連](evidence/t1-vertical-fixed-replay-graph-v1.json)。再ビルドした別の修正版へ置き換えていない。D10の通り追加差分はcrossと独立最終reviewへ引き継ぐ。
+
+旧関数による実際の失敗末尾（全出力は[生ログ](evidence/t1-vertical-negative-old-ports-v1.log)）：
+```text
+running 1 test
+
+thread 'view::tab::graph::connection_render_tests::vertically_separated_nodes_keep_both_routes_visible_in_final_cells' (2421248) panicked at crates/tui/src/view/tab/graph.rs:914:25:
+assertion `left == right` failed: edge crossed node at 19,4
+  left: '-'
+ right: ' '
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test view::tab::graph::connection_render_tests::vertically_separated_nodes_keep_both_routes_visible_in_final_cells ... FAILED
+
+failures:
+
+failures:
+    view::tab::graph::connection_render_tests::vertically_separated_nodes_keep_both_routes_visible_in_final_cells
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 316 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```
