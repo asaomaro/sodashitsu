@@ -245,3 +245,229 @@ async fn separate_devices_reject_cross_target_writes_and_stop_independently() {
     drop(wire);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn moved_native_runs_reject_old_actions_and_allow_restart_only_after_cleanup() {
+    use crate::runtime::panes::Operation;
+    use sodashitsu_domain::Edit;
+
+    let fixture = AgentHttpFixture::new().await;
+    let bin = fixture.root.join("desktop-bin-moved");
+    fixture::install(&bin, "codex");
+    fixture
+        .server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    let shared = &fixture.server.shared;
+    let secret = fixture.secret();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let mut wire = Wire::open(&fixture).await;
+
+    for kind in 0..3 {
+        let device = Uuid::new_v4();
+        let empty = wire.get(device).await;
+        assert_eq!(empty.state, State::Uncreated);
+        let start = change_for(
+            device,
+            &empty,
+            Action::Start {
+                engine: Engine::Codex,
+            },
+        );
+        assert_ne!(wire.change(&start).await, Receipt::Missing);
+        assert_eq!(wire.complete(&start).await, Outcome::Started);
+        let ready = wire.state(device, State::Ready).await;
+        let binding = ready.binding.clone().unwrap();
+        let actor = binding.agent_id.unwrap();
+        let directory = fixture
+            .config
+            .state_dir
+            .join("desktop-work")
+            .join(device.to_string());
+        let pid = std::fs::read_to_string(directory.join("started")).unwrap();
+        let pid = pid.trim().parse::<u32>().unwrap();
+        let proc_dir = std::path::PathBuf::from(format!("/proc/{pid}"));
+        assert!(proc_dir.exists());
+
+        if kind == 0 {
+            let text = format!("{}x", "あ".repeat(1365));
+            assert_eq!(text.len(), 4096);
+            let send = change_for(
+                device,
+                &ready,
+                Action::Send {
+                    run_id: binding.run_id,
+                    agent_id: actor,
+                    text: text.clone(),
+                },
+            );
+            assert_ne!(wire.change(&send).await, Receipt::Missing);
+            assert_eq!(wire.complete(&send).await, Outcome::Sent);
+            let expected = format!("\x1b[200~{text}\x1b[201~\r").into_bytes();
+            tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    if std::fs::read(directory.join("input")).unwrap() == expected {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            let current = wire.state(device, State::Ready).await;
+            let ticket = current.operation_id.unwrap();
+            for invalid in [format!("{text}x"), "invalid\x1binput".to_string()] {
+                let send = change_for(
+                    device,
+                    &current,
+                    Action::Send {
+                        run_id: binding.run_id,
+                        agent_id: actor,
+                        text: invalid,
+                    },
+                );
+                let reply = wire.call("desktop_conversation_change", json!(send)).await;
+                assert_eq!(reply["error"]["code"], "invalid_request");
+                assert_eq!(std::fs::read(directory.join("input")).unwrap(), expected);
+                assert_eq!(wire.get(device).await.operation_id, Some(ticket));
+            }
+        }
+
+        let current = wire.state(device, State::Ready).await;
+        let raw_before = std::fs::read(directory.join("input")).unwrap();
+        let old_action = match kind {
+            0 => Action::Start {
+                engine: Engine::Codex,
+            },
+            1 => Action::Send {
+                run_id: binding.run_id,
+                agent_id: actor,
+                text: "must not write".into(),
+            },
+            _ => Action::Stop {
+                run_id: binding.run_id,
+                agent_id: actor,
+            },
+        };
+        let old_request = change_for(device, &current, old_action);
+        let dest_tab = Uuid::new_v4();
+        shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::Edit(Edit::MoveTerminalPane {
+                    source: binding.pane_id,
+                    workspace_id: fixture.workspace,
+                    tab_id: None,
+                    reserved_id: dest_tab,
+                }),
+            )
+            .await
+            .unwrap();
+
+        let changed = wire.get(device).await;
+        assert_eq!(changed.state, State::Changed);
+        assert!(changed.operation_id.is_none());
+        assert!(changed.binding.as_ref().unwrap().agent_id.is_none());
+        let saved = std::fs::read(fixture.config.state_dir.join("session.json")).unwrap();
+        let saved = sodashitsu_domain::SessionDocument::parse_storage(&saved).unwrap();
+        let persisted = saved
+            .desktop_bindings()
+            .iter()
+            .find(|entry| entry.device_id == device)
+            .unwrap();
+        assert_eq!(
+            (
+                persisted.workspace_id,
+                persisted.tab_id,
+                persisted.pane_id,
+                persisted.run_id
+            ),
+            (
+                binding.workspace_id,
+                binding.tab_id,
+                binding.pane_id,
+                binding.run_id
+            )
+        );
+        let target = saved
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.id == fixture.workspace)
+            .unwrap();
+        assert!(target.tabs.iter().any(
+            |tab| tab.id == dest_tab && tab.panes.iter().any(|pane| pane.id == binding.pane_id)
+        ));
+        assert!(
+            target
+                .tabs
+                .iter()
+                .any(|tab| tab.panes.iter().any(|pane| pane.id == fixture.pane))
+        );
+        let workspace_count = saved.snapshot().workspaces.len();
+        let status = shared
+            .panes
+            .call(secret.clone(), Operation::Status(binding.pane_id))
+            .await
+            .unwrap();
+        assert_eq!(status["run_id"], binding.run_id.to_string());
+        assert_ne!(wire.change(&old_request).await, Receipt::Missing);
+        let outcome = wire.complete(&old_request).await;
+        assert_eq!(
+            outcome,
+            if kind == 1 {
+                Outcome::NotSent
+            } else {
+                Outcome::Failed
+            }
+        );
+        assert!(proc_dir.exists());
+        assert_eq!(std::fs::read(directory.join("input")).unwrap(), raw_before);
+        let status = shared
+            .panes
+            .call(secret.clone(), Operation::Status(binding.pane_id))
+            .await
+            .unwrap();
+        assert_eq!(status["run_id"], binding.run_id.to_string());
+        let saved = std::fs::read(fixture.config.state_dir.join("session.json")).unwrap();
+        let saved = sodashitsu_domain::SessionDocument::parse_storage(&saved).unwrap();
+        assert_eq!(saved.snapshot().workspaces.len(), workspace_count);
+
+        shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::Stop(
+                    binding.pane_id,
+                    binding.run_id,
+                    lease.grant(&shared.auth).unwrap(),
+                ),
+            )
+            .await
+            .unwrap();
+        let stopped = wire.state(device, State::Stopped).await;
+        assert!(!proc_dir.exists());
+        if kind == 2 {
+            let restart = change_for(
+                device,
+                &stopped,
+                Action::Start {
+                    engine: Engine::Codex,
+                },
+            );
+            assert_ne!(wire.change(&restart).await, Receipt::Missing);
+            assert_eq!(wire.complete(&restart).await, Outcome::Started);
+            let new_binding = wire.state(device, State::Ready).await.binding.unwrap();
+            assert_ne!(new_binding.run_id, binding.run_id);
+            assert_ne!(new_binding.pane_id, binding.pane_id);
+        }
+    }
+    drop(wire);
+    drop(lease);
+    fixture.finish().await;
+}

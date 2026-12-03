@@ -245,3 +245,32 @@ AssertionError: FOCUS_AFTER_SENT: expected focus on 本文を編集 after confir
 ```
 
 v5 freezeは1820入力、SHA `77b2449dfcd9dbd7ab40dc94ed6c33cbd3f7920c6c72b8bccbfd5271395f5fa1`、実行前後一致。D7のT2修正を再受入する。T3ではさらに新しい編集版の保持と、手入力介在で本文だけ書かれたPartialを実GTKへ加える。既存のfocus試験は期待値を変えず保持し、cross/正式別worktree smoke/fresh finalはこれから実施する。
+
+## T3 結合検証の完了
+
+普通candidate v5のまま拡張した全GTK wrapperは44.478秒で成功。追加caseは、送信中に新しい下書きを作っても元のSentで消えないことと、本文だけ書かれた時点の実手入力でEnterを抑止しPartialを表示することを、実GTK・実要求・PTY raw bytesで確認した。先の普通版focus対照と同じfocus関数10本と初期setupは不変（[照合](evidence/t3-expanded-focus-case-audit.json)）。追加Rustcaseを含むserver関連5件は450.006秒（build7分17秒、実行9.73秒）で全成功。既存4件の再実行を件数へ重複加算しない。[GTK全生ログ](evidence/t3-ordinary-gtk-expanded-v6.log) / [server全生ログ](evidence/t3-server-boundaries-v7.log)。
+
+移動caseは3端末の専用runを実Hubの通常位相・保存処理で別tabへ移し、元座標のprivate binding、同run/PIDの生存、Changed/actorなし/操作票なし、移動前の票による旧Start/Send/Stopの無副作用、通常Stopの完全回収後だけ新規run/paneで再開始できることを確認した。4096 UTF-8 bytes（日本語+ASCII）は送信でき、4097 bytesとESCを含む本文はinvalid_requestで入力0増加・票未消費も確認した。
+
+全1820入力はv7 freeze `30e769c57ad1188f3ed48f6300072c942399db87b3c63446ecf95c3442499eb4` で前後一致。普通candidateのbuild後に変わったものは追加GTK試験scriptとserverのcfg(test)配下boundaries.rsだけで、製品code入力と3バイナリのSHA/modeは不変（[照合](evidence/t3-v7-ordinary-source-audit.json)）。T1の440件に新server case1件とdesktop49件を合わせ、異なるRust caseは**490件**。GTKの二経路の検証は別に記録し、再実行やassertion数で水増ししない。
+
+## 受け入れ基準ごとの判定（coding結合時点）
+
+| 基準 | 判定と根拠 |
+| --- | --- |
+| AC1 | pass: fresh端末・明示開始・二つの端末の分離、重複操作、実切断復帰・再起動。registryと共通launchの枠もT1で検証。 |
+| AC2 | pass: 正規CLI hookとCodex実recordから二sourceをGTK表示。保持した旧pageの失効、既存fixed-runの100件ページと更新・run交代も確認。 |
+| AC3 | pass: 日本語/複数行のraw paste+Enter、誤ったrun/actor/revision拒否、承認待ち、実手入力介在のPartialと本文保持、同票照会と再送無し。 |
+| AC4 | pass: 停止確認の取消/Escape・窓closeの変更0、通常PTYの継続、完全回収、新run/paneと旧pane保持、移動後の旧3操作の拒否。 |
+| AC5 | pass: private現在保存とpublic分離・不正shape、票の期限/容量/失効boot、本文byte上限、実logout・通信cut・server再起動後のMissingと明示解除。 |
+| AC-I1 | pass: GTKの明示ボタン/キーだけが変更を発行。取消とcloseに対応する変更要求は0。 |
+| AC-I2 | pass: Pending中に新しいdraft版を実編集し、古いSentで消えず送信も増えない。Partialも草稿を保持する。 |
+| AC-I3 | pass: 実X11のTab/Return/CtrlEnter/Escapeで開始・複数行・送信・停止確認を一巡。日本語本文はAT-SPI編集により実bufferへ入れた。IMEの検証とは区別する。 |
+| AC-I4 | pass: 編集開始・取消・Sent、Unavailable→Ready、別focus保持、切断とauth失効をAT-SPIのfocus/SHOWING/SENSITIVEで判定。 |
+| AC-I5 | pass: GTKのキーが余分なPTY入力にならず、別の通常paneで入出力が継続。raw bytesと独立端末のsentinelで照合。 |
+
+## 未検証の穴・受入範囲
+
+このworkの受入は隔離Linux・直接native ELFのClaude/Codex候補と、外部AIへ接続しない対話fixtureによる通常配布物の結合。実AIサービスでの応答内容、script/Node wrapper、Windows/macOS/追加Linux・WSLは受け入れていない。親台帳の別の未完了段階は変更しない。既存Node状態の初回移行や互換readerは実装していない。
+
+正式な起動確認はこれから、コミット済み外部worktreeと同じ固定通常候補でaidev smokeを行う。新入口はscripts/smoke --desktop-conversation-actionsとして継続できる。全体既定smokeCommandsへ固定成果物パス/GUI環境を埋め込まず、workの正式検証では外部worktreeを実行する1行を一時選択して元configのbytes/modeへ戻す。既存固定runを含む同じwrapperを使い、入口を起動しない既定smokeだけで合格にはしない。

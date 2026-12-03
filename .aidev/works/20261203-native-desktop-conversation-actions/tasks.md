@@ -34,8 +34,8 @@
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 引数の組み合わせ、接続世代とactor・会話sourceの交代、処理中の重複抑止、応答喪失からの照会と明示解除、編集版の異なる遅延結果をワーカーのテストで確認する。明示した操作だけを発行し、固定run閲覧は既存経路を使うことを確認する。
 
-- [ ] T3: 実サーバー・GTK・PTYの結合検証、閲覧と通常PTYの回帰確認、利用手順を揃える。
-      対象: `scripts/smoke_desktop_conversation_actions.py` と `scripts/smoke --desktop-conversation-actions`（新規）、`docs/desktop-assistant.md` の会話・接続先の節。再利用の起点は `scripts/smoke_desktop_conversation.py:verify_progress,replace_source,disconnect_and_revoke`、`scripts/smoke_operator_launch.py:exercise`、`scripts/desktop_accessibility.py:until` と既存 `scripts/smoke --desktop-conversation`。根拠はresearchの実装アンカーと設計の受け入れ基準。
+- [x] T3: 実サーバー・GTK・PTYの結合検証、閲覧と通常PTYの回帰確認、利用手順を揃える。
+      対象: `scripts/smoke_desktop_conversation_actions.py` と `scripts/smoke --desktop-conversation-actions`（新規）、`docs/desktop-assistant.md` の会話・接続先の節。 `crates/server/src/runtime/desktop_conversation/tests/boundaries.rs` の実Hub移動・旧操作拒否・本文byte上限の結合検証も含む。再利用の起点は `scripts/smoke_desktop_conversation.py:verify_progress,replace_source,disconnect_and_revoke`、`scripts/smoke_operator_launch.py:exercise`、`scripts/desktop_accessibility.py:until` と既存 `scripts/smoke --desktop-conversation`。根拠はresearchの実装アンカーと設計の受け入れ基準。
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       点検: キーだけで起動・複数行編集・送信・停止・再開始を一巡し、別端末、取消、窓閉鎖、接続復帰、結果不明とフォーカスを実GTKで観測する。既存の固定run閲覧と通常PTYの操作も同じ候補で確認する。専用会話の起動、入力できる条件、停止と結果照会を利用手順に記載する。

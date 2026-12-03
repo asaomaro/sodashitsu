@@ -1,0 +1,15 @@
+{
+  "unchangedRegressionFunctions": {
+    "focus_send": "7683a7ad65ebd086c4cabf646527a5186877573d13643d801054691a5fc732b8",
+    "delayed_focus_send": "b93c29d0a227ea9316f2a3d97738b9bc53fc73e1862847550bfb20836cedd5f7",
+    "compile_fixture": "30f4d36c09ebe7ebfdbf2d7b05758c6821d018a1db150354ebe0e362cc049e7f",
+    "arm_gate": "4e9f4229486a5530b7a7ac5d0cf462b33015c927b5ae05e6c62b8dd6c7d9051d",
+    "record": "c60163c54070955bd961796cdde422cf6672e97e403c6feeae9f5cf43b575b92",
+    "report": "3c5c065593b954fa120049125a782d864d940100fdb87fa9d58cf95c132030bc",
+    "click": "6db6e895ec43d2a6652360023595dea76b80634452cd4cfa5b6c9981eb1434ed",
+    "control_enter": "3c43c3e06b2e55f61b55de542a42f4023b094bc8b194693348aaeb3e7a228ca1",
+    "wait_text": "cfd8f6631dfd834b74183402b40f9f07bcea9c4eeab3b6f410c6a1991e8cdd87",
+    "expected_input": "d62939b4e30ff0d9821a69a4734c150aad5fba8e375587830713bed5ff9225a7"
+  },
+  "initialMainSetupUnchanged": true
+}

@@ -1,0 +1,12 @@
+{
+  "builtSource": "t2-focus-v5",
+  "verificationSource": "t3-boundary-v7",
+  "differences": [
+    "crates/server/src/runtime/desktop_conversation/tests/boundaries.rs",
+    "scripts/smoke_desktop_conversation_actions.py"
+  ],
+  "serverTestOnlyGuard": "crates/server/src/runtime/desktop_conversation.rs:501 #[cfg(test)] mod tests contains mod boundaries",
+  "normalServerDoesNotIncludeTestSupport": true,
+  "allOtherProductInputsUnchanged": true,
+  "binariesMatch": true
+}

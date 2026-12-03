@@ -41,3 +41,9 @@
 - 決定: 明示sendをキューへ渡せた時点のstamp・draft版とフォーカス意図を保持する。同じ接続/boot/revision/runの一時Observingは意図だけを保留し、確認済みactorとSentと現在の草稿版の一致を待つ。reader停止と旧編集の非表示はD6のまま維持する。ユーザーの別focus、非active、切断、対象交代、新しい操作で取消する。
 - 理由 / 代替案: receipt時に見えているwidgetだけで送信時の意図を推定しない。安全のための非表示・再確認と、明示操作に伴うフォーカス復帰を別に持つ。readerの安全条件や試験の期待値を緩めない。
 - 影響: T2を再開し、GTKの同じ所有経路とテストを修正して通常配布物で再検証する。追加task/workやtaskcheck R3は作らず、T3・cross・fresh finalへ修正差分を引き継ぐ。修正済み通常候補の成功後、同じ試験で保存済み旧通常候補の狙ったfocus失敗と同じ修正済み候補の再成功を確認する。
+
+## D8: 移動後の所有と本文上限を既存の結合タスクで検証する
+- 背景: 実GTKの一巡後にAC4/AC5と証拠を照合し、専用runの実移動後の旧Start/Send/Stopと4096 UTF-8 byte境界に直接対応する動的検証が不足していた。
+- 決定: T3内の既存server test moduleへ1本の統合caseを加え、3端末の実Hub/保存・WS/PTY・通常停止/再開始を通す。GTKの新しい草稿保持とPartialの実試験と合わせて受け入れる。
+- 理由 / 代替案: 根拠の無いpassや追加のmicrotask/workを作らない。既存のruntimeに実操作を与え、所有・保存・拒否結果を一緒に確認する。
+- 影響: 製品codeは変更せず、追加はcfg(test)配下のboundaries.rsだけ。普通candidateの製品入力は変わらず、独立最終reviewと正式smokeへこの区別を引き継ぐ。既存release targetで関連server testsを一度再compileする。
