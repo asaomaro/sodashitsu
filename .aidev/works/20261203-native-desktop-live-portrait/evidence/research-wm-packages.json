@@ -1,0 +1,25 @@
+{
+  "scope": "private extraction, no system installation",
+  "files": [
+    {
+      "file": "libobrender32v5_3.6.1-12build5_amd64.deb",
+      "sha256": "832c02836f8b0fb06111cf96827ef90f233d28b63d6f34cda20930b33af74009",
+      "bytes": 42454
+    },
+    {
+      "file": "libobt2v5_3.6.1-12build5_amd64.deb",
+      "sha256": "82cb85897e7f0386db66e4a3e0f8442286e6b5b52fade9032f3dbd9de6ee32ff",
+      "bytes": 33324
+    },
+    {
+      "file": "openbox_3.6.1-12build5_amd64.deb",
+      "sha256": "bd27fc0ce0b98ecf29a3e4987744b59590c71f87b0f1bc02175228f155b22c71",
+      "bytes": 304440
+    },
+    {
+      "file": "xcompmgr_1.1.8-1_amd64.deb",
+      "sha256": "f5fb62fa71692259f4f294c340c42720041d91bde4ea9cd524ec71c539c22d2f",
+      "bytes": 17992
+    }
+  ]
+}
