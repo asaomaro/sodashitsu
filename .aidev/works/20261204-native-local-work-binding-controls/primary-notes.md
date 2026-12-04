@@ -40,3 +40,7 @@
 
 - P19 `crates/tui/src/connection/tab.rs::Endpoint::{read_selection_state,workspace_choices,read_tab_state}`: 現在の通常管理接続から有界なSessionDocument/WorkspaceChoiceを取得する既存経路がある。target workspace一覧のために新たなAPIを作る必要は未確認であり、この既存状態から設定PJとlabelを選択候補に使える。read_selection_stateはOPEN_DEADLINE付き。
 - P20 `crates/server/src/runtime/http/work.rs::error_parts,known_bridge_error` の現行対は401 authentication_required /404 work_not_found /400 work_invalid /409 work_stale,work_changed,work_unsupported /429 work_busy /504 work_timeout /503 work_cancelled,work_io,work_internal。binding_errorの503 work_binding_outcome_unknown、memoryの413 work_memory_limitも区別する。通常HTTP共通preflightによるOrigin/Host拒否の有限対も既存workspace/clientから再利用し、statusや未知bodyだけで確定拒否・未送出と推測しない。
+
+- P21 root実行の実装前基線: 隔離namespaceの既存`smoke_pane_invocation.py FIXED_SODA FIXED_CLI --work-memory`が3.716秒で全経路PASS。実PTY/report-hook/通常HTTP、現在固定版、memo create/update、独立pane、restart/rebind、physical replacement拒否。新しいnormal CLI/TUIの受入ではない。[生証拠](test-result.md#実装前の基線新機能の受入ではない)
+
+- P22 `crates/tui/src/input/extended.rs::ExtendedKey::{allows_workspace_open,allows_local_workspace}`とinput.rs CSI-u分岐: 現prefix開口のCSI-u受入はwだけ。別キーを設計するならplain byteだけでなくCSI-u prefix開口/編集control/pasteのmodal上限も結線する。`view.rs::Controls`のLocalAction列挙は通常tab以外で新操作を起こさない境界、`interactive.rs`のroute/overlayが元PTYへ入力を渡さない境界。実装タスク対象にextended.rsとこれらのconsumerを含めて未計画探索を避ける。

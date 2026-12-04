@@ -10,3 +10,17 @@
 ## D2: requirements内部点検の対応
 
 - R1 should2: US2の受入へ交代保護AC2を追加し、機能要件にある利用不可理由の表示をAC1へ明記した。範囲や実装手段は変更しない。
+
+## D3: 既存の権限と実体の証明を短命な確認IDへ束縛する
+
+- 背景: root一次照合P5の受付前の会話/PJ交代は、既存処理中の強いguardやclient直前readだけでは閉じられない。CLIは別プロセスのprepare/confirmが必要で、TUIは管理WS/画面世代の交代も扱う。
+- 決定: 同じ通常sessionのprivate opaque UUID contextに実BindingScope/Project/固定版と用途を捕捉し、現行のbinding/memory HTTPの受付と公開へ渡す。5分・全128・session16と既存IO4枠/5秒を守り、opportunistic pruneとdrainを使う。設定/解除は一回限り、memoはcurrent contextと独立したcontent CASで扱う。CLIはconnection_id:nullを明示しプロセス間で同sessionの確認IDを使い、TUIは実管理接続へも束縛する。旧形の無確認のpublic mutationを互換目的で残さない。
+- 理由 / 代替案: client再readのみは転送遅延を保護できず、raw物理handle/会話IDの公開や独自crypto sealは不要な契約と実装を増やす。既存Broker・proof・Project・memo commitを使い、恒久的な新保存形式や無制限journal、常時pollを導入しない。cleanupはowner_currentでidle loginを延長しない。
+- 影響: status/prepare/confirmとmemo current contextのstrict DTOを共有する。結果不明はknown scope/name/versionによる現在状態の観測であり、自分の成功を推定しない。Memo Ctrl+Sは既に表示した対象への明示保存を一回行い、毎回の余分なy承認を足さない。binding設定/解除と未保存破棄/結果採用には必要な確認を置く。各段階の資源・入力・遅い結果の寿命をdesign/architectureへ明記する。
+
+## D4: design内部点検R1の境界を明確化
+
+- 背景: 独立内部点検should2件。接続失効の整理順と、AC3が保持するファイル保護の合否が文書内で曖昧だった。
+- 決定: lookup前のowner/connection整理は404、残る元/PJ証明の不一致は409。受付後は公開段階に基づく既存の拒否/unknown規則を適用する。既存memoryのno-link/owner/mode保護と応答を原文照合して明記した。
+- 理由 / 代替案: 新たな権限処理や再試行を導入せず、現行primitiveを維持する最小の追記。
+- 影響: source/TUI動作や受入範囲は変えず、server/client試験の期待を一意にする。
