@@ -69,3 +69,5 @@ raw/evidence server-v1.{json,log}。可視性をpanes内へ限定したまま修
 ## T1 server-v2 限定実行（配布build継続中）
 
 rootがstart_inputの可視性をpanes内へ修正した候補で実行。server shell_start_3PASS（私有実shellのWS引用argv+二段、receipt状態、quote）、outertimeout1PASS、既存keys4PASS、manualowner1PASS、Localmutex回帰1PASS、fork1PASS。server11uniqueに前runPTYgate1、CLI26を合わせT1は38unique RustPASS。配布Sodaのビルドは現在実行中。この時点では正式実CLI結合/段間介入の受入を主張しない。
+
+T1 server-v2 completed exit0/453.877s、11unique serverPASSと配布Soda buildPASS。PTY1/CLI26を加えunique38。固定pairをcandidate-manifest.jsonに一度記録、source_commit626f732e（Rust sourceはビルド開始から不変更、commitは同一bytes）。T2 root ASTはsmoke moduleと生成Python literal2件pass、shell sh-nも行う。正式runtimeは次工程。

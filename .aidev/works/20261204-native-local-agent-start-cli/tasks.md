@@ -21,7 +21,7 @@
   - Start専用の段受付・確定結果をWSの外側の期限処理からも参照できるようにする。外側の期限で試行を失効させても、第一段の既知結果は保持し、確実な未受付は未書込、受付後に確証のない段は不明として応答する。第一段全書込後に第二段準備または受領回収が期限を越えるケースを限定試験で確認する。
   - 限定試験で引用・上限・認証・対象相関、手入力や失効による取消、第一段だけ全書込で第二段未書込、部分と不明を確認する。CLI側の受領証fixtureで全体期限、同runかつ最初の指定エンジンの入力待ち、別エンジン・交代・準備失敗時の書き込み結果保持を確認する。
 
-- [ ] T2: 既存の私有PTY fixtureを再利用する正式smoke入口と利用手順を揃える
+- [x] T2: 既存の私有PTY fixtureを再利用する正式smoke入口と利用手順を揃える
       対象: `scripts/smoke_cli_agent_start.py`（追加）、再利用 `scripts/{smoke_cli_agent_keys,smoke_agent_monitor_cli}.py` の私有server・認証・実PTY・実CLI起動、`scripts/smoke` と `.aidev/config.yml::smokeCommands`、`docs/agent-observation.md`。根拠 調査A2–A4、仕様AC5、構造設計「tasks への申し送り」
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5

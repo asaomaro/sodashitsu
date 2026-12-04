@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/agent-start-primary/run-server-v2.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 453.877,
+  "log_sha256": "32a77e7890e96c04efb33df7b1ab8377b505c70707602f8ef25fb382b9000e56"
+}
