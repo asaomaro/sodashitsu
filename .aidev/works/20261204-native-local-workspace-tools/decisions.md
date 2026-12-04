@@ -41,3 +41,24 @@
 - 決定: 一覧/検索/読込のHTTPと要求generationを取消しloadingを解除する。記録の戻り先は最後に描画済みの同ownerの安定した画面とし、自動再読込はしない。送出済みsave/PJ操作と結果IDはこの取消と別に所有する。
 - 理由 / 代替案: 読取を自動再開するより、画面を戻して利用者の新しい明示操作に委ねる方が境界を単純に保てる。サーバーへ受理された保存を取消したと誤表示しない。
 - 影響: rootの局所補足として記録し、doccheck R3は作らずarchitecture独立点検・実装taskcheck・cross・新しい最終レビューへ渡す。
+
+## D7: 型の検証、通信の寿命、表示と送信権限の責務を分ける
+
+- 背景: designは現行HTTP/実管理WSとCLI/TUIの新しいclient境界、modal/draft/受理済みIOの異なる寿命を持つ。protocol4.5の境界変更・複雑なデータ/状態遷移に該当する。
+- 決定: architectureで、既存apps等のcoreに置く認可を持たない応答検証と、welcome IDを保持する既存管理Socket、CLI/TUIそれぞれの認証/HTTP所有、TUIの原文editor・操作controller・表示専用記録を分ける。新しい汎用frameworkや別crateは作らず、必要な共通型だけを既存crateへ足す。
+- 理由 / 代替案: 型のparseはgrantではなく、受理済み保存は画面取消と別。旧PJの応答を現draftへ流すことと、旧結果を表示することを同じ判定にしない。閉鎖後に未完読取の画面を残さない。
+- 影響: D6の局所補足を独立architecture点検へ明示して渡す。CLIとTUIの具体ファイル/依存を確定し、tasksは3〜4の操作単位へまとめる。異なる同waveのCLI/TUIが実ファイルで分離できる場合だけ並行し、重なれば直列。rootが全実行・チェック・Gitを所有する。
+
+## D8: 返信にないpathを検査せず、永続期間の記録をSignalsへ置く
+
+- 背景: architectureの根拠をrootが追読し、commit差分にpath echoがないことと、Viewerの置換ではSignalsを移送する既存構造を確認した。
+- 決定: Gitのpathは型付き要求/要求generationへ束縛し、既存型のvalid_forがある返信でのみ追加照合する。TUI実行期間のdraft/記録はSignals内の有界WorkspacePersistentへ置き、HTTP/画面/入力権限はcontrollerへ分ける。
+- 理由 / 代替案: 返信にないfieldを補完して検証済みにしない。新Viewerの直接fieldを初期化して結果を失う構造を避け、既存の再接続/機器制御の受渡しを使う。
+- 影響: designの記述を局所補足しD6とともにarchitecture独立点検、T1/T3点検と新しい最終へ渡す。上流doccheckのR3は作らない。
+
+## D9: 遅いPJ操作の現画面採用に、後続変更のフェンスを加える
+
+- 背景: architecture R1で、同じ接続/runのまま希望PJから他PJを経て希望値へ戻った場合に、path一致だけでは遅い旧結果が現画面を更新できるmust1を得た。
+- 決定: 操作中に観測した最初の希望PJへのgenerationを候補として固定し、別のPJ遷移/owner失効を観測したら自動採用候補を永久に退役する。さらに成功journalの内側source_revisionと、最新stateを確認した後の同epoch/同workspace catalogのsource_revisionを一致させて採用する。一致しない後続publicationや確認不能では元記録へ成功を残すだけとし、新しいscopeの利用は現PJを再確認する明示操作へ委ねる。
+- 理由 / 代替案: 希望値の一致だけで旧応答を現contextへ採用しない。既存catalogのrevisionを使うため新wire/サーバー権限は不要。無関係な更新でも自動採用を見送る場合があるが、変更の再送や既知の成功結果の破棄はしない。
+- 影響: designのTUI採用条件とarchitectureを局所補足し、architecture R2とT1/T3点検・結合・独立最終へ渡す。サーバーが後から変更されない保証ではなく、最後の観測点と受信済みイベントのフェンス。古いdraft/文書の権限は復活させない。

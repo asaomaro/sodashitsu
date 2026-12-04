@@ -42,3 +42,5 @@ TS WorkspaceDialogは一覧/閲覧/編集と二度Esc破棄。現行Rust Vueは�
 - P22 `crates/sodactl/src/client.rs::http:209–217`を追読し、redirectなし・retry never・10秒timeoutを確認。新CLIの不明結果でHTTP自動再送をしない既存条件を再利用する。PJ操作全体の15秒予算はsetup/個別要求の10秒timeoutとは別に残り時間で切り、期限直前に新しいmutationを始めない仕様が必要。
 
 - P23 `input.rs::route_key:704–729`には既存の多くのoverlayでprefix後のキーをQuit以外消費する共通ガードがある。新file overlayもこの集合へ入れる。global Cycle/MoveTab等はその後の通常キー表にあるため、通常キー表だけを見るとmodalでの切替を誤って許す。新しいキー・画面追加時はこのガードと入力の複数集合を合わせて確認し、分割prefix+Tab等の実/単体回帰を置く。
+
+- P24 architecture新アンカーをroot追読：`protocol/git_diff.rs::CommitDiff::{from_value,encode}`はstatus/patchとversion/workspace/commit_idでpath echoなし。`connection/git.rs::git_commit_diff`は同じenvelopeを検証し、worktree側は`valid_for(mode,path)`も使う。designのpath整合の記述を要求束縛へ補足した。`Viewer`は`signals:Signals`を持つ（tab.rs:245）ため、新機能のTUI実行中状態は既存file_result同様Signalsへ置き、Viewer/Controlsの再生成を越える所有をarchitectureへ明記した。`soda/launch.rs:280`の通常入口とsoda.rs::report_terminal_exitもrootが照合済み。

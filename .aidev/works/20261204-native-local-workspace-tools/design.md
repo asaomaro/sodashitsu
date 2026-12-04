@@ -45,7 +45,7 @@ Linuxの通常TUIに `Ctrl+B` → `w` のPJ・ファイル画面を、通常認�
 | `file search --workspace WS --query TEXT --mode name\|text [--path REL] [--case-sensitive]` | `scope`と`result`（`SearchReply`。本文検索では行と抜粋）。欠省時は大小区別なし |
 | `file save --document-id ID < UTF8` / `file status --document-id ID` | `document_id,phase,result`。`result`は既知の`WriteStatus`。保存の本文はstdinを最大512KiB+1まで読み、UTF-8と上限を検証して送る |
 | `git status\|history --workspace WS` | 既存Git応答をversionとworkspace照合後にJSONで返す |
-| `git show --workspace WS --commit HEX [--path REL]` / `git diff --workspace WS [--staged] [--path REL]` | commit差分、またはunstaged（`--staged`でstaged）。既存Git応答をversion・対象workspace・commit/mode・指定path照合後にJSONで返す |
+| `git show --workspace WS --commit HEX [--path REL]` / `git diff --workspace WS [--staged] [--path REL]` | commit差分、またはunstaged（`--staged`でstaged）。既存Git応答をversion・対象workspace・commit/modeと型が提供する整合条件で検証し、指定pathは捕捉した要求へ束縛してJSONで返す |
 
 - `file save/status` は `--workspace`、`--path` を受け取らない。読込JSONの`scope`と`result.document_id`で発行元を辿る。保存/照会は文書IDを送る。返却された相対pathを表示し、現在のPJへ結び付けない。scope IDを別コマンドから上書きする入口は設けない。
 - 成功または照会できた記録はstdoutに1行のJSON。`file save` の検証済みreceiptは、`saved`なら `phase:"saved"` で終了0、`queued`/`writing`/`committed`なら `phase:"accepted"` で終了0とする。`failed`/`cancelled` は `phase:"rejected"`、ただしeffectが`replaced`か`cleanup_incomplete:true`なら `phase:"partial"` とする。`unknown` は `phase:"unknown"`。これら三つの終端失敗はstderrに文書IDと完全なreceiptを含めて終了1とする。`file status` は有効な全stateを `phase:"observed"` としてstdoutに返し、終了0とする。入力不正2、認証失効/拒否3、その他の失敗・結果不明1。
@@ -70,13 +70,13 @@ Linuxの通常TUIに `Ctrl+B` → `w` のPJ・ファイル画面を、通常認�
 4. `POST /api/v1/apps/catalog` を指定workspaceで取得。catalogのcanonical epoch、`workspace_id`、`SourceRevision`を確認する。`operation_id` を新規UUIDで確保し、`expected_revision`にそのrevision、`change.kind=set_project`、`workspace_id`と絶対`project_dir`（解除は`null`）を入れ `ConfigRequest` で検証する。`Soda-Connection-Id`を付けて `POST /api/v1/apps/change` を一度送信する。catalogからchangeまで対象/物理接続が替わった場合は送出前に拒否する。
 5. changeは202、`POST /api/v1/apps/operation` は同IDで200。要求はcatalog/operationで1024B、changeで16KiB。応答はcatalog 512KiB、operation/change 512KiB+4096B、内側result 256KiBまでを既存のnative JSON読取と深さ・node予算で検証する。外側のoperation ID、domain=`config`、status/effect/delivery/cleanup/errorの整合と `result_json` を検証する。queued/runningは未確定。明示的な操作中は200ms間隔・操作開始から15秒まで同IDだけを照会できる。期限後は既知の未終端なら`pending`、初回記録が得られなければ`unknown`としてIDを返す。
 6. 設定・解除の完了はjournalの`succeeded`、`effect=applied`、`cleanup_incomplete=false`、内側の`published=true`・正の`source_revision`・`outcome.updated`（boolean）と、同じworkspaceの最新session stateが希望値と一致することを確認する。`updated:false`は希望値が最新stateと一致する場合に同値結果として扱う。照会コマンドはconfig journalをそのまま観測した結果として出す。stale revisionやworkspace消滅は再確認を促し、新しいrevisionで自動再送しない。
-7. TUIのPJ操作は送出直前まで旧PJ値と`project_generation`を含むowner全体を照合する。送出後のjournalはoperation ID・`config` domain・PJ操作記録generationが一致する記録へ反映する。現画面への採用はこの記録更新から分け、元の物理管理接続・認証owner・realm・workspace/tab/pane/runが同じで、最新のsession stateのPJが希望値に一致することを確認する。自らの変更で進んだ`project_generation`をjournal受理の拒否条件にせず、そのMetadataChangedでも旧file scope・draftの保存権限・読取りを退役させる。採用後は新PJのscopeから操作を始める。別ownerへの旧操作結果は表示専用。未解決のPJ操作がある間は新たな設定を開始せず、照会か確認付きのローカル記録取り下げを選ぶ。
+7. TUIのPJ操作は送出直前まで旧PJ値と`project_generation`を含むowner全体を照合する。送出後のjournalはoperation ID・`config` domain・PJ操作記録generationが一致する記録へ反映する。現画面への採用はこの記録更新から分け、元の物理管理接続・認証owner・realm・workspace/tab/pane/runが同じで、最新のsession stateのPJが希望値に一致することを確認する。自らの変更で進んだ`project_generation`をjournal受理の拒否条件にせず、そのMetadataChangedでも旧file scope・draftの保存権限・読取りを退役させる。自動採用の候補には、送出後に最初に観測した希望PJのgenerationを一度だけ記録し、後続のPJ遷移やowner失効を観測したら候補を退役する。最新stateの確認後に同epoch/同workspaceのcatalogを読み、そのsource_revisionが成功journal内のsource_revisionと等しいこと、候補generationが現在も一致することを確認する。別publicationや確認不能では記録だけを更新し、現PJの明示再確認まで自動採用しない。受信済みイベントを先に処理し、採用を認めた時だけ新PJのscopeから操作を始める。別ownerへの旧操作結果は表示専用。未解決のPJ操作がある間は新たな設定を開始せず、照会か確認付きのローカル記録取り下げを選ぶ。
 
 ### ファイルとGit
 
 - ファイルは `/api/v1/files/{scope,list,read,search,save,status}` のPOST。`workspace-files` の `new/encode/parse`、既存のリクエストごとの有界bodyと `application/json` を使う。scopeはworkspaceと既知ならPJも照合する。通常CLIではルート以外のpath・query・modeは明示入力。TUIでは選択した一覧項目または検索hitのpathを型へ渡し、現在のフォルダ/一致行を表示する。`ListReply.path` と `ReadReply.path` の一致、ReadReply本文hashを検証する。空の一覧や`limited/skipped`を表示し、結果なしと打ち切りを区別する。
 - 上限は既存定数のまま。本文512KiB、通常要求/小応答16KiB、large 3MiB+16KiB、一覧2000件/名前128KiB、検索100件/訪問5000/深さ24。scopeと文書は最大15分。表示上の期限情報はヒントとし、実体・版・期限・ownerの可否はサーバーに従う。read系は取消可能で、writeはクライアントの画面寿命から独立した受理後の処理を持つ。
-- Gitは `git-status`、`git-history` がworkspace ID、`git-commit-diff` と `git-worktree-diff` が現行DTOを使う。返信はversion=1とworkspace一致、commit IDまたはmodeの一致、対象パスの整合、既存のGit応答型とサイズで検証する。通常TUI既存の `G` とremote Git capabilityの処理は同じ導線で回帰確認する。
+- Gitは `git-status`、`git-history` がworkspace ID、`git-commit-diff` と `git-worktree-diff` が現行DTOを使う。返信はversion=1とworkspace一致、commit IDまたはmodeの一致、既存型が提供する整合条件とサイズで検証する。commit差分の返信にpath echoはないため、pathは型付き要求と要求generationへ束縛し、存在しないechoを検査または補完しない。通常TUI既存の `G` とremote Git capabilityの処理は同じ導線で回帰確認する。
 
 ### TUI画面とキー
 
