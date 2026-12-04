@@ -91,6 +91,8 @@ fn signals() -> Signals {
         tab_management_keys: vec![],
         file_toggle: None,
         file_origin: None,
+        file_result: None,
+        file_report: std::sync::Arc::default(),
         edit_tab: None,
         restore_by: None,
         frame_resized: false,
@@ -2301,7 +2303,7 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
     use crate::scrollback::BufferKind;
     use rustix::fs::{OFlags, fcntl_setfl};
     use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
-    for accepted in [true, false] {
+    for accepted in [Some(true), Some(false), None] {
         let pair = rustix_openpty::openpty(None, None).unwrap();
         let mut raw = tcgetattr(&pair.user).unwrap();
         raw.make_raw();
@@ -2360,7 +2362,11 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
             target,
             buffer: BufferKind::Normal,
         };
-        viewer.file = Some(file_transfer::test_waiting_ack(owner));
+        viewer.file = Some(if accepted.is_none() {
+            file_transfer::test_first_waiting_ack(owner)
+        } else {
+            file_transfer::test_waiting_ack(owner)
+        });
         let input = viewer.signals.input.as_mut().unwrap();
         assert!(input.reserve_file_paste());
         assert!(matches!(input.take(), Some(Job::FilePaste)));
@@ -2368,6 +2374,78 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
         let sent: Value =
             serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap())
                 .unwrap();
+        if accepted.is_none() {
+            viewer
+                .signals
+                .input
+                .as_mut()
+                .unwrap()
+                .window_input(Action::Key(b"old queue".to_vec()));
+            assert!(!viewer.signals.input.as_ref().unwrap().input_idle());
+            viewer.seal_file_for_disconnect("connection lost");
+            assert!(viewer.signals.input.as_ref().unwrap().input_idle());
+            assert!(viewer.file.is_none());
+            let result = viewer.signals.file_result.as_ref().unwrap();
+            assert!(result.heading.contains("1 unknown, 1 unpasted"));
+            let frame = result.result_frame(
+                crate::screen::Size {
+                    columns: 140,
+                    rows: 30,
+                },
+                CursorMode::Terminal,
+                0,
+                0,
+            );
+            assert!(frame.contains("saved, input unknown"));
+            assert!(frame.contains("saved, unpasted"));
+            assert!(viewer.file_sealed_socket);
+            let outcome = viewer.signals.file_report.lock().unwrap().take();
+            let report = finish_file_view(Err(Error::ReconnectTimeout), outcome).unwrap_err();
+            assert!(report.to_string().contains("1 unknown, 1 unpasted"));
+            assert!(
+                matches!(report, Error::FileDisplay { error, .. } if matches!(*error, Error::ReconnectTimeout))
+            );
+            let Viewer {
+                signals, source, ..
+            } = viewer;
+            let (socket, mut new_peer) = socket_pair().await;
+            let connection = connection::tab::test_connection(socket, &document, target);
+            let mut next = attach_viewer(
+                &terminal,
+                connection,
+                signals,
+                Endpoint::parse("http://127.0.0.1:1").unwrap(),
+                "",
+                CursorMode::Terminal,
+                "New owner".into(),
+                source,
+            );
+            assert!(next.signals.input.as_ref().unwrap().input_idle());
+            project(&mut next, &mut new_peer, target, b"new owner").await;
+            next.present(Stamp {
+                target,
+                sequence: 1,
+            })
+            .await
+            .unwrap();
+            let _ack = new_peer.next().await.unwrap().unwrap();
+            assert!(new_peer.next().now_or_never().is_none());
+            next.signals
+                .input
+                .as_mut()
+                .unwrap()
+                .window_input(Action::Key(b"fresh".to_vec()));
+            next.send_input().await.unwrap();
+            let fresh = new_peer.next().await.unwrap().unwrap().into_text().unwrap();
+            let fresh: Value = serde_json::from_str(&fresh).unwrap();
+            assert_eq!(
+                URL_SAFE_NO_PAD
+                    .decode(fresh["params"]["data_base64"].as_str().unwrap())
+                    .unwrap(),
+                b"fresh"
+            );
+            continue;
+        }
         let mut drain = [0u8; 8192];
         loop {
             match rustix::io::read(&pair.controller, &mut drain) {
@@ -2376,7 +2454,7 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
                 Err(error) => panic!("PTY read: {error}"),
             }
         }
-        let reply = if accepted {
+        let reply = if accepted == Some(true) {
             json!({"id": sent["id"], "result": {"accepted_bytes": 4}})
         } else {
             json!({"id": sent["id"], "error": {"code": "invalid_request"}})
@@ -2388,6 +2466,18 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
             panic!("expected input reply")
         };
         viewer.handle_input_reply(reply).await.unwrap();
+        if accepted == Some(true) {
+            viewer
+                .signals
+                .input
+                .as_mut()
+                .unwrap()
+                .window_input(Action::Key(b"normal".to_vec()));
+            assert!(!viewer.signals.input.as_ref().unwrap().input_idle());
+            viewer.seal_file_for_disconnect("connection lost");
+            assert!(!viewer.signals.input.as_ref().unwrap().input_idle());
+            assert!(!viewer.file_sealed_socket);
+        }
         let mut output = Vec::new();
         loop {
             match rustix::io::read(&pair.controller, &mut drain) {
@@ -2399,7 +2489,11 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
         let output = String::from_utf8_lossy(&output);
         assert!(output.contains("Files: 2 saved"), "{output:?}");
         assert!(
-            output.contains(if accepted { "0 unpasted" } else { "2 unpasted" }),
+            output.contains(if accepted == Some(true) {
+                "0 unpasted"
+            } else {
+                "2 unpasted"
+            }),
             "{output:?}"
         );
     }
@@ -2635,6 +2729,124 @@ async fn file_chunk_and_credit_events_only_write_when_heading_changes() {
         .await
         .unwrap();
     assert!(String::from_utf8_lossy(&drain()).contains("Files:"));
+    viewer.suspend_for_switch().await.unwrap();
+    assert!(viewer.file.is_none());
+    let Viewer {
+        signals, source, ..
+    } = viewer;
+    let (next_socket, _next_peer) = socket_pair().await;
+    let next_connection = connection::tab::test_connection(next_socket, &document, target);
+    let mut next = attach_viewer(
+        &terminal,
+        next_connection,
+        signals,
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Local".into(),
+        source,
+    );
+    assert!(next.file.is_none());
+    assert!(next.heading().contains("Files:"));
+    next.redraw().await.unwrap();
+    assert!(String::from_utf8_lossy(&drain()).contains("Files:"));
+}
+
+#[tokio::test]
+async fn file_switch_cancel_send_failure_preserves_typed_unknown_result() {
+    use crate::connection::dropped_file::FileKind;
+    use crate::scrollback::BufferKind;
+
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let mut connection = connection::tab::test_connection(socket, &document, target);
+    connection::tab::test_set_remote(&mut connection);
+    let scope = connection.selection.scope;
+    let bundle = Uuid::new_v4();
+    let transfer = Uuid::new_v4();
+    let mut source = crate::file_source::FileSourceHost::test_inspected(bundle);
+    let mut test_signals = signals();
+    test_signals.remote = true;
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        test_signals,
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Remote".into(),
+        &mut source,
+    );
+    let owner = Owner {
+        realm: None,
+        connection_epoch: viewer.connection_epoch,
+        scope,
+        target,
+        buffer: BufferKind::Normal,
+    };
+    viewer
+        .connection
+        .file_send(
+            bundle,
+            transfer,
+            FileKind::Begin,
+            json!({"transfer_id": transfer, "workspace_id": scope.workspace,
+                "pane_id": target.pane_id, "run_id": target.run_id,
+                "name_base64": "ZmlsZQ", "size": 0, "hold_ms": 10000}),
+        )
+        .await
+        .unwrap();
+    let begin: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    viewer.file = Some(file_transfer::test_empty_transfer(owner, bundle, transfer));
+    peer.send(Message::Text(
+        json!({"id": begin["id"], "result": {"transfer_id": transfer}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        viewer.connection.receive().await.unwrap(),
+        TabEvent::FileChanged
+    ));
+    viewer.file_replies().await.unwrap();
+    let commit: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(commit["method"], "dropped_file_commit");
+
+    // Consume the close frame so the client's actual WS writer is closed
+    // before the machine switch tries to send its remote cancellation.
+    peer.close(None).await.unwrap();
+    assert!(matches!(
+        viewer.connection.receive().await,
+        Err(connection::Error::Transport)
+    ));
+    let error = viewer.suspend_for_switch().await.unwrap_err();
+    assert!(matches!(
+        error,
+        Error::Connection(connection::Error::Transport)
+    ));
+    assert!(viewer.file.is_none());
+    assert!(viewer.signals.input.as_ref().unwrap().input_idle());
+    let outcome = viewer.signals.file_report.lock().unwrap().take();
+    let report = finish_file_view(Err(error), outcome).unwrap_err();
+    assert!(report.to_string().contains("1 unknown"));
+    assert!(matches!(report, Error::FileDisplay { error, .. }
+        if matches!(*error, Error::Connection(connection::Error::Transport))));
 }
 
 #[tokio::test]
@@ -2912,4 +3124,77 @@ async fn remote_file_pipeline_waits_for_all_chunk_acks_before_one_commit() {
         "empty file sends no chunks"
     );
     assert!(peer.next().now_or_never().is_none());
+    viewer.seal_file_for_disconnect("connection lost");
+    assert!(viewer.file.is_none());
+    let result = viewer.signals.file_result.as_ref().unwrap();
+    assert!(result.heading.contains("1 unknown"));
+    let frame = result.result_frame(
+        crate::screen::Size {
+            columns: 100,
+            rows: 30,
+        },
+        CursorMode::Terminal,
+        0,
+        0,
+    );
+    assert!(frame.contains("save unknown"));
+
+    // The remote's hold expiry can report run_changed just as our absolute
+    // deadline expires. It must be shown as deadline, not an auth failure.
+    let Viewer {
+        signals, source, ..
+    } = viewer;
+    let (socket, mut peer) = socket_pair().await;
+    let mut connection = connection::tab::test_connection(socket, &document, target);
+    connection::tab::test_set_remote(&mut connection);
+    let mut viewer = attach_viewer(
+        &terminal,
+        connection,
+        signals,
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Remote".into(),
+        source,
+    );
+    let bundle = Uuid::new_v4();
+    let transfer = Uuid::new_v4();
+    let owner = Owner {
+        connection_epoch: viewer.connection_epoch,
+        ..owner
+    };
+    viewer.file = Some(file_transfer::test_pipeline_transfer(
+        owner, bundle, transfer,
+    ));
+    viewer
+        .connection
+        .file_send(
+            bundle,
+            transfer,
+            FileKind::Begin,
+            json!({
+                "transfer_id": transfer, "workspace_id": scope.workspace,
+                "pane_id": target.pane_id, "run_id": target.run_id,
+                "name_base64": "ZmlsZQ", "size": 20, "hold_ms": 1
+            }),
+        )
+        .await
+        .unwrap();
+    let request: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    peer.send(Message::Text(
+        json!({"id":request["id"], "error":{"code":"run_changed"}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        viewer.connection.receive().await.unwrap(),
+        TabEvent::FileChanged
+    ));
+    file_transfer::test_expire(viewer.file.as_mut().unwrap());
+    viewer.file_replies().await.unwrap();
+    assert!(viewer.heading().contains("deadline"));
+    assert!(!viewer.heading().contains("authorization"));
 }

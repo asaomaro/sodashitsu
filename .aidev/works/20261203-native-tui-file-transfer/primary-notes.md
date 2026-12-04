@@ -31,3 +31,15 @@ T2初回sourceをrootが直読し、独立2件と別に以下を修正対象へ�
 ## T3実経路の段階確認
 
 rootが通常配布pairの実PTYからReturning停止・fileACK後の結果heading未更新を検出し、T2修正に戻した。双方について修正だけを外した実assert失敗とbytes/mode復元後の保存済み同一fixed test binary成功を確認。修正pair18120251では通常両入口・登録実OpenSSHの基本送信が成功した。原典/TSへの追加互換処理は導入していない。上流Solの受入照合を参考に、残りは容量/操作境界、保存応答hold/loss/取消/期限、入力ACKloss/所有交代、非対応cap/既存回帰の利用単位で同T3内にまとめ、全組合せや新subworkを増やさない。rootが実際のAPI/fixture/証拠を直読して最終受入を判断する。
+
+## debug R1の外部primary照合（主担当が実施）
+
+実インストールclientはOpenSSH_9.6p1 Ubuntu-3ubuntu13.20。対応するupstream tag V_9_6_P1の原文を主担当が直読した。session.c:365のdo_exec_no_ptyは485–487でssh_packet_set_interactiveを呼び、packet.c:2019–2033はinteractive値にかかわらずset_nodelay、misc.c:158–176はTCP_NODELAYを1にする。実Ubuntu binaryの全patch集合や実sshd対向までは追加検証しておらず、ここはupstream sourceと今回の対向fixtureの比較とする。
+
+- [OpenSSH packet.c](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/packet.c)
+- [OpenSSH noPTY session.c](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/session.c)
+- [OpenSSH TCP_NODELAY misc.c](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/misc.c)
+
+local cached Paramiko transport.pyにはTCP_NODELAYの設定がなく、PJ fixture smoke_machine_ssh.pyの既定も未設定、既存SODA_TEST_TCP_NODELAY=1で対向socketへ設定できる。rootのcounterfactualではこの一項だけと、重いobserverの有無を別々に比較した。observerはnative_ws.pyで全mask payloadをPythonでunmask/JSON化するため時間測定の正式経路に載せない。Nagle/遅延ACK個々の因果時刻を全て測定した主張はしない。
+
+- Debug D1 retry: fresh implementation stopped before root execution; additional unplanned lookup 1 (`soda.rs` exit-code classification), aggregate 9. Shared display report uses Arc/Mutex without await under lock. Readiness after reconnect uses existing kernel pending-byte quarantine; delayed arrival after the new readiness boundary cannot be attributed to an old operation. Actual unconsumed outer-TTY bytes across restoration remain part of T3 verification. No taskcheck R3; all post-T2-check repairs carry to cross and fresh final.

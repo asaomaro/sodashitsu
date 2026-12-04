@@ -109,6 +109,8 @@ pub(super) async fn run(
         tab_management_keys: Vec::new(),
         file_toggle: None,
         file_origin: None,
+        file_result: None,
+        file_report: std::sync::Arc::default(),
         edit_tab: None,
         restore_by: None,
         frame_resized: false,
@@ -147,6 +149,8 @@ fn new_viewer<'a>(
         source,
         file: None,
         file_release_pending: false,
+        file_seal_pending: false,
+        file_sealed_socket: false,
         restore_witness_pending: None,
         terminal,
         connection,
@@ -242,6 +246,8 @@ struct Viewer<'a> {
     source: &'a mut crate::file_source::FileSourceHost,
     file: Option<file_transfer::Transfer>,
     file_release_pending: bool,
+    file_seal_pending: bool,
+    file_sealed_socket: bool,
     restore_witness_pending: Option<Owner>,
     terminal: &'a Terminal,
     connection: TabConnection,
@@ -328,6 +334,8 @@ struct Signals {
     tab_management_keys: Vec<TabManagementKey>,
     file_toggle: Option<Owner>,
     file_origin: Option<Owner>,
+    file_result: Option<file_transfer::DisplayResult>,
+    file_report: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
     frame_resized: bool,
@@ -345,6 +353,34 @@ enum Event {
     Search,
     Keepalive,
     File(file_transfer::FileEvent),
+}
+
+fn file_stop_reason(outcome: &Result<Exit, Error>) -> &'static str {
+    match outcome {
+        Ok(_) => "interrupted",
+        Err(Error::Connection(connection::Error::Unauthorized)) => "authorization expired",
+        Err(Error::Connection(
+            connection::Error::MachineChanged
+            | connection::Error::PaneUnavailable
+            | connection::Error::TabUnavailable,
+        ))
+        | Err(Error::PaneFailed) => "target changed",
+        _ => "connection lost",
+    }
+}
+
+fn finish_file_view(result: Result<Exit, Error>, outcome: Option<String>) -> Result<Exit, Error> {
+    match (result, outcome) {
+        (Err(error), Some(outcome)) => Err(Error::FileDisplay {
+            outcome,
+            error: Box::new(error),
+        }),
+        (Ok(exit), Some(outcome)) => Ok(Exit::FileOutcome {
+            outcome,
+            exit: Box::new(exit),
+        }),
+        (result, None) => result,
+    }
 }
 
 enum OverlayEvent {
@@ -746,15 +782,33 @@ impl Signals {
 
 impl Viewer<'_> {
     async fn drive(self) -> Result<Exit, Error> {
-        if self.machine_enabled {
-            return machine::drive(self).await;
-        }
-        self.drive_ordinary().await
+        let report = self.signals.file_report.clone();
+        let result = if self.machine_enabled {
+            machine::drive(self).await
+        } else {
+            self.drive_ordinary().await
+        };
+        let outcome = report.lock().expect("file report lock").take();
+        finish_file_view(result, outcome)
     }
 
     async fn drive_ordinary(mut self) -> Result<Exit, Error> {
         let outcome = loop {
-            match self.view().await {
+            let mut outcome = self.view().await;
+            if outcome.is_err()
+                || matches!(&outcome, Ok(Exit::Quit | Exit::Signal | Exit::PaneEnded))
+            {
+                self.seal_file_for_disconnect(file_stop_reason(&outcome));
+            }
+            if self.file_sealed_socket
+                && matches!(
+                    &outcome,
+                    Err(Error::InputTimeout | Error::Connection(connection::Error::InputUnknown))
+                )
+            {
+                outcome = Err(connection::Error::Transport.into());
+            }
+            match outcome {
                 Ok(Exit::PaneEnded)
                 | Err(
                     Error::PaneFailed
@@ -812,7 +866,9 @@ impl Viewer<'_> {
             && self.signals.schedule_keys.is_empty()
             && self.signals.edit_tab.is_none()
             && !self.signals.quit_prefix
-            && self.connection.is_settled()
+            && self
+                .connection
+                .is_settled_for_reconnect(self.file_sealed_socket)
             && self
                 .panes
                 .values()
@@ -821,10 +877,11 @@ impl Viewer<'_> {
                 input.input_idle()
                     && !input.decoder.has_local_prefix()
                     && !input.decoder.overlay_open()
-                    && self
-                        .terminal
-                        .pending_input()
-                        .is_ok_and(|pending| pending == 0)
+                    && (self.file_sealed_socket
+                        || self
+                            .terminal
+                            .pending_input()
+                            .is_ok_and(|pending| pending == 0))
             })
     }
 
@@ -890,6 +947,7 @@ impl Viewer<'_> {
         replacement.inherit_questions(&self.connection);
         replacement.inherit_graph_operation(&self.connection);
         self.connection = replacement;
+        self.file_sealed_socket = false;
         for pane in self.panes.values_mut() {
             pane.projection =
                 Projection::with_graphics(pane.target, self.terminal.graphics_budget());
@@ -916,6 +974,7 @@ impl Viewer<'_> {
                     input.begin_switch();
                 }
                 self.file_release_pending = false;
+                self.file_seal_pending = false;
             }
             if self.file_release_pending
                 && self.queued.is_empty()
@@ -934,11 +993,12 @@ impl Viewer<'_> {
             }
             if self.file_active() && !self.file_matches_owner() {
                 self.file_input_ack(None);
-                self.cancel_file("target changed").await;
+                self.cancel_file("target changed").await?;
                 if let Some(input) = self.signals.input.as_mut() {
                     input.begin_switch();
                 }
                 self.file_release_pending = false;
+                self.file_seal_pending = false;
             }
             if self.signals.file_toggle.is_some() && self.file_active() {
                 self.signals.file_toggle = None;
@@ -946,7 +1006,7 @@ impl Viewer<'_> {
                     input.file_opening(false);
                 }
                 if !self.file_waiting_ack() {
-                    self.cancel_file("cancelled").await;
+                    self.cancel_file("cancelled").await?;
                 } else if let Some(input) = self.signals.input.as_mut() {
                     input.set_notice(Some("File input reply pending"));
                 }
@@ -1504,7 +1564,7 @@ impl Viewer<'_> {
     ) -> Result<Option<Exit>, Error> {
         let before = self.heading();
         if matches!(event, file_transfer::FileEvent::Deadline) {
-            self.cancel_file("deadline").await;
+            self.cancel_file("deadline").await?;
         } else {
             self.file_event(event).await?;
         }
@@ -2687,6 +2747,9 @@ impl Viewer<'_> {
         if let Some(file) = self.file.as_ref() {
             heading.push_str(&file.heading());
             heading.push_str(" / ");
+        } else if let Some(result) = self.signals.file_result.as_ref() {
+            heading.push_str(&result.heading);
+            heading.push_str(" / ");
         } else if self
             .signals
             .input
@@ -2867,8 +2930,13 @@ impl Viewer<'_> {
             self.file_input_ack(None);
             self.finish_file(false);
         } else if self.file_active() {
-            self.cancel_file("selection changed").await;
+            if let Err(error) = self.cancel_file("selection changed").await {
+                self.seal_file_for_disconnect("connection lost");
+                return Err(error);
+            }
         }
+        self.preserve_file_result();
+        self.file_seal_pending = false;
         let _ = self.source.retire_current();
         self.file_release_pending = false;
         self.browse = BrowsePhase::Off;

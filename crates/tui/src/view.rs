@@ -41,6 +41,7 @@ pub enum Exit {
     PaneEnded,
     ForkOutcome(Cow<'static, str>),
     TabManagementOutcome(Cow<'static, str>),
+    FileOutcome { outcome: String, exit: Box<Exit> },
 }
 
 impl fmt::Display for Exit {
@@ -51,6 +52,7 @@ impl fmt::Display for Exit {
             Self::ForkOutcome(outcome) | Self::TabManagementOutcome(outcome) => {
                 f.write_str(outcome)
             }
+            Self::FileOutcome { outcome, exit } => write!(f, "{outcome} ({exit})"),
         }
     }
 }
@@ -74,6 +76,10 @@ pub enum Error {
     PaneFailed,
     ForkDisplay {
         outcome: Cow<'static, str>,
+        error: Box<Error>,
+    },
+    FileDisplay {
+        outcome: String,
         error: Box<Error>,
     },
 }
@@ -101,6 +107,7 @@ impl fmt::Display for Error {
             Self::ReconnectTimeout => f.write_str("terminal reconnection timed out"),
             Self::PaneFailed => f.write_str("selected pane's run failed"),
             Self::ForkDisplay { outcome, error } => write!(f, "{outcome} ({error})"),
+            Self::FileDisplay { outcome, error } => write!(f, "{outcome} ({error})"),
         }
     }
 }
@@ -294,10 +301,21 @@ async fn run_target(
     let restored = terminal.restore().await;
     let source_wait = source.wait().await;
     if source_wait.is_err() {
-        return Err(Error::TerminalIo);
+        return match result {
+            Err(error @ Error::FileDisplay { .. }) => Err(error),
+            Ok(Exit::FileOutcome { outcome, .. }) => Err(Error::FileDisplay {
+                outcome,
+                error: Box::new(Error::TerminalIo),
+            }),
+            _ => Err(Error::TerminalIo),
+        };
     }
     match (result, restored) {
         (Err(error), _) => Err(error),
+        (Ok(Exit::FileOutcome { outcome, .. }), Err(_)) => Err(Error::FileDisplay {
+            outcome,
+            error: Box::new(Error::TerminalIo),
+        }),
         (Ok(_), Err(_)) => Err(Error::TerminalIo),
         (Ok(reason), Ok(())) => Ok(reason),
     }

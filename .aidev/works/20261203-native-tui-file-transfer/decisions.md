@@ -96,3 +96,17 @@
 - 決定: 既存wire/laneの最大4を使い、全ACK後のcommitを維持する。sourceは一件ずつ進め、送信済みpayloadを保持しない。
 - 理由 / 代替案: 期限や上限を広げず、同じ利用機能内で往復待ちを減らす。
 - 影響: 実socket相関試験とT3同一容量試験を再実行し、cross/最終reviewで有界性・取消・late ACKを再点検する。作者追加調査0。
+
+## デバッグ D1: test_defect / retry（coding round 1・2026-12-04T01:50:07Z）
+- 根本原因: 容量不達はParamiko対向のTCP_NODELAY未設定と重いWS全量デコード観測の干渉。同じ通常pairと試験は対向設定をOpenSSH 9.6p1実装に揃え重い観測を外すとSSH256MiBが16.919秒で成功する。別に期限・transport復帰時の結果表示消失と期限のTransport/Unauthorizedへの混同がある。
+- 修正方針: 新しい実装contextでT3対向TCP設定を根拠付きに固定し正式容量試験に重い観測を載せない。T2は期限と実run/auth失効を区別し、旧job・送信権限・旧保留入力を失効させつつ表示専用結果だけを通常復帰後まで保持する。commit喪失は保存結果不明、paste ACK喪失は送出先頭行だけ入力結果不明とする。部分WS送信の恐れがある期限では旧socketを再利用しない。
+- 確認方法: 通常固定pairでlocal/SSH256MiB/+1拒否、deadline・run/owner交代・commit応答喪失・pasteACK喪失の実TTYを確認。結果可視/自動再送なし/旧入力隔離と同じ有効runでの入力再開を検証。期限20秒・容量・credit上限は維持。
+- 確度: high
+- 次の行動: retry
+
+## D14: 接続復帰には表示用結果だけを保持し、取消送信失敗も同じ失効境界で閉じる
+
+- 背景: Debug D1で再生成したViewerが転送結果を失うことを確認した。rootの追読で、通常の機器切替中にWS cancelが失敗した場合も結果退避前に戻る経路を確認した。
+- 決定: paths/行ごとの保存・貼付結果と見出しだけをSignalsへ保持し、旧source・file lane・入力と予約は失効させる。commit応答喪失とpaste応答喪失を区別し、期限を先行判定する。部分WS送信の可能性がある旧socketは使い直さない。取消失敗は既存sealで閉じてから元のTransportを返す。終了時も元の終了コードを維持したFile報告をTTY復元後に出す。
+- 理由 / 代替案: 結果の保持に旧送信権限を持ち越す必要はない。完了済み転送後の通常入力まで捨てると、通常入力の不明状態を隠すため、現にfile jobが所有する入力だけを破棄する。
+- 影響: fresh Terra retryの追加探索はsoda.rs終了コード判定の1件、aggregate9。追加修正にも回帰の負対照と保存済み同一正例を用いる。T2のtaskcheck2/2を超えず、crossと新規独立最終reviewに全差分を渡す。T3/台帳の受入は実経路と正式入口の完了後。

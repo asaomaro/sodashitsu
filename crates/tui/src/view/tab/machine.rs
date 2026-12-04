@@ -187,7 +187,21 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
     let mut pending_origin: Option<Origin> = None;
     let mut fork_notice = None;
     loop {
-        let outcome = viewer.view().await;
+        let mut outcome = viewer.view().await;
+        if !matches!(
+            &outcome,
+            Err(Error::MachineSelection | Error::MachineReady | Error::MachineCancel)
+        ) {
+            viewer.seal_file_for_disconnect(file_stop_reason(&outcome));
+        }
+        if viewer.file_sealed_socket
+            && matches!(
+                &outcome,
+                Err(Error::InputTimeout | Error::Connection(connection::Error::InputUnknown))
+            )
+        {
+            outcome = Err(connection::Error::Transport.into());
+        }
         let outcome = classify_view_outcome(outcome, &viewer.signals);
         if matches!(&outcome, Err(Error::MachineReady)) {
             finish_machine_handoff(&mut viewer)?;

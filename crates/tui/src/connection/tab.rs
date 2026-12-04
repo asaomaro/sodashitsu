@@ -1339,12 +1339,18 @@ impl TabConnection {
     }
 
     pub(crate) fn is_settled(&self) -> bool {
+        self.is_settled_for_reconnect(false)
+    }
+
+    // The sole outstanding pane input may be the sealed file paste. The old
+    // socket is discarded immediately after this reconnect eligibility check.
+    pub(crate) fn is_settled_for_reconnect(&self, sealed_file_input: bool) -> bool {
         !self.projections_paused
             && self.remaining.is_empty()
             && self.starting.is_none()
             && self.validation.is_none()
             && self.pending.is_none()
-            && self.input_id.is_none()
+            && (self.input_id.is_none() || sealed_file_input)
             && self
                 .subscriptions
                 .values()

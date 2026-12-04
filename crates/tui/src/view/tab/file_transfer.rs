@@ -252,6 +252,13 @@ struct ResultRow {
     paste: PasteStatus,
 }
 
+// Only bounded, display-only data survives a viewer or connection change.
+pub(super) struct DisplayResult {
+    pub(super) heading: String,
+    paths: Vec<String>,
+    rows: Vec<ResultRow>,
+}
+
 /// Build a single input request containing only whole quoted paths.
 fn paste_prefix(paths: &[String], bracketed: bool) -> (Vec<u8>, usize) {
     let mut body = String::new();
@@ -486,6 +493,11 @@ pub(super) fn test_allow_next_chunk(file: &mut Transfer) {
 }
 
 #[cfg(test)]
+pub(super) fn test_expire(file: &mut Transfer) {
+    file.deadline = Instant::now() - Duration::from_millis(1);
+}
+
+#[cfg(test)]
 pub(super) fn test_outstanding(file: &Transfer) -> usize {
     file.outstanding
 }
@@ -514,6 +526,13 @@ pub(super) fn test_waiting_ack(owner: Owner) -> Transfer {
     ];
     file.sent_prefix = 2;
     file.phase = Phase::PasteAck;
+    file
+}
+
+#[cfg(test)]
+pub(super) fn test_first_waiting_ack(owner: Owner) -> Transfer {
+    let mut file = test_waiting_ack(owner);
+    file.sent_prefix = 1;
     file
 }
 
@@ -665,7 +684,15 @@ impl Viewer<'_> {
             .file
             .as_ref()
             .filter(|f| same_target(f.owner, owner))
-            .map_or(0, |f| f.paths.len());
+            .map_or_else(
+                || {
+                    self.signals
+                        .file_result
+                        .as_ref()
+                        .map_or(0, |r| r.paths.len())
+                },
+                |f| f.paths.len(),
+            );
         let mut source = None;
         let mut heartbeat = overlay_heartbeat();
         loop {
@@ -676,6 +703,16 @@ impl Viewer<'_> {
                     .filter(|f| same_target(f.owner, owner))
                     .map(|f| {
                         f.result_frame(size, self.cursor_mode, editor.selected, editor.horizontal)
+                    })
+                    .or_else(|| {
+                        self.signals.file_result.as_ref().map(|r| {
+                            r.result_frame(
+                                size,
+                                self.cursor_mode,
+                                editor.selected,
+                                editor.horizontal,
+                            )
+                        })
                     })
                     .unwrap_or_else(|| {
                         clear_and_heading(size, "No file result / Esc: back", self.cursor_mode)
@@ -784,6 +821,8 @@ impl Viewer<'_> {
                             break;
                         };
                         let info = editor.inspected.take().expect("confirmed inspection");
+                        self.signals.file_result = None;
+                        *self.signals.file_report.lock().expect("file report lock") = None;
                         self.file = Some(Transfer {
                             bundle,
                             owner,
@@ -892,6 +931,66 @@ impl Transfer {
 }
 
 impl Viewer<'_> {
+    // Only a live file reservation owns the queued input. A completed file
+    // must never make an unrelated later input eligible for discard.
+    pub(super) fn seal_file_for_disconnect(&mut self, reason: &'static str) {
+        let owns_input = self.file_active() || self.file_seal_pending;
+        if !owns_input {
+            if self.file.as_ref().is_some_and(|f| f.phase == Phase::Done) {
+                self.preserve_file_result();
+            }
+            return;
+        }
+        if let Some(file) = self.file.as_mut() {
+            if file.reason == "complete" {
+                file.reason = if Instant::now() >= file.deadline {
+                    "deadline"
+                } else {
+                    reason
+                };
+            }
+            if file.phase == Phase::PasteAck {
+                file.record_ack(None);
+            } else if (file.local.is_some() || file.phase == Phase::Commit)
+                && file.rows.len() == file.row
+            {
+                file.rows.push(ResultRow {
+                    outcome: SaveOutcome::Unknown(
+                        crate::connection::dropped_file::FailureReason::OutcomeUnknown,
+                    ),
+                    paste: PasteStatus::Unpasted,
+                });
+            }
+            self.connection.file_retire(file.bundle);
+            let _ = self.source.retire(file.bundle);
+            file.local = None;
+            file.read_pending = false;
+            file.phase = Phase::Done;
+        }
+        if let Some(input) = self.signals.input.as_mut() {
+            input.begin_switch();
+        }
+        self.file_release_pending = false;
+        self.file_seal_pending = false;
+        self.file_sealed_socket = true;
+        self.signals.file_origin = None;
+        self.signals.file_toggle = None;
+        self.witness = None;
+        self.preserve_file_result();
+    }
+
+    pub(super) fn preserve_file_result(&mut self) {
+        if let Some(file) = self.file.take() {
+            let heading = file.heading();
+            *self.signals.file_report.lock().expect("file report lock") = Some(heading.clone());
+            self.signals.file_result = Some(DisplayResult {
+                heading,
+                paths: file.paths,
+                rows: file.rows,
+            });
+        }
+    }
+
     pub(super) fn reserve_file(&mut self) {
         let Some(file) = self.file.as_mut().filter(|f| f.phase == Phase::Returning) else {
             return;
@@ -982,7 +1081,7 @@ impl Viewer<'_> {
         };
         match event {
             FileEvent::Deadline => {
-                self.cancel_file("deadline").await;
+                self.cancel_file("deadline").await?;
             }
             FileEvent::Source(reply) => {
                 file.read_pending = false;
@@ -1009,7 +1108,7 @@ impl Viewer<'_> {
                         if file.offset > file.info[row].size
                             || (last && file.offset != file.info[row].size)
                         {
-                            self.finish_with_remote_cancel(true).await;
+                            self.finish_with_remote_cancel(true).await?;
                             return Ok(());
                         }
                         file.block = Some(bytes);
@@ -1022,7 +1121,7 @@ impl Viewer<'_> {
                                 let Some(hold_ms) =
                                     remaining_hold_ms(file.deadline, Instant::now())
                                 else {
-                                    self.cancel_file("deadline").await;
+                                    self.cancel_file("deadline").await?;
                                     return Ok(());
                                 };
                                 if !self.connection.file_available() {
@@ -1043,10 +1142,14 @@ impl Viewer<'_> {
                                     FileKind::Begin,
                                     params,
                                 );
-                                if !matches!(
-                                    tokio::time::timeout_at(file.deadline, send).await,
-                                    Ok(Ok(()))
-                                ) {
+                                let result = tokio::time::timeout_at(file.deadline, send).await;
+                                if !matches!(&result, Ok(Ok(()))) {
+                                    file.reason = if result.is_err() {
+                                        "deadline"
+                                    } else {
+                                        "connection lost"
+                                    };
+                                    self.file_seal_pending = true;
                                     self.finish_file(false);
                                     return Err(connection::Error::Transport.into());
                                 }
@@ -1083,7 +1186,7 @@ impl Viewer<'_> {
                             outcome,
                             paste: PasteStatus::Unpasted,
                         });
-                        self.finish_with_remote_cancel(true).await;
+                        self.finish_with_remote_cancel(true).await?;
                     }
                 }
             }
@@ -1099,6 +1202,11 @@ impl Viewer<'_> {
             }
             FileEvent::Saved(outcome) => {
                 let success = matches!(outcome, SaveOutcome::Saved(_));
+                let changed = matches!(
+                    outcome,
+                    SaveOutcome::Unknown(FailureReason::Changed)
+                        | SaveOutcome::Failed(FailureReason::Changed)
+                );
                 let invalid = matches!(
                     outcome,
                     SaveOutcome::Unknown(FailureReason::Unauthorized | FailureReason::Changed)
@@ -1111,11 +1219,22 @@ impl Viewer<'_> {
                 if success {
                     self.next_file_row().await;
                 } else if invalid {
+                    file.reason = if changed {
+                        "target changed"
+                    } else {
+                        "authorization expired"
+                    };
+                    self.file_seal_pending = true;
                     self.finish_file(false);
                     if let Some(input) = self.signals.input.as_mut() {
                         input.begin_switch();
                     }
-                    return Err(connection::Error::Unauthorized.into());
+                    return Err((if changed {
+                        connection::Error::PaneUnavailable
+                    } else {
+                        connection::Error::Unauthorized
+                    })
+                    .into());
                 } else {
                     self.finish_file(true);
                 }
@@ -1152,7 +1271,7 @@ impl Viewer<'_> {
             }
         } else if self.signals.remote {
             if Instant::now() >= file.deadline {
-                self.cancel_file("deadline").await;
+                self.cancel_file("deadline").await?;
                 return Ok(());
             }
             if file.outstanding < 4 && Instant::now() >= file.next_chunk {
@@ -1167,10 +1286,14 @@ impl Viewer<'_> {
                             FileKind::Chunk { next_offset: next },
                             params,
                         );
-                        if !matches!(
-                            tokio::time::timeout_at(file.deadline, sent).await,
-                            Ok(Ok(()))
-                        ) {
+                        let result = tokio::time::timeout_at(file.deadline, sent).await;
+                        if !matches!(&result, Ok(Ok(()))) {
+                            file.reason = if result.is_err() {
+                                "deadline"
+                            } else {
+                                "connection lost"
+                            };
+                            self.file_seal_pending = true;
                             self.finish_file(false);
                             return Err(connection::Error::Transport.into());
                         }
@@ -1187,7 +1310,7 @@ impl Viewer<'_> {
                                 ),
                                 paste: PasteStatus::Unpasted,
                             });
-                            self.finish_with_remote_cancel(true).await;
+                            self.finish_with_remote_cancel(true).await?;
                             return Ok(());
                         }
                         file.read_pending = true;
@@ -1204,10 +1327,14 @@ impl Viewer<'_> {
                 let sent =
                     self.connection
                         .file_send(file.bundle, file.transfer, FileKind::Commit, params);
-                if !matches!(
-                    tokio::time::timeout_at(file.deadline, sent).await,
-                    Ok(Ok(()))
-                ) {
+                let result = tokio::time::timeout_at(file.deadline, sent).await;
+                if !matches!(&result, Ok(Ok(()))) {
+                    file.reason = if result.is_err() {
+                        "deadline"
+                    } else {
+                        "connection lost"
+                    };
+                    self.file_seal_pending = true;
                     file.rows.push(ResultRow {
                         outcome: SaveOutcome::Unknown(
                             crate::connection::dropped_file::FailureReason::Transport,
@@ -1227,6 +1354,16 @@ impl Viewer<'_> {
 impl Viewer<'_> {
     pub(super) async fn file_replies(&mut self) -> Result<(), Error> {
         use crate::connection::dropped_file::{FailureReason, FileKind, saved_path};
+        // The remote may report run_changed when its hold expires. Check our
+        // absolute deadline before interpreting that response as revoked auth.
+        if self
+            .file
+            .as_ref()
+            .is_some_and(|f| f.phase != Phase::Done && Instant::now() >= f.deadline)
+        {
+            self.cancel_file("deadline").await?;
+            return Ok(());
+        }
         while let Some(reply) = self.connection.file_reply() {
             let Some(file) = self
                 .file
@@ -1236,6 +1373,11 @@ impl Viewer<'_> {
                 continue;
             };
             if let Err(outcome) = &reply.outcome {
+                let changed = matches!(
+                    outcome,
+                    SaveOutcome::Unknown(FailureReason::Changed)
+                        | SaveOutcome::Failed(FailureReason::Changed)
+                );
                 let invalid = matches!(
                     outcome,
                     SaveOutcome::Unknown(FailureReason::Unauthorized | FailureReason::Changed)
@@ -1250,13 +1392,24 @@ impl Viewer<'_> {
                     paste: PasteStatus::Unpasted,
                 });
                 if invalid {
-                    self.finish_with_remote_cancel(false).await;
+                    file.reason = if changed {
+                        "target changed"
+                    } else {
+                        "authorization expired"
+                    };
+                    self.file_seal_pending = true;
+                    self.finish_with_remote_cancel(false).await?;
                     if let Some(input) = self.signals.input.as_mut() {
                         input.begin_switch();
                     }
-                    return Err(connection::Error::Unauthorized.into());
+                    return Err((if changed {
+                        connection::Error::PaneUnavailable
+                    } else {
+                        connection::Error::Unauthorized
+                    })
+                    .into());
                 }
-                self.finish_with_remote_cancel(true).await;
+                self.finish_with_remote_cancel(true).await?;
                 continue;
             }
             match reply.kind {
@@ -1286,12 +1439,12 @@ impl Viewer<'_> {
                                 outcome: SaveOutcome::Unknown(FailureReason::Reply),
                                 paste: PasteStatus::Unpasted,
                             });
-                            self.finish_with_remote_cancel(true).await;
+                            self.finish_with_remote_cancel(true).await?;
                         }
                     }
                 }
                 _ => {
-                    self.finish_with_remote_cancel(false).await;
+                    self.finish_with_remote_cancel(false).await?;
                 }
             }
         }
@@ -1334,6 +1487,9 @@ impl Viewer<'_> {
             return Ok(());
         }
         if Instant::now() >= file.deadline {
+            if let Some(file) = self.file.as_mut() {
+                file.reason = "deadline";
+            }
             self.finish_file(false);
             return Ok(());
         }
@@ -1389,10 +1545,18 @@ impl Viewer<'_> {
     pub(super) fn file_input_ack(&mut self, success: Option<bool>) {
         if let Some(file) = self.file.as_mut().filter(|f| f.phase == Phase::PasteAck) {
             file.record_ack(success);
+            if success.is_none() {
+                file.reason = if Instant::now() >= file.deadline {
+                    "deadline"
+                } else {
+                    "connection lost"
+                };
+                self.file_seal_pending = true;
+            }
         }
     }
 
-    async fn finish_with_remote_cancel(&mut self, paste: bool) {
+    async fn finish_with_remote_cancel(&mut self, paste: bool) -> Result<(), Error> {
         use crate::connection::dropped_file::FileKind;
         let active = self.file.as_mut().and_then(|file| {
             if !file.remote_started {
@@ -1404,32 +1568,43 @@ impl Viewer<'_> {
         if let Some((bundle, transfer)) = active {
             self.connection.file_retire(bundle);
             let params = serde_json::json!({"transfer_id": transfer});
-            let _ = tokio::time::timeout(
+            let result = tokio::time::timeout(
                 Duration::from_secs(1),
                 self.connection
                     .file_send(bundle, transfer, FileKind::Cancel, params),
             )
             .await;
+            if !matches!(result, Ok(Ok(()))) {
+                if let Some(file) = self.file.as_mut() {
+                    if file.reason == "complete" {
+                        file.reason = "connection lost";
+                    }
+                }
+                self.file_seal_pending = true;
+                self.finish_file(false);
+                return Err(connection::Error::Transport.into());
+            }
         }
         self.finish_file(paste);
+        Ok(())
     }
 
-    pub(super) async fn cancel_file(&mut self, reason: &'static str) {
+    pub(super) async fn cancel_file(&mut self, reason: &'static str) -> Result<(), Error> {
         use crate::connection::dropped_file::FailureReason;
         let Some(file) = self.file.as_mut() else {
-            return;
+            return Ok(());
         };
         if file.phase == Phase::PasteAck || file.phase == Phase::Done {
-            return;
+            return Ok(());
         }
         file.reason = reason;
-        if file.local.is_some() || file.phase == Phase::Commit {
+        if (file.local.is_some() || file.phase == Phase::Commit) && file.rows.len() == file.row {
             file.rows.push(ResultRow {
                 outcome: SaveOutcome::Unknown(FailureReason::OutcomeUnknown),
                 paste: PasteStatus::Unpasted,
             });
         }
-        self.finish_with_remote_cancel(false).await;
+        self.finish_with_remote_cancel(false).await
     }
     pub(super) fn file_waiting_ack(&self) -> bool {
         self.file
@@ -1534,64 +1709,87 @@ impl Transfer {
         selected: usize,
         horizontal: usize,
     ) -> String {
-        let mut frame = clear_and_heading(size, "File results / Esc: back", mode);
-        let capacity = size.rows.saturating_sub(2);
-        let first = selected.saturating_add(1).saturating_sub(capacity);
-        for (i, path) in self.paths.iter().enumerate().skip(first).take(capacity) {
-            let status = match self.rows.get(i) {
-                Some(ResultRow {
-                    outcome: SaveOutcome::Saved(_),
-                    paste: PasteStatus::Pasted,
-                }) => "saved, pasted",
-                Some(ResultRow {
-                    outcome: SaveOutcome::Saved(_),
-                    paste: PasteStatus::Unknown,
-                }) => "saved, input unknown",
-                Some(ResultRow {
-                    outcome: SaveOutcome::Saved(_),
-                    ..
-                }) => "saved, unpasted",
-                Some(ResultRow {
-                    outcome: SaveOutcome::Failed(_),
-                    ..
-                }) => "failed",
-                Some(ResultRow {
-                    outcome: SaveOutcome::Unknown(_),
-                    ..
-                }) => "save unknown",
-                None => "not sent",
-            };
-            let detail = match self.rows.get(i) {
-                Some(ResultRow {
-                    outcome: SaveOutcome::Saved(saved),
-                    ..
-                }) => format!("{path} -> {saved}"),
-                Some(ResultRow {
-                    outcome: SaveOutcome::Failed(reason) | SaveOutcome::Unknown(reason),
-                    ..
-                }) => format!("{path} ({reason:?})"),
-                None => path.clone(),
-            };
-            let visible: String = detail
-                .chars()
-                .skip(if i == selected { horizontal } else { 0 })
-                .collect();
-            crate::screen::pane_text(
-                &mut frame,
-                crate::tab_layout::Area {
-                    column: 0,
-                    row: i - first + 1,
-                    width: size.columns,
-                    height: 1,
-                },
-                &format!(
-                    "{} {}: {}",
-                    if i == selected { ">" } else { " " },
-                    status,
-                    visible
-                ),
-            );
-        }
-        frame
+        render_results(&self.paths, &self.rows, size, mode, selected, horizontal)
     }
+}
+
+impl DisplayResult {
+    pub(super) fn result_frame(
+        &self,
+        size: crate::screen::Size,
+        mode: CursorMode,
+        selected: usize,
+        horizontal: usize,
+    ) -> String {
+        render_results(&self.paths, &self.rows, size, mode, selected, horizontal)
+    }
+}
+
+fn render_results(
+    paths: &[String],
+    rows: &[ResultRow],
+    size: crate::screen::Size,
+    mode: CursorMode,
+    selected: usize,
+    horizontal: usize,
+) -> String {
+    let mut frame = clear_and_heading(size, "File results / Esc: back", mode);
+    let capacity = size.rows.saturating_sub(2);
+    let first = selected.saturating_add(1).saturating_sub(capacity);
+    for (i, path) in paths.iter().enumerate().skip(first).take(capacity) {
+        let status = match rows.get(i) {
+            Some(ResultRow {
+                outcome: SaveOutcome::Saved(_),
+                paste: PasteStatus::Pasted,
+            }) => "saved, pasted",
+            Some(ResultRow {
+                outcome: SaveOutcome::Saved(_),
+                paste: PasteStatus::Unknown,
+            }) => "saved, input unknown",
+            Some(ResultRow {
+                outcome: SaveOutcome::Saved(_),
+                ..
+            }) => "saved, unpasted",
+            Some(ResultRow {
+                outcome: SaveOutcome::Failed(_),
+                ..
+            }) => "failed",
+            Some(ResultRow {
+                outcome: SaveOutcome::Unknown(_),
+                ..
+            }) => "save unknown",
+            None => "not sent",
+        };
+        let detail = match rows.get(i) {
+            Some(ResultRow {
+                outcome: SaveOutcome::Saved(saved),
+                ..
+            }) => format!("{path} -> {saved}"),
+            Some(ResultRow {
+                outcome: SaveOutcome::Failed(reason) | SaveOutcome::Unknown(reason),
+                ..
+            }) => format!("{path} ({reason:?})"),
+            None => path.clone(),
+        };
+        let visible: String = detail
+            .chars()
+            .skip(if i == selected { horizontal } else { 0 })
+            .collect();
+        crate::screen::pane_text(
+            &mut frame,
+            crate::tab_layout::Area {
+                column: 0,
+                row: i - first + 1,
+                width: size.columns,
+                height: 1,
+            },
+            &format!(
+                "{} {}: {}",
+                if i == selected { ">" } else { " " },
+                status,
+                visible
+            ),
+        );
+    }
+    frame
 }

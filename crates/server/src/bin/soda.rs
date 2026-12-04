@@ -368,7 +368,11 @@ fn report_terminal_exit(
             {
                 eprintln!("{error}");
             }
-            match error {
+            let mut original = &error;
+            while let ViewError::FileDisplay { error, .. } = original {
+                original = error;
+            }
+            match original {
                 ViewError::NotTerminal
                 | ViewError::TerminalBusy
                 | ViewError::AlternateUnavailable
@@ -377,5 +381,27 @@ fn report_terminal_exit(
                 _ => ExitCode::from(1),
             }
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod file_exit_tests {
+    use super::*;
+
+    #[test]
+    fn file_report_preserves_original_error_exit_code() {
+        use sodashitsu_tui::{connection::Error as ConnectionError, view::Error as ViewError};
+        let original = ViewError::Connection(ConnectionError::Unauthorized);
+        let report = ViewError::FileDisplay {
+            outcome: "Files: 1 unknown".into(),
+            error: Box::new(original),
+        };
+        assert!(report.to_string().contains("1 unknown"));
+        assert_eq!(report_terminal_exit(Err(report)), ExitCode::from(3));
+        let report = ViewError::FileDisplay {
+            outcome: "Files: 1 unknown".into(),
+            error: Box::new(ViewError::ReconnectTimeout),
+        };
+        assert_eq!(report_terminal_exit(Err(report)), ExitCode::from(1));
     }
 }
