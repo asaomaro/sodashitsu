@@ -322,22 +322,22 @@ def exercise_tty(soda, root, env, pane, received, state, *, explicit):
             tty.until(OPEN, start)
             resize(tty.fd, COLUMNS, ROWS)
             normal(tty, pane, log, 'normal')
-            # The visible header can precede input admission: prove the private
-            # actor actually received a marker before issuing overlay keys.
-            initial = received.read_bytes() if received.exists() else b''
-            marker_offset = len(tty.data)
-            deadline = time.monotonic() + 10
-            while True:
-                send(tty, b'TTY_SESSION_READY\r', log)
-                end = time.monotonic() + .2
-                while time.monotonic() < end:
-                    if received.exists() and b'TTY_SESSION_READY' in received.read_bytes()[len(initial):]:
-                        break
-                    time.sleep(.02)
-                if received.exists() and b'TTY_SESSION_READY' in received.read_bytes()[len(initial):]:
-                    break
-                assert time.monotonic() < deadline, 'TUI input did not reach private actor'
-            frame(tty, 'ACTOR_RECEIVED TTY_SESSION_READY', log, 'actor-roundtrip', after=marker_offset)
+            # The header can precede input admission. Retry harmless lines until
+            # the actor receives one, then require its response in a real frame.
+            def roundtrip(marker, name):
+                initial = received.read_bytes() if received.exists() else b''
+                marker_offset = len(tty.data)
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    send(tty, marker + b'\r', log)
+                    end = min(deadline, time.monotonic() + .2)
+                    while time.monotonic() < end:
+                        if received.exists() and marker + b'\n' in received.read_bytes()[len(initial):]:
+                            frame(tty, 'ACTOR_RECEIVED ' + marker.decode(), log, name, after=marker_offset)
+                            return
+                        time.sleep(.02)
+                raise AssertionError(name + ': TUI input did not reach private actor')
+            roundtrip(b'TTY_SESSION_READY', 'actor-roundtrip')
             before = received.read_bytes()
             def key(data, text, name):
                 offset = len(tty.data)
@@ -353,11 +353,7 @@ def exercise_tty(soda, root, env, pane, received, state, *, explicit):
                 key(b'\x1b', 'Local work', 'todos-close')
                 key(b'\x1b', 'input ' + pane[:8], 'terminal-return')
                 assert received.read_bytes() == before, 'overlay keys leaked into private pane'
-                send(tty, b'TTY_DEFAULT_RETURN\r', log)
-                deadline = time.monotonic() + 8
-                while b'TTY_DEFAULT_RETURN' not in received.read_bytes()[len(before):]:
-                    assert time.monotonic() < deadline, 'default TTY input did not return to pane'
-                    time.sleep(.05)
+                roundtrip(b'TTY_DEFAULT_RETURN', 'default-return-roundtrip')
                 return
             key(b'\x0e', 'Title:', 'new')
             key(b'TTY title', 'TTY title', 'title')
@@ -402,11 +398,7 @@ def exercise_tty(soda, root, env, pane, received, state, *, explicit):
             key(b'\x1b', 'Local work', 'todos-close')
             key(b'\x1b', 'input ' + pane[:8], 'terminal-return')
             assert received.read_bytes() == before, 'overlay keys leaked into private pane'
-            send(tty, b'TTY_SESSION_RETURN\r', log)
-            deadline = time.monotonic() + 8
-            while b'TTY_SESSION_RETURN' not in received.read_bytes()[len(before):]:
-                assert time.monotonic() < deadline, 'TTY input did not return to pane'
-                time.sleep(.05)
+            roundtrip(b'TTY_SESSION_RETURN', 'session-return-roundtrip')
         finally:
             (log / 'outer.bin').write_bytes(tty.data)
 

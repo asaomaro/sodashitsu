@@ -176,3 +176,25 @@ formal checks: same committed HEAD, unchanged product, fixed binaries, original 
 ```
 
 - debug D1後のfixture修正: 本文クリアの実描画で削除応答完了を確認し、Tabで一覧へ戻って対象消失を確認。取消時は元本文が残ることも確認する。Python fixtureと生成するWeb actorの構文をrootで確認exit0。Web actorのJSテンプレートは実改行を生成しており修正不要。製品binary/assetsはcandidate-v2のまま。
+
+## 正式起動 v4 の失敗（修正前）
+
+HEAD `4f217d15`、同じcandidate-v2。exit4、12.973秒。明示TTYのCRUD/削除取消/検索/dirty保護/ToDo/閉鎖は通過。通常pane描画直後の単発入力が私有actorへ届かず停止。生出力:
+
+```
+smoke: 20261204-native-session-tools
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --session-tools
+Traceback (most recent call last):
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 421, in <module>
+    exercise_cli(soda, cli, root)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 165, in exercise_cli
+    exercise_tty(soda, root, env, pane, received, state, explicit=True)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 408, in exercise_tty
+    assert time.monotonic() < deadline, 'TTY input did not return to pane'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: TTY input did not return to pane
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+- v4後のfixture修正は通常入力のACK前破棄を考慮し、開始時・explicit/defaultの閉鎖後を同じ有界marker往復で確認する。overlayキー非漏洩比較はmarker送信前に維持。fixture構文exit0、製品pair不変。

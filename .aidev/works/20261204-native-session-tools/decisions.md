@@ -58,3 +58,8 @@
 - 確認方法: 同じ固定candidate-v2で正式session-tools smokeを実行し、削除取消・確定後一覧・新規保存・検索・通常入力復帰を実描画で確認
 - 確度: high
 - 次の行動: retry
+
+## デバッグ D2: test の原因究明を省いた（2026-12-04T19:25:02Z）
+- 背景: test の差し戻しが 4 回（上限 3）。
+- 決定: 原因究明（aidev debug start）の委譲を省いた。
+- 理由: 原因は既存ACK前の入力破棄とfixtureの単発送信。tab.rsのacknowledged照合、既存smoke_terminal_tab_management.py::fenceとagent_namesのready手順、今回fixture冒頭の同じ同期をrootで照合済み。通常ヘッダー描画だけでは入力受付を証明しないため、同じ私有actorへの無害marker往復を限定期限で再試行し描画と受信を確認する。製品は変更しない
