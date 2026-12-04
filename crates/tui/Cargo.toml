@@ -14,6 +14,7 @@ hyper-util = { version = "=0.1.21", features = ["tokio"] }
 jiff = { version = "=0.2.45", features = ["std", "tz-system"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
+sodashitsu-apps.workspace = true
 sodashitsu-domain.workspace = true
 sodashitsu-management-client.workspace = true
 sodashitsu-machines.workspace = true

@@ -10,8 +10,9 @@ use crate::{
     },
     graphics,
     input::{
-        Action, BranchKey, ForkKey, GitKey, GraphKey, HistoryKey, MachineKey, Overlay,
-        QuestionFormInput, QuestionKey, ScheduleKey, TabManagementKey, WaitingKey, WorkspaceKey,
+        Action, BranchKey, ForkKey, GitKey, GraphKey, HistoryKey, LocalWorkspaceKey, MachineKey,
+        Overlay, QuestionFormInput, QuestionKey, ScheduleKey, TabManagementKey, WaitingKey,
+        WorkspaceKey,
     },
     interactive::{Interactive, Job, LocalAction, Owner, PaneMouse},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
@@ -59,6 +60,7 @@ mod git;
 mod graph;
 mod history;
 mod inbox;
+mod local_workspace;
 mod schedule;
 mod waiting;
 use waiting::WaitingView;
@@ -104,6 +106,11 @@ pub(super) async fn run(
         schedule_keys: Vec::new(),
         history_key: None,
         git_keys: Vec::new(),
+        workspace_persistent: local_workspace::WorkspacePersistent::default(),
+        workspace_report: std::sync::Arc::default(),
+        local_workspace_keys: Vec::new(),
+        workspace_file: local_workspace::FileBackground::default(),
+        workspace_project: local_workspace::ProjectBackground::default(),
         graph_keys: Vec::new(),
         window_actions: Vec::new(),
         tab_management_keys: Vec::new(),
@@ -329,6 +336,11 @@ struct Signals {
     schedule_keys: Vec<ScheduleKey>,
     history_key: Option<HistoryKey>,
     git_keys: Vec<GitKey>,
+    workspace_persistent: local_workspace::WorkspacePersistent,
+    workspace_report: std::sync::Arc<std::sync::Mutex<Option<super::WorkspaceExitReport>>>,
+    local_workspace_keys: Vec<LocalWorkspaceKey>,
+    workspace_file: local_workspace::FileBackground,
+    workspace_project: local_workspace::ProjectBackground,
     graph_keys: Vec<GraphKey>,
     window_actions: Vec<Action>,
     tab_management_keys: Vec<TabManagementKey>,
@@ -352,6 +364,8 @@ enum Event {
     ForkStatus(Option<Cow<'static, str>>),
     Search,
     Keepalive,
+    WorkspaceFile(local_workspace::FileCompletion),
+    WorkspaceProject(local_workspace::ProjectResult),
     File(file_transfer::FileEvent),
 }
 
@@ -564,6 +578,23 @@ impl Signals {
                     }
                 }
                 self.tab_management_keys.extend(keys);
+                None
+            }
+            Some(LocalAction::LocalWorkspace(keys)) => {
+                if keys.contains(&LocalWorkspaceKey::Open) {
+                    if self.remote {
+                        if let Some(input) = self.input.as_mut() {
+                            input.set_priority_notice(Some(Cow::Borrowed(
+                                "Local workspace unavailable on remote machine",
+                            )));
+                        }
+                        return None;
+                    }
+                    if let Some(input) = self.input.as_mut() {
+                        input.suspend_input();
+                    }
+                }
+                self.local_workspace_keys.extend(keys);
                 None
             }
             Some(LocalAction::Git(keys)) => {
@@ -783,13 +814,29 @@ impl Signals {
 impl Viewer<'_> {
     async fn drive(self) -> Result<Exit, Error> {
         let report = self.signals.file_report.clone();
+        let workspace_report = self.signals.workspace_report.clone();
         let result = if self.machine_enabled {
             machine::drive(self).await
         } else {
             self.drive_ordinary().await
         };
         let outcome = report.lock().expect("file report lock").take();
-        finish_file_view(result, outcome)
+        let result = finish_file_view(result, outcome);
+        let workspace_outcome = workspace_report
+            .lock()
+            .expect("workspace report lock")
+            .take();
+        match (result, workspace_outcome) {
+            (Ok(exit), Some(report)) => Ok(Exit::WorkspaceOutcome {
+                report,
+                exit: Box::new(exit),
+            }),
+            (Err(error), Some(report)) => Err(Error::WorkspaceDisplay {
+                report,
+                error: Box::new(error),
+            }),
+            (result, None) => result,
+        }
     }
 
     async fn drive_ordinary(mut self) -> Result<Exit, Error> {
@@ -859,6 +906,7 @@ impl Viewer<'_> {
             && self.signals.waiting_key.is_none()
             && self.signals.history_key.is_none()
             && self.signals.git_keys.is_empty()
+            && self.signals.local_workspace_keys.is_empty()
             && self.signals.graph_keys.is_empty()
             && self.resume_transition.is_none()
             && !self.history_return_pending
@@ -901,6 +949,7 @@ impl Viewer<'_> {
         self.witness = None;
         self.forward_gesture = None;
         self.connection_epoch = Uuid::new_v4();
+        self.observe_workspace_owner();
         self.retire_readiness_watch();
         if self.terminal.has_images() {
             self.terminal
@@ -1189,6 +1238,26 @@ impl Viewer<'_> {
                 && self.overlay_restore_by.is_none()
                 && self.queued.is_empty()
                 && self.connection.is_settled()
+                && !self.file_active()
+                && !self.file_release_pending
+                && self
+                    .signals
+                    .local_workspace_keys
+                    .iter()
+                    .any(|key| *key == LocalWorkspaceKey::Open)
+            {
+                self.signals.local_workspace_keys.clear();
+                if let Some(exit) = self.show_local_workspace().await? {
+                    return Ok(exit);
+                }
+                continue;
+            }
+            if self.layout_pending.is_none()
+                && self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
                 && self.signals.git_keys.iter().any(|key| *key == GitKey::Open)
             {
                 self.signals.git_keys.clear();
@@ -1409,6 +1478,8 @@ impl Viewer<'_> {
                         None => self.connection.receive().await,
                     }
                 } => Event::Socket(event?),
+                result = self.signals.workspace_file.poll() => Event::WorkspaceFile(result),
+                result = self.signals.workspace_project.poll() => Event::WorkspaceProject(result),
                 // A ready scope change or an unfinished local chord takes
                 // priority over releasing a completed image to the pane.
                 result = async {
@@ -1430,6 +1501,14 @@ impl Viewer<'_> {
             prefer_socket = matches!(event, Event::Outer(_));
             let exit = match event {
                 Event::Outer(outer) => self.handle_normal_outer(outer).await?,
+                Event::WorkspaceFile(result) => {
+                    self.accept_workspace_file_result(result);
+                    None
+                }
+                Event::WorkspaceProject(result) => {
+                    self.accept_workspace_project_result(result);
+                    None
+                }
                 Event::File(event) => self.handle_file_event(event).await?,
                 Event::Clipboard(result) => {
                     self.finish_clipboard(result).await?;
@@ -1485,7 +1564,10 @@ impl Viewer<'_> {
                 Event::Socket(TabEvent::ProjectionsPaused) => {
                     return Err(connection::Error::Protocol.into());
                 }
-                Event::Socket(TabEvent::MetadataChanged) => self.redraw().await?,
+                Event::Socket(TabEvent::MetadataChanged) => {
+                    self.observe_workspace_owner();
+                    self.redraw().await?
+                }
                 Event::Socket(TabEvent::FileChanged) => None,
                 Event::Socket(TabEvent::WaitingChanged) => {
                     if self.signals.restore_by.is_some() && self.focus_waiting_notice.is_some() {
@@ -1797,6 +1879,14 @@ impl Viewer<'_> {
     async fn handle_batch_action(&mut self, action: Action) -> Result<Option<Exit>, Error> {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
+            Action::LocalWorkspace(LocalWorkspaceKey::Open)
+                if self.file_active() || self.file_release_pending =>
+            {
+                if let Some(input) = self.signals.input.as_mut() {
+                    input.set_notice(Some("Finish file transfer first"));
+                }
+                return self.redraw_after_action().await;
+            }
             Action::TabManagement(key) if !self.tab_management_supported() => {
                 if let Some(input) = self.signals.input.as_mut() {
                     let workspace = matches!(
@@ -3088,12 +3178,21 @@ impl Viewer<'_> {
                 }
             } => match event? {
                 TabEvent::QuestionChanged => Ok(OverlayEvent::Activity),
-                TabEvent::WaitingChanged | TabEvent::MetadataChanged => Ok(OverlayEvent::WaitingChanged),
+                TabEvent::MetadataChanged => { self.observe_workspace_owner(); Ok(OverlayEvent::WaitingChanged) },
+                TabEvent::WaitingChanged => Ok(OverlayEvent::WaitingChanged),
                 TabEvent::FileChanged => Ok(OverlayEvent::Activity),
                 _ => Err(connection::Error::Protocol.into()),
             },
             outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
                 Ok(self.signals.handle_outer(outer?).map_or(OverlayEvent::Activity, OverlayEvent::Exit))
+            }
+            result = self.signals.workspace_project.poll() => {
+                self.accept_workspace_project_result(result);
+                Ok(OverlayEvent::Activity)
+            }
+            result = self.signals.workspace_file.poll() => {
+                self.accept_workspace_file_result(result);
+                Ok(OverlayEvent::Activity)
             }
         }
     }
@@ -3882,6 +3981,7 @@ impl Viewer<'_> {
         connection.inherit_graph_operation(&self.connection);
         self.connection = connection;
         self.connection_epoch = Uuid::new_v4();
+        self.observe_workspace_owner();
         self.browse = BrowsePhase::Off;
         self.witness = None;
         self.queued.clear();
@@ -3926,6 +4026,7 @@ impl Viewer<'_> {
             || self.signals.waiting_key.is_some()
             || self.signals.history_key.is_some()
             || !self.signals.git_keys.is_empty()
+            || !self.signals.local_workspace_keys.is_empty()
             || self.signals.fork_key.is_some()
             || !self.signals.schedule_keys.is_empty()
             || self.signals.edit_tab.is_some()

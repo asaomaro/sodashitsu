@@ -111,3 +111,17 @@
 - 決定: cargo fmt -p sodactl、既存release lockedのsodactl試験・ビルド、normal CLI/実files/Git、文書ID照合の負対照を実施しT2だけコミットする。TUIの未完成ソースはコンパイル/受入しない。fmtのmetadata処理でTUIの既存apps依存辺がCargo.lockへ同期されたが、新packageはなく、その一行はT3の未コミット範囲に残す。
 - 理由 / 代替案: 同時編集のない固定sourceで既存CLIも回帰確認でき、T3の完成とは別に検証できる。scopeの実経路v1はrootがPJを.git配下へ作ったため既存managed_rootで拒否され、v2はusernamespaceのroot-owned loader確認でGit unsupportedになった。製品の保護を緩めず、通常の一時PJと既存terminal_remote_git_namespaceと同じbyte一致loaderのprivate bind方式を使う。host loaderのmetadata/hashは前後一致。
 - 影響: 修正したfixtureのv3はnormal CLI22コマンドPASS。v1/v2の失敗生出力も記録し、T2未完扱いを解く前に負対照と同正例を通す。T2チェックポイント後はT3編集をすぐ再開する。
+
+## D17: 実TTYで見つかった連続PJ操作の採用寿命を直す
+
+- 背景: normal v2で通常両TUIの編集/保存/手動結果照会/同PTY復帰はPASS。PJ set→検索（mode/case/一致行）→編集の既定続行/確認破棄→PJ clearではserverの変更後、2回目の画面採用がTarget changedで止まった。adoption_triedがoverlay全体のboolで、初回後に残るのが原因。また空のworkspaceラベルではヘッダーにIDが出なかった。
+- 決定: 自動採用の試行と保留catalogをoperation IDと記録generationで束縛し、新しい明示操作の候補を独立させる。旧候補が新記録を更新できないことを検証する。ヘッダーは空ラベルでも対象UUIDを辿れる形にする。
+- 理由 / 代替案: 無条件再照会やD9フェンスの撤去で直さず、所有する記録の寿命へ合わせる。初回basicfixtureがSaved自動観測を待ったのはrootの誤りで、仕様どおりrで手動照会するv3は8.304秒PASS。
+- 影響: v2 frozenのowner/publication NCを先に記録しsource復元後、作者へこの2修正を再割当て。T3taskcheck R2と新normal pairで両実経路を再確認し、T4全体の受入へ進む。
+
+## D18: 対象変更後の旧一覧と戻り先を退役させる
+
+- 背景: v3 normalで387unit/R2独立指摘0、adoptionのfix-only NC失敗と同保存正例PASS、normal両入口basic7.939秒PASS。連続PJclearの採用は直ったが、Esc後に(no project)の下で旧sample.txt一覧が表示される実不具合を確認した。
+- 決定: Ui.invalidateで旧対象の戻り先とrows/path/selection/scrollを退役し、原文draft/操作記録はpersistentに保持する。clear後のEscと新一覧待ちを限定回帰で検証する。
+- 理由 / 代替案: fixtureを二重Escへ変更するだけでは旧一覧を現在の一覧として表示する問題が残る。対象切替時のUI寿命として直す。
+- 影響: T3taskcheckは2回上限なのでR3は作らず、この局所修正をcrossとfresh finalへ渡す。T3/T4の受入は新pairの実経路再通過後まで保留。未計画探索はSignalsの別初期化machine/ownership_tests.rsの1件（root不具合3群をlookupとする先の作者報告は訂正）。

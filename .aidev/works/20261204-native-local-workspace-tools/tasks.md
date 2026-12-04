@@ -36,7 +36,7 @@
   - 照合したworkspace→scopeを一覧・検索・読込に使い、path・本文版・省略情報を検証して読込由来の文書IDを返す。保存はその文書IDと最大512KiB+1まで検査するUTF-8 stdinから一回送出し、応答喪失後は同IDのstatusだけを照会できる。保存先を上書きするworkspace/path指定は入力検証で落とす。
   - `save` のsaved/acceptedと、rejected/partial/unknownの失敗、`status` のobservedを分ける。検証済みreceiptが得られた失敗は完全なreceiptを付け、応答喪失でreceiptがない結果不明でも既知の文書IDを出し、最後に検証したreceiptの有無を区別して同IDでstatus照会する。stdin上限、異なるID/path・不正応答、committedからの終端、部分効果と結果不明を限定試験で点検する。Gitはversion/workspace/commit/modeと型による整合を検証し、指定pathを型付き要求へ束縛する。担当用 `work file/git` の既存入口と通常認証が混ざらないことも確認する。
 
-- [ ] T3: 通常TUIでPJ設定・ファイル編集・結果確認から端末へ復帰する
+- [x] T3: 通常TUIでPJ設定・ファイル編集・結果確認から端末へ復帰する
       対象: `crates/tui/Cargo.toml`、`Cargo.lock`、`crates/tui/src/connection.rs::Endpoint::{request,connect_http}`、`connection/local_workspace.rs`（追加）、`view/tab/local_workspace.rs` と `view/tab/local_workspace/{editor,render}.rs`（追加）、`view/tab.rs::{Signals,Viewer,pause_for_overlay,paused_overlay_event,reconnect,display_tab,finish_switch,is_boundary}`、`input.rs::{Action,Overlay,route_key,Paste}`、`input/extended.rs::ExtendedKey`、`interactive.rs::Interactive::{begin_overlay,suspend_input,quarantine_batch_tail}`、`view.rs::run_target`、`crates/server/src/bin/soda.rs::report_terminal_exit`。再利用 `connection/tab.rs::TabConnection::{management_connection_id,project_generation}`、`connection/git.rs::Endpoint::verify_git_run`、通常入口 `crates/server/src/bin/soda/launch.rs` の `run_workspace_tab` / 根拠: research A3–A5、primary P3–P5・P10–P12・P16・P19–P20・P23–P24、decisions D6・D8・D9
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

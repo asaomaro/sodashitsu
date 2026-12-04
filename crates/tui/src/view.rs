@@ -35,13 +35,58 @@ const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(4);
 const FORK_OUTCOME_UNKNOWN: &str = "Fork outcome unknown; inspect the panes";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceExitReport {
+    pub workspace: uuid::Uuid,
+    pub tab: uuid::Uuid,
+    pub pane: uuid::Uuid,
+    pub document: Option<uuid::Uuid>,
+    pub operation: Option<uuid::Uuid>,
+    pub dirty: bool,
+}
+impl fmt::Display for WorkspaceExitReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Local workspace {} tab {} pane {}",
+            self.workspace, self.tab, self.pane
+        )?;
+        if self.dirty {
+            write!(f, "; unsaved draft")?;
+        }
+        if let Some(id) = self.document {
+            write!(
+                f,
+                "; file status: sodactl workspace file status --document-id {id} --url URL"
+            )?;
+        }
+        if self.document.is_some() || self.operation.is_some() {
+            write!(f, "; use the original authenticated session")?;
+        }
+        if let Some(id) = self.operation {
+            write!(
+                f,
+                "; project operation: sodactl workspace project operation --operation-id {id} --url URL"
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Exit {
     Quit,
     Signal,
     PaneEnded,
     ForkOutcome(Cow<'static, str>),
     TabManagementOutcome(Cow<'static, str>),
-    FileOutcome { outcome: String, exit: Box<Exit> },
+    FileOutcome {
+        outcome: String,
+        exit: Box<Exit>,
+    },
+    WorkspaceOutcome {
+        report: WorkspaceExitReport,
+        exit: Box<Exit>,
+    },
 }
 
 impl fmt::Display for Exit {
@@ -53,6 +98,7 @@ impl fmt::Display for Exit {
                 f.write_str(outcome)
             }
             Self::FileOutcome { outcome, exit } => write!(f, "{outcome} ({exit})"),
+            Self::WorkspaceOutcome { report, exit } => write!(f, "{report} ({exit})"),
         }
     }
 }
@@ -82,6 +128,10 @@ pub enum Error {
         outcome: String,
         error: Box<Error>,
     },
+    WorkspaceDisplay {
+        report: WorkspaceExitReport,
+        error: Box<Error>,
+    },
 }
 
 impl fmt::Display for Error {
@@ -108,6 +158,7 @@ impl fmt::Display for Error {
             Self::PaneFailed => f.write_str("selected pane's run failed"),
             Self::ForkDisplay { outcome, error } => write!(f, "{outcome} ({error})"),
             Self::FileDisplay { outcome, error } => write!(f, "{outcome} ({error})"),
+            Self::WorkspaceDisplay { report, error } => write!(f, "{report} ({error})"),
         }
     }
 }
@@ -302,7 +353,11 @@ async fn run_target(
     let source_wait = source.wait().await;
     if source_wait.is_err() {
         return match result {
-            Err(error @ Error::FileDisplay { .. }) => Err(error),
+            Err(error @ (Error::FileDisplay { .. } | Error::WorkspaceDisplay { .. })) => Err(error),
+            Ok(Exit::WorkspaceOutcome { report, .. }) => Err(Error::WorkspaceDisplay {
+                report,
+                error: Box::new(Error::TerminalIo),
+            }),
             Ok(Exit::FileOutcome { outcome, .. }) => Err(Error::FileDisplay {
                 outcome,
                 error: Box::new(Error::TerminalIo),
@@ -312,6 +367,10 @@ async fn run_target(
     }
     match (result, restored) {
         (Err(error), _) => Err(error),
+        (Ok(Exit::WorkspaceOutcome { report, .. }), Err(_)) => Err(Error::WorkspaceDisplay {
+            report,
+            error: Box::new(Error::TerminalIo),
+        }),
         (Ok(Exit::FileOutcome { outcome, .. }), Err(_)) => Err(Error::FileDisplay {
             outcome,
             error: Box::new(Error::TerminalIo),
@@ -1260,6 +1319,7 @@ impl Controls<'_> {
             | LocalAction::History(_)
             | LocalAction::TabManagement(_)
             | LocalAction::Git(_)
+            | LocalAction::LocalWorkspace(_)
             | LocalAction::Graph(_)
             | LocalAction::Window(_)
             | LocalAction::EditTab(_)

@@ -1159,3 +1159,3739 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 91 filtered out; fin
 ```text
 
 ```
+
+## T3途中の型境界確認 v1（完成・受入ではない）
+
+全作者STOP後に対象TUI/serverをfmt。source1877files、SHA b9603ce83c74c028997213c4af7b4777449e6dfd5a63aa7f5c241d9bb3c41746、前後一致。release locked TUI lib --no-run、17.681秒/exit101。reconnect closureのawait不足1箇所から3型エラーが派生。テストは実行せず、合格件数へ加算しない。親作者へ修正と未結線経路の継続を依頼した。
+
+```text
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+error[E0308]: mismatched types
+   --> crates/tui/src/view/tab/local_workspace.rs:693:57
+    |
+693 |                         super::retry_transport(async || endpoint.connect_tab(tab, session)),
+    |                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<_, connection::Error>`, found future
+    |
+    = note: expected `async` closure body `{async closure body@crates/tui/src/view/tab/local_workspace.rs:693:57: 693:91}` (`Result<_, connection::Error>`)
+               found `async` closure body `{async closure body@crates/tui/src/view/tab/local_workspace.rs:693:57: 693:91}` (opaque type at <crates/tui/src/connection/tab.rs:556:10>)
+    = note: no two async blocks, even if identical, have the same type
+    = help: consider pinning your async block and casting it to a trait object
+
+warning: method call on a diverging inference variable
+   --> crates/tui/src/view/tab/local_workspace.rs:705:55
+    |
+705 |         let same = original.is_some_and(|target| next.targets().any(|current| current == target));
+    |                                                       ^^^^^^^
+    |
+    = help: consider providing a type annotation
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #156047 <https://github.com/rust-lang/rust/issues/156047>
+    = note: `#[warn(method_call_on_diverging_infer_var)]` (part of `#[warn(future_incompatible)]`) on by default
+
+error[E0599]: no method named `targets` found for type `!` in the current scope
+   --> crates/tui/src/view/tab/local_workspace.rs:705:55
+    |
+705 |         let same = original.is_some_and(|target| next.targets().any(|current| current == target));
+    |                                                       ^^^^^^^ method not found in `!`
+
+error[E0609]: no field `initial_focus` on type `!`
+   --> crates/tui/src/view/tab/local_workspace.rs:707:18
+    |
+707 |             next.initial_focus = original.unwrap().pane_id;
+    |                  ^^^^^^^^^^^^^ unknown field
+
+warning: unreachable expression
+   --> crates/tui/src/view/tab/local_workspace.rs:709:32
+    |
+709 |         self.display_tab(next, false, !same).await
+    |                          ----  ^^^^^ unreachable expression
+    |                          |
+    |                          any code following this expression is unreachable
+    |
+    = note: `#[warn(unreachable_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+Some errors have detailed explanations: E0308, E0599, E0609.
+For more information about an error, try `rustc --explain E0308`.
+warning: `sodashitsu-tui` (lib test) generated 4 warnings
+error: could not compile `sodashitsu-tui` (lib test) due to 3 previous errors; 5 warnings emitted
+
+```
+
+## T3 release TUI単体 v2
+
+全作者STOP、fmt後freeze1877files、SHA6f491eec37ae563fd69ffa7e2aff260e1c875bd6cb77544256c646a0cf813e2c、前後一致。385件PASS/失敗0、70.723秒。T3独立taskcheck R1指摘0。通常実TTY/負対照/正式pairは未検証のためtask3は未チェックを維持する。正例libtest43fa5a96aa322983fa06b09a6363768cb6af5abab9ac8daf0aeab58efc55bd9f/0755を先に保存済み。
+
+```text
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 15 warnings
+    Finished `release` profile [optimized] target(s) in 1m 08s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/597e747ed394b600/out/sodashitsu_tui-597e747ed394b600)
+
+running 385 tests
+test clipboard::tests::builds_the_wayland_commands_from_fixed_arguments ... ok
+test clipboard::tests::chooses_the_supported_mime_in_preference_order ... ok
+test clipboard::tests::requires_one_named_seat_from_the_compositor ... ok
+test clipboard::tests::selects_the_declared_local_session_and_excludes_ssh_and_wsl ... ok
+test connection::dropped_file::tests::body_reports_premature_source_close_and_requires_credit ... ok
+test connection::dropped_file::tests::commit_receipt_loss_and_auth_change_keep_save_uncertain ... ok
+test connection::clipboard::tests::accepts_only_a_bounded_absolute_image_path_in_the_uploaded_format ... ok
+test connection::dropped_file::tests::lane_bounds_inflight_chunks_and_cancel ... ok
+test connection::dropped_file::tests::retired_ids_are_consumed_without_reopening_lane_and_offsets_are_exact ... ok
+test connection::dropped_file::tests::saved_path_requires_current_managed_directory_and_safe_name ... ok
+test connection::git::tests::run_identity_and_unavailable_errors_fail_closed ... ok
+test connection::git::tests::scoped_errors_distinguish_confirmed_loss_from_unavailable ... ok
+test connection::git::tests::post_rejects_invalid_content_type_and_declared_oversize ... ok
+test connection::git::tests::four_public_git_reads_send_scoped_correlated_bodies ... ok
+test connection::git::tests::scoped_status_checks_run_and_pane_identity ... ok
+test connection::git::tests::scoped_post_preserves_error_codes_and_bounds_streamed_body ... ok
+test connection::local_workspace::tests::config_mismatched_operation_id_is_not_sent ... ok
+test connection::git::tests::scoped_git_routes_pin_physical_connection_and_keep_body ... ok
+test connection::git::tests::status_404_is_not_a_stopped_pane_and_cancel_drops_the_socket ... ok
+test connection::local_workspace::tests::only_known_status_and_code_pairs_are_rejections ... ok
+test connection::machine::tests::catalog_rejects_duplicate_rows_and_noncanonical_ids ... ok
+test connection::git::tests::envelopes_and_payloads_are_correlated_and_bounded ... ok
+test connection::local_workspace::tests::numeric_loopback_uses_cookie_and_rejects_wrong_read_path_and_hash ... ok
+test connection::pane_arrangement::tests::rejects_wrong_status_operation_and_unsorted_runs ... ok
+test connection::pane_management::tests::strict_status_shape_operation_and_timeout_classification ... ok
+test connection::machine::tests::only_enabled_online_rows_produce_expected_physical_binding ... ok
+test connection::pane_transfer::tests::malformed_and_wrong_operation_are_unknown ... ok
+test connection::pane_transfer::tests::begun_rejects_duplicate_workspaces_and_long_labels ... ok
+test connection::schedules::tests::only_a_valid_current_error_is_an_explicit_rejection ... ok
+test connection::schedules::tests::revisions_reject_stale_snapshots_but_new_connections_start_fresh ... ok
+test connection::pane_transfer::tests::prepared_binds_owner_destination_reserved_and_selected_run ... ok
+test connection::machine::tests::owned_http_body_limit_and_cancel_drop_the_unix_stream ... ok
+test connection::local_workspace::tests::saved_receipt_must_match_document_and_sent_text ... ok
+test connection::machine::tests::scope_rejects_each_changed_identity_and_invalid_capabilities ... ok
+test connection::pane_arrangement::tests::begin_checks_owner_and_stopped_selection_with_other_live_run ... ok
+test connection::local_workspace::tests::response_headers_must_be_single_json_and_bounded ... ok
+test connection::tab::inbox::sort_tests::occurred_time_descending_then_uuid_and_unknown_last ... ok
+test connection::pane_arrangement::tests::prepare_checks_runs_no_change_and_replace_hidden_live ... ok
+test connection::tab::inbox::tests::closing_pending_then_reopening_ignores_both_old_replies_and_old_events ... ok
+test connection::tab::inbox::tests::malformed_initial_and_active_events_are_not_empty_success ... ok
+test connection::tab::graph::tests::timed_out_form_request_still_drains_its_late_reply ... ok
+test connection::tab::questions::tests::invalid_input_retains_current_question_and_unknown_outcome_clears_it ... ok
+test connection::pane_management::tests::real_pane_http_preserves_grant_and_nullable_and_bounds_response ... ok
+test connection::tab::tests::an_exact_terminal_is_located_in_its_workspace_even_when_not_active ... ok
+test connection::tab::questions::tests::replies_with_presentation_and_repeated_list_ids_are_rejected ... ok
+test connection::pane_management::tests::before_requires_the_original_layout_selection_and_runs ... ok
+test connection::tab::tests::input_and_control_replies_do_not_consume_one_another ... ok
+test connection::tab::tests::input_requires_the_acknowledged_target_and_run ... ok
+test connection::pane_arrangement::tests::http_accepts_large_valid_reply_and_rejects_above_128k ... ok
+test connection::tab::graph::tests::watch_coalesces_and_discards_a_read_older_than_the_notification ... ok
+test connection::tab::tests::label_metadata_does_not_change_selection_proof ... ok
+test connection::tab::tests::one_packet_header_borrows_event_and_identity_without_choosing_a_frame_target_early ... ok
+test connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run ... ok
+test clipboard::tests::reaps_a_real_helper_before_returning_from_cancel ... ok
+test connection::tab::inbox::tests::unsubscribe_ack_requires_exact_matching_watch_and_a_success_result ... ok
+test connection::tab::questions::tests::changes_during_a_read_refresh_the_list_before_presenting ... ok
+test connection::tab::questions::tests::current_id_and_origin_are_required_and_response_is_sent_once ... ok
+test connection::tab::graph::tests::late_older_attempt_or_phase_cannot_replace_confirmed_receipt ... ok
+test connection::tab::tests::pane_candidate_does_not_replace_original_run_proof ... ok
+test connection::tab::tests::tab_selection_uses_the_current_workspaces_order_and_wraps ... ok
+test connection::tab::tests::retired_file_reply_does_not_steal_input_or_frames_on_real_socket ... ok
+test connection::tab::tests::restore_empty_and_changed_run_require_explicit_selection ... ok
+test connection::tab::waiting::decisions::tests::an_early_snapshot_after_timeout_cannot_release_the_write ... ok
+test connection::tab::waiting::decisions::tests::an_explicit_failure_waits_for_a_read_and_a_replacement_can_stay_blocked ... ok
+test connection::tab::waiting::decisions::tests::receipt_and_publication_must_both_arrive_in_either_order ... ok
+test connection::tab::waiting::tests::labels_cover_all_workspaces_and_track_membership_changes ... ok
+test connection::tab::tests::unrelated_tabs_do_not_rebind_the_selected_geometry ... ok
+test connection::tab_management::tests::gateway_timeout_is_unknown_after_possible_admission ... ok
+test connection::tab::tests::workspace_choices_use_the_rendered_order_and_keep_the_shown_identity ... ok
+test connection::tests::input_reply_requires_the_exact_request_and_accepted_bytes ... ok
+test connection::tab::waiting::tests::waiting_subscribes_once_and_ignores_another_watch_and_older_snapshots ... ok
+test connection::tab_management::tests::response_requires_status_and_operation_to_match ... ok
+test connection::workspace_management::tests::gateway_timeout_is_unknown_after_possible_admission ... ok
+test connection::workspace_management::tests::strict_context_and_result_classification ... ok
+test file_source::tests::invalid_start_does_not_occupy_source_slot ... ok
+test connection::tests::endpoint_accepts_only_a_numeric_loopback_origin_with_a_port ... ok
+test connection::tests::response_requires_the_current_request_and_does_not_print_peer_messages ... ok
+test graphics::tests::kitty_chunks_are_bounded_and_place_below_text ... ok
+test graphics::tests::sixel_respects_pixel_bounds_and_transparency ... ok
+test input::extended::tests::workspace_search_controls_match_plain_and_csi_u_keys ... ok
+test input::scrollback::tests::encodes_only_supported_tracking_and_coordinate_ranges ... ok
+test input::scrollback::tests::sgr_is_bounded_and_retains_epoch ... ok
+test graphics::tests::png_decode_rejects_trailing_bytes_and_preserves_alpha ... ok
+test input::tests::a_local_prefix_has_a_deadline_even_without_another_key ... ok
+test graphics::tests::sixel_work_limit_applies_across_images ... ok
+test input::tests::a_split_paste_opener_or_utf8_key_is_unfinished_input ... ok
+test file_source::tests::source_pins_inode_and_checks_empty_and_last_block ... ok
+test input::tests::an_unconfirmed_control_probe_releases_new_typing_and_keeps_local_quit ... ok
+test file_source::tests::framed_protocol_handles_short_reads_and_limits ... ok
+test input::tests::another_typing_fragment_cannot_extend_the_ambiguous_control_deadline ... ok
+test input::tests::committed_text_control_keys_and_utf8_survive_split_reads ... ok
+test input::tests::all_lowercase_bracket_text_survives_a_stale_escape_probe ... ok
+test file_source::tests::source_recheck_rejects_change_and_non_regular ... ok
+test input::tests::an_incomplete_csi_from_before_activation_keeps_later_plain_text ... ok
+test input::tests::encoding_uses_the_committed_pane_modes_and_a_single_paste_request ... ok
+test graphics::tests::charges_are_shared_and_released_with_last_owner ... ok
+test input::tests::an_ambiguous_escape_probe_does_not_consume_new_bracket_text ... ok
+test input::tests::extended_characters_use_ordinary_terminal_bytes_at_every_split ... ok
+test input::tests::an_oversized_unconfirmed_string_releases_the_ordinary_bytes ... ok
+test input::tests::extended_local_chords_use_the_original_modifiers_and_input_boundary ... ok
+test input::tests::fragmented_terminal_string_replies_are_consumed_through_the_terminator ... ok
+test input::tests::each_partial_paste_start_remains_blocked_at_activation_even_after_timeout ... ok
+test input::tests::incomplete_keys_and_paste_from_before_the_first_paint_are_not_replayed ... ok
+test input::tests::even_the_two_byte_csi_introducer_can_hold_a_late_reply ... ok
+test input::tests::extended_characters_started_before_activation_are_discarded_as_units ... ok
+test input::tests::cycles_only_for_active_prefix_keys_and_discards_a_started_old_paste ... ok
+test input::tests::malformed_paste_has_no_transferable_body ... ok
+test input::tests::only_live_unwrapped_control_v_is_a_clipboard_request ... ok
+test input::tests::ordinary_cursor_and_status_reports_are_not_keys ... ok
+test graphics::tests::ancillary_and_indexed_transparency_are_decoded_without_metadata ... ok
+test input::tests::delayed_reports_never_turn_into_pane_keys ... ok
+test input::tests::graph_window_extended_commands_are_not_folded_into_terminal_keys ... ok
+test input::tests::delayed_paste_keeps_the_original_eligibility_and_its_body_boundary ... ok
+test input::tests::oversized_paste_discards_the_entire_body_and_recovers_once ... ok
+test input::tests::paste_is_literal_even_across_a_split_end_marker ... ok
+test input::tests::tab_management_overlay_escape_and_paste_remain_distinct ... ok
+test input::tests::extended_characters_drop_invalid_formats_and_do_not_copy_response_bytes ... ok
+test input::tests::timing_out_an_activation_probe_preserves_a_split_utf8_character ... ok
+test input::tests::real_string_reports_can_still_complete_after_activation_in_separate_reads ... ok
+test input::tests::waits_for_escape_and_sequences_then_routes_only_keys ... ok
+test input::tests::split_malformed_extended_input_is_discarded_before_the_next_key ... ok
+test interactive::tests::a_painted_stopped_tab_enables_only_local_navigation ... ok
+test input::tests::split_sgr_uses_the_epoch_at_its_first_escape ... ok
+test interactive::tests::an_unfinished_outer_paste_is_not_an_idle_input ... ok
+test interactive::tests::fills_the_byte_limit_without_truncating_or_merging_pastes ... ok
+test interactive::tests::fixed_pane_chord_notifies_and_preserves_same_read_input ... ok
+test input::tests::overlong_terminal_replies_discard_their_tails_without_buffering ... ok
+test input::tests::string_reports_keep_every_split_across_activation ... ok
+test interactive::tests::focus_direction_requires_a_running_workspace_view_and_unmodified_keys ... ok
+test interactive::tests::batch_keeps_first_boundary_candidates_in_order ... ok
+test interactive::tests::arrangement_chord_and_replace_confirmation_require_distinct_reads ... ok
+test interactive::tests::fork_modal_consumes_only_a_fresh_confirm_or_cancel_and_never_pastes ... ok
+test interactive::tests::git_overlay_quarantines_paste_mouse_and_preexisting_input ... ok
+test interactive::tests::batch_preserves_key_mouse_and_release_order_and_old_mouse_bytes ... ok
+test connection::workspace_management::tests::private_workspace_response_limit_is_larger_than_status_limit ... ok
+test file_source::tests::host_poll_reply_retains_partial_header_and_body_across_cancellation ... ok
+test interactive::tests::clipboard_reserves_its_position_and_releases_unused_capacity ... ok
+test interactive::tests::file_ack_and_rejection_release_reservation_unknown_discards_old_queue ... ok
+test connection::schedules::tests::timestamps_preserve_original_and_resolve_offsets_and_dst ... ok
+test interactive::tests::file_chord_preserves_prior_read_and_reservation_orders_later_input ... ok
+test input::tests::stale_escape_leaves_unrecognized_string_introducers_as_typing ... ok
+test interactive::tests::graph_overlay_quarantines_existing_input_and_routes_paste_locally ... ok
+test interactive::tests::cancelling_reserved_file_preserves_only_queued_normal_input ... ok
+test interactive::tests::graph_window_keeps_split_paste_and_close_in_the_window_batch ... ok
+test interactive::tests::machine_open_quarantines_partial_paste_and_utf8_across_reads ... ok
+test interactive::tests::graph_extended_printable_keys_are_local_form_input ... ok
+test interactive::tests::machine_picker_and_disconnected_keep_cancel_open_and_quit_local ... ok
+test interactive::tests::history_overlay_routes_keys_and_never_pastes_into_pane ... ok
+test interactive::tests::machine_reopen_rejects_backlog_and_keeps_fresh_disconnected_controls ... ok
+test interactive::tests::machine_reopen_requires_both_chord_bytes_to_be_eligible ... ok
+test interactive::tests::mouse_budget_counts_in_flight_and_only_coalesces_adjacent_matching_moves ... ok
+test interactive::tests::local_workspace_open_and_modal_keys_are_isolated ... ok
+test interactive::tests::only_a_painted_workspace_tab_accepts_the_zoom_chord ... ok
+test interactive::tests::question_form_batches_keys_and_pastes_and_drops_pre_paint_bytes ... ok
+test interactive::tests::machine_open_discards_the_whole_read_and_partial_paste ... ok
+test interactive::tests::question_form_extended_text_and_edit_keys_are_delivered_without_alt_or_meta ... ok
+test interactive::tests::question_form_redraw_preserves_edits_and_marks_old_decisions ... ok
+test interactive::tests::question_form_stale_escape_and_split_extended_key_stay_stale ... ok
+test interactive::tests::graph_extended_entry_and_tag_keys_preserve_modifiers ... ok
+test interactive::tests::only_enabled_ready_input_routes_unmodified_tab_navigation_keys ... ok
+test interactive::tests::opening_gate_discards_keys_but_keeps_quit_and_cancel ... ok
+test interactive::tests::pane_chord_and_confirmation_batches_are_distinct ... ok
+test interactive::tests::queues_at_most_one_active_request_and_bounds_pending_jobs ... ok
+test interactive::tests::schedule_overlay_keeps_keys_and_multiline_paste_out_of_pane ... ok
+test interactive::tests::question_keys_use_the_painted_overlay_and_reject_modified_enter ... ok
+test interactive::tests::question_form_long_utf8_paste_across_reads_is_bounded ... ok
+test interactive::tests::ownership_switch_clears_opening_gate_and_new_input_works ... ok
+test interactive::tests::selection_pause_preserves_working_capacity_and_discards_queued_input ... ok
+test interactive::tests::splits_require_a_painted_workspace_tab_and_unmodified_direction_keys ... ok
+test interactive::tests::tab_management_chords_reach_fixed_and_stopped_tabs ... ok
+test interactive::tests::tab_management_overlays_consume_keys_pastes_and_cancel ... ok
+test interactive::tests::waiting_list_uses_the_existing_hotkey_and_a_separate_input_boundary ... ok
+test projection::tests::compact_row_keys_preserve_the_exact_spelling_and_support_other_text_keys ... ok
+test interactive::tests::workspace_picker_consumes_only_local_keys_after_it_is_displayed ... ok
+test projection::tests::an_already_classified_frame_still_checks_its_tag_and_complete_transaction ... ok
+test navigation::tests::directional_neighbours_use_the_closest_matching_split_and_first_running_leaf ... ok
+test navigation::tests::uses_the_split_order_and_skips_apps_in_the_current_tab ... ok
+test connection::tab::graph::tests::obsolete_large_read_results_are_evicted_before_mutation_results ... ok
+test interactive::tests::local_workspace_split_paste_and_extended_keys_are_local_and_bounded ... ok
+test projection::tests::decodes_the_event_independently_of_order_without_relaxing_the_object_format ... ok
+test interactive::tests::worktree_branch_editor_preserves_key_order_and_consumes_bracketed_paste ... ok
+test projection::tests::copy_distinguishes_padding_real_space_and_combining_glyphs ... ok
+test projection::tests::browse_geometry_uses_same_rows_for_hits_and_graphics ... ok
+test projection::tests::commits_current_producer_rows_and_reuses_only_referenced_delta_rows ... ok
+test projection::tests::native_trailing_tab_is_trimmed_for_copy_search_and_line_end ... ok
+test projection::tests::preserves_combining_marks_on_a_producer_tab_and_rejects_extra_base_glyphs ... ok
+test projection::tests::rejects_wrong_run_incomplete_and_unsafe_rows_before_publishing ... ok
+test projection::tests::invalid_or_missing_graphics_does_not_discard_text_commit ... ok
+test projection::tests::scrollback_selection_copy_wrap_unicode_search_and_stale_keys ... ok
+test projection::tests::graphics_plan_requires_complete_visible_cells_and_preserves_wide_text ... ok
+test projection::tests::current_row_metadata_is_required_and_consistent ... ok
+test projection::tests::search_wraps_back_to_a_single_match ... ok
+test projection::tests::search_repeats_in_both_directions_and_wraps ... ok
+test projection::tests::missing_graphics_clears_previously_drawable_image ... ok
+test projection::tests::native_commit_ignores_optional_graphics_and_paints_text ... ok
+test projection::tests::metadata_exhaustion_keeps_text_and_later_graphics_recover ... ok
+test projection::tests::invalid_reused_width_and_repeated_keys_leave_the_previous_snapshot_available ... ok
+test projection::tests::graphics_plan_uses_active_buffer_and_excludes_history ... ok
+test projection::tests::tab_cursor_maps_into_the_visible_region_and_respects_hidden_or_clipped_cells ... ok
+test tab_layout::tests::splits_nested_axes_with_the_existing_rounding_and_keeps_one_global_header ... ok
+test projection::tests::tab_pane_paints_only_its_assigned_cells_and_clips_a_wide_edge ... ok
+test tab_layout::tests::zoom_uses_the_entire_grid_and_tiny_regions_never_underflow ... ok
+test tty::tests::an_incomplete_cursor_reply_does_not_consume_the_quit_prefix ... ok
+test tty::tests::capability_evidence_is_bounded_and_exact ... ok
+test projection::tests::selection_rejects_changed_intermediate_row_and_clamps_top_after_resize ... ok
+test tty::tests::aborted_frame_ledger_retains_only_targeted_cleanup ... ok
+test tty::tests::image_candidates_require_explicit_sixel_and_no_multiplexer ... ok
+test tty::tests::kitty_probe_is_a_decodable_png ... ok
+test projection::tests::unchanged_graphics_reuses_current_asset_and_bad_png_keeps_only_marker ... ok
+test projection::tests::uses_the_active_buffer_and_keeps_the_cursor_in_a_short_viewport ... ok
+test tty::tests::mode_queries_ignore_partial_and_unrelated_input ... ok
+test projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe ... ok
+test tty::tests::mouse_replies_keep_unsupported_and_permanent_states_distinct ... ok
+test tty::tests::mouse_permanent_conflict_never_changes_the_terminal ... ok
+test tty::tests::mouse_lease_restores_exclusive_tracking_and_encoding ... ok
+test projection::tests::graphics_browse_horizontal_clip_uses_source_and_destination_columns ... ok
+test tty::tests::mouse_mismatched_verification_rolls_back_and_checks_previous_modes ... ok
+test tty::tests::pane_image_candidates_respect_other_panes_ownership ... ok
+test tty::tests::resize_reports_inside_a_paste_started_before_capability_are_ignored ... ok
+test tty::tests::resize_discards_stale_replies_even_if_grid_returns_and_timeout_is_final ... ok
+test view::tab::agent_fork::notice::tests::notice_result_and_reason_precede_the_long_checkout_path ... ok
+test tty::tests::contradictory_mouse_replies_fall_back_or_roll_back ... ok
+test view::tab::agent_fork::branch::tests::branch_editing_preserves_unicode_boundaries_and_rejects_invalid_pastes ... ok
+test view::tab::agent_fork::tests::exiting_retires_the_notice_before_waiting_for_the_clipboard ... ok
+test tty::tests::osc_copy_survives_caller_cancellation_before_restore ... ok
+test view::tab::agent_fork::tests::leaving_before_a_fork_result_is_drawn_preserves_the_receipt ... ok
+test view::tab::agent_fork::worktree::tests::path_on_exit_is_escaped_and_branch_view_does_not_split_a_character ... ok
+test view::tab::file_transfer::tests::confirmation_is_one_fresh_unmodified_key ... ok
+test view::tab::file_transfer::tests::sent_prefix_alone_gets_ack_or_unknown ... ok
+test view::tab::file_transfer::tests::target_identity_allows_new_buffer_but_not_new_run_or_socket ... ok
+test view::tab::git::tests::changing_mode_or_back_invalidates_all_older_reads ... ok
+test view::tab::file_transfer::tests::editor_add_delete_and_inspect_boundaries ... ok
+test view::tab::git::tests::diff_scroll_and_control_characters_are_safe ... ok
+test view::tab::file_transfer::tests::remote_hold_is_remaining_time_and_never_zero_or_late ... ok
+test view::tab::git::tests::distinct_same_path_rows_and_navigation_are_preserved ... ok
+test view::tab::git::tests::enter_then_escape_in_one_batch_clears_unsent_read ... ok
+test view::tab::git::tests::history_pan_and_selection_survive_a_diff_round_trip ... ok
+test view::tab::file_transfer::tests::paste_keeps_complete_ordered_paths_and_quotes ... ok
+test view::tab::git::tests::repository_disappearance_clears_all_cached_content ... ok
+test view::tab::git::tests::local_project_invalidation_keeps_diff_back_then_close_and_notice ... ok
+test view::tab::git::tests::switching_diff_never_displays_previous_patch_while_loading ... ok
+test view::tab::git::tests::remote_refresh_keeps_the_same_diff_on_ordinary_failure_and_invalidates_on_owner_loss ... ok
+test view::tab::git::tests::remote_git_heading_identifies_the_selected_machine ... ok
+test view::tab::graph::connection_render_tests::both_link_and_fork_connect_to_the_correct_side_after_nodes_are_drawn ... ok
+test view::tab::graph::forms::tests::add_requires_separate_review_and_freezes_payload ... ok
+test view::tab::graph::connection_render_tests::vertically_separated_nodes_keep_both_routes_visible_in_final_cells ... ok
+test view::tab::graph::forms::tests::app_only_tabs_remain_targets_but_apps_never_become_endpoint_choices ... ok
+test view::tab::graph::forms::tests::conflict_reads_again_and_preserves_draft_without_resending ... ok
+test connection::git::tests::unsupported_remote_starts_no_git_or_status_or_project_connection ... ok
+test view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps ... ok
+test view::tab::graph::forms::tests::late_update_reply_does_not_fence_current_form_input ... ok
+test view::tab::graph::forms::tests::escape_during_add_closes_without_losing_payload_or_late_receipt ... ok
+test view::tab::graph::forms::tests::review_transition_fences_the_tail_of_a_single_batch ... ok
+test view::tab::graph::forms::tests::stale_graph_cannot_confirm_mutation ... ok
+test view::tab::graph::forms::tests::text_cursor_edits_unicode_without_executing_pasted_enter ... ok
+test view::tab::graph::layout::tests::node_and_background_drags_survive_own_redraw_and_never_click_after_motion ... ok
+test view::tab::graph::forms::tests::unknown_never_continues_and_partial_requires_explicit_action ... ok
+test view::tab::graph::layout::tests::resize_invalidates_gesture_and_extreme_segments_are_clipped ... ok
+test view::tab::graph::tests::ids_names_keyboard_and_narrow_screen_are_visible_without_control_injection ... ok
+test view::tab::graph::window::tests::queued_mouse_requires_a_sent_press_and_current_generation ... ok
+test view::tab::graph::forms::tests::paste_only_edits_text_and_narrow_output_filters_controls ... ok
+test view::tab::graph::layout::tests::labels_strip_terminal_and_direction_controls_and_clip_wide_characters ... ok
+test view::tab::history::tests::changed_project_cannot_be_restored_by_changing_it_back ... ok
+test view::tab::history::tests::child_focus_then_explicit_return_to_original_is_not_overwritten ... ok
+test view::tab::graph::window::tests::mouse_coordinates_are_limited_to_the_window_and_exclude_history ... ok
+test view::tab::history::tests::display_treats_session_fields_as_text ... ok
+test view::tab::history::tests::focus_change_then_return_invalidates_the_original_selection ... ok
+test view::tab::inbox::tests::details_extend_collisions_ignore_duplicates_and_obey_width ... ok
+test view::tab::inbox::tests::identity_reconciliation_retains_selection_across_reordering ... ok
+test view::tab::inbox::tests::missing_and_future_occurrence_are_unknown ... ok
+test view::tab::history::tests::narrow_view_keeps_selected_title_path_tail_and_utc_time ... ok
+test view::tab::inbox::tests::moved_or_replaced_row_clears_selection_without_auto_selecting_another ... ok
+test view::tab::local_workspace::editor::tests::edits_cannot_leave_cursor_inside_new_crlf ... ok
+test view::tab::history::tests::path_pages_distinguish_equal_tails_and_return_to_tail ... ok
+test view::tab::history::tests::selection_is_cleared_after_connection_failure ... ok
+test view::tab::local_workspace::editor::tests::paste_is_atomic_and_preserves_bytes ... ok
+test view::tab::inbox::tests::strips_terminal_controls_and_bidi_but_keeps_unicode ... ok
+test view::tab::local_workspace::editor::tests::preserves_mixed_line_endings_and_moves_crlf_atomically ... ok
+test view::tab::local_workspace::editor::tests::vertical_motion_retains_display_column_across_short_lines ... ok
+test view::tab::local_workspace::files::tests::definitely_not_sent_allows_same_draft_but_unknown_does_not ... ok
+test view::tab::local_workspace::files::tests::fresh_read_keeps_original_and_uses_shorter_lease ... ok
+test connection::machine::tests::remote_legacy_http_rejects_before_connecting_to_a ... ok
+test view::tab::local_workspace::editor::tests::visible_controls_and_bidi_use_the_rendered_cell_width ... ok
+test view::tab::local_workspace::files::tests::late_saved_updates_record_but_not_retired_or_changed_draft ... ok
+test view::tab::local_workspace::files::tests::observed_status_never_moves_backwards_or_changes_document ... ok
+test view::tab::local_workspace::files::tests::rejected_save_is_distinct_from_unknown_and_preserves_attempt ... ok
+test view::tab::local_workspace::files::tests::unknown_save_requires_status_or_forget_and_never_reuses_document ... ok
+test view::tab::local_workspace::files::tests::stale_read_error_cannot_retire_new_read ... ok
+test view::tab::local_workspace::project::tests::aba_and_owner_loss_are_permanent_but_old_journal_is_retained ... ok
+test view::tab::local_workspace::project::tests::own_generation_change_and_matching_publication_can_be_adopted ... ok
+test view::tab::local_workspace::project::tests::preflight_rejects_project_generation_or_connection_change ... ok
+test view::tab::local_workspace::render::tests::clipped_wide_and_tab_cells_keep_following_columns ... ok
+test view::tab::local_workspace::project::tests::uncertain_remains_unresolved_until_the_same_operation_settles ... ok
+test view::tab::local_workspace::project::tests::unknown_does_not_repost_and_generation_fences_journal ... ok
+test view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft ... ok
+test view::tab::local_workspace::ui::tests::dirty_quit_and_discard_default_to_keep_editing ... ok
+test view::tab::local_workspace::ui::tests::search_mode_and_case_are_explicit_and_controls_are_not_query_text ... ok
+test view::tab::local_workspace::render::tests::crlf_is_a_break_but_bare_carriage_return_is_visible ... ok
+test view::tab::local_workspace::ui::tests::project_confirmation_starts_with_continue_and_never_submits_on_enter ... ok
+test view::tab::local_workspace::ui::tests::records_cancels_confirm_and_returns_to_stable_screen ... ok
+test view::tab::local_workspace::ui::tests::dirty_quit_confirmation_remains_usable_during_mutation ... ok
+test view::tab::local_workspace::ui::tests::status_and_forget_are_disabled_during_http_wait ... ok
+test projection::tests::enforces_frame_transaction_and_combined_retention_limits ... ok
+test projection::tests::large_wire_with_many_valid_spans_draws_within_metadata_budget ... ok
+test connection::pane_arrangement::tests::http_sends_once_and_preserves_grant ... ok
+test projection::tests::selection_limit_does_not_allow_a_partial_copy ... ok
+test view::tab::local_workspace::files::tests::changed_run_is_rejected_before_scope_between_requests_and_after_reply ... ok
+test view::tab::machine::ownership_tests::managed_child_requires_exact_new_run_and_layout_before_display ... ok
+test view::tab::machine::ownership_tests::file_switch_cancel_send_failure_preserves_typed_unknown_result ... ok
+test tty::tests::mouse_interrupted_setting_keeps_restoration_ledger ... ok
+test view::tab::machine::ownership_tests::file_returning_reserves_only_after_restored_frame_ack_and_starts_recheck ... ok
+test view::tab::machine::ownership_tests::real_viewer_quarantines_the_whole_browse_boundary_read ... ok
+test view::tab::machine::ownership_tests::remote_git_capability_gates_open_before_input_is_suspended ... ok
+test view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures ... ok
+test view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key ... ok
+test view::tab::machine::ownership_tests::redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it ... ok
+test view::tab::machine::ownership_tests::tab_label_state_change_emits_display_metadata_without_changing_runs ... ok
+test view::tab::machine::ownership_tests::real_viewer_cursor_respects_the_shared_body_and_rail ... ok
+test view::tab::machine::ownership_tests::arrangement_final_verify_redraw_publishes_fresh_witness_before_resume ... ok
+test view::tab::machine::ownership_tests::remote_unsupported_git_keeps_same_read_keys_for_the_current_pane ... ok
+test view::tab::machine::ownership_tests::file_chunk_and_credit_events_only_write_when_heading_changes ... ok
+test view::tab::machine::tests::cancelled_candidate_keeps_disconnected_origin_reason_and_target ... ok
+test view::tab::machine::tests::catalog_failure_keeps_local_and_reconnect_distinguishes_offline_from_changed ... ok
+test view::tab::machine::ownership_tests::workspace_label_state_change_emits_display_metadata_without_changing_runs ... ok
+test view::tab::machine::tests::list_follows_cursor_and_filters_control_characters ... ok
+test view::tab::machine::ownership_tests::unsupported_workspace_management_keeps_same_read_keys ... ok
+test view::tab::machine::tests::same_target_from_another_realm_is_not_the_same_clipboard_owner ... ok
+test view::tab::machine::tests::unauthorized_while_picking_overrides_live_and_cancel_does_not_restore ... ok
+test view::tab::pane_arrangement::tests::frame_identifies_source_peer_edge_and_scrolls_to_last_of_64 ... ok
+test view::tab::pane_arrangement::tests::phase_transition_drops_same_read_and_replace_requires_single_y ... ok
+test view::tab::machine::tests::picker_transport_keeps_live_restorable_and_preserves_disconnected_reason ... ok
+test view::tab::machine::ownership_tests::workspace_management_start_quarantines_same_read ... ok
+test view::tab::machine::ownership_tests::transfer_final_verify_redraw_publishes_fresh_witness_before_resume ... ok
+test view::tab::machine::ownership_tests::unsupported_tab_navigation_keeps_same_read_keys ... ok
+test view::tab::pane_arrangement::tests::ratio_uses_nearest_axis_and_draft ... ok
+test view::tab::pane_arrangement::tests::replace_n_cancels_even_when_read_contains_other_keys ... ok
+test view::tab::pane_management::tests::close_accepts_only_a_distinct_physical_y_read ... ok
+test view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste ... ok
+test view::tab::pane_transfer::tests::colliding_ids_show_enlarge_and_block_confirmation_but_allow_cancel ... ok
+test view::tab::pane_transfer::tests::five_rows_show_identity_before_long_names_and_cancel_survives_small_size ... ok
+test view::tab::pane_transfer::tests::kind_transition_discards_tail_and_collision_ids_extend ... ok
+test view::tab::questions::form::tests::empty_optional_text_is_omitted_without_dropping_empty_edit_or_showing_condition ... ok
+test view::tab::questions::form::tests::optional_empty_multi_is_omitted_and_blank_other_is_rejected ... ok
+test view::tab::questions::form::tests::long_text_cursor_is_visible_after_edit_and_manual_scroll ... ok
+test view::tab::questions::form::tests::form_view_handles_conditions_other_comments_rank_table_and_paste ... ok
+test view::tab::questions::form::tests::oversize_paste_does_not_modify_draft_and_sets_error ... ok
+test view::tab::questions::form::tests::focused_choice_rank_and_table_rows_follow_keyboard ... ok
+test view::tab::schedule::tests::delete_confirmation_is_bound_to_selected_id ... ok
+test view::tab::schedule::tests::multiline_body_wraps_and_keeps_the_cursor_line_visible ... ok
+test view::tab::questions::form::tests::tiny_terminal_and_resize_preserve_draft_and_focus ... ok
+test view::tab::schedule::tests::multiline_paste_and_escape_are_local_to_edit ... ok
+test view::tab::schedule::tests::save_reply_cannot_close_a_draft_changed_while_saving ... ok
+test view::tab::schedule::tests::delayed_save_and_other_operations_do_not_close_a_new_draft ... ok
+test view::tab::questions::tests::question_text_wraps_to_cells_and_only_prints_text ... ok
+test view::tab::machine::ownership_tests::file_reply_wakes_its_own_lane_and_unowned_reply_is_rejected ... ok
+test view::tab::scrollback::tests::owner_distinguishes_realm_socket_scope_run_and_buffer ... ok
+test view::tab::questions::form::tests::same_read_edits_keep_draft_and_discard_decisions_without_validation ... ok
+test view::tab::tab_management::draft::tests::unicode_editing_rejects_whole_invalid_insert ... ok
+test view::tab::tab_management::tests::confirmation_is_explicit_and_labels_cannot_inject_terminal_commands ... ok
+test view::tab::tests::ack_waits_for_the_cursor_tail_of_the_same_frame ... ok
+test view::tab::tests::frame_queue_allows_another_pane_but_rejects_same_owner_or_pause ... ok
+test view::tab::tests::graphics_frame_failure_or_signal_never_acknowledges ... ok
+test view::tab::tests::history_admission_rejects_queued_run_events ... ok
+test view::tab::waiting::tests::same_rank_cannot_select_a_different_live_notice ... ok
+test view::tab::workspace_management::tests::confirmation_shows_impact_and_sanitizes_label ... ok
+test view::tab::workspace_management::tests::workspace_return_is_scoped_to_the_child_and_focus_races_fail ... ok
+test view::tests::an_expired_projection_is_ready_before_the_timer_driver_ticks ... ok
+test view::tests::heading_marks_use_the_filtered_visible_width ... ok
+test view::tests::pre_ack_rejects_queued_and_unexpected_frames_before_following_invalidation ... ok
+test view::tests::resize_during_ack_waits_for_the_same_send_once ... ok
+test view::tab::machine::ownership_tests::real_viewer_discards_browse_when_the_same_run_changes_buffer ... ok
+test view::tab::machine::ownership_tests::overlay_return_republishes_current_owner_and_file_chord_reopens_after_input ... ok
+test view::tab::machine::ownership_tests::real_viewer_preserves_same_read_key_and_mouse_order ... ok
+test view::tab::machine::ownership_tests::file_open_witness_returns_after_background_pane_last_ack ... ok
+test view::tab::machine::ownership_tests::remote_file_pipeline_waits_for_all_chunk_acks_before_one_commit ... ok
+test tty::tests::mouse_unanswered_queries_do_not_start_a_lease ... ok
+test view::tab::machine::ownership_tests::same_target_new_realm_requires_new_frame_and_ack_and_discards_old_input ... ok
+test view::tab::machine::ownership_tests::failed_remote_source_cancels_old_stage_and_keeps_normal_input_usable ... ok
+test tty::tests::osc_zero_byte_write_is_not_sent ... ok
+test view::tab::machine::ownership_tests::file_input_reply_redraws_result_without_more_terminal_output ... ok
+test tty::tests::osc_partial_write_is_unknown_and_terminates_the_string ... ok
+test view::tab::tests::graphics_frame_writes_the_tty_tail_before_acknowledging ... ok
+test projection::tests::copy_and_search_stop_at_their_independent_budgets ... ok
+test view::tab::machine::ownership_tests::file_owner_switch_discards_old_queue_and_resumes_new_pane_input ... ok
+test tty::tests::restores_the_actual_tty_after_a_blocked_draw ... ok
+
+test result: ok. 385 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.45s
+
+
+```
+
+## T3 v2実操作と負対照の条件
+
+normal soda b001859469ab6d48c41f99e8166008b51cebecbdc29b9755546e5cde3642a7a5/0755（78,253,952bytes）、CLI06865b0bf1882fe4aec20426aa44a362b7f1398085afdf056a616e2bd09860c3/0755。build273.238秒、fullsource前後一致。通常両起動basic8.304秒PASS。PJ set/search(mode/case/line)/既定続行/確認破棄は通過したが、続くclearでUIのadoption_triedが残ってTarget changedへ停止。owned保存sessionのPJ=nullもroot確認し、mutation済みだが画面採用不良と切り分けた。空workspace名でheaderにIDもなかったためD17で修正依頼中。T3は未チェックを維持し、新pairで再検証する。
+
+ownerとpublicationの各guardだけを外す実assert FAILを確認し、exactbytes/modeとsourcefreeze復元後、保存済み同正例PASS。これらv2で検証した不変条件は別の連続操作修正とは独立。shared target TUIlibtestは最後のpublication負対照版、直接正例として使わない。
+
+## T3通常pairビルドv2
+
+[evidence/t3-normal-build-v2.json](evidence/t3-normal-build-v2.json)、終了0、273.238秒。
+
+```text
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `ProjectRecord` is more private than the item `WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `write_frame` is never used
+   --> crates/tui/src/file_source.rs:192:4
+    |
+192 | fn write_frame<T: Serialize>(out: &mut impl Write, value: &T) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `cursor` is never used
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:55:19
+   |
+35 | impl Editor {
+   | ----------- method in this implementation
+...
+55 |     pub(super) fn cursor(&self) -> usize {
+   |                   ^^^^^^
+
+warning: field `0` is never read
+   --> crates/tui/src/view/tab/local_workspace/files.rs:202:14
+    |
+202 |     Rejected(String),
+    |     -------- ^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `SaveFinish` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+    |
+202 -     Rejected(String),
+202 +     Rejected(()),
+    |
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-tui` (lib) generated 19 warnings
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib) generated 4 warnings (run `cargo fix --lib -p sodashitsu-server` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 4m 32s
+
+```
+
+## T3初回basic fixtureは手動照会を待たず不成立
+
+[evidence/t3-actual-tui-basic-v2.json](evidence/t3-actual-tui-basic-v2.json)、終了1、23.786秒。
+
+```text
+READY initial pane_ack request {'pane_id': 'b836ba21-4f55-4766-b0ad-58acf59044df', 'run_id': '382c8df6-68e3-47bd-ad01-ab197ecda71e', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a7f384cd2b4745d5b6e1fd3ad4800306 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/tui-files-basic.py", line 52, in <module>
+    for explicit in (True,False):run_case(str(Path(soda).resolve()),str(Path(cli).resolve()),temporary/str(explicit),output/str(explicit),explicit)
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/tui-files-basic.py", line 35, in run_case
+    frame(tty,'Saved',log,'saved-record',after=offset)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: saved-record: 'Saved' absent from completed screen: ['Local workspace', 'Workspace  | /tmp/soda-owned-tui-files-0x28h_lu/True/project | ', '> Save 004bd5f8-0d2c-479e-8a77-3d3dbc58f723 Queued effect=None cleanup=false error=None', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Draft workspace b417ff5a-1c1e-4ccb-bee3-b4896cd91ac5 / sample.txt (unsaved)', 'Left/Right pan  v draft  r check  f forget  d discard  Esc back']
+
+```
+
+## T3通常両起動の編集/保存/手動結果照会/同PTY復帰
+
+[evidence/t3-actual-tui-basic-v3.json](evidence/t3-actual-tui-basic-v3.json)、終了0、8.304秒。
+
+```text
+READY initial pane_ack request {'pane_id': '77786a80-392e-457e-97ae-f7003e4a9e29', 'run_id': '08c8ccbd-da18-4808-a7a2-d867ea8f4158', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_6c35ed98eb86449ea63663fde2b3f076 baseline bytes 42
+normal both TUI local files edit/save/records/PTY-return basics passed
+
+```
+
+## T3連続PJ操作の実不具合を再現
+
+[evidence/t3-actual-tui-project-v2.json](evidence/t3-actual-tui-project-v2.json)、終了1、24.706秒。
+
+```text
+READY initial pane_ack request {'pane_id': 'a4561667-2a94-40f0-9ec9-f47be92cdd9b', 'run_id': '56042cf5-2f9f-41ae-813f-013632e15afe', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_88e087a391104f2fbf69597d760f45e5 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/tui-project-search-v2.py", line 43, in <module>
+    if __name__=='__main__':run(str(Path(sys.argv[1]).resolve()),sys.argv[2])
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/tui-project-search-v2.py", line 36, in run
+    send(tty,b'\x1b[C',log);offset=len(tty.data);send(tty,b'\r',log);frame(tty,'Project: (not set)',log,'cleared',after=offset)
+                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: cleared: 'Project: (not set)' absent from completed screen: ['Local workspace', 'Workspace  | /tmp/soda-owned-tui-project-edkw2gyu/case/project | ', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Target changed; reopen to confirm', 'Esc close  Ctrl+R records']
+
+```
+
+## T3旧owner保存結果の負対照
+
+[evidence/t3-nc-owner-v2.json](evidence/t3-nc-owner-v2.json)、終了101、65.862秒。
+
+```text
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 15 warnings
+    Finished `release` profile [optimized] target(s) in 1m 05s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/597e747ed394b600/out/sodashitsu_tui-597e747ed394b600)
+
+running 1 test
+test view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft ... FAILED
+
+failures:
+
+---- view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft stdout ----
+
+thread 'view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft' (2804232) panicked at crates/tui/src/view/tab/local_workspace.rs:190:9:
+assertion `left == right` failed
+  left: Version { bytes: 64 }
+ right: Version { bytes: 64 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 384 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+
+```
+
+## T3旧owner保存結果の同正例
+
+[evidence/t3-nc-owner-v2-same-positive.json](evidence/t3-nc-owner-v2-same-positive.json)、終了0、0.023秒。
+
+```text
+
+running 1 test
+test view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 384 filtered out; finished in 0.00s
+
+
+```
+
+## T3別publication採用の負対照
+
+[evidence/t3-nc-publication-v2.json](evidence/t3-nc-publication-v2.json)、終了101、63.257秒。
+
+```text
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: unused variable: `completion`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:212:31
+    |
+212 |                 .is_some_and(|completion| true)
+    |                               ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_completion`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 16 warnings (run `cargo fix --lib -p sodashitsu-tui --tests` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 1m 03s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/597e747ed394b600/out/sodashitsu_tui-597e747ed394b600)
+
+running 1 test
+test view::tab::local_workspace::project::tests::own_generation_change_and_matching_publication_can_be_adopted ... FAILED
+
+failures:
+
+---- view::tab::local_workspace::project::tests::own_generation_change_and_matching_publication_can_be_adopted stdout ----
+
+thread 'view::tab::local_workspace::project::tests::own_generation_change_and_matching_publication_can_be_adopted' (2805342) panicked at crates/tui/src/view/tab/local_workspace/project.rs:283:9:
+assertion failed: !record.may_adopt(&current, &catalog(3))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_workspace::project::tests::own_generation_change_and_matching_publication_can_be_adopted
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 384 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+
+```
+
+## T3別publication採用の同正例
+
+[evidence/t3-nc-publication-v2-same-positive.json](evidence/t3-nc-publication-v2-same-positive.json)、終了0、0.003秒。
+
+```text
+
+running 1 test
+test view::tab::local_workspace::project::tests::own_generation_change_and_matching_publication_can_be_adopted ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 384 filtered out; finished in 0.00s
+
+
+```
+
+## t3-unit-v3
+
+[evidence/t3-unit-v3.json](evidence/t3-unit-v3.json)、終了0、69.479秒。
+
+```text
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 15 warnings
+    Finished `release` profile [optimized] target(s) in 1m 06s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/597e747ed394b600/out/sodashitsu_tui-597e747ed394b600)
+
+running 387 tests
+test clipboard::tests::builds_the_wayland_commands_from_fixed_arguments ... ok
+test clipboard::tests::chooses_the_supported_mime_in_preference_order ... ok
+test clipboard::tests::requires_one_named_seat_from_the_compositor ... ok
+test clipboard::tests::selects_the_declared_local_session_and_excludes_ssh_and_wsl ... ok
+test connection::clipboard::tests::accepts_only_a_bounded_absolute_image_path_in_the_uploaded_format ... ok
+test connection::dropped_file::tests::body_reports_premature_source_close_and_requires_credit ... ok
+test connection::dropped_file::tests::commit_receipt_loss_and_auth_change_keep_save_uncertain ... ok
+test connection::dropped_file::tests::retired_ids_are_consumed_without_reopening_lane_and_offsets_are_exact ... ok
+test connection::dropped_file::tests::lane_bounds_inflight_chunks_and_cancel ... ok
+test connection::dropped_file::tests::saved_path_requires_current_managed_directory_and_safe_name ... ok
+test connection::git::tests::run_identity_and_unavailable_errors_fail_closed ... ok
+test connection::git::tests::scoped_errors_distinguish_confirmed_loss_from_unavailable ... ok
+test connection::git::tests::post_rejects_invalid_content_type_and_declared_oversize ... ok
+test connection::git::tests::four_public_git_reads_send_scoped_correlated_bodies ... ok
+test connection::git::tests::scoped_git_routes_pin_physical_connection_and_keep_body ... ok
+test connection::git::tests::status_404_is_not_a_stopped_pane_and_cancel_drops_the_socket ... ok
+test connection::git::tests::envelopes_and_payloads_are_correlated_and_bounded ... ok
+test connection::git::tests::scoped_post_preserves_error_codes_and_bounds_streamed_body ... ok
+test connection::git::tests::scoped_status_checks_run_and_pane_identity ... ok
+test connection::local_workspace::tests::response_headers_must_be_single_json_and_bounded ... ok
+test connection::machine::tests::catalog_rejects_duplicate_rows_and_noncanonical_ids ... ok
+test connection::local_workspace::tests::config_mismatched_operation_id_is_not_sent ... ok
+test connection::machine::tests::scope_rejects_each_changed_identity_and_invalid_capabilities ... ok
+test connection::local_workspace::tests::only_known_status_and_code_pairs_are_rejections ... ok
+test connection::pane_arrangement::tests::begin_checks_owner_and_stopped_selection_with_other_live_run ... ok
+test connection::machine::tests::only_enabled_online_rows_produce_expected_physical_binding ... ok
+test connection::pane_arrangement::tests::prepare_checks_runs_no_change_and_replace_hidden_live ... ok
+test connection::local_workspace::tests::numeric_loopback_uses_cookie_and_rejects_wrong_read_path_and_hash ... ok
+test connection::pane_management::tests::before_requires_the_original_layout_selection_and_runs ... ok
+test connection::local_workspace::tests::saved_receipt_must_match_document_and_sent_text ... ok
+test connection::machine::tests::owned_http_body_limit_and_cancel_drop_the_unix_stream ... ok
+test connection::pane_transfer::tests::malformed_and_wrong_operation_are_unknown ... ok
+test connection::pane_management::tests::strict_status_shape_operation_and_timeout_classification ... ok
+test connection::schedules::tests::only_a_valid_current_error_is_an_explicit_rejection ... ok
+test connection::schedules::tests::revisions_reject_stale_snapshots_but_new_connections_start_fresh ... ok
+test connection::pane_transfer::tests::prepared_binds_owner_destination_reserved_and_selected_run ... ok
+test connection::pane_arrangement::tests::rejects_wrong_status_operation_and_unsorted_runs ... ok
+test connection::tab::graph::tests::watch_coalesces_and_discards_a_read_older_than_the_notification ... ok
+test connection::pane_transfer::tests::begun_rejects_duplicate_workspaces_and_long_labels ... ok
+test connection::tab::inbox::sort_tests::occurred_time_descending_then_uuid_and_unknown_last ... ok
+test connection::tab::graph::tests::late_older_attempt_or_phase_cannot_replace_confirmed_receipt ... ok
+test connection::tab::inbox::tests::closing_pending_then_reopening_ignores_both_old_replies_and_old_events ... ok
+test connection::tab::inbox::tests::malformed_initial_and_active_events_are_not_empty_success ... ok
+test clipboard::tests::reaps_a_real_helper_before_returning_from_cancel ... ok
+test connection::tab::tests::an_exact_terminal_is_located_in_its_workspace_even_when_not_active ... ok
+test connection::tab::tests::input_and_control_replies_do_not_consume_one_another ... ok
+test connection::tab::tests::input_requires_the_acknowledged_target_and_run ... ok
+test connection::tab::tests::label_metadata_does_not_change_selection_proof ... ok
+test connection::tab::inbox::tests::unsubscribe_ack_requires_exact_matching_watch_and_a_success_result ... ok
+test connection::tab::tests::one_packet_header_borrows_event_and_identity_without_choosing_a_frame_target_early ... ok
+test connection::tab::tests::pane_candidate_does_not_replace_original_run_proof ... ok
+test connection::pane_arrangement::tests::http_accepts_large_valid_reply_and_rejects_above_128k ... ok
+test connection::tab::questions::tests::changes_during_a_read_refresh_the_list_before_presenting ... ok
+test connection::tab::questions::tests::invalid_input_retains_current_question_and_unknown_outcome_clears_it ... ok
+test connection::tab::graph::tests::timed_out_form_request_still_drains_its_late_reply ... ok
+test connection::tab::tests::unrelated_tabs_do_not_rebind_the_selected_geometry ... ok
+test connection::tab::questions::tests::replies_with_presentation_and_repeated_list_ids_are_rejected ... ok
+test connection::tab::tests::workspace_choices_use_the_rendered_order_and_keep_the_shown_identity ... ok
+test connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run ... ok
+test connection::tab::waiting::decisions::tests::an_early_snapshot_after_timeout_cannot_release_the_write ... ok
+test connection::tab::waiting::decisions::tests::an_explicit_failure_waits_for_a_read_and_a_replacement_can_stay_blocked ... ok
+test connection::tab::tests::restore_empty_and_changed_run_require_explicit_selection ... ok
+test connection::tab::waiting::decisions::tests::receipt_and_publication_must_both_arrive_in_either_order ... ok
+test connection::tests::endpoint_accepts_only_a_numeric_loopback_origin_with_a_port ... ok
+test connection::tab::tests::tab_selection_uses_the_current_workspaces_order_and_wraps ... ok
+test connection::tab::questions::tests::current_id_and_origin_are_required_and_response_is_sent_once ... ok
+test connection::tests::input_reply_requires_the_exact_request_and_accepted_bytes ... ok
+test connection::tab::waiting::tests::waiting_subscribes_once_and_ignores_another_watch_and_older_snapshots ... ok
+test connection::workspace_management::tests::strict_context_and_result_classification ... ok
+test file_source::tests::framed_protocol_handles_short_reads_and_limits ... ok
+test connection::tab_management::tests::gateway_timeout_is_unknown_after_possible_admission ... ok
+test connection::tab_management::tests::response_requires_status_and_operation_to_match ... ok
+test connection::tab::waiting::tests::labels_cover_all_workspaces_and_track_membership_changes ... ok
+test connection::schedules::tests::timestamps_preserve_original_and_resolve_offsets_and_dst ... ok
+test connection::tab::tests::retired_file_reply_does_not_steal_input_or_frames_on_real_socket ... ok
+test connection::tests::response_requires_the_current_request_and_does_not_print_peer_messages ... ok
+test connection::workspace_management::tests::gateway_timeout_is_unknown_after_possible_admission ... ok
+test graphics::tests::charges_are_shared_and_released_with_last_owner ... ok
+test graphics::tests::kitty_chunks_are_bounded_and_place_below_text ... ok
+test file_source::tests::invalid_start_does_not_occupy_source_slot ... ok
+test connection::pane_management::tests::real_pane_http_preserves_grant_and_nullable_and_bounds_response ... ok
+test input::extended::tests::workspace_search_controls_match_plain_and_csi_u_keys ... ok
+test graphics::tests::ancillary_and_indexed_transparency_are_decoded_without_metadata ... ok
+test input::scrollback::tests::encodes_only_supported_tracking_and_coordinate_ranges ... ok
+test graphics::tests::png_decode_rejects_trailing_bytes_and_preserves_alpha ... ok
+test file_source::tests::source_pins_inode_and_checks_empty_and_last_block ... ok
+test input::tests::an_ambiguous_escape_probe_does_not_consume_new_bracket_text ... ok
+test input::scrollback::tests::sgr_is_bounded_and_retains_epoch ... ok
+test input::tests::an_incomplete_csi_from_before_activation_keeps_later_plain_text ... ok
+test graphics::tests::sixel_respects_pixel_bounds_and_transparency ... ok
+test input::tests::an_oversized_unconfirmed_string_releases_the_ordinary_bytes ... ok
+test input::tests::an_unconfirmed_control_probe_releases_new_typing_and_keeps_local_quit ... ok
+test input::tests::a_local_prefix_has_a_deadline_even_without_another_key ... ok
+test input::tests::another_typing_fragment_cannot_extend_the_ambiguous_control_deadline ... ok
+test file_source::tests::source_recheck_rejects_change_and_non_regular ... ok
+test input::tests::committed_text_control_keys_and_utf8_survive_split_reads ... ok
+test input::tests::a_split_paste_opener_or_utf8_key_is_unfinished_input ... ok
+test graphics::tests::sixel_work_limit_applies_across_images ... ok
+test input::tests::encoding_uses_the_committed_pane_modes_and_a_single_paste_request ... ok
+test input::tests::even_the_two_byte_csi_introducer_can_hold_a_late_reply ... ok
+test input::tests::cycles_only_for_active_prefix_keys_and_discards_a_started_old_paste ... ok
+test input::tests::all_lowercase_bracket_text_survives_a_stale_escape_probe ... ok
+test connection::workspace_management::tests::private_workspace_response_limit_is_larger_than_status_limit ... ok
+test input::tests::delayed_paste_keeps_the_original_eligibility_and_its_body_boundary ... ok
+test input::tests::delayed_reports_never_turn_into_pane_keys ... ok
+test input::tests::each_partial_paste_start_remains_blocked_at_activation_even_after_timeout ... ok
+test input::tests::extended_characters_drop_invalid_formats_and_do_not_copy_response_bytes ... ok
+test input::tests::extended_characters_started_before_activation_are_discarded_as_units ... ok
+test input::tests::extended_characters_use_ordinary_terminal_bytes_at_every_split ... ok
+test input::tests::malformed_paste_has_no_transferable_body ... ok
+test input::tests::fragmented_terminal_string_replies_are_consumed_through_the_terminator ... ok
+test input::tests::graph_window_extended_commands_are_not_folded_into_terminal_keys ... ok
+test input::tests::only_live_unwrapped_control_v_is_a_clipboard_request ... ok
+test input::tests::incomplete_keys_and_paste_from_before_the_first_paint_are_not_replayed ... ok
+test input::tests::extended_local_chords_use_the_original_modifiers_and_input_boundary ... ok
+test input::tests::oversized_paste_discards_the_entire_body_and_recovers_once ... ok
+test input::tests::real_string_reports_can_still_complete_after_activation_in_separate_reads ... ok
+test input::tests::split_malformed_extended_input_is_discarded_before_the_next_key ... ok
+test input::tests::split_sgr_uses_the_epoch_at_its_first_escape ... ok
+test input::tests::overlong_terminal_replies_discard_their_tails_without_buffering ... ok
+test input::tests::stale_escape_leaves_unrecognized_string_introducers_as_typing ... ok
+test input::tests::paste_is_literal_even_across_a_split_end_marker ... ok
+test input::tests::string_reports_keep_every_split_across_activation ... ok
+test input::tests::ordinary_cursor_and_status_reports_are_not_keys ... ok
+test input::tests::tab_management_overlay_escape_and_paste_remain_distinct ... ok
+test interactive::tests::an_unfinished_outer_paste_is_not_an_idle_input ... ok
+test interactive::tests::arrangement_chord_and_replace_confirmation_require_distinct_reads ... ok
+test interactive::tests::batch_keeps_first_boundary_candidates_in_order ... ok
+test interactive::tests::clipboard_reserves_its_position_and_releases_unused_capacity ... ok
+test input::tests::timing_out_an_activation_probe_preserves_a_split_utf8_character ... ok
+test input::tests::waits_for_escape_and_sequences_then_routes_only_keys ... ok
+test interactive::tests::file_ack_and_rejection_release_reservation_unknown_discards_old_queue ... ok
+test interactive::tests::a_painted_stopped_tab_enables_only_local_navigation ... ok
+test interactive::tests::batch_preserves_key_mouse_and_release_order_and_old_mouse_bytes ... ok
+test interactive::tests::graph_extended_entry_and_tag_keys_preserve_modifiers ... ok
+test interactive::tests::graph_extended_printable_keys_are_local_form_input ... ok
+test interactive::tests::graph_overlay_quarantines_existing_input_and_routes_paste_locally ... ok
+test interactive::tests::graph_window_keeps_split_paste_and_close_in_the_window_batch ... ok
+test interactive::tests::file_chord_preserves_prior_read_and_reservation_orders_later_input ... ok
+test interactive::tests::fills_the_byte_limit_without_truncating_or_merging_pastes ... ok
+test interactive::tests::history_overlay_routes_keys_and_never_pastes_into_pane ... ok
+test interactive::tests::fixed_pane_chord_notifies_and_preserves_same_read_input ... ok
+test interactive::tests::focus_direction_requires_a_running_workspace_view_and_unmodified_keys ... ok
+test interactive::tests::fork_modal_consumes_only_a_fresh_confirm_or_cancel_and_never_pastes ... ok
+test interactive::tests::local_workspace_open_and_modal_keys_are_isolated ... ok
+test interactive::tests::git_overlay_quarantines_paste_mouse_and_preexisting_input ... ok
+test interactive::tests::machine_reopen_rejects_backlog_and_keeps_fresh_disconnected_controls ... ok
+test interactive::tests::cancelling_reserved_file_preserves_only_queued_normal_input ... ok
+test interactive::tests::machine_open_discards_the_whole_read_and_partial_paste ... ok
+test interactive::tests::only_enabled_ready_input_routes_unmodified_tab_navigation_keys ... ok
+test interactive::tests::machine_open_quarantines_partial_paste_and_utf8_across_reads ... ok
+test interactive::tests::opening_gate_discards_keys_but_keeps_quit_and_cancel ... ok
+test interactive::tests::machine_picker_and_disconnected_keep_cancel_open_and_quit_local ... ok
+test connection::tab::graph::tests::obsolete_large_read_results_are_evicted_before_mutation_results ... ok
+test interactive::tests::selection_pause_preserves_working_capacity_and_discards_queued_input ... ok
+test interactive::tests::splits_require_a_painted_workspace_tab_and_unmodified_direction_keys ... ok
+test interactive::tests::machine_reopen_requires_both_chord_bytes_to_be_eligible ... ok
+test interactive::tests::mouse_budget_counts_in_flight_and_only_coalesces_adjacent_matching_moves ... ok
+test interactive::tests::only_a_painted_workspace_tab_accepts_the_zoom_chord ... ok
+test interactive::tests::ownership_switch_clears_opening_gate_and_new_input_works ... ok
+test interactive::tests::pane_chord_and_confirmation_batches_are_distinct ... ok
+test interactive::tests::tab_management_chords_reach_fixed_and_stopped_tabs ... ok
+test interactive::tests::question_form_batches_keys_and_pastes_and_drops_pre_paint_bytes ... ok
+test interactive::tests::waiting_list_uses_the_existing_hotkey_and_a_separate_input_boundary ... ok
+test interactive::tests::question_form_extended_text_and_edit_keys_are_delivered_without_alt_or_meta ... ok
+test interactive::tests::tab_management_overlays_consume_keys_pastes_and_cancel ... ok
+test interactive::tests::workspace_picker_consumes_only_local_keys_after_it_is_displayed ... ok
+test interactive::tests::worktree_branch_editor_preserves_key_order_and_consumes_bracketed_paste ... ok
+test interactive::tests::question_form_redraw_preserves_edits_and_marks_old_decisions ... ok
+test interactive::tests::question_form_stale_escape_and_split_extended_key_stay_stale ... ok
+test navigation::tests::directional_neighbours_use_the_closest_matching_split_and_first_running_leaf ... ok
+test navigation::tests::uses_the_split_order_and_skips_apps_in_the_current_tab ... ok
+test interactive::tests::question_form_long_utf8_paste_across_reads_is_bounded ... ok
+test interactive::tests::queues_at_most_one_active_request_and_bounds_pending_jobs ... ok
+test interactive::tests::schedule_overlay_keeps_keys_and_multiline_paste_out_of_pane ... ok
+test interactive::tests::question_keys_use_the_painted_overlay_and_reject_modified_enter ... ok
+test projection::tests::an_already_classified_frame_still_checks_its_tag_and_complete_transaction ... ok
+test projection::tests::metadata_exhaustion_keeps_text_and_later_graphics_recover ... ok
+test projection::tests::copy_distinguishes_padding_real_space_and_combining_glyphs ... ok
+test projection::tests::browse_geometry_uses_same_rows_for_hits_and_graphics ... ok
+test projection::tests::compact_row_keys_preserve_the_exact_spelling_and_support_other_text_keys ... ok
+test projection::tests::commits_current_producer_rows_and_reuses_only_referenced_delta_rows ... ok
+test projection::tests::graphics_plan_requires_complete_visible_cells_and_preserves_wide_text ... ok
+test projection::tests::invalid_or_missing_graphics_does_not_discard_text_commit ... ok
+test interactive::tests::local_workspace_split_paste_and_extended_keys_are_local_and_bounded ... ok
+test projection::tests::preserves_combining_marks_on_a_producer_tab_and_rejects_extra_base_glyphs ... ok
+test projection::tests::decodes_the_event_independently_of_order_without_relaxing_the_object_format ... ok
+test projection::tests::graphics_plan_uses_active_buffer_and_excludes_history ... ok
+test projection::tests::search_repeats_in_both_directions_and_wraps ... ok
+test projection::tests::scrollback_selection_copy_wrap_unicode_search_and_stale_keys ... ok
+test projection::tests::search_wraps_back_to_a_single_match ... ok
+test projection::tests::native_trailing_tab_is_trimmed_for_copy_search_and_line_end ... ok
+test projection::tests::invalid_reused_width_and_repeated_keys_leave_the_previous_snapshot_available ... ok
+test projection::tests::current_row_metadata_is_required_and_consistent ... ok
+test projection::tests::rejects_wrong_run_incomplete_and_unsafe_rows_before_publishing ... ok
+test projection::tests::missing_graphics_clears_previously_drawable_image ... ok
+test projection::tests::uses_the_active_buffer_and_keeps_the_cursor_in_a_short_viewport ... ok
+test tab_layout::tests::splits_nested_axes_with_the_existing_rounding_and_keeps_one_global_header ... ok
+test projection::tests::graphics_browse_horizontal_clip_uses_source_and_destination_columns ... ok
+test tab_layout::tests::zoom_uses_the_entire_grid_and_tiny_regions_never_underflow ... ok
+test projection::tests::native_commit_ignores_optional_graphics_and_paints_text ... ok
+test projection::tests::tab_pane_paints_only_its_assigned_cells_and_clips_a_wide_edge ... ok
+test tty::tests::an_incomplete_cursor_reply_does_not_consume_the_quit_prefix ... ok
+test tty::tests::aborted_frame_ledger_retains_only_targeted_cleanup ... ok
+test tty::tests::capability_evidence_is_bounded_and_exact ... ok
+test projection::tests::tab_cursor_maps_into_the_visible_region_and_respects_hidden_or_clipped_cells ... ok
+test file_source::tests::host_poll_reply_retains_partial_header_and_body_across_cancellation ... ok
+test tty::tests::kitty_probe_is_a_decodable_png ... ok
+test tty::tests::mode_queries_ignore_partial_and_unrelated_input ... ok
+test projection::tests::unchanged_graphics_reuses_current_asset_and_bad_png_keeps_only_marker ... ok
+test tty::tests::image_candidates_require_explicit_sixel_and_no_multiplexer ... ok
+test tty::tests::mouse_replies_keep_unsupported_and_permanent_states_distinct ... ok
+test tty::tests::mouse_permanent_conflict_never_changes_the_terminal ... ok
+test tty::tests::contradictory_mouse_replies_fall_back_or_roll_back ... ok
+test tty::tests::mouse_lease_restores_exclusive_tracking_and_encoding ... ok
+test tty::tests::mouse_mismatched_verification_rolls_back_and_checks_previous_modes ... ok
+test projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe ... ok
+test tty::tests::pane_image_candidates_respect_other_panes_ownership ... ok
+test tty::tests::resize_discards_stale_replies_even_if_grid_returns_and_timeout_is_final ... ok
+test tty::tests::resize_reports_inside_a_paste_started_before_capability_are_ignored ... ok
+test tty::tests::osc_copy_survives_caller_cancellation_before_restore ... ok
+test view::tab::agent_fork::notice::tests::notice_result_and_reason_precede_the_long_checkout_path ... ok
+test view::tab::agent_fork::tests::exiting_retires_the_notice_before_waiting_for_the_clipboard ... ok
+test view::tab::agent_fork::worktree::tests::path_on_exit_is_escaped_and_branch_view_does_not_split_a_character ... ok
+test view::tab::agent_fork::branch::tests::branch_editing_preserves_unicode_boundaries_and_rejects_invalid_pastes ... ok
+test view::tab::file_transfer::tests::confirmation_is_one_fresh_unmodified_key ... ok
+test view::tab::file_transfer::tests::editor_add_delete_and_inspect_boundaries ... ok
+test projection::tests::selection_rejects_changed_intermediate_row_and_clamps_top_after_resize ... ok
+test view::tab::file_transfer::tests::paste_keeps_complete_ordered_paths_and_quotes ... ok
+test view::tab::agent_fork::tests::leaving_before_a_fork_result_is_drawn_preserves_the_receipt ... ok
+test view::tab::file_transfer::tests::remote_hold_is_remaining_time_and_never_zero_or_late ... ok
+test view::tab::file_transfer::tests::sent_prefix_alone_gets_ack_or_unknown ... ok
+test view::tab::file_transfer::tests::target_identity_allows_new_buffer_but_not_new_run_or_socket ... ok
+test view::tab::git::tests::changing_mode_or_back_invalidates_all_older_reads ... ok
+test view::tab::git::tests::diff_scroll_and_control_characters_are_safe ... ok
+test view::tab::git::tests::distinct_same_path_rows_and_navigation_are_preserved ... ok
+test view::tab::git::tests::enter_then_escape_in_one_batch_clears_unsent_read ... ok
+test view::tab::git::tests::history_pan_and_selection_survive_a_diff_round_trip ... ok
+test view::tab::git::tests::local_project_invalidation_keeps_diff_back_then_close_and_notice ... ok
+test view::tab::git::tests::remote_git_heading_identifies_the_selected_machine ... ok
+test view::tab::git::tests::remote_refresh_keeps_the_same_diff_on_ordinary_failure_and_invalidates_on_owner_loss ... ok
+test view::tab::git::tests::repository_disappearance_clears_all_cached_content ... ok
+test view::tab::git::tests::switching_diff_never_displays_previous_patch_while_loading ... ok
+test view::tab::graph::connection_render_tests::both_link_and_fork_connect_to_the_correct_side_after_nodes_are_drawn ... ok
+test view::tab::graph::connection_render_tests::vertically_separated_nodes_keep_both_routes_visible_in_final_cells ... ok
+test view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps ... ok
+test view::tab::graph::forms::tests::add_requires_separate_review_and_freezes_payload ... ok
+test view::tab::graph::forms::tests::app_only_tabs_remain_targets_but_apps_never_become_endpoint_choices ... ok
+test view::tab::graph::forms::tests::conflict_reads_again_and_preserves_draft_without_resending ... ok
+test view::tab::graph::forms::tests::escape_during_add_closes_without_losing_payload_or_late_receipt ... ok
+test view::tab::graph::forms::tests::late_update_reply_does_not_fence_current_form_input ... ok
+test view::tab::graph::forms::tests::paste_only_edits_text_and_narrow_output_filters_controls ... ok
+test view::tab::graph::forms::tests::review_transition_fences_the_tail_of_a_single_batch ... ok
+test view::tab::graph::forms::tests::stale_graph_cannot_confirm_mutation ... ok
+test view::tab::graph::forms::tests::text_cursor_edits_unicode_without_executing_pasted_enter ... ok
+test view::tab::graph::forms::tests::unknown_never_continues_and_partial_requires_explicit_action ... ok
+test view::tab::graph::layout::tests::labels_strip_terminal_and_direction_controls_and_clip_wide_characters ... ok
+test view::tab::graph::layout::tests::node_and_background_drags_survive_own_redraw_and_never_click_after_motion ... ok
+test view::tab::graph::layout::tests::resize_invalidates_gesture_and_extreme_segments_are_clipped ... ok
+test view::tab::graph::tests::ids_names_keyboard_and_narrow_screen_are_visible_without_control_injection ... ok
+test view::tab::graph::window::tests::mouse_coordinates_are_limited_to_the_window_and_exclude_history ... ok
+test view::tab::graph::window::tests::queued_mouse_requires_a_sent_press_and_current_generation ... ok
+test view::tab::history::tests::changed_project_cannot_be_restored_by_changing_it_back ... ok
+test view::tab::history::tests::display_treats_session_fields_as_text ... ok
+test view::tab::history::tests::child_focus_then_explicit_return_to_original_is_not_overwritten ... ok
+test view::tab::history::tests::focus_change_then_return_invalidates_the_original_selection ... ok
+test view::tab::history::tests::narrow_view_keeps_selected_title_path_tail_and_utc_time ... ok
+test view::tab::history::tests::path_pages_distinguish_equal_tails_and_return_to_tail ... ok
+test view::tab::history::tests::selection_is_cleared_after_connection_failure ... ok
+test view::tab::inbox::tests::details_extend_collisions_ignore_duplicates_and_obey_width ... ok
+test view::tab::inbox::tests::identity_reconciliation_retains_selection_across_reordering ... ok
+test view::tab::inbox::tests::missing_and_future_occurrence_are_unknown ... ok
+test view::tab::inbox::tests::moved_or_replaced_row_clears_selection_without_auto_selecting_another ... ok
+test view::tab::inbox::tests::strips_terminal_controls_and_bidi_but_keeps_unicode ... ok
+test view::tab::local_workspace::editor::tests::edits_cannot_leave_cursor_inside_new_crlf ... ok
+test view::tab::local_workspace::editor::tests::preserves_mixed_line_endings_and_moves_crlf_atomically ... ok
+test view::tab::local_workspace::editor::tests::vertical_motion_retains_display_column_across_short_lines ... ok
+test view::tab::local_workspace::editor::tests::visible_controls_and_bidi_use_the_rendered_cell_width ... ok
+test view::tab::local_workspace::editor::tests::paste_is_atomic_and_preserves_bytes ... ok
+test view::tab::local_workspace::files::tests::definitely_not_sent_allows_same_draft_but_unknown_does_not ... ok
+test view::tab::local_workspace::files::tests::fresh_read_keeps_original_and_uses_shorter_lease ... ok
+test view::tab::local_workspace::files::tests::observed_status_never_moves_backwards_or_changes_document ... ok
+test view::tab::local_workspace::files::tests::stale_read_error_cannot_retire_new_read ... ok
+test view::tab::local_workspace::files::tests::late_saved_updates_record_but_not_retired_or_changed_draft ... ok
+test view::tab::local_workspace::files::tests::unknown_save_requires_status_or_forget_and_never_reuses_document ... ok
+test view::tab::local_workspace::project::tests::aba_and_owner_loss_are_permanent_but_old_journal_is_retained ... ok
+test view::tab::local_workspace::files::tests::rejected_save_is_distinct_from_unknown_and_preserves_attempt ... ok
+test view::tab::local_workspace::project::tests::preflight_rejects_project_generation_or_connection_change ... ok
+test view::tab::local_workspace::project::tests::uncertain_remains_unresolved_until_the_same_operation_settles ... ok
+test view::tab::local_workspace::render::tests::crlf_is_a_break_but_bare_carriage_return_is_visible ... ok
+test view::tab::local_workspace::project::tests::own_generation_change_and_matching_publication_can_be_adopted ... ok
+test view::tab::local_workspace::tests::adoption_attempt_is_per_operation_and_rejects_old_completion ... ok
+test view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft ... ok
+test view::tab::local_workspace::project::tests::unknown_does_not_repost_and_generation_fences_journal ... ok
+test projection::tests::enforces_frame_transaction_and_combined_retention_limits ... ok
+test view::tab::local_workspace::ui::tests::project_confirmation_starts_with_continue_and_never_submits_on_enter ... ok
+test view::tab::local_workspace::render::tests::clipped_wide_and_tab_cells_keep_following_columns ... ok
+test view::tab::local_workspace::ui::tests::records_cancels_confirm_and_returns_to_stable_screen ... ok
+test view::tab::local_workspace::ui::tests::dirty_quit_and_discard_default_to_keep_editing ... ok
+test view::tab::local_workspace::ui::tests::search_mode_and_case_are_explicit_and_controls_are_not_query_text ... ok
+test view::tab::local_workspace::ui::tests::empty_workspace_name_keeps_short_and_full_id_in_heading ... ok
+test view::tab::local_workspace::ui::tests::status_and_forget_are_disabled_during_http_wait ... ok
+test view::tab::local_workspace::ui::tests::dirty_quit_confirmation_remains_usable_during_mutation ... ok
+test connection::git::tests::unsupported_remote_starts_no_git_or_status_or_project_connection ... ok
+test view::tab::local_workspace::files::tests::changed_run_is_rejected_before_scope_between_requests_and_after_reply ... ok
+test connection::machine::tests::remote_legacy_http_rejects_before_connecting_to_a ... ok
+test projection::tests::large_wire_with_many_valid_spans_draws_within_metadata_budget ... ok
+test view::tab::machine::ownership_tests::real_viewer_cursor_respects_the_shared_body_and_rail ... ok
+test projection::tests::selection_limit_does_not_allow_a_partial_copy ... ok
+test connection::pane_arrangement::tests::http_sends_once_and_preserves_grant ... ok
+test view::tab::machine::ownership_tests::file_switch_cancel_send_failure_preserves_typed_unknown_result ... ok
+test view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key ... ok
+test view::tab::machine::ownership_tests::file_returning_reserves_only_after_restored_frame_ack_and_starts_recheck ... ok
+test view::tab::machine::ownership_tests::arrangement_final_verify_redraw_publishes_fresh_witness_before_resume ... ok
+test view::tab::machine::ownership_tests::real_viewer_quarantines_the_whole_browse_boundary_read ... ok
+test view::tab::machine::ownership_tests::remote_git_capability_gates_open_before_input_is_suspended ... ok
+test view::tab::machine::ownership_tests::managed_child_requires_exact_new_run_and_layout_before_display ... ok
+test view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures ... ok
+test view::tab::machine::ownership_tests::redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it ... ok
+test view::tab::machine::ownership_tests::remote_unsupported_git_keeps_same_read_keys_for_the_current_pane ... ok
+test view::tab::machine::ownership_tests::file_chunk_and_credit_events_only_write_when_heading_changes ... ok
+test view::tab::machine::ownership_tests::tab_label_state_change_emits_display_metadata_without_changing_runs ... ok
+test view::tab::machine::tests::cancelled_candidate_keeps_disconnected_origin_reason_and_target ... ok
+test view::tab::machine::tests::catalog_failure_keeps_local_and_reconnect_distinguishes_offline_from_changed ... ok
+test view::tab::machine::ownership_tests::workspace_label_state_change_emits_display_metadata_without_changing_runs ... ok
+test view::tab::machine::tests::list_follows_cursor_and_filters_control_characters ... ok
+test view::tab::machine::ownership_tests::workspace_management_start_quarantines_same_read ... ok
+test view::tab::machine::tests::picker_transport_keeps_live_restorable_and_preserves_disconnected_reason ... ok
+test view::tab::machine::tests::same_target_from_another_realm_is_not_the_same_clipboard_owner ... ok
+test view::tab::machine::tests::unauthorized_while_picking_overrides_live_and_cancel_does_not_restore ... ok
+test view::tab::pane_arrangement::tests::phase_transition_drops_same_read_and_replace_requires_single_y ... ok
+test view::tab::pane_arrangement::tests::frame_identifies_source_peer_edge_and_scrolls_to_last_of_64 ... ok
+test view::tab::pane_arrangement::tests::ratio_uses_nearest_axis_and_draft ... ok
+test view::tab::pane_arrangement::tests::replace_n_cancels_even_when_read_contains_other_keys ... ok
+test view::tab::machine::ownership_tests::transfer_final_verify_redraw_publishes_fresh_witness_before_resume ... ok
+test view::tab::pane_management::tests::close_accepts_only_a_distinct_physical_y_read ... ok
+test view::tab::machine::ownership_tests::unsupported_workspace_management_keeps_same_read_keys ... ok
+test view::tab::pane_transfer::tests::colliding_ids_show_enlarge_and_block_confirmation_but_allow_cancel ... ok
+test view::tab::machine::ownership_tests::unsupported_tab_navigation_keeps_same_read_keys ... ok
+test view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste ... ok
+test view::tab::pane_transfer::tests::kind_transition_discards_tail_and_collision_ids_extend ... ok
+test view::tab::pane_transfer::tests::five_rows_show_identity_before_long_names_and_cancel_survives_small_size ... ok
+test view::tab::questions::form::tests::form_view_handles_conditions_other_comments_rank_table_and_paste ... ok
+test view::tab::questions::form::tests::empty_optional_text_is_omitted_without_dropping_empty_edit_or_showing_condition ... ok
+test view::tab::questions::form::tests::long_text_cursor_is_visible_after_edit_and_manual_scroll ... ok
+test view::tab::questions::form::tests::focused_choice_rank_and_table_rows_follow_keyboard ... ok
+test view::tab::questions::form::tests::optional_empty_multi_is_omitted_and_blank_other_is_rejected ... ok
+test view::tab::questions::form::tests::same_read_edits_keep_draft_and_discard_decisions_without_validation ... ok
+test view::tab::questions::form::tests::oversize_paste_does_not_modify_draft_and_sets_error ... ok
+test view::tab::questions::tests::question_text_wraps_to_cells_and_only_prints_text ... ok
+test view::tab::questions::form::tests::tiny_terminal_and_resize_preserve_draft_and_focus ... ok
+test view::tab::schedule::tests::delayed_save_and_other_operations_do_not_close_a_new_draft ... ok
+test view::tab::schedule::tests::multiline_body_wraps_and_keeps_the_cursor_line_visible ... ok
+test view::tab::schedule::tests::delete_confirmation_is_bound_to_selected_id ... ok
+test view::tab::schedule::tests::multiline_paste_and_escape_are_local_to_edit ... ok
+test view::tab::schedule::tests::save_reply_cannot_close_a_draft_changed_while_saving ... ok
+test view::tab::scrollback::tests::owner_distinguishes_realm_socket_scope_run_and_buffer ... ok
+test view::tab::tab_management::draft::tests::unicode_editing_rejects_whole_invalid_insert ... ok
+test view::tab::tab_management::tests::confirmation_is_explicit_and_labels_cannot_inject_terminal_commands ... ok
+test view::tab::tests::ack_waits_for_the_cursor_tail_of_the_same_frame ... ok
+test view::tab::tests::frame_queue_allows_another_pane_but_rejects_same_owner_or_pause ... ok
+test view::tab::tests::graphics_frame_failure_or_signal_never_acknowledges ... ok
+test tty::tests::mouse_interrupted_setting_keeps_restoration_ledger ... ok
+test view::tab::tests::history_admission_rejects_queued_run_events ... ok
+test view::tab::waiting::tests::same_rank_cannot_select_a_different_live_notice ... ok
+test view::tab::workspace_management::tests::confirmation_shows_impact_and_sanitizes_label ... ok
+test view::tab::workspace_management::tests::workspace_return_is_scoped_to_the_child_and_focus_races_fail ... ok
+test view::tests::an_expired_projection_is_ready_before_the_timer_driver_ticks ... ok
+test view::tests::heading_marks_use_the_filtered_visible_width ... ok
+test view::tests::pre_ack_rejects_queued_and_unexpected_frames_before_following_invalidation ... ok
+test view::tests::resize_during_ack_waits_for_the_same_send_once ... ok
+test view::tab::machine::ownership_tests::overlay_return_republishes_current_owner_and_file_chord_reopens_after_input ... ok
+test view::tab::machine::ownership_tests::file_reply_wakes_its_own_lane_and_unowned_reply_is_rejected ... ok
+test view::tab::machine::ownership_tests::real_viewer_discards_browse_when_the_same_run_changes_buffer ... ok
+test view::tab::machine::ownership_tests::real_viewer_preserves_same_read_key_and_mouse_order ... ok
+test view::tab::machine::ownership_tests::file_open_witness_returns_after_background_pane_last_ack ... ok
+test view::tab::machine::ownership_tests::remote_file_pipeline_waits_for_all_chunk_acks_before_one_commit ... ok
+test view::tab::machine::ownership_tests::same_target_new_realm_requires_new_frame_and_ack_and_discards_old_input ... ok
+test tty::tests::mouse_unanswered_queries_do_not_start_a_lease ... ok
+test projection::tests::copy_and_search_stop_at_their_independent_budgets ... ok
+test view::tab::machine::ownership_tests::failed_remote_source_cancels_old_stage_and_keeps_normal_input_usable ... ok
+test tty::tests::osc_zero_byte_write_is_not_sent ... ok
+test view::tab::tests::graphics_frame_writes_the_tty_tail_before_acknowledging ... ok
+test view::tab::machine::ownership_tests::file_input_reply_redraws_result_without_more_terminal_output ... ok
+test tty::tests::osc_partial_write_is_unknown_and_terminates_the_string ... ok
+test view::tab::machine::ownership_tests::file_owner_switch_discards_old_queue_and_resumes_new_pane_input ... ok
+test tty::tests::restores_the_actual_tty_after_a_blocked_draw ... ok
+
+test result: ok. 387 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.44s
+
+
+```
+
+## t3-nc-adoption-v3
+
+[evidence/t3-nc-adoption-v3.json](evidence/t3-nc-adoption-v3.json)、終了101、64.781秒。
+
+```text
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 15 warnings
+    Finished `release` profile [optimized] target(s) in 1m 04s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/597e747ed394b600/out/sodashitsu_tui-597e747ed394b600)
+
+running 1 test
+test view::tab::local_workspace::tests::adoption_attempt_is_per_operation_and_rejects_old_completion ... FAILED
+
+failures:
+
+---- view::tab::local_workspace::tests::adoption_attempt_is_per_operation_and_rejects_old_completion stdout ----
+
+thread 'view::tab::local_workspace::tests::adoption_attempt_is_per_operation_and_rejects_old_completion' (2808868) panicked at crates/tui/src/view/tab/local_workspace.rs:157:9:
+assertion failed: tracker.begin(second)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_workspace::tests::adoption_attempt_is_per_operation_and_rejects_old_completion
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 386 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+
+```
+
+## t3-nc-adoption-v3-same-positive
+
+[evidence/t3-nc-adoption-v3-same-positive.json](evidence/t3-nc-adoption-v3-same-positive.json)、終了0、0.003秒。
+
+```text
+
+running 1 test
+test view::tab::local_workspace::tests::adoption_attempt_is_per_operation_and_rejects_old_completion ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 386 filtered out; finished in 0.00s
+
+
+```
+
+## t3-normal-build-v3
+
+[evidence/t3-normal-build-v3.json](evidence/t3-normal-build-v3.json)、終了0、230.817秒。
+
+```text
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `ProjectRecord` is more private than the item `WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `write_frame` is never used
+   --> crates/tui/src/file_source.rs:192:4
+    |
+192 | fn write_frame<T: Serialize>(out: &mut impl Write, value: &T) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `cursor` is never used
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:55:19
+   |
+35 | impl Editor {
+   | ----------- method in this implementation
+...
+55 |     pub(super) fn cursor(&self) -> usize {
+   |                   ^^^^^^
+
+warning: field `0` is never read
+   --> crates/tui/src/view/tab/local_workspace/files.rs:202:14
+    |
+202 |     Rejected(String),
+    |     -------- ^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `SaveFinish` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+    |
+202 -     Rejected(String),
+202 +     Rejected(()),
+    |
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-tui` (lib) generated 19 warnings
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib) generated 4 warnings (run `cargo fix --lib -p sodashitsu-server` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 3m 50s
+
+```
+
+## t3-actual-tui-basic-v4
+
+[evidence/t3-actual-tui-basic-v4.json](evidence/t3-actual-tui-basic-v4.json)、終了0、7.939秒。
+
+```text
+READY initial pane_ack request {'pane_id': 'c86fb8f6-bda9-4720-9c40-f0ec9d3c11ab', 'run_id': 'c9bfdf94-525e-4be1-857e-750659424cf5', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_e170d59ba9a448a08d23cc82728a76fb baseline bytes 42
+normal both TUI local files edit/save/records/PTY-return basics passed
+
+```
+
+## t3-actual-tui-project-v3
+
+[evidence/t3-actual-tui-project-v3.json](evidence/t3-actual-tui-project-v3.json)、終了1、25.487秒。
+
+```text
+READY initial pane_ack request {'pane_id': 'f4f37707-1ae8-42a8-a053-37b6592c47c2', 'run_id': '385a05e5-1150-4afd-88c5-364eeadf6997', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_3fc67ffb539a40e1bc73e2a4aa44dcaa baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/tui-project-search-v2.py", line 43, in <module>
+    if __name__=='__main__':run(str(Path(sys.argv[1]).resolve()),sys.argv[2])
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/tui-project-search-v2.py", line 38, in run
+    offset=len(tty.data);send(tty,b'\x1b',log);normal(tty,pane,log,'normal-return',after=offset);fence(tty,receipt,log,'ready-return')
+                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_management.py", line 17, in normal
+    return frame(tty, 'input ' + pane[:8], log, name, after=after,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: normal-return: 'input f4f37707' absent from completed screen: ['Local workspace', '3c786520 3c786520-dcad-40ab-ada4-4f8d6366c475  | (no project) | ', '> sample.txt', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Project confirmed', 'Enter open  / search  o path  p project  Esc back  Ctrl+R records']
+
+```
+
+## T3 v4 — 旧対象の一覧と戻り先の退役
+
+PJ解除後に旧一覧へ戻る実TTY不具合を修正。read権限と同時にrows/各戻り先を退役する。T3 taskcheckは上限2回を実施済みであり、この差分はcrossとfresh finalへ引き継ぐ。1877入力のSHA/mode凍結は実TTY完了後も一致。`cargo fmt -- --check`終了0。
+
+### t3-unit-v4
+
+[evidence/t3-unit-v4.json](evidence/t3-unit-v4.json)、終了0、69.168秒。
+
+```text
+$ /home/asaomaro/.cargo/bin/cargo test --release --locked -p sodashitsu-tui --lib
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `project` is never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- method in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 15 warnings
+    Finished `release` profile [optimized] target(s) in 1m 06s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/597e747ed394b600/out/sodashitsu_tui-597e747ed394b600)
+
+running 388 tests
+test clipboard::tests::chooses_the_supported_mime_in_preference_order ... ok
+test clipboard::tests::builds_the_wayland_commands_from_fixed_arguments ... ok
+test clipboard::tests::requires_one_named_seat_from_the_compositor ... ok
+test clipboard::tests::selects_the_declared_local_session_and_excludes_ssh_and_wsl ... ok
+test connection::clipboard::tests::accepts_only_a_bounded_absolute_image_path_in_the_uploaded_format ... ok
+test connection::dropped_file::tests::body_reports_premature_source_close_and_requires_credit ... ok
+test connection::dropped_file::tests::lane_bounds_inflight_chunks_and_cancel ... ok
+test connection::dropped_file::tests::retired_ids_are_consumed_without_reopening_lane_and_offsets_are_exact ... ok
+test connection::dropped_file::tests::commit_receipt_loss_and_auth_change_keep_save_uncertain ... ok
+test connection::dropped_file::tests::saved_path_requires_current_managed_directory_and_safe_name ... ok
+test connection::git::tests::run_identity_and_unavailable_errors_fail_closed ... ok
+test connection::git::tests::scoped_errors_distinguish_confirmed_loss_from_unavailable ... ok
+test connection::git::tests::post_rejects_invalid_content_type_and_declared_oversize ... ok
+test connection::local_workspace::tests::config_mismatched_operation_id_is_not_sent ... ok
+test connection::git::tests::four_public_git_reads_send_scoped_correlated_bodies ... ok
+test connection::git::tests::scoped_git_routes_pin_physical_connection_and_keep_body ... ok
+test connection::local_workspace::tests::only_known_status_and_code_pairs_are_rejections ... ok
+test connection::git::tests::scoped_status_checks_run_and_pane_identity ... ok
+test connection::local_workspace::tests::response_headers_must_be_single_json_and_bounded ... ok
+test connection::git::tests::status_404_is_not_a_stopped_pane_and_cancel_drops_the_socket ... ok
+test connection::machine::tests::catalog_rejects_duplicate_rows_and_noncanonical_ids ... ok
+test connection::machine::tests::only_enabled_online_rows_produce_expected_physical_binding ... ok
+test connection::machine::tests::scope_rejects_each_changed_identity_and_invalid_capabilities ... ok
+test connection::machine::tests::owned_http_body_limit_and_cancel_drop_the_unix_stream ... ok
+test connection::git::tests::scoped_post_preserves_error_codes_and_bounds_streamed_body ... ok
+test connection::pane_arrangement::tests::begin_checks_owner_and_stopped_selection_with_other_live_run ... ok
+test connection::pane_management::tests::before_requires_the_original_layout_selection_and_runs ... ok
+test connection::pane_management::tests::strict_status_shape_operation_and_timeout_classification ... ok
+test connection::local_workspace::tests::numeric_loopback_uses_cookie_and_rejects_wrong_read_path_and_hash ... ok
+test connection::local_workspace::tests::saved_receipt_must_match_document_and_sent_text ... ok
+test connection::schedules::tests::revisions_reject_stale_snapshots_but_new_connections_start_fresh ... ok
+test connection::pane_transfer::tests::begun_rejects_duplicate_workspaces_and_long_labels ... ok
+test connection::tab::graph::tests::late_older_attempt_or_phase_cannot_replace_confirmed_receipt ... ok
+test connection::git::tests::envelopes_and_payloads_are_correlated_and_bounded ... ok
+test connection::pane_transfer::tests::malformed_and_wrong_operation_are_unknown ... ok
+test connection::tab::questions::tests::replies_with_presentation_and_repeated_list_ids_are_rejected ... ok
+test clipboard::tests::reaps_a_real_helper_before_returning_from_cancel ... ok
+test connection::pane_arrangement::tests::prepare_checks_runs_no_change_and_replace_hidden_live ... ok
+test connection::pane_arrangement::tests::rejects_wrong_status_operation_and_unsorted_runs ... ok
+test connection::pane_transfer::tests::prepared_binds_owner_destination_reserved_and_selected_run ... ok
+test connection::schedules::tests::only_a_valid_current_error_is_an_explicit_rejection ... ok
+test connection::tab::graph::tests::timed_out_form_request_still_drains_its_late_reply ... ok
+test connection::tab::graph::tests::watch_coalesces_and_discards_a_read_older_than_the_notification ... ok
+test connection::tab::inbox::sort_tests::occurred_time_descending_then_uuid_and_unknown_last ... ok
+test connection::tab::inbox::tests::closing_pending_then_reopening_ignores_both_old_replies_and_old_events ... ok
+test connection::schedules::tests::timestamps_preserve_original_and_resolve_offsets_and_dst ... ok
+test connection::tab::tests::an_exact_terminal_is_located_in_its_workspace_even_when_not_active ... ok
+test connection::tab::inbox::tests::unsubscribe_ack_requires_exact_matching_watch_and_a_success_result ... ok
+test connection::tab::tests::input_and_control_replies_do_not_consume_one_another ... ok
+test connection::tab::inbox::tests::malformed_initial_and_active_events_are_not_empty_success ... ok
+test connection::tab::tests::input_requires_the_acknowledged_target_and_run ... ok
+test connection::tab::tests::label_metadata_does_not_change_selection_proof ... ok
+test connection::tab::questions::tests::changes_during_a_read_refresh_the_list_before_presenting ... ok
+test connection::tab::tests::restore_empty_and_changed_run_require_explicit_selection ... ok
+test connection::tab::questions::tests::current_id_and_origin_are_required_and_response_is_sent_once ... ok
+test connection::tab::tests::tab_selection_uses_the_current_workspaces_order_and_wraps ... ok
+test connection::tab::tests::pane_candidate_does_not_replace_original_run_proof ... ok
+test connection::tab::waiting::tests::waiting_subscribes_once_and_ignores_another_watch_and_older_snapshots ... ok
+test connection::tab_management::tests::gateway_timeout_is_unknown_after_possible_admission ... ok
+test connection::tab_management::tests::response_requires_status_and_operation_to_match ... ok
+test connection::tab::tests::one_packet_header_borrows_event_and_identity_without_choosing_a_frame_target_early ... ok
+test connection::tab::tests::unrelated_tabs_do_not_rebind_the_selected_geometry ... ok
+test connection::tab::tests::workspace_choices_use_the_rendered_order_and_keep_the_shown_identity ... ok
+test connection::tab::waiting::decisions::tests::an_early_snapshot_after_timeout_cannot_release_the_write ... ok
+test connection::tab::tests::arrangement_candidate_can_verify_before_paint_without_replacing_expected_run ... ok
+test connection::tests::endpoint_accepts_only_a_numeric_loopback_origin_with_a_port ... ok
+test connection::tab::waiting::decisions::tests::an_explicit_failure_waits_for_a_read_and_a_replacement_can_stay_blocked ... ok
+test connection::tests::input_reply_requires_the_exact_request_and_accepted_bytes ... ok
+test connection::tab::waiting::decisions::tests::receipt_and_publication_must_both_arrive_in_either_order ... ok
+test connection::pane_management::tests::real_pane_http_preserves_grant_and_nullable_and_bounds_response ... ok
+test connection::tests::response_requires_the_current_request_and_does_not_print_peer_messages ... ok
+test connection::tab::waiting::tests::labels_cover_all_workspaces_and_track_membership_changes ... ok
+test connection::tab::questions::tests::invalid_input_retains_current_question_and_unknown_outcome_clears_it ... ok
+test connection::workspace_management::tests::strict_context_and_result_classification ... ok
+test connection::tab::tests::retired_file_reply_does_not_steal_input_or_frames_on_real_socket ... ok
+test file_source::tests::framed_protocol_handles_short_reads_and_limits ... ok
+test connection::workspace_management::tests::gateway_timeout_is_unknown_after_possible_admission ... ok
+test file_source::tests::invalid_start_does_not_occupy_source_slot ... ok
+test connection::pane_arrangement::tests::http_accepts_large_valid_reply_and_rejects_above_128k ... ok
+test graphics::tests::ancillary_and_indexed_transparency_are_decoded_without_metadata ... ok
+test graphics::tests::charges_are_shared_and_released_with_last_owner ... ok
+test graphics::tests::kitty_chunks_are_bounded_and_place_below_text ... ok
+test graphics::tests::png_decode_rejects_trailing_bytes_and_preserves_alpha ... ok
+test connection::workspace_management::tests::private_workspace_response_limit_is_larger_than_status_limit ... ok
+test graphics::tests::sixel_respects_pixel_bounds_and_transparency ... ok
+test input::extended::tests::workspace_search_controls_match_plain_and_csi_u_keys ... ok
+test file_source::tests::source_pins_inode_and_checks_empty_and_last_block ... ok
+test input::scrollback::tests::sgr_is_bounded_and_retains_epoch ... ok
+test input::scrollback::tests::encodes_only_supported_tracking_and_coordinate_ranges ... ok
+test input::tests::a_local_prefix_has_a_deadline_even_without_another_key ... ok
+test graphics::tests::sixel_work_limit_applies_across_images ... ok
+test input::tests::all_lowercase_bracket_text_survives_a_stale_escape_probe ... ok
+test input::tests::an_oversized_unconfirmed_string_releases_the_ordinary_bytes ... ok
+test input::tests::an_unconfirmed_control_probe_releases_new_typing_and_keeps_local_quit ... ok
+test input::tests::an_ambiguous_escape_probe_does_not_consume_new_bracket_text ... ok
+test input::tests::another_typing_fragment_cannot_extend_the_ambiguous_control_deadline ... ok
+test input::tests::a_split_paste_opener_or_utf8_key_is_unfinished_input ... ok
+test input::tests::committed_text_control_keys_and_utf8_survive_split_reads ... ok
+test input::tests::cycles_only_for_active_prefix_keys_and_discards_a_started_old_paste ... ok
+test input::tests::an_incomplete_csi_from_before_activation_keeps_later_plain_text ... ok
+test input::tests::each_partial_paste_start_remains_blocked_at_activation_even_after_timeout ... ok
+test file_source::tests::source_recheck_rejects_change_and_non_regular ... ok
+test input::tests::encoding_uses_the_committed_pane_modes_and_a_single_paste_request ... ok
+test input::tests::delayed_reports_never_turn_into_pane_keys ... ok
+test input::tests::delayed_paste_keeps_the_original_eligibility_and_its_body_boundary ... ok
+test input::tests::extended_characters_started_before_activation_are_discarded_as_units ... ok
+test input::tests::extended_characters_drop_invalid_formats_and_do_not_copy_response_bytes ... ok
+test input::tests::even_the_two_byte_csi_introducer_can_hold_a_late_reply ... ok
+test input::tests::fragmented_terminal_string_replies_are_consumed_through_the_terminator ... ok
+test input::tests::graph_window_extended_commands_are_not_folded_into_terminal_keys ... ok
+test input::tests::incomplete_keys_and_paste_from_before_the_first_paint_are_not_replayed ... ok
+test input::tests::extended_characters_use_ordinary_terminal_bytes_at_every_split ... ok
+test input::tests::split_malformed_extended_input_is_discarded_before_the_next_key ... ok
+test input::tests::split_sgr_uses_the_epoch_at_its_first_escape ... ok
+test input::tests::stale_escape_leaves_unrecognized_string_introducers_as_typing ... ok
+test input::tests::extended_local_chords_use_the_original_modifiers_and_input_boundary ... ok
+test input::tests::only_live_unwrapped_control_v_is_a_clipboard_request ... ok
+test input::tests::string_reports_keep_every_split_across_activation ... ok
+test input::tests::ordinary_cursor_and_status_reports_are_not_keys ... ok
+test input::tests::tab_management_overlay_escape_and_paste_remain_distinct ... ok
+test input::tests::overlong_terminal_replies_discard_their_tails_without_buffering ... ok
+test input::tests::timing_out_an_activation_probe_preserves_a_split_utf8_character ... ok
+test input::tests::waits_for_escape_and_sequences_then_routes_only_keys ... ok
+test input::tests::oversized_paste_discards_the_entire_body_and_recovers_once ... ok
+test input::tests::paste_is_literal_even_across_a_split_end_marker ... ok
+test interactive::tests::a_painted_stopped_tab_enables_only_local_navigation ... ok
+test input::tests::real_string_reports_can_still_complete_after_activation_in_separate_reads ... ok
+test input::tests::malformed_paste_has_no_transferable_body ... ok
+test interactive::tests::arrangement_chord_and_replace_confirmation_require_distinct_reads ... ok
+test interactive::tests::an_unfinished_outer_paste_is_not_an_idle_input ... ok
+test interactive::tests::file_ack_and_rejection_release_reservation_unknown_discards_old_queue ... ok
+test interactive::tests::batch_preserves_key_mouse_and_release_order_and_old_mouse_bytes ... ok
+test interactive::tests::file_chord_preserves_prior_read_and_reservation_orders_later_input ... ok
+test interactive::tests::cancelling_reserved_file_preserves_only_queued_normal_input ... ok
+test interactive::tests::fills_the_byte_limit_without_truncating_or_merging_pastes ... ok
+test interactive::tests::focus_direction_requires_a_running_workspace_view_and_unmodified_keys ... ok
+test interactive::tests::batch_keeps_first_boundary_candidates_in_order ... ok
+test interactive::tests::fork_modal_consumes_only_a_fresh_confirm_or_cancel_and_never_pastes ... ok
+test interactive::tests::git_overlay_quarantines_paste_mouse_and_preexisting_input ... ok
+test interactive::tests::fixed_pane_chord_notifies_and_preserves_same_read_input ... ok
+test interactive::tests::graph_extended_entry_and_tag_keys_preserve_modifiers ... ok
+test interactive::tests::graph_overlay_quarantines_existing_input_and_routes_paste_locally ... ok
+test interactive::tests::graph_window_keeps_split_paste_and_close_in_the_window_batch ... ok
+test interactive::tests::clipboard_reserves_its_position_and_releases_unused_capacity ... ok
+test interactive::tests::history_overlay_routes_keys_and_never_pastes_into_pane ... ok
+test interactive::tests::local_workspace_open_and_modal_keys_are_isolated ... ok
+test interactive::tests::machine_reopen_rejects_backlog_and_keeps_fresh_disconnected_controls ... ok
+test interactive::tests::machine_open_discards_the_whole_read_and_partial_paste ... ok
+test interactive::tests::machine_reopen_requires_both_chord_bytes_to_be_eligible ... ok
+test interactive::tests::machine_picker_and_disconnected_keep_cancel_open_and_quit_local ... ok
+test interactive::tests::mouse_budget_counts_in_flight_and_only_coalesces_adjacent_matching_moves ... ok
+test interactive::tests::only_a_painted_workspace_tab_accepts_the_zoom_chord ... ok
+test interactive::tests::graph_extended_printable_keys_are_local_form_input ... ok
+test interactive::tests::only_enabled_ready_input_routes_unmodified_tab_navigation_keys ... ok
+test interactive::tests::opening_gate_discards_keys_but_keeps_quit_and_cancel ... ok
+test interactive::tests::ownership_switch_clears_opening_gate_and_new_input_works ... ok
+test connection::tab::graph::tests::obsolete_large_read_results_are_evicted_before_mutation_results ... ok
+test interactive::tests::machine_open_quarantines_partial_paste_and_utf8_across_reads ... ok
+test interactive::tests::pane_chord_and_confirmation_batches_are_distinct ... ok
+test interactive::tests::schedule_overlay_keeps_keys_and_multiline_paste_out_of_pane ... ok
+test interactive::tests::selection_pause_preserves_working_capacity_and_discards_queued_input ... ok
+test interactive::tests::question_form_batches_keys_and_pastes_and_drops_pre_paint_bytes ... ok
+test interactive::tests::question_form_extended_text_and_edit_keys_are_delivered_without_alt_or_meta ... ok
+test interactive::tests::splits_require_a_painted_workspace_tab_and_unmodified_direction_keys ... ok
+test interactive::tests::question_form_redraw_preserves_edits_and_marks_old_decisions ... ok
+test interactive::tests::tab_management_chords_reach_fixed_and_stopped_tabs ... ok
+test interactive::tests::question_form_stale_escape_and_split_extended_key_stay_stale ... ok
+test interactive::tests::question_keys_use_the_painted_overlay_and_reject_modified_enter ... ok
+test interactive::tests::tab_management_overlays_consume_keys_pastes_and_cancel ... ok
+test navigation::tests::directional_neighbours_use_the_closest_matching_split_and_first_running_leaf ... ok
+test interactive::tests::question_form_long_utf8_paste_across_reads_is_bounded ... ok
+test interactive::tests::waiting_list_uses_the_existing_hotkey_and_a_separate_input_boundary ... ok
+test navigation::tests::uses_the_split_order_and_skips_apps_in_the_current_tab ... ok
+test interactive::tests::queues_at_most_one_active_request_and_bounds_pending_jobs ... ok
+test interactive::tests::worktree_branch_editor_preserves_key_order_and_consumes_bracketed_paste ... ok
+test interactive::tests::workspace_picker_consumes_only_local_keys_after_it_is_displayed ... ok
+test projection::tests::an_already_classified_frame_still_checks_its_tag_and_complete_transaction ... ok
+test interactive::tests::local_workspace_split_paste_and_extended_keys_are_local_and_bounded ... ok
+test projection::tests::graphics_plan_requires_complete_visible_cells_and_preserves_wide_text ... ok
+test projection::tests::graphics_plan_uses_active_buffer_and_excludes_history ... ok
+test projection::tests::copy_distinguishes_padding_real_space_and_combining_glyphs ... ok
+test projection::tests::native_trailing_tab_is_trimmed_for_copy_search_and_line_end ... ok
+test projection::tests::scrollback_selection_copy_wrap_unicode_search_and_stale_keys ... ok
+test projection::tests::rejects_wrong_run_incomplete_and_unsafe_rows_before_publishing ... ok
+test projection::tests::preserves_combining_marks_on_a_producer_tab_and_rejects_extra_base_glyphs ... ok
+test projection::tests::commits_current_producer_rows_and_reuses_only_referenced_delta_rows ... ok
+test projection::tests::current_row_metadata_is_required_and_consistent ... ok
+test projection::tests::browse_geometry_uses_same_rows_for_hits_and_graphics ... ok
+test projection::tests::metadata_exhaustion_keeps_text_and_later_graphics_recover ... ok
+test file_source::tests::host_poll_reply_retains_partial_header_and_body_across_cancellation ... ok
+test projection::tests::compact_row_keys_preserve_the_exact_spelling_and_support_other_text_keys ... ok
+test projection::tests::native_commit_ignores_optional_graphics_and_paints_text ... ok
+test projection::tests::search_repeats_in_both_directions_and_wraps ... ok
+test projection::tests::search_wraps_back_to_a_single_match ... ok
+test tab_layout::tests::splits_nested_axes_with_the_existing_rounding_and_keeps_one_global_header ... ok
+test tab_layout::tests::zoom_uses_the_entire_grid_and_tiny_regions_never_underflow ... ok
+test tty::tests::an_incomplete_cursor_reply_does_not_consume_the_quit_prefix ... ok
+test tty::tests::capability_evidence_is_bounded_and_exact ... ok
+test projection::tests::invalid_or_missing_graphics_does_not_discard_text_commit ... ok
+test projection::tests::invalid_reused_width_and_repeated_keys_leave_the_previous_snapshot_available ... ok
+test tty::tests::aborted_frame_ledger_retains_only_targeted_cleanup ... ok
+test projection::tests::tab_cursor_maps_into_the_visible_region_and_respects_hidden_or_clipped_cells ... ok
+test projection::tests::tab_pane_paints_only_its_assigned_cells_and_clips_a_wide_edge ... ok
+test tty::tests::image_candidates_require_explicit_sixel_and_no_multiplexer ... ok
+test tty::tests::kitty_probe_is_a_decodable_png ... ok
+test tty::tests::mode_queries_ignore_partial_and_unrelated_input ... ok
+test projection::tests::missing_graphics_clears_previously_drawable_image ... ok
+test projection::tests::selection_rejects_changed_intermediate_row_and_clamps_top_after_resize ... ok
+test projection::tests::rail_requires_normal_history_and_browse_cursor_outside_view_is_safe ... ok
+test tty::tests::mouse_replies_keep_unsupported_and_permanent_states_distinct ... ok
+test tty::tests::mouse_mismatched_verification_rolls_back_and_checks_previous_modes ... ok
+test tty::tests::mouse_permanent_conflict_never_changes_the_terminal ... ok
+test projection::tests::graphics_browse_horizontal_clip_uses_source_and_destination_columns ... ok
+test tty::tests::contradictory_mouse_replies_fall_back_or_roll_back ... ok
+test tty::tests::mouse_lease_restores_exclusive_tracking_and_encoding ... ok
+test projection::tests::uses_the_active_buffer_and_keeps_the_cursor_in_a_short_viewport ... ok
+test projection::tests::unchanged_graphics_reuses_current_asset_and_bad_png_keeps_only_marker ... ok
+test tty::tests::osc_copy_survives_caller_cancellation_before_restore ... ok
+test projection::tests::decodes_the_event_independently_of_order_without_relaxing_the_object_format ... ok
+test tty::tests::pane_image_candidates_respect_other_panes_ownership ... ok
+test tty::tests::resize_discards_stale_replies_even_if_grid_returns_and_timeout_is_final ... ok
+test tty::tests::resize_reports_inside_a_paste_started_before_capability_are_ignored ... ok
+test view::tab::agent_fork::notice::tests::notice_result_and_reason_precede_the_long_checkout_path ... ok
+test view::tab::agent_fork::tests::exiting_retires_the_notice_before_waiting_for_the_clipboard ... ok
+test view::tab::agent_fork::tests::leaving_before_a_fork_result_is_drawn_preserves_the_receipt ... ok
+test view::tab::agent_fork::worktree::tests::path_on_exit_is_escaped_and_branch_view_does_not_split_a_character ... ok
+test view::tab::file_transfer::tests::paste_keeps_complete_ordered_paths_and_quotes ... ok
+test view::tab::file_transfer::tests::remote_hold_is_remaining_time_and_never_zero_or_late ... ok
+test view::tab::agent_fork::branch::tests::branch_editing_preserves_unicode_boundaries_and_rejects_invalid_pastes ... ok
+test view::tab::file_transfer::tests::sent_prefix_alone_gets_ack_or_unknown ... ok
+test view::tab::git::tests::changing_mode_or_back_invalidates_all_older_reads ... ok
+test view::tab::file_transfer::tests::editor_add_delete_and_inspect_boundaries ... ok
+test view::tab::file_transfer::tests::confirmation_is_one_fresh_unmodified_key ... ok
+test view::tab::git::tests::diff_scroll_and_control_characters_are_safe ... ok
+test view::tab::file_transfer::tests::target_identity_allows_new_buffer_but_not_new_run_or_socket ... ok
+test view::tab::git::tests::distinct_same_path_rows_and_navigation_are_preserved ... ok
+test view::tab::git::tests::enter_then_escape_in_one_batch_clears_unsent_read ... ok
+test view::tab::git::tests::history_pan_and_selection_survive_a_diff_round_trip ... ok
+test view::tab::git::tests::local_project_invalidation_keeps_diff_back_then_close_and_notice ... ok
+test view::tab::git::tests::remote_git_heading_identifies_the_selected_machine ... ok
+test view::tab::git::tests::remote_refresh_keeps_the_same_diff_on_ordinary_failure_and_invalidates_on_owner_loss ... ok
+test view::tab::git::tests::repository_disappearance_clears_all_cached_content ... ok
+test view::tab::git::tests::switching_diff_never_displays_previous_patch_while_loading ... ok
+test view::tab::graph::connection_render_tests::both_link_and_fork_connect_to_the_correct_side_after_nodes_are_drawn ... ok
+test view::tab::graph::connection_render_tests::vertically_separated_nodes_keep_both_routes_visible_in_final_cells ... ok
+test connection::git::tests::unsupported_remote_starts_no_git_or_status_or_project_connection ... ok
+test view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps ... ok
+test view::tab::graph::forms::tests::add_requires_separate_review_and_freezes_payload ... ok
+test view::tab::graph::forms::tests::app_only_tabs_remain_targets_but_apps_never_become_endpoint_choices ... ok
+test view::tab::graph::forms::tests::conflict_reads_again_and_preserves_draft_without_resending ... ok
+test view::tab::graph::forms::tests::escape_during_add_closes_without_losing_payload_or_late_receipt ... ok
+test connection::machine::tests::remote_legacy_http_rejects_before_connecting_to_a ... ok
+test view::tab::graph::forms::tests::late_update_reply_does_not_fence_current_form_input ... ok
+test view::tab::graph::forms::tests::paste_only_edits_text_and_narrow_output_filters_controls ... ok
+test view::tab::graph::forms::tests::review_transition_fences_the_tail_of_a_single_batch ... ok
+test view::tab::graph::forms::tests::stale_graph_cannot_confirm_mutation ... ok
+test view::tab::graph::forms::tests::text_cursor_edits_unicode_without_executing_pasted_enter ... ok
+test view::tab::graph::forms::tests::unknown_never_continues_and_partial_requires_explicit_action ... ok
+test view::tab::graph::layout::tests::labels_strip_terminal_and_direction_controls_and_clip_wide_characters ... ok
+test view::tab::graph::layout::tests::node_and_background_drags_survive_own_redraw_and_never_click_after_motion ... ok
+test view::tab::graph::layout::tests::resize_invalidates_gesture_and_extreme_segments_are_clipped ... ok
+test view::tab::graph::tests::ids_names_keyboard_and_narrow_screen_are_visible_without_control_injection ... ok
+test view::tab::graph::window::tests::mouse_coordinates_are_limited_to_the_window_and_exclude_history ... ok
+test view::tab::graph::window::tests::queued_mouse_requires_a_sent_press_and_current_generation ... ok
+test view::tab::history::tests::changed_project_cannot_be_restored_by_changing_it_back ... ok
+test view::tab::history::tests::display_treats_session_fields_as_text ... ok
+test view::tab::history::tests::focus_change_then_return_invalidates_the_original_selection ... ok
+test view::tab::history::tests::path_pages_distinguish_equal_tails_and_return_to_tail ... ok
+test view::tab::history::tests::child_focus_then_explicit_return_to_original_is_not_overwritten ... ok
+test view::tab::history::tests::narrow_view_keeps_selected_title_path_tail_and_utc_time ... ok
+test view::tab::history::tests::selection_is_cleared_after_connection_failure ... ok
+test view::tab::inbox::tests::details_extend_collisions_ignore_duplicates_and_obey_width ... ok
+test view::tab::inbox::tests::identity_reconciliation_retains_selection_across_reordering ... ok
+test view::tab::inbox::tests::missing_and_future_occurrence_are_unknown ... ok
+test view::tab::inbox::tests::moved_or_replaced_row_clears_selection_without_auto_selecting_another ... ok
+test view::tab::inbox::tests::strips_terminal_controls_and_bidi_but_keeps_unicode ... ok
+test view::tab::local_workspace::editor::tests::edits_cannot_leave_cursor_inside_new_crlf ... ok
+test view::tab::local_workspace::editor::tests::preserves_mixed_line_endings_and_moves_crlf_atomically ... ok
+test view::tab::local_workspace::editor::tests::paste_is_atomic_and_preserves_bytes ... ok
+test view::tab::local_workspace::editor::tests::vertical_motion_retains_display_column_across_short_lines ... ok
+test view::tab::local_workspace::editor::tests::visible_controls_and_bidi_use_the_rendered_cell_width ... ok
+test view::tab::local_workspace::files::tests::definitely_not_sent_allows_same_draft_but_unknown_does_not ... ok
+test view::tab::local_workspace::files::tests::fresh_read_keeps_original_and_uses_shorter_lease ... ok
+test view::tab::local_workspace::files::tests::late_saved_updates_record_but_not_retired_or_changed_draft ... ok
+test view::tab::local_workspace::files::tests::observed_status_never_moves_backwards_or_changes_document ... ok
+test view::tab::local_workspace::files::tests::rejected_save_is_distinct_from_unknown_and_preserves_attempt ... ok
+test projection::tests::enforces_frame_transaction_and_combined_retention_limits ... ok
+test view::tab::local_workspace::files::tests::stale_read_error_cannot_retire_new_read ... ok
+test view::tab::local_workspace::files::tests::unknown_save_requires_status_or_forget_and_never_reuses_document ... ok
+test view::tab::local_workspace::project::tests::aba_and_owner_loss_are_permanent_but_old_journal_is_retained ... ok
+test view::tab::local_workspace::project::tests::own_generation_change_and_matching_publication_can_be_adopted ... ok
+test view::tab::local_workspace::project::tests::preflight_rejects_project_generation_or_connection_change ... ok
+test view::tab::local_workspace::project::tests::uncertain_remains_unresolved_until_the_same_operation_settles ... ok
+test view::tab::local_workspace::project::tests::unknown_does_not_repost_and_generation_fences_journal ... ok
+test view::tab::local_workspace::render::tests::clipped_wide_and_tab_cells_keep_following_columns ... ok
+test view::tab::local_workspace::render::tests::crlf_is_a_break_but_bare_carriage_return_is_visible ... ok
+test view::tab::local_workspace::tests::adoption_attempt_is_per_operation_and_rejects_old_completion ... ok
+test view::tab::local_workspace::ui::tests::dirty_quit_confirmation_remains_usable_during_mutation ... ok
+test view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft ... ok
+test view::tab::local_workspace::ui::tests::empty_workspace_name_keeps_short_and_full_id_in_heading ... ok
+test view::tab::local_workspace::files::tests::changed_run_is_rejected_before_scope_between_requests_and_after_reply ... ok
+test view::tab::local_workspace::ui::tests::dirty_quit_and_discard_default_to_keep_editing ... ok
+test view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return ... ok
+test view::tab::local_workspace::ui::tests::project_confirmation_starts_with_continue_and_never_submits_on_enter ... ok
+test view::tab::local_workspace::ui::tests::records_cancels_confirm_and_returns_to_stable_screen ... ok
+test view::tab::local_workspace::ui::tests::search_mode_and_case_are_explicit_and_controls_are_not_query_text ... ok
+test view::tab::local_workspace::ui::tests::status_and_forget_are_disabled_during_http_wait ... ok
+test connection::pane_arrangement::tests::http_sends_once_and_preserves_grant ... ok
+test view::tab::machine::ownership_tests::arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key ... ok
+test view::tab::machine::ownership_tests::real_viewer_quarantines_the_whole_browse_boundary_read ... ok
+test view::tab::machine::ownership_tests::arrangement_final_verify_redraw_publishes_fresh_witness_before_resume ... ok
+test view::tab::machine::ownership_tests::real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures ... ok
+test view::tab::machine::ownership_tests::remote_git_capability_gates_open_before_input_is_suspended ... ok
+test view::tab::machine::ownership_tests::redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it ... ok
+test view::tab::machine::ownership_tests::remote_unsupported_git_keeps_same_read_keys_for_the_current_pane ... ok
+test tty::tests::mouse_interrupted_setting_keeps_restoration_ledger ... ok
+test view::tab::machine::ownership_tests::managed_child_requires_exact_new_run_and_layout_before_display ... ok
+test projection::tests::large_wire_with_many_valid_spans_draws_within_metadata_budget ... ok
+test view::tab::machine::ownership_tests::tab_label_state_change_emits_display_metadata_without_changing_runs ... ok
+test view::tab::machine::ownership_tests::real_viewer_cursor_respects_the_shared_body_and_rail ... ok
+test view::tab::machine::ownership_tests::file_returning_reserves_only_after_restored_frame_ack_and_starts_recheck ... ok
+test view::tab::machine::ownership_tests::file_switch_cancel_send_failure_preserves_typed_unknown_result ... ok
+test view::tab::machine::ownership_tests::file_chunk_and_credit_events_only_write_when_heading_changes ... ok
+test view::tab::machine::tests::catalog_failure_keeps_local_and_reconnect_distinguishes_offline_from_changed ... ok
+test view::tab::machine::tests::cancelled_candidate_keeps_disconnected_origin_reason_and_target ... ok
+test view::tab::machine::tests::list_follows_cursor_and_filters_control_characters ... ok
+test view::tab::machine::tests::picker_transport_keeps_live_restorable_and_preserves_disconnected_reason ... ok
+test view::tab::machine::tests::same_target_from_another_realm_is_not_the_same_clipboard_owner ... ok
+test view::tab::machine::tests::unauthorized_while_picking_overrides_live_and_cancel_does_not_restore ... ok
+test view::tab::machine::ownership_tests::workspace_label_state_change_emits_display_metadata_without_changing_runs ... ok
+test view::tab::machine::ownership_tests::unsupported_tab_navigation_keeps_same_read_keys ... ok
+test view::tab::pane_arrangement::tests::frame_identifies_source_peer_edge_and_scrolls_to_last_of_64 ... ok
+test view::tab::machine::ownership_tests::workspace_management_start_quarantines_same_read ... ok
+test view::tab::machine::ownership_tests::transfer_final_verify_redraw_publishes_fresh_witness_before_resume ... ok
+test view::tab::pane_arrangement::tests::phase_transition_drops_same_read_and_replace_requires_single_y ... ok
+test view::tab::pane_arrangement::tests::replace_n_cancels_even_when_read_contains_other_keys ... ok
+test view::tab::pane_arrangement::tests::ratio_uses_nearest_axis_and_draft ... ok
+test view::tab::pane_transfer::tests::colliding_ids_show_enlarge_and_block_confirmation_but_allow_cancel ... ok
+test view::tab::pane_transfer::tests::confirmation_requires_one_fresh_key_and_rejects_paste ... ok
+test view::tab::pane_transfer::tests::five_rows_show_identity_before_long_names_and_cancel_survives_small_size ... ok
+test view::tab::questions::form::tests::empty_optional_text_is_omitted_without_dropping_empty_edit_or_showing_condition ... ok
+test view::tab::machine::ownership_tests::unsupported_workspace_management_keeps_same_read_keys ... ok
+test view::tab::pane_transfer::tests::kind_transition_discards_tail_and_collision_ids_extend ... ok
+test view::tab::pane_management::tests::close_accepts_only_a_distinct_physical_y_read ... ok
+test view::tab::questions::form::tests::long_text_cursor_is_visible_after_edit_and_manual_scroll ... ok
+test view::tab::questions::form::tests::form_view_handles_conditions_other_comments_rank_table_and_paste ... ok
+test view::tab::questions::form::tests::focused_choice_rank_and_table_rows_follow_keyboard ... ok
+test view::tab::questions::form::tests::optional_empty_multi_is_omitted_and_blank_other_is_rejected ... ok
+test view::tab::questions::form::tests::oversize_paste_does_not_modify_draft_and_sets_error ... ok
+test view::tab::schedule::tests::delayed_save_and_other_operations_do_not_close_a_new_draft ... ok
+test view::tab::schedule::tests::delete_confirmation_is_bound_to_selected_id ... ok
+test view::tab::schedule::tests::multiline_body_wraps_and_keeps_the_cursor_line_visible ... ok
+test view::tab::questions::form::tests::tiny_terminal_and_resize_preserve_draft_and_focus ... ok
+test view::tab::questions::tests::question_text_wraps_to_cells_and_only_prints_text ... ok
+test view::tab::schedule::tests::multiline_paste_and_escape_are_local_to_edit ... ok
+test view::tab::questions::form::tests::same_read_edits_keep_draft_and_discard_decisions_without_validation ... ok
+test view::tab::tab_management::draft::tests::unicode_editing_rejects_whole_invalid_insert ... ok
+test view::tab::tab_management::tests::confirmation_is_explicit_and_labels_cannot_inject_terminal_commands ... ok
+test view::tab::tests::ack_waits_for_the_cursor_tail_of_the_same_frame ... ok
+test view::tab::tests::frame_queue_allows_another_pane_but_rejects_same_owner_or_pause ... ok
+test view::tab::schedule::tests::save_reply_cannot_close_a_draft_changed_while_saving ... ok
+test view::tab::tests::graphics_frame_failure_or_signal_never_acknowledges ... ok
+test view::tab::waiting::tests::same_rank_cannot_select_a_different_live_notice ... ok
+test view::tab::workspace_management::tests::confirmation_shows_impact_and_sanitizes_label ... ok
+test view::tab::workspace_management::tests::workspace_return_is_scoped_to_the_child_and_focus_races_fail ... ok
+test view::tests::heading_marks_use_the_filtered_visible_width ... ok
+test view::tests::an_expired_projection_is_ready_before_the_timer_driver_ticks ... ok
+test view::tab::scrollback::tests::owner_distinguishes_realm_socket_scope_run_and_buffer ... ok
+test view::tests::pre_ack_rejects_queued_and_unexpected_frames_before_following_invalidation ... ok
+test view::tests::resize_during_ack_waits_for_the_same_send_once ... ok
+test view::tab::tests::history_admission_rejects_queued_run_events ... ok
+test view::tab::machine::ownership_tests::file_reply_wakes_its_own_lane_and_unowned_reply_is_rejected ... ok
+test view::tab::machine::ownership_tests::overlay_return_republishes_current_owner_and_file_chord_reopens_after_input ... ok
+test view::tab::machine::ownership_tests::real_viewer_discards_browse_when_the_same_run_changes_buffer ... ok
+test projection::tests::selection_limit_does_not_allow_a_partial_copy ... ok
+test view::tab::machine::ownership_tests::remote_file_pipeline_waits_for_all_chunk_acks_before_one_commit ... ok
+test view::tab::machine::ownership_tests::real_viewer_preserves_same_read_key_and_mouse_order ... ok
+test view::tab::machine::ownership_tests::same_target_new_realm_requires_new_frame_and_ack_and_discards_old_input ... ok
+test view::tab::machine::ownership_tests::file_open_witness_returns_after_background_pane_last_ack ... ok
+test tty::tests::mouse_unanswered_queries_do_not_start_a_lease ... ok
+test view::tab::machine::ownership_tests::failed_remote_source_cancels_old_stage_and_keeps_normal_input_usable ... ok
+test tty::tests::osc_zero_byte_write_is_not_sent ... ok
+test view::tab::machine::ownership_tests::file_input_reply_redraws_result_without_more_terminal_output ... ok
+test view::tab::tests::graphics_frame_writes_the_tty_tail_before_acknowledging ... ok
+test tty::tests::osc_partial_write_is_unknown_and_terminates_the_string ... ok
+test projection::tests::copy_and_search_stop_at_their_independent_budgets ... ok
+test view::tab::machine::ownership_tests::file_owner_switch_discards_old_queue_and_resumes_new_pane_input ... ok
+test tty::tests::restores_the_actual_tty_after_a_blocked_draw ... ok
+
+test result: ok. 388 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.45s
+
+
+```
+
+### t3-nc-navigation-v4
+
+[evidence/t3-nc-navigation-v4.json](evidence/t3-nc-navigation-v4.json)、終了101、64.876秒。
+
+```text
+$ /home/asaomaro/.cargo/bin/cargo test --release --locked -p sodashitsu-tui --lib view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return -- --exact
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `project` is never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- method in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 15 warnings
+    Finished `release` profile [optimized] target(s) in 1m 04s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/597e747ed394b600/out/sodashitsu_tui-597e747ed394b600)
+
+running 1 test
+test view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return ... FAILED
+
+failures:
+
+---- view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return stdout ----
+
+thread 'view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return' (2816418) panicked at crates/tui/src/view/tab/local_workspace/ui.rs:785:9:
+assertion failed: ui.rows.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 387 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+
+```
+
+### t3-nc-navigation-v4-same-positive
+
+[evidence/t3-nc-navigation-v4-same-positive.json](evidence/t3-nc-navigation-v4-same-positive.json)、終了0、0.003秒。
+
+```text
+$ /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t3-positive-tests-v4/tui-tests view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return --exact
+
+running 1 test
+test view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 387 filtered out; finished in 0.00s
+
+
+```
+
+### t3-normal-build-v4
+
+[evidence/t3-normal-build-v4.json](evidence/t3-normal-build-v4.json)、終了0、230.341秒。
+
+```text
+$ /home/asaomaro/.cargo/bin/cargo build --release --locked -p sodashitsu-server -p sodactl --bin soda --bin sodactl
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `editor::Editor` is more private than the item `view::tab::local_workspace::Draft::editor`
+  --> crates/tui/src/view/tab/local_workspace.rs:30:5
+   |
+30 |     pub editor: Editor,
+   |     ^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::Draft::editor` is reachable at visibility `pub(in crate::view::tab)`
+   |
+note: but type `editor::Editor` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:28:1
+   |
+28 | pub(super) struct Editor {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `ProjectRecord` is more private than the item `WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `write_frame` is never used
+   --> crates/tui/src/file_source.rs:192:4
+    |
+192 | fn write_frame<T: Serialize>(out: &mut impl Write, value: &T) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `cursor` is never used
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:55:19
+   |
+35 | impl Editor {
+   | ----------- method in this implementation
+...
+55 |     pub(super) fn cursor(&self) -> usize {
+   |                   ^^^^^^
+
+warning: field `0` is never read
+   --> crates/tui/src/view/tab/local_workspace/files.rs:202:14
+    |
+202 |     Rejected(String),
+    |     -------- ^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `SaveFinish` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+    |
+202 -     Rejected(String),
+202 +     Rejected(()),
+    |
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-tui` (lib) generated 19 warnings
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib) generated 4 warnings (run `cargo fix --lib -p sodashitsu-server` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 3m 49s
+
+```
+
+### t3-actual-tui-basic-v5
+
+[evidence/t3-actual-tui-basic-v5.json](evidence/t3-actual-tui-basic-v5.json)、終了0、8.138秒。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc python3 .git/aidev-notification-fixtures/local-workspace-tools-primary/run-private-command-v1.py python3 .git/aidev-notification-fixtures/local-workspace-tools-primary/tui-files-basic-v3.py .git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v4/soda .git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v4/sodactl .git/aidev-notification-fixtures/local-workspace-tools-primary/actual-tui-basic-v5
+READY initial pane_ack request {'pane_id': '1556787d-10ca-496f-b580-0733c151521e', 'run_id': '6eb4b2b9-0847-4336-81ca-68f845739c29', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_b3cb0395a21342e181f7fd5a9aac04d0 baseline bytes 42
+normal both TUI local files edit/save/records/PTY-return basics passed
+
+```
+
+### t3-actual-tui-project-v4
+
+[evidence/t3-actual-tui-project-v4.json](evidence/t3-actual-tui-project-v4.json)、終了0、6.77秒。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc python3 .git/aidev-notification-fixtures/local-workspace-tools-primary/run-private-command-v1.py python3 .git/aidev-notification-fixtures/local-workspace-tools-primary/tui-project-search-v2.py .git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v4/soda .git/aidev-notification-fixtures/local-workspace-tools-primary/actual-tui-project-v4
+READY initial pane_ack request {'pane_id': '53b9224c-a9c4-4ed9-823a-2eb0eba8f56d', 'run_id': 'b1faa7a8-0b81-47c7-b455-78756c93fe59', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_227fcd195005418798d71153260da49c baseline bytes 42
+TUI PJ set/search/discard/clear and same PTY return passed
+
+```
+
+T3最新版のTUI単体は388 passed / 0 failed。navigation負対照は`ui.rows.is_empty()`のassertで終了101、元bytes/modeと全凍結を復元して同じ保存済み正例を再実行し終了0。通常配布pairで両入口の編集/保存/手動status/記録/元PTY復帰と、PJ設定/検索mode・case/行ジャンプ/dirty既定Continue・確認破棄/PJ解除/一回Escで端末復帰が通過。全workの正式受入はT4結合検証・cross・独立最終レビュー後。

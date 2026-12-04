@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t3-positive-tests-v2/tui-tests",
+    "view::tab::local_workspace::tests::late_saved_does_not_clear_other_owner_or_edited_draft",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.023,
+  "log_sha256": "89f8a9d47bb01de373be9fafaf7a2ae0650b2aae53b9581cdf78c0c0e648384a"
+}

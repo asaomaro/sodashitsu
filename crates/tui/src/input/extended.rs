@@ -110,6 +110,21 @@ impl ExtendedKey {
         }
     }
 
+    pub(super) fn allows_workspace_open(&self) -> bool {
+        self.modifiers == 0 && self.character == 'w'
+    }
+
+    pub(super) fn allows_local_workspace(&self) -> bool {
+        match self.modifiers {
+            0 | SHIFT => {
+                !self.character.is_control()
+                    || matches!(self.character, '\t' | '\r' | '\x1b' | '\x08' | '\x7f')
+            }
+            CONTROL => matches!(self.character.to_ascii_lowercase(), 's' | 'r' | 'n' | 't'),
+            _ => false,
+        }
+    }
+
     pub(super) fn allows_file_transfer(&self) -> bool {
         match self.modifiers {
             0 | SHIFT => {
@@ -161,4 +176,25 @@ fn control_byte(key: char) -> Option<u8> {
         letter @ ('A'..='Z' | '['..='_') => (letter as u8) & 0x1f,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Action, Decoder, LocalWorkspaceKey, Overlay};
+    use tokio::time::Instant;
+
+    #[test]
+    fn workspace_search_controls_match_plain_and_csi_u_keys() {
+        for (plain, extended) in [
+            (b'\x0e', &b"\x1b[110;5u"[..]),
+            (b'\x14', &b"\x1b[116;5u"[..]),
+        ] {
+            let mut decoder = Decoder::default();
+            decoder.set_overlay(Overlay::LocalWorkspace);
+            let now = Instant::now();
+            let expected = vec![Action::LocalWorkspace(LocalWorkspaceKey::Key(vec![plain]))];
+            assert_eq!(decoder.feed(&[plain], true, now), expected);
+            assert_eq!(decoder.feed(extended, true, now), expected);
+        }
+    }
 }

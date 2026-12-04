@@ -43,6 +43,8 @@ pub(crate) mod git;
 #[cfg(target_os = "linux")]
 pub(crate) mod history;
 #[cfg(target_os = "linux")]
+pub(crate) mod local_workspace;
+#[cfg(target_os = "linux")]
 pub(crate) mod machine;
 #[cfg(target_os = "linux")]
 pub(crate) mod pane_arrangement;
@@ -155,6 +157,11 @@ impl Endpoint {
             local: Some(socket),
             remote: None,
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn is_remote(&self) -> bool {
+        self.remote.is_some()
     }
 
     pub fn address(&self) -> SocketAddr {
