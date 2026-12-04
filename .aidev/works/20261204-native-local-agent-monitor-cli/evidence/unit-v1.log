@@ -1,0 +1,23 @@
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `release` profile [optimized] target(s) in 16.72s
+     Running unittests src/main.rs (target/release/build/sodactl/3335bde05cdf5128/out/sodactl-3335bde05cdf5128)
+
+running 4 tests
+test agent_monitor::tests::arguments_are_bounded_before_connecting ... ok
+test agent_monitor::tests::encoded_json_is_one_safe_line_and_round_trips ... ok
+test agent_monitor::tests::observations_enforce_freshness_and_identity ... ok
+test agent_monitor::tests::screen_accepts_maximum_rows_and_rejects_changed_or_invalid_data ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 97 filtered out; finished in 0.00s
+

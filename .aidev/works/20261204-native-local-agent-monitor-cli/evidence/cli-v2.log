@@ -1,0 +1,73 @@
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 0.13s
+     Running tests/agent_monitor_cli.rs (target/release/build/sodactl/a6ca179ebd0af172/out/agent_monitor_cli-a6ca179ebd0af172)
+
+running 4 tests
+test authentication_and_invalid_observations_are_failures ... FAILED
+test list_excludes_shell_and_distinguishes_unavailable ... FAILED
+test wait_requires_state_and_same_agent ... FAILED
+test selector_and_read_preserve_target_identity ... FAILED
+
+failures:
+
+---- authentication_and_invalid_observations_are_failures stdout ----
+
+thread 'authentication_and_invalid_observations_are_failures' (3417007) panicked at crates/sodactl/tests/agent_monitor_cli.rs:154:5:
+assertion failed: head.to_ascii_lowercase().contains(&format!("cookie: soda_rust_session={}",
+            "A".repeat(43)))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'authentication_and_invalid_observations_are_failures' (3417007) panicked at crates/sodactl/tests/agent_monitor_cli.rs:235:5:
+assertion `left == right` failed: {"error":{"message":"server request failed or response was invalid","name":"NetworkError"}}
+
+  left: Some(1)
+ right: Some(3)
+
+---- list_excludes_shell_and_distinguishes_unavailable stdout ----
+
+thread 'list_excludes_shell_and_distinguishes_unavailable' (3417008) panicked at crates/sodactl/tests/agent_monitor_cli.rs:154:5:
+assertion failed: head.to_ascii_lowercase().contains(&format!("cookie: soda_rust_session={}",
+            "A".repeat(43)))
+
+thread 'list_excludes_shell_and_distinguishes_unavailable' (3417008) panicked at crates/sodactl/tests/agent_monitor_cli.rs:226:5:
+{"error":{"message":"server request failed or response was invalid","name":"NetworkError"}}
+
+
+---- wait_requires_state_and_same_agent stdout ----
+
+thread 'wait_requires_state_and_same_agent' (3417010) panicked at crates/sodactl/tests/agent_monitor_cli.rs:154:5:
+assertion failed: head.to_ascii_lowercase().contains(&format!("cookie: soda_rust_session={}",
+            "A".repeat(43)))
+
+thread 'wait_requires_state_and_same_agent' (3417010) panicked at crates/sodactl/tests/agent_monitor_cli.rs:226:5:
+{"error":{"message":"server request failed or response was invalid","name":"NetworkError"}}
+
+
+---- selector_and_read_preserve_target_identity stdout ----
+
+thread 'selector_and_read_preserve_target_identity' (3417009) panicked at crates/sodactl/tests/agent_monitor_cli.rs:154:5:
+assertion failed: head.to_ascii_lowercase().contains(&format!("cookie: soda_rust_session={}",
+            "A".repeat(43)))
+
+thread 'selector_and_read_preserve_target_identity' (3417009) panicked at crates/sodactl/tests/agent_monitor_cli.rs:226:5:
+{"error":{"message":"server request failed or response was invalid","name":"NetworkError"}}
+
+
+
+failures:
+    authentication_and_invalid_observations_are_failures
+    list_excludes_shell_and_distinguishes_unavailable
+    selector_and_read_preserve_target_identity
+    wait_requires_state_and_same_agent
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodactl --test agent_monitor_cli`

@@ -334,6 +334,32 @@ pub(super) async fn current_fork_source(
         .terminal(selector, PaneSelection::AllPanes)
 }
 
+pub(super) async fn current_candidates(
+    socket: &mut Socket,
+    deadline: Instant,
+) -> Result<Vec<(uuid::Uuid, sodashitsu_agent_observation::Request)>, Failure> {
+    let projection = projection(socket, deadline).await?;
+    let mut result = Vec::new();
+    for workspace in &projection.workspaces {
+        for tab in &workspace.tabs {
+            for pane in &tab.panes {
+                if pane.kind == PaneKind::Terminal {
+                    if let Some(run) = pane.run_id {
+                        let target = sodashitsu_agent_observation::Request::new(
+                            workspace.workspace_id.0,
+                            pane.pane_id.0,
+                            run.0,
+                        )
+                        .map_err(|_| invalid_reply())?;
+                        result.push((tab.tab_id.0, target));
+                    }
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
 async fn settings(socket: &mut Socket, deadline: Instant) -> Result<Settings, Failure> {
     let reply = socket
         .call(Method::GraphLinksGet, Value::Null, deadline)

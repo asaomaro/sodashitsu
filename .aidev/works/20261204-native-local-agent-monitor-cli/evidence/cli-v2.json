@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodactl",
+    "--test",
+    "agent_monitor_cli"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 0.182,
+  "log_sha256": "329c49e8c6a87bd82c92e8190efc6e0979cc4f8cd381d82dbc2a51ebfa77d0c6"
+}
