@@ -23,3 +23,7 @@ Design doccheck R1 should3を記録してから最小修正し、R2は0件。11A
 ## D6: T2内の編集範囲を分担して結果採用と表示を整える
 
 T2は一つの利用単位のまま、Terraが新規参照画面module、rootが既存Signals/dispatch/入力と復帰の結線を担当した。編集範囲は重ねず、全著者STOP後にrootが実行する。セルフレビューで二重stamp判定を最終採用へ集約し、現intentの拒否を有限Errorにする一方、旧intentはUIを変えない。Error中の所有交代も一度退役して明示更新で現ownerを取り直す。部分結果を固定footerへ、ID/フラグ/出所を行先頭へ移し、選択行の横scrollを使う。work_unsupportedも旧catalogue退役対象として確認する。追加work/taskへの分割や新しいserver責務はない。
+
+## D7: T3の実装と工程ごとの受入を区別する
+
+T3のcheckboxは正式smoke入口・固定pairの結合fixture・利用者手順/USAGEを揃え、初回結合を検証した段階で更新する。コミット済み別worktree正式smokeはtest工程、fresh finalはreview工程、strictとmain統合はdeliver工程で消化し、それまでAC6/全体進捗を受入済みにしない。新しいサブtaskは作らない。T3セルフレビューでPJ交換後もHOME由来example候補は残るのでNo matchesを期待せず実Listを確認する試験へ、UTF8末尾を復帰後に送る独立ケースも追加した。

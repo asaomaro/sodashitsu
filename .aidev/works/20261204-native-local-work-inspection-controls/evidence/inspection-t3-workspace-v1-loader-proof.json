@@ -1,0 +1,13 @@
+{
+  "loader": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+  "namespace_uid": 0,
+  "mode": 493,
+  "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f",
+  "uid_map": "         0       1000          1\n",
+  "namespace": {
+    "user": "user:[4026532495]",
+    "mnt": "mnt:[4026532496]",
+    "net": "net:[4026532498]",
+    "pid": "pid:[4026532497]"
+  }
+}

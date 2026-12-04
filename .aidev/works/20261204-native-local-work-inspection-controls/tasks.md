@@ -41,7 +41,7 @@ Terra mediumの担当は担当範囲の実装・試験準備を行い、差分�
   - 元の実管理接続の前stamp、実state_read、通常参照HTTP、元run観測、同接続の後stampを、期限内の一つの取消可能なjobに結線する。共有DTOと有限エラー表、本文と資料のversion比較の違い、前後stampと画面owner/intent/kindの適用条件を確認する。期限は設計のmonotonic上限で一度決め、失効を画面イベントにする。キャンセルと復帰では先に旧job・専用入力・不要な本文を破棄し、元runの最新描画・ACKまたは明示再選択に進む。
   - 製品の適用処理で画面・intent・kind・PJ・接続・run・期限の不一致を個別に与える。前後stampのepoch/workspaceを同じに保ち、global source revisionだけが進む場合も単独に与えて採用を拒否する。旧画面の遅い応答を捨てることと、取消・再選択・期限切れ・読取り失敗の表示分岐を限定試験で観測する。
 
-- [ ] T3: 同一の固定配布pairで通常利用を結合し、正式smokeと手順を揃える
+- [x] T3: 同一の固定配布pairで通常利用を結合し、正式smokeと手順を揃える
       対象: 通常CLIと両実PTY入口を使う専用fixture（新設）、`scripts/smoke` と `.aidev/config.yml::smokeCommands`、`docs/{work-inspection,sodactl,tui}.md`、`crates/sodactl/src/main.rs::USAGE`、rootの `test-result.md`。再利用 `scripts/smoke_work_inspection.py`、`scripts/smoke_terminal_workspace_management.py::{setup,launch,one_outer_read,frame,normal,fence}`、`scripts/smoke_terminal_local_work{,_helpers}.py`、`runtime/work/tests.rs` の現在性試験。根拠は research A11–A12、primary P16–P17・P19–P20、design「タスクへの分解と検証」
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
