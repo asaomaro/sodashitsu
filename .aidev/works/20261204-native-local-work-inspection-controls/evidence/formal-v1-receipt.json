@@ -1,0 +1,33 @@
+{
+  "head": "e820bb9f14ab5beac6e0e7b36180a46969e4aaaa",
+  "worktree": "/workspaces/sodashitsu-local-work-smoke-dec04",
+  "commands": [
+    "cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --tui-work-inspection"
+  ],
+  "source_inputs": 1890,
+  "source_manifest_sha256": "0844ab008d6baabaa9f4c0a00dc3fb3dcb4a8a82c641ccfa19704b0245ceeb09",
+  "runtime_inputs": 470,
+  "runtime_manifest_sha256": "7a0d844cc6aeb4bc9ec92efe423e5e442fc013106a446c663abc3f0bb18f2b23",
+  "binaries": {
+    "soda": {
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t3-normal-v1/soda",
+      "sha256": "530d439f5bbb3d798e4634e98578dfff76f1db190f92400a73efa7c585b51b93",
+      "bytes": 79323184,
+      "mode": 493
+    },
+    "sodactl": {
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t3-normal-v1/sodactl",
+      "sha256": "b15df418bab56d91c61ecb6f09424a44d56728a72fa6f8a8e3a27c36d93cfb9d",
+      "bytes": 12526616,
+      "mode": 493
+    }
+  },
+  "all_inputs_match_before_and_after": true,
+  "smoke_exit": 0,
+  "elapsed_seconds": 62.427,
+  "config_restored": true,
+  "config_restore_sha256": "2a9cd7aaf3b53d770ae99561e8b00f374ef2405a0d1a488d5fc95b22a41ea390",
+  "config_restore_mode": 420,
+  "failure": null,
+  "log_sha256": "854c599291c3bb1d2da3d0c1acf24c376306bfe4f77043840072352a42b82658"
+}

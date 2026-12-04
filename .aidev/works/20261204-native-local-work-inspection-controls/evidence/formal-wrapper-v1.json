@@ -1,0 +1,28 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "formal-wrapper-v1",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-formal-smoke-inspection-v1.py",
+    "formal-v1",
+    "t3-integration-v2",
+    "candidate-t3-normal-v1",
+    "/workspaces/sodashitsu-local-work-smoke-dec04"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 68.929,
+  "log_sha256": "e9a9f9b51e60e7c9c7468a296410d9aa6cca9f1d387c4a4bc114ec92ff6c0c5a"
+}

@@ -27,3 +27,7 @@ T2は一つの利用単位のまま、Terraが新規参照画面module、rootが
 ## D7: T3の実装と工程ごとの受入を区別する
 
 T3のcheckboxは正式smoke入口・固定pairの結合fixture・利用者手順/USAGEを揃え、初回結合を検証した段階で更新する。コミット済み別worktree正式smokeはtest工程、fresh finalはreview工程、strictとmain統合はdeliver工程で消化し、それまでAC6/全体進捗を受入済みにしない。新しいサブtaskは作らない。T3セルフレビューでPJ交換後もHOME由来example候補は残るのでNo matchesを期待せず実Listを確認する試験へ、UTF8末尾を復帰後に送る独立ケースも追加した。
+
+## D8: 履歴を維持して着地し、main統合後に段階を加算する
+
+T1/T2/T3はそれぞれ8a412f23/676c7a34/e820bb9fでlocal commit・GitHub push済み。実装を本workで一度だけ計数するため規模は分岐点main5ccaff04から全task累積（工程成果物除外）で24 files/3059 insertions/16 deletionsとした。Fresh final R1は0件、正式外部smokeも通過。明示user/Rust AGENTSに従いPRは作らずstrict後にno-ffでmainへmerge/pushする。workspace段階はその記録が成立した後にmetadata follow-upでacceptedへ更新し、他段階/基準定義を変えない。

@@ -60,3 +60,77 @@ Terra medium著者はT1範囲だけ編集しSTOP、実行なし。rootが全sour
 - PJ/files/Gitの既存通常CLI38コマンドを含むworkspace検証10群（basic/project/edges/owner/ABA/disconnect/run/editor等）を同じpairで **PASS49.561秒**。私有namespace内の信頼loader写しはhostと同じbytesで、host metadataを変更していない。[receipt](evidence/t3-workspace-regression-v1.json) [host proof](evidence/inspection-t3-workspace-v1-host-loader-preserved.json)
 - 会話固定・メモの通常CLI/担当paneとTUI9群10シナリオ（dirty detour/retired Quit含む）は **PASS93.049秒**。質問6種と通常の2ファイル送信/同run新入力は **PASS6.523秒**。既存の全体Rustテストを二重に流してはいない。[binding](evidence/t3-binding-regression-v1.json) [input](evidence/t3-input-regression-v1.json)
 - 追加fixtureはroot事前点検で、PJ交換後にもHOME由来候補が残るためListを観測し、実viewer sessionを私有tapから観測する設定を起動前に有効にした。T3初回実行での失敗は発生していない。cross、コミット済み別worktreeの正式aidev smoke、fresh final、strictとmain統合はD7の後続工程としてこれから行う。
+
+## コミット済み別worktreeの正式起動確認
+
+product HEAD e820bb9f を /workspaces/sodashitsu-local-work-smoke-dec04 に展開し、同一固定pairで ./scripts/aidev smoke を **PASS62.427秒**。rootと外部treeのsource1890件、runtime470件、pair、両HEADは前後一致。root configを専用登録入口に一時限定し、finallyで元bytes/modeへ復元した。既存node_modules symlinkは保持。[receipt](evidence/formal-v1-receipt.json) [runtime](evidence/formal-v1-runtime-inputs.json)
+
+実行の生出力:
+
+~~~text
+smoke: 20261204-native-local-work-inspection-controls
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --tui-work-inspection
+private CLI and native work inspection process fixture passed: actual session/WS PJ, fixed private sources, metadata/read/resource, fixed errors, normal restart, fresh IDs and joined shutdown
+READY initial pane_ack request {'pane_id': '8ef45635-83eb-4df7-b00c-eff91c059278', 'run_id': '5a5505d7-b602-43cc-9fe6-dc09a342d0db', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a173fa73ec2344f591eed3ae6fb22307 baseline bytes 42
+READY initial pane_ack request {'pane_id': '43a623f1-4564-42b2-aae4-54a9696d49f5', 'run_id': '37bbdd6b-7f3b-4266-b0b7-49e2d541dd68', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a62813bb28184237a2fc24416654a0f9 baseline bytes 42
+READY initial pane_ack request {'pane_id': '2b503ae2-c77c-402c-bdd1-0aa174bce2bf', 'run_id': '9d71bcff-9ef6-4d37-a415-8d02f253a474', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_d1fd2edc98424eab8c3a39bfe4b91c5f baseline bytes 42
+READY initial pane_ack request {'pane_id': '1e20ff9b-00fc-481b-8a79-0a052f372d22', 'run_id': 'a3fcc998-03b3-405b-8c98-5fef6b65a29a', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_2b934c80450844bfa7245bba6c4cd281 baseline bytes 42
+READY initial pane_ack request {'pane_id': '3101bc33-4d77-41df-847d-04a14ccec9d8', 'run_id': '46cc3528-d10b-440b-b1a7-3602aeeaa15e', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_7ce33432a9be43298edfeb08ae9a52e8 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'e8d2e48c-0207-4e22-b345-c5f541fe17a7', 'run_id': 'f1a0176a-9b48-4d92-b94f-5e84d8ed2093', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_1caf7c0b1c0742a8a70672cbf94bca6d baseline bytes 42
+READY initial pane_ack request {'pane_id': 'ccf12ff0-25f0-4fee-a0c6-fde7a838368b', 'run_id': '2874b554-3788-4254-a193-0cb681cf3aed', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_ca8e7f0f1f814bb09a5754a42d5da4f7 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'c478f215-f88b-435f-b393-b902463acf44', 'run_id': '1364f44b-486b-4b5d-b7c6-ebbc1500379e', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_09dbd1fb61e94bbca55b5947cf2d3efa baseline bytes 42
+READY initial pane_ack request {'pane_id': '6f18bdab-bd3a-40a7-8478-6d3e341f257f', 'run_id': '27f2837c-0b8f-4319-82e9-6c6fb6325c22', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_92f26b9e1c464bce94814a1c22d21c5d baseline bytes 42
+READY initial pane_ack request {'pane_id': 'fe9bdc22-29f0-424f-a03c-67899376ee3d', 'run_id': '1acbd64c-6512-444c-84c3-05d1659848ee', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a7d9aee70c2c46ddb8332742166b56d6 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'd6a72ee7-3152-4013-87da-e61e1047192c', 'run_id': '217e78b1-95d5-4636-a320-c4b587202d9c', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_9f0941c6ee4c4a1d8426a8790509fa13 baseline bytes 42
+READY initial pane_ack request {'pane_id': '7c406386-2418-46d5-bd4b-d219638367a8', 'run_id': 'c34dc306-c19e-4294-9278-b9821915ed39', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_1a38408efc7b4fd7a3ff65d01d453752 baseline bytes 42
+READY initial pane_ack request {'pane_id': '79f3a5a0-2c38-4941-baa6-ee322bad766e', 'run_id': 'c9b4042b-e12a-497b-aa83-56f31e812c51', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_256011e1b7934546a1eaaa50369f4a2c baseline bytes 42
+READY initial pane_ack request {'pane_id': '74bb22fa-2ad5-457f-a685-4e2ba8128562', 'run_id': 'f60117c2-51e3-4475-b8e4-1bf211b06dc0', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_1be39446c2de4c5685ec572e348c47e3 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'e12100e7-e9ab-42f7-8842-39486c8cf593', 'run_id': '111266a8-b035-4331-9617-26a5064dd91b', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_2a1e36d7ec4d446f875474697d7f8eff baseline bytes 42
+normal TUI reference cases passed
+smoke: pass (exit 0)
+~~~
+
+## 受け入れ基準ごとの検証判定
+
+- AC1: pass — 通常CLIと引数なし/明示stateの実TUIでUUID・設定PJ・明示Codex/Claudeと通常参照を確認。未設定/解除は有限拒否、代行や直接FS探索なし。
+- AC2: pass — 出所が異なる同名、規約/スキル、本体/相対資料、partialと診断、原文SHA・制御文字を実資料とstrict DTOで確認。flags/duplicatesの契約表示は実装と既存共有型に照合。参照前後bytes/modeと非実行印は同じ。
+- AC3: pass — 実PJ ABA/解除/別PJ、runと物理接続、実logout、ファイル交代、製品採用関数の期限境界で旧結果不採用。明示更新・新run描画/ACK/入力で回復。
+- AC4: pass — 独立CLIの妥当な対象外reply・有限status/code・期限・SIGINT、実TUIのinspect/read各Esc/t/CtrlRを確認。
+- AC5: pass — 実CLI列・両通常TUIを一巡し、PJ/files/Git、会話固定/メモ、質問6種/2ファイルの関連回帰も同一pairで通過。
+- AC6: 工程条件のみ保留 — 実行部分は固定pair/namespace/意味あるNC/同一positive復元/正式外部smokeを通過。cross0、手順とHELPは同期。fresh final・strict・main統合は後続review/deliver条件として保留。
+- AC-I1: pass — 各参照階層を実外TTYで開閉し、対象・種類・部分/拒否と元端末を確認。
+- AC-I2: pass — kind/候補/相対資料の明示キー、取消、更新、貼付/同read末尾の隔離を確認。
+- AC-I3: pass — 日本語、長文、複数ページ、縦横scroll、絞込み、狭幅でのEnter抑止とresize後の明示確定を確認。
+- AC-I4: pass — 元runの新描画/ACKからのみ新入力、run消失後は選択と新run receipt、物理切断は同tab再接続で確認。
+- AC-I5: pass — plain/CSI-u、連結read、paste、mouse、UTF8残りを復帰前/後に送る実ケースで漏れなし。
+
+## 未検証の穴・範囲外
+
+Linux通常ローカルCLI/TUIが本workの受入範囲。他OS、SSHの新入口、固定pane/tab、desktop/Web専用UI、実アカウント、資源比較は加算しない。既存Vue/coreは変更せず専用Vue試験を今回実行したとは主張しない。既存plugin_managed 3失敗は本workで再実行せず別記のまま。期待したNC失敗と試験準備時の失敗は生記録を保持した。
+
+独立最終R1も指摘0で完了。AC6の要件上の固定配布・正負検証・正式起動・cross/fresh review・手順/進捗根拠同期は成立。strictと履歴保持のmain統合はこの後のdeliver gateで確認し、進捗workspace段階の加算はmain統合後に行う。
+
+## 着地前strict
+
+~~~text
+$ ./scripts/aidev verify --strict
+verify: 20261204-native-local-work-inspection-controls
+  OK
+~~~
+
+exit0、0.328秒。mainへの履歴保持統合後にworkspace段階を加算する。

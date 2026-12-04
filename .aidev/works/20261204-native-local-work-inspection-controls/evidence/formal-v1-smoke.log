@@ -1,0 +1,35 @@
+smoke: 20261204-native-local-work-inspection-controls
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --tui-work-inspection
+private CLI and native work inspection process fixture passed: actual session/WS PJ, fixed private sources, metadata/read/resource, fixed errors, normal restart, fresh IDs and joined shutdown
+READY initial pane_ack request {'pane_id': '8ef45635-83eb-4df7-b00c-eff91c059278', 'run_id': '5a5505d7-b602-43cc-9fe6-dc09a342d0db', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a173fa73ec2344f591eed3ae6fb22307 baseline bytes 42
+READY initial pane_ack request {'pane_id': '43a623f1-4564-42b2-aae4-54a9696d49f5', 'run_id': '37bbdd6b-7f3b-4266-b0b7-49e2d541dd68', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a62813bb28184237a2fc24416654a0f9 baseline bytes 42
+READY initial pane_ack request {'pane_id': '2b503ae2-c77c-402c-bdd1-0aa174bce2bf', 'run_id': '9d71bcff-9ef6-4d37-a415-8d02f253a474', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_d1fd2edc98424eab8c3a39bfe4b91c5f baseline bytes 42
+READY initial pane_ack request {'pane_id': '1e20ff9b-00fc-481b-8a79-0a052f372d22', 'run_id': 'a3fcc998-03b3-405b-8c98-5fef6b65a29a', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_2b934c80450844bfa7245bba6c4cd281 baseline bytes 42
+READY initial pane_ack request {'pane_id': '3101bc33-4d77-41df-847d-04a14ccec9d8', 'run_id': '46cc3528-d10b-440b-b1a7-3602aeeaa15e', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_7ce33432a9be43298edfeb08ae9a52e8 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'e8d2e48c-0207-4e22-b345-c5f541fe17a7', 'run_id': 'f1a0176a-9b48-4d92-b94f-5e84d8ed2093', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_1caf7c0b1c0742a8a70672cbf94bca6d baseline bytes 42
+READY initial pane_ack request {'pane_id': 'ccf12ff0-25f0-4fee-a0c6-fde7a838368b', 'run_id': '2874b554-3788-4254-a193-0cb681cf3aed', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_ca8e7f0f1f814bb09a5754a42d5da4f7 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'c478f215-f88b-435f-b393-b902463acf44', 'run_id': '1364f44b-486b-4b5d-b7c6-ebbc1500379e', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_09dbd1fb61e94bbca55b5947cf2d3efa baseline bytes 42
+READY initial pane_ack request {'pane_id': '6f18bdab-bd3a-40a7-8478-6d3e341f257f', 'run_id': '27f2837c-0b8f-4319-82e9-6c6fb6325c22', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_92f26b9e1c464bce94814a1c22d21c5d baseline bytes 42
+READY initial pane_ack request {'pane_id': 'fe9bdc22-29f0-424f-a03c-67899376ee3d', 'run_id': '1acbd64c-6512-444c-84c3-05d1659848ee', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a7d9aee70c2c46ddb8332742166b56d6 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'd6a72ee7-3152-4013-87da-e61e1047192c', 'run_id': '217e78b1-95d5-4636-a320-c4b587202d9c', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_9f0941c6ee4c4a1d8426a8790509fa13 baseline bytes 42
+READY initial pane_ack request {'pane_id': '7c406386-2418-46d5-bd4b-d219638367a8', 'run_id': 'c34dc306-c19e-4294-9278-b9821915ed39', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_1a38408efc7b4fd7a3ff65d01d453752 baseline bytes 42
+READY initial pane_ack request {'pane_id': '79f3a5a0-2c38-4941-baa6-ee322bad766e', 'run_id': 'c9b4042b-e12a-497b-aa83-56f31e812c51', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_256011e1b7934546a1eaaa50369f4a2c baseline bytes 42
+READY initial pane_ack request {'pane_id': '74bb22fa-2ad5-457f-a685-4e2ba8128562', 'run_id': 'f60117c2-51e3-4475-b8e4-1bf211b06dc0', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_1be39446c2de4c5685ec572e348c47e3 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'e12100e7-e9ab-42f7-8842-39486c8cf593', 'run_id': '111266a8-b035-4331-9617-26a5064dd91b', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_2a1e36d7ec4d446f875474697d7f8eff baseline bytes 42
+normal TUI reference cases passed
+smoke: pass (exit 0)

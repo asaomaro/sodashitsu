@@ -34,3 +34,7 @@ T1 R1（Terra medium）: CHECK ok / FINDINGS 0。CLI差分の正確性・規約�
 T2 R1（Terra medium）: CHECK ok / FINDINGS 0。TUI差分の正確性・規約適合を独立点検。rootの416件/通常実端末13シナリオ/NC/同一positive復元はtest-result参照。[result](evidence/t2-check-v1.md)
 
 Cross R1（fresh Terra medium）: CHECK ok / FINDINGS 0。T1–T3をまたぐ不変条件と入口/手順/試験の整合を点検。正式外WT/fresh final/strictはこの時点では未実行。[result](evidence/cross-check-v1.md)
+
+## 独立最終レビュー R1
+
+Fresh Terra medium（実装/タスク点検/crossとは別context）: CHECK ok / FINDINGS 0。全11ACを要件・価値・正確性・規約・保守性で照合した。AC6のレビュー記録はこの節で成立し、strict/main統合はdeliverの後続gateとして実行する。[結果](evidence/final-review-v1.md)
