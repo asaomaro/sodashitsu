@@ -644,3 +644,61 @@ native work memory smoke passed: actual PTYs and hooks, create, versioned update
 ```
 
 既存通常workspace/PJ/files/Gitは10群11シナリオ、通常CLI16+22 commands PASS。trusted Git loaderは同一bytesのprivate bindだけを用い、host metadata/bytes不変を確認した。cross R1で不足していた確認後report/PJ ABAをCLI fixtureへ追加し、元の確認IDによるsetとwriteの409拒否・binding保存とmemoのbytes不変・新たな明示prepareからの読取りを同じ固定pairでPASS。これは新たな製品修正ではなく検証漏れの補完。source t4-v2 `ac82210afe11508e051cb35e1f7c3584d8a06d6a246cbde1455295e8351e9c5f`。正式committed別worktree smokeとfresh finalは引き続き実施する。
+
+## 起動確認（正式committed別worktree）
+
+HEAD `c833033888186bca1fd5bbe68f291dcff0de7d3e` を外部worktree `/workspaces/sodashitsu-local-work-smoke-dec04` に展開。既存固定pairを使い新しいbuildなしで正式 `./scripts/aidev smoke` PASS。root/外部worktreeのsource1885件、runtime470件、pair、両HEADの前後一致を確認。root configは専用入口へ一時変更しfinallyでbytes/modeを復元、正式入口の恒久登録は保持した。[receipt](evidence/t4-formal-v1-receipt.json) [runtime](evidence/t4-formal-v1-runtime-inputs.json)
+
+```text
+$ ./scripts/aidev smoke
+smoke: 20261204-native-local-work-binding-controls
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --tui-local-work
+normal CLI original confirmations rejected after conversation ABA; binding and memo bytes unchanged
+normal CLI original confirmations rejected after target-project ABA; binding and memo bytes unchanged
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart
+native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts
+native work memory smoke passed: actual PTYs and hooks, create, versioned update, independent panes, restart, rebind and physical replacement denial
+basic explicit: passed
+basic default: passed
+edges explicit: passed
+run-loss explicit: passed
+connection explicit: passed
+narrow explicit: passed
+cross-project explicit: passed
+dirty-draft explicit: passed
+smoke: pass (exit 0)
+
+```
+
+### 既存質問・送信の同pair回帰
+
+公開six-kindフォームを実CLI/TUI PTYで操作し、ローカルの実2ファイル送信と同run入力を確認。6.658秒PASS。遠隔256MiBの既知失敗を再実行したり、送信の全OS/全経路を合格したとは扱わない。
+
+```text
+six-kind identity: {"question_id": "982efb66-09bf-46d5-8f1a-5f2da92a4c3c", "run_id": "a75eab87-0aad-4338-a709-86f884476830"}
+ok six-kind shared fixture over real CLI and TUI PTYs
+ok ordinary entry, two saved files and same-run input
+question six-kind overlay and normal local two-file send regression passed
+
+```
+
+## 受け入れ基準ごとの検証判定
+
+- AC1: pass — 同じnormal pair、通常CLIと両通常TUI入口、状態/prepare/確定/変更/解除。報告なし/ended/staleとclearは選択HTTP試験も併用。
+- AC2: pass — 元report/PJ ABA、実公開前の失効、run/管理物理接続交代、相関不一致、古いread不採用。単体・実配布・個別負対照で境界を分けた。
+- AC3: pass — list/read/create/versioned update、raw UTF-8/CRLF/TAB、競合・pane分離・物理PJ/権限と上限。
+- AC4: pass — 応答断後Unknown、同名読取りは観測、明示adopt、4records/1draft、旧owner本文の保持と確認破棄、CtrlS再送抑止。
+- AC5: pass — 固定から実memo保存、normal restart・同じ会話の再報告とreadback、解除、PJ/files/Gitとoperator bridge拒否の回帰。
+- AC6: 実行要件pass — source/runtime/binary/HEAD前後一致のcommitted外部正式smoke、全回帰負対照と同一positive再通過、cross R2指摘0。fresh独立最終レビューを次工程で必ず行う。
+- AC-I1: pass — 通常入口Ctrl+B b/Esc、階層、dirty既定保持・元対象と破棄別入力。
+- AC-I2: pass — separate y、Enter/paste非確定、CtrlS一回保存と取消。
+- AC-I3: pass — 実TTY48x5と132x43、本文保持・横方向/複数行、選択/長名と保存実bytes。
+- AC-I4: pass — actual run stop/start、physicalWS切断、元対象退役・明示再選択/再接続・描画ACK後の入力fence。
+- AC-I5: pass — plain/CSI-u限定Rust試験、実same-read/paste/mouse/splitUTF8、PJ/files/Git、six-kind質問/2ファイル送信を同pairで確認。
+
+## 最終の検証集計と未検証の穴
+
+Rustの重複を除く正例はprotocol184+server48+CLI142+TUI404=778件。CLI packageの既存plugin_managed 3 FAILは除外せず別記し、代表1件は旧T1固定CLIでも2条件同じFAILで退行でないと切り分けた。全packageが全数greenとは報告しない。新しい対象試験の失敗残り0。再実行・負対照/復元・E2Eをこの778件に加算しない。Cargo fmt check PASS。
+
+利用者の実Claude/Codexアカウントの自動hook発火、SSHをまたぐ会話固定/メモの新しい一般入口、非Linux/固定pane・tab/graph内窓/Web/desktop専用管理、メモ削除改名は対象外/未受入。既存SSH256MiBの環境依存失敗とCLI既存3 FAILを本workで直したとは主張しない。途中の未検証記述は各時点の履歴で、最新の判定はこの節とfresh finalに従う。
