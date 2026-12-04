@@ -27,3 +27,5 @@ error: could not compile `sodactl` (bin "sodactl" test) due to 2 previous errors
 - `cargo test --release --locked -p sodactl --bin sodactl graph_reads::` **7件PASS**（2新規+5既存）、`--test graph_control_cli` **4件PASS**。CLI再compile込み45.296秒。[結果](evidence/tests-v2.json) [生ログ](evidence/tests-v2.log)。当workはunique Rust **32件**、過去のplugin 11件は別の環境切分けとして加算しない。
 - 同じ実CLIで7操作/3種類/既定/編集保持、全pane内prefix曖昧・不在・不適合、明示競合/認証・拒否、送信後切断・対象と版の不一致、更新1回、8192-byte本文と既定512ノード超の100線応答を確認した。共有輸送loopやサーバー/domain/Vue/保存は変更していない。
 - `cargo fmt -- --check` exit0、独立T1 R2指摘0。正式実サーバー結合はT2/test工程で一回行う。新機能の全guardを外す変異試験を追加していない。
+
+T2はroot全文読解・Python ASTとshell syntax確認。実main/graph helpはexit0で新操作掲載を確認した。固定配布pairは[一度だけ記録する識別](evidence/candidate.json)を参照。正式runtimeはまだ実行していない。

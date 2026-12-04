@@ -1,0 +1,18 @@
+{
+  "cli_source_commit": "8d474258a5a1f5486af6ecce3280b6846ced11ba",
+  "files": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/graph-cli-primary/candidate/soda",
+      "sha256": "530d439f5bbb3d798e4634e98578dfff76f1db190f92400a73efa7c585b51b93",
+      "bytes": 79323184,
+      "mode": "0o755"
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/graph-cli-primary/candidate/sodactl",
+      "sha256": "7f7e250e0c5c315fa4739fe0daa1f73d91a29a7e10b64571646a075a336ebfad",
+      "bytes": 12701304,
+      "mode": "0o755"
+    }
+  },
+  "help": "main and graph exit0, new operations present"
+}

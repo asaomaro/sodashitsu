@@ -14,7 +14,7 @@ T1は版と結果の相関、送信後の障害判定と共有クライアント
       対象: `graph_reads.rs` の `settings` / `projection` / `resolve_prefix`、新規 `graph_reads/control.rs` と `main` の分岐、`wire.rs`、`management-client/src/lib.rs` の `Method` / `Socket::call_inner`、`crates/sodactl/tests/graph_control_cli.rs`（新設）、`crates/sodactl/src/graph_reads/control/tests.rs`（必要な場合）、`crates/management-client/src/tests.rs`（`primary-notes.md` P1–P7）
       依存: なし
       AC: AC1, AC2, AC3, AC4
-- [ ] T2: 現行形式の操作・停止の意味・結果不明時の確認手順をCLI利用文書に追記する。正式スモークで既定値・明示値、変更・停止/再開・削除、`show` / `history`、通常の端末入力を観測できるようにする。前回の `plugin_managed` のUID誤検知と実UIDでの結果を検証記録に残す。準備差分をコミット・pushし、test工程の正式別worktreeで一巡して結果を記録する。独立最終レビューとstrictを経て、履歴を保ってmainに統合・pushする。
+- [x] T2: 現行形式の操作・停止の意味・結果不明時の確認手順をCLI利用文書に追記する。正式スモークで既定値・明示値、変更・停止/再開・削除、`show` / `history`、通常の端末入力を観測できるようにする。前回の `plugin_managed` のUID誤検知と実UIDでの結果を検証記録に残す。準備差分をコミット・pushし、test工程の正式別worktreeで一巡して結果を記録する。独立最終レビューとstrictを経て、履歴を保ってmainに統合・pushする。
       対象: `scripts/smoke_graph_control_cli.py`（新設）、`scripts/smoke` / `.aidev/config.yml::smokeCommands`、既存 `scripts/smoke_agent_graph_links.py` の `setup_screen` と起動・ログイン手順、`docs/sodactl.md` の「ローカルグラフと配送履歴を読む」、作業の検証記録（`primary-notes.md` P8–P9）
       依存: T1
       AC: AC1, AC2, AC4, AC5
