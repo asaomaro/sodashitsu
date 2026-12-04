@@ -25,15 +25,17 @@ Rustサーバは、所有するPTYの現在の担当と画面から推定した�
 
 所有PTYの前面groupと、そのowned session/tty/祖先に結び付いたプロセスだけを読みます。任意PID/pathの探索APIは提供しません。PIDだけで担当IDを決めず、pinしたproc directory、birth、実行ファイルとcurrent runを照合します。同じ実体を連続観測した場合はUUIDを維持し、前面交代・exec・失効・不明・停止後は再利用しません。観測間に証拠を残さず起きた交代まで検出したとは主張しません。通常再起動で旧PIDへ接続せず、runや担当UUIDも復元しません。workspace等の通常保存は維持します。
 
-種類が識別できてもモデルの準備完了を示しません。Claude/Codexの限定された画面について、空composer/working/permissionの形を確認できた場合だけ状態を推定します。画面の字やプロセス名は偽装できるため、認証・実report・指示の送信許可には使えません。無一致、認証・過去ログ・途中描画、未知の表示・言語・幅・設定はunknownです。Muse/agy/Copilotのnative名は識別対象ですが状態はunknownです。一般Node等の引数全文から種類を推測しません。
+種類が識別できてもモデルの準備完了を示しません。Claude/Codexの限定された画面と、他の対応種の画面ルールで根拠が一致した場合だけ状態を推定します。入力待ちの根拠を持たないルールでは `idle` を推測しません。画面の字やプロセス名は偽装できるため、認証・実report・指示の送信許可には使えません。無一致、認証・過去ログ・途中描画、未知の表示・言語・幅・設定はunknownです。一般Node等の引数全文から種類を推測しません。
 
-明示的な観測要求だけでIOを開始し、未使用paneを常時pollしません。全体2、runごと1の観測枠、全体8開始/秒、同一runは250ms以上の間隔です。追加の観測待機queueは持ちません。画面はactive下部24行/256列/8192cell/32KiB、procは32 process/64 thread/深さ8/合計128KiB、単一材料4KiB、cooperative deadline1秒で有界です。proc childrenは走行中に欠落し得るため、見えなかったことを不存在の証明にしません。5秒の失効は保持した担当pinを解放するだけで、新しいIOを開始しません。
+明示的な観測要求だけでIOを開始し、未使用paneを常時pollしません。全体2、runごと1の観測枠、全体8開始/秒、同一runは250ms以上の間隔です。追加の観測待機queueは持ちません。観測画面はactive下部最大30行/256列/8192cell/32KiB（入力欄の確認は下部24行）、procは32 process/64 thread/深さ8/合計128KiB、単一材料4KiB、cooperative deadline1秒で有界です。proc childrenは走行中に欠落し得るため、見えなかったことを不存在の証明にしません。5秒の失効は保持した担当pinを解放するだけで、新しいIOを開始しません。
 
 観測中もPTYの入出力・リサイズ・停止を処理し、結果を採用する時点でcaller・workspace/pane・PJ世代・run・画面revision・foreground・期限・停止を照合します。応答の送信時点や、その後のOS状態を保証するものではありません。取消や期限切れの応答後も、実IOが終わるまで枠とStateFilesの所有を保持します。停止はHubを待たせず、実owner/PTY/観測IOの終了まで停止結果を所有します。観測が残る対象の削除/Closeは公開前にBusyになり、停止自体は進みます。実IO終了後に再操作できます。終了待ちの取消やworker/owner故障が、回収成功の証拠になることはありません。
 
 恒久検証は `./scripts/smoke --agent-observation-core` と `./scripts/smoke --agent-observation-runtime`。前者はcore/PTY/unsupported契約と実example、後者は実認証・HTTP・owner・終了の回帰と専用server/PTY/VTのprocess smokeです。private HOME/cwd/PATH/state/portを使います。fixtureのclaude/codexは専用cat/bashコピーで、本物のCLIやモデルを起動しません。Vue/DOMは `./scripts/smoke --agent-observation-ui` で、実サーバが配信する画面・API・キーボード・フォーカス・実clipboardと端末入力の分離を確認します。
 
-Linuxの専用fixtureで検証します。他OS、正式PSS/CPU/性能比較、実モデル・実アカウントは未検証です。JS拡張のNode、音声のPython、Vue維持とnative desktop方針を変更しません。Node版との引継ぎ・互換reader・初回移行処理はありません。
+Linuxの隔離fixtureで直接実行の形態、限定されたruntime・wrapperの証拠と画面ルールを確認します。fixtureは実配布CLIの版やログイン、モデルを再現したものではありません。他OS、正式PSS/CPU/性能比較、実CLI・実モデル・実アカウントは未検証です。JS拡張のNode、音声のPython、Vue維持とnative desktop方針を変更しません。Node版との引継ぎ・互換reader・初回移行処理はありません。
+
+観測と対話起動の23種は、会話報告の3種（Claude Code・Codex・GitHub Copilot CLI）、会話のcore機能2種（Claude Code・Codex）、通常タスクの5種とは別の対応範囲です。各機能の許可は広がりません。
 
 ## CLIで現在の担当を確認する
 
@@ -81,13 +83,13 @@ sodactl agent start PANE --engine codex --name worker --url "$SODA_URL" --timeou
 sodactl agent start PANE --engine claude --url "$SODA_URL" -- 'argument with spaces'
 ```
 
-通常の `SODA_SESSION` とURLを使い、必要なら `--ca-file` にCAファイルの絶対パスを指定します。`PANE` は全paneで一意な4文字以上の正規UUID接頭辞または完全UUIDです。対象は接続先Linuxサーバーが所有する実行中のローカル端末で、前面に所有rootの対応POSIX shellだけがある場合です。自分の呼び出し元のpaneには送れません。エンジンは `claude` または `codex`、`--` 以降はそのプログラムへの引数です。引数はUTF-8で最大64個、合計4000バイト以内、制御文字は使えません。空引数は保持されます。引数は個別に引用され、空白やshellメタ文字を含められます。実行パスも含めた引用後の起動行には別途4000バイトの上限があります。
+通常の `SODA_SESSION` とURLを使い、必要なら `--ca-file` にCAファイルの絶対パスを指定します。`PANE` は全paneで一意な4文字以上の正規UUID接頭辞または完全UUIDです。対象は接続先Linuxサーバーが所有する実行中のローカル端末で、前面に所有rootの対応POSIX shellだけがある場合です。自分の呼び出し元のpaneには送れません。エンジンは固定の `pi`, `claude`, `codex`, `gemini`, `cursor`, `devin`, `agy`, `cline`, `opencode`, `copilot`, `kimi`, `kiro`, `droid`, `amp`, `grok`, `hermes`, `kilo`, `qodercli`, `qwen`, `letta`, `maki`, `muse`, `bob` の23種です。実行名は通常そのままで、`cursor` は `cursor-agent`、`kiro` は `kiro-cli` です。任意の実行名やパスは指定できません。`--` 以降はそのプログラムへの引数です。引数はUTF-8で最大64個、合計4000バイト以内、制御文字は使えません。空引数は保持されます。引数は個別に引用され、空白やshellメタ文字を含められます。実行パスも含めた引用後の起動行には別途4000バイトの上限があります。
 
 サーバーは起動行の検査後、まずCtrl+C、次に行消去とコマンド・Enterを別々に書き込みます。行編集はCtrl+Cで中断しCtrl+E・Ctrl+Uで全行を消せる標準設定、またはcanonicalのCtrl+Uが全行を消す設定を対象とします。独自キーバインド、vi編集モード、独自のSIGINT trapは保証しません。各段の前にrun・所有・前面・手入力などを照合しますが、観測できない外部OS操作までは検出できません。
 
 対象に送った結果は標準出力に `{version:1,target,engine,interrupt,command,readiness}` のJSONを1行返します。`target` はworkspace・pane・runのUUIDです。`interrupt` と `command` はそれぞれ `expected_bytes` と `write` を持ち、`write.outcome` は `written`、`partial`、`unwritten`、`unknown` のいずれかです。`written` と `partial` には `bytes` があり、期待バイト数が分からない段は `expected_bytes:null` です。Ctrl+Cだけが全書込され、コマンドが未送信になることもあります。受領を得られない場合は結果が不明になり得ます。部分や不明の後は自動再送しません。
 
-両段の全書込を確認した場合だけ準備を観測します。同じrunで書込後に最初に観測した指定エンジンの担当UUIDを固定し、その担当の `idle` を待ちます。`unknown` は準備完了にせず、別エンジン・担当交代・消失・run変更・失効は失敗です。`readiness.status` は `not_started`、`ready`、`failed` のいずれかで、`ready` は `observation`、`failed` は固定の `error` 名を含みます。準備に失敗しても確認済みの書込結果は残ります。これは書込後の観測であり、そのプロセスが今回のコマンドから起動した因果関係の証明ではありません。
+両段の全書込を確認した場合だけ準備を観測します。同じrunで書込後に最初に観測した指定エンジンの担当UUIDを固定し、その担当の `idle` を待ちます。`unknown` は準備完了にせず、別エンジン・担当交代・消失・run変更・失効は失敗です。`readiness.status` は `not_started`、`ready`、`failed` のいずれかで、`ready` は `observation`、`failed` は固定の `error` 名を含みます。画面の根拠がなく期限に達した場合は `AgentReadinessTimeout` です。準備に失敗しても確認済みの書込結果と確定済みの名前は残り、自動再送しません。これは書込後の観測であり、そのプロセスが今回のコマンドから起動した因果関係の証明ではありません。
 
 `--timeout` は接続から書込・準備確認までの全体で1〜300000ミリ秒、既定30000ミリ秒です。サーバーは要求受信から独立した4秒の書込期限と受領回収の猶予を持ちます。期限切れや通信断後は、確実な結果を得られなかった段を不明として扱います。終了コードは両段全書込と準備確認で `0`、実行・観測失敗や不明で `1`、引数不正で `2`、認証拒否で `3` です。確実に送信前のエラーは標準エラーに通常のCLIエラーJSONを返します。準備確認中の認証失効は書込結果を残し `readiness.status:failed` と `AuthenticationError` を返します。
 

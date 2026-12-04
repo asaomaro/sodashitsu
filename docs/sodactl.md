@@ -85,6 +85,10 @@ sodactl agent subagents --url "$SODA_URL" --workspace "$WORKSPACE_ID" --pane "$P
 
 成功は標準出力にJSONを1行返し、終了コードは0です。失敗は標準エラーにJSONを返します。対象の消失や実行交代、通信・応答の失敗は1、引数の誤りは2、サーバーの認証拒否は3です。実行交代はエラー名 `AgentRunChanged` で確認できます。
 
+## 空いている端末で担当を起動する
+
+`SODA_SESSION` を設定し、`sodactl agent start PANE --engine qwen --name worker --url "$SODA_URL"` のように起動します。固定23種と実行名、引数・準備確認・名前の扱いは[担当の起動](agent-observation.md#空いている端末で担当を起動する)を参照してください。準備が不明または期限切れでも、確認済み書込みと確定した名前は保持されます。自動再送せず現在の状態を確認してください。
+
 ## ローカルのエージェントへキーを送る
 
 Linuxサーバー上で稼働中のエージェントを対象に、通常ログインの `SODA_SESSION` を使います。`TARGET` は端末ペインの完全UUIDか4文字以上の一意な先頭部分です。

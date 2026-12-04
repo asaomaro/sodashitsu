@@ -8,8 +8,10 @@ const emit=defineEmits<{close:[]}>();
 const dialog=ref<HTMLDialogElement>(),heading=ref<HTMLElement>(),composing=ref(false),message=ref('');
 const view=computed(()=>{void props.revision;const o=props.owner;return {context:o.context,snapshot:o.snapshot,problem:o.problem,stale:o.stale,waiting:o.waiting,canRefresh:o.canRefresh,reason:o.reason};});
 const kinds: Record<AgentKind,string> = {
- claude:'Claude Code',codex:'Codex',muse:'Muse',agy:'Antigravity',copilot:'Copilot CLI',
- bob:'Bob Shell',grok:'Grok CLI',cursor:'Cursor Agent',
+ pi:'Pi',claude:'Claude Code',codex:'Codex',gemini:'Gemini CLI',cursor:'Cursor Agent',
+ devin:'Devin CLI',agy:'Antigravity CLI',cline:'Cline',opencode:'OpenCode',copilot:'GitHub Copilot CLI',
+ kimi:'Kimi Code CLI',kiro:'Kiro CLI',droid:'Droid',amp:'Amp',grok:'Grok CLI',hermes:'Hermes Agent',
+ kilo:'Kilo Code CLI',qodercli:'Qoder CLI',qwen:'Qwen Code',letta:'Letta Code',maki:'Maki',muse:'Muse Code',bob:'Bob Shell',
 };
 const states={idle:'待機と推定',working:'作業中と推定',blocked:'確認待ちと推定',unknown:'不明'};
 const evidence={screen_idle:'現在の画面の待機表示',screen_working:'現在の画面の作業表示',screen_blocked:'現在の画面の確認待ち表示',none:'状態を推定できる画面の根拠なし'};

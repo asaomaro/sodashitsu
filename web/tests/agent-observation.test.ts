@@ -1,8 +1,11 @@
 import {describe,it,expect} from 'vitest';
-import {agentTarget,agentBody,agentJSON,agentSnapshot,correlatedAgent,agentErrorCode} from '../src/agent-observation';
+import {agentTarget,agentBody,agentJSON,agentSnapshot,correlatedAgent,agentErrorCode,agentKinds} from '../src/agent-observation';
 import {ProtocolError} from '../src/protocol';
 import {agentSnapshotFixture as snapshot,agentTargetFixture as target,OTHER} from './agent-fixtures';
-import {P} from './fixtures';
+import {P,R,W,T} from './fixtures';
+import {A} from './agent-fixtures';
+import {localGraph} from '../src/agent-graph';
+const expected=['pi','claude','codex','gemini','cursor','devin','agy','cline','opencode','copilot','kimi','kiro','droid','amp','grok','hermes','kilo','qodercli','qwen','letta','maki','muse','bob'];
 describe('readonly agent snapshot contract',()=>{
  it('accepts only the current target and freezes a correlated bounded snapshot',()=>{
   const input=target(),value=correlatedAgent(agentJSON(JSON.stringify(snapshot())),input);
@@ -33,12 +36,20 @@ describe('readonly agent snapshot contract',()=>{
   expect(()=>agentSnapshot({...snapshot(),agent:null})).toThrow(ProtocolError);expect(()=>agentSnapshot({...snapshot(),status:'ready'})).toThrow(ProtocolError);
  });
  it('requires matching evidence and state for each known engine',()=>{
+  expect(agentKinds).toEqual(expected);
   for(const [evidence,state] of [['screen_idle','idle'],['screen_working','working'],['screen_blocked','blocked'],['none','unknown']] as const){
-   for(const kind of ['claude','codex','muse','agy','copilot','bob','grok','cursor']){
+   for(const kind of expected){
     expect(agentSnapshot({...snapshot(),agent:{...snapshot().agent,kind,state,evidence}}).agent?.state).toBe(state);
    }
   }
   for(const change of [{state:'ready'},{evidence:'hook_idle'},{state:'working'},{id:P},{kind:'node'}])expect(()=>agentSnapshot({...snapshot(),agent:{...snapshot().agent,...change}})).toThrow(ProtocolError);
+ });
+ it('accepts all observed kinds in named graph agents but keeps report kinds separate',()=>{
+  const graph=(kind:string,agent:unknown=null)=>({workspaces:[{workspace_id:W,label:'workspace',group_id:null,tabs:[{tab_id:T,label:'tab',panes:[{pane_id:P,label:null,kind:'terminal',run_id:R,agent,subagents:null,named_agent:{id:A,kind,name:'worker',expires_at:6000,fresh_for_ms:1000}}]}]}]});
+  for(const kind of expected) expect(localGraph(graph(kind),100)[0]!.tabs[0]!.panes[0]!.named_agent?.kind).toBe(kind);
+  expect(()=>localGraph(graph('unknown'))).toThrow(ProtocolError);
+  expect(()=>localGraph(graph('qwen','qwen'))).toThrow(ProtocolError);
+  for(const reported of ['claude','codex','copilot']) expect(localGraph(graph('qwen',reported))[0]!.tabs[0]!.panes[0]!.agent).toBe(reported);
  });
  it('accepts only a valid optional current name',()=>{
   expect(agentSnapshot({...snapshot(),agent:{...snapshot().agent,name:'worker_1'}}).agent?.name).toBe('worker_1');

@@ -2,7 +2,7 @@ import {expect, type Page} from '@playwright/test';
 import {copyFile, chmod} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test} from './work-inspection-harness';
-import {create, login, state, status} from './harness';
+import {create, frames, login, state, status, tabTo} from './harness';
 
 // This socket only sets up the real server state. Assertions about visibility
 // use the served Vue DOM, not messages received by this fixture socket.
@@ -19,20 +19,53 @@ async function setName(page: Page, url: string, target: Record<string, string>) 
   }), {url, target});
 }
 
-test('real named observation and graph expire and recover on manual refresh', async ({page,soda}) => {
+test('real named observation and graph expire and recover on manual refresh', async ({page,context,soda}) => {
   test.setTimeout(60_000);
   await page.clock.install();
-  const program = join(soda.project, 'codex');
+  const wire = frames(page);
+  const program = join(soda.project, 'qwen');
   await copyFile('/bin/cat', program); await chmod(program, 0o700);
   await login(page, soda); await create(page, soda, program);
   const document = await state(page, soda), workspace = document.snapshot.workspaces[0]!, pane = workspace.tabs[0]!.panes[0]!;
   const run = (await status(page, soda, pane.id)).run_id!;
   const observation = page.waitForResponse(r => r.url().endsWith('/api/v1/agents/observe') && r.status() === 200);
-  await page.getByRole('button', {name:'担当情報',exact:true}).click();
+  const opener = page.getByRole('button', {name:'担当情報',exact:true});
+  await opener.focus();
+  await page.keyboard.press('Enter');
   const initial = await (await observation).json();
-  expect(initial.agent?.kind).toBe('codex');
+  expect(initial.agent?.kind).toBe('qwen');
   const dialog = page.getByRole('dialog', {name:'担当情報',exact:true});
-  await expect(dialog.getByLabel('確認結果')).toHaveValue(/種類: Codex/);
+  await expect(dialog.getByLabel('確認結果')).toHaveValue(/種類: Qwen Code/);
+  await expect(dialog.getByRole('heading', {name:'担当情報'})).toBeFocused();
+  await expect(dialog.getByLabel('確認結果')).toHaveValue(/状態: 不明/);
+  const before = wire.bytes().length;
+  const refresh = dialog.getByRole('button', {name:'更新',exact:true});
+  await tabTo(page, refresh);
+  // Respect the server's per-run 250 ms observation rate boundary, not readiness.
+  await page.waitForTimeout(300);
+  const refreshed = page.waitForResponse(r => r.url().endsWith('/api/v1/agents/observe'));
+  await page.keyboard.press('Space');
+  expect((await refreshed).status()).toBe(200);
+  await expect(refresh).toBeFocused();
+  const body = dialog.getByLabel('確認結果');
+  await body.focus();
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  const text = await body.inputValue();
+  await page.evaluate(() => navigator.clipboard.writeText('NO_PTY_LEAK'));
+  await body.press('ControlOrMeta+v');
+  await page.keyboard.type('NO_PTY_LEAK');
+  await body.hover();
+  await page.mouse.wheel(0,120);
+  await expect(body).toHaveValue(text);
+  expect(wire.bytes().length).toBe(before);
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(opener).toBeFocused();
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('heading', {name:'担当情報'})).toBeFocused();
+  await expect(dialog.getByLabel('確認結果')).toHaveValue(/種類: Qwen Code/);
+  await page.waitForTimeout(300);
   const result = await setName(page, soda.url, {workspace_id:workspace.id,pane_id:pane.id,run_id:run,agent_id:initial.agent.id});
   expect(result).toMatchObject({result:{name:'worker',changed:true}});
   // Naming performs a physical observation. Respect the existing per-run

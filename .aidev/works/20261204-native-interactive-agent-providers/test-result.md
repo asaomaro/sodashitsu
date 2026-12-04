@@ -66,3 +66,11 @@ rootが固定Amp定義を直読し、idle条件は画面行ではなく `osc_tit
 - `interactive-providers-t2-tests-v2`: exit0、56.645秒。失敗したmanifestの1件PASS、未実行だったserverのtestsを含むrelease型検査PASS。先に成功したPTY23件・観測67件は再実行していない。T2の合計は重複なし91件PASS（PTY23+観測68）、ignored0。
 - rootによる固定参照との追加15manifestのbyte照合PASS、NOTICE/LICENSEの確認済み。global fmt/diff check PASS。
 - 独立T2点検R1指摘0、Ampのfixture修正差分も追加点検指摘0。T1/T2合計143件PASS。T3の通常画面・正式結合と全AC受入は未完了。
+
+## T3 限定確認と正式入口の準備
+
+`interactive-providers-t3-checks-v1` はexit0、22.993秒。Web14件PASS（担当応答23種、named graph23種と報告3種の境界も同ファイルで確認）、Vue型検査と配信Webビルド、TUI release型検査PASS。要求に存在しなかったagent-graph.test.tsは対象件数へ加算していない。Web表示名とRustの23種ラベルもrootで一致確認。global fmt/diff check PASS。生成するQwen/Pi actorの構文も実行前にrootで確認した。
+
+正式入口は `./scripts/smoke --interactive-agent-providers`。現在は準備のみで、実CLI/TTY/配信DOMの結合はコミット済み外部worktreeの固定配布組へ一回まとめる。TUIは既存の名前表示1箇所の変更で、単純な表示を写すテストを増やさず正式TTYで確認する。T1/T2のRust143件と今回Web14件、計157件が限定確認済み。
+
+rootの実行前確認でTUIの22セル表示には実行状態・名前・長い表示名が収まらず種類を失うことを確認し、名前付き行を公開識別子→名前の順へ整理。`interactive-providers-t3-checks-v2` のTUI release型検査PASS、fmt/diff check PASS。Webは変更せず既成功14件を再実行していない。独立した修正差分の点検も指摘0。

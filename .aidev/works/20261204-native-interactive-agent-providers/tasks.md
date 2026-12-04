@@ -40,7 +40,7 @@
   - 限定試験 — PTYの `linux/observation/wrapper/tests.rs` と既存採取試験で直接・script付き・title書き換え後の証拠を確認する。別runtime、eval/module、未終端またはEOF未確認、後続非空、comm不一致と曖昧な前面を含める。 `agent-observation` の `manifests/tests.rs` と `detect/tests.rs` 等で固定追加15種の読込み、kindごとの証拠、未判定、Qwenの追加行と予算、既存24行・全可視行の回帰を確認する。
   - 独立taskcheck — 採取の所有・同一性・完全性、有限の証拠と公開境界、manifestの取込元と上限、種別・証拠・入力権限の関係。
 
-- [ ] T3: 通常Web/TUIの利用操作、正式結合の入口と利用手順を揃える
+- [x] T3: 通常Web/TUIの利用操作、正式結合の入口と利用手順を揃える
       対象: `web/src/{agent-observation,agent-graph}.ts`、`web/src/components/AgentObservation.vue`、`web/tests/{agent-observation.test.ts,agent-names-ui.spec.ts}`、`web/dist` の配信物、`crates/tui/src/view/tab/graph.rs` と `graph/forms.rs`、`scripts/{smoke_cli_agent_start,smoke_cli_agent_names,smoke_agent_monitor_cli,smoke_terminal_agent_names,smoke_terminal_agent_graph_state}.py` の既存fixture、`scripts/smoke`、`.aidev/config.yml::smokeCommands` の正式入口、`docs/{agent-observation,tui,sodactl}.md` の担当操作。根拠 [調査 A1–A4](research.md#実装アンカー) [Web配信物](../../../docs/web.md#ビルドと試験)。
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
