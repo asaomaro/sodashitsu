@@ -1,6 +1,6 @@
 //! Bounded request and two-stage receipt for starting an engine in a shell.
 use crate::{
-    agent_keys::Outcome, agent_names::AgentName, agent_report::Engine, pane_invocation::parse_id,
+    agent_keys::Outcome, agent_kind::AgentKind, agent_names::AgentName, pane_invocation::parse_id,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -55,7 +55,7 @@ pub fn valid_argv(argv: &[String]) -> bool {
 #[derive(Debug)]
 pub struct Request {
     pub target: Target,
-    pub engine: Engine,
+    pub engine: AgentKind,
     pub argv: Vec<String>,
     pub initial_name: Option<InitialName>,
 }
@@ -68,7 +68,7 @@ impl Request {
     pub fn parse(value: &Value) -> Option<Self> {
         let fields = value.as_object().filter(|v| v.len() == 5 || v.len() == 7)?;
         let target = Target::read(fields)?;
-        let engine = Engine::parse(fields.get("engine")?.as_str()?)?;
+        let engine = AgentKind::parse(fields.get("engine")?.as_str()?)?;
         let argv: Vec<String> = fields
             .get("argv")?
             .as_array()?
@@ -93,12 +93,12 @@ impl Request {
             initial_name,
         })
     }
-    pub fn parameters(target: Target, engine: Engine, argv: &[String]) -> Option<Value> {
+    pub fn parameters(target: Target, engine: AgentKind, argv: &[String]) -> Option<Value> {
         valid_argv(argv).then(|| json!({"workspace_id":target.workspace_id,"pane_id":target.pane_id,"run_id":target.run_id,"engine":engine.as_str(),"argv":argv}))
     }
     pub fn parameters_named(
         target: Target,
-        engine: Engine,
+        engine: AgentKind,
         argv: &[String],
         name: AgentName,
         name_wait_ms: u32,
@@ -115,20 +115,20 @@ pub struct Stage {
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Reply {
     pub target: Target,
-    pub engine: &'static str,
+    pub engine: AgentKind,
     pub interrupt: Stage,
     pub command: Stage,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_id: Option<Uuid>,
 }
 impl Reply {
-    pub fn parse(value: &Value, target: Target, engine: Engine) -> Option<Self> {
+    pub fn parse(value: &Value, target: Target, engine: AgentKind) -> Option<Self> {
         Self::parse_inner(value, target, engine, false)
     }
-    pub fn parse_named(value: &Value, target: Target, engine: Engine) -> Option<Self> {
+    pub fn parse_named(value: &Value, target: Target, engine: AgentKind) -> Option<Self> {
         Self::parse_inner(value, target, engine, true)
     }
-    fn parse_inner(value: &Value, target: Target, engine: Engine, named: bool) -> Option<Self> {
+    fn parse_inner(value: &Value, target: Target, engine: AgentKind, named: bool) -> Option<Self> {
         let fields = value
             .as_object()
             .filter(|v| v.len() == if named { 5 } else { 4 })?;
@@ -184,7 +184,7 @@ impl Reply {
         }
         Some(Self {
             target,
-            engine: engine.as_str(),
+            engine,
             interrupt,
             command,
             operation_id,
@@ -318,28 +318,43 @@ mod tests {
         value["error"] = json!("invented");
         assert!(NameStatusReply::parse(&value, target, operation_id).is_none());
         let mut receipt = json!({"target":target,"engine":"claude","operation_id":operation_id,"interrupt":{"expected_bytes":1,"write":{"outcome":"written","bytes":1}},"command":{"expected_bytes":null,"write":{"outcome":"unwritten"}}});
-        assert!(Reply::parse_named(&receipt, target, Engine::Claude).is_some());
-        assert!(Reply::parse(&receipt, target, Engine::Claude).is_none());
+        assert!(Reply::parse_named(&receipt, target, AgentKind::Claude).is_some());
+        assert!(Reply::parse(&receipt, target, AgentKind::Claude).is_none());
         receipt["operation_id"] = json!(target.pane_id);
-        assert!(Reply::parse_named(&receipt, target, Engine::Claude).is_none());
+        assert!(Reply::parse_named(&receipt, target, AgentKind::Claude).is_none());
     }
 
+    #[test]
+    fn all_interactive_kinds_are_accepted_and_unknown_kinds_rejected() {
+        let target =
+            Target::new(Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3)).unwrap();
+        for engine in AgentKind::ALL {
+            let value = Request::parameters(target, engine, &[]).unwrap();
+            assert_eq!(Request::parse(&value).unwrap().engine, engine);
+        }
+        let mut value = Request::parameters(target, AgentKind::Claude, &[]).unwrap();
+        for bad in [json!("unknown"), json!("shell"), json!({"kind":"claude"})] {
+            value["engine"] = bad;
+            assert!(Request::parse(&value).is_none());
+        }
+    }
     #[test]
     fn request_and_receipt_bounds_and_correlation() {
         let target =
             Target::new(Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3)).unwrap();
         let argv = vec!["".into(), "a' $x".into()];
         assert!(
-            Request::parse(&Request::parameters(target, Engine::Claude, &argv).unwrap()).is_some()
+            Request::parse(&Request::parameters(target, AgentKind::Claude, &argv).unwrap())
+                .is_some()
         );
         assert!(!valid_argv(&["\n".into()]));
         assert!(!valid_argv(&vec![String::new(); 65]));
         assert!(!valid_argv(&["x".repeat(4001)]));
         let name = AgentName::parse("worker").unwrap();
         let named =
-            Request::parameters_named(target, Engine::Claude, &argv, name, 300_000).unwrap();
+            Request::parameters_named(target, AgentKind::Claude, &argv, name, 300_000).unwrap();
         assert!(Request::parse(&named).is_some());
-        let mut wrong = Request::parameters(target, Engine::Claude, &argv).unwrap();
+        let mut wrong = Request::parameters(target, AgentKind::Claude, &argv).unwrap();
         wrong["unknown1"] = json!(true);
         wrong["unknown2"] = json!(true);
         assert!(Request::parse(&wrong).is_none());
@@ -355,8 +370,8 @@ mod tests {
         wrong["name"] = json!(null);
         assert!(Request::parse(&wrong).is_none());
         let mut receipt = json!({"target":target,"engine":"claude","interrupt":{"expected_bytes":1,"write":{"outcome":"written","bytes":1}},"command":{"expected_bytes":null,"write":{"outcome":"unwritten"}}});
-        assert!(Reply::parse(&receipt, target, Engine::Claude).is_some());
+        assert!(Reply::parse(&receipt, target, AgentKind::Claude).is_some());
         receipt["target"]["run_id"] = json!(Uuid::from_u128(4));
-        assert!(Reply::parse(&receipt, target, Engine::Claude).is_none());
+        assert!(Reply::parse(&receipt, target, AgentKind::Claude).is_none());
     }
 }

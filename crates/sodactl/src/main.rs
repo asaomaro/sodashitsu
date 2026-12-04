@@ -85,12 +85,20 @@ impl Failure {
     }
 }
 
+fn usage() -> String {
+    USAGE.replacen(
+        "agent start PANE --engine claude|codex",
+        &format!("agent start PANE --engine {}", agent_start::engine_names()),
+        1,
+    )
+}
+
 fn input(args: &[OsString]) -> Result<Vec<u8>, Failure> {
     if args.len() != 4
         || args[0] != "debug"
         || (args[1] != "frame-inspect" && args[1] != "line-inspect")
     {
-        return Err(Failure::input(USAGE));
+        return Err(Failure::input(usage()));
     }
     if args[2] == "--hex" {
         let hex = args[3]
@@ -126,7 +134,7 @@ fn input(args: &[OsString]) -> Result<Vec<u8>, Failure> {
         }
         Ok(bytes)
     } else {
-        Err(Failure::input(USAGE))
+        Err(Failure::input(usage()))
     }
 }
 
@@ -163,7 +171,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
     }
     let mut stdout = io::stdout().lock();
     if args.len() == 1 && args[0] == "--help" {
-        writeln!(stdout, "{USAGE}").map_err(Failure::io)?;
+        writeln!(stdout, "{}", usage()).map_err(Failure::io)?;
         writeln!(
             stdout,
             "       sodactl agent notes|todos [PANE --url URL [--ca-file ABS]]"

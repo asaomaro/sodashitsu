@@ -58,18 +58,7 @@ pub struct Pane {
 fn present_named_agent<'de, D: Deserializer<'de>>(d: D) -> Result<Option<NamedAgent>, D::Error> {
     NamedAgent::deserialize(d).map(Some)
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NamedKind {
-    Claude,
-    Codex,
-    Muse,
-    Agy,
-    Copilot,
-    Bob,
-    Grok,
-    Cursor,
-}
+pub use crate::agent_kind::AgentKind as NamedKind;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamedAgent {

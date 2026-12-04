@@ -178,6 +178,8 @@ pub mod agent_integrations;
 #[cfg(feature = "json")]
 pub mod agent_keys;
 #[cfg(feature = "json")]
+pub mod agent_kind;
+#[cfg(feature = "json")]
 pub mod agent_names;
 #[cfg(feature = "json")]
 pub mod agent_prompt;

@@ -24,7 +24,7 @@ pub(in crate::runtime) struct Target {
     pub cwd: String,
     pub shell: String,
     pub anchor_run: Option<Uuid>,
-    pub engines: Vec<sodashitsu_protocol::graph_pane::Kind>,
+    pub engines: Vec<sodashitsu_protocol::agent_kind::AgentKind>,
     pub post_digest: Option<[u8; 32]>,
 }
 
@@ -235,8 +235,10 @@ impl Ledger {
         {
             return Err(Failure::Busy);
         }
-        if request.kind != sodashitsu_protocol::graph_pane::Kind::Shell
-            && !pending.target.engines.contains(&request.kind)
+        if request
+            .kind
+            .agent()
+            .is_some_and(|engine| !pending.target.engines.contains(&engine))
         {
             return Err(Failure::Changed);
         }
@@ -424,6 +426,24 @@ mod tests {
     }
     fn permit(pool: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit> {
         pool.clone().try_acquire_owned().map_err(|_| Failure::Busy)
+    }
+    #[test]
+    fn only_issued_agent_candidates_can_be_added() {
+        use sodashitsu_protocol::agent_kind::AgentKind;
+        let mut ledger = Ledger::default();
+        let now = Instant::now();
+        let pool = Arc::new(Semaphore::new(2));
+        let mut t = target(1);
+        t.engines = vec![AgentKind::Cursor];
+        let (boot, id) = ledger.issue([1; 32], t.clone(), now).unwrap();
+        let mut r = request(boot, id, &t);
+        r.kind = Kind::Agent(AgentKind::Kiro);
+        assert!(matches!(
+            ledger.add([1; 32], r.clone(), now, || permit(&pool)),
+            Err(Failure::Changed)
+        ));
+        r.kind = Kind::Agent(AgentKind::Cursor);
+        assert!(ledger.add([1; 32], r, now, || permit(&pool)).is_ok());
     }
     #[test]
     fn stamp_binds_run_cwd_shell_layout_and_tab() {
@@ -768,7 +788,7 @@ impl super::Broker {
         connection: &crate::runtime::lifecycle::ConnectionGrant,
         request: sodashitsu_protocol::graph_pane::OptionsRequest,
     ) -> Result<sodashitsu_protocol::graph_pane::Options> {
-        use sodashitsu_protocol::{agent_report::Engine, graph_pane::Kind};
+        use sodashitsu_protocol::agent_kind::AgentKind;
         caller
             .check_connection(connection)
             .map_err(super::runtime_failure)?;
@@ -795,14 +815,14 @@ impl super::Broker {
                     let cancel = sodashitsu_tasks::Cancellation::new(Duration::from_secs(5))
                         .map_err(|_| Failure::Internal)?;
                     Ok::<_, Failure>(
-                        [(Engine::Claude, Kind::Claude), (Engine::Codex, Kind::Codex)]
+                        AgentKind::ALL
                             .into_iter()
-                            .filter_map(|(engine, kind)| {
+                            .filter_map(|engine| {
                                 sodashitsu_tasks::InitialLaunch::interactive(
                                     &path, engine, &search, &cancel,
                                 )
                                 .ok()
-                                .map(|_| kind)
+                                .map(|_| engine)
                             })
                             .collect::<Vec<_>>(),
                     )
@@ -1161,13 +1181,10 @@ impl GraphJob {
         Option<sodashitsu_tasks::InitialLaunch>,
         sodashitsu_tasks::operator::LaunchFailure,
     > {
-        use sodashitsu_protocol::{agent_report::Engine, graph_pane::Kind};
         use sodashitsu_tasks::operator::LaunchFailure;
         self.check()?;
-        let engine = match self.request.kind {
-            Kind::Shell => return Ok(None),
-            Kind::Claude => Engine::Claude,
-            Kind::Codex => Engine::Codex,
+        let Some(engine) = self.request.kind.agent() else {
+            return Ok(None);
         };
         let path = std::path::PathBuf::from(&self.target.cwd);
         let search = self.broker.launch_path();

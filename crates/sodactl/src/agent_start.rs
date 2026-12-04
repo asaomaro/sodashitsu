@@ -7,12 +7,12 @@ use crate::{
 };
 use reqwest::Url;
 use serde_json::{Value, json};
-use sodashitsu_agent_observation::{Kind, Request as Pane, State, Status};
+use sodashitsu_agent_observation::{Request as Pane, State, Status};
 use sodashitsu_management_client::before_deadline;
 use sodashitsu_protocol::{
     agent_keys::Outcome,
+    agent_kind::AgentKind,
     agent_names::AgentName,
-    agent_report::Engine,
     agent_start::{
         NameStatus, NameStatusReply, NameStatusRequest, Reply, Request, Stage, Target, valid_argv,
     },
@@ -26,9 +26,18 @@ use std::{
 };
 use tokio::time::Instant;
 
-const USAGE: &str = "expected agent start PANE --engine claude|codex [--name NAME] --url URL [--ca-file ABS] [--timeout MS] [-- ARG ...]";
+pub(crate) fn engine_names() -> String {
+    AgentKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect::<Vec<_>>()
+        .join("|")
+}
 fn invalid() -> Failure {
-    Failure::input(USAGE)
+    Failure::input(format!(
+        "expected agent start PANE --engine {} [--name NAME] --url URL [--ca-file ABS] [--timeout MS] [-- ARG ...]",
+        engine_names()
+    ))
 }
 fn failure(name: &'static str, message: &'static str) -> Failure {
     Failure {
@@ -43,7 +52,7 @@ fn not_sent() -> Failure {
 
 struct Options {
     selector: IdSelector,
-    engine: Engine,
+    engine: AgentKind,
     name: Option<AgentName>,
     argv: Vec<String>,
     url: Url,
@@ -71,7 +80,7 @@ impl Options {
         let engine = opts
             .remove("--engine")
             .and_then(|s| s.to_str())
-            .and_then(Engine::parse)
+            .and_then(AgentKind::parse)
             .ok_or_else(invalid)?;
         let name = opts
             .remove("--name")
@@ -110,7 +119,7 @@ impl Options {
 async fn readiness(
     server: &Server,
     pane: Pane,
-    engine: Engine,
+    engine: AgentKind,
     deadline: Instant,
 ) -> Result<Value, Failure> {
     let mut fixed = None;
@@ -129,7 +138,7 @@ async fn readiness(
         match reply.status() {
             Status::Observed => {
                 let found = agent_monitor::agent(reply, fixed)?;
-                if found.kind() != Kind::from(engine) {
+                if found.kind() != engine {
                     return Err(failure(
                         "AgentEngineChanged",
                         "a different agent engine was observed",
@@ -170,7 +179,7 @@ async fn named_readiness(
     socket: &mut ws_client::Socket,
     pane: Pane,
     target: Target,
-    engine: Engine,
+    engine: AgentKind,
     name: AgentName,
     operation: uuid::Uuid,
     deadline: Instant,
@@ -279,7 +288,7 @@ async fn named_readiness(
         };
         match reply.status() {
             Status::Observed => match agent_monitor::agent(reply, observed_id.or(bound)) {
-                Ok(agent) if agent.kind() == Kind::from(engine) => {
+                Ok(agent) if agent.kind() == engine => {
                     observed_id = Some(agent.id());
                     if agent.state() == State::Idle && bound == observed_id {
                         return (
@@ -340,7 +349,7 @@ async fn named_readiness(
 }
 fn output(
     target: Target,
-    engine: Engine,
+    engine: AgentKind,
     interrupt: Stage,
     command: Stage,
     readiness: Value,
@@ -517,6 +526,31 @@ mod tests {
     use super::*;
     fn args(parts: &[&str]) -> Vec<OsString> {
         parts.iter().map(OsString::from).collect()
+    }
+    #[test]
+    fn every_registered_engine_is_accepted_and_listed() {
+        let names = engine_names();
+        for kind in AgentKind::ALL {
+            let input = args(&[
+                "2222",
+                "--engine",
+                kind.as_str(),
+                "--url",
+                "http://127.0.0.1:1",
+            ]);
+            assert!(Options::parse(&input).is_ok());
+            assert!(names.split('|').any(|name| name == kind.as_str()));
+        }
+        assert!(
+            Options::parse(&args(&[
+                "2222",
+                "--engine",
+                "unknown",
+                "--url",
+                "http://127.0.0.1:1"
+            ]))
+            .is_err()
+        );
     }
     #[test]
     fn agent_start_arguments_are_bounded_before_connecting() {

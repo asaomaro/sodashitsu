@@ -172,7 +172,7 @@ fn quote(value: &str) -> String {
 }
 async fn initial(
     probe: ObservationProbe,
-    engine: sodashitsu_protocol::agent_report::Engine,
+    engine: sodashitsu_protocol::agent_kind::AgentKind,
     argv: Vec<String>,
     search: OsString,
     deadline: Instant,
