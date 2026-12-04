@@ -3299,6 +3299,7 @@ dependencies = [
  "rustix-openpty",
  "serde",
  "serde_json",
+ "sodashitsu-apps",
  "sodashitsu-domain",
  "sodashitsu-machines",
  "sodashitsu-management-client",

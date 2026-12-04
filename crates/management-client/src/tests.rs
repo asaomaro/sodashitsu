@@ -99,6 +99,14 @@ async fn an_upgraded_transport_validates_welcome_before_sending_native_requests(
         (json!({"event":"welcome","connection_id":id}), true),
         (json!({"event":"welcome","connection_id":"invalid"}), false),
         (
+            json!({"event":"welcome","connection_id":"00000000-0000-0000-0000-000000000000"}),
+            false,
+        ),
+        (
+            json!({"event":"welcome","connection_id":"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"}),
+            false,
+        ),
+        (
             json!({"event":"welcome","connection_id":id,"machine_id":id}),
             false,
         ),
@@ -129,6 +137,7 @@ async fn an_upgraded_transport_validates_welcome_before_sending_native_requests(
         });
         let received = Socket::from_upgraded(client, Instant::now() + Duration::from_secs(2)).await;
         if valid {
+            assert_eq!(received.as_ref().unwrap().connection_id().to_string(), id);
             assert_eq!(
                 received
                     .unwrap()

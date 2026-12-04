@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t3-positive-tests-v3/tui-tests",
+    "view::tab::local_workspace::tests::adoption_attempt_is_per_operation_and_rejects_old_completion",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.003,
+  "log_sha256": "010df25342fee38a12706645a385194dd588954493de6a98d031262867013bd5"
+}

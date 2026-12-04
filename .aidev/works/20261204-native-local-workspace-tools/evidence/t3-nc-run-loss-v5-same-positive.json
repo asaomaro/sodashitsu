@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t3-positive-tests-v5/tui-tests",
+    "view::tab::local_workspace::files::tests::observed_run_loss_is_distinct_from_transport_failure",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.003,
+  "log_sha256": "f41286ee828537756d35bd13b8a6351b3cda6e1ce5aff6691ab8356fdec8fc19"
+}

@@ -1,0 +1,16 @@
+{
+  "qualification": "T2 new normal CLI against immutable accepted server API; T3 source paused incomplete and not compiled",
+  "source_freeze": "source-freeze-t2-v1-t3-editing-paused.json",
+  "binaries": {
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t2-cli-v1/sodactl",
+      "sha256": "47de232a25eada22c2f8efeb3ffafa37e5cc6f778a42b89873db02da12d48a2e",
+      "mode": 493
+    },
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v9/soda",
+      "sha256": "2db43f2678149d676c580b1536bd0c435ea907dfa78b4b8add361615544462e5",
+      "mode": 493
+    }
+  }
+}

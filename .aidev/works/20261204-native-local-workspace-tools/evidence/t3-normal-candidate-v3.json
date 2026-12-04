@@ -1,0 +1,45 @@
+{
+  "head": "f2bba2a2e32627a264f533b190715828d13f85ac",
+  "source_freeze": "source-freeze-t3-v3.json",
+  "qualification": "T3 candidate after header/operation adoption fix, whole-work acceptance pending",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v3/soda",
+      "sha256": "9ecb33dbe6e6cc0e2e4be55802c082392a32334e38e4465f1b448d8e0b4b331f",
+      "bytes": 78251640,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v3/sodactl",
+      "sha256": "06865b0bf1882fe4aec20426aa44a362b7f1398085afdf056a616e2bd09860c3",
+      "bytes": 13406864,
+      "mode": 493
+    }
+  },
+  "web_assets": {
+    "web/dist/assets/app.css": {
+      "sha256": "abcb3866fb30aef65e6e010e5555bc658bb71f9914e781ec15eb4caa581d4c5e",
+      "mode": 420
+    },
+    "web/dist/assets/app.js": {
+      "sha256": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+      "mode": 420
+    },
+    "web/dist/display/script.html": {
+      "sha256": "adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c",
+      "mode": 420
+    },
+    "web/dist/display/static.html": {
+      "sha256": "326eb21133b359992b4a042972a1cbb0082be15b1b96671031244f5a7b8dfb49",
+      "mode": 420
+    },
+    "web/dist/display/static.sha256": {
+      "sha256": "1c7a8948dc06a2a7ece101cce3e10a3e28e6d7dfe92f5e842b7ffe3101895b02",
+      "mode": 420
+    },
+    "web/dist/index.html": {
+      "sha256": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+      "mode": 420
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t3-positive-tests-v4/tui-tests",
+    "view::tab::local_workspace::ui::tests::invalidation_retires_old_listing_and_project_return",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.003,
+  "log_sha256": "d5b37682897484cd2a52756b3a0e50f2e18acabcc545ea67f20d7efdbf919f11"
+}

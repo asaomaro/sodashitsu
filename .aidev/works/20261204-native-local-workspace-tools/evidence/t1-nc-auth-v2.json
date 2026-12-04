@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodactl",
+    "workspace::tests::http_auth_error_requires_exact_status_and_bounded_json",
+    "--",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 52.462,
+  "log_sha256": "54b0239ca7ee839459012cf36239dbb12c8609229cf7b59522ecb226585bb1a7"
+}

@@ -21,6 +21,7 @@ smokeCommands:
   - ./scripts/smoke --tui-machine-selection
   - ./scripts/smoke --tui-tab-management
   - ./scripts/smoke --tui-workspace-management
+  - ./scripts/smoke --tui-local-workspace
   - ./scripts/smoke --tui-pane-management
   - ./scripts/smoke --tui-pane-arrangement
   - ./scripts/smoke --tui-pane-transfer

@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "python3",
+    "scripts/smoke_terminal_file_transfer.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v4/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v4/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 96.631,
+  "log_sha256": "fcb3657f5f7dc251f4f686a074049c6e2f76d42ec33cb9d398268123c14d1492"
+}

@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "python3",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/run-private-command-v1.py",
+    "python3",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/tui-files-basic-v3.py",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v2/soda",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v2/sodactl",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/actual-tui-basic-v3"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 8.304,
+  "log_sha256": "d09d72c9f24f9451feacf878743687bbff3d8745ce596769cb97ddb03394f6ea"
+}

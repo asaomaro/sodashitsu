@@ -1,0 +1,44 @@
+{
+  "source_freeze": "source-freeze-t4-v1.json",
+  "qualification": "T4 candidate; soda same verified T3 v4, CLI usage rebuilt",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t4-normal-v1/soda",
+      "sha256": "a6a1d08b2c4ba1a2fb08a5dec38f311849f366f3829ed02013dbf64f8312de9f",
+      "bytes": 78245960,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t4-normal-v1/sodactl",
+      "sha256": "ef8054e853b5746aa6bd360028a2e1470ea7a9b07cff71b1cc6d8d1e96641d92",
+      "bytes": 12334232,
+      "mode": 493
+    }
+  },
+  "web_assets": {
+    "web/dist/assets/app.css": {
+      "sha256": "abcb3866fb30aef65e6e010e5555bc658bb71f9914e781ec15eb4caa581d4c5e",
+      "mode": 420
+    },
+    "web/dist/assets/app.js": {
+      "sha256": "43a503c1c9235c6ae2f3acb835db821ccad0638a2f05cd08c6d778e5bef092ac",
+      "mode": 420
+    },
+    "web/dist/display/script.html": {
+      "sha256": "adaae4c9353034ccd8697fe724d0781feb38e7cee98581957595835d1ced023c",
+      "mode": 420
+    },
+    "web/dist/display/static.html": {
+      "sha256": "326eb21133b359992b4a042972a1cbb0082be15b1b96671031244f5a7b8dfb49",
+      "mode": 420
+    },
+    "web/dist/display/static.sha256": {
+      "sha256": "1c7a8948dc06a2a7ece101cce3e10a3e28e6d7dfe92f5e842b7ffe3101895b02",
+      "mode": 420
+    },
+    "web/dist/index.html": {
+      "sha256": "659c4fd5b4c54fd64419353bea3862a2fabb917157f25efea183898c8b100d8d",
+      "mode": 420
+    }
+  }
+}

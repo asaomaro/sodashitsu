@@ -23,6 +23,7 @@ const SEQUENCE_WAIT: Duration = Duration::from_millis(150);
 const PREFIX_WAIT: Duration = Duration::from_secs(3);
 const MAX_SEQUENCE: usize = 128;
 const QUESTION_FORM_PASTE_BYTES: usize = 40_000;
+const LOCAL_WORKSPACE_PASTE_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -39,6 +40,7 @@ pub(crate) enum Action {
     FocusDirection(PaneDirection),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
+    LocalWorkspace(LocalWorkspaceKey),
     Machine(MachineKey),
     Question(QuestionKey),
     QuestionForm(QuestionFormKey),
@@ -151,6 +153,16 @@ pub(crate) enum MachineKey {
     Cancel,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LocalWorkspaceKey {
+    Open,
+    Key(Vec<u8>),
+    Paste(Vec<u8>),
+    InvalidPaste,
+    Cancel,
+    Quit,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkspaceKey {
     Open,
@@ -204,6 +216,7 @@ pub(crate) enum Overlay {
     #[default]
     None,
     Workspace,
+    LocalWorkspace,
     Machine,
     Question,
     QuestionForm,
@@ -321,6 +334,10 @@ impl Decoder {
 
     pub(crate) fn overlay_open(&self) -> bool {
         self.overlay != Overlay::None
+    }
+
+    pub(crate) fn local_workspace_open(&self) -> bool {
+        self.overlay == Overlay::LocalWorkspace
     }
 
     pub(crate) fn git_open(&self) -> bool {
@@ -533,6 +550,8 @@ impl Decoder {
                         eligible,
                         if self.overlay == Overlay::QuestionForm {
                             QUESTION_FORM_PASTE_BYTES
+                        } else if self.overlay == Overlay::LocalWorkspace {
+                            LOCAL_WORKSPACE_PASTE_BYTES
                         } else {
                             REQUEST_BYTES
                         },
@@ -594,7 +613,12 @@ impl Decoder {
                                 || (self.overlay == Overlay::QuestionForm
                                     && key.allows_question_form())
                                 || (self.overlay == Overlay::FileTransfer
-                                    && key.allows_file_transfer()),
+                                    && key.allows_file_transfer())
+                                || (self.overlay == Overlay::LocalWorkspace
+                                    && key.allows_local_workspace())
+                                || (self.overlay == Overlay::None
+                                    && prefix_pending
+                                    && key.allows_workspace_open()),
                             self.overlay,
                             self.machine_enabled,
                             self.machine_reopen,
@@ -661,6 +685,7 @@ fn route_key(
         *prefix = None;
         return Some(match overlay {
             Overlay::Workspace => Action::Workspace(WorkspaceKey::Cancel),
+            Overlay::LocalWorkspace => Action::LocalWorkspace(LocalWorkspaceKey::Cancel),
             Overlay::Machine => Action::Machine(MachineKey::Cancel),
             Overlay::Question => Action::Question(QuestionKey::Cancel),
             Overlay::QuestionForm => Action::QuestionForm(QuestionFormKey::Cancel),
@@ -704,23 +729,11 @@ fn route_key(
             {
                 return Some(Action::Machine(MachineKey::Open));
             }
-            if matches!(
-                overlay,
-                Overlay::Machine
-                    | Overlay::Question
-                    | Overlay::QuestionForm
-                    | Overlay::Waiting
-                    | Overlay::ForkBranch
-                    | Overlay::Schedule
-                    | Overlay::History
-                    | Overlay::Git
-                    | Overlay::Graph
-                    | Overlay::FileTransfer
-                    | Overlay::TabManagementRename
-                    | Overlay::TabManagementClose
-                    | Overlay::PaneArrangement
-                    | Overlay::PaneArrangementReplace
-            ) {
+            if overlay == Overlay::LocalWorkspace {
+                return (eligible_prefix && eligible && key == b"q")
+                    .then_some(Action::LocalWorkspace(LocalWorkspaceKey::Quit));
+            }
+            if overlay != Overlay::None {
                 return (key == b"q").then_some(Action::Quit);
             }
             let tab_action_allowed = overlay == Overlay::None && eligible_prefix && eligible;
@@ -744,6 +757,7 @@ fn route_key(
                 b"f" if tab_action_allowed => Some(Action::FileToggle),
                 b"[" if tab_action_allowed => Some(Action::BrowseOpen),
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
+                b"w" if tab_action_allowed => Some(Action::LocalWorkspace(LocalWorkspaceKey::Open)),
                 b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
                 b"F" if tab_action_allowed => Some(Action::Fork(ForkKey::Open)),
                 b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
@@ -796,6 +810,10 @@ fn route_key(
     if local && key == [PREFIX] {
         *prefix = Some((now + PREFIX_WAIT, eligible));
         return None;
+    }
+    if overlay == Overlay::LocalWorkspace {
+        return (local && eligible)
+            .then(|| Action::LocalWorkspace(LocalWorkspaceKey::Key(key.to_vec())));
     }
     if overlay == Overlay::Machine {
         if !local || !eligible {

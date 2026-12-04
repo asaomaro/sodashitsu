@@ -1,0 +1,7 @@
+{
+  "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t3-positive-tests-v3/tui-tests",
+  "source": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-tui/597e747ed394b600/out/sodashitsu_tui-597e747ed394b600",
+  "sha256": "8ddbc75f51299764ef538021d338d132f4333cd448b8011513aa9545a9a8a09f",
+  "mode": 493,
+  "source_freeze": "source-freeze-t3-v3.json"
+}

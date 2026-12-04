@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-apps",
+    "--lib",
+    "project_reply::tests::config_rejection_accepts_only_known_error_codes",
+    "--",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 14.757,
+  "log_sha256": "158b8d2ae74a9b44f5223a2033ad6cac0b9929d2e732122204189d623db01788"
+}

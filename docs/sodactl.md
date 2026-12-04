@@ -1,5 +1,42 @@
 # sodactl
 
+
+## 通常セッションでワークスペースと PJ を使う
+
+通常ログインで得た `SODA_SESSION` と `--url` を指定します。HTTPS で専用 CA を使う場合は `--ca-file` に絶対パスを渡します。ID はすべて省略しない完全な UUID です。PJ はサーバー上の絶対パスを明示し、現在の作業ディレクトリから推測しません。
+
+```sh
+sodactl workspace list --url "$SODA_URL"
+sodactl workspace create --cwd /absolute/work --shell /bin/sh --url "$SODA_URL"
+sodactl workspace rename --workspace "$WORKSPACE_ID" --label "作業" --url "$SODA_URL"
+sodactl workspace close --workspace "$WORKSPACE_ID" --confirm "$WORKSPACE_ID" --url "$SODA_URL"
+sodactl workspace project get --workspace "$WORKSPACE_ID" --url "$SODA_URL"
+sodactl workspace project set --workspace "$WORKSPACE_ID" --path /absolute/project --url "$SODA_URL"
+sodactl workspace project clear --workspace "$WORKSPACE_ID" --url "$SODA_URL"
+sodactl workspace project operation --operation-id "$OPERATION_ID" --url "$SODA_URL"
+```
+
+`close` は同じ完全 ID の確認が必要です。PJ 変更の結果を確認できなかった場合は返された operation ID で照会し、自動再送しません。終了の Busy では一部のペインが停止している場合があるため、workspace 一覧を確認します。
+
+```sh
+sodactl workspace file scope --workspace "$WORKSPACE_ID" --url "$SODA_URL"
+sodactl workspace file list --workspace "$WORKSPACE_ID" --path src --url "$SODA_URL"
+sodactl workspace file search --workspace "$WORKSPACE_ID" --query TODO --mode text --case-sensitive --url "$SODA_URL"
+sodactl workspace file read --workspace "$WORKSPACE_ID" --path src/main.rs --url "$SODA_URL"
+sodactl workspace file save --document-id "$DOCUMENT_ID" --url "$SODA_URL" < edited.txt
+sodactl workspace file status --document-id "$DOCUMENT_ID" --url "$SODA_URL"
+sodactl workspace git status --workspace "$WORKSPACE_ID" --url "$SODA_URL"
+sodactl workspace git history --workspace "$WORKSPACE_ID" --url "$SODA_URL"
+sodactl workspace git show --workspace "$WORKSPACE_ID" --commit "$COMMIT_ID" --path src/main.rs --url "$SODA_URL"
+sodactl workspace git diff --workspace "$WORKSPACE_ID" --staged --path src/main.rs --url "$SODA_URL"
+```
+
+`list` と `search` の `--path` は省略すると PJ 直下、検索 `--mode` は `name` または `text`、`--case-sensitive` 省略時は大小を区別しません。read の `result.document_id` を保存・照会に使います。保存は標準入力の UTF-8 を最大 512 KiB まで一度だけ送り、`--workspace` や `--path` で保存先を変更できません。次の保存には明示的な再読込で新しい文書 ID が必要です。Git の commit は完全な 40 桁または 64 桁の小文字 hex、diff は `--staged` がなければ unstaged です。
+
+成功と有効な status 観測は標準出力に JSON 1 行、失敗は標準エラーに JSON 1 行です。終了コードは成功 0、入力不正 2、認証拒否 3、その他 1。保存は `saved` または `accepted` なら成功、`rejected`・`partial`・`unknown` は失敗です。失敗 JSON の `document_id` と `result.receipt`（検証済みの場合）を保管し、同じ認証セッションで `status` を照会してください。応答喪失で receipt がなくても既知の ID は返ります。追跡 ID は別のログインセッションへ引き継がれず、保存は自動再送されません。[ファイルの制限と状態](workspace-files.md)
+
+これらの `workspace file` / `workspace git` は通常セッションの操作です。ペイン内の担当用 `work file` / `work git` は別の入口です。
+
 ## 現在の担当とペインの利用状況を読む
 
 通常ログインのセッションを環境変数 `SODA_SESSION` に設定して使います。ワークスペース、ペイン、現在の実行の完全なUUIDを指定してください。

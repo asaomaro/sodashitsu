@@ -1,0 +1,11 @@
+{
+  "input": "/tmp/soda-owned-tui-project-edkw2gyu/case/state/session.json",
+  "sha256": "91dcc0b00fead81710d0d9a1d595538dddaee7cc62aae977693cbab9b3de71b2",
+  "mode": 384,
+  "after_failed_ui_clear": [
+    {
+      "id": "4b2144b2-7555-457b-8e8e-9974d5d7417e",
+      "project_dir": null
+    }
+  ]
+}

@@ -369,8 +369,12 @@ fn report_terminal_exit(
                 eprintln!("{error}");
             }
             let mut original = &error;
-            while let ViewError::FileDisplay { error, .. } = original {
-                original = error;
+            loop {
+                match original {
+                    ViewError::FileDisplay { error, .. }
+                    | ViewError::WorkspaceDisplay { error, .. } => original = error,
+                    _ => break,
+                }
             }
             match original {
                 ViewError::NotTerminal
@@ -387,6 +391,27 @@ fn report_terminal_exit(
 #[cfg(all(test, target_os = "linux"))]
 mod file_exit_tests {
     use super::*;
+
+    #[test]
+    fn workspace_report_preserves_original_error_exit_code() {
+        use sodashitsu_tui::{
+            connection::Error as ConnectionError,
+            view::{Error as ViewError, WorkspaceExitReport},
+        };
+        let report = WorkspaceExitReport {
+            workspace: uuid::Uuid::new_v4(),
+            tab: uuid::Uuid::new_v4(),
+            pane: uuid::Uuid::new_v4(),
+            document: Some(uuid::Uuid::new_v4()),
+            operation: None,
+            dirty: true,
+        };
+        let error = ViewError::WorkspaceDisplay {
+            report,
+            error: Box::new(ViewError::Connection(ConnectionError::Unauthorized)),
+        };
+        assert_eq!(report_terminal_exit(Err(error)), ExitCode::from(3));
+    }
 
     #[test]
     fn file_report_preserves_original_error_exit_code() {
