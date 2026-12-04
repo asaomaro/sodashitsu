@@ -535,10 +535,11 @@ class Trace:
                     self.roundtrip = True
 
 class Peer:
-    def __init__(self, root, state, instance, *, bridge_argv=None, frame_relay=None):
+    def __init__(self, root, state, instance, *, bridge_argv=None, frame_relay=None, tcp_nodelay=False):
         self.root, self.state, self.instance = root, state, instance
         self.bridge_argv = bridge_argv
         self.frame_relay = frame_relay
+        self.tcp_nodelay = tcp_nodelay
         self.identity = paramiko.RSAKey.generate(2048)
         self.host = paramiko.RSAKey.generate(2048)
         self.identity_path = root / 'identity'
@@ -567,10 +568,15 @@ class Peer:
         while not self.stop.is_set():
             try:
                 sock, _ = self.listener.accept()
-                if os.environ.get('SODA_TEST_TCP_NODELAY') == '1':
+                if self.tcp_nodelay or os.environ.get('SODA_TEST_TCP_NODELAY') == '1':
                     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) == 1
             except socket.timeout:
                 continue
+            except AssertionError as error:
+                self.errors.append(f'TCP_NODELAY was not enabled: {error}')
+                sock.close()
+                break
             except OSError:
                 break
             job = threading.Thread(target=self.serve, args=(sock,), daemon=True)

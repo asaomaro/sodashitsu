@@ -8695,3 +8695,1017 @@ Traceback (most recent call last):
 subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v7/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v7/sodactl', '--isolated']' returned non-zero exit status 1.
 
 ```
+
+## Daemon recovery interrupted normal build v10
+
+The daemon recovery message reports server restart. Build v10 receipt is exit -15 after39.669sec, with captured SIGTERM sender comm=codex/uid1000. No normal-v8 pair was saved. HEAD and origin remain73ecbc07; combined source16 SHA473126a5.../1865 files matches exactly. This is an interrupted build, not a compile/test failure or negative control. Root resumes the same release target as immutable attempt v11 without changing source.
+
+```json
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "build",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-server",
+    "--bin",
+    "soda",
+    "-p",
+    "sodactl",
+    "--bin",
+    "sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": -15,
+  "elapsed_seconds": 39.669,
+  "log_sha256": "7490898daf32e6e10b9859ab7f0718d0f59f81041e5e1e4e5bc46279c0d5e743",
+  "signal_audit": true
+}
+
+```
+
+```json
+{
+  "signal": 15,
+  "sender_pid": 895319,
+  "sender_uid": 1000,
+  "sender_comm": "codex",
+  "code": 0,
+  "elapsed_seconds": 39.64929723739624
+}
+
+```
+
+```text
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `write_frame` is never used
+   --> crates/tui/src/file_source.rs:192:4
+    |
+192 | fn write_frame<T: Serialize>(out: &mut impl Write, value: &T) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-tui` (lib) generated 14 warnings
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+
+```
+
+## Recovered build v11, candidate v8 and real owner-switch positive
+
+Build v11 PASS271.556sec/no SIGTERM; source16 full manifest matches before save and after actual switch. Saved normal pair HEAD73ecbc07: soda SHA `b27f92d3f5bf414b4485e02c9a73e3795f62d574f67f889dbef02be874077945`,77477624bytes/0755; CLI SHA389735.../12770936bytes/0755. Both ordinary two-pane editor admission and later owner-change fresh-input restoration now pass the selected real switch scenario6.442sec. Setup-time B receipt is fixed and checked before fresh probe and afterward, preventing old queue data from being hidden in a later baseline. Old A receives only startupR and legitimate independent OTHER; B receives freshRNEW only, held response release/quiet periods do not add paths or QUEUED. Same PID/run, outer TTY restore and child reap complete. Earlier saved v7 failed this operation at new-pane readiness.
+
+A fresh Terra fixture-only author moved held HTTP201 release AFTER visible1saved/1unknown in the lease-revocation scenario, avoiding a race that would legitimately reveal saved row2 first. No weakened count/receipt/TTY/reap checks and guaranteed failure release stay intact. After author STOP, root verified the ONLY difference from build source16 is scripts/terminal_file_transfer_state.py; AST passes. New source17 SHA `a9ff2d36d2ad2308fd984d35d385a8cbfd3afc815cf5b622b3919f4927cff21e`,1865 files. Same fixed normal pair, no rebuild. Required whole state run is pending; T3 remains unchecked.
+
+### t3-build-normal-v11
+
+```json
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "build",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-server",
+    "--bin",
+    "soda",
+    "-p",
+    "sodactl",
+    "--bin",
+    "sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 271.556,
+  "log_sha256": "fa1f4763df813cf05e6e0990618ba4a1e9b3b95552cd8ad58f5e740f612de7bc",
+  "signal_audit": false
+}
+```
+
+```text
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `write_frame` is never used
+   --> crates/tui/src/file_source.rs:192:4
+    |
+192 | fn write_frame<T: Serialize>(out: &mut impl Write, value: &T) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: `sodashitsu-tui` (lib) generated 14 warnings
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+warning: `sodashitsu-server` (lib) generated 4 warnings (run `cargo fix --lib -p sodashitsu-server` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 4m 30s
+
+```
+
+### t3-state-switch-fixed-v8-v1
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_FILE_STATE_CASE=switch",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "/usr/bin/timeout",
+    "90s",
+    "/usr/bin/python3",
+    "scripts/terminal_file_transfer_state.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 6.442,
+  "log_sha256": "b8c68505cd6f2cce2c435e4a1b0195a70434df05ebba98f9d0982a6d68447155"
+}
+```
+
+```text
+ok private file transfer state: switch
+
+```
+
+## T3 再開後の失効・run再起動の実経路検証
+
+同じ保存済みnormal-v8 pairを使用。全11ケース実行では最初の9ケースが通過し、run終了後に旧viewerへ切替キーを送る試験側の前提で停止した。通常viewerはrun終了を報告して正常終了するため、再起動後は新しい通常sodaを起動して同じpaneの新runへの入力と旧入力の非混入を検証するよう修正した。続くrestart-v2は復元・終了済みの旧PTYを観測し続けた試験側の誤り。restart-v3は旧receiptを固定したまま新しい通常viewerで確認し通過。lease-v2も通過。これらの試験側失敗は製品の負対照として数えない。Rust/Cargo/web入力は350件通過時のまま、スクリプトのみ変更。最終source-freeze-t3-restart-v19は1865 files / SHA256 0ce16b85e7f3f4a7f8211c649142b2a7fcc4ff2e6476318f10b27dd4310a3cf6。
+
+### t3-states-fixed-v8-v1
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "/usr/bin/timeout",
+    "240s",
+    "/usr/bin/python3",
+    "scripts/terminal_file_transfer_state.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 118.821,
+  "log_sha256": "9683fb65db3033ab1e6ace1655c556a7ee2f2ce115743d5f46fbb84c6a0ebedd"
+}
+```
+
+```text
+ok private file transfer state: release
+ok private file transfer state: cut
+ok private file transfer state: cancel
+ok private file transfer state: deadline
+ok private file transfer state: ack
+ok private file transfer state: switch
+ok private file transfer state: ack_switch
+ok private file transfer state: ack_switch_lost
+ok private file transfer state: source_cancel
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/graph-file-state-restart-zvpjkban.tty sha256=9c7110615963f82f7154269425a254cf497b1c1f96c32a839c509fd5d5e0e52a
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 478, in <module>
+    main(soda)
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 472, in main
+    exercise(soda, Path(directory), mode)
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 436, in exercise
+    terminal.until(marker(pane), after, timeout=20)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 421, in until
+    self.receive(left, marker)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 425, in receive
+    assert ready, f"outer PTY did not display {marker!r}"
+           ^^^^^
+AssertionError: outer PTY did not display b'READY_f979de16'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 480, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl', '--isolated']' returned non-zero exit status 1.
+
+```
+
+### t3-state-lease-fixed-v8-v2
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "SODA_FILE_STATE_CASE=lease",
+    "/usr/bin/timeout",
+    "90s",
+    "/usr/bin/python3",
+    "scripts/terminal_file_transfer_state.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 5.115,
+  "log_sha256": "0c088c922cc5bdd221332b77abdfefb7e9108e319b0bb0035c02f12419be1e18"
+}
+```
+
+```text
+ok private file transfer state: lease
+
+```
+
+### t3-state-restart-fixed-v8-v2
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "SODA_FILE_STATE_CASE=restart",
+    "/usr/bin/timeout",
+    "90s",
+    "/usr/bin/python3",
+    "scripts/terminal_file_transfer_state.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 3.54,
+  "log_sha256": "e9c93933086e9dd365d812aaecfc2184d9986a5e47038b805fa517e31d5ceb99"
+}
+```
+
+```text
+/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/graph-file-state-restart-22d1zb8k.tty sha256=091930d7d2440a85e815444841bb1b47d1af45af2c040d815990e49233a630a1
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 491, in <module>
+    main(soda)
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 485, in main
+    exercise(soda, Path(directory), mode)
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 440, in exercise
+    assert_stays(terminal, receipt, before)
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 171, in assert_stays
+    terminal.receive(min(.1, remaining), b'input quiet period')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_viewer.py", line 432, in receive
+    assert chunk, f"outer PTY closed before {marker!r}"
+           ^^^^^
+AssertionError: outer PTY closed before b'input quiet period'
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py", line 493, in <module>
+    subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork',
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '--pid', '--fork', '--kill-child', '--mount-proc', '--propagation', 'private', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/terminal_file_transfer_state.py', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda', '/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl', '--isolated']' returned non-zero exit status 1.
+
+```
+
+### t3-state-restart-fixed-v8-v3
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_FILE_STATE_CASE=restart",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "/usr/bin/timeout",
+    "90s",
+    "/usr/bin/python3",
+    "scripts/terminal_file_transfer_state.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 5.24,
+  "log_sha256": "76d6792f9eb44a968d2d71ec3f79bd4bc5700984d2b0790f15ef377494b4a48c"
+}
+```
+
+```text
+ok private file transfer state: restart
+
+```
+
+## T3 通常操作と関連回帰の固定pair検証
+
+全コマンドは保存済みnormal-v8の同じsoda/sodactlを使用し、両SHA・modeを再照合した。全11状態ケースは前節の通過を合わせて確認済み。通常操作の全実行では権限拒否、bracketed paste込み8192 bytesの完全な先頭列、local/SSH 256 MiB、非対応SSH無保存、source EOF後のSSH最終commit保持を確認。容量試験の3.587秒/17.744秒はこの隔離fixture条件だけの値。既存回帰は通常1/9/32pane入力、実X11画像clipboard、6種質問、通常両入口グラフ、Web local/SSH 2件。Waylandは今回の関連検証対象に含めず、全OSの再検証とは主張しない。source-freeze-t3-restart-v19を前後照合し全1865入力一致。
+
+### t3-basic-expanded-fixed-v8-v1
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "/usr/bin/timeout",
+    "300s",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_file_transfer.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 112.098,
+  "log_sha256": "053c6efd6393c55431ffd719bc11ed05a6574fe7f864acc35e874264dd04cf1c"
+}
+```
+
+```text
+ok ordinary entry, two saved files and same-run input
+256 MiB transfer completed in 3.587 seconds
+ok 256 MiB total boundary: two saved files matched size and streamed SHA-256
+ok ordinary entry, two saved files and same-run input
+ok unreadable regular file rejected before upload with DAC capabilities removed
+ok 8192 byte input budget pasted only complete saved prefix
+256 MiB transfer completed in 17.744 seconds
+ok 256 MiB total boundary: two saved files matched size and streamed SHA-256
+ok registered SSH entry saved both files on B and kept A input unchanged
+ok unsupported SSH rejected transfer without saving and kept B input available
+ok SSH final commit reply held after source EOF, then both paths and queued input arrived
+
+```
+
+### t3-regression-input-fixed-v8-v1
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_TEST_XVFB=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/gui/usr/bin/Xvfb",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "/usr/bin/timeout",
+    "180s",
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "--propagation",
+    "private",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/run-private-command-v1.py",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_tab_input.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 19.792,
+  "log_sha256": "77abcd3c1c50e2c65a791e2d2936c6093308e72b778139c3380b70407c4dd915"
+}
+```
+
+```text
+ok 1 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok 9 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok 32 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok a held input reply delayed selection and discarded old queued and physical input
+ok logout, transport cut and replacement of a run restored the real TTY without replay
+ok a tab with only stopped terminals explained why input was unavailable
+ok an 18-column terminal kept the active pane visible before accepting its input
+ok a queued tab change stopped input even with bytes already on the physical TTY
+
+```
+
+### t3-regression-x11-fixed-v8-v1
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_TEST_XVFB=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/gui/usr/bin/Xvfb",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "/usr/bin/timeout",
+    "180s",
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "--propagation",
+    "private",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/run-private-command-v1.py",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_tab_clipboard.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 7.922,
+  "log_sha256": "4b3ead057c568f0a919619ee796c27cff30045bea3b54dcd3eb69f1c75a8c216"
+}
+```
+
+```text
+ok actual PNG used the visible run, kept key order, discarded a held path on switching, and fell back on text
+ok an available HTTP image waited for a split selection key and its path was discarded
+ok selecting another pane and quitting both reaped the actual pending clipboard helper
+ok logout, disconnect and a replaced run discarded delayed image paths and restored the original TTY
+ok Linux X11 multipane clipboard
+
+```
+
+### t3-regression-questions-fixed-v8-v1
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_TEST_XVFB=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/gui/usr/bin/Xvfb",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "/usr/bin/timeout",
+    "180s",
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "--propagation",
+    "private",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/run-private-command-v1.py",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_question_forms.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 3.215,
+  "log_sha256": "3b1c877a6010cd6915775d7e471ed103e0238bb65983a0fd4caef823af8b50ba"
+}
+```
+
+```text
+six-kind identity: {"question_id": "819c1414-a75c-44d9-92d7-6027ba468a3f", "run_id": "564abbf1-a5f4-4643-8813-f8f5c5a70b46"}
+ok six-kind shared fixture over real CLI and TUI PTYs
+
+```
+
+### t3-regression-graph-fixed-v8-v1
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_TEST_XVFB=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/gui/usr/bin/Xvfb",
+    "SODA_GRAPH_ARTIFACT_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary",
+    "/usr/bin/timeout",
+    "180s",
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "--propagation",
+    "private",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/run-private-command-v1.py",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_agent_graph.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 23.218,
+  "log_sha256": "65e2526916bc9e4ccd5db39d993fea8a0239dd632a726098091c25c73459b51c"
+}
+```
+
+```text
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+ok actual graph pane identity
+ok TUI graph caught up: Current paused
+ok TUI graph caught up: Current active
+ok TUI graph caught up: 1 links
+ok TUI graph caught up: Trigger, 0/2
+ok TUI graph caught up: 0 links
+ok ordinary entry graph identity, movement, window, input and resized first frame
+
+```
+
+### t3-regression-web-fixed-v8-v1
+
+```json
+{
+  "argv": [
+    "env",
+    "-i",
+    "PATH=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin:/usr/bin:/bin",
+    "HOME=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/home-v6",
+    "LANG=C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/soda",
+    "SODA_TEST_SODACTL_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v8/sodactl",
+    "SODA_TEST_PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "PLAYWRIGHT_BROWSERS_PATH=/home/asaomaro/.cache/ms-playwright",
+    "/usr/bin/timeout",
+    "180s",
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "--propagation",
+    "private",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/tui-file-transfer-primary/run-private-command-v1.py",
+    "/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+    "web/node_modules/@playwright/test/cli.js",
+    "test",
+    "--config",
+    "web/playwright.config.ts",
+    "terminal-dropped-file.spec.ts",
+    "machine-file-transfer.spec.ts",
+    "--grep",
+    "dropping onto an unselected terminal|files reach the selected SSH run"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 32.344,
+  "log_sha256": "0681596e148510c755c8ffe239bb5eefb93cf430729458513b316b8d66f7ab68"
+}
+```
+
+```text
+
+Running 2 tests using 1 worker
+
+[1/2] web/tests/machine-file-transfer.spec.ts:24:1 › files reach the selected SSH run in order with exact bytes
+[2/2] web/tests/terminal-dropped-file.spec.ts:70:1 › dropping onto an unselected terminal reserves input order and inserts a safely quoted path
+  2 passed (31.6s)
+
+```
