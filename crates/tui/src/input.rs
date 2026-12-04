@@ -43,6 +43,7 @@ pub(crate) enum Action {
     Workspace(WorkspaceKey),
     LocalWorkspace(LocalWorkspaceKey),
     LocalWork(LocalWorkspaceKey),
+    LocalInspection(LocalWorkspaceKey),
     Machine(MachineKey),
     Question(QuestionKey),
     QuestionForm(QuestionFormKey),
@@ -220,6 +221,7 @@ pub(crate) enum Overlay {
     Workspace,
     LocalWorkspace,
     LocalWork,
+    LocalInspection,
     Machine,
     Question,
     QuestionForm,
@@ -341,6 +343,10 @@ impl Decoder {
 
     pub(crate) fn local_workspace_open(&self) -> bool {
         self.overlay == Overlay::LocalWorkspace
+    }
+
+    pub(crate) fn local_inspection_open(&self) -> bool {
+        self.overlay == Overlay::LocalInspection
     }
 
     pub(crate) fn local_work_open(&self) -> bool {
@@ -559,7 +565,10 @@ impl Decoder {
                             QUESTION_FORM_PASTE_BYTES
                         } else if self.overlay == Overlay::LocalWorkspace {
                             LOCAL_WORKSPACE_PASTE_BYTES
-                        } else if self.overlay == Overlay::LocalWork {
+                        } else if matches!(
+                            self.overlay,
+                            Overlay::LocalWork | Overlay::LocalInspection
+                        ) {
                             LOCAL_WORK_PASTE_BYTES
                         } else {
                             REQUEST_BYTES
@@ -625,7 +634,9 @@ impl Decoder {
                                     && key.allows_file_transfer())
                                 || (matches!(
                                     self.overlay,
-                                    Overlay::LocalWorkspace | Overlay::LocalWork
+                                    Overlay::LocalWorkspace
+                                        | Overlay::LocalWork
+                                        | Overlay::LocalInspection
                                 ) && key.allows_local_workspace())
                                 || (self.overlay == Overlay::None
                                     && prefix_pending
@@ -698,6 +709,7 @@ fn route_key(
             Overlay::Workspace => Action::Workspace(WorkspaceKey::Cancel),
             Overlay::LocalWorkspace => Action::LocalWorkspace(LocalWorkspaceKey::Cancel),
             Overlay::LocalWork => Action::LocalWork(LocalWorkspaceKey::Cancel),
+            Overlay::LocalInspection => Action::LocalInspection(LocalWorkspaceKey::Cancel),
             Overlay::Machine => Action::Machine(MachineKey::Cancel),
             Overlay::Question => Action::Question(QuestionKey::Cancel),
             Overlay::QuestionForm => Action::QuestionForm(QuestionFormKey::Cancel),
@@ -745,6 +757,10 @@ fn route_key(
                 return (eligible_prefix && eligible && key == b"q")
                     .then_some(Action::LocalWorkspace(LocalWorkspaceKey::Quit));
             }
+            if overlay == Overlay::LocalInspection {
+                return (eligible_prefix && eligible && key == b"q")
+                    .then_some(Action::LocalInspection(LocalWorkspaceKey::Quit));
+            }
             if overlay == Overlay::LocalWork {
                 return (eligible_prefix && eligible && key == b"q")
                     .then_some(Action::LocalWork(LocalWorkspaceKey::Quit));
@@ -775,6 +791,9 @@ fn route_key(
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
                 b"w" if tab_action_allowed => Some(Action::LocalWorkspace(LocalWorkspaceKey::Open)),
                 b"b" if tab_action_allowed => Some(Action::LocalWork(LocalWorkspaceKey::Open)),
+                b"i" if tab_action_allowed => {
+                    Some(Action::LocalInspection(LocalWorkspaceKey::Open))
+                }
                 b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
                 b"F" if tab_action_allowed => Some(Action::Fork(ForkKey::Open)),
                 b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
@@ -831,6 +850,10 @@ fn route_key(
     if overlay == Overlay::LocalWorkspace {
         return (local && eligible)
             .then(|| Action::LocalWorkspace(LocalWorkspaceKey::Key(key.to_vec())));
+    }
+    if overlay == Overlay::LocalInspection {
+        return (local && eligible)
+            .then(|| Action::LocalInspection(LocalWorkspaceKey::Key(key.to_vec())));
     }
     if overlay == Overlay::LocalWork {
         return (local && eligible)

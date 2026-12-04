@@ -1,0 +1,17 @@
+READY initial pane_ack request {'pane_id': '4c0ea6a3-c975-4d7e-a74b-4ca0a0eb4107', 'run_id': 'fa20c7ba-b32f-43c6-950e-d6d72e2a5919', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_405b74d6ab714ab3bf3218591fc6eca4 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v4.py", line 410, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v4.py", line 405, in main
+    case(s)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v4.py", line 388, in <lambda>
+    ('cancel-esc', True, lambda s: cancellation(s, b'\x1b', 'cancel-esc')),
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v4.py", line 291, in cancellation
+    shown = frame(s.tty, 'Kind | Choose kind' if action in (b'\x1b', b't') else 'example',
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: cancel-esc-after-release: 'Kind | Choose kind' absent from completed screen: ['Work inspection', 'List | Codex | workspace 6dc993fb | PJ /tmp/soda-inspection-owned-tmp-6ka7112j/ref-1yxamp68/cancel-esc/project', '> Rule 0d23d279 | engine | AGENTS.md', '  Rule c3f5b65f | project parent 0 | AGENTS.md', '  Skill ff1988ad | project parent 0 | example/SKILL.md | example | private reference', '  Skill 293497b0 | user | example/SKILL.md | example | private user duplicate', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'partial=true duplicates=0 InvalidMetadata:1', 'Enter read | p path | / filter | arrows scroll | t kinds | Ctrl+R | Esc']

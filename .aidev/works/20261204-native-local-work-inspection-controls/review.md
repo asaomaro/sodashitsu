@@ -30,3 +30,5 @@ Tasks doccheck R2: must0/should0/nit0。R1の2点と3task内部整合を確認�
 ## タスク点検ログ
 
 T1 R1（Terra medium）: CHECK ok / FINDINGS 0。CLI差分の正確性・規約適合を独立点検。rootの実行はtest-resultの111件/通常HTTP/NC/同一positive復元を参照。[result](evidence/t1-check-v1.md)
+
+T2 R1（Terra medium）: CHECK ok / FINDINGS 0。TUI差分の正確性・規約適合を独立点検。rootの416件/通常実端末13シナリオ/NC/同一positive復元はtest-result参照。[result](evidence/t2-check-v1.md)

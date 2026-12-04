@@ -1,0 +1,22 @@
+{
+  "head": "8a412f2388c7a1f768b03937c86ce7d605609742",
+  "source_freeze": "source-freeze-t2-unit-v1.json",
+  "files": {
+    "soda": {
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t2-normal-v1/soda",
+      "sha256": "530d439f5bbb3d798e4634e98578dfff76f1db190f92400a73efa7c585b51b93",
+      "bytes": 79323184,
+      "mode": 493
+    },
+    "sodactl": {
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t2-normal-v1/sodactl",
+      "sha256": "5bcbdbc39c852aa893e9f3188232b2f61224a1f02b982afa82cea5a55bcbb7bb",
+      "bytes": 13649120,
+      "mode": 493
+    }
+  },
+  "fixture": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v3.py",
+    "sha256": "7796e40c809a3897baf09d6601523220d0016f45893114085f3d7ccd664d59a3"
+  }
+}

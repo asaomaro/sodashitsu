@@ -1,0 +1,25 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "t2-same-positive-replay-v1",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t2-unit-positive-v1/tui-tests",
+    "view::tab::local_inspection::tests",
+    "--nocapture"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.055,
+  "log_sha256": "335a2e3a7a5b405b38de53ad97404710c1247f3495552c584c0d7b84636457ca"
+}

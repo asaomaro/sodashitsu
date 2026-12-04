@@ -32,7 +32,7 @@ Terra mediumの担当は担当範囲の実装・試験準備を行い、差分�
   - `workspace reference list/read` を通常経路に結線する。明示したUUID・kind・相対パスと省略時のnull、通常session、URL/CA、有界HTTPと厳密なDTOを扱う。listのworkspace/kindとreadのcatalogue/item/path・原文SHAを検証する。listはstdout採用直前のUTCで期限を確認し、経過済みなら `unobserved/catalogue_expired`・終了1とする。成功時は端末制御をエスケープした一行JSONを上限内で出力する。既存のサーバーで拒否する現在性と、CLIで検査する応答相関を設計どおり処理する。
   - 私有HTTP fixtureで正例と相関外の妥当な応答、HTTP・DTO異常、認証/対象/期限の各拒否を実CLIに与え、出力stream・有限phase/code・終了コードを確認する。原文のCRLF/TAB・UTF-8/SHAをJSONデコード後に確認する。応答を保留してSIGINTを送り、非成功終了・成功stdoutなし・要求一回を観測する。
 
-- [ ] T2: 通常TUIで参照を一巡し、描画ACKを待って元の端末へ戻る
+- [x] T2: 通常TUIで参照を一巡し、描画ACKを待って元の端末へ戻る
       対象: `crates/tui/src/{input.rs,input/extended.rs,interactive.rs,view.rs}` の `Action`・`Overlay`・`route_key`・`LocalAction`・`Controls`、`view/tab.rs::{Signals,Viewer,write_overlay,paused_overlay_event,resume_paused_tab}` と `machine/ownership_tests.rs`、`view/tab/` の参照画面（新設）、`local_workspace.rs::{ProjectOwner,local_workspace_restore}`、`local_workspace/{render,editor}.rs::{frame_named,line,Editor,column_width,display_char}`、`local_work.rs::{ReadJob,verify_observation}`、`connection/tab.rs::{receive,read_selection_state}`、`connection/git.rs::verify_git_run`、`connection/local_workspace.rs::Endpoint::workspace_catalog` と有限HTTP exchange、`crates/tui/Cargo.toml` の既存path依存と `Cargo.lock` の当該依存行。根拠は research A1・A3–A5・A7–A10・A13、primary P2–P12・P14–P15・P18–P20
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

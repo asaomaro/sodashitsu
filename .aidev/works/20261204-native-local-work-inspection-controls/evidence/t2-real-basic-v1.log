@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v3.py", line 410, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v3.py", line 405, in main
+    case(s)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v3.py", line 159, in basic
+    open_kind(s)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v3.py", line 118, in open_kind
+    assert str(s.project) in '\n'.join(screen['lines'])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

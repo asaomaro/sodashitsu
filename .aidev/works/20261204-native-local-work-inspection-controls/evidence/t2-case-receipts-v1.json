@@ -1,0 +1,36 @@
+{
+  "t2-real-basic-v2": {
+    "receipt": "t2-real-basic-v2.json",
+    "accepted_cases": [
+      "basic-default",
+      "basic-explicit"
+    ],
+    "fixture": "tui-inspection-fixture-v4.py",
+    "fixture_sha256": "abb8aa87e63e3b811a69be7588fd9133c0016f927d81e9afc68ad419da15abfa"
+  },
+  "t2-real-boundaries-v2": {
+    "receipt": "t2-real-boundaries-v2.json",
+    "accepted_cases": [
+      "cancel-esc",
+      "cancel-kind",
+      "cancel-refresh"
+    ],
+    "fixture": "tui-inspection-fixture-v5.py",
+    "fixture_sha256": "a294a9915c2a726edb1b15af171459ea6168a07bfbc13582127c83f39fcdbc6b"
+  },
+  "t2-real-boundaries-v3": {
+    "receipt": "t2-real-boundaries-v3.json",
+    "accepted_cases": [
+      "input-fence",
+      "project-aba",
+      "read-cancel-esc",
+      "read-cancel-kind",
+      "read-cancel-refresh",
+      "revision-only",
+      "run-change",
+      "transport"
+    ],
+    "fixture": "tui-inspection-fixture-v6.py",
+    "fixture_sha256": "14e2fa4730307a2912dc5dec3e90cee939bf2b274fee059a6caba1644b050a70"
+  }
+}

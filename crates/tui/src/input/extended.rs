@@ -111,7 +111,7 @@ impl ExtendedKey {
     }
 
     pub(super) fn allows_workspace_open(&self) -> bool {
-        self.modifiers == 0 && matches!(self.character, 'w' | 'b')
+        self.modifiers == 0 && matches!(self.character, 'w' | 'b' | 'i')
     }
 
     pub(super) fn allows_local_workspace(&self) -> bool {
