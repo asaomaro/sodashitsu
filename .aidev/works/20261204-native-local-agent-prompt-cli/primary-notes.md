@@ -6,3 +6,5 @@
 - P4: panes/work_binding.rs::BindingScope::notice_actor/publish_run、owner.rs::BindingRun::notice_actor、owner/observation.rs::PinnedActorを直読。owned controlで前面processのproofとRunSendGateを取得できる。Desktop固有の永続bindingはlocal CLI権限として流用しない。
 - P5: panes/prompt_input.rs::PromptScope/Authority/submit_promptを直読。machine/scheduled権限の入口であり普通CLIに無条件開放しない。既存agent_monitorの有限wait/readは同一性の共通処理候補だが、promptwaitは送信後活動を先に要するためidle即時判定をそのまま流用しない。
 - P6: agent-observation/src/detect.rs::editable_composerを直読。Evidence::None=>falseはemptyフラグをfalseにするだけでfilled枝へ到達する。上流補助の到達不能という初期指摘は誤りとrootが判断し補助も撤回。製品不具合として修正/負対照を作る根拠はない。
+
+- P7: 起動工程の追加一次照合でrootが再読。`pty/linux/io.rs::write_ready`はInputGate mutexを保持したままauthorize callbackを呼ぶ。一方`owner.rs::Control::Input`はmanual_input_gateを保持して`enqueue_manual`→`Pty::try_write_revoking`でInputGateを取得する。新Local::with_currentがInputGateからmanual mutexを取得するため、両経路の逆順が成立する。既存ForkNotice/Desktopはatomic世代getterを使う。ユーザーサービスを操作せずsourceで確認した実装上の問題。

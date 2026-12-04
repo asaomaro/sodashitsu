@@ -36,3 +36,49 @@ formal checks: same committed HEAD, unchanged product, fixed binaries, original 
 - AC5: PASS — 上記committed別worktreeで通常送信と任意待機、実traceと書込済み結果を確認。関連入力ケースを限定して通過し、手順と限界をdocsへ追記した。
 
 Linuxローカル通常CLIに限定する。個別ジョブとの因果・活動を取り逃した実モデルの完了、全画面バリエーション、他OS/SSH/性能は保証・受入を増やしていない。ノード互換/引継ぎコードは追加していない。
+
+## T3: 手入力との逆ロック順の修正（検証中）
+
+前段の受入記録は当時の結果として保持する。追加一次照合で、`pty/linux/io.rs::write_ready`がInputGateを保持してLocalのauthorizeを呼び、手入力はmanual gateを保持してInputGateを取るため、新Local内のmanual mutex取得が逆順になることを確認。Localだけatomic世代照合へ修正した。既存InputGateが手入力と実書込の順を決めるため、世代拒否を消す修正ではない。
+
+実authority/grant/binding/proofを使い、manual gate保有中のcallbackが待たずに完了することと世代変更後の拒否を検査する回帰を追加。timeoutでもguard解放・thread join・fixture.finish後にassertし、negativeで実サービスやテストが固まったまま残らない。positive限定6件と固定配布buildが現在進行中。修正のみを戻したnegative/厳密なsource復元/同じpositivebinary、修正後の正式起動/fresh final/strict/main統合は未完了。
+
+T3初回positiveはcompile成功後、回帰fixtureのnotice_actor取得Noneで停止（329.527秒、主に最適化build）。普通のHTTP観測は入力imageを保持する経路ではないため、テスト設定を実際の送信と同じbind_held/admit/owner観測へ変更した。製品の修正は変えていない。この失敗は意図した負対照として扱わない。
+
+T3の2回目positiveは回帰設定のowner側Busy応答をunwrapして停止（276.115秒、compile後0.36秒）。実送信の既存loopと同様に、admitとowner観測の両方のBusyをRUN_INTERVALで再試行する形へ揃えた。製品のAtomic修正は不変。独立taskcheckはR2まで実施済みなので、追加のfixture修正はroot一次照合と最終修正レビューに含める。意図したnegativeはまだ実行していない。
+
+### T3 positive-v3（修正候補・進行中）
+
+owner fixtureはadmit/observe両方のBusyに既存RUN_INTERVALで対処。production Local差分はatomic世代照合のまま。回帰1、既存agent_keys_tests4、既存manual enqueue owner1の計6ケースPASS。新回帰は実Local authorityをmanual mutex保持中に呼び、有界待機後に必ず解放・join・fixture回収してから判定し、世代変更拒否も確認。配布build/negative/正式smokeはこの時点で未完了。raw: `.git/aidev-notification-fixtures/local-work-inspection-primary/prompt-lock-positive-v3.log`。
+
+T3 positive-v3 completed exit0, 450.999s: regression1+keys4+manual owner1 allPASS; shipping Soda buildPASS; fmt/diffcheck exit0。positive testbinaryと修正Sodaを保存し、CLIは元の不変更binaryを再利用。識別は `evidence/lock-positive-manifest.json` と `lock-candidate-manifest.json`。negativeはLocalのmutex取得だけを戻す差分で実行中、まだ回帰FAIL証拠には数えない。
+
+### T3 修正前失敗・exact復元・同positive成功
+
+実行: `python3 .git/aidev-notification-fixtures/prompt-lock-primary/negative-v1.py`（root logger `prompt-lock-negative-v1`）。Local branchのmanual mutex取得だけをf13aac3bへ戻した。内側cargo exit101、狙ったmutex待ちの失敗を確認。wrapper exit0、291.180s。setup失敗v1/v2とは区別する。
+
+```text
+$ cargo test --release --locked -p sodashitsu-server --lib local_prompt_callback_does_not_wait_for_manual_input_mutex
+running 1 test
+test runtime::panes::owner::tests::local_prompt_callback_does_not_wait_for_manual_input_mutex ... FAILED
+
+failures:
+
+---- runtime::panes::owner::tests::local_prompt_callback_does_not_wait_for_manual_input_mutex stdout ----
+
+thread 'runtime::panes::owner::tests::local_prompt_callback_does_not_wait_for_manual_input_mutex' (3485152) panicked at crates/server/src/runtime/panes/owner.rs:2547:9:
+assertion `left == right` failed: callback waited for the manual-input mutex
+  left: None
+ right: Some(Some(42))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::owner::tests::local_prompt_callback_does_not_wait_for_manual_input_mutex
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1532 filtered out; finished in 1.96s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+finallyでowner bytes/modeをmanifestと一致させ、SHAを再確認した同一保存positive executableで同回帰1PASS（0.53s）。再compileや別binaryへの差し替えはしていない。`evidence/lock-negative-v1.{json,log}` と `lock-restored-positive.log`。既存40uniqueに新回帰1と既存manual owner1を追加し、work全体42unique Rust PASS。今回限定6のkeys4は元40との重複で加算しない。正式smokeはcommit後に実行予定。

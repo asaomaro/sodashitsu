@@ -310,12 +310,12 @@ impl PromptAuthority {
                 .publish_run(grant, None, || {
                     Ok(actor_gate
                         .while_open(|| {
-                            binding
-                                .run()
-                                .with_manual_input_generation(*manual_input, || {
-                                    (Instant::now() < *deadline && proof.current()).then(write)
-                                })
-                                .flatten()
+                            // write_ready holds InputGate; manual enqueue takes its own
+                            // mutex before InputGate, so only read the generation here.
+                            (binding.run().manual_input_generation() == *manual_input
+                                && Instant::now() < *deadline
+                                && proof.current())
+                            .then(write)
                         })
                         .flatten())
                 })
@@ -2426,6 +2426,135 @@ async fn run(
 mod tests {
     use super::*;
     use crate::runtime::lifecycle::Clients;
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn local_prompt_callback_does_not_wait_for_manual_input_mutex() {
+        use crate::runtime::{
+            http::AgentHttpFixture, panes::Operation, test_graph_pty::recording_key_agent,
+        };
+        use sodashitsu_agent_observation::{Evidence, Request};
+        use std::sync::{atomic::Ordering, mpsc};
+        use uuid::Uuid;
+
+        let fixture = AgentHttpFixture::new().await;
+        let (program, _, _) = recording_key_agent(&fixture.root.join("local-lock-order"));
+        let shared = &fixture.server.shared;
+        let created = shared
+            .panes
+            .call(
+                fixture.secret(),
+                Operation::Create {
+                    cwd: fixture.root.to_str().unwrap().into(),
+                    shell: program.to_str().unwrap().into(),
+                },
+            )
+            .await
+            .unwrap();
+        let workspace: Uuid = serde_json::from_value(created["workspace_id"].clone()).unwrap();
+        let pane: Uuid = serde_json::from_value(created["pane_id"].clone()).unwrap();
+        let status: serde_json::Value = fixture
+            .client
+            .get(format!(
+                "{}/api/v1/panes/{pane}/status",
+                fixture.server.url()
+            ))
+            .header("cookie", &fixture.cookie)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let run: Uuid = serde_json::from_value(status["run_id"].clone()).unwrap();
+        let target = Request::new(workspace, pane, run).unwrap();
+        let lease = shared
+            .clients
+            .register(&shared.auth, fixture.secret())
+            .unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        let caller = shared.agents.caller(fixture.secret()).unwrap();
+        let agent = tokio::time::timeout(Duration::from_secs(6), async {
+            loop {
+                let held = shared.agents.bind_held(caller.clone(), target).unwrap();
+                // Admission and the owner can both report the existing per-run interval.
+                let observed = match shared.agents.admit(held) {
+                    Ok(admission) => shared.panes.observe_agent(admission).await,
+                    Err(error) => Err(error),
+                };
+                match observed {
+                    Ok(reply) => {
+                        if let Some(agent) = reply
+                            .agent()
+                            .filter(|a| a.evidence() == Evidence::ScreenIdle)
+                        {
+                            break agent;
+                        }
+                    }
+                    Err(crate::runtime::agents::Failure::Busy) => (),
+                    Err(error) => panic!("held actor setup failed: {error:?}"),
+                }
+                tokio::time::sleep(crate::runtime::agents::RUN_INTERVAL).await;
+            }
+        })
+        .await
+        .unwrap();
+        let target = shared.agents.bind(caller, target).unwrap();
+        let binding = shared.panes.binding_scope(target).await.unwrap();
+        let generation = binding.run().manual_input_generation();
+        let (proof, actor_gate) = binding
+            .notice_actor(agent.id(), agent.kind())
+            .await
+            .unwrap();
+        let scope = PromptAuthority::Local {
+            binding: binding.clone(),
+            grant,
+            actor_gate,
+            proof,
+            agent_id: agent.id(),
+            manual_input: generation,
+            deadline: Instant::now() + Duration::from_secs(8),
+            text: Arc::from("hello"),
+        };
+        let guard = binding
+            .run()
+            .lock_manual_input_generation(generation)
+            .unwrap();
+        let (send, receive) = mpsc::channel();
+        let thread_scope = scope.clone();
+        let worker = std::thread::spawn(move || {
+            let result = thread_scope.with_current(|| 42);
+            let _ = send.send(result);
+        });
+        let while_locked = receive.recv_timeout(Duration::from_secs(1));
+        drop(guard);
+        let joined = worker.join();
+        // Advance the same generation that manual input updates, under its real gate.
+        let guard = binding
+            .run()
+            .lock_manual_input_generation(generation)
+            .unwrap();
+        binding
+            .run()
+            .activity
+            .manual_input
+            .store(generation.saturating_add(1), Ordering::Release);
+        drop(guard);
+        let after_input = scope.with_current(|| 43);
+        drop(scope);
+        drop(binding);
+        drop(lease);
+        fixture.finish().await;
+        assert!(joined.is_ok());
+        assert_eq!(
+            while_locked.ok(),
+            Some(Some(42)),
+            "callback waited for the manual-input mutex"
+        );
+        assert_eq!(
+            after_input, None,
+            "changed manual-input generation must reject the callback"
+        );
+    }
+
     fn spec() -> SpawnSpec {
         SpawnSpec {
             program: "/bin/sh".into(),

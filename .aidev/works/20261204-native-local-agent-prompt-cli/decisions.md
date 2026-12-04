@@ -10,3 +10,6 @@
 - timeoutは--waitの全体予算として接続/送信を含める。送信上限10秒とのminを使い、ACK後から新しく全体予算を増やさない。CLI出力にもexpected_bytesを含め、部分/未知を利用者が確認できるようにする。
 
 - architectureは実施しない。権限の新Local variantを既存enum/ownerの既存責務に追加し、PTY/owner等の境界を移動せず新パターンや共有基盤を導入しない。wireは4UUID+本文と既存Outcomeの固定形、CLI待機は既存観測に活動フラグを追加する有限処理としてdesignに具体化済み。tasksへ直接落とせる。
+
+- deliver後の起動工程の共有入力調査でLocalの逆lock順を発見。prompt workをtasksから再開し、T3の実バグ修正/回帰を優先する。完了履歴は保持しunapproveを後工程から順に記録した。newStart workの草案と未解消指摘は保持する。
+- T3は新機能の全guard変異ではなく、実際の不具合修正なので規約の単独negative control/同じpositive復元を実施。持続する実デッドロックを発生させる代わりに、実authority callbackがmanual mutex保有中に完了できることを有界channelで観測し、negativeでもguard解放/thread join/fixture回収後にassertする。

@@ -9,3 +9,10 @@ cross R1 Terra独立: T2の入口/実fixture/JSON/exit/期限/手順とT1契約�
 
 ## 独立最終レビュー R1
 新しいTerra contextでbase22733537からの製品差分と全AC・正式証拠・制約を点検。CHECK: ok / FINDINGS: 0（must0/should0/nit0）。共有経路全面再試験や全guard変異は重複依頼していない。
+
+## 追加修正T3
+起動工程の上流調査とrootの一次直読で、新Local callbackのInputGate→manual gateと手入力のmanual gate→InputGateの逆順を確認した。初回の限定試験・点検ではこの並行条件を拾えていなかったため、deliverを取り消してT3へ戻した。T3 R1独立taskcheckは修正と有界回帰を点検し指摘0。negative/同positive復元と修正fresh finalはまだ未実施。
+
+- cross R2 Terra medium: CHECK ok / FINDINGS 0。Local atomic世代照合と既存InputGate/manual revoke、held proof/grant/期限、T1/T2結果契約の境界を修正範囲だけ点検。実行・状態更新・外部一次照合はroot。
+
+T3 R2 Terra taskcheckはheld input-image準備の修正を点検し指摘0。その後のfixture Busy捕捉はrootが実経路と照合しpositive-v3で確認。2round上限のため第三taskcheckは作らずfresh finalで修正差分全体を確認する。negativeは意図した失敗、exact復元と同positivePASS確認済み。
