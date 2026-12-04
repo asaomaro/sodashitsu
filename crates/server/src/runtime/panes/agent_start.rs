@@ -256,8 +256,8 @@ impl Hub {
                 target,
                 kind: request.engine.into(),
                 deadline: name_deadline,
-                grant: grant.clone(),
-                run: binding.run().clone(),
+                grant: agents::StartGrant::Connection(grant.clone()),
+                run: Some(binding.run().clone()),
                 state: agents::StartState::Reserved,
             };
             binding

@@ -1,6 +1,17 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --graph-pane-create ]; then
+  : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
+  case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac
+  for soda_fixed_binary in soda sodactl; do
+    [ -x "$SODA_TEST_FIXED_BIN_DIR/$soda_fixed_binary" ] || { echo "missing fixed $soda_fixed_binary" >&2; exit 2; }
+  done
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_agent_graph_state.py "$SODA_TEST_FIXED_BIN_DIR/soda" --pane-only
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/interactive_providers_formal.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl" --graph-only
+  SODA_SERVER_BIN="$SODA_TEST_FIXED_BIN_DIR/soda" "${SODA_TEST_PNPM:-pnpm}" --dir web exec playwright test --config playwright.config.ts graph-pane-create.spec.ts
+  exit 0
+fi
 if [ "${1:-}" = --session-tools ]; then
   : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
   case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac

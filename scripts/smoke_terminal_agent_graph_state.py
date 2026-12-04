@@ -76,6 +76,7 @@ def engine_failure_and_continue(terminal, url, cookie, ws, root, source, target_
     press(terminal, b'\t')
     press(terminal, b'GRAPH_ENGINE_RETRY')
     press(terminal, b'\t')
+    press(terminal, b'\t')  # leave agent name automatic
     # Pane ordering follows the graph's workspace/tab ordering.
     press(terminal, b' ')
     press(terminal, b'\t')
@@ -111,7 +112,7 @@ def engine_failure_and_continue(terminal, url, cookie, ws, root, source, target_
     observed = marker_file.read_text().splitlines()
     child_status = status(url, cookie, child)
     assert observed == [str(root / 'target'), child, child_status['run_id'], str(child_status['pid']),
-                        '0', 'unset', 'unset', 'xterm-256color', 'tty'], observed
+                        '0', 'unset', 'unset', 'xterm-256color', str(os.getuid()), 'tty'], observed
     [workspace] = document(url, cookie)['workspaces']
     target = next(tab for tab in workspace['tabs'] if tab['id'] == target_tab)
     assert [p['id'] for p in target['panes']].count(child) == 1
@@ -283,7 +284,7 @@ def supervise_edit(terminal, ws, lines, source):
     return lines
 
 
-def run(soda, root):
+def run(soda, root, pane_only=False):
     state, receipts = root / 'state', root / 'receipts'
     receipts.mkdir()
     for name in ('origin', 'target', 'bin'):
@@ -292,10 +293,14 @@ def run(soda, root):
     program.write_text(INNER)
     program.chmod(0o700)
     engine = root / 'bin' / 'codex'
-    engine.write_text(ENGINE.replace('#!/bin/sh', f'#!{root / "engine-interpreter"}', 1))
+    engine.write_text(ENGINE.replace('#!/bin/sh', f'#!{root / "engine-interpreter"}', 1)
+                      .replace('if test -t', '/usr/bin/id -u >> .launch-marker\nif test -t', 1))
     engine.chmod(0o700)
     env = {'PATH': f'{root / "bin"}:/usr/bin:/bin', 'HOME': str(root), 'LANG': 'C.UTF-8',
-           'TERM': 'xterm-256color', 'SODA_FIXTURE_RECEIPTS': str(receipts)}
+           'TERM': 'xterm-256color', 'SODA_FIXTURE_RECEIPTS': str(receipts),
+           'TMPDIR': str(root), 'XDG_CONFIG_HOME': str(root / 'config'),
+           'XDG_DATA_HOME': str(root / 'data'), 'XDG_CACHE_HOME': str(root / 'cache'),
+           'XDG_STATE_HOME': str(root / 'xdg-state')}
     with ExitStack() as stack:
         _, url, token = stack.enter_context(fixture.server(state, env, root))
         cookie = login(url, token)
@@ -316,6 +321,9 @@ def run(soda, root):
             send_when_ready(terminal, receipts / source, b'O')
             _, lines = identity(terminal, (source, target))
             lines = engine_failure_and_continue(terminal, url, cookie, ws, root, source, target_tab, source)
+            if pane_only:
+                leave(terminal, baseline, attrs)
+                return
             lines = supervise_edit(terminal, ws, lines, source)
             lines = approval_form(terminal, ws, source, target)
             lines = local_drag_and_pan(terminal, ws, lines, source, target)
@@ -389,9 +397,14 @@ def main(soda, usage_only=False):
 if __name__ == '__main__':
     binary = str(Path(sys.argv[1]).resolve(strict=True))
     flags = sys.argv[2:]
-    assert all(flag in ('--usage-only', '--isolated') for flag in flags)
+    assert all(flag in ('--usage-only', '--isolated', '--pane-only') for flag in flags)
     usage_only = '--usage-only' in flags
-    if '--isolated' in flags:
+    if '--pane-only' in flags:
+        assert not usage_only and '--isolated' not in flags
+        fixture.binary = binary
+        with tempfile.TemporaryDirectory(prefix='soda-tui-graph-pane-') as directory:
+            run(binary, Path(directory), pane_only=True)
+    elif '--isolated' in flags:
         subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
         main(binary, usage_only)
     else:

@@ -87,6 +87,8 @@ pub struct AddRequest {
     pub target_stamp: String,
     pub name: String,
     pub kind: Kind,
+    #[serde(deserialize_with = "nullable")]
+    pub agent_name: Option<crate::agent_names::AgentName>,
     #[serde(deserialize_with = "optional_id")]
     pub supervisor: Option<Uuid>,
 }
@@ -146,6 +148,7 @@ pub enum Reason {
     StartFailed,
     SaveFailed,
     OutcomeUnknown,
+    NameConflict,
     Internal,
 }
 
@@ -162,6 +165,40 @@ pub struct Location {
     pub run_id: Option<Uuid>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameReason {
+    NameConflict,
+    Capacity,
+    Deadline,
+    Unauthorized,
+    StartFailed,
+    StartUnconfirmed,
+    RunChanged,
+    WrongEngine,
+    Unobserved,
+    Internal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NameResult {
+    Pending {
+        #[serde(deserialize_with = "nullable")]
+        name: Option<crate::agent_names::AgentName>,
+    },
+    Bound {
+        name: crate::agent_names::AgentName,
+        #[serde(deserialize_with = "id")]
+        agent_id: Uuid,
+    },
+    Failed {
+        #[serde(deserialize_with = "nullable")]
+        name: Option<crate::agent_names::AgentName>,
+        reason: NameReason,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
@@ -175,6 +212,8 @@ pub struct Receipt {
     pub location: Option<Location>,
     #[serde(deserialize_with = "nullable")]
     pub reason: Option<Reason>,
+    #[serde(deserialize_with = "nullable")]
+    pub name_result: Option<NameResult>,
 }
 
 fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -212,6 +251,34 @@ impl Valid for Receipt {
             return false;
         }
         let has_run = self.location.as_ref().is_some_and(|v| v.run_id.is_some());
+        if let Some(result) = &self.name_result {
+            if matches!(result, NameResult::Bound { .. }) && !has_run {
+                return false;
+            }
+            if matches!(self.phase, Phase::Creating | Phase::Starting)
+                && !matches!(result, NameResult::Pending { .. })
+            {
+                return false;
+            }
+            if (matches!(self.phase, Phase::Rejected | Phase::StartFailed)
+                || (self.phase == Phase::Unknown && !has_run))
+                && !matches!(result, NameResult::Failed { .. })
+            {
+                return false;
+            }
+        }
+        let name_conflict = matches!(
+            self.name_result,
+            Some(NameResult::Failed {
+                reason: NameReason::NameConflict,
+                ..
+            })
+        );
+        if (self.reason == Some(Reason::NameConflict)) != name_conflict
+            || (name_conflict && !matches!(self.phase, Phase::Rejected | Phase::StartFailed))
+        {
+            return false;
+        }
         match self.phase {
             Phase::Creating => self.location.is_none() && self.reason.is_none(),
             Phase::Starting => {
@@ -228,6 +295,52 @@ impl Valid for Receipt {
         }
     }
 }
+impl Receipt {
+    /// Completion requires both the operation and the independent naming result.
+    pub fn settled(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Ready
+                | Phase::StartFailed
+                | Phase::SupervisionFailed
+                | Phase::Rejected
+                | Phase::Unknown
+        ) && !matches!(self.name_result, Some(NameResult::Pending { .. }))
+    }
+
+    /// Check the frozen request context in addition to the receipt's own shape.
+    pub fn matches_request(&self, request: &AddRequest) -> bool {
+        if !self.valid()
+            || !request.valid()
+            || self.boot_id != request.boot_id
+            || self.operation_id != request.operation_id
+            || self.location.as_ref().is_some_and(|v| {
+                v.workspace_id != request.workspace_id || v.tab_id != request.tab_id
+            })
+        {
+            return false;
+        }
+        let (kind, result) = match (request.kind, &self.name_result) {
+            (Kind::Shell, None) => return true,
+            (Kind::Agent(kind), Some(result)) => (kind, result),
+            _ => return false,
+        };
+        let name = match result {
+            NameResult::Pending { name } | NameResult::Failed { name, .. } => *name,
+            NameResult::Bound { name, .. } => Some(*name),
+        };
+        name.is_none_or(|name| match request.agent_name {
+            Some(expected) => expected == name,
+            None => name
+                .as_str()
+                .strip_prefix(kind.as_str())
+                .and_then(|suffix| suffix.strip_prefix('-'))
+                .is_some_and(|n| {
+                    !n.starts_with('0') && !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())
+                }),
+        })
+    }
+}
 impl Valid for ReceiptRequest {
     fn valid(&self) -> bool {
         true
@@ -240,7 +353,8 @@ impl Valid for ContinueRequest {
 }
 impl Valid for AddRequest {
     fn valid(&self) -> bool {
-        !self.name.is_empty()
+        (self.kind != Kind::Shell || self.agent_name.is_none())
+            && !self.name.is_empty()
             && self.name.len() <= 1024
             && !self.name.chars().any(char::is_control)
             && self.target_stamp.len() == 64
@@ -267,7 +381,7 @@ mod tests {
     #[test]
     fn add_enforces_shape_ids_and_text_bounds() {
         let id = Uuid::from_u128(1);
-        let mut value = json!({"boot_id":id,"operation_id":id,"workspace_id":id,"tab_id":id,"anchor_pane_id":id,"target_stamp":"a".repeat(64),"name":"pane","kind":"shell","supervisor":null});
+        let mut value = json!({"boot_id":id,"operation_id":id,"workspace_id":id,"tab_id":id,"anchor_pane_id":id,"target_stamp":"a".repeat(64),"name":"pane","kind":"shell","agent_name":null,"supervisor":null});
         let valid =
             |v: &serde_json::Value| decode::<AddRequest>(&serde_json::to_vec(v).unwrap()).is_some();
         assert!(valid(&value));
@@ -293,7 +407,7 @@ mod tests {
     fn response_shapes_reject_impossible_stage_combinations() {
         let id = Uuid::from_u128(1);
         let loc = json!({"workspace_id":id,"tab_id":id,"pane_id":id,"run_id":null});
-        let mut receipt = json!({"boot_id":id,"operation_id":id,"attempt":1,"phase":"starting","location":loc,"reason":null});
+        let mut receipt = json!({"boot_id":id,"operation_id":id,"attempt":1,"phase":"starting","location":loc,"reason":null,"name_result":null});
         let valid =
             |v: &serde_json::Value| decode::<Receipt>(&serde_json::to_vec(v).unwrap()).is_some();
         assert!(valid(&receipt));
@@ -334,6 +448,98 @@ mod tests {
         assert!(decode::<Options>(&serde_json::to_vec(&options).unwrap()).is_none());
         options["engines"] = json!(["pi", "pi"]);
         assert!(decode::<Options>(&serde_json::to_vec(&options).unwrap()).is_none());
+    }
+    #[test]
+    fn names_are_required_closed_and_checked_against_the_frozen_request() {
+        let id = Uuid::from_u128(1);
+        let mut input = json!({"boot_id":id,"operation_id":id,"workspace_id":id,"tab_id":id,"anchor_pane_id":id,"target_stamp":"a".repeat(64),"name":"pane","kind":"claude","agent_name":null,"supervisor":null});
+        let parse = |v: &serde_json::Value| decode::<AddRequest>(&serde_json::to_vec(v).unwrap());
+        let request = parse(&input).unwrap();
+        input.as_object_mut().unwrap().remove("agent_name");
+        assert!(parse(&input).is_none());
+        input["agent_name"] = json!("INVALID");
+        assert!(parse(&input).is_none());
+        let mut response = json!({"boot_id":id,"operation_id":id,"attempt":1,"phase":"ready","location":{"workspace_id":id,"tab_id":id,"pane_id":id,"run_id":id},"reason":null,"name_result":{"status":"pending","name":"claude-1"}});
+        let parse_receipt =
+            |v: &serde_json::Value| decode::<Receipt>(&serde_json::to_vec(v).unwrap());
+        let pending = parse_receipt(&response).unwrap();
+        assert!(pending.matches_request(&request));
+        assert!(!pending.settled());
+        response["name_result"] = json!({"status":"bound","name":"claude-1","agent_id":id});
+        assert!(parse_receipt(&response).unwrap().settled());
+        response["name_result"]["name"] = json!("codex-1");
+        assert!(!parse_receipt(&response).unwrap().matches_request(&request));
+        response["name_result"]["extra"] = json!(1);
+        assert!(parse_receipt(&response).is_none());
+        response.as_object_mut().unwrap().remove("name_result");
+        assert!(parse_receipt(&response).is_none());
+    }
+    #[test]
+    fn phase_and_name_settle_independently_and_conflicts_are_closed() {
+        let id = Uuid::from_u128(1);
+        let location = json!({"workspace_id":id,"tab_id":id,"pane_id":id,"run_id":id});
+        let mut value = json!({"boot_id":id,"operation_id":id,"attempt":1,"phase":"ready","location":location,"reason":null,"name_result":{"status":"pending","name":null}});
+        let parse = |v: &serde_json::Value| decode::<Receipt>(&serde_json::to_vec(v).unwrap());
+        assert!(!parse(&value).unwrap().settled());
+        value["phase"] = json!("supervision_failed");
+        value["reason"] = json!("capacity");
+        assert!(!parse(&value).unwrap().settled());
+        value["name_result"] = json!({"status":"failed","name":"claude-1","reason":"unobserved"});
+        assert!(parse(&value).unwrap().settled());
+        value["phase"] = json!("starting");
+        value["location"]["run_id"] = json!(null);
+        value["reason"] = json!(null);
+        assert!(parse(&value).is_none());
+        value["name_result"] = json!({"status":"bound","name":"claude-1","agent_id":id});
+        assert!(parse(&value).is_none());
+        value["phase"] = json!("unknown");
+        value["reason"] = json!("outcome_unknown");
+        value["name_result"] = json!({"status":"pending","name":null});
+        assert!(parse(&value).is_none());
+        value["phase"] = json!("start_failed");
+        value["reason"] = json!("name_conflict");
+        value["name_result"] = json!({"status":"failed","name":"worker","reason":"name_conflict"});
+        assert!(parse(&value).unwrap().settled());
+        value["name_result"]["reason"] = json!("capacity");
+        assert!(parse(&value).is_none());
+        value["name_result"] = json!(null);
+        assert!(parse(&value).is_none());
+        value["name_result"] =
+            json!({"status":"failed","name":"worker","reason":"name_conflict","extra":true});
+        assert!(parse(&value).is_none());
+        value["name_result"] = json!({"status":"failed","reason":"name_conflict"});
+        assert!(parse(&value).is_none());
+    }
+
+    #[test]
+    fn frozen_kind_and_explicit_name_are_not_interchangeable() {
+        let id = Uuid::from_u128(1);
+        let input = json!({"boot_id":id,"operation_id":id,"workspace_id":id,"tab_id":id,"anchor_pane_id":id,"target_stamp":"a".repeat(64),"name":"pane","kind":"claude","agent_name":"worker","supervisor":null});
+        let mut request = decode::<AddRequest>(&serde_json::to_vec(&input).unwrap()).unwrap();
+        let mut value = json!({"boot_id":id,"operation_id":id,"attempt":1,"phase":"ready","location":{"workspace_id":id,"tab_id":id,"pane_id":id,"run_id":id},"reason":null,"name_result":{"status":"bound","name":"worker","agent_id":id}});
+        let parse =
+            |v: &serde_json::Value| decode::<Receipt>(&serde_json::to_vec(v).unwrap()).unwrap();
+        assert!(parse(&value).matches_request(&request));
+        value["name_result"]["name"] = json!("claude-1");
+        assert!(!parse(&value).matches_request(&request));
+        request.kind = Kind::Shell;
+        request.agent_name = None;
+        assert!(!parse(&value).matches_request(&request));
+        value["name_result"] = json!(null);
+        assert!(parse(&value).matches_request(&request));
+        value["location"]["workspace_id"] = json!(Uuid::from_u128(2));
+        assert!(!parse(&value).matches_request(&request));
+    }
+
+    #[test]
+    fn decode_honors_exact_eight_kib_limit() {
+        let id = Uuid::from_u128(1);
+        let value = json!({"boot_id":id,"operation_id":id});
+        let mut bytes = serde_json::to_vec(&value).unwrap();
+        bytes.resize(MAX_BYTES, b' ');
+        assert!(decode::<ReceiptRequest>(&bytes).is_some());
+        bytes.push(b' ');
+        assert!(decode::<ReceiptRequest>(&bytes).is_none());
     }
     #[test]
     fn continue_requires_positive_attempt() {

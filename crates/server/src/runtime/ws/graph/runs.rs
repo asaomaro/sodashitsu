@@ -1,6 +1,6 @@
 //! Independent history, limit, and revision subscriptions on a management connection.
 use super::{ClientLease, ConnectionGrant, Error, Method, Reply, Request, Shared, WebSocket};
-use super::{SEND_TIME, deliver, encode, publication, reject, wait_writer};
+use super::{SEND_TIME, STATE_BYTES, deliver, encode, publication, reject, wait_writer};
 use crate::runtime::{
     agents::Failure,
     lifecycle::RunSendGate,
@@ -174,7 +174,7 @@ impl Screen {
                 Reply {
                     id,
                     grant: grant.clone(),
-                    small: false,
+                    max_bytes: STATE_BYTES,
                     result: Ok(json!({ "subscription_id": subscription_id, "state": state })),
                 },
                 socket,
@@ -208,7 +208,7 @@ impl Screen {
                 id,
                 grant,
                 result,
-                small: false,
+                max_bytes: STATE_BYTES,
             },
             socket,
             shared,
@@ -318,7 +318,7 @@ impl<T: Clone + GraphEvent> Slot<T> {
                 Reply {
                     id,
                     grant: grant.clone(),
-                    small: false,
+                    max_bytes: STATE_BYTES,
                     result: Ok(json!({ "subscription_id": subscription })),
                 },
                 socket,
@@ -348,7 +348,7 @@ impl<T: Clone + GraphEvent> Slot<T> {
             Reply {
                 id,
                 grant,
-                small: false,
+                max_bytes: STATE_BYTES,
                 result: Ok(json!({ "completed": true })),
             },
             socket,

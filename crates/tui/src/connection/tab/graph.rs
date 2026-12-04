@@ -5,6 +5,12 @@ use sodashitsu_protocol::graph_pane::{self, AddRequest, Receipt};
 
 pub(crate) fn receipt_advances(old: &Receipt, new: &Receipt) -> bool {
     use graph_pane::Phase;
+    if new.boot_id != old.boot_id
+        || new.operation_id != old.operation_id
+        || new.attempt < old.attempt
+    {
+        return false;
+    }
     if let (Some(before), Some(after)) = (&old.location, &new.location) {
         if before.workspace_id != after.workspace_id
             || before.tab_id != after.tab_id
@@ -16,8 +22,18 @@ pub(crate) fn receipt_advances(old: &Receipt, new: &Receipt) -> bool {
     } else if old.location.is_some() && new.location.is_none() {
         return false;
     }
-    if new.attempt != old.attempt {
-        return new.attempt > old.attempt;
+    if new.attempt > old.attempt {
+        if matches!(old.phase, Phase::Ready | Phase::Rejected | Phase::Unknown) {
+            return false;
+        }
+        // An intervening failure and explicit retry can have been observed by a
+        // second connection. Once a run is known, a retry can only be for
+        // supervision, so its name must still advance on that same run.
+        return !old
+            .location
+            .as_ref()
+            .is_some_and(|location| location.run_id.is_some())
+            || name_advances(&old.name_result, &new.name_result);
     }
     let rank = |phase| match phase {
         Phase::Creating => 0,
@@ -26,14 +42,36 @@ pub(crate) fn receipt_advances(old: &Receipt, new: &Receipt) -> bool {
         _ => 3,
     };
     let (before, after) = (rank(old.phase), rank(new.phase));
-    after > before || (after == before && (before < 3 || old.phase == new.phase))
+    if after < before || (before == 3 && (old.phase != new.phase || old.reason != new.reason)) {
+        return false;
+    }
+    name_advances(&old.name_result, &new.name_result)
 }
+
+fn name_advances(
+    old: &Option<graph_pane::NameResult>,
+    new: &Option<graph_pane::NameResult>,
+) -> bool {
+    use graph_pane::NameResult;
+    match (old, new) {
+        (None, None) => true,
+        (Some(NameResult::Pending { name: before }), Some(NameResult::Pending { name: after })) => {
+            before.is_none() || before == after
+        }
+        (Some(NameResult::Pending { name: before }), Some(NameResult::Bound { name, .. })) => {
+            before.is_none_or(|v| v == *name)
+        }
+        (
+            Some(NameResult::Pending { name: before }),
+            Some(NameResult::Failed { name: after, .. }),
+        ) => before.is_none() || before == after,
+        (Some(before), Some(after)) => before == after,
+        _ => false,
+    }
+}
+
 pub(crate) fn receipt_matches(operation: &AddRequest, receipt: &Receipt) -> bool {
-    receipt.boot_id == operation.boot_id
-        && receipt.operation_id == operation.operation_id
-        && receipt.location.as_ref().is_none_or(|location| {
-            location.workspace_id == operation.workspace_id && location.tab_id == operation.tab_id
-        })
+    receipt.matches_request(operation)
 }
 
 /// Form requests share the management socket and outlive the form that sent them.
@@ -42,6 +80,7 @@ pub(super) struct FormRequests {
     pending: Vec<FormPending>,
     results: VecDeque<FormReply>,
     tracked: Option<(AddRequest, Option<Receipt>)>,
+    uncertain_continue: Option<u16>,
 }
 struct FormPending {
     id: u32,
@@ -50,6 +89,7 @@ struct FormPending {
     mutation: bool,
     update: bool,
     request: Option<serde_json::Value>,
+    continuation: Option<graph_pane::ContinueRequest>,
 }
 pub(crate) struct FormReply {
     pub id: u32,
@@ -114,11 +154,32 @@ impl FormRequests {
             })
             .unwrap_or_else(|| Err("invalid_response".into()));
         if pending.pane {
+            if matches!(&result, Err(code) if code == "busy" || code == "capacity") {
+                if let (Some(continuation), Some((operation, Some(receipt)))) =
+                    (&pending.continuation, &self.tracked)
+                {
+                    if continuation.boot_id == operation.boot_id
+                        && continuation.operation_id == operation.operation_id
+                        && receipt.boot_id == continuation.boot_id
+                        && receipt.operation_id == continuation.operation_id
+                        && receipt.attempt == continuation.expected_attempt
+                        && self.uncertain_continue == Some(continuation.expected_attempt)
+                    {
+                        self.uncertain_continue = None;
+                    }
+                }
+            }
             if let (Some((operation, latest)), Ok(raw)) = (&mut self.tracked, &result) {
                 if let Some(receipt) = graph_pane::decode::<Receipt>(raw.as_bytes()).filter(|r| {
                     receipt_matches(operation, r)
                         && latest.as_ref().is_none_or(|old| receipt_advances(old, r))
                 }) {
+                    if self
+                        .uncertain_continue
+                        .is_some_and(|expected| receipt.attempt > expected)
+                    {
+                        self.uncertain_continue = None;
+                    }
                     *latest = Some(receipt);
                 }
             }
@@ -391,6 +452,7 @@ mod tests {
             mutation: true,
             update: false,
             request: None,
+            continuation: None,
         });
         requests.expire(Instant::now());
         assert_eq!(
@@ -443,6 +505,7 @@ mod tests {
             phase: Phase::Ready,
             location: Some(location),
             reason: None,
+            name_result: None,
         };
         let mut earlier = ready.clone();
         earlier.attempt = 1;
@@ -454,6 +517,208 @@ mod tests {
         earlier = ready.clone();
         earlier.location.as_mut().unwrap().pane_id = Uuid::from_u128(2);
         assert!(!receipt_advances(&ready, &earlier));
+    }
+    #[test]
+    fn newer_attempt_readback_accepts_unseen_settlement_but_preserves_known_identity() {
+        use graph_pane::{Location, NameReason, NameResult, Phase, Reason};
+        let id = Uuid::from_u128(1);
+        let run = Uuid::from_u128(2);
+        let agent = Uuid::from_u128(3);
+        let name = sodashitsu_protocol::agent_names::AgentName::parse("claude-1").unwrap();
+        let other = sodashitsu_protocol::agent_names::AgentName::parse("claude-2").unwrap();
+        let location = Location {
+            workspace_id: id,
+            tab_id: id,
+            pane_id: id,
+            run_id: None,
+        };
+        let starting = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 1,
+            phase: Phase::Starting,
+            location: Some(location.clone()),
+            reason: None,
+            name_result: Some(NameResult::Pending { name: Some(name) }),
+        };
+        let mut newer = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 2,
+            phase: Phase::Ready,
+            location: Some(Location {
+                run_id: Some(run),
+                ..location.clone()
+            }),
+            reason: None,
+            name_result: Some(NameResult::Bound {
+                name,
+                agent_id: agent,
+            }),
+        };
+        assert!(receipt_advances(&starting, &newer));
+        let supervising_failed = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 1,
+            phase: Phase::SupervisionFailed,
+            location: Some(Location {
+                run_id: Some(run),
+                ..location
+            }),
+            reason: Some(Reason::Capacity),
+            name_result: Some(NameResult::Pending { name: Some(name) }),
+        };
+        assert!(receipt_advances(&supervising_failed, &newer));
+        newer.phase = Phase::Supervising;
+        assert!(receipt_advances(&supervising_failed, &newer));
+        newer.location.as_mut().unwrap().run_id = Some(Uuid::from_u128(4));
+        assert!(!receipt_advances(&supervising_failed, &newer));
+        newer.location.as_mut().unwrap().run_id = Some(run);
+        newer.name_result = Some(NameResult::Bound {
+            name: other,
+            agent_id: agent,
+        });
+        assert!(!receipt_advances(&supervising_failed, &newer));
+        newer.name_result = Some(NameResult::Bound {
+            name,
+            agent_id: agent,
+        });
+        for phase in [Phase::Ready, Phase::Rejected, Phase::Unknown] {
+            let mut terminal = supervising_failed.clone();
+            terminal.phase = phase;
+            match phase {
+                Phase::Ready => terminal.reason = None,
+                Phase::Rejected => {
+                    terminal.location = None;
+                    terminal.reason = Some(Reason::Capacity);
+                    terminal.name_result = Some(NameResult::Failed {
+                        name: Some(name),
+                        reason: NameReason::Capacity,
+                    });
+                }
+                Phase::Unknown => terminal.reason = Some(Reason::OutcomeUnknown),
+                _ => unreachable!(),
+            }
+            assert!(!receipt_advances(&terminal, &newer));
+        }
+        newer.attempt = 0;
+        assert!(!receipt_advances(&supervising_failed, &newer));
+    }
+    #[test]
+    fn correlated_continue_busy_releases_reconstructed_latch_only_for_wire_rejection() {
+        let id = Uuid::from_u128(1);
+        let operation = AddRequest {
+            boot_id: id,
+            operation_id: id,
+            workspace_id: id,
+            tab_id: id,
+            anchor_pane_id: id,
+            target_stamp: "a".repeat(64),
+            name: "pane".into(),
+            kind: graph_pane::Kind::Shell,
+            agent_name: None,
+            supervisor: None,
+        };
+        let receipt = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 1,
+            phase: graph_pane::Phase::StartFailed,
+            location: Some(graph_pane::Location {
+                workspace_id: id,
+                tab_id: id,
+                pane_id: id,
+                run_id: None,
+            }),
+            reason: Some(graph_pane::Reason::StartFailed),
+            name_result: None,
+        };
+        for (reply, released) in [
+            (json!({"id":20,"error":{"code":"busy"}}), true),
+            (json!({"id":20,"error":{"code":"capacity"}}), true),
+            (json!({"id":20,"error":{"code":"outcome_unknown"}}), false),
+            (json!({"id":20,"result":{"malformed":true}}), false),
+        ] {
+            let mut requests = FormRequests::default();
+            requests.tracked = Some((operation.clone(), Some(receipt.clone())));
+            requests.uncertain_continue = Some(1);
+            requests.pending.push(FormPending {
+                id: 20,
+                deadline: Some(Instant::now()),
+                pane: true,
+                mutation: true,
+                update: false,
+                request: None,
+                continuation: Some(graph_pane::ContinueRequest {
+                    boot_id: id,
+                    operation_id: id,
+                    expected_attempt: 1,
+                }),
+            });
+            assert!(!requests.reply(19, &json!({"id":19,"error":{"code":"busy"}}).to_string()));
+            assert_eq!(requests.uncertain_continue, Some(1));
+            assert!(requests.reply(20, &reply.to_string()));
+            assert_eq!(requests.uncertain_continue.is_none(), released);
+        }
+        let mut requests = FormRequests::default();
+        requests.tracked = Some((operation, Some(receipt)));
+        requests.uncertain_continue = Some(1);
+        requests.pending.push(FormPending {
+            id: 20,
+            deadline: Some(Instant::now()),
+            pane: true,
+            mutation: true,
+            update: false,
+            request: None,
+            continuation: Some(graph_pane::ContinueRequest {
+                boot_id: id,
+                operation_id: Uuid::from_u128(2),
+                expected_attempt: 1,
+            }),
+        });
+        assert!(requests.reply(20, &json!({"id":20,"error":{"code":"busy"}}).to_string()));
+        assert_eq!(requests.uncertain_continue, Some(1));
+    }
+    #[test]
+    fn name_progress_and_retry_keep_run_and_attempt_identity() {
+        use graph_pane::{Location, NameReason, NameResult, Phase, Reason};
+        let id = Uuid::from_u128(1);
+        let name = sodashitsu_protocol::agent_names::AgentName::parse("claude-1").unwrap();
+        let mut old = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 1,
+            phase: Phase::SupervisionFailed,
+            location: Some(Location {
+                workspace_id: id,
+                tab_id: id,
+                pane_id: id,
+                run_id: Some(id),
+            }),
+            reason: Some(Reason::Capacity),
+            name_result: Some(NameResult::Pending { name: Some(name) }),
+        };
+        let mut next = old.clone();
+        next.name_result = Some(NameResult::Bound {
+            name,
+            agent_id: Uuid::from_u128(2),
+        });
+        assert!(receipt_advances(&old, &next));
+        assert!(!receipt_advances(&next, &old));
+        old = next.clone();
+        next.name_result = Some(NameResult::Failed {
+            name: Some(name),
+            reason: NameReason::Unobserved,
+        });
+        assert!(!receipt_advances(&old, &next));
+        next = old.clone();
+        next.attempt = 2;
+        next.phase = Phase::Supervising;
+        next.reason = None;
+        assert!(receipt_advances(&old, &next));
+        next.location.as_mut().unwrap().run_id = Some(Uuid::from_u128(3));
+        assert!(!receipt_advances(&old, &next));
     }
 }
 impl TabConnection {
@@ -479,6 +744,12 @@ impl TabConnection {
         {
             return Err(Error::Protocol);
         }
+        let continuation = if method == "graph_pane_continue" {
+            let bytes = serde_json::to_vec(&request["params"]).map_err(|_| Error::Protocol)?;
+            Some(graph_pane::decode::<graph_pane::ContinueRequest>(&bytes).ok_or(Error::Protocol)?)
+        } else {
+            None
+        };
         let update = method == "graph_links_update";
         let mutation = update || method == "graph_pane_add" || method == "graph_pane_continue";
         self.graph.forms.pending.push(FormPending {
@@ -488,6 +759,7 @@ impl TabConnection {
             mutation,
             update,
             request: Some(request),
+            continuation,
         });
         self.graph_progress().await?;
         Ok(id)
@@ -503,14 +775,21 @@ impl TabConnection {
             self.graph.forms.pending.swap_remove(index);
         }
     }
-    pub(crate) fn graph_tracked_operation(&self) -> Option<(AddRequest, Option<Receipt>)> {
-        self.graph.forms.tracked.clone()
+    pub(crate) fn graph_tracked_operation(
+        &self,
+    ) -> Option<(AddRequest, Option<Receipt>, Option<u16>)> {
+        self.graph
+            .forms
+            .tracked
+            .clone()
+            .map(|(operation, receipt)| (operation, receipt, self.graph.forms.uncertain_continue))
     }
     pub(crate) fn inherit_graph_operation(&mut self, previous: &Self) {
         // A Viewer keeps the same local endpoint and normal session. Never copy
         // across its remote-machine boundary or transfer socket request IDs.
         if self.local && previous.local {
             self.graph.forms.tracked = previous.graph.forms.tracked.clone();
+            self.graph.forms.uncertain_continue = previous.graph.forms.uncertain_continue;
         }
     }
     pub(crate) fn graph_forget_finished_operation(&mut self) {
@@ -521,10 +800,11 @@ impl TabConnection {
             .as_ref()
             .and_then(|(_, r)| r.as_ref())
             .is_some_and(|r| {
-                matches!(
-                    r.phase,
-                    graph_pane::Phase::Ready | graph_pane::Phase::Rejected
-                )
+                r.settled()
+                    && matches!(
+                        r.phase,
+                        graph_pane::Phase::Ready | graph_pane::Phase::Rejected
+                    )
             })
         {
             self.graph.forms.tracked = None;
@@ -586,8 +866,14 @@ impl TabConnection {
                     if let Ok(bytes) = serde_json::to_vec(&request["params"]) {
                         if let Some(operation) = graph_pane::decode::<AddRequest>(&bytes) {
                             self.graph.forms.tracked = Some((operation, None));
+                            self.graph.forms.uncertain_continue = None;
                         }
                     }
+                }
+                if request["method"] == "graph_pane_continue" {
+                    self.graph.forms.uncertain_continue = request["params"]["expected_attempt"]
+                        .as_u64()
+                        .and_then(|v| u16::try_from(v).ok());
                 }
                 self.send(request).await?;
                 return Ok(());

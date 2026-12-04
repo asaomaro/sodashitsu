@@ -1,0 +1,9 @@
+# 受入範囲
+
+Linuxローカルの通常ログインで、配信Vueの連携グラフから既存workspace/tabへshellまたは利用可能な担当を追加し、表示名と初期担当名、任意監督、確認、結果再照会、現在の通常端末への移動を扱う。通常TUIも同じ必須nullableと2軸の完了条件へ揃えた。
+
+受入は12AC、253単体・契約とTTY2群・browser3件の258論理確認、fresh独立最終指摘0。実装差分の最終コードは8925cbbb、最終fixtureはdf3e5de8、証拠の固定候補はcandidate-v3。既知の失敗は同paneで続け、結果不明を自動再送しない。
+
+実際の私有PTY actorを使用したOS起動の確認であり、実モデルへのログインや準備完了を保証しない。IMEはcompositionイベント模擬。他OS、遠隔、専用desktop、全ページ再読込を越えた操作結果保存はこのworkの対象外。通常pane保存は実再起動でUUID維持と新runを確認した。
+
+親T13.03.other-controlsの一部の利用操作を閉じた。残る配置や任意work binding等の画面管理はこの受入で完了扱いにせず、固定基準・得点・milestone statusを変えない。

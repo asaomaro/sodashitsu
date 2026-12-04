@@ -3,7 +3,7 @@ mod binding;
 #[cfg(target_os = "linux")]
 mod names;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use names::{Named, Names, StartReservation, StartState};
+pub(in crate::runtime) use names::{Named, Names, StartGrant, StartReservation, StartState};
 mod resources;
 use crate::runtime::Error;
 #[cfg(target_os = "linux")]

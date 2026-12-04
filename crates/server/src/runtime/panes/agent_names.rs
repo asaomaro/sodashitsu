@@ -5,6 +5,8 @@ use sodashitsu_agent_observation::{Reply, Request as Observation};
 use sodashitsu_protocol::{
     agent_keys::Target,
     agent_names::{ResolveReply, ResolveRequest, SetReply, SetRequest},
+    agent_start::Target as StartTarget,
+    graph_pane::{NameReason, NameResult},
 };
 use std::time::{Duration, Instant};
 
@@ -38,6 +40,52 @@ impl Hub {
             }
         }
     }
+
+    pub(in crate::runtime) async fn observe_graph_name(
+        &self,
+        caller: CallerGrant,
+        target: StartTarget,
+        operation: uuid::Uuid,
+        deadline: Instant,
+    ) -> NameReason {
+        let Ok(request) = Observation::new(target.workspace_id, target.pane_id, target.run_id)
+        else {
+            return NameReason::Internal;
+        };
+        while Instant::now() < deadline {
+            if !caller.owner_current() {
+                return NameReason::Unauthorized;
+            }
+            if !matches!(
+                self.agents.names.graph_start_result(operation, None),
+                Some(NameResult::Pending { .. })
+            ) {
+                break;
+            }
+            match tokio::time::timeout_at(
+                deadline.into(),
+                self.named_observe(caller.clone(), request, true, deadline),
+            )
+            .await
+            {
+                Ok(Err(Error::Unauthorized)) => return NameReason::Unauthorized,
+                Ok(Err(Error::Conflict | Error::NotFound)) => return NameReason::RunChanged,
+                Ok(Err(Error::Internal)) => return NameReason::Internal,
+                Err(_) => break,
+                _ => {}
+            }
+            if !matches!(
+                self.agents.names.graph_start_result(operation, None),
+                Some(NameResult::Pending { .. })
+            ) {
+                break;
+            }
+            let due = deadline.min(Instant::now() + agents::RUN_INTERVAL);
+            tokio::time::sleep_until(due.into()).await;
+        }
+        NameReason::Unobserved
+    }
+
     pub(in crate::runtime) async fn refresh_graph_names(
         &self,
         caller: CallerGrant,

@@ -52,6 +52,8 @@ import { graphForkOrigins, type GraphForkOrigins } from './graph-fork-origins';
 import { graphHistory, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
 import { graphLimitPacket, graphLimitSubscription, type GraphLimitNotice, type GraphLimitPacket } from './graph-limit-notice';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionUpdate } from './graph-revision';
+import { paneAdd, paneOptions, paneReceipt, type PaneAdd, type PaneOptions, type PaneReceipt } from './graph-pane';
+import { GraphPaneRejected } from './graph-pane-operation';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
@@ -120,6 +122,7 @@ interface Pending {
   apply?: (result: unknown) => void;
   current?: () => boolean;
   maxBytes?: number;
+  graphPane?: boolean;
 }
 interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
@@ -568,7 +571,7 @@ export class Client {
         const error = new ProtocolError(); pending.reject(error); throw error;
       }
       if (pending.current && !pending.current()) pending.reject(new OperationError('stale_connection'));
-      else if ('error' in value) pending.reject(new OperationError(value.error.code));
+      else if ('error' in value) pending.reject(pending.graphPane ? new GraphPaneRejected(value.error.code) : new OperationError(value.error.code));
       else {
         try { pending.apply?.(value.result); pending.resolve(value.result); }
         catch (error) { pending.reject(error instanceof Error ? error : new ProtocolError()); throw error; }
@@ -667,13 +670,15 @@ export class Client {
       if (pane === this.active) this.discardInput();
     }
   }
-  private send(value: unknown): void {
+  private send(value: unknown, attempted?: () => void): void {
     if (!this.socket || this.socket.readyState !== 1 || !this.connection) throw new OperationError('unavailable');
-    try { this.socket.send(JSON.stringify(value)); } catch { throw new OperationError('outcome_unknown'); }
+    const raw = JSON.stringify(value);
+    attempted?.();
+    try { this.socket.send(raw); } catch { throw new OperationError('outcome_unknown'); }
   }
   private request(
     method: string, params?: unknown, apply?: (result: unknown) => void, current?: () => boolean,
-    timeoutMs = 5000, afterSend?: (id: number) => void, onSlowReply?: () => void,
+    timeoutMs = 5000, afterSend?: (id: number) => void, onSlowReply?: () => void, attempted?: () => void,
   ): Promise<unknown> {
     if (this.pending.size >= 32) return Promise.reject(new OperationError('busy'));
     if (this.id === 0x7fffffff) return Promise.reject(new OperationError('request_limit'));
@@ -701,22 +706,24 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
-      this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes });
+      const maxBytes = method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
-        this.send({ id, method, ...(params === undefined ? {} : { params }) });
+        const frame = { id, method, ...(params === undefined ? {} : { params }) };
+        if (method.startsWith('graph_pane_') && new TextEncoder().encode(JSON.stringify(frame)).length > 8192) throw new OperationError('input_limit');
+        this.send(frame, attempted);
         afterSend?.(id);
       } catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
     });
   }
   private control(
     method: string, params?: unknown, apply?: (result: unknown) => void, beforeSend?: () => void,
-    current?: () => boolean, afterSend?: (id: number) => void, onSlowReply?: () => void,
+    current?: () => boolean, afterSend?: (id: number) => void, onSlowReply?: () => void, attempted?: () => void,
   ): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
     const helperOperation = method.startsWith('preview_helper_');
-    const releaseAfterSend = helperOperation || method === 'display_subscribe' || method === 'display_frame'
+    const releaseAfterSend = helperOperation || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
       || method === 'notification_summary' || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
@@ -738,13 +745,13 @@ export class Client {
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
-      const timeout = method === 'agent_summary' ? 156_000
+      const timeout = method.startsWith('graph_pane_') ? 12_000 : method === 'agent_summary' ? 156_000
         : method === 'agent_resume' ? 25_000
         : method === 'agent_fork_start' ? 25_000
         : method === 'agent_fork_worktree_start' ? 38_000
         : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
         : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
-      const reply = this.request(method, params, apply, current, timeout, afterSend, onSlowReply);
+      const reply = this.request(method, params, apply, current, timeout, afterSend, onSlowReply, attempted);
       sent?.();
       const value = await reply;
       const field = ({ ping: 'pong', pane_subscribe: 'subscribed', pane_unsubscribe: 'unsubscribed' } as Record<string,string>)[method];
@@ -1206,6 +1213,13 @@ export class Client {
     const entry = this.entries.get(pane);
     if (entry) { entry.draining = true; entry.painted = false; entry.cancel(); entry.settle(); }
     if (this.visible.has(pane)) await this.view([...this.visible], this.active);
+  }
+  async refreshGraphPaneStatus(pane: UUID, current: () => boolean): Promise<void> {
+    const epoch=this.epoch, connection=this.connection;
+    const valid=()=>current() && this.phase==='ready' && this.epoch===epoch && connection!==null && this.connection===connection;
+    if(!valid()) throw new OperationError('stale_connection');
+    await this.refreshPane(pane);
+    if(!valid()) throw new OperationError('stale_connection');
   }
   /** Copy caller bytes now. A rejection discards the whole unsent batch, never silently truncates a paste. */
   input(pane: UUID, bytes: Uint8Array, guard?: () => boolean): void {
@@ -2356,8 +2370,22 @@ export class Client {
     return this.graphRequest('graph_history', { link_id: link }, current, value => graphHistory(value, link));
   }
 
+  graphPaneOptions(workspace_id:UUID, tab_id:UUID, current:()=>boolean):Promise<PaneOptions> {
+    return this.graphRequest('graph_pane_options', {workspace_id,tab_id}, current, paneOptions);
+  }
+  graphPaneAdd(request:PaneAdd, current:()=>boolean, attempted:()=>void):Promise<PaneReceipt> {
+    const frozen=paneAdd(request);
+    return this.graphRequest('graph_pane_add', frozen, current, value=>paneReceipt(value,frozen), undefined, attempted);
+  }
+  graphPaneReceipt(request:PaneAdd, current:()=>boolean):Promise<PaneReceipt> {
+    return this.graphRequest('graph_pane_receipt', {boot_id:request.boot_id,operation_id:request.operation_id}, current, value=>paneReceipt(value,request));
+  }
+  graphPaneContinue(request:PaneAdd, expected_attempt:number, current:()=>boolean, attempted:()=>void):Promise<PaneReceipt> {
+    return this.graphRequest('graph_pane_continue', {boot_id:request.boot_id,operation_id:request.operation_id,expected_attempt}, current, value=>paneReceipt(value,request), undefined, attempted);
+  }
+
   private graphRequest<T>(
-    method: string, params: unknown, current: () => boolean, decode: (value: unknown) => T, sent?: () => void,
+    method: string, params: unknown, current: () => boolean, decode: (value: unknown) => T, sent?: () => void, attempted?: () => void,
   ): Promise<T> {
     if (this.graphRequestCount >= 32) return Promise.reject(new OperationError('busy'));
     const epoch = this.epoch, connection = this.connection;
@@ -2370,7 +2398,7 @@ export class Client {
     const queued = this.graphRequests.then(async () => {
       check();
       let result: T | undefined;
-      await this.control(method, params, value => { result = decode(value); }, check, valid, sent);
+      await this.control(method, params, value => { result = decode(value); }, check, valid, sent, undefined, attempted);
       check();
       if (result === undefined) throw new ProtocolError();
       return result;
