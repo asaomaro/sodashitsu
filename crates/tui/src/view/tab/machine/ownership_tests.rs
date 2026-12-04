@@ -2295,3 +2295,112 @@ async fn file_returning_reserves_only_after_restored_frame_ack_and_starts_rechec
     assert!(viewer.witness.is_some());
     assert!(file_transfer::test_reserved(viewer.file.as_ref().unwrap()));
 }
+
+#[tokio::test]
+async fn file_input_reply_redraws_result_without_more_terminal_output() {
+    use crate::scrollback::BufferKind;
+    use rustix::fs::{OFlags, fcntl_setfl};
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    for accepted in [true, false] {
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        tcsetwinsize(
+            &pair.user,
+            Winsize {
+                ws_row: 30,
+                ws_col: 140,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap();
+        fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let target = Target {
+            pane_id: workspace.tabs[0].panes[0].id,
+            run_id: Uuid::new_v4(),
+        };
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        let (socket, mut peer) = socket_pair().await;
+        let connection = connection::tab::test_connection(socket, &document, target);
+        let scope = connection.selection.scope;
+        let mut source = crate::file_source::FileSourceHost::default();
+        let mut viewer = new_viewer(
+            &terminal,
+            connection,
+            signals(),
+            Endpoint::parse("http://127.0.0.1:1").unwrap(),
+            "",
+            CursorMode::Terminal,
+            "Local".into(),
+            &mut source,
+        );
+        project(&mut viewer, &mut peer, target, b"no echo").await;
+        viewer
+            .present(Stamp {
+                target,
+                sequence: 1,
+            })
+            .await
+            .unwrap();
+        let _ack = peer.next().await.unwrap().unwrap();
+        let owner = Owner {
+            realm: None,
+            connection_epoch: viewer.connection_epoch,
+            scope,
+            target,
+            buffer: BufferKind::Normal,
+        };
+        viewer.file = Some(file_transfer::test_waiting_ack(owner));
+        let input = viewer.signals.input.as_mut().unwrap();
+        assert!(input.reserve_file_paste());
+        assert!(matches!(input.take(), Some(Job::FilePaste)));
+        viewer.send_bytes(target, b"path").await.unwrap();
+        let sent: Value =
+            serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap())
+                .unwrap();
+        let mut drain = [0u8; 8192];
+        loop {
+            match rustix::io::read(&pair.controller, &mut drain) {
+                Ok(0) | Err(rustix::io::Errno::AGAIN) => break,
+                Ok(_) => {}
+                Err(error) => panic!("PTY read: {error}"),
+            }
+        }
+        let reply = if accepted {
+            json!({"id": sent["id"], "result": {"accepted_bytes": 4}})
+        } else {
+            json!({"id": sent["id"], "error": {"code": "invalid_request"}})
+        };
+        peer.send(Message::Text(reply.to_string().into()))
+            .await
+            .unwrap();
+        let TabEvent::InputReply(reply) = viewer.connection.receive().await.unwrap() else {
+            panic!("expected input reply")
+        };
+        viewer.handle_input_reply(reply).await.unwrap();
+        let mut output = Vec::new();
+        loop {
+            match rustix::io::read(&pair.controller, &mut drain) {
+                Ok(0) | Err(rustix::io::Errno::AGAIN) => break,
+                Ok(n) => output.extend_from_slice(&drain[..n]),
+                Err(error) => panic!("PTY read: {error}"),
+            }
+        }
+        let output = String::from_utf8_lossy(&output);
+        assert!(output.contains("Files: 2 saved"), "{output:?}");
+        assert!(
+            output.contains(if accepted { "0 unpasted" } else { "2 unpasted" }),
+            "{output:?}"
+        );
+    }
+}

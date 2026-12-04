@@ -1427,24 +1427,7 @@ impl Viewer<'_> {
                     }
                 }
                 Event::Socket(TabEvent::InputReply(reply)) => {
-                    let file_ack = self.file_waiting_ack();
-                    if file_ack {
-                        let accepted = self
-                            .signals
-                            .input
-                            .as_mut()
-                            .ok_or(super::connection::Error::Protocol)?
-                            .accept_file(&reply);
-                        self.file_input_ack(accepted.as_ref().ok().copied());
-                        accepted?;
-                    } else {
-                        self.signals
-                            .input
-                            .as_mut()
-                            .ok_or(super::connection::Error::Protocol)?
-                            .accept(&reply)?;
-                    }
-                    None
+                    self.handle_input_reply(reply).await?
                 }
                 Event::Socket(TabEvent::Confirmed(stamp)) => self.present(stamp).await?,
                 Event::Socket(TabEvent::Frame(target, kind, text)) => {
@@ -1492,6 +1475,30 @@ impl Viewer<'_> {
             {
                 return Ok(exit);
             }
+        }
+    }
+
+    async fn handle_input_reply(
+        &mut self,
+        reply: tokio_tungstenite::tungstenite::Utf8Bytes,
+    ) -> Result<Option<Exit>, Error> {
+        if self.file_waiting_ack() {
+            let accepted = self
+                .signals
+                .input
+                .as_mut()
+                .ok_or(super::connection::Error::Protocol)?
+                .accept_file(&reply);
+            self.file_input_ack(accepted.as_ref().ok().copied());
+            accepted?;
+            self.redraw().await
+        } else {
+            self.signals
+                .input
+                .as_mut()
+                .ok_or(super::connection::Error::Protocol)?
+                .accept(&reply)?;
+            Ok(None)
         }
     }
 

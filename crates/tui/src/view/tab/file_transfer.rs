@@ -460,6 +460,25 @@ pub(super) fn test_returning_transfer(owner: Owner, bundle: Uuid) -> Transfer {
 }
 
 #[cfg(test)]
+pub(super) fn test_waiting_ack(owner: Owner) -> Transfer {
+    let mut file = test_returning_transfer(owner, Uuid::new_v4());
+    file.paths = vec!["/first".into(), "/second".into()];
+    file.rows = vec![
+        ResultRow {
+            outcome: SaveOutcome::Saved("/saved/first".into()),
+            paste: PasteStatus::Unpasted,
+        },
+        ResultRow {
+            outcome: SaveOutcome::Saved("/saved/second".into()),
+            paste: PasteStatus::Unpasted,
+        },
+    ];
+    file.sent_prefix = 2;
+    file.phase = Phase::PasteAck;
+    file
+}
+
+#[cfg(test)]
 pub(super) fn test_reserved(file: &Transfer) -> bool {
     file.phase == Phase::Reserved
 }

@@ -10,3 +10,10 @@ T2独立Terra R1（2件、CLI記録済み）：
 - [should][conv:-] `view/tab/file_transfer.rs:866` beginのhold_ms固定20000が確認時刻からの残り期限を反映しない。 / 対応: 残り単調期限を使う。
 
 T2 R1の2件を修正し、R2は `CHECK: ok` / `FINDINGS: 0`。取消はsource/chunk失敗と同一WSの画面切替へ適用、hold_msは単調な残期限から取得する。rootの追加点検/実assert失敗はprimary-notes/test-resultに分け、独立件数へ含めない。T3で実通常local/SSH二件と最終sourceEOF後保存replyを必ず確認する。
+
+### T3実経路で見つけたT2追加修正（cross/最終点検への持越し）
+
+- 通常配布pairの実PTYで、確認後Preparingのまま期限になる不具合を検出。復帰frameのACK後Returningのwitness公開が欠けていたため、finish_switchと先行イベント解消後の再描画を修正（5797b35a）。新Viewer試験はACK前の未予約、ACK後予約→recheck、別run拒否、先行イベント中の未公開を確認する。
+- 主担当の実行でTUI342件成功、修正3行を外した負対照はwitness assertで実際に失敗、ソースbytes/mode完全復元と保存済み同一fixed binaryでexact/全342件再成功。T2点検はR2まで実施済みのため、架空のR3は追加せずcrossと新規独立最終reviewの対象にする。実TTYの修正版再試験はまだであり、この記録を受入とはしない。
+
+- T3実TTYで保存2件後にFile input pendingのままとなる表示不具合も検出。ACK/既知拒否後の明示redrawへ修正。343件成功、新規試験は修正除去でheading assert実失敗、復元後同fixed binary再成功。T2R3は追加せずcross/新規最終点検でこの追加差分も確認する。
