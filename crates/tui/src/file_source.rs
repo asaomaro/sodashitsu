@@ -309,6 +309,20 @@ pub struct FileSourceHost {
     slot: Option<Slot>,
 }
 impl FileSourceHost {
+    #[cfg(test)]
+    pub(crate) fn test_inspected(id: Uuid) -> Self {
+        Self {
+            slot: Some(Slot {
+                id,
+                child: None,
+                input: None,
+                output: None,
+                exchange: None,
+                retiring: false,
+            }),
+        }
+    }
+
     pub fn start(&mut self, paths: Vec<String>) -> io::Result<Uuid> {
         self.reap()?;
         if self.slot.is_some() {

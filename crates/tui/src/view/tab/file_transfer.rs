@@ -451,6 +451,25 @@ mod tests {
 }
 
 #[cfg(test)]
+pub(super) fn test_returning_transfer(owner: Owner, bundle: Uuid) -> Transfer {
+    let mut file = test_remote_transfer(owner, bundle, Uuid::new_v4());
+    file.phase = Phase::Returning;
+    file.remote_started = false;
+    file.read_pending = false;
+    file
+}
+
+#[cfg(test)]
+pub(super) fn test_reserved(file: &Transfer) -> bool {
+    file.phase == Phase::Reserved
+}
+
+#[cfg(test)]
+pub(super) fn test_rechecking(file: &Transfer) -> bool {
+    file.phase == Phase::Recheck && file.read_pending
+}
+
+#[cfg(test)]
 pub(super) fn test_remote_transfer(owner: Owner, bundle: Uuid, transfer: Uuid) -> Transfer {
     Transfer {
         bundle,

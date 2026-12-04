@@ -987,7 +987,7 @@ impl Viewer<'_> {
                     self.invalidate_frame();
                 }
             }
-            if matches!(self.browse, BrowsePhase::Returning { .. })
+            if (matches!(self.browse, BrowsePhase::Returning { .. }) || self.file_phase_returning())
                 && self.witness.is_none()
                 && self.queued.is_empty()
                 && self
@@ -4624,6 +4624,9 @@ impl Viewer<'_> {
         self.resume_transition = None;
         self.signals.restore_by = None;
         self.worktree_entry = None;
+        if self.file_phase_returning() && !show_resumed && !self.waiting_handoff {
+            self.publish_frame()?;
+        }
         self.resume_input()?;
         if show_resumed || self.waiting_handoff {
             self.waiting_handoff = false;

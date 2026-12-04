@@ -2185,3 +2185,113 @@ async fn failed_remote_source_cancels_old_stage_and_keeps_normal_input_usable() 
     assert_eq!(cancel["method"], "dropped_file_cancel");
     assert_eq!(cancel["params"]["transfer_id"], second.to_string());
 }
+
+#[tokio::test]
+async fn file_returning_reserves_only_after_restored_frame_ack_and_starts_recheck() {
+    use crate::scrollback::BufferKind;
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 30,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let scope = connection.selection.scope;
+    let bundle = Uuid::new_v4();
+    let mut source = crate::file_source::FileSourceHost::test_inspected(bundle);
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Local".into(),
+        &mut source,
+    );
+    let owner = Owner {
+        realm: None,
+        connection_epoch: viewer.connection_epoch,
+        scope,
+        target,
+        buffer: BufferKind::Normal,
+    };
+    viewer.file = Some(file_transfer::test_returning_transfer(owner, bundle));
+    viewer.signals.restore_by = Some(Instant::now() + Duration::from_secs(20));
+    viewer.resume_input().unwrap();
+    assert!(viewer.file_phase_returning());
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    project(&mut viewer, &mut peer, target, b"ready").await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let ack = peer.next().await.unwrap().unwrap().into_text().unwrap();
+    assert!(ack.contains("pane_ack"));
+    assert!(viewer.witness.is_some());
+    assert!(file_transfer::test_reserved(viewer.file.as_ref().unwrap()));
+    viewer
+        .signals
+        .input
+        .as_mut()
+        .unwrap()
+        .cancel_file_reservation();
+    let mut stale = owner;
+    stale.target.run_id = Uuid::new_v4();
+    viewer.file = Some(file_transfer::test_returning_transfer(stale, bundle));
+    viewer.resume_input().unwrap();
+    assert!(viewer.file_phase_returning());
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    viewer.file = Some(file_transfer::test_returning_transfer(owner, bundle));
+    viewer.resume_input().unwrap();
+    assert!(file_transfer::test_reserved(viewer.file.as_ref().unwrap()));
+    viewer.send_input().await.unwrap();
+    assert!(file_transfer::test_rechecking(
+        viewer.file.as_ref().unwrap()
+    ));
+
+    // A queued socket event blocks publication; once processed, the current
+    // painted and acknowledged frame can be published and reserved again.
+    viewer.signals.input.as_mut().unwrap().begin_switch();
+    viewer.invalidate_frame();
+    viewer.file = Some(file_transfer::test_returning_transfer(owner, bundle));
+    viewer.signals.restore_by = Some(Instant::now() + Duration::from_secs(20));
+    viewer.queued.push_back(TabEvent::WaitingChanged);
+    viewer.finish_switch().await.unwrap();
+    assert!(viewer.witness.is_none());
+    assert!(viewer.file_phase_returning());
+    assert!(viewer.signals.input.as_mut().unwrap().take().is_none());
+    assert!(matches!(
+        viewer.queued.pop_front(),
+        Some(TabEvent::WaitingChanged)
+    ));
+    viewer.redraw().await.unwrap();
+    assert!(viewer.witness.is_some());
+    assert!(file_transfer::test_reserved(viewer.file.as_ref().unwrap()));
+}

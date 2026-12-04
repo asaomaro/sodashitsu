@@ -75,3 +75,10 @@
 - 決定: connection.rsのcfg(test) PendingInput生成、tab.rsのcfg(test) remote指定、ownership_tests.rsのfixture追随とfile_source.rs::retire_currentをT2へ含める。
 - 理由 / 代替案: 製品公開APIや別の転送基盤を増やさず、実処理/ACK/WSと通常TUI起動全体の所有を確認するための局所変更。
 - 影響: 追加箇所もT2試験・点検対象とした。作者の未計画探索最終申告T2は3件、T1の4件と合わせて7件。rootの一次照合は二重加算しない。T2点検2/2済みのためT3で見つかる追加修正はcross/最終全体reviewへ明示しR3へ延長しない。
+
+## D11: 実TTYで検出したReturning停止をT2の復帰境界で修正する
+
+- 背景: 通常pairの2ファイル送信がPreparingのまま20秒で停止した。
+- 決定: ACK済み復帰frameの証拠公開と、queuedイベント解消後の再描画をT2差分へ含める。cfg(test)のsource slotは子processを起動せずrecheck要求受理を検証する。
+- 理由 / 代替案: 試験の待機時間や期待を緩めず、実際の停止原因を修正する。
+- 影響: T2作者未計画調査の追加0。T2のtaskcheck2/2を超えてR3は行わずcross/新規最終reviewで全体点検する。T3のSSH/取消等は未完了のまま継続。
