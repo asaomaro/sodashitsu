@@ -969,13 +969,7 @@ impl Viewer<'_> {
         let mut prefer_socket = false;
         loop {
             let file_heading_before = self.heading();
-            if self.file_release_pending && !self.file_matches_owner() {
-                if let Some(input) = self.signals.input.as_mut() {
-                    input.begin_switch();
-                }
-                self.file_release_pending = false;
-                self.file_seal_pending = false;
-            }
+            self.reconcile_file_owner().await?;
             if self.file_release_pending
                 && self.queued.is_empty()
                 && self.connection.is_settled()
@@ -990,15 +984,6 @@ impl Viewer<'_> {
                 if self.file_matches_painted() {
                     self.file_release_pending = false;
                 }
-            }
-            if self.file_active() && !self.file_matches_owner() {
-                self.file_input_ack(None);
-                self.cancel_file("target changed").await?;
-                if let Some(input) = self.signals.input.as_mut() {
-                    input.begin_switch();
-                }
-                self.file_release_pending = false;
-                self.file_seal_pending = false;
             }
             if self.signals.file_toggle.is_some() && self.file_active() {
                 self.signals.file_toggle = None;
@@ -2892,6 +2877,40 @@ impl Viewer<'_> {
             self.viewport_for(pane, snapshot),
         );
         pane_cursor_visible(output, &body);
+    }
+
+    async fn reconcile_file_owner(&mut self) -> Result<(), Error> {
+        if !(self.file_active() || self.file_release_pending) || self.file_matches_owner() {
+            return Ok(());
+        }
+        if self.file_waiting_ack() {
+            // The old socket still owns the pending pane-input reply. Retire
+            // the file and its queue, then reconnect before accepting input
+            // for the new owner; a late ACK must stay on the old socket.
+            self.seal_file_for_disconnect("target changed");
+            return Err(connection::Error::Transport.into());
+        }
+        if self.file_active() {
+            self.file_input_ack(None);
+            self.cancel_file("target changed").await?;
+        }
+        if let Some(input) = self.signals.input.as_mut() {
+            input.begin_switch();
+        }
+        self.file_release_pending = false;
+        self.file_seal_pending = false;
+        // A switch may already have painted the new owner before the old
+        // file reservation is retired. Redraw it after discarding old input.
+        self.invalidate_frame();
+        self.restore_witness_pending = if self.restoration_target_visible() {
+            self.owner()
+        } else {
+            None
+        };
+        if self.restore_witness_pending.is_none() {
+            self.resume_input()?;
+        }
+        Ok(())
     }
 
     async fn focus_next(&mut self, direction: Cycle) -> Result<Option<Exit>, Error> {

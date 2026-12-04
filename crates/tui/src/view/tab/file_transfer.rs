@@ -537,6 +537,30 @@ pub(super) fn test_first_waiting_ack(owner: Owner) -> Transfer {
 }
 
 #[cfg(test)]
+pub(super) fn test_local_save_wait(owner: Owner) -> Transfer {
+    let mut file = test_waiting_ack(owner);
+    file.rows.pop();
+    file.info.push(FileInfo {
+        name: "second".into(),
+        size: 1,
+    });
+    file.row = 1;
+    file.phase = Phase::Reading;
+    file.sent_prefix = 0;
+    let (credit_tx, credit) = tokio::sync::mpsc::channel(1);
+    let (data, data_rx) = tokio::sync::mpsc::channel(1);
+    file.local = Some(LocalUpload {
+        credit,
+        data,
+        future: Box::pin(async move {
+            let _keep_open = (credit_tx, data_rx);
+            pending().await
+        }),
+    });
+    file
+}
+
+#[cfg(test)]
 pub(super) fn test_reserved(file: &Transfer) -> bool {
     file.phase == Phase::Reserved
 }

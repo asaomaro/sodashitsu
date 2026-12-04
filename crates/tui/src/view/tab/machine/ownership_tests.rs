@@ -2685,6 +2685,237 @@ async fn file_open_witness_returns_after_background_pane_last_ack() {
 }
 
 #[tokio::test]
+async fn file_owner_switch_discards_old_queue_and_resumes_new_pane_input() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    use sodashitsu_domain::{Direction, Edit};
+
+    for mode in 0..3 {
+        let pair = rustix_openpty::openpty(None, None).unwrap();
+        let mut raw = tcgetattr(&pair.user).unwrap();
+        raw.make_raw();
+        tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+        tcsetwinsize(
+            &pair.user,
+            Winsize {
+                ws_row: 30,
+                ws_col: 100,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap();
+        let terminal = Terminal::test_terminal(pair.user).unwrap();
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let pane_a = workspace.tabs[0].panes[0].id;
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap()
+        .plan(
+            Edit::SplitPane {
+                pane_id: pane_a,
+                direction: Direction::Right,
+                ratio: 0.5,
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap()
+        .document;
+        let pane_b = document.snapshot().workspaces[0].tabs[0]
+            .panes
+            .iter()
+            .find(|pane| pane.id != pane_a)
+            .unwrap()
+            .id;
+        let a = Target {
+            pane_id: pane_a,
+            run_id: Uuid::new_v4(),
+        };
+        let b = Target {
+            pane_id: pane_b,
+            run_id: Uuid::new_v4(),
+        };
+        let (socket, mut peer) = socket_pair().await;
+        let mut connection = connection::tab::test_connection(socket, &document, a);
+        connection::tab::test_add_target(&mut connection, b);
+        let mut source = crate::file_source::FileSourceHost::default();
+        let mut test_signals = signals();
+        test_signals.input.as_mut().unwrap().enable_workspace_tabs();
+        let mut viewer = new_viewer(
+            &terminal,
+            connection,
+            test_signals,
+            Endpoint::parse("http://127.0.0.1:1").unwrap(),
+            "",
+            CursorMode::Terminal,
+            "Local".into(),
+            &mut source,
+        );
+        for target in [a, b] {
+            project(&mut viewer, &mut peer, target, b"ready").await;
+            viewer
+                .present(Stamp {
+                    target,
+                    sequence: 1,
+                })
+                .await
+                .unwrap();
+            let ack: Value =
+                serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap())
+                    .unwrap();
+            assert_eq!(ack["method"], "pane_ack");
+        }
+        assert!(viewer.connection.is_settled());
+        let owner = viewer.owner().unwrap();
+        assert_eq!(owner.target, a);
+        viewer.file = Some(if mode == 2 {
+            file_transfer::test_first_waiting_ack(owner)
+        } else {
+            file_transfer::test_local_save_wait(owner)
+        });
+        let input = viewer.signals.input.as_mut().unwrap();
+        assert!(input.reserve_file_paste());
+        assert!(matches!(input.take(), Some(Job::FilePaste)));
+        if mode == 1 {
+            viewer.cancel_file("cancelled").await.unwrap();
+        }
+        let old_paste = if mode == 2 {
+            let bytes = b"'/saved/first' ";
+            viewer.send_bytes(a, bytes).await.unwrap();
+            let sent: Value =
+                serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap())
+                    .unwrap();
+            assert_eq!(sent["method"], "pane_input");
+            assert_eq!(
+                URL_SAFE_NO_PAD
+                    .decode(sent["params"]["data_base64"].as_str().unwrap())
+                    .unwrap(),
+                bytes
+            );
+            Some((sent["id"].clone(), bytes.len()))
+        } else {
+            None
+        };
+        viewer
+            .signals
+            .input
+            .as_mut()
+            .unwrap()
+            .window_input(Action::Key(b"QUEUED".to_vec()));
+        assert!(!viewer.signals.input.as_ref().unwrap().input_idle());
+        viewer.focus_next(Cycle::Next).await.unwrap();
+        assert_eq!(viewer.owner().unwrap().target, b);
+        if let Some((id, length)) = old_paste {
+            assert!(matches!(
+                viewer.reconcile_file_owner().await,
+                Err(Error::Connection(connection::Error::Transport))
+            ));
+            assert!(viewer.file.is_none());
+            assert!(viewer.can_reconnect());
+            let result = viewer.signals.file_result.as_ref().unwrap();
+            assert!(result.heading.contains("1 unknown, 1 unpasted"));
+            let frame = result.result_frame(
+                crate::screen::Size {
+                    columns: 100,
+                    rows: 30,
+                },
+                CursorMode::Terminal,
+                0,
+                0,
+            );
+            assert!(frame.contains("saved, input unknown"));
+            assert!(frame.contains("saved, unpasted"));
+            // A late ACK remains on the old WS, which is dropped after the
+            // new connection proves the same tab and runs.
+            peer.send(Message::Text(
+                json!({"id": id, "result": {"accepted_bytes": length}})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+            let (socket, new_peer) = socket_pair().await;
+            let mut replacement = connection::tab::test_connection(socket, &document, a);
+            connection::tab::test_add_target(&mut replacement, b);
+            viewer.connection.verify_reconnected(&replacement).unwrap();
+            viewer.connection = replacement;
+            peer = new_peer;
+            viewer.file_sealed_socket = false;
+            viewer.panes = projections(&viewer.connection, &terminal);
+            viewer.active = Some(b.pane_id);
+            for target in [a, b] {
+                project(&mut viewer, &mut peer, target, b"reconnected").await;
+                viewer
+                    .present(Stamp {
+                        target,
+                        sequence: 1,
+                    })
+                    .await
+                    .unwrap();
+                let ack: Value =
+                    serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap())
+                        .unwrap();
+                assert_eq!(ack["method"], "pane_ack");
+            }
+            assert!(viewer.signals.input.as_ref().unwrap().input_idle());
+            assert_eq!(viewer.witness.as_ref().unwrap().owner.target, b);
+            assert!(peer.next().now_or_never().is_none());
+            viewer
+                .handle_normal_outer(Outer::Bytes(b"R".to_vec()))
+                .await
+                .unwrap();
+            viewer.send_input().await.unwrap();
+            let input: Value =
+                serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap())
+                    .unwrap();
+            assert_eq!(input["params"]["pane_id"], b.pane_id.to_string());
+            assert_eq!(
+                URL_SAFE_NO_PAD
+                    .decode(input["params"]["data_base64"].as_str().unwrap())
+                    .unwrap(),
+                b"R"
+            );
+            assert!(peer.next().now_or_never().is_none());
+            continue;
+        }
+        viewer.reconcile_file_owner().await.unwrap();
+        assert!(viewer.signals.input.as_ref().unwrap().input_idle());
+        assert_eq!(viewer.restore_witness_pending, viewer.owner());
+        assert!(viewer.witness.is_none());
+        assert!(
+            peer.next().now_or_never().is_none(),
+            "old input or path was sent"
+        );
+        viewer.redraw().await.unwrap();
+        assert!(viewer.restore_witness_pending.is_none());
+        assert_eq!(viewer.witness.as_ref().unwrap().owner.target, b);
+        assert!(viewer.signals.input.as_ref().unwrap().is_ready());
+        viewer
+            .handle_normal_outer(Outer::Bytes(b"R".to_vec()))
+            .await
+            .unwrap();
+        viewer.send_input().await.unwrap();
+        let input: Value =
+            serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap())
+                .unwrap();
+        assert_eq!(input["method"], "pane_input");
+        assert_eq!(input["params"]["pane_id"], b.pane_id.to_string());
+        assert_eq!(
+            URL_SAFE_NO_PAD
+                .decode(input["params"]["data_base64"].as_str().unwrap())
+                .unwrap(),
+            b"R"
+        );
+        assert!(peer.next().now_or_never().is_none(), "input was sent twice");
+    }
+}
+
+#[tokio::test]
 async fn overlay_return_republishes_current_owner_and_file_chord_reopens_after_input() {
     use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
     let pair = rustix_openpty::openpty(None, None).unwrap();

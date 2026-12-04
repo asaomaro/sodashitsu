@@ -117,3 +117,17 @@
 - 決定: 任意ペインのACK後、既存のactive最新paint/ACK・全projection/queued検査を通して証拠を再判定する。通知や返信がqueueに入り発行を見送る場合も、既存のowner付きrestore_witness_pendingで安全な再描画まで所有する。選択交代・不可視では失効させる。
 - 理由 / 代替案: 通常入力が届くことはファイル画面用の証拠成立を保証しない。試験のresizeや追加出力で回復を誘発して停止を隠さない。guardを緩めず、既存の復帰機構を利用する。
 - 影響: connection/tab.rs cfg(test)複数target fixtureを実WS試験に追加する（公開API/製品wire不変）。追加探索1、aggregate10見込み。T2点検R3は追加せずcross/fresh finalへ全差分を渡す。旧通常v6の実入口失敗と修正後の同一操作・保存pair検証を記録する。
+
+## D16: 転送中のペイン交代で失効した旧入力を戻さず、新しい所有者の入力を再開する
+
+- 背景: 通常v7で初期2ペイン入口は解消したが、転送中の選択交代後に通常キーが届かない。focus_nextの描画後にfile owner失効がbegin_switchし、入力modeを空にしたまま再開の機会を失う経路を直読した。
+- 決定: 旧job/保留の一度の失効と、新ownerの最新描画/ACK後の入力再開を既存restore_witness_pendingへつなぐ。file_release_pendingのowner不一致も確認する。根拠の検査を緩めない。
+- 理由 / 代替案: 古い保留を捨てるだけでは利用操作が完結しない。継続入力を促す追加出力やresizeで不具合を隠さない。通常入力の結果不明保護は維持する。
+- 影響: 同じ現在T3で必要な製品修正と試験追補を、Rust3ファイルとscripts/docsの非重複対象に分け並行編集する。双方STOPまでrootの整形/build/runtimeを行わず、scopeが重なるなら直列へ戻す。承認/metrics/tasks/Gitはrootのみ。新workや微細taskへ分割しない。T2 taskcheck R3は追加せずcross/fresh finalへ渡す。switch試験も新paneのsetup時receiptを固定し、漏れをbaselineへ吸収しないよう強化する。
+
+## D17: 手動切替の未応答入力バリアを保ち、実owner失効の応答退役と区別する
+
+- 背景: ack_switch試験はACK未確定中に手動Cycleが完了することを要求していたが、既存の通常TUIはreply確定まで選択intentを保留する。旧v7の23.516秒の失敗はこの正常バリアに反したfixtureであり回帰負対照には採用しない。
+- 決定: ACKを保留した手動切替は、旧queueを捨て未確定中は新対象へ送らず、ACK解放後に新対象へのfresh入力を検証する。ACK喪失と保留選択ではunknown報告・TTY復元・再送ゼロを別分岐で検証する。ownerが外部run/scope等で実際に交代した場合の旧ACKはseal/旧socket破棄へ送る。
+- 理由 / 代替案: ファイル専用試験のために通常入力の結果不明保護を緩めない。未確定のreplyを新ownerへ継承せず、同時に有効な既知ACKの通常復帰も維持する。
+- 影響: Rust350試験/owner復帰のsource負対照は成立済み。T3はscripts-onlyでACK制御の正常ケースと喪失ケースを分け、budgetの既存8件caseで実bracketed包み込みも確認する。新work/taskや不要な新TUI起動crossproductは作らない。
