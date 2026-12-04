@@ -14,5 +14,7 @@
 
 - T1 R2: 期待値の修正差分と固定UUID/警告除去だけを再点検し `CHECK: ok / FINDINGS: 0`。rootがrepo外fixtureで関連2件greenを確認。D6のrunner診断はrootの一次読解・実測。
 
+- T2 R1: fresh Terra medium、T2 source/unit差分の正確性と規約を点検。`CHECK: ok / FINDINGS: 0`。root Web build＋unit184 pass。DOM/IME/focusはT3正式browserへ。
+
 ## 最終独立レビュー
 未実施。

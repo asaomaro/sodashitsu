@@ -27,7 +27,7 @@
   - ID3件のreadから同じpane ownerでcanonical screen・layout・zoom・端末ID集合を返し、通常ルーターに既存move handlerを登録する。valid origin、正常なcookieとconnection、JSONとサイズ境界を既存HTTPの通り検査する。移動の既存型・処理とTUI入口を維持する。
   - 通常ルーターからのscreen/Beginの成功と読取りで配置が変わらないこと、別session・失効した接続・bridge/fixed grantの拒否、strict shapeとbody境界を確認する。追加サーバー試験は `cargo test --release --locked -p sodashitsu-server web_pane_transfer` でまとめて選べる名称にする。所有・ルートはtaskcheck対象。
 
-- [ ] T2: Vueで移動先選択、確認、結果照合、端末への復帰を実装する
+- [x] T2: Vueで移動先選択、確認、結果照合、端末への復帰を実装する
       対象: `web/src/client.ts::Client.http,localManagementConnection,refreshState,view,refreshGraphPaneStatus,discardInput`、`web/src/protocol.ts::document,layout` の既存検証、`web/src/components/WorkspaceSession.vue::choose,selectGraphPane,registerView,inputBlocked,otherDialogOpen` と端末toolbar。移動wire検証と専用modal、`web/tests/client.test.ts` の既存transport fixture / 根拠: research Q1–Q3・「既存UIとの比較」
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

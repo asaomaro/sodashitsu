@@ -68,3 +68,7 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 - `web-pane-transfer-git-discovery-diagnosis-v1`: exit0/0.048秒。製品の固定Git queryと同じenvで、repo内.git配下はexit0・inside-work-tree=false、repo外/tmpはexit128/not a git repository。rootのfixture配置の影響を確認した。
 - `web-pane-transfer-t1-http-expectation-green-v2`: exit0/5.852秒。HOME/tmp/XDGをrepo外の専用0700ディレクトリに移し、**同じ修正済みbinary**で既存移動1件と変更した認証guard1件だけを実行、2 passed / 0 failed。fmt pass。その他の成功済み2件は再実行していない。
 - T1の固有試験数は **4**（新規3 + 既存関連1）。回数の再加算をしない。独立taskcheck R2 0件。既存の未使用/deprecated警告は残るが、今回追加したCopy drop警告は解消。
+
+## T2実装単位の確認
+- `pnpm --dir web build`（vue-tsc込み）と `pnpm --dir web exec vitest run tests/pane-transfer.test.ts tests/pane-transfer-operation.test.ts tests/client.test.ts`: exit0、12.801秒。wire3・lifetime2・client179 = **184 passed /0 failed**。root実UID、repo外0700 HOME/tmp/XDG。記録 `web-pane-transfer-t2-web-v1.{log,json}`。生成app.js/cssを本体と同じtaskに含める。
+- T2独立taskcheck R1は0。実配信DOMとcompositionイベント境界・focus/PTY入力・再接続後の実結果照合は未実施、T3の正式結合にまとめる。

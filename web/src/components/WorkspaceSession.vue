@@ -37,6 +37,9 @@ import { sameMovementOrigin, type GraphMovement } from '../graph-placement';
 import ConversationSummary from './ConversationSummary.vue';
 import SessionTools from './SessionTools.vue';
 import AgentForkDialog from './AgentForkDialog.vue';
+import PaneTransferDialog from './PaneTransferDialog.vue';
+import { PaneTransferOperation } from '../pane-transfer-operation';
+import { capture as transferCapture, begun as transferBegun, prepared as transferPrepared, applied as transferApplied, verified as transferVerified, equal as transferEqual, type Screen as TransferScreen, type Target as TransferTarget, type Source as TransferSource, type Plan as TransferPlan } from '../pane-transfer';
 import { worktreeBranch, type ForkLaunch, type ForkOperation, type ForkPane, type ForkPreview,
   type ForkWorktreePreview } from '../agent-fork';
 import { forkNoticeMessage, forkProgressMessage, forkUnavailable, forkUnknown, forkWorktreeUnavailable, type ForkNoticeView } from '../fork-messages';
@@ -142,6 +145,9 @@ interface ForkNavigation {
   request: number;
   provisional: boolean;
 }
+const transferOpen=ref(false), transferRecord=shallowRef<TransferRecord>();
+const transferOperation=new PaneTransferOperation<TransferRecord>(value=>{transferRecord.value=value;});
+const transferOpener=ref<HTMLButtonElement>(), transferDialog=ref<InstanceType<typeof PaneTransferDialog>>();
 const forkOwner = shallowRef<ForkOwner>(), forkAttempt = shallowRef<ForkAttempt>();
 const forkPreview = shallowRef<ForkPreview>(), forkDisplay = shallowRef<ForkView>();
 const forkMode = ref<ForkMode>('same'), forkBranch = ref('');
@@ -220,7 +226,7 @@ let graphGeneration = 0;
 const gitOwner=shallowRef<{workspace:UUID;project:string|null;pane:UUID;run:UUID|null;kind:PaneStatus['status']|null;connection:()=>boolean}|null>(null);
 const gitOpener=ref<HTMLButtonElement>();
 const otherDialogOpen = computed(() => !!gitOwner.value || notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
-  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || historyOpen.value || !!forkOwner.value || !!toolsOwner.value);
+  || transferOpen.value || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || historyOpen.value || !!forkOwner.value || !!toolsOwner.value);
 const questionDialogOpen = computed(() => questionView.value.selected !== null);
 const localDialogOpen = computed(() => otherDialogOpen.value || questionDialogOpen.value);
 const managementOpen = computed(() => props.controlsBlocked || localDialogOpen.value);
@@ -262,6 +268,7 @@ const client: Client = new Client({
       if (historyOpen.value) closeHistory(false);
     }
     phase.value = value;
+    if (value === 'auth_required') { transferOperation.clear(); transferOpen.value = false; }
     if (value === 'ready' && !remote) {
       const connection = client.localManagementConnection(), epoch = notificationSettingsEpoch;
       void client.readSummarySettings(connection).then(snapshot => { if (connection() && epoch === notificationSettingsEpoch) { notificationSummaries.setRevision(snapshot.revision, snapshot.settings?.notification_summary === true); syncNotificationSummaries(); } }).catch(() => {});
@@ -1922,6 +1929,84 @@ watch([ready, retiring], () => {
   if (!graphScope(client.appGeneration)) closeGraph(false);
 }, { flush: 'sync' });
 
+interface TransferProjection {
+  workspace_id:UUID; tab_id:UUID; selected_pane_id:UUID; layout:Layout; zoomed_pane_id:UUID|null;
+  terminal_ids:UUID[]; visible_runs:{pane_id:UUID;run_id:UUID}[]; input:{pane_id:UUID;run_id:UUID}|null;
+  saved_focus:TransferScreen['saved_focus'];
+}
+interface TransferRecord {
+  stage:string; message:string; selected:string; targets:TransferTarget[]; sourceLabel:string;
+  projection:TransferProjection; connection:ReturnType<Client['transferConnection']>; selection:number; request:number; focus:number;
+  source?:TransferSource; plan?:TransferPlan; choice?:TransferTarget['choices'][number]; initialStatus:{run:UUID|null;kind:PaneStatus['status']};
+}
+function transferSet(record:TransferRecord, change:Partial<TransferRecord>){transferOperation.change(record,change);}
+function transferProjection():TransferProjection | null {
+ const c=current.value, doc=state.value;if(!c||!doc||c.pane.content.kind!=='terminal'||!selected.value||visibleZoom.value!==c.tab.zoomed_pane_id)return null;
+ const ids=c.tab.panes.filter(p=>p.content.kind==='terminal').map(p=>p.id).sort();
+ const runs:{pane_id:UUID;run_id:UUID}[]=[];
+ for(const id of terminalVisible.value){const status=statuses.get(id);if(!status)return null;if(status.status==='running'){if(!status.run_id||paintedNotificationRuns.get(id)!==status.run_id||!views.get(id)?.ready)return null;runs.push({pane_id:id,run_id:status.run_id});}}
+ runs.sort((a,b)=>a.pane_id<b.pane_id?-1:a.pane_id>b.pane_id?1:0);
+ return {workspace_id:c.workspace.id,tab_id:c.tab.id,selected_pane_id:selected.value,layout:structuredClone(c.tab.layout),zoomed_pane_id:c.tab.zoomed_pane_id,terminal_ids:ids,visible_runs:runs,input:runs.find(r=>r.pane_id===selected.value)??null,saved_focus:doc.snapshot.focus?{...doc.snapshot.focus}:null};
+}
+function transferCurrent(r:TransferRecord):boolean{return transferRecord.value===r && transferOpen.value && r.connection.current() && ready.value && selectionRevision===r.selection && selectionRequest===r.request && transferEqual(transferProjection(),r.projection);}
+watch(() => [phase.value,selected.value,state.value,selectionRevision,selectionRequest,visibleZoom.value,...[...statuses.values()].map(s=>`${s.pane_id}/${s.status}/${s.run_id}`),...paintedNotificationRuns.entries()].flat(), () => {
+ const r=transferRecord.value;if(r && transferOpen.value && ['loading','choose','preparing','confirm'].includes(r.stage) && !transferCurrent(r))transferSet(r,{stage:'error',message:'画面または接続が変わりました。閉じてやり直してください。'});
+}, {flush:'sync'});
+function transferError(error:unknown):string {const code=error instanceof OperationError?error.code:'target_changed';return ({target_changed:'画面や対象が変わりました。更新してやり直してください。',unauthorized:'接続の認証が失効しました。',protected:'移動できない対象が含まれています。',different_worktree:'移動先の作業環境が異なります。',worktree_unavailable:'作業環境を確認できません。',busy:'処理が混み合っています。',limit:'移動先の上限に達しています。',invalid_input:'指定を確認できませんでした。'} as Record<string,string>)[code]??'操作を確認できませんでした。画面を更新してください。';}
+function closeTransfer(){const focus=transferDialog.value?.ownsFocus();transferOpen.value=false;transferOperation.close();if(focus&&usable(transferOpener.value??null))nextTick(()=>transferOpener.value?.focus());}
+async function openTransfer(){
+ if(remote||!ready.value||pending.value||modal.value||managementOpen.value)return;
+ const existing=transferRecord.value;if(existing && ['sending','unknown','checking','restoring','done','error'].includes(existing.stage)){transferOpen.value=true;return;}
+ const projection=transferProjection(), initialStatus=status.value;if(!projection||!initialStatus){show('target_changed');return;}
+ let connection:ReturnType<Client['transferConnection']>;try{connection=client.transferConnection();}catch{show('unavailable');return;}
+ client.discardInput();const r:TransferRecord={stage:'loading',message:'現在の画面と移動先を確認しています。',selected:'',targets:[],sourceLabel:`${projection.workspace_id} / ${projection.tab_id} / ${projection.selected_pane_id}`,projection,connection,selection:selectionRevision,request:selectionRequest,focus:focusRevision,initialStatus:{run:initialStatus.run_id,kind:initialStatus.status}};
+ if(!transferOperation.start(r))return;transferOpen.value=true;
+ try {const raw=await client.transferHttp('screen',{workspace_id:projection.workspace_id,tab_id:projection.tab_id,selected_pane_id:projection.selected_pane_id},connection,()=>transferCurrent(r));
+  const screen=transferCapture(raw,projection);const rawBegin=await client.transferHttp('move',{op:'begin',screen},connection,()=>transferCurrent(r));
+  const result=transferBegun(rawBegin,screen,connection.id,state.value!);if(transferCurrent(r))transferSet(r,{stage:'choose',message:'移動先を選んでください。',source:result.source,targets:result.targets});
+ }catch(error){if(transferCurrent(r))transferSet(r,{stage:'error',message:transferError(error)});}
+}
+function transferSelect(selected:string){const r=transferRecord.value;if(r?.stage==='choose')transferSet(r,{selected});}
+async function prepareTransfer(){
+ const r=transferRecord.value;if(!r||r.stage!=='choose'||!r.source||!transferCurrent(r))return;
+ const [wi,ci]=r.selected.split(':').map(Number), choice=r.targets[wi!]?.choices[ci!];if(!choice||choice.disabled)return;
+ transferSet(r,{stage:'preparing',message:'移動の影響を確認しています。',choice});const next=transferRecord.value!;
+ try{const value=await client.transferHttp('move',{op:'prepare',source:next.source,destination:choice.destination,choice_digest:choice.digest},next.connection,()=>transferCurrent(next));
+  const plan=transferPrepared(value,next.source!,choice,state.value!);if(transferCurrent(next))transferSet(next,{stage:'confirm',message:'移動先と閉じる範囲を確認してください。',plan});
+ }catch(error){if(transferCurrent(next))transferSet(next,{stage:'error',message:transferError(error)});}
+}
+function backTransfer(){const r=transferRecord.value;if(r?.stage==='confirm')transferSet(r,{stage:'choose',plan:undefined,message:'移動先を選んでください。'});}
+async function transferFinish(r:TransferRecord){
+ const plan=r.plan!;const valid=()=>transferRecord.value===r && r.connection.current() && ready.value;
+ try{await client.refreshState(valid);if(!valid()){if(transferRecord.value===r)transferSet(r,{stage:'done',message:'移動は確認済みですが、端末表示を確認できませんでした。'});return;}
+  const tab=state.value?.snapshot.workspaces.find(w=>w.id===plan.after.screen.workspace_id)?.tabs.find(t=>t.id===plan.after.screen.tab_id);
+  if(!tab?.panes.some(p=>p.id===r.projection.selected_pane_id))throw new Error();
+  if(!await client.currentPaneStatus(r.projection.selected_pane_id,r.initialStatus.run,r.initialStatus.kind,valid,undefined,r.connection.current))throw new Error();
+  if(transferOpen.value && selected.value===r.projection.selected_pane_id && selectionRevision===r.selection && selectionRequest===r.request){
+   await nextTick();await client.refreshGraphPaneStatus(r.projection.selected_pane_id,valid);await nextTick();
+   const status=statuses.get(r.projection.selected_pane_id), run=r.projection.input?.run_id;
+   if(run && (status?.status!=='running'||status.run_id!==run||paintedNotificationRuns.get(r.projection.selected_pane_id)!==run||!views.get(r.projection.selected_pane_id)?.ready))throw new Error();
+   if(valid()&&transferOpen.value&&selectionRevision===r.selection&&selectionRequest===r.request&&focusRevision===r.focus&&transferDialog.value?.ownsFocus()){transferOpen.value=false;await nextTick();if(run)terminal.value?.focus();else terminal.value?.focusHeading();}
+  }
+  if(valid())transferSet(r,{stage:'done',message:'移動を確認しました。'});
+ }catch{if(transferRecord.value===r)transferSet(r,{stage:'done',message:'移動は確認済みですが、現在の端末表示を確認できませんでした。'});}
+}
+async function applyTransfer(){
+ const r=transferRecord.value;if(!r||r.stage!=='confirm'||!r.plan||!transferCurrent(r))return;
+ const sent=transferOperation.reserve(r,'confirm',{stage:'sending',message:'移動を送信しています。',focus:focusRevision});if(!sent)return;
+ try{const value=await client.transferHttp('move',{op:'apply',plan:sent.plan},sent.connection,()=>transferRecord.value===sent,true);transferApplied(value,sent.plan!);if(transferRecord.value===sent){transferSet(sent,{stage:'restoring',message:'移動は完了しました。端末を確認しています。'});await transferFinish(transferRecord.value!);}
+ }catch(error){if(transferRecord.value!==sent)return;const unknown=error instanceof ProtocolError || error instanceof OperationError && (error.code==='outcome_unknown'||error.code==='unavailable'||error.code==='stale_connection');transferSet(sent,{stage:unknown?'unknown':'error',message:unknown?'結果を確認できません。自動で再送しません。「結果を確認」を押してください。':transferError(error)});}
+}
+async function verifyTransfer(){
+ const r=transferRecord.value;if(!r||r.stage!=='unknown'||!r.plan||!ready.value)return;
+ let connection:ReturnType<Client['transferConnection']>;try{connection=client.transferConnection();}catch{return;}
+ const checking=transferOperation.reserve(r,'unknown',{stage:'checking',message:'移動結果を照合しています。',connection});if(!checking)return;
+ try{const value=await client.transferHttp('move',{op:'verify',expected:checking.plan!.after},connection,()=>transferRecord.value===checking);transferVerified(value);if(transferRecord.value===checking){transferSet(checking,{stage:'restoring',message:'移動を確認しました。端末を確認しています。'});await transferFinish(transferRecord.value!);}
+ }catch{if(transferRecord.value!==checking)return;
+  let location='現在の所属を取得できませんでした。';try{await client.refreshState(()=>transferRecord.value===checking&&connection.current());const found=state.value?.snapshot.workspaces.flatMap(w=>w.tabs.filter(t=>t.panes.some(p=>p.id===checking.projection.selected_pane_id)).map(t=>`${w.id} / ${t.id}`))??[];location=found.length?`現在の所属: ${found.join(', ')}`:'現在の状態に対象ペインはありません。';}catch{}
+  if(transferRecord.value===checking)transferSet(checking,{stage:'unknown',message:`移動結果はまだ不明です。${location}`});}
+}
+
 function chooseMachineFromFiles(): void {
   filesOpen.value = false;
   emit('chooseMachine');
@@ -1982,7 +2067,7 @@ onBeforeUnmount(() => { void retire(); });
           <div class="pane-picker"><label for="tab-pane-select">このタブの入力先</label><select id="tab-pane-select" :value="selected" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value,false)"><option v-for="(pane,index) in current.tab.panes" :key="pane.id" :value="pane.id">{{pane.label||`端末 ${index+1}`}} · {{pane.id.slice(0,8)}}</option></select></div>
           <p v-if="closeNeedsAppOwner" class="workspace-action-reason">アプリや追加ビューを含むため、閉じる操作は接続先の操舵室で行ってください。</p>
         </div>
-        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button ref="previewOpener" class="quiet" :disabled="!canOpenPreview||pending||modal!==null||managementOpen||(selected!==null&&previews.has(selected))" @click="openPreview">Webプレビュー</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?(remote?'削除は接続先の操舵室で行ってください':'アプリと追加ビューを先に閉じてください'):undefined" @click="openModal('delete')">削除</button></div>
+        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button v-if="!remote && current.pane.content.kind==='terminal'" ref="transferOpener" type="button" class="quiet" data-transfer-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="openTransfer">{{transferRecord && ['sending','unknown'].includes(transferRecord.stage)?'移動の状況':'別のタブへ移す…'}}</button><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button ref="previewOpener" class="quiet" :disabled="!canOpenPreview||pending||modal!==null||managementOpen||(selected!==null&&previews.has(selected))" @click="openPreview">Webプレビュー</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?(remote?'削除は接続先の操舵室で行ってください':'アプリと追加ビューを先に閉じてください'):undefined" @click="openModal('delete')">削除</button></div>
         <PreviewViewer v-for="owner in previews.values()" v-show="selected === owner.target.pane_id"
           :key="owner.target.view_id" :client="client" :connection="owner.connection" :target="owner.target"
           :capture-controller="view => previewController(owner, view)" :machine="previewMachine"
@@ -2008,6 +2093,7 @@ onBeforeUnmount(() => { void retire(); });
     <SessionTools v-if="toolsOwner" ref="toolsView" :client="client" :pane="toolsOwner.pane" :mode="toolsOwner.mode" :current="() => !!toolsOwner && currentTools(toolsOwner)" :reconnect="reconnectTools" @close="closeTools" />
     <ConversationSummary v-if="summaryOwner" ref="summaryView" :client="client" :pane="summaryOwner.pane"
       :machine="previewMachine" :current="() => !!summaryOwner && currentSummary(summaryOwner)" @close="closeSummary" />
+    <PaneTransferDialog v-if="transferOpen && transferRecord" ref="transferDialog" :stage="transferRecord.stage" :message="transferRecord.message" :targets="transferRecord.targets" :selected="transferRecord.selected" :plan="transferRecord.plan" :source="transferRecord.sourceLabel" @close="closeTransfer" @select="transferSelect" @prepare="prepareTransfer" @back="backTransfer" @apply="applyTransfer" @verify="verifyTransfer" />
     <AgentForkDialog v-if="forkOwner && forkDisplay" ref="forkDialog" :source="forkOwner.label"
       :session="forkMode === 'same' ? (forkPreview?.status === 'available' ? forkPreview.session_head : undefined) : checkedWorktree?.session_head"
       :stage="forkDisplay.stage" :message="forkDisplay.message" :error="!!forkDisplay.error" :child="forkDisplay.child"
