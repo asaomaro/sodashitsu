@@ -75,6 +75,14 @@ impl ObservationProbe {
 
     pub fn root_shell_directory(&self, deadline: Instant) -> Result<ProcessDirectory> {
         let sample = self.sample(deadline)?;
+        self.root_shell_from_sample(&sample)?
+            .pin_directory(deadline)
+    }
+
+    fn root_shell_from_sample<'a>(
+        &self,
+        sample: &'a ObservationSample,
+    ) -> Result<&'a ProcessObservation> {
         let [root] = sample.processes.as_slice() else {
             return Err(E::Changed);
         };
@@ -84,7 +92,27 @@ impl ObservationProbe {
         {
             return Err(E::Changed);
         }
-        root.pin_directory(deadline)
+        Ok(root)
+    }
+
+    /// Pin the singleton shell's directory and executable from the same sample.
+    pub fn root_shell_evidence(
+        &self,
+        deadline: Instant,
+    ) -> Result<(ProcessDirectory, ProcessImage)> {
+        let mut sample = self.sample(deadline)?;
+        let directory = self
+            .root_shell_from_sample(&sample)?
+            .pin_directory(deadline)?;
+        sample.pin_images(deadline)?;
+        self.root_shell_from_sample(&sample)?;
+        let mut root = sample
+            .into_processes()
+            .into_iter()
+            .next()
+            .ok_or(E::Changed)?;
+        let image = root.take_input_image().ok_or(E::Changed)?;
+        Ok((directory, image))
     }
 
     /// A distinct foreground group identifies one job. The root shell group

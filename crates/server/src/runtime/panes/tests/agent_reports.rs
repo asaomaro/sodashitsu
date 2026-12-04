@@ -66,6 +66,8 @@ mod preview_viewers_ws;
 mod preview_ws;
 #[path = "agent_resume_ws.rs"]
 mod resume_ws;
+#[path = "agent_start_ws.rs"]
+mod start_ws;
 #[path = "subagent_reports.rs"]
 mod subagents;
 #[path = "summary_cache.rs"]

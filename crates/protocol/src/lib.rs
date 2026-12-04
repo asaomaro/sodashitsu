@@ -179,6 +179,8 @@ pub mod agent_keys;
 pub mod agent_prompt;
 #[cfg(feature = "json")]
 pub mod agent_report;
+#[cfg(feature = "json")]
+pub mod agent_start;
 
 #[cfg(feature = "json")]
 pub mod agent_summary;
