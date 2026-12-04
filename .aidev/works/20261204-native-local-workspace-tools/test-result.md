@@ -6793,3 +6793,59 @@ $ /home/asaomaro/.cargo/bin/cargo fmt -- --check
 ```
 
 run復帰v2は実際の新しい選択操作を描画で観測するまで有界に試し、3.753秒で通過。新runのpane_ack、別PIDのreceiptファイル、新runへのfence、旧receipt不変更、未選択中の文字が新runへ漏れないこと、外側TTYの正常復元を確認した。製品入力の隔離を変更せず、t4-v4としてPythonを再凍結。
+
+## 起動確認（smoke）— コミット済み別worktree
+
+固定HEAD69d99b3d、source1878件、runtime469件、normal pairのSHA/mode、両HEADが前後一致。private namespaceだけでloaderの同byteコピーをbindし、host loaderのbytes/metadataは前後一致。root configは専用入口へ一時限定しfinallyで元bytes/modeへexact復元。11利用シナリオ（basic両入口を別々に計上、CLIは16+22コマンドの2フロー）を全数通過。rootは実行主体、作者は実行していない。[正式receipt](evidence/t4-formal-worktree-v1.json)
+
+```text
+smoke: 20261204-native-local-workspace-tools
+$ cd /tmp/sodashitsu-local-workspace-smoke-dec04 && ./scripts/smoke --tui-local-workspace
+READY initial pane_ack request {'pane_id': 'cdabf8de-4616-418b-8784-d642c6db871a', 'run_id': 'cffdf9ac-342f-427b-bdc3-ceeb1c2de411', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_d93d644fa7ba49ed8f647035cb3cab86 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'c2107a62-e2c0-48cf-aa7a-201b9811e20b', 'run_id': 'a6d91238-f62a-4227-a36a-1e323574f45b', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_04d6a75d194f4accb03370b10857f702 baseline bytes 42
+TUI PJ set/search/discard/clear and same PTY return passed
+normal workspace/PJ CLI smoke passed 16 commands
+normal CLI files/Git smoke passed 22 commands
+READY initial pane_ack request {'pane_id': '76b96467-208a-40e8-9a48-647416f91fb7', 'run_id': 'ebdab88a-88af-47f0-9b1a-f24c17b6a39a', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_3bafc84252eb41fe9492f1ba00c7e910 baseline bytes 42
+READY initial pane_ack request {'pane_id': '48c19f97-b7a4-4d63-8cf8-4b18c1b47d72', 'run_id': '60847fa6-5d48-4a2b-a3a1-538e63d1b22b', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_8bbbc3b3e0854f2ebd67729c2d139c45 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'f3968450-b473-46af-8a6f-4b76d4f3d10d', 'run_id': 'a2a5fca7-d377-4acf-a661-81cb21f0bb27', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_7bac4602e7ef43f68b1ac0bbdac0d003 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'abef21c9-650b-4d53-b792-435c674d77c3', 'run_id': '852dd1a7-c12a-482c-9468-21ac5983d824', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_3b7e4d4645b14eb09b680c54d07413db baseline bytes 42
+READY initial pane_ack request {'pane_id': '76bda656-5f3b-47a0-8689-472b9473c18e', 'run_id': '6c825442-16f4-46f5-b455-8b4e02239e18', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_0b58bbcc1b6f475bbc2c9551d0f60cf9 baseline bytes 42
+READY initial pane_ack request {'pane_id': '61acb4fa-d299-417a-8fc2-b10a6a57420b', 'run_id': '3a6e9ccc-6bba-4b35-b8f5-93ba91008708', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_dad7286bca5b4fb7912df7d6ee07e8c9 baseline bytes 42
+Selected local workspace cases completed: basic, project, cli-workspace, cli-files, edges, owner, aba, disconnect, run, editor
+smoke: pass (exit 0)
+
+```
+
+## 受け入れ基準ごとの最終判定
+
+- AC1: pass — CLI16操作、通常TUI PJ set/clear/確認、CLI正常再起動保持。旧revision/対象不一致は型とHTTP fixtureで拒否。
+- AC2: pass — 通常TUIとCLIの一覧/名前・本文検索/case/一致行/読込、relative path・folderのUI/controllerと型の限定試験。PJ境界は既存core/HTTPを再利用、Vue24件でfolder実経路も回帰確認。
+- AC3: pass — 混在CRLF/LF/TAB/日本語を実bytesで確認、一文書一回/外部競合/版・lease・owner拒否を391unitとCLI実ファイルで確認。
+- AC4: pass — save初回応答を失い、同文書IDのstatusだけでSavedを確認。閉鎖/再接続で記録を保持し、Signalも既知IDを表示。一回POSTを実要求で観測。
+- AC5: pass — PJ ABA・遅延publication・物理管理切断・同pane run交代の実TTY、late owner/hash/version等の限定試験。未保存draftは元対象へ保持し、run消失時は再選択/新run ACK/別PID receiptへ進む。
+- AC6: pass — 通常CLI Git四読取りを実Gitで確認。定形結果/auth/TLS/有限codeはCLI138と共有61unit。担当用work CLIの変更はない。
+- AC7: pass — 固定配布pair、両通常入口/実PTY/CLI/Git、Vue24/旧Git/質問/ローカル転送、実負対照・同正例再通過、committed外部worktreeの正式smoke。cross/fresh finalはこのtestの後に実施する。
+- AC-I1: pass — 専用キー/対象ID/階層Esc/既定Continue/dirty quit/TTY復元を実TTY。
+- AC-I2: pass — PJ確認、clear、保存、破棄とnested Ctrl+R、同read末尾の隔離を実TTY。Enter/CRLF編集の意味はeditor限定試験。
+- AC-I3: pass — 実検索行とUnicode/TAB長行、40x8→132x43のカーソル可視性、ページ、分割Unicode paste、raw保存を実TTY。
+- AC-I4: pass — 既存元runまたは明示再選択した新runの描画/ACK、receipt fence。旧PID receiptと新PID receiptを分けて未選択入力の非配送を確認。
+- AC-I5: pass — 開閉/確定同read、paste/UTF8/prefix/mouseの隔離、旧Git/質問/ファイル送信の回帰。SSH大容量の既存失敗を除く。
+
+## 合計と未検証の穴
+
+Rustの重複を除いた現在の対象はCLI138、共通apps/management-client61、TUI391、soda出口2の592件。Web24件で616件。正式11利用シナリオ、既存TUI Git/質問プログラムは別枠で通過し、反復実行やCLI38呼出しをunitへ足していない。負対照の意図した失敗は通常正例のfailedへ混ぜない。
+
+今回の限定範囲の未解決不具合はない。非Linux・SSH新機能・固定表示・会話bindingは対象外。既存SSH256MiB転送は新pair/受入済み旧pairとも同じ25秒の観測待ちで失敗し、今回の環境では未検証として残す（正例として加算しない）。normal両入口/ローカル256MiB/権限拒否/入力予算の先行部分は両pairで通過した。
+
+## 最終点検と進捗台帳
+
+cross R1、新しい独立最終R1はいずれも0件。coverageは12/12、構造/被覆gap0。strict verifyが通過。進捗は固定baseline2026-11-29-v2、全ID/重み/accepted集合を維持し、T9.04.workspaceへ今回の部分受入証拠を追記。前回JSONと510509/9240の受入重みが一致し、82.4625250371519%、完全45/67、140/225を維持。独立した会話固定/メモ等が残るため今回だけで段階全体を完了としない。[比較](evidence/progress-comparison.json)

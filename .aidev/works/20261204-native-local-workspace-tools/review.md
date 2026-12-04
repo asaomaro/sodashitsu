@@ -23,3 +23,19 @@ T3のR1/R2は各指摘0。adoption/header/navの実TTY再検証はv4で通過。
 - [must][conv:-] Root T4 run交代で`files::verify_read_run`がrun不一致をUnknownへ潰し、完了後に旧一覧を退役しない。設計113–115に従い型付き失効とUI/draft/候補の退役へ修正する。T3上限2回後なのでcross/fresh finalへ引継ぐ。
 
 T3 run失効修正: 391 unit PASS、Ok(false)のみを戻す負対照FAIL101と同保存正例PASS、通常buildv5と実run退役/明示選択/新ACK/新PID入力/TTY復元が通過。自己PJの希望generation維持と後続ABA退役も限定回帰とpublic v2で確認。cross/fresh finalに修正差分を引継ぐ。
+
+## Cross R1（全タスク後）
+
+CHECK: ok
+FINDINGS: 0
+
+独立Terra mediumの新contextで、通常CLI/sharedDTO/TUI owner・記録/採用・入力・T4証拠の横断不変条件を点検。実行/編集なし、rootがreport cross0を記録。直近run失効修正を含む。
+
+## 独立最終レビュー R1（新context）
+
+CHECK: ok
+FINDINGS: 0
+
+新しいTerra medium contextがbasef684ddc6から全差分・未コミットの証拠/最終matrixを点検。要件/価値/正確性/保守性/AGENTSと条項、D6/D9/D19、通常CLIの認証/ID/journal、TUI所有/入力/原文表示/復帰を照合し、対応を要する指摘なし。外部一次資料はrootが担当し、reviewerは実行/編集なし。crossとは別context。
+
+rootも12AC/価値と実配布経路の照合を完了。全受入は今回のLinux通常機能に限定し、会話binding・他OS・SSH新機能等を含めない。walkthroughは責務と状態の寿命が複数moduleをまたぐため作成した。

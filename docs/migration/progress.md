@@ -3,7 +3,7 @@
 
 基準: 2026-11-29-v2
 
-集計時点: 2026-12-04T03:49:13Z
+集計時点: 2026-12-04T06:37:11Z
 
 受入重み 55.25/67 (82.5%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 140/225 件（件数は参考値。重み率の分母は行数）
 
@@ -271,7 +271,7 @@
 - macOSの端末版でメディア・質問・通知を使う（重み 1/11）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画像・クリップボード・ファイルと操作の提供範囲を実機で確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 
 ### T9.04 作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI
-- 残る作業先・ファイル管理をCLI・TUIで行う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。設定・固定、ファイル、Gitの残る一般操作と必要な入口を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
+- 残る作業先・ファイル管理をCLI・TUIで行う（重み 1/12）: Linux通常CLI/TUIのworkspace管理・PJ設定・ファイル探索/既存UTF-8編集/一回保存/同ID結果照会と通常CLI Git四読取りを受入。Rust592件・Web24件、別worktree正式11利用シナリオ、cross/独立最終指摘0。会話の作業先固定・メモ等の一般利用入口は残り、この段階全体の重みは未加算。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-local-workspace-tools/test-result.md](../../.aidev/works/20261204-native-local-workspace-tools/test-result.md)、[.aidev/works/20261204-native-local-workspace-tools/review.md](../../.aidev/works/20261204-native-local-workspace-tools/review.md)
 - 担当・予約・拡張の残る通常管理を行う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加の担当管理、CLI予約、端末版での拡張操作の提供範囲を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - 選択SSH先の残る補助・管理機能を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。作業先、エージェント、予約、拡張、プレビュー等の提供範囲を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - WindowsのCLI・TUIで対応する管理操作を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
@@ -505,3 +505,5 @@ Linux通常TUIの個別ペイン改名・消去・終了は、[ペイン管理�
 Linux通常TUIの同一タブ内の配置調整は、[検証結果](../../.aidev/works/20261129-native-tui-pane-arrangement/test-result.md)に記録した。三葉の入替え、縦横の境界、四辺移動、確認付き置換、run/PIDと再起動後の保存、停止・64件・分割paste・応答喪失を確認。Rust147 uniqueと新TTY12／旧8利用入口、4実負対照、正式外部worktree smoke、cross／fresh final指摘0。別tab／workspace移動は未完了として残し、受入率81.00929336003963%・完全受入45/67を維持する。
 
 Linuxの同梱外見・ローカルCORE設定とデスクトップからの合成・再生・停止は、[正式検証](../../.aidev/works/20261203-native-desktop-preferences/test-result.md)と[独立点検](../../.aidev/works/20261203-native-desktop-preferences/review.md)に記録した。固定基準のT10.04.desktopのみを受入済みに変更し、81.8%から82.1%へ進んだ。T10.01.settings-actionsにはテーマ・トレイ・窓レイヤー等が残るためremainingを維持する。
+
+Linux通常CLI/TUIのローカルPJ作業を受入。592 Rust・24 Webと固定normal pairの11利用シナリオ、cross/独立最終指摘0。会話固定・メモ等が同じ固定段階に残るため82.5%を維持する。[検証](../../.aidev/works/20261204-native-local-workspace-tools/test-result.md)

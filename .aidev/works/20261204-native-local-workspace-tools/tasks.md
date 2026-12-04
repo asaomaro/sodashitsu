@@ -44,7 +44,7 @@
   - controllerの読取を `Ctrl+R` で取消し、要求世代を退役してloadingを解除し、Escで最後の安定画面へ戻る。送出済み結果とdraftは `Signals` の有界な `WorkspacePersistent` に置き、Viewer/Controls更新、同tab再接続、期限とowner失効をまたぐ寿命を点検する。保存は一文書一回。遅いsavedは元記録を更新し、現owner・文書/lease・編集revision・全文hashのすべてが一致する時だけdirtyを解除する。
   - PJ設定の最初の希望値generationを固定し、後続PJ遷移/owner失効で自動採用を退役させる。最新state確認後の同epoch・同workspace catalog revisionが成功journal内revisionと一致し、候補generationが現値の場合だけ採用する。自己変更と後続ABA、別publication/不明応答、旧file権限の失効を限定試験で区別する。切断ではmodalを退役して同認証・同tabに有界復帰し、描画ACK後にのみ通常入力を許可する。失敗やSignalでは元の終了理由と既知IDを報告する。
 
-- [ ] T4: 実配布pairの利用経路・負対照・正式スモークと利用手順を揃える
+- [x] T4: 実配布pairの利用経路・負対照・正式スモークと利用手順を揃える
       対象: `scripts/smoke_terminal_local_workspace.py`（追加候補）、`scripts/smoke` の専用入口、`.aidev/config.yml::smokeCommands`、`docs/{sodactl,tui,workspace-files}.md`、`crates/sodactl/src/main.rs::USAGE`（workspace全コマンドの利用案内）、`test-result.md`（実行記録）。再利用 `scripts/smoke_terminal_workspace_management.py::run_case`、`scripts/smoke_terminal_agent_fork.py::LocalTap`、`scripts/smoke_terminal_file_transfer.py::main`、`scripts/smoke_terminal_{git,git_pending,git_run_change,questions}.py`、`scripts/smoke_files.py`、`web/tests/{files-ui,files-integration,files-family}.spec.ts` / 根拠: research A5・A6、primary P3–P4・P10–P11・P20・P24、design「受け入れ基準との対応」
       依存: T2, T3
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

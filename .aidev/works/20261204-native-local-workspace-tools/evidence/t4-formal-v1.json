@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/run-owned-git-command-v2.py",
+    "t4-formal-v1",
+    "python3",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/run-formal-smoke-workspace-v1.py",
+    "formal-smoke-workspace-v1",
+    "t4-v4",
+    "candidate-t4-normal-v2",
+    "/tmp/sodashitsu-local-workspace-smoke-dec04"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 56.085,
+  "log_sha256": "5df70099d64055ea777a8b6e48a4bbcf1cd341a97e9984156279ac8a46978f06"
+}
