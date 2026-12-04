@@ -20,3 +20,7 @@ native work memory smoke passed: actual PTYs and hooks, create, versioned update
 ## 未検証の穴
 
 新しい通常CLI/TUIと確認意図の前段保護、関連回帰/負対照/正式smoke/最終レビューは後工程で行う。
+
+## 実装前sourceの固定
+
+- rootが全製品source1878件のSHA-256とmodeを取得。`source-freeze-before-t1-v1.json`のSHA-256は`0192ca4a0cc65c215a8df8d5d1c7d0b73871dc6474ff7e68b6612a94f6530943`で、前work正式配布のt4-v4と完全一致。上流文書だけが変更されており、新機能の受入件数には加算しない。

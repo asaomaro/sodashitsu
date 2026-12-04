@@ -35,3 +35,15 @@ FINDINGS: 0
 ## Architecture内部点検 R2（Sol medium・別context）
 
 - [should][conv:-] architecture 図の不明時分岐: 設定/解除にも同名メモ読取りを要求する表現 / 対応: rootが設定/解除は現在固定、メモ保存は固定確認後の同名読取りへ最小修正。上限2巡に従いR3は作らず、実装・cross・fresh finalで結合境界を点検する。
+
+## Tasks内部点検 R1（Sol medium・別context）
+
+- [should][conv:-] tasks T4: 実TTYの狭幅/resizeとrun/接続喪失後の明示再選択の入力・観測不足 / 対応: 実window size、元run stop/start・管理接続断、描画ACKと旧/新入力実受信の合否を追加。
+- [should][conv:-] tasks 負対照: 外す検査と失敗assertの対応不足 / 対応: N1準備reportABA、N2actual rename前失効、N3遅い応答後の採用に対する限定変異と実観測を追記。
+
+## Tasks内部点検 R2（Sol medium・別context）
+
+CHECK: ok
+FINDINGS: 0
+
+- root最終確認でN1変異を「準備済みproofの引継ぎを受付時の現在proof再捕捉へ戻す」と限定。受付の一検査だけを削除して後続guardに同じ旧proofを残す無効な負対照を避ける。試験の範囲・合否は変えない。
