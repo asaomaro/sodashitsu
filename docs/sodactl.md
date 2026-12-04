@@ -301,3 +301,16 @@ sodactl workspace memory write MEMORY.md --context "$CONTEXT_ID" --binding-revis
 `REVISION` は有効な固定の版、メモの `CONTEXT_ID` はmemory contextの返答です。既存メモの更新では `new` の代わりにreadの `content_version` を渡します。固定先変更は現在の版をprepare/setの両方へ渡します。解除は `binding prepare clear --expect-revision REV`、返ったIDで `binding clear --confirm ID --expect-revision REV` です。必要なら共通オプションに `--ca-file` を付けてください。
 
 成功は標準出力 `{phase,result}`、失敗は標準エラー `{phase,code,known}` のJSON1行。終了コードは0、入力不正2、認証拒否3、その他1です。送出後の応答断・401では `phase:unknown` になる場合があり、終了コードだけで未実行とは判断できません。現在の固定確認、新しいcontext、同名読取りの順で観測し、自動再送しないでください。同じ本文があっても、その送出の成功を証明したことにはしません。[固定と確認ID](work-binding.md)・[メモの上限と保存](work-memory.md)
+
+## セッションのメモと ToDo
+
+```sh
+sodactl agent notes
+sodactl agent todos
+sodactl agent notes PANE --url https://127.0.0.1:7780 --ca-file /absolute/path/to/ca.pem
+sodactl agent todos PANE --url https://127.0.0.1:7780 --ca-file /absolute/path/to/ca.pem
+```
+
+ペイン内で対象を省略すると、そのペインと実行に限定した読み取り口を使います。管理ログインは不要です。対象を明示する場合は同じサーバーへの通常ログインが必要で、ペインの UUID または一意な 4 文字以上の先頭部分を指定します。両経路は互いにフォールバックしません。CLI は読み取り専用です。
+
+成功時は `source` と `notes`、または `source`、`state`、`partial`、`items` を持つ JSON を標準出力へ 1 行で出します。ToDo の空、部分、取得不可も正常な応答なら終了コード 0 です。失敗時は標準出力を空にし、理由を標準エラーへ出します。認証・自ペイン権限の拒否は 3、引数不正は 2、対象変更・通信などその他の失敗は 1 です。[対象と操作](session-tools.md)

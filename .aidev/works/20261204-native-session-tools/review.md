@@ -9,3 +9,5 @@
 - T2 R1 Terra medium: must2/should2（計4）。Web失効時に旧一覧/ToDoが残る、保存・削除で確定拒否と結果不明を同じ表示へ潰す、TUI初期接続・未報告・不正watchで無言終了、TUI read保留中のEscapeがdirty確認を迂回する、を修正する。下書きだけは元対象として保持し、古い一覧・ToDoは無効化する。修正差分を再点検してから受け入れる。
 
 - T2 R2 Terra medium: should1。R1の修正を点検し、未編集メモの削除後に結果不明/対象失効になるとdirtyでないため削除対象の控えが失われる分岐を指摘。送信済み変更の控えをdirtyとは別に保持する修正を行い、T3の実browser不明再照会で確認する。上限2回を守り、最終修正差分の独立再確認はfresh最終レビューへ渡す（T1のready置換修正と同様）。指摘0としては記録しない。
+
+- cross R1 Terra medium: findings0。T1/T2とT3のDTO/入口/fixture/UI/私有環境・通常二入口・実DOM観測の契約だけを点検。task内の全再点検と実行は行っていない。

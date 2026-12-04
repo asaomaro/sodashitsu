@@ -45,7 +45,7 @@
   - Web のペイン操作と modal、両通常端末版の同じペインメニュー・オーバーレイを結線する。検索・分類・複数行編集、削除確認、ToDo 更新、閉じた際のフォーカスと背後への入力遮断を提供する。source／接続／画面世代ごとに遅着結果を排除し、未保存・確定処理・結果不明の再取得を区別する。対象変更や失敗後も元の下書きを保ち、自動再送せず、別対象へ適用しない。
   - `agent notes`／`agent todos` を結線し、通常認証による明示対象と自ペイン限定経路を分け、完全な対応応答だけを DTO JSON 1行として出力する。引数、権限、応答照合、終了コードと stdout を限定試験で確認する。
 
-- [ ] T3: 配布経路の正式検証 fixture と利用手順を揃える
+- [x] T3: 配布経路の正式検証 fixture と利用手順を揃える
       対象: `scripts/smoke` の専用入口、`.aidev/config.yml::smokeCommands`、既存 `scripts/{smoke_agent_integrations_status.py,smoke_agent_monitor_cli.py,smoke_terminal_work_inspection.py}` の私有 state・TLS・実TTYの再利用箇所と session tools 専用ケース、`web/{playwright.agent-names.config.ts,tests/agent-names-ui.spec.ts}` を参照する served Web のケース、`docs/{sodactl,tui}.md` と会話操作の利用手順。根拠 research A7、design「受け入れ基準との対応」
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
