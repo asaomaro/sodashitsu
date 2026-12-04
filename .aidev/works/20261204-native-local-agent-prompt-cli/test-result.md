@@ -82,3 +82,23 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 finallyでowner bytes/modeをmanifestと一致させ、SHAを再確認した同一保存positive executableで同回帰1PASS（0.53s）。再compileや別binaryへの差し替えはしていない。`evidence/lock-negative-v1.{json,log}` と `lock-restored-positive.log`。既存40uniqueに新回帰1と既存manual owner1を追加し、work全体42unique Rust PASS。今回限定6のkeys4は元40との重複で加算しない。正式smokeはcommit後に実行予定。
+
+### T3 formal-v1失敗（未受入）
+
+committed HEAD9e3c3a3a、保存fixedpair、実UID/privateHOME/tmp、外部worktreeで実行。wrapper exit4/11.337s。configはexact復元、product不変更。実行raw:
+
+```text
+smoke: 20261204-native-local-agent-prompt-cli
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --agent-prompt-cli
+Traceback (most recent call last):
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/smoke_cli_agent_prompt.py", line 157, in <module>
+    exercise(Path(temporary), cli)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/smoke_cli_agent_prompt.py", line 122, in exercise
+    assert waiting.poll() is None
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+working確認時にfixtureが別HTTP agent observeを反復しており、CLIの同run観測間隔への干渉を調べる。子の終了診断をassertに付け、fixtureはPTY状態snapshotからworking画面を確認する形に変更して再実行する予定。最初の失敗時点では子のout/errが失われているため原因確定とはしない。

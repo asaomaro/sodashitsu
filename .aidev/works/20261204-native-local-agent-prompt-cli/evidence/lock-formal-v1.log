@@ -1,0 +1,11 @@
+smoke: 20261204-native-local-agent-prompt-cli
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --agent-prompt-cli
+Traceback (most recent call last):
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/smoke_cli_agent_prompt.py", line 157, in <module>
+    exercise(Path(temporary), cli)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/smoke_cli_agent_prompt.py", line 122, in exercise
+    assert waiting.poll() is None
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored

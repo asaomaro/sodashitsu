@@ -31,7 +31,7 @@
 
 
 - [x] T3: Local指示送信のwrite callbackと手入力のロック順を修正し、修正前に失敗する競合回帰を確認する
-      対象: `crates/server/src/runtime/panes/owner.rs::PromptAuthority::Local::with_current` と同 `tests`、根拠 `pty/src/linux/io.rs::write_ready` / `Pty::try_write_revoking` / `owner.rs::Control::Input`
+      対象: `crates/server/src/runtime/panes/owner.rs::PromptAuthority::Local::with_current` と同 `tests`、`scripts/smoke_cli_agent_prompt.py` の観測干渉の除去と失敗診断、根拠 `pty/src/linux/io.rs::write_ready` / `Pty::try_write_revoking` / `owner.rs::Control::Input`
       依存: T1, T2
       AC: AC2, AC4, AC5
 

@@ -13,3 +13,5 @@
 
 - deliver後の起動工程の共有入力調査でLocalの逆lock順を発見。prompt workをtasksから再開し、T3の実バグ修正/回帰を優先する。完了履歴は保持しunapproveを後工程から順に記録した。newStart workの草案と未解消指摘は保持する。
 - T3は新機能の全guard変異ではなく、実際の不具合修正なので規約の単独negative control/同じpositive復元を実施。持続する実デッドロックを発生させる代わりに、実authority callbackがmanual mutex保有中に完了できることを有界channelで観測し、negativeでもguard解放/thread join/fixture回収後にassertする。
+
+- T3正式smoke初回がCLI待機中に失敗した。fixtureが同じrunのagent観測を20ms周期で行い既存250ms制限を共有するため、待機中は既存GET paneのterminal.screenで描画を確認する。早期終了のout/err診断も追加する。製品/保存candidateは不変更、未記録の子の原因を確定とはしない。test差分を最終レビューに含め、上限済みtaskcheck/crossを再開しない。

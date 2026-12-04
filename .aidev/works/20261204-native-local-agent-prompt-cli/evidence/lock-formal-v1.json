@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/prompt-lock-primary/formal-real-uid.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 4,
+  "elapsed_seconds": 11.337,
+  "log_sha256": "774aa2aa60d770f0704969cd53746f5636c182061c4925944ec99115c23ee852"
+}
