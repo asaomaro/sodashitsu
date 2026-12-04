@@ -115,7 +115,7 @@ pub(super) mod linux {
         }
     }
 
-    async fn exchange_bytes(
+    pub(crate) async fn exchange_bytes(
         address: &tokio::net::unix::SocketAddr,
         request: &Request,
         uid: u32,

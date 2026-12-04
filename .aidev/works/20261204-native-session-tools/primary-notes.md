@@ -34,3 +34,7 @@ rootが [WAI-ARIA dialog modal](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-
 ## P6 保存を承認する既存の箇所
 
 rootが `runtime/panes/work_binding.rs::BindingScope::publish_report_for_session` を直読した。`target.with_current` の中で認証session ownerを確認し、runをlockし、報告世代の `while_open` 内で渡された同期処理を行う。元socketのleaseへ依存しない受理済み処理の既存経路。`persist::atomic::PreparedWrite::commit_with_publication` はnamespace/temporary検査後、呼出元のpublication closure内で実際のrenameを実行し、cleanupはその外で行う。単なる「rename直前の別チェック」と混同せず、メモのcommit設計ではこの既存の承認点を再利用できる。
+
+## P7 「両通常TUI」の意味の訂正
+
+rootが `docs/tui.md` の通常起動、`scripts/smoke_terminal_work_inspection.py::session(explicit)`、既受入work `20261204-native-local-work-inspection-controls/design.md`「通常TUIの画面と入力」を直読。Nativeで受け入れてきた二つの通常入口は `soda`（引数なし）と `soda --state-dir ABS` で、classic/modernという描画設定ではない。今回の上流文書で誤って「両描画様式」と書いた箇所を「両通常起動経路」へ訂正した。存在しない設定や新しい描画様式を移植の必須範囲に追加しない。両入口は同じ新しい窓の操作を使い、私有HOME/XDGとstateを対応させて正式fixtureで確認する。

@@ -7,6 +7,7 @@ mod agent_monitor;
 mod agent_names;
 mod agent_prompt;
 mod agent_read;
+mod agent_session_tools;
 mod agent_start;
 mod approval_reply;
 mod client;
@@ -163,6 +164,11 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
     let mut stdout = io::stdout().lock();
     if args.len() == 1 && args[0] == "--help" {
         writeln!(stdout, "{USAGE}").map_err(Failure::io)?;
+        writeln!(
+            stdout,
+            "       sodactl agent notes|todos [PANE --url URL [--ca-file ABS]]"
+        )
+        .map_err(Failure::io)?;
         return stdout.flush().map_err(Failure::io);
     }
     let bytes = input(args)?;
@@ -232,6 +238,8 @@ fn main() -> ExitCode {
         agent_monitor::run(&args)
     } else if agent_read::matches(&args) {
         agent_read::run(&args)
+    } else if agent_session_tools::matches(&args) {
+        agent_session_tools::run(&args)
     } else if args.first().is_some_and(|arg| arg == "graph") {
         graph_reads::run(&args[1..])
     } else if web_preview::matches(&args) {

@@ -1,5 +1,5 @@
 //! Normal-session conversation binding and memo UI. Sent work belongs to Signals.
-mod state;
+pub(super) mod state;
 use super::local_workspace::{editor::Editor, render};
 use crate::{
     connection::{Endpoint, local_work::WorkError},
@@ -23,7 +23,7 @@ pub(super) struct Background {
     state: Persistent,
     pending: Option<(Meta, JoinHandle<Completion>)>,
     owner: Option<Owner>,
-    notice: String,
+    pub(super) notice: String,
 }
 impl Background {
     pub(super) async fn poll(&mut self) -> Completion {
@@ -451,7 +451,9 @@ impl Screen {
     }
     fn help(&self) -> &'static str {
         match self.page {
-            Page::Status => "b bind / c clear / m memos / r refresh / Ctrl+R records / Esc close",
+            Page::Status => {
+                "b bind / c clear / m memos / N session notes / T agent ToDo / r refresh / Esc close"
+            }
             Page::Candidates => "Up/Down/Page: choose / Enter: prepare / Esc back",
             Page::Confirm => "Separate y: confirm / n, Esc cancel / Enter does not confirm",
             Page::List => "Up/Down/Page: choose / Enter read / n new / Ctrl+R records / Esc back",
@@ -472,7 +474,7 @@ impl Screen {
 }
 
 impl super::Viewer<'_> {
-    fn local_work_owner(&self) -> Option<Owner> {
+    pub(super) fn local_work_owner(&self) -> Option<Owner> {
         if self.signals.remote || self.signals.machine_realm.is_some() {
             return None;
         }
@@ -740,6 +742,19 @@ impl super::Viewer<'_> {
                             boundary = true;
                         }
                     }
+                    break;
+                }
+                if screen.page == Page::Status && matches!(bytes, b"N" | b"T") {
+                    read = None;
+                    screen.notice.clear();
+                    self.signals.local_work.notice.clear();
+                    if let Some(exit) = self
+                        .show_session_tools(bytes == b"T", &mut heartbeat)
+                        .await?
+                    {
+                        return Ok(Some(exit));
+                    }
+                    boundary = true;
                     break;
                 }
                 if read.is_some() {
@@ -1137,7 +1152,7 @@ fn edit_name(input: &mut String, key: &LocalWorkspaceKey) {
         _ => {}
     }
 }
-fn edit_document(editor: &mut Editor, key: &LocalWorkspaceKey) -> bool {
+pub(super) fn edit_document(editor: &mut Editor, key: &LocalWorkspaceKey) -> bool {
     match key {
         LocalWorkspaceKey::Paste(bytes) => {
             std::str::from_utf8(bytes).is_ok_and(|s| editor.insert(s))

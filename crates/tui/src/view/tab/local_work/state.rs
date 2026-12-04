@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::super::local_workspace::editor::Editor;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Owner {
+pub(in crate::view::tab) struct Owner {
     pub auth: Uuid,
     pub connection_epoch: Uuid,
     pub connection_id: Uuid,

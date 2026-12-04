@@ -11,11 +11,17 @@ pub const NOTE_BYTES: usize = 256 * 1024;
 pub const MAX_NOTES: usize = 200;
 pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
+fn deserialize_uuid<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Uuid, D::Error> {
+    let value = String::deserialize(decoder)?;
+    crate::pane_invocation::parse_id(&value).ok_or_else(|| serde::de::Error::custom("invalid UUID"))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportRef {
     pub kind: String,
     pub session_id: String,
+    #[serde(deserialize_with = "deserialize_uuid")]
     pub report_revision: Uuid,
 }
 impl ReportRef {
@@ -66,6 +72,7 @@ impl NoteFields {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Note {
+    #[serde(deserialize_with = "deserialize_uuid")]
     pub id: Uuid,
     pub revision: u64,
     pub created_at_ms: u64,
@@ -214,6 +221,26 @@ impl Todos {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn source_and_note_ids_require_canonical_uuid_text() {
+        let source = serde_json::json!({
+            "kind":"claude", "session_id":"session-1",
+            "report_revision":"00000000-0000-0000-0000-000000000001"
+        });
+        let mut notes = serde_json::json!({"source":source,"notes":[{
+            "id":"00000000-0000-0000-0000-000000000002", "revision":1,
+            "created_at_ms":1,"updated_at_ms":1,"title":"note","body":"",
+            "tags":[],"group":""
+        }]});
+        assert!(Notes::parse(&serde_json::to_vec(&notes).unwrap()).is_ok());
+        notes["notes"][0]["id"] = serde_json::json!("00000000000000000000000000000002");
+        assert!(Notes::parse(&serde_json::to_vec(&notes).unwrap()).is_err());
+        notes["notes"] = serde_json::json!([]);
+        notes["source"]["report_revision"] = serde_json::json!("00000000000000000000000000000001");
+        assert!(Notes::parse(&serde_json::to_vec(&notes).unwrap()).is_err());
+        let todos = serde_json::json!({"source":notes["source"],"state":"available","partial":false,"items":[]});
+        assert!(Todos::parse(&serde_json::to_vec(&todos).unwrap()).is_err());
+    }
     #[test]
     fn current_dtos_round_trip_and_reject_extra_fields() {
         let source = ReportRef {

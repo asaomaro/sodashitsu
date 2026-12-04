@@ -67,3 +67,49 @@ rootがfixtureと既存WS入場規則を直読。fixtureはMAX_PANES=64件の購
 - `cargo fmt -- --check`: 最初は新helperとlibのmodule整列をscoped fmtへ含め忘れたためexit1。指摘された2ファイルだけをscoped fmtし再確認exit0。変更は整形のみであり、同じ成功ケースの全面再実行はしない。
 
 T1合計はDTO1＋reader8＋server12＋共有経路3＝**24 unique RustケースPASS**。一部失敗を消さず上の生出力を保持し、現在候補の未解消失敗は0。配布用server/CLI・Web資源の固定と正式起動はT2の画面結線後に行い、ここでは受入済みとしない。T1タスク点検R1計2/R2計1とroot修正はreview.md/D4のとおりで、ready待機通知修正の独立再確認はworkのfresh最終レビューに残す。
+
+## T2の途中確認
+
+- `session-tools-management-v1`: exit0、12.080秒。公開共有クライアントを固定後、`cargo test --release --locked -p sodashitsu-management-client --lib` の24件PASS。変更したSocketの既定厳密性、source通知のopt-inとRPC待機中の即時callback、保存専用replyを含む。TUI本体の試験ではない。
+- `session-tools-web-v1`: exit1、0.796秒。新規Vitestファイルが既存includeと異なる `web/src` に置かれ、ケースは未実行。buildもrunner停止により未実行。
+
+```
+RUN --dir web exec vitest run src/session-tools.test.ts
+No test files found, exiting with code 1
+filter: src/session-tools.test.ts
+include: tests/*.test.ts
+exclude: **/node_modules/**, **/.git/**
+```
+
+既存のunitテストrootへファイルを移しimportを直す。E2E用specとは別のファイルを使い、既存Vitest設定や検証基盤は広げない。
+
+- `session-tools-web-v2`: exit0、16.586秒。既存test rootへ配置後のdecoder3件と、`vue-tsc --noEmit` を含むWeb buildを通過。componentの実DOM確認は正式T3に残る。
+- `session-tools-cli-v1`: exit0、54.280秒。UUID正規形の補正後、DTO2件、変更した保存専用reply1件、実CLI subprocessのUnix/認証WS/引数・失敗時stdout3件PASS。DTOの以前の正常caseと管理クライアントの既実行caseは重複加算しない。
+- `session-tools-tui-v1`: exit101、13.384秒。source freeze後の `cargo test --release --locked -p sodashitsu-tui --lib session_tools` が下記2件でコンパイル停止し、実行caseは0。
+
+```
+error[E0603]: struct `Owner` is private
+  --> crates/tui/src/view/tab/session_tools.rs:2:31
+ 2 | use super::local_work::state::Owner as PaneOwner;
+   |                               ^^^^^ private struct
+note: the struct `Owner` is defined here
+  --> crates/tui/src/view/tab/local_work/state.rs:11:1
+11 | pub(super) struct Owner {
+
+error[E0063]: missing field `session_tools_draft` in initializer of `view::tab::Signals`
+  --> crates/tui/src/view/tab/machine/ownership_tests.rs:66:5
+66 |     Signals {
+   |     ^^^^^^^ missing `session_tools_draft`
+
+error: could not compile `sodashitsu-tui` (lib test) due to 2 previous errors; 3 warnings emitted
+```
+
+## T2の限定確認完了
+
+- `session-tools-tui-v2`: exit0、36.375秒。型エラー2件とR1の表示/閉鎖を修正後、TUIのsession_tools 4件PASS（draft退役/unknown、検索/順序、read保留時のclose、null/不正watch）。
+- `session-tools-tui-related-v1`: exit0、0.402秒。変更した既存owner/Local workのstate4件と、共通overlay復帰/入力routeの1件PASS。
+- `session-tools-web-v3`: exit0、9.721秒。R1と未編集削除の照合控え修正後のtypecheck込みbuild。
+- `session-tools-web-v4`: exit0、8.817秒。明示再接続/同対象照合とreadonly baseline選択を追加後のtypecheck込みbuild。decoderは変更しておらず、既存成功3件を重複実行しない。
+- `cargo fmt -- --check`: exit0。
+
+現在までの重複を除くRustは、T1の非DTO23＋DTO2＋管理クライアント24＋実CLI3＋TUI4＋TUI関連5＝**61 uniqueケース**。Web decoder3件と現在資源のtypecheck/buildも通過。T1/T2 taskcheckの上限後の修正、Webのunknown再接続・削除控え、元のdraftと旧一覧の分離はfresh最終で独立再確認する。T3の実CLI/TTY/served browserと配布用起動は未完了であり、全ACはまだ受入済みとはしない。

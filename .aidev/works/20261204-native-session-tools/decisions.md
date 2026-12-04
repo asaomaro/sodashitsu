@@ -25,3 +25,21 @@
 
 - T1のR2で、置換対象が完了通知の待機queueにあるときの容量判定が残った。rootが同IDの待機通知を置換対象へ含める修正と、容量・旧通知除去を確認する限定ケースを追加した。
 - taskcheckを3回へ増やさず、T1の限定試験で確認し、work全体のfresh独立最終レビューでこの修正差分の再確認を必須とする。T1の点検結果を指摘0と偽らず、R1計2/R2計1をそのまま残す。最終で未解消があればcodingへ戻す。
+
+## D5 — 実装で確定したクライアント検証と共有型の補正
+
+- CLI担当から、ReportRefとNoteのUUID Deserializeが正規形以外も受理する点を指摘された。新規wireの既定契約に合わせ、既存parse_idを使うフィールド単位のDeserializeへ変更し、sourceとnoteの非正規形を拒否する試験を追加。T1の保存や権限構造は変更しないが、T2で共有DTOを補正した1件としてunplanned lookupに記録する。新たな移行・互換処理ではない。
+- 現在Web依存にはVue component用DOM単体harnessがない。新しい検証基盤を導入するためのstate抽出は行わず、decoderはVitest、コンポーネントのdraft・遅延応答・source交代とfocusはT3の実served browserで観測する。正式検証で閉じるまでは未受入のままとする。
+
+- T2のVitest新規ファイルの置き場所はresearchのアンカーに足りず、最初の実行が対象0件で停止した。既存 `tests/*.test.ts` に配置してimportを補正し、設定や新しいharnessを作らず復旧する。共有UUID parserの補正と合わせ、codingのunplanned_lookupsは2件として残す。
+
+## D6 — Nativeの二つの通常起動経路を正確に確認する
+
+- T3からclassic/modern設定が存在しないとの報告を受け、rootが過去の通常TUI受入と実fixtureを照合した。実在する対象は引数なしと明示state-dir起動であり、「描画様式」という本workの記述は誤りだった。
+- ACの対象を増やさず、同じ二つの通常起動経路へ表現を訂正する。新しい描画モード・設定を作らず、P7と正式fixtureでこの二経路を確認する。T2のUUID補正・Vitest配置と合わせcodingのunplanned_lookupsを3件として残し、最終レビューでも訂正の妥当性を確認する。
+
+## D7 — 通信不明後は同じ対象を明示して新接続から照合する
+
+- T3担当の静的なfixture照合で、Clientのタイムアウトが接続世代を閉じるため、旧接続に固定したmodalの再読込が使えないことが分かった。この段階で実行した失敗とは主張しない。
+- Webに、明示の再読込だけが現在の認証済み接続で元workspace/pane/runとkind/sessionを再確認する経路を追加。旧要求の成否・書込権限は復活させず、元draftと不明操作の控えを保持する。現在の一覧を得ても利用者の「現在の一覧を使う」まではreadonlyとし、別の対象へは照合しない。
+- 最終差分の独立再確認と、実served browserで応答欠落→結果不明→再接続/照合→自動再送なしの正式検証を必須にする。T1 ready通知置換、T2削除操作の控えと合わせ、taskcheck上限後に残す明示的なfresh最終レビュー対象。

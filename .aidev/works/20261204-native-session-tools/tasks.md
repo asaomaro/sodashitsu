@@ -38,7 +38,7 @@
   - checked state root の会話別保存、CAS、枠、actual rename の認証・報告 publication、受理済み変更の drain と不明扱いを実装する。再起動／同会話再開、異種別分離、保存上限、並行更新、A→B→A、実置換前の失効、切断時の受理済み変更、置換後不明、異常な保存や別ペイン権限を限定試験にする。
   - 3種の最新 ToDo と Claude 標準タスクを既存の選択・worker に載せる。空／部分／取得不可、破損・上限、子イベント、原ファイル差替え、報告の交代、既存記録の非変更を限定試験で確認する。
 
-- [ ] T2: 通常 Web・端末版・CLI の操作を共有契約に結線する
+- [x] T2: 通常 Web・端末版・CLI の操作を共有契約に結線する
       対象: `web/src/{client.ts,agent-summary.ts（参照）,components/WorkspaceSession.vue,components/SessionTools.vue（新規）}`、`crates/tui/src/{connection.rs::Endpoint,connection/fork.rs（参照）,view/tab.rs::{Signals,Viewer},view/tab/local_work.rs（参照）,view/tab/local_work/state.rs（参照）,view/tab/local_workspace/editor.rs::Editor,input.rs::{Action,Overlay}}` と新規セッション窓／接続実装、`crates/management-client/src/lib.rs::{Method,Socket}`、`crates/sodactl/src/{main.rs::USAGE,agent_session_tools.rs（新規）,agent_monitor.rs（参照）,pane_invocation.rs,client.rs}`。根拠 research A4–A6、primary P1–P2・P5
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

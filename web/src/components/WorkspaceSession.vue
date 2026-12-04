@@ -33,6 +33,7 @@ import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-g
 import type { GraphForkOrigins } from '../graph-fork-origins';
 import { sameMovementOrigin, type GraphMovement } from '../graph-placement';
 import ConversationSummary from './ConversationSummary.vue';
+import SessionTools from './SessionTools.vue';
 import AgentForkDialog from './AgentForkDialog.vue';
 import { worktreeBranch, type ForkLaunch, type ForkOperation, type ForkPane, type ForkPreview,
   type ForkWorktreePreview } from '../agent-fork';
@@ -110,6 +111,8 @@ const workOpen=ref(false),workRevision=ref(0),agentRevision=ref(0);
 const agentOpen=computed(()=>{void agentRevision.value;return agents?.visible??false;});
 interface SummaryOwner { pane: SummaryPane; connection: () => boolean }
 const summaryOwner = shallowRef<SummaryOwner>();
+const toolsOwner = shallowRef<(SummaryOwner & {mode:'notes'|'todos'; opener:HTMLElement|null})>();
+const toolsView = ref<InstanceType<typeof SessionTools>>();
 const summaryView = ref<InstanceType<typeof ConversationSummary>>(), summaryOpener = ref<HTMLButtonElement>();
 interface ForkOwner { pane: ForkPane; label: string; connection: () => boolean; selection: number }
 interface ForkRead { pending: boolean; timer?: ReturnType<typeof setTimeout> }
@@ -215,7 +218,7 @@ let graphGeneration = 0;
 const gitOwner=shallowRef<{workspace:UUID;project:string|null;pane:UUID;run:UUID|null;kind:PaneStatus['status']|null;connection:()=>boolean}|null>(null);
 const gitOpener=ref<HTMLButtonElement>();
 const otherDialogOpen = computed(() => !!gitOwner.value || notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
-  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || historyOpen.value || !!forkOwner.value);
+  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || historyOpen.value || !!forkOwner.value || !!toolsOwner.value);
 const questionDialogOpen = computed(() => questionView.value.selected !== null);
 const localDialogOpen = computed(() => otherDialogOpen.value || questionDialogOpen.value);
 const managementOpen = computed(() => props.controlsBlocked || localDialogOpen.value);
@@ -237,7 +240,7 @@ let notificationSettingsEpoch = 0;
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
   inlineImages: true,
-  summarySourceChanged: subscription => { summaryView.value?.sourceChanged(subscription); notificationSummaries.sourceChanged(subscription); },
+  summarySourceChanged: subscription => { summaryView.value?.sourceChanged(subscription); toolsView.value?.sourceChanged(subscription); notificationSummaries.sourceChanged(subscription); },
   summarySettingsChanged: snapshot => { summaryView.value?.settingsChanged(snapshot); delivery.cancelDesktop(); notificationSettingsEpoch++; notificationSummaries.setRevision(snapshot.revision, snapshot.settings?.notification_summary === true); syncNotificationSummaries(); },
   notifications: packet => notifications.receive(packet),
   ...(questionsSupported ? { questionsChanged: () => questions?.changed() } : {}),
@@ -517,6 +520,28 @@ async function closeSummary(explicit = true): Promise<void> {
 watch(() => !!summaryOwner.value && !currentSummary(summaryOwner.value), expired => {
   if (expired) void closeSummary(false);
 }, { flush: 'sync' });
+
+function openTools(mode:'notes'|'todos', event:MouseEvent): void {
+  const item=current.value, run=status.value?.run_id;
+  if(remote||!item||!run||!canSummarize()||pending.value||modal.value||managementOpen.value||summaryOwner.value)return;
+  toolsOwner.value={pane:{workspace_id:item.workspace.id,pane_id:item.pane.id,run_id:run},connection:client.localManagementConnection(),mode,opener:event.currentTarget as HTMLElement};
+}
+function currentTools(owner:SummaryOwner): boolean {
+  return toolsOwner.value===owner && owner.connection() && ready.value && owner.pane.workspace_id===current.value?.workspace.id && owner.pane.pane_id===selected.value && status.value?.status==='running' && owner.pane.run_id===status.value.run_id;
+}
+function reconnectTools(): boolean {
+  const owner=toolsOwner.value;
+  if(!owner || remote || !ready.value || owner.pane.workspace_id!==current.value?.workspace.id || owner.pane.pane_id!==selected.value || status.value?.status!=='running' || owner.pane.run_id!==status.value.run_id)return false;
+  const connection=client.localManagementConnection();
+  if(!connection())return false;
+  toolsOwner.value={...owner,connection};
+  return true;
+}
+async function closeTools(): Promise<void> {
+  const owner=toolsOwner.value; if(!owner)return; toolsOwner.value=undefined; await nextTick();
+  if(owner.pane.pane_id===selected.value && usable(owner.opener)) owner.opener?.focus();
+  else {const pane=selected.value && document.getElementById(`layout-${selected.value}`);const control=pane ? pane.querySelector<HTMLButtonElement>('.pane-heading button'):null;if(usable(control))control.focus();else focusUI();}
+}
 
 function currentForkSource(owner: ForkOwner): boolean {
   return forkOwner.value === owner && ready.value && owner.connection() &&
@@ -1889,7 +1914,7 @@ onBeforeUnmount(() => { void retire(); });
 <template>
   <LoginView v-if="!remote && phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="historyOpener" class="quiet" data-history-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="historyOpen=true">セッション履歴</button><button v-if="!remote" ref="scheduleOpener" class="quiet" data-schedule-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="scheduleOpen=true">処理の予約</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="!remote" ref="forkOpener" type="button" class="quiet" data-fork-opener :disabled="!canOpenFork()" @click="openFork">{{forkAttempt?.active?'分岐の状況':'会話を分岐…'}}</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="gitSupported" ref="gitOpener" data-git-opener class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="openGit">Git</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="historyOpener" class="quiet" data-history-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="historyOpen=true">セッション履歴</button><button v-if="!remote" ref="scheduleOpener" class="quiet" data-schedule-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="scheduleOpen=true">処理の予約</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="!remote" data-session-notes-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openTools('notes',$event)">セッションのメモ</button><button v-if="!remote" data-session-todos-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openTools('todos',$event)">エージェントの ToDo</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="!remote" ref="forkOpener" type="button" class="quiet" data-fork-opener :disabled="!canOpenFork()" @click="openFork">{{forkAttempt?.active?'分岐の状況':'会話を分岐…'}}</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="gitSupported" ref="gitOpener" data-git-opener class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="openGit">Git</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
     <PastSessions v-if="historyOpen && !remote" :client="client" :can-resume="!!canResumeHistory" :resume="resumeHistory" @close="closeHistory()" />
     <ScheduleManager v-if="scheduleOpen && !remote" :client="client" :phase="phase" @close="closeSchedule" />
     <LocalGraph v-if="graphOpen" ref="graphDialog" :workspaces="graphRows" :arrangement="graphPlacement" :loading="graphLoading" :checking="graphChecking"
@@ -1947,6 +1972,7 @@ onBeforeUnmount(() => { void retire(); });
     <PaneQuestions v-if="questions" :view="questionView" :open="questionDialogOpen" :load-media="loadQuestionMedia" @select="chooseQuestion"
       @respond="answerQuestion" @close="questions.close()" @focus-fallback="focusUI" />
     <AgentObservation v-if="agents" :open="agentOpen" :phase="phase" :revision="agentRevision" :owner="agents" @close="agents.close()" />
+    <SessionTools v-if="toolsOwner" ref="toolsView" :client="client" :pane="toolsOwner.pane" :mode="toolsOwner.mode" :current="() => !!toolsOwner && currentTools(toolsOwner)" :reconnect="reconnectTools" @close="closeTools" />
     <ConversationSummary v-if="summaryOwner" ref="summaryView" :client="client" :pane="summaryOwner.pane"
       :machine="previewMachine" :current="() => !!summaryOwner && currentSummary(summaryOwner)" @close="closeSummary" />
     <AgentForkDialog v-if="forkOwner && forkDisplay" ref="forkDialog" :source="forkOwner.label"

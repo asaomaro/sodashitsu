@@ -62,6 +62,12 @@ pub async fn before_deadline<T>(deadline: Instant, work: impl Future<Output = T>
 
 #[derive(Clone, Copy)]
 pub enum Method {
+    AgentSessionToolsWatch,
+    AgentSessionNotes,
+    AgentSessionTodos,
+    AgentSessionNoteSave,
+    AgentSessionNoteDelete,
+    AgentConversationSourceUnwatch,
     AgentIntegrationsStatus,
     StateRead,
     GraphLinksGet,
@@ -95,6 +101,14 @@ pub enum Method {
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
+            Self::AgentSessionToolsWatch => ("agent_session_tools_watch", 1024, 1024),
+            Self::AgentSessionNotes => ("agent_session_notes", 1024, 784 * 1024),
+            Self::AgentSessionTodos => ("agent_session_todos", 1024, 512 * 1024),
+            Self::AgentSessionNoteSave => ("agent_session_note_save", 258 * 1024, 784 * 1024),
+            Self::AgentSessionNoteDelete => ("agent_session_note_delete", 1024, 784 * 1024),
+            Self::AgentConversationSourceUnwatch => {
+                ("agent_conversation_source_unwatch", 1024, 1024)
+            }
             Self::AgentIntegrationsStatus => (
                 sodashitsu_protocol::agent_integrations::METHOD,
                 SMALL_REQUEST_BYTES,
@@ -193,6 +207,10 @@ impl Method {
     }
     fn max_nodes(self) -> usize {
         match self {
+            Self::AgentSessionNotes
+            | Self::AgentSessionTodos
+            | Self::AgentSessionNoteSave
+            | Self::AgentSessionNoteDelete => 8192,
             Self::AgentSessions => 2048,
             Self::StateRead => wire::MAX_NODES,
             Self::GraphLinksGet | Self::GraphLinksUpdate | Self::GraphRead | Self::GraphHistory => {
@@ -306,12 +324,36 @@ pub enum CallError {
     Rejected(String),
 }
 
+/// Validate the distinct flattened save response before exposing its note list.
+pub fn parse_session_note_save(
+    value: Value,
+) -> Result<(sodashitsu_protocol::session_tools::Notes, uuid::Uuid), CallError> {
+    let Value::Object(mut fields) = value else {
+        return Err(CallError::InvalidReply);
+    };
+    if fields.len() != 3 {
+        return Err(CallError::InvalidReply);
+    }
+    let saved_id = fields
+        .remove("saved_id")
+        .and_then(|v| v.as_str().and_then(parse_id))
+        .ok_or(CallError::InvalidReply)?;
+    let bytes = serde_json::to_vec(&Value::Object(fields)).map_err(|_| CallError::InvalidReply)?;
+    let notes = sodashitsu_protocol::session_tools::Notes::parse(&bytes)
+        .map_err(|_| CallError::InvalidReply)?;
+    if !notes.notes.iter().any(|note| note.id == saved_id) {
+        return Err(CallError::InvalidReply);
+    }
+    Ok((notes, saved_id))
+}
+
 pub struct Socket<Io> {
     ws: WebSocketStream<Io>,
     connection_id: uuid::Uuid,
     read_ahead: Option<Message>,
     next: u32,
     reusable: bool,
+    tools_source_observer: Option<Box<dyn FnMut(uuid::Uuid) + Send>>,
     #[cfg(any(test, feature = "test-support"))]
     flush_pause: Option<(
         tokio::sync::oneshot::Sender<()>,
@@ -339,6 +381,7 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
                 read_ahead: None,
                 next: 1,
                 reusable: true,
+                tools_source_observer: None,
                 #[cfg(any(test, feature = "test-support"))]
                 flush_pause: None,
             };
@@ -363,6 +406,43 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
     /// The validated ID from this physical connection's welcome event.
     pub fn connection_id(&self) -> uuid::Uuid {
         self.connection_id
+    }
+
+    /// Opt in to the one session-tools source subscription on this socket.
+    /// The callback runs as the notification is received, including during RPCs.
+    pub fn observe_tools_source(&mut self, observe: impl FnMut(uuid::Uuid) + Send + 'static) {
+        self.tools_source_observer = Some(Box::new(observe));
+    }
+
+    /// Wait for a source notification between calls. Cancellation retains the socket.
+    pub async fn next_tools_source(&mut self) -> Result<uuid::Uuid, CallError> {
+        if !self.reusable || self.tools_source_observer.is_none() {
+            return Err(CallError::Unsent);
+        }
+        loop {
+            let message = match self.read_ahead.take() {
+                Some(message) => Some(Ok(message)),
+                None => self.ws.next().await,
+            };
+            match message {
+                Some(Ok(Message::Text(text))) => match tools_source_event(&text) {
+                    Ok(Some(id)) => {
+                        self.tools_source_observer.as_mut().unwrap()(id);
+                        return Ok(id);
+                    }
+                    Ok(None) if matches!(state_event(&text), Ok(Some(_))) => continue,
+                    _ => {
+                        self.reusable = false;
+                        return Err(CallError::InvalidReply);
+                    }
+                },
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                _ => {
+                    self.reusable = false;
+                    return Err(CallError::Transport);
+                }
+            }
+        }
     }
 
     /// Detect an already readable disconnect before attempting a side effect.
@@ -401,13 +481,28 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
             };
             match next {
                 None => return Ok(()),
-                Some(Some(Ok(Message::Text(text)))) => match state_event(&text) {
-                    Ok(Some(state)) => observe(state),
-                    _ => {
-                        self.reusable = false;
-                        return Err(CallError::Unsent);
+                Some(Some(Ok(Message::Text(text)))) => {
+                    if let Some(observer) = self.tools_source_observer.as_mut() {
+                        match tools_source_event(&text) {
+                            Ok(Some(id)) => {
+                                observer(id);
+                                continue;
+                            }
+                            Ok(None) => {}
+                            Err(_) => {
+                                self.reusable = false;
+                                return Err(CallError::Unsent);
+                            }
+                        }
                     }
-                },
+                    match state_event(&text) {
+                        Ok(Some(state)) => observe(state),
+                        _ => {
+                            self.reusable = false;
+                            return Err(CallError::Unsent);
+                        }
+                    }
+                }
                 Some(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => {}
                 _ => {
                     self.reusable = false;
@@ -647,7 +742,15 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
                 None => self.ws.next().await.ok_or(CallError::Transport)?,
             };
             match message.map_err(|_| CallError::Transport)? {
-                Message::Text(text) => return Ok(text),
+                Message::Text(text) => {
+                    if let Some(observer) = self.tools_source_observer.as_mut() {
+                        if let Some(id) = tools_source_event(&text)? {
+                            observer(id);
+                            continue;
+                        }
+                    }
+                    return Ok(text);
+                }
                 Message::Ping(_) => self.ws.flush().await.map_err(|_| CallError::Transport)?,
                 Message::Pong(_) => {}
                 Message::Close(_) => return Err(CallError::Transport),
@@ -655,6 +758,29 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
             }
         }
     }
+}
+
+fn tools_source_event(text: &str) -> Result<Option<uuid::Uuid>, CallError> {
+    #[derive(Deserialize)]
+    struct Header<'a> {
+        #[serde(borrow)]
+        event: Option<Cow<'a, str>>,
+    }
+    let header: Header<'_> = serde_json::from_str(text).map_err(|_| CallError::InvalidReply)?;
+    if header.event.as_deref() != Some("agent_conversation_source_changed") {
+        return Ok(None);
+    }
+    let value = parse(text, 1024, DEFAULT_NODES)?;
+    let object = value.as_object().ok_or(CallError::InvalidReply)?;
+    if object.len() != 2 {
+        return Err(CallError::InvalidReply);
+    }
+    object
+        .get("subscription_id")
+        .and_then(Value::as_str)
+        .and_then(parse_id)
+        .map(Some)
+        .ok_or(CallError::InvalidReply)
 }
 
 pub fn accepted_upgrade(headers: &header::HeaderMap, key: &str) -> bool {

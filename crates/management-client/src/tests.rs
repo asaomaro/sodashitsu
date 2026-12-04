@@ -2,6 +2,81 @@ use super::*;
 use std::{cell::Cell, time::Duration};
 
 #[test]
+fn saved_note_reply_validates_distinct_shape_and_id() {
+    let id = uuid::Uuid::from_u128(2);
+    let mut reply = json!({"source":{"kind":"claude","session_id":"session-1","report_revision":uuid::Uuid::from_u128(1)},
+        "notes":[{"id":id,"revision":1,"created_at_ms":1,"updated_at_ms":2,"title":"title","body":"body","tags":[],"group":""}],"saved_id":id});
+    assert_eq!(parse_session_note_save(reply.clone()).unwrap().1, id);
+    reply["saved_id"] = json!(uuid::Uuid::from_u128(3));
+    assert_eq!(
+        parse_session_note_save(reply.clone()),
+        Err(CallError::InvalidReply)
+    );
+    reply["saved_id"] = json!(id);
+    reply["extra"] = json!(true);
+    assert_eq!(parse_session_note_save(reply), Err(CallError::InvalidReply));
+}
+
+#[tokio::test]
+async fn tools_notification_is_opt_in_and_observed_before_reply() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    for enabled in [false, true] {
+        let (client, server) = tokio::io::duplex(4096);
+        let peer = tokio::spawn(async move {
+            let mut ws = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+            ws.send(Message::Text(
+                json!({"event":"welcome","connection_id":uuid::Uuid::from_u128(1)})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+            ws.next().await.unwrap().unwrap();
+            ws.send(Message::Text(json!({"event":"agent_conversation_source_changed","subscription_id":uuid::Uuid::from_u128(2)}).to_string().into())).await.unwrap();
+            ws.send(Message::Text(
+                json!({"id":1,"result":{}}).to_string().into(),
+            ))
+            .await
+            .unwrap();
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut socket = Socket::from_upgraded(client, deadline).await.unwrap();
+        let notified = Arc::new(AtomicBool::new(false));
+        if enabled {
+            let flag = notified.clone();
+            socket.observe_tools_source(move |id| {
+                assert_eq!(id, uuid::Uuid::from_u128(2));
+                flag.store(true, Ordering::SeqCst);
+            });
+        }
+        let result = socket
+            .call(Method::AgentSessionNotes, json!({}), deadline)
+            .await;
+        if enabled {
+            assert_eq!(result.unwrap(), json!({}));
+            assert!(notified.load(Ordering::SeqCst));
+        } else {
+            assert_eq!(result, Err(CallError::InvalidReply));
+        }
+        peer.await.unwrap();
+    }
+}
+
+#[test]
+fn tools_notification_requires_exact_shape_and_canonical_id() {
+    for text in [
+        r#"{"event":"agent_conversation_source_changed","subscription_id":"00000000-0000-0000-0000-000000000000"}"#,
+        r#"{"event":"agent_conversation_source_changed","subscription_id":"00000000-0000-0000-0000-000000000002","extra":true}"#,
+        r#"{"event":"agent_conversation_source_changed","subscription_id":"00000000-0000-0000-0000-000000000002","subscription_id":"00000000-0000-0000-0000-000000000002"}"#,
+    ] {
+        assert_eq!(tools_source_event(text), Err(CallError::InvalidReply));
+    }
+}
+
+#[test]
 fn rpc_envelopes_enforce_id_size_and_fixed_error_shape() {
     let good = r#"{"id":1,"result":{"x":true}}"#;
     assert_eq!(
