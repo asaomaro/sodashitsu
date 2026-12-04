@@ -1,0 +1,24 @@
+{
+  "cli_source_commit": "4717e1ab377b8b45e7afa929bc0eab6d2af9280c",
+  "files": {
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/extension-cli-primary/candidate/sodactl",
+      "sha256": "c4dd33019cf42ff0f505a6d3117242282894cff76ead4de93a078882713f414e",
+      "bytes": 12570792,
+      "mode": "0o700"
+    },
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/extension-cli-primary/candidate/soda",
+      "sha256": "530d439f5bbb3d798e4634e98578dfff76f1db190f92400a73efa7c585b51b93",
+      "bytes": 79323184,
+      "mode": "0o755"
+    },
+    "observer": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/extension-cli-primary/candidate/observer",
+      "sha256": "339d0501d12e2ee9b16a939b081edbc3b418f04ebaba931093c2fc9e1ca5e55e",
+      "bytes": 1419400,
+      "mode": "0o755"
+    }
+  },
+  "help_exit": 0
+}

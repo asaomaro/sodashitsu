@@ -1,0 +1,30 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "ext-cli-tests-v2",
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodactl",
+    "--test",
+    "ext_cli"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 19.974,
+  "log_sha256": "b956f5ca263da678563a21055d7aeb06319f648e70272aa8066c5f1f1d715503"
+}

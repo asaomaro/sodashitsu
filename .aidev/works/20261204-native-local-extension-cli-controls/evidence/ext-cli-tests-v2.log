@@ -1,0 +1,20 @@
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `release` profile [optimized] target(s) in 18.58s
+     Running tests/ext_cli.rs (target/release/build/sodactl/b900c7af25ca062b/out/ext_cli-b900c7af25ca062b)
+
+running 3 tests
+test invalid_arguments_and_output_failure ... ok
+test observes_and_resolves_key_before_id ... ok
+test rejects_invalid_observations_and_classifies_changes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.29s
+

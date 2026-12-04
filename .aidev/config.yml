@@ -34,6 +34,7 @@ smokeCommands:
   - ./scripts/smoke --tui-pane-cycle
   - ./scripts/smoke --server
   - ./scripts/smoke --extensions
+  - ./scripts/smoke --extension-cli
   - ./scripts/smoke --web
   - ./scripts/smoke --topology
   - ./scripts/smoke --sdk

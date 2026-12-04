@@ -1,6 +1,23 @@
 # sodactl
 
 
+## 稼働中の拡張を管理する
+
+通常ログインの `SODA_SESSION` と `--url` を指定します。専用 CA を使う HTTPS では `--ca-file` に絶対パスを渡せます。
+
+```sh
+sodactl ext list --url "$SODA_URL"
+sodactl ext log user:my-extension --url "$SODA_URL"
+sodactl ext restart my-extension --url "$SODA_URL"
+sodactl ext reload --url "$SODA_URL"
+```
+
+`log` と `restart` の対象には一覧の完全な key または id を指定します。完全一致する key を優先し、id は一致する拡張が一つの場合に選びます。`reload` の完了は設定の読込処理の完了であり、拡張が起動した保証ではありません。
+
+成功時は標準出力に `{"phase":"observed","result":...}` を JSON 1 行で返し、終了コードは 0 です。失敗時は標準エラーに `phase` と `code` の JSON 1 行を返します。`not_sent` は引数・接続設定・対象の問題で終了 2、`rejected` は明示的な認証・HTTP 拒否で終了 3、`unobserved` は観測できない場合で終了 1 です。変更要求後の HTTP 503、切断や不正な応答は `outcome_unknown` です。自動再送せず、次の操作の前に一覧と必要なログを確認してください。標準出力への書込み中に配管が切れるなど OS の書込みが失敗した場合、出力の一部が残ることがあります。
+
+拡張の登録や実行の条件は[拡張ホスト](extensions-host.md)を参照してください。
+
 ## 通常セッションでワークスペースと PJ を使う
 
 通常ログインで得た `SODA_SESSION` と `--url` を指定します。HTTPS で専用 CA を使う場合は `--ca-file` に絶対パスを渡します。ID はすべて省略しない完全な UUID です。PJ はサーバー上の絶対パスを明示し、現在の作業ディレクトリから推測しません。

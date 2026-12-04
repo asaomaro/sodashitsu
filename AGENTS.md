@@ -11,10 +11,19 @@ Nodeは通常のJS拡張実行、Pythonは音声合成に使う。VueはRust版�
 - full/autonomous aidev。各taskを検証/必要な独立点検後local commitし、その都度GitHubの作業ブランチへpushする。Rust移行はPR不要。workの結合検証・独立最終review・strict検査を通した後、作業ブランチをmainへ自律的にmergeし、mainもpushする。コミット履歴を保持し、squash/rebase/force pushはしない。mainの更新を取り込んで競合を解消した場合は、影響する検証と独立点検を通してから統合する。利用者判断が必要な場合以外、leaf deliverでも止まらず次へ進む。（2026-11-29の利用者指示。以前の途中push禁止・PR作成を前提とする指示より優先する。）
 - 進捗は `docs/migration/progress.json` の固定重みによる利用経路別受入率を主指標とし、完全受入率も併記する。受入時に台帳・`docs/migration/progress.md`・親台帳を同期し、`python3 scripts/migration-progress.py --check` と前回JSON比較を行う。基準変更による再算定を実績増分とせず、工数や納期の比率には使わない。
 - `./scripts/aidev`がstate/metricsの唯一の更新経路。旧互換移行workはabandoned履歴であり、全機能Rust化はnative親workへ継承した。
-- rootが実装と一次source/依存照合を行い、独立contextはdoccheck/taskcheck/cross/fresh final。重要な状態/保存/権限/所有taskにtaskcheck、doc/見た目/testのみはcrossへ。最後の独立reviewと修正再reviewは省かない。
+- 上流はSol medium、実装・試験準備・独立点検はTerra mediumを基本とする。rootが一次source/依存照合・実行・工程記録・Gitを担当し、独立contextはdoccheck/taskcheck/cross/fresh final。重要な状態/保存/権限/所有taskにtaskcheck、doc/見た目/testのみはcrossへ。最後の独立reviewと修正再reviewは省かない。
 - **aidevのworkは、利用者が一連の操作を完了できる機能単位でまとめる。** 同じ機能のサーバー・Vue・CLI・端末版は同じworkに置き、実装と検証はwork内のtaskに分けてローカルコミットする。別workに分ける目安は、それぞれに独立した受け入れ条件があり、単独で検証して完了できること。
 - 結合検証と独立最終レビューはwork単位で行う。全体テストの重複実行を避け、変更に応じた範囲の検証と、コミット済みの差分を別worktreeで起動するスモークテストを使う。
 - 大規模互換基盤の追加を優先せず、cleanup後は起動して使えるnative server/CLI→PTY/Vueを先に結線する。
+
+## 検証と記録を変更規模に合わせる（2026-12-04 利用者指示）
+
+- tasksで変更箇所・壊れ得る利用操作・それを確認する既存試験を対応させる。通常は変更したcrate/機能の試験を一度実行する。変更しないサーバー・TUI・保存・他OSの全面再試験を固定セットにしない。共有経路の変更、競合解消、実際の退行の疑いがある場合に、その影響範囲を追加する。
+- 結合の全ケースは、コミット済み別worktreeでの正式smokeに一本化する。途中は新規・高リスク部分の限定試験だけを行う。同じ候補をtask内・結合・正式で重複実行しない。ヘルプなどの軽微な変更後は、その確認と影響する試験だけにする。
+- 負対照は、不具合修正の回帰テストが修正前に失敗することを確認するときに行う。新機能の全ガードを意図的に外す変異試験を一律の完了条件にしない。必要な異常系・権限・取消・結果不明の試験は残す。
+- taskcheckは重要な状態・保存・権限・所有の変更に限定する。crossはtask間の契約・入口・手順の不整合だけ、fresh finalは最終差分と全AC・検証証拠を点検する。両者に同じ全体精査やテスト再実行を依頼しない。修正再レビューは修正差分と影響範囲に絞り、nitだけで工程を差し戻さない。独立最終レビューは維持する。
+- 証跡は対象HEAD、変更有無、コマンド、exit、必要な配布物・fixtureの識別とログ参照を基本にする。同じbinary/fixtureのSHAは一度記録して参照する。通常runごとの全source・全runtimeファイルmanifestや、成功ログ全文の重複転記は不要。変異試験では対象sourceのbytes/mode復元と同一positiveの識別、狙った失敗の生出力を残す。
+- 既存の型・API・試験・fixtureを再利用する。workごとの汎用検証基盤を新設せず、文書は差分固有の判断・AC・対象・検証範囲に絞る。既存機能にない便利操作や、未変更領域の堅牢化を移行の必須範囲へ追加しない。
 
 ## 不変条件
 - 元repo `/workspaces/sodashitsu`、固定参照 `/workspaces/sodashitsu-main-live-assistant-agents`、稼働server/PTY/実state/実資格情報は不変更。試験は明示的なfixture/隔離state/portだけ。
