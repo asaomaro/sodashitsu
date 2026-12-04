@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodactl",
+    "workspace::files::tests::save_receipt_is_bound_and_classified",
+    "--",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 38.527,
+  "log_sha256": "9f49c30464f651562939127f55cda5c55530d2873da4c049a9dde850f4f0e020"
+}

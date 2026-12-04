@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t2-positive-tests-v1/sodactl",
+    "workspace::files::tests::save_receipt_is_bound_and_classified",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.003,
+  "log_sha256": "ba1cde108ffb47372d25e4e5906ce6c53e781847cae37a8b72c26cba8f4c4d0d"
+}

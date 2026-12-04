@@ -9,6 +9,8 @@ use std::{
     process::ExitCode,
 };
 
+mod files;
+mod git;
 mod project;
 
 pub(super) struct Error {
@@ -16,6 +18,7 @@ pub(super) struct Error {
     phase: &'static str,
     workspace: Option<Id>,
     operation: Option<Id>,
+    document: Option<sodashitsu_workspace_files::Id>,
     result: Option<Value>,
     code: Option<String>,
 }
@@ -26,6 +29,7 @@ impl From<Failure> for Error {
             phase: "not_sent",
             workspace: None,
             operation: None,
+            document: None,
             result: None,
             code: None,
         }
@@ -42,6 +46,7 @@ impl Error {
             phase,
             workspace: None,
             operation: None,
+            document: None,
             result: None,
             code: None,
         }
@@ -53,6 +58,9 @@ impl Error {
         }
         if let Some(v) = self.operation {
             value["operation_id"] = json!(v);
+        }
+        if let Some(v) = self.document {
+            value["document_id"] = json!(v);
         }
         if let Some(v) = self.result {
             value["result"] = v;
@@ -99,6 +107,8 @@ fn absolute(v: &OsString) -> Result<String, Failure> {
 }
 enum Action {
     List,
+    File(files::Action),
+    Git(git::Action),
     Create(String, String),
     Rename(Id, String),
     Close(Id),
@@ -114,6 +124,9 @@ struct Args {
 impl Args {
     fn parse(args: &[OsString]) -> Result<Self, Failure> {
         let first = args.first().and_then(|s| s.to_str()).ok_or_else(syntax)?;
+        if first == "file" || first == "git" {
+            return parse_subcommand(first, args);
+        }
         let (kind, n) = if first == "project" {
             (args.get(1).and_then(|s| s.to_str()).ok_or_else(syntax)?, 2)
         } else {
@@ -161,6 +174,50 @@ impl Args {
         Ok(Self { action, url, ca })
     }
 }
+
+fn parse_subcommand(first: &str, args: &[OsString]) -> Result<Args, Failure> {
+    let kind = args.get(1).and_then(|s| s.to_str()).ok_or_else(syntax)?;
+    let mut pairs = Vec::new();
+    let mut flag = false;
+    let flag_name = if first == "file" && kind == "search" {
+        "--case-sensitive"
+    } else if first == "git" && kind == "diff" {
+        "--staged"
+    } else {
+        ""
+    };
+    let mut index = 2;
+    while index < args.len() {
+        if args[index] == flag_name && !flag_name.is_empty() {
+            if flag {
+                return Err(syntax());
+            }
+            flag = true;
+            index += 1;
+        } else {
+            if index + 1 >= args.len() {
+                return Err(syntax());
+            }
+            pairs.push(args[index].clone());
+            pairs.push(args[index + 1].clone());
+            index += 2;
+        }
+    }
+    let mut o = client::option_pairs(&pairs, syntax)?;
+    let url = text(o.remove("--url").ok_or_else(syntax)?)?;
+    let ca = o.remove("--ca-file").map(Path::new);
+    let (url, ca) = client::server(&url, ca)?;
+    let action = if first == "file" {
+        Action::File(files::parse(kind, &mut o, flag)?)
+    } else {
+        Action::Git(git::parse(kind, &mut o, flag)?)
+    };
+    if !o.is_empty() {
+        return Err(syntax());
+    }
+    Ok(Args { action, url, ca })
+}
+
 async fn state(server: &Server) -> Result<sodashitsu_domain::SessionDocument, Error> {
     let reply = server
         .request(Method::GET, "api/v1/state")?
@@ -353,10 +410,28 @@ async fn mutation(
 }
 async fn execute(args: Args) -> Result<Value, Error> {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    let document = match &args.action {
+        Action::File(action) => action.document(),
+        _ => None,
+    };
+    let workspace = match &args.action {
+        Action::File(action) => action.workspace(),
+        Action::Git(action) => Some(action.workspace()),
+        _ => None,
+    };
     let server = tokio::time::timeout_at(deadline, Server::connect(args.url, args.ca))
         .await
-        .map_err(|_| client::network())??;
+        .map_err(|_| client::network())
+        .and_then(|v| v)
+        .map_err(|failure| {
+            let mut error: Error = failure.into();
+            error.document = document;
+            error.workspace = workspace;
+            error
+        })?;
     match args.action {
+        Action::File(action) => files::execute(&server, action).await,
+        Action::Git(action) => git::execute(&server, action).await,
         Action::List => {
             let doc = state(&server).await?;
             let s = doc.snapshot();
@@ -653,6 +728,77 @@ mod tests {
                 "--url",
                 "http://127.0.0.1:1234"
             ]))
+            .is_err()
+        );
+    }
+}
+
+#[cfg(test)]
+mod file_git_args_tests {
+    use super::*;
+    fn parse(values: &[&str]) -> Result<Args, Failure> {
+        Args::parse(&values.iter().map(OsString::from).collect::<Vec<_>>())
+    }
+    #[test]
+    fn file_save_cannot_override_document_target_and_flags_are_unique() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let url = "http://127.0.0.1:1234";
+        assert!(parse(&["file", "save", "--document-id", id, "--url", url]).is_ok());
+        assert!(
+            parse(&[
+                "file",
+                "save",
+                "--document-id",
+                id,
+                "--path",
+                "a",
+                "--url",
+                url
+            ])
+            .is_err()
+        );
+        assert!(
+            parse(&[
+                "file",
+                "status",
+                "--document-id",
+                id,
+                "--workspace",
+                id,
+                "--url",
+                url
+            ])
+            .is_err()
+        );
+        assert!(
+            parse(&[
+                "file",
+                "search",
+                "--workspace",
+                id,
+                "--query",
+                "a",
+                "--mode",
+                "text",
+                "--case-sensitive",
+                "--case-sensitive",
+                "--url",
+                url
+            ])
+            .is_err()
+        );
+        assert!(parse(&["git", "diff", "--workspace", id, "--staged", "--url", url]).is_ok());
+        assert!(
+            parse(&[
+                "git",
+                "show",
+                "--workspace",
+                id,
+                "--commit",
+                "HEAD",
+                "--url",
+                url
+            ])
             .is_err()
         );
     }

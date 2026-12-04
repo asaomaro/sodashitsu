@@ -50,3 +50,7 @@ TS WorkspaceDialogは一覧/閲覧/編集と二度Esc破棄。現行Rust Vueは�
 - P26 T1実装時root追読：`runtime/http.rs::{fixed_http_error_code,failure,operation_error}`は厳密なerror/codeのみのJSON。Busy→429/rate_limit、Conflict→409/invalid_request、InvalidInput→400/invalid_request、NotFound→404/not_found、Unauthorized→401/authentication_required、ObservationLimit→413/input_limit、その他503/unavailable。未知status/codeや壊れたerror bodyを送出後の確定拒否と誤認しない。`panes/hub.rs::execute(Operation::App)`はselect→apply_change_report.await→job.completeを同じHub操作内で実行し、成功publicationと記録のsource_revisionを確認してから次の操作へ進む。
 
 - P27 T2準備のroot追読：`runtime/http/files.rs::{error_parts,body_limit}`は401/authentication_required、404/file_not_found、400/file_invalid、409/file_stale|file_changed|file_unsupported、429/file_busy、504/file_timeout、503/file_cancelled|file_io|file_internal。saveのみLARGE_BYTES、他通常files要求SMALL_BYTES。通常workspace汎用error/codeと異なるため、新CLIの有限response分類はfile/Gitの既知コードも扱い、未知/壊れた送出後返信はunknownへする必要がある。通常cookieで認証し、files APIに管理WSのgrantは要らない。
+
+- P28 `runtime/http/files/git.rs::git_error`のroot追読：409/git_path_not_file|git_unsupported|git_changed、413/git_limit、503/git_cancelled|git_failed|git_unavailable。GitFailure::Scopeは通常file error_partsへ委ねる。これらの有限コードが通常Gitの名前付き拒否で、未知文字列をそのまま診断へ返さない。
+
+- P29 PJcontrollerのroot静的照合：`runtime/apps/journal.rs::Record::expire`はexecuting_config時にstatus=uncertain/effect=unknownへ進めるがcompletion/terminal_atを付けず、実IOが終わって`AppJob::complete`→Record::finishが来るとsucceeded/rejected等へ更新する。従ってuncertainを不変の終端や新変更可の根拠にしてはいけない。元IDの観測を保持し、送出を再試行せず後続settlementを受理する必要がある。

@@ -6,3 +6,5 @@
 - [must][conv:-] T1 R1 `crates/sodactl/src/workspace.rs:184`: 401/403の本文を検証せずnot_sent/auth拒否とし、送出後にもそのphaseを保持する。既知status/codeの厳密照合と送出後unknownを分ける。修正済み（R2再点検0）。
 
 T1 R2: 修正差分と実TCP fixtureを別contextで再点検し、指摘0。検証の実行はrootが引き続き担当する。
+
+T2 R1: 指定CLI3filesのread-only独立taskcheckは指摘0。T3の専有編集と並行して読取り点検のみ実施。fmt/build/単体/実CLI/負対照は全作者STOP後に未実施であり、T2未チェックを維持する。

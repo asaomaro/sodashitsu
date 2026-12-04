@@ -29,7 +29,7 @@
   - 作成・改名・確認付き終了・一覧とPJ get/set/clear/operationを、厳格な完全ID・引数と通常TLS/Host/Origin/認証に結線する。既存 `Failure` を包むworkspace専用の結果出力で、stdout成功JSONとstderr失敗JSON、終了コード、phaseと既知IDを区別する。closeのBusyは状態を観測できる部分効果として扱う。
   - catalogの対象workspace・epoch・revisionとconfig journalのID/domain・状態・内側JSONを別々の予算で検証する。実welcome IDと同sessionのWSをHTTP操作期限まで管理し、Ping/状態/切断を処理しながらchangeを一回だけ送る。no-op、競合、切断の送出前後、期限内の同ID照会、成功journalと最新stateの組を限定試験で押さえる。D9でTUIが比較するrevisionを型から取得できることも点検する。
 
-- [ ] T2: 通常CLIのファイル6操作とGit四読取りを完成させる
+- [x] T2: 通常CLIのファイル6操作とGit四読取りを完成させる
       対象: `crates/sodactl/src/workspace.rs` のdispatch、`crates/sodactl/src/workspace/files.rs` と `crates/sodactl/src/workspace/git.rs`（追加）。再利用 `crates/workspace-files/src/{requests,replies,status,limits}.rs`、`crates/workspace-files/src/git_worktree.rs::WorktreeDiff::valid_for`、`crates/protocol/src/{git_history,git_diff}.rs`。参照 `crates/server/src/runtime/http/files.rs::routes`、`http/files/git.rs::{history,changes,commit_diff,worktree_diff}`、`files/write.rs::save_before` / 根拠: research A1・A2、primary P5–P7・P10・P15・P24
       依存: T1
       AC: AC2, AC3, AC4, AC6

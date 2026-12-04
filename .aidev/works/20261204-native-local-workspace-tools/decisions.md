@@ -90,3 +90,24 @@
 - 決定: fixture自身で既存ring providerの初期化を行い、単独正例を保存してから新ラベルv3の負対照を行う。
 - 理由 / 代替案: setup失敗を修正の検知と誤計上しない。製品transportでは既に初期化済みで、変更は試験fixtureだけ。
 - 影響: taskcheckの上限2回に達しているためR3は作らず、この一行の局所修正もcrossと新しい独立最終で再点検する。v2の失敗生出力を残す。
+
+## D14: T2とT3はファイルが分離する範囲で並行実装する
+
+- 背景: T1が実経路・回帰・負対照・独立点検を終えてd8a4d1d0でpushされ、T2/T3の依存が充足した。
+- 決定: T2はsodactl/workspaceのdispatchとfiles/gitのみ、T3はTUIとserverの出口・TUI依存manifestのみ担当する。T3内部はeditor.rsだけ別Terraへ委譲し、controller/transport担当とAPIを先に共有する。rootのsource freeze/build/testは全作者STOP後に行う。
+- 理由 / 代替案: 実ファイルが重ならず、共通APIはT1で確定済み。work/taskは増やさず、実装のみの部分完了を受入率へ加算しない。
+- 影響: T2/T3は独立taskcheck、T4はcrossとfresh final。CLI全コマンドusageはT4の手順と同時に更新する対象へ明記した。
+
+## D15: 暫定uncertainのPJ記録を後続settlementへ進められるようにする
+
+- 背景: rootがT3のPJ記録と現server journalを照合し、IO中の期限超過uncertainを永続終端と扱うと本当の成功を受理できず、新PJ変更も早く許す点を見つけた。
+- 決定: 元operation ID/generationの観測を維持し、uncertainはunresolvedとして後続のsucceeded/rejectedを受けられるようにする。再POSTは許さず、期限後は手動の同ID照会か確認付きローカル記録の取り下げへ進む。
+- 理由 / 代替案: status名だけで実IOの終了を推測しない。serverが所有するaccepted IOの確定結果を失わない。
+- 影響: project helperへ局所修正とuncertain→succeededの回帰を依頼。T3taskcheck、実経路とcross/fresh finalへ申し送り。
+
+## D16: T3の編集を保留し、T2を独立して検証する
+
+- 背景: T2作者・独立点検が完了した一方、T3は結線途中。T2の成果を検証せず長く留めないよう全作者が編集STOPした。
+- 決定: cargo fmt -p sodactl、既存release lockedのsodactl試験・ビルド、normal CLI/実files/Git、文書ID照合の負対照を実施しT2だけコミットする。TUIの未完成ソースはコンパイル/受入しない。fmtのmetadata処理でTUIの既存apps依存辺がCargo.lockへ同期されたが、新packageはなく、その一行はT3の未コミット範囲に残す。
+- 理由 / 代替案: 同時編集のない固定sourceで既存CLIも回帰確認でき、T3の完成とは別に検証できる。scopeの実経路v1はrootがPJを.git配下へ作ったため既存managed_rootで拒否され、v2はusernamespaceのroot-owned loader確認でGit unsupportedになった。製品の保護を緩めず、通常の一時PJと既存terminal_remote_git_namespaceと同じbyte一致loaderのprivate bind方式を使う。host loaderのmetadata/hashは前後一致。
+- 影響: 修正したfixtureのv3はnormal CLI22コマンドPASS。v1/v2の失敗生出力も記録し、T2未完扱いを解く前に負対照と同正例を通す。T2チェックポイント後はT3編集をすぐ再開する。
