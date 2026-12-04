@@ -21,6 +21,7 @@ mod project_transport;
 mod web_preview;
 #[cfg(target_os = "linux")]
 mod work_mcp;
+mod workspace;
 mod ws_client;
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 mod plugin {
@@ -179,6 +180,9 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "workspace") {
+        return workspace::run(&args[1..]);
+    }
     if matches!(args.as_slice(), [work, handoff, ..] if work == "work" && handoff == "handoff") {
         return handle_result(handoff::run(&args[2..]));
     }

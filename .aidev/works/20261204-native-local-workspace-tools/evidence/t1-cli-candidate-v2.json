@@ -1,0 +1,16 @@
+{
+  "qualification": "T1 new normal CLI against immutable accepted server API; final whole-work pair pending",
+  "source_freeze": "source-freeze-t1-v2.json",
+  "binaries": {
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t1-cli-v2/sodactl",
+      "sha256": "ab11281608d7f1f9a971c5c4610cf7fcfbdbbce035e864d00f610c2c6fc13133",
+      "mode": 493
+    },
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v9/soda",
+      "sha256": "2db43f2678149d676c580b1536bd0c435ea907dfa78b4b8add361615544462e5",
+      "mode": 493
+    }
+  }
+}

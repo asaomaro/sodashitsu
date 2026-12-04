@@ -1,0 +1,20 @@
+{
+  "sodactl": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t1-positive-tests-v3/sodactl",
+    "source": "/workspaces/sodashiitsu-rust/target/release/build/sodactl/8bb89204d8914d18/out/sodactl-8bb89204d8914d18",
+    "sha256": "06b0174b9badba10dbb705fee4e3dc3d2924f8fa41ce6bebf57bbd04fad5eff7",
+    "mode": 493
+  },
+  "sodashitsu_apps": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t1-positive-tests-v3/sodashitsu_apps",
+    "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t1-positive-tests-v2/sodashitsu_apps",
+    "sha256": "08467a1d938002795c4c988eea728809484d9cc2c95bb301b28bbe1f55a023b4",
+    "mode": 493
+  },
+  "sodashitsu_management_client": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t1-positive-tests-v3/sodashitsu_management_client",
+    "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t1-positive-tests-v2/sodashitsu_management_client",
+    "sha256": "df677dc371c31234cd7a777bf9dc81e1626f44c03277fad5f775c24e374bb401",
+    "mode": 493
+  }
+}

@@ -1,5 +1,7 @@
 //! Current bounded app values. Parsing is not authorization; this crate has no IO.
 mod api;
+mod project_reply;
+pub use project_reply::{ConfigOperation, ProjectCatalog, ProjectCompletion};
 mod selectors;
 pub use api::{
     CallRequest, ConfigChange, ConfigRequest, JsonText, PublicOperation, Selection, SourceRevision,

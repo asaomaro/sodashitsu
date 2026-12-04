@@ -69,3 +69,24 @@
 - 決定: 検証済みreceiptが存在する失敗と、初回応答喪失でreceiptがない結果不明を分け、後者も送出前の文書IDを必ず出す。同IDのstatus観測で追跡する。
 - 理由 / 代替案: 未観測のreceiptを捏造できない。designの既知resultのみ出す条件に揃える。
 - 影響: T2の試験記述を補足しtasks R2へ渡す。T4の実経路・正式スモークはtest工程で消化し、coding承認時に未チェックで残す場合もtest完了まで受入しない。
+
+## D11: T1のファイル担当を分け、受入タスクは維持する
+
+- 背景: T1は共有型と通常CLI操作をまとめた利用単位で、共有型作者から公開APIが確定した。CLIファイルはまだ未編集。
+- 決定: 同じT1内でapps/management-client担当とsodactl担当をTerra mediumの別contextへ分担する。ファイルは完全に分離し、rootは全作者STOP後に統合・検証・一つのT1 taskcheckを実施する。
+- 理由 / 代替案: 公開型と実IDgetterの形が定まりCLIの編集を安全に始められる。work/taskや受入件数は増やさず、片方だけでT1を完了としない。共有API変更はrootが両担当へ連絡し、範囲が重なる場合は直列へ戻す。
+- 影響: API名は候補名からProjectCatalog/ConfigOperationへ確定。coding完了後のテスト/Git/台帳所有はrootのまま。
+
+## D12: 未知応答は確定拒否に使わない
+
+- 背景: T1 taskcheck R1で未知config errorと未検証401/403を確定拒否/未送信として扱うmust2を得た。
+- 決定: config journal errorはcontrolの9種類とjournalのdeadline（closedは重複）に限定し、HTTP認証拒否も有限なstatus/codeとstrict bounded JSONで確認する。正しい認証拒否はrejected/exit3、不明な送出後応答は元ID付きunknown/exit1。
+- 理由 / 代替案: 未知の応答から無効果を推測しない。raw bodyや未知のerror文字列を診断へ混ぜず、既知journalだけを残す。
+- 影響: R2独立再点検0。新しい回帰4件で全3package194件PASS。T1実CLI16コマンドPASSは新CLIと受入済み固定serverのAPI結合確認であり、work全体の正式pair/最終受入はT4で行う。
+
+## D13: 回帰fixtureは単独実行時もTLS初期化を所有する
+
+- 背景: auth負対照v2の単独filter実行で、意図したassertの前にreqwestのcrypto provider未初期化panicになった。全体190/194件実行では別テストの初期化に依存していた。負対照として不成立、sourceはbytes/mode一致で復元済み。
+- 決定: fixture自身で既存ring providerの初期化を行い、単独正例を保存してから新ラベルv3の負対照を行う。
+- 理由 / 代替案: setup失敗を修正の検知と誤計上しない。製品transportでは既に初期化済みで、変更は試験fixtureだけ。
+- 影響: taskcheckの上限2回に達しているためR3は作らず、この一行の局所修正もcrossと新しい独立最終で再点検する。v2の失敗生出力を残す。

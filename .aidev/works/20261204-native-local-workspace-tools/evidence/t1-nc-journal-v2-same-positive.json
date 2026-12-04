@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/t1-positive-tests-v2/sodashitsu_apps",
+    "project_reply::tests::config_rejection_accepts_only_known_error_codes",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.003,
+  "log_sha256": "835dbd974d508d1608770b3b13a1fe363cf0ec36046ccc862c7c6c270ecf2ead"
+}

@@ -268,6 +268,7 @@ pub enum CallError {
 
 pub struct Socket<Io> {
     ws: WebSocketStream<Io>,
+    connection_id: uuid::Uuid,
     read_ahead: Option<Message>,
     next: u32,
     reusable: bool,
@@ -294,6 +295,7 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
         before_deadline(deadline, async {
             let mut socket = Self {
                 ws,
+                connection_id: uuid::Uuid::nil(),
                 read_ahead: None,
                 next: 1,
                 reusable: true,
@@ -311,10 +313,16 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
             {
                 return Err(CallError::InvalidReply);
             }
+            socket.connection_id = parse_id(welcome["connection_id"].as_str().unwrap()).unwrap();
             Ok(socket)
         })
         .await
         .unwrap_or(Err(CallError::Transport))
+    }
+
+    /// The validated ID from this physical connection's welcome event.
+    pub fn connection_id(&self) -> uuid::Uuid {
+        self.connection_id
     }
 
     /// Detect an already readable disconnect before attempting a side effect.
