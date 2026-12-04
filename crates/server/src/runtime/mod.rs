@@ -1,5 +1,7 @@
 //! One native owner of current state, authentication and bounded native transport.
 #[cfg(target_os = "linux")]
+mod agent_integrations;
+#[cfg(target_os = "linux")]
 mod agent_summary;
 #[cfg(target_os = "linux")]
 mod agent_usage;
@@ -150,6 +152,8 @@ impl Config {
 }
 #[derive(Clone)]
 struct Shared {
+    #[cfg(target_os = "linux")]
+    agent_integrations: agent_integrations::Service,
     auth: AuthService,
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
@@ -474,6 +478,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
+            #[cfg(target_os = "linux")]
+            agent_integrations: agent_integrations::Service::new(),
             agents,
             #[cfg(target_os = "linux")]
             agent_summaries: agent_summary::Service::new(files.directory())?,

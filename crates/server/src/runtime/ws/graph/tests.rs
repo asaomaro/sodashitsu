@@ -3084,3 +3084,62 @@ async fn graph_new_options_replace_only_unaccepted_candidate() {
     drop(socket);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integration_status_requires_current_grant_and_empty_params() {
+    use crate::runtime::agent_integrations::RootSources;
+    let fixture = AgentHttpFixture::new().await;
+    let sources = RootSources {
+        path: Some(fixture.root.as_os_str().to_owned()),
+        files: [
+            Some(fixture.root.join("missing1")),
+            Some(fixture.root.join("missing2")),
+            Some(fixture.root.join("missing3")),
+        ],
+    };
+    *fixture
+        .server
+        .shared
+        .agent_integrations
+        .override_sources
+        .lock()
+        .unwrap() = Some(sources);
+    assert!(socket(&fixture, false).await.is_err());
+    let (mut socket, lease) = connected(&fixture).await;
+    assert_eq!(
+        request(
+            &mut socket,
+            1,
+            "agent_integrations_status",
+            Some(json!({"path":"bad"}))
+        )
+        .await["error"]["code"],
+        "invalid_request"
+    );
+    let reply = request(&mut socket, 2, "agent_integrations_status", Some(json!({}))).await;
+    assert_eq!(reply["result"]["agents"]["claude"]["hook"], "not_installed");
+    let (blocked, release) = fixture.server.shared.ws_output_test.pause_for(lease);
+    send(
+        &mut socket,
+        json!({"id":3,"method":"agent_integrations_status","params":{}}),
+    )
+    .await;
+    timeout(WAIT, blocked).await.unwrap().unwrap();
+    fixture
+        .server
+        .shared
+        .clients
+        .cancel_connection_for_test(lease);
+    release.send(()).unwrap();
+    timeout(WAIT, async {
+        while let Some(Ok(frame)) = socket.next().await {
+            if let Message::Text(text) = frame {
+                let packet: Value = serde_json::from_str(&text).unwrap();
+                assert_ne!(packet["id"], 3);
+            }
+        }
+    })
+    .await
+    .unwrap();
+    fixture.finish().await;
+}

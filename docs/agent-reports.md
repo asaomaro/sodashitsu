@@ -266,3 +266,16 @@ sodactl work handoff --url "$SODA_URL" \
 終了コード0のJSONは `installed`、`existing`、`unavailable` のいずれかです。どの場合も `directory` がBの受領場所で、`installed` では `native_path` と案内付きの `resume_argv` も得られます。`warnings` は書き出し時に元記録について返った情報です。エージェントを再開するときは、Bで案内を確認してから別操作で起動します。
 
 エラーは入力2、認証3、その他1です。受領IDを得た後に中断した場合は、1行のJSONに対象と `receipt_id`、`directory`、失敗した `stage`、`archive_status` と `install_status` を返します。`unknown` は公開の成否が不明、`sync_unknown` は配置済みで同期が不明、`confirmed` はアーカイブを確認済みです。同じBの同じPJを選び直し、アーカイブの案内と会話IDで履歴を確認できます。
+
+## エージェント連携の状態を確認する
+
+通常ログイン後、接続先サーバーの静的な状態を確認できます。独自 CA の HTTPS では `--ca-file` に CA ファイルの絶対パスを指定します。
+
+```sh
+sodactl agent integrations --url "$SODA_URL"
+sodactl agent integrations --url "$SODA_URL" --json
+```
+
+`--json` は `agents` の下に `claude`、`codex`、`copilot` を返します。`cli` は `detected`（あり）、`not_detected`（なし）、`unknown`（不明）、`hook` は `installed`（導入済み）、`needs_update`（更新が必要）、`not_installed`（未導入）、`unknown`（不明）です。不明の行があっても確認自体は成功します。
+
+CLI はサーバー起動時の PATH で静的に探します。フックはサーバーが参照するユーザー設定、Claude の `CLAUDE_CONFIG_DIR/settings.json`、Codex の `CODEX_HOME/hooks.json`、Copilot の `COPILOT_HOME/hooks/soda-agent-report.json` を調べます。各変数が未設定または空の場合は HOME の `.claude`、`.codex`、`.copilot` を使います。設定や更新は上記の各エージェントの手動手順に従ってください。個別ペインの PATH、プロジェクトや管理者の設定、信頼承認、実際の発火や報告の認証・到達は確認しません。
