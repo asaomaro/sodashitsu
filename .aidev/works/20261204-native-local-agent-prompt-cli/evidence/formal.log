@@ -1,0 +1,5 @@
+smoke: 20261204-native-local-agent-prompt-cli
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --agent-prompt-cli
+ok agent prompt: real PTY receipt, activity wait and changed run
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
