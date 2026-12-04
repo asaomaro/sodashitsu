@@ -2024,7 +2024,7 @@
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加の担当管理、CLI予約、端末版での拡張操作の提供範囲を確認。",
           "weight": "1/12",
-          "progressNote": "Linux通常CLIのext list/log/reload/restartと、連携の線の追加・編集・削除・個別/全体停止再開を実装・検証。graphは32 unique Rust、固定配布と実PTYの正式別worktree結合一回、独立最終を確認。残る担当管理等があるためmilestoneは未受入のまま。固定TSにない予約専用CLIやTUI拡張管理の新設を必須範囲に追加しない。 Linux通常CLIのagent list/read/waitも実装し、報告有無によらない一覧・可視画面・開始時担当の状態待機を17 unique Rustとcommitted外部正式結合一回で確認。通常CLIの保護されたprompt送信と任意waitも40 unique Rustとcommitted別worktreeの実server/PTY/CLI正式一回で検証。起動・命名等の残る提供範囲は既存native機能との重複を確認して継続する。"
+          "progressNote": "Linux通常CLIのext list/log/reload/restartと、連携の線の追加・編集・削除・個別/全体停止再開を実装・検証。graphは32 unique Rust、固定配布と実PTYの正式別worktree結合一回、独立最終を確認。残る担当管理等があるためmilestoneは未受入のまま。固定TSにない予約専用CLIやTUI拡張管理の新設を必須範囲に追加しない。 Linux通常CLIのagent list/read/waitも実装し、報告有無によらない一覧・可視画面・開始時担当の状態待機を17 unique Rustとcommitted外部正式結合一回で確認。通常CLIの保護されたprompt送信と任意waitも40 unique Rustとcommitted別worktreeの実server/PTY/CLI正式一回で検証。起動・命名等の残る提供範囲は既存native機能との重複を確認して継続する。 追加調査でLocal指示送信と手入力のロック逆順を発見し、atomic世代照合へ修正。修正前に失敗する有界回帰、同一positiveの復元後成功、関連6ケース、修正候補の正式結合12.593秒を確認した（全体42 unique Rust）。受入率の追加計上はしない。"
         },
         {
           "id": "T9.04.remote",
@@ -3336,7 +3336,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-12-04T14:21:28Z",
+  "as_of": "2026-12-04T15:14:53Z",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }

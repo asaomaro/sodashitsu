@@ -3,7 +3,7 @@
 
 基準: 2026-11-29-v2
 
-集計時点: 2026-12-04T14:21:28Z
+集計時点: 2026-12-04T15:14:53Z
 
 受入重み 55.33/67 (82.6%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 141/225 件（件数は参考値。重み率の分母は行数）
 
@@ -272,7 +272,7 @@
 - macOSの端末版でメディア・質問・通知を使う（重み 1/11）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画像・クリップボード・ファイルと操作の提供範囲を実機で確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 
 ### T9.04 作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI
-- 担当・予約・拡張の残る通常管理を行う（重み 1/12）: Linux通常CLIのext list/log/reload/restartと、連携の線の追加・編集・削除・個別/全体停止再開を実装・検証。graphは32 unique Rust、固定配布と実PTYの正式別worktree結合一回、独立最終を確認。残る担当管理等があるためmilestoneは未受入のまま。固定TSにない予約専用CLIやTUI拡張管理の新設を必須範囲に追加しない。 Linux通常CLIのagent list/read/waitも実装し、報告有無によらない一覧・可視画面・開始時担当の状態待機を17 unique Rustとcommitted外部正式結合一回で確認。通常CLIの保護されたprompt送信と任意waitも40 unique Rustとcommitted別worktreeの実server/PTY/CLI正式一回で検証。起動・命名等の残る提供範囲は既存native機能との重複を確認して継続する。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-local-extension-cli-controls/test-result.md](../../.aidev/works/20261204-native-local-extension-cli-controls/test-result.md)、[.aidev/works/20261204-native-local-graph-cli-controls/test-result.md](../../.aidev/works/20261204-native-local-graph-cli-controls/test-result.md)、[.aidev/works/20261204-native-local-agent-monitor-cli/test-result.md](../../.aidev/works/20261204-native-local-agent-monitor-cli/test-result.md)、[.aidev/works/20261204-native-local-agent-prompt-cli/test-result.md](../../.aidev/works/20261204-native-local-agent-prompt-cli/test-result.md)
+- 担当・予約・拡張の残る通常管理を行う（重み 1/12）: Linux通常CLIのext list/log/reload/restartと、連携の線の追加・編集・削除・個別/全体停止再開を実装・検証。graphは32 unique Rust、固定配布と実PTYの正式別worktree結合一回、独立最終を確認。残る担当管理等があるためmilestoneは未受入のまま。固定TSにない予約専用CLIやTUI拡張管理の新設を必須範囲に追加しない。 Linux通常CLIのagent list/read/waitも実装し、報告有無によらない一覧・可視画面・開始時担当の状態待機を17 unique Rustとcommitted外部正式結合一回で確認。通常CLIの保護されたprompt送信と任意waitも40 unique Rustとcommitted別worktreeの実server/PTY/CLI正式一回で検証。起動・命名等の残る提供範囲は既存native機能との重複を確認して継続する。 追加調査でLocal指示送信と手入力のロック逆順を発見し、atomic世代照合へ修正。修正前に失敗する有界回帰、同一positiveの復元後成功、関連6ケース、修正候補の正式結合12.593秒を確認した（全体42 unique Rust）。受入率の追加計上はしない。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-local-extension-cli-controls/test-result.md](../../.aidev/works/20261204-native-local-extension-cli-controls/test-result.md)、[.aidev/works/20261204-native-local-graph-cli-controls/test-result.md](../../.aidev/works/20261204-native-local-graph-cli-controls/test-result.md)、[.aidev/works/20261204-native-local-agent-monitor-cli/test-result.md](../../.aidev/works/20261204-native-local-agent-monitor-cli/test-result.md)、[.aidev/works/20261204-native-local-agent-prompt-cli/test-result.md](../../.aidev/works/20261204-native-local-agent-prompt-cli/test-result.md)
 - 選択SSH先の残る補助・管理機能を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。作業先、エージェント、予約、拡張、プレビュー等の提供範囲を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - WindowsのCLI・TUIで対応する管理操作を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - macOSのCLI・TUIで対応する管理操作を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
@@ -353,6 +353,7 @@
 
 ### T12.02 タスク別のローカル履歴を維持して最終push
 - 全体受入後の最終成果物と履歴をGitHubに同期して照合する（重み 1/2）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17を全体で受け入れた最終候補を対象に、履歴を維持して作業ブランチとmainの公開内容を確認。根拠: [AGENTS.md](../../AGENTS.md)、[docs/migration/policy.md](policy.md)、[.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
+
 <!-- migration-progress:end -->
 
 ## 算定と更新

@@ -102,3 +102,17 @@ formal checks: same committed HEAD, unchanged product, fixed binaries, original 
 ```
 
 working確認時にfixtureが別HTTP agent observeを反復しており、CLIの同run観測間隔への干渉を調べる。子の終了診断をassertに付け、fixtureはPTY状態snapshotからworking画面を確認する形に変更して再実行する予定。最初の失敗時点では子のout/errが失われているため原因確定とはしない。
+
+### T3 修正候補の正式smoke完了
+
+HEAD943d19cb、配布pairはlock-candidate-manifestのfixedSoda+不変更CLI。私有実UID環境、外部committed worktreeで一回（fixture修正後）、exit0/12.593s。前回v1失敗は履歴を残し、同一候補の無目的な再実行はしない。config exact復元、root/worktree同HEAD・product不変更、既存node_modules symlink保持。
+
+```text
+smoke: 20261204-native-local-agent-prompt-cli
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --agent-prompt-cli
+ok agent prompt: real PTY receipt, activity wait and changed run
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+AC2/AC4はLocal write/manual gate回帰と世代拒否・既存keys/owner共有入力の限定6、AC5は固定候補実server/PTY/CLIの正式smokeで再確認。AC1/3の不変更protocol/client/CLI契約は元40uniqueを再利用。work全体unique42 Rust+正式1=43PASS、failed0/skipped0（失敗/negativeの履歴は上記）。今回の修正受入に未検証の穴なし。その他OS/実provider/未実装起動等へ受入を広げない。rawログ末尾の空行は原出力のため保持。
