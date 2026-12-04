@@ -6,3 +6,4 @@
 - T1 R2 Terra medium: findings 0。適用時の前面再確認への修正だけを再点検。独立点検の実行記録は metrics.yml、テストの実行主体はroot。
 - T2 R1 Terra medium: findings 0。対象は74db17eaからの名前付き起動とCLI参照の差分。予約/ライブ名/Bound結果の単一mutex、元WSの別lease、固定対象・期限・書込後採取・既知結果保持を点検。root限定server試験はこれから実行。
 - cross R1 Terra medium: findings 0。T1/T2/T3間のメタデータ・固定UUID・期限・入口・fixture/手順の不整合だけを点検。単体の全レビューやテスト再実行は依頼しなかった。
+- cross R2 Terra medium: findings 0。TUI fixtureのcapture_failure保存と私有PTY往復による入力受付待ちの修正差分だけを再点検。製品は変更なし。

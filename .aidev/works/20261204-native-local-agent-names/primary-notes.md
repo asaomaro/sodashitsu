@@ -21,3 +21,4 @@
 - P13時刻の補正: ws/graph.rs は01:50:02、server rustc開始01:50:08、追加したfixtureは01:50:22。fixture編集がコンパイル開始後だったため、v1だけから新しいgraph確認まで通過したとは数えない。実行終了後に最終sourceのserver限定ケースだけ再実行して証跡を確定する。変更をfreezeする順序の不備であり、全Rust/Web再実行はしない。
 
 - P14 T2一次API照合: 通常5キー/名前付き7キーの長さと項目を対応させ、通常項目+未知2キーを通さない。作者へ修正共有。CLI実物ではNameStatusと観測を元期限内で進め、knownboundとwriteを後続失敗でも保持。live名の後の新操作でworkspaceを再確認する場合と、開始済み初期名予約の固定target3を区別し、後者は移動先workspaceへ差し替えないよう作者へ共有。
+- P15 TUI正式fixtureの初期headerはinput admission前に描画される。失敗TTYでgraph見出し0を確認し、既存graph/viewer/startupを再照合して、私有catとの実往復で入力開始を確認するよう修正。anchorの起動待ち条件を追加探索したためunplanned_lookupsを計2とする。診断の実行と生出力はtest-result.mdに記録。

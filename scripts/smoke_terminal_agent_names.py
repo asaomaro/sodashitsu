@@ -15,7 +15,7 @@ import tempfile
 import time
 
 from native_ws import WebSocket
-from smoke_terminal_agent_graph import DIMENSIONS, GRAPH, GRAPH_HELP
+from smoke_terminal_agent_graph import DIMENSIONS, GRAPH, GRAPH_HELP, capture_failure, pump
 from smoke_terminal_default_launch import outer
 from smoke_terminal_input import create_pane, start_probe
 from smoke_terminal_viewer import OPEN, fixture, login, query_session, screen
@@ -57,10 +57,22 @@ def main(soda):
         reply = ws.request(1, 'agent_name_set', {**target, 'agent_id': agent['id'], 'name': 'zed'})
         assert reply.get('result', {}).get('name') == 'zed', reply
         terminal, _ = stack.enter_context(outer(soda, ['--state-dir', str(state_dir)], root / 'viewer.pid', root, env, dimensions=DIMENSIONS))
+        stack.enter_context(capture_failure(terminal, 'agent-names'))
         os.write(terminal.fd, b'\n')
         start = start_probe(terminal)
         terminal.until(OPEN, start)
         terminal.until(f'input {pane[:8]}'.encode(), start)
+        # The first header precedes input admission. Use a harmless marker in
+        # this private cat PTY to confirm that the viewer is accepting keys.
+        ready = b'TUI_NAME_READY'
+        ready_start = len(terminal.data)
+        for _ in range(20):
+            os.write(terminal.fd, ready + b'\r')
+            pump(terminal, .2)
+            if ready in terminal.data[ready_start:]:
+                break
+        else:
+            raise AssertionError('private TUI input did not become ready')
         offset = len(terminal.data)
         os.write(terminal.fd, GRAPH)
 
