@@ -163,12 +163,12 @@ mod linux {
     }
     fn resolve(
         directories: &[PathBuf],
-        kind: Kind,
+        executable: &'static str,
         cancel: &Cancellation,
     ) -> Result<Option<PathBuf>> {
         for directory in directories {
             cancel.check().map_err(artifact)?;
-            let candidate = directory.join(kind.name());
+            let candidate = directory.join(executable);
             if candidate.as_os_str().as_encoded_bytes().len() > limits::EXECUTABLE_BYTES {
                 continue;
             }
@@ -190,7 +190,7 @@ mod linux {
         let directories = paths(path)?;
         let mut available = [false; 5];
         for (i, kind) in Kind::ALL.into_iter().enumerate() {
-            available[i] = resolve(&directories, kind, cancel)?.is_some();
+            available[i] = resolve(&directories, kind.name(), cancel)?.is_some();
         }
         Ok(Kinds::new(available))
     }
@@ -205,7 +205,7 @@ mod linux {
     /// Retain this value inside the actual spawn closure until Command::spawn returns.
     /// Borrowed cwd alone does not keep its descriptor alive. This is not authorization.
     pub struct InitialLaunch {
-        kind: Kind,
+        executable: &'static str,
         program: PathBuf,
         args: Vec<OsString>,
         directory: Directory,
@@ -236,7 +236,7 @@ mod linux {
             mut probe: impl FnMut(Phase),
         ) -> Result<Self> {
             let directories = paths(search_path)?;
-            let program = resolve(&directories, kind, cancel)?.ok_or(Error::Unavailable)?;
+            let program = resolve(&directories, kind.name(), cancel)?.ok_or(Error::Unavailable)?;
             let directory = Directory::open(root, cancel)?;
             probe(Phase::Pinned);
             cancel.check().map_err(artifact)?;
@@ -281,7 +281,9 @@ mod linux {
         }
         pub fn revalidate(&self, search_path: &OsStr, cancel: &Cancellation) -> Result<()> {
             self.directory.check(cancel)?;
-            if resolve(&paths(search_path)?, self.kind, cancel)?.as_ref() != Some(&self.program) {
+            if resolve(&paths(search_path)?, self.kind.name(), cancel)?.as_ref()
+                != Some(&self.program)
+            {
                 return Err(Error::Changed);
             }
             Ok(())
@@ -294,7 +296,7 @@ mod linux {
         }
         pub fn into_launch(self) -> InitialLaunch {
             InitialLaunch {
-                kind: self.kind,
+                executable: self.kind.name(),
                 program: self.program,
                 args: self.args,
                 directory: self.directory,
@@ -350,19 +352,15 @@ mod linux {
 
         pub fn interactive(
             root: &Path,
-            engine: sodashitsu_protocol::agent_report::Engine,
+            engine: impl Into<sodashitsu_protocol::agent_kind::AgentKind>,
             search_path: &OsStr,
             cancel: &Cancellation,
         ) -> Result<Self> {
-            use sodashitsu_protocol::agent_report::Engine;
-
-            let kind = match engine {
-                Engine::Claude => Kind::Claude,
-                Engine::Codex => Kind::Codex,
-            };
-            let program = resolve(&paths(search_path)?, kind, cancel)?.ok_or(Error::Unavailable)?;
+            let executable = engine.into().executable();
+            let program =
+                resolve(&paths(search_path)?, executable, cancel)?.ok_or(Error::Unavailable)?;
             Ok(Self {
-                kind,
+                executable,
                 program,
                 args: Vec::new(),
                 directory: Directory::open(root, cancel)?,
@@ -373,7 +371,9 @@ mod linux {
 
         pub fn revalidate(&self, search_path: &OsStr, cancel: &Cancellation) -> Result<()> {
             self.directory.check(cancel)?;
-            if resolve(&paths(search_path)?, self.kind, cancel)?.as_ref() != Some(&self.program) {
+            if resolve(&paths(search_path)?, self.executable, cancel)?.as_ref()
+                != Some(&self.program)
+            {
                 return Err(Error::Changed);
             }
             Ok(())

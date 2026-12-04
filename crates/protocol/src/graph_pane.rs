@@ -29,12 +29,46 @@ pub struct OptionsRequest {
     pub tab_id: Uuid,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Shell,
-    Claude,
-    Codex,
+    Agent(crate::agent_kind::AgentKind),
+}
+impl Kind {
+    pub fn agent(self) -> Option<crate::agent_kind::AgentKind> {
+        match self {
+            Self::Shell => None,
+            Self::Agent(kind) => Some(kind),
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Shell => "shell",
+            Self::Agent(kind) => kind.as_str(),
+        }
+    }
+}
+impl From<crate::agent_kind::AgentKind> for Kind {
+    fn from(kind: crate::agent_kind::AgentKind) -> Self {
+        Self::Agent(kind)
+    }
+}
+impl Serialize for Kind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+impl<'de> Deserialize<'de> for Kind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        if name == "shell" {
+            Ok(Self::Shell)
+        } else {
+            crate::agent_kind::AgentKind::parse(&name)
+                .map(Self::Agent)
+                .ok_or_else(|| serde::de::Error::custom("unknown pane kind"))
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,7 +120,7 @@ pub struct Options {
     #[serde(deserialize_with = "id")]
     pub anchor_pane_id: Uuid,
     pub target_stamp: String,
-    pub engines: Vec<Kind>,
+    pub engines: Vec<crate::agent_kind::AgentKind>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,9 +198,12 @@ impl Valid for Options {
                 .target_stamp
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            && self.engines.len() <= 2
-            && self.engines.iter().all(|kind| *kind != Kind::Shell)
-            && (self.engines.len() < 2 || self.engines[0] != self.engines[1])
+            && self.engines.len() <= crate::agent_kind::AgentKind::ALL.len()
+            && self
+                .engines
+                .iter()
+                .enumerate()
+                .all(|(i, kind)| !self.engines[..i].contains(kind))
     }
 }
 impl Valid for Receipt {
@@ -273,6 +310,29 @@ mod tests {
         receipt.as_object_mut().unwrap().remove("location");
         assert!(!valid(&receipt));
         let options = json!({"boot_id":id,"operation_id":id,"anchor_pane_id":id,"target_stamp":"a".repeat(64),"engines":["claude","claude"]});
+        assert!(decode::<Options>(&serde_json::to_vec(&options).unwrap()).is_none());
+    }
+    #[test]
+    fn pane_kinds_and_options_are_closed() {
+        use crate::agent_kind::AgentKind;
+        for kind in AgentKind::ALL {
+            let pane_kind = Kind::from(kind);
+            let encoded = serde_json::to_string(&pane_kind).unwrap();
+            assert_eq!(serde_json::from_str::<Kind>(&encoded).unwrap(), pane_kind);
+            assert_eq!(pane_kind.agent(), Some(kind));
+        }
+        assert_eq!(
+            serde_json::from_str::<Kind>("\"shell\"").unwrap(),
+            Kind::Shell
+        );
+        assert!(serde_json::from_str::<Kind>("\"unknown\"").is_err());
+        assert!(serde_json::from_str::<Kind>("{} ").is_err());
+        let id = Uuid::from_u128(1);
+        let mut options = json!({"boot_id":id,"operation_id":id,"anchor_pane_id":id,"target_stamp":"a".repeat(64),"engines":AgentKind::ALL});
+        assert!(decode::<Options>(&serde_json::to_vec(&options).unwrap()).is_some());
+        options["engines"] = json!(["shell"]);
+        assert!(decode::<Options>(&serde_json::to_vec(&options).unwrap()).is_none());
+        options["engines"] = json!(["pi", "pi"]);
         assert!(decode::<Options>(&serde_json::to_vec(&options).unwrap()).is_none());
     }
     #[test]

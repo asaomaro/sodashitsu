@@ -560,3 +560,61 @@ fn tracked_composer_recheck_reads_above_the_observation_crop() {
         &Screen::capture_visible(&term).unwrap()
     ));
 }
+
+#[test]
+fn qwen_observes_six_prior_rows_without_changing_normal_capture() {
+    let mut t = terminal(80, 40);
+    feed(&mut t, "\x1b[11;1H> type your message\x1b[40;1H");
+    let screen = Screen::capture_observation(&t).unwrap();
+    assert_eq!(screen.lines.len(), 24);
+    assert_eq!(screen.prior_lines.len(), 6);
+    assert_eq!(detect(Kind::Qwen, &screen), Evidence::ScreenIdle);
+    assert_eq!(detect(Kind::Pi, &screen), Evidence::None);
+    let normal = Screen::capture(&t).unwrap();
+    assert_eq!(normal.lines.len(), 24);
+    assert!(normal.prior_lines.is_empty());
+    let visible = Screen::capture_visible(&t).unwrap();
+    assert_eq!(visible.lines.len(), 40);
+    assert!(visible.prior_lines.is_empty());
+    let wide = terminal(256, 40);
+    assert!(Screen::capture_observation(&wide).is_ok());
+}
+
+#[test]
+fn qwen_extra_budget_failure_preserves_normal_view_without_proving_idle() {
+    let mut t = terminal(80, 40);
+    let cell = format!("a{}", "\u{301}".repeat(63));
+    for row in 11..=15 {
+        feed(&mut t, &format!("\x1b[{row};1H{}", cell.repeat(79)));
+    }
+    feed(&mut t, "\x1b[39;1H> type your message\x1b[40;1H");
+    let normal = Screen::capture(&t).unwrap();
+    let observed = Screen::capture_observation(&t).unwrap();
+    assert_eq!(observed.lines, normal.lines);
+    assert_eq!(observed.cursor, normal.cursor);
+    assert_eq!(observed.composer_geometry, normal.composer_geometry);
+    assert!(observed.prior_lines.is_empty());
+    assert!(!observed.extended_available);
+    assert_eq!(detect(Kind::Qwen, &observed), Evidence::None);
+    feed(&mut t, "\x1b]0;◐ working\x07");
+    let with_title = Screen::capture_observation(&t).unwrap();
+    assert!(!with_title.extended_available);
+    assert_eq!(detect(Kind::Qwen, &with_title), Evidence::ScreenWorking);
+}
+
+#[test]
+fn qwen_short_terminal_has_complete_extended_region() {
+    let mut t = terminal(80, 20);
+    feed(&mut t, "\x1b[19;1H> type your message\x1b[20;1H");
+    let screen = Screen::capture_observation(&t).unwrap();
+    assert!(screen.extended_available);
+    assert!(screen.prior_lines.is_empty());
+    assert_eq!(detect(Kind::Qwen, &screen), Evidence::ScreenIdle);
+}
+
+#[test]
+fn blank_visible_rows_are_not_cline_working_evidence() {
+    let t = terminal(80, 24);
+    let screen = Screen::capture_observation(&t).unwrap();
+    assert_eq!(detect(Kind::Cline, &screen), Evidence::None);
+}

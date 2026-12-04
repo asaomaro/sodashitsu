@@ -259,3 +259,53 @@ fn a_profile_rejects_rules_without_positive_gates_and_conflicting_overlays() {
         Evidence::None
     );
 }
+
+#[test]
+fn all_added_profiles_compile_and_have_no_implicit_idle() {
+    for (kind, id, sources) in [
+        (Kind::Pi, "pi", PI),
+        (Kind::Gemini, "gemini", GEMINI),
+        (Kind::Devin, "devin", DEVIN),
+        (Kind::Cline, "cline", CLINE),
+        (Kind::Opencode, "opencode", OPENCODE),
+        (Kind::Kimi, "kimi", KIMI),
+        (Kind::Kiro, "kiro", KIRO),
+        (Kind::Droid, "droid", DROID),
+        (Kind::Amp, "amp", AMP),
+        (Kind::Hermes, "hermes", HERMES),
+        (Kind::Kilo, "kilo", KILO),
+        (Kind::Qodercli, "qodercli", QODERCLI),
+        (Kind::Qwen, "qwen", QWEN),
+        (Kind::Letta, "letta", LETTA),
+        (Kind::Maki, "maki", MAKI),
+    ] {
+        assert!(compile(id, sources).is_some(), "{id}");
+        assert_eq!(detect(kind, &[], "", ""), Evidence::None, "{id}");
+    }
+    assert!(Region::parse("bottom_non_empty_lines(30)").is_some());
+    assert!(Region::parse("bottom_non_empty_lines(31)").is_none());
+}
+
+#[test]
+fn added_profiles_recognize_explicit_idle_evidence() {
+    for (kind, rows, title) in [
+        (Kind::Devin, &["❭ Ask Devin to build", "context:"][..], ""),
+        (Kind::Cline, &["❯", "─ (Tab) Shift+Tab"][..], ""),
+        (
+            Kind::Kiro,
+            &["ask a question or describe a task /copy to clipboard"][..],
+            "",
+        ),
+        (Kind::Amp, &[][..], " - amp - "),
+        (Kind::Hermes, &[][..], "✓ ready"),
+        (Kind::Qwen, &["> type your message"][..], ""),
+        (Kind::Letta, &["›"][..], ""),
+        (Kind::Maki, &[" [BUILD]"][..], ""),
+    ] {
+        assert_eq!(
+            detect(kind, &lines(rows), title, ""),
+            Evidence::ScreenIdle,
+            "{kind:?}"
+        );
+    }
+}

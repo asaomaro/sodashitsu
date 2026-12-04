@@ -3,7 +3,7 @@ The rules under agent-detection/ were taken unchanged from the Herdr project
 contributors, under the Apache License, Version 2.0. See LICENSE.
 
 Herdr revision: da6bcd5969779bfe0396bcf89a8025d4375d611e
-Original paths: distribution/agent-detection/{antigravity,cursor,github-copilot,grok,muse}.toml
+Original paths: distribution/agent-detection/{antigravity,cursor,github-copilot,grok,muse,pi,gemini,devin,cline,opencode,kimi,kiro,droid,amp,hermes,kilo,qodercli,qwen,letta,maki}.toml
 Sodashitsu reference revision: 176b20258b2082fa92b70abebc07e08e3023caef
 
 Sodashitsu's Rust rule evaluator in crates/agent-observation/src/manifests.rs

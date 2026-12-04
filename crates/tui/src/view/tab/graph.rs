@@ -452,9 +452,6 @@ impl GraphView {
                     "stopped".into()
                 }
             });
-            if let Some(named) = pane.named_agent {
-                agent.push_str(&format!(" {} ({:?})", named.name.as_str(), named.kind));
-            }
             if let Some(children) = &pane.subagents {
                 agent.push_str(&format!(
                     " c:{}{}",
@@ -465,9 +462,17 @@ impl GraphView {
             for (offset, text) in [
                 format!("{} {}", if selected { ">" } else { " " }, label),
                 format!("{} {}", &pane.pane_id.to_string()[..8], agent),
-                joined
-                    .map(|(w, t, _)| format!("{w} / {t}"))
-                    .unwrap_or_else(|| "syncing".into()),
+                {
+                    let context = joined
+                        .map(|(w, t, _)| format!("{w} / {t}"))
+                        .unwrap_or_else(|| "syncing".into());
+                    match pane.named_agent {
+                        Some(named) => {
+                            format!("{} {} {context}", named.kind.as_str(), named.name.as_str())
+                        }
+                        None => context,
+                    }
+                },
             ]
             .iter()
             .enumerate()
@@ -1026,6 +1031,21 @@ mod connection_render_tests {
         let short = &pane.to_string()[..8];
         let frame = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);
         assert!(frame.contains(&format!("{short} Claude c:0")));
+        let mut named_value = value.clone();
+        named_value["panes"][0]["named_agent"] = json!({
+            "id": Uuid::from_u128(901), "kind": "qwen", "name": "zed",
+            "expires_at": 5000, "fresh_for_ms": 1000
+        });
+        let named_graph = GraphScreen::decode(&serde_json::to_vec(&named_value).unwrap()).unwrap();
+        let frame = view.frame(
+            size,
+            Some(&named_graph),
+            &metadata,
+            true,
+            CursorMode::Terminal,
+        );
+        assert!(frame.contains(&format!("{short} Claude c:0")));
+        assert!(frame.contains("qwen zed"));
         graph.panes[0].subagents.as_mut().unwrap().count = 256;
         graph.panes[0].subagents.as_mut().unwrap().count_incomplete = true;
         let frame = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);

@@ -2830,6 +2830,9 @@ async fn graph_start_failure_continues_same_created_pane_once() {
         std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
     };
     write_engine();
+    let cursor = bin.join("cursor-agent");
+    std::fs::write(&cursor, "#!/bin/sh\nexec /bin/cat\n").unwrap();
+    std::fs::set_permissions(&cursor, std::fs::Permissions::from_mode(0o755)).unwrap();
     fixture
         .server
         .shared
@@ -2856,7 +2859,13 @@ async fn graph_start_failure_continues_same_created_pane_once() {
     .await;
     let options: Options =
         graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
-    assert!(options.engines.contains(&graph_pane::Kind::Codex));
+    assert_eq!(
+        options.engines,
+        vec![
+            sodashitsu_protocol::agent_kind::AgentKind::Codex,
+            sodashitsu_protocol::agent_kind::AgentKind::Cursor
+        ]
+    );
     let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"recover","kind":"codex","supervisor":null});
     let (published, release) = fixture.server.shared.files.pause_next_domain_publication();
     let accepted = request(&mut socket, 101, "graph_pane_add", Some(add)).await;

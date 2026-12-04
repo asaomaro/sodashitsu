@@ -21,13 +21,13 @@ from smoke_terminal_input import create_pane, start_probe
 from smoke_terminal_viewer import OPEN, fixture, login, query_session, screen
 
 
-def main(soda):
+def main(soda, kind="codex"):
     fixture.binary = soda
     with tempfile.TemporaryDirectory(prefix='soda-tui-agent-name-') as directory, ExitStack() as stack:
         root = Path(directory)
         project = root / 'project'
         project.mkdir()
-        codex = root / 'codex'
+        codex = root / kind
         shutil.copyfile('/bin/cat', codex)
         codex.chmod(0o700)
         env = {'HOME': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
@@ -48,9 +48,9 @@ def main(soda):
         while True:
             code, _, value = fixture.http(url, 'POST', '/api/v1/agents/observe', target, cookie)
             agent = value.get('agent') if code == 200 else None
-            if agent and agent.get('kind') == 'codex':
+            if agent and agent.get('kind') == kind:
                 break
-            assert time.monotonic() < deadline, 'private codex image was not observed'
+            assert time.monotonic() < deadline, f'private {kind} image was not observed'
             time.sleep(.26)
         ws = WebSocket(url, query_session(cookie))
         stack.callback(ws.socket.close)
@@ -83,8 +83,11 @@ def main(soda):
                 assert remaining > 0, ('TUI name state not drawn', present)
                 end = terminal.until(GRAPH_HELP, cursor, timeout=remaining)
                 lines = screen(terminal.data[:end], DIMENSIONS)['lines']
-                row = next((line for line in lines if pane[:8] in line), '')
-                if row and (('zed' in row) == present):
+                index = next((i for i, line in enumerate(lines) if pane[:8] in line), None)
+                row = lines[index + 1] if index is not None and index + 1 < len(lines) else ''
+                if index is not None and index + 1 < len(lines) and (('zed' in row) == present):
+                    if present:
+                        assert kind in row.lower(), row
                     return end
                 cursor = end
 

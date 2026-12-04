@@ -57,6 +57,7 @@ smokeCommands:
   - ./scripts/smoke --agent-prompt-cli
   - ./scripts/smoke --agent-start-cli
   - ./scripts/smoke --agent-names
+  - ./scripts/smoke --interactive-agent-providers
   - ./scripts/smoke --agent-integrations-status
   - ./scripts/smoke --session-tools
   - ./scripts/smoke --agent-extra-detection

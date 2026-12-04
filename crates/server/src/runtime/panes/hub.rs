@@ -793,21 +793,10 @@ impl State {
                     .as_millis()
                     .min(5000) as u16;
                 if remaining > 0 {
-                    use sodashitsu_agent_observation::Kind;
-                    use sodashitsu_protocol::graph::{NamedAgent, NamedKind};
-                    let kind = match row.kind {
-                        Kind::Claude => NamedKind::Claude,
-                        Kind::Codex => NamedKind::Codex,
-                        Kind::Muse => NamedKind::Muse,
-                        Kind::Agy => NamedKind::Agy,
-                        Kind::Copilot => NamedKind::Copilot,
-                        Kind::Bob => NamedKind::Bob,
-                        Kind::Grok => NamedKind::Grok,
-                        Kind::Cursor => NamedKind::Cursor,
-                    };
+                    use sodashitsu_protocol::graph::NamedAgent;
                     result.named_agent = Some(NamedAgent {
                         id: row.target.agent_id,
-                        kind,
+                        kind: row.kind,
                         name: row.name,
                         expires_at: row.expires_at,
                         fresh_for_ms: remaining,

@@ -460,3 +460,24 @@ fn interactive_launch_does_not_follow_a_later_project_replacement() {
         (expected.dev(), expected.ino())
     );
 }
+
+#[test]
+fn interactive_uses_fixed_executable_and_revalidates_it() {
+    use sodashitsu_protocol::agent_kind::AgentKind;
+    let fixture = Fixture::new();
+    for kind in [AgentKind::Cursor, AgentKind::Kiro] {
+        let executable = fixture.0.join("bin").join(kind.executable());
+        fs::write(&executable, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        let launch =
+            InitialLaunch::interactive(&fixture.0, kind, &fixture.path(), &cancel()).unwrap();
+        assert_eq!(launch.program(), fs::canonicalize(&executable).unwrap());
+        assert!(launch.args().is_empty());
+        assert!(launch.revalidate(&fixture.path(), &cancel()).is_ok());
+        fs::remove_file(&executable).unwrap();
+        assert!(matches!(
+            launch.revalidate(&fixture.path(), &cancel()),
+            Err(Error::Changed)
+        ));
+    }
+}

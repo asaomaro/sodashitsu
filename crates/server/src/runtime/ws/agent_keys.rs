@@ -168,7 +168,7 @@ pub(super) fn start(
             .await?;
             serde_json::to_value(sodashitsu_protocol::agent_start::Reply {
                 target,
-                engine: engine.as_str(),
+                engine,
                 interrupt,
                 command,
                 operation_id: named.map(|(id, _)| id),

@@ -21,6 +21,21 @@ fn additional_kind(name: &str) -> Option<Kind> {
         .find_map(|suffix| lower.strip_suffix(suffix))
         .unwrap_or(&lower);
     match name {
+        "pi" => Some(Kind::Pi),
+        "gemini" => Some(Kind::Gemini),
+        "devin" => Some(Kind::Devin),
+        "cline" => Some(Kind::Cline),
+        "opencode" => Some(Kind::Opencode),
+        "kimi" => Some(Kind::Kimi),
+        "kiro" | "kiro-cli" => Some(Kind::Kiro),
+        "droid" => Some(Kind::Droid),
+        "amp" => Some(Kind::Amp),
+        "hermes" => Some(Kind::Hermes),
+        "kilo" => Some(Kind::Kilo),
+        "qodercli" => Some(Kind::Qodercli),
+        "qwen" => Some(Kind::Qwen),
+        "letta" => Some(Kind::Letta),
+        "maki" => Some(Kind::Maki),
         "muse" | "muse-code" | "muse-cli" => Some(Kind::Muse),
         "agy" | "antigravity" | "antigravity-cli" => Some(Kind::Agy),
         "copilot" | "github-copilot" | "ghcs" => Some(Kind::Copilot),
@@ -53,6 +68,13 @@ fn kind(process: &ProcessObservation) -> std::result::Result<Option<Kind>, ()> {
     let wrapper = process.runtime_wrapper().map(|wrapper| match wrapper {
         RuntimeWrapper::Bob => Kind::Bob,
         RuntimeWrapper::Cursor => Kind::Cursor,
+        RuntimeWrapper::Pi => Kind::Pi,
+        RuntimeWrapper::Gemini => Kind::Gemini,
+        RuntimeWrapper::Cline => Kind::Cline,
+        RuntimeWrapper::Kimi => Kind::Kimi,
+        RuntimeWrapper::Hermes => Kind::Hermes,
+        RuntimeWrapper::Qwen => Kind::Qwen,
+        RuntimeWrapper::Letta => Kind::Letta,
     });
     let found = executable.or(wrapper).or_else(|| {
         (claude_version(exe) && (argv == Some(Kind::Claude) || comm == Some(Kind::Claude)))
@@ -104,5 +126,18 @@ pub(crate) fn select(mut processes: Vec<ProcessObservation>) -> Selection {
         [] => Selection::Unrecognized,
         [(index, kind)] => Selection::Selected(*kind, processes.swap_remove(*index)),
         _ => Selection::Ambiguous,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_fixed_executables_are_recognized() {
+        for kind in Kind::ALL {
+            assert_eq!(literal(kind.executable()), Some(kind), "{:?}", kind);
+        }
+        assert_eq!(literal("node"), None);
+        assert_eq!(literal("python3"), None);
     }
 }

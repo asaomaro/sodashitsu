@@ -17,6 +17,13 @@ pub struct ForegroundStamp(pub(crate) u32);
 pub enum RuntimeWrapper {
     Bob,
     Cursor,
+    Pi,
+    Gemini,
+    Cline,
+    Kimi,
+    Hermes,
+    Qwen,
+    Letta,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

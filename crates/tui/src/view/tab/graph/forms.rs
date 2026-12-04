@@ -647,11 +647,7 @@ impl Form {
         }
     }
     fn kind_name(&self) -> &'static str {
-        match self.selected_kind() {
-            Kind::Shell => "shell",
-            Kind::Claude => "claude",
-            Kind::Codex => "codex",
-        }
+        self.selected_kind().as_str()
     }
     fn selected_kind(&self) -> Kind {
         if self.kind == 0 {
@@ -661,6 +657,7 @@ impl Form {
                 .as_ref()
                 .and_then(|o| o.engines.get(self.kind - 1))
                 .copied()
+                .map(Kind::Agent)
                 .unwrap_or(Kind::Shell)
         }
     }
@@ -1261,7 +1258,7 @@ mod tests {
                 operation_id: Uuid::from_u128(6),
                 anchor_pane_id: a,
                 target_stamp: "a".repeat(64),
-                engines: vec![Kind::Claude],
+                engines: vec![sodashitsu_protocol::agent_kind::AgentKind::Claude],
             }),
             operation: None,
             receipt: None,
