@@ -292,3 +292,5 @@ AssertionError: expected 2 to be 1 // Object.is equality
 ## T2送信予約修正後
 
 `web-graph-pane-t2-web-v4`: exit0、10.389秒。Webビルド（vue-tsc/Vite/配信assets）PASS、変更したowner試験10件PASS、failed/skipped0。予約待ちの2件とclear後の新予約を旧finallyが解除しない試験を含む。無変更のclient175件/型・結果4件はv3のPASSを参照し再実行していない。Web unique189件、Rust unique61件、workの限定確認は計250 unique。正式受入・全ACの達成は結合とfresh finalの後に判定する。
+
+T2の配信assetsはv4の実ビルド生成物をsourceコミット後の追随コミットで含める。JS/CSSともtrackedであり、未反映をrootが差分で検出した。生成済みbytesを維持し、同じビルドや175件を繰り返さず正式固定候補へ使う。
