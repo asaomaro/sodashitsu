@@ -5,6 +5,10 @@ import GraphEdges from './GraphEdges.vue';
 import GraphPaneCard from './GraphPaneCard.vue';
 import GraphPlacementCanvas from './GraphPlacementCanvas.vue';
 import GraphLimitNotices from './GraphLimitNotices.vue';
+import GraphPaneDialog from './GraphPaneDialog.vue';
+import type { GraphPaneAddResult, GraphPaneOperation } from '../graph-pane-operation';
+import type { PaneAdd, PaneOptions } from '../graph-pane';
+import type { Workspace } from '../protocol';
 import type { GraphLimitNoticeRow } from '../graph-limit-notice';
 import type { GraphMovement } from '../graph-placement';
 import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-graph';
@@ -27,6 +31,14 @@ const props = defineProps<{
   forkOriginsUnavailable: boolean;
   linkConnection: () => GraphLinkConnection;
   limitNotices: readonly GraphLimitNoticeRow[];
+  paneWorkspaces:readonly Workspace[];
+  paneInitialWorkspace:UUID|null;
+  paneInitialTab:UUID|null;
+  paneOperation:GraphPaneOperation|null;
+  paneOptions:(workspace:UUID,tab:UUID,current:()=>boolean)=>Promise<PaneOptions>;
+  paneAdd:(request:PaneAdd,current:()=>boolean)=>Promise<GraphPaneAddResult>;
+  paneRefresh:(current:()=>boolean)=>Promise<void>;
+  paneContinue:(current:()=>boolean)=>Promise<void>;
 }>();
 const emit = defineEmits<{
   refresh: [];
@@ -39,6 +51,7 @@ const emit = defineEmits<{
 const dialog = ref<HTMLDialogElement>(), refresh = ref<HTMLButtonElement>();
 const surface = ref<HTMLDivElement>(), canvas = ref<InstanceType<typeof GraphPlacementCanvas>>();
 const linksButton = ref<HTMLButtonElement>(), linksPanel = ref<InstanceType<typeof GraphLinksPanel>>();
+const paneButton=ref<HTMLButtonElement>(), paneOpen=ref(false);
 const links = shallowRef<GraphLinkConnection>();
 const edgeSettings = shallowRef<GraphLinks>();
 const edgeError = ref(false);
@@ -76,7 +89,7 @@ const listed = computed(() => {
   });
 });
 const selectionBlocked = computed(() => (props.loading && !props.passiveLoading)
-  || props.checking || props.moving || !!links.value);
+  || props.checking || props.moving || !!links.value || paneOpen.value);
 const blocked = computed(() => props.passiveLoading || selectionBlocked.value);
 
 function preservePaneFocus(): void {
@@ -116,10 +129,20 @@ function closeLinks(): void {
 }
 
 function requestClose(): void {
+  if (paneOpen.value) { closePane(); return; }
   if (canvas.value?.cancelDraft()) return;
   if (linksPanel.value) linksPanel.value.requestClose();
   else if (links.value) closeLinks();
   else emit('close');
+}
+function openPane():void {
+  if (canvas.value?.cancelDraft()) return;
+  if (links.value) return;
+  paneOpen.value=true;
+}
+function closePane():void {
+  paneOpen.value=false;
+  void nextTick(()=>{if(!live)return;const button=paneButton.value;if(button?.isConnected&&!button.disabled)button.focus();else focusRefresh();});
 }
 
 function adoptSettings(document: GraphLinks): boolean {
@@ -290,6 +313,7 @@ onBeforeUnmount(() => {
     <header class="graph-heading">
       <h2 id="local-graph-title">連携グラフ</h2>
       <div>
+        <button ref="paneButton" type="button" :disabled="blocked || !!links" @click="openPane">{{paneOperation ? '追加の結果' : 'ペインを追加'}}</button>
         <button ref="linksButton" type="button" :aria-expanded="!!links" :disabled="(loading && !passiveLoading) || checking || moving"
           @click="links ? requestClose() : openLinks()">線の管理</button>
         <button ref="refresh" type="button" :disabled="moving" @click="reload">更新</button>
@@ -297,6 +321,9 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <GraphLimitNotices :rows="limitNotices" />
+    <GraphPaneDialog v-if="paneOpen" :workspaces="paneWorkspaces" :graph="workspaces" :initial-workspace="paneInitialWorkspace" :initial-tab="paneInitialTab"
+      :operation="paneOperation" :options="paneOptions" :add="paneAdd" :refresh="paneRefresh" :continue="paneContinue"
+      @close="closePane" @select="location => emit('select',location)" />
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="(loading && !passiveLoading) || checking" role="status">{{ checking ? '移動先を確認中' : '読み込み中' }}</p>
     <p v-else-if="moving" role="status">{{ recovering ? '確定した配置を確認中' : '配置を保存中' }}</p>

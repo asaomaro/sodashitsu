@@ -22,3 +22,273 @@ protocolの担当を止めて対象ファイルを凍結し、rootのscoped fmt�
 ## 受入状況
 
 T1の結線は限定試験を通過。taskcheck R1/R2の所有試験不足は計3件の限定試験追加でrootが確認した。上限2回のため修正差分の独立再確認はD7に従いfresh finalへ引き継ぐ。全12ACはまだ未受入で、通常クライアントと正式結合・独立最終は未実行。T2/T3は未着手。
+
+## T2 修正前の再現 — 続行の明示busy拒否
+
+`web-graph-pane-t2-tui-busy-red-v1`: exit101、42.833秒。rootが実UID/私有環境・release targetで新規の2試験を個別実行し、双方が狙ったassertionで失敗。各1件FAIL、コンパイルエラーなし。製品修正前に記録した。修正前bytes/modeはprivate `t2-busy-before-fix` に保存。
+
+```text
+running 1 test
+test view::tab::graph::forms::tests::continue_busy_rejection_allows_manual_retry_but_uncertain_errors_do_not ... FAILED
+
+failures:
+
+---- view::tab::graph::forms::tests::continue_busy_rejection_allows_manual_retry_but_uncertain_errors_do_not stdout ----
+
+thread 'view::tab::graph::forms::tests::continue_busy_rejection_allows_manual_retry_but_uncertain_errors_do_not' (4078201) panicked at crates/tui/src/view/tab/graph/forms.rs:1689:13:
+assertion `left == right` failed: busy
+  left: false
+ right: true
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::graph::forms::tests::continue_busy_rejection_allows_manual_retry_but_uncertain_errors_do_not
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 430 filtered out; finished in 0.00s
+
+```
+
+```text
+running 1 test
+test connection::tab::graph::tests::correlated_continue_busy_releases_reconstructed_latch_only_for_wire_rejection ... FAILED
+
+failures:
+
+---- connection::tab::graph::tests::correlated_continue_busy_releases_reconstructed_latch_only_for_wire_rejection stdout ----
+
+thread 'connection::tab::graph::tests::correlated_continue_busy_releases_reconstructed_latch_only_for_wire_rejection' (4078214) panicked at crates/tui/src/connection/tab/graph.rs:510:13:
+assertion `left == right` failed
+  left: false
+ right: true
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    connection::tab::graph::tests::correlated_continue_busy_releases_reconstructed_latch_only_for_wire_rejection
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 430 filtered out; finished in 0.00s
+
+```
+
+
+## T2 Web最初のビルド失敗
+
+`web-graph-pane-t2-web-v1`: exit2、2.700秒。型検査の構文エラーで停止し、Vite/Vitestは未実行。修正前の生出力:
+
+```text
+RUN --dir web build
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+src/components/GraphPaneDialog.vue(25,217): error TS1005: ')' expected.
+[ELIFECYCLE] Command failed with exit code 2.
+```
+
+## T2 Web型検査の失敗
+
+`web-graph-pane-t2-web-v2`: exit2、7.863秒。最初の構文修正後、vue-tscの次の型エラーで停止。Vite/Vitest未実行。修正前の生出力:
+
+```text
+RUN --dir web build
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+src/components/GraphPaneDialog.vue(77,168): error TS2322: Type 'true' is not assignable to type 'false'.
+[ELIFECYCLE] Command failed with exit code 2.
+```
+
+## T2 TUI限定確認
+
+`web-graph-pane-t2-tui-green-v1`: exit0、41.465秒。`cargo test --release --locked -p sodashitsu-tui --lib graph::` 30件PASS、failed/ignored0。修正前に失敗したbusyの2試験と別operation拒否の抑止を含む。接続側fixtureは修正で追加したContinueRequest相関を埋めており、解除条件の本来のassertionは維持。既存グラフのフォーム・配置・端末境界も対象内で通過。T1のTUI1件と重なるため累計のunique加算は29件（T1/T2計61件、Web未通過）。
+
+## T2 Web操作保持の修正前再現
+
+`web-graph-pane-t2-web-owner-red-v1`: exit1、0.740秒。対象owner試験7件中3件が狙ったassertionでFAIL、4件PASS。旧結果保持下の新add未送信、初回readback attempt2、既知失敗1から最新成功3への回復が失敗。製品ロジック修正前に記録し、元bytes/modeをprivate t2-owner-before-fixへ保存。生出力:
+
+```text
+RUN --dir web exec vitest run tests/graph-pane-operation.test.ts
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/graph-pane-operation.test.ts (7 tests | 3 failed) 10ms
+   ❯ graph pane operation ownership (7)
+     ✓ retains an attempted unknown and does not retry mutation on readback 1ms
+     ✓ latches uncertain continue despite an old failure readback 0ms
+     ✓ unlocks only a correlated busy rejection 0ms
+     × reports a new add that was not submitted while keeping the previous result 3ms
+     × recovers the latest attempt when the first add reply was lost 1ms
+     × adopts a later current attempt after another session continued twice 2ms
+     ✓ never discards a known pane or regresses a terminal phase 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/graph-pane-operation.test.ts > graph pane operation ownership > reports a new add that was not submitted while keeping the previous result
+AssertionError: expected undefined to be 'not_submitted' // Object.is equality
+
+- Expected:
+"not_submitted"
+
++ Received:
+undefined
+
+ ❯ tests/graph-pane-operation.test.ts:37:20
+     35|     const old=owner.value;
+     36|     const status=await owner.add({...request,operation_id:'00000000-00…
+     37|     expect(status).toBe('not_submitted');
+       |                    ^
+     38|     expect(owner.value).toBe(old);
+     39|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/graph-pane-operation.test.ts > graph pane operation ownership > recovers the latest attempt when the first add reply was lost
+AssertionError: expected null to deeply equal { …(7) }
+
+- Expected:
+{
+  "attempt": 2,
+  "boot_id": "00000000-0000-4000-8000-000000000001",
+  "location": {
+    "pane_id": "00000000-0000-4000-8000-000000000001",
+    "run_id": "00000000-0000-4000-8000-000000000001",
+    "tab_id": "00000000-0000-4000-8000-000000000001",
+    "workspace_id": "00000000-0000-4000-8000-000000000001",
+  },
+  "name_result": null,
+  "operation_id": "00000000-0000-4000-8000-000000000001",
+  "phase": "ready",
+  "reason": null,
+}
+
++ Received:
+null
+
+ ❯ tests/graph-pane-operation.test.ts:45:34
+     43|     const owner=new GraphPaneOperations(transport,()=>{});
+     44|     await owner.add(request,()=>true);await owner.refresh(()=>true);
+     45|     expect(owner.value?.receipt).toEqual(latest);
+       |                                  ^
+     46|     expect(owner.value?.unknown).toBe(false);
+     47|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/graph-pane-operation.test.ts > graph pane operation ownership > adopts a later current attempt after another session continued twice
+AssertionError: expected { …(7) } to deeply equal { …(7) }
+
+- Expected
++ Received
+
+  {
+-   "attempt": 3,
++   "attempt": 1,
+    "boot_id": "00000000-0000-4000-8000-000000000001",
+    "location": {
+      "pane_id": "00000000-0000-4000-8000-000000000001",
+-     "run_id": "00000000-0000-4000-8000-000000000001",
++     "run_id": null,
+      "tab_id": "00000000-0000-4000-8000-000000000001",
+      "workspace_id": "00000000-0000-4000-8000-000000000001",
+    },
+    "name_result": null,
+    "operation_id": "00000000-0000-4000-8000-000000000001",
+-   "phase": "ready",
+-   "reason": null,
++   "phase": "start_failed",
++   "reason": "start_failed",
+  }
+
+ ❯ tests/graph-pane-operation.test.ts:53:34
+     51|     const owner=new GraphPaneOperations(transport,()=>{});
+     52|     await owner.add(request,()=>true);await owner.refresh(()=>true);
+     53|     expect(owner.value?.receipt).toEqual(latest);
+       |                                  ^
+     54|   });
+     55|   it('never discards a known pane or regresses a terminal phase',()=>{
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 4 passed (7)
+   Start at  07:21:29
+   Duration  205ms (transform 76%, import 12%, tests 8%, worker 3%)
+
+
+```
+
+## T2 Web初回通過
+
+`web-graph-pane-t2-web-v3`: exit0、11.339秒。vue-tsc/Vite/配信asset生成がPASS、対象Vitest3ファイル186件PASS、failed/skipped0。修正前のowner3FAILもPASSへ変わった。独立R2で新addの送信予約中に旧結果を操作できる競合1件が検出され、追加対応中。TUIの変更はなく30PASSを再実行しない。
+- `web-graph-pane-t2-fmt-v1`: cargo fmt -- --check exit0、3.828秒。
+
+## T2 Web送信予約の修正前再現
+
+`web-graph-pane-t2-web-reservation-red-v1`: exit1、0.589秒。owner9件中、旧結果あり/なしの予約待ち2件が狙ったassertionでFAIL、既存7件PASS。修正前の生出力、元bytes/modeはprivate t2-reservation-before-fixへ保存。
+
+```text
+RUN --dir web exec vitest run tests/graph-pane-operation.test.ts
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/graph-pane-operation.test.ts (9 tests | 2 failed) 10ms
+   ❯ graph pane operation ownership (9)
+     ✓ retains an attempted unknown and does not retry mutation on readback 2ms
+     ✓ latches uncertain continue despite an old failure readback 0ms
+     ✓ unlocks only a correlated busy rejection 0ms
+     ✓ reports a new add that was not submitted while keeping the previous result 0ms
+     × reserves the owner while a new add waits to send, retaining the old result 4ms
+     × reserves an empty owner while the first add waits to send 1ms
+     ✓ recovers the latest attempt when the first add reply was lost 0ms
+     ✓ adopts a later current attempt after another session continued twice 0ms
+     ✓ never discards a known pane or regresses a terminal phase 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/graph-pane-operation.test.ts > graph pane operation ownership > reserves the owner while a new add waits to send, retaining the old result
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/graph-pane-operation.test.ts:57:28
+     55|     const dispatched=calls, continued=continues;
+     56|     release(); await Promise.all([waiting,duplicate]);
+     57|     expect(busyDuringWait).toBe(true);
+       |                            ^
+     58|     expect(dispatched).toBe(2);
+     59|     expect(continued).toBe(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/graph-pane-operation.test.ts > graph pane operation ownership > reserves an empty owner while the first add waits to send
+AssertionError: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/graph-pane-operation.test.ts:72:24
+     70|     const dispatched=calls;
+     71|     release();await Promise.all([first,second]);
+     72|     expect(dispatched).toBe(1);
+       |                        ^
+     73|     expect(owner.value).toBeNull();
+     74|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 7 passed (9)
+   Start at  07:24:35
+   Duration  209ms (transform 78%, import 12%, tests 8%, worker 2%)
+
+
+```
+
+## T2送信予約修正後
+
+`web-graph-pane-t2-web-v4`: exit0、10.389秒。Webビルド（vue-tsc/Vite/配信assets）PASS、変更したowner試験10件PASS、failed/skipped0。予約待ちの2件とclear後の新予約を旧finallyが解除しない試験を含む。無変更のclient175件/型・結果4件はv3のPASSを参照し再実行していない。Web unique189件、Rust unique61件、workの限定確認は計250 unique。正式受入・全ACの達成は結合とfresh finalの後に判定する。

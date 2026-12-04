@@ -26,6 +26,8 @@ import WorkInspection from './WorkInspection.vue';
 import {WorkClient} from '../work-client';
 import AgentObservation from './AgentObservation.vue';
 import LocalGraph from './LocalGraph.vue';
+import { GraphPaneOperations, type GraphPaneAddResult, type GraphPaneOperation } from '../graph-pane-operation';
+import type { PaneAdd } from '../graph-pane';
 import GraphLimitNotices from './GraphLimitNotices.vue';
 import type { GraphLimitNotice, GraphLimitNoticeRow } from '../graph-limit-notice';
 import type { GraphLinkConnection } from './GraphLinksPanel.vue';
@@ -1459,6 +1461,7 @@ function showNotificationPage(): void {
 let retirement: Promise<void> | null = null;
 function retire(): Promise<void> {
   if (retirement) return retirement;
+  paneOperations.clear();
   const attempt = forkAttempt.value;
   if (attempt?.notification) {
     const result = attempt.notification.pending ? { status: 'unavailable' } as const : forkNoticeDisplay.value;
@@ -1554,6 +1557,32 @@ async function selectWorkspace(id: UUID, discard: boolean, explicitPane: UUID | 
 }
 function graphScope(epoch: number): boolean {
   return !remote && ready.value && !retiring.value && client.appGeneration === epoch;
+}
+const paneOperation=shallowRef<GraphPaneOperation|null>(null);
+let paneRefreshed:string|null=null;
+const paneOperations=new GraphPaneOperations({
+  add:(request,current,attempted)=>client.graphPaneAdd(request,current,attempted),
+  receipt:(request,current)=>client.graphPaneReceipt(request,current),
+  continue:(request,attempt,current,attempted)=>client.graphPaneContinue(request,attempt,current,attempted),
+},()=>{
+  const op=paneOperations.value;
+  paneOperation.value=op?{...op}:null;
+  const location=op?.receipt?.location;
+  const refreshKey=location ? `${location.pane_id}:${op?.receipt?.phase}:${op?.receipt?.name_result?.status ?? ''}` : null;
+  if(refreshKey && refreshKey!==paneRefreshed && graphOpen.value){paneRefreshed=refreshKey;void refreshGraph();}
+});
+watch(phase,value=>{if(value==='auth_required'){paneOperations.clear();paneRefreshed=null;}}, {flush:'sync'});
+function paneOptions(workspace:UUID,tab:UUID,current:()=>boolean) {
+  return client.graphPaneOptions(workspace,tab,()=>graphOpen.value&&current());
+}
+function addGraphPane(request:PaneAdd,current:()=>boolean):Promise<GraphPaneAddResult> {
+  return paneOperations.add(request,()=>graphOpen.value&&current());
+}
+function refreshGraphPane(current:()=>boolean):Promise<void> {
+  return paneOperations.refresh(()=>graphOpen.value&&current());
+}
+function continueGraphPane(current:()=>boolean):Promise<void> {
+  return paneOperations.continue(()=>graphOpen.value&&current());
 }
 function graphCurrent(epoch: number, generation: number): boolean {
   return graphScope(epoch) && graphOpen.value && generation === graphGeneration;
@@ -1922,6 +1951,8 @@ onBeforeUnmount(() => { void retire(); });
       :revision-unavailable="graphRevisionUnavailable"
       :fork-origins="liveGraphForkOrigins" :fork-origins-unavailable="graphForkOriginsUnavailable"
       :link-connection="graphLinkConnection" :limit-notices="graphLimitNotices"
+      :pane-workspaces="workspaces" :pane-initial-workspace="current?.workspace.id ?? null" :pane-initial-tab="current?.tab.id ?? null"
+      :pane-operation="paneOperation" :pane-options="paneOptions" :pane-add="addGraphPane" :pane-refresh="refreshGraphPane" :pane-continue="continueGraphPane"
       @refresh="refreshGraphManually" @close="closeGraph()" @select="selectGraphPane"
       @move="moveGraph" @draft="active => graphDraftActive = active" @settings-revision="graphSettingsRevision" />
     <GraphLimitNotices v-else :rows="graphLimitNotices" />

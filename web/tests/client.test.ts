@@ -2541,6 +2541,24 @@ it('serializes arrangement, settings and history on the one available graph repl
   await expect(settings).resolves.toMatchObject({ revision: 7 });
 });
 
+it('cancels a queued graph pane add before send and marks an actual send attempt', async () => {
+  const f=fixture(); await f.ready();
+  const socket=f.sockets[0]!, original=socket.handler, pending:Sent[]=[];
+  socket.handler=command=>command.method.startsWith('graph_')?pending.push(command):original(command);
+  const options=f.c.graphPaneOptions(W,T,()=>true);
+  const request={boot_id:C,operation_id:R,workspace_id:W,tab_id:T,anchor_pane_id:P,target_stamp:'a'.repeat(64),name:'p',kind:'shell' as const,agent_name:null,supervisor:null};
+  let live=true, attempts=0;
+  const cancelled=f.c.graphPaneAdd(request,()=>live,()=>attempts++).catch(error=>error);
+  await tick(); live=false;
+  socket.reply(pending[0]!.id,{boot_id:C,operation_id:R,anchor_pane_id:P,target_stamp:'a'.repeat(64),engines:[]});
+  await options; await expect(cancelled).resolves.toMatchObject({code:'stale_connection'});
+  expect(attempts).toBe(0);
+  const next=f.c.graphPaneAdd(request,()=>true,()=>attempts++);
+  await tick(); expect(attempts).toBe(1);
+  socket.reply(pending[1]!.id,{boot_id:C,operation_id:R,attempt:1,phase:'creating',location:null,reason:null,name_result:null});
+  await expect(next).resolves.toMatchObject({phase:'creating'});
+});
+
 it('checks fork origin revision, endpoint pairs and the response limit', () => {
   const pair = { source_pane_id: P, child_pane_id: R };
   const valid = { revision: 2, origins: [pair, { source_pane_id: P, child_pane_id: T }] };

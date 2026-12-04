@@ -32,7 +32,7 @@
   - 既存 `Names` の下で明示名・連番を確保し、確認済み install の run で初回観測を進める。既知の結果を ledger に記録してから予約を解放し、期限と Drop に同じ境界を適用する。CLI の shell 内起動と付随する grant の挙動を保つ。
   - 既存の protocol/ledger/WS と名前付き CLI 起動試験を更新する。明示/自動/競合、結果の構造上あり得ない組、接続断・試行違い・別 owner、確定失敗の続行、名前 pending 別の完了、期限と Drop の後始末を限定試験で扱う。root が実行し、T1 taskcheck を受ける。
 
-- [ ] T2: Web の追加・結果画面を結線し、TUI の名前入力と結果操作を揃える
+- [x] T2: Web の追加・結果画面を結線し、TUI の名前入力と結果操作を揃える
       対象: `web/src/client.ts` の `graphRequest/control/request` と graph pane メソッド、graph pane の厳密な型・相関を置く `web/src/graph-pane.ts` と一件の操作状態を保持する `web/src/graph-pane-operation.ts`、`web/src/components/WorkspaceSession.vue` の `graphScope/graphLinkConnection/closeGraph/selectGraphPane` と継続する操作記録、`web/src/components/LocalGraph.vue` と `web/src/components/GraphPaneDialog.vue`、`web/tests/client.test.ts` の graph 枠・送信状態と `web/tests/graph-pane.test.ts` / `web/tests/graph-pane-operation.test.ts` の型・状態試験。 `crates/tui/src/view/tab/graph/forms.rs` の `options_command`、`PaneConfirm`、`Receipt`、`crates/tui/src/connection/tab/graph.rs` の `receipt_matches/receipt_advances/graph_progress` と関連試験。根拠は research「Web/TUI の通信、フォーム、再照会」「既存 UI の相互作用」。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

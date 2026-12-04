@@ -226,15 +226,18 @@ pub(super) struct Form {
     tab: usize,
     kind: usize,
     name: String,
+    agent_name: String,
     supervisor: usize,
     options: Option<Options>,
     operation: Option<AddRequest>,
     receipt: Option<Receipt>,
     pending: Option<(u32, Request)>,
+    pending_continue: Option<ContinueRequest>,
     notice: String,
     next_poll: Option<Instant>,
     pending_update: Option<Value>,
     attempt_uncertain: bool,
+    uncertain_continue: Option<u16>,
     forget_finished: bool,
     names: HashMap<Uuid, String>,
     review_scroll: usize,
@@ -245,7 +248,7 @@ impl Form {
         key: u8,
         graph: &GraphScreen,
         metadata: &sodashitsu_domain::SessionDocument,
-        tracked: Option<(AddRequest, Option<Receipt>)>,
+        tracked: Option<(AddRequest, Option<Receipt>, Option<u16>)>,
     ) -> (Self, Option<Command>) {
         let mut names = HashMap::new();
         let joined = graph
@@ -290,22 +293,26 @@ impl Form {
             tab: 0,
             kind: 0,
             name: String::new(),
+            agent_name: String::new(),
             supervisor: 0,
             options: None,
             operation: None,
             receipt: None,
             pending: None,
+            pending_continue: None,
             notice: "Loading...".into(),
             next_poll: None,
             pending_update: None,
             attempt_uncertain: true,
+            uncertain_continue: None,
             forget_finished: false,
             names,
             review_scroll: 0,
             cursor: usize::MAX,
         };
         let command = if page == Page::Pane {
-            if let Some((operation, receipt)) = tracked {
+            if let Some((operation, receipt, uncertain_continue)) = tracked {
+                form.uncertain_continue = uncertain_continue;
                 form.operation = Some(operation);
                 form.receipt = receipt;
                 form.page = Page::Receipt;
@@ -343,14 +350,29 @@ impl Form {
     }
     pub(super) fn sent(&mut self, id: u32, cmd: &Command) {
         self.pending = Some((id, cmd.request));
+        self.pending_continue = if cmd.request == Request::Continue {
+            cmd.params
+                .clone()
+                .and_then(|v| serde_json::from_value(v).ok())
+        } else {
+            None
+        };
         if matches!(cmd.request, Request::Add | Request::Continue) {
             self.attempt_uncertain = true;
+            if cmd.request == Request::Continue {
+                self.uncertain_continue = self.receipt.as_ref().map(|r| r.attempt);
+            }
         }
     }
     pub(super) fn send_failed(&mut self) {
         self.notice = "Request unavailable; outcome may be unknown".into();
         self.next_poll = None;
         self.attempt_uncertain = true;
+        if let Some(receipt) = &self.receipt {
+            if matches!(receipt.phase, Phase::StartFailed | Phase::SupervisionFailed) {
+                self.uncertain_continue = Some(receipt.attempt);
+            }
+        }
         if self.operation.is_some() {
             self.page = Page::Receipt;
         }
@@ -374,9 +396,28 @@ impl Form {
             return None;
         }
         self.pending = None;
+        let pending_continue = self.pending_continue.take();
         match result {
             Err(error) => {
                 self.notice = format!("{error}; no automatic resend");
+                if request == Request::Continue && matches!(error.as_str(), "busy" | "capacity") {
+                    if let (Some(sent), Some(operation), Some(receipt)) = (
+                        pending_continue.as_ref(),
+                        self.operation.as_ref(),
+                        self.receipt.as_ref(),
+                    ) {
+                        if sent.boot_id == operation.boot_id
+                            && sent.operation_id == operation.operation_id
+                            && sent.boot_id == receipt.boot_id
+                            && sent.operation_id == receipt.operation_id
+                            && sent.expected_attempt == receipt.attempt
+                            && self.uncertain_continue == Some(sent.expected_attempt)
+                        {
+                            self.uncertain_continue = None;
+                            self.attempt_uncertain = false;
+                        }
+                    }
+                }
                 match request {
                     Request::Update
                         if error == "revision_conflict"
@@ -436,17 +477,18 @@ impl Form {
                         if self.receipt.as_ref().is_none_or(|previous| {
                             crate::connection::tab::receipt_advances(previous, &receipt)
                         }) {
+                            if self
+                                .uncertain_continue
+                                .is_some_and(|expected| receipt.attempt > expected)
+                            {
+                                self.uncertain_continue = None;
+                            }
                             self.receipt = Some(receipt);
-                            self.attempt_uncertain = false;
+                            self.attempt_uncertain = self.uncertain_continue.is_some();
                         }
                         self.page = Page::Receipt;
                         self.notice = "Operation status".into();
-                        if self.receipt.as_ref().is_some_and(|r| {
-                            matches!(
-                                r.phase,
-                                Phase::Creating | Phase::Starting | Phase::Supervising
-                            )
-                        }) {
+                        if self.receipt.as_ref().is_some_and(|r| !r.settled()) {
                             self.next_poll = Some(Instant::now() + Duration::from_secs(3));
                         }
                     } else {
@@ -495,7 +537,13 @@ impl Form {
             Page::List => self.settings.as_ref().map_or(1, |s| s.links.len() + 1),
             Page::Edit => 10,
             Page::Save | Page::Delete => 1,
-            Page::Pane => 5,
+            Page::Pane => {
+                if self.selected_kind() == Kind::Shell {
+                    5
+                } else {
+                    6
+                }
+            }
             Page::PaneConfirm => 1,
             Page::Receipt => 2,
         }
@@ -610,33 +658,43 @@ impl Form {
             ],
             Page::Save => vec!["Confirm save link".into()],
             Page::Delete => vec!["Confirm delete selected link".into()],
-            Page::Pane => vec![
-                format!(
-                    "Tab: {}",
-                    self.tabs.get(self.tab).map_or("none".into(), |p| format!(
-                        "{} {}",
-                        self.names.get(&p.1).map_or("syncing", String::as_str),
-                        short(p.1)
-                    ))
-                ),
-                format!("Kind: {}", self.kind_name()),
-                format!("Name: {}", self.text_value(&self.name, 2, width)),
-                format!(
+            Page::Pane => {
+                let mut rows = vec![
+                    format!(
+                        "Tab: {}",
+                        self.tabs.get(self.tab).map_or("none".into(), |p| format!(
+                            "{} {}",
+                            self.names.get(&p.1).map_or("syncing", String::as_str),
+                            short(p.1)
+                        ))
+                    ),
+                    format!("Kind: {}", self.kind_name()),
+                    format!("Pane name: {}", self.text_value(&self.name, 2, width)),
+                ];
+                if self.selected_kind() != Kind::Shell {
+                    rows.push(format!(
+                        "Agent name (blank: auto): {}",
+                        self.text_value(&self.agent_name, 3, width)
+                    ));
+                }
+                rows.push(format!(
                     "Supervisor: {}",
                     if self.supervisor == 0 {
                         "none".into()
                     } else {
                         pane(self.supervisor - 1)
                     }
-                ),
-                "Review pane creation".into(),
-            ],
+                ));
+                rows.push("Review pane creation".into());
+                rows
+            }
             Page::PaneConfirm => vec!["Confirm create pane".into()],
             Page::Receipt => vec![
                 "Refresh status".into(),
                 if !self.attempt_uncertain
                     && self.receipt.as_ref().is_some_and(|r| {
-                        matches!(r.phase, Phase::StartFailed | Phase::SupervisionFailed)
+                        r.settled()
+                            && matches!(r.phase, Phase::StartFailed | Phase::SupervisionFailed)
                     })
                 {
                     "Continue failed stage".into()
@@ -711,7 +769,15 @@ impl Form {
                     ),
                     format!("Anchor: {}", short_id(op.anchor_pane_id)),
                     format!("Kind: {:?}", op.kind),
-                    format!("Name: {}", op.name),
+                    format!("Pane name: {}", op.name),
+                    format!(
+                        "Agent name: {}",
+                        if op.kind == Kind::Shell {
+                            "not applicable"
+                        } else {
+                            op.agent_name.as_ref().map_or("auto", |name| name.as_str())
+                        }
+                    ),
                     format!(
                         "Supervisor: {}",
                         op.supervisor.map_or("none".into(), short_id)
@@ -744,6 +810,22 @@ impl Form {
         if self.page == Page::Receipt {
             if let Some(r) = &self.receipt {
                 let mut detail = vec![format!("{} (attempt {})", phase_label(r.phase), r.attempt)];
+                if let Some(name) = &r.name_result {
+                    detail.push(match name {
+                        graph_pane::NameResult::Pending { name } => format!(
+                            "Agent name: pending {}",
+                            name.as_ref().map_or("", |n| n.as_str())
+                        ),
+                        graph_pane::NameResult::Bound { name, .. } => {
+                            format!("Agent name: {}", name)
+                        }
+                        graph_pane::NameResult::Failed { name, reason } => format!(
+                            "Agent name: {} ({})",
+                            name.as_ref().map_or("unavailable", |n| n.as_str()),
+                            name_reason_label(*reason)
+                        ),
+                    });
+                }
                 if let Some(reason) = r.reason {
                     detail.push(format!("Reason: {}", reason_label(reason)));
                 }
@@ -815,7 +897,7 @@ impl Form {
                 }
                 Page::PaneConfirm => {
                     self.page = Page::Pane;
-                    self.focus = 4;
+                    self.focus = self.count() - 1;
                     self.operation = None;
                     return (false, None, true);
                 }
@@ -877,10 +959,9 @@ impl Form {
             }
             b"n" if self.page == Page::Receipt
                 && !self.attempt_uncertain
-                && self
-                    .receipt
-                    .as_ref()
-                    .is_some_and(|r| matches!(r.phase, Phase::Ready | Phase::Rejected)) =>
+                && self.receipt.as_ref().is_some_and(|r| {
+                    r.settled() && matches!(r.phase, Phase::Ready | Phase::Rejected)
+                }) =>
             {
                 self.forget_finished = true;
                 self.operation = None;
@@ -1006,7 +1087,7 @@ impl Form {
                         .as_ref()
                         .and_then(|s| s.links.get(self.selected))
                         .and_then(|l| self.update(json!({"op":"remove","id":l.id}))),
-                    Page::Pane if self.focus == 4 => {
+                    Page::Pane if self.focus == self.count() - 1 => {
                         let (Some(options), Some(&(workspace_id, tab_id))) =
                             (self.options.as_ref(), self.tabs.get(self.tab))
                         else {
@@ -1018,6 +1099,18 @@ impl Form {
                         } else {
                             self.panes.get(self.supervisor - 1).map(|p| p.2)
                         };
+                        let agent_name = if self.selected_kind() == Kind::Shell
+                            || self.agent_name.is_empty()
+                        {
+                            None
+                        } else if let Some(name) =
+                            sodashitsu_protocol::agent_names::AgentName::parse(&self.agent_name)
+                        {
+                            Some(name)
+                        } else {
+                            self.notice = "Agent name: lowercase letter followed by lowercase letters, digits, - or _ (max 32 bytes)".into();
+                            return (false, None, true);
+                        };
                         let request = AddRequest {
                             boot_id: options.boot_id,
                             operation_id: options.operation_id,
@@ -1027,7 +1120,7 @@ impl Form {
                             target_stamp: options.target_stamp.clone(),
                             name: self.name.clone(),
                             kind: self.selected_kind(),
-                            agent_name: None,
+                            agent_name,
                             supervisor,
                         };
                         let Ok(encoded) = serde_json::to_vec(&request) else {
@@ -1057,7 +1150,8 @@ impl Form {
                         .receipt
                         .as_ref()
                         .filter(|r| {
-                            matches!(r.phase, Phase::StartFailed | Phase::SupervisionFailed)
+                            r.settled()
+                                && matches!(r.phase, Phase::StartFailed | Phase::SupervisionFailed)
                         })
                         .and_then(|r| {
                             let request = ContinueRequest {
@@ -1091,6 +1185,7 @@ impl Form {
     fn text_field(&mut self) -> Option<&mut String> {
         match (self.page, self.focus) {
             (Page::Pane, 2) => Some(&mut self.name),
+            (Page::Pane, 3) if self.kind != 0 => Some(&mut self.agent_name),
             (Page::Edit, 4) => Some(&mut self.draft.prompt),
             (Page::Edit, 5) => Some(&mut self.draft.lines),
             (Page::Edit, 8) => Some(&mut self.draft.limit),
@@ -1101,7 +1196,7 @@ impl Form {
         matches!(
             (self.page, self.focus),
             (Page::Pane, 2) | (Page::Edit, 4 | 5 | 8)
-        )
+        ) || (self.page == Page::Pane && self.focus == 3 && self.kind != 0)
     }
     fn move_cursor(&mut self, right: bool) {
         let cursor = self.cursor;
@@ -1165,8 +1260,13 @@ impl Form {
             (Page::Pane, 1) => {
                 let count = 1 + self.options.as_ref().map_or(0, |o| o.engines.len());
                 self.kind = (self.kind + 1) % count;
+                if self.kind == 0 {
+                    self.agent_name.clear();
+                }
             }
-            (Page::Pane, 3) => self.supervisor = (self.supervisor + 1) % (self.panes.len() + 1),
+            (Page::Pane, index) if index == self.count() - 2 => {
+                self.supervisor = (self.supervisor + 1) % (self.panes.len() + 1)
+            }
             _ => return false,
         }
         true
@@ -1185,6 +1285,21 @@ fn phase_label(phase: Phase) -> &'static str {
         Phase::SupervisionFailed => "Supervisor setup failed",
         Phase::Rejected => "Request rejected",
         Phase::Unknown => "Outcome unknown",
+    }
+}
+fn name_reason_label(reason: graph_pane::NameReason) -> &'static str {
+    use graph_pane::NameReason;
+    match reason {
+        NameReason::NameConflict => "name already in use",
+        NameReason::Capacity => "capacity reached",
+        NameReason::Deadline => "time limit reached",
+        NameReason::Unauthorized => "permission expired",
+        NameReason::StartFailed => "program could not start",
+        NameReason::StartUnconfirmed => "start not confirmed",
+        NameReason::RunChanged => "run changed",
+        NameReason::WrongEngine => "different agent observed",
+        NameReason::Unobserved => "agent not observed",
+        NameReason::Internal => "unexpected error",
     }
 }
 fn reason_label(reason: graph_pane::Reason) -> &'static str {
@@ -1254,6 +1369,7 @@ mod tests {
             tab: 0,
             kind: 0,
             name: "new".into(),
+            agent_name: String::new(),
             supervisor: 0,
             options: Some(Options {
                 boot_id: Uuid::from_u128(5),
@@ -1265,10 +1381,12 @@ mod tests {
             operation: None,
             receipt: None,
             pending: None,
+            pending_continue: None,
             notice: String::new(),
             next_poll: None,
             pending_update: None,
             attempt_uncertain: true,
+            uncertain_continue: None,
             forget_finished: false,
             names: HashMap::new(),
             review_scroll: 0,
@@ -1487,6 +1605,148 @@ mod tests {
         form.key(GraphKey::Paste("\n鳥".as_bytes().to_vec()), true);
         assert_eq!(form.name, "猫鳥犬");
         assert!(form.page == Page::Pane && form.operation.is_none());
+    }
+    #[test]
+    fn agent_name_is_separate_validated_and_frozen() {
+        let mut form = fixture();
+        form.kind = 1;
+        assert!(form.labels(80)[2].starts_with("Pane name:"));
+        assert!(form.labels(80)[3].starts_with("Agent name"));
+        assert!(form.labels(80)[4].starts_with("Supervisor:"));
+        form.focus = 5;
+        form.agent_name = " ".into();
+        assert!(form.key(enter(), true).1.is_none());
+        assert!(form.operation.is_none());
+        form.agent_name = "worker-1".into();
+        form.key(enter(), true);
+        let original = form.operation.clone().unwrap();
+        assert_eq!(original.agent_name.unwrap().as_str(), "worker-1");
+        form.agent_name = "changed".into();
+        let sent: AddRequest =
+            serde_json::from_value(form.key(enter(), true).1.unwrap().params.unwrap()).unwrap();
+        assert_eq!(sent, original);
+        let mut shell = fixture();
+        shell.agent_name = "ignored".into();
+        shell.focus = 4;
+        shell.key(enter(), true);
+        assert_eq!(shell.operation.unwrap().agent_name, None);
+        let mut automatic = fixture();
+        automatic.kind = 1;
+        automatic.focus = 5;
+        automatic.key(enter(), true);
+        assert_eq!(automatic.operation.unwrap().agent_name, None);
+    }
+    #[test]
+    fn pending_name_blocks_continue_and_old_readback_does_not_unlock_unknown_continue() {
+        let mut form = fixture();
+        form.kind = 1;
+        form.focus = 5;
+        form.key(enter(), true);
+        let op = form.operation.clone().unwrap();
+        let name = sodashitsu_protocol::agent_names::AgentName::parse("claude-1").unwrap();
+        let mut receipt = Receipt {
+            boot_id: op.boot_id,
+            operation_id: op.operation_id,
+            attempt: 1,
+            phase: Phase::SupervisionFailed,
+            location: Some(graph_pane::Location {
+                workspace_id: op.workspace_id,
+                tab_id: op.tab_id,
+                pane_id: Uuid::from_u128(7),
+                run_id: Some(Uuid::from_u128(8)),
+            }),
+            reason: Some(graph_pane::Reason::Capacity),
+            name_result: Some(graph_pane::NameResult::Pending { name: Some(name) }),
+        };
+        form.page = Page::Receipt;
+        form.focus = 1;
+        form.receipt = Some(receipt.clone());
+        form.attempt_uncertain = false;
+        assert!(form.key(enter(), true).1.is_none());
+        receipt.name_result = Some(graph_pane::NameResult::Bound {
+            name,
+            agent_id: Uuid::from_u128(9),
+        });
+        form.receipt = Some(receipt.clone());
+        let command = form.key(enter(), true).1.unwrap();
+        form.sent(3, &command);
+        form.reply(3, Err("outcome_unknown".into()));
+        let read = form.read_receipt().unwrap();
+        form.sent(4, &read);
+        form.reply(4, Ok(serde_json::to_string(&receipt).unwrap()));
+        assert!(form.attempt_uncertain);
+        assert!(form.key(enter(), true).1.is_none());
+    }
+    #[test]
+    fn continue_busy_rejection_allows_manual_retry_but_uncertain_errors_do_not() {
+        for (error, retry) in [
+            ("busy", true),
+            ("outcome_unknown", false),
+            ("invalid_response", false),
+        ] {
+            let mut form = fixture();
+            form.focus = 4;
+            form.key(enter(), true);
+            let op = form.operation.clone().unwrap();
+            let receipt = Receipt {
+                boot_id: op.boot_id,
+                operation_id: op.operation_id,
+                attempt: 1,
+                phase: Phase::StartFailed,
+                location: Some(graph_pane::Location {
+                    workspace_id: op.workspace_id,
+                    tab_id: op.tab_id,
+                    pane_id: Uuid::from_u128(7),
+                    run_id: None,
+                }),
+                reason: Some(graph_pane::Reason::StartFailed),
+                name_result: None,
+            };
+            form.page = Page::Receipt;
+            form.focus = 1;
+            form.receipt = Some(receipt.clone());
+            form.attempt_uncertain = false;
+            let command = form.key(enter(), true).1.unwrap();
+            form.sent(20, &command);
+            // An unrelated response cannot decide this mutation.
+            form.reply(19, Err("busy".into()));
+            assert_eq!(form.pending_id(), Some(20));
+            form.reply(20, Err(error.into()));
+            let read = form.read_receipt().unwrap();
+            form.sent(21, &read);
+            form.reply(21, Ok(serde_json::to_string(&receipt).unwrap()));
+            assert_eq!(form.key(enter(), true).1.is_some(), retry, "{error}");
+        }
+    }
+    #[test]
+    fn stale_continue_rejection_does_not_unlock_other_operation() {
+        let mut form = fixture();
+        form.focus = 4;
+        form.key(enter(), true);
+        let op = form.operation.clone().unwrap();
+        form.receipt = Some(Receipt {
+            boot_id: op.boot_id,
+            operation_id: op.operation_id,
+            attempt: 1,
+            phase: Phase::StartFailed,
+            location: Some(graph_pane::Location {
+                workspace_id: op.workspace_id,
+                tab_id: op.tab_id,
+                pane_id: Uuid::from_u128(7),
+                run_id: None,
+            }),
+            reason: Some(graph_pane::Reason::StartFailed),
+            name_result: None,
+        });
+        form.page = Page::Receipt;
+        form.focus = 1;
+        form.attempt_uncertain = false;
+        let command = form.key(enter(), true).1.unwrap();
+        form.sent(20, &command);
+        form.operation.as_mut().unwrap().operation_id = Uuid::from_u128(99);
+        form.reply(20, Err("busy".into()));
+        assert!(form.attempt_uncertain);
+        assert_eq!(form.uncertain_continue, Some(1));
     }
     #[test]
     fn stale_graph_cannot_confirm_mutation() {
