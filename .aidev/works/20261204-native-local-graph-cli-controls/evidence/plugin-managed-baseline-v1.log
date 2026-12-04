@@ -1,0 +1,56 @@
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `release` profile [optimized] target(s) in 20.61s
+     Running tests/plugin_managed.rs (target/release/build/sodactl/e64c3455503ef8b8/out/plugin_managed-e64c3455503ef8b8)
+
+running 11 tests
+test input_conflicts_and_invalid_current_config_preserve_data_and_report_no_artifact ... ok
+test lost_stdout_still_reports_published_registration_and_retained_artifact_on_stderr ... ok
+test scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize ... FAILED
+test actual_native_and_node_install_in_both_scopes_is_disabled_inert_and_listed_unverified ... FAILED
+test management_output_failure_preserves_the_actual_disabled_registration_effect ... ok
+test update_keeps_old_files_and_list_distinguishes_header_missing_from_unverified_payload ... ok
+test cli_disable_and_remove_broken_packages_keep_user_data_and_current_error_effects ... ok
+test actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration ... FAILED
+test real_management_signals_and_deadline_settle_before_releasing_a_held_registration_lease ... ok
+test cli_management_rejects_invalid_ids_scopes_and_manual_entries_without_initialization ... ok
+test real_signals_during_accepted_install_and_deadline_preserve_placement_information ... ok
+
+failures:
+
+---- scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize stdout ----
+
+thread 'scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize' (1020) panicked at crates/sodactl/tests/plugin_managed.rs:92:5:
+{"cleanup_incomplete":false,"effect":"none","error":{"kind":"ConfigurationUnsafe","message":"package operation did not complete successfully","name":"RegistrationError"}}
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- actual_native_and_node_install_in_both_scopes_is_disabled_inert_and_listed_unverified stdout ----
+
+thread 'actual_native_and_node_install_in_both_scopes_is_disabled_inert_and_listed_unverified' (1009) panicked at crates/sodactl/tests/plugin_managed.rs:92:5:
+{"artifact":{"install_id":"8f9475b9-03ce-4d41-a437-40b614b91401","state":"not_created"},"cleanup_incomplete":false,"effect":"none","error":{"kind":"ConfigurationUnsafe","message":"package operation did not complete successfully","name":"RegistrationError"}}
+
+
+---- actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration stdout ----
+
+thread 'actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration' (1008) panicked at crates/sodactl/tests/plugin_managed.rs:92:5:
+{"artifact":{"install_id":"6b67175e-1a8e-4174-b605-575a6bad2f4d","state":"not_created"},"cleanup_incomplete":false,"effect":"none","error":{"kind":"ConfigurationUnsafe","message":"package operation did not complete successfully","name":"RegistrationError"}}
+
+
+
+failures:
+    actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration
+    actual_native_and_node_install_in_both_scopes_is_disabled_inert_and_listed_unverified
+    scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize
+
+test result: FAILED. 8 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+error: test failed, to rerun pass `-p sodactl --test plugin_managed`

@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/graph-cli-primary/run-tests-v1.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 20.943,
+  "log_sha256": "caa3026954a119e71af2823f782401597482cf5400bc26828b4b1dc2cceab85b"
+}

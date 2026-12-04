@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-c",
+    "import os,pathlib,subprocess,sys; p=pathlib.Path(\".git/aidev-notification-fixtures/extension-cli-primary/plugin-real-uid\").resolve(); p.mkdir(mode=0o700); [(p/n).mkdir(mode=0o700) for n in (\"home\",\"tmp\",\"config\",\"data\",\"cache\",\"state\")]; env={\"PATH\":\"/usr/bin:/bin\",\"HOME\":str(p/\"home\"),\"TMPDIR\":str(p/\"tmp\"),\"XDG_CONFIG_HOME\":str(p/\"config\"),\"XDG_DATA_HOME\":str(p/\"data\"),\"XDG_CACHE_HOME\":str(p/\"cache\"),\"XDG_STATE_HOME\":str(p/\"state\"),\"LANG\":\"C.UTF-8\"}; result=subprocess.run([\"target/release/build/sodactl/e64c3455503ef8b8/out/plugin_managed-e64c3455503ef8b8\"],env=env); sys.exit(result.returncode)"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.262,
+  "log_sha256": "d40e8f640b77c744facf21e0503bf2bd2a80453e36b074eb0acfb53b0a7ecf4b"
+}

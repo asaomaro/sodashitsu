@@ -64,6 +64,7 @@ pub async fn before_deadline<T>(deadline: Instant, work: impl Future<Output = T>
 pub enum Method {
     StateRead,
     GraphLinksGet,
+    GraphLinksUpdate,
     GraphRead,
     GraphHistory,
     AgentSendKeys,
@@ -90,6 +91,7 @@ impl Method {
         match self {
             Self::StateRead => ("state_read", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphLinksGet => ("graph_links_get", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
+            Self::GraphLinksUpdate => ("graph_links_update", 128 * 1024, MESSAGE_BYTES),
             Self::GraphRead => ("graph_read", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphHistory => ("graph_history", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::AgentSessions => (
@@ -157,7 +159,9 @@ impl Method {
         match self {
             Self::AgentSessions => 2048,
             Self::StateRead => wire::MAX_NODES,
-            Self::GraphLinksGet | Self::GraphRead | Self::GraphHistory => wire::MAX_NODES,
+            Self::GraphLinksGet | Self::GraphLinksUpdate | Self::GraphRead | Self::GraphHistory => {
+                wire::MAX_NODES
+            }
             Self::Preview(PreviewMethod::Http(_) | PreviewMethod::AppSocket(_)) => {
                 sodashitsu_protocol::web_preview::http::MAX_NODES
             }
