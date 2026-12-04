@@ -113,3 +113,22 @@ error: could not compile `sodashitsu-tui` (lib test) due to 2 previous errors; 3
 - `cargo fmt -- --check`: exit0。
 
 現在までの重複を除くRustは、T1の非DTO23＋DTO2＋管理クライアント24＋実CLI3＋TUI4＋TUI関連5＝**61 uniqueケース**。Web decoder3件と現在資源のtypecheck/buildも通過。T1/T2 taskcheckの上限後の修正、Webのunknown再接続・削除控え、元のdraftと旧一覧の分離はfresh最終で独立再確認する。T3の実CLI/TTY/served browserと配布用起動は未完了であり、全ACはまだ受入済みとはしない。
+
+## 正式起動 v1 の失敗（修正前）
+
+HEAD `5c670e72` の別worktree、T2コードHEAD `e601a682` からbuildした同じ固定pair/資源。`session-tools-formal-v1` exit4、0.892秒。CLIの正常読取/保存/ToDoまで進み、未認証ケースのassertで停止。TTY/WSS/Webはこの正式runでは未実行。
+
+```
+smoke: 20261204-native-session-tools
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --session-tools
+Traceback (most recent call last):
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 406, in <module>
+    exercise_cli(soda, cli, root)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 145, in exercise_cli
+    assert result.returncode == 3 and not result.stdout and result.stderr
+AssertionError
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+rootが `client::secret` を直読し、SODA_SESSION欠落は既存CLIのrequired入力不正（終了2）で、形式が正しい未登録sessionをサーバーが拒否した場合が終了3であると確認。fixtureの未認証ケースがrequired入力を省略していた。欠落2と未登録secret3を別の実CLI呼出しで確認するよう補正し、製品の共通CLI認証規約と固定binaryは変えない。失敗runを正式合格とはしない。

@@ -142,7 +142,11 @@ def exercise_cli(soda, cli, root):
         # An unauthenticated management request must fail without DTO leakage.
         result = subprocess.run([str(cli), 'agent', 'notes', pane, '--url', url], env=env,
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
-        assert result.returncode == 3 and not result.stdout and result.stderr
+        assert result.returncode == 2 and not result.stdout and result.stderr, (result.returncode, result.stdout, result.stderr)
+        result = subprocess.run([str(cli), 'agent', 'notes', pane, '--url', url],
+            env={**env, 'SODA_SESSION': 'A' * 43}, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=20)
+        assert result.returncode == 3 and not result.stdout and result.stderr, (result.returncode, result.stdout, result.stderr)
         # The actor executes both commands in its own capability environment,
         # without propagating the management session into that process.
         for operation in ('notes', 'todos'):
