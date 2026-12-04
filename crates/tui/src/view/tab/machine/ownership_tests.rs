@@ -90,6 +90,7 @@ fn signals() -> Signals {
         workspace_file: local_workspace::FileBackground::default(),
         workspace_project: local_workspace::ProjectBackground::default(),
         local_work: super::super::local_work::Background::default(),
+        session_tools_draft: None,
         local_work_keys: Vec::new(),
         local_inspection_keys: Vec::new(),
         workspace_persistent: local_workspace::WorkspacePersistent::default(),

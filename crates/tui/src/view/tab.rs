@@ -64,6 +64,7 @@ mod local_inspection;
 mod local_work;
 mod local_workspace;
 mod schedule;
+mod session_tools;
 mod waiting;
 use waiting::WaitingView;
 mod agent_fork;
@@ -114,6 +115,7 @@ pub(super) async fn run(
         workspace_file: local_workspace::FileBackground::default(),
         workspace_project: local_workspace::ProjectBackground::default(),
         local_work: local_work::Background::default(),
+        session_tools_draft: None,
         local_work_keys: Vec::new(),
         local_inspection_keys: Vec::new(),
         graph_keys: Vec::new(),
@@ -347,6 +349,7 @@ struct Signals {
     workspace_file: local_workspace::FileBackground,
     workspace_project: local_workspace::ProjectBackground,
     local_work: local_work::Background,
+    session_tools_draft: Option<session_tools::Draft>,
     local_work_keys: Vec<LocalWorkspaceKey>,
     local_inspection_keys: Vec<LocalWorkspaceKey>,
     graph_keys: Vec<GraphKey>,

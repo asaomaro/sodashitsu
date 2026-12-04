@@ -57,6 +57,8 @@ pub(crate) mod pane_transfer;
 #[cfg(target_os = "linux")]
 pub(crate) mod schedules;
 #[cfg(target_os = "linux")]
+pub(crate) mod session_tools;
+#[cfg(target_os = "linux")]
 pub(crate) mod tab;
 #[cfg(target_os = "linux")]
 pub(crate) mod tab_management;

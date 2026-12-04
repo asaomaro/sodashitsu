@@ -23,7 +23,12 @@ enum Query {
     Conversation(ReadRequest),
     Usage,
     Summary(SummaryQuery),
-    Source(Uuid),
+    Source(Uuid, bool),
+    ToolsRead(Option<sodashitsu_protocol::session_tools::ReportRef>, bool),
+    ToolsChange(
+        sodashitsu_protocol::session_tools::ReportRef,
+        crate::runtime::session_tools::Change,
+    ),
     Catalog(Engine),
 }
 
@@ -31,6 +36,20 @@ struct SummaryQuery {
     source: ReadRequest,
     mode: agent_summary::Mode,
     resume: Option<SessionId>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolsParams {
+    workspace_id: Uuid,
+    pane_id: Uuid,
+    run_id: Uuid,
+    #[serde(default)]
+    source: Option<sodashitsu_protocol::session_tools::ReportRef>,
+    #[serde(default)]
+    fields: Option<sodashitsu_protocol::session_tools::NoteFields>,
+    #[serde(default)]
+    previous: Option<crate::runtime::session_tools::Previous>,
 }
 
 impl Query {
@@ -45,7 +64,88 @@ impl Query {
                     wire_summary::SourceWatch::parse(params).map_err(|_| Failure::Invalid)?;
                 let location = PaneRequest::new(source.workspace_id, source.pane_id, source.run_id)
                     .map_err(|_| Failure::Invalid)?;
-                return Ok((location, Self::Source(source.subscription_id)));
+                return Ok((location, Self::Source(source.subscription_id, false)));
+            }
+            Method::AgentSessionToolsWatch => {
+                let source =
+                    wire_summary::SourceWatch::parse(params).map_err(|_| Failure::Invalid)?;
+                let location = PaneRequest::new(source.workspace_id, source.pane_id, source.run_id)
+                    .map_err(|_| Failure::Invalid)?;
+                return Ok((location, Self::Source(source.subscription_id, true)));
+            }
+            Method::AgentSessionNotes
+            | Method::AgentSessionTodos
+            | Method::AgentSessionNoteSave
+            | Method::AgentSessionNoteDelete => {
+                let object = params.as_object().ok_or(Failure::Invalid)?;
+                if object.values().any(Value::is_null) {
+                    return Err(Failure::Invalid);
+                }
+                for key in ["workspace_id", "pane_id", "run_id"] {
+                    let raw = object
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .ok_or(Failure::Invalid)?;
+                    if sodashitsu_protocol::pane_invocation::parse_id(raw).is_none() {
+                        return Err(Failure::Invalid);
+                    }
+                }
+                if let Some(previous) = object.get("previous") {
+                    let id = previous
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .ok_or(Failure::Invalid)?;
+                    if sodashitsu_protocol::pane_invocation::parse_id(id).is_none() {
+                        return Err(Failure::Invalid);
+                    }
+                    let revision = previous
+                        .get("revision")
+                        .and_then(Value::as_u64)
+                        .ok_or(Failure::Invalid)?;
+                    if revision == 0
+                        || revision > sodashitsu_protocol::session_tools::MAX_SAFE_INTEGER
+                    {
+                        return Err(Failure::Invalid);
+                    }
+                }
+                if let Some(source) = object.get("source") {
+                    let id = source
+                        .get("report_revision")
+                        .and_then(Value::as_str)
+                        .ok_or(Failure::Invalid)?;
+                    if sodashitsu_protocol::pane_invocation::parse_id(id).is_none() {
+                        return Err(Failure::Invalid);
+                    }
+                }
+                let parsed: ToolsParams =
+                    serde_json::from_value(params).map_err(|_| Failure::Invalid)?;
+                let location = PaneRequest::new(parsed.workspace_id, parsed.pane_id, parsed.run_id)
+                    .map_err(|_| Failure::Invalid)?;
+                if parsed.source.as_ref().is_some_and(|source| !source.valid()) {
+                    return Err(Failure::Invalid);
+                }
+                let query = match method {
+                    Method::AgentSessionNotes | Method::AgentSessionTodos
+                        if parsed.fields.is_none() && parsed.previous.is_none() =>
+                    {
+                        Self::ToolsRead(parsed.source, matches!(method, Method::AgentSessionTodos))
+                    }
+                    Method::AgentSessionNoteSave => Self::ToolsChange(
+                        parsed.source.ok_or(Failure::Invalid)?,
+                        crate::runtime::session_tools::Change::Save {
+                            fields: parsed.fields.ok_or(Failure::Invalid)?,
+                            previous: parsed.previous,
+                        },
+                    ),
+                    Method::AgentSessionNoteDelete if parsed.fields.is_none() => Self::ToolsChange(
+                        parsed.source.ok_or(Failure::Invalid)?,
+                        crate::runtime::session_tools::Change::Delete {
+                            previous: parsed.previous.ok_or(Failure::Invalid)?,
+                        },
+                    ),
+                    _ => return Err(Failure::Invalid),
+                };
+                return Ok((location, query));
             }
             Method::AgentSummaryModels => {
                 let options =
@@ -91,7 +191,11 @@ impl Query {
         let request = match &query {
             Self::Conversation(request) => request,
             Self::Summary(summary) => &summary.source,
-            Self::Usage | Self::Source(_) | Self::Catalog(_) => unreachable!(),
+            Self::Usage
+            | Self::Source(..)
+            | Self::ToolsRead(..)
+            | Self::ToolsChange(..)
+            | Self::Catalog(_) => unreachable!(),
         };
         let location = PaneRequest::new(request.workspace_id, request.pane_id, request.run_id)
             .map_err(|_| Failure::Invalid)?;
@@ -102,6 +206,7 @@ impl Query {
 enum ReadFailure {
     Agent(Failure),
     OutcomeUnknown,
+    Code(&'static str),
 }
 
 impl From<Failure> for ReadFailure {
@@ -115,7 +220,7 @@ pub(super) struct Pending {
     result: oneshot::Receiver<Result<Prepared, ReadFailure>>,
     completed: Option<Result<Prepared, ReadFailure>>,
     generates_summary: bool,
-    subscription: Option<Uuid>,
+    subscription: Option<(Uuid, bool)>,
 }
 
 impl Pending {
@@ -140,7 +245,8 @@ struct Prepared {
     connection: ConnectionGrant,
     attachment: Option<WeakActor>,
     deadline: Instant,
-    subscription: Option<Uuid>,
+    mutation: bool,
+    subscription: Option<(Uuid, bool)>,
 }
 
 pub(super) struct Reply {
@@ -156,23 +262,81 @@ struct SourceEntry {
     task_id: tokio::task::Id,
     abort: tokio::task::AbortHandle,
     connection: ConnectionGrant,
+    tools: bool,
 }
 #[derive(Default)]
 pub(super) struct SourceSubscriptions {
     entries: std::collections::HashMap<Uuid, SourceEntry>,
     tasks: tokio::task::JoinSet<Uuid>,
+    ready: std::collections::VecDeque<SourceSubscription>,
 }
 impl SourceSubscriptions {
+    fn can_insert(&self, id: Uuid) -> bool {
+        self.entries.contains_key(&id)
+            || self.ready.iter().any(|event| event.id == id)
+            || self.tasks.len() + self.ready.len() < sodashitsu_domain::MAX_PANES + 1
+    }
+
     fn remove(&mut self, id: Uuid) -> bool {
+        let before = self.ready.len();
+        self.ready.retain(|event| event.id != id);
         if let Some(entry) = self.entries.remove(&id) {
             entry.abort.abort();
             true
         } else {
-            false
+            before != self.ready.len()
         }
     }
-    fn insert(&mut self, id: Uuid, scope: Arc<BindingScope>, connection: ConnectionGrant) {
-        self.remove(id);
+
+    // A replaced task must leave JoinSet before its successor is spawned. Other
+    // completed watches are retained for the normal event-delivery path.
+    async fn retire_for_replacement(&mut self, id: Uuid) {
+        self.ready.retain(|event| event.id != id);
+        let Some(entry) = self.entries.remove(&id) else {
+            return;
+        };
+        let target = entry.task_id;
+        entry.abort.abort();
+        while let Some(result) = self.tasks.join_next_with_id().await {
+            let task_id = match &result {
+                Ok((task_id, _)) => *task_id,
+                Err(error) => error.id(),
+            };
+            if task_id == target {
+                break;
+            }
+            self.retain_completion(result);
+        }
+    }
+
+    fn retain_completion(
+        &mut self,
+        result: Result<(tokio::task::Id, Uuid), tokio::task::JoinError>,
+    ) {
+        match result {
+            Ok((task_id, id)) => {
+                if self
+                    .entries
+                    .get(&id)
+                    .is_some_and(|entry| entry.task_id == task_id)
+                {
+                    let entry = self.entries.remove(&id).unwrap();
+                    self.ready.push_back(SourceSubscription {
+                        id,
+                        connection: entry.connection,
+                    });
+                }
+            }
+            Err(error) => self.entries.retain(|_, entry| entry.task_id != error.id()),
+        }
+    }
+    fn insert(
+        &mut self,
+        id: Uuid,
+        scope: Arc<BindingScope>,
+        connection: ConnectionGrant,
+        tools: bool,
+    ) {
         let abort = self.tasks.spawn(async move {
             scope.report_ended().await;
             id
@@ -183,6 +347,7 @@ impl SourceSubscriptions {
                 task_id: abort.id(),
                 abort,
                 connection,
+                tools,
             },
         );
     }
@@ -193,8 +358,20 @@ pub(super) fn start(
     pending: &Option<Pending>,
     shared: &Arc<Shared>,
     lease: &ClientLease,
+    sources: &SourceSubscriptions,
 ) -> Result<Pending, (u32, Failure)> {
     let id = request.id;
+    if matches!(
+        request.method,
+        Method::AgentSessionToolsWatch
+            | Method::AgentSessionNotes
+            | Method::AgentSessionTodos
+            | Method::AgentSessionNoteSave
+            | Method::AgentSessionNoteDelete
+    ) && shared.actor.is_some()
+    {
+        return Err((id, Failure::NotFound));
+    }
     if shared
         .actor
         .as_ref()
@@ -205,7 +382,12 @@ pub(super) fn start(
     if pending.is_some() {
         return Err((id, Failure::Busy));
     }
-    let deadline = if matches!(request.method, Method::AgentSummaryModels) {
+    let deadline = if matches!(
+        request.method,
+        Method::AgentSessionNoteSave | Method::AgentSessionNoteDelete | Method::AgentSessionNotes
+    ) {
+        Instant::now() + Duration::from_secs(5)
+    } else if matches!(request.method, Method::AgentSummaryModels) {
         agent_summary::catalog::deadline()
     } else {
         agent_usage::deadline()
@@ -214,7 +396,24 @@ pub(super) fn start(
     let (location, query) = Query::parse(request.method, params).map_err(|error| (id, error))?;
     let generates_summary = matches!(&query, Query::Summary(summary) if !matches!(summary.mode, agent_summary::Mode::Cached));
     let subscription = match &query {
-        Query::Source(id) => Some(*id),
+        Query::Source(id, tools) => {
+            if sources
+                .entries
+                .get(id)
+                .is_some_and(|entry| entry.tools != *tools)
+            {
+                return Err((request.id, Failure::Invalid));
+            }
+            if *tools
+                && sources
+                    .entries
+                    .iter()
+                    .any(|(other, entry)| entry.tools && other != id)
+            {
+                return Err((request.id, Failure::Busy));
+            }
+            Some((*id, *tools))
+        }
         _ => None,
     };
     let caller = shared
@@ -224,10 +423,12 @@ pub(super) fn start(
     let connection = lease
         .grant(&shared.auth)
         .map_err(|error| (id, agents::runtime(error)))?;
+    let verifier = crate::auth::verifier(&lease.secret());
     let shared = shared.clone();
     let (mut send, result) = oneshot::channel();
     tokio::spawn(async move {
-        let long_running = matches!(query, Query::Summary(..));
+        let mutation = matches!(query, Query::ToolsChange(..));
+        let long_running = matches!(query, Query::Summary(..) | Query::ToolsChange(..));
         let read = async {
             if let Query::Summary(summary) = query {
                 return summarize(shared, caller, connection, location, summary).await;
@@ -268,14 +469,88 @@ pub(super) fn start(
                         scope,
                     )
                 }
-                Query::Source(subscription_id) => {
-                    let report = match scope.check_report()? {
-                        State::Reported {
-                            engine: ReportedEngine::Core(engine),
-                            session,
-                            ..
-                        } => json!({"kind":engine.as_str(),"session_id":session.as_str()}),
-                        _ => Value::Null,
+                Query::ToolsRead(expected, todos) => {
+                    if todos {
+                        let source = scope.session_tools_source()?.ok_or(Failure::NotFound)?;
+                        if expected.as_ref().is_some_and(|wanted| wanted != &source) {
+                            return Err(Failure::Changed.into());
+                        }
+                        let (content, scope) = shared.agent_usage.todos(scope, deadline).await?;
+                        let value = sodashitsu_protocol::session_tools::Todos { source, content };
+                        (
+                            wire::encode(
+                                &json!({"id":id,"result":value}),
+                                Limits {
+                                    output_bytes:
+                                        sodashitsu_protocol::session_tools::TODOS_REPLY_BYTES,
+                                    max_nodes: 8192,
+                                    ..Limits::default()
+                                },
+                            ),
+                            scope,
+                        )
+                    } else {
+                        let (notes, scope) = shared
+                            .session_tools
+                            .read(scope, expected, deadline)
+                            .await
+                            .map_err(tools_failure)?;
+                        (
+                            wire::encode(
+                                &json!({"id":id,"result":notes}),
+                                Limits {
+                                    output_bytes:
+                                        sodashitsu_protocol::session_tools::NOTES_REPLY_BYTES,
+                                    max_nodes: 8192,
+                                    ..Limits::default()
+                                },
+                            ),
+                            scope,
+                        )
+                    }
+                }
+                Query::ToolsChange(source, change) => {
+                    let (result, scope) = shared
+                        .session_tools
+                        .change(
+                            scope,
+                            source,
+                            change,
+                            shared.auth.clone().into(),
+                            verifier,
+                            deadline,
+                        )
+                        .await
+                        .map_err(tools_failure)?;
+                    let value = if let Some(saved_id) = result.saved_id {
+                        json!({"notes":result.notes.notes,"source":result.notes.source,"saved_id":saved_id})
+                    } else {
+                        json!(result.notes)
+                    };
+                    (
+                        wire::encode(
+                            &json!({"id":id,"result":value}),
+                            Limits {
+                                output_bytes: sodashitsu_protocol::session_tools::NOTES_REPLY_BYTES,
+                                max_nodes: 8192,
+                                ..Limits::default()
+                            },
+                        ),
+                        scope,
+                    )
+                }
+                Query::Source(subscription_id, tools) => {
+                    let report = if tools {
+                        json!(scope.session_tools_source()?)
+                    } else {
+                        match scope.check_report()? {
+                            State::Reported {
+                                engine: ReportedEngine::Core(engine),
+                                session,
+                                ..
+                            } => json!({"kind":engine.as_str(),"session_id":session.as_str()}),
+                            _ => Value::Null,
+                        }
                     };
                     let encoded = wire::encode(
                         &json!({
@@ -309,6 +584,7 @@ pub(super) fn start(
                 connection,
                 attachment: shared.actor.as_ref().map(Actor::downgrade),
                 deadline,
+                mutation,
                 subscription,
             })
         };
@@ -388,6 +664,7 @@ async fn summarize(
         connection,
         attachment,
         deadline: agent_usage::deadline(),
+        mutation: false,
         subscription: None,
     })
 }
@@ -420,6 +697,17 @@ fn summary_value(published: &agent_summary::Published) -> Value {
         "stale":published.stale,
         "partial":record.history_incomplete || published.stale,
     })
+}
+
+fn tools_failure(error: crate::runtime::session_tools::Failure) -> ReadFailure {
+    use crate::runtime::session_tools::Failure as F;
+    match error {
+        F::Agent(e) => ReadFailure::Agent(e),
+        F::Conflict => ReadFailure::Code("session_note_conflict"),
+        F::Limit => ReadFailure::Code("session_note_limit"),
+        F::Unreadable => ReadFailure::Code("session_notes_unreadable"),
+        F::OutcomeUnknown => ReadFailure::OutcomeUnknown,
+    }
 }
 
 fn summary_failure(error: RuntimeError) -> ReadFailure {
@@ -460,12 +748,20 @@ pub(super) async fn deliver(
         Err(ReadFailure::OutcomeUnknown) => {
             return reject_code(reply.id, "outcome_unknown", socket, shared, lease).await;
         }
+        Err(ReadFailure::Code(code)) => {
+            return reject_code(reply.id, code, socket, shared, lease).await;
+        }
     };
-    let subscription = prepared
-        .subscription
-        .map(|id| (id, prepared.scope.clone(), prepared.connection.clone()));
-    if subscription.is_some() {
-        if source.tasks.len() >= sodashitsu_domain::MAX_PANES + 1 {
+    let subscription = prepared.subscription.map(|(id, tools)| {
+        (
+            id,
+            prepared.scope.clone(),
+            prepared.connection.clone(),
+            tools,
+        )
+    });
+    if let Some((id, _, _, _)) = &subscription {
+        if !source.can_insert(*id) {
             return reject(reply.id, Failure::Busy, socket, shared, lease).await;
         }
     }
@@ -502,6 +798,7 @@ pub(super) async fn deliver(
                                 return reject(reply.id, failure, socket, shared, lease).await;
                             }
                             ReadFailure::OutcomeUnknown => "outcome_unknown",
+                            ReadFailure::Code(code) => code,
                         };
                         return reject_code(reply.id, code, socket, shared, lease).await;
                     }
@@ -539,12 +836,16 @@ pub(super) async fn deliver(
             #[cfg(test)]
             shared.agent_usage.before_flush(prepared.deadline).await;
             queued.flush(socket, lease).await?;
-            if let Some((id, scope, connection)) = subscription {
-                source.insert(id, scope, connection);
+            if let Some((id, scope, connection, tools)) = subscription {
+                source.retire_for_replacement(id).await;
+                source.insert(id, scope, connection, tools);
             }
             Ok(())
         }
         Ok(Err(_)) => Err(()),
+        Err(_) if prepared.mutation => {
+            reject_code(reply.id, "outcome_unknown", socket, shared, lease).await
+        }
         Err(error) => reject(reply.id, error, socket, shared, lease).await,
     };
     drop(issuance_guard);
@@ -553,28 +854,13 @@ pub(super) async fn deliver(
 
 pub(super) async fn source_changed(source: &mut SourceSubscriptions) -> SourceSubscription {
     loop {
+        if let Some(event) = source.ready.pop_front() {
+            return event;
+        }
         let Some(result) = source.tasks.join_next_with_id().await else {
             return std::future::pending().await;
         };
-        match result {
-            Ok((task_id, id)) => {
-                if source
-                    .entries
-                    .get(&id)
-                    .is_some_and(|entry| entry.task_id == task_id)
-                {
-                    let entry = source.entries.remove(&id).unwrap();
-                    return SourceSubscription {
-                        id,
-                        connection: entry.connection,
-                    };
-                }
-            }
-            Err(error) => {
-                let task_id = error.id();
-                source.entries.retain(|_, entry| entry.task_id != task_id);
-            }
-        }
+        source.retain_completion(result);
     }
 }
 
@@ -617,7 +903,11 @@ pub(super) async fn withdraw(
             (json!({"cancelled":cancelled.is_some()}), cancelled)
         }),
         Method::AgentConversationSourceUnwatch => wire_summary::source_unwatch(params).map(|id| {
-            let cancelled = pending.take_if(|pending| pending.subscription == Some(id));
+            let cancelled = pending.take_if(|pending| {
+                pending
+                    .subscription
+                    .is_some_and(|(candidate, _)| candidate == id)
+            });
             let removed = source.remove(id);
             (json!({"removed":removed || cancelled.is_some()}), cancelled)
         }),
@@ -713,4 +1003,94 @@ async fn reject_code(
         FRAME_BYTES,
     )
     .await
+}
+
+#[cfg(test)]
+#[test]
+fn session_tools_requests_reject_unknown_fields_nulls_and_invalid_revisions() {
+    let workspace = Uuid::new_v4();
+    let pane = Uuid::new_v4();
+    let run = Uuid::new_v4();
+    let report = json!({"kind":"claude", "session_id":Uuid::new_v4().to_string(), "report_revision":Uuid::new_v4()});
+    let location = json!({"workspace_id":workspace, "pane_id":pane, "run_id":run});
+    assert!(Query::parse(Method::AgentSessionNotes, location.clone()).is_ok());
+    let mut bad = location.clone();
+    bad["source"] = Value::Null;
+    assert!(Query::parse(Method::AgentSessionNotes, bad).is_err());
+    let mut bad = location.clone();
+    bad["extra"] = json!(true);
+    assert!(Query::parse(Method::AgentSessionTodos, bad).is_err());
+    let mut bad = location;
+    bad["source"] = report;
+    bad["previous"] = json!({"id":Uuid::new_v4(), "revision":0});
+    assert!(Query::parse(Method::AgentSessionNoteDelete, bad).is_err());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn full_source_registry_replaces_the_same_id_without_retaining_aborted_tasks() {
+    let fixture = crate::runtime::http::AgentHttpFixture::new().await;
+    let shared = &fixture.server.shared;
+    let lease = shared
+        .clients
+        .register(&shared.auth, fixture.secret())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    let mut source = SourceSubscriptions::default();
+    let count = sodashitsu_domain::MAX_PANES + 1;
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        let id = Uuid::new_v4();
+        let abort = source.tasks.spawn(async move {
+            std::future::pending::<()>().await;
+            id
+        });
+        source.entries.insert(
+            id,
+            SourceEntry {
+                task_id: abort.id(),
+                abort,
+                connection: grant.clone(),
+                tools: false,
+            },
+        );
+        ids.push(id);
+    }
+    let id = ids[0];
+    assert!(source.can_insert(id));
+    assert!(!source.can_insert(Uuid::new_v4()));
+    for _ in 0..(count * 2) {
+        source.retire_for_replacement(id).await;
+        let abort = source.tasks.spawn(async move {
+            std::future::pending::<()>().await;
+            id
+        });
+        source.entries.insert(
+            id,
+            SourceEntry {
+                task_id: abort.id(),
+                abort,
+                connection: grant.clone(),
+                tools: true,
+            },
+        );
+        assert_eq!(source.tasks.len(), count);
+        assert!(source.can_insert(id));
+        assert!(!source.can_insert(Uuid::new_v4()));
+    }
+    source.retire_for_replacement(id).await;
+    source.ready.push_back(SourceSubscription {
+        id,
+        connection: grant.clone(),
+    });
+    assert_eq!(source.tasks.len() + source.ready.len(), count);
+    assert!(source.can_insert(id));
+    assert!(!source.can_insert(Uuid::new_v4()));
+    source.retire_for_replacement(id).await;
+    assert!(source.ready.is_empty());
+    assert_eq!(source.tasks.len(), count - 1);
+    drop(source);
+    drop(grant);
+    drop(lease);
+    fixture.finish().await;
 }

@@ -2438,6 +2438,15 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::SessionToolsProof(authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let _ = reply.send(self.session_tools_proof(authenticated.into_request()));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::ProjectInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -2492,6 +2501,8 @@ impl State {
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(request.target),
             pane_invocation::Operation::ApprovalReply(_)
+            | pane_invocation::Operation::AgentSessionNotes
+            | pane_invocation::Operation::AgentSessionTodos
             | pane_invocation::Operation::ProjectRead
             | pane_invocation::Operation::ProjectList
             | pane_invocation::Operation::ProjectSearch
@@ -3051,6 +3062,64 @@ impl State {
         let capability = slot.capability.as_ref().ok_or(Failure::StalePane)?;
         check_invocation_capability(capability, &request.capability)?;
         Ok(slot)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn session_tools_proof(
+        &mut self,
+        request: pane_invocation::Request,
+    ) -> std::result::Result<super::SessionToolsProof, Failure> {
+        use sodashitsu_protocol::agent_report::State;
+        let target = request.target;
+        let document = self.source.current().map_err(|_| Failure::Unavailable)?;
+        let workspace = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|workspace| {
+                workspace
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.panes.iter().any(|pane| pane.id == target.pane_id))
+            })
+            .map(|workspace| workspace.id)
+            .ok_or(Failure::StalePane)?;
+        let (_, epoch) = self
+            .source
+            .workspace_version(workspace)
+            .map_err(|_| Failure::StalePane)?;
+        let source = self.source.clone();
+        let slot = self.invocation_slot(&request)?;
+        let run = slot
+            .handle
+            .as_ref()
+            .ok_or(Failure::StalePane)?
+            .binding_run();
+        let (engine, session) = match slot.report.parent() {
+            State::Reported {
+                engine, session, ..
+            } => (*engine, session.clone()),
+            _ => return Err(Failure::NotFound),
+        };
+        let generation = slot
+            .report_generation
+            .get_or_insert_with(ReportGeneration::default);
+        let report = sodashitsu_protocol::session_tools::ReportRef {
+            kind: engine.as_str().to_owned(),
+            session_id: session.as_str().to_owned(),
+            report_revision: generation.revision,
+        };
+        let proof = super::SessionToolsProof {
+            target,
+            report,
+            source,
+            workspace,
+            epoch,
+            run,
+            generation: Arc::downgrade(&generation.gate),
+        };
+        proof.publish(|| ()).ok_or(Failure::StalePane)?;
+        Ok(proof)
     }
 
     #[cfg(target_os = "linux")]

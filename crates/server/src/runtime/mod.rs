@@ -50,6 +50,8 @@ mod questions;
 mod reminders;
 #[cfg(target_os = "linux")]
 mod schedules;
+#[cfg(target_os = "linux")]
+mod session_tools;
 mod storage;
 mod tasks;
 #[cfg(target_os = "linux")]
@@ -191,6 +193,8 @@ struct Shared {
     summary_settings: agent_summary::settings::SummarySettingsStore,
     #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
+    #[cfg(target_os = "linux")]
+    session_tools: Arc<session_tools::Service>,
     #[cfg(target_os = "linux")]
     fork_readiness: Arc<ws::ForkReadiness>,
     #[cfg(target_os = "linux")]
@@ -453,6 +457,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
+        let session_tools = session_tools::Service::new(files.clone(), clients.clone());
+        #[cfg(target_os = "linux")]
         let questions = questions::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
         let notifications = notifications::Broker::start(
@@ -487,6 +493,8 @@ impl Server {
             summary_settings,
             #[cfg(target_os = "linux")]
             agent_usage,
+            #[cfg(target_os = "linux")]
+            session_tools,
             #[cfg(target_os = "linux")]
             fork_readiness: Arc::default(),
             #[cfg(target_os = "linux")]

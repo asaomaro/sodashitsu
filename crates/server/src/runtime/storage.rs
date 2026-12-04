@@ -515,7 +515,12 @@ impl StateFiles {
         }
         result
     }
-    fn read(&self, ctx: &Context, name: &str, maximum: usize) -> Result<Option<Vec<u8>>> {
+    pub(super) fn read(
+        &self,
+        ctx: &Context,
+        name: &str,
+        maximum: usize,
+    ) -> Result<Option<Vec<u8>>> {
         let parent = self.lease.parent(ctx)?;
         let policy = ReadPolicy {
             max_bytes: maximum,

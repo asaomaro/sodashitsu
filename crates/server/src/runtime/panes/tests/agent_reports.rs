@@ -66,6 +66,10 @@ mod preview_viewers_ws;
 mod preview_ws;
 #[path = "agent_resume_ws.rs"]
 mod resume_ws;
+#[path = "session_tools.rs"]
+mod session_tools;
+#[path = "session_tools_transport.rs"]
+mod session_tools_transport;
 #[path = "agent_start_ws.rs"]
 mod start_ws;
 #[path = "subagent_reports.rs"]

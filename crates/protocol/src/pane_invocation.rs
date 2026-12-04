@@ -114,6 +114,8 @@ pub enum Operation {
         session: String,
     },
     AgentReport(Event),
+    AgentSessionNotes,
+    AgentSessionTodos,
     ApprovalReply(approval_reply::Request),
     Ask,
     Display(display::Operation),
@@ -184,6 +186,8 @@ impl Request {
                 Operation::Split { direction, session }
             }
             "ask" if fields.len() == 5 => Operation::Ask,
+            "agent_session_notes" if fields.len() == 5 => Operation::AgentSessionNotes,
+            "agent_session_todos" if fields.len() == 5 => Operation::AgentSessionTodos,
             approval_reply::OPERATION if fields.len() == 6 => {
                 Operation::ApprovalReply(approval_reply::Request::parse(fields.get("params")?)?)
             }
@@ -237,6 +241,8 @@ impl Request {
             Operation::Status => "status",
             Operation::Split { .. } => "split",
             Operation::AgentReport(_) => "agent_report",
+            Operation::AgentSessionNotes => "agent_session_notes",
+            Operation::AgentSessionTodos => "agent_session_todos",
             Operation::ApprovalReply(_) => approval_reply::OPERATION,
             Operation::Ask => "ask",
             Operation::Display(operation) => operation.header(),

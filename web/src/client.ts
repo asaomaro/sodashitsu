@@ -1,3 +1,4 @@
+import { notes as parseNotes, todos as parseTodos, toolsSubscription, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
 import { parseInfo, parseResolve, parsePrepared, parseAction, parseTerminalError, validateCandidates, TerminalFileError, type TerminalFilePort, type Candidate as TerminalCandidate, type ResolveResult, type Locality, type Purpose, type ActionResult, type OpenResult } from './terminal-file-api';
 import {GIT_REPLY_BYTES,gitJSON,gitRequest,gitHistory,gitChanges,gitDiff,gitErrorCode,type GitHistory,type GitChanges,type GitDiff,type GitMode} from './git';
 import { historyCatalogue, historyChild, historyQuery, historyResumeParams, type HistoryCatalogue, type HistoryChild, type HistoryQuery, type HistorySession } from './agent-history';
@@ -700,7 +701,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes });
       try {
         this.send({ id, method, ...(params === undefined ? {} : { params }) });
@@ -729,7 +730,7 @@ export class Client {
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
       || (method === 'state_read' && current !== undefined)
-      || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
+      || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
@@ -874,6 +875,27 @@ export class Client {
       settings: savedSummarySettings(settings) }, reply => { result = summarySettingsSnapshot(reply); },
       () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
     return result;
+  }
+
+  private async toolsControl<T>(method: string, params: unknown, parse: (v: unknown) => T, current: () => boolean, afterSend?: () => void): Promise<T> {
+    const connection = this.localManagementConnection(); const valid = () => connection() && current(); let result!: T;
+    await this.control(method, params, value => { result = parse(value); }, () => { if (!valid()) throw new OperationError('stale_connection'); }, valid, afterSend);
+    return result;
+  }
+  watchToolsSource(pane: SummaryPane, subscription: UUID, current: () => boolean): Promise<ReportRef | null> {
+    const id=uuid(subscription); return this.toolsControl('agent_session_tools_watch', {...summaryPane(pane),subscription_id:id}, v=>toolsSubscription(v,id),current);
+  }
+  readSessionNotes(pane: SummaryPane, source: ReportRef, current: () => boolean): Promise<Notes> {
+    return this.toolsControl('agent_session_notes',{...summaryPane(pane),source},v=>parseNotes(v,source),current);
+  }
+  readSessionTodos(pane: SummaryPane, source: ReportRef, current: () => boolean): Promise<Todos> {
+    return this.toolsControl('agent_session_todos',{...summaryPane(pane),source},v=>parseTodos(v,source),current);
+  }
+  saveSessionNote(pane: SummaryPane, source: ReportRef, fields: NoteFields, previous: {id:UUID;revision:number}|undefined, current: () => boolean, afterSend?: () => void): Promise<Notes & {saved_id?:UUID}> {
+    return this.toolsControl('agent_session_note_save',{...summaryPane(pane),source,fields,...(previous?{previous}:{})},v=>parseNotes(v,source,true),current,afterSend);
+  }
+  deleteSessionNote(pane: SummaryPane, source: ReportRef, previous: {id:UUID;revision:number}, current: () => boolean, afterSend?: () => void): Promise<Notes> {
+    return this.toolsControl('agent_session_note_delete',{...summaryPane(pane),source,previous},v=>parseNotes(v,source),current,afterSend);
   }
 
   watchSummarySource(pane: SummaryPane, subscription: UUID, current: () => boolean): Promise<ConversationSource | null> {

@@ -156,6 +156,21 @@ impl BindingScope {
         self.target.with_current(|| self.check_live_report())
     }
 
+    pub(in crate::runtime) fn session_tools_source(
+        &self,
+    ) -> Result<Option<sodashitsu_protocol::session_tools::ReportRef>> {
+        Ok(match self.check_report()? {
+            State::Reported {
+                engine, session, ..
+            } => Some(sodashitsu_protocol::session_tools::ReportRef {
+                kind: engine.as_str().to_owned(),
+                session_id: session.as_str().to_owned(),
+                report_revision: self.report_revision,
+            }),
+            _ => None,
+        })
+    }
+
     pub(in crate::runtime) fn matches_reported_foreground(&self) -> bool {
         self.report_origin
             .as_ref()
