@@ -39,21 +39,23 @@ pub(super) async fn execute(
         if caller.session().is_bridge() {
             return Err(error(Failure::Unauthorized));
         }
-        let request = core::Request::parse(&body).map_err(|reason| match reason {
+        let request = core::NormalRequest::parse(&body).map_err(|reason| match reason {
             core::Error::Invalid => error(Failure::Invalid),
             core::Error::Limit => limit(),
         })?;
-        let (scope, revision, action) = request.into_parts();
-        let reply = shared
+        let output = shared
             .work_binding
-            .execute_memory(caller, scope, revision, action)
+            .execute_normal_memory(caller, request)
             .await
             .map_err(error_response)?;
-        let output = reply.encode(revision).map_err(|reason| match reason {
-            core::Error::Invalid => error(Failure::Internal),
-            core::Error::Limit => limit(),
-        })?;
-        Ok(([(header::CONTENT_TYPE, "application/json")], output).into_response())
+        Ok((
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            output,
+        )
+            .into_response())
     }
     .await;
     result.unwrap_or_else(|response| response)

@@ -166,7 +166,7 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
         except urllib.error.HTTPError as error:
             response = error
         with response:
-            assert response.status == expected, 'unexpected status in private server fixture'
+            assert response.status in (expected if isinstance(expected, tuple) else (expected,)), 'unexpected status in private server fixture'
             payload = response.read(4 * 1024 * 1024 + 1)
             return (payload if raw else json.loads(payload)), response.headers
 
@@ -309,11 +309,18 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
 
     def binding(workspace, pane, run_id, status, *, action='read', revision=None, target=None,
                 expected_revision=None, expected=200):
-        body = {'action': action, 'workspace_id': workspace, 'pane_id': pane, 'run_id': run_id}
+        body = {'action': action, 'workspace_id': workspace, 'pane_id': pane, 'run_id': run_id,
+                'connection_id': None}
         if action in ('set', 'clear'):
             body['expected_revision'] = expected_revision
-        if action == 'set':
-            body['target_workspace_id'] = target
+            if action == 'set':
+                body['target_workspace_id'] = target
+            prepare = dict(body, action='prepare', intent=action)
+            prepared, headers = http('/api/v1/work/binding', 'POST', prepare, expected=expected)
+            assert headers['Cache-Control'] == 'no-store'
+            if expected != 200:
+                return prepared
+            body['context_id'] = prepared['context_id']
         value, headers = http('/api/v1/work/binding', 'POST', body, expected=expected)
         assert headers['Cache-Control'] == 'no-store'
         if expected != 200:
@@ -321,16 +328,23 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
         if action == 'set':
             revision = value['revision']
             assert str(uuid.UUID(revision)) == revision and uuid.UUID(revision).int != 0
-        reply = {'version': 1, 'workspace_id': workspace, 'pane_id': pane, 'run_id': run_id,
-                 'status': status, 'revision': revision}
+        assert value['version'] == 1 and value['action'] == action
+        assert value['workspace_id'] == workspace and value['pane_id'] == pane
+        assert value['run_id'] == run_id and value['connection_id'] is None
+        assert value['status'] == status and value['revision'] == revision
         if status == 'bound':
-            reply['target_workspace_id'] = target
-        assert value == reply
+            assert value['target_workspace_id'] == target
         return revision
 
     def memory(workspace, pane, run_id, revision, action, expected=200, **fields):
-        body = dict(workspace_id=workspace, pane_id=pane, run_id=run_id,
-                    binding_revision=revision, action=action, **fields)
+        scope = dict(workspace_id=workspace, pane_id=pane, run_id=run_id, connection_id=None)
+        prepare = dict(scope, action='prepare', intent='memory', expected_revision=revision)
+        # Preparation may reject an already stale binding before the memory request.
+        prepared, headers = http('/api/v1/work/binding', 'POST', prepare, expected=(200, expected))
+        assert headers['Cache-Control'] == 'no-store'
+        if expected != 200 and 'context_id' not in prepared:
+            return prepared
+        body = dict(scope, context_id=prepared['context_id'], binding_revision=revision, action=action, **fields)
         value, headers = http('/api/v1/work/memory', 'POST', body, expected=expected)
         assert headers['Cache-Control'] == 'no-store'
         if expected == 200:

@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "python3",
+    "-c",
+    "import ast,pathlib; p=pathlib.Path(\"scripts/smoke_pane_invocation.py\"); ast.parse(p.read_text(),filename=str(p)); print(\"PASS current HTTP fixture Python syntax\")"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.062,
+  "log_sha256": "da3aaa0377d7a63bd1bf28d32819b19f11b58687b3dd77374fadd1b1d9ed9341"
+}

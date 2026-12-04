@@ -1,0 +1,17 @@
+{
+  "source_freeze": "source-freeze-t1-v4.json",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-t1-normal-v4/soda",
+      "sha256": "e5924e54a129495ad77a0689484c10ac1ef446f9f91205afe44efede6af00d38",
+      "bytes": 78544536,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-t1-normal-v4/sodactl",
+      "sha256": "72a92b7432ccab7961754f72e30223e0ce7fcee8b6b2d9253f07490660dac230",
+      "bytes": 13413944,
+      "mode": 493
+    }
+  }
+}

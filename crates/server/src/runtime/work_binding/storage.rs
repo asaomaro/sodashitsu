@@ -69,6 +69,7 @@ pub(super) fn write(
     before: Option<&Disk>,
     after: &Document,
     check: impl FnOnce() -> persist::Result<()>,
+    publish: impl FnOnce(Box<dyn FnOnce() -> persist::Result<()> + '_>) -> persist::Result<()>,
 ) -> persist::Result<()> {
     let bytes = after
         .encode()
@@ -79,12 +80,18 @@ pub(super) fn write(
     } else {
         CommitMode::CreateOnly
     };
-    write.commit_with_check(context, None, mode, || {
-        if read(context, parent)?.as_ref() != before {
-            return Err(failure(Kind::IdentityChanged, Stage::Commit));
-        }
-        check()
-    })?;
+    write.commit_with_publication(
+        context,
+        None,
+        mode,
+        || {
+            if read(context, parent)?.as_ref() != before {
+                return Err(failure(Kind::IdentityChanged, Stage::Commit));
+            }
+            check()
+        },
+        publish,
+    )?;
     let saved =
         read(context, parent)?.ok_or_else(|| failure(Kind::IdentityChanged, Stage::Read))?;
     if saved.document != *after {

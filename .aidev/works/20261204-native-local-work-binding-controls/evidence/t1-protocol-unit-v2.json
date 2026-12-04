@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-protocol",
+    "--features",
+    "json"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 30.387,
+  "log_sha256": "6789de84e1579fb9f701cf9cacce73250fe8c07fc03b419f22c8fe091ab50401"
+}

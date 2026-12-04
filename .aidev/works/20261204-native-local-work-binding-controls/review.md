@@ -47,3 +47,14 @@ CHECK: ok
 FINDINGS: 0
 
 - root最終確認でN1変異を「準備済みproofの引継ぎを受付時の現在proof再捕捉へ戻す」と限定。受付の一検査だけを削除して後続guardに同じ旧proofを残す無効な負対照を避ける。試験の範囲・合否は変えない。
+
+## タスク点検ログ（T1・R1、別Terra medium context）
+
+- [should][conv:-] crates/server/src/runtime/work_binding/transaction.rs:333,596 prepareのexpires_in_msが常時300000で、発行から応答までの遅れを差し引かない / 対応: 実registryの期限Instantを応答へ渡し残り時間として返す最小修正を次差分で行う。
+
+## タスク点検ログ（T1・R2、別Terra medium context）
+
+CHECK: ok
+FINDINGS: 0
+
+- R1の期限表示を修正済。登録済みInstantをCompletionへ渡し、実残存時間を応答する。75ms保留した実HTTP応答とregistry期限を前後時刻で照合する試験を追加。root実行検証は継続中。

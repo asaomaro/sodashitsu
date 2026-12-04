@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v2.py",
+    "t1-nc-expiry-v4-same-positive",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t1-positive-tests-v4/server-tests",
+    "runtime::panes::hub::topology::tests::reports::binding_http::prepare_reply_reports_remaining_registered_lifetime_after_delay",
+    "--exact",
+    "--test-threads=1"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.685,
+  "log_sha256": "0a15079b8971909aa69e54e8d2a72385e4131d78c26679f6af8d96acf3f8542e"
+}

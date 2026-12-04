@@ -129,6 +129,20 @@ impl Window {
     }
 }
 impl Clients {
+    #[cfg(target_os = "linux")]
+    pub(super) fn publish_session<T>(
+        &self,
+        auth: &crate::auth::AuthService,
+        owner: &crate::auth::Verifier,
+        effect: impl FnOnce() -> T,
+    ) -> Result<T> {
+        let state = self.state.lock().map_err(|_| Error::Internal)?;
+        if state.status != Status::Running {
+            return Err(Error::Unauthorized);
+        }
+        auth.with_current_session_owner(owner, effect)
+            .ok_or(Error::Unauthorized)
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) fn hold_revocations_for_test(&self) -> impl Drop + '_ {
         self.state.lock().unwrap()
@@ -453,7 +467,7 @@ impl ConnectionGrant {
         }
     }
 
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(target_os = "linux")]
     pub fn owner_current(&self) -> bool {
         self.clients.state.lock().is_ok_and(|state| {
             self.entry(&state)

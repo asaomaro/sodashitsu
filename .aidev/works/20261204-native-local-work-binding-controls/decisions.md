@@ -45,3 +45,24 @@
 - 決定: 子workを増やさず4タスクを直列で進める。T1〜3のみtaskcheck、T4はcross/fresh。N1は準備済みproof引継ぎを旧来の受付時再捕捉へ戻す変異とする。
 - 理由 / 代替案: admissionの一検査だけ外しても旧proofを保持した後続guardが拒否し、負対照として無効になりうる。実際の保護を外した状態で狙ったassertが落ちることを記録する。
 - 影響: root全実行/台帳/Git、Terra medium実装・試験準備。入力source/正例binaryを固定し、各検証済みtaskをcommit/pushする。
+
+## D8: 共通の応答照合に既存sha2を使う
+
+- 背景: protocolの通常メモ応答で本文/返却版と送出本文/保存版のSHA-256対応を検証する。workspace-filesはprotocolに依存するため、そのVersion型をprotocolから逆参照すると循環する。
+- 決定: 既存採用済みのsha2 =0.11.1をprotocolのjson feature配下のoptional依存として使う。rootがcargo update --offline -p sodashitsu-protocolを実行し、lockfileはprotocol依存リストの1行追加だけで、外部package更新0を確認した。
+- 理由 / 代替案: 手製hashや循環依存、CLI/TUIで別々の照合を作らず、既存ライブラリと有限本文の共有検証を使う。
+- 影響: T1のCargo.toml/lockを同じsource freezeに含め、以後のrelease検証は--lockedで行う。
+
+## D9: T1は同じタスクのまま新contextへ引き継ぐ
+
+- 背景: 先行Terra mediumは共有DTO/registry/guard骨格を編集したが、context制約を具体的に報告してSTOPした。HTTP結線/metadata/fixture/競合試験は未完了。
+- 決定: rootが全編集停止を確認してsource freezeと途中compileを行い、未完了T1を別のTerra medium contextへ引き継ぐ。4タスクの粒度は維持し、未検証の骨格を完了/受入/台帳増分としない。
+- 理由 / 代替案: contextの継続だけで安全に完了できないため文書を増やしてタスクを細切れにせず、source差分と残件を同じtaskとして引き継ぐ。
+- 影響: 同時に製品を編集するauthorは一人、rootの実行前にSTOP/freezeする規則を維持する。初回compile E0277は実行記録へ残して次の編集担当へ返した。
+
+## D10: T1独立点検の期限表示を修正してまとめて検証する
+
+- 背景: T1 R1はshould1。registryの実期限は5分だがprepare応答が常に300000msを表示していた。応答が遅いと残り時間を過大に示す。
+- 決定: 発行した期限InstantをCompletionから応答へ引き継ぎ、応答生成時の残り時間を返す。root所有の未完了v3 compileを親argv/PID照合してSIGINTで取り消し、source freeze一致と子終了を確認してから修正し、新しいsourceで検証する。
+- 理由 / 代替案: 既知の修正前sourceの重いLTOを最後まで走らせてから同じ変更を再buildする重複を避ける。TTL自体や要求権限は変更しない。
+- 影響: v3 compileは285.616秒・signal INT(-2、wrapper254)で中断、PASS/FAIL/NCとして計上しない。v2既存正例37+protocol184はそのsourceの証拠として維持し、最終正例は修正後に確定する。

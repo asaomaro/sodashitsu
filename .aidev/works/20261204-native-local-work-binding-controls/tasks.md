@@ -23,7 +23,7 @@
 
 ## タスク
 
-- [ ] T1: 共有の通常HTTP契約とサーバーの確認・確定処理を完成させる
+- [x] T1: 共有の通常HTTP契約とサーバーの確認・確定処理を完成させる
       対象: `crates/protocol/src/work_binding.rs::{Scope,Action,Request::parse,Status::encode}`、`work_memory.rs::{Action,Request,Reply::parse_fields,Name,ContentVersion,Text}`、`crates/server/src/runtime/http/work.rs::{routes,binding,binding_error,error_parts}`、`http/work/memory.rs::{execute,limit}`、`runtime/work_binding/mod.rs::Broker::{submit,admit}` と `run`、`transaction.rs::{Project,Job::live,Job::plan,Job::perform}`、`storage.rs::write`、`memory.rs::Access::write`、`panes/work_binding.rs::BindingScope`、`caller.rs::CallerGrant`、`lifecycle.rs::ConnectionGrant::owner_current`。再利用 `Source::with_workspace_epochs` と `crates/persist/src/atomic.rs::PreparedWrite::commit_with_publication`。回帰入口 `http/work/{binding_tests,memory_tests}.rs`、`runtime/work_binding/{tests,memory/tests}.rs`、`runtime/panes/tests/work_binding_scope.rs`、`runtime/bridge/service_tests.rs`、`scripts/smoke_pane_invocation.py` の `--work-binding` / `--work-memory` のHTTPヘルパー。根拠は research A1–A5・A8–A9、primary P1–P10・P15・P20・P23–P25
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5
