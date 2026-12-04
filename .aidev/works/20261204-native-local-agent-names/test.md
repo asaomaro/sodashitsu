@@ -11,3 +11,13 @@
 正式smoke・配布物固定・利用者DOM/TTY確認はT3/test工程で一回実行する。
 
 - Rust v1 完了: 11件PASS、no-default check PASS、386.317秒 exit0。server限定1件は7.44秒。ログ `.git/aidev-notification-fixtures/local-work-inspection-primary/agent-names-rust-v1.{json,log}`。T1の名前設定/競合/同像TTL再解決/旧UUID拒否/解除を確認。追加した実Web graph確認のfixture編集時刻はserverコンパイル開始14秒後だったため、そのassertまで確認したとは計上しない。最終fixtureの該当1件の再実行はT2で必要な次のserverコンパイルに併せる。T1既存限定ケースの合格とT3正式受入を区別し、単独の重複server再コンパイルを避ける。
+
+## T2 CLI限定検証
+
+- `agent-names-cli-t2-v1`: protocol agent_start 1、actual alias 2、actual named_start 5、既存start 3、prompt 5、monitor 4、keys unit 2、start引数1の23 unique Rust PASS。通常配布CLI release build PASS、93.547秒 exit0。shared protocol/managementとCLIは実行中source freeze、server作者は別範囲を継続。ログ `.git/aidev-notification-fixtures/local-work-inspection-primary/agent-names-cli-t2-v1.{json,log}`。配布CLIは `.git/aidev-notification-fixtures/agent-names-primary/candidate/sodactl`、識別は同cli-manifest.jsonに一度記録。serverは未検証。
+- Web通常配布buildも9.671秒 exit0（型検査/Vite/display）。`agent-names-web-build-v1.{json,log}`。T1のcommitted Web sourceをbuild済みで、serverの次の通常配布buildがこれを埋め込む。T2のためにWeb全試験を繰り返していない。
+
+## T2 server限定検証
+
+- `agent-names-server-t2-v1` はprotocol agent_start 2件、server named_start 4件、agent_keys_tests 5件、shell_start 3件、outer timeout 1件、fork preview 1件の計16件PASSまで確認。T1の追加graph assertも5件内で最終ソースから実行しPASS。server通常配布buildは同runner内で継続中。全16件とCLI23件でprotocol1件が重複するためT2は38 unique Rust、T1の名前case再実行1件も引くとwork内は現時点48 unique Rust。未実行の正式smokeを加算しない。
+- rootのT2全Rust fmt check exit0。現在ソースはfixed、T3準備はscripts/docs/browser testに限定。T2をこの限定試験とtaskcheck0でコミットし、通常配布build/正式smoke/全AC/fresh finalはwork最終までに完了する。

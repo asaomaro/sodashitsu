@@ -1,7 +1,8 @@
 //! Read-only monitoring of current local agents.
 use crate::{
-    Failure, agent_read, client,
-    graph_reads::{self, IdSelector},
+    Failure,
+    agent_names::{self, AgentSelector},
+    agent_read, client, graph_reads,
     machines::Server,
     ws_client::Socket,
 };
@@ -19,14 +20,14 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 const USAGE: &str =
-    "expected agent list|read PANE|wait PANE --until idle|working|blocked --url URL";
+    "expected agent list|read PANE|@NAME|wait PANE|@NAME --until idle|working|blocked --url URL";
 const PANE_BYTES: usize = 2 * 1024 * 1024;
 const OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 enum Action {
     List,
-    Read(IdSelector, Option<usize>),
-    Wait(IdSelector, State, u64),
+    Read(AgentSelector, Option<usize>),
+    Wait(AgentSelector, State, u64),
 }
 struct Command {
     action: Action,
@@ -72,7 +73,7 @@ impl Command {
         let offset = if operation == "list" { 2 } else { 3 };
         let selector = if offset == 3 {
             Some(
-                IdSelector::parse(args.get(2).and_then(|s| s.to_str()).ok_or_else(invalid)?)
+                AgentSelector::parse(args.get(2).and_then(|s| s.to_str()).ok_or_else(invalid)?)
                     .ok_or_else(invalid)?,
             )
         } else {
@@ -286,17 +287,17 @@ async fn execute(command: Command, deadline: Instant) -> Result<Vec<u8>, Failure
             json!({"version":1,"agents":agents})
         }
         Action::Read(selector, lines) => {
-            let target = graph_reads::current_fork_source(&mut socket, &selector, deadline).await?;
+            let (target, fixed) = agent_names::resolve(&mut socket, &selector, deadline).await?;
             let started = Instant::now();
-            let first = agent(observe(&server, target).await?, None)?;
+            let first = agent(observe(&server, target).await?, fixed)?;
             let screen = get_screen(&server, target, lines).await?;
             tokio::time::sleep_until(started + Duration::from_millis(250)).await;
             agent(observe(&server, target).await?, Some(first.id()))?;
             json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),"run_id":target.run_id(),"agent_id":first.id(),"screen":screen})
         }
         Action::Wait(selector, until, _) => {
-            let target = graph_reads::current_fork_source(&mut socket, &selector, deadline).await?;
-            let mut fixed = None;
+            let (target, mut fixed) =
+                agent_names::resolve(&mut socket, &selector, deadline).await?;
             loop {
                 let started = Instant::now();
                 let reply = observe(&server, target).await?;

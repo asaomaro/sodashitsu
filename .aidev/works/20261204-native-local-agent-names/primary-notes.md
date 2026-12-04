@@ -19,3 +19,5 @@
 - P12 T1実物をroot直読。Namesは上限64のVecでpane/run・所有ProcessImage・foreground・kindを保持、fresh観測のみworkspace/現在観測UUIDを更新、名前操作は割当てUUIDを再照合。Graphはreport.kindと別のnamed_agentを省略可能で投影、期限残余は1..5000ms。Web/TUIの要求開始mono期限と有限消去の結線を確認。T1 R1の前面確認位置の指摘はpublish_run内へ移動済み。Web限定187件/型検査は15.231秒 exit0。Rust限定試験は継続中。
 - P13 rootが実WebのWorkspaceSession.vue::readGraphArrangementを照合。Webはgraph_arrangement_getを通常入口に使い、screen_read/readだけでは期限後の名前が更新されない。Get/Moveの現在pane投影にも同じ有界再観測を結線し、T1サーバー限定ケースで5.2秒後の実arrangement応答の名前を確認する。server crate本体のコンパイル前、依存crateコンパイル中に差分とfixtureを確定。最終reviewでこの結線差分も点検する。
 - P13時刻の補正: ws/graph.rs は01:50:02、server rustc開始01:50:08、追加したfixtureは01:50:22。fixture編集がコンパイル開始後だったため、v1だけから新しいgraph確認まで通過したとは数えない。実行終了後に最終sourceのserver限定ケースだけ再実行して証跡を確定する。変更をfreezeする順序の不備であり、全Rust/Web再実行はしない。
+
+- P14 T2一次API照合: 通常5キー/名前付き7キーの長さと項目を対応させ、通常項目+未知2キーを通さない。作者へ修正共有。CLI実物ではNameStatusと観測を元期限内で進め、knownboundとwriteを後続失敗でも保持。live名の後の新操作でworkspaceを再確認する場合と、開始済み初期名予約の固定target3を区別し、後者は移動先workspaceへ差し替えないよう作者へ共有。

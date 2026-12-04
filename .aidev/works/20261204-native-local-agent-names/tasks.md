@@ -21,7 +21,7 @@
   - 5秒の観測期限で名前を表示・解決できなくなった後、新操作の有効な同像確認で名前だけを回復し、旧UUIDで始めた操作は拒否する。別像・別run・停止・閉鎖の解放と、無変更の結果・不明な休眠名の占有を限定試験で確認する。
   - 通常観測とグラフの厳密な型をRust/Web/TUIでそろえる。最大64paneの名前付き投影、遅延応答の `fresh_for_ms`、期限切れでの省略、報告kindだけで名前を結合しないことをパーサー・表示試験で確認する。
 
-- [ ] T2: 起動前の初期名予約と確定結果、既存CLI操作の明示 `@NAME` 参照を結線する
+- [x] T2: 起動前の初期名予約と確定結果、既存CLI操作の明示 `@NAME` 参照を結線する
       対象: `crates/protocol/src/agent_start.rs::{Request,Reply}` と `agent_keys.rs::Target`、`crates/management-client/src/lib.rs::Method`、`crates/server/src/runtime/ws.rs` の通常WS寿命と `ws/agent_keys.rs::{Pending,start,finish_start}`、`panes/agent_start.rs::{Reservation,Receipts,Hub::agent_start}`、`panes/owner/observation.rs::Observation::finish` とT1の名前表、`crates/sodactl/src/{agent_start,agent_monitor,agent_prompt,agent_keys,graph_reads}.rs`。根拠 調査A1–A3、一次照合P9–P11、構造設計「採取と確定の順序」
       依存: T1
       AC: AC1, AC2, AC3, AC4
@@ -31,8 +31,9 @@
 
 - [ ] T3: 既存の隔離fixtureを再利用する正式smoke入口と利用手順を揃える
       対象: `scripts/{smoke_cli_agent_start,smoke_agent_monitor_cli,smoke_cli_agent_keys}.py` と実PTY/CLIの既存fixture、`web/tests/{agent-observation.test.ts,agent-observation-ui.spec.ts}` の通常担当表示、`crates/tui/src/view/tab/graph.rs` のグラフ表示と既存の実TTY fixture、`scripts/smoke`、`.aidev/config.yml::smokeCommands`、`docs/agent-observation.md`。根拠 調査A4、仕様AC5、構造設計「選択理由とtasksへの申し送り」
-      依存: T2
+      依存: T1
       AC: AC1, AC2, AC3, AC4, AC5
 
+  - T2のAPI・ソース固定と独立点検通過後は、T2限定ビルド中に非重複のfixture・手順を準備できる。正式実行とT3コミットはT2検証・コミット後に行う。
   - 私有実server/PTY/CLIで名前の設定・解除・寿命、起動前の重複拒否、初期名と名前参照の操作を一巡する。既存Web/TUIの結果は利用者が見るブラウザDOMと端末表示で確認できる形にし、正式smokeの入口にまとめる。
   - 利用手順をCLIのhelpに揃え、名前の寿命、初期名の結果が不明な場合、観測期限と表示、今回の受入範囲を文書化する。正式実行と証跡はtest工程に渡す。

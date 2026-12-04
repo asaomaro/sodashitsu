@@ -37,6 +37,8 @@ pub(super) use source::Source;
 pub(super) use source::scope_snapshot;
 mod owner;
 #[cfg(target_os = "linux")]
+pub(in crate::runtime) use owner::BindingRun as NameBindingRun;
+#[cfg(target_os = "linux")]
 mod preview;
 #[cfg(target_os = "linux")]
 pub(super) use preview::preparations::transfer::{

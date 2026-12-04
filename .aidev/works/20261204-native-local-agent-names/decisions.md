@@ -25,3 +25,7 @@
 - T1の実装照合でpaneのworkspace移動を確認。名前の物理行はpane/runと所有像で照合し、後のfresh観測だけ現在workspace/観測UUIDを更新する。解決済みの4UUIDを移動先へ差し替えない。古いworkspaceに行を残して名前を永久占有する状態を避ける。
 
 - T1は限定11Rust+187Web/型検査と独立点検R2 zeroでコミットする。追加のgraph fixture assertの再実行は次のT2 serverビルドに併せ、正式smokeはT3の一回を維持する。work全ACの正式受入や移行スコアの加点はまだ行わない。
+
+- T2公開契約: 名前付き起動だけname/name_wait_msの7キー、operation_id付き受領証、元WSのagent_start_name_status。statusはpending/bound(agent_id)/failed(error)、固定errorはwrong_engine/run_changed/cancelled/expired。WSは単一operation lease、結果とライブ名/予約の公開はNamesの同mutex。send-keysのUUID/prefixは既存current_terminalを保ち、名前分岐だけ既存共通resolveを使う。
+
+- T2 API/source freeze・独立点検0・CLI23件成功後、server限定ビルドの待ち時間を使ってT3の非重複fixture/手順準備を並行する。T3依存をT1とし、T2固定を準備開始条件、T2検証とコミットを正式実行/コミット条件として明記。状態・API・受入基準は変更せず、rootのみ実行、T2作者は停止済み。

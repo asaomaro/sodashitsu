@@ -822,6 +822,17 @@ impl Observation {
         let mut previous_fork_pin = None;
         #[cfg(target_os = "linux")]
         let mut retired_name = None;
+        #[cfg(target_os = "linux")]
+        let start_reservation = pending
+            .target
+            .names_observation()
+            .then(|| {
+                pending
+                    .target
+                    .names()
+                    .start_candidate(pending.target.request())
+            })
+            .flatten();
         let result = pending.target.with_current(|| {
             if closing || *stop.borrow() || reply.is_closed() {
                 return Err(Failure::Cancelled);
@@ -854,7 +865,7 @@ impl Observation {
                     let proof = candidate
                         .as_ref()
                         .and_then(|prepared| prepared.fresh_input_proof());
-                    let (name, retired) = pending.target.names().observe(
+                    let (mut name, retired) = pending.target.names().observe(
                         pending.target.request(),
                         value.status(),
                         value.agent(),
@@ -862,6 +873,36 @@ impl Observation {
                         value.expires_at(),
                     );
                     retired_name = retired;
+                    if let Some(reservation) = start_reservation.as_ref()
+                        && let Some(agent) = value.agent()
+                        && let Some((foreground, image, expires)) =
+                            candidate.as_ref().and_then(|p| p.fresh_input_proof())
+                    {
+                        let accepted = reservation
+                            .grant
+                            .publish(|| {
+                                let Some(_run) = reservation.run.lock_current() else {
+                                    return (None, None);
+                                };
+                                pending.target.names().bind_start(
+                                    reservation.operation_id,
+                                    pending.captured,
+                                    pending.target.request(),
+                                    agent,
+                                    foreground,
+                                    image,
+                                    expires,
+                                    value.expires_at(),
+                                )
+                            })
+                            .ok();
+                        if let Some((Some(initial_name), old)) = accepted {
+                            name = Some(initial_name);
+                            if old.is_some() {
+                                retired_name = old;
+                            }
+                        }
+                    }
                     value.with_agent_name(name)
                 } else {
                     value

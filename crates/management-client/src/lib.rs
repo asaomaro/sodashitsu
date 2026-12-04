@@ -72,6 +72,7 @@ pub enum Method {
     AgentStart,
     AgentNameSet,
     AgentNameResolve,
+    AgentStartNameStatus,
     AgentSessions,
     AgentResume,
     AgentForkPreview,
@@ -118,6 +119,11 @@ impl Method {
                 agent_names::SET_METHOD,
                 agent_names::REQUEST_BYTES,
                 agent_names::REPLY_BYTES,
+            ),
+            Self::AgentStartNameStatus => (
+                agent_start::NAME_STATUS_METHOD,
+                agent_start::NAME_STATUS_BYTES,
+                agent_start::NAME_STATUS_BYTES,
             ),
             Self::AgentNameResolve => (
                 agent_names::RESOLVE_METHOD,

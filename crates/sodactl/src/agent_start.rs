@@ -11,8 +11,11 @@ use sodashitsu_agent_observation::{Kind, Request as Pane, State, Status};
 use sodashitsu_management_client::before_deadline;
 use sodashitsu_protocol::{
     agent_keys::Outcome,
+    agent_names::AgentName,
     agent_report::Engine,
-    agent_start::{Reply, Request, Stage, Target, valid_argv},
+    agent_start::{
+        NameStatus, NameStatusReply, NameStatusRequest, Reply, Request, Stage, Target, valid_argv,
+    },
 };
 use std::{
     ffi::OsString,
@@ -23,7 +26,7 @@ use std::{
 };
 use tokio::time::Instant;
 
-const USAGE: &str = "expected agent start PANE --engine claude|codex --url URL [--ca-file ABS] [--timeout MS] [-- ARG ...]";
+const USAGE: &str = "expected agent start PANE --engine claude|codex [--name NAME] --url URL [--ca-file ABS] [--timeout MS] [-- ARG ...]";
 fn invalid() -> Failure {
     Failure::input(USAGE)
 }
@@ -41,6 +44,7 @@ fn not_sent() -> Failure {
 struct Options {
     selector: IdSelector,
     engine: Engine,
+    name: Option<AgentName>,
     argv: Vec<String>,
     url: Url,
     ca: Option<PathBuf>,
@@ -69,6 +73,10 @@ impl Options {
             .and_then(|s| s.to_str())
             .and_then(Engine::parse)
             .ok_or_else(invalid)?;
+        let name = opts
+            .remove("--name")
+            .map(|v| v.to_str().and_then(AgentName::parse).ok_or_else(invalid))
+            .transpose()?;
         let url = opts
             .remove("--url")
             .and_then(|s| s.to_str())
@@ -90,6 +98,7 @@ impl Options {
         Ok(Self {
             selector,
             engine,
+            name,
             argv,
             url,
             ca,
@@ -156,14 +165,192 @@ async fn readiness(
         })?;
     }
 }
+async fn named_readiness(
+    server: &Server,
+    socket: &mut ws_client::Socket,
+    pane: Pane,
+    target: Target,
+    engine: Engine,
+    name: AgentName,
+    operation: uuid::Uuid,
+    deadline: Instant,
+) -> (Value, Value, u8) {
+    let mut observed_id = None;
+    let mut bound = None;
+    let mut wrong_engine = false;
+    loop {
+        let started = Instant::now();
+        let status = socket
+            .call(
+                Method::AgentStartNameStatus,
+                NameStatusRequest {
+                    operation_id: operation,
+                }
+                .parameters(),
+                deadline,
+            )
+            .await;
+        let status = match status {
+            Ok(value) => NameStatusReply::parse(&value, target, operation).map(|r| r.status),
+            Err(CallError::Rejected(code)) if code == "authentication_required" => {
+                return (
+                    json!({"status":"failed","error":"AuthenticationError"}),
+                    bound.map_or_else(
+                        || json!({"status":"unknown","name":name}),
+                        |id| json!({"status":"bound","name":name,"agent_id":id}),
+                    ),
+                    3,
+                );
+            }
+            Err(_) => None,
+        };
+        match status {
+            Some(NameStatus::Pending) if bound.is_none() => (),
+            Some(NameStatus::Bound { agent_id }) => {
+                if bound.is_some_and(|id| id != agent_id)
+                    || observed_id.is_some_and(|id| id != agent_id)
+                {
+                    return (
+                        json!({"status":"failed","error":"AgentInstanceChanged"}),
+                        bound.map_or_else(
+                            || json!({"status":"bound","name":name,"agent_id":agent_id}),
+                            |id| json!({"status":"bound","name":name,"agent_id":id}),
+                        ),
+                        1,
+                    );
+                }
+                bound = Some(agent_id);
+            }
+            Some(NameStatus::Failed { error }) if bound.is_none() => {
+                return (
+                    json!({"status":"failed","error":"AgentNameAssignmentFailed"}),
+                    json!({"status":"failed","name":name,"error":error.as_str()}),
+                    1,
+                );
+            }
+            _ => {
+                return (
+                    json!({"status":"failed","error":"AgentNameOutcomeUnknown"}),
+                    bound.map_or_else(
+                        || json!({"status":"unknown","name":name}),
+                        |id| json!({"status":"bound","name":name,"agent_id":id}),
+                    ),
+                    1,
+                );
+            }
+        }
+        if wrong_engine {
+            return (
+                json!({"status":"failed","error":"AgentEngineChanged"}),
+                bound.map_or_else(
+                    || json!({"status":"unknown","name":name}),
+                    |id| json!({"status":"bound","name":name,"agent_id":id}),
+                ),
+                1,
+            );
+        }
+        let observation = before_deadline(deadline, agent_monitor::observe(server, pane)).await;
+        let reply = match observation {
+            Some(Ok(reply)) => reply,
+            Some(Err(error)) => {
+                return (
+                    json!({"status":"failed","error":error.name}),
+                    bound.map_or_else(
+                        || json!({"status":"unknown","name":name}),
+                        |id| json!({"status":"bound","name":name,"agent_id":id}),
+                    ),
+                    if error.name == "AuthenticationError" {
+                        3
+                    } else {
+                        1
+                    },
+                );
+            }
+            None => {
+                return (
+                    json!({"status":"failed","error":if bound.is_some() { "AgentReadinessTimeout" } else { "AgentNameOutcomeUnknown" }}),
+                    bound.map_or_else(
+                        || json!({"status":"unknown","name":name}),
+                        |id| json!({"status":"bound","name":name,"agent_id":id}),
+                    ),
+                    1,
+                );
+            }
+        };
+        match reply.status() {
+            Status::Observed => match agent_monitor::agent(reply, observed_id.or(bound)) {
+                Ok(agent) if agent.kind() == Kind::from(engine) => {
+                    observed_id = Some(agent.id());
+                    if agent.state() == State::Idle && bound == observed_id {
+                        return (
+                            json!({"status":"ready","observation":reply}),
+                            json!({"status":"bound","name":name,"agent_id":agent.id()}),
+                            0,
+                        );
+                    }
+                }
+                Ok(_) => {
+                    wrong_engine = true;
+                }
+                Err(error) => {
+                    return (
+                        json!({"status":"failed","error":error.name}),
+                        bound.map_or_else(
+                            || json!({"status":"unknown","name":name}),
+                            |id| json!({"status":"bound","name":name,"agent_id":id}),
+                        ),
+                        1,
+                    );
+                }
+            },
+            Status::Unknown | Status::Unrecognized if observed_id.is_none() && bound.is_none() => {
+                ()
+            }
+            _ => {
+                let error = agent_monitor::agent(reply, observed_id.or(bound))
+                    .err()
+                    .map_or("AgentObservationUnavailable", |e| e.name);
+                return (
+                    json!({"status":"failed","error":error}),
+                    bound.map_or_else(
+                        || json!({"status":"unknown","name":name}),
+                        |id| json!({"status":"bound","name":name,"agent_id":id}),
+                    ),
+                    1,
+                );
+            }
+        }
+        if before_deadline(
+            deadline,
+            tokio::time::sleep_until(started + Duration::from_millis(500)),
+        )
+        .await
+        .is_none()
+        {
+            return (
+                json!({"status":"failed","error":if bound.is_some() { "AgentReadinessTimeout" } else { "AgentNameOutcomeUnknown" }}),
+                bound.map_or_else(
+                    || json!({"status":"unknown","name":name}),
+                    |id| json!({"status":"bound","name":name,"agent_id":id}),
+                ),
+                1,
+            );
+        }
+    }
+}
 fn output(
     target: Target,
     engine: Engine,
     interrupt: Stage,
     command: Stage,
     readiness: Value,
+    initial_name: Option<Value>,
 ) -> Value {
-    json!({"version":1,"target":target,"engine":engine.as_str(),"interrupt":interrupt,"command":command,"readiness":readiness})
+    let mut value = json!({"version":1,"target":target,"engine":engine.as_str(),"interrupt":interrupt,"command":command,"readiness":readiness});
+    if let Some(name) = initial_name {
+        value["initial_name"] = name;
+    }
+    value
 }
 async fn execute(options: Options) -> Result<(Value, u8), Failure> {
     let deadline = Instant::now() + Duration::from_millis(options.millis);
@@ -185,15 +372,47 @@ async fn execute(options: Options) -> Result<(Value, u8), Failure> {
     if Instant::now() >= deadline {
         return Err(not_sent());
     }
-    let params = Request::parameters(target, options.engine, &options.argv).ok_or_else(invalid)?;
+    let params = if let Some(name) = options.name {
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(300_000);
+        if remaining == 0 {
+            return Err(not_sent());
+        }
+        Request::parameters_named(
+            target,
+            options.engine,
+            &options.argv,
+            name,
+            remaining as u32,
+        )
+        .ok_or_else(invalid)?
+    } else {
+        Request::parameters(target, options.engine, &options.argv).ok_or_else(invalid)?
+    };
     let result = socket
         .call_with_start(Method::AgentStart, params, deadline, deadline)
         .await;
     let parsed = match result {
-        Ok(Some(value)) => Reply::parse(&value, target, options.engine),
+        Ok(Some(value)) => {
+            if options.name.is_some() {
+                Reply::parse_named(&value, target, options.engine)
+            } else {
+                Reply::parse(&value, target, options.engine)
+            }
+        }
         Ok(None) | Err(CallError::Unsent) => return Err(not_sent()),
         Err(CallError::Rejected(code)) if code == "authentication_required" => {
             return Err(client::unauthorized());
+        }
+        Err(CallError::Rejected(code))
+            if code == "agent_name_conflict" && options.name.is_some() =>
+        {
+            return Err(failure(
+                "AgentNameConflict",
+                "the agent name is already in use",
+            ));
         }
         Err(_) => None,
     };
@@ -212,12 +431,54 @@ async fn execute(options: Options) -> Result<(Value, u8), Failure> {
                 interrupt,
                 command,
                 json!({"status":"not_started"}),
+                options.name.map(|name| {
+                    let known_incomplete = matches!(interrupt.write, Outcome::Unwritten | Outcome::Partial { .. })
+                        || matches!(command.write, Outcome::Unwritten | Outcome::Partial { .. });
+                    json!({"status":if known_incomplete { "not_started" } else { "unknown" },"name":name})
+                }),
             ),
             1,
         ));
     }
+    if let Some(name) = options.name {
+        let operation = parsed.and_then(|reply| reply.operation_id);
+        let (ready, initial, code) = match operation {
+            Some(operation) => {
+                named_readiness(
+                    &server,
+                    &mut socket,
+                    pane,
+                    target,
+                    options.engine,
+                    name,
+                    operation,
+                    deadline,
+                )
+                .await
+            }
+            None => (
+                json!({"status":"failed","error":"AgentNameOutcomeUnknown"}),
+                json!({"status":"unknown","name":name}),
+                1,
+            ),
+        };
+        return Ok((
+            output(
+                target,
+                options.engine,
+                interrupt,
+                command,
+                ready,
+                Some(initial),
+            ),
+            code,
+        ));
+    }
     match readiness(&server, pane, options.engine, deadline).await {
-        Ok(value) => Ok((output(target, options.engine, interrupt, command, value), 0)),
+        Ok(value) => Ok((
+            output(target, options.engine, interrupt, command, value, None),
+            0,
+        )),
         Err(e) => Ok((
             output(
                 target,
@@ -225,6 +486,7 @@ async fn execute(options: Options) -> Result<(Value, u8), Failure> {
                 interrupt,
                 command,
                 json!({"status":"failed","error":e.name}),
+                None,
             ),
             if e.name == "AuthenticationError" {
                 3

@@ -1,7 +1,8 @@
 //! Send one protected prompt and optionally observe the same current agent.
 use crate::{
-    Failure, agent_keys, agent_monitor, client,
-    graph_reads::{self, IdSelector},
+    Failure, agent_keys, agent_monitor,
+    agent_names::{self, AgentSelector},
+    client,
     machines::Server,
     ws_client::{self, CallError, Method},
 };
@@ -19,7 +20,7 @@ use std::{
 };
 use tokio::time::Instant;
 
-const USAGE: &str = "expected agent prompt PANE --text TEXT --url URL [--ca-file ABS] [--wait [--until idle|working|blocked] [--timeout MS]]";
+const USAGE: &str = "expected agent prompt PANE|@NAME --text TEXT --url URL [--ca-file ABS] [--wait [--until idle|working|blocked] [--timeout MS]]";
 fn invalid() -> Failure {
     Failure::input(USAGE)
 }
@@ -38,7 +39,7 @@ fn not_sent() -> Failure {
 }
 
 struct Options {
-    selector: IdSelector,
+    selector: AgentSelector,
     text: String,
     url: Url,
     ca: Option<PathBuf>,
@@ -49,7 +50,7 @@ impl Options {
         let selector = args
             .first()
             .and_then(|s| s.to_str())
-            .and_then(IdSelector::parse)
+            .and_then(AgentSelector::parse)
             .ok_or_else(invalid)?;
         let mut wait = false;
         let mut pairs = Vec::new();
@@ -153,11 +154,11 @@ async fn execute(options: Options) -> Result<(Value, u8), Failure> {
         let server = Server::connect(options.url, options.ca).await?;
         let request = server.request(reqwest::Method::GET, "api/v1/ws")?;
         let mut socket = ws_client::Socket::connect(request, &server.origin()).await?;
-        let pane =
-            graph_reads::current_fork_source(&mut socket, &options.selector, send_deadline).await?;
+        let (pane, fixed) =
+            agent_names::resolve(&mut socket, &options.selector, send_deadline).await?;
         agent_keys::reject_self(pane).await?;
         let observed = agent_monitor::observe(&server, pane).await?;
-        let agent = agent_monitor::agent(observed, None)?;
+        let agent = agent_monitor::agent(observed, fixed)?;
         let target = Target::new(
             pane.workspace_id(),
             pane.pane_id(),

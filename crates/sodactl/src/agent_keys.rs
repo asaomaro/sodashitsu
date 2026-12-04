@@ -1,7 +1,8 @@
 //! Send one validated sequence over the same socket that resolved the local target.
 use crate::{
-    Failure, agent_read, client,
-    graph_reads::{self, IdSelector},
+    Failure, agent_monitor,
+    agent_names::{self, AgentSelector},
+    agent_read, client, graph_reads,
     machines::Server,
     ws_client::{self, CallError, Method},
 };
@@ -17,13 +18,13 @@ use std::{
 };
 use tokio::time::Instant;
 
-const USAGE: &str = "Usage: sodactl agent send-keys TARGET KEY... --url URL [--ca-file ABS]";
+const USAGE: &str = "Usage: sodactl agent send-keys TARGET|@NAME KEY... --url URL [--ca-file ABS]";
 const READ_TIME: Duration = Duration::from_secs(10);
 const SEND_TIME: Duration = Duration::from_secs(2);
 const REPLY_TIME: Duration = Duration::from_secs(8);
 
 struct Options {
-    selector: IdSelector,
+    selector: AgentSelector,
     keys: Vec<String>,
     bytes: usize,
     url: Url,
@@ -36,10 +37,10 @@ impl Options {
         let (selector, keys_and_flags) = args.split_first().ok_or_else(usage)?;
         let selector = selector
             .to_str()
-            .and_then(IdSelector::parse)
+            .and_then(AgentSelector::parse)
             .ok_or_else(|| {
                 Failure::input(
-                    "TARGET must be a canonical UUID or a prefix of at least four characters",
+                    "TARGET must be a canonical UUID, a prefix of at least four characters, or @NAME",
                 )
             })?;
         let mut args = keys_and_flags.iter();
@@ -81,23 +82,38 @@ impl Options {
         let server = Server::connect(self.url, self.ca_file).await?;
         let request = server.request(reqwest::Method::GET, "api/v1/ws")?;
         let mut socket = ws_client::Socket::connect(request, &server.origin()).await?;
-        let pane =
-            graph_reads::current_terminal(&mut socket, &self.selector, Instant::now() + READ_TIME)
-                .await?;
+        let deadline = Instant::now() + READ_TIME;
+        let (pane, fixed) = match &self.selector {
+            AgentSelector::Pane(selector) => (
+                graph_reads::current_terminal(&mut socket, selector, deadline).await?,
+                None,
+            ),
+            AgentSelector::Name(_) => {
+                agent_names::resolve(&mut socket, &self.selector, deadline).await?
+            }
+        };
         reject_self(pane).await?;
-        let observed = agent_read::observe(&server, pane).await?;
+        let observed = if fixed.is_some() {
+            agent_monitor::observe(&server, pane).await?
+        } else {
+            agent_read::observe(&server, pane).await?
+        };
         if matches!(observed.status(), Status::Stale | Status::NotRunning) {
             return Err(failure(
                 "AgentRunChanged",
                 "the selected agent or run changed",
             ));
         }
-        let agent = observed.agent().ok_or_else(|| {
-            failure(
-                "AgentTargetUnavailable",
-                "the selected terminal has no current agent",
-            )
-        })?;
+        let agent = if fixed.is_some() {
+            agent_monitor::agent(observed, fixed)?
+        } else {
+            observed.agent().ok_or_else(|| {
+                failure(
+                    "AgentTargetUnavailable",
+                    "the selected terminal has no current agent",
+                )
+            })?
+        };
         let target = Target::new(
             pane.workspace_id(),
             pane.pane_id(),
