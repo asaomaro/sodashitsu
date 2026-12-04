@@ -323,6 +323,16 @@ impl FileSourceHost {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn test_finish_request(&mut self, id: Uuid) {
+        let slot = self
+            .slot
+            .as_mut()
+            .filter(|slot| slot.id == id)
+            .expect("source slot");
+        assert!(slot.exchange.take().is_some(), "source request expected");
+    }
+
     pub fn start(&mut self, paths: Vec<String>) -> io::Result<Uuid> {
         self.reap()?;
         if self.slot.is_some() {

@@ -460,6 +460,37 @@ pub(super) fn test_returning_transfer(owner: Owner, bundle: Uuid) -> Transfer {
 }
 
 #[cfg(test)]
+pub(super) fn test_pipeline_transfer(owner: Owner, bundle: Uuid, transfer: Uuid) -> Transfer {
+    let mut file = test_remote_transfer(owner, bundle, transfer);
+    file.phase = Phase::Begin;
+    file.info[0].size = 20;
+    file.offset = 4;
+    file.block = Some(vec![1; 4]);
+    file.read_pending = false;
+    file
+}
+
+#[cfg(test)]
+pub(super) fn test_empty_transfer(owner: Owner, bundle: Uuid, transfer: Uuid) -> Transfer {
+    let mut file = test_pipeline_transfer(owner, bundle, transfer);
+    file.info[0].size = 0;
+    file.offset = 0;
+    file.block = Some(Vec::new());
+    file.last = true;
+    file
+}
+
+#[cfg(test)]
+pub(super) fn test_allow_next_chunk(file: &mut Transfer) {
+    file.next_chunk = Instant::now();
+}
+
+#[cfg(test)]
+pub(super) fn test_outstanding(file: &Transfer) -> usize {
+    file.outstanding
+}
+
+#[cfg(test)]
 pub(super) fn test_rechecking_transfer(owner: Owner, bundle: Uuid) -> Transfer {
     let mut file = test_returning_transfer(owner, bundle);
     file.phase = Phase::Recheck;
@@ -845,7 +876,7 @@ impl Transfer {
         (self.phase == Phase::Reading
             && self.local.is_none()
             && self.block.is_some()
-            && self.outstanding == 0)
+            && self.outstanding < 4)
             .then_some(self.next_chunk)
     }
     pub(super) async fn local_event(&mut self) -> FileEvent {
@@ -1119,53 +1150,74 @@ impl Viewer<'_> {
                     }
                 }
             }
-        } else if self.signals.remote && file.outstanding == 0 && Instant::now() >= file.next_chunk
-        {
-            if let Some(bytes) = file.block.take() {
-                if bytes.is_empty() && file.last {
-                    let params = serde_json::json!({"transfer_id": file.transfer});
-                    let sent = self.connection.file_send(
-                        file.bundle,
-                        file.transfer,
-                        FileKind::Commit,
-                        params,
-                    );
-                    if !matches!(
-                        tokio::time::timeout_at(file.deadline, sent).await,
-                        Ok(Ok(()))
-                    ) {
-                        file.rows.push(ResultRow {
-                            outcome: SaveOutcome::Unknown(
-                                crate::connection::dropped_file::FailureReason::Transport,
-                            ),
-                            paste: PasteStatus::Unpasted,
-                        });
-                        self.finish_file(false);
-                        return Err(connection::Error::Transport.into());
+        } else if self.signals.remote {
+            if Instant::now() >= file.deadline {
+                self.cancel_file("deadline").await;
+                return Ok(());
+            }
+            if file.outstanding < 4 && Instant::now() >= file.next_chunk {
+                if let Some(bytes) = file.block.take() {
+                    if !bytes.is_empty() {
+                        use base64::{Engine, engine::general_purpose::STANDARD};
+                        let next = file.sent + bytes.len() as u64;
+                        let params = serde_json::json!({"transfer_id": file.transfer, "offset": file.sent, "data": STANDARD.encode(bytes)});
+                        let sent = self.connection.file_send(
+                            file.bundle,
+                            file.transfer,
+                            FileKind::Chunk { next_offset: next },
+                            params,
+                        );
+                        if !matches!(
+                            tokio::time::timeout_at(file.deadline, sent).await,
+                            Ok(Ok(()))
+                        ) {
+                            self.finish_file(false);
+                            return Err(connection::Error::Transport.into());
+                        }
+                        file.sent = next;
+                        file.outstanding += 1;
+                        file.next_chunk =
+                            Instant::now() + Duration::from_nanos(1_000_000_000 / 112 + 1);
                     }
-                    file.phase = Phase::Commit;
-                } else {
-                    use base64::{Engine, engine::general_purpose::STANDARD};
-                    let next = file.sent + bytes.len() as u64;
-                    let params = serde_json::json!({"transfer_id": file.transfer, "offset": file.sent, "data": STANDARD.encode(bytes)});
-                    let sent = self.connection.file_send(
-                        file.bundle,
-                        file.transfer,
-                        FileKind::Chunk { next_offset: next },
-                        params,
-                    );
-                    if !matches!(
-                        tokio::time::timeout_at(file.deadline, sent).await,
-                        Ok(Ok(()))
-                    ) {
-                        self.finish_file(false);
-                        return Err(connection::Error::Transport.into());
+                    if !file.last {
+                        if self.source.read_next(file.bundle, file.row).is_err() {
+                            file.rows.push(ResultRow {
+                                outcome: SaveOutcome::Failed(
+                                    crate::connection::dropped_file::FailureReason::Changed,
+                                ),
+                                paste: PasteStatus::Unpasted,
+                            });
+                            self.finish_with_remote_cancel(true).await;
+                            return Ok(());
+                        }
+                        file.read_pending = true;
                     }
-                    file.sent = next;
-                    file.outstanding = 1;
-                    file.next_chunk =
-                        Instant::now() + Duration::from_nanos(1_000_000_000 / 112 + 1);
                 }
+            }
+            if file.last
+                && file.block.is_none()
+                && !file.read_pending
+                && file.outstanding == 0
+                && file.sent == file.info[file.row].size
+            {
+                let params = serde_json::json!({"transfer_id": file.transfer});
+                let sent =
+                    self.connection
+                        .file_send(file.bundle, file.transfer, FileKind::Commit, params);
+                if !matches!(
+                    tokio::time::timeout_at(file.deadline, sent).await,
+                    Ok(Ok(()))
+                ) {
+                    file.rows.push(ResultRow {
+                        outcome: SaveOutcome::Unknown(
+                            crate::connection::dropped_file::FailureReason::Transport,
+                        ),
+                        paste: PasteStatus::Unpasted,
+                    });
+                    self.finish_file(false);
+                    return Err(connection::Error::Transport.into());
+                }
+                file.phase = Phase::Commit;
             }
         }
         Ok(())
@@ -1211,33 +1263,8 @@ impl Viewer<'_> {
                 FileKind::Begin if file.phase == Phase::Begin => {
                     file.phase = Phase::Reading;
                 }
-                FileKind::Chunk { .. } if file.phase == Phase::Reading && file.outstanding == 1 => {
-                    file.outstanding = 0;
-                    if file.last {
-                        let params = serde_json::json!({"transfer_id": file.transfer});
-                        let sent = self.connection.file_send(
-                            file.bundle,
-                            file.transfer,
-                            FileKind::Commit,
-                            params,
-                        );
-                        if !matches!(
-                            tokio::time::timeout_at(file.deadline, sent).await,
-                            Ok(Ok(()))
-                        ) {
-                            file.rows.push(ResultRow {
-                                outcome: SaveOutcome::Unknown(FailureReason::Transport),
-                                paste: PasteStatus::Unpasted,
-                            });
-                            self.finish_file(false);
-                            return Err(connection::Error::Transport.into());
-                        }
-                        file.phase = Phase::Commit;
-                    } else if self.source.read_next(file.bundle, file.row).is_ok() {
-                        file.read_pending = true;
-                    } else {
-                        self.finish_with_remote_cancel(true).await;
-                    }
+                FileKind::Chunk { .. } if file.phase == Phase::Reading && file.outstanding > 0 => {
+                    file.outstanding -= 1;
                 }
                 FileKind::Commit if file.phase == Phase::Commit => {
                     let result = reply.outcome.expect("checked reply");

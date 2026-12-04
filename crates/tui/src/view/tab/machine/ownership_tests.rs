@@ -2692,3 +2692,224 @@ async fn file_reply_wakes_its_own_lane_and_unowned_reply_is_rejected() {
         Err(connection::Error::Protocol)
     ));
 }
+
+#[tokio::test]
+async fn remote_file_pipeline_waits_for_all_chunk_acks_before_one_commit() {
+    use crate::connection::dropped_file::FileKind;
+    use crate::file_source::Reply;
+    use crate::scrollback::BufferKind;
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 30,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let mut connection = connection::tab::test_connection(socket, &document, target);
+    connection::tab::test_set_remote(&mut connection);
+    let scope = connection.selection.scope;
+    let bundle = Uuid::new_v4();
+    let transfer = Uuid::new_v4();
+    let mut source = crate::file_source::FileSourceHost::test_inspected(bundle);
+    let mut test_signals = signals();
+    test_signals.remote = true;
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        test_signals,
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Remote".into(),
+        &mut source,
+    );
+    let owner = Owner {
+        realm: None,
+        connection_epoch: viewer.connection_epoch,
+        scope,
+        target,
+        buffer: BufferKind::Normal,
+    };
+    let begin = json!({"transfer_id": transfer, "workspace_id": scope.workspace, "pane_id": target.pane_id, "run_id": target.run_id, "name_base64": "ZmlsZQ", "size": 20, "hold_ms": 10000});
+    viewer
+        .connection
+        .file_send(bundle, transfer, FileKind::Begin, begin)
+        .await
+        .unwrap();
+    let request: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    viewer.file = Some(file_transfer::test_pipeline_transfer(
+        owner, bundle, transfer,
+    ));
+    peer.send(Message::Text(
+        json!({"id":request["id"],"result":{"transfer_id":transfer}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        viewer.connection.receive().await.unwrap(),
+        TabEvent::FileChanged
+    ));
+    viewer.file_replies().await.unwrap();
+    let mut chunks = Vec::new();
+    chunks.push(
+        serde_json::from_str::<Value>(&peer.next().await.unwrap().unwrap().into_text().unwrap())
+            .unwrap(),
+    );
+    for i in 1..4 {
+        viewer.source.test_finish_request(bundle);
+        file_transfer::test_allow_next_chunk(viewer.file.as_mut().unwrap());
+        viewer
+            .file_event(file_transfer::FileEvent::Source(Ok(Reply::Block {
+                row: 0,
+                offset: i * 4,
+                bytes: vec![i as u8; 4],
+                last: false,
+            })))
+            .await
+            .unwrap();
+        chunks.push(
+            serde_json::from_str::<Value>(
+                &peer.next().await.unwrap().unwrap().into_text().unwrap(),
+            )
+            .unwrap(),
+        );
+    }
+    assert_eq!(
+        file_transfer::test_outstanding(viewer.file.as_ref().unwrap()),
+        4
+    );
+    viewer.source.test_finish_request(bundle);
+    file_transfer::test_allow_next_chunk(viewer.file.as_mut().unwrap());
+    viewer
+        .file_event(file_transfer::FileEvent::Source(Ok(Reply::Block {
+            row: 0,
+            offset: 16,
+            bytes: vec![4; 4],
+            last: true,
+        })))
+        .await
+        .unwrap();
+    assert!(
+        peer.next().now_or_never().is_none(),
+        "fifth chunk must wait for capacity"
+    );
+    let third = &chunks[2];
+    peer.send(Message::Text(
+        json!({"id":third["id"],"result":{"next_offset":12}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        viewer.connection.receive().await.unwrap(),
+        TabEvent::FileChanged
+    ));
+    viewer.file_replies().await.unwrap();
+    chunks.push(
+        serde_json::from_str::<Value>(&peer.next().await.unwrap().unwrap().into_text().unwrap())
+            .unwrap(),
+    );
+    assert_eq!(chunks[4]["params"]["offset"], 16);
+    for i in [0usize, 3, 1, 4] {
+        assert!(
+            peer.next().now_or_never().is_none(),
+            "commit before final ACK"
+        );
+        let next = (i as u64 + 1) * 4;
+        peer.send(Message::Text(
+            json!({"id":chunks[i]["id"],"result":{"next_offset":next}})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        assert!(matches!(
+            viewer.connection.receive().await.unwrap(),
+            TabEvent::FileChanged
+        ));
+        viewer.file_replies().await.unwrap();
+    }
+    let commit: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(commit["method"], "dropped_file_commit");
+    assert!(
+        peer.next().now_or_never().is_none(),
+        "commit must be sent only once"
+    );
+    let saved = format!("/tmp/dropped-files/soda-drop-{}/file", Uuid::new_v4());
+    peer.send(Message::Text(
+        json!({"id":commit["id"],"result":{"path":saved}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        viewer.connection.receive().await.unwrap(),
+        TabEvent::FileChanged
+    ));
+    viewer.file_replies().await.unwrap();
+    assert!(viewer.heading().contains("saved 1"));
+
+    let empty_bundle = Uuid::new_v4();
+    let empty_transfer = Uuid::new_v4();
+    *viewer.source = crate::file_source::FileSourceHost::test_inspected(empty_bundle);
+    let begin = json!({"transfer_id": empty_transfer, "workspace_id": scope.workspace, "pane_id": target.pane_id, "run_id": target.run_id, "name_base64": "ZmlsZQ", "size": 0, "hold_ms": 10000});
+    viewer
+        .connection
+        .file_send(empty_bundle, empty_transfer, FileKind::Begin, begin)
+        .await
+        .unwrap();
+    let request: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    viewer.file = Some(file_transfer::test_empty_transfer(
+        owner,
+        empty_bundle,
+        empty_transfer,
+    ));
+    peer.send(Message::Text(
+        json!({"id":request["id"],"result":{"transfer_id":empty_transfer}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        viewer.connection.receive().await.unwrap(),
+        TabEvent::FileChanged
+    ));
+    viewer.file_replies().await.unwrap();
+    let commit: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(
+        commit["method"], "dropped_file_commit",
+        "empty file sends no chunks"
+    );
+    assert!(peer.next().now_or_never().is_none());
+}

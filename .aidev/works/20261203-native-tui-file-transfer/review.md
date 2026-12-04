@@ -19,3 +19,5 @@ T2 R1の2件を修正し、R2は `CHECK: ok` / `FINDINGS: 0`。取消はsource/c
 - T3実TTYで保存2件後にFile input pendingのままとなる表示不具合も検出。ACK/既知拒否後の明示redrawへ修正。343件成功、新規試験は修正除去でheading assert実失敗、復元後同fixed binary再成功。T2R3は追加せずcross/新規最終点検でこの追加差分も確認する。
 
 - D12追加差分: 非file状態の復帰証拠/owner付き延期、FileChanged内部通知とpaused/historyでの処理、file進行時の見出し変更だけの描画をcross/独立最終点検に含める。346件成功/復帰公開限定への負対照実assert失敗/同fixed346再成功。normal配布容量とgate類は未検証のため未受入。T2作者の追加未計画調査0。
+
+- D13追加差分: SSH最大4pipeline、source一件ずつ、全ACK後commit、reqごとのoffset、空ファイル、取消とlateACK退役をcross/独立最終点検で確認する。347件成功、実SSH同一境界の再測定はまだ。
