@@ -56,7 +56,7 @@ test('served modal notes CRUD, draft guards, focus and live ToDo snapshots',asyn
  await appendFile(record,snapshot([{content:'Latest task',status:'completed'}]));await t.getByRole('button',{name:'再読込'}).click();await expect(t.getByText('Latest task')).toBeVisible();await expect(t.getByText('First task')).not.toBeVisible();
  await appendFile(record,snapshot([]));await t.getByRole('button',{name:'再読込'}).click();await expect(t.getByText('このセッションには記録された ToDo がありません。')).toBeVisible();
  await appendFile(record,snapshot([{content:'Valid task',status:'pending'},{content:'Bad task',status:'invalid'}]));await t.getByRole('button',{name:'再読込'}).click();await expect(t.getByText('Valid task')).toBeVisible();await expect(t.getByText('記録の一部のみを参照しています。')).toBeVisible();
- await t.getByRole('button',{name:'閉じる'}).click();await opener.click();await expect(d.getByLabel('タイトル',{exact:true})).toHaveValue('Changed');
+ await t.getByRole('button',{name:'閉じる',exact:true}).click();await opener.click();await expect(d.getByLabel('タイトル',{exact:true})).toHaveValue('Changed');
  // Suppress the actual save reply without closing the socket. After the
  // client's deadline, read the current committed record; no save is resent.
  await d.getByLabel('メモ',{exact:true}).fill('unknown outcome body');
@@ -95,13 +95,13 @@ test('served modal notes CRUD, draft guards, focus and live ToDo snapshots',asyn
  await expect.poll(()=>Boolean(held)).toBeTruthy();await actorInput(page,soda.url,pane,run,'clear '+randomUUID()+'\n');await expect(d.getByRole('alert')).toContainText('保存結果を確認できません');await expect(d.getByLabel('メモ',{exact:true})).toHaveValue('private unsaved draft');await expect(d.getByRole('button',{name:/Changed/})).not.toBeVisible();await expect(d.getByRole('button',{name:'保存',exact:true})).toBeDisabled();held!();await expect(d.getByLabel('メモ',{exact:true})).toHaveValue('private unsaved draft');
  await d.getByRole('button',{name:'再読込'}).click();await expect(d.getByRole('alert')).toContainText('元の会話を確認できません');
  await expect(d.getByLabel('メモ',{exact:true})).toHaveValue('private unsaved draft');await expect(d.getByRole('button',{name:'現在の一覧を使う'})).not.toBeVisible();
- page.once('dialog',dialog=>dialog.accept());await d.getByRole('button',{name:'閉じる'}).click();await expect(d).not.toBeVisible();
+ page.once('dialog',dialog=>dialog.accept());await d.getByRole('button',{name:'閉じる',exact:true}).click();await expect(d).not.toBeVisible();
  await opener.click();await expect(d.getByRole('button',{name:'新しいメモ'})).toBeEnabled();
  await d.getByLabel('タイトル',{exact:true}).fill('connection draft');
  disconnect!();await expect(d.getByRole('alert')).toContainText('変わりました');
  await expect(d.getByLabel('タイトル',{exact:true})).toHaveValue('connection draft');
  await expect(d.getByRole('button',{name:'保存',exact:true})).toBeDisabled();
- page.once('dialog',dialog=>dialog.accept());await d.getByRole('button',{name:'閉じる'}).click();
+ page.once('dialog',dialog=>dialog.accept());await d.getByRole('button',{name:'閉じる',exact:true}).click();
  await expect(page.locator('.connection')).toHaveText('接続済み');
  // The actor has received only the explicit fixture source-change command.
  await expect.poll(async()=>{try{return await readFile(received,'utf8');}catch{return '';}}).toBe('');

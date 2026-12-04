@@ -223,3 +223,60 @@ formal checks: same committed HEAD, unchanged product, fixed binaries, original 
 ```
 
 - debug D3後はCopilot hookにFIFOで入力し、通常watchでkind/sessionを実確認して購読解除後に実CLIを呼ぶ。構文確認exit0。隔離raw診断v2のagent_not_foundは根本原因の証拠であり、正式成功件数へ加算しない。
+
+## 正式起動 v6 の失敗（修正前）
+
+HEAD `669791ba`、candidate-v2。exit4、37.997秒。Python正式group（CLI/両TTY/再起動/同会話別pane/Copilot/WSS）PASS。BrowserはCRUD/ToDo/保存・削除の結果不明と明示照合/源交代の下書き保持まで通過し、閉じるlocatorが照合用内容を閉じるにも一致して停止。失敗画像・DOMは私有 `formal-v6-browser-results` に保持。pnpmの既存node_modules symlinkに対する自動install警告も生出力へ残す（Playwright自体は実行）。
+
+```
+smoke: 20261204-native-session-tools
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --session-tools
+ok private CLI: authenticated UUID/prefix, own-pane notes and todos, rejection and record unchanged
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 1.1s)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+[1/1] tests/session-tools-ui.spec.ts:24:1 › served modal notes CRUD, draft guards, focus and live ToDo snapshots
+  1) tests/session-tools-ui.spec.ts:24:1 › served modal notes CRUD, draft guards, focus and live ToDo snapshots 
+
+    Error: locator.click: Error: strict mode violation: getByRole('dialog', { name: 'セッションのメモ', exact: true }).getByRole('button', { name: '閉じる' }) resolved to 2 elements:
+        1) <button type="button" aria-label="閉じる" data-v-f9416edc="">×</button> aka getByRole('button', { name: '閉じる', exact: true })
+        2) <button type="button" data-v-f9416edc="">照合用の内容を閉じる</button> aka getByRole('button', { name: '照合用の内容を閉じる' })
+
+    Call log:
+      - waiting for getByRole('dialog', { name: 'セッションのメモ', exact: true }).getByRole('button', { name: '閉じる' })
+
+
+       96 |  await d.getByRole('button',{name:'再読込'}).click();await expect(d.getByRole('alert')).toContainText('元の会話を確認できません');
+       97 |  await expect(d.getByLabel('メモ',{exact:true})).toHaveValue('private unsaved draft');await expect(d.getByRole('button',{name:'現在の一覧を使う'})).not.toBeVisible();
+    >  98 |  page.once('dialog',dialog=>dialog.accept());await d.getByRole('button',{name:'閉じる'}).click();await expect(d).not.toBeVisible();
+          |                                                                                       ^
+       99 |  await opener.click();await expect(d.getByRole('button',{name:'新しいメモ'})).toBeEnabled();
+      100 |  await d.getByLabel('タイトル',{exact:true}).fill('connection draft');
+      101 |  disconnect!();await expect(d.getByRole('alert')).toContainText('変わりました');
+        at /workspaces/sodashitsu-local-work-smoke-dec04/web/tests/session-tools-ui.spec.ts:98:87
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/session-tools-ui-served-mo-1968c-cus-and-live-ToDo-snapshots/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/session-tools-ui-served-mo-1968c-cus-and-live-ToDo-snapshots/error-context.md
+
+
+  1 failed
+    tests/session-tools-ui.spec.ts:24:1 › served modal notes CRUD, draft guards, focus and live ToDo snapshots 
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```

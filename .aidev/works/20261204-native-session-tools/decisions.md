@@ -70,3 +70,8 @@
 - 確認方法: 同じ固定candidate-v2の正式smokeでCopilot未対応・両TTY・再起動・WSS・served browserを確認
 - 確度: high
 - 次の行動: retry
+
+## デバッグ D4: test の原因究明を省いた（2026-12-04T19:30:22Z）
+- 背景: test の差し戻しが 6 回（上限 3）。
+- 決定: 原因究明（aidev debug start）の委譲を省いた。
+- 理由: 生出力のstrict mode violationで閉じるが照合用の内容を閉じるにも一致すると特定済み。DOMの別二操作を曖昧な部分一致で選んだfixtureの誤り。完全一致のlocatorに揃え、製品や完了期待を変えない
