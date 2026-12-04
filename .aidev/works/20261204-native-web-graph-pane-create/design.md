@@ -45,7 +45,7 @@ OS 起動と監督の `Phase` は現行どおり。`Creating` に location は�
 
 完了条件は `phase ∈ {Ready, StartFailed, SupervisionFailed, Rejected, Unknown}` かつ `name_result` が `pending` でないこと。shell の `null` は名前の完了条件を満たす。サーバーでの `GraphJob.finished` の設定、ledger の完了時刻・失効・同一 owner の次の add または continue の受理、TUI/Web での新規追加・確定失敗の続行可否はこの条件を使う。`Ready` や `SupervisionFailed` が先に得られたときは段階だけ公開し、名前が未確定の間は既存の終端処理を呼ばない。サーバーが完了を記録できた場合にだけ `finished` に進む。照会そのものが不能な Web の場合は後述する新しい追加の明示操作を用い、サーバーの受理判定は変わらない。
 
-同一 attempt の既知 location と run は消したり置き換えたりしない。段階と名前の進行を別々に比較し、遅い応答で terminal phase や名前の確定・失敗を未確定へ戻さない。次の attempt に移るときは location の不変性を確認する。起動の再試行で新しい run が一度だけ現れ、監督の再試行では同じ run と命名結果を使う。
+同一 attempt の既知 location と run は消したり置き換えたりしない。段階と名前の進行を別々に比較し、遅い応答で terminal phase や名前の確定・失敗を未確定へ戻さない。次の attempt に移るときは location の不変性を確認する。再照会は同じ owner の別接続で処理が進んだ最新値を受け取るため、中間の確定失敗や命名の完了をすべて観測していることは要求しない。続行操作を送る条件と、現在値を読み取る条件を区別する。起動の再試行で新しい run が一度だけ現れ、監督の再試行では同じ run と命名結果を使う。
 
 ## 振る舞いの詳細
 

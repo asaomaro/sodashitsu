@@ -302,3 +302,33 @@ T2の配信assetsはv4の実ビルド生成物をsourceコミット後の追随�
 - 固定候補はprivate web-graph-pane-create-primary/candidate-v1/manifest.jsonの5ファイル（Soda/CLIと配信index/JS/CSS）。build_headは08a9bf18。正式HEADがT3コミットになる場合も製品範囲の同一性を照合し、fixtureだけの差のためにビルドを繰り返さない。
 
 T3は実行準備まで完了。実TTYの起動失敗後の同pane続行、Qwen追加/監督、配信ブラウザ3件は次の正式smokeで実行する。shell追加の欄数と順はT2で変わらず、既存shell専用fixtureの変更は不要と実物で確認した。
+
+## cross 最新結果の修正前再現
+
+`web-graph-pane-cross-latest-red-v1`: exit101、38.691秒。新しい試験1件が、中間観測を省いた正当な最新attemptの採用assertionでFAIL。コンパイルエラーではない。製品修正前に記録。
+
+```text
+running 1 test
+test connection::tab::graph::tests::newer_attempt_readback_accepts_unseen_settlement_but_preserves_known_identity ... FAILED
+
+failures:
+
+---- connection::tab::graph::tests::newer_attempt_readback_accepts_unseen_settlement_but_preserves_known_identity stdout ----
+
+thread 'connection::tab::graph::tests::newer_attempt_readback_accepts_unseen_settlement_but_preserves_known_identity' (4091997) panicked at crates/tui/src/connection/tab/graph.rs:543:9:
+assertion failed: receipt_advances(&starting, &newer)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    connection::tab::graph::tests::newer_attempt_readback_accepts_unseen_settlement_but_preserves_known_identity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 432 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+
+```
+
+## cross修正後
+
+`web-graph-pane-cross-latest-green-v1`: exit0、40.923秒。変更したTUI connectionの8件と利用側フォーム14件がPASS、failed/ignored0。fmt checkもPASS。修正前の最新readback試験1件がPASSへ変わり、既知pane/run/名前と古い応答の拒否を維持した。無変更のサーバー/Webとグラフ描画/窓は再実行しない。uniqueはRust62+Web189=251件。coverageは12/12、task3、gaps0で維持。

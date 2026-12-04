@@ -4,7 +4,7 @@ use sodashitsu_protocol::graph::GraphScreen;
 use sodashitsu_protocol::graph_pane::{self, AddRequest, Receipt};
 
 pub(crate) fn receipt_advances(old: &Receipt, new: &Receipt) -> bool {
-    use graph_pane::{NameResult, Phase};
+    use graph_pane::Phase;
     if new.boot_id != old.boot_id
         || new.operation_id != old.operation_id
         || new.attempt < old.attempt
@@ -23,10 +23,17 @@ pub(crate) fn receipt_advances(old: &Receipt, new: &Receipt) -> bool {
         return false;
     }
     if new.attempt > old.attempt {
-        if !old.settled() || !matches!(old.phase, Phase::StartFailed | Phase::SupervisionFailed) {
+        if matches!(old.phase, Phase::Ready | Phase::Rejected | Phase::Unknown) {
             return false;
         }
-        return old.phase != Phase::SupervisionFailed || old.name_result == new.name_result;
+        // An intervening failure and explicit retry can have been observed by a
+        // second connection. Once a run is known, a retry can only be for
+        // supervision, so its name must still advance on that same run.
+        return !old
+            .location
+            .as_ref()
+            .is_some_and(|location| location.run_id.is_some())
+            || name_advances(&old.name_result, &new.name_result);
     }
     let rank = |phase| match phase {
         Phase::Creating => 0,
@@ -38,7 +45,15 @@ pub(crate) fn receipt_advances(old: &Receipt, new: &Receipt) -> bool {
     if after < before || (before == 3 && (old.phase != new.phase || old.reason != new.reason)) {
         return false;
     }
-    match (&old.name_result, &new.name_result) {
+    name_advances(&old.name_result, &new.name_result)
+}
+
+fn name_advances(
+    old: &Option<graph_pane::NameResult>,
+    new: &Option<graph_pane::NameResult>,
+) -> bool {
+    use graph_pane::NameResult;
+    match (old, new) {
         (None, None) => true,
         (Some(NameResult::Pending { name: before }), Some(NameResult::Pending { name: after })) => {
             before.is_none() || before == after
@@ -54,6 +69,7 @@ pub(crate) fn receipt_advances(old: &Receipt, new: &Receipt) -> bool {
         _ => false,
     }
 }
+
 pub(crate) fn receipt_matches(operation: &AddRequest, receipt: &Receipt) -> bool {
     receipt.matches_request(operation)
 }
@@ -501,6 +517,93 @@ mod tests {
         earlier = ready.clone();
         earlier.location.as_mut().unwrap().pane_id = Uuid::from_u128(2);
         assert!(!receipt_advances(&ready, &earlier));
+    }
+    #[test]
+    fn newer_attempt_readback_accepts_unseen_settlement_but_preserves_known_identity() {
+        use graph_pane::{Location, NameReason, NameResult, Phase, Reason};
+        let id = Uuid::from_u128(1);
+        let run = Uuid::from_u128(2);
+        let agent = Uuid::from_u128(3);
+        let name = sodashitsu_protocol::agent_names::AgentName::parse("claude-1").unwrap();
+        let other = sodashitsu_protocol::agent_names::AgentName::parse("claude-2").unwrap();
+        let location = Location {
+            workspace_id: id,
+            tab_id: id,
+            pane_id: id,
+            run_id: None,
+        };
+        let starting = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 1,
+            phase: Phase::Starting,
+            location: Some(location.clone()),
+            reason: None,
+            name_result: Some(NameResult::Pending { name: Some(name) }),
+        };
+        let mut newer = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 2,
+            phase: Phase::Ready,
+            location: Some(Location {
+                run_id: Some(run),
+                ..location.clone()
+            }),
+            reason: None,
+            name_result: Some(NameResult::Bound {
+                name,
+                agent_id: agent,
+            }),
+        };
+        assert!(receipt_advances(&starting, &newer));
+        let supervising_failed = Receipt {
+            boot_id: id,
+            operation_id: id,
+            attempt: 1,
+            phase: Phase::SupervisionFailed,
+            location: Some(Location {
+                run_id: Some(run),
+                ..location
+            }),
+            reason: Some(Reason::Capacity),
+            name_result: Some(NameResult::Pending { name: Some(name) }),
+        };
+        assert!(receipt_advances(&supervising_failed, &newer));
+        newer.phase = Phase::Supervising;
+        assert!(receipt_advances(&supervising_failed, &newer));
+        newer.location.as_mut().unwrap().run_id = Some(Uuid::from_u128(4));
+        assert!(!receipt_advances(&supervising_failed, &newer));
+        newer.location.as_mut().unwrap().run_id = Some(run);
+        newer.name_result = Some(NameResult::Bound {
+            name: other,
+            agent_id: agent,
+        });
+        assert!(!receipt_advances(&supervising_failed, &newer));
+        newer.name_result = Some(NameResult::Bound {
+            name,
+            agent_id: agent,
+        });
+        for phase in [Phase::Ready, Phase::Rejected, Phase::Unknown] {
+            let mut terminal = supervising_failed.clone();
+            terminal.phase = phase;
+            match phase {
+                Phase::Ready => terminal.reason = None,
+                Phase::Rejected => {
+                    terminal.location = None;
+                    terminal.reason = Some(Reason::Capacity);
+                    terminal.name_result = Some(NameResult::Failed {
+                        name: Some(name),
+                        reason: NameReason::Capacity,
+                    });
+                }
+                Phase::Unknown => terminal.reason = Some(Reason::OutcomeUnknown),
+                _ => unreachable!(),
+            }
+            assert!(!receipt_advances(&terminal, &newer));
+        }
+        newer.attempt = 0;
+        assert!(!receipt_advances(&supervising_failed, &newer));
     }
     #[test]
     fn correlated_continue_busy_releases_reconstructed_latch_only_for_wire_rejection() {
