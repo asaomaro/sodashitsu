@@ -1,0 +1,28 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/run-private-command-v1.py",
+    "env",
+    "SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v4/soda",
+    "/usr/bin/node",
+    "node_modules/@playwright/test/cli.js",
+    "test",
+    "--config",
+    "playwright.files.config.ts"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust/web",
+  "exit": 0,
+  "elapsed_seconds": 73.213,
+  "log_sha256": "191dcf8b7acf227b9622a7da4d8ddf800aff327f19630112f5f321c36ca1ad50"
+}

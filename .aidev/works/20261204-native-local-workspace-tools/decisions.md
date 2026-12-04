@@ -125,3 +125,9 @@
 - 決定: Ui.invalidateで旧対象の戻り先とrows/path/selection/scrollを退役し、原文draft/操作記録はpersistentに保持する。clear後のEscと新一覧待ちを限定回帰で検証する。
 - 理由 / 代替案: fixtureを二重Escへ変更するだけでは旧一覧を現在の一覧として表示する問題が残る。対象切替時のUI寿命として直す。
 - 影響: T3taskcheckは2回上限なのでR3は作らず、この局所修正をcrossとfresh finalへ渡す。T3/T4の受入は新pairの実経路再通過後まで保留。未計画探索はSignalsの別初期化machine/ownership_tests.rsの1件（root不具合3群をlookupとする先の作者報告は訂正）。
+
+## D19: 実statusで確認したrun交代を通常読取失敗から区別する
+
+- 背景: T4の遅延read→元pane stop/startで、応答前のstatus検査が不一致を検知したがUnknownへ潰し旧一覧が残った。保存の防止は機能しているが設計114の画面退役に未達。
+- 決定: Ok(false)だけを型付きTargetChangedとし、通信失敗Unknownと区別する。確認済み失効では旧UI/読取generation/draft保存権限/採用候補を退役し、送出済み記録は保持する。PJ自身の最初の希望値generationの観測はD9どおり保持し、run失効と混同しない。
+- 影響: testからcodingへ差戻しを記録。T3を再検証してコミットし、全10ケースとcross/fresh finalへ渡す。SSH大容量の既存時間切れは受入済み旧pairでも同一失敗のため退行とせず、範囲を明記して残す。

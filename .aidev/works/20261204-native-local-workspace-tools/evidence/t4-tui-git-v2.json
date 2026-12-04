@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/run-owned-git-command-v2.py",
+    "t4-tui-git-v2",
+    "python3",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/run-git-prompt-v1.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-workspace-tools-primary/candidate-t3-normal-v4/soda"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 1.942,
+  "log_sha256": "f9457006efaeebd53dcc6c41cb2795c9421562cf67d5d23d6e0fc3685ec56347"
+}

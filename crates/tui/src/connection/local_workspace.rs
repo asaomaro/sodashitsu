@@ -11,6 +11,7 @@ use uuid::Uuid;
 pub(crate) enum WorkspaceError {
     NotSent,
     Rejected(String),
+    TargetChanged,
     Unknown,
 }
 

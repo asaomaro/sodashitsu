@@ -19,3 +19,7 @@ T3 R1: 全対象差分を別contextで静的点検し指摘0。rootのrelease TU
 - [must][conv:-] Root実TTY v3でPJ解除後Escが旧一覧へ戻ることを発見。`ui.rs::invalidate`で旧rowsとproject/viewer/records/confirm戻り先を同時退役する最小修正。v4限定回帰・実負対照・同正例再通過と実TTY project-v4が通過。T3 R2後の差分としてcross/fresh finalへ引継ぐ。
 
 T3のR1/R2は各指摘0。adoption/header/navの実TTY再検証はv4で通過。T2の実行保留記述は履歴であり、T2はf2bba2a2で検証済み。
+
+- [must][conv:-] Root T4 run交代で`files::verify_read_run`がrun不一致をUnknownへ潰し、完了後に旧一覧を退役しない。設計113–115に従い型付き失効とUI/draft/候補の退役へ修正する。T3上限2回後なのでcross/fresh finalへ引継ぐ。
+
+T3 run失効修正: 391 unit PASS、Ok(false)のみを戻す負対照FAIL101と同保存正例PASS、通常buildv5と実run退役/明示選択/新ACK/新PID入力/TTY復元が通過。自己PJの希望generation維持と後続ABA退役も限定回帰とpublic v2で確認。cross/fresh finalに修正差分を引継ぐ。

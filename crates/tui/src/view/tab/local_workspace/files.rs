@@ -123,14 +123,16 @@ async fn verify_read_run(
     pane: uuid::Uuid,
     expected: Option<sodashitsu_protocol::pane_invocation::Target>,
 ) -> Result<(), WorkspaceError> {
-    if endpoint
-        .verify_git_run(session, pane, expected)
-        .await
-        .map_err(|_| WorkspaceError::Unknown)?
-    {
-        Ok(())
-    } else {
-        Err(WorkspaceError::Unknown)
+    classify_run(endpoint.verify_git_run(session, pane, expected).await)
+}
+
+pub(super) fn classify_run(
+    result: Result<bool, crate::connection::Error>,
+) -> Result<(), WorkspaceError> {
+    match result {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(WorkspaceError::TargetChanged),
+        Err(_) => Err(WorkspaceError::Unknown),
     }
 }
 impl ReadReady {
@@ -265,6 +267,14 @@ impl FileController {
         self.active = None;
         self.next();
         true
+    }
+    /// Retire read generations even when the completed read was already taken.
+    /// An independently pending mutation remains active and observable.
+    pub fn retire_read(&mut self) {
+        if matches!(self.active, Some(Active::Read(_))) {
+            self.active = None;
+        }
+        self.next();
     }
     pub fn finish_read(
         &mut self,
@@ -423,7 +433,7 @@ impl FileController {
                 }
                 SaveFinish::Rejected(code)
             }
-            Err(WorkspaceError::Unknown) => {
+            Err(WorkspaceError::Unknown | WorkspaceError::TargetChanged) => {
                 record.in_flight = false;
                 record.unknown = true;
                 SaveFinish::Unknown
@@ -496,6 +506,53 @@ mod tests {
     }
     fn saved() -> f::WriteStatus {
         f::WriteStatus::from_value(json!({"document_id":id(7),"path":"a","state":"saved","effect":"replaced","cleanup_incomplete":false,"error":null,"version":f::Version::of(b"new")})).unwrap()
+    }
+    #[test]
+    fn observed_run_loss_is_distinct_from_transport_failure() {
+        assert!(classify_run(Ok(true)).is_ok());
+        assert!(matches!(
+            classify_run(Ok(false)),
+            Err(WorkspaceError::TargetChanged)
+        ));
+        assert!(matches!(
+            classify_run(Err(crate::connection::Error::Transport)),
+            Err(WorkspaceError::Unknown)
+        ));
+        let mut controller = FileController::default();
+        let path = f::RelativePath::parse("").unwrap();
+        let plan = controller
+            .begin_read(&owner(), "/tmp".into(), ReadKind::List(path))
+            .unwrap();
+        let done = ReadCompletion {
+            generation: plan.generation,
+            owner: owner(),
+            result: Err(WorkspaceError::TargetChanged),
+        };
+        assert!(matches!(
+            controller.finish_read(done, Some(&owner()), 1),
+            Err(WorkspaceError::TargetChanged)
+        ));
+        assert!(!controller.busy());
+    }
+    #[test]
+    fn retiring_reads_keeps_pending_save_record_observable() {
+        let mut controller = FileController::default();
+        let mut persistent = persistent();
+        let plan = controller.begin_save(&mut persistent, &owner(), 1).unwrap();
+        controller.retire_read();
+        assert!(matches!(
+            controller.finish_save(
+                &mut persistent,
+                SaveResult {
+                    generation: plan.generation,
+                    result: Ok(saved())
+                },
+                Some(&owner()),
+                1
+            ),
+            SaveFinish::Observed
+        ));
+        assert!(persistent.save.as_ref().unwrap().receipt.is_some());
     }
     #[test]
     fn stale_read_error_cannot_retire_new_read() {

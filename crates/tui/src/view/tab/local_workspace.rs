@@ -166,6 +166,129 @@ mod tests {
         assert!(tracker.begin(revised));
     }
     #[test]
+    fn confirmed_run_loss_retires_screen_and_authority_but_keeps_records() {
+        use serde_json::json;
+        let uuid = |n| Uuid::from_u128(n);
+        let document = Id::parse(&uuid(9).to_string()).unwrap();
+        let owner = WorkspaceOwner {
+            auth: uuid(1),
+            realm: None,
+            connection_id: uuid(2),
+            project: Some("/old".into()),
+            workspace: uuid(3),
+            tab: uuid(4),
+            pane: uuid(5),
+            run: Some(uuid(6)),
+            connection_epoch: uuid(7),
+            project_generation: 1,
+            scope: Some(document),
+        };
+        let project_owner = project::ProjectOwner {
+            auth: owner.auth,
+            realm: owner.realm,
+            connection_id: owner.connection_id,
+            project: owner.project.clone(),
+            workspace: owner.workspace,
+            tab: owner.tab,
+            pane: owner.pane,
+            run: owner.run,
+            connection_epoch: owner.connection_epoch,
+            project_generation: owner.project_generation,
+        };
+        let workspace_id = owner.workspace;
+        let app_workspace = sodashitsu_apps::Id::from_uuid(workspace_id).unwrap();
+        let catalog = |revision| {
+            sodashitsu_apps::ProjectCatalog::parse(&serde_json::to_vec(&json!({"epoch":uuid(8),"workspace_id":workspace_id,"source_revision":revision,"candidates":[],"instances":[]})).unwrap(), app_workspace).unwrap()
+        };
+        let operation = sodashitsu_apps::Id::new().unwrap();
+        let now = tokio::time::Instant::now();
+        let mut config = project::ProjectRecord::new(
+            1,
+            operation,
+            project_owner.clone(),
+            Some("/new".into()),
+            &catalog(1),
+            now,
+        )
+        .unwrap();
+        assert!(config.mark_sent());
+        let mut desired = project_owner.clone();
+        desired.project = Some("/new".into());
+        desired.project_generation = 2;
+        config.observe_owner(Some(&desired));
+        let result =
+            json!({"outcome":{"updated":true},"published":true,"source_revision":2}).to_string();
+        let journal = json!({"operation_id":operation,"domain":"config","status":"succeeded","effect":"applied","delivery":"unknown","cleanup_incomplete":false,"error":null,"result_json":result,"author_error":null});
+        let journal = sodashitsu_apps::ConfigOperation::parse(
+            &serde_json::to_vec(&journal).unwrap(),
+            operation,
+        )
+        .unwrap();
+        assert!(config.accept(1, journal, now));
+        assert!(config.may_adopt(&desired, &catalog(2)));
+        let path = FilePath::parse("old-only.txt").unwrap();
+        let draft = Draft {
+            owner: owner.clone(),
+            document,
+            path: path.clone(),
+            editor: Editor::new("new".into()).unwrap(),
+            original: "old".into(),
+            baseline: Version::of(b"old"),
+            revision: 1,
+            writable: true,
+            attempted: true,
+            authority: true,
+            expires_at_ms: u64::MAX,
+        };
+        let save = SaveRecord {
+            owner,
+            document,
+            path,
+            revision: 1,
+            version: Version::of(b"new"),
+            receipt: None,
+            unknown: true,
+            in_flight: false,
+        };
+        let mut persistent = WorkspacePersistent {
+            auth: uuid(1),
+            draft: Some(draft),
+            save: Some(save),
+            config: Some(config),
+        };
+        let list = sodashitsu_workspace_files::ListReply::from_value(json!({"path":"","entries":[{"name":"old-only.txt","kind":"file"}],"limited":false,"skipped":0})).unwrap();
+        let mut ui = ui::Ui::new(Some("/old".into()));
+        ui.set_list(&list);
+        assert_eq!(ui.rows(), vec!["old-only.txt"]);
+        retire_workspace_target(&mut persistent, &mut ui, Some(&desired));
+        assert!(
+            persistent
+                .config
+                .as_ref()
+                .unwrap()
+                .may_adopt(&desired, &catalog(2))
+        );
+        let mut later = desired.clone();
+        later.project_generation += 1;
+        retire_workspace_target(&mut persistent, &mut ui, Some(&later));
+        assert!(
+            !persistent
+                .config
+                .as_ref()
+                .unwrap()
+                .may_adopt(&desired, &catalog(2))
+        );
+        retire_workspace_target(&mut persistent, &mut ui, None);
+        assert_eq!(ui.page, ui::Page::Invalid);
+        assert!(ui.rows().is_empty());
+        assert!(!persistent.draft.as_ref().unwrap().authority);
+        assert!(persistent.draft.as_ref().unwrap().dirty());
+        assert_eq!(persistent.save.as_ref().unwrap().document, document);
+        let config = persistent.config.as_ref().unwrap();
+        assert_eq!(config.operation, operation);
+        assert!(!config.may_adopt(&desired, &catalog(2)));
+    }
+    #[test]
     fn late_saved_does_not_clear_other_owner_or_edited_draft() {
         let id = Id::parse("11111111-1111-4111-8111-111111111111").unwrap();
         let owner = WorkspaceOwner {
@@ -482,6 +605,50 @@ impl super::Viewer<'_> {
     }
 }
 
+fn retire_workspace_target(
+    persistent: &mut WorkspacePersistent,
+    ui: &mut ui::Ui,
+    observed: Option<&project::ProjectOwner>,
+) {
+    if let Some(draft) = persistent.draft.as_mut() {
+        draft.authority = false;
+    }
+    if let Some(record) = persistent.config.as_mut() {
+        record.observe_owner(observed);
+    }
+    ui.invalidate();
+}
+
+impl super::Viewer<'_> {
+    fn invalidate_local_workspace(
+        &mut self,
+        ui: &mut ui::Ui,
+        read: &mut Option<CancellableRead<files::ReadCompletion>>,
+        adoption: &mut Option<(
+            AdoptionKey,
+            CancellableRead<Option<sodashitsu_apps::ProjectCatalog>>,
+        )>,
+        invalid: &mut bool,
+        boundary: &mut bool,
+        observed: Option<&project::ProjectOwner>,
+    ) {
+        *invalid = true;
+        *read = None;
+        if observed.is_none() {
+            *adoption = None;
+        }
+        self.signals.workspace_file.controller.retire_read();
+        retire_workspace_target(&mut self.signals.workspace_persistent, ui, observed);
+        self.signals.local_workspace_keys.clear();
+        if let Some(input) = self.signals.input.as_mut() {
+            input.quarantine_batch_tail();
+            input.suspend_input();
+        }
+        self.signals.update_workspace_report();
+        *boundary = true;
+    }
+}
+
 impl super::Viewer<'_> {
     async fn local_workspace_restore(
         &mut self,
@@ -590,19 +757,14 @@ impl super::Viewer<'_> {
         loop {
             let current = self.local_workspace_project_owner();
             if !invalid && current != initial {
-                invalid = true;
-                if let Some(task) = read.take() {
-                    task.abort();
-                }
-                self.signals.workspace_file.controller.cancel_read();
-                self.observe_workspace_owner();
-                self.signals.local_workspace_keys.clear();
-                if let Some(input) = self.signals.input.as_mut() {
-                    input.quarantine_batch_tail();
-                    input.suspend_input();
-                }
-                ui.invalidate();
-                boundary = true;
+                self.invalidate_local_workspace(
+                    &mut ui,
+                    &mut read,
+                    &mut adoption,
+                    &mut invalid,
+                    &mut boundary,
+                    Some(&current),
+                );
             }
             if self.signals.workspace_project.pending.is_none() {
                 if let Some(record) = self.signals.workspace_persistent.config.as_mut() {
@@ -870,8 +1032,10 @@ impl super::Viewer<'_> {
                             if exit.is_some() {
                                 return Ok(exit);
                             }
-                            if !verified {
-                                ui.notice = "Target changed; save not sent".into();
+                            if let Err(error) = verified {
+                                if matches!(error, crate::connection::local_workspace::WorkspaceError::TargetChanged) {
+                                    self.invalidate_local_workspace(&mut ui, &mut read, &mut adoption, &mut invalid, &mut boundary, None);
+                                } else { ui.notice = "Cannot verify target; save not sent".into(); }
                                 continue;
                             }
                             let scope = self
@@ -1042,13 +1206,18 @@ impl super::Viewer<'_> {
                             if exit.is_some() {
                                 return Ok(exit);
                             }
-                            if !verified
-                                || !record.preflight(
-                                    &self.local_workspace_project_owner(),
-                                    tokio::time::Instant::now(),
-                                )
-                            {
-                                ui.notice = "Target changed; project not sent".into();
+                            if let Err(error) = verified {
+                                if matches!(error, crate::connection::local_workspace::WorkspaceError::TargetChanged) {
+                                    self.invalidate_local_workspace(&mut ui, &mut read, &mut adoption, &mut invalid, &mut boundary, None);
+                                } else { ui.notice = "Cannot verify target; project not sent".into(); }
+                                continue;
+                            }
+                            if !record.preflight(
+                                &self.local_workspace_project_owner(),
+                                tokio::time::Instant::now(),
+                            ) {
+                                ui.notice =
+                                    "Target changed or deadline expired; project not sent".into();
                                 continue;
                             }
                             let body = serde_json::json!({"operation_id":operation,"expected_revision":catalog.source_revision().get(),"change":{"kind":"set_project","workspace_id":workspace,"project_dir":desired}});
@@ -1158,7 +1327,9 @@ impl super::Viewer<'_> {
                                     if let Some(mut draft) = ready.into_draft(self.signals.workspace_persistent.draft.as_ref(), now_ms()) { ui.set_viewer(read_line.take(), &mut draft); self.signals.workspace_persistent.draft = Some(draft); self.signals.update_workspace_report(); }
                                 }
                             },
-                            Ok(None) => {}, Err(_) => ui.notice = "Read failed".into(),
+                            Ok(None) => {},
+                            Err(crate::connection::local_workspace::WorkspaceError::TargetChanged) => self.invalidate_local_workspace(&mut ui, &mut read, &mut adoption, &mut invalid, &mut boundary, None),
+                            Err(_) => ui.notice = "Read failed".into(),
                         }
                     } else { ui.notice = "Read cancelled".into(); }
                 }
@@ -1171,7 +1342,13 @@ impl super::Viewer<'_> {
         &mut self,
         expected: &project::ProjectOwner,
         heartbeat: &mut tokio::time::Interval,
-    ) -> Result<(bool, Option<super::Exit>), super::Error> {
+    ) -> Result<
+        (
+            Result<(), crate::connection::local_workspace::WorkspaceError>,
+            Option<super::Exit>,
+        ),
+        super::Error,
+    > {
         let endpoint = self.endpoint;
         let session = self.session;
         let target = expected
@@ -1186,10 +1363,15 @@ impl super::Viewer<'_> {
             tokio::select! {
                 biased;
                 event = self.paused_overlay_event(heartbeat) => {
-                    if let super::OverlayEvent::Exit(exit) = event? { return Ok((false, Some(exit))); }
-                    if self.local_workspace_project_owner() != *expected { return Ok((false, None)); }
+                    if let super::OverlayEvent::Exit(exit) = event? { return Ok((Err(crate::connection::local_workspace::WorkspaceError::Unknown), Some(exit))); }
+                    if self.local_workspace_project_owner() != *expected { return Ok((Err(crate::connection::local_workspace::WorkspaceError::TargetChanged), None)); }
                 }
-                result = &mut future => return Ok((result.unwrap_or(false) && self.local_workspace_project_owner() == *expected, None)),
+                result = &mut future => {
+                    let verified = if self.local_workspace_project_owner() != *expected {
+                        Err(crate::connection::local_workspace::WorkspaceError::TargetChanged)
+                    } else { files::classify_run(result) };
+                    return Ok((verified, None));
+                },
             }
         }
     }
