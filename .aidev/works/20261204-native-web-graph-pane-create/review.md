@@ -14,3 +14,12 @@
 
 - cross R1 / Terra medium / FINDINGS1: 同じowner/operationを知る別接続が続行した場合、TUIの直前観測が未確定だったことを理由に最新attemptを拒否して結果を回復できない。serverのsettled条件は操作の受理条件であり、readbackに中間観測の履歴は要求しない。Webにsettledの追加検査を要求する当初指摘は、rootの一次照合と点検者の再確認で撤回し、TUI側の過剰拒否に置換した。既知pane/run/名前の不変性を維持して最新値を採用する限定修正を行う。
 - cross R2 / Terra medium / FINDINGS0: 改善したTUIの進行判定を接続/フォーム双方が使い、中間未観測の現在値と既知identityの不変性を両立していることを独立確認。操作受理の条件は不変更。rootの対象22件とfmtがPASS。
+
+## 独立最終レビュー R1
+
+- 対象: d8ca296a..559b42cf。実装・上流・taskcheck/crossのいずれも担当していない新規Terra medium contextが読取りのみで点検。must0 / should0 / nit0、残指摘0。
+- D7: Bound-before-Dropのledger/Named保持、期限後/GraphFailed確定後の遅延bind拒否と予約再利用を、実装と実PTY3試験で独立確認した。
+- D8: addReservation/generation/identityと追加ダイアログの表示を照合し、送信待ちの二重操作と旧結果誤表示、古いfinallyの新予約への干渉を防ぐことを確認した。
+- D9: Web/TUIで現在値が中間状態を省略して進むことを許し、pane/run/名前の不変性と続行受理条件を区別している。
+- D10: 既存status refreshと画面/物理接続scopeを確認し、R2の実DOM起動出力で修正が確かめられている。
+- 全12ACとR1/R2/R3、253単体・契約+TTY2群+browser3件の証跡は整合。Linux local・私有actor・IME模擬などの範囲も明記されている。テストの再実行・ファイル変更は依頼していない。

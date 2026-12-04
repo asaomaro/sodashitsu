@@ -1,5 +1,7 @@
 # テスト結果 — Webグラフからのペイン追加
 
+現在の結果: 全12ACを受入、253単体・契約試験と実TTY2群・配信browser3件が通過。独立最終レビューはmust/should/nitすべて0。以下は修正前の失敗を含む時系列証跡で、最終判定は末尾のAC表に記す。
+
 ## coding中の限定確認
 
 base main `d8ca296a`。rootが実UID・私有HOME/tmp/XDGと既存release targetで実行。immutable log/JSONは `.git/aidev-notification-fixtures/local-work-inspection-primary/web-graph-pane-*`。
@@ -19,7 +21,7 @@ protocolの担当を止めて対象ファイルを凍結し、rootのscoped fmt�
 
 この限定確認では失敗していない。
 
-## 受入状況
+## 初期限定確認時の受入状況（履歴）
 
 T1の結線は限定試験を通過。taskcheck R1/R2の所有試験不足は計3件の限定試験追加でrootが確認した。上限2回のため修正差分の独立再確認はD7に従いfresh finalへ引き継ぐ。全12ACはまだ未受入で、通常クライアントと正式結合・独立最終は未実行。T2/T3は未着手。
 
@@ -562,3 +564,7 @@ formal checks: root/WT same committed HEAD, product closure unchanged, fixed fiv
 ## 未検証の穴・受入範囲
 
 今回のLinuxローカル通常Web/TUIの12ACはskip0。他OS/遠隔/専用desktopと実モデルへのログイン・モデル準備状態はrequirementsで対象外。固定名の私有Qwen/Codex actorを実PTYで起動し、OS起動と実際の現在観測を確認した。IMEはcompositionイベントの模擬で、OS IME実機を検証したとは主張しない。ページ全再読込を越えた操作結果保存は対象外、通常pane保存/復元は実再起動で確認した。
+
+## 着地前検査
+
+`web-graph-pane-deliver-check-v1`: exit0、0.534秒。aidev verify --strict、進捗JSONと生成Markdownの一致、前回JSONとの同一基準比較、diff checkがPASS。受入重み170683/3080、82.71128125605738%、45/67・142/225は不変更で、今回の受入根拠だけを追記した。

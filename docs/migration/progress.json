@@ -2845,10 +2845,13 @@
           "status": "remaining",
           "evidence": [
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261115-native-sodashitsu/requirements.md",
+            ".aidev/works/20261204-native-web-graph-pane-create/test-result.md",
+            ".aidev/works/20261204-native-web-graph-pane-create/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既存の画面・機能の受入を照合し、残る配置・任意の work binding 管理・操作の入口を検証。",
-          "weight": "1/12"
+          "weight": "1/12",
+          "progressNote": "Linux通常Vueグラフからのペイン追加・初期担当名・任意監督とTUIの同契約を受入。現在端末への移動、確定失敗の同pane続行、結果保持と再接続を確認。残る配置・任意work binding等の管理は未受入で、この段階のstatusはremainingを維持する"
         }
       ],
       "weight": "1/1"
@@ -3346,7 +3349,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-12-04T21:09:45Z",
+  "as_of": "2026-12-04T23:10:58Z",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }
