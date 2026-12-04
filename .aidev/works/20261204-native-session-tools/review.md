@@ -13,3 +13,9 @@
 - cross R1 Terra medium: findings0。T1/T2とT3のDTO/入口/fixture/UI/私有環境・通常二入口・実DOM観測の契約だけを点検。task内の全再点検と実行は行っていない。
 
 - cross R2 Terra medium: findings0。正式fixtureのrequired session入力2とHTTP/WS認証拒否3を分離した修正差分のみ再点検。固定製品pairは不変。
+
+## fresh独立最終レビュー R1
+
+Terra mediumの新contextでbase c9159def..359104b3、全13ACと正式v7証拠、指定した上限後の修正を確認。must1/should0/nit0。過去taskcheckの既修正指摘は加算しない。
+
+- [must][conv:-] `crates/tui/src/view/tab/session_tools.rs:595` — 保存/削除のserver `outcome_unknown` を通常のRejectedとして扱い、draft.unknownを立てず再保存可能にする。接続失効がpending mutation応答に先行する場合も、retireだけでpending応答を破棄し不明を明示しない。同じAC4の成否分類・控え保持の欠陥として、明示不明と失効中mutationをUnknownにし、元内容を保持・明示再照合/採用まで再送を防ぐ。対応未完了。

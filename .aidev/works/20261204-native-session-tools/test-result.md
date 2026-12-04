@@ -34,15 +34,15 @@ error: could not compile `sodashitsu-server` (lib) due to 2 previous errors; 5 w
 
 ## 受け入れ基準ごとの判定
 
-T1の実装・限定検証中。全ACを未受入として扱う。T2通常クライアントはT1完了後、T3はfixture部分準備であり未完了。
+最終判定は末尾「正式起動 v7 と受入判定」を参照。以下の実装中・失敗各ラウンドは当時の状態と修正前の生出力として保持する。
 
 ## 起動確認（smoke）
 
-未実行。全タスクのコミット後に別worktreeで固定配布組を一回確認する。
+正式v7 PASS。対象HEAD、配布組、生出力は末尾に記載。
 
 ## 未検証の穴
 
-サーバー統合・保存の競合/切断/失効/結果不明、通常WSと自ペインの実経路、Web/TUI/CLI、正式検証と独立最終レビューは未完了。既存の破壊的検査を重複させず、T1/T2の関連試験と正式結合で閉じる。
+現在候補の限定試験と正式結合は完了。独立最終レビューはこの判定後に行う。本workの対象外である他OS・SSH中継・追加起動providerを受入済みとはしない。正式試験のskipは0。
 
 ### server-tests-v1 の実行失敗（修正前）
 
@@ -280,3 +280,106 @@ Running 1 test using 1 worker
 smoke: fail (exit 1)
 formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
 ```
+
+## 正式起動 v7 と受入判定
+
+HEAD `359104b3` と同じコミットの外部worktree `/workspaces/sodashitsu-local-work-smoke-dec04`、product tracked差分なし。配布組は `session-tools-primary/candidate-v2/manifest.json`（source `25f67d4b` 以降の変更はfixture/工程文書のみ）。固定Soda・CLI・埋込みWeb資源のSHAを実行前後に照合し、元configのbytes/modeを復元。`session-tools-formal-v7` exit0、37.396秒。Pythonの実CLI/両通常TTY/同会話別pane/再起動/Copilot/WSSを一group、served browser 1ケースがPASS、skip0。このラウンドで新たな失敗はない。
+
+Rust62 unique＋Web decoder3＋正式2 group＝67。以前の成功再実行を加算しない。pnpmの依存自動確認は既存node_modules symlinkへのinstallを警告したが、既存lockfileと依存でPlaywrightの1ケースが実行・成功した。依存や配布物の更新は行っていない。
+
+| AC | 判定と証拠 |
+| --- | --- |
+| AC1 | PASS — 実CLI/両TTY/served DOMの保存・読取、複数行、検索・分類、削除取消/確定。保存内容は通常CLIでも確認 |
+| AC2 | PASS — server限定試験の会話種別分離、正式の同会話別paneと再起動後の再報告・保存読取 |
+| AC3 | PASS — serverのCAS/失効/A→B→A/actual rename境界、Webのsource/connection交代と旧一覧抑止・元draft保持 |
+| AC4 | PASS — server受理済み変更の切断/置換後不明、served DOMの保存/未編集削除の結果不明控え、新接続の明示照合、readonly baseline採用、自動再送なし |
+| AC5 | PASS — reader8件の3形式/Claude標準tasks、正式ToDoの最新/空/partialとCopilot unsupported、開いた画面の更新 |
+| AC6 | PASS — readerの子記録排除/原記録非変更、server source失効と公開検査、served DOM旧一覧抑止、正式PTY入力非漏洩 |
+| AC7 | PASS — 実CLIの自pane/認証UUID/prefix、required入力2と認証拒否3、私有CAの実WSS、serverのcap/run/操作制限 |
+| AC8 | PASS — DTO/reader/serverの型・容量・破損・リンク/差替え・partial/unavailable、保存失敗時の既存文書保持 |
+| AC-I1 | PASS — served modal/両TTYの通常入口・閉鎖・dirty破棄取消/確定 |
+| AC-I2 | PASS — Web/TUIの新規・保存・削除確認/取消、dirty維持と読込/明示baseline採用 |
+| AC-I3 | PASS — TTYの検索/選択/複数行/保存/削除/ToDo/復帰のキー、Webの検索・group/tag絞込と保存/Escape |
+| AC-I4 | PASS — served DOMの見出し/呼出元フォーカス、TTYのACK後private actor往復、交代時の入力抑止 |
+| AC-I5 | PASS — 窓操作前後のprivate PTY入力比較、閉鎖後のactual入力復帰、browser送信frame比較とprivate actor受信 |
+
+### 起動確認の生出力
+
+```
+smoke: 20261204-native-session-tools
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --session-tools
+ok private CLI: authenticated UUID/prefix, own-pane notes and todos, rejection and record unchanged
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 1.1s)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+[1/1] tests/session-tools-ui.spec.ts:24:1 › served modal notes CRUD, draft guards, focus and live ToDo snapshots
+  1 passed (27.3s)
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+## 最終レビュー後の追加修正
+
+正式v7の受入操作は成功したが、fresh最終R1でTUIのserver outcome_unknownとpending中接続失効の分類不足を発見。AC4を再び未受入とし、対象修正と限定検証・正式候補更新・差分再レビューを行う。
+
+### 最終R1修正前の回帰失敗
+
+既存の拒否・失効・明示採用を挙動等価な小関数へ抽出し、同じproduction関数を呼ぶ4件を追加。修正前sourceのSHA/modeと全体を私有 `outcome-red.{json,rs}` に保存。`cargo test --release --locked -p sodashitsu-tui --lib session_tools`（session-tools-tui-outcome-red）exit101、37.094秒。6PASS/3FAIL。新規4件のうち未送信以外の確定拒否/Read区別1件PASS、server不明・pending失効・再読取前の採用3件FAILを修正前に確認した。
+
+```
+running 9 tests
+test view::tab::session_tools::tests::closing_during_read_preserves_retained_draft_and_mutations_wait ... ok
+test view::tab::session_tools::tests::draft_cannot_be_reused_after_retirement_or_unknown ... ok
+test view::tab::session_tools::tests::multiline_editor_keeps_draft_status_and_confirmation_visible ... ok
+test view::tab::session_tools::tests::search_matches_body_and_tags_and_sorts_by_group_time_and_id ... ok
+test view::tab::session_tools::tests::read_and_definite_rejection_do_not_mark_unknown ... ok
+test view::tab::session_tools::tests::watch_response_requires_matching_subscription_and_exact_source ... ok
+test view::tab::session_tools::tests::server_unknown_mutation_retains_draft_until_explicit_adoption ... FAILED
+test view::tab::session_tools::tests::invalidation_of_pending_mutation_retains_unknown_draft ... FAILED
+test view::tab::session_tools::tests::unknown_requires_fresh_read_before_explicit_adoption ... FAILED
+
+failures:
+
+---- view::tab::session_tools::tests::server_unknown_mutation_retains_draft_until_explicit_adoption stdout ----
+
+thread 'view::tab::session_tools::tests::server_unknown_mutation_retains_draft_until_explicit_adoption' (3872900) panicked at crates/tui/src/view/tab/session_tools.rs:701:9:
+assertion failed: draft.unknown
+
+---- view::tab::session_tools::tests::invalidation_of_pending_mutation_retains_unknown_draft stdout ----
+
+thread 'view::tab::session_tools::tests::invalidation_of_pending_mutation_retains_unknown_draft' (3872896) panicked at crates/tui/src/view/tab/session_tools.rs:701:9:
+assertion failed: draft.unknown
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- view::tab::session_tools::tests::unknown_requires_fresh_read_before_explicit_adoption stdout ----
+
+thread 'view::tab::session_tools::tests::unknown_requires_fresh_read_before_explicit_adoption' (3872901) panicked at crates/tui/src/view/tab/session_tools.rs:698:9:
+assertion `left == right` failed
+  left: NoteFields { title: "", body: "", tags: [], group: "" }
+ right: NoteFields { title: " editoriginal", body: "body", tags: ["tag"], group: "group" }
+
+
+failures:
+    view::tab::session_tools::tests::invalidation_of_pending_mutation_retains_unknown_draft
+    view::tab::session_tools::tests::server_unknown_mutation_retains_draft_until_explicit_adoption
+    view::tab::session_tools::tests::unknown_requires_fresh_read_before_explicit_adoption
+
+test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 417 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```
+
+- 最終R1修正後: session-tools-tui-outcome-green exit0、38.555秒、同じTUI範囲9件PASS。server不明/pending失効/Readでは採用しない/fresh読取前の採用禁止、未編集DELETE、確定拒否とUnsentの区別を確認。cargo fmt -- --check exit0。新規4件を重複なく加えてRust66 unique、Web3、正式2の計71。ただし更新したSodaの正式確認はこの後に行う。赤を先に実行して証拠を保持したため、同じ欠陥を戻す追加変異試験は繰り返さない。

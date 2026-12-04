@@ -161,6 +161,74 @@ fn close_action(operation: Option<Operation>, retained: bool) -> CloseAction {
 }
 type Pending = (Operation, oneshot::Receiver<Result<Value, CallError>>);
 
+fn mark_unknown(draft: Option<&mut Draft>, operation: Operation, notes: &mut Option<Notes>) {
+    if matches!(operation, Operation::Save | Operation::Delete) {
+        if let Some(draft) = draft {
+            draft.unknown = true;
+        }
+        *notes = None;
+    }
+}
+
+fn invalidate_draft(draft: Option<&mut Draft>, operation: Option<Operation>) {
+    if let Some(draft) = draft {
+        if matches!(operation, Some(Operation::Save | Operation::Delete)) {
+            draft.unknown = true;
+        }
+        draft.retire();
+    }
+}
+
+fn rejected_notice(
+    draft: Option<&mut Draft>,
+    operation: Operation,
+    code: &str,
+    notes: &mut Option<Notes>,
+) -> String {
+    if code == "outcome_unknown" && matches!(operation, Operation::Save | Operation::Delete) {
+        mark_unknown(draft, operation, notes);
+        "Outcome unknown; refresh current records".into()
+    } else {
+        format!("Rejected: {code}")
+    }
+}
+
+fn failure_notice(
+    draft: Option<&mut Draft>,
+    operation: Operation,
+    error: Option<CallError>,
+    notes: &mut Option<Notes>,
+) -> String {
+    match error {
+        Some(CallError::Rejected(code)) => rejected_notice(draft, operation, &code, notes),
+        Some(CallError::Unsent) => "Request not sent; try again".into(),
+        _ => {
+            mark_unknown(draft, operation, notes);
+            "Outcome unknown; refresh current records".into()
+        }
+    }
+}
+
+fn adopt_read_if_empty(draft: &mut Option<Draft>, owner: &Owner, notes: &Notes, query: &str) {
+    if draft.is_none() {
+        *draft = Draft::new(owner.clone(), rows(notes, query).first().copied());
+    }
+}
+
+fn adopt_selected(
+    draft: &mut Option<Draft>,
+    owner: &Owner,
+    notes: Option<&Notes>,
+    query: &str,
+    selected: usize,
+) {
+    if notes.is_none() && draft.as_ref().is_some_and(|d| d.unknown) {
+        return;
+    }
+    let choice = notes.and_then(|n| rows(n, query).get(selected).copied());
+    *draft = Draft::new(owner.clone(), choice);
+}
+
 fn start(conn: &Connection, method: Method, params: Value, op: Operation) -> Option<Pending> {
     let (reply, receive) = oneshot::channel();
     conn.requests
@@ -237,9 +305,10 @@ impl super::Viewer<'_> {
             {
                 notes = None;
                 todo_rows.clear();
-                if let Some(d) = self.signals.session_tools_draft.as_mut() {
-                    d.retire();
-                }
+                invalidate_draft(
+                    self.signals.session_tools_draft.as_mut(),
+                    pending.as_ref().map(|(op, _)| *op),
+                );
                 notice = "Source or connection changed; draft retained, d discards".into();
             }
             let invalid = conn.invalidated.load(Ordering::SeqCst)
@@ -361,10 +430,13 @@ impl super::Viewer<'_> {
                             return Ok(None);
                         }
                         if confirm == 3 {
-                            let choice = notes
-                                .as_ref()
-                                .and_then(|n| rows(n, &query).get(selected).copied());
-                            self.signals.session_tools_draft = Draft::new(owner.clone(), choice);
+                            adopt_selected(
+                                &mut self.signals.session_tools_draft,
+                                &owner,
+                                notes.as_ref(),
+                                &query,
+                                selected,
+                            );
                         }
                         if confirm == 2 && !invalid && pending.is_none() {
                             if let Some(d) = self.signals.session_tools_draft.as_ref() {
@@ -579,7 +651,11 @@ impl super::Viewer<'_> {
             tokio::select! {
                 result = async { match pending.as_mut() { Some((_, rx)) => rx.await.ok(), None => std::future::pending().await } } => {
                     let (op, _) = pending.take().unwrap();
-                    if invalid || conn.invalidated.load(Ordering::SeqCst) { continue; }
+                    if invalid || conn.invalidated.load(Ordering::SeqCst) {
+                        notes = None;
+                        invalidate_draft(self.signals.session_tools_draft.as_mut(), Some(op));
+                        continue;
+                    }
                     match result {
                         Some(Ok(value)) if todos => match serde_json::to_vec(&value).ok().and_then(|b| sodashitsu_protocol::session_tools::Todos::parse(&b).ok()).filter(|v| v.source == owner.source) {
                             Some(v) => { todo_rows = v.content.items.iter().map(|item| format!("{:?} {}", item.status, item.text)).collect(); if let Some(reason) = v.content.reason { todo_rows.push(format!("Unavailable: {reason:?}")); } if v.content.partial { todo_rows.push("Partial".into()); } }, None => notice = "Invalid ToDo response".into(),
@@ -588,12 +664,12 @@ impl super::Viewer<'_> {
                             let parsed = if matches!(op, Operation::Save) { sodashitsu_management_client::parse_session_note_save(value).ok().map(|(n,id)| (n, Some(id))) } else { serde_json::to_vec(&value).ok().and_then(|b| Notes::parse(&b).ok()).map(|n| (n,None)) };
                             if let Some((n, saved)) = parsed.filter(|(n,_)| n.source == owner.source) {
                                 if matches!(op, Operation::Save | Operation::Delete) { let note = saved.and_then(|id| n.notes.iter().find(|note| note.id == id)); self.signals.session_tools_draft = Draft::new(owner.clone(), note); }
-                                else if self.signals.session_tools_draft.is_none() { self.signals.session_tools_draft = Draft::new(owner.clone(), rows(&n, &query).first().copied()); }
+                                else { adopt_read_if_empty(&mut self.signals.session_tools_draft, &owner, &n, &query); }
                                 notes = Some(n); notice.clear();
-                            } else { notice = "Invalid notes response; outcome may be unknown".into(); if matches!(op, Operation::Save | Operation::Delete) { if let Some(d) = self.signals.session_tools_draft.as_mut() { d.unknown = true; } } }
+                            } else { notice = "Invalid notes response; outcome may be unknown".into(); mark_unknown(self.signals.session_tools_draft.as_mut(), op, &mut notes); }
                         }
-                        Some(Err(CallError::Rejected(code))) => notice = format!("Rejected: {code}"),
-                        _ => { notice = "Outcome unknown; refresh current records".into(); if matches!(op, Operation::Save | Operation::Delete) { if let Some(d) = self.signals.session_tools_draft.as_mut() { d.unknown = true; } } },
+                        Some(Err(error)) => notice = failure_notice(self.signals.session_tools_draft.as_mut(), op, Some(error), &mut notes),
+                        None => notice = failure_notice(self.signals.session_tools_draft.as_mut(), op, None, &mut notes),
                     }
                     refresh = Instant::now() + Duration::from_secs(5); boundary = true;
                 }
@@ -626,6 +702,148 @@ fn watch_has_no_source(watch: &Value, subscription: Uuid) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mutation_fixture() -> (Owner, Note, Draft) {
+        let owner = Owner {
+            pane: PaneOwner {
+                auth: Uuid::new_v4(),
+                connection_epoch: Uuid::new_v4(),
+                connection_id: Uuid::new_v4(),
+                workspace: Uuid::new_v4(),
+                tab: Uuid::new_v4(),
+                pane: Uuid::new_v4(),
+                run: Uuid::new_v4(),
+                project_generation: 0,
+            },
+            screen: Uuid::new_v4(),
+            source: ReportRef {
+                kind: "claude".into(),
+                session_id: "session-1".into(),
+                report_revision: Uuid::new_v4(),
+            },
+        };
+        let note = Note {
+            id: Uuid::new_v4(),
+            revision: 7,
+            created_at_ms: 0,
+            updated_at_ms: 1,
+            fields: NoteFields {
+                title: "original".into(),
+                body: "body".into(),
+                tags: vec!["tag".into()],
+                group: "group".into(),
+            },
+        };
+        let mut draft = Draft::new(owner.clone(), Some(&note)).unwrap();
+        draft.title.insert(" edit");
+        (owner, note, draft)
+    }
+
+    fn assert_unknown_retained(owner: &Owner, note: &Note, draft: &Draft, fields: &NoteFields) {
+        assert_eq!(&draft.fields(), fields);
+        assert_eq!(draft.previous, Some((note.id, note.revision)));
+        assert_eq!(draft.owner.source, owner.source);
+        assert!(draft.unknown);
+        assert!(draft_status(draft).contains("Unknown"));
+        assert!(!draft.can_save(owner));
+    }
+
+    #[test]
+    fn server_unknown_mutation_retains_draft_until_explicit_adoption() {
+        for op in [Operation::Save, Operation::Delete] {
+            let (owner, note, mut draft) = mutation_fixture();
+            if matches!(op, Operation::Delete) {
+                draft = Draft::new(owner.clone(), Some(&note)).unwrap();
+                assert!(!draft.dirty());
+            }
+            let fields = draft.fields();
+            let mut cached = Some(Notes {
+                source: owner.source.clone(),
+                notes: vec![note.clone()],
+            });
+            failure_notice(
+                Some(&mut draft),
+                op,
+                Some(CallError::Rejected("outcome_unknown".into())),
+                &mut cached,
+            );
+            assert!(cached.is_none());
+            assert_unknown_retained(&owner, &note, &draft, &fields);
+
+            let notes = Notes {
+                source: owner.source.clone(),
+                notes: vec![note.clone()],
+            };
+            let mut retained = Some(draft);
+            adopt_read_if_empty(&mut retained, &owner, &notes, "");
+            assert_unknown_retained(&owner, &note, retained.as_ref().unwrap(), &fields);
+            retained = Draft::new(owner.clone(), Some(&note));
+            assert!(retained.unwrap().can_save(&owner));
+        }
+    }
+
+    #[test]
+    fn invalidation_of_pending_mutation_retains_unknown_draft() {
+        for op in [Operation::Save, Operation::Delete] {
+            let (owner, note, mut draft) = mutation_fixture();
+            if matches!(op, Operation::Delete) {
+                draft = Draft::new(owner.clone(), Some(&note)).unwrap();
+                assert!(!draft.dirty());
+            }
+            let fields = draft.fields();
+            invalidate_draft(Some(&mut draft), Some(op));
+            assert_unknown_retained(&owner, &note, &draft, &fields);
+        }
+    }
+
+    #[test]
+    fn unknown_requires_fresh_read_before_explicit_adoption() {
+        let (owner, note, mut draft) = mutation_fixture();
+        let fields = draft.fields();
+        draft.unknown = true;
+        let mut retained = Some(draft);
+        adopt_selected(&mut retained, &owner, None, "", 0);
+        assert_unknown_retained(&owner, &note, retained.as_ref().unwrap(), &fields);
+        let notes = Notes {
+            source: owner.source.clone(),
+            notes: vec![note.clone()],
+        };
+        adopt_read_if_empty(&mut retained, &owner, &notes, "");
+        assert_unknown_retained(&owner, &note, retained.as_ref().unwrap(), &fields);
+        adopt_selected(&mut retained, &owner, Some(&notes), "", 0);
+        assert!(retained.unwrap().can_save(&owner));
+    }
+
+    #[test]
+    fn read_and_definite_rejection_do_not_mark_unknown() {
+        let (owner, _, mut draft) = mutation_fixture();
+        let mut notes = None;
+        failure_notice(
+            Some(&mut draft),
+            Operation::Save,
+            Some(CallError::Rejected("conflict".into())),
+            &mut notes,
+        );
+        assert!(!draft.unknown);
+        assert!(draft.can_save(&owner));
+        failure_notice(
+            Some(&mut draft),
+            Operation::Save,
+            Some(CallError::Unsent),
+            &mut notes,
+        );
+        assert!(!draft.unknown);
+        assert!(draft.can_save(&owner));
+        failure_notice(
+            Some(&mut draft),
+            Operation::Read,
+            Some(CallError::Rejected("outcome_unknown".into())),
+            &mut notes,
+        );
+        assert!(!draft.unknown);
+        invalidate_draft(Some(&mut draft), Some(Operation::Read));
+        assert!(!draft.unknown);
+    }
 
     #[test]
     fn multiline_editor_keeps_draft_status_and_confirmation_visible() {
