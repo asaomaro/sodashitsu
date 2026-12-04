@@ -294,3 +294,11 @@ AssertionError: expected 2 to be 1 // Object.is equality
 `web-graph-pane-t2-web-v4`: exit0、10.389秒。Webビルド（vue-tsc/Vite/配信assets）PASS、変更したowner試験10件PASS、failed/skipped0。予約待ちの2件とclear後の新予約を旧finallyが解除しない試験を含む。無変更のclient175件/型・結果4件はv3のPASSを参照し再実行していない。Web unique189件、Rust unique61件、workの限定確認は計250 unique。正式受入・全ACの達成は結合とfresh finalの後に判定する。
 
 T2の配信assetsはv4の実ビルド生成物をsourceコミット後の追随コミットで含める。JS/CSSともtrackedであり、未反映をrootが差分で検出した。生成済みbytesを維持し、同じビルドや175件を繰り返さず正式固定候補へ使う。
+
+## T3準備と固定候補
+
+- `web-graph-pane-t3-static-v1`: exit0、0.848秒。変更Python2本のcompile、smokeのsh -n、Playwrightの3件検出がPASS。--listのみでありブラウザ実行/正式合格ではない。
+- `web-graph-pane-shipping-v1`: exit0、156.042秒。08a9bf18からrelease/lockedのsodaとsodactlをビルド。実行前後のcrates/web/src/web/distの不変更を確認。T3の独立したtests/docs/scripts準備と並行したが製品ソースには書いていない。
+- 固定候補はprivate web-graph-pane-create-primary/candidate-v1/manifest.jsonの5ファイル（Soda/CLIと配信index/JS/CSS）。build_headは08a9bf18。正式HEADがT3コミットになる場合も製品範囲の同一性を照合し、fixtureだけの差のためにビルドを繰り返さない。
+
+T3は実行準備まで完了。実TTYの起動失敗後の同pane続行、Qwen追加/監督、配信ブラウザ3件は次の正式smokeで実行する。shell追加の欄数と順はT2で変わらず、既存shell専用fixtureの変更は不要と実物で確認した。

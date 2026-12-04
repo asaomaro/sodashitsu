@@ -41,7 +41,7 @@
   - 開閉・キーボード・IME・focus・入力を既存 modal とグラフの境界に結線する。TUI の現行入口に表示名と担当名の別欄、確定名・未確定・失敗表示、二つの状態を考慮した続行と再照会を反映する。
   - Web client の候補と世代、要求上限、送信前取消、送信例外、切断/遅延 reply、最新 attempt、監督だけの続行と、TUI の入力・凍結 payload・受領書の相関を対象に既存試験を更新する。root が Web 型・対象試験と関連する TUI 試験を実行し、T2 taskcheck を受ける。
 
-- [ ] T3: 配信ブラウザと実 TTY の正式確認を準備し、利用手順を更新する
+- [x] T3: 配信ブラウザと実 TTY の正式確認を準備し、利用手順を更新する
       対象: `web/tests/graph-pane-create.spec.ts` と `web/playwright.config.ts`、`web/tests/harness.ts` の `frames`・配信 asset 照合と `agent-names-ui.spec.ts` の固定種類 fixture を再利用。 `scripts/smoke_terminal_agent_graph_state.py` の `engine_failure_and_continue` と fixture、`scripts/interactive_providers_formal.py` の `graph_case` および `scripts/smoke_terminal_agent_graph.py` の shell 追加シナリオで操作順の変更を受ける箇所、`scripts/smoke` の固定候補起動確認入口。 `docs/web.md` と `docs/tui.md` の連携グラフ利用手順。根拠は research「影響範囲と検証資産」。
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

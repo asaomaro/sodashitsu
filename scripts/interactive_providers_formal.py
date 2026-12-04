@@ -198,6 +198,7 @@ def graph_case(root):
         press(terminal, b'\t')
         press(terminal, b'GRAPH_QWEN')
         press(terminal, b'\t')
+        press(terminal, b'\t')  # leave agent name automatic
         press(terminal, b' ')  # select source as supervisor
         press(terminal, b'\t')
         end = press(terminal, b'\r')
@@ -222,9 +223,10 @@ def graph_case(root):
 
 
 if __name__ == '__main__':
-    assert len(sys.argv) == 3
-    with tempfile.TemporaryDirectory(prefix='soda-interactive-cli-') as directory:
-        cli_cases(Path(directory))
-    name_tui(SODA, 'qwen')
+    assert len(sys.argv) in (3, 4) and (len(sys.argv) == 3 or sys.argv[3] == '--graph-only')
+    if len(sys.argv) == 3:
+        with tempfile.TemporaryDirectory(prefix='soda-interactive-cli-') as directory:
+            cli_cases(Path(directory))
+        name_tui(SODA, 'qwen')
     with tempfile.TemporaryDirectory(prefix='soda-interactive-graph-') as directory:
         graph_case(Path(directory))
