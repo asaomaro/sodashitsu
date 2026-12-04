@@ -63,3 +63,10 @@
 - 背景: test の差し戻しが 4 回（上限 3）。
 - 決定: 原因究明（aidev debug start）の委譲を省いた。
 - 理由: 原因は既存ACK前の入力破棄とfixtureの単発送信。tab.rsのacknowledged照合、既存smoke_terminal_tab_management.py::fenceとagent_namesのready手順、今回fixture冒頭の同じ同期をrootで照合済み。通常ヘッダー描画だけでは入力受付を証明しないため、同じ私有actorへの無害marker往復を限定期限で再試行し描画と受信を確認する。製品は変更しない
+
+## デバッグ D3: test_defect / retry（test round 2・2026-12-04T19:28:31Z）
+- 根本原因: Copilot fixtureは通常ファイルをstdinへ渡していたが、既存report-hookはFIFO以外を読まず正常終了するため報告が存在しない。隔離raw WSはagent_not_foundで一致
+- 修正方針: Copilot hookの入力をpipeで渡し、current sourceのkind/sessionを確認してから未対応ToDoを実CLIで確認する
+- 確認方法: 同じ固定candidate-v2の正式smokeでCopilot未対応・両TTY・再起動・WSS・served browserを確認
+- 確度: high
+- 次の行動: retry

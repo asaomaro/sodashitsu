@@ -198,3 +198,28 @@ formal checks: same committed HEAD, unchanged product, fixed binaries, original 
 ```
 
 - v4後のfixture修正は通常入力のACK前破棄を考慮し、開始時・explicit/defaultの閉鎖後を同じ有界marker往復で確認する。overlayキー非漏洩比較はmarker送信前に維持。fixture構文exit0、製品pair不変。
+
+## 正式起動 v5 の失敗（修正前）
+
+HEAD `0bd5a380`、candidate-v2。exit4、7.509秒。両通常TTYと通常入力復帰は通過。続くCopilot未対応ToDoの実CLI読取がNetworkErrorで停止。再起動/WSS/browserは未実行。
+
+```
+smoke: 20261204-native-session-tools
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --session-tools
+Traceback (most recent call last):
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 413, in <module>
+    exercise_cli(soda, cli, root)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 168, in exercise_cli
+    exercise_unsupported(root, url, cookie, ws, cli, env, project)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 208, in exercise_unsupported
+    value = explicit_cli(cli, env, url, cookie, 'todos', pane)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 54, in explicit_cli
+    assert result.returncode == code, (args, result.returncode, result.stdout, result.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (['/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/session-tools-primary/candidate-v2/sodactl', 'agent', 'todos', '7d3a46a1-d48a-4bb9-8933-fab15af3977e', '--url', 'http://127.0.0.1:42411'], 1, '', '{"error":{"message":"server request failed or response was invalid","name":"NetworkError"}}\n')
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+- debug D3後はCopilot hookにFIFOで入力し、通常watchでkind/sessionを実確認して購読解除後に実CLIを呼ぶ。構文確認exit0。隔離raw診断v2のagent_not_foundは根本原因の証拠であり、正式成功件数へ加算しない。

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Private helpers for the session-tools formal fixture (bindings pending T2).
+"""Private session-tools formal fixture for CLI, TTY and TLS paths.
 
-No fixture is run on import. The eventual runner must use the fixed candidate
-binaries and execute once from the committed external worktree. UI cases and
-server/restart orchestration are deliberately left to that runner.
+No fixture is run on import. Invoke with the fixed candidate binaries from the
+committed external worktree; the fixture orchestrates private servers and restart.
 """
 import json
 import os
@@ -197,7 +196,7 @@ def exercise_unsupported(root, url, cookie, ws, cli, env, project):
     run = call(url, f'/api/v1/panes/{pane}/status', cookie=cookie)[1]['run_id']
     event = root / 'copilot-event.json'; event.write_text(json.dumps({'sessionId':session}))
     done = root / 'copilot-done'
-    command = (f"{shlex.quote(str(cli))} agent report-hook --engine copilot < {shlex.quote(str(event))}; "
+    command = (f"cat {shlex.quote(str(event))} | {shlex.quote(str(cli))} agent report-hook --engine copilot; "
                f"printf '%s' $? > {shlex.quote(str(done))}\n")
     assert ws.input(pane, run, command.encode())['accepted_bytes'] == len(command.encode())
     deadline=time.monotonic()+10
@@ -205,6 +204,13 @@ def exercise_unsupported(root, url, cookie, ws, cli, env, project):
         assert time.monotonic()<deadline, 'Copilot report did not complete'
         time.sleep(.05)
     assert done.read_text() == '0'
+    subscription = str(uuid.uuid4())
+    watched = ws.request(72, 'agent_session_tools_watch', {'workspace_id': created['workspace_id'],
+        'pane_id': pane, 'run_id': run, 'subscription_id': subscription})
+    assert watched['result']['source']['kind'] == 'copilot', watched
+    assert watched['result']['source']['session_id'] == session, watched
+    unwatched = ws.request(73, 'agent_conversation_source_unwatch', {'subscription_id': subscription})
+    assert unwatched['result']['removed'], unwatched
     value = explicit_cli(cli, env, url, cookie, 'todos', pane)
     assert value['source']['session_id'] == session and value['state'] == 'unavailable'
     assert value['reason'] == 'unsupported' and value['items'] == []
