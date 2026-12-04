@@ -61,3 +61,29 @@ pub(super) fn matching_header(
             && row["data"]["sessionId"].as_str() == Some(session.as_str())
     }))
 }
+
+pub(super) fn matching_header_budgeted(
+    context: &Context,
+    search: &mut Search,
+    file: &BoundedFile<'_>,
+    session: &SessionId,
+) -> Result<bool> {
+    let size = file.metadata().len.min(MAX_LINE_BYTES as u64) as usize;
+    let first = size.min(HEADER_PREFIX_BYTES);
+    let Some(mut bytes) = search.window(context, file, 0, first)? else {
+        return Ok(false);
+    };
+    if !bytes.contains(&b'\n') && bytes.len() < size {
+        let Some(rest) = search.window(context, file, first as u64, size - first)? else {
+            return Ok(false);
+        };
+        bytes.extend(rest);
+    }
+    let Some(newline) = bytes.iter().position(|byte| *byte == b'\n') else {
+        return Ok(false);
+    };
+    Ok(parse_line(&bytes[..newline]).is_some_and(|row| {
+        row["type"] == "session.start"
+            && row["data"]["sessionId"].as_str() == Some(session.as_str())
+    }))
+}

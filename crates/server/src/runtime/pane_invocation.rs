@@ -17,6 +17,7 @@ mod display;
 mod preview;
 mod project_read;
 mod question;
+mod session_tools;
 #[cfg(test)]
 pub(in crate::runtime) mod test_reporter;
 
@@ -307,6 +308,17 @@ async fn connection(
         Some(request) if matches!(request.operation, Operation::Ask) => {
             let authenticated = Authenticated::new(request, deadline);
             question::serve(shared, reader, outbound, authenticated, initial).await;
+            return;
+        }
+        Some(request)
+            if matches!(
+                request.operation,
+                Operation::AgentSessionNotes | Operation::AgentSessionTodos
+            ) =>
+        {
+            let deadline = deadline - DEADLINE + Duration::from_secs(4);
+            let authenticated = Authenticated::new(request, deadline);
+            session_tools::serve(shared, reader, outbound, authenticated, initial).await;
             return;
         }
         Some(request) if request.operation.is_operator_project() => {

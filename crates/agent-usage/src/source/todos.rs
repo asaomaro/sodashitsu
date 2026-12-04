@@ -1,0 +1,685 @@
+//! Read bounded current todo snapshots from an already selected conversation.
+use super::{Record, Search, Sources, copilot, expected_io_error, record_metadata_with_limit};
+use crate::{MAX_LINE_BYTES, READ_BYTES, parse_line};
+use serde_json::Value;
+use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
+use sodashitsu_protocol::{
+    agent_conversation::FILE_BYTES,
+    agent_report::{Engine, ReportedEngine, SessionId},
+    session_tools::{TodoContent, TodoItem, TodoReason, TodoState, TodoStatus},
+};
+use std::path::Path;
+
+const TASK_BYTES: usize = 64 * 1024;
+const OUTPUT_BYTES: usize = 480 * 1024;
+
+fn unavailable(reason: TodoReason, partial: bool) -> TodoContent {
+    TodoContent {
+        state: TodoState::Unavailable,
+        partial,
+        items: Vec::new(),
+        reason: Some(reason),
+    }
+}
+fn available(items: Vec<TodoItem>, partial: bool) -> TodoContent {
+    TodoContent {
+        state: TodoState::Available,
+        partial,
+        items,
+        reason: None,
+    }
+}
+fn bounded(s: &str, max: usize, partial: &mut bool) -> String {
+    if s.len() <= max {
+        return s.to_owned();
+    }
+    *partial = true;
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_owned()
+}
+fn item(
+    row: &Value,
+    fallback: &str,
+    description_allowed: bool,
+    partial: &mut bool,
+) -> Option<TodoItem> {
+    let text = ["content", "step", "subject", "text", "title"]
+        .iter()
+        .find_map(|k| row.get(*k).and_then(Value::as_str));
+    let status = match row.get("status").and_then(Value::as_str) {
+        Some("pending") => TodoStatus::Pending,
+        Some("in_progress" | "inProgress") => TodoStatus::InProgress,
+        Some("completed") => TodoStatus::Completed,
+        _ => {
+            *partial = true;
+            return None;
+        }
+    };
+    let Some(text) = text else {
+        *partial = true;
+        return None;
+    };
+    let id = match row.get("id") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        None => fallback.to_owned(),
+        _ => {
+            *partial = true;
+            return None;
+        }
+    };
+    if id.is_empty() {
+        *partial = true;
+        return None;
+    }
+    let description = if description_allowed {
+        match row.get("description") {
+            Some(Value::String(s)) => Some(bounded(s, 4000, partial)),
+            None => None,
+            _ => {
+                *partial = true;
+                None
+            }
+        }
+    } else {
+        None
+    };
+    Some(TodoItem {
+        id: bounded(&id, 100, partial),
+        text: bounded(text, 4000, partial),
+        status,
+        description,
+    })
+}
+fn normalize(rows: &Value, partial: &mut bool) -> Option<Vec<TodoItem>> {
+    let Some(rows) = rows.as_array() else {
+        *partial = true;
+        return None;
+    };
+    let mut items = Vec::new();
+    if rows.len() > 500 {
+        *partial = true;
+    }
+    for (i, row) in rows.iter().take(500).enumerate() {
+        if let Some(item) = item(row, &i.to_string(), false, partial) {
+            items.push(item);
+        }
+    }
+    if !rows.is_empty() && items.is_empty() {
+        return None;
+    }
+    Some(items)
+}
+// Outer None means unrelated; Some(None) is a recognizable but invalid snapshot.
+fn snapshot(
+    row: &Value,
+    engine: ReportedEngine,
+    partial: &mut bool,
+) -> Option<Option<Vec<TodoItem>>> {
+    match engine {
+        ReportedEngine::Core(Engine::Claude) => {
+            if row.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+                return None;
+            }
+            let blocks = row.get("message")?.get("content")?.as_array()?;
+            let mut found = None;
+            for block in blocks {
+                if block["type"] == "tool_use" && block["name"] == "TodoWrite" {
+                    found = Some(normalize(&block["input"]["todos"], partial));
+                }
+            }
+            found
+        }
+        ReportedEngine::Core(Engine::Codex) => {
+            let p = &row["payload"];
+            if row["type"] != "response_item"
+                || p["type"] != "function_call"
+                || !p["name"]
+                    .as_str()
+                    .is_some_and(|s| s == "update_plan" || s.ends_with(".update_plan"))
+            {
+                return None;
+            }
+            let args = p["arguments"]
+                .as_str()
+                .and_then(|s| serde_json::from_str::<Value>(s).ok());
+            Some(match args {
+                Some(args) => normalize(&args["plan"], partial),
+                None => {
+                    *partial = true;
+                    None
+                }
+            })
+        }
+        ReportedEngine::Copilot => {
+            if row.get("agentId").is_some_and(|v| !v.is_null())
+                || row["type"] != "tool.execution_start"
+            {
+                return None;
+            }
+            let d = &row["data"];
+            if !matches!(
+                d["toolName"].as_str(),
+                Some("TodoWrite" | "write_todos" | "update_todo" | "update_plan")
+            ) {
+                return None;
+            }
+            let args = if let Some(s) = d["arguments"].as_str() {
+                serde_json::from_str::<Value>(s).ok()
+            } else {
+                Some(d["arguments"].clone())
+            };
+            Some(match args {
+                Some(args) => normalize(
+                    args.get("todos")
+                        .or_else(|| args.get("plan"))
+                        .or_else(|| args.get("items"))
+                        .unwrap_or(&Value::Null),
+                    partial,
+                ),
+                None => {
+                    *partial = true;
+                    None
+                }
+            })
+        }
+    }
+}
+fn cap_output(items: &mut Vec<TodoItem>, partial: &mut bool) {
+    let mut bytes = 0;
+    items.retain(|item| {
+        let size = serde_json::to_vec(item).map_or(OUTPUT_BYTES + 1, |s| s.len() + 1);
+        if bytes + size > OUTPUT_BYTES {
+            *partial = true;
+            false
+        } else {
+            bytes += size;
+            true
+        }
+    });
+}
+
+impl Sources {
+    pub fn todos(
+        &self,
+        context: &Context,
+        engine: ReportedEngine,
+        session: &SessionId,
+    ) -> Result<TodoContent> {
+        let result = self.with_conversation_record(
+            context,
+            engine,
+            session,
+            FILE_BYTES,
+            |search, record| {
+                if engine == ReportedEngine::Copilot
+                    && !copilot::matching_header_budgeted(context, search, &record.file, session)?
+                {
+                    if !record.still_named(context, search)? {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
+                    return Ok(unavailable(TodoReason::Unreadable, search.partial));
+                }
+                let size = record.file.metadata().len;
+                let budget = READ_BYTES - search.bytes;
+                let len = (size as usize).min(budget);
+                let offset = size - len as u64;
+                let Some(bytes) = search.window(context, &record.file, offset, len)? else {
+                    return Ok(unavailable(TodoReason::Limited, true));
+                };
+                let mut partial = offset != 0;
+                let mut start = 0;
+                if offset != 0 {
+                    // Conservatively discard the first potentially cut line; no extra unbudgeted read.
+                    start = bytes
+                        .iter()
+                        .position(|b| *b == b'\n')
+                        .map_or(bytes.len(), |i| i + 1);
+                }
+                let complete = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+                if complete != bytes.len() {
+                    partial = true;
+                }
+                let mut found = None;
+                if start < complete {
+                    for line in bytes[start..complete]
+                        .split(|b| *b == b'\n')
+                        .rev()
+                        .filter(|l| !l.is_empty())
+                    {
+                        context.ensure_live()?;
+                        if line.len() > MAX_LINE_BYTES {
+                            partial = true;
+                            continue;
+                        }
+                        let Some(row) = parse_line(line) else {
+                            partial = true;
+                            continue;
+                        };
+                        if let Some(snapshot) = snapshot(&row, engine, &mut partial) {
+                            found = Some(snapshot);
+                            break;
+                        }
+                    }
+                }
+                let mut tasks_unreadable = false;
+                if engine == ReportedEngine::Core(Engine::Claude) {
+                    match tasks(context, search, &record, session, &mut partial)? {
+                        TaskRead::Absent => {}
+                        TaskRead::Items(items) => found = Some(Some(items)),
+                        TaskRead::Unreadable => tasks_unreadable = true,
+                    }
+                }
+                if !record.still_named(context, search)? {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                if tasks_unreadable {
+                    return Ok(unavailable(TodoReason::Unreadable, true));
+                }
+                let mut result = match found {
+                    Some(Some(items)) => available(items, partial),
+                    Some(None) => unavailable(TodoReason::Limited, true),
+                    None if offset != 0 || partial || search.partial => {
+                        unavailable(TodoReason::Limited, true)
+                    }
+                    None if engine == ReportedEngine::Copilot => {
+                        unavailable(TodoReason::Unsupported, false)
+                    }
+                    None => available(Vec::new(), false),
+                };
+                cap_output(&mut result.items, &mut result.partial);
+                Ok(result)
+            },
+        );
+        match result {
+            Ok((Some(mut content), partial)) => {
+                content.partial |= partial;
+                Ok(content)
+            }
+            Ok((None, true)) => Ok(unavailable(TodoReason::Unreadable, true)),
+            Ok((None, false)) => Ok(unavailable(TodoReason::NoRecord, false)),
+            Err(error)
+                if expected_io_error(error)
+                    && !matches!(error.kind, Kind::IdentityChanged | Kind::ParentChanged) =>
+            {
+                Ok(unavailable(TodoReason::Unreadable, true))
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+enum TaskRead {
+    Absent,
+    Items(Vec<TodoItem>),
+    Unreadable,
+}
+
+fn tasks(
+    context: &Context,
+    search: &mut Search,
+    record: &Record<'_, '_>,
+    session: &SessionId,
+    partial: &mut bool,
+) -> Result<TaskRead> {
+    let Some(config) = record.parent.path().parent().and_then(Path::parent) else {
+        *partial = true;
+        return Ok(TaskRead::Unreadable);
+    };
+    let Some(root) = search.root(context, config)? else {
+        return Ok(if search.partial {
+            TaskRead::Unreadable
+        } else {
+            TaskRead::Absent
+        });
+    };
+    let Some(tasks) = search.child(context, &root, Path::new("tasks"))? else {
+        return Ok(if search.partial {
+            TaskRead::Unreadable
+        } else {
+            TaskRead::Absent
+        });
+    };
+    let Some(dir) = search.child(context, &tasks, Path::new(session.as_str()))? else {
+        return Ok(if search.partial {
+            TaskRead::Unreadable
+        } else {
+            TaskRead::Absent
+        });
+    };
+    let names = search.names(context, &dir)?;
+    let mut count = 0usize;
+    let mut total = 0usize;
+    let mut items = Vec::new();
+    for name in names {
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(stem) = name_str.strip_suffix(".json") else {
+            continue;
+        };
+        if stem.is_empty()
+            || !stem
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            continue;
+        }
+        count += 1;
+        if count > 500 {
+            *partial = true;
+            break;
+        }
+        let path = Path::new(&name);
+        let Some(meta) =
+            record_metadata_with_limit(context, search, &dir, path, TASK_BYTES as u64)?
+        else {
+            *partial = true;
+            continue;
+        };
+        let length = meta.len as usize;
+        if total + length > READ_BYTES {
+            *partial = true;
+            break;
+        }
+        total += length;
+        let Some(file) = Record::open_with_limit(context, search, &dir, path, meta, TASK_BYTES)?
+        else {
+            *partial = true;
+            continue;
+        };
+        let data = match file.file.read_window_stable(context, 0, length) {
+            Ok(data) => data,
+            Err(error) if expected_io_error(error) => {
+                *partial = true;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if !file.still_named(context, search)? {
+            *partial = true;
+            continue;
+        }
+        match parse_line(&data).and_then(|row| item(&row, stem, true, partial)) {
+            Some(value) => items.push(value),
+            None => *partial = true,
+        }
+    }
+    dir.verify_current(context)?;
+    tasks.verify_current(context)?;
+    root.verify_current(context)?;
+    if count == 0 {
+        Ok(if search.partial {
+            TaskRead::Unreadable
+        } else {
+            TaskRead::Absent
+        })
+    } else if items.is_empty() {
+        *partial = true;
+        Ok(TaskRead::Unreadable)
+    } else {
+        Ok(TaskRead::Items(items))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn recognizes_current_snapshots_and_empty() {
+        let mut partial = false;
+        let claude = json!({"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[]}}]}});
+        assert!(
+            snapshot(&claude, ReportedEngine::Core(Engine::Claude), &mut partial)
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+        let codex = json!({"type":"response_item","payload":{"type":"function_call","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"check\",\"status\":\"completed\"}]}"}});
+        assert_eq!(
+            snapshot(&codex, ReportedEngine::Core(Engine::Codex), &mut partial)
+                .unwrap()
+                .unwrap()[0]
+                .text,
+            "check"
+        );
+        let copilot = json!({"type":"tool.execution_start","data":{"toolName":"write_todos","arguments":{"items":[{"text":"work","status":"pending"}]}}});
+        assert_eq!(
+            snapshot(&copilot, ReportedEngine::Copilot, &mut partial)
+                .unwrap()
+                .unwrap()[0]
+                .text,
+            "work"
+        );
+        assert!(!partial);
+    }
+    #[test]
+    fn ignores_children_and_marks_invalid_snapshot() {
+        let mut partial = false;
+        let child = json!({"agentId":"child","type":"tool.execution_start","data":{"toolName":"write_todos","arguments":{"items":[]}}});
+        assert!(snapshot(&child, ReportedEngine::Copilot, &mut partial).is_none());
+        let child = json!({"isSidechain":true,"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[]}}]}});
+        assert!(snapshot(&child, ReportedEngine::Core(Engine::Claude), &mut partial).is_none());
+        assert!(normalize(&json!([{"content":"bad","status":"unknown"}]), &mut partial).is_none());
+        assert!(partial);
+    }
+
+    #[test]
+    fn description_is_only_used_for_standard_tasks_and_output_is_bounded() {
+        let row = json!({"content":"work","status":"pending","description":"detail"});
+        let mut partial = false;
+        assert!(
+            normalize(&json!([row.clone()]), &mut partial).unwrap()[0]
+                .description
+                .is_none()
+        );
+        assert_eq!(
+            item(&row, "1", true, &mut partial)
+                .unwrap()
+                .description
+                .as_deref(),
+            Some("detail")
+        );
+        let mut items: Vec<_> = (0..500)
+            .map(|i| TodoItem {
+                id: i.to_string(),
+                text: "x".repeat(4000),
+                status: TodoStatus::Pending,
+                description: None,
+            })
+            .collect();
+        cap_output(&mut items, &mut partial);
+        assert!(partial);
+        assert!(!items.is_empty() && items.len() < 500);
+        assert!(serde_json::to_vec(&items).unwrap().len() <= OUTPUT_BYTES);
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use crate::source::tests::{Temporary, run};
+    use serde_json::json;
+    use std::{fs, os::unix::fs::symlink};
+
+    #[tokio::test]
+    async fn latest_explicit_invalid_snapshot_never_restores_an_older_list() {
+        let home = Temporary::new();
+        let project = home.0.join(".claude/projects/example");
+        fs::create_dir_all(&project).unwrap();
+        let block =
+            |todos: Value| json!({"type":"tool_use","name":"TodoWrite","input":{"todos":todos}});
+        let old = block(json!([{"content":"old","status":"pending"}]));
+        let invalid = block(json!([{"content":"bad","status":"invalid"}]));
+        let valid_subset =
+            block(json!([{"content":"new","status":"completed"},{"status":"invalid"}]));
+        let row = |blocks: Vec<Value>| json!({"message":{"content":blocks}}).to_string();
+        fs::write(
+            project.join("separate.jsonl"),
+            format!(
+                "{}\n{}\n",
+                row(vec![old.clone()]),
+                row(vec![invalid.clone()])
+            ),
+        )
+        .unwrap();
+        fs::write(
+            project.join("same.jsonl"),
+            format!("{}\n", row(vec![old.clone(), invalid])),
+        )
+        .unwrap();
+        fs::write(
+            project.join("subset.jsonl"),
+            format!("{}\n{}\n", row(vec![old]), row(vec![valid_subset])),
+        )
+        .unwrap();
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        run(move |context| {
+            for id in ["separate", "same"] {
+                let result = roots.todos(
+                    context,
+                    Engine::Claude.into(),
+                    &SessionId::parse(id).unwrap(),
+                )?;
+                assert_eq!(result.state, TodoState::Unavailable);
+                assert_eq!(result.reason, Some(TodoReason::Limited));
+                assert!(result.partial && result.items.is_empty());
+            }
+            let result = roots.todos(
+                context,
+                Engine::Claude.into(),
+                &SessionId::parse("subset").unwrap(),
+            )?;
+            assert_eq!(result.state, TodoState::Available);
+            assert!(result.partial);
+            assert_eq!(result.items.len(), 1);
+            assert_eq!(result.items[0].text, "new");
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn task_files_override_record_and_remain_unchanged() {
+        let home = Temporary::new();
+        let project = home.0.join(".claude/projects/example");
+        let tasks = home.0.join(".claude/tasks/session");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&tasks).unwrap();
+        let log = format!(
+            "{}\n",
+            json!({"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[{"content":"old","status":"pending"}]}}]}})
+        );
+        let record = project.join("session.jsonl");
+        fs::write(&record, &log).unwrap();
+        let task = tasks.join("1.json");
+        let original =
+            json!({"id":"1","subject":"current","description":"detail","status":"completed"})
+                .to_string();
+        fs::write(&task, &original).unwrap();
+        symlink(&record, tasks.join("bad.json")).unwrap();
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        let result = run(move |context| {
+            roots.todos(
+                context,
+                Engine::Claude.into(),
+                &SessionId::parse("session").unwrap(),
+            )
+        })
+        .await;
+        assert_eq!(result.state, TodoState::Available);
+        assert!(result.partial);
+        assert_eq!(result.items.len(), 1);
+        assert_eq!(result.items[0].text, "current");
+        assert_eq!(fs::read_to_string(task).unwrap(), original);
+        assert_eq!(fs::read_to_string(record).unwrap(), log);
+    }
+
+    #[tokio::test]
+    async fn latest_empty_and_bad_newer_record() {
+        let home = Temporary::new();
+        let project = home.0.join(".claude/projects/example");
+        fs::create_dir_all(&project).unwrap();
+        let row = |todos: Value| {
+            json!({"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":todos}}]}}).to_string()
+        };
+        fs::write(
+            project.join("session.jsonl"),
+            format!(
+                "{}\n{}\n{{bad}}\n",
+                row(json!([{"content":"old","status":"pending"}])),
+                row(json!([]))
+            ),
+        )
+        .unwrap();
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        let result = run(move |context| {
+            roots.todos(
+                context,
+                Engine::Claude.into(),
+                &SessionId::parse("session").unwrap(),
+            )
+        })
+        .await;
+        assert_eq!(result.state, TodoState::Available);
+        assert!(result.partial);
+        assert!(result.items.is_empty());
+    }
+
+    #[tokio::test]
+    async fn replacement_after_open_cannot_publish_the_old_record() {
+        let home = Temporary::new();
+        let project = home.0.join(".claude/projects/example");
+        fs::create_dir_all(&project).unwrap();
+        let record = project.join("session.jsonl");
+        fs::write(&record, format!("{}\n", json!({"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[]}}]}}))).unwrap();
+        let retired = project.join("retired.jsonl");
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        roots.after_conversation_open_for_test(move |_| {
+            fs::rename(&record, &retired).unwrap();
+            fs::write(&record, "{}\n").unwrap();
+        });
+        let failed = run(move |context| {
+            Ok(matches!(roots.todos(context, Engine::Claude.into(), &SessionId::parse("session").unwrap()), Err(error) if error.kind == Kind::IdentityChanged))
+        }).await;
+        assert!(failed);
+    }
+
+    #[tokio::test]
+    async fn incomplete_window_is_limited_but_complete_empty_is_available() {
+        let home = Temporary::new();
+        let project = home.0.join(".claude/projects/example");
+        fs::create_dir_all(&project).unwrap();
+        // Complete, short JSON lines fill more than the shared window without a snapshot.
+        let line = format!("{}\n", json!({"message":"x".repeat(1024)}));
+        let count = READ_BYTES / line.len() + 2;
+        fs::write(project.join("large.jsonl"), line.repeat(count)).unwrap();
+        fs::write(project.join("empty.jsonl"), "{}\n").unwrap();
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        run(move |context| {
+            let large = roots.todos(
+                context,
+                Engine::Claude.into(),
+                &SessionId::parse("large").unwrap(),
+            )?;
+            assert_eq!(large.state, TodoState::Unavailable);
+            assert_eq!(large.reason, Some(TodoReason::Limited));
+            assert!(large.partial);
+            let empty = roots.todos(
+                context,
+                Engine::Claude.into(),
+                &SessionId::parse("empty").unwrap(),
+            )?;
+            assert_eq!(empty.state, TodoState::Available);
+            assert!(!empty.partial);
+            assert!(empty.items.is_empty());
+            Ok(())
+        })
+        .await;
+    }
+}

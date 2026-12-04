@@ -402,6 +402,8 @@ pub(super) async fn finish_services(
     #[cfg(target_os = "linux")]
     let agent_usage = shared.agent_usage.drain().await;
     #[cfg(target_os = "linux")]
+    let session_tools = shared.session_tools.drain().await;
+    #[cfg(target_os = "linux")]
     let work_transfer = shared.work_transfer.drain().await;
     #[cfg(target_os = "linux")]
     let work_bindings = shared.work_binding.drain().await;
@@ -448,6 +450,8 @@ pub(super) async fn finish_services(
     work?;
     #[cfg(target_os = "linux")]
     summaries?;
+    #[cfg(target_os = "linux")]
+    session_tools?;
     #[cfg(target_os = "linux")]
     previews.map_err(|_| Error::ShutdownIncomplete)?;
     #[cfg(target_os = "linux")]

@@ -481,6 +481,14 @@ enum Job {
     #[cfg(target_os = "linux")]
     PreviewTransfer(PreviewTransferJob, oneshot::Sender<PreviewTransferResult>),
     #[cfg(target_os = "linux")]
+    SessionToolsProof(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<
+            std::result::Result<SessionToolsProof, sodashitsu_protocol::pane_invocation::Failure>,
+        >,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
     ProjectInvocation(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -510,6 +518,40 @@ type ProjectInvocation = (
     sodashitsu_protocol::pane_invocation::Target,
     watch::Receiver<super::operator_requests::project_read::Readiness>,
 );
+
+#[cfg(target_os = "linux")]
+pub(super) struct SessionToolsProof {
+    pub target: sodashitsu_protocol::pane_invocation::Target,
+    pub report: sodashitsu_protocol::session_tools::ReportRef,
+    source: Source,
+    workspace: uuid::Uuid,
+    epoch: u64,
+    run: BindingRun,
+    generation: std::sync::Weak<super::lifecycle::RunSendGate>,
+}
+#[cfg(target_os = "linux")]
+impl SessionToolsProof {
+    pub fn publish<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
+        self.source
+            .with_workspace_epochs(&[(self.workspace, self.epoch)], |document| {
+                let exists = document.snapshot().workspaces.iter().any(|workspace| {
+                    workspace.id == self.workspace
+                        && workspace
+                            .tabs
+                            .iter()
+                            .any(|tab| tab.panes.iter().any(|pane| pane.id == self.target.pane_id))
+                });
+                if !exists {
+                    return None;
+                }
+                let generation = self.generation.upgrade()?;
+                let _run = self.run.lock_current()?;
+                generation.while_open(effect)
+            })
+            .ok()
+            .flatten()
+    }
+}
 
 #[derive(Clone)]
 pub(in crate::runtime) struct TaskHandle {
@@ -1081,6 +1123,17 @@ impl Hub {
                 .load(std::sync::atomic::Ordering::Acquire);
         }
         false
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn session_tools_proof(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+    ) -> std::result::Result<SessionToolsProof, sodashitsu_protocol::pane_invocation::Failure> {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        self.queue_invocation(authenticated, Job::SessionToolsProof)?
+            .await
+            .unwrap_or(Err(Failure::Unavailable))
     }
 
     #[cfg(target_os = "linux")]

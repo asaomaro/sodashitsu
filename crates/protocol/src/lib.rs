@@ -219,6 +219,8 @@ pub mod pane_question;
 #[cfg(feature = "json")]
 pub mod project_exec;
 #[cfg(feature = "json")]
+pub mod session_tools;
+#[cfg(feature = "json")]
 pub mod subagent_report;
 #[cfg(feature = "json")]
 pub mod voice_speakers;

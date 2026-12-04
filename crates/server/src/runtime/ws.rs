@@ -78,6 +78,7 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
         .is_none_or(|actor| actor.role() == sodashitsu_machines::control::Role::TerminalClient)
     {
         return questions::RESPOND_BYTES
+            .max(sodashitsu_protocol::session_tools::SAVE_REQUEST_BYTES)
             .max(graph::LINK_UPDATE_BYTES)
             .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES)
             .max(sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES)
@@ -284,6 +285,16 @@ enum Method {
     DesktopConversationReceipt,
     #[cfg(target_os = "linux")]
     AgentConversation,
+    #[cfg(target_os = "linux")]
+    AgentSessionToolsWatch,
+    #[cfg(target_os = "linux")]
+    AgentSessionNotes,
+    #[cfg(target_os = "linux")]
+    AgentSessionTodos,
+    #[cfg(target_os = "linux")]
+    AgentSessionNoteSave,
+    #[cfg(target_os = "linux")]
+    AgentSessionNoteDelete,
     #[cfg(target_os = "linux")]
     AgentConversationSourceWatch,
     #[cfg(target_os = "linux")]
@@ -1746,7 +1757,15 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::NotificationReply => 48 * 1024,
                     #[cfg(target_os = "linux")]
-                    Method::AgentConversationSourceWatch
+                    Method::AgentSessionNoteSave => {
+                        sodashitsu_protocol::session_tools::SAVE_REQUEST_BYTES
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::AgentSessionToolsWatch
+                    | Method::AgentSessionNotes
+                    | Method::AgentSessionTodos
+                    | Method::AgentSessionNoteDelete
+                    | Method::AgentConversationSourceWatch
                     | Method::AgentConversationSourceUnwatch
                     | Method::AgentSummaryCancel
                     | Method::AgentSummaryModels => 1024,
@@ -2145,6 +2164,11 @@ pub(super) async fn run(
                 if matches!(
                     request.method,
                     Method::AgentConversation
+                        | Method::AgentSessionToolsWatch
+                        | Method::AgentSessionNotes
+                        | Method::AgentSessionTodos
+                        | Method::AgentSessionNoteSave
+                        | Method::AgentSessionNoteDelete
                         | Method::AgentConversationSourceWatch
                         | Method::AgentUsage
                         | Method::AgentSummary
@@ -2152,11 +2176,14 @@ pub(super) async fn run(
                         | Method::AgentSummaryModels
                 ) {
                     let slot = match request.method {
-                        Method::AgentConversationSourceWatch => &mut source_watch,
+                        Method::AgentConversationSourceWatch | Method::AgentSessionToolsWatch => {
+                            &mut source_watch
+                        }
                         Method::AgentSummaryModels => &mut model_catalog,
                         _ => &mut conversation,
                     };
-                    match conversation::start(request, slot, &shared, &lease) {
+                    match conversation::start(request, slot, &shared, &lease, &conversation_source)
+                    {
                         Ok(pending) => *slot = Some(pending),
                         Err((id, error)) => {
                             if conversation::reject(id, error, &mut socket, &shared, &mut lease)

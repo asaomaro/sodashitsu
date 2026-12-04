@@ -150,6 +150,49 @@ impl Broker {
         Ok((page.ok_or(Failure::NotFound)?, scope))
     }
 
+    pub(super) async fn todos(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        deadline: Instant,
+    ) -> RecordRead<sodashitsu_protocol::session_tools::TodoContent> {
+        if !scope.is_for(&self.agents) {
+            return Err(Failure::Unauthorized);
+        }
+        self.read_record(scope, deadline, |sources, context, engine, session| {
+            sources.todos(context, engine, session)
+        })
+        .await
+    }
+
+    /// Read a source already captured by a pane invocation proof. The caller
+    /// must validate that proof before invoking this and at every publication.
+    pub(super) async fn todos_source(
+        self: &Arc<Self>,
+        source: sodashitsu_protocol::session_tools::ReportRef,
+        deadline: Instant,
+    ) -> Result<sodashitsu_protocol::session_tools::TodoContent> {
+        let engine = ReportedEngine::parse(&source.kind).ok_or(Failure::Invalid)?;
+        let session = engine
+            .parse_session(&source.session_id)
+            .ok_or(Failure::Invalid)?;
+        if source.report_revision.is_nil() {
+            return Err(Failure::Invalid);
+        }
+        let permit = self.reserve_read()?;
+        let op = self.start_io(deadline, move |sources, context| {
+            let _permit = permit;
+            sources.todos(context, engine, &session)
+        })?;
+        match op.wait().await {
+            Outcome::Finished(value) => value.map_err(persist_failure),
+            Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Failure::Cancelled),
+            Outcome::CommitInProgress(pending) => {
+                let _ = pending.wait().await;
+                Err(Failure::Internal)
+            }
+        }
+    }
+
     async fn read_record<T: Send + 'static>(
         self: &Arc<Self>,
         scope: BindingScope,
