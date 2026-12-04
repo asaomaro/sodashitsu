@@ -25,7 +25,7 @@
   - 一覧候補を現在projectionから取り、既存の認証とread-only経路で状態と画面を取得する。構造・上限・同一性を確認してから安全なJSONを1件出力し、入力・認証・観測・期限・対象変更の失敗を既存のstderr契約で返す。
   - 空と観測不能、引数範囲と全paneの接頭辞衝突、別run・別担当、期限切れ応答、現在の末尾行と制御文字、初回一致・unknown・期限、認証拒否を対象の境界試験で押さえる。既存 `agent get/usage/subagents` と共有する範囲は既存のCLI試験で確認する。
 
-- [ ] T2: 既存の隔離PTY fixtureに正式smokeケースを追加し、CLIの利用手順を揃える
+- [x] T2: 既存の隔離PTY fixtureに正式smokeケースを追加し、CLIの利用手順を揃える
       対象: `scripts/smoke_agent_observation_runtime.py` の私有HOME・状態、`native()`、所有PTYのCodex画面・停止起動、`scripts/agent_read_cli_fixture.py::read` の実CLI起動、`scripts/smoke` と `.aidev/config.yml::smokeCommands` の固定配布物向け入口、`docs/agent-observation.md`。根拠 仕様「受け入れ基準との対応」「作業の分け方」
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5

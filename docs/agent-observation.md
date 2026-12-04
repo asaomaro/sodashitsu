@@ -35,6 +35,28 @@ Rustサーバは、所有するPTYの現在の担当と画面から推定した�
 
 Linuxの専用fixtureで検証します。他OS、正式PSS/CPU/性能比較、実モデル・実アカウントは未検証です。JS拡張のNode、音声のPython、Vue維持とnative desktop方針を変更しません。Node版との引継ぎ・互換reader・初回移行処理はありません。
 
+## CLIで現在の担当を確認する
+
+通常の `SODA_SESSION` と接続先のURLを使い、接続先Linuxサーバーが所有するローカル端末を読み取れます。TLSの接続では必要に応じて `--ca-file` にCAファイルの絶対パスを指定します。
+
+```sh
+sodactl agent list --url "$SODA_URL"
+sodactl agent read PANE --lines 20 --url "$SODA_URL"
+sodactl agent wait PANE --until idle --timeout 60000 --url "$SODA_URL"
+```
+
+`PANE` は完全なUUIDか、全paneの中で一意な4文字以上の正規UUID接頭辞です。`list` は開始時に得た稼働端末の一覧を順に観測し、認識できた担当を表示します。通常のshellなど認識できない候補は除きます。観測不能や候補のrun変更を検出した場合は不完全な一覧を返しません。各行はそれぞれの観測時点を表し、列挙開始後に追加されたpaneや並びの変更まで一括して保証するものではありません。
+
+`read` は現在の可視画面を上から順に取得します。`--lines` は末尾から1〜500行で、省略すると全可視行です。空行や空白も保持し、スクロールバックは含みません。取得前後の観測で同じrunと担当を確認しますが、その間だけの交代をすべて検出できるわけではありません。
+
+`wait` は `--until idle|working|blocked` の状態を待ちます。`idle` は入力を待つ画面の観測であり、モデルの準備完了を保証しません。初回から指定の状態なら直ちに返し、状態が `unknown` の間は再観測します。`--timeout` は1〜600000ミリ秒、既定60000ミリ秒です。開始時のrunと最初に観測した担当を固定するため、途中で担当が変われば失敗します。別のコマンドでは対象を改めて解決します。
+
+成功時は標準出力へ改行付きJSONを1件返します。`list` は `version` と `agents` の配列を返し、各要素に `workspace_id`、`tab_id`、`pane_id`、`run_id`、`observed_at`、`expires_at`、`agent` を含みます。真の空一覧は `agents:[]` です。`read` は `version`、`workspace_id`、`pane_id`、`run_id`、`agent_id`、文字列配列 `screen` を返します。`wait` は一致した観測応答を返します。時刻はUnixミリ秒です。画面を含む出力はエスケープ後4MiB以内です。
+
+失敗時は成功結果を出さず、標準エラーへ通常のCLIエラーJSONを返します。終了コードは、成功 `0`、対象不在・担当変更・観測不能・待機期限・通信や不正応答 `1`、引数不正 `2`、認証拒否 `3` です。エラー名はそれぞれ `AgentTargetUnavailable`、`AgentTargetAmbiguous`、`AgentRunChanged`、`AgentInstanceChanged`、`AgentObservationUnavailable`、`AgentWaitTimeout`、`NetworkError`、`InputError`、`AuthenticationError` などです。一覧の全体期限は30秒、画面取得は10秒です。
+
+専用の結合確認は、固定された `soda` と `sodactl` を置いた絶対パスを `SODA_TEST_FIXED_BIN_DIR` に設定して `./scripts/smoke --agent-monitor-cli` を実行します。私有の設定と実PTYを使用し、本物のモデルは起動しません。
+
 ## 現在の会話を要約する
 
 実行中の端末を選び、ヘッダーの「会話の要約」を開きます。現在のClaude CodeまたはCodexの報告に対応する保存済み要約があれば表示します。モデルを実行するのは「要約を作成」「要約を更新」「履歴から再作成」を押したときです。
