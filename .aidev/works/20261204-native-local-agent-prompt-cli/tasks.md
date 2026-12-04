@@ -21,7 +21,7 @@
   - CLIは全書込・部分・未書込・不明を区別し、全書込応答後の活動を同一run/agentで観測してから任意の到達条件を判定する。接続からの期限を共有し、待機が失敗しても書き込み結果を保持する。
   - 追加の限定試験で上限・不正入力、4UUIDとexpected bytes、本文の制御文字・貼り付け条件、変更・手入力・失効時の書き込み結果、無再送、初回idle・活動後到達・期限と送信済み結果を確認する。共有部は `runtime/ws/graph/tests/agent_keys_tests.rs` と `runtime/panes/prompt_input/scheduled_tests.rs` の現在画面・前面に関する既存ケースを選ぶ。
 
-- [ ] T2: 既存PTY fixtureを利用する正式smokeと通常CLIの利用手順を揃える
+- [x] T2: 既存PTY fixtureを利用する正式smokeと通常CLIの利用手順を揃える
       対象: `scripts/smoke_cli_agent_prompt.py`（追加）、再利用 `scripts/{smoke_cli_agent_keys,smoke_agent_monitor_cli}.py` の私有PTY・認証・実CLI起動、`scripts/smoke` と `.aidev/config.yml::smokeCommands` の固定配布物向け入口、`docs/agent-observation.md`。根拠 調査A2–A4、設計のAC5
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5

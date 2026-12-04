@@ -12,3 +12,5 @@ serverの新Localと既存共有入力の関連試験、修正後限定検証、
 修正後はprotocolの既定featureなしcheck、protocol新1/CLI新unit1/actualCLI5、未実行だったserver agent_keys_tests4（新本文の拒否/実18byte全書込を含む）/scheduled1/notification1がPASS。共有client21/既存CLI6は再実行しなかった。unique Rustは40件。T1 R2独立指摘0、fmt check exit0。新しい配布用sodaのrelease buildもPASS。
 
 修正後runは497.774秒で、server test binaryの最適化ビルド4分22秒、配布serverビルド2分34秒を含む。実行したサーバー試験は関連6件だけで、1528件以上を除外。実サービス/state/アカウントは使っていない。正式実結合はコミット後に一回行う。
+
+T2のPython AST・shell構文PASS、固定CLI helpのprompt入口PASS、cross R1指摘0。配布pair識別をevidence/candidate.jsonへ一度記録。正式結合はT2commitの別worktreeから実行する。
