@@ -10548,3 +10548,188 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 349 filtered out; fi
 
 
 ```
+
+## 起動確認（正式スモーク v1）
+
+コミット8149356fの別worktreeから通常配布pair v9を固定し、正式 `./scripts/aidev smoke` の新しい入口を実行。診断用フラグを解除し、通常両入口・local/SSH256MiB・権限・8192bytes・非対応SSH・EOF後最終commitと全11状態ケースが同じ実行で通過。ソース1865、実行依存476、binary SHA/modeと両HEADを前後監査し一致、一時configを全bytes/mode復元。SSH対向は隔離Paramiko、クライアントは実OpenSSH。正式容量の3.504秒/19.600秒はこの単回fixture値であり一般性能保証ではない。
+
+```json
+{
+  "head": "8149356f3bccd972aa2420e579c23ac6ea821a33",
+  "worktree": "/tmp/sodashitsu-tui-files-smoke-8149356f",
+  "commands": [
+    "cd /tmp/sodashitsu-tui-files-smoke-8149356f && ./scripts/smoke --tui-file-transfer"
+  ],
+  "source_inputs": 1865,
+  "source_manifest_sha256": "5a5136096af7239135d7ee7bc5552dc803477057e128ea6aea965da92f7e5179",
+  "runtime_inputs": 476,
+  "runtime_manifest_sha256": "154dcec3eee1804cfd2de7ed0765e95692c8e15f418e06d24de66a79a9e1a07c",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v9/soda",
+      "sha256": "2db43f2678149d676c580b1536bd0c435ea907dfa78b4b8add361615544462e5",
+      "bytes": 77477744,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/tui-file-transfer-primary/candidate-t3-normal-v9/sodactl",
+      "sha256": "389735afe91c3aede5c7c6f8b0237feb9abaf3d9845ade0476ec5708bef09a96",
+      "bytes": 12770936,
+      "mode": 493
+    }
+  },
+  "all_inputs_match_before_and_after": true,
+  "smoke_exit": 0,
+  "elapsed_seconds": 221.496,
+  "config_restored": true,
+  "config_restore_sha256": "8edb91cd510704600fae1a2e591e3e1a0f9d6f9094fbda4e4c777d9e90a10da9",
+  "config_restore_mode": 420,
+  "failure": null,
+  "log_sha256": "9631ed5e794cff7a6f68ccdbba30a5926baf529fc9b7fb23062c5ba56bac5289"
+}
+```
+
+```text
+smoke: 20261203-native-tui-file-transfer
+$ cd /tmp/sodashitsu-tui-files-smoke-8149356f && ./scripts/smoke --tui-file-transfer
+ok ordinary entry, two saved files and same-run input
+256 MiB transfer completed in 3.504 seconds
+ok 256 MiB total boundary: two saved files matched size and streamed SHA-256
+ok ordinary entry, two saved files and same-run input
+ok unreadable regular file rejected before upload with DAC capabilities removed
+ok 8192 byte input budget pasted only complete saved prefix
+256 MiB transfer completed in 19.600 seconds
+ok 256 MiB total boundary: two saved files matched size and streamed SHA-256
+ok registered SSH entry saved both files on B and kept A input unchanged
+ok unsupported SSH rejected transfer without saving and kept B input available
+ok SSH final commit reply held after source EOF, then both paths and queued input arrived
+ok private file transfer state: release
+ok private file transfer state: cut
+ok private file transfer state: cancel
+ok private file transfer state: deadline
+ok private file transfer state: ack
+ok private file transfer state: switch
+ok private file transfer state: ack_switch
+ok private file transfer state: ack_switch_lost
+ok private file transfer state: source_cancel
+ok private file transfer state: restart
+ok private file transfer state: lease
+smoke: pass (exit 0)
+
+```
+
+### 最終受入照合（test工程、最終review前）
+
+- AC1: pass — 通常両入口、local/登録SSH、空/日本語/空白/引用符/同名、保存bytes/order、非対応SSH無代替保存。
+- AC2: pass — whole quoted prefix一回、bracketed8192境界、Enterなし、入力順と同run/PID、cutの既知先頭/不明/後続未送信。
+- AC3: pass — 8/9、通常/権限/FIFO/dir/relative拒否、local/SSH256MiB/+1、T1有限source blockとSSHmax4、子回収。
+- AC4: pass — cancel/deadline/ACK結果、同owner保留入力、SIGSTOP中の実recheck後取消、TTY復元とsource wait。
+- AC5: pass — switch/ACK switch/lost、run/lease/transport失効、別client継続、旧path/queue非混入、再送なし。
+- AC6: 実行部分pass — 関連input/X11/questions/graph/Web2件、旧normal実失敗と保存済み同正例再通過、正式別worktree smoke。独立最終レビューは次の工程で実施する。
+- AC-I1〜AC-I5: pass — normal editor/confirm/resize/keys、paste/mouse/同read/分割/尾バイト隔離、ACK確認後の同run通常入力、結果ownerガード。
+
+集計の主検証はRust350件＋明示した実経路35シナリオ（通常入口7、状態11、通常入力8、X11画像4、質問1、グラフ2、Web2）=385。正式スモークと再試行の重複は加算しない。既存server FileReport終了コード1件も別途通過記録あり。負対照の意図的失敗や試験側の修正前失敗は履歴に残し、未解決の製品失敗としては数えない。
+
+### 未検証の穴（今回の対象外）
+
+非Linux、固定pane/tab/graph内窓からの送信、ディレクトリとダウンロード、新しいSSH登録は対象外。今回の関連回帰ではWaylandを再実行していない。実OpenSSHサーバーとの一般性能・全端末全OSを受入に拡張しない。旧初回移行や互換処理は追加していない。
+
+## 最終受入
+
+新しい独立Terra最終レビューはmust0/should0/nit0。AC6の最後の条件も充足し、全11ACを受入済みとする。T9.03.file-transferだけを台帳へ加算し、他OSや隣接機能は据え置く。test工程はcoding中に取得・固定した385検証と正式スモークの証拠を再利用し、全スイートを重複再実行していない。
+
+## 台帳同期と着地前検査
+
+固定基準2026-11-29-v2を維持しT9.03.file-transferだけを加算。82.32683982683983%→82.4625250371519%（+0.13568521031207ポイント）、139→140/225、完全45/67は維持。固定定義のnoteを更新した初回比較は次の通り拒否されたため、定義noteを元のbytesへ戻し、受入状況はstatus/evidence/progressNoteだけへ記録した。基準やvalidatorは変更していない。
+
+```text
+$ python3 scripts/migration-progress.py --check --previous .git/aidev-notification-fixtures/tui-file-transfer-primary/progress-before-file-transfer-v1.json
+error: definition changed without a baseline version change
+```
+
+### t3-progress-check-v1
+
+```json
+{
+  "argv": [
+    "/usr/bin/python3",
+    "scripts/migration-progress.py",
+    "--check",
+    "--previous",
+    ".git/aidev-notification-fixtures/tui-file-transfer-primary/progress-before-file-transfer-v1.json"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.127,
+  "log_sha256": "6e919cde3680d254d38c07a2672671c774c785ed195bf07e536fcf3505137473"
+}
+```
+
+```text
+OK: 受入重み 55.25/67 (82.5%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 140/225 件（件数は参考値。重み率の分母は行数）
+
+```
+
+### t3-progress-comparison-v1
+
+```json
+{
+  "argv": [
+    "/usr/bin/python3",
+    "scripts/migration-progress.py",
+    "--json",
+    "--previous",
+    ".git/aidev-notification-fixtures/tui-file-transfer-primary/progress-before-file-transfer-v1.json"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.133,
+  "log_sha256": "fcc28473acb3c0471ef8b843b8b86448b1695690c84c3c532876e59b177444fe"
+}
+```
+
+```text
+{
+  "baseline": "2026-11-29-v2",
+  "as_of": "2026-12-04T03:49:13Z",
+  "accepted_weight": "510509/9240",
+  "rows": 67,
+  "complete_rows": 45,
+  "partial_rows": 20,
+  "unaccepted_rows": 2,
+  "accepted_milestones": 140,
+  "total_milestones": 225,
+  "accepted_percent": 82.4625250371519,
+  "complete_percent": 67.16417910447761,
+  "comparison": {
+    "kind": "progress",
+    "previous_weight": "509669/9240",
+    "previous_rows": 67,
+    "current_weight": "510509/9240",
+    "current_rows": 67
+  }
+}
+
+```
+
+### t3-strict-pre-deliver-v1
+
+```json
+{
+  "argv": [
+    "./scripts/aidev",
+    "verify",
+    "--strict"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.494,
+  "log_sha256": "3a6226d3695383a8c825de8544bb0f52917c0c56692fc138562e207b53c9e840"
+}
+```
+
+```text
+verify: 20261203-native-tui-file-transfer
+  OK
+
+```

@@ -1832,13 +1832,15 @@
         {
           "id": "T9.03.file-transfer",
           "title": "端末版で任意ファイルを受け渡す",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261203-native-tui-file-transfer/test-result.md",
+            ".aidev/works/20261203-native-tui-file-transfer/evidence/formal-smoke-files-v1.json",
+            ".aidev/works/20261203-native-tui-file-transfer/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。転送・取消と対象run、遠隔経路まで確認。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "Linuxの通常両入口で最大8件/256MiB、local/登録SSH、空・日本語・空白・引用符・同名、有限読取と8192bytesの完全な先頭列を確認。取消/20秒、部分保存・応答不明、送信先/run/認証/接続交代、旧入力隔離とsource回収、同run入力とTTY復元を実PTYで検証。固定normal-v9とコミット済み別worktreeの正式起動、修正だけを外した実負対照と同じ保存正例の再通過、cross再点検と新しい独立最終レビュー残指摘0。非Linux・固定表示・ディレクトリ・ダウンロードや新規SSH登録は加算しない。"
         },
         {
           "id": "T9.03.extra-questions",
@@ -3320,7 +3322,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-12-03T23:13:05Z",
+  "as_of": "2026-12-04T03:49:13Z",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }

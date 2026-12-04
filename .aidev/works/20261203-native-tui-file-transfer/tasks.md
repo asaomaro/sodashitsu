@@ -37,7 +37,7 @@
   - 通常起動だけにprefix+fの編集・確認・結果と転送中の取消を結線する。先行入力排出、旧read末尾・分割貼付や修飾キーの隔離、描画ACK後の予約、期限・失効とTUI全体の読取子回収を実装する。接続交代では子の一枠を保持し、旧束と旧入力を新しい端末から隔離する。
   - 保存確定済みパスを入力上限に収まる完全な先頭列で一度貼る。通常キーは後続の既存列へ戻し、ACK喪失では送出対象行だけを入力結果不明とする。通常終端でのsource回収後も保存・入力の返信を処理するケース、押し直しや検査失敗・編集復帰後の再検査、取消／失効／応答の順序をTUI試験で押さえる。状態・入力所有の独立 `taskcheck` を掛ける。
 
-- [ ] T3: 通常配布pairの実経路、負対照、正式スモーク入口と利用手順を揃える
+- [x] T3: 通常配布pairの実経路、負対照、正式スモーク入口と利用手順を揃える
       対象: `scripts/smoke_terminal_file_transfer.py`（追加する実経路の入口）、`scripts/smoke_terminal_tab_input.py`、`scripts/smoke_terminal_agent_fork.py::LocalTap`、`scripts/smoke_terminal_agent_graph.py`、`scripts/machine_question_fixture.py`、`scripts/smoke_terminal_agent_graph_entry.py` の再利用箇所、`web/tests/terminal-dropped-file.spec.ts`、`scripts/smoke`、`.aidev/config.yml::smokeCommands`、`docs/tui.md` と `docs/machine-bridge.md` / 根拠: research A4、architecture「tasks への申し送り」、design「受け入れ基準との対応」
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

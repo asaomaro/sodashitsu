@@ -24,3 +24,18 @@ T2 R1の2件を修正し、R2は `CHECK: ok` / `FINDINGS: 0`。取消はsource/c
 
 ## cross R1（2026-12-04）
 - [should][conv:-] crates/tui/src/view/tab/file_transfer.rs:256 接続交代後の表示専用結果が所有者情報を持たず、別pane/runのCtrl+Rへ旧結果を表示する。設計の同じ所有者の結果という制約に反する。/ 対応: T3結合検証中のT2局所修正へ戻し、所有者束縛・試験・負対照後cross R2と独立最終で確認。
+
+## cross R2（2026-12-04）
+
+CHECK: ok
+FINDINGS: 0
+
+別contextのTerraが8149356fの所有者制限と関連する境界を再点検し、R1解消・変更差分の追加指摘なし。最終レビューはこの点検と別の新しいcontextで実施する。
+
+## ラウンド1：新しいcontextの独立最終レビュー
+
+実装・taskcheck・cross・debugと異なる新しいTerra mediumがbase5a112c40からproduct8149356fまでの全work差分と現在の正式証拠を点検した。CHECK: ok / FINDINGS: 0（must0/should0/nit0）。要件・価値・正確性・規約・保守性、source回収とHTTP/SSH/ACKの寿命、8192bytes予約と包み、SSH最大4と相関退役、期限・取消・結果不明・旧入力隔離・D18の所有者付き詳細を確認。外部一次資料の照合と実行はrootが担当し、reviewerは静的読取のみ。
+
+AC1〜5、AC-I1〜5、AC6の実TTY・SSH・外部worktree正式スモークには記録の裏付けがあり、この独立最終をもってAC6のレビュー条件も充足。非LinuxやWaylandの再試験、全分岐の逐行証明や一般性能保証へ主張を広げない。cross R1のshould1は修正・負対照・同一正例再通過・cross R2で解消済みであり、最終レビューの指摘件数へ混ぜない。
+
+複数責務と非自明な所有・状態遷移を跨ぐためwalkthrough.mdを追加する。
