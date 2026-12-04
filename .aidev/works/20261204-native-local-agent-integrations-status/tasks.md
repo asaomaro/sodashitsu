@@ -23,7 +23,7 @@
   - 公開DTOとmethodを固定する。サーバーは起動時の `RootSources`、既存workerと読取予算、grantの受付・公開時確認を実装する。CLIは通常接続のURL・CA・セッション指定を使い、表と厳密JSON、異常時の非0を結線する。
   - 限定試験では、設計の状態分布とmatcher、欠落と読取不能、サイズ・JSON予算、特殊ファイルと入場・期限、権限と厳密形状を確認する。私有ダミーのマーカーと秘密値を使い、非実行・非変更・結果とエラーへの非出力も確認する。
 
-- [ ] T2: 正式smokeのfixture・登録と状態確認の利用手順を準備する
+- [x] T2: 正式smokeのfixture・登録と状態確認の利用手順を準備する
       対象: `scripts/smoke_agent_integrations_status.py`（新規）、`docs/agent-reports.md`、`scripts/smoke`、`.aidev/config.yml::smokeCommands`。参照 `scripts/{smoke_server_tls,smoke_app_cli_tls}.py` の実 `soda serve` TLS設定・私有CA・CLI接続。根拠 [研究A4](research.md#実装アンカー)、[設計AC1〜AC4](design.md#受け入れ基準との対応)。
       依存: なし
       AC: AC1, AC2, AC3, AC4
