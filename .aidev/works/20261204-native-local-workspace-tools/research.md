@@ -1,0 +1,57 @@
+# 調査 — 通常TUIとCLIのローカルPJ作業
+
+## 調査の問い
+
+- Q1: 通常ログインのworkspace管理とPJ設定はどのHTTP・接続・版・結果を使うか。
+- Q2: 通常ファイル6操作とGit四読取りで何を既存型から検証できるか。別PJ、古い文書、結果不明をどう区別できるか。
+- Q3: 通常TUIで対象を確定し、編集中の入力を隔離し、接続交代後も既知の保存結果を確認するには何が必要か。
+- Q4: 既存画面との操作の対応、必要な検証、作業の大きさと台帳の残りは何か。
+
+## 判明した事実
+
+- F1 通常HTTPの一覧は `GET /api/v1/state`。作成は `POST /api/v1/workspaces` の`{cwd,shell}`で201とworkspace/tab/pane ID、改名は `POST /api/v1/workspace-operations` の`Edit::RenameWorkspace`（`op:rename_workspace`、`workspace_id`、`label`）で200と`updated`。終了は同じPOSTの`Edit::CloseWorkspace`で200と`closed`、または `DELETE /api/v1/workspaces/{id}` の空bodyで200と`removed`。いずれもoperation ID照会はない。通常TUI workspace管理のinspect/confirmとは別経路。通常のEditは保護対象のapp構造を照合し、DELETEではappを含むworkspaceを拒否する。終了は両経路ともPTYのstop要求後にBusyとなる分岐がある。[P9](primary-notes.md) `crates/server/src/runtime/http.rs::{state,create_workspace,workspace_operation,remove_workspace,router}`、`crates/domain/src/operations.rs::{Edit,EditOutcome}`、`crates/server/src/runtime/panes/{topology,hub}.rs::{plan_edit,apply_change_inner,Operation::Remove}`、`web/src/client.ts::{edit,create,remove}`。
+- F2 PJ設定は `POST /api/v1/apps/catalog`（`workspace_id`、200）→ `POST /api/v1/apps/change`（`operation_id`、catalogの`expected_revision`、`change:{kind:set_project,workspace_id,project_dir}`、202）→ `POST /api/v1/apps/operation`（同`operation_id`、200）。`project_dir:null`で解除。すべて現sessionと同sessionの生きた管理WSの `Soda-Connection-Id` を要する。catalogはworkspace/epoch/source_revisionを返す。設定journalはconfig domainとIDを返し、`status/effect/delivery/cleanup_incomplete/error/result_json`を持つ。設定成功候補は内側の`outcome.updated`、`published`、`source_revision`も持つ。表示中の値はsession documentのPJを読み、照合できる。catalog/operationの要求上限1024B、changeは16KiB。現Vueのcatalog/operation受信上限は512KiB/512KiB+4096B。[P8](primary-notes.md) `crates/server/src/runtime/http/{apps,displays}.rs::{viewer,grant,catalog,change,operation}`、`crates/apps/src/{api,limits}.rs::{ConfigRequest,CONFIG_BYTES}`、`crates/server/src/runtime/apps/control.rs::{change,config_operation}`、`web/src/{apps,client}.ts::{appCatalog,appOperation,appConfigResult,appMutate}`。
+- F3 CLIの`machines::Server::connect/request`は`SODA_SESSION`と通常cookieを使う。`client::server/http`でURL・CA・TLS・redirect等の既存条件を適用し、`ws_client::Socket::connect`は同URLのOriginとupgradeを検証する。管理clientの`Socket::from_websocket`は正規のwelcome IDを検証して捨てる。`Socket::wait_closed_observe`は最後のRPCの後にstate通知を消費し、`next_text`はpingへflushして切断を返す。TUIの`TabConnection::management_connection_id`は取得済み。同じCLIの`work file/git`は担当ペイン専用の`project_read`へdispatchされる。`main::handle_result`は成功JSON出力の既存作法と併用でき、エラーはstderrの定形JSON、入力2、認証3、一般失敗1。[P11、P13](primary-notes.md) `crates/sodactl/src/{main,client,machines,ws_client}.rs`、`crates/management-client/src/lib.rs::{from_websocket,wait_closed_observe,next_text}`。
+- F4 `/api/v1/files/{scope,list,read,search,save,status}` は通常cookieのPOST。`ScopeRequest(workspace_id)`→`ScopeReply(scope_id,workspace_id,project_dir,expires_at)`、`ListRequest(scope_id,path)`→一覧、`ReadRequest(scope_id,path)`→`ReadReply(document_id,path,text,version,writable,expires_at)`、`SearchRequest(scope_id,path,query,mode,case_sensitive)`→一致パスと任意の行/抜粋、`SaveRequest(document_id,text)`と`StatusRequest(document_id)`→`WriteStatus`。型の`new/encode/parse`が形・値と本文versionを検証する。一覧と検索は`limited/skipped`を持つ。通常要求/小応答16KiB、本文512KiB、大要求/応答3MiB+16KiB、一覧2000件/名前128KiB、検索100件/訪問5000/深さ24、scopeと文書は15分、read 5秒/write 10秒。scopeは同owner・同PJ binding・同実体で期限内なら再利用される。PJ bindingのworkspace epochとpathが一致しなければ再利用も保存もできず、PJ A→B→Aを含む。`ReadReply`、`WriteStatus`にはscope/workspace/PJのechoがない。[P5〜P7](primary-notes.md) `crates/workspace-files/src/{requests,replies,status,limits,values}.rs`、`crates/server/src/runtime/files/{mod,scope}.rs::{finish,binding,with_binding}`、`crates/server/src/runtime/panes/source/workspaces.rs::next`。
+- F5 保存はidle文書IDを一度だけqueuedにし、受理後はbrokerが所有する。以後、同IDで別textを送っても記録しか返さない。状態はidle/queued/writing/committed/saved/failed/cancelled/unknown、effectはnone/replaced/unknown、cleanupとversion/errorは別欄。Committedは終端でなく、failedでも置換済みはあり得る。statusは現PJから独立した同じ認証ownerの記録。期限切れ・認証失効や応答喪失から保存結果を推定できない。[P3、P5〜P7](primary-notes.md) `crates/server/src/runtime/files/{mod,write,records}.rs::{status,save_before,settle_write}`、`crates/workspace-files/src/status.rs::{State,Effect,WriteStatus}`。
+- F6 通常Gitは `/api/v1/files/git-{status,history,commit-diff,worktree-diff}` のPOST。status/historyは`ScopeRequest`の`workspace_id`、commit-diffは完全commit IDと任意の相対path、worktree-diffはstaged/unstagedと任意の相対path（省略時のwireは`null`）。通常local認証を使う。返却はversion=1とworkspace IDを照合し、commit ID/modeと対象pathを加えて型で確かめられる。TUIには既に有界な応答読込、要求前後のrun検査、PJ/project generationと物理接続の世代で古い結果を捨てる実装がある。[P6、P10](primary-notes.md) `crates/server/src/runtime/http/files/git.rs::{grant,body_limit}`、`crates/tui/src/connection/git.rs::{parse,rejection,verify_git_run,git_read}`、`crates/protocol/src/{git_history,git_diff}.rs`、`crates/workspace-files/src/git_worktree.rs::{Changes,WorktreeDiff}`。
+- F7 通常両TUI入口は`run_workspace_tab`の`WorkspaceTab`だけworkspace navigationを有効化する。`Interactive::tab_management_enabled`はその印。`Endpoint::connect_http`はremoteを拒否してlocal Unix接続かloopbackを使う。`Viewer`のGit開始は返信/再描画待ちや未処理イベントがなく、接続がsettledの時。`pause_for_overlay`は入力停止とprojection pauseを待ち、`paused_overlay_event`はresize、heartbeat、管理/質問/ファイルイベントとキーボードを処理。キーや接続更新を結果より先に処理するのは`show_git`のループ。Escで閉じると新しいtab接続で元runを照合し、`display_tab`から描画とACKへ進む。[P10、P11](primary-notes.md) `crates/tui/src/{view.rs,interactive.rs,connection.rs,view/tab.rs,view/tab/git.rs}::{run_target,tab_management_enabled,connect_http,show_git,display_tab,finish_switch}`。
+- F8 同readの末尾を隔離する既存契約は`Viewer::is_boundary`と`Interactive::{read_batch,quarantine_batch_tail,begin_overlay,suspend_input}`。`Decoder`は分割UTF-8/CSI/pasteを扱い、paste上限・不正UTF-8の結果も持つ。通常paste上限はPTY入力用、質問フォームにも別上限がある。`Paste::push`は終端delimiter候補を保持し、候補不一致時はheld列をpayloadへ戻す。読み込んだファイル本文はこのdecoderへ通さず、表示時だけ安全化する。`route_key`の`f`送信、`F`fork、`G`Git、`S`予約、`P`pane改名などは予約済み。`prefix+w`は候補。`prefix+q`は既存modalでも即`LocalAction::Quit`へ向かう。`can_reconnect`はoverlay/pending inputがある間はfalseで、`drive_ordinary`と`machine::drive`がこの条件を使う。開いたままの切断を既存reconnect任せにはできない。[P11、P12](primary-notes.md) `crates/tui/src/{input.rs,interactive.rs,view/tab.rs,view/tab/machine.rs}`。
+- F9 操作モデルは固定TS WorkspaceDialogの一覧→閲覧→編集、検索位置へのジャンプ、上下行の列維持、Enterで改行、結合/分割、Ctrl+SとEsc。固定TSのフォーム用TextInputと編集pasteには改行/タブ等の正規化がある。現Rust Vueは破棄確認に「編集を続ける」を初期選択し、原則一文書一試行でIDを先に控え、期限・target・hash・状態遷移を検証する。結果不明の照会と次の編集のための再読込を区別する。現Rust Git TUIはEscの階層戻りと描画/ACKで端末へ復帰する。行操作と既存のキー習慣は固定TS、未保存/結果所有はVue、フォーカス返却はGit TUIを設計の基準にできる。[P1〜P4、P10](primary-notes.md)。
+
+## 影響範囲
+
+- 通常CLIは`workspace`系の専用dispatchと既存認証transportを使用できる。並行してTUIの通常ローカル入口にPJ/ファイルのoverlayを結線できる。現在の標準HTTP、Vue、担当ペイン、SSH、固定表示は依存先または回帰範囲。
+- 利用者操作の一まとまりとして進められる。現時点の見積りは本体18〜23ファイル、利用手順・fixture・正式smokeを含め24〜30前後。CLI/WSで4〜6、TUI transport/ownership/editorで10〜14、共有型やlockfile等で2〜3、残りは操作手順と一連の検証。50を目安に、設計後の見積りが大きく増えた場合はD1の利用者ゴールで再点検する。
+- 台帳`T9.04.workspace`の残件には会話固定・照会・解除の一般UI/CLIと後続操作への適用がある。Linuxの固定自体は親T8.02で受入済み。出入口の追加は別の利用者ゴール。既存通常Git/Vueやファイル送信の重複加算を避け、今回の経路と残件を証拠で照合する。[D1](decisions.md) [固定台帳](../../../docs/migration/progress.json) [親台帳](../20261115-native-sodashitsu/tasks.md) [作業先固定](../../../docs/work-binding.md)
+
+## 実現性とリスク
+
+- PJ設定はCLIのSocketに検証済みIDの保持/getterを足し、app HTTPと期限付きのWS処理を並行所有できる。TUIは生きたtab管理接続を使う。`ConfigRequest::parse`または`from_value`で送る形を確かめ、native JSONのサイズ・depth/node上限と正確な応答判定を使う。catalogのworkspace、config domain/ID、resultの更新・公開と最新session stateを照合する。revision競合は利用者へ返し、再取得したrevisionで自動再送しない。
+- CLIの一覧・読込・検索は指定workspaceからscopeを取得/照合し、成功JSONにworkspace/PJと結果を出す。読込結果には以後の保存対象になる完全な文書IDを付ける。保存はその文書IDと本文を唯一の対象指定とし、workspace/pathの上書き指定を設けない。statusも既知の文書IDでのみ照会する。保存・statusが返すID/pathは文書由来の値であり、scopeが移った現在のPJは推定しない。この形なら別コマンドの読込で得た同じIDを確認と保存に使え、既存のownerとPJ bindingで文書を拘束できる。
+- TUIではworkspace/tab/pane/run、workspaceのPJ generationと物理接続epoch、scope/文書ID、要求generationを突き合わせる。実runは既存Gitのローカルstatus照合を前後に使える。HTTPのファイル権限はsession/PJ/documentの境界にあるため、送出前のTUI run照合と、受理後に旧結果を新対象へ適用しない処理の両方が必要。read/searchは中止可能。保存受付が不明になった場合も記録を元IDの照会へ引き継ぐ。
+- 最小編集器は単一のUTF-8本文とbyte境界のカーソルを持ち、表示列・横縦scrollは別に計算できる。CRLFを一改行として移動し、既存の混在改行/タブ/末尾改行はbyte列を維持する。新Enterの改行規則はdesignで明示する。長行は画面に必要な範囲を表示し、`unicode-width`で全角幅を計算する。読み込んだ制御文字・パス・snippetは出力時だけ無害化し、512KiB以内に編集本文を保つ。新しいregistry依存、FS/Git engine、エディター基盤の追加は不要。
+
+## 実装アンカー
+
+| 起点 | 現在ある処理 | 設計で置く候補 |
+| --- | --- | --- |
+| A1 `crates/sodactl/src/{main,client,machines,ws_client}.rs`、`crates/management-client/src/lib.rs` | 通常dispatch、option pairs、TLS/CA、cookie、有界body、WS handshakeとstate監視 | CLI `workspace`配下の操作モジュール。検証済み管理接続IDのgetterを局所追加。要否を確かめた上で既存のreply decodeを再利用 |
+| A2 `crates/server/src/runtime/http.rs`、`http/{apps,displays,files,files/git}.rs`、`crates/workspace-files/src/{requests,replies,status,limits}.rs` | 操作別status、grantとbody制約、保存brokerの公開契約 | 既存ルートと型を使用。PJ設定結果の厳格な読取りが共通化に値する場合のみ既存crateに局所追加 |
+| A3 `crates/tui/src/connection/{tab,git,machine}.rs`と`connection.rs::{request,connect_http}` | management ID、PJ更新/世代、Gitの所有付きHTTP、run照合 | 通常ローカル専用のPJ/ファイルHTTP。status・headers・有限bodyと取消の所有を保つ小さな再利用。TUIで必要なら既存workspaceの`apps` crateを依存に追加 |
+| A4 `crates/tui/src/{input,interactive,view}.rs`、`crates/tui/src/view/tab.rs`、`view/tab/{git,schedule,machine}.rs` | normal入口、overlay入力、paused event、再接続、幅の既存利用例 | 新overlayとraw UTF-8 editor、Viewerに有界なdraft/receipt。所有の切替とclose/reconnectのみ既存ハンドラに接続 |
+| A5 `web/src/{file-operations,files,apps,client}.ts`、`web/src/components/WorkspaceFiles.vue` | version付き一試行、scope確認、結果照会、続行初期focus、PJ変更後のlease判定 | 編集/結果状態の参照。Vue実装を変更せず既存ブラウザ受入を回帰確認 |
+| A6 `scripts/{smoke_terminal_file_transfer,smoke_terminal_workspace_management,smoke_terminal_git,smoke_terminal_git_pending,smoke_terminal_git_run_change,smoke_terminal_questions,smoke_files}.py`、`web/tests/{files-ui,files-integration,files-family}.spec.ts` | 通常両入口・実PTY・隔離state、Gitとrun交代、実質問、ファイルAPI/実ブラウザのfixture | 通常両TUI/CLIの一連のfixtureと、`scripts/smoke`の固定配布pair入口 |
+
+## 実装時の注意
+
+- CLIのworkspace終了は完全IDと同じ対象への明示確認を要件とする。操作前の失敗、サーバーでの確定拒否、応答がなく未確定、実行結果を区別する。終了でBusyならPTY停止が始まっている可能性も伝え、通常workspace操作の不明は一覧で事後状況を確認する。PJ設定は操作ID照会、保存は文書ID照会、それぞれ同IDで状態のみを読む。CLI stdoutの成功JSONとstderrの定形失敗を分け、送出前のIDは応答が欠落しても失敗報告や進捗に残す。
+- TUIは開く・画面を替える・確定・戻る入力を境界として同read末尾を隔離する。期限切れ/分割中pasteや旧mouse/wheelも、新画面やPTYへ渡さない。押し続けたEnterを破棄確認に持ち込まない。global quitとシグナルを区別し、キーボードのquitも未保存確認へ通す。
+- draftは元workspace/PJ/path/runの表示情報を残し、新接続以降は旧draftの保存を不可にする。結果は文書ID・元対象・送出本文の期待hash・最終状態を保持し、未確定結果は黙って置換しない。例として1 draftと1未解決保存なら最大本文と結果メタデータを有界に保てる。元sessionの再照会に必要なIDを表示し、保存を始める権限をresult側に保存しない。overlay中の切断は明示的に状態を退役・保全し、元run確認と新規描画/ACKまで通常入力を開かない。復旧できずTUIを終了する場合も既知IDを終了時の結果に表示できる。
+- 検証はprivate HOME/state/port/namespaceと保存済み配布pairを使う。前workではコミット8149356fの固定v9 pairを別worktreeの`--tui-file-transfer`正式smokeに使用。今回のrootの基準参照は `.git/aidev-notification-fixtures/local-workspace-tools-primary/baseline-normal-reference-v1.json` と同ディレクトリの`CURRENT.md`。製品差分を戻す負対照では正例binaryを先に保存し、負対照後に同じ正例を再実行する。Webは既存のserved fixtureを操作し、通常Git/送信/質問/端末復帰を実PTYで照合する。[前work正式スモーク](../20261203-native-tui-file-transfer/test-result.md#起動確認正式スモーク-v1) [固定pair manifest](../20261203-native-tui-file-transfer/evidence/formal-normal-pair-v9.json)
+
+## designへの申し送り
+
+- 依存順の候補は四つ。① PJ設定の契約・通常CLI workspace（A1/A2）。② CLIファイル/Gitと対象・不明結果を含む成功/失敗JSON（A1/A2、①と同じCLI transport）。③ TUIローカルtransportとPJ/ファイル画面、raw editor、draft/receipt所有、入力と復帰（A3/A4、①の設定契約と②のファイル契約を参照）。④ 配布pairでの結合・実負対照・Webと既存PTY操作の回帰、手順（A5/A6）。API単位の別workにせず、権限/状態/入力を扱う①〜③は各タスク点検の候補とする。
+- 設計で正式キー・CLI構文、同じ文書IDでの保存フロー、設定確認/解除、画面の状態遷移、本文の新規改行規則、既知IDの表示と照会、overlay離脱時の再接続可否を確定する。CLI終了は完全IDを確認してから通常`Edit::CloseWorkspace`を使う案が既存の改名と入口を共有できる。verify_runの成功と最新PJを送出時と応答適用時に扱う。UIの旧結果保持と新規操作の権限は独立させる。
+- この調査はsourceと既存記録の読取り。今回のビルド・試験や台帳の受入判定は行っていない。

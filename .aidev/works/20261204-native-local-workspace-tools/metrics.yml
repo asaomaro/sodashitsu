@@ -5,3 +5,5 @@ events:
   - { ts: 2026-12-04T03:55:13Z, phase: requirements, event: doccheck, metrics: { stage: start, phase: requirements, mode: delegated, size: 9745 } }
   - { ts: 2026-12-04T03:55:45Z, phase: requirements, event: doccheck, metrics: { stage: report, phase: requirements, findings: 0 } }
   - { ts: 2026-12-04T03:55:45Z, phase: requirements, event: approved, metrics: { questions: 0, doc_check_rounds: 2, doc_check_findings: 3, doc_check_mode: delegated } }
+  - { ts: 2026-12-04T03:55:53Z, phase: research, event: start }
+  - { ts: 2026-12-04T04:07:37Z, phase: research, event: approved }
