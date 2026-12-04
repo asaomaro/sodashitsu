@@ -293,6 +293,10 @@ impl Rule {
     }
 }
 
+pub(super) fn valid_rule(value: Value) -> bool {
+    serde_json::from_value::<Rule>(value).is_ok_and(|rule| rule.valid())
+}
+
 impl Settings {
     pub(super) fn decode(value: Value) -> Option<Self> {
         let settings: Self = serde_json::from_value(value).ok()?;

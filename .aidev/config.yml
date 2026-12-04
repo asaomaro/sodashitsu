@@ -1,5 +1,6 @@
 # Native acceptance; add native surfaces as cleanup and integration finish.
 smokeCommands:
+  - ./scripts/smoke --graph-cli
   - python3 scripts/migration-progress.py --check
   - ./scripts/smoke --auth
   - ./scripts/smoke --session

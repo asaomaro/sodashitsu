@@ -108,7 +108,7 @@ sodactl agent reply-approval "$REQUEST_ID" cancel
 
 案内を受け取ったペインで、どちらか一方を実行してください。実際に一バイト書き込めた場合は、終了0で `{"ok":true,"request_id":"…","decision":"approve"}` を返します。引数は終了2、ペイン資格の拒否は終了3、その他は終了1です。`ApprovalUnavailable` は案内が失効したか、現在のペインから利用できない場合です。`InputNotSent`、`InputUnwritten`、`OutcomeUnknown` は送信前、書込み前、結果を照合できなかった場合を区別します。結果が不明なら元のペインで状態を確認してください。
 
-## ローカルグラフと配送履歴を読む
+## ローカルグラフの設定と配送履歴
 
 通常ログインのセッションを環境変数 `SODA_SESSION` に設定します。専用の認証局を使うHTTPSでは、`--ca-file` に絶対パスを渡せます。
 
@@ -123,7 +123,25 @@ sodactl graph history --url "$SODA_URL"
 
 `history` は新しい順に配送結果を表示します。時刻 `at_ms` はUTCのUnixミリ秒です。線は完全UUIDか4文字以上の一意な先頭部分で指定します。省略時は現在のローカルグラフ全体の履歴を読みます。指定した完全UUIDに履歴がなければ空の結果が返ります。各線の最新50件が保持されます。`--limit` は1〜6400件で、既定は6400件です。返信のバイト上限に達すると取得件数が少なくなることがあります。表では本文を80文字以内で表示し、JSONの `runs` にはサーバーが返した本文のプレビューを含めます。
 
-成功は終了0です。失敗時の標準出力は空で、標準エラーにJSONを返します。通信、不正応答、先頭部分が一致しない `GraphLinkNotFound`、複数に一致する `GraphLinkAmbiguous` は終了1、引数や資格情報の形式不正は終了2、認証拒否は終了3です。
+`show` と `history` は成功時に終了0です。失敗時の標準出力は空で、標準エラーにJSONを返します。通信、不正応答、先頭部分が一致しない `GraphLinkNotFound`、複数に一致する `GraphLinkAmbiguous` は終了1、引数や資格情報の形式不正は終了2、認証拒否は終了3です。
+
+同じ通常セッションでローカルの線を設定できます。
+
+```sh
+sodactl graph link add "$FROM_PANE" "$TO_PANE" --kind trigger --url "$SODA_URL"
+sodactl graph link set "$LINE_ID" --on blocked --no-output --limit 5 --url "$SODA_URL"
+sodactl graph link pause "$LINE_ID" --url "$SODA_URL"
+sodactl graph link resume "$LINE_ID" --url "$SODA_URL"
+sodactl graph link rm "$LINE_ID" --url "$SODA_URL"
+sodactl graph pause --url "$SODA_URL"
+sodactl graph resume --url "$SODA_URL"
+```
+
+ペインと線は完全UUIDか4文字以上の一意な先頭部分で指定します。追加の両端はローカルの端末ペインで、停止中でも指定できます。種類は `trigger`（既定）、`supervise`、`approval` です。`trigger` は `--on done|blocked`、`--prompt TEXT`、`--output N` または `--no-output`、`--when-busy wait|skip` を指定できます。既定は `done`、本文「次の結果を確認して、続きの作業をしてください。\n\n{output}」（`\n` は改行）、出力80行、`wait` です。`approval` は `--mode notify|delegate`（既定 `notify`）と `--lines N`（既定40行）を指定できます。`supervise` に種類固有の設定はありません。共通の `--limit N` は既定10、範囲1〜100、出力行数は1〜500、本文はUTF-8で8192バイト以下です。`set` は線の種類を変えず、指定した項目だけを変更します。
+
+個別の `link pause` と全体の `graph pause` はそれぞれ別の停止状態です。全体を再開しても個別停止中の線は停止したままです。保存した設定は、以後の条件に応じた自動配送に使われます。
+
+変更操作は現在の版を読んで一度だけ更新し、成功すると標準出力に `{"phase":"observed","result":設定}` を1行で返します。終了値は成功0、引数・接続設定・対象指定の問題2、認証拒否3、通信・競合などその他の失敗1です。失敗時は標準エラーに `phase` と `code` のJSONを1行返します。`revision_conflict` は更新が拒否されたことを示します。`unobserved` は適用結果を確定できないため自動再送されません。`graph show` と `graph history` で状態と履歴を確認してから再操作を判断してください。標準出力への書込みが途中で失敗すると、一部のバイトだけが残ることがあります。
 
 ## 現在の端末ペインを分割する
 

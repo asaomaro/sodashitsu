@@ -18,6 +18,7 @@ use std::{
 };
 use tokio::time::Instant;
 
+pub(super) mod control;
 mod wire;
 
 use wire::{
@@ -396,7 +397,7 @@ async fn fetch(options: Options) -> Result<String, Failure> {
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     let output = if matches!(args, [option] if option == "--help") {
-        format!("{USAGE}\n")
+        format!("{USAGE}\n{}\n", control::USAGE)
     } else {
         let parsed = Options::parse(args)?;
         tokio::runtime::Builder::new_current_thread()

@@ -1,0 +1,16 @@
+
+running 11 tests
+test input_conflicts_and_invalid_current_config_preserve_data_and_report_no_artifact ... ok
+test lost_stdout_still_reports_published_registration_and_retained_artifact_on_stderr ... ok
+test management_output_failure_preserves_the_actual_disabled_registration_effect ... ok
+test scopes_are_explicit_and_invalid_flags_or_readonly_listing_do_not_initialize ... ok
+test update_keeps_old_files_and_list_distinguishes_header_missing_from_unverified_payload ... ok
+test real_management_signals_and_deadline_settle_before_releasing_a_held_registration_lease ... ok
+test cli_disable_and_remove_broken_packages_keep_user_data_and_current_error_effects ... ok
+test cli_management_rejects_invalid_ids_scopes_and_manual_entries_without_initialization ... ok
+test actual_native_and_node_install_in_both_scopes_is_disabled_inert_and_listed_unverified ... ok
+test actual_cli_management_changes_both_scopes_and_removes_only_the_current_registration ... ok
+test real_signals_during_accepted_install_and_deadline_preserve_placement_information ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+

@@ -1,0 +1,18 @@
+{
+  "normal": {
+    "uid": 1000,
+    "root_owner": 0,
+    "workspaces_owner": 1000
+  },
+  "namespaced": {
+    "uid": 0,
+    "root_owner": 65534,
+    "workspaces_owner": 0
+  },
+  "artifacts": {
+    "target/release/sodactl": "c4dd33019cf42ff0f505a6d3117242282894cff76ead4de93a078882713f414e",
+    "target/release/build/sodactl/e64c3455503ef8b8/out/plugin_managed-e64c3455503ef8b8": "ff6cab744d653779f3caed526ab89763302556548065cbf147c9d0a207ca354a"
+  },
+  "source_head": "825c853fd4ab925329f451852d74f2f46d7c918a",
+  "tracked_changes": []
+}

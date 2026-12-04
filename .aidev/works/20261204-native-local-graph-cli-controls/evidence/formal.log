@@ -1,0 +1,5 @@
+smoke: 20261204-native-local-graph-cli-controls
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --graph-cli
+ok graph CLI controls, server revisions, stopped pane, JSON reads, and real PTY input
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
