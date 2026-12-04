@@ -1,6 +1,17 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --tui-file-transfer ]; then
+  : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
+  case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac
+  for soda_fixed_binary in soda sodactl; do
+    [ -x "$SODA_TEST_FIXED_BIN_DIR/$soda_fixed_binary" ] || { echo "missing fixed $soda_fixed_binary" >&2; exit 2; }
+  done
+  unset SODA_FILE_IDENTITY_ONLY SODA_FILE_BOUNDS_ONLY SODA_FILE_STATE_CASE
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_terminal_file_transfer.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl"
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${SODA_TEST_PYTHONPATH:-}" "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/terminal_file_transfer_state.py "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl"
+  exit 0
+fi
 if [ "${1:-}" = --tui-agent-graph ]; then
   : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
   case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac

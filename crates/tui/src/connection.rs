@@ -33,6 +33,8 @@ use uuid::Uuid;
 #[cfg(target_os = "linux")]
 mod clipboard;
 #[cfg(target_os = "linux")]
+pub(crate) mod dropped_file;
+#[cfg(target_os = "linux")]
 pub use clipboard::{ClipboardTarget, UploadError};
 #[cfg(target_os = "linux")]
 pub(crate) mod fork;
@@ -752,6 +754,11 @@ fn pane_input_request(id: u32, target: Target, bytes: &[u8]) -> (PendingInput, s
         }
     });
     (pending, request)
+}
+
+#[cfg(test)]
+pub(crate) fn test_pending_input(id: u32, bytes: usize) -> PendingInput {
+    PendingInput { id, bytes }
 }
 
 impl PendingInput {

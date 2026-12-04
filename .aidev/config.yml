@@ -27,6 +27,7 @@ smokeCommands:
   - ./scripts/smoke --tui-scrollback-copy
   - ./scripts/smoke --tui-remote-git
   - ./scripts/smoke --tui-terminal-input
+  - ./scripts/smoke --tui-file-transfer
   - ./scripts/smoke --tui-pane-cycle
   - ./scripts/smoke --server
   - ./scripts/smoke --extensions

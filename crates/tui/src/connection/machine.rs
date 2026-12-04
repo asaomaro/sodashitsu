@@ -16,6 +16,7 @@ pub(crate) struct RemoteCapabilities {
     pub workspace: bool,
     pub terminal: bool,
     pub git_read: bool,
+    pub dropped_file: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RemoteBinding {
@@ -203,6 +204,7 @@ fn parse_scope(bytes: &[u8], expected: OnlineMachine) -> Result<RemoteBinding, E
         workspace: caps.contains("workspace-v1"),
         terminal: caps.contains("terminal-v1"),
         git_read: caps.contains(sodashitsu_machines::control::GIT_READ_CAPABILITY),
+        dropped_file: caps.contains(sodashitsu_machines::control::DROPPED_FILE_UPLOAD_CAPABILITY),
     };
     if !capabilities.workspace || !capabilities.terminal {
         return Err(Error::RemoteUnsupported);

@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-tui",
+    "--lib",
+    "interactive::tests::ownership_switch_clears_opening_gate_and_new_input_works",
+    "--",
+    "--exact",
+    "--nocapture"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 49.583,
+  "log_sha256": "10602b4595ea65806cdd2a7040d99d4516c78dd9bb27c2edebdf284c92470f09"
+}

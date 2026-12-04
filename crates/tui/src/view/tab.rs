@@ -43,6 +43,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod file_transfer;
 mod layout_restore;
 mod machine;
 mod pane_arrangement;
@@ -78,6 +79,7 @@ pub(super) async fn run(
     cursor_mode: CursorMode,
     input: Option<Interactive>,
     upload: (Endpoint, &str),
+    source: &mut crate::file_source::FileSourceHost,
 ) -> Result<Exit, Error> {
     let signals = Signals {
         stop,
@@ -105,6 +107,10 @@ pub(super) async fn run(
         graph_keys: Vec::new(),
         window_actions: Vec::new(),
         tab_management_keys: Vec::new(),
+        file_toggle: None,
+        file_origin: None,
+        file_result: None,
+        file_report: std::sync::Arc::default(),
         edit_tab: None,
         restore_by: None,
         frame_resized: false,
@@ -117,6 +123,7 @@ pub(super) async fn run(
         upload.1,
         cursor_mode,
         "Local".into(),
+        source,
     );
     viewer.machine_enabled = upload.0.supports_machine_selection();
     viewer.drive().await
@@ -130,6 +137,7 @@ fn new_viewer<'a>(
     session: &'a str,
     cursor_mode: CursorMode,
     machine_label: String,
+    source: &'a mut crate::file_source::FileSourceHost,
 ) -> Viewer<'a> {
     let panes = projections(&connection, terminal);
     let active = signals
@@ -138,6 +146,12 @@ fn new_viewer<'a>(
         .then_some(connection.initial_focus)
         .filter(|pane| panes.contains_key(pane));
     Viewer {
+        source,
+        file: None,
+        file_release_pending: false,
+        file_seal_pending: false,
+        file_sealed_socket: false,
+        restore_witness_pending: None,
         terminal,
         connection,
         connection_epoch: Uuid::new_v4(),
@@ -183,7 +197,10 @@ fn history_queue_safe(queue: &VecDeque<TabEvent>) -> bool {
     queue.iter().all(|event| {
         matches!(
             event,
-            TabEvent::WaitingChanged | TabEvent::MetadataChanged | TabEvent::QuestionChanged
+            TabEvent::WaitingChanged
+                | TabEvent::MetadataChanged
+                | TabEvent::FileChanged
+                | TabEvent::QuestionChanged
         )
     })
 }
@@ -226,6 +243,12 @@ struct Pane {
 }
 
 struct Viewer<'a> {
+    source: &'a mut crate::file_source::FileSourceHost,
+    file: Option<file_transfer::Transfer>,
+    file_release_pending: bool,
+    file_seal_pending: bool,
+    file_sealed_socket: bool,
+    restore_witness_pending: Option<Owner>,
     terminal: &'a Terminal,
     connection: TabConnection,
     connection_epoch: Uuid,
@@ -309,6 +332,10 @@ struct Signals {
     graph_keys: Vec<GraphKey>,
     window_actions: Vec<Action>,
     tab_management_keys: Vec<TabManagementKey>,
+    file_toggle: Option<Owner>,
+    file_origin: Option<Owner>,
+    file_result: Option<file_transfer::DisplayResult>,
+    file_report: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
     frame_resized: bool,
@@ -325,6 +352,35 @@ enum Event {
     ForkStatus(Option<Cow<'static, str>>),
     Search,
     Keepalive,
+    File(file_transfer::FileEvent),
+}
+
+fn file_stop_reason(outcome: &Result<Exit, Error>) -> &'static str {
+    match outcome {
+        Ok(_) => "interrupted",
+        Err(Error::Connection(connection::Error::Unauthorized)) => "authorization expired",
+        Err(Error::Connection(
+            connection::Error::MachineChanged
+            | connection::Error::PaneUnavailable
+            | connection::Error::TabUnavailable,
+        ))
+        | Err(Error::PaneFailed) => "target changed",
+        _ => "connection lost",
+    }
+}
+
+fn finish_file_view(result: Result<Exit, Error>, outcome: Option<String>) -> Result<Exit, Error> {
+    match (result, outcome) {
+        (Err(error), Some(outcome)) => Err(Error::FileDisplay {
+            outcome,
+            error: Box::new(error),
+        }),
+        (Ok(exit), Some(outcome)) => Ok(Exit::FileOutcome {
+            outcome,
+            exit: Box::new(exit),
+        }),
+        (result, None) => result,
+    }
 }
 
 enum OverlayEvent {
@@ -399,6 +455,23 @@ impl Signals {
         }
         match action {
             Some(LocalAction::Quit) => Some(Exit::Quit),
+            Some(LocalAction::FileToggle) => {
+                if self.file_toggle.take().is_some() {
+                    if let Some(input) = self.input.as_mut() {
+                        input.file_opening(false);
+                        input.quarantine_batch_tail();
+                    }
+                    return None;
+                }
+                self.file_toggle = self.file_origin;
+                if self.file_toggle.is_none() {
+                    if let Some(input) = self.input.as_mut() {
+                        input.file_opening(false);
+                        input.set_notice(Some("No painted running pane"));
+                    }
+                }
+                None
+            }
             Some(LocalAction::Question(key)) => {
                 self.question_key = Some(key);
                 None
@@ -435,11 +508,10 @@ impl Signals {
                 None
             }
             Some(LocalAction::TabManagement(keys)) => {
-                let supported = !self.remote
-                    && self
-                        .input
-                        .as_ref()
-                        .is_some_and(Interactive::tab_management_enabled);
+                let supported = self.input.as_ref().is_some_and(|input| {
+                    input.decoder.file_transfer_open()
+                        || (!self.remote && input.tab_management_enabled())
+                });
                 if !supported {
                     if let Some(input) = self.input.as_mut() {
                         let workspace = keys.iter().any(|key| {
@@ -710,15 +782,33 @@ impl Signals {
 
 impl Viewer<'_> {
     async fn drive(self) -> Result<Exit, Error> {
-        if self.machine_enabled {
-            return machine::drive(self).await;
-        }
-        self.drive_ordinary().await
+        let report = self.signals.file_report.clone();
+        let result = if self.machine_enabled {
+            machine::drive(self).await
+        } else {
+            self.drive_ordinary().await
+        };
+        let outcome = report.lock().expect("file report lock").take();
+        finish_file_view(result, outcome)
     }
 
     async fn drive_ordinary(mut self) -> Result<Exit, Error> {
         let outcome = loop {
-            match self.view().await {
+            let mut outcome = self.view().await;
+            if outcome.is_err()
+                || matches!(&outcome, Ok(Exit::Quit | Exit::Signal | Exit::PaneEnded))
+            {
+                self.seal_file_for_disconnect(file_stop_reason(&outcome));
+            }
+            if self.file_sealed_socket
+                && matches!(
+                    &outcome,
+                    Err(Error::InputTimeout | Error::Connection(connection::Error::InputUnknown))
+                )
+            {
+                outcome = Err(connection::Error::Transport.into());
+            }
+            match outcome {
                 Ok(Exit::PaneEnded)
                 | Err(
                     Error::PaneFailed
@@ -743,6 +833,8 @@ impl Viewer<'_> {
                 result => break result,
             }
         };
+        self.file_input_ack(None);
+        let _ = self.source.retire_current();
         let clipboard = self.clipboard.take().map(|upload| upload.job);
         if let Some(result) = agent_fork::finish_background(self.fork_watch.take(), clipboard).await
         {
@@ -774,7 +866,9 @@ impl Viewer<'_> {
             && self.signals.schedule_keys.is_empty()
             && self.signals.edit_tab.is_none()
             && !self.signals.quit_prefix
-            && self.connection.is_settled()
+            && self
+                .connection
+                .is_settled_for_reconnect(self.file_sealed_socket)
             && self
                 .panes
                 .values()
@@ -783,10 +877,11 @@ impl Viewer<'_> {
                 input.input_idle()
                     && !input.decoder.has_local_prefix()
                     && !input.decoder.overlay_open()
-                    && self
-                        .terminal
-                        .pending_input()
-                        .is_ok_and(|pending| pending == 0)
+                    && (self.file_sealed_socket
+                        || self
+                            .terminal
+                            .pending_input()
+                            .is_ok_and(|pending| pending == 0))
             })
     }
 
@@ -795,6 +890,13 @@ impl Viewer<'_> {
     }
 
     async fn reconnect(&mut self) -> Result<Option<Exit>, Error> {
+        self.file_input_ack(None);
+        self.finish_file(false);
+        let _ = self.source.retire_current();
+        self.signals.file_origin = None;
+        self.signals.file_toggle = None;
+        self.restore_witness_pending = None;
+        self.file_release_pending = false;
         self.browse = BrowsePhase::Off;
         self.witness = None;
         self.forward_gesture = None;
@@ -845,6 +947,7 @@ impl Viewer<'_> {
         replacement.inherit_questions(&self.connection);
         replacement.inherit_graph_operation(&self.connection);
         self.connection = replacement;
+        self.file_sealed_socket = false;
         for pane in self.panes.values_mut() {
             pane.projection =
                 Projection::with_graphics(pane.target, self.terminal.graphics_budget());
@@ -865,6 +968,68 @@ impl Viewer<'_> {
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prefer_socket = false;
         loop {
+            let file_heading_before = self.heading();
+            self.reconcile_file_owner().await?;
+            if self.file_release_pending
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self
+                    .panes
+                    .values()
+                    .all(|pane| !pane.projection.has_pending())
+            {
+                if let Some(exit) = self.redraw().await? {
+                    return Ok(exit);
+                }
+                if self.file_matches_painted() {
+                    self.file_release_pending = false;
+                }
+            }
+            if self.signals.file_toggle.is_some() && self.file_active() {
+                self.signals.file_toggle = None;
+                if let Some(input) = self.signals.input.as_mut() {
+                    input.file_opening(false);
+                }
+                if !self.file_waiting_ack() {
+                    self.cancel_file("cancelled").await?;
+                } else if let Some(input) = self.signals.input.as_mut() {
+                    input.set_notice(Some("File input reply pending"));
+                }
+            }
+            self.file_replies().await?;
+            self.paste_saved_files().await?;
+            if let Some(exit) = self.refresh_file_heading(&file_heading_before).await? {
+                return Ok(exit);
+            }
+            if let Some(origin) = self.signals.file_toggle {
+                if self
+                    .owner()
+                    .is_none_or(|current| !file_transfer::same_target(origin, current))
+                {
+                    self.signals.file_toggle = None;
+                    if let Some(input) = self.signals.input.as_mut() {
+                        input.file_opening(false);
+                        input.set_notice(Some("Selected pane changed"));
+                    }
+                } else if self
+                    .signals
+                    .input
+                    .as_ref()
+                    .is_some_and(|i| i.input_idle() && i.reply_by().is_none())
+                    && self.connection.is_settled()
+                    && self.queued.is_empty()
+                    && self
+                        .witness
+                        .as_ref()
+                        .is_some_and(|w| file_transfer::same_target(origin, w.owner))
+                {
+                    self.signals.file_toggle = None;
+                    if let Some(exit) = self.file_editor().await? {
+                        return Ok(exit);
+                    }
+                    continue;
+                }
+            }
             if let BrowsePhase::Returning { owner, .. } = self.browse {
                 if self.owner() != Some(owner) {
                     self.browse = match self.owner() {
@@ -877,7 +1042,23 @@ impl Viewer<'_> {
                     self.invalidate_frame();
                 }
             }
-            if matches!(self.browse, BrowsePhase::Returning { .. })
+            if let Some(origin) = self.restore_witness_pending {
+                if self
+                    .owner()
+                    .is_none_or(|current| !file_transfer::same_target(origin, current))
+                {
+                    self.restore_witness_pending = None;
+                    if let Some(input) = self.signals.input.as_mut() {
+                        input.begin_switch();
+                    }
+                } else if !self.restoration_target_visible() {
+                    self.restore_witness_pending = None;
+                    self.resume_input()?;
+                }
+            }
+            if (matches!(self.browse, BrowsePhase::Returning { .. })
+                || self.file_phase_returning()
+                || self.restore_witness_pending.is_some())
                 && self.witness.is_none()
                 && self.queued.is_empty()
                 && self
@@ -899,6 +1080,11 @@ impl Viewer<'_> {
             {
                 if let Some(exit) = self.redraw().await? {
                     return Ok(exit);
+                }
+                // Recheck a pending file chord immediately after the new
+                // witness is published; no further socket event is needed.
+                if self.witness.is_some() {
+                    continue;
                 }
             }
             if self
@@ -1181,11 +1367,21 @@ impl Viewer<'_> {
                 }
                 continue;
             }
+            let file_source = self
+                .file
+                .as_ref()
+                .and_then(file_transfer::Transfer::waiting_for_source);
+            let file_deadline = self.file.as_ref().and_then(file_transfer::Transfer::timer);
+            let file_pace = self.file.as_ref().and_then(file_transfer::Transfer::pace);
             let control = self.connection.control_at();
             let waiting_decision = self.connection.waiting_decision_at();
             let reply_by = self.signals.reply_by();
             let input = self.signals.input.as_ref();
-            let send_at = input.and_then(Interactive::send_at);
+            let send_at = if self.file_release_pending {
+                None
+            } else {
+                input.and_then(Interactive::send_at)
+            };
             let repaint = self.pending_fork_notice.is_some()
                 || self.terminal.image_repaint_needed()
                 || input.is_some_and(Interactive::repaint_needed);
@@ -1195,11 +1391,15 @@ impl Viewer<'_> {
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
                 _ = expiry(self.signals.restore_by) => return Err(Error::ProjectionTimeout),
                 _ = expiry(self.overlay_restore_by) => return Err(Error::ProjectionTimeout),
-                _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                _ = expiry(reply_by) => { self.file_input_ack(None); return Err(Error::InputTimeout); },
                 _ = self.signals.resize.recv() => Event::Resize(true),
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, input, prefer_socket) => {
                     Event::Outer(outer?)
                 }
+                _ = expiry(file_deadline) => Event::File(file_transfer::FileEvent::Deadline),
+                _ = expiry(file_pace) => Event::File(file_transfer::FileEvent::Pace),
+                result = async { match file_source { Some(id) => self.source.poll_reply(id).await, None => pending().await } } => Event::File(file_transfer::FileEvent::Source(result)),
+                result = async { match self.file.as_mut() { Some(file) => file.local_event().await, None => pending().await } } => Event::File(result),
                 _ = expiry(control) => Event::Control,
                 _ = expiry(waiting_decision) => Event::WaitingDecisionExpired,
                 _ = heartbeat.tick() => Event::Keepalive,
@@ -1230,6 +1430,7 @@ impl Viewer<'_> {
             prefer_socket = matches!(event, Event::Outer(_));
             let exit = match event {
                 Event::Outer(outer) => self.handle_normal_outer(outer).await?,
+                Event::File(event) => self.handle_file_event(event).await?,
                 Event::Clipboard(result) => {
                     self.finish_clipboard(result).await?;
                     None
@@ -1285,6 +1486,7 @@ impl Viewer<'_> {
                     return Err(connection::Error::Protocol.into());
                 }
                 Event::Socket(TabEvent::MetadataChanged) => self.redraw().await?,
+                Event::Socket(TabEvent::FileChanged) => None,
                 Event::Socket(TabEvent::WaitingChanged) => {
                     if self.signals.restore_by.is_some() && self.focus_waiting_notice.is_some() {
                         self.finish_switch().await?
@@ -1295,12 +1497,7 @@ impl Viewer<'_> {
                     }
                 }
                 Event::Socket(TabEvent::InputReply(reply)) => {
-                    self.signals
-                        .input
-                        .as_mut()
-                        .ok_or(super::connection::Error::Protocol)?
-                        .accept(&reply)?;
-                    None
+                    self.handle_input_reply(reply).await?
                 }
                 Event::Socket(TabEvent::Confirmed(stamp)) => self.present(stamp).await?,
                 Event::Socket(TabEvent::Frame(target, kind, text)) => {
@@ -1351,6 +1548,52 @@ impl Viewer<'_> {
         }
     }
 
+    async fn handle_file_event(
+        &mut self,
+        event: file_transfer::FileEvent,
+    ) -> Result<Option<Exit>, Error> {
+        let before = self.heading();
+        if matches!(event, file_transfer::FileEvent::Deadline) {
+            self.cancel_file("deadline").await?;
+        } else {
+            self.file_event(event).await?;
+        }
+        self.refresh_file_heading(&before).await
+    }
+
+    async fn refresh_file_heading(&mut self, previous: &str) -> Result<Option<Exit>, Error> {
+        let current = self.heading();
+        if current == previous {
+            return Ok(None);
+        }
+        let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        self.write(&refresh_heading(size, &current), None).await
+    }
+
+    async fn handle_input_reply(
+        &mut self,
+        reply: tokio_tungstenite::tungstenite::Utf8Bytes,
+    ) -> Result<Option<Exit>, Error> {
+        if self.file_waiting_ack() {
+            let accepted = self
+                .signals
+                .input
+                .as_mut()
+                .ok_or(super::connection::Error::Protocol)?
+                .accept_file(&reply);
+            self.file_input_ack(accepted.as_ref().ok().copied());
+            accepted?;
+            self.redraw().await
+        } else {
+            self.signals
+                .input
+                .as_mut()
+                .ok_or(super::connection::Error::Protocol)?
+                .accept(&reply)?;
+            Ok(None)
+        }
+    }
+
     async fn handle_normal_outer(&mut self, outer: Outer) -> Result<Option<Exit>, Error> {
         if matches!(outer, Outer::Quit) {
             return Ok(Some(Exit::Quit));
@@ -1378,6 +1621,36 @@ impl Viewer<'_> {
         };
         let boundary = actions.iter().position(|action| self.is_boundary(action));
         if let Some(index) = boundary {
+            if matches!(actions.get(index), Some(Action::FileToggle))
+                && self
+                    .signals
+                    .input
+                    .as_ref()
+                    .is_some_and(Interactive::tab_management_enabled)
+            {
+                let mut iter = actions.into_iter();
+                for action in iter.by_ref().take(index) {
+                    if let Some(exit) = self.handle_batch_action(action).await? {
+                        return Ok(Some(exit));
+                    }
+                }
+                let cancelling_open = self.signals.file_toggle.take().is_some();
+                if let Some(input) = self.signals.input.as_mut() {
+                    input.quarantine_batch_tail();
+                    input.file_opening(!cancelling_open);
+                }
+                if cancelling_open {
+                    return Ok(None);
+                }
+                self.signals.file_toggle = self.signals.file_origin;
+                if self.signals.file_toggle.is_none() {
+                    if let Some(input) = self.signals.input.as_mut() {
+                        input.file_opening(false);
+                        input.set_notice(Some("No painted running pane"));
+                    }
+                }
+                return Ok(None);
+            }
             if let Some(input) = self.signals.input.as_mut() {
                 input.quarantine_batch_tail();
             }
@@ -1413,10 +1686,20 @@ impl Viewer<'_> {
     fn is_boundary(&self, action: &Action) -> bool {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
+            Action::FileToggle
+                if !self
+                    .signals
+                    .input
+                    .as_ref()
+                    .is_some_and(Interactive::tab_management_enabled) =>
+            {
+                false
+            }
             Action::BrowseOpen => self.witness.is_some() && matches!(self.browse, BrowsePhase::Off),
             Action::Git(GitKey::Open) if !self.signals.git_supported => false,
             Action::TabManagement(_) if !self.tab_management_supported() => false,
             Action::MoveTab(_) if !self.tab_management_supported() => false,
+            Action::Mouse(_) if self.file_active() => false,
             Action::Mouse(mouse) => {
                 let Some(w) = self.witness.as_ref().filter(|w| w.epoch == mouse.epoch) else {
                     return false;
@@ -1566,6 +1849,7 @@ impl Viewer<'_> {
                     return self.redraw_after_action().await;
                 }
             }
+            Action::Mouse(_) if self.file_active() => return Ok(None),
             Action::Mouse(mouse) => return self.handle_mouse(mouse).await,
             Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
                 let BrowsePhase::Open(session) = &self.browse else {
@@ -2213,6 +2497,17 @@ impl Viewer<'_> {
         })
     }
 
+    fn restoration_target_visible(&self) -> bool {
+        self.signals.input.is_some()
+            && self.active.is_some_and(|pane| {
+                self.panes.contains_key(&pane)
+                    && self
+                        .boxes
+                        .iter()
+                        .any(|entry| entry.pane == pane && entry.area.can_show_content())
+            })
+    }
+
     fn publish_frame(&mut self) -> Result<(), Error> {
         while let Some(event) = self.connection.receive().now_or_never() {
             let event = event?;
@@ -2279,6 +2574,8 @@ impl Viewer<'_> {
         let Some(epoch) = input.next_draw_epoch() else {
             return Err(Error::TerminalIo);
         };
+        self.signals.file_origin = Some(owner);
+        self.restore_witness_pending = None;
         self.witness = Some(FrameWitness {
             owner,
             stamp,
@@ -2437,6 +2734,20 @@ impl Viewer<'_> {
             heading.push_str(priority);
             heading.push_str(" / ");
         }
+        if let Some(file) = self.file.as_ref() {
+            heading.push_str(&file.heading());
+            heading.push_str(" / ");
+        } else if let Some(result) = self.signals.file_result.as_ref() {
+            heading.push_str(&result.heading);
+            heading.push_str(" / ");
+        } else if self
+            .signals
+            .input
+            .as_ref()
+            .is_some_and(Interactive::tab_management_enabled)
+        {
+            heading.push_str("Ctrl+B f: files / ");
+        }
         if self.machine_enabled {
             heading.push_str(&format!("{} / Ctrl+B m / ", self.machine_label));
         }
@@ -2568,6 +2879,40 @@ impl Viewer<'_> {
         pane_cursor_visible(output, &body);
     }
 
+    async fn reconcile_file_owner(&mut self) -> Result<(), Error> {
+        if !(self.file_active() || self.file_release_pending) || self.file_matches_owner() {
+            return Ok(());
+        }
+        if self.file_waiting_ack() {
+            // The old socket still owns the pending pane-input reply. Retire
+            // the file and its queue, then reconnect before accepting input
+            // for the new owner; a late ACK must stay on the old socket.
+            self.seal_file_for_disconnect("target changed");
+            return Err(connection::Error::Transport.into());
+        }
+        if self.file_active() {
+            self.file_input_ack(None);
+            self.cancel_file("target changed").await?;
+        }
+        if let Some(input) = self.signals.input.as_mut() {
+            input.begin_switch();
+        }
+        self.file_release_pending = false;
+        self.file_seal_pending = false;
+        // A switch may already have painted the new owner before the old
+        // file reservation is retired. Redraw it after discarding old input.
+        self.invalidate_frame();
+        self.restore_witness_pending = if self.restoration_target_visible() {
+            self.owner()
+        } else {
+            None
+        };
+        if self.restore_witness_pending.is_none() {
+            self.resume_input()?;
+        }
+        Ok(())
+    }
+
     async fn focus_next(&mut self, direction: Cycle) -> Result<Option<Exit>, Error> {
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
@@ -2602,6 +2947,22 @@ impl Viewer<'_> {
     }
 
     async fn suspend_for_switch(&mut self) -> Result<(), Error> {
+        self.signals.file_origin = None;
+        self.signals.file_toggle = None;
+        self.restore_witness_pending = None;
+        if self.file_waiting_ack() {
+            self.file_input_ack(None);
+            self.finish_file(false);
+        } else if self.file_active() {
+            if let Err(error) = self.cancel_file("selection changed").await {
+                self.seal_file_for_disconnect("connection lost");
+                return Err(error);
+            }
+        }
+        self.preserve_file_result();
+        self.file_seal_pending = false;
+        let _ = self.source.retire_current();
+        self.file_release_pending = false;
         self.browse = BrowsePhase::Off;
         self.witness = None;
         self.forward_gesture = None;
@@ -2656,7 +3017,7 @@ impl Viewer<'_> {
                     _ = expiry(Some(deadline)) => return Err(connection::Error::Transport.into()),
                     event = self.connection.receive() => match event? {
                         TabEvent::ProjectionsPaused => return Ok(()),
-                        TabEvent::QuestionChanged | TabEvent::WaitingChanged | TabEvent::MetadataChanged => {}
+                        TabEvent::QuestionChanged | TabEvent::WaitingChanged | TabEvent::MetadataChanged | TabEvent::FileChanged => {}
                         _ => return Err(connection::Error::Protocol.into()),
                     }
                 }
@@ -2728,6 +3089,7 @@ impl Viewer<'_> {
             } => match event? {
                 TabEvent::QuestionChanged => Ok(OverlayEvent::Activity),
                 TabEvent::WaitingChanged | TabEvent::MetadataChanged => Ok(OverlayEvent::WaitingChanged),
+                TabEvent::FileChanged => Ok(OverlayEvent::Activity),
                 _ => Err(connection::Error::Protocol.into()),
             },
             outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
@@ -3572,6 +3934,15 @@ impl Viewer<'_> {
         {
             return Ok(());
         }
+        if self.restore_witness_pending.is_some() {
+            return Ok(());
+        }
+        if self.file_phase_returning() {
+            self.reserve_file();
+            if self.file_phase_returning() {
+                return Ok(());
+            }
+        }
         let Some(input) = self.signals.input.as_mut() else {
             return Ok(());
         };
@@ -3690,6 +4061,9 @@ impl Viewer<'_> {
         let target = self.active_target()?;
         match job {
             Job::Keys(bytes) | Job::Paste(bytes) => self.send_bytes(target, &bytes).await?,
+            Job::FilePaste => {
+                self.start_file();
+            }
             Job::Mouse(_) => unreachable!(),
             Job::Clipboard => {
                 let scope = self.connection.clipboard_target(target)?;
@@ -3866,8 +4240,15 @@ impl Viewer<'_> {
         if self.signals.restore_by.is_some() {
             return self.finish_switch().await;
         }
+        // Any pane's frame invalidates the witness. Revalidate the active
+        // pane after every ACK, including the last non-active pane's ACK.
+        // If a queued event delays publication, the normal restore path
+        // retries after the queue and pending projections have drained.
+        if self.restoration_target_visible() {
+            self.restore_witness_pending = self.owner();
+        }
+        self.publish_frame()?;
         if self.active == Some(stamp.target.pane_id) {
-            self.publish_frame()?;
             self.resume_input()?;
         }
         Ok(None)
@@ -4408,6 +4789,15 @@ impl Viewer<'_> {
         self.resume_transition = None;
         self.signals.restore_by = None;
         self.worktree_entry = None;
+        if !show_resumed
+            && !self.waiting_handoff
+            && self.restoration_target_visible()
+            && self.owner().is_some()
+        {
+            self.invalidate_frame();
+            self.restore_witness_pending = self.owner();
+            self.publish_frame()?;
+        }
         self.resume_input()?;
         if show_resumed || self.waiting_handoff {
             self.waiting_handoff = false;

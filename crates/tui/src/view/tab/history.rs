@@ -983,7 +983,7 @@ impl Viewer<'_> {
                         next.confirm(Stamp {target, sequence: snapshot.sequence()})?;
                     },
                     Ok(TabEvent::Confirmed(stamp)) if stamp.target.pane_id == child.pane_id && stamp.target.run_id == child.run_id => return Ok(Wait::Reply((next, panes, stamp))),
-                    Ok(TabEvent::Subscribed | TabEvent::QuestionChanged | TabEvent::WaitingChanged | TabEvent::MetadataChanged) => (),
+                    Ok(TabEvent::Subscribed | TabEvent::QuestionChanged | TabEvent::WaitingChanged | TabEvent::MetadataChanged | TabEvent::FileChanged) => (),
                     _ => return Ok(Wait::Changed),
                 },
                 _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => (),

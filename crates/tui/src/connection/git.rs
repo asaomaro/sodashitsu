@@ -517,6 +517,7 @@ mod tests {
                 workspace: true,
                 terminal: true,
                 git_read: git,
+                dropped_file: true,
             },
         };
         let local = sodashitsu_management_client::local_tui::LocalSocket::new(scope, uid);

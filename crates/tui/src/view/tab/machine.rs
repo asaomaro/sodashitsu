@@ -94,6 +94,7 @@ fn attach_viewer<'a>(
     session: &'a str,
     cursor: CursorMode,
     label: String,
+    source: &'a mut crate::file_source::FileSourceHost,
 ) -> Viewer<'a> {
     if let Some(input) = signals.input.as_mut() {
         input.suspend_input();
@@ -123,7 +124,7 @@ fn attach_viewer<'a>(
         connection.enable_questions();
     }
     new_viewer(
-        terminal, connection, signals, endpoint, session, cursor, label,
+        terminal, connection, signals, endpoint, session, cursor, label, source,
     )
 }
 
@@ -186,7 +187,21 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
     let mut pending_origin: Option<Origin> = None;
     let mut fork_notice = None;
     loop {
-        let outcome = viewer.view().await;
+        let mut outcome = viewer.view().await;
+        if !matches!(
+            &outcome,
+            Err(Error::MachineSelection | Error::MachineReady | Error::MachineCancel)
+        ) {
+            viewer.seal_file_for_disconnect(file_stop_reason(&outcome));
+        }
+        if viewer.file_sealed_socket
+            && matches!(
+                &outcome,
+                Err(Error::InputTimeout | Error::Connection(connection::Error::InputUnknown))
+            )
+        {
+            outcome = Err(connection::Error::Transport.into());
+        }
         let outcome = classify_view_outcome(outcome, &viewer.signals);
         if matches!(&outcome, Err(Error::MachineReady)) {
             finish_machine_handoff(&mut viewer)?;
@@ -201,7 +216,11 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
             {
                 fork_notice = Some(notice);
             }
-            let Viewer { mut signals, .. } = viewer;
+            let Viewer {
+                mut signals,
+                source,
+                ..
+            } = viewer;
             let mut open_picker = false;
             if matches!(&origin, Origin::Live { .. }) {
                 let restored = guarded_restore(
@@ -232,6 +251,7 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
                         session,
                         cursor,
                         next.label().to_owned(),
+                        source,
                     );
                     destination = next;
                     continue;
@@ -289,6 +309,7 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
                             session,
                             cursor,
                             next.label().to_owned(),
+                            source,
                         );
                         viewer
                             .signals
@@ -382,6 +403,7 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
         let Viewer {
             mut signals,
             connection,
+            source,
             ..
         } = viewer;
         let mut old = was_picker.then_some(connection);
@@ -428,6 +450,7 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
                         session,
                         cursor,
                         next.label().to_owned(),
+                        source,
                     );
                     destination = next;
                     continue;
@@ -499,6 +522,7 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
                         session,
                         cursor,
                         next.label().to_owned(),
+                        source,
                     );
                     viewer
                         .signals
@@ -547,6 +571,7 @@ pub(super) async fn drive(mut viewer: Viewer<'_>) -> Result<Exit, Error> {
                                     session,
                                     cursor,
                                     next.label().to_owned(),
+                                    source,
                                 );
                                 destination = next;
                                 break;
@@ -1127,6 +1152,7 @@ mod tests {
                 workspace: true,
                 terminal: true,
                 git_read: true,
+                dropped_file: true,
             },
         };
         let origin = Origin::Live {

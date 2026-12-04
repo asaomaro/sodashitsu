@@ -47,6 +47,7 @@ pub(crate) enum Job {
     Keys(Vec<u8>),
     Paste(Vec<u8>),
     Clipboard,
+    FilePaste,
     Mouse(PaneMouse),
 }
 
@@ -55,6 +56,7 @@ impl Job {
         match self {
             Self::Keys(bytes) | Self::Paste(bytes) => bytes.len(),
             Self::Clipboard => MAX_PATH_BYTES + PASTE_OVERHEAD,
+            Self::FilePaste => INPUT_REQUEST_BYTES,
             Self::Mouse(_) => 128,
         }
     }
@@ -62,6 +64,7 @@ impl Job {
 
 pub(crate) enum LocalAction {
     Quit,
+    FileToggle,
     Cycle(Cycle),
     FocusDirection(PaneDirection),
     MoveTab(TabMove),
@@ -91,6 +94,7 @@ pub(crate) struct Interactive {
     working_mouse: bool,
     waiting: Option<(PendingInput, Instant)>,
     workspace_tabs: bool,
+    file_opening: bool,
     browsing: bool,
     draw_generation: u64,
     mouse_before_ready: usize,
@@ -114,6 +118,7 @@ impl Interactive {
             working_mouse: false,
             waiting: None,
             workspace_tabs: false,
+            file_opening: false,
             browsing: false,
             draw_generation: 0,
             mouse_before_ready: 0,
@@ -151,6 +156,10 @@ impl Interactive {
         self.before_ready = pending;
     }
 
+    pub(crate) fn file_opening(&mut self, opening: bool) {
+        self.file_opening = opening;
+    }
+
     pub(crate) fn begin_overlay(&mut self, overlay: Overlay, pending: usize) {
         self.suspend_input();
         self.decoder.set_overlay(overlay);
@@ -174,6 +183,7 @@ impl Interactive {
     }
 
     pub(crate) fn begin_switch(&mut self) {
+        self.file_opening = false;
         self.suspend_input();
         self.bytes = 0;
         self.working_bytes = 0;
@@ -251,6 +261,18 @@ impl Interactive {
 
     /// Preserve physical-read order for Viewer boundary arbitration.
     pub(crate) fn read_batch(&mut self, bytes: &[u8]) -> Vec<Action> {
+        if self.file_opening {
+            return self
+                .decoder
+                .feed_batch(bytes, true, Instant::now())
+                .into_iter()
+                .filter_map(|action| match action {
+                    Action::Quit | Action::FileToggle => Some(action),
+                    Action::Key(bytes) if bytes == b"\x1b" => Some(Action::FileToggle),
+                    _ => None,
+                })
+                .collect();
+        }
         let now = Instant::now();
         let mut actions = Vec::new();
         for byte in bytes {
@@ -284,7 +306,18 @@ impl Interactive {
     }
 
     pub(crate) fn expire_batch(&mut self) -> Vec<Action> {
-        self.decoder.expire(Instant::now())
+        let actions = self.decoder.expire(Instant::now());
+        if !self.file_opening {
+            return actions;
+        }
+        actions
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::Quit | Action::FileToggle => Some(action),
+                Action::Key(bytes) if bytes == b"\x1b" => Some(Action::FileToggle),
+                _ => None,
+            })
+            .collect()
     }
 
     pub(crate) fn route_batch_action(&mut self, action: Action) -> Option<LocalAction> {
@@ -292,6 +325,25 @@ impl Interactive {
     }
 
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Option<LocalAction> {
+        if self.file_opening {
+            let actions = self.read_batch(bytes);
+            return self.route(actions);
+        }
+        if self.workspace_tabs && !self.decoder.overlay_open() {
+            let actions = self.read_batch(bytes);
+            if let Some(index) = actions.iter().position(|a| *a == Action::FileToggle) {
+                for action in actions.into_iter().take(index) {
+                    if let Some(local) = self.route(vec![action]) {
+                        self.quarantine_batch_tail();
+                        return Some(local);
+                    }
+                }
+                self.quarantine_batch_tail();
+                self.file_opening = true;
+                return Some(LocalAction::FileToggle);
+            }
+            return self.route(actions);
+        }
         let now = Instant::now();
         let close_overlay = self.decoder.tab_management_close_open();
         let before_ready = self.before_ready.min(bytes.len());
@@ -326,7 +378,7 @@ impl Interactive {
     }
 
     pub(crate) fn expire(&mut self) -> Option<LocalAction> {
-        let actions = self.decoder.expire(Instant::now());
+        let actions = self.expire_batch();
         self.route(actions)
     }
 
@@ -426,6 +478,12 @@ impl Interactive {
             return (!keys.is_empty()).then_some(LocalAction::ForkBranch(keys));
         }
         for action in actions {
+            if action == Action::FileToggle {
+                if self.workspace_tabs {
+                    return Some(LocalAction::FileToggle);
+                }
+                continue;
+            }
             if let Action::TabManagement(key) = action {
                 if !self.workspace_tabs
                     && matches!(
@@ -528,7 +586,7 @@ impl Interactive {
                 Action::Clipboard => self.enqueue(Job::Clipboard),
                 Action::PasteLimit => self.set_notice(Some("paste too large")),
                 Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
-                Action::Quit => unreachable!("local quit was consumed"),
+                Action::Quit | Action::FileToggle => unreachable!("local action was consumed"),
                 Action::Cycle(direction) => return Some(LocalAction::Cycle(direction)),
                 Action::FocusDirection(direction) if self.workspace_tabs => {
                     return Some(LocalAction::FocusDirection(direction));
@@ -624,6 +682,28 @@ impl Interactive {
         self.queue.push_back(job);
     }
 
+    pub(crate) fn reserve_file_paste(&mut self) -> bool {
+        if self.bytes + INPUT_REQUEST_BYTES > QUEUE_BYTES
+            || self.queue.len() + usize::from(self.working_bytes != 0) >= QUEUE_JOBS
+        {
+            return false;
+        }
+        self.bytes += INPUT_REQUEST_BYTES;
+        self.queue.push_front(Job::FilePaste);
+        true
+    }
+
+    pub(crate) fn cancel_file_reservation(&mut self) {
+        if let Some(index) = self
+            .queue
+            .iter()
+            .position(|job| matches!(job, Job::FilePaste))
+        {
+            self.queue.remove(index);
+            self.bytes -= INPUT_REQUEST_BYTES;
+        }
+    }
+
     pub(crate) fn send_at(&self) -> Option<Instant> {
         (self.working_bytes == 0 && !self.queue.is_empty()).then_some(self.next_input)
     }
@@ -684,6 +764,33 @@ impl Interactive {
             self.set_notice(None);
         }
         Ok(())
+    }
+
+    pub(crate) fn limit_reply_deadline(&mut self, deadline: Instant) {
+        if let Some((_, current)) = self.waiting.as_mut() {
+            *current = (*current).min(deadline);
+        }
+    }
+
+    pub(crate) fn accept_file(&mut self, reply: &Utf8Bytes) -> Result<bool, Error> {
+        let (request, deadline) = self.waiting.take().ok_or(ConnectionError::Protocol)?;
+        if Instant::now() >= deadline {
+            return Err(Error::InputTimeout);
+        }
+        match request.accept(reply) {
+            Ok(()) => {
+                self.finish_input();
+                Ok(true)
+            }
+            Err(ConnectionError::InputRejected) => {
+                self.finish_input();
+                Ok(false)
+            }
+            Err(error) => {
+                self.begin_switch();
+                Err(error.into())
+            }
+        }
     }
 
     fn finish_input(&mut self) {
@@ -1652,6 +1759,95 @@ mod tests {
         input.suspend_input();
         input.ready_navigation_only(0);
         assert!(input.read(b"\x02h").is_none());
+    }
+
+    #[test]
+    fn ownership_switch_clears_opening_gate_and_new_input_works() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(matches!(
+            input.read(b"\x02f"),
+            Some(LocalAction::FileToggle)
+        ));
+        input.begin_switch();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(input.read(b"new").is_none());
+        assert_eq!(input.take(), Some(Job::Keys(b"new".to_vec())));
+    }
+
+    #[test]
+    fn opening_gate_discards_keys_but_keeps_quit_and_cancel() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        input.file_opening(true);
+        assert!(input.read(b"discarded").is_none());
+        assert!(matches!(
+            input.read(b"\x02f"),
+            Some(LocalAction::FileToggle)
+        ));
+        assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
+        assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn file_chord_preserves_prior_read_and_reservation_orders_later_input() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(matches!(
+            input.read(b"before\x02ftail"),
+            Some(LocalAction::FileToggle)
+        ));
+        assert_eq!(input.take(), Some(Job::Keys(b"before".to_vec())));
+        assert!(!input.input_idle());
+        input.drop_taken();
+        input.file_opening(false);
+        input.next_input = Instant::now();
+        assert!(input.reserve_file_paste());
+        assert!(input.read(b"after").is_none());
+        assert_eq!(input.take(), Some(Job::FilePaste));
+        assert!(input.take().is_none());
+        input.drop_taken();
+        input.next_input = Instant::now();
+        assert_eq!(input.take(), Some(Job::Keys(b"after".to_vec())));
+    }
+
+    #[test]
+    fn cancelling_reserved_file_preserves_only_queued_normal_input() {
+        let mut input = Interactive::new();
+        assert!(input.reserve_file_paste());
+        input.enqueue(Job::Keys(b"later".to_vec()));
+        input.cancel_file_reservation();
+        assert_eq!(input.bytes, 5);
+        assert_eq!(input.take(), Some(Job::Keys(b"later".to_vec())));
+    }
+
+    #[test]
+    fn file_ack_and_rejection_release_reservation_unknown_discards_old_queue() {
+        for (reply, expected) in [
+            (r#"{"id":3,"result":{"accepted_bytes":4}}"#, Some(true)),
+            (
+                r#"{"id":3,"error":{"code":"invalid_request"}}"#,
+                Some(false),
+            ),
+            (r#"{"id":3,"error":{"code":"outcome_unknown"}}"#, None),
+        ] {
+            let mut input = Interactive::new();
+            assert!(input.reserve_file_paste());
+            assert_eq!(input.take(), Some(Job::FilePaste));
+            input.enqueue(Job::Keys(b"later".to_vec()));
+            input.sent(crate::connection::test_pending_input(3, 4));
+            let result = input.accept_file(&Utf8Bytes::from(reply.to_owned()));
+            assert_eq!(result.ok(), expected);
+            input.next_input = Instant::now();
+            if expected.is_some() {
+                assert_eq!(input.take(), Some(Job::Keys(b"later".to_vec())));
+            } else {
+                assert!(input.take().is_none());
+            }
+        }
     }
 
     #[test]
