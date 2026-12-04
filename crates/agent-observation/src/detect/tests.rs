@@ -611,3 +611,10 @@ fn qwen_short_terminal_has_complete_extended_region() {
     assert!(screen.prior_lines.is_empty());
     assert_eq!(detect(Kind::Qwen, &screen), Evidence::ScreenIdle);
 }
+
+#[test]
+fn blank_visible_rows_are_not_cline_working_evidence() {
+    let t = terminal(80, 24);
+    let screen = Screen::capture_observation(&t).unwrap();
+    assert_eq!(detect(Kind::Cline, &screen), Evidence::None);
+}

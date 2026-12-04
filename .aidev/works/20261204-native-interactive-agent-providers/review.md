@@ -9,3 +9,5 @@
 - cross R1 / Terra medium / CHECK ok / FINDINGS 0。共有23種と会話報告3種の境界、起動→観測→命名→表示、固定配布組の正式入口と既存UIの結線を点検。個々のtask内部と最終AC精査を重複していない。
 
 - cross後のTUI表示補正 / Terra medium / CHECK ok / FINDINGS 0。22セルの行へ公開識別子を先頭に置き名前を続ける差分だけを点検。名前なし報告表示と子件数の扱いは従来どおり。
+
+- 正式v1後の空画面補正 / Terra medium / CHECK ok / FINDINGS 0。可視文字のない領域に改行があるだけで汎用working規則へ一致する問題を修正。実VTの回帰は修正前1FAILを確認後、修正後に観測69件PASS。固定manifestと権限・入力経路は変更していない。

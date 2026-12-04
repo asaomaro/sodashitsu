@@ -378,6 +378,10 @@ fn evaluate_extended(
             continue;
         }
         let content = rule.region.text(lines, title, progress);
+        // Joined blank rows contain separators, but no visible state evidence.
+        if content.trim().is_empty() {
+            continue;
+        }
         if rule.gate.matches(&content, &content.to_lowercase()) {
             selected = Some(rule);
         }

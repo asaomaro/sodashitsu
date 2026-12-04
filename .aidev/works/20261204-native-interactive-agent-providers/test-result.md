@@ -74,3 +74,64 @@ rootが固定Amp定義を直読し、idle条件は画面行ではなく `osc_tit
 正式入口は `./scripts/smoke --interactive-agent-providers`。現在は準備のみで、実CLI/TTY/配信DOMの結合はコミット済み外部worktreeの固定配布組へ一回まとめる。TUIは既存の名前表示1箇所の変更で、単純な表示を写すテストを増やさず正式TTYで確認する。T1/T2のRust143件と今回Web14件、計157件が限定確認済み。
 
 rootの実行前確認でTUIの22セル表示には実行状態・名前・長い表示名が収まらず種類を失うことを確認し、名前付き行を公開識別子→名前の順へ整理。`interactive-providers-t3-checks-v2` のTUI release型検査PASS、fmt/diff check PASS。Webは変更せず既成功14件を再実行していない。独立した修正差分の点検も指摘0。
+
+## 正式結合 v1 の失敗（修正前）
+
+対象committed外部WT `ef84e2bb`、candidate-v1。shipping-v1 exit0、156.991秒。正式v1はexit4、1.357秒。Clineの空画面が行間の改行だけで汎用working正規表現に一致した。固定manifestを変えず、可視文字のない画面領域を状態根拠から除く必要がある。修正前の生出力:
+
+```text
+smoke: 20261204-native-interactive-agent-providers
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --interactive-agent-providers
+Traceback (most recent call last):
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/interactive_providers_formal.py", line 224, in <module>
+    cli_cases(Path(directory))
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/interactive_providers_formal.py", line 80, in cli_cases
+    assert value['agent']['state'] == 'unknown', (kind, value)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('cline', {'version': 1, 'workspace_id': 'c89cdf53-4a06-4239-b4c6-076c7638a87a', 'pane_id': '4703adad-6a1c-4063-8407-b9ca9d570a58', 'run_id': '5a357b62-ae0d-4c04-8492-1b4f64a6d408', 'observed_at': 1796417253205, 'expires_at': 1796417258205, 'status': 'observed', 'agent': {'id': '798cecf6-d881-4123-945c-89f45509f77e', 'kind': 'cline', 'state': 'working', 'evidence': 'screen_working'}})
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+## 空画面の回帰試験（修正前）
+
+`interactive-providers-blank-screen-red-v1`: exit101、6.121秒。修正前の本体へ新しい実VT回帰試験だけを加えて失敗を確認。
+
+```text
+RUN test --release --locked -p sodashitsu-agent-observation --lib blank_visible_rows_are_not_cline_working_evidence
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `release` profile [optimized] target(s) in 6.02s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-agent-observation/d38a26e422f023d8/out/sodashitsu_agent_observation-d38a26e422f023d8)
+
+running 1 test
+test detect::tests::blank_visible_rows_are_not_cline_working_evidence ... FAILED
+
+failures:
+
+---- detect::tests::blank_visible_rows_are_not_cline_working_evidence stdout ----
+
+thread 'detect::tests::blank_visible_rows_are_not_cline_working_evidence' (3973824) panicked at crates/agent-observation/src/detect/tests.rs:619:5:
+assertion `left == right` failed
+  left: ScreenWorking
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    detect::tests::blank_visible_rows_are_not_cline_working_evidence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+```
+
+空領域を可視の根拠から除く修正後、`interactive-providers-blank-screen-green-v1` はexit0。共有evaluatorの変更に対応する観測crate69件PASS、追加した回帰試験1件を含む。既成功ケースの単なる重複ではなく、共通判定の変更後の影響範囲を検証した。PTY/Web/CLIの無関係な単体試験は再実行していない。固定manifestは無改変、修正差分の独立点検は指摘0。
