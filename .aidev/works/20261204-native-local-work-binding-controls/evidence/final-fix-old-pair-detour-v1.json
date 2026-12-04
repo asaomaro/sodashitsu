@@ -1,0 +1,28 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "final-fix-old-pair-detour-v1",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_local_work.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/sodactl",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-old-pair-detour-v1-results",
+    "dirty-detour"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 25.487,
+  "log_sha256": "05b38ca1258c7fcad6c46bd38d7535fefc9c762bc453edfb4be38ea45c565a43"
+}

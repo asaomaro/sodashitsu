@@ -1,5 +1,5 @@
 use super::{
-    Command, Job, Output,
+    CONTEXT_TTL, Command, Job, Output, PreparedContext,
     document::{Binding, Document},
     memory, scope_error, storage,
 };
@@ -7,7 +7,7 @@ use crate::runtime::{Error, Result, lifecycle::Status as RuntimeStatus, panes::S
 use sodashitsu_persist::{self as persist, Kind, Stage, file::ParentDir, operation::Context};
 use sodashitsu_protocol::{
     agent_report::{ReportedEngine, State},
-    work_binding::{Action, Status},
+    work_binding::{Action, Intent, NormalAction, NormalScope, Status},
 };
 use sodashitsu_workspace_files::{self as files, ProjectDirectory, ProjectInstance};
 use std::{path::Path, sync::atomic::Ordering, time::Instant};
@@ -106,7 +106,15 @@ impl Project {
     }
 
     pub(in crate::runtime) fn verify(&self, context: &Context) -> Result<()> {
-        if Self::capture_instance(context, &self.directory, self.exact)? != self.instance {
+        let current =
+            Self::capture_instance(context, &self.directory, self.exact).map_err(|error| {
+                if error == Error::NotFound {
+                    Error::Conflict
+                } else {
+                    error
+                }
+            })?;
+        if current != self.instance {
             return Err(Error::Conflict);
         }
         Ok(())
@@ -135,6 +143,7 @@ impl Project {
 pub(super) struct Completion {
     output: Output,
     project: Option<Project>,
+    stale_reason: Option<&'static str>,
 }
 
 impl Completion {
@@ -142,6 +151,7 @@ impl Completion {
         Self {
             output: Output::Binding(status),
             project,
+            stale_reason: None,
         }
     }
 
@@ -149,6 +159,7 @@ impl Completion {
         Self {
             output: Output::Memory(reply),
             project: Some(project),
+            stale_reason: None,
         }
     }
 }
@@ -162,6 +173,28 @@ enum Plan {
 }
 
 impl Job {
+    pub(super) fn publish<T>(
+        &self,
+        target: Option<(Uuid, u64)>,
+        effect: impl FnOnce() -> T,
+    ) -> Result<T> {
+        let source = (self.scope.workspace_id, self.proof.workspace_epoch());
+        self.broker.source.with_workspace_epochs(
+            &[source, target.unwrap_or(source)],
+            |document| {
+                self.proof.check_snapshot(document).map_err(scope_error)?;
+                let effect = || {
+                    self.proof
+                        .publish_under_snapshot(|| Ok(effect()))
+                        .map_err(scope_error)
+                };
+                match &self.connection {
+                    Some(connection) => connection.publish(effect)?,
+                    None => self.caller.publish(effect)?,
+                }
+            },
+        )?
+    }
     pub(super) fn check_trigger(&self) -> Result<()> {
         if self.broker.clients.status() != RuntimeStatus::Running
             || self.disconnected.load(Ordering::Acquire)
@@ -169,6 +202,11 @@ impl Job {
             return Err(Error::Closed);
         }
         self.caller.check()?;
+        if let Some(connection) = &self.connection {
+            self.caller
+                .check_connection(connection)
+                .map_err(|_| Error::NotFound)?;
+        }
         if Instant::now() >= self.deadline {
             return Err(Error::Unavailable);
         }
@@ -184,18 +222,149 @@ impl Job {
             .with_workspace_epochs(&epochs, |document| {
                 self.caller.check()?;
                 self.proof.check_snapshot(document).map_err(scope_error)?;
-                match self.command {
-                    Command::Binding(Action::Clear { .. }) => self.proof.check_live_run(),
-                    _ => self.proof.check_live_report().map(|_| ()),
-                }
-                .map_err(scope_error)
+                self.proof
+                    .check_live_report()
+                    .map(|_| ())
+                    .map_err(scope_error)
             })?
     }
 
     pub(super) fn check_reply(&self, completion: Completion) -> Result<Output> {
         self.check_trigger()?;
         self.live(completion.project.as_ref().map(Project::target))?;
+        if let Some(action) = self.normal {
+            let (status, context_id, project, expires_in_ms) = match completion.output {
+                Output::Binding(status) => (status, None, None, None),
+                Output::Prepared {
+                    status,
+                    context_id,
+                    project,
+                    expires,
+                } => {
+                    let remaining = expires
+                        .saturating_duration_since(Instant::now())
+                        .as_millis();
+                    if remaining == 0 {
+                        return Err(Error::NotFound);
+                    }
+                    (status, Some(context_id), project, Some(remaining as u64))
+                }
+                _ => return Err(Error::Internal),
+            };
+            return self
+                .normal_reply(
+                    action,
+                    status,
+                    context_id,
+                    project.as_ref(),
+                    expires_in_ms,
+                    completion.stale_reason,
+                )
+                .map(Output::Normal);
+        }
         Ok(completion.output)
+    }
+
+    fn normal_reply(
+        &self,
+        action: NormalAction,
+        status: Status,
+        context_id: Option<Uuid>,
+        project: Option<&Project>,
+        expires_in_ms: Option<u64>,
+        stale_reason: Option<&str>,
+    ) -> Result<String> {
+        let (status_name, revision, target) = match status {
+            Status::Unbound => ("unbound", None, None),
+            Status::AwaitingReport { revision } => ("awaiting_report", Some(revision), None),
+            Status::Ended { revision } => ("ended", Some(revision), None),
+            Status::Stale { revision } => ("stale", Some(revision), None),
+            Status::Bound {
+                revision,
+                target_workspace_id,
+            } => ("bound", Some(revision), Some(target_workspace_id)),
+        };
+        let mut value = serde_json::json!({"version":1, "workspace_id":self.scope.workspace_id,
+            "pane_id":self.scope.pane_id, "run_id":self.scope.run_id, "status":status_name, "revision":revision});
+        let fields = value.as_object_mut().ok_or(Error::Internal)?;
+        if let Some(target) = target {
+            fields.insert("target_workspace_id".into(), serde_json::json!(target));
+        }
+        fields.insert(
+            "connection_id".into(),
+            serde_json::json!(self.connection.as_ref().map(|c| c.id())),
+        );
+        let (report, engine) = match self.proof.check_live_report().map_err(scope_error)? {
+            State::Unreported => ("awaiting_report", None),
+            State::Ended => ("ended", None),
+            State::Reported {
+                engine: ReportedEngine::Core(engine),
+                ..
+            } => ("reported", Some(engine.as_str())),
+            State::Reported { .. } => ("unsupported", None),
+        };
+        fields.insert("report_state".into(), serde_json::json!(report));
+        fields.insert("engine".into(), serde_json::json!(engine));
+        if matches!(status, Status::Stale { .. }) {
+            fields.insert(
+                "stale_reason".into(),
+                serde_json::json!(stale_reason.unwrap_or("source_changed")),
+            );
+        }
+        let name = match action {
+            NormalAction::Read => "read",
+            NormalAction::Set { .. } => "set",
+            NormalAction::Clear { .. } => "clear",
+            NormalAction::Check {
+                context_id,
+                expected_revision,
+            } => {
+                if !matches!(status, Status::Bound { revision, .. } if revision == expected_revision)
+                {
+                    return Err(Error::Conflict);
+                }
+                fields.insert("context_id".into(), serde_json::json!(context_id));
+                fields.insert("intent".into(), serde_json::json!("memory"));
+                "check"
+            }
+            NormalAction::Prepare(intent) => {
+                let (name, revision) = match intent {
+                    Intent::Set {
+                        expected_revision, ..
+                    } => ("set", expected_revision),
+                    Intent::Clear { expected_revision } => ("clear", Some(expected_revision)),
+                    Intent::Memory { expected_revision } => ("memory", Some(expected_revision)),
+                };
+                fields.insert("intent".into(), serde_json::json!(name));
+                fields.insert("expected_revision".into(), serde_json::json!(revision));
+                fields.insert(
+                    "context_id".into(),
+                    serde_json::json!(context_id.ok_or(Error::Internal)?),
+                );
+                fields.insert(
+                    "expires_in_ms".into(),
+                    serde_json::json!(expires_in_ms.ok_or(Error::Internal)?),
+                );
+                if let Some(project) = project {
+                    fields.insert("project".into(), serde_json::json!({"workspace_id":project.workspace,"path":project.as_str()}));
+                }
+                "prepare"
+            }
+        };
+        fields.insert("action".into(), serde_json::json!(name));
+        let output = serde_json::to_string(&value).map_err(|_| Error::Internal)?;
+        let limit = if matches!(
+            action,
+            NormalAction::Prepare(Intent::Set { .. } | Intent::Memory { .. })
+        ) {
+            64 * 1024
+        } else {
+            1024
+        };
+        if output.len() > limit {
+            return Err(Error::InvalidInput);
+        }
+        Ok(output)
     }
 
     pub(super) fn check_project(&self, context: &Context, project: Option<&Project>) -> Result<()> {
@@ -208,6 +377,13 @@ impl Job {
     }
 
     fn project(&self, context: &Context, workspace: Uuid) -> Result<Project> {
+        if let Some(project) = &self.prepared_project {
+            if project.target().0 != workspace {
+                return Err(Error::Conflict);
+            }
+            project.verify(context)?;
+            return Ok(project.clone());
+        }
         Project::capture(context, &self.broker.source, workspace, None)
     }
 
@@ -216,6 +392,7 @@ impl Job {
             return Ok(Completion::new(Status::Unbound, None));
         };
         let revision = record.revision;
+        let mut stale_reason = None;
         let status = match self.proof.check_report().map_err(scope_error)? {
             State::Unreported => Status::AwaitingReport { revision },
             State::Ended => Status::Ended { revision },
@@ -239,14 +416,21 @@ impl Job {
                                 Some(project),
                             ));
                         }
-                        Ok(_) | Err(Error::NotFound | Error::Conflict | Error::Unsupported) => {}
+                        Ok(_) | Err(Error::Conflict) => {
+                            stale_reason = Some("project_changed");
+                        }
+                        Err(Error::NotFound | Error::Unsupported) => {
+                            stale_reason = Some("project_unavailable");
+                        }
                         Err(error) => return Err(error),
                     }
                 }
                 Status::Stale { revision }
             }
         };
-        Ok(Completion::new(status, None))
+        let mut completion = Completion::new(status, None);
+        completion.stale_reason = stale_reason;
+        Ok(completion)
     }
 
     pub(super) fn memory_project(
@@ -358,6 +542,90 @@ impl Job {
         let before = storage::read(context, &parent)?;
         let action = match &self.command {
             Command::Binding(action) => *action,
+            Command::Prepare(intent) => {
+                return Ok((|| {
+                    let record = before
+                        .as_ref()
+                        .and_then(|disk| disk.document.0.get(&self.scope.pane_id));
+                    let expected = match *intent {
+                        Intent::Set {
+                            expected_revision, ..
+                        } => expected_revision,
+                        Intent::Clear { expected_revision }
+                        | Intent::Memory { expected_revision } => Some(expected_revision),
+                    };
+                    if record.map(|value| value.revision) != expected {
+                        return Err(Error::Conflict);
+                    }
+                    let current = self.inspect(context, record)?;
+                    let project = match *intent {
+                        Intent::Set {
+                            target_workspace_id,
+                            ..
+                        } => {
+                            if !matches!(
+                                self.proof.check_report().map_err(scope_error)?,
+                                State::Reported {
+                                    engine: ReportedEngine::Core(_),
+                                    ..
+                                }
+                            ) {
+                                return Err(Error::Conflict);
+                            }
+                            Some(self.project(context, target_workspace_id)?)
+                        }
+                        Intent::Memory { .. } => {
+                            Some(current.project.clone().ok_or(Error::Conflict)?)
+                        }
+                        Intent::Clear { .. } => None,
+                    };
+                    self.check_project(context, project.as_ref())?;
+                    if project.as_ref().is_some_and(|p| {
+                        !p.as_str().starts_with('/') || p.as_str().chars().any(char::is_control)
+                    }) {
+                        return Err(Error::InvalidInput);
+                    }
+                    let Output::Binding(status) = current.output else {
+                        return Err(Error::Internal);
+                    };
+                    if let Some(action) = self.normal {
+                        self.normal_reply(
+                            action,
+                            status,
+                            Some(Uuid::from_u128(1)),
+                            project.as_ref(),
+                            Some(300_000),
+                            current.stale_reason,
+                        )?;
+                    }
+                    let prepared = PreparedContext {
+                        owner: self.caller.clone(),
+                        connection: self.connection.clone(),
+                        scope: NormalScope {
+                            scope: self.scope,
+                            connection_id: self.connection.as_ref().map(|c| c.id()),
+                        },
+                        proof: self.proof.clone(),
+                        intent: *intent,
+                        project: project.clone(),
+                        expires: Instant::now() + CONTEXT_TTL,
+                    };
+                    let expires = prepared.expires;
+                    let context_id = self.broker.insert_context(prepared)?;
+                    #[cfg(test)]
+                    self.broker.pause(&self.broker.after_commit);
+                    Ok(Completion {
+                        output: Output::Prepared {
+                            status,
+                            context_id,
+                            project: project.clone(),
+                            expires,
+                        },
+                        project,
+                        stale_reason: current.stale_reason,
+                    })
+                })());
+            }
             Command::Memory { revision, action } => {
                 return Ok(memory::perform(
                     self,
@@ -381,17 +649,32 @@ impl Job {
             }) => (completion, document),
             Err(error) => return Ok(Err(error)),
         };
-        let mut rejected = None;
-        let result = storage::write(context, &parent, before.as_ref(), &document, || {
-            #[cfg(test)]
-            self.broker.pause(&self.broker.before_commit);
-            if let Err(error) = self.check_project(context, completion.project.as_ref()) {
-                rejected = Some(error);
-                return Err(persist::Error::new(Kind::ConditionChanged, Stage::Commit));
-            }
-            Ok(())
-        });
-        if let Some(error) = rejected {
+        let rejected = std::cell::Cell::new(None);
+        let result = storage::write(
+            context,
+            &parent,
+            before.as_ref(),
+            &document,
+            || {
+                #[cfg(test)]
+                self.broker.pause(&self.broker.before_commit);
+                if let Err(error) = self.check_project(context, completion.project.as_ref()) {
+                    rejected.set(Some(error));
+                    return Err(persist::Error::new(Kind::ConditionChanged, Stage::Commit));
+                }
+                Ok(())
+            },
+            |rename| {
+                #[cfg(test)]
+                self.broker.pause(&self.broker.before_publication);
+                self.publish(completion.project.as_ref().map(Project::target), rename)
+                    .map_err(|error| {
+                        rejected.set(Some(error));
+                        persist::Error::new(Kind::ConditionChanged, Stage::Commit)
+                    })?
+            },
+        );
+        if let Some(error) = rejected.get() {
             return Ok(Err(error));
         }
         result?;

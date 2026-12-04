@@ -1,0 +1,25 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "t2-nc-auth-v1-same-positive",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t2-positive-v1/cli-tests",
+    "workspace::work::tests::mutation_auth_and_mismatched_reply_are_unknown",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.076,
+  "log_sha256": "e7377bbcfe0e46771ff89d801cf4e42aa35d5a42874622c1c7330ec0317e375f"
+}

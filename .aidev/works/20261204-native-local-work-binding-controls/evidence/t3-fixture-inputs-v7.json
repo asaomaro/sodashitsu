@@ -1,0 +1,26 @@
+{
+  "t3-actual-basic-v2.py": {
+    "sha256": "aade0decd15cc258de6d8aa8f57a1abe8b714d99cce5462ee975d814f9848282",
+    "bytes": 6119
+  },
+  "t3-actual-edges-v2.py": {
+    "sha256": "722cf0f8406909df8a864471888c9d064c6df12a9242c62cf3ce262d5f464cb3",
+    "bytes": 6741
+  },
+  "t3-actual-run-loss-v2.py": {
+    "sha256": "01b6782e19264c7fb89fc500f8a2d8f3e46babb577e1df95b917f42d45cabc18",
+    "bytes": 6856
+  },
+  "t3-actual-connection-v1.py": {
+    "sha256": "3e2189fb77d13847696f9bee4d659ec8612dcc6025f746cf473b581afda196b4",
+    "bytes": 6567
+  },
+  "t3-actual-narrow-v1.py": {
+    "sha256": "273c7a3ae7a6e61df1ee8cef5ab0ab7605829c9e683320249a65dca3ca1b73a5",
+    "bytes": 7916
+  },
+  "run-t3-runtime-negative-v7.py": {
+    "sha256": "90ddcd98a61c8eaef6a8d275aa23f671d9b5be4792eb06f2f6815ee144cfb9fc",
+    "bytes": 3997
+  }
+}

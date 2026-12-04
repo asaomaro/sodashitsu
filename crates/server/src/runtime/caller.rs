@@ -14,6 +14,11 @@ pub(in crate::runtime) struct CallerGrant {
     secret: Secret,
 }
 impl CallerGrant {
+    #[cfg(target_os = "linux")]
+    pub(super) fn publish<T>(&self, effect: impl FnOnce() -> T) -> Result<T> {
+        self.clients
+            .publish_session(&self.auth, &self.owner(), effect)
+    }
     /// A valid session from another native runtime is not this runtime's capability.
     pub(super) fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
         Arc::ptr_eq(&self.clients, clients)

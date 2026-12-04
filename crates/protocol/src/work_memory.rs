@@ -2,7 +2,7 @@
 use crate::{
     json::{self, Limits},
     pane_invocation::parse_id,
-    work_binding::Scope,
+    work_binding::{NormalScope, Scope},
 };
 use serde_json::{Map, Value, json as value};
 use uuid::Uuid;
@@ -163,10 +163,42 @@ impl Action {
     }
 }
 
-pub struct Request {
-    scope: Scope,
-    binding_revision: Uuid,
-    action: Action,
+/// Request on the normal session HTTP route, with its prepared authority.
+pub struct NormalRequest {
+    pub scope: NormalScope,
+    pub context_id: Uuid,
+    pub binding_revision: Uuid,
+    pub action: Action,
+}
+
+impl NormalRequest {
+    pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
+        let Value::Object(mut fields) = json::parse(bytes, LIMITS).map_err(wire_error)? else {
+            return Err(Error::Invalid);
+        };
+        let scope = Scope {
+            workspace_id: id(&mut fields, "workspace_id")?,
+            pane_id: id(&mut fields, "pane_id")?,
+            run_id: id(&mut fields, "run_id")?,
+        };
+        let connection_id = match fields.remove("connection_id") {
+            Some(Value::Null) => None,
+            Some(Value::String(value)) => Some(parse_id(&value).ok_or(Error::Invalid)?),
+            _ => return Err(Error::Invalid),
+        };
+        let context_id = id(&mut fields, "context_id")?;
+        let binding_revision = id(&mut fields, "binding_revision")?;
+        let action = Action::parse_fields(fields)?;
+        Ok(Self {
+            scope: NormalScope {
+                scope,
+                connection_id,
+            },
+            context_id,
+            binding_revision,
+            action,
+        })
+    }
 }
 
 fn wire_error(error: json::Error) -> Error {
@@ -195,30 +227,6 @@ fn name(fields: &mut Map<String, Value>) -> Result<Name, Error> {
     Name::new(string(fields.remove("name"))?)
 }
 
-impl Request {
-    pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
-        let Value::Object(mut fields) = json::parse(bytes, LIMITS).map_err(wire_error)? else {
-            return Err(Error::Invalid);
-        };
-        let scope = Scope {
-            workspace_id: id(&mut fields, "workspace_id")?,
-            pane_id: id(&mut fields, "pane_id")?,
-            run_id: id(&mut fields, "run_id")?,
-        };
-        let binding_revision = id(&mut fields, "binding_revision")?;
-        let action = Action::parse_fields(fields)?;
-        Ok(Self {
-            scope,
-            binding_revision,
-            action,
-        })
-    }
-
-    pub fn into_parts(self) -> (Scope, Uuid, Action) {
-        (self.scope, self.binding_revision, self.action)
-    }
-}
-
 pub enum Reply {
     Listed(Vec<Name>),
     Read {
@@ -233,17 +241,62 @@ pub enum Reply {
 }
 
 impl Reply {
-    pub fn encode(self, binding_revision: Uuid) -> Result<String, Error> {
-        if binding_revision.is_nil() {
+    /// Validate all routing fields and correlate returned content with its digest.
+    pub fn parse_normal(bytes: &[u8], request: &NormalRequest) -> Result<Self, Error> {
+        use sha2::{Digest, Sha256};
+        let Value::Object(mut fields) = json::parse(bytes, LIMITS).map_err(wire_error)? else {
+            return Err(Error::Invalid);
+        };
+        if fields.remove("version") != Some(value!(1))
+            || string(fields.remove("action"))? != request.action.name()
+            || id(&mut fields, "workspace_id")? != request.scope.scope.workspace_id
+            || id(&mut fields, "pane_id")? != request.scope.scope.pane_id
+            || id(&mut fields, "run_id")? != request.scope.scope.run_id
+        {
             return Err(Error::Invalid);
         }
-        let (action, mut fields) = self.to_fields()?;
-        fields.insert("version".into(), value!(1));
-        fields.insert("binding_revision".into(), value!(binding_revision));
-        fields.insert("action".into(), value!(action));
-        json::encode(&Value::Object(fields), LIMITS).map_err(wire_error)
+        let connection = match fields.remove("connection_id") {
+            Some(Value::Null) => None,
+            Some(Value::String(value)) => Some(parse_id(&value).ok_or(Error::Invalid)?),
+            _ => return Err(Error::Invalid),
+        };
+        if connection != request.scope.connection_id
+            || id(&mut fields, "context_id")? != request.context_id
+            || id(&mut fields, "binding_revision")? != request.binding_revision
+        {
+            return Err(Error::Invalid);
+        }
+        let reply = Self::parse_fields(&request.action, fields)?;
+        let (text, version) = match (&request.action, &reply) {
+            (
+                _,
+                Self::Read {
+                    text,
+                    content_version,
+                    ..
+                },
+            ) => (Some(text), Some(content_version)),
+            (
+                Action::Write { text, .. },
+                Self::Written {
+                    content_version, ..
+                },
+            ) => (Some(text), Some(content_version)),
+            _ => (None, None),
+        };
+        if let (Some(text), Some(version)) = (text, version) {
+            let digest = Sha256::digest(text.as_str().as_bytes());
+            use std::fmt::Write;
+            let mut encoded = String::with_capacity(64);
+            for byte in digest {
+                write!(&mut encoded, "{byte:02x}").map_err(|_| Error::Invalid)?;
+            }
+            if encoded != version.as_str() {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(reply)
     }
-
     pub fn to_fields(&self) -> Result<(&'static str, Map<String, Value>), Error> {
         let mut fields = Map::new();
         let action = match self {
@@ -342,11 +395,11 @@ mod tests {
 
     fn request(action: &str) -> Value {
         value!({ "workspace_id": ID, "pane_id": ID, "run_id": ID,
-                 "binding_revision": ID, "action": action })
+                 "binding_revision": ID, "connection_id": null, "context_id": ID, "action": action })
     }
 
     fn parse(value: Value) -> Result<Action, Error> {
-        Request::parse(&serde_json::to_vec(&value).unwrap()).map(|request| request.into_parts().2)
+        NormalRequest::parse(&serde_json::to_vec(&value).unwrap()).map(|request| request.action)
     }
 
     #[test]
@@ -368,7 +421,7 @@ mod tests {
             "\"action\":\"list\",\"action\":\"list\"",
         );
         assert!(matches!(
-            Request::parse(duplicate.as_bytes()),
+            NormalRequest::parse(duplicate.as_bytes()),
             Err(Error::Invalid)
         ));
     }
@@ -430,67 +483,69 @@ mod tests {
     }
 
     #[test]
-    fn maximum_escaped_text_survives_the_wire_and_one_more_byte_fails() {
-        let mut write = request("write");
-        write["name"] = value!("note");
-        write["expected_version"] = Value::Null;
-        let text = "\u{0001}".repeat(TEXT_BYTES);
-        write["text"] = value!(&text);
-        assert!(
-            matches!(parse(write.clone()), Ok(Action::Write { text: value, .. }) if value.as_str() == text)
-        );
-        write["text"] = value!(format!("{text}x"));
-        assert!(matches!(parse(write), Err(Error::Limit)));
-        let revision = Uuid::parse_str(ID).unwrap();
-        let reply = Reply::Read {
-            name: Name::new("note".into()).unwrap(),
-            text: Text::new(text.clone()).unwrap(),
-            content_version: ContentVersion::new("1".repeat(64)).unwrap(),
+    fn normal_reply_checks_scope_name_and_content_hash() {
+        let mut input = request("read");
+        input["name"] = value!("note");
+        let request = NormalRequest::parse(&serde_json::to_vec(&input).unwrap()).unwrap();
+        let mut reply = value!({"version":1,"action":"read","workspace_id":ID,"pane_id":ID,"run_id":ID,
+            "connection_id":null,"context_id":ID,"binding_revision":ID,"name":"note","text":"abc",
+            "content_version":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"});
+        let valid =
+            |v: &Value| Reply::parse_normal(&serde_json::to_vec(v).unwrap(), &request).is_ok();
+        assert!(valid(&reply));
+        reply["text"] = value!("changed");
+        assert!(!valid(&reply));
+        reply["text"] = value!("abc");
+        reply["name"] = value!("other");
+        assert!(!valid(&reply));
+        reply["name"] = value!("note");
+        for key in [
+            "workspace_id",
+            "pane_id",
+            "run_id",
+            "context_id",
+            "binding_revision",
+            "connection_id",
+        ] {
+            let mut other = reply.clone();
+            other[key] = value!("c64c4f04-c8e1-47e4-9cac-7ccbd1fcb082");
+            assert!(!valid(&other), "{key}");
         }
-        .encode(revision)
-        .unwrap();
-        assert!(reply.len() <= HTTP_BYTES);
-        let parsed: Value = serde_json::from_str(&reply).unwrap();
-        assert_eq!(
-            parsed,
-            value!({"version":1,"binding_revision":ID,"action":"read",
-                                  "name":"note","text":text,"content_version":"1".repeat(64)})
-        );
+        let mut extra = reply.clone();
+        extra["unexpected"] = value!(true);
+        assert!(!valid(&extra));
+        let mut write = input.clone();
+        write["action"] = value!("write");
+        write["expected_version"] = Value::Null;
+        write["text"] = value!("abc");
+        let write = NormalRequest::parse(&serde_json::to_vec(&write).unwrap()).unwrap();
+        let mut written = reply.clone();
+        written["action"] = value!("write");
+        written.as_object_mut().unwrap().remove("text");
+        assert!(Reply::parse_normal(&serde_json::to_vec(&written).unwrap(), &write).is_ok());
+        written["content_version"] = value!("0".repeat(64));
+        assert!(Reply::parse_normal(&serde_json::to_vec(&written).unwrap(), &write).is_err());
     }
 
     #[test]
-    fn listing_caps_count_requires_unique_sorted_names_and_replies_are_minimal() {
-        let revision = Uuid::parse_str(ID).unwrap();
-        let all = |length| {
-            (0..length)
-                .map(|i| Name::new(format!("memo-{i:03}")).unwrap())
+    fn list_reply_enforces_sorted_unique_entries_and_capacity() {
+        let entries = |n| {
+            (0..n)
+                .map(|i| Name::new(format!("note-{i:03}")).unwrap())
                 .collect()
         };
-        assert!(Reply::Listed(all(FILE_COUNT)).encode(revision).is_ok());
-        assert_eq!(
-            Reply::Listed(all(FILE_COUNT + 1)).encode(revision),
+        assert!(Reply::Listed(entries(FILE_COUNT)).to_fields().is_ok());
+        assert!(matches!(
+            Reply::Listed(entries(FILE_COUNT + 1)).to_fields(),
             Err(Error::Limit)
-        );
-        let same = || Name::new("duplicate".into()).unwrap();
-        assert_eq!(
-            Reply::Listed(vec![same(), same()]).encode(revision),
+        ));
+        assert!(matches!(
+            Reply::Listed(vec![
+                Name::new("a".into()).unwrap(),
+                Name::new("a".into()).unwrap()
+            ])
+            .to_fields(),
             Err(Error::Invalid)
-        );
-        let empty: Value =
-            serde_json::from_str(&Reply::Listed(vec![]).encode(revision).unwrap()).unwrap();
-        assert_eq!(
-            empty,
-            value!({"version":1,"binding_revision":ID,"action":"list","entries":[]})
-        );
-        let written = Reply::Written {
-            name: Name::new("note".into()).unwrap(),
-            content_version: ContentVersion::new("0".repeat(64)).unwrap(),
-        };
-        let reply: Value = serde_json::from_str(&written.encode(revision).unwrap()).unwrap();
-        assert_eq!(
-            reply,
-            value!({"version":1,"binding_revision":ID,"action":"write",
-                                 "name":"note","content_version":"0".repeat(64)})
-        );
+        ));
     }
 }

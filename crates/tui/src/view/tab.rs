@@ -60,6 +60,7 @@ mod git;
 mod graph;
 mod history;
 mod inbox;
+mod local_work;
 mod local_workspace;
 mod schedule;
 mod waiting;
@@ -111,6 +112,8 @@ pub(super) async fn run(
         local_workspace_keys: Vec::new(),
         workspace_file: local_workspace::FileBackground::default(),
         workspace_project: local_workspace::ProjectBackground::default(),
+        local_work: local_work::Background::default(),
+        local_work_keys: Vec::new(),
         graph_keys: Vec::new(),
         window_actions: Vec::new(),
         tab_management_keys: Vec::new(),
@@ -341,6 +344,8 @@ struct Signals {
     local_workspace_keys: Vec<LocalWorkspaceKey>,
     workspace_file: local_workspace::FileBackground,
     workspace_project: local_workspace::ProjectBackground,
+    local_work: local_work::Background,
+    local_work_keys: Vec<LocalWorkspaceKey>,
     graph_keys: Vec<GraphKey>,
     window_actions: Vec<Action>,
     tab_management_keys: Vec<TabManagementKey>,
@@ -366,6 +371,7 @@ enum Event {
     Keepalive,
     WorkspaceFile(local_workspace::FileCompletion),
     WorkspaceProject(local_workspace::ProjectResult),
+    LocalWork(local_work::Completion),
     File(file_transfer::FileEvent),
 }
 
@@ -578,6 +584,18 @@ impl Signals {
                     }
                 }
                 self.tab_management_keys.extend(keys);
+                None
+            }
+            Some(LocalAction::LocalWork(keys)) => {
+                if keys.contains(&LocalWorkspaceKey::Open) {
+                    if self.remote {
+                        return None;
+                    }
+                    if let Some(input) = self.input.as_mut() {
+                        input.suspend_input();
+                    }
+                }
+                self.local_work_keys.extend(keys);
                 None
             }
             Some(LocalAction::LocalWorkspace(keys)) => {
@@ -907,6 +925,7 @@ impl Viewer<'_> {
             && self.signals.history_key.is_none()
             && self.signals.git_keys.is_empty()
             && self.signals.local_workspace_keys.is_empty()
+            && self.signals.local_work_keys.is_empty()
             && self.signals.graph_keys.is_empty()
             && self.resume_transition.is_none()
             && !self.history_return_pending
@@ -1242,6 +1261,26 @@ impl Viewer<'_> {
                 && !self.file_release_pending
                 && self
                     .signals
+                    .local_work_keys
+                    .iter()
+                    .any(|key| *key == LocalWorkspaceKey::Open)
+            {
+                self.signals.local_work_keys.clear();
+                if let Some(exit) = self.show_local_work().await? {
+                    return Ok(exit);
+                }
+                continue;
+            }
+            if self.layout_pending.is_none()
+                && self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && !self.file_active()
+                && !self.file_release_pending
+                && self
+                    .signals
                     .local_workspace_keys
                     .iter()
                     .any(|key| *key == LocalWorkspaceKey::Open)
@@ -1480,6 +1519,7 @@ impl Viewer<'_> {
                 } => Event::Socket(event?),
                 result = self.signals.workspace_file.poll() => Event::WorkspaceFile(result),
                 result = self.signals.workspace_project.poll() => Event::WorkspaceProject(result),
+                result = self.signals.local_work.poll() => Event::LocalWork(result),
                 // A ready scope change or an unfinished local chord takes
                 // priority over releasing a completed image to the pane.
                 result = async {
@@ -1503,6 +1543,10 @@ impl Viewer<'_> {
                 Event::Outer(outer) => self.handle_normal_outer(outer).await?,
                 Event::WorkspaceFile(result) => {
                     self.accept_workspace_file_result(result);
+                    None
+                }
+                Event::LocalWork(result) => {
+                    self.accept_local_work(result);
                     None
                 }
                 Event::WorkspaceProject(result) => {
@@ -1880,6 +1924,7 @@ impl Viewer<'_> {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
             Action::LocalWorkspace(LocalWorkspaceKey::Open)
+            | Action::LocalWork(LocalWorkspaceKey::Open)
                 if self.file_active() || self.file_release_pending =>
             {
                 if let Some(input) = self.signals.input.as_mut() {
@@ -3186,6 +3231,10 @@ impl Viewer<'_> {
             outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
                 Ok(self.signals.handle_outer(outer?).map_or(OverlayEvent::Activity, OverlayEvent::Exit))
             }
+            result = self.signals.local_work.poll() => {
+                self.accept_local_work(result);
+                Ok(OverlayEvent::Activity)
+            }
             result = self.signals.workspace_project.poll() => {
                 self.accept_workspace_project_result(result);
                 Ok(OverlayEvent::Activity)
@@ -4027,6 +4076,7 @@ impl Viewer<'_> {
             || self.signals.history_key.is_some()
             || !self.signals.git_keys.is_empty()
             || !self.signals.local_workspace_keys.is_empty()
+            || !self.signals.local_work_keys.is_empty()
             || self.signals.fork_key.is_some()
             || !self.signals.schedule_keys.is_empty()
             || self.signals.edit_tab.is_some()

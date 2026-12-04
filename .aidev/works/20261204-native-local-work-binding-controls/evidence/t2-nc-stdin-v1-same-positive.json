@@ -1,0 +1,25 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "t2-nc-stdin-v1-same-positive",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t2-positive-v1/cli-tests",
+    "workspace::work::tests::invalid_write_options_and_url_do_not_read_stdin",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.063,
+  "log_sha256": "1d80279df4e1b9b7d560b727dab2a5f0bee74a7bc0c8b0aa19e49f4a778ef000"
+}

@@ -1,0 +1,8 @@
+{
+  "base": "bb43022a5f21b6bf5b954a5286b7a40722f0414e",
+  "files_changed": 43,
+  "insertions": 5779,
+  "deletions": 459,
+  "excludes": ".aidev",
+  "includes": "all staged and committed product changes in this work"
+}

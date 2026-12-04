@@ -18,8 +18,11 @@ import urllib.request
 import uuid
 
 assert sys.argv[3:] in (
-    [], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'], ['--work-memory'], ['--agent-usage'], ['--pane-display'],
+    [], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'], ['--work-memory'], ['--work-memory-cli'], ['--agent-usage'], ['--pane-display'],
 )
+normal_work_cli = sys.argv[3:] == ['--work-memory-cli']
+if normal_work_cli:
+    sys.argv[3:] = ['--work-memory']
 SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:3])
 PANE, RUN, SOCKET, CAPABILITY = ('SODA_PANE_ID', 'SODA_PANE_RUN_ID',
                                'SODA_PANE_SOCKET', 'SODA_PANE_CAPABILITY')
@@ -166,7 +169,7 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
         except urllib.error.HTTPError as error:
             response = error
         with response:
-            assert response.status == expected, 'unexpected status in private server fixture'
+            assert response.status in (expected if isinstance(expected, tuple) else (expected,)), 'unexpected status in private server fixture'
             payload = response.read(4 * 1024 * 1024 + 1)
             return (payload if raw else json.loads(payload)), response.headers
 
@@ -307,32 +310,81 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             assert time.monotonic() < deadline, 'test PJ setup did not settle'
             time.sleep(.01)
 
+    def work_http(path, method, body, expected=200):
+        if not normal_work_cli:
+            return http(path, method, body, expected=expected)
+        action = body['action']
+        args = [str(SODACTL), 'workspace']
+        if path.endswith('/binding'):
+            if action == 'read': args += ['binding', 'status']
+            elif action == 'prepare':
+                if body['intent'] == 'memory': args += ['memory', 'context', '--binding-revision', body['expected_revision']]
+                else: args += ['binding', 'prepare', body['intent'], '--expect-revision', body['expected_revision'] or 'none']
+            else: args += ['binding', action, '--confirm', body['context_id'], '--expect-revision', body['expected_revision'] or 'none']
+            if 'target_workspace_id' in body: args += ['--target-workspace', body['target_workspace_id']]
+        else:
+            args += ['memory', action]
+            if 'name' in body: args += [body['name']]
+            args += ['--context', body['context_id'], '--binding-revision', body['binding_revision']]
+            if action == 'write': args += ['--expect-version', body['expected_version'] or 'new']
+        args += ['--url', url, '--workspace', body['workspace_id'], '--pane', body['pane_id'], '--run', body['run_id']]
+        result = subprocess.run(args, env={**env, 'SODA_SESSION':cookie.split('=',1)[1]}, input=body.get('text','').encode(), capture_output=True, timeout=5)
+        statuses = expected if isinstance(expected,tuple) else (expected,)
+        if result.returncode == 0:
+            assert 200 in statuses and not result.stderr, (args[2:5],result.stderr)
+            value = json.loads(result.stdout)
+            phase = 'committed' if action in ('set','clear','write') else 'prepared' if action == 'prepare' else 'observed'
+            assert value['phase'] == phase
+            return value['result'], {}
+        assert not result.stdout and result.returncode == 1, (result.returncode,result.stderr)
+        error = json.loads(result.stderr)
+        error_status = {'work_changed':409,'work_stale':409,'work_not_found':404,'work_unsupported':409,'work_memory_limit':413}.get(error['code'])
+        assert error['phase'] == 'rejected' and error_status in statuses, error
+        assert error['known']['pane_id'] == body['pane_id']
+        code = error['code']
+        assert code in ('work_changed','work_stale','work_not_found','work_unsupported','work_memory_limit'), error
+        return {'error':{'code':code}}, {}
+
     def binding(workspace, pane, run_id, status, *, action='read', revision=None, target=None,
                 expected_revision=None, expected=200):
-        body = {'action': action, 'workspace_id': workspace, 'pane_id': pane, 'run_id': run_id}
+        body = {'action': action, 'workspace_id': workspace, 'pane_id': pane, 'run_id': run_id,
+                'connection_id': None}
         if action in ('set', 'clear'):
             body['expected_revision'] = expected_revision
-        if action == 'set':
-            body['target_workspace_id'] = target
-        value, headers = http('/api/v1/work/binding', 'POST', body, expected=expected)
-        assert headers['Cache-Control'] == 'no-store'
+            if action == 'set':
+                body['target_workspace_id'] = target
+            prepare = dict(body, action='prepare', intent=action)
+            prepared, headers = work_http('/api/v1/work/binding', 'POST', prepare, expected=expected)
+            if not normal_work_cli: assert headers['Cache-Control'] == 'no-store'
+            if expected != 200:
+                return prepared
+            body['context_id'] = prepared['context_id']
+        value, headers = work_http('/api/v1/work/binding', 'POST', body, expected=expected)
+        if not normal_work_cli: assert headers['Cache-Control'] == 'no-store'
         if expected != 200:
             return value
         if action == 'set':
             revision = value['revision']
             assert str(uuid.UUID(revision)) == revision and uuid.UUID(revision).int != 0
-        reply = {'version': 1, 'workspace_id': workspace, 'pane_id': pane, 'run_id': run_id,
-                 'status': status, 'revision': revision}
+        assert value['version'] == 1 and value['action'] == action
+        assert value['workspace_id'] == workspace and value['pane_id'] == pane
+        assert value['run_id'] == run_id and value['connection_id'] is None
+        assert value['status'] == status and value['revision'] == revision
         if status == 'bound':
-            reply['target_workspace_id'] = target
-        assert value == reply
+            assert value['target_workspace_id'] == target
         return revision
 
     def memory(workspace, pane, run_id, revision, action, expected=200, **fields):
-        body = dict(workspace_id=workspace, pane_id=pane, run_id=run_id,
-                    binding_revision=revision, action=action, **fields)
-        value, headers = http('/api/v1/work/memory', 'POST', body, expected=expected)
-        assert headers['Cache-Control'] == 'no-store'
+        scope = dict(workspace_id=workspace, pane_id=pane, run_id=run_id, connection_id=None)
+        prepare = dict(scope, action='prepare', intent='memory', expected_revision=revision)
+        # Preparation may reject an already stale binding before the memory request.
+        prepared, headers = work_http('/api/v1/work/binding', 'POST', prepare, expected=(200, expected))
+        if not normal_work_cli: assert headers['Cache-Control'] == 'no-store'
+        if expected != 200 and 'context_id' not in prepared:
+            return prepared
+        body = dict(scope, context_id=prepared['context_id'], binding_revision=revision, action=action, **fields)
+        value, headers = work_http('/api/v1/work/memory', 'POST', body, expected=expected)
+        if not normal_work_cli: assert headers['Cache-Control'] == 'no-store'
         if expected == 200:
             assert value['version'] == 1 and value['binding_revision'] == revision
             assert value['action'] == action and 'directory' not in value
@@ -701,15 +753,22 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             assert binding(workspace_a, a, arun, None, action='set', target=workspace_b,
                            expected=409) == {'error': {'code': 'work_changed'}}
             if verify_memory:
+                if normal_work_cli:
+                    other_project = dirs[0] / 'other-project'
+                    other_project.mkdir()
+                    configure_project(ws, workspace_a, other_project)
+                    switched = binding(workspace_a, a, arun, 'bound', action='set', target=workspace_a, expected_revision=binding_revision)
+                    assert switched != binding_revision
+                    binding_revision = binding(workspace_a, a, arun, 'bound', action='set', target=workspace_b, expected_revision=switched)
                 note = 'MEMORY.md'
-                memo = 'first decision\n検証\n'
+                memo = 'first decision\r\n検証\t\n'
                 note_path = project / '.soda' / 'agent-memory' / a / note
                 assert memory(workspace_a, a, arun, binding_revision, 'list')['entries'] == []
                 assert not note_path.parent.exists()
                 written = memory(workspace_a, a, arun, binding_revision, 'write',
                                  name=note, text=memo, expected_version=None)
                 initial_version = written['content_version']
-                assert len(initial_version) == 64 and note_path.read_text() == memo
+                assert len(initial_version) == 64 and note_path.read_bytes() == memo.encode()
                 assert memory(workspace_a, a, arun, binding_revision, 'write', expected=409,
                               name=note, text='replacement', expected_version=None) == {
                                   'error': {'code': 'work_changed'}}
@@ -718,6 +777,40 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
                                  name=note, text=memo, expected_version=initial_version)
                 memo_version = written['content_version']
                 assert memo_version != initial_version and note_path.read_bytes() == memo.encode()
+                if normal_work_cli:
+                    # Keep the original confirmations across each actual ABA. A fresh
+                    # prepare after the ABA would never exercise the captured proof.
+                    source = dict(workspace_id=workspace_a, pane_id=a, run_id=arun,
+                                  connection_id=None)
+                    for kind in ('conversation', 'target-project'):
+                        prepared, _ = work_http('/api/v1/work/binding', 'POST', dict(
+                            source, action='prepare', intent='set',
+                            expected_revision=binding_revision, target_workspace_id=workspace_b))
+                        memory_context, _ = work_http('/api/v1/work/binding', 'POST', dict(
+                            source, action='prepare', intent='memory', expected_revision=binding_revision))
+                        saved_binding = (state / 'work-bindings.json').read_bytes()
+                        saved_note = note_path.read_bytes()
+                        if kind == 'conversation':
+                            hook(ws, a, arun, dirs[0], 'claude', 'aba_other', source='clear')
+                            hook(ws, a, arun, dirs[0], 'claude', 'a_legitimate', source='resume')
+                        else:
+                            configure_project(ws, workspace_b, other_project)
+                            configure_project(ws, workspace_b, project)
+                        work_http('/api/v1/work/binding', 'POST', dict(
+                            source, action='set', context_id=prepared['context_id'],
+                            expected_revision=binding_revision, target_workspace_id=workspace_b), expected=409)
+                        work_http('/api/v1/work/memory', 'POST', dict(
+                            source, action='write', context_id=memory_context['context_id'],
+                            binding_revision=binding_revision, name=note, text='ABA MUST NOT WRITE',
+                            expected_version=memo_version), expected=409)
+                        assert (state / 'work-bindings.json').read_bytes() == saved_binding, kind
+                        assert note_path.read_bytes() == saved_note, kind
+                        # Only an explicit new prepare/confirmation can authorize
+                        # subsequent work; retain the same memo's version and bytes.
+                        binding_revision = binding(workspace_a, a, arun, 'bound', action='set',
+                                                   target=workspace_b, expected_revision=binding_revision)
+                        assert memory(workspace_a, a, arun, binding_revision, 'read', name=note)['text'] == memo
+                        print(f'normal CLI original confirmations rejected after {kind} ABA; binding and memo bytes unchanged', flush=True)
                 hook(ws, b, brun, dirs[1], 'claude', 'b_memory', source='startup')
                 separate = binding(workspace_b, b, brun, 'bound', action='set', target=workspace_b)
                 assert memory(workspace_b, b, brun, separate, 'list')['entries'] == []

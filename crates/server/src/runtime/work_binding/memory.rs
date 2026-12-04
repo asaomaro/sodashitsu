@@ -65,6 +65,8 @@ struct Access<'a, 'op> {
     deadline: Instant,
     area: Area<'op>,
     authorize: &'a dyn Fn() -> Result<()>,
+    publish:
+        Option<&'a dyn Fn(Box<dyn FnOnce() -> persist::Result<()> + '_>) -> persist::Result<()>>,
     #[cfg(test)]
     pause: Option<&'a dyn Fn(WriteStage)>,
 }
@@ -186,7 +188,7 @@ impl Access<'_, '_> {
         };
         let expected_version = expected;
         let expected_entry = previous.as_ref().map(Memo::state);
-        let applied = writer.commit_with_final_check(
+        let applied = writer.commit_with_publication(
             self.context,
             None,
             mode,
@@ -210,13 +212,17 @@ impl Access<'_, '_> {
                     Ok(())
                 })())
             },
-            || {
+            |rename| {
                 remember((|| {
                     if self.read(name)?.as_ref().map(Memo::state) != expected_entry {
                         return Err(Error::Conflict);
                     }
                     Ok(())
-                })())
+                })())?;
+                match self.publish {
+                    Some(publish) => publish(rename),
+                    None => rename(),
+                }
             },
         );
         if let Some(error) = rejected.get() {
@@ -252,6 +258,31 @@ pub(in crate::runtime) fn operate<'op>(
     publication: Publication,
     #[cfg(test)] pause: Option<&dyn Fn(WriteStage)>,
 ) -> Result<Observation> {
+    operate_with_publication(
+        context,
+        root,
+        pane,
+        deadline,
+        action,
+        authorize,
+        publication,
+        None,
+        #[cfg(test)]
+        pause,
+    )
+}
+
+fn operate_with_publication<'op>(
+    context: &'op Context,
+    root: ParentDir<'op>,
+    pane: Uuid,
+    deadline: Instant,
+    action: &Action,
+    authorize: &dyn Fn() -> Result<()>,
+    publication: Publication,
+    publish: Option<&dyn Fn(Box<dyn FnOnce() -> persist::Result<()> + '_>) -> persist::Result<()>>,
+    #[cfg(test)] pause: Option<&dyn Fn(WriteStage)>,
+) -> Result<Observation> {
     let create = matches!(
         action,
         Action::Write {
@@ -268,6 +299,7 @@ pub(in crate::runtime) fn operate<'op>(
         deadline,
         area,
         authorize,
+        publish,
         #[cfg(test)]
         pause,
     };
@@ -319,7 +351,13 @@ pub(super) fn perform(
         WriteStage::AuthorizedBeforePlacement => {}
         WriteStage::AfterReplacement => job.broker.pause(&job.broker.after_commit),
     };
-    let reply = operate(
+    let publish = |rename: Box<dyn FnOnce() -> persist::Result<()> + '_>| {
+        #[cfg(test)]
+        job.broker.pause(&job.broker.before_publication);
+        job.publish(Some(project.target()), rename)
+            .map_err(|_| persist::Error::new(Kind::ConditionChanged, Stage::Commit))?
+    };
+    let reply = operate_with_publication(
         context,
         root,
         job.scope.pane_id,
@@ -327,6 +365,7 @@ pub(super) fn perform(
         action,
         &authorize,
         Publication::Immediate,
+        Some(&publish),
         #[cfg(test)]
         Some(&pause),
     )?;

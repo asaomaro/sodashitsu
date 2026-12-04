@@ -31,7 +31,7 @@ fn line(out: &mut String, text: &str, columns: usize, skip: usize) {
     }
 }
 
-pub(super) fn frame(
+pub(in crate::view::tab) fn frame(
     size: Size,
     cursor_mode: CursorMode,
     heading: &str,
@@ -42,7 +42,33 @@ pub(super) fn frame(
     editor: Option<&Editor>,
     scroll: &mut (usize, usize),
 ) -> String {
-    let mut out = clear_and_heading(size, "Local workspace", cursor_mode);
+    frame_named(
+        size,
+        cursor_mode,
+        "Local workspace",
+        heading,
+        help,
+        notice,
+        rows,
+        selected,
+        editor,
+        scroll,
+    )
+}
+
+pub(in crate::view::tab) fn frame_named(
+    size: Size,
+    cursor_mode: CursorMode,
+    title: &str,
+    heading: &str,
+    help: &str,
+    notice: &str,
+    rows: &[String],
+    selected: Option<usize>,
+    editor: Option<&Editor>,
+    scroll: &mut (usize, usize),
+) -> String {
+    let mut out = clear_and_heading(size, title, cursor_mode);
     if size.columns < 12 || size.rows < 5 {
         if size.rows > 0 {
             position(&mut out, 0, 0);

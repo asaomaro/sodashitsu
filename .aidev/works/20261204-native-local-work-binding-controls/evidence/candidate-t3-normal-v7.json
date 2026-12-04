@@ -1,0 +1,15 @@
+{
+  "source_freeze": "t3-v7",
+  "binaries": {
+    "soda": {
+      "sha256": "58312cacf8c385f5cfaea3c753d484a49f8e4aa35cde33175670cbcca362350f",
+      "bytes": 79146992,
+      "mode": 493
+    },
+    "sodactl": {
+      "sha256": "3be8b12df2c0e82fae2c8ecbbb46b09c206d122d50c22908fbb0ba1de137f5c6",
+      "bytes": 13558144,
+      "mode": 493
+    }
+  }
+}

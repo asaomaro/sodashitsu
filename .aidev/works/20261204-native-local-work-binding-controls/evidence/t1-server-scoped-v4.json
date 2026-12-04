@@ -1,0 +1,24 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v2.py",
+    "t1-server-scoped-v4",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-selected-v4.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 10.956,
+  "log_sha256": "08071424beffb4c64c251f7eb9779e87b7092a0f4a2c72053f82c2c14272f8cb"
+}

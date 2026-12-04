@@ -1,0 +1,26 @@
+{
+  "run-final-fixed-runtime-v2.py": {
+    "sha256": "3912eed3cea9307804021cfc600b4cd413c08fc50a6fa86c92ccca07bdc302d1",
+    "mode": 420
+  },
+  "final-fix-invalid-quit-v2.py": {
+    "sha256": "c46b6ec3d1da7589fb82dae20f469d8b23e00e47bcf8630aec7386720babad50",
+    "mode": 420
+  },
+  "run-final-fix-negative-v2.py": {
+    "sha256": "4369165b3d9e4a3f40204abe3273c1c23c06c3c6fb779331862f1103aba7564d",
+    "mode": 420
+  },
+  "run-command.py": {
+    "sha256": "77a09cc4a7df0f9b82954648029f3d2bcbd1845f4cdf0c30f05ebc800ae15c09",
+    "mode": 420
+  },
+  "run-isolated-v3.py": {
+    "sha256": "99c2547e59cd0ae0aa0a2c0f38062af940af041002b8ce069e97c86e76105c85",
+    "mode": 420
+  },
+  "freeze-full.py": {
+    "sha256": "c4a11c2b554a738414f97fa2a795e2c20fbc3209dc3792193e7683e965bc4ba4",
+    "mode": 420
+  }
+}

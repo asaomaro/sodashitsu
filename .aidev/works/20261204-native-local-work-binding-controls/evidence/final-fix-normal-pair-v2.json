@@ -1,0 +1,17 @@
+{
+  "source_freeze": "final-fix-v2",
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/soda",
+      "sha256": "87f4758882f9e2d0abef4a5af4739bf9d8e9c1794eef6b7e18e5317da9f7ea0c",
+      "bytes": 79034616,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/sodactl",
+      "sha256": "0ba3985b4931cb1c51a16f37398f7a753e62a3d5c0bd0ed2989d2f4a5e9c0708",
+      "bytes": 12436728,
+      "mode": 493
+    }
+  }
+}

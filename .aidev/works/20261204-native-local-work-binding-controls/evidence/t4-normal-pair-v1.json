@@ -1,0 +1,19 @@
+{
+  "source_freeze": "t4-v1",
+  "soda_build_source_freeze": "t3-v7",
+  "soda_compiled_sources_unchanged": true,
+  "binaries": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/soda",
+      "sha256": "58312cacf8c385f5cfaea3c753d484a49f8e4aa35cde33175670cbcca362350f",
+      "bytes": 79146992,
+      "mode": 493
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/sodactl",
+      "sha256": "0ba3985b4931cb1c51a16f37398f7a753e62a3d5c0bd0ed2989d2f4a5e9c0708",
+      "bytes": 12436728,
+      "mode": 493
+    }
+  }
+}

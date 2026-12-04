@@ -1,0 +1,35 @@
+[
+  {
+    "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-positive-v2/tui-tests",
+    "destination": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-tui/19f64c1d6df13376/out/sodashitsu_tui-19f64c1d6df13376",
+    "positive_source": "final-fix-v2",
+    "previous_generated": {
+      "sha256": "75e90a4f3a4e046672634719e1275306073a2554e5dfc83106aa378e4e641aa9",
+      "mode": 448
+    },
+    "sha256": "8abdd6358abc87e49f986d12caa16808cccce35133360802660cb67ba9d6e11b",
+    "mode": 448
+  },
+  {
+    "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t1-positive-tests-v4/server-tests",
+    "destination": "/workspaces/sodashiitsu-rust/target/release/build/sodashitsu-server/e0528d87975b204d/out/sodashitsu_server-e0528d87975b204d",
+    "positive_source": "t1-v4 server positive",
+    "previous_generated": {
+      "sha256": "f0fd74f2b2fb89a7880e4421dd1ec0f5ff9ccee6bb6829380ebf5dc2a52c11c1",
+      "mode": 448
+    },
+    "sha256": "1536e0bfd02771e8714e6cd88c17846625965babda26415f076c3210ad71eda1",
+    "mode": 493
+  },
+  {
+    "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t2-positive-v1/cli-tests",
+    "destination": "/workspaces/sodashiitsu-rust/target/release/build/sodactl/4621611d379808c5/out/sodactl-4621611d379808c5",
+    "positive_source": "t2-v1 CLI positive before later help-only change",
+    "previous_generated": {
+      "sha256": "6dac064c4c58180b876324df586701396be86e9ad14dfc80ac52442ce8e60396",
+      "mode": 448
+    },
+    "sha256": "17c3ea4f5e3576dfc61122405854f8520bd5c0130996e5c09b946d08dee75c8a",
+    "mode": 448
+  }
+]

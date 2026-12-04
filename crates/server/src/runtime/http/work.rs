@@ -311,14 +311,18 @@ async fn binding(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: By
         Ok(caller) => caller,
         Err(reason) => return error(reason),
     };
-    let Some(request) = bindings::Request::parse(&body) else {
+    let Some(request) = bindings::NormalRequest::parse(&body) else {
         return error(Failure::Invalid);
     };
-    match shared.work_binding.execute(caller, request).await {
-        Ok(status) => match status.encode(request.scope) {
-            Some(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
-            None => error(Failure::Internal),
-        },
+    match shared.work_binding.execute_normal(caller, request).await {
+        Ok(body) => (
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            body,
+        )
+            .into_response(),
         Err(reason) => binding_error(reason),
     }
 }

@@ -43,6 +43,8 @@ pub(crate) mod git;
 #[cfg(target_os = "linux")]
 pub(crate) mod history;
 #[cfg(target_os = "linux")]
+pub(crate) mod local_work;
+#[cfg(target_os = "linux")]
 pub(crate) mod local_workspace;
 #[cfg(target_os = "linux")]
 pub(crate) mod machine;

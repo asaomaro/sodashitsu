@@ -1,0 +1,24 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "t3-unit-v3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/t3-candidate-v3/tui-tests",
+    "--test-threads=4"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 2.664,
+  "log_sha256": "11919eb596c2c2c6df7f7017983e5a940439b667f97d6b90452626bf403cef7d"
+}

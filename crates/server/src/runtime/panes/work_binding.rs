@@ -19,6 +19,16 @@ pub(in crate::runtime) struct BindingScope {
 }
 
 impl BindingScope {
+    /// The caller already holds the Source and session/connection guards.
+    /// Do not call Target or reacquire Source inside this closure.
+    pub(in crate::runtime) fn publish_under_snapshot<T>(
+        &self,
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
+        let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+        generation.while_open(effect).ok_or(Failure::Changed)?
+    }
     pub(in crate::runtime) fn detach_notice_job(&self) -> Self {
         let mut scope = self.clone();
         scope.target = self.target.detach_notice_job();

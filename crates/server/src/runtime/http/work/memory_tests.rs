@@ -15,11 +15,24 @@ fn post(f: &AgentHttpFixture, route: &str) -> reqwest::RequestBuilder {
 async fn setup(f: &AgentHttpFixture) -> (Value, PathBuf) {
     let (target, project) = target_project(f).await;
     report(f, start(Engine::Claude, A_SESSION)).await;
-    let scope = json!({"workspace_id":f.workspace, "pane_id":f.pane, "run_id":f.run});
+    let scope =
+        json!({"workspace_id":f.workspace, "pane_id":f.pane, "run_id":f.run, "connection_id":null});
     let mut binding = scope.clone();
-    binding["action"] = json!("set");
+    binding["action"] = json!("prepare");
+    binding["intent"] = json!("set");
     binding["target_workspace_id"] = json!(target);
     binding["expected_revision"] = Value::Null;
+    let prepared: Value = post(f, "/api/v1/work/binding")
+        .json(&binding)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    binding.as_object_mut().unwrap().remove("intent");
+    binding["action"] = json!("set");
+    binding["context_id"] = prepared["context_id"].clone();
     let reply = post(f, "/api/v1/work/binding")
         .json(&binding)
         .send()
@@ -30,6 +43,20 @@ async fn setup(f: &AgentHttpFixture) -> (Value, PathBuf) {
     assert_eq!(bound["status"], "bound");
     let mut request = scope;
     request["binding_revision"] = bound["revision"].clone();
+    let mut prepare = request.clone();
+    prepare.as_object_mut().unwrap().remove("binding_revision");
+    prepare["action"] = json!("prepare");
+    prepare["intent"] = json!("memory");
+    prepare["expected_revision"] = bound["revision"].clone();
+    let context: Value = post(f, "/api/v1/work/binding")
+        .json(&prepare)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    request["context_id"] = context["context_id"].clone();
     request["action"] = json!("list");
     (
         request,
@@ -229,8 +256,21 @@ async fn actual_http_work_memory_revoked_after_rename_reveals_no_effect_until_ne
         .split(';')
         .next()
         .unwrap();
-    let read = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
-        "binding_revision":write["binding_revision"],"action":"read","name":"saved"});
+    let prepare = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"connection_id":null,
+        "action":"prepare","intent":"memory","expected_revision":write["binding_revision"]});
+    let context: Value = f
+        .client
+        .post(format!("{}/api/v1/work/binding", f.server.url()))
+        .header("cookie", cookie)
+        .json(&prepare)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let read = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"connection_id":null,
+        "context_id":context["context_id"],"binding_revision":write["binding_revision"],"action":"read","name":"saved"});
     let response = f
         .client
         .post(format!("{}{PATH}", f.server.url()))
@@ -243,6 +283,120 @@ async fn actual_http_work_memory_revoked_after_rename_reveals_no_effect_until_ne
     assert_eq!(
         response.json::<Value>().await.unwrap()["text"],
         "stored data"
+    );
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn actual_http_memory_report_change_before_publication_preserves_bytes() {
+    let f = AgentHttpFixture::new().await;
+    let (mut write, directory) = setup(&f).await;
+    write["action"] = json!("write");
+    write["name"] = json!("guarded");
+    write["expected_version"] = Value::Null;
+    write["text"] = json!("original");
+    let saved = call(&f, &write, StatusCode::OK).await;
+    write["expected_version"] = saved["content_version"].clone();
+    write["text"] = json!("replacement");
+    let (entered, release) = f.server.shared.work_binding.pause_publication_for_test();
+    let request = post(&f, PATH).json(&write);
+    let pending = tokio::spawn(async move { request.send().await.unwrap() });
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    report(&f, start(Engine::Claude, B_SESSION)).await;
+    release.send(()).unwrap();
+    let response = pending.await.unwrap();
+    assert_eq!(fs::read(directory.join("guarded")).unwrap(), b"original");
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    f.finish().await;
+}
+
+async fn memory_confirmation_socket(
+    f: &AgentHttpFixture,
+) -> (
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    String,
+) {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = format!("ws://{}/api/v1/ws", f.server.address())
+        .into_client_request()
+        .unwrap();
+    for (name, value) in [
+        ("cookie", f.cookie.as_str()),
+        ("origin", &f.server.url()),
+        ("sec-websocket-protocol", "soda.v1"),
+    ] {
+        request.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(4), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+    assert_eq!(welcome["event"], "welcome");
+    (
+        socket,
+        welcome["connection_id"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn memory_confirmation_actual_websocket_closes_before_publication_preserves_bytes() {
+    let f = AgentHttpFixture::new().await;
+    let (mut write, directory) = setup(&f).await;
+    write["action"] = json!("write");
+    write["name"] = json!("lease-guarded");
+    write["expected_version"] = Value::Null;
+    write["text"] = json!("original");
+    let initial = call(&f, &write, StatusCode::OK).await;
+    let (mut socket, connection) = memory_confirmation_socket(&f).await;
+    let prepare = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
+        "connection_id":connection,"action":"prepare","intent":"memory",
+        "expected_revision":write["binding_revision"]});
+    let response = post(&f, "/api/v1/work/binding")
+        .json(&prepare)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let context: Value = response.json().await.unwrap();
+    write["connection_id"] = json!(connection);
+    write["context_id"] = context["context_id"].clone();
+    write["expected_version"] = initial["content_version"].clone();
+    write["text"] = json!("replacement");
+    let (entered, release) = f.server.shared.work_binding.pause_publication_for_test();
+    let request = post(&f, PATH).json(&write);
+    let pending = tokio::spawn(async move { request.send().await.unwrap() });
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    socket.close(None).await.unwrap();
+    drop(socket);
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while f.server.shared.clients.is_live_connection(&connection) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    release.send(()).unwrap();
+    let response = pending.await.unwrap();
+    // Keep this before status: the negative control must fail on actual bytes.
+    assert_eq!(
+        fs::read(directory.join("lease-guarded")).unwrap(),
+        b"original"
+    );
+    // The accepted job rechecks its now-closed connection before its reply.
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"error":{"code":"work_not_found"}})
     );
     f.finish().await;
 }

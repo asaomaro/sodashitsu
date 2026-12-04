@@ -1320,6 +1320,7 @@ impl Controls<'_> {
             | LocalAction::TabManagement(_)
             | LocalAction::Git(_)
             | LocalAction::LocalWorkspace(_)
+            | LocalAction::LocalWork(_)
             | LocalAction::Graph(_)
             | LocalAction::Window(_)
             | LocalAction::EditTab(_)

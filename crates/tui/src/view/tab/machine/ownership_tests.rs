@@ -89,6 +89,8 @@ fn signals() -> Signals {
         local_workspace_keys: vec![],
         workspace_file: local_workspace::FileBackground::default(),
         workspace_project: local_workspace::ProjectBackground::default(),
+        local_work: super::super::local_work::Background::default(),
+        local_work_keys: Vec::new(),
         workspace_persistent: local_workspace::WorkspacePersistent::default(),
         workspace_report: std::sync::Arc::default(),
         graph_keys: vec![],

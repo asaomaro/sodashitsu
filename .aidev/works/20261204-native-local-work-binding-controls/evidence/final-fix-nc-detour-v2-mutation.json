@@ -1,0 +1,7 @@
+{
+  "path": "crates/tui/src/view/tab/local_work.rs",
+  "mode": 420,
+  "positive_sha256": "80d0ebe7f6a466c9ae1b3b28c2147920028cb19d5e176127110a755d8e5f6f59",
+  "mutant_sha256": "9c24381f4248d5b661bd81503945a71bb5cc01062d5ec3d87f8abc8fdd1dc89a",
+  "case": "view::tab::local_work::tests::dirty_decision_only_applies_to_the_live_screen_owner"
+}

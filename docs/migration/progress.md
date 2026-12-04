@@ -3,7 +3,7 @@
 
 基準: 2026-11-29-v2
 
-集計時点: 2026-12-04T06:37:11Z
+集計時点: 2026-12-04T10:42:56Z
 
 受入重み 55.25/67 (82.5%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 140/225 件（件数は参考値。重み率の分母は行数）
 
@@ -271,7 +271,7 @@
 - macOSの端末版でメディア・質問・通知を使う（重み 1/11）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画像・クリップボード・ファイルと操作の提供範囲を実機で確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 
 ### T9.04 作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI
-- 残る作業先・ファイル管理をCLI・TUIで行う（重み 1/12）: Linux通常CLI/TUIのworkspace管理・PJ設定・ファイル探索/既存UTF-8編集/一回保存/同ID結果照会と通常CLI Git四読取りを受入。Rust592件・Web24件、別worktree正式11利用シナリオ、cross/独立最終指摘0。会話の作業先固定・メモ等の一般利用入口は残り、この段階全体の重みは未加算。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-local-workspace-tools/test-result.md](../../.aidev/works/20261204-native-local-workspace-tools/test-result.md)、[.aidev/works/20261204-native-local-workspace-tools/review.md](../../.aidev/works/20261204-native-local-workspace-tools/review.md)
+- 残る作業先・ファイル管理をCLI・TUIで行う（重み 1/12）: 会話固定・メモのnormal API/CLIとLinux両TUIを受入。Rust780 PASS、既存CLI plugin_managed 3 FAILは別記、固定配布と実TTYの確認後report/PJ ABA拒否・原文メモ・応答喪失/明示採用・退役下書き/終了確認、9群10シナリオのcommitted外部正式smoke、cross R2/独立最終R2指摘0。残る具体的な通常参照入口は規約・スキル候補と付属資料。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-local-workspace-tools/test-result.md](../../.aidev/works/20261204-native-local-workspace-tools/test-result.md)、[.aidev/works/20261204-native-local-workspace-tools/review.md](../../.aidev/works/20261204-native-local-workspace-tools/review.md)、[.aidev/works/20261204-native-local-work-binding-controls/test-result.md](../../.aidev/works/20261204-native-local-work-binding-controls/test-result.md)、[.aidev/works/20261204-native-local-work-binding-controls/review.md](../../.aidev/works/20261204-native-local-work-binding-controls/review.md)、[.aidev/works/20261204-native-local-work-binding-controls/acceptance-scope.md](../../.aidev/works/20261204-native-local-work-binding-controls/acceptance-scope.md)
 - 担当・予約・拡張の残る通常管理を行う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加の担当管理、CLI予約、端末版での拡張操作の提供範囲を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - 選択SSH先の残る補助・管理機能を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。作業先、エージェント、予約、拡張、プレビュー等の提供範囲を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - WindowsのCLI・TUIで対応する管理操作を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
@@ -353,7 +353,6 @@
 
 ### T12.02 タスク別のローカル履歴を維持して最終push
 - 全体受入後の最終成果物と履歴をGitHubに同期して照合する（重み 1/2）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17を全体で受け入れた最終候補を対象に、履歴を維持して作業ブランチとmainの公開内容を確認。根拠: [AGENTS.md](../../AGENTS.md)、[docs/migration/policy.md](policy.md)、[.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
-
 <!-- migration-progress:end -->
 
 ## 算定と更新
