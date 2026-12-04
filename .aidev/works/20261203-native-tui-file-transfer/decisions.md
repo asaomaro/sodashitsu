@@ -67,3 +67,11 @@
 - 決定: この二箇所の試験データの欄追加だけをT1に含める。無関係のGit/機器UI動作は変更しない。
 - 理由 / 代替案: 同じ型の追加に必要な通常の追随で、別タスク/workへ分ける利用価値はない。T1の関連試験と点検で確認する。
 - 影響: 主担当が既存の自律実装権限で承認した。作者の未計画探索申告は現時点でrustix API1回、HTTP handlerの正確なheaders/status照合1回。F6で既に指定したVue参照は追加計上しない。最終申告で合計を確定する。
+
+
+## D10: T2で必要なテスト構築と一生涯source回収の追随を同じタスクへ含める
+
+- 背景: T2で既存private PendingInput/remote条件の実試験と、run_targetでの確実なsource終了が必要になった。
+- 決定: connection.rsのcfg(test) PendingInput生成、tab.rsのcfg(test) remote指定、ownership_tests.rsのfixture追随とfile_source.rs::retire_currentをT2へ含める。
+- 理由 / 代替案: 製品公開APIや別の転送基盤を増やさず、実処理/ACK/WSと通常TUI起動全体の所有を確認するための局所変更。
+- 影響: 追加箇所もT2試験・点検対象とした。作者の未計画探索最終申告T2は3件、T1の4件と合わせて7件。rootの一次照合は二重加算しない。T2点検2/2済みのためT3で見つかる追加修正はcross/最終全体reviewへ明示しR3へ延長しない。

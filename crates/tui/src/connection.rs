@@ -756,6 +756,11 @@ fn pane_input_request(id: u32, target: Target, bytes: &[u8]) -> (PendingInput, s
     (pending, request)
 }
 
+#[cfg(test)]
+pub(crate) fn test_pending_input(id: u32, bytes: usize) -> PendingInput {
+    PendingInput { id, bytes }
+}
+
 impl PendingInput {
     pub fn accept(self, text: &Utf8Bytes) -> Result<(), Error> {
         #[derive(Deserialize)]

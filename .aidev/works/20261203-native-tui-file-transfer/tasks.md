@@ -30,7 +30,7 @@
   - 同じバイナリの内部読取子、通常ファイルのFD固定と全件の再検査、限られたpipe往復とkill／waitを実装する。空と末尾の確認、変化・上限超過、部分pipe readからの再poll、一枠の回収を狙った試験で押さえる。
   - local HTTPは既存grantと小さなストリーミングbody、SSHは現在の物理WSと明示された能力を使う。一回のpull、既存のbegin/chunk/commit/cancel、既知の保存結果と不明の区別、共有IDの消費・退役・有界性をclient／transport試験で確認する。遅延返信が通常のframe／入力・管理返信を奪わないことと、退役枠が塞がっても通常入力は進められることを確認する。読取・通信所有の独立 `taskcheck` を掛ける。
 
-- [ ] T2: 通常TUIで選択・確定・取消・結果・同じrunの入力復帰を完成させる
+- [x] T2: 通常TUIで選択・確定・取消・結果・同じrunの入力復帰を完成させる
       対象: `crates/tui/src/view/tab/file_transfer.rs`（追加）、`crates/tui/src/{input.rs::{Action,Overlay,route_key},input/extended.rs::ExtendedKey,interactive.rs::{Interactive,Job},view.rs::run_target}`、`crates/tui/src/view/tab.rs::{Viewer,handle_normal_outer,active_target,publish_frame,pause_for_overlay,write_overlay,resume_paused_tab,send_input,suspend_for_switch,reconnect,display_tab}`、`crates/tui/src/view/tab/machine.rs::{drive,attach_viewer}`。参照 `crates/server/src/bin/soda/launch.rs` の `view::run_workspace_tab` / 根拠: research A3、F9〜F11・F16、architecture「選択と入力」「結果」「処理フロー」、decisions D5〜D8
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

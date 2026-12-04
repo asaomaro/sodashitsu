@@ -1,0 +1,7 @@
+{
+  "restored_exact": true,
+  "source_sha256": "e00d090e9fd8633669ecec80c08fece728b78d7cf86b585e3c662c60d9c60949",
+  "source_mode": 420,
+  "exit": 101,
+  "policy": "remove only file_opening reset in production begin_switch"
+}

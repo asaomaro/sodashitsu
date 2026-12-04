@@ -799,6 +799,11 @@ impl Endpoint {
 }
 
 #[cfg(test)]
+pub(crate) fn test_set_remote(connection: &mut TabConnection) {
+    connection.local = false;
+}
+
+#[cfg(test)]
 pub(crate) fn test_connection(
     socket: Socket,
     document: &SessionDocument,

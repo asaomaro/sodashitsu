@@ -190,6 +190,7 @@ async fn run_target(
     target: ViewTarget,
     interactive: bool,
 ) -> Result<Exit, Error> {
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut terminal = Terminal::open().map_err(|_| Error::NotTerminal)?;
     let mut stop = Stop::new()?;
     let resize = signal(SignalKind::window_change()).map_err(|_| Error::TerminalIo)?;
@@ -281,6 +282,7 @@ async fn run_target(
                             cursor_mode,
                             input,
                             (endpoint, session),
+                            &mut source,
                         )
                         .await
                     }
@@ -288,7 +290,12 @@ async fn run_target(
             }
         }
     };
+    let _ = source.retire_current();
     let restored = terminal.restore().await;
+    let source_wait = source.wait().await;
+    if source_wait.is_err() {
+        return Err(Error::TerminalIo);
+    }
     match (result, restored) {
         (Err(error), _) => Err(error),
         (Ok(_), Err(_)) => Err(Error::TerminalIo),
@@ -872,7 +879,7 @@ impl Viewer<'_> {
                                 return Ok(outcome);
                             }
                         }
-                        Some(Job::Mouse(_)) => {
+                        Some(Job::Mouse(_) | Job::FilePaste) => {
                             if let Some(input) = self.controls.input.as_deref_mut() {
                                 input.drop_taken();
                             }
@@ -1222,7 +1229,8 @@ impl Controls<'_> {
         let action = event.dispatch(self.input.as_deref_mut())?;
         match action {
             LocalAction::Quit => Some(Outcome::End(Exit::Quit)),
-            LocalAction::MoveTab(_)
+            LocalAction::FileToggle
+            | LocalAction::MoveTab(_)
             | LocalAction::Machine(_)
             | LocalAction::Workspace(_)
             | LocalAction::Question(_)

@@ -89,6 +89,8 @@ fn signals() -> Signals {
         graph_keys: vec![],
         window_actions: vec![],
         tab_management_keys: vec![],
+        file_toggle: None,
+        file_origin: None,
         edit_tab: None,
         restore_by: None,
         frame_resized: false,
@@ -160,6 +162,7 @@ async fn ownership_case() {
     let a = connection::tab::test_connection(socket_a, &document, target);
     let b = connection::tab::test_connection(socket_b, &document, target);
     let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         a,
@@ -168,6 +171,7 @@ async fn ownership_case() {
         "",
         CursorMode::Terminal,
         "A".into(),
+        &mut source,
     );
     viewer.pane_management_pending = Some(pane_management::Pending::test_gate());
     viewer.resume_input().unwrap();
@@ -277,7 +281,11 @@ async fn ownership_case() {
     assert!(!viewer.can_reconnect());
     viewer.queued.push_back(TabEvent::WaitingChanged);
     viewer.suspend_for_switch().await.unwrap();
-    let Viewer { mut signals, .. } = viewer;
+    let Viewer {
+        mut signals,
+        source,
+        ..
+    } = viewer;
     signals.remote = true;
     signals.machine_realm = Some(connection::machine::MachineRealm {
         runtime_id: Uuid::from_u128(10),
@@ -294,6 +302,7 @@ async fn ownership_case() {
         "",
         CursorMode::Terminal,
         "B".into(),
+        source,
     );
     assert_ne!(viewer.connection_epoch, first_connection_epoch);
     assert!(matches!(viewer.browse, BrowsePhase::Off));
@@ -461,6 +470,7 @@ async fn real_viewer_quarantines_the_whole_browse_boundary_read() {
     let (socket, mut peer) = socket_pair().await;
     let connection = connection::tab::test_connection(socket, &document, target);
     let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -469,6 +479,7 @@ async fn real_viewer_quarantines_the_whole_browse_boundary_read() {
         "",
         CursorMode::Terminal,
         "A".into(),
+        &mut source,
     );
     viewer
         .signals
@@ -562,6 +573,7 @@ async fn arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key() 
     .unwrap();
     let (socket, mut peer) = socket_pair().await;
     let connection = connection::tab::test_connection(socket, &document, target);
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -570,6 +582,7 @@ async fn arrangement_gate_tracks_split_paste_until_end_then_accepts_fresh_key() 
         "",
         CursorMode::Terminal,
         "A".into(),
+        &mut source,
     );
     viewer.layout_pending = Some(layout_restore::Pending::Editing);
     viewer.resume_input().unwrap();
@@ -706,6 +719,7 @@ async fn arrangement_final_verify_redraw_publishes_fresh_witness_before_resume()
         sodashitsu_management_client::local_tui::LocalSocket::new(scope, uid),
     )
     .unwrap();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -714,6 +728,7 @@ async fn arrangement_final_verify_redraw_publishes_fresh_witness_before_resume()
         "Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X",
         CursorMode::Terminal,
         "A".into(),
+        &mut source,
     );
     viewer.layout_pending = Some(layout_restore::Pending::Editing);
     project(&mut viewer, &mut peer, target, b"ready").await;
@@ -846,6 +861,7 @@ async fn transfer_final_verify_redraw_publishes_fresh_witness_before_resume() {
         sodashitsu_management_client::local_tui::LocalSocket::new(scope, uid),
     )
     .unwrap();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -854,6 +870,7 @@ async fn transfer_final_verify_redraw_publishes_fresh_witness_before_resume() {
         "Abcdefghijklmnopqrstuvwxyz0123456789_-_-_-X",
         CursorMode::Terminal,
         "A".into(),
+        &mut source,
     );
     viewer.layout_pending = Some(layout_restore::Pending::Editing);
     project(&mut viewer, &mut peer, target, b"ready").await;
@@ -970,6 +987,7 @@ async fn real_viewer_preserves_same_read_key_and_mouse_order() {
     let (socket, mut peer) = socket_pair().await;
     let connection = connection::tab::test_connection(socket, &document, target);
     let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -978,6 +996,7 @@ async fn real_viewer_preserves_same_read_key_and_mouse_order() {
         "",
         CursorMode::Terminal,
         "A".into(),
+        &mut source,
     );
     viewer
         .signals
@@ -1090,6 +1109,7 @@ async fn real_viewer_discards_browse_when_the_same_run_changes_buffer() {
     let (socket, mut peer) = socket_pair().await;
     let connection = connection::tab::test_connection(socket, &document, target);
     let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -1098,6 +1118,7 @@ async fn real_viewer_discards_browse_when_the_same_run_changes_buffer() {
         "",
         CursorMode::Terminal,
         "A".into(),
+        &mut source,
     );
     project(&mut viewer, &mut peer, target, b"normal").await;
     viewer
@@ -1238,6 +1259,7 @@ async fn real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures() {
     let (socket, mut peer) = socket_pair().await;
     let connection = connection::tab::test_connection(socket, &document, target);
     let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -1246,6 +1268,7 @@ async fn real_viewer_rail_drag_clamps_outside_and_does_not_mix_gestures() {
         "",
         CursorMode::Terminal,
         "A".into(),
+        &mut source,
     );
     project(
         &mut viewer,
@@ -1408,6 +1431,7 @@ async fn real_viewer_cursor_respects_the_shared_body_and_rail() {
         let (socket, mut peer) = socket_pair().await;
         let connection = connection::tab::test_connection(socket, &document, target);
         let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+        let mut source = crate::file_source::FileSourceHost::default();
         let mut viewer = new_viewer(
             &terminal,
             connection,
@@ -1416,6 +1440,7 @@ async fn real_viewer_cursor_respects_the_shared_body_and_rail() {
             "",
             CursorMode::Terminal,
             "A".into(),
+            &mut source,
         );
         let bytes = format!("0\r\n1\r\n2\r\n3\r\nlast\x1b[{}G", column + 1);
         project(&mut viewer, &mut peer, target, bytes.as_bytes()).await;
@@ -1544,6 +1569,7 @@ async fn remote_unsupported_git_keeps_same_read_keys_for_the_current_pane() {
     state.remote = true;
     state.git_supported = false;
     state.input.as_mut().unwrap().enable_workspace_tabs();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -1552,6 +1578,7 @@ async fn remote_unsupported_git_keeps_same_read_keys_for_the_current_pane() {
         "",
         CursorMode::Terminal,
         "SSH-B".into(),
+        &mut source,
     );
     project(&mut viewer, &mut peer, target, b"prompt").await;
     viewer
@@ -1763,6 +1790,7 @@ async fn unsupported_tab_navigation_keeps_same_read_keys() {
         if remote {
             state.input.as_mut().unwrap().enable_workspace_tabs();
         }
+        let mut source = crate::file_source::FileSourceHost::default();
         let mut viewer = new_viewer(
             &terminal,
             connection,
@@ -1771,6 +1799,7 @@ async fn unsupported_tab_navigation_keeps_same_read_keys() {
             "",
             CursorMode::Terminal,
             "SSH-B".into(),
+            &mut source,
         );
         project(&mut viewer, &mut peer, target, b"prompt").await;
         viewer
@@ -1831,6 +1860,7 @@ async fn workspace_management_start_quarantines_same_read() {
         state.remote = remote;
         state.git_supported = true;
         state.input.as_mut().unwrap().enable_workspace_tabs();
+        let mut source = crate::file_source::FileSourceHost::default();
         let mut viewer = new_viewer(
             &terminal,
             connection,
@@ -1839,6 +1869,7 @@ async fn workspace_management_start_quarantines_same_read() {
             "",
             CursorMode::Terminal,
             "SSH-B".into(),
+            &mut source,
         );
         project(&mut viewer, &mut peer, target, b"prompt").await;
         viewer
@@ -1902,6 +1933,7 @@ async fn unsupported_workspace_management_keeps_same_read_keys() {
         if remote {
             state.input.as_mut().unwrap().enable_workspace_tabs();
         }
+        let mut source = crate::file_source::FileSourceHost::default();
         let mut viewer = new_viewer(
             &terminal,
             connection,
@@ -1910,6 +1942,7 @@ async fn unsupported_workspace_management_keeps_same_read_keys() {
             "",
             CursorMode::Terminal,
             "SSH-B".into(),
+            &mut source,
         );
         project(&mut viewer, &mut peer, target, b"prompt").await;
         viewer
@@ -1969,6 +2002,7 @@ async fn redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it() {
     let replacement = connection::tab::test_connection(same_socket, &document, target);
     let proof = connection.restore_proof(Some(target));
     let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();
+    let mut source = crate::file_source::FileSourceHost::default();
     let mut viewer = new_viewer(
         &terminal,
         connection,
@@ -1977,6 +2011,7 @@ async fn redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it() {
         "",
         CursorMode::Terminal,
         "Local".into(),
+        &mut source,
     );
     viewer.tab_return = Some(tab_management::Return::new(child, proof));
     viewer.display_tab(replacement, false, false).await.unwrap();
@@ -2008,4 +2043,145 @@ async fn redisplaying_same_tab_keeps_tab_return_but_changing_scope_clears_it() {
         viewer.tab_return.is_none(),
         "a different displayed scope must discard the return proof"
     );
+}
+
+#[tokio::test]
+async fn failed_remote_source_cancels_old_stage_and_keeps_normal_input_usable() {
+    use crate::connection::dropped_file::FileKind;
+    use crate::scrollback::BufferKind;
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 30,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let mut connection = connection::tab::test_connection(socket, &document, target);
+    connection::tab::test_set_remote(&mut connection);
+    let scope = connection.selection.scope;
+    let mut test_signals = signals();
+    test_signals.remote = true;
+    let mut source = crate::file_source::FileSourceHost::default();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        test_signals,
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Remote".into(),
+        &mut source,
+    );
+    project(&mut viewer, &mut peer, target, b"ready").await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let _ack = peer.next().await.unwrap().unwrap();
+    let owner = Owner {
+        realm: None,
+        connection_epoch: viewer.connection_epoch,
+        scope,
+        target,
+        buffer: BufferKind::Normal,
+    };
+    let bundle = Uuid::new_v4();
+    let transfer = Uuid::new_v4();
+    let begin = json!({"transfer_id": transfer, "workspace_id": scope.workspace, "pane_id": target.pane_id, "run_id": target.run_id, "name_base64": "ZmlsZQ", "size": 1, "hold_ms": 10000});
+    viewer
+        .connection
+        .file_send(bundle, transfer, FileKind::Begin, begin)
+        .await
+        .unwrap();
+    let begin_wire: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(begin_wire["method"], "dropped_file_begin");
+    viewer.file = Some(file_transfer::test_remote_transfer(owner, bundle, transfer));
+    viewer
+        .file_event(file_transfer::FileEvent::Source(Err(
+            std::io::Error::other("fixture"),
+        )))
+        .await
+        .unwrap();
+    let cancel: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(cancel["method"], "dropped_file_cancel");
+    assert_eq!(cancel["params"]["transfer_id"], transfer.to_string());
+    assert!(!viewer.connection.file_available());
+    let (allowed, message) =
+        file_transfer::test_confirm_gate(true, viewer.connection.file_available());
+    assert!(!allowed);
+    assert!(message.unwrap().contains("settling"));
+    let _pending = viewer.connection.input(target, b"x").await.unwrap();
+    let normal: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(normal["method"], "pane_input");
+    peer.send(Message::Text(
+        json!({"id":begin_wire["id"],"result":{"transfer_id":transfer}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    peer.send(Message::Text(
+        json!({"id":cancel["id"],"result":{}}).to_string().into(),
+    ))
+    .await
+    .unwrap();
+    peer.send(Message::Text(
+        json!({"id":normal["id"],"result":{"accepted_bytes":1}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        viewer.connection.receive().await.unwrap(),
+        TabEvent::InputReply(_)
+    ));
+    assert!(viewer.connection.file_available());
+    let second_bundle = Uuid::new_v4();
+    let second = Uuid::new_v4();
+    let begin = json!({"transfer_id": second, "workspace_id": scope.workspace, "pane_id": target.pane_id, "run_id": target.run_id, "name_base64": "ZmlsZQ", "size": 1, "hold_ms": 10000});
+    viewer
+        .connection
+        .file_send(second_bundle, second, FileKind::Begin, begin)
+        .await
+        .unwrap();
+    let _begin = peer.next().await.unwrap().unwrap();
+    viewer.file = Some(file_transfer::test_remote_transfer(
+        owner,
+        second_bundle,
+        second,
+    ));
+    viewer.suspend_for_switch().await.unwrap();
+    let cancel: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(cancel["method"], "dropped_file_cancel");
+    assert_eq!(cancel["params"]["transfer_id"], second.to_string());
 }

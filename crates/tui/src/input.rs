@@ -31,6 +31,7 @@ pub(crate) enum Action {
     BrowseOpen,
     Paste(Vec<u8>),
     Clipboard,
+    FileToggle,
     PasteLimit,
     PasteInvalid,
     Quit,
@@ -214,6 +215,7 @@ pub(crate) enum Overlay {
     Git,
     Graph,
     GraphWindow,
+    FileTransfer,
     TabManagementRename,
     TabManagementClose,
     PaneArrangement,
@@ -341,6 +343,10 @@ impl Decoder {
         self.overlay == Overlay::QuestionForm
     }
 
+    pub(crate) fn file_transfer_open(&self) -> bool {
+        self.overlay == Overlay::FileTransfer
+    }
+
     pub(crate) fn tab_management_open(&self) -> bool {
         matches!(
             self.overlay,
@@ -348,6 +354,7 @@ impl Decoder {
                 | Overlay::TabManagementClose
                 | Overlay::PaneArrangement
                 | Overlay::PaneArrangementReplace
+                | Overlay::FileTransfer
         )
     }
 
@@ -585,7 +592,9 @@ impl Decoder {
                                 || (self.overlay == Overlay::GraphWindow
                                     && key.allows_graph_window_prefix(prefix_pending))
                                 || (self.overlay == Overlay::QuestionForm
-                                    && key.allows_question_form()),
+                                    && key.allows_question_form())
+                                || (self.overlay == Overlay::FileTransfer
+                                    && key.allows_file_transfer()),
                             self.overlay,
                             self.machine_enabled,
                             self.machine_reopen,
@@ -663,7 +672,8 @@ fn route_key(
             Overlay::Git => Action::Git(GitKey::Cancel),
             Overlay::Graph => Action::Graph(GraphKey::Cancel),
             Overlay::GraphWindow => unreachable!("window escape is terminal input"),
-            Overlay::TabManagementRename
+            Overlay::FileTransfer
+            | Overlay::TabManagementRename
             | Overlay::TabManagementClose
             | Overlay::PaneArrangement
             | Overlay::PaneArrangementReplace => Action::TabManagement(TabManagementKey::Cancel),
@@ -705,6 +715,7 @@ fn route_key(
                     | Overlay::History
                     | Overlay::Git
                     | Overlay::Graph
+                    | Overlay::FileTransfer
                     | Overlay::TabManagementRename
                     | Overlay::TabManagementClose
                     | Overlay::PaneArrangement
@@ -730,6 +741,7 @@ fn route_key(
                 {
                     Some(Action::Machine(MachineKey::Open))
                 }
+                b"f" if tab_action_allowed => Some(Action::FileToggle),
                 b"[" if tab_action_allowed => Some(Action::BrowseOpen),
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
                 b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
@@ -833,7 +845,8 @@ fn route_key(
     }
     if matches!(
         overlay,
-        Overlay::TabManagementRename
+        Overlay::FileTransfer
+            | Overlay::TabManagementRename
             | Overlay::TabManagementClose
             | Overlay::PaneArrangement
             | Overlay::PaneArrangementReplace

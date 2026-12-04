@@ -76,7 +76,8 @@ impl ExtendedKey {
             (self.modifiers, self.character),
             (
                 0,
-                'q' | '\t'
+                'q' | 'f'
+                    | '\t'
                     | '\r'
                     | '\x1b'
                     | 'n'
@@ -105,6 +106,20 @@ impl ExtendedKey {
                     || matches!(self.character, '\t' | '\r' | '\x1b' | '\x08' | '\x7f')
             }
             CONTROL => self.character.eq_ignore_ascii_case(&'s'),
+            _ => false,
+        }
+    }
+
+    pub(super) fn allows_file_transfer(&self) -> bool {
+        match self.modifiers {
+            0 | SHIFT => {
+                !self.character.is_control()
+                    || matches!(self.character, '\t' | '\r' | '\x1b' | '\x08' | '\x7f')
+            }
+            CONTROL => {
+                self.character.eq_ignore_ascii_case(&'d')
+                    || self.character.eq_ignore_ascii_case(&'r')
+            }
             _ => false,
         }
     }

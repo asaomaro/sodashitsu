@@ -463,6 +463,12 @@ impl FileSourceHost {
         }
         Ok(self.slot.is_none())
     }
+    pub fn retire_current(&mut self) -> io::Result<()> {
+        if let Some(id) = self.slot.as_ref().map(|slot| slot.id) {
+            self.retire(id)?;
+        }
+        Ok(())
+    }
     pub async fn wait(&mut self) -> io::Result<()> {
         if let Some(child) = self.slot.as_mut().and_then(|slot| slot.child.as_mut()) {
             child.wait().await?;
