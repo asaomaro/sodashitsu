@@ -4,4 +4,4 @@
 
 今回の証拠は[test-result](test-result.md)、[独立最終](review.md)、[Solの文書照合](evidence/acceptance-audit-v1.md)。Rootの一次照合はprimary-notes.mdのP1–P20に記録し、Solの文書照合を源泉コード検証の代わりにしていない。
 
-T9.04.workspaceだけを、strictとmain統合・pushを実際に確認した後でacceptedへ更新する。T8.02は既受入で二重加算しない。一般ファイルの新規作成/削除/改名、Git書込みの新しい契約を根拠なく足さない。他のT9.04段階、他OS、SSH/別machine、デスクトップ、専用Vue実行、実アカウント、資源比較へ証拠を広げない。現在はdeliver gateを残しているため台帳のstatusはremainingを維持する。
+T9.04.workspaceだけを、strictとmain統合・pushを実際に確認した後でacceptedへ更新する。T8.02は既受入で二重加算しない。一般ファイルの新規作成/削除/改名、Git書込みの新しい契約を根拠なく足さない。他のT9.04段階、他OS、SSH/別machine、デスクトップ、専用Vue実行、実アカウント、資源比較へ証拠を広げない。strictを通過し、main b47d12e1d3a6114566232ce6effe238a48b0f876 へのno-ff統合とGitHub pushを確認したため、台帳のT9.04.workspaceをacceptedに更新した。

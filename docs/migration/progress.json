@@ -1993,7 +1993,7 @@
         {
           "id": "T9.04.workspace",
           "title": "残る作業先・ファイル管理をCLI・TUIで行う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md",
@@ -2008,7 +2008,7 @@
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。設定・固定、ファイル、Gitの残る一般操作と必要な入口を確認。",
           "weight": "1/12",
-          "progressNote": "既受入の通常PJ/files/Git・会話固定/メモに加え、通常CLIとLinux両通常TUIの規約・スキル候補/本文/相対資料を実装検証。Rust527、固定pairのCLIと実TTY16件、既存関連回帰、単独負対照と同一positive復元、committed外部正式smoke、cross/fresh最終R1指摘0。strictとmain統合のdeliver確認後にworkspace段階を加算する。"
+          "progressNote": "通常workspace/PJ設定、files/Git、会話固定/メモに加え、通常CLIとLinux両通常TUIの規約・スキル候補/本文/相対資料を受入。Rust527、固定pairのCLIと実TTY16件、既存関連回帰、単独負対照/同一positive復元、committed外部正式smoke、cross/fresh最終R1指摘0、strict OK。履歴を保ってmain b47d12e1へ統合・push済み。他OS/SSH/desktopなどへは加算しない。"
         },
         {
           "id": "T9.04.agent-schedule-extensions",
@@ -3331,7 +3331,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-12-04T12:18:49Z",
+  "as_of": "2026-12-04T12:21:41Z",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }

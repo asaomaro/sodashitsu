@@ -134,3 +134,7 @@ verify: 20261204-native-local-work-inspection-controls
 ~~~
 
 exit0、0.328秒。mainへの履歴保持統合後にworkspace段階を加算する。
+
+## main統合と進捗同期
+
+Feature着地9b7ff68bの全task履歴を保持し、main b47d12e1d3a6114566232ce6effe238a48b0f876 へno-ff merge・push済み。strictは事前OK。T9.04.workspaceだけをacceptedへ変更し、固定定義の比較はprogress、82.58690314660464%（82.6%）、完全45/67、141/225段階になった。基準/weight/title/noteは不変更。[比較](evidence/progress-after-inspection-v1.json)
