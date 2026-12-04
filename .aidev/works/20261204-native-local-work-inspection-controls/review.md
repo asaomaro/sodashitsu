@@ -1,0 +1,16 @@
+# 点検記録
+
+## Requirements R1（独立Sol medium）
+
+- [should][conv:-] AC5がCLIとTUIの画面遷移/ACKを混同する。CLIコマンド列と両TUIの一覧/本文/端末復帰を分け、対象run/物理接続/画面の条件もTUIと明記した。
+- [should][conv:-] AC4の相関/取消の利用者向け条件が曖昧。候補取得のworkspace/種類、読取りの参照結果/候補/相対資料との対応、TUI読取中Esc/種類変更/明示更新の取消と旧応答不表示を機能要件/AC4へ明記した。
+
+修正前にdoccheck reportで2件を記録し、最小修正。外部/一次資料の検証はrootのresearchで行う。
+
+## Requirements R2（同じ独立Sol medium）
+
+CHECK: findings
+FINDINGS: 1
+
+R1の2件は解消。
+- [nit][conv:-] 追加したCLI中断時の成功扱い/自動再試行なしをAC4へ明記。rootが最小追記して対応。上限2巡に従いR3は作らず、実装/cross/fresh finalで検証する。
