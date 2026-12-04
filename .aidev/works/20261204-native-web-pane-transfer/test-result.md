@@ -72,3 +72,9 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ## T2実装単位の確認
 - `pnpm --dir web build`（vue-tsc込み）と `pnpm --dir web exec vitest run tests/pane-transfer.test.ts tests/pane-transfer-operation.test.ts tests/client.test.ts`: exit0、12.801秒。wire3・lifetime2・client179 = **184 passed /0 failed**。root実UID、repo外0700 HOME/tmp/XDG。記録 `web-pane-transfer-t2-web-v1.{log,json}`。生成app.js/cssを本体と同じtaskに含める。
 - T2独立taskcheck R1は0。実配信DOMとcompositionイベント境界・focus/PTY入力・再接続後の実結果照合は未実施、T3の正式結合にまとめる。
+
+## T3準備と配布候補
+- shell構文・Vue/TS型検査・Playwright列挙・diff-check: `web-pane-transfer-t3-static-v1` exit0、8.153秒、browser3件を列挙。実利用操作の実行ではない。
+- `cargo build --release --locked -p sodashitsu-server --bin soda`: `web-pane-transfer-shipping-v1` exit0、129.916秒、製品HEAD `7eeda4ba865353331e2e31349832e6311de2d12d`。固定候補は `.git/aidev-notification-fixtures/web-pane-transfer-primary/candidate-v1/manifest.json`。soda・CLI・配信Web3点の識別を一度保存。
+- CLIはserver/TUIを依存に含まない既存の証明と、CLI build HEADからCargo入力とそれ以外のcrateが不変である照合により旧候補から再利用。初回manifestのbuild HEADとSHAを保存。T3はfixture/docsのみで製品入力を変更しない。
+- T3準備taskは完了したが、正式外部worktree結合と全ACの受入はこれから実施する。既存--web全件と専用--web-pane-transferを重ねて実行しない。

@@ -35,7 +35,7 @@
   - 切断・不明後は同じplanのAfter照合とstate再読を許し、認証リセットで記録を消す。現在選択のworkspace/tab/pane/runと描画が一致した場合に入力・focusを復帰させる。候補/planへの遅い応答、接続変更、背景入力、IMEキーを仕様に沿って扱う。
   - replyのshape/status・所属不整合、元画面の照合、重複確定、既知拒否と結果不明、旧epochを使った確定の拒否と現epochのVerifyを関連するclient/UI unitで確認する。状態・送信・入力はtaskcheck対象。
 
-- [ ] T3: 実ブラウザーの利用経路、正式スモーク入口、利用手順を揃える
+- [x] T3: 実ブラウザーの利用経路、正式スモーク入口、利用手順を揃える
       対象: `web/tests/web-pane-transfer.spec.ts`（新規）、`web/tests/work-inspection-harness.ts::test`、`web/tests/harness.ts::frames,login,create,input,output,state,status`、`web/tests/graph-pane-create.spec.ts`（既存例）、`scripts/smoke` と `.aidev/config.yml::smokeCommands` の登録、`docs/web.md`「タブとペインの整理」 / 根拠: design「振る舞いの詳細」「受け入れ基準との対応」
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
