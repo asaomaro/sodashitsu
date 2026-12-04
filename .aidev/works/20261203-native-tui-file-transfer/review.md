@@ -17,3 +17,5 @@ T2 R1の2件を修正し、R2は `CHECK: ok` / `FINDINGS: 0`。取消はsource/c
 - 主担当の実行でTUI342件成功、修正3行を外した負対照はwitness assertで実際に失敗、ソースbytes/mode完全復元と保存済み同一fixed binaryでexact/全342件再成功。T2点検はR2まで実施済みのため、架空のR3は追加せずcrossと新規独立最終reviewの対象にする。実TTYの修正版再試験はまだであり、この記録を受入とはしない。
 
 - T3実TTYで保存2件後にFile input pendingのままとなる表示不具合も検出。ACK/既知拒否後の明示redrawへ修正。343件成功、新規試験は修正除去でheading assert実失敗、復元後同fixed binary再成功。T2R3は追加せずcross/新規最終点検でこの追加差分も確認する。
+
+- D12追加差分: 非file状態の復帰証拠/owner付き延期、FileChanged内部通知とpaused/historyでの処理、file進行時の見出し変更だけの描画をcross/独立最終点検に含める。346件成功/復帰公開限定への負対照実assert失敗/同fixed346再成功。normal配布容量とgate類は未検証のため未受入。T2作者の追加未計画調査0。

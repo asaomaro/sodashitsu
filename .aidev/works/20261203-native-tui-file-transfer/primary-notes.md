@@ -27,3 +27,7 @@ rootは`Interactive::accept`がwaitingを取り出した後、request.acceptが�
 
 
 T2初回sourceをrootが直読し、独立2件と別に以下を修正対象へ渡す。`Viewer::heading`の新cueは重要なremote優先noticeより先へ付けない（既存実assert失敗）。`Interactive::begin_switch`がfile_openingを解除しないため、接続交代時にSignals.file_toggleだけ消えると新画面でもread/read_batchが全キーを破棄し続け得る。`file_transfer`にfile_availableの呼出がないため、取消後の退役IDが残る時に新たなConfirmでfile_sendのTransportへ落ち、正常端末まで失効させ得る。新転送の確定だけを理由付きで拒み、結果詳細は読めるままとする。sourceは実行後固定照合済み、作者を再開する前に失敗生出力を保存した。
+
+## T3実経路の段階確認
+
+rootが通常配布pairの実PTYからReturning停止・fileACK後の結果heading未更新を検出し、T2修正に戻した。双方について修正だけを外した実assert失敗とbytes/mode復元後の保存済み同一fixed test binary成功を確認。修正pair18120251では通常両入口・登録実OpenSSHの基本送信が成功した。原典/TSへの追加互換処理は導入していない。上流Solの受入照合を参考に、残りは容量/操作境界、保存応答hold/loss/取消/期限、入力ACKloss/所有交代、非対応cap/既存回帰の利用単位で同T3内にまとめ、全組合せや新subworkを増やさない。rootが実際のAPI/fixture/証拠を直読して最終受入を判断する。

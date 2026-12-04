@@ -269,6 +269,7 @@ pub(crate) enum TabEvent {
     InputReply(Utf8Bytes),
     WaitingChanged,
     MetadataChanged,
+    FileChanged,
     QuestionChanged,
 }
 
@@ -281,6 +282,7 @@ impl TabEvent {
             | Self::Confirmed(_)
             | Self::WaitingChanged
             | Self::MetadataChanged
+            | Self::FileChanged
             | Self::QuestionChanged => 0,
         }
     }
@@ -1698,7 +1700,7 @@ impl TabConnection {
                     let id = reply_id(&text)?;
                     if let Some(wake) = self.file_lane.reply(id, &text)? {
                         if wake {
-                            return Ok(TabEvent::MetadataChanged);
+                            return Ok(TabEvent::FileChanged);
                         }
                         continue;
                     }

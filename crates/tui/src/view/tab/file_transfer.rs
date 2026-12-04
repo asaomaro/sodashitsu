@@ -460,6 +460,14 @@ pub(super) fn test_returning_transfer(owner: Owner, bundle: Uuid) -> Transfer {
 }
 
 #[cfg(test)]
+pub(super) fn test_rechecking_transfer(owner: Owner, bundle: Uuid) -> Transfer {
+    let mut file = test_returning_transfer(owner, bundle);
+    file.phase = Phase::Recheck;
+    file.read_pending = true;
+    file
+}
+
+#[cfg(test)]
 pub(super) fn test_waiting_ack(owner: Owner) -> Transfer {
     let mut file = test_returning_transfer(owner, Uuid::new_v4());
     file.paths = vec!["/first".into(), "/second".into()];
@@ -802,7 +810,7 @@ impl Viewer<'_> {
                 _ = self.signals.resize.recv() => { self.terminal.resized().await.map_err(|_| Error::TerminalIo)?; }
                 reply = self.source.poll_reply(id) => return Ok((reply.ok(), None)),
                 event = self.connection.receive() => match event? {
-                    TabEvent::QuestionChanged | TabEvent::WaitingChanged | TabEvent::MetadataChanged => {},
+                    TabEvent::QuestionChanged | TabEvent::WaitingChanged | TabEvent::MetadataChanged | TabEvent::FileChanged => {},
                     _ => return Err(connection::Error::Protocol.into()),
                 },
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {

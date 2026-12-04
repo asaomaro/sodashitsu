@@ -2404,3 +2404,291 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
         );
     }
 }
+
+#[tokio::test]
+async fn overlay_return_republishes_current_owner_and_file_chord_reopens_after_input() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 30,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let mut source = crate::file_source::FileSourceHost::default();
+    let mut test_signals = signals();
+    test_signals.input.as_mut().unwrap().enable_workspace_tabs();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        test_signals,
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Local".into(),
+        &mut source,
+    );
+    // No active file job: this is the state after cancelling or rejecting inspection.
+    viewer.signals.restore_by = Some(Instant::now() + Duration::from_secs(20));
+    project(&mut viewer, &mut peer, target, b"restored").await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let ack = peer.next().await.unwrap().unwrap().into_text().unwrap();
+    assert!(ack.contains("pane_ack"));
+    assert_eq!(viewer.signals.file_origin, viewer.owner());
+    assert!(viewer.witness.is_some());
+
+    // An earlier socket event must defer both witness and input readiness.
+    viewer.signals.input.as_mut().unwrap().begin_switch();
+    viewer.signals.file_origin = None;
+    viewer.invalidate_frame();
+    viewer.signals.restore_by = Some(Instant::now() + Duration::from_secs(20));
+    viewer.queued.push_back(TabEvent::WaitingChanged);
+    viewer.finish_switch().await.unwrap();
+    assert!(viewer.witness.is_none());
+    assert!(viewer.signals.file_origin.is_none());
+    assert!(!viewer.signals.input.as_ref().unwrap().is_ready());
+    assert!(matches!(
+        viewer.queued.pop_front(),
+        Some(TabEvent::WaitingChanged)
+    ));
+    viewer.redraw().await.unwrap();
+    assert_eq!(viewer.signals.file_origin, viewer.owner());
+    assert!(viewer.witness.is_some());
+
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"BEFORE".to_vec()))
+        .await
+        .unwrap();
+    viewer.send_input().await.unwrap();
+    let sent: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(sent["method"], "pane_input");
+    peer.send(Message::Text(
+        json!({"id": sent["id"], "result": {"accepted_bytes": 6}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let TabEvent::InputReply(reply) = viewer.connection.receive().await.unwrap() else {
+        panic!("expected input reply")
+    };
+    viewer.handle_input_reply(reply).await.unwrap();
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"\x02f".to_vec()))
+        .await
+        .unwrap();
+    assert_eq!(viewer.signals.file_toggle, viewer.owner());
+    assert!(viewer.signals.file_toggle.is_some());
+    viewer.active = None;
+    assert!(!viewer.restoration_target_visible());
+    viewer.signals.input = None;
+    assert!(!viewer.restoration_target_visible());
+}
+
+#[tokio::test]
+async fn file_chunk_and_credit_events_only_write_when_heading_changes() {
+    use crate::connection::dropped_file::{FailureReason, SaveOutcome};
+    use crate::file_source::Reply;
+    use crate::scrollback::BufferKind;
+    use rustix::fs::{OFlags, fcntl_setfl};
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 32,
+            ws_col: 150,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    fcntl_setfl(&pair.controller, OFlags::NONBLOCK).unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let connection = connection::tab::test_connection(socket, &document, target);
+    let scope = connection.selection.scope;
+    let bundle = Uuid::new_v4();
+    let mut source = crate::file_source::FileSourceHost::test_inspected(bundle);
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        signals(),
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Local".into(),
+        &mut source,
+    );
+    project(&mut viewer, &mut peer, target, b"quiet").await;
+    viewer
+        .present(Stamp {
+            target,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let _ack = peer.next().await.unwrap().unwrap();
+    let owner = Owner {
+        realm: None,
+        connection_epoch: viewer.connection_epoch,
+        scope,
+        target,
+        buffer: BufferKind::Normal,
+    };
+    viewer.file = Some(file_transfer::test_rechecking_transfer(owner, bundle));
+    viewer.redraw().await.unwrap();
+    let drain = || {
+        let mut output = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            match rustix::io::read(&pair.controller, &mut buf) {
+                Ok(0) | Err(rustix::io::Errno::AGAIN) => break,
+                Ok(n) => output.extend_from_slice(&buf[..n]),
+                Err(error) => panic!("PTY read: {error}"),
+            }
+        }
+        output
+    };
+    drain();
+    viewer
+        .handle_file_event(file_transfer::FileEvent::Source(Ok(Reply::Rechecked)))
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&drain()).contains("Sending 1/1"));
+    viewer
+        .handle_file_event(file_transfer::FileEvent::Source(Ok(Reply::Block {
+            row: 0,
+            offset: 0,
+            bytes: vec![1],
+            last: true,
+        })))
+        .await
+        .unwrap();
+    for _ in 0..256 {
+        viewer
+            .handle_file_event(file_transfer::FileEvent::Credit(Some(())))
+            .await
+            .unwrap();
+        viewer
+            .handle_file_event(file_transfer::FileEvent::Pace)
+            .await
+            .unwrap();
+    }
+    assert!(
+        drain().is_empty(),
+        "unchanged transfer events wrote to the TTY"
+    );
+    viewer
+        .handle_file_event(file_transfer::FileEvent::Saved(SaveOutcome::Failed(
+            FailureReason::Rejected,
+        )))
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&drain()).contains("File input pending"));
+    viewer
+        .handle_file_event(file_transfer::FileEvent::Deadline)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&drain()).contains("Files:"));
+}
+
+#[tokio::test]
+async fn file_reply_wakes_its_own_lane_and_unowned_reply_is_rejected() {
+    use crate::connection::dropped_file::FileKind;
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let target = Target {
+        pane_id: workspace.tabs[0].panes[0].id,
+        run_id: Uuid::new_v4(),
+    };
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap();
+    let (socket, mut peer) = socket_pair().await;
+    let mut connection = connection::tab::test_connection(socket, &document, target);
+    connection::tab::test_set_remote(&mut connection);
+    let scope = connection.selection.scope;
+    let bundle = Uuid::new_v4();
+    let transfer = Uuid::new_v4();
+    let params = json!({"transfer_id": transfer, "workspace_id": scope.workspace, "pane_id": target.pane_id, "run_id": target.run_id, "name_base64": "ZmlsZQ", "size": 1, "hold_ms": 10000});
+    connection
+        .file_send(bundle, transfer, FileKind::Begin, params)
+        .await
+        .unwrap();
+    let request: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    peer.send(Message::Text(
+        json!({"id":request["id"],"result":{"transfer_id":transfer}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        connection.receive().await.unwrap(),
+        TabEvent::FileChanged
+    ));
+    let reply = connection
+        .file_reply()
+        .expect("file reply retained for the owner");
+    assert_eq!(reply.bundle, bundle);
+    assert_eq!(reply.transfer, transfer);
+    assert!(reply.outcome.is_ok());
+    peer.send(Message::Text(
+        json!({"id":999999,"result":{}}).to_string().into(),
+    ))
+    .await
+    .unwrap();
+    assert!(matches!(
+        connection.receive().await,
+        Err(connection::Error::Protocol)
+    ));
+}
