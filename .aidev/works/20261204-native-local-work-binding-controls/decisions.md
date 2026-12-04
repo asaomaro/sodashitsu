@@ -24,3 +24,17 @@
 - 決定: lookup前のowner/connection整理は404、残る元/PJ証明の不一致は409。受付後は公開段階に基づく既存の拒否/unknown規則を適用する。既存memoryのno-link/owner/mode保護と応答を原文照合して明記した。
 - 理由 / 代替案: 新たな権限処理や再試行を導入せず、現行primitiveを維持する最小の追記。
 - 影響: source/TUI動作や受入範囲は変えず、server/client試験の期待を一意にする。
+
+## D5: 原子的な置換まで同じ証明を保持し、Sourceは一回取得する
+
+- 背景: root追読P23–P24で、既存binding/memoは保存直前callbackの検証と実renameの間に隙間があり、既存publish_reportを外側Source guardへnestするとSourceを再取得することを確認した。
+- 決定: 既存persistのcommit_with_publicationを使い、Sourceのsnapshot/両workspace epoch、通常sessionまたは実接続、run/reportgateを短いruntimeprivate helperへ合成し、実renameまで保護する。Source/Authの再入、重いFS/registry/awaitをguard内に置かない。既存nonrefresh接続観測を最小範囲で製品化する。
+- 理由 / 代替案: callbackの追加チェックだけではactual renameとの競合が残る。新しい保存APIや汎用権限フレームワークは既存primitiveの機能と重複する。
+- 影響: T1の負対照はprepare後/受付前だけでなくearly authorization後/actual rename前も実観測する。既存current HTTPテストとHTTPfixture helperを更新し、旧無確認normal routeを維持しない。
+
+## D6: architecture点検2巡で最小修正し実装へ進む
+
+- 背景: R1 should3は旧先証明不要の解除、HTTP応答境界、確認IDのTUI保持。最小修正後R2 should1は図の結果不明分岐に設定/解除のメモ名がない点だった。
+- 決定: 設定/解除は現在固定の観測、メモ保存は同じ固定の確認後に同名メモの観測と図を分けた。doccheck上限2巡を守りR3は行わない。
+- 理由 / 代替案: 実動作や範囲を変えない説明の限定修正であり、上流文書をさらに往復させず後段の実結合検証へ渡す。
+- 影響: T1/T2/T3の結果不明テストとcross/fresh finalでこの境界を明示して確認する。

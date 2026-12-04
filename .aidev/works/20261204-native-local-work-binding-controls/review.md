@@ -25,3 +25,13 @@ CHECK: ok
 FINDINGS: 0
 
 - rootがdesign対応11/11と最小修正を照合。サーバーの所有/保存・CLI・TUIをまたぐためarchitectureを挟む。
+
+## Architecture内部点検 R1（Sol medium・別context）
+
+- [should][conv:-] architecture 公開guard: 解除の旧先epochが不要であることが全変更の説明で曖昧 / 対応: 先の証明は設定/メモのみ、解除は元run/report/revisionと明記。
+- [should][conv:-] architecture シーケンス: HTTP応答とshared検証の境界、consume前の要求照合と後のproof再検査を区別 / 対応: 図を最小修正。
+- [should][conv:-] architecture TUI保持: 採用checkまで確認IDを持つownerが不明 / 対応: job→採用状態/結果metadataへの引継ぎと退役時の扱いを明記。
+
+## Architecture内部点検 R2（Sol medium・別context）
+
+- [should][conv:-] architecture 図の不明時分岐: 設定/解除にも同名メモ読取りを要求する表現 / 対応: rootが設定/解除は現在固定、メモ保存は固定確認後の同名読取りへ最小修正。上限2巡に従いR3は作らず、実装・cross・fresh finalで結合境界を点検する。
