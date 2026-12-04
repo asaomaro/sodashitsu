@@ -2385,6 +2385,42 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
             viewer.seal_file_for_disconnect("connection lost");
             assert!(viewer.signals.input.as_ref().unwrap().input_idle());
             assert!(viewer.file.is_none());
+            // The same lookup drives both Ctrl+R availability and the results frame.
+            let retained = viewer.retained_file_result(owner).unwrap();
+            let retained_frame = retained.result_frame(
+                crate::screen::Size {
+                    columns: 140,
+                    rows: 30,
+                },
+                CursorMode::Terminal,
+                0,
+                0,
+            );
+            assert!(retained_frame.contains("/first"));
+            let mut other = owner;
+            other.buffer = BufferKind::Alternate;
+            assert!(viewer.retained_file_result(other).is_some());
+            other = owner;
+            other.target.pane_id = Uuid::new_v4();
+            assert!(viewer.retained_file_result(other).is_none());
+            other = owner;
+            other.target.run_id = Uuid::new_v4();
+            assert!(viewer.retained_file_result(other).is_none());
+            other = owner;
+            other.scope.tab = Uuid::new_v4();
+            assert!(viewer.retained_file_result(other).is_none());
+            other = owner;
+            other.connection_epoch = Uuid::new_v4();
+            assert!(viewer.retained_file_result(other).is_none());
+            other = owner;
+            other.realm = Some(crate::connection::machine::MachineRealm {
+                runtime_id: Uuid::new_v4(),
+                machine_id: Uuid::new_v4(),
+                profile_generation: Uuid::new_v4(),
+                peer_instance_id: Uuid::new_v4(),
+                scope_id: Uuid::new_v4(),
+            });
+            assert!(viewer.retained_file_result(other).is_none());
             let result = viewer.signals.file_result.as_ref().unwrap();
             assert!(result.heading.contains("1 unknown, 1 unpasted"));
             let frame = result.result_frame(

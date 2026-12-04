@@ -131,3 +131,10 @@
 - 決定: ACKを保留した手動切替は、旧queueを捨て未確定中は新対象へ送らず、ACK解放後に新対象へのfresh入力を検証する。ACK喪失と保留選択ではunknown報告・TTY復元・再送ゼロを別分岐で検証する。ownerが外部run/scope等で実際に交代した場合の旧ACKはseal/旧socket破棄へ送る。
 - 理由 / 代替案: ファイル専用試験のために通常入力の結果不明保護を緩めない。未確定のreplyを新ownerへ継承せず、同時に有効な既知ACKの通常復帰も維持する。
 - 影響: Rust350試験/owner復帰のsource負対照は成立済み。T3はscripts-onlyでACK制御の正常ケースと喪失ケースを分け、budgetの既存8件caseで実bracketed包み込みも確認する。新work/taskや不要な新TUI起動crossproductは作らない。
+
+## D18: 保持した詳細結果を元の所有者に束縛する
+
+- 背景: cross R1でD14の表示専用結果に所有者情報がなく、別pane/runの選択画面から旧結果を開ける不整合を確認した。
+- 決定: DisplayResultへ元Ownerを保持し、Ctrl+Rの件数・詳細の両方を既存same_target（realm・物理接続epoch・scope・pane/run、bufferは対象外）で制限する。見出しとTTY復元後の終了報告の保持は変更しない。
+- 理由 / 代替案: 結果の消去では失効時の状態報告を失う。旧送信権限を持たない表示データを残しつつ、異なる宛先の結果として表示しない。
+- 影響: T2の局所修正と既存実WS/PTY試験の拡張、guardだけを外す負対照、通常pairの再buildと正式スモーク、cross R2と新しい独立最終で確認する。

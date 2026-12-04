@@ -254,6 +254,7 @@ struct ResultRow {
 
 // Only bounded, display-only data survives a viewer or connection change.
 pub(super) struct DisplayResult {
+    owner: Owner,
     pub(super) heading: String,
     paths: Vec<String>,
     rows: Vec<ResultRow>,
@@ -666,6 +667,13 @@ pub(super) fn same_target(a: Owner, b: Owner) -> bool {
 }
 
 impl Viewer<'_> {
+    pub(super) fn retained_file_result(&self, owner: Owner) -> Option<&DisplayResult> {
+        self.signals
+            .file_result
+            .as_ref()
+            .filter(|result| same_target(result.owner, owner))
+    }
+
     pub(super) async fn file_editor(&mut self) -> Result<Option<Exit>, Error> {
         let Some(owner) = self.witness.as_ref().map(|w| w.owner) else {
             if let Some(input) = self.signals.input.as_mut() {
@@ -710,9 +718,7 @@ impl Viewer<'_> {
             .filter(|f| same_target(f.owner, owner))
             .map_or_else(
                 || {
-                    self.signals
-                        .file_result
-                        .as_ref()
+                    self.retained_file_result(owner)
                         .map_or(0, |r| r.paths.len())
                 },
                 |f| f.paths.len(),
@@ -729,7 +735,7 @@ impl Viewer<'_> {
                         f.result_frame(size, self.cursor_mode, editor.selected, editor.horizontal)
                     })
                     .or_else(|| {
-                        self.signals.file_result.as_ref().map(|r| {
+                        self.retained_file_result(owner).map(|r| {
                             r.result_frame(
                                 size,
                                 self.cursor_mode,
@@ -1008,6 +1014,7 @@ impl Viewer<'_> {
             let heading = file.heading();
             *self.signals.file_report.lock().expect("file report lock") = Some(heading.clone());
             self.signals.file_result = Some(DisplayResult {
+                owner: file.owner,
                 heading,
                 paths: file.paths,
                 rows: file.rows,

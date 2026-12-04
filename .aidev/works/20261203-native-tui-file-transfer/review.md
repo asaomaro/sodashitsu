@@ -21,3 +21,6 @@ T2 R1の2件を修正し、R2は `CHECK: ok` / `FINDINGS: 0`。取消はsource/c
 - D12追加差分: 非file状態の復帰証拠/owner付き延期、FileChanged内部通知とpaused/historyでの処理、file進行時の見出し変更だけの描画をcross/独立最終点検に含める。346件成功/復帰公開限定への負対照実assert失敗/同fixed346再成功。normal配布容量とgate類は未検証のため未受入。T2作者の追加未計画調査0。
 
 - D13追加差分: SSH最大4pipeline、source一件ずつ、全ACK後commit、reqごとのoffset、空ファイル、取消とlateACK退役をcross/独立最終点検で確認する。347件成功、実SSH同一境界の再測定はまだ。
+
+## cross R1（2026-12-04）
+- [should][conv:-] crates/tui/src/view/tab/file_transfer.rs:256 接続交代後の表示専用結果が所有者情報を持たず、別pane/runのCtrl+Rへ旧結果を表示する。設計の同じ所有者の結果という制約に反する。/ 対応: T3結合検証中のT2局所修正へ戻し、所有者束縛・試験・負対照後cross R2と独立最終で確認。
