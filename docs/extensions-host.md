@@ -23,7 +23,7 @@ workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json
 
 現在提供する拡張要求は`ext.features`と`ext.panes`です。pane一覧には`id/workspaceId/tabId/label/cwd/shell`があり、project拡張には同rootのpaneだけを返します。paneのUUIDは保存されたものを使い、PTYのrun状態は含みません。追加・削除は通知へ反映しますが、管理処理中は追従が遅れることがあります。pane変更・display・ask・agent等の業務サービスは後続実装です。機能一覧は利用可能な2要求だけを広告します。
 
-管理HTTPはログイン済みCookieと通常のHost/Origin境界が必要です。URLのquery指定は受け付けません。
+管理HTTPはログイン済みCookieと通常のHost/Origin境界が必要です。URLのquery指定は受け付けません。 通常CLIでの一覧・ログ・再起動・再読込は [sodactl の拡張管理](sodactl.md#稼働中の拡張を管理する)を参照してください。
 
 | 操作 | 要求 | 結果 |
 |---|---|---|
@@ -38,7 +38,7 @@ workspaceのcwdからGit project rootを解決し、その`.soda/extensions.json
 | POST `/api/v1/extension-registrations/edit` | operation_id/target/version/edit、実画面接続header | 登録編集record |
 | POST `/api/v1/extension-registrations/operation` | operation_id | 同sessionの登録編集record（controlと照会domainを分離） |
 
-一覧の各項目は`key/id/scope/configured_enabled/disabled_by_user/group_writable/decision/state/failures/run_id/digest/last_exit`です。`last_exit`はnullか`run_id/code/signal/at/reason`（atはepoch ms）。`problem`は最初のhost開始処理に失敗した場合の固定診断、`problems`は現在の登録/保存の診断です。`ready`は初期読込処理が終わったことを示します。登録単位の失敗はstate/last_exitで確認してください。logは最大200行、各行4096 UTF8 bytes、切捨て件数をdroppedで示します。
+一覧の各項目は`key/id/scope/configured_enabled/disabled_by_user/group_writable/decision/state/failures/run_id/digest/last_exit`です。`last_exit`はnullか`run_id/code/signal/at/reason`（atはepoch ms）。`problem`は最初のhost開始処理に失敗した場合の固定診断、`problems`は現在の登録/保存の診断です。`ready`は初期読込処理が終わったことを示します。登録単位の失敗はstate/last_exitで確認してください。logは最大200記録行に未完行を加えて最大201行、各行4096 UTF8 bytes、切捨て件数をdroppedで示します。
 
 管理待ち行列は8件で、満杯やホストbusyは429、対象なし404、不正入力400、未認証/実行前に失効した認証は401、停止/内部失敗は503です。既定上限はbody8KiB、handler待機10秒。登録編集の明示POSTだけ、本文受信前の実画面認証を条件に128KiBです。再起動・再読込の受理後は接続を閉じても処理を続けるため、timeout/切断を取消成功と扱わず一覧のrunを確認してください。reload完了は読込処理の完了であり、不正登録が有効になった意味ではありません。診断を併せて確認します。
 

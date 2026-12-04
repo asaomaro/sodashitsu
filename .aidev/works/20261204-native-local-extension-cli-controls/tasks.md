@@ -28,7 +28,7 @@
   - 4操作を通常CLIに結線する。目的の処理だけを送信し、一覧とログの相関、変更完了、有界JSON、有限のphase/codeと終了コードを仕様どおり扱う。helpで引数、出力、終了コード、結果不明時の再確認を案内する。
   - 実CLIの試験は、正常操作の要求順・回数と応答、完全key優先・一意id・曖昧/欠落・重複key、送信前の引数拒否、明示HTTP拒否、一覧/ログの不正応答、変更POST後の503・切断・不正完了、出力先の失敗を少数のfixtureにまとめる。要求の記録とstdout/stderr・終了コードを観測する。
 
-- [ ] T2: 正式別worktree smoke、利用手順と検証方針を揃える
+- [x] T2: 正式別worktree smoke、利用手順と検証方針を揃える
       対象: `scripts/smoke_extension_cli.py`（新設、既存のnative_ws/HTTP fixtureを再利用）、`scripts/smoke` と `.aidev/config.yml::smokeCommands`、`docs/{sodactl,extensions-host}.md`、`AGENTS.md` の「進め方」、`test-result.md`（rootの実行記録）。根拠: P7、仕様「検証と独立点検」、要件AC4–AC6
       依存: T1
       AC: AC1, AC2, AC4, AC5, AC6

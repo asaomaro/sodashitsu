@@ -1,6 +1,16 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --extension-cli ]; then
+  : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
+  case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac
+  for soda_fixed_binary in soda sodactl observer; do
+    [ -x "$SODA_TEST_FIXED_BIN_DIR/$soda_fixed_binary" ] || { echo "missing fixed $soda_fixed_binary" >&2; exit 2; }
+  done
+  PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_extension_cli.py \
+    "$SODA_TEST_FIXED_BIN_DIR/soda" "$SODA_TEST_FIXED_BIN_DIR/sodactl" "$SODA_TEST_FIXED_BIN_DIR/observer"
+  exit 0
+fi
 if [ "${1:-}" = --tui-file-transfer ]; then
   : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
   case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac

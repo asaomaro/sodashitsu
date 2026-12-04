@@ -14,3 +14,5 @@ AC1–AC4のCLI引数/対象解決/応答と異常の境界は実CLI試験でPAS
 
 ## 未検証の穴
 正式実サーバー結合は次工程。新しいTUI管理・遠隔・他OS・資源比較は範囲外で、進捗には加算しない。
+
+T1後の `cargo fmt -- --check` はexit0。`--help` のext両行とexit0も確認済み。正式結合の配布3本は[一度だけ記録した識別](evidence/candidate.json)を参照。T2新fixtureはroot全文読解とPython AST確認、shellはsyntax確認で、実サーバー結合は未実行。
