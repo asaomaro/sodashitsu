@@ -438,3 +438,76 @@ rootがClient.reconcile（entry未作成時だけstatus取得）、refreshState�
 ## 状態キャッシュ修正の限定確認
 
 `web-graph-pane-status-refresh-green-v1`: exit0、10.938秒。Web build（vue-tsc/Vite/assets）と変更したclient177件がPASS、failed/skipped0。停止cacheから実際のstatus GETを2回目に行って新runをsubscribeする試験と、失効scopeでは追加IOしない試験を含む。owner10件/型4件とRust62件は無変更の既通過結果を再利用し、限定確認uniqueは253件。正式R1の実DOM出力FAILの修正合否は、次の失敗browser2件の正式再実行で判定する。
+
+## 正式smoke R2 — 失敗の証跡
+
+`web-graph-pane-formal-v2`: 8925cbbb/固定candidate-v3、exit4、27.969秒。失敗したbrowser2件だけを実行し、同pane続行後の実DOM端末出力はPASS。残るtarget/reconnectケースは、正しい入力先を選んだ後の空の端末に入力markerが出ずFAIL。生ログ・画像をprivate formal-v2-artifacts/browserへ保存し修正前に記録。config/HEAD/固定物/製品不変更のfinally検査PASS。
+
+```text
+smoke: 20261204-native-web-graph-pane-create
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-graph-pane-create-primary/candidate-v3/soda /home/asaomaro/.cache/node/corepack/v1/pnpm/12.10.1/pnpm-native --dir web exec playwright test --config playwright.config.ts graph-pane-create.spec.ts --grep 'target, cancellation|definite failed'
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 1.1s)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 2 tests using 1 worker
+
+[1/2] tests/graph-pane-create.spec.ts:24:1 › target, cancellation, names, supervisor, reconnect and saved pane
+  1) tests/graph-pane-create.spec.ts:24:1 › target, cancellation, names, supervisor, reconnect and saved pane
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('.pane-surface[data-active=true]').locator('.xterm-accessibility-tree')
+    Expected substring: "GRAPH_PANE_OUTPUT"
+    Received string:    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          "
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" locator('.pane-surface[data-active=true]').locator('.xterm-accessibility-tree') with timeout 8000ms
+      - waiting for locator('.pane-surface[data-active=true]').locator('.xterm-accessibility-tree')
+        4 × locator resolved to <div role="list" class="xterm-accessibility-tree">…</div>
+          - unexpected value "                                           "
+        2 × locator resolved to <div role="list" class="xterm-accessibility-tree">…</div>
+          - unexpected value "                 "
+        14 × locator resolved to <div role="list" class="xterm-accessibility-tree">…</div>
+           - unexpected value "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          "
+
+
+      54 |  await button(page,'閉じる').click();await graph(page).getByRole('button',{name:'閉じる',exact:true}).click();const welcomes=wire.received.filter(f=>f.event==='welcome').length;disconnect!();await expect.poll(()=>wire.received.filter(f=>f.event==='welcome').length).toBeGreaterThan(welcomes);await expect(page.locator('.connection')).toHaveText('接続済み');
+      55 |  await page.getByRole('button',{name:'連携グラフ',exact:true}).click();await graph(page).getByRole('button',{name:'追加の結果',exact:true}).click();await expect(form(page)).toContainText('起動: OS 起動済み');expect(sent(wire,'graph_pane_add')).toHaveLength(mutations+1);
+    > 56 |  await button(page,'端末を開く').click();await expect(activePane(page)).toHaveAttribute('data-pane-id',child.id);await input(page).pressSequentially('GRAPH_PANE_OUTPUT');await input(page).press('Enter');await expect(output(page)).toContainText('GRAPH_PANE_OUTPUT');
+         |                                                                                                                                                                                                                                  ^
+      57 |  await page.getByRole('button',{name:'連携グラフ',exact:true}).click();await graph(page).getByRole('button',{name:'追加の結果',exact:true}).click();await button(page,'新しい追加').click();await expect(form(page).getByLabel('ペイン表示名')).toHaveValue('');await button(page,'取消').click();expect(sent(wire,'graph_pane_add')).toHaveLength(mutations+1);
+      58 |  await soda.stop();await soda.start(env);await page.goto(soda.url);await expect(page.locator('.connection')).toHaveText('接続済み');const restored=await state(page,soda);expect(restored.snapshot.workspaces[0]!.tabs.find(t=>t.id===target.tab_id)!.panes.filter(p=>p.id===child.id)).toHaveLength(1);expect((await status(page,soda,child.id)).run_id).not.toBe(run);
+      59 | });
+        at /workspaces/sodashitsu-local-work-smoke-dec04/web/tests/graph-pane-create.spec.ts:56:226
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/graph-pane-create-target-c-0777f-or-reconnect-and-saved-pane/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/graph-pane-create-target-c-0777f-or-reconnect-and-saved-pane/error-context.md
+
+
+[2/2] tests/graph-pane-create.spec.ts:61:1 › definite failed start continues once in the same pane
+  1 failed
+    tests/graph-pane-create.spec.ts:24:1 › target, cancellation, names, supervisor, reconnect and saved pane
+  1 passed (26.1s)
+smoke: fail (exit 1)
+formal checks: root/WT same committed HEAD, product closure unchanged, fixed five artifacts, original config restored
+
+```
+
+rootがTerminalPane.focusのpainted条件、初回描画までdisableStdinとなる設定と、既存graph-localの入力前toBeFocused待ちを直読。新fixtureのdata-pane-id確認だけではfirstpaintを待たずpressSequentiallyが早すぎるため、製品の入力保護を維持し、端末が自分でfocusを戻したことを待ってから入力する。人工sleepや強制focusは使わない。
+
+R2後の修正はfixtureだけ。端末選択ID→自然なfocus（初回描画）→現在pane/runへの実入力frame→実DOM出力の連言を確認し、最初からそれらを待つ既存graph-localの手順へ揃えた。初回描画前の安全な入力拒否を、試験のために緩めていない。

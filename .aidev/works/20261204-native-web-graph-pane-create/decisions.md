@@ -56,3 +56,9 @@
 - 背景: 正式R1で起動続行自体は成功するが、可視ペインの停止statusキャッシュが残り通常端末が表示されなかった。構成のrefreshStateだけでは既存entryのstatusを更新しない。
 - 決定: 既存のrefreshPane/reconcileを、既知所属と物理接続・画面scopeを前後で照合して再利用する。過去receiptのrunを現在値として固定せず、現在のstatusを読む。再起動ボタンやページ再読込で試験を通す対処はしない。
 - 影響: Webclient/graph移動と限定試験、生成Webassetsのみ。タブfixtureは実DOMで確かめたcombobox指定へ訂正。正式再実行は失敗したbrowser2件を対象にし、無変更のTTY2群・auto/競合の既通過ケースを反復しない。新work/taskは追加せず、修正差分の独立確認はfresh finalへ含める。
+
+## D11: 入力試験は選択IDだけでなく初回描画後のfocusを待つ
+
+- 背景: R2の残ケースはdata-pane-idが変わった直後にpressSequentiallyで自分からfocusし、初回描画前のdisableStdin中に文字を送ろうとしていた。D10はstatus更新だけで入力保護を変更しておらず、既存graph-localの正しい待ち方との差である。
+- 決定: 通常UIが自然に入力先へfocusを戻すまで待ち、ブラウザが現在pane/runへ送った実frameと実DOM出力を続けて確認する。人工sleep・強制focus・製品の入力保護の変更は行わない。
+- 影響: fixtureのみの変更のため配布物は再ビルドせず、残るbrowser1件だけ正式再実行する。D10のstatus cache/reconcileへの追加照合は研究アンカーからの追加調査1件として、既存D6と合計unplanned_lookups=2に訂正する。タスクは3件のまま。
