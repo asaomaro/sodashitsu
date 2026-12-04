@@ -5,6 +5,7 @@ use super::*;
 use crate::runtime::operator_requests::OperatorLaunch;
 use sodashitsu_domain::{Edit, EditError, EditOutcome};
 use sodashitsu_persist::TargetEffect;
+use sodashitsu_protocol::graph_pane::Phase as GraphPhase;
 use sodashitsu_tasks::{
     Id,
     operator::{Activation, LaunchFailure, Location},
@@ -76,6 +77,22 @@ fn preparation_error(error: Error) -> Activation {
         Error::Closed | Error::Unavailable => LaunchFailure::Cancelled,
         Error::NotFound | Error::Conflict => LaunchFailure::ProjectChanged,
         _ => LaunchFailure::Internal,
+    })
+}
+
+fn reserve_graph_name(
+    graph: &crate::runtime::operator_requests::graph::GraphJob,
+    location: Location,
+) -> LaunchResult<()> {
+    graph.reserve_name(location).map_err(|reason| {
+        let known = graph.current_receipt().and_then(|receipt| receipt.location);
+        let phase = if known.is_some() {
+            GraphPhase::StartFailed
+        } else {
+            GraphPhase::Rejected
+        };
+        graph.finish(phase, known, Some(reason));
+        failed(LaunchFailure::Cancelled)
     })
 }
 
@@ -278,7 +295,9 @@ async fn graph_execute_owned(
         pause,
     )
     .await;
-    if let Err(failure) = result {
+    if let Err(failure) = result
+        && graph.active()
+    {
         let location = graph.current_receipt().and_then(|r| r.location);
         match failure {
             Activation::Unknown => {
@@ -371,6 +390,7 @@ async fn graph_execute(
     };
     #[cfg(test)]
     pause_activation(&mut pause, true).await;
+    let binding = handle.binding_run();
     let started = Arc::new(Mutex::new(Some(Started { run, handle })));
     let (reply, receive) = oneshot::channel();
     let installed = send
@@ -402,12 +422,17 @@ async fn graph_execute(
     };
     if graph.request.supervisor.is_none() {
         graph.finish(Phase::Ready, Some(known), None);
+        graph.observe_name(location, binding).await;
         return Ok(());
     }
     graph
         .report(Phase::Supervising, Some(known.clone()), None)
         .map_err(|_| Activation::Unknown)?;
-    graph_apply_supervisor(send, job, location, known).await
+    let ((), supervision) = tokio::join!(
+        graph.observe_name(location, binding),
+        graph_apply_supervisor(send, job, location, known),
+    );
+    supervision
 }
 
 fn graph_running_location(
@@ -784,6 +809,7 @@ impl State {
             pane: wire(known.pane_id)?,
             run: wire(run.id)?,
         };
+        reserve_graph_name(graph, location)?;
         self.slots
             .get_mut(&pane.id)
             .ok_or(failed(LaunchFailure::ProjectChanged))?
@@ -1086,6 +1112,9 @@ impl State {
             pane: wire_id(pane_id)?,
             run: wire_id(run.id)?,
         };
+        if let OperatorLaunch::Graph(graph) = job.as_ref() {
+            reserve_graph_name(graph, location)?;
+        }
         if let OperatorLaunch::Desktop(desktop) = job.as_ref() {
             let mut bindings = document.desktop_bindings().to_vec();
             bindings.retain(|binding| binding.device_id != desktop.device());

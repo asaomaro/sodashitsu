@@ -443,6 +443,7 @@ mod tests {
             phase: Phase::Ready,
             location: Some(location),
             reason: None,
+            name_result: None,
         };
         let mut earlier = ready.clone();
         earlier.attempt = 1;

@@ -1027,6 +1027,7 @@ impl Form {
                             target_stamp: options.target_stamp.clone(),
                             name: self.name.clone(),
                             kind: self.selected_kind(),
+                            agent_name: None,
                             supervisor,
                         };
                         let Ok(encoded) = serde_json::to_vec(&request) else {
@@ -1195,6 +1196,7 @@ fn reason_label(reason: graph_pane::Reason) -> &'static str {
         graph_pane::Reason::StartFailed => "Program could not start",
         graph_pane::Reason::SaveFailed => "Could not save",
         graph_pane::Reason::OutcomeUnknown => "Outcome unknown",
+        graph_pane::Reason::NameConflict => "Agent name is already in use",
         graph_pane::Reason::Internal => "Unexpected error",
     }
 }
@@ -1338,6 +1340,7 @@ mod tests {
                 run_id: Some(Uuid::from_u128(8)),
             }),
             reason: None,
+            name_result: None,
         };
         assert!(
             form.reply(17, Ok(serde_json::to_string(&receipt).unwrap()))
@@ -1375,6 +1378,7 @@ mod tests {
                 run_id: None,
             }),
             reason: Some(graph_pane::Reason::StartFailed),
+            name_result: None,
         });
         assert!(form.key(enter(), true).1.is_none());
         form.attempt_uncertain = false;
@@ -1462,6 +1466,7 @@ mod tests {
             target_stamp: "a".repeat(64),
             name: "\u{202e}abc".into(),
             kind: Kind::Shell,
+            agent_name: None,
             supervisor: None,
         });
         let frame = form.frame(

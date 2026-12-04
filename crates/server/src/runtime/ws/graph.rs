@@ -32,14 +32,14 @@ pub(super) struct Pending {
     id: u32,
     grant: ConnectionGrant,
     query: Query,
-    small: bool,
+    max_bytes: usize,
 }
 
 pub(super) struct Reply {
     id: u32,
     grant: ConnectionGrant,
     result: Result<Value, Error>,
-    small: bool,
+    max_bytes: usize,
 }
 
 #[derive(Serialize)]
@@ -166,7 +166,7 @@ pub(super) fn start(
             id,
             grant,
             query,
-            small: true,
+            max_bytes: sodashitsu_protocol::agent_integrations::REPLY_BYTES,
         });
     }
 
@@ -249,7 +249,7 @@ pub(super) fn start(
             id,
             grant,
             query,
-            small: false,
+            max_bytes: graph_pane::MAX_BYTES,
         });
     }
     if matches!(request.method, Method::GraphHistory) {
@@ -269,7 +269,7 @@ pub(super) fn start(
             id,
             grant,
             query,
-            small: false,
+            max_bytes: STATE_BYTES,
         });
     }
     let (settings, deadline, timeout_error) = match request.method {
@@ -357,7 +357,7 @@ pub(super) fn start(
         id,
         grant,
         query,
-        small: false,
+        max_bytes: STATE_BYTES,
     })
 }
 
@@ -367,13 +367,16 @@ pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
     };
     let result = job.query.as_mut().await;
     let Pending {
-        id, grant, small, ..
+        id,
+        grant,
+        max_bytes,
+        ..
     } = slot.take().expect("graph request has just completed");
     Reply {
         id,
         grant,
         result,
-        small,
+        max_bytes,
     }
 }
 
@@ -412,7 +415,7 @@ pub(super) async fn respond_projection(
             id,
             grant,
             result,
-            small: false,
+            max_bytes: STATE_BYTES,
         },
         socket,
         shared,
@@ -431,7 +434,7 @@ pub(super) async fn deliver(
         id,
         grant,
         result,
-        small,
+        max_bytes,
     } = reply;
     let observation = match result {
         Ok(observation) => observation,
@@ -442,11 +445,7 @@ pub(super) async fn deliver(
             id,
             result: observation,
         },
-        if small {
-            sodashitsu_protocol::agent_integrations::REPLY_BYTES
-        } else {
-            STATE_BYTES
-        },
+        max_bytes,
     )?;
     wait_writer(socket, lease).await?;
     #[cfg(test)]

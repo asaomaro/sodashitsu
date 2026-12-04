@@ -2740,7 +2740,7 @@ async fn graph_pane_owner_survives_socket_close_and_add_is_idempotent() {
     .await;
     let options: Options =
         graph_pane::decode(&serde_json::to_vec(&options["result"]).unwrap()).unwrap();
-    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"graph test","kind":"shell","supervisor":fixture.pane});
+    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"graph test","kind":"shell","agent_name":null,"supervisor":fixture.pane});
     let (spawn_admitted, release_spawn) = fixture
         .server
         .shared
@@ -2818,6 +2818,169 @@ async fn graph_pane_owner_survives_socket_close_and_add_is_idempotent() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn graph_name_binds_after_socket_close_and_auto_name_skips_occupied() {
+    use sodashitsu_protocol::graph_pane::{self, NameReason, NameResult, Options, Phase, Receipt};
+    use std::os::unix::fs::PermissionsExt;
+
+    async fn add_params(
+        socket: &mut Socket,
+        id: u32,
+        workspace: Uuid,
+        tab: Uuid,
+        label: &str,
+        name: Option<&str>,
+    ) -> (Value, Value) {
+        let response = request(
+            socket,
+            id,
+            "graph_pane_options",
+            Some(json!({"workspace_id":workspace,"tab_id":tab})),
+        )
+        .await;
+        let options: Options =
+            graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+        assert_eq!(
+            options.engines,
+            [sodashitsu_protocol::agent_kind::AgentKind::Qwen]
+        );
+        let operation = json!({"boot_id":options.boot_id,"operation_id":options.operation_id});
+        let mut add = operation.clone();
+        let fields = add.as_object_mut().unwrap();
+        fields.extend(
+            json!({
+                "workspace_id":workspace,"tab_id":tab,"kind":"qwen","name":label,
+                "anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,
+                "agent_name":name,"supervisor":null
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        (add, operation)
+    }
+
+    async fn settled(socket: &mut Socket, mut id: u32, operation: Value) -> Receipt {
+        timeout(WAIT, async {
+            loop {
+                let response =
+                    request(socket, id, "graph_pane_receipt", Some(operation.clone())).await;
+                let receipt: Receipt =
+                    graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
+                if receipt.settled() {
+                    return receipt;
+                }
+                id += 1;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    let fixture = AgentHttpFixture::new().await;
+    let bin = fixture.root.join("graph-name-bin");
+    std::fs::create_dir(&bin).unwrap();
+    let engine = bin.join("qwen");
+    std::fs::copy("/bin/cat", &engine).unwrap();
+    std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o700)).unwrap();
+    fixture
+        .server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    let panes = &fixture.server.shared.panes;
+    let tab = panes.source().current().unwrap().snapshot().workspaces[0].tabs[0].id;
+    let (admitted, resume) = panes.pause_next_operator_activation(false);
+    let (mut first, _) = connected(&fixture).await;
+    let (explicit, operation) = add_params(
+        &mut first,
+        1,
+        fixture.workspace,
+        tab,
+        "named pane",
+        Some("qwen-1"),
+    )
+    .await;
+    let accepted = request(&mut first, 2, "graph_pane_add", Some(explicit)).await;
+    assert_eq!(accepted["result"]["phase"], "creating");
+    timeout(WAIT, admitted).await.unwrap().unwrap();
+    let pending = request(&mut first, 3, "graph_pane_receipt", Some(operation.clone())).await;
+    assert_eq!(pending["result"]["phase"], "starting");
+    assert_eq!(
+        pending["result"]["name_result"],
+        json!({"status":"pending","name":"qwen-1"})
+    );
+    drop(first);
+    resume.send(()).unwrap();
+
+    let (mut next, _) = connected(&fixture).await;
+    let named = settled(&mut next, 1, operation).await;
+    assert_eq!(named.phase, Phase::Ready);
+    let Some(NameResult::Bound { name, agent_id }) = named.name_result.as_ref() else {
+        panic!("the graph start should adopt the observed agent: {named:?}");
+    };
+    assert_eq!(name.as_str(), "qwen-1");
+    let location = named.location.unwrap();
+    let graph = rpc(&mut next, 400, None).await;
+    let rows = graph["result"]["workspaces"][0]["tabs"][0]["panes"]
+        .as_array()
+        .unwrap();
+    let row = rows
+        .iter()
+        .find(|row| row["pane_id"] == json!(location.pane_id))
+        .unwrap();
+    assert_eq!(row["label"], "named pane");
+    assert_eq!(row["named_agent"]["id"], json!(agent_id));
+    assert_eq!(row["named_agent"]["name"], "qwen-1");
+
+    let (conflict, operation) = add_params(
+        &mut next,
+        401,
+        fixture.workspace,
+        tab,
+        "conflicting pane",
+        Some("qwen-1"),
+    )
+    .await;
+    request(&mut next, 402, "graph_pane_add", Some(conflict)).await;
+    let denied = settled(&mut next, 403, operation).await;
+    assert_eq!(denied.phase, Phase::Rejected);
+    assert_eq!(denied.reason, Some(graph_pane::Reason::NameConflict));
+    assert!(denied.location.is_none());
+    assert!(matches!(
+        denied.name_result,
+        Some(NameResult::Failed {
+            reason: NameReason::NameConflict,
+            ..
+        })
+    ));
+
+    let (automatic, operation) = add_params(
+        &mut next,
+        800,
+        fixture.workspace,
+        tab,
+        "automatic name",
+        None,
+    )
+    .await;
+    request(&mut next, 801, "graph_pane_add", Some(automatic)).await;
+    let automatic = settled(&mut next, 802, operation).await;
+    assert_eq!(automatic.phase, Phase::Ready);
+    assert!(
+        matches!(automatic.name_result, Some(NameResult::Bound { name, .. }) if name.as_str() == "qwen-2")
+    );
+    assert_eq!(
+        panes.source().current().unwrap().snapshot().workspaces[0].tabs[0]
+            .panes
+            .len(),
+        3
+    );
+    drop(next);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn graph_start_failure_continues_same_created_pane_once() {
     use sodashitsu_protocol::graph_pane::{self, Options, Phase, Receipt};
     use std::os::unix::fs::PermissionsExt;
@@ -2866,7 +3029,7 @@ async fn graph_start_failure_continues_same_created_pane_once() {
             sodashitsu_protocol::agent_kind::AgentKind::Cursor
         ]
     );
-    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"recover","kind":"codex","supervisor":null});
+    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"recover","kind":"codex","agent_name":null,"supervisor":null});
     let (published, release) = fixture.server.shared.files.pause_next_domain_publication();
     let accepted = request(&mut socket, 101, "graph_pane_add", Some(add)).await;
     assert_eq!(accepted["result"]["attempt"], 1);
@@ -2947,7 +3110,7 @@ async fn graph_supervision_failure_continues_without_restarting_pane() {
     let options: Options =
         graph_pane::decode(&serde_json::to_vec(&response["result"]).unwrap()).unwrap();
     fixture.server.shared.files.reject_next_graph_save(false);
-    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"supervised","kind":"shell","supervisor":fixture.pane});
+    let add = json!({"boot_id":options.boot_id,"operation_id":options.operation_id,"workspace_id":fixture.workspace,"tab_id":tab,"anchor_pane_id":options.anchor_pane_id,"target_stamp":options.target_stamp,"name":"supervised","kind":"shell","agent_name":null,"supervisor":fixture.pane});
     assert!(
         request(&mut socket, 101, "graph_pane_add", Some(add))
             .await
@@ -3044,14 +3207,14 @@ async fn graph_new_options_replace_only_unaccepted_candidate() {
     let second: Options =
         graph_pane::decode(&serde_json::to_vec(&second["result"]).unwrap()).unwrap();
     assert_ne!(first.operation_id, second.operation_id);
-    let old_add = json!({"boot_id":first.boot_id,"operation_id":first.operation_id,"workspace_id":fixture.workspace,"tab_id":original_tab,"anchor_pane_id":first.anchor_pane_id,"target_stamp":first.target_stamp,"name":"old","kind":"shell","supervisor":null});
+    let old_add = json!({"boot_id":first.boot_id,"operation_id":first.operation_id,"workspace_id":fixture.workspace,"tab_id":original_tab,"anchor_pane_id":first.anchor_pane_id,"target_stamp":first.target_stamp,"name":"old","kind":"shell","agent_name":null,"supervisor":null});
     assert!(
         request(&mut socket, 3, "graph_pane_add", Some(old_add))
             .await
             .get("error")
             .is_some()
     );
-    let add = json!({"boot_id":second.boot_id,"operation_id":second.operation_id,"workspace_id":fixture.workspace,"tab_id":other_tab,"anchor_pane_id":second.anchor_pane_id,"target_stamp":second.target_stamp,"name":"new","kind":"shell","supervisor":null});
+    let add = json!({"boot_id":second.boot_id,"operation_id":second.operation_id,"workspace_id":fixture.workspace,"tab_id":other_tab,"anchor_pane_id":second.anchor_pane_id,"target_stamp":second.target_stamp,"name":"new","kind":"shell","agent_name":null,"supervisor":null});
     assert!(
         request(&mut socket, 4, "graph_pane_add", Some(add.clone()))
             .await

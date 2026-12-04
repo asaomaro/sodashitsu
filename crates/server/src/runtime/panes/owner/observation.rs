@@ -874,28 +874,26 @@ impl Observation {
                     );
                     retired_name = retired;
                     if let Some(reservation) = start_reservation.as_ref()
+                        && let Some(run) = &reservation.run
                         && let Some(agent) = value.agent()
                         && let Some((foreground, image, expires)) =
                             candidate.as_ref().and_then(|p| p.fresh_input_proof())
                     {
-                        let accepted = reservation
-                            .grant
-                            .publish(|| {
-                                let Some(_run) = reservation.run.lock_current() else {
-                                    return (None, None);
-                                };
-                                pending.target.names().bind_start(
-                                    reservation.operation_id,
-                                    pending.captured,
-                                    pending.target.request(),
-                                    agent,
-                                    foreground,
-                                    image,
-                                    expires,
-                                    value.expires_at(),
-                                )
-                            })
-                            .ok();
+                        let accepted = reservation.grant.publish(|| {
+                            let Some(_run) = run.lock_current() else {
+                                return (None, None);
+                            };
+                            pending.target.names().bind_start(
+                                reservation.operation_id,
+                                pending.captured,
+                                pending.target.request(),
+                                agent,
+                                foreground,
+                                image,
+                                expires,
+                                value.expires_at(),
+                            )
+                        });
                         if let Some((Some(initial_name), old)) = accepted {
                             name = Some(initial_name);
                             if old.is_some() {

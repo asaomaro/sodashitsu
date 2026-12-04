@@ -2,7 +2,10 @@
 //! while their owner is still settling a save, spawn, or child cleanup.
 use super::{Failure, Result};
 use crate::auth::Verifier;
-use sodashitsu_protocol::graph_pane::{AddRequest, Phase, Reason, Receipt};
+use sodashitsu_protocol::{
+    agent_start::Target as StartTarget,
+    graph_pane::{AddRequest, Location, NameReason, NameResult, Phase, Reason, Receipt},
+};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -255,6 +258,7 @@ impl Ledger {
             phase: Phase::Creating,
             location: None,
             reason: None,
+            name_result: pending_name(&request),
         };
         self.accepted.insert(
             request.operation_id,
@@ -309,6 +313,9 @@ impl Ledger {
         if expected != entry.receipt.attempt || expected == u16::MAX {
             return Err(Failure::Changed);
         }
+        if !entry.receipt.settled() {
+            return Err(Failure::Changed);
+        }
         let phase = match entry.receipt.phase {
             Phase::StartFailed => Phase::Starting,
             Phase::SupervisionFailed => Phase::Supervising,
@@ -326,9 +333,14 @@ impl Ledger {
         entry.receipt.attempt += 1;
         entry.receipt.phase = phase;
         entry.receipt.reason = None;
+        if phase == Phase::Starting {
+            entry.receipt.name_result = pending_name(&entry.request);
+        }
         entry.completed = None;
         Ok(Admission::Started(entry.receipt.clone(), permit))
     }
+
+    #[cfg(test)]
     pub(super) fn update(
         &mut self,
         id: Uuid,
@@ -338,21 +350,50 @@ impl Ledger {
         reason: Option<Reason>,
         now: Instant,
     ) -> Result<()> {
+        self.publish(id, attempt, now, |receipt| {
+            receipt.phase = phase;
+            receipt.location = location;
+            receipt.reason = reason;
+        })
+        .map(|_| ())
+    }
+
+    fn publish(
+        &mut self,
+        id: Uuid,
+        attempt: u16,
+        now: Instant,
+        change: impl FnOnce(&mut Receipt),
+    ) -> Result<bool> {
         let entry = self.accepted.get_mut(&id).ok_or(Failure::NotFound)?;
         if entry.receipt.attempt != attempt || entry.completed.is_some() {
             return Err(Failure::Changed);
         }
-        entry.receipt.phase = phase;
-        entry.receipt.location = location;
-        entry.receipt.reason = reason;
-        if matches!(
-            phase,
-            Phase::Ready
-                | Phase::StartFailed
-                | Phase::SupervisionFailed
-                | Phase::Rejected
-                | Phase::Unknown
-        ) {
+        let mut next = entry.receipt.clone();
+        change(&mut next);
+        if !next.matches_request(&entry.request)
+            || (!matches!(
+                entry.receipt.phase,
+                Phase::Creating | Phase::Starting | Phase::Supervising
+            ) && (entry.receipt.phase != next.phase || entry.receipt.reason != next.reason))
+            || (matches!(
+                entry.receipt.name_result,
+                Some(NameResult::Bound { .. } | NameResult::Failed { .. })
+            ) && entry.receipt.name_result != next.name_result)
+            || entry.receipt.location.as_ref().is_some_and(|before| {
+                next.location.as_ref().is_none_or(|after| {
+                    before.workspace_id != after.workspace_id
+                        || before.tab_id != after.tab_id
+                        || before.pane_id != after.pane_id
+                        || before.run_id.is_some() && before.run_id != after.run_id
+                })
+            })
+        {
+            return Err(Failure::Changed);
+        }
+        let settled = next.settled();
+        entry.receipt = next;
+        if settled {
             entry.completed = Some(now);
         }
         while self
@@ -374,7 +415,7 @@ impl Ledger {
                 break;
             }
         }
-        Ok(())
+        Ok(settled)
     }
     fn set_post_digest(&mut self, id: Uuid, digest: [u8; 32]) -> Result<()> {
         self.accepted
@@ -389,6 +430,12 @@ impl Ledger {
             .get(&id)
             .map(|entry| (entry.request.clone(), entry.target.clone()))
     }
+}
+
+fn pending_name(request: &AddRequest) -> Option<NameResult> {
+    request.kind.agent().map(|_| NameResult::Pending {
+        name: request.agent_name,
+    })
 }
 
 #[cfg(test)]
@@ -421,6 +468,7 @@ mod tests {
             target_stamp: t.target_stamp.clone(),
             name: "pane".into(),
             kind: Kind::Shell,
+            agent_name: None,
             supervisor: None,
         }
     }
@@ -777,6 +825,376 @@ mod tests {
         ));
         drop(held);
     }
+
+    #[test]
+    fn graph_name_pending_holds_admission_until_name_and_supervision_settle() {
+        use sodashitsu_protocol::{agent_kind::AgentKind, agent_names::AgentName};
+
+        let mut ledger = Ledger::default();
+        let now = Instant::now();
+        let pool = Arc::new(Semaphore::new(2));
+        let mut t = target(1);
+        t.engines = vec![AgentKind::Qwen];
+        let owner = [1; 32];
+        let (boot, id) = ledger.issue(owner, t.clone(), now).unwrap();
+        let mut add = request(boot, id, &t);
+        add.kind = Kind::Agent(AgentKind::Qwen);
+        let Admission::Started(_, held) = ledger.add(owner, add, now, || permit(&pool)).unwrap()
+        else {
+            panic!("expected an accepted graph addition");
+        };
+        let location = Location {
+            workspace_id: t.workspace_id,
+            tab_id: t.tab_id,
+            pane_id: Uuid::from_u128(50),
+            run_id: Some(Uuid::from_u128(51)),
+        };
+        ledger
+            .update(id, 1, Phase::Supervising, Some(location.clone()), None, now)
+            .unwrap();
+        ledger
+            .update(
+                id,
+                1,
+                Phase::SupervisionFailed,
+                Some(location.clone()),
+                Some(Reason::SaveFailed),
+                now,
+            )
+            .unwrap();
+        assert!(!ledger.receipt(owner, boot, id, now).unwrap().settled());
+        let (next_boot, next_id) = ledger.issue(owner, t.clone(), now).unwrap();
+        assert!(matches!(
+            ledger.add(owner, request(next_boot, next_id, &t), now, || permit(
+                &pool
+            )),
+            Err(Failure::Busy)
+        ));
+        assert!(matches!(
+            ledger.continue_attempt(owner, boot, id, 1, now, || permit(&pool)),
+            Err(Failure::Changed)
+        ));
+        let bound = NameResult::Bound {
+            name: AgentName::parse("qwen-1").unwrap(),
+            agent_id: Uuid::from_u128(52),
+        };
+        assert!(
+            ledger
+                .publish(id, 1, now, |receipt| {
+                    receipt.name_result = Some(bound.clone());
+                })
+                .unwrap()
+        );
+        drop(held);
+        let Admission::Started(resumed, _held) = ledger
+            .continue_attempt(owner, boot, id, 1, now, || permit(&pool))
+            .unwrap()
+        else {
+            panic!("expected an accepted supervision continuation");
+        };
+        assert_eq!(resumed.attempt, 2);
+        assert_eq!(resumed.phase, Phase::Supervising);
+        assert_eq!(resumed.location, Some(location));
+        assert_eq!(resumed.name_result, Some(bound));
+    }
+
+    async fn ready_name_job(
+        fixture: &crate::runtime::http::AgentHttpFixture,
+    ) -> (
+        GraphJob,
+        sodashitsu_tasks::operator::Location,
+        crate::runtime::panes::NameBindingRun,
+    ) {
+        use sodashitsu_protocol::{agent_kind::AgentKind, agent_names::AgentName};
+        use sodashitsu_tasks::operator::Location as OperatorLocation;
+
+        let broker = fixture.server.shared.operator_requests.clone();
+        let caller = super::super::tests::caller(fixture);
+        let tab = broker.panes.current().unwrap().snapshot().workspaces[0].tabs[0].id;
+        let mut target = broker
+            .panes
+            .graph_operator_target(caller.clone(), fixture.workspace, tab)
+            .await
+            .unwrap();
+        target.engines.push(AgentKind::Claude);
+        let now = Instant::now();
+        let (request, slot) = {
+            let mut ledger = broker.graph_records.lock().unwrap();
+            let (boot, operation) = ledger.issue(caller.owner(), target.clone(), now).unwrap();
+            let mut request = request(boot, operation, &target);
+            request.kind = Kind::Agent(AgentKind::Claude);
+            request.agent_name = AgentName::parse("owner-test");
+            let Admission::Started(_, slot) = ledger
+                .add(caller.owner(), request.clone(), now, || {
+                    permit(&broker.launch_slots)
+                })
+                .unwrap()
+            else {
+                panic!("expected an accepted graph job");
+            };
+            (request, slot)
+        };
+        let location = OperatorLocation {
+            workspace: super::super::tests::id(fixture.workspace),
+            tab: super::super::tests::id(tab),
+            pane: super::super::tests::id(fixture.pane),
+            run: super::super::tests::id(fixture.run),
+        };
+        let run = broker.panes.operator_binding_run(location).await.unwrap();
+        let job = GraphJob {
+            broker,
+            caller,
+            request,
+            target,
+            attempt: 1,
+            deadline: now + Duration::from_secs(10),
+            finished: std::sync::atomic::AtomicBool::new(false),
+            start_deadline: std::sync::Mutex::new(None),
+            name_id: Uuid::new_v4(),
+            slot: Arc::new(slot),
+        };
+        job.reserve_name(location).unwrap();
+        job.finish(
+            Phase::Ready,
+            Some(Location {
+                workspace_id: fixture.workspace,
+                tab_id: tab,
+                pane_id: fixture.pane,
+                run_id: Some(fixture.run),
+            }),
+            None,
+        );
+        assert!(job.active());
+        (job, location, run)
+    }
+
+    #[tokio::test]
+    async fn graph_job_drop_publishes_already_bound_name_before_releasing_reservation() {
+        let fixture = crate::runtime::http::AgentHttpFixture::new().await;
+        let (job, location, run) = ready_name_job(&fixture).await;
+        let broker = job.broker.clone();
+        let agents = broker.panes.agent_context();
+        let target = GraphJob::name_target(location).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        agents
+            .names
+            .arm_graph_start(job.name_id, target, &run, deadline)
+            .unwrap();
+        broker
+            .panes
+            .observe_graph_name(job.caller.clone(), target, job.name_id, deadline)
+            .await;
+        let bound = agents.names.graph_start_result(job.name_id, None).unwrap();
+        let NameResult::Bound { name, agent_id } = bound else {
+            panic!("the ordinary PTY observer did not bind the reservation");
+        };
+        let receipt = job.current_receipt().unwrap();
+        assert!(matches!(
+            receipt.name_result,
+            Some(NameResult::Pending { .. })
+        ));
+        let (owner, name_id) = (job.caller.owner(), job.name_id);
+
+        drop(job);
+
+        let result = broker
+            .graph_records
+            .lock()
+            .unwrap()
+            .receipt(owner, receipt.boot_id, receipt.operation_id, Instant::now())
+            .unwrap();
+        assert!(result.settled());
+        assert_eq!(result.phase, Phase::Ready);
+        assert_eq!(result.location, receipt.location);
+        assert_eq!(
+            result.name_result,
+            Some(NameResult::Bound { name, agent_id })
+        );
+        assert_eq!(
+            agents.names.candidate(name).unwrap().target.agent_id,
+            agent_id
+        );
+        assert!(agents.names.graph_start_result(name_id, None).is_none());
+        fixture.finish().await;
+    }
+
+    #[tokio::test]
+    async fn graph_name_deadline_rejects_late_proof_and_releases_reservation() {
+        use sodashitsu_agent_observation::Request as Observation;
+        use sodashitsu_protocol::agent_kind::AgentKind;
+
+        let fixture = crate::runtime::http::AgentHttpFixture::new().await;
+        let (job, location, run) = ready_name_job(&fixture).await;
+        let panes = &job.broker.panes;
+        let agents = panes.agent_context();
+        let target = GraphJob::name_target(location).unwrap();
+        let request = Observation::new(target.workspace_id, target.pane_id, target.run_id).unwrap();
+        let observation = agents
+            .bind_notice_observation(job.caller.clone(), request)
+            .unwrap();
+        let scope = panes.binding_scope(observation.clone()).await.unwrap();
+        let reply = panes
+            .observe_agent(agents.admit(observation).unwrap())
+            .await
+            .unwrap();
+        let agent = reply
+            .agent()
+            .expect("the fixture Claude process should be observable");
+        let (proof, _gate) = scope.notice_actor(agent.id(), agent.kind()).await.unwrap();
+        let deadline = Instant::now() + Duration::from_millis(100);
+        agents
+            .names
+            .arm_graph_start(job.name_id, target, &run, deadline)
+            .unwrap();
+        let captured = Instant::now();
+        assert!(captured < deadline && deadline < proof.expires);
+        tokio::time::sleep_until(deadline.into()).await;
+        agents.names.prune_expired_starts();
+        let late = agents.names.bind_start(
+            job.name_id,
+            captured,
+            request,
+            agent,
+            proof.foreground(),
+            proof.image,
+            proof.expires,
+            reply.expires_at(),
+        );
+        assert!(late.0.is_none() && late.1.is_none());
+        assert!(matches!(
+            agents.names.graph_start_result(job.name_id, None),
+            Some(NameResult::Pending { .. }),
+        ));
+
+        job.observe_name(location, run).await;
+
+        let name = job.request.agent_name.unwrap();
+        let receipt = job.current_receipt().unwrap();
+        assert!(receipt.settled());
+        assert_eq!(receipt.phase, Phase::Ready);
+        assert_eq!(
+            receipt.name_result,
+            Some(NameResult::Failed {
+                name: Some(name),
+                reason: NameReason::Deadline,
+            })
+        );
+        assert!(agents.names.candidate(name).is_none());
+        assert!(agents.names.graph_start_result(job.name_id, None).is_none());
+        let next = Uuid::new_v4();
+        assert_eq!(
+            agents.names.reserve_graph_start(
+                next,
+                target,
+                AgentKind::Claude,
+                Some(name),
+                job.caller.clone(),
+                job.deadline(),
+            ),
+            Ok(name)
+        );
+        agents.names.close_start(next);
+        drop(job);
+        fixture.finish().await;
+    }
+    #[tokio::test]
+    async fn graph_name_terminal_failure_rejects_fresh_proof_before_release() {
+        use sodashitsu_agent_observation::Request as Observation;
+        use sodashitsu_protocol::agent_kind::AgentKind;
+
+        let fixture = crate::runtime::http::AgentHttpFixture::new().await;
+        let (job, location, run) = ready_name_job(&fixture).await;
+        let broker = job.broker.clone();
+        let agents = broker.panes.agent_context();
+        let target = GraphJob::name_target(location).unwrap();
+        let request = Observation::new(target.workspace_id, target.pane_id, target.run_id).unwrap();
+        let deadline = job.deadline();
+        let name_id = job.name_id;
+        agents
+            .names
+            .arm_graph_start(name_id, target, &run, deadline)
+            .unwrap();
+        let name = job.request.agent_name.unwrap();
+        let failed = NameResult::Failed {
+            name: Some(name),
+            reason: NameReason::Unobserved,
+        };
+        assert_eq!(
+            agents
+                .names
+                .graph_start_result(name_id, Some(NameReason::Unobserved)),
+            Some(failed.clone()),
+        );
+
+        let captured = Instant::now();
+        let observation = agents
+            .bind_notice_observation(job.caller.clone(), request)
+            .unwrap();
+        let scope = broker
+            .panes
+            .binding_scope(observation.clone())
+            .await
+            .unwrap();
+        let reply = broker
+            .panes
+            .observe_agent(agents.admit(observation).unwrap())
+            .await
+            .unwrap();
+        let agent = reply
+            .agent()
+            .expect("the fixture Claude process should be observable");
+        let (proof, _gate) = scope.notice_actor(agent.id(), agent.kind()).await.unwrap();
+        assert!(Instant::now() < deadline && Instant::now() < proof.expires && proof.current());
+        let late = agents.names.bind_start(
+            name_id,
+            captured,
+            request,
+            agent,
+            proof.foreground(),
+            proof.image,
+            proof.expires,
+            reply.expires_at(),
+        );
+        assert!(late.0.is_none() && late.1.is_none());
+        assert_eq!(
+            agents.names.graph_start_result(name_id, None),
+            Some(failed.clone()),
+        );
+        assert!(agents.names.candidate(name).is_none());
+
+        let caller = job.caller.clone();
+        let pending = job.current_receipt().unwrap();
+        drop(job);
+
+        let result = broker
+            .graph_records
+            .lock()
+            .unwrap()
+            .receipt(
+                caller.owner(),
+                pending.boot_id,
+                pending.operation_id,
+                Instant::now(),
+            )
+            .unwrap();
+        assert!(result.settled());
+        assert_eq!(result.name_result, Some(failed));
+        assert!(agents.names.graph_start_result(name_id, None).is_none());
+        let next = Uuid::new_v4();
+        assert_eq!(
+            agents.names.reserve_graph_start(
+                next,
+                target,
+                AgentKind::Claude,
+                Some(name),
+                caller,
+                deadline,
+            ),
+            Ok(name),
+        );
+        agents.names.close_start(next);
+        fixture.finish().await;
+    }
 }
 
 impl super::Broker {
@@ -931,6 +1349,7 @@ impl super::Broker {
                     deadline: Instant::now() + Duration::from_secs(20),
                     finished: std::sync::atomic::AtomicBool::new(false),
                     start_deadline: std::sync::Mutex::new(None),
+                    name_id: Uuid::new_v4(),
                     slot: std::sync::Arc::new(permit),
                 };
                 self.panes
@@ -968,6 +1387,7 @@ impl super::Broker {
             return Ok(receipt);
         }
         if request.expected_attempt != receipt.attempt
+            || !receipt.settled()
             || !matches!(receipt.phase, Phase::StartFailed | Phase::SupervisionFailed)
         {
             return Err(Failure::Changed);
@@ -1015,6 +1435,7 @@ impl super::Broker {
                     deadline: Instant::now() + Duration::from_secs(20),
                     finished: std::sync::atomic::AtomicBool::new(false),
                     start_deadline: std::sync::Mutex::new(None),
+                    name_id: Uuid::new_v4(),
                     slot: std::sync::Arc::new(permit),
                 };
                 self.panes
@@ -1057,6 +1478,7 @@ pub(in crate::runtime) struct GraphJob {
     deadline: Instant,
     finished: std::sync::atomic::AtomicBool,
     start_deadline: std::sync::Mutex<Option<Instant>>,
+    name_id: Uuid,
     slot: std::sync::Arc<OwnedSemaphorePermit>,
 }
 impl GraphJob {
@@ -1146,32 +1568,180 @@ impl GraphJob {
         location: Option<sodashitsu_protocol::graph_pane::Location>,
         reason: Option<Reason>,
     ) -> Result<()> {
-        self.broker
+        self.publish(|receipt| {
+            receipt.phase = phase;
+            receipt.location = location;
+            receipt.reason = reason;
+        })
+    }
+
+    fn publish(&self, change: impl FnOnce(&mut Receipt)) -> Result<()> {
+        let mut records = self
+            .broker
             .graph_records
             .lock()
-            .map_err(|_| Failure::Internal)?
-            .update(
-                self.request.operation_id,
-                self.attempt,
-                phase,
-                location,
-                reason,
-                Instant::now(),
-            )
+            .map_err(|_| Failure::Internal)?;
+        if records.publish(
+            self.request.operation_id,
+            self.attempt,
+            Instant::now(),
+            change,
+        )? {
+            self.finished
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        Ok(())
     }
+
+    fn name_target(location: sodashitsu_tasks::operator::Location) -> Option<StartTarget> {
+        StartTarget::new(
+            location.workspace.as_uuid(),
+            location.pane.as_uuid(),
+            location.run.as_uuid(),
+        )
+    }
+
+    pub(in crate::runtime) fn reserve_name(
+        &self,
+        location: sodashitsu_tasks::operator::Location,
+    ) -> std::result::Result<(), Reason> {
+        let Some(kind) = self.request.kind.agent() else {
+            return Ok(());
+        };
+        let target = Self::name_target(location).ok_or(Reason::Internal)?;
+        let agents = self.broker.panes.agent_context();
+        agents.names.prune_expired_starts();
+        agents.names.prune_closed();
+        let name = self
+            .caller
+            .with_held_login(|| {
+                Some(agents.names.reserve_graph_start(
+                    self.name_id,
+                    target,
+                    kind,
+                    self.request.agent_name,
+                    self.caller.clone(),
+                    self.deadline,
+                ))
+            })
+            .ok_or(Reason::Unauthorized)?
+            .map_err(|reason| match reason {
+                NameReason::NameConflict => Reason::NameConflict,
+                NameReason::Capacity => Reason::Capacity,
+                NameReason::Deadline => Reason::Deadline,
+                _ => Reason::Internal,
+            })?;
+        self.publish(|receipt| {
+            receipt.name_result = Some(NameResult::Pending { name: Some(name) });
+        })
+        .map_err(|_| Reason::Internal)
+    }
+
+    fn snapshot_name(&self, reason: NameReason) -> NameResult {
+        self.broker
+            .panes
+            .agent_context()
+            .names
+            .graph_start_result(self.name_id, Some(reason))
+            .unwrap_or(NameResult::Failed {
+                name: self.request.agent_name,
+                reason,
+            })
+    }
+
+    fn release_name(&self) {
+        if self.request.kind.agent().is_some() {
+            self.broker
+                .panes
+                .agent_context()
+                .names
+                .close_start(self.name_id);
+        }
+    }
+
+    pub(in crate::runtime) async fn observe_name(
+        &self,
+        location: sodashitsu_tasks::operator::Location,
+        run: crate::runtime::panes::NameBindingRun,
+    ) {
+        if self.request.kind.agent().is_none() {
+            return;
+        }
+        let deadline = self.deadline.min(Instant::now() + Duration::from_secs(5));
+        let agents = self.broker.panes.agent_context();
+        let result = match Self::name_target(location) {
+            Some(target) => match self.caller.with_held_login(|| {
+                Some(run.while_current(|| {
+                    agents
+                        .names
+                        .arm_graph_start(self.name_id, target, &run, deadline)
+                }))
+            }) {
+                Some(Some(Ok(()))) => {
+                    tokio::select! {
+                        reason = self.broker.panes.observe_graph_name(
+                            self.caller.clone(), target, self.name_id, deadline,
+                        ) => reason,
+                        _ = run.ended() => NameReason::RunChanged,
+                    }
+                }
+                Some(Some(Err(reason))) => reason,
+                Some(None) => NameReason::RunChanged,
+                None => NameReason::Unauthorized,
+            },
+            None => NameReason::Internal,
+        };
+        let name = self.snapshot_name(result);
+        if self
+            .publish(|receipt| receipt.name_result = Some(name))
+            .is_err()
+        {
+            self.broker.clients.fault();
+        }
+        self.release_name();
+    }
+
     pub(in crate::runtime) fn finish(
         &self,
         phase: Phase,
         location: Option<sodashitsu_protocol::graph_pane::Location>,
         reason: Option<Reason>,
     ) {
-        if !self
-            .finished
-            .swap(true, std::sync::atomic::Ordering::AcqRel)
+        if !self.active() {
+            return;
+        }
+        let location =
+            location.or_else(|| self.current_receipt().and_then(|receipt| receipt.location));
+        let finish_name = self.request.kind.agent().is_some()
+            && (matches!(phase, Phase::Rejected | Phase::StartFailed)
+                || phase == Phase::Unknown && location.as_ref().is_none_or(|v| v.run_id.is_none()));
+        let name = finish_name.then(|| {
+            self.snapshot_name(match reason {
+                Some(Reason::NameConflict) => NameReason::NameConflict,
+                Some(Reason::Capacity) => NameReason::Capacity,
+                Some(Reason::Deadline) => NameReason::Deadline,
+                Some(Reason::Unauthorized) => NameReason::Unauthorized,
+                Some(Reason::Changed) => NameReason::RunChanged,
+                Some(Reason::OutcomeUnknown) => NameReason::StartUnconfirmed,
+                Some(Reason::Internal) => NameReason::Internal,
+                _ => NameReason::StartFailed,
+            })
+        });
+        if self
+            .publish(|receipt| {
+                receipt.phase = phase;
+                receipt.location = location;
+                receipt.reason = reason;
+                if let Some(name) = name {
+                    receipt.name_result = Some(name);
+                }
+            })
+            .is_err()
         {
-            if self.report(phase, location, reason).is_err() {
-                self.broker.clients.fault();
-            }
+            self.broker.clients.fault();
+        }
+        if finish_name {
+            self.release_name();
         }
     }
     pub(in crate::runtime) async fn prepare(
@@ -1236,24 +1806,38 @@ impl GraphJob {
 }
 impl Drop for GraphJob {
     fn drop(&mut self) {
-        if self.active() {
-            let location = self
-                .broker
-                .graph_records
-                .lock()
-                .ok()
-                .and_then(|mut records| {
-                    records
-                        .receipt(
-                            self.caller.owner(),
-                            self.request.boot_id,
-                            self.request.operation_id,
-                            Instant::now(),
-                        )
-                        .ok()
+        if self.active()
+            && let Some(receipt) = self.current_receipt()
+        {
+            let has_run = receipt
+                .location
+                .as_ref()
+                .is_some_and(|v| v.run_id.is_some());
+            let name = matches!(receipt.name_result, Some(NameResult::Pending { .. })).then(|| {
+                self.snapshot_name(if has_run {
+                    NameReason::Unobserved
+                } else {
+                    NameReason::StartUnconfirmed
                 })
-                .and_then(|r| r.location);
-            self.finish(Phase::Unknown, location, Some(Reason::OutcomeUnknown));
+            });
+            if self
+                .publish(|receipt| {
+                    if matches!(
+                        receipt.phase,
+                        Phase::Creating | Phase::Starting | Phase::Supervising
+                    ) {
+                        receipt.phase = Phase::Unknown;
+                        receipt.reason = Some(Reason::OutcomeUnknown);
+                    }
+                    if let Some(name) = name {
+                        receipt.name_result = Some(name);
+                    }
+                })
+                .is_err()
+            {
+                self.broker.clients.fault();
+            }
         }
+        self.release_name();
     }
 }

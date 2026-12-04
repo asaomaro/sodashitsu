@@ -1,7 +1,13 @@
 //! Runtime-only names for owned physical agent observations.
 use super::{Failure, Result};
 use sodashitsu_agent_observation::{Agent, Kind, Request, Status};
-use sodashitsu_protocol::{agent_keys::Target, agent_names::AgentName};
+use sodashitsu_protocol::{
+    agent_keys::Target,
+    agent_kind::AgentKind,
+    agent_names::AgentName,
+    agent_start::{NameFailure, Target as StartTarget},
+    graph_pane::{NameReason, NameResult},
+};
 use sodashitsu_pty::{ForegroundStamp, ProcessImage};
 use std::{
     sync::{Mutex, Weak},
@@ -25,6 +31,17 @@ pub(in crate::runtime) struct Named {
 struct Table {
     rows: Vec<Named>,
     starts: Vec<StartReservation>,
+}
+impl Table {
+    fn start_conflicts(&self, name: AgentName, target: StartTarget, now: Instant) -> bool {
+        self.iter().any(|row| row.name == name)
+            || self.starts.iter().any(|record| {
+                record.occupies(now)
+                    && (record.name == name
+                        || (record.target.pane_id == target.pane_id
+                            && record.target.run_id == target.run_id))
+            })
+    }
 }
 impl std::ops::Deref for Table {
     type Target = Vec<Named>;
@@ -75,8 +92,7 @@ impl Names {
             }) || rows.starts.iter().any(|r| {
                 r.target.pane_id == request.pane_id()
                     && r.target.run_id == request.run_id()
-                    && Instant::now() < r.deadline
-                    && matches!(r.state, StartState::Reserved | StartState::Awaiting { .. })
+                    && r.occupies(Instant::now())
             })
         })
     }
@@ -146,11 +162,10 @@ impl Names {
                 .iter()
                 .enumerate()
                 .any(|(i, r)| Some(i) != index && r.name == name)
-                || rows.starts.iter().any(|r| {
-                    r.name == name
-                        && Instant::now() < r.deadline
-                        && matches!(r.state, StartState::Reserved | StartState::Awaiting { .. })
-                }))
+                || rows
+                    .starts
+                    .iter()
+                    .any(|r| r.name == name && r.occupies(Instant::now())))
         {
             return Err(Failure::Busy);
         }
@@ -220,7 +235,9 @@ impl Names {
         if let Ok(mut table) = self.0.lock() {
             let mut i = 0;
             while i < table.starts.len() {
-                if table.starts[i].deadline <= now {
+                if table.starts[i].deadline <= now
+                    && matches!(table.starts[i].grant, StartGrant::Connection(_))
+                {
                     expired.push(table.starts.swap_remove(i));
                 } else {
                     i += 1;
@@ -236,19 +253,115 @@ impl Names {
         if now >= record.deadline || table.starts.len() >= sodashitsu_domain::MAX_PANES {
             return Err(Failure::Busy);
         }
-        if table.iter().any(|r| r.name == record.name)
-            || table.starts.iter().any(|r| {
-                now < r.deadline
-                    && matches!(r.state, StartState::Reserved | StartState::Awaiting { .. })
-                    && (r.name == record.name
-                        || (r.target.pane_id == record.target.pane_id
-                            && r.target.run_id == record.target.run_id))
-            })
-        {
+        if table.start_conflicts(record.name, record.target, now) {
             return Err(Failure::Busy);
         }
         table.starts.push(record.clone());
         Ok(())
+    }
+    /// Claim an explicit or generated name in the same table used by ordinary
+    /// naming. The fresh run intent exists before its PTY is installed.
+    pub fn reserve_graph_start(
+        &self,
+        operation_id: Uuid,
+        target: StartTarget,
+        kind: AgentKind,
+        requested: Option<AgentName>,
+        grant: crate::runtime::caller::CallerGrant,
+        deadline: Instant,
+    ) -> std::result::Result<AgentName, NameReason> {
+        let mut table = self.0.lock().map_err(|_| NameReason::Internal)?;
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(NameReason::Deadline);
+        }
+        if table.starts.len() >= sodashitsu_domain::MAX_PANES {
+            return Err(NameReason::Capacity);
+        }
+        let name = match requested {
+            Some(name) if table.start_conflicts(name, target, now) => {
+                return Err(NameReason::NameConflict);
+            }
+            Some(name) => name,
+            None => (1..=2 * sodashitsu_domain::MAX_PANES + 1)
+                .filter_map(|n| AgentName::parse(&format!("{}-{n}", kind.as_str())))
+                .find(|name| !table.start_conflicts(*name, target, now))
+                .ok_or(NameReason::Capacity)?,
+        };
+        table.starts.push(StartReservation {
+            operation_id,
+            name,
+            target,
+            kind: kind.into(),
+            deadline,
+            grant: StartGrant::Caller(grant),
+            run: None,
+            state: StartState::Reserved,
+        });
+        Ok(name)
+    }
+
+    pub fn arm_graph_start(
+        &self,
+        id: Uuid,
+        target: StartTarget,
+        run: &crate::runtime::panes::NameBindingRun,
+        deadline: Instant,
+    ) -> std::result::Result<(), NameReason> {
+        let mut table = self.0.lock().map_err(|_| NameReason::Internal)?;
+        let record = table
+            .starts
+            .iter_mut()
+            .find(|r| r.operation_id == id && matches!(r.grant, StartGrant::Caller(_)))
+            .ok_or(NameReason::Internal)?;
+        let now = Instant::now();
+        if now >= deadline || now >= record.deadline {
+            return Err(NameReason::Deadline);
+        }
+        if record.target != target || !matches!(record.state, StartState::Reserved) {
+            return Err(NameReason::RunChanged);
+        }
+        record.deadline = record.deadline.min(deadline);
+        record.run = Some(run.clone());
+        record.state = StartState::Awaiting { written_at: now };
+        Ok(())
+    }
+
+    /// A terminal graph result survives expiration until its job publishes it.
+    pub fn graph_start_result(&self, id: Uuid, finish: Option<NameReason>) -> Option<NameResult> {
+        let mut table = self.0.lock().ok()?;
+        let record = table
+            .starts
+            .iter_mut()
+            .find(|r| r.operation_id == id && matches!(r.grant, StartGrant::Caller(_)))?;
+        if let Some(reason) = finish
+            && matches!(
+                record.state,
+                StartState::Reserved | StartState::Awaiting { .. }
+            )
+        {
+            record.state = StartState::GraphFailed { reason };
+        }
+        let name = record.name;
+        Some(match record.state {
+            StartState::Reserved | StartState::Awaiting { .. } => {
+                NameResult::Pending { name: Some(name) }
+            }
+            StartState::Bound { agent_id } => NameResult::Bound { name, agent_id },
+            StartState::Failed { error } => NameResult::Failed {
+                name: Some(name),
+                reason: match error {
+                    NameFailure::WrongEngine => NameReason::WrongEngine,
+                    NameFailure::RunChanged => NameReason::RunChanged,
+                    NameFailure::Cancelled => NameReason::StartFailed,
+                    NameFailure::Expired => NameReason::Deadline,
+                },
+            },
+            StartState::GraphFailed { reason } => NameResult::Failed {
+                name: Some(name),
+                reason,
+            },
+        })
     }
     pub fn start_candidate(&self, request: Request) -> Option<StartReservation> {
         let table = self.0.lock().ok()?;
@@ -277,14 +390,16 @@ impl Names {
     ) -> Option<sodashitsu_protocol::agent_start::NameStatusReply> {
         use sodashitsu_protocol::agent_start::{NameStatus, NameStatusReply};
         let table = self.0.lock().ok()?;
-        let r = table
-            .starts
-            .iter()
-            .find(|r| r.operation_id == id && Instant::now() < r.deadline)?;
+        let r = table.starts.iter().find(|r| {
+            r.operation_id == id
+                && Instant::now() < r.deadline
+                && matches!(r.grant, StartGrant::Connection(_))
+        })?;
         let status = match r.state {
             StartState::Reserved | StartState::Awaiting { .. } => NameStatus::Pending,
             StartState::Bound { agent_id } => NameStatus::Bound { agent_id },
             StartState::Failed { error } => NameStatus::Failed { error },
+            StartState::GraphFailed { .. } => return None,
         };
         Some(NameStatusReply {
             target: r.target,
@@ -336,7 +451,6 @@ impl Names {
         expires: Instant,
         expires_at: u64,
     ) -> (Option<AgentName>, Option<Named>) {
-        use sodashitsu_protocol::agent_start::NameFailure;
         let Ok(mut table) = self.0.lock() else {
             return (None, None);
         };
@@ -373,7 +487,10 @@ impl Names {
             return (None, None);
         }
         let name = record.name;
-        let run_gate = std::sync::Arc::downgrade(&record.run.send_gate);
+        let Some(run) = &record.run else {
+            return (None, None);
+        };
+        let run_gate = std::sync::Arc::downgrade(&run.send_gate);
         let target = match Target::new(
             request.workspace_id(),
             request.pane_id(),
@@ -392,7 +509,21 @@ impl Names {
         let old_index = table.iter().position(|r| {
             r.target.pane_id == request.pane_id() && r.target.run_id == request.run_id()
         });
+        // A normal name edit on this newly installed graph run wins over its
+        // still-pending initial name. Preserve the ordinary shell-start path.
+        let graph = matches!(record.grant, StartGrant::Caller(_));
+        if graph && old_index.is_some() {
+            table.starts[index].state = StartState::GraphFailed {
+                reason: NameReason::RunChanged,
+            };
+            return (None, None);
+        }
         if old_index.is_none() && table.len() >= sodashitsu_domain::MAX_PANES {
+            if graph {
+                table.starts[index].state = StartState::GraphFailed {
+                    reason: NameReason::Capacity,
+                };
+            }
             return (None, None);
         }
         let old = old_index.map(|i| table.swap_remove(i));
@@ -461,20 +592,39 @@ pub(in crate::runtime) struct StartReservation {
     pub target: sodashitsu_protocol::agent_start::Target,
     pub kind: Kind,
     pub deadline: Instant,
-    pub grant: crate::runtime::lifecycle::ConnectionGrant,
-    pub run: crate::runtime::panes::NameBindingRun,
+    pub grant: StartGrant,
+    pub run: Option<crate::runtime::panes::NameBindingRun>,
     pub state: StartState,
 }
+impl StartReservation {
+    fn occupies(&self, now: Instant) -> bool {
+        now < self.deadline
+            && matches!(
+                self.state,
+                StartState::Reserved | StartState::Awaiting { .. }
+            )
+    }
+}
+
+#[derive(Clone)]
+pub(in crate::runtime) enum StartGrant {
+    Connection(crate::runtime::lifecycle::ConnectionGrant),
+    Caller(crate::runtime::caller::CallerGrant),
+}
+impl StartGrant {
+    pub fn publish<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
+        match self {
+            Self::Connection(grant) => grant.publish(effect).ok(),
+            Self::Caller(grant) => grant.with_held_login(|| Some(effect())),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::runtime) enum StartState {
     Reserved,
-    Awaiting {
-        written_at: Instant,
-    },
-    Bound {
-        agent_id: Uuid,
-    },
-    Failed {
-        error: sodashitsu_protocol::agent_start::NameFailure,
-    },
+    Awaiting { written_at: Instant },
+    Bound { agent_id: Uuid },
+    Failed { error: NameFailure },
+    GraphFailed { reason: NameReason },
 }
