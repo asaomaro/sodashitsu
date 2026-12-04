@@ -50,3 +50,9 @@
 - 背景: crossの一次照合で、TUIが自分の最後の観測にsettled失敗を要求し、同じownerとoperation IDを知る別接続が続行した現在値を拒否すると確認した。serverの受理条件は最新server状態に対するもので、readerが各中間値を見た証拠ではない。
 - 決定: 既知pane/runと同じrunの確定名を保って新しいattemptを採用する。操作を送るときは引き続き最新のsettled失敗に限る。設計の既存の意図を明示し、TUIの同じreceipt比較だけを修正する。
 - 影響: 新しいtaskやwire形式は追加しない。修正前の1FAILを記録してから直し、connection/formの影響範囲だけ確認、crossの差分再点検を行う。SodaはTUIに依存するため固定候補を再ビルドするが、無変更のCLI/Webを再ビルドしない。
+
+## D10: グラフから通常端末へ移る前に対象statusを再照合する
+
+- 背景: 正式R1で起動続行自体は成功するが、可視ペインの停止statusキャッシュが残り通常端末が表示されなかった。構成のrefreshStateだけでは既存entryのstatusを更新しない。
+- 決定: 既存のrefreshPane/reconcileを、既知所属と物理接続・画面scopeを前後で照合して再利用する。過去receiptのrunを現在値として固定せず、現在のstatusを読む。再起動ボタンやページ再読込で試験を通す対処はしない。
+- 影響: Webclient/graph移動と限定試験、生成Webassetsのみ。タブfixtureは実DOMで確かめたcombobox指定へ訂正。正式再実行は失敗したbrowser2件を対象にし、無変更のTTY2群・auto/競合の既通過ケースを反復しない。新work/taskは追加せず、修正差分の独立確認はfresh finalへ含める。

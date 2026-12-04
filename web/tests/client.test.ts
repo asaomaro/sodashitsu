@@ -2541,6 +2541,24 @@ it('serializes arrangement, settings and history on the one available graph repl
   await expect(settings).resolves.toMatchObject({ revision: 7 });
 });
 
+it('refreshes a visible graph target whose cached status was stopped before selecting it', async () => {
+  const f=fixture();
+  f.setStatus({pane_id:P,run_id:null,status:'not_running',pid:null,exit:null,terminal:null,error:null});
+  await f.selected();
+  expect(f.sockets[0]!.sent.filter(row=>row.method==='pane_subscribe')).toHaveLength(0);
+  f.setStatus({pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null});
+  await f.c.refreshGraphPaneStatus(P,()=>true);
+  expect(f.fetches.filter(row=>row.path===`/api/v1/panes/${P}/status`)).toHaveLength(2);
+  expect(f.sockets[0]!.sent.filter(row=>row.method==='pane_subscribe').at(-1)?.params).toMatchObject({pane_id:P,run_id:R});
+});
+
+it('does not refresh a graph target after its selection scope is invalidated', async () => {
+  const f=fixture(); await f.selected();
+  const before=f.fetches.length;
+  await expect(f.c.refreshGraphPaneStatus(P,()=>false)).rejects.toMatchObject({code:'stale_connection'});
+  expect(f.fetches).toHaveLength(before);
+});
+
 it('cancels a queued graph pane add before send and marks an actual send attempt', async () => {
   const f=fixture(); await f.ready();
   const socket=f.sockets[0]!, original=socket.handler, pending:Sent[]=[];

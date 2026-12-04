@@ -1895,6 +1895,8 @@ async function selectGraphPane(target: GraphLocation): Promise<void> {
       graphDialog.value?.focusRefresh();
       return;
     }
+    await client.refreshGraphPaneStatus(target.pane_id,()=>current() && hasGraphLocation(target));
+    if (!current() || !hasGraphLocation(target)) return;
     closeGraph(false);
     const committed = graphGeneration;
     const sameSelection = () => graphScope(epoch) && graphGeneration === committed && hasGraphLocation(target);

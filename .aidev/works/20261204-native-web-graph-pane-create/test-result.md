@@ -332,3 +332,109 @@ error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ## cross修正後
 
 `web-graph-pane-cross-latest-green-v1`: exit0、40.923秒。変更したTUI connectionの8件と利用側フォーム14件がPASS、failed/ignored0。fmt checkもPASS。修正前の最新readback試験1件がPASSへ変わり、既知pane/run/名前と古い応答の拒否を維持した。無変更のサーバー/Webとグラフ描画/窓は再実行しない。uniqueはRust62+Web189=251件。coverageは12/12、task3、gaps0で維持。
+
+## 正式smoke R1 — 失敗の証跡
+
+以下の貼付けは行末の空白だけを除去し、完全なbytesはSHA付きのimmutable logへ保持している。
+
+`web-graph-pane-formal-v1`: bbb9ff99/固定candidate-v2、exit4、140.438秒。実UIDのTTY2群とbrowser自動名/競合1件PASS。browserの対象変更（タブselectを見つけられず90秒）と同pane続行後の端末出力（xtermツリーが見つからず）2件FAIL。製品/fixtureどちらの問題かはまだ未確定で、修正前に記録する。config元bytes/mode・固定5ファイル・root/WT同HEAD・製品source/WT trackedの不変更はfinally検査PASS。pnpmのsymlink依存検査warning後にも実Playwright3件を実行しており、このwarningを実行済みの代替にしていない。生出力:
+
+```text
+smoke: 20261204-native-web-graph-pane-create
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --graph-pane-create
+ok actual graph pane identity
+ok isolated engine in real PTY: failed start then continue same pane, run and supervisor
+ok actual graph pane identity
+ok actual TUI cancel, target refresh, Qwen review, spawn, supervisor and observation
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 989ms)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 3 tests using 1 worker
+
+[1/3] tests/graph-pane-create.spec.ts:24:1 › target, cancellation, names, supervisor, reconnect and saved pane
+  1) tests/graph-pane-create.spec.ts:24:1 › target, cancellation, names, supervisor, reconnect and saved pane
+
+    Test timeout of 90000ms exceeded.
+
+    Error: locator.selectOption: Test timeout of 90000ms exceeded.
+    Call log:
+      - waiting for getByRole('dialog', { name: /^(ペインを追加|追加内容の確認|追加の結果)$/ }).getByLabel('タブ', { exact: true })
+
+
+      31 |  await expect(page.locator(`#tab-${target.tab_id}`)).toBeVisible();await open(page);
+      32 |  const initialOptions=sent(wire,'graph_pane_options').length;
+    > 33 |  await form(page).getByLabel('タブ',{exact:true}).selectOption(target.tab_id);
+         |                                                 ^
+      34 |  await expect.poll(()=>sent(wire,'graph_pane_options').length).toBeGreaterThan(initialOptions);
+      35 |  await expect(form(page).getByLabel('種類')).toBeEnabled();
+      36 |  await form(page).getByLabel('種類').selectOption('qwen');await form(page).getByLabel('ペイン表示名').fill('EXPLICIT_PANE');
+        at /workspaces/sodashitsu-local-work-smoke-dec04/web/tests/graph-pane-create.spec.ts:33:49
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/graph-pane-create-target-c-0777f-or-reconnect-and-saved-pane/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/graph-pane-create-target-c-0777f-or-reconnect-and-saved-pane/error-context.md
+
+
+[2/3] tests/graph-pane-create.spec.ts:61:1 › definite failed start continues once in the same pane
+  2) tests/graph-pane-create.spec.ts:61:1 › definite failed start continues once in the same pane ──
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('.pane-surface[data-active=true]').locator('.xterm-accessibility-tree')
+    Expected substring: "GRAPH_ENGINE_STARTED"
+    Timeout: 8000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" locator('.pane-surface[data-active=true]').locator('.xterm-accessibility-tree') with timeout 8000ms
+      - waiting for locator('.pane-surface[data-active=true]').locator('.xterm-accessibility-tree')
+
+
+      65 |  const first=(await state(page,soda)).snapshot.workspaces[0]!.tabs.flatMap(t=>t.panes).filter(p=>p.label==='RETRY_PANE');expect(first).toHaveLength(1);expect((await status(page,soda,first[0]!.id)).run_id).toBeNull();
+      66 |  await symlink('/bin/sh',join(soda.directory,'engine-interpreter'));await button(page,'起動を続ける').click();await expect(form(page)).toContainText('起動: OS 起動済み');expect(sent(wire,'graph_pane_continue')).toHaveLength(1);expect(sent(wire,'graph_pane_add')).toHaveLength(1);
+    > 67 |  const after=(await state(page,soda)).snapshot.workspaces[0]!.tabs.flatMap(t=>t.panes).filter(p=>p.label==='RETRY_PANE');expect(after.map(p=>p.id)).toEqual([first[0]!.id]);await button(page,'端末を開く').click();await expect(activePane(page)).toHaveAttribute('data-pane-id',first[0]!.id);await expect(output(page)).toContainText('GRAPH_ENGINE_STARTED');
+         |                                                                                                                                                                                                                                                                                                                       ^
+      68 | });
+      69 |
+      70 | test('automatic names remain distinct and a conflicting explicit name is rejected',async({page,soda})=>{
+        at /workspaces/sodashitsu-local-work-smoke-dec04/web/tests/graph-pane-create.spec.ts:67:311
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/graph-pane-create-definite-7017e-inues-once-in-the-same-pane/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/graph-pane-create-definite-7017e-inues-once-in-the-same-pane/error-context.md
+
+
+[3/3] tests/graph-pane-create.spec.ts:70:1 › automatic names remain distinct and a conflicting explicit name is rejected
+  2 failed
+    tests/graph-pane-create.spec.ts:24:1 › target, cancellation, names, supervisor, reconnect and saved pane
+    tests/graph-pane-create.spec.ts:61:1 › definite failed start continues once in the same pane ───
+  1 passed (2.0m)
+smoke: fail (exit 1)
+formal checks: root/WT same committed HEAD, product closure unchanged, fixed five artifacts, original config restored
+
+```
+
+## 正式R1の原因切り分け
+
+`web-graph-pane-runtime-diagnosis-v1`: exit0、8.265秒。rootが隔離Chromiumの同じlabel/select構造で getByLabel完全一致0件・combobox1件を確認し、case1のfixture指定を誤りと確定。同じshebang/私有interpreter/Codex actorの実PTYは、続行後にstatus runningへ移り7秒間exitなし、receipt Ready attempt2（命名Unobserved）を確認した。診断は受入試験の代わりには数えない。
+
+rootがClient.reconcile（entry未作成時だけstatus取得）、refreshState（構成だけ）、selectGraphPane（構成照合後viewを再利用）を直読。失敗時に作られた可視entryのnot_runningが続行後にも残ることを確認した。修正は既存refreshPane/reconcileをグラフから端末を開く前に対象・物理接続scope付きで使うもの。元の実DOM出力assertionを保ち、追加のHTTP running確認を画面合格の代替にしない。
+
+## 状態キャッシュ修正の限定確認
+
+`web-graph-pane-status-refresh-green-v1`: exit0、10.938秒。Web build（vue-tsc/Vite/assets）と変更したclient177件がPASS、failed/skipped0。停止cacheから実際のstatus GETを2回目に行って新runをsubscribeする試験と、失効scopeでは追加IOしない試験を含む。owner10件/型4件とRust62件は無変更の既通過結果を再利用し、限定確認uniqueは253件。正式R1の実DOM出力FAILの修正合否は、次の失敗browser2件の正式再実行で判定する。

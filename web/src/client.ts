@@ -1214,6 +1214,13 @@ export class Client {
     if (entry) { entry.draining = true; entry.painted = false; entry.cancel(); entry.settle(); }
     if (this.visible.has(pane)) await this.view([...this.visible], this.active);
   }
+  async refreshGraphPaneStatus(pane: UUID, current: () => boolean): Promise<void> {
+    const epoch=this.epoch, connection=this.connection;
+    const valid=()=>current() && this.phase==='ready' && this.epoch===epoch && connection!==null && this.connection===connection;
+    if(!valid()) throw new OperationError('stale_connection');
+    await this.refreshPane(pane);
+    if(!valid()) throw new OperationError('stale_connection');
+  }
   /** Copy caller bytes now. A rejection discards the whole unsent batch, never silently truncates a paste. */
   input(pane: UUID, bytes: Uint8Array, guard?: () => boolean): void {
     const entry = this.entries.get(pane), status = entry?.status;

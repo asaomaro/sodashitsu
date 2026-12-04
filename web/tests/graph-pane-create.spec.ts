@@ -30,7 +30,7 @@ test('target, cancellation, names, supervisor, reconnect and saved pane',async({
  const response=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'add_tab',workspace_id:workspace.id,cwd:soda.project,shell:'/bin/cat'}});expect(response.status()).toBe(200);const target=await response.json();
  await expect(page.locator(`#tab-${target.tab_id}`)).toBeVisible();await open(page);
  const initialOptions=sent(wire,'graph_pane_options').length;
- await form(page).getByLabel('タブ',{exact:true}).selectOption(target.tab_id);
+ await form(page).getByRole('combobox',{name:/^タブ/}).selectOption(target.tab_id);
  await expect.poll(()=>sent(wire,'graph_pane_options').length).toBeGreaterThan(initialOptions);
  await expect(form(page).getByLabel('種類')).toBeEnabled();
  await form(page).getByLabel('種類').selectOption('qwen');await form(page).getByLabel('ペイン表示名').fill('EXPLICIT_PANE');
@@ -44,7 +44,7 @@ test('target, cancellation, names, supervisor, reconnect and saved pane',async({
  await expect(form(page).getByLabel('ペイン表示名')).toBeVisible();expect(wire.bytes().length).toBe(before);
  await form(page).getByLabel('ペイン表示名').fill('EXPLICIT_PANE');await tabTo(page,button(page,'内容を確認'));await page.keyboard.press('Shift+Tab');await expect(form(page).getByLabel('監督役')).toBeFocused();await page.keyboard.press('Tab');await page.keyboard.press('Space');await expect(form(page).getByRole('heading',{name:'追加内容の確認'})).toBeFocused();await tabTo(page,button(page,'取消'));await page.keyboard.press('Enter');
  expect(sent(wire,'graph_pane_add')).toHaveLength(mutations);await expect(graph(page).getByRole('button',{name:'ペインを追加',exact:true})).toBeFocused();
- await graph(page).getByRole('button',{name:'ペインを追加',exact:true}).click();await form(page).getByLabel('タブ',{exact:true}).selectOption(target.tab_id);await expect(form(page).getByLabel('種類')).toBeEnabled();
+ await graph(page).getByRole('button',{name:'ペインを追加',exact:true}).click();await form(page).getByRole('combobox',{name:/^タブ/}).selectOption(target.tab_id);await expect(form(page).getByLabel('種類')).toBeEnabled();
  await form(page).getByLabel('種類').selectOption('qwen');await form(page).getByLabel('ペイン表示名').fill('EXPLICIT_PANE');await form(page).getByLabel(/担当名/).fill('worker');await form(page).getByLabel('監督役').selectOption(source.id);await review(page);
  await expect(form(page)).toContainText(target.tab_id.slice(0,8));await expect(form(page)).toContainText('担当名: worker');await submit(page);
  await expect(form(page)).toContainText('起動: OS 起動済み');await expect(form(page)).toContainText('監督線: 設定済み');await expect(form(page)).toContainText('担当名: 確定: worker',{timeout:15000});
@@ -64,7 +64,7 @@ test('definite failed start continues once in the same pane',async({page,soda})=
  await expect(form(page)).toContainText('起動: 起動に失敗しました');await expect(button(page,'起動を続ける')).toBeVisible({timeout:15000});
  const first=(await state(page,soda)).snapshot.workspaces[0]!.tabs.flatMap(t=>t.panes).filter(p=>p.label==='RETRY_PANE');expect(first).toHaveLength(1);expect((await status(page,soda,first[0]!.id)).run_id).toBeNull();
  await symlink('/bin/sh',join(soda.directory,'engine-interpreter'));await button(page,'起動を続ける').click();await expect(form(page)).toContainText('起動: OS 起動済み');expect(sent(wire,'graph_pane_continue')).toHaveLength(1);expect(sent(wire,'graph_pane_add')).toHaveLength(1);
- const after=(await state(page,soda)).snapshot.workspaces[0]!.tabs.flatMap(t=>t.panes).filter(p=>p.label==='RETRY_PANE');expect(after.map(p=>p.id)).toEqual([first[0]!.id]);await button(page,'端末を開く').click();await expect(activePane(page)).toHaveAttribute('data-pane-id',first[0]!.id);await expect(output(page)).toContainText('GRAPH_ENGINE_STARTED');
+ const after=(await state(page,soda)).snapshot.workspaces[0]!.tabs.flatMap(t=>t.panes).filter(p=>p.label==='RETRY_PANE');expect(after.map(p=>p.id)).toEqual([first[0]!.id]);await expect.poll(async()=>{const current=await status(page,soda,first[0]!.id);return current.status==='running' && !!current.run_id;}).toBe(true);await button(page,'端末を開く').click();await expect(activePane(page)).toHaveAttribute('data-pane-id',first[0]!.id);await expect(output(page)).toContainText('GRAPH_ENGINE_STARTED');
 });
 
 test('automatic names remain distinct and a conflicting explicit name is rejected',async({page,soda})=>{
