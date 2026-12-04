@@ -3,7 +3,7 @@ use unicode_width::UnicodeWidthChar;
 const MAX_BYTES: usize = 512 * 1024;
 
 /// Control and bidirectional formatting characters are displayed as one cell.
-pub(super) fn display_char(ch: char) -> char {
+pub(in crate::view::tab) fn display_char(ch: char) -> char {
     if ch.is_control()
         || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
     {
@@ -14,7 +14,7 @@ pub(super) fn display_char(ch: char) -> char {
 }
 
 /// Cell width used by both the raw editor and its renderer.
-pub(super) fn column_width(ch: char, column: usize) -> usize {
+pub(in crate::view::tab) fn column_width(ch: char, column: usize) -> usize {
     if ch == '\t' {
         4 - column % 4
     } else {
@@ -25,16 +25,21 @@ pub(super) fn column_width(ch: char, column: usize) -> usize {
 /// Raw document bytes are preserved; the cursor is always a UTF-8 boundary and
 /// never sits between the two bytes of a CRLF line ending.
 #[derive(Clone, Debug)]
-pub(super) struct Editor {
+pub(in crate::view::tab) struct Editor {
     text: String,
     cursor: usize,
     preferred_column: Option<usize>,
     newline: &'static str,
+    max_bytes: usize,
 }
 
 impl Editor {
-    pub(super) fn new(text: String) -> Option<Self> {
-        if text.len() > MAX_BYTES {
+    pub(in crate::view::tab) fn new(text: String) -> Option<Self> {
+        Self::with_limit(text, MAX_BYTES)
+    }
+
+    pub(in crate::view::tab) fn with_limit(text: String, max_bytes: usize) -> Option<Self> {
+        if text.len() > max_bytes {
             return None;
         }
         let newline = match text.find('\n') {
@@ -46,13 +51,14 @@ impl Editor {
             cursor: 0,
             preferred_column: None,
             newline,
+            max_bytes,
         })
     }
 
-    pub(super) fn text(&self) -> &str {
+    pub(in crate::view::tab) fn text(&self) -> &str {
         &self.text
     }
-    pub(super) fn cursor(&self) -> usize {
+    pub(in crate::view::tab) fn cursor(&self) -> usize {
         self.cursor
     }
 
@@ -67,8 +73,8 @@ impl Editor {
         }
     }
 
-    pub(super) fn insert(&mut self, value: &str) -> bool {
-        if value.is_empty() || value.len() > MAX_BYTES - self.text.len() {
+    pub(in crate::view::tab) fn insert(&mut self, value: &str) -> bool {
+        if value.is_empty() || value.len() > self.max_bytes - self.text.len() {
             return false;
         }
         self.text.insert_str(self.cursor, value);
@@ -78,11 +84,11 @@ impl Editor {
         true
     }
 
-    pub(super) fn newline(&mut self) -> bool {
+    pub(in crate::view::tab) fn newline(&mut self) -> bool {
         self.insert(self.newline)
     }
 
-    pub(super) fn backspace(&mut self) -> bool {
+    pub(in crate::view::tab) fn backspace(&mut self) -> bool {
         if self.cursor == 0 {
             return false;
         }
@@ -99,7 +105,7 @@ impl Editor {
         true
     }
 
-    pub(super) fn delete(&mut self) -> bool {
+    pub(in crate::view::tab) fn delete(&mut self) -> bool {
         if self.cursor == self.text.len() {
             return false;
         }
@@ -115,7 +121,7 @@ impl Editor {
         true
     }
 
-    pub(super) fn move_left(&mut self) -> bool {
+    pub(in crate::view::tab) fn move_left(&mut self) -> bool {
         if self.cursor == 0 {
             return false;
         }
@@ -133,7 +139,7 @@ impl Editor {
         true
     }
 
-    pub(super) fn move_right(&mut self) -> bool {
+    pub(in crate::view::tab) fn move_right(&mut self) -> bool {
         if self.cursor == self.text.len() {
             return false;
         }
@@ -163,7 +169,7 @@ impl Editor {
         column + column_width(ch, column)
     }
 
-    pub(super) fn position(&self) -> (usize, usize) {
+    pub(in crate::view::tab) fn position(&self) -> (usize, usize) {
         let (start, _) = self.line_bounds(self.cursor);
         let line = self.text[..start].bytes().filter(|&b| b == b'\n').count();
         let column = self.text[start..self.cursor]
@@ -215,27 +221,27 @@ impl Editor {
         true
     }
 
-    pub(super) fn move_up(&mut self) -> bool {
+    pub(in crate::view::tab) fn move_up(&mut self) -> bool {
         self.move_vertical(false)
     }
-    pub(super) fn move_down(&mut self) -> bool {
+    pub(in crate::view::tab) fn move_down(&mut self) -> bool {
         self.move_vertical(true)
     }
-    pub(super) fn move_home(&mut self) -> bool {
+    pub(in crate::view::tab) fn move_home(&mut self) -> bool {
         let target = self.line_bounds(self.cursor).0;
         let changed = self.cursor != target;
         self.cursor = target;
         self.preferred_column = None;
         changed
     }
-    pub(super) fn move_end(&mut self) -> bool {
+    pub(in crate::view::tab) fn move_end(&mut self) -> bool {
         let target = self.line_bounds(self.cursor).1;
         let changed = self.cursor != target;
         self.cursor = target;
         self.preferred_column = None;
         changed
     }
-    pub(super) fn goto_line1based(&mut self, line: usize) -> bool {
+    pub(in crate::view::tab) fn goto_line1based(&mut self, line: usize) -> bool {
         let target = line.saturating_sub(1);
         let mut start = 0;
         for _ in 0..target {
@@ -254,6 +260,17 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configured_capacity_applies_to_existing_text_and_atomic_insertions() {
+        assert!(Editor::with_limit("日本".into(), 5).is_none());
+        let mut editor = Editor::with_limit("日".into(), 6).unwrap();
+        assert!(!editor.insert("日本"));
+        assert_eq!(editor.text(), "日");
+        assert!(editor.insert("本"));
+        assert_eq!(editor.text(), "本日");
+        assert!(!editor.insert("\t"));
+    }
 
     #[test]
     fn preserves_mixed_line_endings_and_moves_crlf_atomically() {

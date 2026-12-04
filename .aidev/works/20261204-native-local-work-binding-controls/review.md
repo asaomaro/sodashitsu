@@ -65,3 +65,17 @@ CHECK: ok
 FINDINGS: 0
 
 通常CLI差分を正確性・規約で点検し指摘なし。rootが結果をtaskcheckへ記録。
+
+## T3 タスク点検 R1（Terra medium・別context）
+
+CHECK: findings
+FINDINGS: 1
+
+- [must][conv:-] local_work Recordsは有効なdraftを表示せず選択対象へ含め、見えない未保存draftをdだけで破棄できる。rootが全draftを対象付きで表示し、draft破棄を別入力の確認画面へ移す。既存local_workspaceだけへの途中指摘は点検者が対象外として撤回し、件数に含めない。
+
+## T3 タスク点検 R2（Terra medium・別context）
+
+CHECK: ok
+FINDINGS: 0
+
+下書き行の表示・破棄前の別入力確認と限定試験の修正を再点検し指摘なし。上限2巡、後続の結合修正はcross/fresh finalへ渡す。

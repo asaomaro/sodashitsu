@@ -1,0 +1,27 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "t3-actual-run-loss-v7",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/t3-actual-run-loss-v2.py",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/candidate-t3-normal-v7/soda",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/candidate-t3-normal-v7/sodactl",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/t3-actual-run-loss-v7-results"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 7.59,
+  "log_sha256": "5a78f12add9819d5a69e968a5e89c7e821b9dfcdffc2d9023f7a15408019037d"
+}

@@ -358,3 +358,209 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out;
 
 error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
+
+## T3 結合実装・単体正例（正式配布経路は継続中）
+
+- 通常TUIのCtrl+B b、実管理接続付きHTTP、固定・確認・メモ編集、Signalsが所有する一回送出ジョブ、4件の本文なし記録、保持下書き・明示再読取り/採用を結線。Editorは既存raw UTF-8/CRLF処理に利用別上限を指定。
+- compile-v1は既存machine/ownership_testsのSignals初期化に新field2件がなくE0063。rootが初期化だけを追記してcompile-v2 PASS69.452秒、既存全TUI399件PASS2.683秒。
+- T3独立点検R1 must1（非表示draftの無確認破棄）を修正。全draftの対象付き行、破棄前の別入力確認、保持/破棄・pending中の保護の限定試験を追加。R2指摘0。
+- compile-v3 PASS69.485秒、TUI全 **401件PASS**2.664秒（v2との重複を加算しない）。全source1883件SHA `28d791aee87c59e9505dcca9afb2b0703898bf2413598820c224a04a3b8be28c` を凍結。正例binaryをコピー保存し、これから採用fenceと破棄確認の実負対照・同一正例再通過、実配布TUI経路を検証する。T3はまだ未完了。
+
+### T3 実負対照 adoption
+
+画面世代の採用照合だけを外すとcase10（別のactive screen）でFAIL101、64.884秒。変異のfull freezeを検査し、bytes/modeと全baseline28d791へ完全復元。同じ保存済み正例e2314f2bでPASS。
+
+```text
+running 1 test
+test view::tab::local_work::state::tests::altered_identity_or_content_never_adopts ... FAILED
+
+failures:
+
+---- view::tab::local_work::state::tests::altered_identity_or_content_never_adopts stdout ----
+
+thread 'view::tab::local_work::state::tests::altered_identity_or_content_never_adopts' (516) panicked at crates/tui/src/view/tab/local_work/state.rs:294:13:
+case 10
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_work::state::tests::altered_identity_or_content_never_adopts
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 400 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```
+
+### T3 実負対照 discard
+
+下書きの即時削除へ戻すと実draftの存在assertでFAIL101、61.827秒。変異のfull freezeを検査し、bytes/modeと全baseline28d791へ完全復元。同じ保存済み正例e2314f2bでPASS。
+
+```text
+running 1 test
+test view::tab::local_work::tests::visible_unsaved_draft_requires_fresh_visible_confirmation_before_discard ... FAILED
+
+failures:
+
+---- view::tab::local_work::tests::visible_unsaved_draft_requires_fresh_visible_confirmation_before_discard stdout ----
+
+thread 'view::tab::local_work::tests::visible_unsaved_draft_requires_fresh_visible_confirmation_before_discard' (516) panicked at crates/tui/src/view/tab/local_work.rs:1186:9:
+assertion failed: p.draft.is_some()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_work::tests::visible_unsaved_draft_requires_fresh_visible_confirmation_before_discard
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 400 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```
+
+## T3 明示採用の現在性と最終単体正例
+
+- rootがe/a/新規名/置換確認後の明示採用にも、観測時と同じ確認IDでサーバーのbinding checkを通す読取りジョブを追加。画面離脱でcheck待ちを取消し、応答後の元・観測ID・期限を再検査してから新しいdraftを作る。結果不明の過去記録は成功へ書き換えない。
+- 上記の「check前に観測だけで下書きを作らない」「別owner・期限切れを使わない」試験を追加。最終TUI全 **402件PASS**（compileを含む68.377秒、実試験2.44秒）。source1883件SHA `08e0d9d7929348aa146dcfeb6c46e23b59e4580161ac17059173daec82601444`、保存済み正例binary SHA `419beeb0438a2de9725057054a7cc910b06cfa53b53990ca090089a02bd79552`・0700・15709992 bytes。v2/v3の繰返しは件数に足さない。
+- この差分はT3 taskcheck上限2巡後の結合補強で、cross/fresh finalに提示する。配布用buildと実TUI確認は継続中。
+
+## T3 実配布pair・通常TTY/PTYの検証
+
+- 正例v4 sourceから通常配布build PASS260.712秒。soda SHA `0e139a9c8d2cc9499dd8d97fced4abc7b17308e90fcd0db663d09413fdb31751`・79101568 bytes・0755、sodactl SHA `3be8b12df2c0e82fae2c8ecbbb46b09c206d122d50c22908fbb0ba1de137f5c6`・13558144 bytes・0755。
+- basic-v4/v4bはprivate HOMEによるPython user-site無効化でparamiko import以前に停止し、製品を実行していない。既存のreadonly site-packagesをPYTHONPATHへ明示し、bytecode書込みを止めたv4cが正式入力。実資格情報・実stateは不使用。
+- **basic-v4c PASS15.403秒**。引数なし/明示state-dirの両通常入口、実TTY/内PTY、実子プロセスからの正規report-hook、PJ設定→固定準備→単独y。Enter・paste y・同read yyでは確定しない。メモ作成、日本語/CRLF/TAB、保存後同context check、記録再読取り/明示採用、版付き更新、解除、最新描画/ACK後の同PTY実受信、本文・CtrlSの背後非流出を確認。
+- **edges-v4 PASS15.806秒**。実HTTPのwrite応答だけを8秒遮断し、実ファイル公開後にUnknownを追跡。同名の一致した本文を再読取りしても過去記録を成功へ変えず、未保存/試行済み下書きの置換は初期Enterで保持し、別の単独yと現在性checkで明示採用。メモPOSTはlist/write/read/writeの正確な4回で、自動再送なし。
+- この後、記録のOutcome優先表示・完全ID/hashの詳細画面、保持した下書きの旧owner見出し、対象を取得できない開口で入力を再評価する限定改善をまとめた。v5で再検証し、T4の狭幅/resize・run/接続交代・正式外部worktreeとcross/freshを続ける。T3はまだ未チェック。
+
+## T3 run交代の読取り後検査（実結合で発見、修正継続）
+
+- v5の記録詳細/旧owner見出しの限定改善は全403件PASS70.183秒（実試験2.46秒）。通常pairはv5ではまだ再buildしていない。
+- v4固定pairでread応答をproxyに保持し、実paneをstop/startして異なるrunへ交代させた。最初の実行は既存初期resize ACK設備の待機で本操作前に停止。2回目は実ACK/fence後に進み、**遅れて届いた旧本文が読取画面に現れる**ことを確認してFAIL25.414秒。これは今回の製品不具合であり、baseline失敗として除外しない。
+- rootがメモlist/readの返信後・表示採用前に、実runの一致と同じ確認IDのbinding checkを検査するbarrierを追加。run/report/PJ/接続の証明が古い場合は本文を採用せず、旧下書きを不可逆に退役して明示再選択の画面へ移す。接続のTransport断は送出ジョブを保持し、新しい物理接続で通常画面へ戻す回復を既存手順から結線。v6の単体/配布pair/実run交代再試験と、検査だけを外す負対照はこれから実行する。
+
+実失敗の生出力:
+
+```text
+READY initial pane_ack request {'pane_id': '1b4fc323-0bc0-409c-b4f1-cd5b6074ff15', 'run_id': '90c55931-2022-4a0f-bed6-368e8e7c1120', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_42b81609e1fb43569ebe55a93d77cf6d baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t3-actual-run-loss-v1.py", line 69, in <module>
+    shown=frame(tty,'Source or physical connection changed',log,'run-invalid',after=offset)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: run-invalid: 'Source or physical connection changed' absent from completed screen: ['Local work', 'w:da09066f p:1b4fc323 r:90c55931', '  MEMORY.md / target da09066f-13f3-4639-b001-a3a8093069cd / version e3ab19d6fb92df0037a08bec6ca32c9c7784d8bdd3a378ee9e1c7a483d05e899', '  日本語', '      first', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Saved (same context checked)', 'e edit / a explicitly adopt / Esc back']
+```
+
+## T3 v6単体正例と保持対象の負対照
+
+- run交代後の返信検査・接続断の再選択手順を追加したv6は全403件PASS64.098秒（実試験2.47秒）。source1883件SHA `68476f8d31a8fbd18fabdd2979d337d727e8808eff8e22d7f6113c43ed0f9a4c`、保存済み同一正例test binary SHA `a5aeb72ed2020e78e12896195d3d226694a795a11194f67d494f4bd9cbfbb0d8`・0700・15748512 bytes。
+- 保持した旧下書きの見出しを現在の画面ownerへ戻す負対照は、旧paneが見出しに残るassertでFAIL101・59.628秒。変異sourceSHA `e28f012b2349b8a81cc8e46693ec3a0d29db09719b33c607c7eb2f8f96a600b0` の実行前後一致、元のbytes/modeと全v6 sourceへ復元、保存済み同じ正例でPASS0.067秒。
+
+```text
+running 1 test
+test view::tab::local_work::tests::retained_header_and_record_details_keep_the_original_identity ... FAILED
+
+failures:
+
+---- view::tab::local_work::tests::retained_header_and_record_details_keep_the_original_identity stdout ----
+
+thread 'view::tab::local_work::tests::retained_header_and_record_details_keep_the_original_identity' (516) panicked at crates/tui/src/view/tab/local_work.rs:1293:9:
+assertion failed: screen.heading(p.draft.as_ref()).contains(&old)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_work::tests::retained_header_and_record_details_keep_the_original_identity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 402 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```
+
+## T3 v6 実TTY/PTYの結合結果
+
+- 正例build PASS222.722秒。固定soda SHA `f3d91a522fb8865f439096be829d25043ecbe11dbe5de6cdd3751bd52450310e`・79146752 bytes・0755。CLIはv4の `3be8b12d...` と同じ。異なるprivate HOME/state/net/pid/mountで各群を独立実行。
+- basic両入口PASS18.177秒、応答断/unknown/明示採用PASS17.955秒。
+- **実run交代PASS7.928秒**。保持した旧read返信は本文に採用されずInvalid表示→Esc→明示のCtrl+B Tab→新runの実ACK/新PTYの受信fenceへ復帰。旧PTY受信は不変、未選択のGHOST入力も新PTYへ送らない。
+- **実管理WS切断PASS12.450秒**。別の物理接続・同runへ戻り、旧下書きは読み取り専用、旧記録は保持。旧下書きへのCtrlSはメモPOST/実バイトを変えず、新しい観測と明示置換/同context checkから新しい下書きで保存できた。
+- narrow群は、48x5で確定/保存を禁止し実ファイル未作成、132x43へ戻した後に実保存/版更新までは通過。しかし保存拒否時のローカルnoticeが残り、検証済みSaved表示を覆うため最終表示assertでFAIL27.071秒。rootが新しい保存送出で旧noticeを消す修正を追加。既存のCtrlR再入力で戻り先がRecords自身へ変わる静的欠陥も同じv7に修正し、再入力→Escの限定試験を追加した。v7単体/配布/実narrow再検証へ進む。
+
+狭幅群の実失敗:
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t3-actual-narrow-v1.py", line 75, in <module>
+    frame(tty,'Saved (same context checked)',log,'checked-save',predicate=lambda f:f['lines'][0]=='Local work')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: checked-save: 'Saved (same context checked)' absent from completed screen: ['Local work', 'w:fcf3ead4 p:c9a2a647 r:309f3630 ->fcf3ead4 rev:82837406 MEMORY.md expected:e3ab19d6', '    first', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Save unavailable: inspect records, verify target or resize', 'Ctrl+S: save once / Enter, Tab, paste: text / Ctrl+R records / Esc back']
+```
+
+## T3 v7単体と記録画面の戻り先
+
+- 旧noticeの除去と繰返しCtrlRの戻り先保持を加えたv7、全404件PASS66.143秒（実2.46秒）。full source1883件SHA `a2d269cb45a20c4dad81e2b50515da71588ab75695584f7ec4efc4ccf43c93a6`。保存した正例test binary SHA `8b819035b4a2fc8438c82229b1e1a220aefd8c0834c41899a58580b7c6972165`・0700・15735880 bytes。
+- open_recordsの戻り先保持条件だけを外す負対照は、2回目に戻り先がEditのままであるassertでFAIL10167.090秒。変異sourceSHA `e30e766d30797e471c514964c1ba7094d9795bd26dfe4e7f5458820bd2f36ae4` 前後一致→元bytes/mode/全v7を復元→同じ保存済み正例PASS0.050秒。通常pairと実narrow/返信後照合の再検証は継続。
+
+```text
+running 1 test
+test view::tab::local_work::tests::repeated_record_open_keeps_the_original_return_page ... FAILED
+
+failures:
+
+---- view::tab::local_work::tests::repeated_record_open_keeps_the_original_return_page stdout ----
+
+thread 'view::tab::local_work::tests::repeated_record_open_keeps_the_original_return_page' (516) panicked at crates/tui/src/view/tab/local_work.rs:1305:9:
+assertion failed: screen.back == Page::Edit
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_work::tests::repeated_record_open_keeps_the_original_return_page
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 403 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```
+
+## T3 v7の通常TTY/PTY・全5群の正例
+
+- build PASS222.414秒。固定soda SHA `58312cacf8c385f5cfaea3c753d484a49f8e4aa35cde33175670cbcca362350f`・79146992 bytes・0755、CLIは `3be8b12d...`・13558144 bytes・0755。full source実行前後一致。
+- basic（引数なし/明示state-dir）PASS17.279秒、応答断・Unknown・観測/明示採用PASS17.420秒、実run交代・旧応答拒否・新PTY復帰PASS7.590秒、実管理接続交代・旧下書き読取り専用・新規採用PASS12.154秒。
+- **narrowもPASS11.373秒**。同OS readのOpen末尾/GHOST・paste・mouseを隔離、UTF-8分割貼付、48x5の確定/保存拒否と実ファイル不作成、132x43復帰後の本文保持/一回保存/検証済みSaved表示、最終の元PTYへGHOST/本文/制御キー非流出を確認。旧noticeで新しい保存結果を覆う不具合は正例を通過。5群・6シナリオであり、v4/v6との反復は新規件数に加えない。
+- 次に、読取り後照合と旧notice除去をそれぞれ一つだけ外して通常sodaを実buildする独立負対照を実行し、同じ正例pairで復元を確認する。T3の最終チェック・コミットは復元後。
+
+## T3 実配布バイナリーでの読取り後照合の負対照
+
+- Read分岐の返信後verify_observation呼出しだけを除去。List側の検査、受付前のサーバー検査、保存時の照合は維持。full変異source SHA `ada526781d371876045b9137bcdb1cf912ad5c4c721ad1418696ce3781913eaf` から通常sodaのbuild PASS222.568秒。
+- 同じ実TTY/PTYの保持返信/実stop-startケースで、旧runの本文が画面に現れ、Source invalidを待つassertがFAIL1（25.104秒）。初期ACK失敗やcompile失敗ではない。
+- 全変異sourceの実行前後一致を確認、元bytes/modeと全v7 source `a2d269...` へ完全復元。buildし直した別物ではなく保存済み同じ正例soda `58312cacf...` とCLIで、同じfixtureがPASS6.885秒。古い本文拒否から新runの実ACK/新PTYの受信fenceまで再通過。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t3-actual-run-loss-v2.py", line 71, in <module>
+    shown=frame(tty,'Source or physical connection changed',log,'run-invalid',after=offset)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: run-invalid: 'Source or physical connection changed' absent from completed screen: ['Local work', 'w:2c85f59d p:fdbee4f5 r:715fd3e8', '  MEMORY.md / target 2c85f59d-d07a-4b4b-8dd3-eb4ca125c084 / version e3ab19d6fb92df0037a08bec6ca32c9c7784d8bdd3a378ee9e1c7a483d05e899', '  日本語', '      first', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Saved (same context checked)', 'e edit / a explicitly adopt / Esc back']
+```
+
+## T3 実配布バイナリーでの旧noticeの負対照とタスク完了
+
+- 保存送出を受け付けた際のローカルnotice.clearだけを除去し、通常sodaをbuild PASS220.213秒。変異full source SHA `eecaa50c312ff5479ab51f3e679306fe30181f26ce06425b91cbc72b1ff7fe9d`。
+- 狭幅で保存を禁止→拡大後の実保存/版更新を確認した後も、旧Save unavailable表示が検証済みSavedを覆うため、狙ったchecked-save assertでFAIL1・26.536秒。ヘッダーの期待版 `e3ab19d6` は実保存済みの版で、保存前の拒否・compile失敗ではない。
+- 変異source前後一致→元bytes/mode/全v7 sourceへ完全復元→同じ保存済み正例soda `58312cacf...` とCLIで同じnarrow fixtureがPASS8.133秒。これでT3の404 unit、実5群6シナリオ、各単独変異と同一正例再通過を揃えた。taskcheckR2指摘0、以降の結合修正はT4後のcross/fresh finalで全体を点検する。T3だけを完了とし、T4/全11 AC/進捗率は正式結合とレビュー待ち。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t3-actual-narrow-v1.py", line 75, in <module>
+    frame(tty,'Saved (same context checked)',log,'checked-save',predicate=lambda f:f['lines'][0]=='Local work')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: checked-save: 'Saved (same context checked)' absent from completed screen: ['Local work', 'w:e06a9483 p:9516aaf4 r:8c9cae00 ->e06a9483 rev:541e6c74 MEMORY.md expected:e3ab19d6', '    first', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Save unavailable: inspect records, verify target or resize', 'Ctrl+S: save once / Enter, Tab, paste: text / Ctrl+R records / Esc back']
+```
+
+T3最終fmt検査PASS5.351秒、差分whitespace検査（生ログを除く）PASS。NCで生成した通常soda/TUI testの共有target出力は、保存済み正例と同じbytes/modeへ原子的に戻し、ハッシュを照合した。Cargofingerprintは将来の通常build時に再評価される。既存server libtestのT1負対照は本taskで直接実行しておらず、必要時は保存済み正例または通常rebuildを使う。

@@ -37,7 +37,7 @@
   - `workspace binding` と `workspace memory` を通常認証へ結線する。完全ID、期待版、確認ID、TLS/CAとbounded UTF-8 stdinを扱う。 `connection_id:null` と同じ通常セッションを使う別プロセスの準備・確認・変更を、管理WSを残さず行えるようにする。操作の結果は共有デコーダーで相関を検査し、出力先・終了コード・既知の対象・版を設計どおり区別する。
   - 欠落/重複入力、Cookieなし・別認証、相関しない応答、送出前拒否、送出後401や応答喪失、既知の元・固定版とメモ名からの観測を限定試験で確かめる。担当ペイン用入口への代行と変更の自動再送を行わない。
 
-- [ ] T3: 通常TUIで会話の固定・メモ編集・結果確認から同じ端末へ戻す
+- [x] T3: 通常TUIで会話の固定・メモ編集・結果確認から同じ端末へ戻す
       対象: `crates/tui/src/view/tab.rs::{Signals,Viewer,pause_for_overlay,paused_overlay_event,finish_switch}`、`view/tab/local_workspace.rs` と `local_workspace/{ui,editor,render}.rs` の編集・復帰の部品、`view/tab/schedule.rs` の確認、`connection/local_workspace.rs` のHTTP、`connection/tab.rs::Endpoint::{read_selection_state,workspace_choices,read_tab_state}`、`input.rs::{Action,Overlay,route_key,Paste}`、`input/extended.rs::ExtendedKey::{allows_workspace_open,allows_local_workspace}`、`interactive.rs::Interactive::{begin_overlay,suspend_input,quarantine_batch_tail}`、`view.rs::Controls`。通常起動の参照は `crates/server/src/bin/soda/launch.rs::run_workspace_tab`。根拠は research A7・A9、primary P12–P14・P19・P22
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

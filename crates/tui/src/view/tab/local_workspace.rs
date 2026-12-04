@@ -1,8 +1,8 @@
 //! State retained for local workspace work across viewer replacement.
-mod editor;
+pub(super) mod editor;
 mod files;
 mod project;
-mod render;
+pub(super) mod render;
 mod ui;
 use editor::Editor;
 use sodashitsu_workspace_files::{FilePath, Id, State, Version, WriteStatus};
@@ -585,6 +585,7 @@ impl super::Viewer<'_> {
 }
 impl super::Viewer<'_> {
     pub(super) fn observe_workspace_owner(&mut self) {
+        self.observe_local_work_owner();
         let owner = self.local_workspace_project_owner();
         if let Some(record) = self.signals.workspace_persistent.config.as_mut() {
             record.observe_owner(Some(&owner));
@@ -650,7 +651,7 @@ impl super::Viewer<'_> {
 }
 
 impl super::Viewer<'_> {
-    async fn local_workspace_restore(
+    pub(super) async fn local_workspace_restore(
         &mut self,
         original: Option<sodashitsu_protocol::pane_invocation::Target>,
         tab: Uuid,

@@ -1,0 +1,14 @@
+[
+  {
+    "source": ".git/aidev-notification-fixtures/local-work-binding-primary/candidate-t3-normal-v7/soda",
+    "destination": "target/release/soda",
+    "sha256": "58312cacf8c385f5cfaea3c753d484a49f8e4aa35cde33175670cbcca362350f",
+    "mode": 493
+  },
+  {
+    "source": ".git/aidev-notification-fixtures/local-work-binding-primary/t3-positive-v7/tui-tests",
+    "destination": "target/release/build/sodashitsu-tui/19f64c1d6df13376/out/sodashitsu_tui-19f64c1d6df13376",
+    "sha256": "8b819035b4a2fc8438c82229b1e1a220aefd8c0834c41899a58580b7c6972165",
+    "mode": 448
+  }
+]

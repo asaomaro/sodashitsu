@@ -1,0 +1,8 @@
+{
+  "source_freeze": "t3-v7",
+  "sha256": "8b819035b4a2fc8438c82229b1e1a220aefd8c0834c41899a58580b7c6972165",
+  "mode": 448,
+  "bytes": 15735880,
+  "tests_passed": 404,
+  "validation_receipt": "t3-tests-v7.json"
+}

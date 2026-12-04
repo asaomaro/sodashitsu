@@ -72,3 +72,10 @@
 - 背景: 通常CLIの全package試験で既存plugin_managed3件がConfigurationUnsafeで失敗した。
 - 決定: 今回のunit3/integration4と実サーバー経路の結果を記録し、既存失敗を合格にしない。代表1件は変更前の固定CLIでも同じprivate namespaceで2回同じ失敗を確認。切分け上限に従い追加追跡しない。
 - 理由: binding/memory専用dispatch以外のplugin処理は不変更。隔離環境の祖先owner検査が疑わしいが、原因確定とはしない。T4最終受入・cross/fresh finalへ情報を渡す。
+
+## D12: T3を同じ利用単位のまま実装口で分担し、rootで結合する
+
+- 背景: T3の全コンテキスト読解を担当したTerraが容量の都合でEditor再利用口、その次がHTTP adapterまででSTOPした。未完をタスク完了とはしない。
+- 決定: T3のwork/taskは分割せず、残る入力4ファイルと純粋な下書き/結果状態1ファイルをそれぞれ限定したTerraへ委譲。rootが通常Viewer/Signalsと画面を結合し、すべての実行を所有する。全作者STOP後だけfmt/source freeze/ビルドを開始した。
+- 理由: 同じ機能を別workへ細分化せず、必要な実装口だけを狭く渡してコンテキストの反復読取りを減らす。
+- 影響: compileで必要になった既存machine/ownership_tests.rsのSignals初期化追記はアンカー外の限定探索1件。T3 R1/R2と最終cross/fresh reviewに全結合差分を渡す。
