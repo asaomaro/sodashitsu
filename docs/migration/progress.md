@@ -3,7 +3,7 @@
 
 基準: 2026-11-29-v2
 
-集計時点: 2026-12-04T12:21:41Z
+集計時点: 2026-12-04T12:48:13Z
 
 受入重み 55.33/67 (82.6%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 141/225 件（件数は参考値。重み率の分母は行数）
 
@@ -272,7 +272,7 @@
 - macOSの端末版でメディア・質問・通知を使う（重み 1/11）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画像・クリップボード・ファイルと操作の提供範囲を実機で確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 
 ### T9.04 作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI
-- 担当・予約・拡張の残る通常管理を行う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加の担当管理、CLI予約、端末版での拡張操作の提供範囲を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
+- 担当・予約・拡張の残る通常管理を行う（重み 1/12）: Linux通常CLIのext list/log/reload/restartを実装・検証。実CLIの7 Rust試験、固定配布と実拡張の正式別worktree smoke、独立最終レビューを確認。残る担当管理等があるためmilestoneは未受入のまま。予約専用CLIは固定TSにもなく、新設を必須範囲に追加しない。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-local-extension-cli-controls/test-result.md](../../.aidev/works/20261204-native-local-extension-cli-controls/test-result.md)
 - 選択SSH先の残る補助・管理機能を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。作業先、エージェント、予約、拡張、プレビュー等の提供範囲を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - WindowsのCLI・TUIで対応する管理操作を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - macOSのCLI・TUIで対応する管理操作を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)

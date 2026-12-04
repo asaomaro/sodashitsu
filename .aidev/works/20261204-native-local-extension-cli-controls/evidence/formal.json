@@ -1,0 +1,24 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "ext-cli-formal-v1",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/extension-cli-primary/formal.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 17.508,
+  "log_sha256": "cc793b3fb0baf8ba75ed4d5254a71b89f27d92d422d735f133755779281eef34"
+}

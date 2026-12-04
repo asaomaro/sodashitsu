@@ -1,0 +1,5 @@
+smoke: 20261204-native-local-extension-cli-controls
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --extension-cli
+native extension CLI smoke passed: list, log, restart, reload, auth and session
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored

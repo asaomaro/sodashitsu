@@ -13,3 +13,8 @@
 CHECK: ok
 FINDINGS: 0
 T1/T2間のCLI引数、出力/終了、恒久smokeと固定3本、手順/検証方針を読解。実行を重複依頼していない。
+
+## 独立最終レビュー R1（fresh Terra medium）
+CHECK: ok
+FINDINGS: 0
+実装者・taskcheck/crossとは別context。全6AC、4操作・対象解決・有限エラー・再送なし、試験/正式smoke、手順と検証方針の最終差分を読解し残指摘0。strictとmain統合/pushはdeliver gate。
