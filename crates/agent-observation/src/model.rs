@@ -161,6 +161,8 @@ pub struct Agent {
     kind: Kind,
     state: State,
     evidence: Evidence,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<sodashitsu_protocol::agent_names::AgentName>,
 }
 impl Agent {
     pub fn new(id: Uuid, kind: Kind, evidence: Evidence) -> Result<Self> {
@@ -172,6 +174,7 @@ impl Agent {
             kind,
             state: evidence.state(),
             evidence,
+            name: None,
         })
     }
     pub fn id(&self) -> Uuid {
@@ -182,6 +185,13 @@ impl Agent {
     }
     pub fn state(&self) -> State {
         self.state
+    }
+    pub fn name(&self) -> Option<sodashitsu_protocol::agent_names::AgentName> {
+        self.name
+    }
+    pub fn with_name(mut self, name: Option<sodashitsu_protocol::agent_names::AgentName>) -> Self {
+        self.name = name;
+        self
     }
     pub fn evidence(&self) -> Evidence {
         self.evidence
@@ -198,8 +208,14 @@ impl Agent {
             state: State,
             evidence: Evidence,
         }
+        let name = match value.get("name") {
+            None => None,
+            Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| Error::Invalid)?),
+        };
+        let mut value = value;
+        value.as_object_mut().ok_or(Error::Invalid)?.remove("name");
         let raw: Raw = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
-        let result = Self::new(id(&raw.id)?, raw.kind, raw.evidence)?;
+        let result = Self::new(id(&raw.id)?, raw.kind, raw.evidence)?.with_name(name);
         if result.state != raw.state {
             return Err(Error::Invalid);
         }
@@ -262,6 +278,13 @@ impl Reply {
     }
     pub fn agent(&self) -> Option<Agent> {
         self.agent
+    }
+    pub fn with_agent_name(
+        mut self,
+        name: Option<sodashitsu_protocol::agent_names::AgentName>,
+    ) -> Self {
+        self.agent = self.agent.map(|agent| agent.with_name(name));
+        self
     }
     pub fn fresh_at(&self, now: u64) -> bool {
         now >= self.observed_at && now < self.expires_at

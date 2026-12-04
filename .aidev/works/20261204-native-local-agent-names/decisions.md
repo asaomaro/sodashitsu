@@ -1,0 +1,31 @@
+# 判断
+
+- full/autonomous継続。名前はinstanceの現在metadataでpane label/保存や旧TS互換ではないため別利用操作として扱う。起動・名前・参照・表示は同じ名前機能の一workでまとめ、過剰なsubtask化をしない。
+- NativeUUID/prefixは維持し、明示の名前参照を使う。TSの曖昧な名前先行prefixとの互換aliasを再現せず、現在機能として安全な参照を提供する。詳細は一次照合とdesignで確定。
+- actor寿命・一意性・初期起動の不可逆入力に関わるためfull。新技術なし、既存owner/Hub/観測/配信の調査をrootが行い、Solが内部設計を補助する。
+
+- 物理観測の名前付与/起動予約/通常観測返送/既存表示への横断影響があるためresearchを実施する。rootがTS原典とnative一次sourceを直読し、その結果を設計に渡す。常時全pane OS走査や既存にない汎用ジョブ基盤へ膨らませない。
+
+- requirements R2後のnative一次照合で、観測UUIDが物理process寿命ではなく短いcacheに連動することを確認。静かな実担当の名が5秒で消える機能を避け、同runの所有process像/前面/種類と名前metadataの対応を保ち、不明中は非公開/非解決、fresh同像確認後の新操作だけ現在UUIDへ再関連付ける定義を要件へ補足した。解決済み操作/初期名後readyのUUIDは不変。検出器のUUID/入力grant/approval/completion自体は変えない。Sol設計へ同じ補足を送り、上限超過の第三requirements点検は作らずdesign内部点検と最終差分で整合確認する。
+
+- 観測UUIDの失効と物理プロセスの寿命を分ける。期限・一時不明の間は名前を表示・解決せず、同じ所有run・実行像・前面・種類をfreshな観測で再確認した場合にだけ、後から始めた操作で現在の観測UUIDへ名前を結び付ける。既に解決した操作と初期名の準備確認は、その操作が最初に固定したUUIDを使う。物理UUIDの生成・失効、入力や承認の判定を変更しない。
+- 初期名の予約は通常WSの書き込みRPCと準備観測をまたぐ。書き込みgateと予約を分け、元の通常接続・起動UUID・期限で未確定予約を管理する。現在担当への名前付与はownerの観測確定で行い、確定後の待機結果とライブ名の寿命を分ける。
+
+- 未命名は任意メタデータの不存在として、観測の `name`、グラフの `named_agent` と通常起動の初期名項目を省略する。初期名付き起動の `name` と `name_wait_ms` は両方あるときだけ受け付ける。現行仕様の各形状を厳密に解析する。
+- サーバー側の初期名の確定はCLIの準備待機開始とは別に起こり得る。送信後の受領証・状況応答が失われ、初期名の確定を否定できない場合は名前結果を `unknown` として自動再送を行わない。確定UUIDを得た後の失敗では `bound` を保持する。
+
+- root P10の実装一次照合をdesignへ具体化。Sourceのwith_current内で新worker/IOを始める表現を避け、既存poolで名前runのimage pinを取得したcandidateだけをowner確定点へ渡す。画像pinはmetadataの物理同一性用で、入力grantや観測UUID失効規則の拡張ではない。
+
+- 初回の名前変更も `bind_held` の通常Callerの有界観測で実行像を採取する。名前から解決した4UUIDは既存prompt/keysの要求型に渡し、CLIの後続観測でも同じagent UUIDを照合する。名前付き起動の終了0には初期名の確定UUIDと同じ入力待ちを要し、CLI期限だけでサーバー側の未確定を断定しない。
+
+- 通常観測の直返しとGraph、Source/普通grant/名前表のlock順、二段writeと名前予約/確定結果の異なる寿命を跨ぐためarchitectureを実施する。既存責務に載せる小さい表/記録とする。workは同一の名前操作、taskは3項目までを基本とする。
+
+- グラフの名前の表示期限はサーバーの単調時計による有界な残余 `fresh_for_ms` とクライアントの要求開始時刻で決める。通信中の経過も含め、端末間の壁時計差で表示期間を延ばさない。既存グラフの最大64件にスカラーを一つ足す。通常の担当観測の期限計算は既存のまま使う。
+
+- T1の実装照合でpaneのworkspace移動を確認。名前の物理行はpane/runと所有像で照合し、後のfresh観測だけ現在workspace/観測UUIDを更新する。解決済みの4UUIDを移動先へ差し替えない。古いworkspaceに行を残して名前を永久占有する状態を避ける。
+
+- T1は限定11Rust+187Web/型検査と独立点検R2 zeroでコミットする。追加のgraph fixture assertの再実行は次のT2 serverビルドに併せ、正式smokeはT3の一回を維持する。work全ACの正式受入や移行スコアの加点はまだ行わない。
+
+- T2公開契約: 名前付き起動だけname/name_wait_msの7キー、operation_id付き受領証、元WSのagent_start_name_status。statusはpending/bound(agent_id)/failed(error)、固定errorはwrong_engine/run_changed/cancelled/expired。WSは単一operation lease、結果とライブ名/予約の公開はNamesの同mutex。send-keysのUUID/prefixは既存current_terminalを保ち、名前分岐だけ既存共通resolveを使う。
+
+- T2 API/source freeze・独立点検0・CLI23件成功後、server限定ビルドの待ち時間を使ってT3の非重複fixture/手順準備を並行する。T3依存をT1とし、T2固定を準備開始条件、T2検証とコミットを正式実行/コミット条件として明記。状態・API・受入基準は変更せず、rootのみ実行、T2作者は停止済み。

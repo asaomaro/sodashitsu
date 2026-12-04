@@ -18,7 +18,7 @@ function date(value:number):string {const d=new Date(value);return Number.isFini
 function iso(value:number):string|undefined {const d=new Date(value);return Number.isFinite(d.getTime())?d.toISOString():undefined;}
 const text=computed(()=>{const s=view.value.snapshot,a=s?.agent;return !s?'':[
  `ワークスペース: ${s.workspace_id}`,`ペイン: ${s.pane_id}`,`実行: ${s.run_id}`,statuses[s.status],
- ...(a?[`種類: ${kinds[a.kind]}`,`担当 UUID: ${a.id}`,`状態: ${states[a.state]}`,`根拠: ${evidence[a.evidence]}`]:[]),
+ ...(a?[`種類: ${kinds[a.kind]}`,`担当 UUID: ${a.id}`,...(a.name?[`名前: ${a.name}`]:[]),`状態: ${states[a.state]}`,`根拠: ${evidence[a.evidence]}`]:[]),
  `確認時点: ${date(s.observed_at)}`,`サーバの期限: ${date(s.expires_at)}`,
  '確認時点の推定です。現在の状態や操作・入力の許可を保証しません。'
 ].join('\n');});

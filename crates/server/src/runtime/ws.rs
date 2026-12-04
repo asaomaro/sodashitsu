@@ -271,6 +271,9 @@ enum Method {
     AgentSendKeys,
     AgentPrompt,
     AgentStart,
+    AgentNameSet,
+    AgentNameResolve,
+    AgentStartNameStatus,
     #[cfg(target_os = "linux")]
     DesktopConversationGet,
     #[cfg(target_os = "linux")]
@@ -1111,6 +1114,8 @@ fn category(error: Error) -> &'static str {
         Error::Unauthorized => "authentication_required",
         Error::NotFound => "not_found",
         Error::Conflict => "run_changed",
+        Error::NameConflict => "agent_name_conflict",
+        Error::NameNotFound => "agent_name_not_found",
         Error::Busy => "capacity",
         Error::ObservationLimit => "observation_limit",
         _ => "unavailable",
@@ -1147,6 +1152,8 @@ pub(super) async fn run(
     let mut conversation: Option<ConversationPending> = None;
     #[cfg(target_os = "linux")]
     let mut agent_keys_pending = None;
+    #[cfg(target_os = "linux")]
+    let mut agent_start_name_lease = None;
     #[cfg(target_os = "linux")]
     let mut summary_settings = summary_settings::Screen::default();
     #[cfg(target_os = "linux")]
@@ -1226,6 +1233,7 @@ pub(super) async fn run(
         Questions(bool),
         Conversation(ConversationReply),
         AgentKeys(AgentKeysReply),
+        NameExpired,
         GraphLinks(GraphReply),
         GraphResult(GraphResultEvent),
         ConversationSource(ConversationSource),
@@ -1324,6 +1332,12 @@ pub(super) async fn run(
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
                 value=next_conversation(&mut source_watch)=>Event::Conversation(value),
                 value=next_conversation(&mut model_catalog)=>Event::Conversation(value),
+                _=async {
+                    #[cfg(target_os = "linux")]
+                    { agent_keys::expire_name(&mut agent_start_name_lease).await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending::<()>().await }
+                }=>Event::NameExpired,
                 value=async {
                     #[cfg(target_os = "linux")]
                     { agent_keys::next(&mut agent_keys_pending).await }
@@ -1391,6 +1405,7 @@ pub(super) async fn run(
                 }
             }
             Event::Schedules(None) => schedules = None,
+            Event::NameExpired => {}
             Event::AgentKeys(_reply) => {
                 #[cfg(target_os = "linux")]
                 if agent_keys::deliver(_reply, &mut socket, &shared, &mut lease)
@@ -1687,6 +1702,11 @@ pub(super) async fn run(
                     Method::AgentSendKeys => sodashitsu_protocol::agent_keys::REQUEST_BYTES,
                     Method::AgentPrompt => sodashitsu_protocol::agent_prompt::REQUEST_BYTES,
                     Method::AgentStart => sodashitsu_protocol::agent_start::REQUEST_BYTES,
+                    Method::AgentNameSet
+                    | Method::AgentNameResolve
+                    | Method::AgentStartNameStatus => {
+                        sodashitsu_protocol::agent_names::REQUEST_BYTES
+                    }
                     #[cfg(target_os = "linux")]
                     Method::DesktopConversationGet
                     | Method::DesktopConversationChange
@@ -2088,13 +2108,18 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::AgentSendKeys | Method::AgentPrompt | Method::AgentStart
+                    Method::AgentSendKeys
+                        | Method::AgentPrompt
+                        | Method::AgentStart
+                        | Method::AgentNameSet
+                        | Method::AgentNameResolve
+                        | Method::AgentStartNameStatus
                 ) {
                     let id = request.id;
                     let started = if agent_keys_pending.is_some() {
                         Err(Error::Busy)
                     } else {
-                        agent_keys::start(request, &shared, &lease)
+                        agent_keys::start(request, &shared, &lease, &mut agent_start_name_lease)
                     };
                     match started {
                         Ok(job) => agent_keys_pending = Some(job),
@@ -2258,7 +2283,10 @@ pub(super) async fn run(
                     | Method::GraphLimitUnwatch
                     | Method::AgentSendKeys
                     | Method::AgentPrompt
-                    | Method::AgentStart => Err(Error::Unavailable),
+                    | Method::AgentStart
+                    | Method::AgentNameSet
+                    | Method::AgentNameResolve
+                    | Method::AgentStartNameStatus => Err(Error::Unavailable),
                     #[cfg(target_os = "linux")]
                     Method::MachinesSubscribe if request.params.is_none() => {
                         if machines.is_some() {

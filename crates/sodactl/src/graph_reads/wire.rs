@@ -66,6 +66,18 @@ pub(super) struct Pane {
     pub(super) agent: Option<Agent>,
     #[serde(deserialize_with = "nullable")]
     subagents: Option<Subagents>,
+    #[serde(
+        default,
+        deserialize_with = "present_named",
+        skip_serializing_if = "Option::is_none"
+    )]
+    named_agent: Option<sodashitsu_protocol::graph::NamedAgent>,
+}
+
+fn present_named<'de, D: Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<sodashitsu_protocol::graph::NamedAgent>, D::Error> {
+    sodashitsu_protocol::graph::NamedAgent::deserialize(decoder).map(Some)
 }
 
 #[derive(Deserialize, Serialize, Eq, PartialEq)]
@@ -130,7 +142,21 @@ impl Projection {
                 }
                 for pane in &tab.panes {
                     panes += 1;
-                    if panes > MAX_PANES || !ids.insert(pane.pane_id) || !pane.valid() {
+                    if panes > MAX_PANES
+                        || !ids.insert(pane.pane_id)
+                        || !pane.valid()
+                        || pane.named_agent.is_some_and(|a| {
+                            let ids = [
+                                workspace.workspace_id.0,
+                                pane.pane_id.0,
+                                pane.run_id.map(|r| r.0).unwrap_or(Uuid::nil()),
+                                a.id,
+                            ];
+                            ids.iter().any(Uuid::is_nil)
+                                || (0..ids.len())
+                                    .any(|i| (i + 1..ids.len()).any(|j| ids[i] == ids[j]))
+                        })
+                    {
                         return None;
                     }
                 }
@@ -198,6 +224,13 @@ impl Pane {
             .is_none_or(|label| label.len() <= MAX_LABEL_BYTES)
             && (self.kind == PaneKind::Terminal || self.run_id.is_none())
             && (self.run_id.is_some() || self.agent.is_none() && self.subagents.is_none())
+            && self.named_agent.is_none_or(|a| {
+                self.kind == PaneKind::Terminal
+                    && self.run_id.is_some()
+                    && a.expires_at > 0
+                    && a.expires_at < (1 << 53)
+                    && (1..=5000).contains(&a.fresh_for_ms)
+            })
             && self
                 .subagents
                 .as_ref()
@@ -426,5 +459,26 @@ impl History {
             latest = run.at_ms;
         }
         Some(history)
+    }
+}
+
+#[cfg(test)]
+mod named_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn named_projection_requires_current_distinct_identity_and_bounded_metadata() {
+        let mut value = json!({"workspaces":[{"workspace_id":"11111111-1111-4111-8111-111111111111","label":"w","group_id":null,"tabs":[{"tab_id":"22222222-2222-4222-8222-222222222222","label":"t","panes":[{"pane_id":"33333333-3333-4333-8333-333333333333","label":null,"kind":"terminal","run_id":"44444444-4444-4444-8444-444444444444","agent":null,"subagents":null,"named_agent":{"id":"55555555-5555-4555-8555-555555555555","kind":"muse","name":"worker","expires_at":42,"fresh_for_ms":10}}]}]}]});
+        assert!(Projection::decode(value.clone()).is_some());
+        for bad in [
+            json!(null),
+            json!({"id":"33333333-3333-4333-8333-333333333333","kind":"muse","name":"worker","expires_at":42,"fresh_for_ms":10}),
+            json!({"id":"55555555-5555-4555-8555-555555555555","kind":"muse","name":"BAD","expires_at":42,"fresh_for_ms":10}),
+            json!({"id":"55555555-5555-4555-8555-555555555555","kind":"muse","name":"worker","expires_at":42,"fresh_for_ms":0}),
+        ] {
+            value["workspaces"][0]["tabs"][0]["panes"][0]["named_agent"] = bad;
+            assert!(Projection::decode(value.clone()).is_none());
+        }
     }
 }

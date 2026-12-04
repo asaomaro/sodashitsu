@@ -224,6 +224,9 @@ pub(in crate::runtime) struct PinnedActor {
 }
 #[cfg(target_os = "linux")]
 impl PinnedActor {
+    pub(in crate::runtime) fn foreground(&self) -> ForegroundStamp {
+        self.foreground
+    }
     pub(in crate::runtime) fn current(&self) -> bool {
         self.probe
             .foreground()
@@ -817,11 +820,35 @@ impl Observation {
         let mut previous_pin = None;
         #[cfg(target_os = "linux")]
         let mut previous_fork_pin = None;
+        #[cfg(target_os = "linux")]
+        let mut retired_name = None;
+        #[cfg(target_os = "linux")]
+        let start_reservation = pending
+            .target
+            .names_observation()
+            .then(|| {
+                pending
+                    .target
+                    .names()
+                    .start_candidate(pending.target.request())
+            })
+            .flatten();
         let result = pending.target.with_current(|| {
             if closing || *stop.borrow() || reply.is_closed() {
                 return Err(Failure::Cancelled);
             }
             if Instant::now() >= pending.deadline {
+                #[cfg(target_os = "linux")]
+                if pending.target.names_observation() {
+                    let (_, retired) = pending.target.names().observe(
+                        pending.target.request(),
+                        Status::Stale,
+                        None,
+                        None,
+                        0,
+                    );
+                    retired_name = retired;
+                }
                 Reply::new(
                     pending.target.request(),
                     pending.observed_at,
@@ -831,6 +858,55 @@ impl Observation {
                 .map_err(|_| Failure::Internal)
             } else {
                 let value = prepared?;
+                #[cfg(target_os = "linux")]
+                let value = if pending.target.names_observation()
+                    && (!graph || pending.graph_generation == self.activity.graph_generation())
+                {
+                    let proof = candidate
+                        .as_ref()
+                        .and_then(|prepared| prepared.fresh_input_proof());
+                    let (mut name, retired) = pending.target.names().observe(
+                        pending.target.request(),
+                        value.status(),
+                        value.agent(),
+                        proof,
+                        value.expires_at(),
+                    );
+                    retired_name = retired;
+                    if let Some(reservation) = start_reservation.as_ref()
+                        && let Some(agent) = value.agent()
+                        && let Some((foreground, image, expires)) =
+                            candidate.as_ref().and_then(|p| p.fresh_input_proof())
+                    {
+                        let accepted = reservation
+                            .grant
+                            .publish(|| {
+                                let Some(_run) = reservation.run.lock_current() else {
+                                    return (None, None);
+                                };
+                                pending.target.names().bind_start(
+                                    reservation.operation_id,
+                                    pending.captured,
+                                    pending.target.request(),
+                                    agent,
+                                    foreground,
+                                    image,
+                                    expires,
+                                    value.expires_at(),
+                                )
+                            })
+                            .ok();
+                        if let Some((Some(initial_name), old)) = accepted {
+                            name = Some(initial_name);
+                            if old.is_some() {
+                                retired_name = old;
+                            }
+                        }
+                    }
+                    value.with_agent_name(name)
+                } else {
+                    value
+                };
                 #[cfg(target_os = "linux")]
                 if let Some(scope) = pending.target.completion() {
                     if pending.fork_input_ready[1]
@@ -947,6 +1023,8 @@ impl Observation {
         // after releasing it, as required by Source's no-notification-under-lock contract.
         #[cfg(target_os = "linux")]
         drop(previous_fork_pin);
+        #[cfg(target_os = "linux")]
+        drop(retired_name);
         let observed = matches!(&result, Ok(value) if value.status() == Status::Observed);
         #[cfg(target_os = "linux")]
         if !pending.target.is_completion()

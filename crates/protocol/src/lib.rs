@@ -176,6 +176,8 @@ pub mod agent_history;
 #[cfg(feature = "json")]
 pub mod agent_keys;
 #[cfg(feature = "json")]
+pub mod agent_names;
+#[cfg(feature = "json")]
 pub mod agent_prompt;
 #[cfg(feature = "json")]
 pub mod agent_report;

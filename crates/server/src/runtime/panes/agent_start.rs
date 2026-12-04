@@ -209,6 +209,16 @@ async fn initial(
     .flatten()
 }
 
+struct NameAttempt {
+    context: Arc<agents::Context>,
+    operation_id: uuid::Uuid,
+}
+impl Drop for NameAttempt {
+    fn drop(&mut self) {
+        self.context.names.start_cancel_unwritten(self.operation_id);
+    }
+}
+
 impl Hub {
     pub(in crate::runtime) async fn agent_start(
         &self,
@@ -219,6 +229,7 @@ impl Hub {
         master: Arc<InputGate>,
         deadline: Instant,
         receipts: Arc<Receipts>,
+        named: Option<(uuid::Uuid, Instant)>,
     ) -> Result<()> {
         if !grant.is_normal_for(&self.clients) {
             return Err(Error::Unauthorized);
@@ -235,6 +246,36 @@ impl Hub {
             .binding_scope(bound)
             .await
             .map_err(super::agent_keys::observation_error)?;
+        let _name_attempt = if let Some((operation_id, name_deadline)) = named {
+            let initial = request.initial_name.ok_or(Error::InvalidInput)?;
+            self.agents.names.prune_expired_starts();
+            self.agents.names.prune_closed();
+            let record = agents::StartReservation {
+                operation_id,
+                name: initial.name,
+                target,
+                kind: request.engine.into(),
+                deadline: name_deadline,
+                grant: grant.clone(),
+                run: binding.run().clone(),
+                state: agents::StartState::Reserved,
+            };
+            binding
+                .publish_run(&grant, None, || self.agents.names.reserve_start(&record))
+                .map_err(|error| {
+                    if error == agents::Failure::Busy {
+                        Error::NameConflict
+                    } else {
+                        super::agent_keys::observation_error(error)
+                    }
+                })?;
+            Some(NameAttempt {
+                context: self.agents.clone(),
+                operation_id,
+            })
+        } else {
+            None
+        };
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::AgentStart(Reservation {
@@ -300,7 +341,14 @@ impl Hub {
                         return Ok(());
                     }
                     if probe.output_sequence() == Ok(sequence) {
-                        let _ = run.start_input(proof, sequence, line, 1, receipts).await;
+                        let result = run.start_input(proof, sequence, line, 1, receipts).await;
+                        if matches!(result, Some(Outcome::Written { .. }))
+                            && let Some((operation_id, _)) = named
+                        {
+                            self.agents
+                                .names
+                                .start_written(operation_id, Instant::now());
+                        }
                         return Ok(());
                     }
                 }

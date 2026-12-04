@@ -8,6 +8,7 @@ pub(super) struct Run {
     pub(super) id: Uuid,
     pub(super) agent: Option<&'static str>,
     pub(super) subagents: Option<Count>,
+    pub(super) named_agent: Option<sodashitsu_protocol::graph::NamedAgent>,
 }
 
 impl Run {
@@ -23,6 +24,7 @@ impl Run {
             id,
             agent,
             subagents: report.child_count(),
+            named_agent: None,
         }
     }
 }
@@ -35,6 +37,8 @@ struct Pane<'a> {
     run_id: Option<Uuid>,
     agent: Option<&'static str>,
     subagents: Option<Count>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    named_agent: Option<sodashitsu_protocol::graph::NamedAgent>,
 }
 
 #[derive(Serialize)]
@@ -71,7 +75,7 @@ impl Observation<'_> {
             .flat_map(|workspace| {
                 workspace.tabs.iter().flat_map(move |tab| {
                     tab.panes.iter().map(move |pane| {
-                        serde_json::json!({
+                        let mut value = serde_json::json!({
                             "workspace_id": workspace.workspace_id,
                             "tab_id": tab.tab_id,
                             "pane_id": pane.pane_id,
@@ -79,7 +83,11 @@ impl Observation<'_> {
                             "run_id": pane.run_id,
                             "agent": pane.agent,
                             "subagents": pane.subagents,
-                        })
+                        });
+                        if let Some(named) = pane.named_agent {
+                            value["named_agent"] = serde_json::json!(named);
+                        }
+                        value
                     })
                 })
             })
@@ -129,7 +137,8 @@ pub(super) fn observe(
                                 kind,
                                 run_id: run.as_ref().map(|run| run.id),
                                 agent: run.as_ref().and_then(|run| run.agent),
-                                subagents: run.and_then(|run| run.subagents),
+                                subagents: run.as_ref().and_then(|run| run.subagents),
+                                named_agent: run.and_then(|run| run.named_agent),
                             }
                         })
                         .collect(),
@@ -184,6 +193,7 @@ mod tests {
             (pane == first_pane).then_some(Run {
                 id: run,
                 agent: Some("claude"),
+                named_agent: None,
                 subagents: Some(Count {
                     count: 0,
                     count_incomplete: false,

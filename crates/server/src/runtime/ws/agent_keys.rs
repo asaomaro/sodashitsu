@@ -15,6 +15,24 @@ const SEND_TIME: Duration = Duration::from_secs(4);
 const RECEIPT_GRACE: Duration = Duration::from_millis(250);
 type Completion = Pin<Box<dyn Future<Output = Result<Value, Error>> + Send>>;
 
+pub(super) struct NameLease {
+    id: uuid::Uuid,
+    deadline: Instant,
+    context: Arc<crate::runtime::agents::Context>,
+}
+pub(super) async fn expire_name(lease: &mut Option<NameLease>) {
+    let Some(current) = lease.as_ref() else {
+        return pending().await;
+    };
+    tokio::time::sleep_until(current.deadline.into()).await;
+    *lease = None;
+}
+impl Drop for NameLease {
+    fn drop(&mut self) {
+        self.context.names.close_start(self.id);
+    }
+}
+
 pub(super) struct Pending {
     id: u32,
     input: Arc<InputGate>,
@@ -36,6 +54,7 @@ pub(super) fn start(
     request: Request,
     shared: &Shared,
     lease: &ClientLease,
+    name_lease: &mut Option<NameLease>,
 ) -> Result<Pending, Error> {
     if shared.actor.is_some() {
         return Err(Error::Unauthorized);
@@ -48,15 +67,86 @@ pub(super) fn start(
     let params = request.params.as_ref().ok_or(Error::InvalidInput)?;
     let is_prompt = matches!(request.method, super::Method::AgentPrompt);
     let is_start = matches!(request.method, super::Method::AgentStart);
-    let deadline = Instant::now() + SEND_TIME;
+    let is_name_set = matches!(request.method, super::Method::AgentNameSet);
+    let is_name_resolve = matches!(request.method, super::Method::AgentNameResolve);
+    let is_name_status = matches!(request.method, super::Method::AgentStartNameStatus);
+    let mut deadline = Instant::now() + SEND_TIME;
     let panes = shared.panes.clone();
     let gate = Arc::new(InputGate::default());
     let current = gate.clone();
-    let completion: Completion = if is_start {
+    let completion: Completion = if is_name_status {
+        let input = sodashitsu_protocol::agent_start::NameStatusRequest::parse(params)
+            .ok_or(Error::InvalidInput)?;
+        if name_lease
+            .as_ref()
+            .is_none_or(|owner| owner.id != input.operation_id)
+        {
+            return Err(Error::NotFound);
+        }
+        let context = shared.agents.clone();
+        Box::pin(async move {
+            grant.check()?;
+            let value = context
+                .names
+                .start_status(input.operation_id)
+                .ok_or(Error::NotFound)?;
+            grant.check()?;
+            serde_json::to_value(value).map_err(|_| Error::Internal)
+        })
+    } else if is_name_set {
+        let input = sodashitsu_protocol::agent_names::SetRequest::parse(params)
+            .ok_or(Error::InvalidInput)?;
+        Box::pin(async move {
+            let value = tokio::time::timeout_at(
+                deadline.into(),
+                panes.agent_name_set(grant, caller, input),
+            )
+            .await
+            .map_err(|_| Error::OutcomeUnknown)??;
+            serde_json::to_value(value).map_err(|_| Error::Internal)
+        })
+    } else if is_name_resolve {
+        let input = sodashitsu_protocol::agent_names::ResolveRequest::parse(params)
+            .ok_or(Error::InvalidInput)?;
+        Box::pin(async move {
+            let value = tokio::time::timeout_at(
+                deadline.into(),
+                panes.agent_name_resolve(grant, caller, input),
+            )
+            .await
+            .map_err(|_| Error::OutcomeUnknown)??;
+            serde_json::to_value(value).map_err(|_| Error::Internal)
+        })
+    } else if is_start {
         let input =
             sodashitsu_protocol::agent_start::Request::parse(params).ok_or(Error::InvalidInput)?;
         let target = input.target;
         let engine = input.engine;
+        let named = if let Some(initial) = input.initial_name {
+            shared.agents.names.prune_expired_starts();
+            if name_lease
+                .as_ref()
+                .is_some_and(|old| shared.agents.names.start_exists(old.id))
+            {
+                return Err(Error::Busy);
+            }
+            *name_lease = None;
+            let id = uuid::Uuid::new_v4();
+            if [target.workspace_id, target.pane_id, target.run_id].contains(&id) {
+                return Err(Error::Internal);
+            }
+            let name_deadline =
+                Instant::now() + Duration::from_millis(u64::from(initial.name_wait_ms));
+            deadline = deadline.min(name_deadline);
+            *name_lease = Some(NameLease {
+                id,
+                deadline: name_deadline,
+                context: shared.agents.clone(),
+            });
+            Some((id, name_deadline))
+        } else {
+            None
+        };
         let receipts = Arc::new(crate::runtime::panes::StartReceipts::default());
         let search = shared.operator_requests.launch_path();
         Box::pin(async move {
@@ -69,6 +159,7 @@ pub(super) fn start(
                     current.clone(),
                     deadline,
                     receipts.clone(),
+                    named,
                 ),
                 current,
                 receipts,
@@ -80,6 +171,7 @@ pub(super) fn start(
                 engine: engine.as_str(),
                 interrupt,
                 command,
+                operation_id: named.map(|(id, _)| id),
             })
             .map_err(|_| Error::OutcomeUnknown)
         })

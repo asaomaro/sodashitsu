@@ -380,3 +380,104 @@ async fn agent_prompt_rejects_bad_text_and_changed_actor_before_input() {
     drop(control);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agent_names_set_resolve_conflict_and_same_image_after_expiry() {
+    use sodashitsu_protocol::agent_names::{
+        AgentName, ResolveReply, ResolveRequest, SetReply, SetRequest,
+    };
+    let fixture = AgentHttpFixture::new().await;
+    let (mut control, _) = connected(&fixture).await;
+    let (first, _, _) = start_key_agent(&fixture, &mut control, "named-first").await;
+    let (second, _, _) = start_key_agent(&fixture, &mut control, "named-second").await;
+    let name = AgentName::parse("worker").unwrap();
+    let set = SetRequest {
+        target: first,
+        name: Some(name),
+    };
+    let result = request(&mut control, 71, "agent_name_set", Some(set.parameters())).await;
+    let set_reply = SetReply::parse(&result["result"], first).expect("name assignment");
+    assert!(set_reply.changed);
+    let duplicate = request(
+        &mut control,
+        72,
+        "agent_name_set",
+        Some(
+            SetRequest {
+                target: second,
+                name: Some(name),
+            }
+            .parameters(),
+        ),
+    )
+    .await;
+    assert_eq!(
+        duplicate["error"]["code"], "agent_name_conflict",
+        "{duplicate}"
+    );
+    let same = request(&mut control, 73, "agent_name_set", Some(set.parameters())).await;
+    assert!(!SetReply::parse(&same["result"], first).unwrap().changed);
+    tokio::time::sleep(Duration::from_millis(5200)).await;
+    // The regular Web graph uses arrangement_get, rather than screen_read.
+    let graph = request(&mut control, 78, "graph_arrangement_get", None).await;
+    let named = graph["result"]["workspaces"]
+        .as_array()
+        .expect("graph workspaces")
+        .iter()
+        .flat_map(|w| w["tabs"].as_array().unwrap())
+        .flat_map(|t| t["panes"].as_array().unwrap())
+        .find(|p| p["pane_id"] == json!(first.pane_id))
+        .expect("named pane");
+    assert_eq!(named["named_agent"]["name"], "worker", "{graph}");
+    let resolved = request(
+        &mut control,
+        74,
+        "agent_name_resolve",
+        Some(ResolveRequest { name }.parameters()),
+    )
+    .await;
+    let resolved = ResolveReply::parse(&resolved["result"], name).expect("same image after expiry");
+    assert_eq!(resolved.target.pane_id, first.pane_id);
+    assert_ne!(resolved.target.agent_id, first.agent_id);
+    let stale = request(
+        &mut control,
+        75,
+        "agent_name_set",
+        Some(
+            SetRequest {
+                target: first,
+                name: None,
+            }
+            .parameters(),
+        ),
+    )
+    .await;
+    assert_eq!(stale["error"]["code"], "run_changed", "{stale}");
+    let cleared = request(
+        &mut control,
+        76,
+        "agent_name_set",
+        Some(
+            SetRequest {
+                target: resolved.target,
+                name: None,
+            }
+            .parameters(),
+        ),
+    )
+    .await;
+    assert!(
+        SetReply::parse(&cleared["result"], resolved.target)
+            .unwrap()
+            .changed
+    );
+    let absent = request(
+        &mut control,
+        77,
+        "agent_name_resolve",
+        Some(ResolveRequest { name }.parameters()),
+    )
+    .await;
+    assert_eq!(absent["error"]["code"], "agent_name_not_found", "{absent}");
+    fixture.finish().await;
+}

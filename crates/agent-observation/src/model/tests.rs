@@ -200,3 +200,37 @@ fn freshness_has_exact_half_open_interval_and_does_not_accept_clock_rollback() {
     assert!(!r.fresh_at(6000));
     assert_eq!(r.expires_at() - r.observed_at(), 5000);
 }
+
+#[test]
+fn observation_name_is_optional_bounded_and_strict() {
+    use sodashitsu_protocol::agent_names::AgentName;
+    let request = Request::new(Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3)).unwrap();
+    let agent = Agent::new(Uuid::from_u128(4), Kind::Claude, Evidence::ScreenIdle).unwrap();
+    let name = AgentName::parse("worker_1").unwrap();
+    let reply = Reply::new(
+        request,
+        100,
+        Status::Observed,
+        Some(agent.with_name(Some(name))),
+    )
+    .unwrap();
+    let bytes = reply.encode().unwrap();
+    assert_eq!(
+        Reply::parse(&bytes).unwrap().agent().unwrap().name(),
+        Some(name)
+    );
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    value["agent"]["name"] = serde_json::Value::Null;
+    assert!(Reply::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+    value["agent"]["name"] = serde_json::json!("Worker");
+    assert!(Reply::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+    value["agent"].as_object_mut().unwrap().remove("name");
+    assert!(
+        Reply::parse(&serde_json::to_vec(&value).unwrap())
+            .unwrap()
+            .agent()
+            .unwrap()
+            .name()
+            .is_none()
+    );
+}

@@ -283,7 +283,26 @@ pub(super) fn start(
     };
     let panes = shared.panes.clone();
     let authority = grant.clone();
+    let refresh = matches!(
+        request.method,
+        Method::GraphScreenRead | Method::GraphArrangementGet | Method::GraphArrangementMove
+    );
+    let caller = if refresh {
+        Some(
+            shared
+                .agents
+                .caller(lease.secret())
+                .map_err(|_| (id, Error::Unauthorized))?,
+        )
+    } else {
+        None
+    };
     let query = Box::pin(async move {
+        if let Some(caller) = caller {
+            panes
+                .refresh_graph_names(caller, deadline - Duration::from_millis(200))
+                .await;
+        }
         tokio::time::timeout_at(deadline.into(), panes.graph_settings(authority, settings))
             .await
             .unwrap_or(Err(timeout_error))
@@ -314,9 +333,18 @@ pub(super) async fn respond_projection(
         return reject(id, Error::InvalidInput, socket, shared, lease).await;
     }
     let grant = lease.grant(&shared.auth).map_err(|_| ())?;
-    let query = shared
-        .panes
-        .call(lease.secret(), Operation::GraphRead(grant.clone()));
+    let caller = shared.agents.caller(lease.secret()).map_err(|_| ())?;
+    let panes = shared.panes.clone();
+    let secret = lease.secret();
+    let deadline = Instant::now() + CAPTURE_TIME;
+    let query = async {
+        panes
+            .refresh_graph_names(caller, deadline - Duration::from_millis(200))
+            .await;
+        panes
+            .call(secret, Operation::GraphRead(grant.clone()))
+            .await
+    };
     let result = tokio::select! { biased;
         _ = lease.cancelled() => return Err(()),
         result = tokio::time::timeout(CAPTURE_TIME, query) => result.unwrap_or(Err(Error::Unavailable)),

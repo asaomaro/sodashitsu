@@ -452,6 +452,9 @@ impl GraphView {
                     "stopped".into()
                 }
             });
+            if let Some(named) = pane.named_agent {
+                agent.push_str(&format!(" {} ({:?})", named.name.as_str(), named.kind));
+            }
             if let Some(children) = &pane.subagents {
                 agent.push_str(&format!(
                     " c:{}{}",
