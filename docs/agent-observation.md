@@ -74,6 +74,25 @@ Claude CodeとCodexの空の入力欄が対象です。開始時に解決したr
 
 `wait.status` は `not_requested`、`not_started`、`reached`、`failed` です。`reached` は `observation`、`failed` は `error` を含みます。待機失敗時も確認済みの書込結果を残します。終了コードは全書込と指定時の到達で `0`、未書込・部分・不明や認証以外の実行／待機失敗で `1`、入力不正で `2`、認証拒否で `3` です。全書込後に認証が失効した場合も書込結果と `wait.status:failed` の `AuthenticationError` を返し、終了コードは `3` です。確実に送信前のエラーは標準エラーに通常のCLIエラーJSONを返します。
 
+## 空いている端末で担当を起動する
+
+```sh
+sodactl agent start PANE --engine codex --url "$SODA_URL" --timeout 30000 -- --full-auto
+sodactl agent start PANE --engine claude --url "$SODA_URL" -- 'argument with spaces'
+```
+
+通常の `SODA_SESSION` とURLを使い、必要なら `--ca-file` にCAファイルの絶対パスを指定します。`PANE` は全paneで一意な4文字以上の正規UUID接頭辞または完全UUIDです。対象は接続先Linuxサーバーが所有する実行中のローカル端末で、前面に所有rootの対応POSIX shellだけがある場合です。自分の呼び出し元のpaneには送れません。エンジンは `claude` または `codex`、`--` 以降はそのプログラムへの引数です。引数はUTF-8で最大64個、合計4000バイト以内、制御文字は使えません。空引数は保持されます。引数は個別に引用され、空白やshellメタ文字を含められます。実行パスも含めた引用後の起動行には別途4000バイトの上限があります。
+
+サーバーは起動行の検査後、まずCtrl+C、次に行消去とコマンド・Enterを別々に書き込みます。行編集はCtrl+Cで中断しCtrl+E・Ctrl+Uで全行を消せる標準設定、またはcanonicalのCtrl+Uが全行を消す設定を対象とします。独自キーバインド、vi編集モード、独自のSIGINT trapは保証しません。各段の前にrun・所有・前面・手入力などを照合しますが、観測できない外部OS操作までは検出できません。
+
+対象に送った結果は標準出力に `{version:1,target,engine,interrupt,command,readiness}` のJSONを1行返します。`target` はworkspace・pane・runのUUIDです。`interrupt` と `command` はそれぞれ `expected_bytes` と `write` を持ち、`write.outcome` は `written`、`partial`、`unwritten`、`unknown` のいずれかです。`written` と `partial` には `bytes` があり、期待バイト数が分からない段は `expected_bytes:null` です。Ctrl+Cだけが全書込され、コマンドが未送信になることもあります。受領を得られない場合は結果が不明になり得ます。部分や不明の後は自動再送しません。
+
+両段の全書込を確認した場合だけ準備を観測します。同じrunで書込後に最初に観測した指定エンジンの担当UUIDを固定し、その担当の `idle` を待ちます。`unknown` は準備完了にせず、別エンジン・担当交代・消失・run変更・失効は失敗です。`readiness.status` は `not_started`、`ready`、`failed` のいずれかで、`ready` は `observation`、`failed` は固定の `error` 名を含みます。準備に失敗しても確認済みの書込結果は残ります。これは書込後の観測であり、そのプロセスが今回のコマンドから起動した因果関係の証明ではありません。
+
+`--timeout` は接続から書込・準備確認までの全体で1〜300000ミリ秒、既定30000ミリ秒です。サーバーは要求受信から独立した4秒の書込期限と受領回収の猶予を持ちます。期限切れや通信断後は、確実な結果を得られなかった段を不明として扱います。終了コードは両段全書込と準備確認で `0`、実行・観測失敗や不明で `1`、引数不正で `2`、認証拒否で `3` です。確実に送信前のエラーは標準エラーに通常のCLIエラーJSONを返します。準備確認中の認証失効は書込結果を残し `readiness.status:failed` と `AuthenticationError` を返します。
+
+専用の結合確認は固定済み配布物を置いた絶対パスを `SODA_TEST_FIXED_BIN_DIR` に設定し `./scripts/smoke --agent-start-cli` を実行します。私有HOME・state・tmpと実UID、loopback、実PTYを使い、実shellで引数の引用・行消去と偽エンジンの入力待ちを確認します。段間の手入力は `bash` 名の生受信fixtureでCtrl+C到達に同期して確認します。このfixtureはshellの行編集の証明には使いません。実モデル・実アカウント、他OS、独自のshell設定は対象外です。
+
 ## 現在の会話を要約する
 
 実行中の端末を選び、ヘッダーの「会話の要約」を開きます。現在のClaude CodeまたはCodexの報告に対応する保存済み要約があれば表示します。モデルを実行するのは「要約を作成」「要約を更新」「履歴から再作成」を押したときです。

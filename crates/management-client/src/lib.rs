@@ -3,7 +3,7 @@ use futures_util::{FutureExt, Sink, SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sodashitsu_protocol::{
-    agent_keys, agent_prompt,
+    agent_keys, agent_prompt, agent_start,
     agent_transfer::{
         CHUNK_REPLY_BYTES, IMPORT_CHUNK_REQUEST_BYTES, IMPORT_START_REQUEST_BYTES,
         INSTALL_REPLY_BYTES, START_REPLY_BYTES,
@@ -69,6 +69,7 @@ pub enum Method {
     GraphHistory,
     AgentSendKeys,
     AgentPrompt,
+    AgentStart,
     AgentSessions,
     AgentResume,
     AgentForkPreview,
@@ -110,6 +111,11 @@ impl Method {
                 agent_prompt::METHOD,
                 agent_prompt::REQUEST_BYTES,
                 agent_prompt::REPLY_BYTES,
+            ),
+            Self::AgentStart => (
+                agent_start::METHOD,
+                agent_start::REQUEST_BYTES,
+                agent_start::REPLY_BYTES,
             ),
             Self::AgentForkPreview => (
                 "agent_fork_preview",

@@ -1,0 +1,5 @@
+smoke: 20261204-native-local-agent-start-cli
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --agent-start-cli
+ok agent start: real shell argv/line edit/ready, busy refusal; raw emulated shell interrupt/manual guard
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored

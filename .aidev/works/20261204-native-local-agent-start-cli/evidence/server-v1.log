@@ -1,0 +1,317 @@
+RUN test --release --locked -p sodashitsu-pty --features process --lib start_gate_orders_revocation_after_active_write
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `release` profile [optimized] target(s) in 5.89s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-pty/3e2f28146fe21fc1/out/sodashitsu_pty-3e2f28146fe21fc1)
+
+running 1 test
+test input_gate_start_tests::start_gate_orders_revocation_after_active_write ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.10s
+
+RUN test --release --locked -p sodashitsu-server --lib shell_start_
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-schedules v0.1.0 (/workspaces/sodashiitsu-rust/crates/schedules)
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+   Compiling sodashitsu-agent-usage v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-usage)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: value assigned to `read` is never read
+   --> crates/tui/src/view/tab/local_inspection.rs:679:21
+    |
+679 |                     read = None;
+    |                     ^^^^
+    |
+    = help: maybe it is overwritten before being read?
+
+warning: type `ProjectRecord` is more private than the item `WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `write_frame` is never used
+   --> crates/tui/src/file_source.rs:192:4
+    |
+192 | fn write_frame<T: Serialize>(out: &mut impl Write, value: &T) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `cursor` is never used
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:61:33
+   |
+36 | impl Editor {
+   | ----------- method in this implementation
+...
+61 |     pub(in crate::view::tab) fn cursor(&self) -> usize {
+   |                                 ^^^^^^
+
+warning: field `0` is never read
+   --> crates/tui/src/view/tab/local_workspace/files.rs:204:14
+    |
+204 |     Rejected(String),
+    |     -------- ^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `SaveFinish` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+    |
+204 -     Rejected(String),
+204 +     Rejected(()),
+    |
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+warning: `sodashitsu-tui` (lib) generated 19 warnings
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `agents`
+ --> crates/server/src/runtime/panes/agent_start.rs:4:29
+  |
+4 | use crate::runtime::{Error, agents, caller::CallerGrant, lifecycle::ConnectionGrant};
+  |                             ^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `InputWrite`
+  --> crates/server/src/runtime/panes/agent_start.rs:10:33
+   |
+10 | use sodashitsu_pty::{InputGate, InputWrite, ObservationProbe, ProcessDirectory, ProcessImage};
+   |                                 ^^^^^^^^^^
+
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+
+error[E0624]: method `start_input` is private
+   --> crates/server/src/runtime/panes/agent_start.rs:279:14
+    |
+279 |               .start_input(proof.clone(), sequence, vec![3], 0, receipts.clone())
+    |                ^^^^^^^^^^^ private method
+    |
+   ::: crates/server/src/runtime/panes/owner/agent_start.rs:15:5
+    |
+ 15 | /     pub(super) async fn start_input(
+ 16 | |         &self,
+ 17 | |         proof: Arc<Proof>,
+ 18 | |         sequence: u64,
+...   |
+ 21 | |         receipts: Arc<Receipts>,
+ 22 | |     ) -> Option<Outcome> {
+    | |________________________- private method defined here
+
+error[E0624]: method `start_input` is private
+   --> crates/server/src/runtime/panes/agent_start.rs:303:37
+    |
+303 |                           let _ = run.start_input(proof, sequence, line, 1, receipts).await;
+    |                                       ^^^^^^^^^^^ private method
+    |
+   ::: crates/server/src/runtime/panes/owner/agent_start.rs:15:5
+    |
+ 15 | /     pub(super) async fn start_input(
+ 16 | |         &self,
+ 17 | |         proof: Arc<Proof>,
+ 18 | |         sequence: u64,
+...   |
+ 21 | |         receipts: Arc<Receipts>,
+ 22 | |     ) -> Option<Outcome> {
+    | |________________________- private method defined here
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+For more information about this error, try `rustc --explain E0624`.
+warning: `sodashitsu-server` (lib test) generated 4 warnings
+error: could not compile `sodashitsu-server` (lib test) due to 2 previous errors; 4 warnings emitted

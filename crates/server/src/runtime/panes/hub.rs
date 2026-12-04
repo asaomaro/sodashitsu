@@ -1,4 +1,7 @@
 #[cfg(target_os = "linux")]
+#[path = "agent_start.rs"]
+pub(super) mod agent_start;
+#[cfg(target_os = "linux")]
 #[path = "approval_reply.rs"]
 pub(super) mod approval_reply;
 #[cfg(target_os = "linux")]
@@ -2190,6 +2193,8 @@ impl State {
             Job::AgentKeys(job) => self.agent_keys(job),
             #[cfg(target_os = "linux")]
             Job::AgentPrompt(job) => self.agent_prompt(job),
+            #[cfg(target_os = "linux")]
+            Job::AgentStart(job) => self.agent_start(job),
             #[cfg(target_os = "linux")]
             Job::ReportRead(job) => self.report_read(job),
             #[cfg(target_os = "linux")]

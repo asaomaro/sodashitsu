@@ -79,6 +79,15 @@ impl InputGate {
         }
     }
 
+    /// Run a short synchronous action only while revocation is excluded.
+    pub fn while_current<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
+        let state = self.0.lock().ok()?;
+        if state.revoked {
+            return None;
+        }
+        Some(action())
+    }
+
     pub fn is_current(&self) -> bool {
         self.0.lock().is_ok_and(|state| !state.revoked)
     }
@@ -98,5 +107,52 @@ pub fn capabilities() -> Capabilities {
     Capabilities {
         linux_pty: available,
         pixel_resize: available,
+    }
+}
+
+#[cfg(test)]
+mod input_gate_start_tests {
+    use super::InputGate;
+    use std::{
+        sync::{Arc, mpsc},
+        thread,
+    };
+
+    #[test]
+    fn start_gate_orders_revocation_after_active_write() {
+        let gate = Arc::new(InputGate::default());
+        let (entered, entered_rx) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let writer_gate = gate.clone();
+        let writer = thread::spawn(move || {
+            writer_gate.while_current(|| {
+                entered.send(()).unwrap();
+                release_rx.recv().unwrap();
+                7
+            })
+        });
+        entered_rx.recv().unwrap();
+        let cancel_gate = gate.clone();
+        let (cancel_started, started_rx) = mpsc::channel();
+        let (cancel_done, done_rx) = mpsc::channel();
+        let cancel = thread::spawn(move || {
+            let _ = cancel_started.send(());
+            cancel_gate.revoke();
+            let _ = cancel_done.send(());
+        });
+        let started = started_rx.recv_timeout(std::time::Duration::from_secs(2));
+        let completed_while_writing = done_rx.recv_timeout(std::time::Duration::from_millis(100));
+        let released = release.send(());
+        let written = writer.join();
+        let cancelled = cancel.join();
+        assert!(started.is_ok());
+        assert!(matches!(
+            completed_while_writing,
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        assert!(released.is_ok());
+        assert_eq!(written.unwrap(), Some(7));
+        assert!(cancelled.is_ok());
+        assert_eq!(gate.while_current(|| 8), None);
     }
 }

@@ -270,6 +270,7 @@ enum Method {
     GraphLimitUnwatch,
     AgentSendKeys,
     AgentPrompt,
+    AgentStart,
     #[cfg(target_os = "linux")]
     DesktopConversationGet,
     #[cfg(target_os = "linux")]
@@ -1685,6 +1686,7 @@ pub(super) async fn run(
                     Method::PaneInput => ORDINARY_INPUT_BYTES,
                     Method::AgentSendKeys => sodashitsu_protocol::agent_keys::REQUEST_BYTES,
                     Method::AgentPrompt => sodashitsu_protocol::agent_prompt::REQUEST_BYTES,
+                    Method::AgentStart => sodashitsu_protocol::agent_start::REQUEST_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::DesktopConversationGet
                     | Method::DesktopConversationChange
@@ -2084,7 +2086,10 @@ pub(super) async fn run(
                     continue;
                 }
                 #[cfg(target_os = "linux")]
-                if matches!(request.method, Method::AgentSendKeys | Method::AgentPrompt) {
+                if matches!(
+                    request.method,
+                    Method::AgentSendKeys | Method::AgentPrompt | Method::AgentStart
+                ) {
                     let id = request.id;
                     let started = if agent_keys_pending.is_some() {
                         Err(Error::Busy)
@@ -2252,7 +2257,8 @@ pub(super) async fn run(
                     | Method::GraphLimitWatch
                     | Method::GraphLimitUnwatch
                     | Method::AgentSendKeys
-                    | Method::AgentPrompt => Err(Error::Unavailable),
+                    | Method::AgentPrompt
+                    | Method::AgentStart => Err(Error::Unavailable),
                     #[cfg(target_os = "linux")]
                     Method::MachinesSubscribe if request.params.is_none() => {
                         if machines.is_some() {

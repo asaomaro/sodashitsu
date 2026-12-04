@@ -23,6 +23,8 @@ use tokio::{
     sync::{Semaphore, mpsc, oneshot, watch},
     task::JoinHandle,
 };
+#[cfg(target_os = "linux")]
+mod agent_start;
 mod observation;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use observation::PinnedActor;
@@ -66,6 +68,8 @@ enum Control {
     AgentKeys(AgentKeyInput),
     #[cfg(target_os = "linux")]
     ForkInput(super::hub::fork_child::ForkInput),
+    #[cfg(target_os = "linux")]
+    StartInput(agent_start::StartInput),
     #[cfg(target_os = "linux")]
     ApprovalPin(
         Arc<super::GraphWrite>,
@@ -2261,6 +2265,14 @@ async fn run(
                         }
                     },
                     #[cfg(target_os = "linux")]
+                    Some(Control::StartInput(input)) => {
+                        if prompt.start_shell_input(input, &pty, &terminal, pending.is_empty()) && !observation.changed() {
+                            closing = true;
+                            controls.close();
+                            pty.stop();
+                        }
+                    },
+                    #[cfg(target_os = "linux")]
                     Some(Control::ForkInput(input)) => {
                         if prompt.start_fork_input(input, &pty, pending.is_empty()) && !observation.changed() {
                             closing = true;
@@ -2364,6 +2376,10 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::AgentKeys(input) => input.reply_with(Err(Error::Conflict)),
+            #[cfg(target_os = "linux")]
+            Control::StartInput(input) => {
+                let _ = input.reply.send(Err(Error::Conflict));
+            }
             #[cfg(target_os = "linux")]
             Control::ForkInput(input) => {
                 let _ = input.reply.send(Err(Error::Conflict));

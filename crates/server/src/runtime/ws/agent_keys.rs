@@ -47,11 +47,43 @@ pub(super) fn start(
         .map_err(|_| Error::Unauthorized)?;
     let params = request.params.as_ref().ok_or(Error::InvalidInput)?;
     let is_prompt = matches!(request.method, super::Method::AgentPrompt);
+    let is_start = matches!(request.method, super::Method::AgentStart);
     let deadline = Instant::now() + SEND_TIME;
     let panes = shared.panes.clone();
     let gate = Arc::new(InputGate::default());
     let current = gate.clone();
-    let completion: Completion = if is_prompt {
+    let completion: Completion = if is_start {
+        let input =
+            sodashitsu_protocol::agent_start::Request::parse(params).ok_or(Error::InvalidInput)?;
+        let target = input.target;
+        let engine = input.engine;
+        let receipts = Arc::new(crate::runtime::panes::StartReceipts::default());
+        let search = shared.operator_requests.launch_path();
+        Box::pin(async move {
+            let (interrupt, command) = finish_start(
+                panes.agent_start(
+                    grant,
+                    caller,
+                    input,
+                    search,
+                    current.clone(),
+                    deadline,
+                    receipts.clone(),
+                ),
+                current,
+                receipts,
+                deadline + RECEIPT_GRACE,
+            )
+            .await?;
+            serde_json::to_value(sodashitsu_protocol::agent_start::Reply {
+                target,
+                engine: engine.as_str(),
+                interrupt,
+                command,
+            })
+            .map_err(|_| Error::OutcomeUnknown)
+        })
+    } else if is_prompt {
         let input =
             sodashitsu_protocol::agent_prompt::Request::parse(params).ok_or(Error::InvalidInput)?;
         let target = input.target;
@@ -87,6 +119,26 @@ pub(super) fn start(
         input: gate,
         completion,
     })
+}
+
+async fn finish_start(
+    work: impl Future<Output = Result<(), Error>>,
+    current: Arc<InputGate>,
+    receipts: Arc<crate::runtime::panes::StartReceipts>,
+    deadline: Instant,
+) -> Result<
+    (
+        sodashitsu_protocol::agent_start::Stage,
+        sodashitsu_protocol::agent_start::Stage,
+    ),
+    Error,
+> {
+    let result = tokio::time::timeout_at(deadline.into(), work).await;
+    current.revoke();
+    if let Ok(Err(error)) = result {
+        return Err(error);
+    }
+    Ok(receipts.snapshot())
 }
 
 pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
@@ -130,4 +182,33 @@ pub(super) async fn reject(
         lease,
     )
     .await
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+    use sodashitsu_protocol::agent_keys::Outcome;
+    #[tokio::test]
+    async fn start_outer_timeout_preserves_confirmed_interrupt() {
+        let gate = Arc::new(InputGate::default());
+        let receipts = Arc::new(crate::runtime::panes::StartReceipts::default());
+        let record = receipts.clone();
+        let work = async move {
+            record.possible(0, 1);
+            record.finish(0, Outcome::Written { bytes: 1 });
+            record.possible(1, 30);
+            std::future::pending::<Result<(), Error>>().await
+        };
+        let (first, second) = finish_start(
+            work,
+            gate.clone(),
+            receipts,
+            Instant::now() + Duration::from_millis(10),
+        )
+        .await
+        .unwrap();
+        assert!(!gate.is_current());
+        assert_eq!(first.write, Outcome::Written { bytes: 1 });
+        assert_eq!(second.write, Outcome::Unknown);
+    }
 }

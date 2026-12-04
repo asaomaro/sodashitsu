@@ -1,0 +1,25 @@
+# 判断
+
+- full/autonomousで既存空き端末のengine/argv起動と準備確認を一workにまとめる。名前の寿命・別名参照をpane labelで代用して受入済みとはしない。提供済みのUIラベル操作を同名CLIとして複製するだけの追加はしない。
+- シェルへ中断と起動入力を送る権限・共有入力への影響があるためresearchを実施し、root一次照合の索引を残す。Sol medium上流、Terra medium実装/準備/点検、root一次照合/実行/state/Git。
+- 新技術や汎用job基盤ではなく既存probe/launcher/ownerを使う。二段の不可逆入力の結果を隠さないため、必要なら薄いarchitectureで所有と順序を定める。
+
+- 起動設計の共有入力の一次照合で、直前の通常prompt Local権限に既存manual入力と逆のlock順を確認した。先に同prompt workを再開し、実行上の競合の回帰検証と修正を行う。startの要件草案/未解消2指摘/private設計草案は保持し、修正着地後に再開する。ユーザーの停止指示ではなく、移行の安全な次工程に必要な修正を優先する判断。
+
+- prompt T3競合修正を優先しmainb4802abeへ統合後に再開。startbranchをmainへFF、未承認草案は保持したままrequirements R2を通す。追加の利用者確認は不要。
+- 入力・所有PTY・launcher・観測を跨ぐためresearchを実施する。root一次照合P1–P6の既存調査結果を整理し、同じ探索は繰り返さない。
+
+- CLIの全体期限と通常WSの4秒・受領回収250msは、それぞれ接続準備と要求受付を起点とする独立の上限とする。CLI期限後はWSを閉じ、サーバーが切断を観測した時点でgateを失効させる。通信遅延や受領証喪失時は、確定した段の結果を保持し、確証のない段を `unknown` とする。既存の通常入力と同じ期限・切断経路を使う。
+- 行編集は標準のCtrl+CとCtrl+E・Ctrl+U、またはcanonical端末のCtrl+Uの `VKILL` を前提とする。POSIX shell名・実行像ではキーバインド・vi編集モード・SIGINT trapの実際の動作まで確かめられないため、対象を標準操作が機能する構成に限定する。設定解析や別の実行経路を導入せず、既定動作での行消去は隔離fixtureの観測で確かめる。根拠は固定TSの一次照合P1とnativeのP3。
+
+- rootは固定TSの標準キー前提を直読済みで、要件の無条件に読める行消去の文へ標準設定の前提/vi・custom・trap未保証を補足した。新設定parserやshell runnerを移行必須へ膨らませない。requirements R2後のこの明確化もdesign R2と最終レビューで整合を確認し、上限超過の第三doccheckを作らない。
+
+- 二段の不可逆入力を一つの予約に保持し、master取消とphase gateの同期順序を定める新しい小状態遷移があるため、protocol4.5に従いarchitectureを薄く挟む。新汎用基盤は導入せず、所有/順序/結果の境界だけ記録する。tasksは通常二つ、subtask化しない。
+
+- rootが既存ws/agent_keys.rs外側timeout_atを直読し、Start二段試行のfuture dropで既知第一段を消さない境界を追加明確化。Solの最小案をdesign/architectureへ反映しT1の共有段別結果状態/期限試験へ落とした。内部doccheckは上限済みのため第三回を作らずtasks点検・実装taskcheck・最終差分で確認する。
+
+- T1のprotocol APIを先に固定し、同じタスク内のserver/PTY/managementとCLI/actual CLI fixtureの編集対象をTerra二contextへ分担した。CLI所有はagent_start.rs/main.rs/tests/agent_start_cli.rsのみ、server担当はそこを触らない。共有protocol変更時はrootへ通知し、境界変更時は並行を止める。新work/subtask/完了項目は増やさず、全T1が揃ってからrootがtaskcheck/実行/一commitを行う。
+
+- T1の限定Rust38と独立点検通過時点でtaskをcommit/pushしT2へ進める。Soda配布ビルドは同じRust sourceを凍結したまま継続し、T2はPython fixture/手順/入口のみを編集する。配布ビルド失敗時は製品コードを凍結のまま原因確認し必要時差し戻す。正式結合と実PTY段間manual/revokeの未検証はT2/testで必ず閉じる。
+
+- rootが最終sourceとdesignを照合し、未受付interruptのexpectednull、およびphaseごとのDrop失効という実装しない抽象表現を補正した。実際はWS finish/Pending dropのmaster失効を各actualwrite同期で照合し、phaseは既存manual/output gate。Rust変更・追加試験は不要で、最終レビューに補正を含める。

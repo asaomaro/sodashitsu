@@ -18,6 +18,8 @@ mod graph_sampling;
 mod graph_worktrees;
 mod hub;
 #[cfg(target_os = "linux")]
+pub(in crate::runtime) use hub::agent_start::Receipts as StartReceipts;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkReservation, ForkSource};
 #[cfg(target_os = "linux")]
 mod notifications;
@@ -401,6 +403,8 @@ enum Job {
     AgentKeys(owner::AgentKeyInput),
     #[cfg(target_os = "linux")]
     AgentPrompt(hub::agent_keys::LocalPrompt),
+    #[cfg(target_os = "linux")]
+    AgentStart(hub::agent_start::Reservation),
     #[cfg(target_os = "linux")]
     ReportRead(ReportRead),
     #[cfg(target_os = "linux")]
