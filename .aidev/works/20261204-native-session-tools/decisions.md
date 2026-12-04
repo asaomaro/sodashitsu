@@ -51,3 +51,10 @@
 ## D9 — 本文編集の実TTYで保存状態を常に表示する
 
 正式v2は実際の本文編集viewportに保存状態が表示されない製品不具合を発見した。既存rendererは本文専用表示時に通常rowsを省くため、保存状態を常時見える見出しへ置き、元pane/runを短いIDで表示する。rootは通常rowsも同じstatus helperを使うよう揃え、unknown/retiredをSavedと誤表示しない。確認noticeは別に維持する。v1のfixture認証条件修正とは独立した不具合であり、同じ箇所の再発ではない。描画試験と実TTYの同一操作を通してから受け入れる。taskcheck/cross上限後なので、この修正の独立再確認はfresh最終レビューに明示する。
+
+## デバッグ D1: test_defect / retry（test round 1・2026-12-04T19:22:39Z）
+- 根本原因: 本文focusではeditorのみ描画するため、削除後も本文focusのままSearchを待つfixtureが停止する。固定ヘッダーや新規draftのSavedは削除完了を証明しない
+- 修正方針: 実TTYで本文からTabを用いSearchへ移動し、pending中入力破棄を考慮した画面同期で削除後一覧を確認する。以降の本文入力期待もeditor表示に合わせる
+- 確認方法: 同じ固定candidate-v2で正式session-tools smokeを実行し、削除取消・確定後一覧・新規保存・検索・通常入力復帰を実描画で確認
+- 確度: high
+- 次の行動: retry

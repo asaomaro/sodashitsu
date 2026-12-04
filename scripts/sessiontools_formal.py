@@ -366,18 +366,29 @@ def exercise_tty(soda, root, env, pane, received, state, *, explicit):
             key(b'\tline one\rline two', 'line one', 'body')
             key(b'\x13', 'Saved', 'save')
             key(b'\x18', 'Delete TTY title', 'delete-confirm')
-            key(b'\x1b', 'Session notes', 'delete-cancel')
+            offset = len(tty.data)
+            send(tty, b'\x1b', log)
+            frame(tty, 'Session notes', log, 'delete-cancel', after=offset,
+                  predicate=lambda f: 'Delete TTY title' not in '\n'.join(f['lines'])
+                  and 'line one' in '\n'.join(f['lines']))
             key(b'\x18', 'Delete TTY title', 'delete-confirm-again')
-            key(b'y', 'Session notes', 'delete-applied')
-            # After the asynchronous delete finishes, the next new draft must
-            # be admitted and saved as a distinct note.
+            offset = len(tty.data)
+            send(tty, b'y', log)
+            # The body editor stays focused while the delete is pending. Its
+            # cleared content proves the response replaced the old draft, so
+            # the following Tab cannot be discarded as a pending operation.
+            frame(tty, 'Session notes', log, 'delete-applied', after=offset,
+                  predicate=lambda f: 'Delete TTY title' not in '\n'.join(f['lines'])
+                  and 'line one' not in '\n'.join(f['lines'])
+                  and 'line two' not in '\n'.join(f['lines']))
+            key(b'\t', 'Search:', 'delete-search')
             frame(tty, 'Search:', log, 'delete-settled',
                   predicate=lambda f: 'TTY title' not in '\n'.join(f['lines']))
             key(b'\x0e', 'Title:', 'new-after-delete')
             key(b'TTY title', 'TTY title', 'title-after-delete')
             key(b'\tgroup', 'Group: group', 'group-after-delete')
             key(b'\ttag', 'Tags: tag', 'tag-after-delete')
-            key(b'\tbody', 'Body: body', 'body-after-delete')
+            key(b'\tbody', 'body', 'body-after-delete')
             key(b'\x13', 'Saved', 'save-after-delete')
             key(b'\tTTY title', 'Search: TTY title', 'search')
             key(b'\t\t', 'Title: TTY title', 'select-title')

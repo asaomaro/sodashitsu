@@ -152,3 +152,27 @@ formal checks: same committed HEAD, unchanged product, fixed binaries, original 
 raw TTYは `.git/aidev-notification-fixtures/session-tools-primary/formal-v2-environment/artifacts/tty-explicit/outer.bin`。rootが `session_tools.rs` と既存 `render::frame_named` を直読。本文編集時はeditor viewportが通常rowsを表示せず、Saved/Unsavedがrows側だけにあるため保存状態を見られない。本文入力後も常に見える見出し/noticeへ状態を置く製品修正を行い、保存表示の期待は弱めない。未受入の新機能で、実TTYの修正前失敗を保持する。
 
 - `session-tools-tui-v3`: exit0、40.132秒。本文editor表示中の保存/未保存/unknown/retiredと確認noticeを実描画関数で確かめる1件を追加し、TUI session_toolsの5件PASS。見出しとrowsは同じstatus判定を使い、unknown/retiredをSavedと表示しない。既存4件は重複加算せず、Rust合計62 unique、Web decoder3件。配布Sodaを更新し、同じ実TTY保存操作を正式で確認する。
+
+## 正式起動 v3 の失敗（修正前）
+
+HEAD `25f67d4b`、candidate-v2。shipping-v2 exit0（125.260秒）。正式v3 exit4、23.099秒。本文編集中のSavedと削除確認・取消は通過し、削除後のSearch表示待機で停止。以降は未実行。生出力を修正前に保持する。
+
+```
+smoke: 20261204-native-session-tools
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --session-tools
+Traceback (most recent call last):
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 410, in <module>
+    exercise_cli(soda, cli, root)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 165, in exercise_cli
+    exercise_tty(soda, root, env, pane, received, state, explicit=True)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 374, in exercise_tty
+    frame(tty, 'Search:', log, 'delete-settled',
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: delete-settled: 'Search:' absent from completed screen: ['Session notes', 'Saved p:b3081781 r:20ddc2fe', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Tab fields / Ctrl+N new / Ctrl+S save / Ctrl+X delete / Ctrl+R refresh / Esc close']
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+- debug D1後のfixture修正: 本文クリアの実描画で削除応答完了を確認し、Tabで一覧へ戻って対象消失を確認。取消時は元本文が残ることも確認する。Python fixtureと生成するWeb actorの構文をrootで確認exit0。Web actorのJSテンプレートは実改行を生成しており修正不要。製品binary/assetsはcandidate-v2のまま。
