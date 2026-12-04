@@ -2,27 +2,109 @@
 use crate::RuntimeWrapper;
 use std::{ffi::OsStr, path::Path, str};
 
-pub(super) fn identify(executable: &[u8], prefix: &[u8]) -> Option<RuntimeWrapper> {
-    if !executable.ends_with(b"/node") {
+#[cfg(test)]
+fn identify(executable: &[u8], prefix: &[u8]) -> Option<RuntimeWrapper> {
+    identify_with_eof(executable, prefix, None, false)
+}
+pub(super) fn identify_with_eof(
+    executable: &[u8],
+    prefix: &[u8],
+    comm: Option<&str>,
+    eof: bool,
+) -> Option<RuntimeWrapper> {
+    let executable = absolute(executable)?;
+    if executable.ends_with("node_modules/cline/bin/.cline")
+        || executable.ends_with("node_modules/@cline/cli-linux-x64/bin/cline")
+        || executable.ends_with("node_modules/@cline/cli-linux-arm64/bin/cline")
+    {
+        return Some(RuntimeWrapper::Cline);
+    }
+    let runtime = executable.file_name()?.to_str()?;
+    let node = runtime == "node";
+    let bun = runtime == "bun";
+    let python = runtime.strip_prefix("python").is_some_and(|v| {
+        v.is_empty()
+            || v.split('.')
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    });
+    if eof && prefix.ends_with(&[0]) {
+        for (runtime_ok, title, kind) in [
+            (node, "pi", RuntimeWrapper::Pi),
+            (python, "hermes", RuntimeWrapper::Hermes),
+        ] {
+            if runtime_ok
+                && comm == Some(title)
+                && prefix
+                    .strip_prefix(title.as_bytes())
+                    .is_some_and(|rest| !rest.is_empty() && rest.iter().all(|b| *b == 0))
+            {
+                return Some(kind);
+            }
+        }
+    }
+    if !(node || bun || python) {
         return None;
     }
-    let executable = absolute(executable)?;
     let mut args = prefix
         .split_inclusive(|&byte| byte == 0)
         .map_while(|arg| arg.strip_suffix(&[0]));
     let argv0 = args.next()?;
     let launcher = argv0.rsplit(|&byte| byte == b'/').next()?;
     let first = args.next()?;
+    if python {
+        let script = absolute(first)?;
+        return (script.file_name() == Some(OsStr::new("hermes")))
+            .then_some(RuntimeWrapper::Hermes);
+    }
     let system_ca = first == b"--use-system-ca";
     let script = absolute(if system_ca { args.next()? } else { first })?;
 
-    if launcher == b"node"
+    if node
+        && launcher == b"node"
         && !system_ca
         && (script.ends_with("bin/bob") || script.ends_with("bobshell/dist/bob.js"))
     {
         return Some(RuntimeWrapper::Bob);
     }
 
+    if !system_ca {
+        let known = [
+            (
+                "node_modules/@earendil-works/pi-coding-agent/dist/cli.js",
+                RuntimeWrapper::Pi,
+            ),
+            (
+                "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+                RuntimeWrapper::Pi,
+            ),
+            (
+                "node_modules/@google/gemini-cli/dist/index.js",
+                RuntimeWrapper::Gemini,
+            ),
+            (
+                "node_modules/@moonshot-ai/kimi-code/dist/main.mjs",
+                RuntimeWrapper::Kimi,
+            ),
+            (
+                "node_modules/@qwen-code/qwen-code/dist/index.js",
+                RuntimeWrapper::Qwen,
+            ),
+            (
+                "node_modules/@letta-ai/letta-code/letta",
+                RuntimeWrapper::Letta,
+            ),
+            ("node_modules/cline/bin/cline", RuntimeWrapper::Cline),
+            ("node_modules/cline/bin/.cline", RuntimeWrapper::Cline),
+        ];
+        for (suffix, kind) in known {
+            if script.ends_with(suffix) {
+                return Some(kind);
+            }
+        }
+    }
+    if !node {
+        return None;
+    }
     let version = script.parent()?;
     let installed = version.parent()?;
     let valid_argv0 = match launcher {

@@ -3,3 +3,5 @@
 ## タスク点検ログ
 
 - T1 R1 / Terra medium / CHECK ok / FINDINGS 0。共有の閉じた型・固定実行名と通常task5種の境界、二段受領と初期名、graph発行候補/スタンプ/grant/実spawn、CLIとTUIの型伝播を点検。新規AgentKindとrootの型補正・表示名照合を含む保存diffを使用。T2の追加process/manifestやT3の利用経路はまだ受入済みとはしない。
+
+- T2 R1 / Terra medium / CHECK ok / FINDINGS 0。有界runtime/script/titleとEOF・comm、所有と同一性、23種の投影、Qwenの追加行・通常24行保持・拡張条件失効、明示状態と公開境界を点検。rootが固定15manifestの一次byte照合を実施。Amp試験の入力先だけをOSC titleへ訂正した差分の補足点検もCHECK ok/FINDINGS 0。

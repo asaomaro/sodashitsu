@@ -16,11 +16,24 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
             Some(ProgressHint::Cleared) => "4;0;0",
             None => "",
         };
-        return crate::manifests::detect(
+        let qwen_lines;
+        let lines = if kind == Kind::Qwen {
+            qwen_lines = screen
+                .prior_lines
+                .iter()
+                .chain(&screen.lines)
+                .cloned()
+                .collect::<Vec<_>>();
+            &qwen_lines
+        } else {
+            &screen.lines
+        };
+        return crate::manifests::detect_extended(
             kind,
-            &screen.lines,
+            lines,
             screen.title.as_deref().unwrap_or_default(),
             progress,
+            screen.extended_available,
         );
     }
     if !screen.composer_geometry {

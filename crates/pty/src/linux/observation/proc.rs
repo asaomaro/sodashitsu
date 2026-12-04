@@ -381,17 +381,18 @@ impl Process {
             return Err(E::Unavailable);
         }
         let executable = basename(exe);
-        // Keep argv0 and the exact wrapper kind from complete arguments in this finite prefix.
+        // Read through EOF, or one byte beyond the budget, without assuming a short read is EOF.
         let fd = openat(&self.dir, "cmdline", false)?;
-        let mut prefix = [0u8; FILE_BYTES + 1];
-        let len = rustix::io::read(&fd, &mut prefix[..]).map_err(|_| E::Unavailable)?;
-        budget.charge(len)?;
-        let end = prefix[..len].iter().position(|b| *b == 0).ok_or(E::Limit)?;
-        if end > FILE_BYTES {
-            return Err(E::Limit);
-        }
+        let mut bytes = Vec::new();
+        std::fs::File::from(fd)
+            .take((FILE_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|_| E::Unavailable)?;
+        budget.charge(bytes.len())?;
+        let complete = bytes.len() <= FILE_BYTES;
+        let prefix = &bytes[..bytes.len().min(FILE_BYTES)];
+        let end = prefix.iter().position(|b| *b == 0).ok_or(E::Limit)?;
         let argv0 = basename(&prefix[..end]);
-        let runtime_wrapper = super::wrapper::identify(exe, &prefix[..len.min(FILE_BYTES)]);
         let raw = content(&self.dir, "stat", budget)?;
         let left = raw.iter().position(|b| *b == b'(').ok_or(E::Unavailable)?;
         let right = raw.iter().rposition(|b| *b == b')').ok_or(E::Unavailable)?;
@@ -402,6 +403,8 @@ impl Process {
         } else {
             None
         };
+        let runtime_wrapper =
+            super::wrapper::identify_with_eof(exe, prefix, comm.as_deref(), complete);
         self.check(budget)?;
         Ok(Names {
             executable,

@@ -31,7 +31,7 @@
   - 限定試験 — `protocol` の `agent_start` / `graph_pane` の型、23種の名前、CLI/JSON往復、候補不正を確認する。`tasks::file::linux::tests` のPATHと `InitialLaunch`、`sodactl/tests/agent_start_cli.rs`、serverの `panes/tests/agent_start_ws.rs` と `ws/graph/tests.rs` の該当ケースを使い、引用と段別の受領、予約、候補と直接起動を限定確認する。
   - 独立taskcheck — 型の許可集合、二段受領と名前予約、grant・run・前面の照合、固定実行名・作業場所とspawnの所有範囲。
 
-- [ ] T2: 所有前面の23種を識別し、根拠のある画面状態を既存観測へ返す
+- [x] T2: 所有前面の23種を識別し、根拠のある画面状態を既存観測へ返す
       対象: `crates/pty/src/{model,unsupported}.rs` と `crates/pty/src/linux/observation/{proc,wrapper}.rs`、`crates/agent-observation/src/{process,detect,screen,limits,manifests}.rs` と既存試験、`crates/server/src/runtime/panes/owner/observation.rs` の既存観測採取への接続、`third_party/herdr/agent-detection/` の固定追加15種と `NOTICE`、`LICENSE` の確認。根拠 [調査 A2](research.md#実装アンカー) [P12・P15・P17–P18](primary-notes.md)。
       依存: T1
       AC: AC3, AC4, AC5, AC6, AC7

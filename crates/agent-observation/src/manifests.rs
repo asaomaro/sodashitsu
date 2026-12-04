@@ -6,6 +6,51 @@ use regex::Regex;
 use serde::Deserialize;
 use std::{borrow::Cow, collections::BTreeSet, sync::OnceLock};
 
+const PI: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/pi.toml"
+)];
+const GEMINI: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/gemini.toml"
+)];
+const DEVIN: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/devin.toml"
+)];
+const CLINE: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/cline.toml"
+)];
+const OPENCODE: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/opencode.toml"
+)];
+const KIMI: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/kimi.toml"
+)];
+const KIRO: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/kiro.toml"
+)];
+const DROID: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/droid.toml"
+)];
+const AMP: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/amp.toml"
+)];
+const HERMES: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/hermes.toml"
+)];
+const KILO: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/kilo.toml"
+)];
+const QODERCLI: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/qodercli.toml"
+)];
+const QWEN: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/qwen.toml"
+)];
+const LETTA: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/letta.toml"
+)];
+const MAKI: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/maki.toml"
+)];
 const BOB: &[&str] = &[include_str!("../assets/agent-detection/bob.toml")];
 const COPILOT: &[&str] = &[
     include_str!("../../../third_party/herdr/agent-detection/github-copilot.toml"),
@@ -26,14 +71,54 @@ const CURSOR: &[&str] = &[include_str!(
     "../../../third_party/herdr/agent-detection/cursor.toml"
 )];
 
-pub(crate) fn detect(kind: Kind, lines: &[String], title: &str, progress: &str) -> Evidence {
+#[cfg(test)]
+fn detect(kind: Kind, lines: &[String], title: &str, progress: &str) -> Evidence {
+    detect_extended(kind, lines, title, progress, true)
+}
+pub(crate) fn detect_extended(
+    kind: Kind,
+    lines: &[String],
+    title: &str,
+    progress: &str,
+    extended_available: bool,
+) -> Evidence {
     static BOB_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static COPILOT_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static AGY_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static MUSE_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static GROK_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static CURSOR_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static PI_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static GEMINI_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static DEVIN_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static CLINE_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static OPENCODE_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static KIMI_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static KIRO_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static DROID_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static AMP_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static HERMES_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static KILO_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static QODERCLI_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static QWEN_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static LETTA_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static MAKI_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     let (cache, id, sources) = match kind {
+        Kind::Pi => (&PI_RULES, "pi", PI),
+        Kind::Gemini => (&GEMINI_RULES, "gemini", GEMINI),
+        Kind::Devin => (&DEVIN_RULES, "devin", DEVIN),
+        Kind::Cline => (&CLINE_RULES, "cline", CLINE),
+        Kind::Opencode => (&OPENCODE_RULES, "opencode", OPENCODE),
+        Kind::Kimi => (&KIMI_RULES, "kimi", KIMI),
+        Kind::Kiro => (&KIRO_RULES, "kiro", KIRO),
+        Kind::Droid => (&DROID_RULES, "droid", DROID),
+        Kind::Amp => (&AMP_RULES, "amp", AMP),
+        Kind::Hermes => (&HERMES_RULES, "hermes", HERMES),
+        Kind::Kilo => (&KILO_RULES, "kilo", KILO),
+        Kind::Qodercli => (&QODERCLI_RULES, "qodercli", QODERCLI),
+        Kind::Qwen => (&QWEN_RULES, "qwen", QWEN),
+        Kind::Letta => (&LETTA_RULES, "letta", LETTA),
+        Kind::Maki => (&MAKI_RULES, "maki", MAKI),
         Kind::Bob => (&BOB_RULES, "bob", BOB),
         Kind::Copilot => (&COPILOT_RULES, "copilot", COPILOT),
         Kind::Agy => (&AGY_RULES, "agy", AGY),
@@ -46,7 +131,7 @@ pub(crate) fn detect(kind: Kind, lines: &[String], title: &str, progress: &str) 
         .get_or_init(|| compile(id, sources))
         .as_ref()
         .map_or(Evidence::None, |rules| {
-            evaluate(rules, lines, title, progress)
+            evaluate_extended(rules, lines, title, progress, extended_available)
         })
 }
 
@@ -219,7 +304,7 @@ impl Region {
                     .strip_suffix(')')?
                     .parse()
                     .ok()?;
-                if !(1..=crate::limits::SCREEN_ROWS).contains(&count) {
+                if !(1..=crate::limits::OBSERVATION_ROWS).contains(&count) {
                     return None;
                 }
                 Self::Bottom(count)
@@ -271,9 +356,24 @@ fn horizontal_rule(line: &str) -> bool {
     bars >= 3 || bars > 0 && line.trim_start_matches('─').trim().is_empty()
 }
 
+#[cfg(test)]
 fn evaluate(rules: &[Rule], lines: &[String], title: &str, progress: &str) -> Evidence {
+    evaluate_extended(rules, lines, title, progress, true)
+}
+fn evaluate_extended(
+    rules: &[Rule],
+    lines: &[String],
+    title: &str,
+    progress: &str,
+    extended_available: bool,
+) -> Evidence {
     let mut selected: Option<&Rule> = None;
     for rule in rules {
+        if !extended_available
+            && matches!(&rule.region, Region::Bottom(count) if *count > crate::limits::SCREEN_ROWS)
+        {
+            continue;
+        }
         if selected.is_some_and(|current| current.priority >= rule.priority) {
             continue;
         }

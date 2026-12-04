@@ -5,6 +5,8 @@ use std::sync::Arc;
 /// Private transient evidence without history, links or serializable/Debug text.
 pub struct Screen {
     pub(crate) lines: Vec<String>,
+    pub(crate) prior_lines: Vec<String>,
+    pub(crate) extended_available: bool,
     pub(crate) cursor: (usize, usize),
     pub(crate) dim_cursor_suffix: bool,
     pub(crate) composer_geometry: bool,
@@ -83,9 +85,54 @@ impl Screen {
             }
             lines.push(line.trim_end_matches(' ').to_owned());
         }
+        // The normal view is authoritative. Extra rows are best effort, sharing its
+        // cell/byte budget; a failure must not discard the valid normal view.
+        let extra_start = view.rows().saturating_sub(limits::OBSERVATION_ROWS);
+        let extra_count = start.saturating_sub(extra_start);
+        let mut prior_lines = Vec::new();
+        let mut extended_available = start == 0;
+        if !require_composer && start > 0 {
+            let extra = (|| -> Result<Vec<String>> {
+                if view
+                    .columns()
+                    .checked_mul(count + extra_count)
+                    .is_none_or(|n| n > limits::SCREEN_CELLS)
+                {
+                    return Err(Error::Limit);
+                }
+                let mut prior = Vec::with_capacity(extra_count);
+                for row in extra_start..start {
+                    let mut line = String::new();
+                    for col in 0..view.columns() {
+                        let cell = view.cell(row as i32, col).ok_or(Error::Unavailable)?;
+                        if cell.width() == 0 {
+                            continue;
+                        }
+                        for ch in std::iter::once(cell.character()).chain(cell.zero_width()) {
+                            bytes += ch.len_utf8();
+                            if bytes > limits::SCREEN_BYTES {
+                                return Err(Error::Limit);
+                            }
+                            if ch.is_control() {
+                                return Err(Error::Unavailable);
+                            }
+                            line.push(ch);
+                        }
+                    }
+                    prior.push(line.trim_end_matches(' ').to_owned());
+                }
+                Ok(prior)
+            })();
+            if let Ok(prior) = extra {
+                prior_lines = prior;
+                extended_available = true;
+            }
+        }
         let (title, progress) = terminal.metadata().into_observation_hints();
         Ok(Self {
             lines,
+            prior_lines,
+            extended_available,
             cursor: (x, y.saturating_sub(start)),
             dim_cursor_suffix: has_cursor_suffix && dim_cursor_suffix,
             composer_geometry,
