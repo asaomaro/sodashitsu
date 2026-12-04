@@ -338,3 +338,45 @@ async fn agent_keys_timeouts_do_not_write_or_release_the_next_pending_request() 
     drop(fresh);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agent_prompt_rejects_bad_text_and_changed_actor_before_input() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut control, _connection) = connected(&fixture).await;
+    let (target, captured, _) = start_key_agent(&fixture, &mut control, "prompt-reject").await;
+    let (mut editor, _) = connected(&fixture).await;
+    let params = |id, text: &str| json!({"workspace_id":target.workspace_id,"pane_id":target.pane_id,"run_id":target.run_id,"agent_id":id,"text":text});
+    let invalid = request(
+        &mut editor,
+        60,
+        "agent_prompt",
+        Some(params(target.agent_id, "bad\u{1b}")),
+    )
+    .await;
+    assert_eq!(invalid["error"]["code"], "invalid_request");
+    let changed = request(
+        &mut editor,
+        61,
+        "agent_prompt",
+        Some(params(Uuid::new_v4(), "hello")),
+    )
+    .await;
+    assert_eq!(changed["error"]["code"], "run_changed", "{changed}");
+    assert!(std::fs::read(&captured).unwrap().is_empty());
+    let accepted = request(
+        &mut editor,
+        62,
+        "agent_prompt",
+        Some(params(target.agent_id, "hello")),
+    )
+    .await;
+    let receipt =
+        sodashitsu_protocol::agent_prompt::Reply::parse(&accepted["result"], target, "hello")
+            .expect("valid prompt receipt");
+    assert_eq!(receipt.expected_bytes, Some(18));
+    assert_eq!(receipt.write, Outcome::Written { bytes: 18 });
+    wait_for_graph_bytes(&captured, b"\x1b[200~hello\x1b[201~\r").await;
+    drop(editor);
+    drop(control);
+    fixture.finish().await;
+}

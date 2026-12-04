@@ -46,21 +46,42 @@ pub(super) fn start(
         .caller(lease.secret())
         .map_err(|_| Error::Unauthorized)?;
     let params = request.params.as_ref().ok_or(Error::InvalidInput)?;
-    let input = agent_keys::Request::parse(params).map_err(|_| Error::InvalidInput)?;
-    let target = input.target;
+    let is_prompt = matches!(request.method, super::Method::AgentPrompt);
     let deadline = Instant::now() + SEND_TIME;
     let panes = shared.panes.clone();
     let gate = Arc::new(InputGate::default());
     let current = gate.clone();
-    let completion = Box::pin(async move {
-        let write = tokio::time::timeout_at(
-            (deadline + RECEIPT_GRACE).into(),
-            panes.agent_send_keys(grant, caller, input, current, deadline),
-        )
-        .await
-        .map_err(|_| Error::OutcomeUnknown)??;
-        serde_json::to_value(Receipt { target, write }).map_err(|_| Error::OutcomeUnknown)
-    });
+    let completion: Completion = if is_prompt {
+        let input =
+            sodashitsu_protocol::agent_prompt::Request::parse(params).ok_or(Error::InvalidInput)?;
+        let target = input.target;
+        Box::pin(async move {
+            let (expected_bytes, write) = tokio::time::timeout_at(
+                (deadline + RECEIPT_GRACE).into(),
+                panes.agent_prompt(grant, caller, input, current, deadline),
+            )
+            .await
+            .map_err(|_| Error::OutcomeUnknown)??;
+            serde_json::to_value(sodashitsu_protocol::agent_prompt::Reply {
+                target,
+                expected_bytes,
+                write,
+            })
+            .map_err(|_| Error::OutcomeUnknown)
+        })
+    } else {
+        let input = agent_keys::Request::parse(params).map_err(|_| Error::InvalidInput)?;
+        let target = input.target;
+        Box::pin(async move {
+            let write = tokio::time::timeout_at(
+                (deadline + RECEIPT_GRACE).into(),
+                panes.agent_send_keys(grant, caller, input, current, deadline),
+            )
+            .await
+            .map_err(|_| Error::OutcomeUnknown)??;
+            serde_json::to_value(Receipt { target, write }).map_err(|_| Error::OutcomeUnknown)
+        })
+    };
     Ok(Pending {
         id: request.id,
         input: gate,

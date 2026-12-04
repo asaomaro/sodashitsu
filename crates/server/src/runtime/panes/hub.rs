@@ -2189,6 +2189,8 @@ impl State {
             #[cfg(target_os = "linux")]
             Job::AgentKeys(job) => self.agent_keys(job),
             #[cfg(target_os = "linux")]
+            Job::AgentPrompt(job) => self.agent_prompt(job),
+            #[cfg(target_os = "linux")]
             Job::ReportRead(job) => self.report_read(job),
             #[cfg(target_os = "linux")]
             Job::SummaryIdWatch(key, reply) => {
@@ -3370,7 +3372,7 @@ pub(super) mod operator_jobs;
 
 #[cfg(target_os = "linux")]
 #[path = "agent_keys.rs"]
-mod agent_keys;
+pub(super) mod agent_keys;
 #[cfg(target_os = "linux")]
 #[path = "graph_jobs.rs"]
 mod graph_jobs;

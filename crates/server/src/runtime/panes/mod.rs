@@ -400,6 +400,8 @@ enum Job {
     #[cfg(target_os = "linux")]
     AgentKeys(owner::AgentKeyInput),
     #[cfg(target_os = "linux")]
+    AgentPrompt(hub::agent_keys::LocalPrompt),
+    #[cfg(target_os = "linux")]
     ReportRead(ReportRead),
     #[cfg(target_os = "linux")]
     SummaryIdWatch(
