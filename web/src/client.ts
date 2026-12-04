@@ -2192,7 +2192,8 @@ export class Client {
       this.epoch === epoch && this.phase === 'ready' && current();
     if (!valid()) throw new OperationError('stale_connection');
     let result: GraphWorkspace[] = [];
-    await this.control('graph_read', undefined, value => { result = localGraph(value); },
+    const started = performance.now();
+    await this.control('graph_read', undefined, value => { result = localGraph(value, started); },
       () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
     if (!valid()) throw new OperationError('stale_connection');
     return result;
@@ -2319,7 +2320,8 @@ export class Client {
   }
 
   localGraphArrangement(current: () => boolean, move?: GraphMove): Promise<GraphArrangement> {
-    return this.graphRequest(move ? 'graph_arrangement_move' : 'graph_arrangement_get', move, current, graphArrangement);
+    const started = performance.now();
+    return this.graphRequest(move ? 'graph_arrangement_move' : 'graph_arrangement_get', move, current, value => graphArrangement(value, started));
   }
 
   async localGraphForkOrigins(current: () => boolean): Promise<GraphForkOrigins> {

@@ -11,6 +11,8 @@ pub(in crate::runtime) use graph_delivery::{
     GraphEndpoint, GraphWrite, LimitEvent, SupervisionWrite,
 };
 #[cfg(target_os = "linux")]
+mod agent_names;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod graph_history;
 #[cfg(target_os = "linux")]
 mod graph_sampling;

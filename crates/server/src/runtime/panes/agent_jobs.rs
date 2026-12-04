@@ -38,9 +38,13 @@ impl State {
         match &slot.handle {
             Some(handle) => handle.observe_agent(job),
             None => {
+                #[cfg(target_os = "linux")]
+                let retired_name = self.agents.names.remove_run(request);
                 let value = agents::reply(request, AgentStatus::NotRunning);
                 let result = target.with_current(|| value);
                 let _ = job.reply.send(result);
+                #[cfg(target_os = "linux")]
+                drop(retired_name);
             }
         }
     }

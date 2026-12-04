@@ -337,6 +337,16 @@ it('decodes exact local graph identities and distinguishes a known zero from no 
   expect(() => localGraph(excessive)).toThrow(ProtocolError);
 });
 
+it('validates a named physical agent independently of reported kind and uses request time', () => {
+  const valid = graphFixture();
+  const pane = valid.workspaces[0]!.tabs[0]!.panes[0]!;
+  const named = { id: crypto.randomUUID(), kind: 'muse', name: 'worker', expires_at: 1234, fresh_for_ms: 50 };
+  const graph = (agent: unknown) => ({workspaces: [{...valid.workspaces[0], tabs: [{...valid.workspaces[0]!.tabs[0], panes: [{...pane, named_agent: agent}]}]}]});
+  expect(localGraph(graph(named), 100)[0]!.tabs[0]!.panes[0]!.named_agent).toMatchObject({name:'worker', kind:'muse', deadline:150});
+  for (const bad of [null, {...named, id:pane.pane_id}, {...named, name:'INVALID'}, {...named, fresh_for_ms:0}, {...named, expires_at:Number.MAX_SAFE_INTEGER+1}, {...named, extra:true}])
+    expect(() => localGraph(graph(bad), 100)).toThrow(ProtocolError);
+});
+
 it('adopts only the newest local graph request and does not use a remote scope', async () => {
   const f = fixture();
   await f.ready();

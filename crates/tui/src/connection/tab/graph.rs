@@ -154,6 +154,8 @@ impl FormRequests {
 #[derive(Default)]
 pub(crate) struct Channel {
     pub screen: Option<GraphScreen>,
+    read_started: Option<Instant>,
+    screen_started: Option<Instant>,
     pub watch: Option<Uuid>,
     pub watch_pending: Option<u32>,
     pub read_pending: Option<u32>,
@@ -224,10 +226,25 @@ impl Channel {
             self.read_pending = None;
             self.deadline = None;
             let screen = body.and_then(|s| GraphScreen::decode(s.as_bytes()));
-            if let Some(screen) = screen
+            if let Some(mut screen) = screen
                 .filter(|s| s.revision >= self.floor && self.read_generation == self.generation)
             {
+                if let Some(started) = self.read_started {
+                    let now = Instant::now();
+                    for pane in &mut screen.panes {
+                        if pane.named_agent.is_some_and(|a| {
+                            now >= started + Duration::from_millis(u64::from(a.fresh_for_ms))
+                        }) {
+                            pane.named_agent = None;
+                        }
+                    }
+                } else {
+                    for pane in &mut screen.panes {
+                        pane.named_agent = None;
+                    }
+                }
                 self.screen = Some(screen);
+                self.screen_started = self.read_started.take();
                 self.stale = false;
                 self.success = Some(Instant::now());
             } else {
@@ -266,6 +283,17 @@ impl Channel {
             return false;
         }
         self.state(&value["state"])
+    }
+    fn expire_names(&mut self, now: Instant) {
+        if let (Some(started), Some(screen)) = (self.screen_started, self.screen.as_mut()) {
+            for pane in &mut screen.panes {
+                if pane.named_agent.is_some_and(|a| {
+                    now >= started + Duration::from_millis(u64::from(a.fresh_for_ms))
+                }) {
+                    pane.named_agent = None;
+                }
+            }
+        }
     }
     pub fn fresh(&self, now: Instant) -> bool {
         !self.stale
@@ -312,6 +340,46 @@ mod tests {
         assert!(channel.fresh(Instant::now()));
         assert!(!channel.fresh(Instant::now() + Duration::from_secs(6)));
         assert!(!channel.reply(11, Some(&old)));
+    }
+    #[test]
+    fn names_expire_from_request_start_and_late_reads_do_not_restore_them() {
+        let started = Instant::now();
+        let body = json!({"revision":0,"paused":false,"panes":[{
+            "workspace_id":"11111111-1111-4111-8111-111111111111",
+            "tab_id":"22222222-2222-4222-8222-222222222222",
+            "pane_id":"33333333-3333-4333-8333-333333333333",
+            "kind":"terminal","run_id":"44444444-4444-4444-8444-444444444444",
+            "agent":null,"subagents":null,"named_agent":{
+                "id":"55555555-5555-4555-8555-555555555555","kind":"muse",
+                "name":"worker","expires_at":1,"fresh_for_ms":1000}}],
+            "links":[],"origins":[]})
+        .to_string();
+        let mut channel = Channel {
+            read_pending: Some(1),
+            read_started: Some(started),
+            ..Channel::default()
+        };
+        assert!(channel.reply(1, Some(&body)));
+        assert!(
+            channel.screen.as_ref().unwrap().panes[0]
+                .named_agent
+                .is_some()
+        );
+        channel.expire_names(started + Duration::from_millis(1000));
+        assert!(
+            channel.screen.as_ref().unwrap().panes[0]
+                .named_agent
+                .is_none()
+        );
+        channel.read_pending = Some(2);
+        channel.read_started = Some(started - Duration::from_secs(2));
+        assert!(channel.reply(2, Some(&body)));
+        assert!(
+            channel.screen.as_ref().unwrap().panes[0]
+                .named_agent
+                .is_none()
+        );
+        assert!(!channel.reply(1, Some(&body)));
     }
     #[test]
     fn timed_out_form_request_still_drains_its_late_reply() {
@@ -539,6 +607,7 @@ impl TabConnection {
             let id = self.request_id()?;
             self.graph.queued = false;
             self.graph.read_pending = Some(id);
+            self.graph.read_started = Some(Instant::now());
             self.graph.read_generation = self.graph.generation;
             self.graph.deadline = Some(Instant::now() + REPLY_TIME);
             self.send(json!({"id":id,"method":"graph_screen_read"}))
@@ -564,6 +633,18 @@ impl TabConnection {
             self.graph.watch_deadline,
             self.graph.unwatch_deadline,
             self.graph.forms.deadline(),
+            self.graph.screen_started.and_then(|started| {
+                self.graph.screen.as_ref().and_then(|screen| {
+                    screen
+                        .panes
+                        .iter()
+                        .filter_map(|pane| {
+                            pane.named_agent
+                                .map(|a| started + Duration::from_millis(u64::from(a.fresh_for_ms)))
+                        })
+                        .min()
+                })
+            }),
         ]
         .into_iter()
         .flatten()
@@ -572,6 +653,7 @@ impl TabConnection {
     pub(crate) fn graph_expire(&mut self) -> Result<(), Error> {
         let now = Instant::now();
         self.graph.forms.expire(now);
+        self.graph.expire_names(now);
         if self.graph.unwatch_failed {
             return Err(Error::Transport);
         }

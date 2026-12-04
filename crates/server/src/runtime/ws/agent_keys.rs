@@ -48,11 +48,37 @@ pub(super) fn start(
     let params = request.params.as_ref().ok_or(Error::InvalidInput)?;
     let is_prompt = matches!(request.method, super::Method::AgentPrompt);
     let is_start = matches!(request.method, super::Method::AgentStart);
+    let is_name_set = matches!(request.method, super::Method::AgentNameSet);
+    let is_name_resolve = matches!(request.method, super::Method::AgentNameResolve);
     let deadline = Instant::now() + SEND_TIME;
     let panes = shared.panes.clone();
     let gate = Arc::new(InputGate::default());
     let current = gate.clone();
-    let completion: Completion = if is_start {
+    let completion: Completion = if is_name_set {
+        let input = sodashitsu_protocol::agent_names::SetRequest::parse(params)
+            .ok_or(Error::InvalidInput)?;
+        Box::pin(async move {
+            let value = tokio::time::timeout_at(
+                deadline.into(),
+                panes.agent_name_set(grant, caller, input),
+            )
+            .await
+            .map_err(|_| Error::OutcomeUnknown)??;
+            serde_json::to_value(value).map_err(|_| Error::Internal)
+        })
+    } else if is_name_resolve {
+        let input = sodashitsu_protocol::agent_names::ResolveRequest::parse(params)
+            .ok_or(Error::InvalidInput)?;
+        Box::pin(async move {
+            let value = tokio::time::timeout_at(
+                deadline.into(),
+                panes.agent_name_resolve(grant, caller, input),
+            )
+            .await
+            .map_err(|_| Error::OutcomeUnknown)??;
+            serde_json::to_value(value).map_err(|_| Error::Internal)
+        })
+    } else if is_start {
         let input =
             sodashitsu_protocol::agent_start::Request::parse(params).ok_or(Error::InvalidInput)?;
         let target = input.target;

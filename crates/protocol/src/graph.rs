@@ -48,6 +48,37 @@ pub struct Pane {
     pub agent: Option<Agent>,
     #[serde(deserialize_with = "nullable")]
     pub subagents: Option<Subagents>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_named_agent"
+    )]
+    pub named_agent: Option<NamedAgent>,
+}
+fn present_named_agent<'de, D: Deserializer<'de>>(d: D) -> Result<Option<NamedAgent>, D::Error> {
+    NamedAgent::deserialize(d).map(Some)
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NamedKind {
+    Claude,
+    Codex,
+    Muse,
+    Agy,
+    Copilot,
+    Bob,
+    Grok,
+    Cursor,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedAgent {
+    #[serde(deserialize_with = "id")]
+    pub id: Uuid,
+    pub kind: NamedKind,
+    pub name: crate::agent_names::AgentName,
+    pub expires_at: u64,
+    pub fresh_for_ms: u16,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -130,6 +161,16 @@ impl GraphScreen {
                     .insert(pane.tab_id, pane.workspace_id)
                     .is_some_and(|id| id != pane.workspace_id)
                 || (pane.kind == PaneKind::App && pane.run_id.is_some())
+                || pane.named_agent.is_some_and(|a| {
+                    pane.kind != PaneKind::Terminal
+                        || pane.run_id.is_none()
+                        || a.id.is_nil()
+                        || [pane.workspace_id, pane.tab_id, pane.pane_id].contains(&a.id)
+                        || pane.run_id == Some(a.id)
+                        || a.expires_at == 0
+                        || a.expires_at >= (1 << 53)
+                        || !(1..=5000).contains(&a.fresh_for_ms)
+                })
                 || (pane.run_id.is_none() && (pane.agent.is_some() || pane.subagents.is_some()))
                 || pane
                     .subagents
@@ -181,7 +222,7 @@ impl GraphScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
     #[test]
     fn closed_shape_and_canonical_ids_are_required() {
         let p = Uuid::from_u128(3);
@@ -194,6 +235,27 @@ mod tests {
         value["panes"][0]["pane_id"] = json!(p);
         value["panes"][0]["extra"] = json!(true);
         assert!(GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).is_none());
+    }
+
+    #[test]
+    fn named_agent_requires_live_run_and_bounded_freshness() {
+        let mut value = json!({"revision":0,"paused":false,"panes":[{"workspace_id":Uuid::from_u128(1),"tab_id":Uuid::from_u128(2),"pane_id":Uuid::from_u128(3),"kind":"terminal","run_id":Uuid::from_u128(4),"agent":null,"subagents":null,"named_agent":{"id":Uuid::from_u128(5),"kind":"claude","name":"worker","expires_at":1000,"fresh_for_ms":1}}],"links":[],"origins":[]});
+        assert!(GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).is_some());
+        value["panes"][0]["named_agent"]["fresh_for_ms"] = json!(0);
+        assert!(GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).is_none());
+        value["panes"][0]["named_agent"] = Value::Null;
+        assert!(GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).is_none());
+    }
+
+    #[test]
+    fn named_agents_fit_in_maximum_graph() {
+        let panes: Vec<_> = (0..64u128).map(|n| json!({"workspace_id":Uuid::from_u128(1000),"tab_id":Uuid::from_u128(1001),"pane_id":Uuid::from_u128(1+n),"kind":"terminal","run_id":Uuid::from_u128(200+n),"agent":null,"subagents":null,"named_agent":{"id":Uuid::from_u128(400+n),"kind":"claude","name":"abcdefghijklmnopqrstuvwxyz123456","expires_at":5000,"fresh_for_ms":5000}})).collect();
+        let bytes = serde_json::to_vec(
+            &json!({"revision":0,"paused":false,"panes":panes,"links":[],"origins":[]}),
+        )
+        .unwrap();
+        assert!(bytes.len() < MAX_BYTES);
+        assert!(GraphScreen::decode(&bytes).is_some());
     }
 
     #[test]

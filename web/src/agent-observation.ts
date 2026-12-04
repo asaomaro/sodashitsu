@@ -5,13 +5,13 @@ export const AGENT_REQUEST_BYTES = 2048;
 export const AGENT_REPLY_BYTES = 4096;
 export const AGENT_ERROR_BYTES = 512;
 export const AGENT_FRESH_MS = 5000;
-const agentKinds = ['claude', 'codex', 'muse', 'agy', 'copilot', 'bob', 'grok', 'cursor'] as const;
+export const agentKinds = ['claude', 'codex', 'muse', 'agy', 'copilot', 'bob', 'grok', 'cursor'] as const;
 export type AgentKind = typeof agentKinds[number];
 export type AgentState = 'idle' | 'working' | 'blocked' | 'unknown';
 export type AgentEvidence = 'screen_idle' | 'screen_working' | 'screen_blocked' | 'none';
 export type AgentStatus = 'observed' | 'unrecognized' | 'unknown' | 'not_running' | 'stale' | 'unsupported';
 export interface AgentTarget {readonly workspace_id: UUID; readonly pane_id: UUID; readonly run_id: UUID}
-export interface AgentSummary {readonly id: UUID; readonly kind: AgentKind; readonly state: AgentState; readonly evidence: AgentEvidence}
+export interface AgentSummary {readonly id: UUID; readonly kind: AgentKind; readonly state: AgentState; readonly evidence: AgentEvidence; readonly name?: string}
 export interface AgentSnapshot extends AgentTarget {
   readonly version: 1; readonly observed_at: number; readonly expires_at: number;
   readonly status: AgentStatus; readonly agent: AgentSummary | null;
@@ -19,6 +19,10 @@ export interface AgentSnapshot extends AgentTarget {
 const fail = (): never => { throw new ProtocolError(); };
 function choice<T extends string>(v: unknown, values: readonly T[]): T {
   return typeof v === 'string' && values.includes(v as T) ? v as T : fail();
+}
+export function agentName(value: unknown): string {
+  const name = text(value, 32);
+  return /^[a-z][a-z0-9_-]{0,31}$/.test(name) ? name : fail();
 }
 export function agentTarget(v: unknown): AgentTarget {
   const o = object(v, ['workspace_id','pane_id','run_id']);
@@ -45,12 +49,13 @@ export function agentSnapshot(v: unknown): AgentSnapshot {
   const status = choice(o.status, ['observed','unrecognized','unknown','not_running','stale','unsupported']);
   let agent: AgentSummary | null = null;
   if (o.agent !== null) {
-    const a = object(o.agent, ['id','kind','state','evidence']);
+    const hasName = !!o.agent && typeof o.agent === 'object' && Object.hasOwn(o.agent, 'name');
+    const a = object(o.agent, hasName ? ['id','kind','state','evidence','name'] : ['id','kind','state','evidence']);
     const id = uuid(a.id), kind = choice(a.kind, agentKinds);
     const state = choice(a.state, ['idle','working','blocked','unknown']);
     const evidence = choice(a.evidence, ['screen_idle','screen_working','screen_blocked','none']);
     if (Object.values(target).includes(id) || states[evidence] !== state) fail();
-    agent = Object.freeze({id,kind,state,evidence});
+    agent = Object.freeze({id,kind,state,evidence,...(hasName ? {name: agentName(a.name)} : {})});
   }
   if ((status === 'observed') !== (agent !== null)) fail();
   const result: AgentSnapshot = Object.freeze({version:1,...target,observed_at,expires_at,status,agent});

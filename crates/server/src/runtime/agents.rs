@@ -1,5 +1,9 @@
 //! Actual readonly caller/Source/IO resources. HTTP/Hub wiring is a separate layer.
 mod binding;
+#[cfg(target_os = "linux")]
+mod names;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use names::{Named, Names};
 mod resources;
 use crate::runtime::Error;
 #[cfg(target_os = "linux")]

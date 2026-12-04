@@ -40,6 +40,10 @@ describe('readonly agent snapshot contract',()=>{
   }
   for(const change of [{state:'ready'},{evidence:'hook_idle'},{state:'working'},{id:P},{kind:'node'}])expect(()=>agentSnapshot({...snapshot(),agent:{...snapshot().agent,...change}})).toThrow(ProtocolError);
  });
+ it('accepts only a valid optional current name',()=>{
+  expect(agentSnapshot({...snapshot(),agent:{...snapshot().agent,name:'worker_1'}}).agent?.name).toBe('worker_1');
+  for(const name of [null,'','Upper','a'.repeat(33),'a.b',1]) expect(()=>agentSnapshot({...snapshot(),agent:{...snapshot().agent,name}})).toThrow(ProtocolError);
+ });
  it('bounds actual raw UTF8 bytes, nesting and node count',()=>{
   expect(()=>agentJSON(' '.repeat(4097))).toThrow(ProtocolError);
   expect(()=>agentJSON(JSON.stringify('日'.repeat(1400)))).toThrow(ProtocolError);

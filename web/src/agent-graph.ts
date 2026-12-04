@@ -1,3 +1,4 @@
+import { agentKinds, agentName, type AgentKind } from './agent-observation';
 import { integer, object, ProtocolError, text, uuid, workspacePaneLimit, type UUID } from './protocol';
 
 export interface GraphLocation {
@@ -13,6 +14,7 @@ export interface GraphPane {
   run_id: UUID | null;
   agent: 'claude' | 'codex' | 'copilot' | null;
   subagents: { count: number; count_incomplete: boolean } | null;
+  named_agent?: { id: UUID; kind: AgentKind; name: string; expires_at: number; fresh_for_ms: number; deadline: number };
 }
 
 export interface GraphTab {
@@ -39,7 +41,7 @@ function label(value: unknown): string {
   return text(value, 16 * 1024);
 }
 
-export function localGraph(value: unknown): GraphWorkspace[] {
+export function localGraph(value: unknown, started = performance.now()): GraphWorkspace[] {
   const { workspaces } = object(value, ['workspaces']);
   const ids = new Set<UUID>();
   const groupIds = new Set<UUID>();
@@ -65,7 +67,8 @@ export function localGraph(value: unknown): GraphWorkspace[] {
           label: label(tab.label),
           panes: collection(tab.panes, false).map((rawPane): GraphPane => {
             if (++paneCount > workspacePaneLimit) throw new ProtocolError();
-            const row = object(rawPane, ['pane_id', 'label', 'kind', 'run_id', 'agent', 'subagents']);
+            const hasName = !!rawPane && typeof rawPane === 'object' && Object.hasOwn(rawPane, 'named_agent');
+            const row = object(rawPane, hasName ? ['pane_id', 'label', 'kind', 'run_id', 'agent', 'subagents', 'named_agent'] : ['pane_id', 'label', 'kind', 'run_id', 'agent', 'subagents']);
             const { kind, agent } = row;
             if (kind !== 'terminal' && kind !== 'app') throw new ProtocolError();
             if (agent !== null && agent !== 'claude' && agent !== 'codex' && agent !== 'copilot') throw new ProtocolError();
@@ -79,7 +82,18 @@ export function localGraph(value: unknown): GraphWorkspace[] {
               if (agent !== 'claude' || typeof result.count_incomplete !== 'boolean') throw new ProtocolError();
               subagents = { count: integer(result.count, 0, 256), count_incomplete: result.count_incomplete };
             }
-            return { pane_id: readId(row.pane_id), label: row.label === null ? null : label(row.label),
+            const paneId = readId(row.pane_id);
+            let named_agent: GraphPane['named_agent'];
+            if (hasName) {
+              const named = object(row.named_agent, ['id', 'kind', 'name', 'expires_at', 'fresh_for_ms']);
+              const id = uuid(named.id), workspaceId = uuid(workspace.workspace_id);
+              if (kind !== 'terminal' || run === null || new Set([workspaceId, paneId, run, id]).size !== 4 ||
+                  typeof named.kind !== 'string' || !agentKinds.includes(named.kind as AgentKind)) throw new ProtocolError();
+              const fresh_for_ms = integer(named.fresh_for_ms, 1, 5000);
+              named_agent = { id, kind: named.kind as AgentKind, name: agentName(named.name),
+                expires_at: integer(named.expires_at, 1, Number.MAX_SAFE_INTEGER), fresh_for_ms, deadline: started + fresh_for_ms };
+            }
+            return { pane_id: paneId, ...(named_agent ? {named_agent} : {}), label: row.label === null ? null : label(row.label),
               kind, run_id: run, agent, subagents };
           }),
         };
@@ -170,9 +184,9 @@ function worktreeFrames(value: unknown, workspaces: readonly GraphWorkspace[], f
   });
 }
 
-export function graphArrangement(value: unknown): GraphArrangement {
+export function graphArrangement(value: unknown, started = performance.now()): GraphArrangement {
   const fields = object(value, ['workspaces', 'revision', 'positions', 'frames', 'worktree_frames', 'unplaced']);
-  const workspaces = localGraph({ workspaces: fields.workspaces });
+  const workspaces = localGraph({ workspaces: fields.workspaces }, started);
   const revision = integer(fields.revision, 0, Number.MAX_SAFE_INTEGER);
   const paneWorkspace = new Map<UUID, UUID>();
   for (const workspace of workspaces) {

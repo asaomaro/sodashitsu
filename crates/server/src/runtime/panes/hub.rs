@@ -110,6 +110,8 @@ impl Default for ReportGeneration {
 }
 
 struct Slot {
+    #[cfg(target_os = "linux")]
+    agents: Arc<super::super::agents::Context>,
     stop_pending: bool,
     #[cfg(target_os = "linux")]
     operator_hold: Option<std::sync::Weak<crate::runtime::operator_requests::OperatorLaunch>>,
@@ -148,8 +150,14 @@ struct Slot {
     error: Option<&'static str>,
 }
 impl Slot {
-    fn new(pane: Pane, #[cfg(target_os = "linux")] notices: WorkspaceChanges) -> Self {
+    fn new(
+        pane: Pane,
+        #[cfg(target_os = "linux")] notices: WorkspaceChanges,
+        #[cfg(target_os = "linux")] agents: Arc<super::super::agents::Context>,
+    ) -> Self {
         Self {
+            #[cfg(target_os = "linux")]
+            agents,
             stop_pending: false,
             #[cfg(target_os = "linux")]
             operator_hold: None,
@@ -190,6 +198,10 @@ impl Slot {
     fn install(&mut self, run: PaneRun, handle: Handle) {
         #[cfg(target_os = "linux")]
         handle.bind_graph_run(self.pane.id, run.id);
+        #[cfg(target_os = "linux")]
+        if let Some(previous) = self.run_id {
+            drop(self.agents.names.remove_pane_run(self.pane.id, previous));
+        }
         self.run_id = Some(run.id);
         self.handle = Some(handle);
         #[cfg(target_os = "linux")]
@@ -250,6 +262,9 @@ impl Slot {
     async fn retire(&mut self) -> Result<()> {
         #[cfg(target_os = "linux")]
         {
+            if let Some(run) = self.run_id {
+                drop(self.agents.names.remove_pane_run(self.pane.id, run));
+            }
             self.capability.take();
             self.lineage_parent = None;
             self.clear_report();
@@ -765,7 +780,41 @@ impl State {
         super::graph::observe(current, |pane| {
             let slot = self.slots.get(&pane)?;
             let run = slot.run_id.filter(|run| slot.active_run(*run))?;
-            Some(super::graph::Run::from_report(run, &slot.report))
+            let mut result = super::graph::Run::from_report(run, &slot.report);
+            if let Some(row) = self.agents.names.active_run(pane, run)
+                && current.snapshot().workspaces.iter().any(|w| {
+                    w.id == row.target.workspace_id
+                        && w.tabs.iter().any(|t| t.panes.iter().any(|p| p.id == pane))
+                })
+            {
+                let remaining = row
+                    .expires
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .min(5000) as u16;
+                if remaining > 0 {
+                    use sodashitsu_agent_observation::Kind;
+                    use sodashitsu_protocol::graph::{NamedAgent, NamedKind};
+                    let kind = match row.kind {
+                        Kind::Claude => NamedKind::Claude,
+                        Kind::Codex => NamedKind::Codex,
+                        Kind::Muse => NamedKind::Muse,
+                        Kind::Agy => NamedKind::Agy,
+                        Kind::Copilot => NamedKind::Copilot,
+                        Kind::Bob => NamedKind::Bob,
+                        Kind::Grok => NamedKind::Grok,
+                        Kind::Cursor => NamedKind::Cursor,
+                    };
+                    result.named_agent = Some(NamedAgent {
+                        id: row.target.agent_id,
+                        kind,
+                        name: row.name,
+                        expires_at: row.expires_at,
+                        fresh_for_ms: remaining,
+                    });
+                }
+            }
+            Some(result)
         })
     }
 
@@ -1191,6 +1240,8 @@ impl State {
                             pane.clone(),
                             #[cfg(target_os = "linux")]
                             notice_changes.workspace(workspace.id),
+                            #[cfg(target_os = "linux")]
+                            agents.clone(),
                         );
                         slots.insert(pane.id, slot);
                     }
@@ -1253,6 +1304,8 @@ impl State {
             pane,
             #[cfg(target_os = "linux")]
             self.notice_changes.workspace(_workspace),
+            #[cfg(target_os = "linux")]
+            self.agents.clone(),
         )
     }
 

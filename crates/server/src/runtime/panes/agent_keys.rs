@@ -133,7 +133,7 @@ impl State {
     }
 }
 
-pub(super) fn observation_error(error: agents::Failure) -> Error {
+pub(in crate::runtime::panes) fn observation_error(error: agents::Failure) -> Error {
     match error {
         agents::Failure::Unauthorized => Error::Unauthorized,
         agents::Failure::NotFound => Error::NotFound,

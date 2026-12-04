@@ -32,6 +32,8 @@ pub(in crate::runtime) struct Context {
     pub(super) clients: Arc<Clients>,
     source: Source,
     pub(super) resources: Arc<Resources>,
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) names: super::Names,
 }
 #[derive(Clone)]
 enum TargetAuthority {
@@ -225,6 +227,8 @@ impl Context {
             clients,
             source,
             resources,
+            #[cfg(target_os = "linux")]
+            names: super::Names::default(),
         }))
     }
     pub(in crate::runtime) fn caller(&self, secret: Secret) -> Result<CallerGrant> {
@@ -499,9 +503,20 @@ impl Target {
     #[cfg(target_os = "linux")]
     pub(super) fn needs_image(&self) -> bool {
         self.notice_image
+            || (self.names_observation() && self.context.names.has_run(self.request))
             || self.for_input()
             || matches!(self.authority, TargetAuthority::Completion(_))
     }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn names_observation(&self) -> bool {
+        matches!(&self.authority, TargetAuthority::Session { caller, .. } if !caller.session().is_bridge())
+            || matches!(&self.authority, TargetAuthority::Graph(_))
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn names(&self) -> &super::Names {
+        &self.context.names
+    }
+
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn completion(&self) -> Option<&Arc<CompletionScope>> {
         match &self.authority {
