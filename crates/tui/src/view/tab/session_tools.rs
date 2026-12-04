@@ -84,6 +84,35 @@ impl Draft {
     }
 }
 
+fn draft_status(draft: &Draft) -> String {
+    let mut status = String::new();
+    if draft.unknown {
+        status.push_str("Unknown ");
+    }
+    if !draft.authority {
+        status.push_str("Retired ");
+    }
+    if draft.dirty() {
+        status.push_str("Unsaved ");
+    } else if !draft.unknown && draft.authority {
+        status.push_str("Saved ");
+    }
+    status
+}
+
+fn heading(owner: &Owner, todos: bool, draft: Option<&Draft>) -> String {
+    let status = draft
+        .filter(|_| !todos)
+        .map(draft_status)
+        .unwrap_or_default();
+    let target = draft
+        .filter(|_| !todos)
+        .map_or(&owner.pane, |d| &d.owner.pane);
+    let pane = target.pane.to_string();
+    let run = target.run.to_string();
+    format!("{status}p:{} r:{}", &pane[..8], &run[..8])
+}
+
 fn rows<'a>(notes: &'a Notes, query: &str) -> Vec<&'a Note> {
     let query = query.to_lowercase();
     let mut rows: Vec<_> = notes
@@ -238,7 +267,7 @@ impl super::Viewer<'_> {
                         format!("Body: {}", d.body.text()),
                         format!(
                             "{} {}",
-                            if d.dirty() { "Unsaved" } else { "Saved" },
+                            draft_status(d),
                             if d.unknown {
                                 "Outcome unknown; refresh and select explicitly"
                             } else {
@@ -253,7 +282,7 @@ impl super::Viewer<'_> {
                 lines.push("No items".into());
             }
             let size = self.terminal.size().map_err(|_| super::Error::TerminalIo)?;
-            let heading = format!("pane {} / run {}", owner.pane.pane, owner.pane.run);
+            let heading = heading(&owner, todos, draft);
             let editor = if !todos && focus == 5 {
                 draft.map(|d| &d.body)
             } else {
@@ -597,6 +626,62 @@ fn watch_has_no_source(watch: &Value, subscription: Uuid) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiline_editor_keeps_draft_status_and_confirmation_visible() {
+        let owner = Owner {
+            pane: PaneOwner {
+                auth: Uuid::new_v4(),
+                connection_epoch: Uuid::new_v4(),
+                connection_id: Uuid::new_v4(),
+                workspace: Uuid::new_v4(),
+                tab: Uuid::new_v4(),
+                pane: Uuid::new_v4(),
+                run: Uuid::new_v4(),
+                project_generation: 0,
+            },
+            screen: Uuid::new_v4(),
+            source: ReportRef {
+                kind: "claude".into(),
+                session_id: "session-1".into(),
+                report_revision: Uuid::new_v4(),
+            },
+        };
+        let mut draft = Draft::new(owner.clone(), None).unwrap();
+        draft.title.insert("title");
+        draft.body.insert("first\nsecond");
+        let frame = |draft: &Draft| {
+            render::frame_named(
+                crate::screen::Size {
+                    columns: 40,
+                    rows: 8,
+                },
+                crate::screen::CursorMode::Cell,
+                "Session notes",
+                &heading(&owner, false, Some(draft)),
+                "help",
+                "Confirm? y / Esc",
+                &[],
+                None,
+                Some(&draft.body),
+                &mut (0, 0),
+            )
+        };
+        let dirty = frame(&draft);
+        assert!(dirty.contains("Unsaved"));
+        assert!(dirty.contains("first") && dirty.contains("second"));
+        assert!(dirty.contains("Confirm? y / Esc"));
+        draft.baseline = draft.fields();
+        let saved = frame(&draft);
+        assert!(saved.contains("Saved"));
+        assert!(saved.contains("first") && saved.contains("second"));
+        draft.unknown = true;
+        draft.retire();
+        let retained = frame(&draft);
+        assert!(retained.contains("Unknown Retired"));
+        assert!(!retained.contains("Saved"));
+    }
+
     #[test]
     fn draft_cannot_be_reused_after_retirement_or_unknown() {
         let owner = Owner {

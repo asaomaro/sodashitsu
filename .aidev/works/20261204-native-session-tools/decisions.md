@@ -47,3 +47,7 @@
 ## D8 — required入力とサーバー認証拒否を別の実CLIケースにする
 
 正式v1の失敗は、fixtureがSODA_SESSIONを省略したときの終了2と、サーバーに拒否されたときの終了3を混同していた。rootが共通CLI `client::secret` を一次照合し、欠落2/形式の正しい未登録secret3を別々に確認する。新機能専用の認証例外や共通CLIの規約変更は作らない。unexpected lookupを4件として記録し、固定binaryは再buildしない。
+
+## D9 — 本文編集の実TTYで保存状態を常に表示する
+
+正式v2は実際の本文編集viewportに保存状態が表示されない製品不具合を発見した。既存rendererは本文専用表示時に通常rowsを省くため、保存状態を常時見える見出しへ置き、元pane/runを短いIDで表示する。rootは通常rowsも同じstatus helperを使うよう揃え、unknown/retiredをSavedと誤表示しない。確認noticeは別に維持する。v1のfixture認証条件修正とは独立した不具合であり、同じ箇所の再発ではない。描画試験と実TTYの同一操作を通してから受け入れる。taskcheck/cross上限後なので、この修正の独立再確認はfresh最終レビューに明示する。

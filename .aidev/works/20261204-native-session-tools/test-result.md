@@ -132,3 +132,23 @@ formal checks: same committed HEAD, unchanged product, fixed binaries, original 
 ```
 
 rootが `client::secret` を直読し、SODA_SESSION欠落は既存CLIのrequired入力不正（終了2）で、形式が正しい未登録sessionをサーバーが拒否した場合が終了3であると確認。fixtureの未認証ケースがrequired入力を省略していた。欠落2と未登録secret3を別の実CLI呼出しで確認するよう補正し、製品の共通CLI認証規約と固定binaryは変えない。失敗runを正式合格とはしない。
+
+## 正式起動 v2 の失敗（修正前）
+
+HEAD `1673648c` のcommitted別worktree、同じ固定pair。`session-tools-formal-v2` exit4、22.656秒。CLIの通常/自pane/拒否は進み、明示state-dir TTYの本文入力後の保存表示を観測できず停止。以降のTTYケース、WSS、browserは未実行。
+
+```
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 165, in exercise_cli
+    exercise_tty(soda, root, env, pane, received, state, explicit=True)
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/sessiontools_formal.py", line 367, in exercise_tty
+    key(b'\x13', 'Saved', 'save')
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+AssertionError: save: 'Saved' absent from completed screen: ['Session notes', 'pane 8acb1daa-85b7-4cca-a194-aca4f19da5fc / run 681aabe6-f38a-4fb8-9c27-5c5b72042d7d', 'line one', 'line two', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Tab fields / Ctrl+N new / Ctrl+S save / Ctrl+X delete / Ctrl+R refresh / Esc close']
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+raw TTYは `.git/aidev-notification-fixtures/session-tools-primary/formal-v2-environment/artifacts/tty-explicit/outer.bin`。rootが `session_tools.rs` と既存 `render::frame_named` を直読。本文編集時はeditor viewportが通常rowsを表示せず、Saved/Unsavedがrows側だけにあるため保存状態を見られない。本文入力後も常に見える見出し/noticeへ状態を置く製品修正を行い、保存表示の期待は弱めない。未受入の新機能で、実TTYの修正前失敗を保持する。
+
+- `session-tools-tui-v3`: exit0、40.132秒。本文editor表示中の保存/未保存/unknown/retiredと確認noticeを実描画関数で確かめる1件を追加し、TUI session_toolsの5件PASS。見出しとrowsは同じstatus判定を使い、unknown/retiredをSavedと表示しない。既存4件は重複加算せず、Rust合計62 unique、Web decoder3件。配布Sodaを更新し、同じ実TTY保存操作を正式で確認する。
