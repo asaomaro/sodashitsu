@@ -511,3 +511,54 @@ formal checks: root/WT same committed HEAD, product closure unchanged, fixed fiv
 rootがTerminalPane.focusのpainted条件、初回描画までdisableStdinとなる設定と、既存graph-localの入力前toBeFocused待ちを直読。新fixtureのdata-pane-id確認だけではfirstpaintを待たずpressSequentiallyが早すぎるため、製品の入力保護を維持し、端末が自分でfocusを戻したことを待ってから入力する。人工sleepや強制focusは使わない。
 
 R2後の修正はfixtureだけ。端末選択ID→自然なfocus（初回描画）→現在pane/runへの実入力frame→実DOM出力の連言を確認し、最初からそれらを待つ既存graph-localの手順へ揃えた。初回描画前の安全な入力拒否を、試験のために緩めていない。
+
+## 起動確認 — 正式R3と最終集計
+
+`web-graph-pane-formal-v3`: df3e5de8/固定candidate-v3、exit0、11.87秒。残るbrowser target/reconnect/restart 1件PASS。製品は8925cbbbから不変更でfixtureだけを更新した。R1のTTY2群とbrowser auto/競合、R2の同pane続行browserが通過済みで、R3と合わせ全5論理ケースがPASS。253の単体・契約試験と合わせ258論理確認（失敗/skip0、過去の失敗は上記履歴）。
+
+```text
+smoke: 20261204-native-web-graph-pane-create
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-graph-pane-create-primary/candidate-v3/soda /home/asaomaro/.cache/node/corepack/v1/pnpm/12.10.1/pnpm-native --dir web exec playwright test --config playwright.config.ts graph-pane-create.spec.ts --grep 'target, cancellation'
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 945ms)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+[1/1] tests/graph-pane-create.spec.ts:24:1 › target, cancellation, names, supervisor, reconnect and saved pane
+  1 passed (10.1s)
+smoke: pass (exit 0)
+formal checks: root/WT same committed HEAD, product closure unchanged, fixed five artifacts, original config restored
+
+```
+
+## 受け入れ基準ごとの最終判定
+
+| AC | 判定・証拠 |
+|---|---|
+| AC1 | PASS: R3配信DOMの追加先変更と新options frame、取消後の再取得。 |
+| AC2 | PASS: R3明示worker、R1 browserのqwen-1/qwen-2と明示競合の無作成、protocol/名前所有試験。 |
+| AC3 | PASS: R3最終確認からadd frame一件・OS起動/監督/名前の実表示、R1実TTY起動/監督とshellのserver WS契約、準備完了と誤認しない文言。 |
+| AC4 | PASS: R3の現在paneへ移動・実入力frameとDOM出力、R2の続行後の実DOM起動出力、既存観測でQwen確認。 |
+| AC5 | PASS: R2保存後の起動失敗から同paneの明示続行、server WS監督だけの続行、owner不明latch/最新readbackと無自動再送。 |
+| AC6 | PASS: protocol8/ledger10/WS所有・競合・別owner、名前予約の期限/Drop3、clientの送信前取消/送信例外と物理scope、R3閉鎖/再接続後の無重複。 |
+| AC7 | PASS: R1実TTYの欄/確認/取消/同pane続行、TUI31件の契約/入力/レイアウトとserver shell実PTY、R3通常再起動でpane UUID維持・新run。 |
+| AC-I1 | PASS: R3フォーム開閉/取消/再度結果表示と通常WS再接続、server受理済み所有はsocket close後も確定。 |
+| AC-I2 | PASS: R3確認前取消でadd0、凍結した対象/名前/監督の表示と最終add1、TUI凍結payload。 |
+| AC-I3 | PASS: R3実Tab/Shift+Tab/Space/Enter、IMEイベント模擬でEnter非抑止/Escape抑止、TUI実Esc/欄移動。 |
+| AC-I4 | PASS: R3入力/確認/結果見出しと取消後のopener focus・実端末への自然なfocus、世代付きowner/取消試験。 |
+| AC-I5 | PASS: R3実clipboard/wheel/IME境界でPTY frame増分0、終了後の現pane/runへの入力とDOM出力、TUI入力分離。 |
+
+## 未検証の穴・受入範囲
+
+今回のLinuxローカル通常Web/TUIの12ACはskip0。他OS/遠隔/専用desktopと実モデルへのログイン・モデル準備状態はrequirementsで対象外。固定名の私有Qwen/Codex actorを実PTYで起動し、OS起動と実際の現在観測を確認した。IMEはcompositionイベントの模擬で、OS IME実機を検証したとは主張しない。ページ全再読込を越えた操作結果保存は対象外、通常pane保存/復元は実再起動で確認した。
