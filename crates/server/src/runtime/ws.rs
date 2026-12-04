@@ -233,6 +233,8 @@ pub(super) fn large_relay_input(
 enum Method {
     StateRead,
     #[cfg(target_os = "linux")]
+    AgentIntegrationsStatus,
+    #[cfg(target_os = "linux")]
     GraphRead,
     #[cfg(target_os = "linux")]
     GraphScreenRead,
@@ -1699,6 +1701,10 @@ pub(super) async fn run(
                         sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES
                     }
                     Method::PaneInput => ORDINARY_INPUT_BYTES,
+                    #[cfg(target_os = "linux")]
+                    Method::AgentIntegrationsStatus => {
+                        sodashitsu_protocol::agent_integrations::REQUEST_BYTES
+                    }
                     Method::AgentSendKeys => sodashitsu_protocol::agent_keys::REQUEST_BYTES,
                     Method::AgentPrompt => sodashitsu_protocol::agent_prompt::REQUEST_BYTES,
                     Method::AgentStart => sodashitsu_protocol::agent_start::REQUEST_BYTES,
@@ -1983,7 +1989,8 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::GraphLinksGet
+                    Method::AgentIntegrationsStatus
+                        | Method::GraphLinksGet
                         | Method::GraphPaneOptions
                         | Method::GraphPaneAdd
                         | Method::GraphPaneReceipt

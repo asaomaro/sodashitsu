@@ -174,6 +174,7 @@ impl Screen {
                 Reply {
                     id,
                     grant: grant.clone(),
+                    small: false,
                     result: Ok(json!({ "subscription_id": subscription_id, "state": state })),
                 },
                 socket,
@@ -202,7 +203,18 @@ impl Screen {
             self.revision = None;
             Ok(json!({ "completed": true }))
         };
-        deliver(Reply { id, grant, result }, socket, shared, lease).await
+        deliver(
+            Reply {
+                id,
+                grant,
+                result,
+                small: false,
+            },
+            socket,
+            shared,
+            lease,
+        )
+        .await
     }
 
     async fn next_revision(active: &mut Option<RevisionSubscription>) -> Option<Uuid> {
@@ -306,6 +318,7 @@ impl<T: Clone + GraphEvent> Slot<T> {
                 Reply {
                     id,
                     grant: grant.clone(),
+                    small: false,
                     result: Ok(json!({ "subscription_id": subscription })),
                 },
                 socket,
@@ -335,6 +348,7 @@ impl<T: Clone + GraphEvent> Slot<T> {
             Reply {
                 id,
                 grant,
+                small: false,
                 result: Ok(json!({ "completed": true })),
             },
             socket,

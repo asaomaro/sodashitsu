@@ -1,0 +1,24 @@
+events:
+  - { ts: 2026-12-04T17:24:56Z, phase: requirements, event: start }
+  - { ts: 2026-12-04T17:29:37Z, phase: requirements, event: doccheck, metrics: { stage: start, phase: requirements, mode: delegated, size: 4754 } }
+  - { ts: 2026-12-04T17:31:30Z, phase: requirements, event: doccheck, metrics: { stage: report, phase: requirements, findings: 0 } }
+  - { ts: 2026-12-04T17:31:30Z, phase: requirements, event: approved, metrics: { doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
+  - { ts: 2026-12-04T17:31:30Z, phase: research, event: start }
+  - { ts: 2026-12-04T17:32:46Z, phase: research, event: approved }
+  - { ts: 2026-12-04T17:32:46Z, phase: design, event: start }
+  - { ts: 2026-12-04T17:38:24Z, phase: design, event: doccheck, metrics: { stage: start, phase: design, mode: delegated, size: 11661 } }
+  - { ts: 2026-12-04T17:39:36Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 0 } }
+  - { ts: 2026-12-04T17:39:36Z, phase: design, event: approved, metrics: { doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
+  - { ts: 2026-12-04T17:39:36Z, phase: tasks, event: start }
+  - { ts: 2026-12-04T17:41:04Z, phase: tasks, event: doccheck, metrics: { stage: start, phase: tasks, mode: delegated, size: 4567 } }
+  - { ts: 2026-12-04T17:42:21Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 0 } }
+  - { ts: 2026-12-04T17:42:21Z, phase: tasks, event: approved, metrics: { tasks_planned: 2, tasks_anchored: 2, doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated, ac_total: 4, ac_covered: 4, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-12-04T17:42:21Z, phase: coding, event: start }
+  - { ts: 2026-12-04T17:50:18Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T1, mode: delegated } }
+  - { ts: 2026-12-04T17:51:45Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T1, findings: 1 } }
+  - { ts: 2026-12-04T17:52:03Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T1, mode: delegated } }
+  - { ts: 2026-12-04T17:52:26Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T1, findings: 0 } }
+  - { ts: 2026-12-04T17:58:03Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-12-04T17:58:58Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 1 } }
+  - { ts: 2026-12-04T17:58:58Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-12-04T17:59:19Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }

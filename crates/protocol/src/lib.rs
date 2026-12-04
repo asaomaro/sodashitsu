@@ -174,6 +174,8 @@ pub mod agent_conversation;
 #[cfg(feature = "json")]
 pub mod agent_history;
 #[cfg(feature = "json")]
+pub mod agent_integrations;
+#[cfg(feature = "json")]
 pub mod agent_keys;
 #[cfg(feature = "json")]
 pub mod agent_names;

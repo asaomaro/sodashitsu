@@ -1,0 +1,550 @@
+use serde_json::Value;
+use sodashitsu_persist::{
+    Kind,
+    file::{BoundedFile, ReadPolicy},
+    operation::{Context, OperationPool},
+};
+use sodashitsu_protocol::{
+    agent_integrations::{AgentStatus, Agents, CliStatus, HookStatus, Status},
+    json::{self, Limits},
+};
+use std::{
+    ffi::OsString,
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone)]
+pub(super) struct RootSources {
+    pub(super) path: Option<OsString>,
+    pub(super) files: [Option<PathBuf>; 3],
+}
+impl RootSources {
+    fn valid(path: &Path) -> bool {
+        path.is_absolute()
+            && path.as_os_str().as_bytes().len() <= 4096
+            && !path.as_os_str().as_bytes().contains(&0)
+    }
+    fn config(var: &str, home: Option<&Path>, default: &str, suffix: &str) -> Option<PathBuf> {
+        let value = std::env::var_os(var).filter(|v| !v.is_empty());
+        let base = match value {
+            Some(v) => PathBuf::from(v),
+            None => home?.join(default),
+        };
+        if !Self::valid(&base) {
+            return None;
+        }
+        let path = base.join(suffix);
+        Self::valid(&path).then_some(path)
+    }
+    pub(super) fn capture() -> Self {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| Self::valid(p));
+        Self {
+            path: std::env::var_os("PATH"),
+            files: [
+                Self::config(
+                    "CLAUDE_CONFIG_DIR",
+                    home.as_deref(),
+                    ".claude",
+                    "settings.json",
+                ),
+                Self::config("CODEX_HOME", home.as_deref(), ".codex", "hooks.json"),
+                Self::config(
+                    "COPILOT_HOME",
+                    home.as_deref(),
+                    ".copilot",
+                    "hooks/soda-agent-report.json",
+                ),
+            ],
+        }
+    }
+}
+#[derive(Clone)]
+pub(super) struct Service {
+    sources: RootSources,
+    pub pool: OperationPool,
+    #[cfg(test)]
+    pub override_sources: std::sync::Arc<std::sync::Mutex<Option<RootSources>>>,
+}
+impl Service {
+    pub fn new() -> Self {
+        Self {
+            sources: RootSources::capture(),
+            pool: OperationPool::new(),
+            #[cfg(test)]
+            override_sources: Default::default(),
+        }
+    }
+    pub fn sources(&self) -> RootSources {
+        #[cfg(test)]
+        if let Some(sources) = self.override_sources.lock().unwrap().as_ref() {
+            return sources.clone();
+        }
+        self.sources.clone()
+    }
+}
+fn cli(path: &Option<OsString>, name: &str) -> CliStatus {
+    let Some(path) = path else {
+        return CliStatus::Unknown;
+    };
+    if path.as_bytes().len() > sodashitsu_tasks::limits::PATH_BYTES {
+        return CliStatus::Unknown;
+    }
+    let parts: Vec<_> = std::env::split_paths(path)
+        .take(sodashitsu_tasks::limits::PATH_ENTRIES + 1)
+        .collect();
+    if parts.len() > sodashitsu_tasks::limits::PATH_ENTRIES {
+        return CliStatus::Unknown;
+    }
+    let mut unknown = false;
+    for dir in parts {
+        if dir.as_os_str().is_empty() || !dir.is_absolute() {
+            continue;
+        }
+        let candidate = dir.join(name);
+        if !RootSources::valid(&candidate) {
+            unknown = true;
+            continue;
+        }
+        match std::fs::metadata(candidate) {
+            Ok(m) if m.is_file() && m.permissions().mode() & 0o111 != 0 => {
+                return CliStatus::Detected;
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => unknown = true,
+        }
+    }
+    if unknown {
+        CliStatus::Unknown
+    } else {
+        CliStatus::NotDetected
+    }
+}
+fn trace(v: &Value) -> bool {
+    let command = v.get("command").and_then(Value::as_str);
+    if command == Some("sodactl")
+        && v.get("args")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.len() >= 2 && a[0] == "agent" && a[1] == "report-hook")
+    {
+        return true;
+    }
+    [command, v.get("bash").and_then(Value::as_str)]
+        .into_iter()
+        .flatten()
+        .any(|s| {
+            let mut w = s.split_ascii_whitespace();
+            w.next() == Some("sodactl")
+                && w.next() == Some("agent")
+                && w.next() == Some("report-hook")
+        })
+}
+fn exact(v: &Value, kind: usize, event: &str) -> bool {
+    if v.get("type").and_then(Value::as_str) != Some("command") {
+        return false;
+    }
+    match kind {
+        0 => {
+            v.get("command").and_then(Value::as_str) == Some("sodactl")
+                && v.get("args")
+                    == Some(&serde_json::json!([
+                        "agent",
+                        "report-hook",
+                        "--engine",
+                        "claude"
+                    ]))
+        }
+        1 => {
+            v.get("command").and_then(Value::as_str)
+                == Some(if event == "Stop" {
+                    "sodactl agent report-hook --engine codex; printf '{}\\n'"
+                } else {
+                    "sodactl agent report-hook --engine codex"
+                })
+        }
+        _ => {
+            v.get("bash").and_then(Value::as_str)
+                == Some("sodactl agent report-hook --engine copilot")
+        }
+    }
+}
+fn matcher(v: Option<&Value>, claude: bool, ignored: bool) -> Result<Option<Vec<String>>, ()> {
+    let s = match v {
+        None => return Ok(None),
+        Some(Value::String(s)) => s.as_str(),
+        _ => return Err(()),
+    };
+    if ignored || s.is_empty() || s == "*" || s == ".*" {
+        return Ok(None);
+    }
+    let words: Vec<_> = if claude {
+        s.split(['|', ',']).map(str::trim).collect()
+    } else {
+        s.split('|').collect()
+    };
+    if words.iter().all(|w| {
+        !w.is_empty()
+            && w.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    }) {
+        Ok(Some(words.into_iter().map(str::to_owned).collect()))
+    } else {
+        Ok(Some(vec![]))
+    }
+}
+fn classify(root: &Value, kind: usize) -> HookStatus {
+    let Some(obj) = root.as_object() else {
+        return HookStatus::Unknown;
+    };
+    if kind == 2 && obj.get("version").is_some_and(|v| v != 1) {
+        return HookStatus::Unknown;
+    }
+    let hooks = match obj.get("hooks") {
+        None => return HookStatus::NotInstalled,
+        Some(Value::Object(v)) => v,
+        _ => return HookStatus::Unknown,
+    };
+    let events: &[(&str, &[&str])] = match kind {
+        0 => &[
+            (
+                "SessionStart",
+                &["startup", "resume", "clear", "compact", "fork"],
+            ),
+            ("Notification", &["idle_prompt"]),
+            ("SessionEnd", &[]),
+            ("UserPromptSubmit", &[]),
+            ("SubagentStart", &[]),
+            ("SubagentStop", &[]),
+        ],
+        1 => &[
+            (
+                "SessionStart",
+                &["startup", "resume", "clear", "compact", "fork"],
+            ),
+            ("UserPromptSubmit", &[]),
+            ("Stop", &[]),
+            ("SessionEnd", &[]),
+        ],
+        _ => &[("sessionStart", &[])],
+    };
+    let mut has_trace = false;
+    let mut complete = true;
+    let mut uncertain = false;
+    let mut definite_missing = false;
+    for (name, value) in hooks {
+        if let Some(groups) = value.as_array() {
+            for group in groups {
+                if kind == 2 {
+                    has_trace |= trace(group);
+                } else if let Some(items) = group.get("hooks").and_then(Value::as_array) {
+                    for item in items {
+                        has_trace |= trace(item);
+                    }
+                }
+            }
+        }
+        let _ = name;
+    }
+    for (event, required) in events {
+        let Some(value) = hooks.get(*event) else {
+            complete = false;
+            definite_missing = true;
+            continue;
+        };
+        let Some(groups) = value.as_array() else {
+            return HookStatus::Unknown;
+        };
+        let mut all = false;
+        let mut words = Vec::new();
+        let mut maybe = false;
+        for group in groups {
+            if kind == 2 {
+                if !group.is_object() {
+                    return HookStatus::Unknown;
+                }
+                if exact(group, kind, event) {
+                    all = true;
+                }
+                continue;
+            }
+            let Some(group) = group.as_object() else {
+                return HookStatus::Unknown;
+            };
+            let ignored = (*event == "UserPromptSubmit") || (kind == 1 && *event == "Stop");
+            let m = match matcher(group.get("matcher"), kind == 0, ignored) {
+                Ok(v) => v,
+                Err(()) => return HookStatus::Unknown,
+            };
+            let items = match group.get("hooks") {
+                None => continue,
+                Some(Value::Array(a)) => a,
+                _ => return HookStatus::Unknown,
+            };
+            for item in items {
+                if !item.is_object() {
+                    return HookStatus::Unknown;
+                }
+                if exact(item, kind, event) {
+                    match &m {
+                        None => all = true,
+                        Some(w) if w.is_empty() => maybe = true,
+                        Some(w) => words.extend(w.iter().cloned()),
+                    }
+                }
+            }
+        }
+        let covered =
+            all || (!required.is_empty() && required.iter().all(|w| words.iter().any(|s| s == w)));
+        if !covered {
+            complete = false;
+            uncertain |= maybe;
+            definite_missing |= !maybe;
+        }
+    }
+    if complete && (kind != 2 || obj.get("version") == Some(&Value::from(1))) {
+        HookStatus::Installed
+    } else if uncertain && !definite_missing {
+        HookStatus::Unknown
+    } else if has_trace {
+        HookStatus::NeedsUpdate
+    } else {
+        HookStatus::NotInstalled
+    }
+}
+fn hook(ctx: &Context, path: &Option<PathBuf>, kind: usize) -> HookStatus {
+    let Some(path) = path else {
+        return HookStatus::Unknown;
+    };
+    let policy = match ReadPolicy::private(256 * 1024) {
+        Ok(p) => p,
+        Err(_) => return HookStatus::Unknown,
+    };
+    let file = match BoundedFile::open(ctx, path, policy) {
+        Ok(f) => f,
+        Err(e) if e.kind == Kind::Io(std::io::ErrorKind::NotFound) => {
+            return HookStatus::NotInstalled;
+        }
+        Err(_) => return HookStatus::Unknown,
+    };
+    let bytes = match file.read_stable(ctx) {
+        Ok(b) => b,
+        Err(_) => return HookStatus::Unknown,
+    };
+    let value = match json::parse(
+        &bytes,
+        Limits {
+            input_bytes: 256 * 1024,
+            max_depth: 32,
+            max_nodes: 16384,
+            ..Limits::default()
+        },
+    ) {
+        Ok(v) => v,
+        Err(_) => return HookStatus::Unknown,
+    };
+    classify(&value, kind)
+}
+pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::Result<Status> {
+    ctx.ensure_live()?;
+    let one = |i, name| AgentStatus {
+        cli: cli(&sources.path, name),
+        hook: hook(ctx, &sources.files[i], i),
+    };
+    let agents = Agents {
+        claude: one(0, "claude"),
+        codex: one(1, "codex"),
+        copilot: one(2, "copilot"),
+    };
+    ctx.publish_read(|| Status { agents })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn limited_matchers_and_hook_shapes() {
+        let command = json!({"type":"command","command":"sodactl","args":["agent","report-hook","--engine","claude"]});
+        let mut hooks = serde_json::Map::new();
+        for name in [
+            "SessionStart",
+            "Notification",
+            "SessionEnd",
+            "UserPromptSubmit",
+            "SubagentStart",
+            "SubagentStop",
+        ] {
+            hooks.insert(name.into(), json!([{"hooks":[command.clone()]}]));
+        }
+        let mut root = json!({"hooks":hooks});
+        assert_eq!(classify(&root, 0), HookStatus::Installed);
+        root["hooks"]["SessionStart"][0]["matcher"] = json!("fork|clear|resume|startup|compact");
+        assert_eq!(classify(&root, 0), HookStatus::Installed);
+        root["hooks"]["SessionStart"][0]["matcher"] = json!("startup.*");
+        assert_eq!(classify(&root, 0), HookStatus::Unknown);
+        let missing = json!({"hooks":{"SessionStart":[{"matcher":"startup.*","hooks":[command]}]}});
+        assert_eq!(classify(&missing, 0), HookStatus::NeedsUpdate);
+        root["hooks"]["SessionStart"][0]["matcher"] = json!("startup");
+        assert_eq!(classify(&root, 0), HookStatus::NeedsUpdate);
+        assert_eq!(
+            classify(
+                &json!({"hooks":{"SessionStart":[{"hooks":[{"command":"echo sodactl agent report-hook"}]}]}}),
+                0
+            ),
+            HookStatus::NotInstalled
+        );
+        assert_eq!(
+            classify(&json!({"version":2,"hooks":{}}), 2),
+            HookStatus::Unknown
+        );
+        let codex = json!({"hooks":{
+            "SessionStart":[{"hooks":[{"type":"command","command":"sodactl agent report-hook --engine codex"}]}],
+            "UserPromptSubmit":[{"hooks":[{"type":"command","command":"sodactl agent report-hook --engine codex"}]}],
+            "Stop":[{"hooks":[{"type":"command","command":"sodactl agent report-hook --engine codex; printf '{}\\n'"}]}],
+            "SessionEnd":[{"hooks":[{"type":"command","command":"sodactl agent report-hook --engine codex"}]}]
+        }});
+        assert_eq!(classify(&codex, 1), HookStatus::Installed);
+        let copilot = json!({"version":1,"hooks":{"sessionStart":[{"type":"command","bash":"sodactl agent report-hook --engine copilot","timeoutSec":10}]}});
+        assert_eq!(classify(&copilot, 2), HookStatus::Installed);
+    }
+    #[test]
+    fn cli_metadata_only_and_missing() {
+        let p = std::env::temp_dir().join(format!(
+            "soda-integration-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        std::fs::create_dir(&p).unwrap();
+        let file = p.join("claude");
+        let marker = p.join("executed");
+        std::fs::write(&file, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            cli(&Some(p.as_os_str().to_owned()), "claude"),
+            CliStatus::Detected
+        );
+        assert_eq!(
+            cli(&Some(p.as_os_str().to_owned()), "codex"),
+            CliStatus::NotDetected
+        );
+        assert!(!marker.exists());
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(p).unwrap();
+    }
+    #[tokio::test]
+    async fn private_sources_missing_symlink_and_secret_are_bounded() {
+        use sodashitsu_persist::operation::Outcome;
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!(
+            "soda-integration-private-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let config = dir.join("settings.json");
+        std::fs::write(&config, br#"{"secret":"PRIVATE_MARKER","hooks":{}}"#).unwrap();
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let link = dir.join("link");
+        symlink(&config, &link).unwrap();
+        let sources = RootSources {
+            path: Some(dir.as_os_str().to_owned()),
+            files: [
+                Some(config.clone()),
+                Some(link.clone()),
+                Some(dir.join("missing")),
+            ],
+        };
+        let pool = OperationPool::new();
+        let result = pool
+            .start(std::time::Duration::from_secs(2), move |ctx| {
+                read(ctx, &sources)
+            })
+            .unwrap()
+            .wait()
+            .await;
+        let Outcome::Finished(Ok(status)) = result else {
+            panic!("bounded read failed")
+        };
+        assert_eq!(status.agents.claude.hook, HookStatus::NotInstalled);
+        assert_eq!(status.agents.codex.hook, HookStatus::Unknown);
+        assert_eq!(status.agents.copilot.hook, HookStatus::NotInstalled);
+        assert!(
+            !serde_json::to_string(&status)
+                .unwrap()
+                .contains("PRIVATE_MARKER")
+        );
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_file(config).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pool_full_and_timed_out_worker_retains_slot() {
+        use sodashitsu_persist::operation::Outcome;
+        let pool = OperationPool::with_limit(1).unwrap();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let job = pool
+            .start(std::time::Duration::from_millis(100), move |ctx| {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                ctx.ensure_live()?;
+                Ok(())
+            })
+            .unwrap();
+        entered_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(
+            pool.start(std::time::Duration::from_secs(1), |_| Ok(()))
+                .is_err()
+        );
+        assert!(matches!(job.wait().await, Outcome::TimedOut(_)));
+        assert!(
+            pool.start(std::time::Duration::from_secs(1), |_| Ok(()))
+                .is_err()
+        );
+        release_tx.send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while pool.in_flight() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn oversized_directory_and_duplicate_settings_are_unknown() {
+        use sodashitsu_persist::operation::Outcome;
+        let root = tempfile::tempdir().unwrap();
+        let large = root.path().join("large.json");
+        std::fs::write(
+            &large,
+            serde_json::to_vec(&json!({"hooks":{},"secret":"x".repeat(256*1024)})).unwrap(),
+        )
+        .unwrap();
+        let directory = root.path().join("directory.json");
+        std::fs::create_dir(&directory).unwrap();
+        let duplicate = root.path().join("duplicate.json");
+        std::fs::write(&duplicate, b"{\"hooks\":{},\"hooks\":{}}").unwrap();
+        let sources = RootSources {
+            path: Some(root.path().as_os_str().to_owned()),
+            files: [Some(large), Some(directory), Some(duplicate)],
+        };
+        let result = OperationPool::new()
+            .start(std::time::Duration::from_secs(2), move |ctx| {
+                read(ctx, &sources)
+            })
+            .unwrap()
+            .wait()
+            .await;
+        let Outcome::Finished(Ok(status)) = result else {
+            panic!("bounded configuration inspection failed");
+        };
+        assert_eq!(status.agents.claude.hook, HookStatus::Unknown);
+        assert_eq!(status.agents.codex.hook, HookStatus::Unknown);
+        assert_eq!(status.agents.copilot.hook, HookStatus::Unknown);
+    }
+}

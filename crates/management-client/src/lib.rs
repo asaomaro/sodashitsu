@@ -62,6 +62,7 @@ pub async fn before_deadline<T>(deadline: Instant, work: impl Future<Output = T>
 
 #[derive(Clone, Copy)]
 pub enum Method {
+    AgentIntegrationsStatus,
     StateRead,
     GraphLinksGet,
     GraphLinksUpdate,
@@ -94,6 +95,11 @@ pub enum Method {
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
+            Self::AgentIntegrationsStatus => (
+                sodashitsu_protocol::agent_integrations::METHOD,
+                SMALL_REQUEST_BYTES,
+                SMALL_REQUEST_BYTES,
+            ),
             Self::StateRead => ("state_read", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphLinksGet => ("graph_links_get", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphLinksUpdate => ("graph_links_update", 128 * 1024, MESSAGE_BYTES),

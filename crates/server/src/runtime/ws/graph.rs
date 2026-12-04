@@ -32,12 +32,14 @@ pub(super) struct Pending {
     id: u32,
     grant: ConnectionGrant,
     query: Query,
+    small: bool,
 }
 
 pub(super) struct Reply {
     id: u32,
     grant: ConnectionGrant,
     result: Result<Value, Error>,
+    small: bool,
 }
 
 #[derive(Serialize)]
@@ -134,6 +136,40 @@ pub(super) fn start(
     }
     let grant = lease.grant(&shared.auth).map_err(|error| (id, error))?;
     let started = Instant::now();
+    if matches!(request.method, Method::AgentIntegrationsStatus) {
+        if request
+            .params
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_none_or(|v| !v.is_empty())
+        {
+            return Err((id, Error::InvalidInput));
+        }
+        grant.check().map_err(|_| (id, Error::Unauthorized))?;
+        let sources = shared.agent_integrations.sources();
+        let operation = shared
+            .agent_integrations
+            .pool
+            .start(CAPTURE_TIME, move |ctx| {
+                super::super::agent_integrations::read(ctx, &sources)
+            })
+            .map_err(|_| (id, Error::Busy))?;
+        let query = Box::pin(async move {
+            match operation.wait().await {
+                sodashitsu_persist::operation::Outcome::Finished(Ok(status)) => {
+                    serde_json::to_value(status).map_err(|_| Error::Internal)
+                }
+                _ => Err(Error::Unavailable),
+            }
+        });
+        return Ok(Pending {
+            id,
+            grant,
+            query,
+            small: true,
+        });
+    }
+
     if matches!(
         request.method,
         Method::GraphPaneOptions
@@ -209,7 +245,12 @@ pub(super) fn start(
             }
             _ => unreachable!(),
         };
-        return Ok(Pending { id, grant, query });
+        return Ok(Pending {
+            id,
+            grant,
+            query,
+            small: false,
+        });
     }
     if matches!(request.method, Method::GraphHistory) {
         let filter = history_params(request.params).map_err(|error| (id, error))?;
@@ -224,7 +265,12 @@ pub(super) fn start(
             .unwrap_or(Err(Error::Unavailable))?;
             history_result(id, runs.iter().map(Arc::as_ref))
         });
-        return Ok(Pending { id, grant, query });
+        return Ok(Pending {
+            id,
+            grant,
+            query,
+            small: false,
+        });
     }
     let (settings, deadline, timeout_error) = match request.method {
         Method::GraphScreenRead if request.params.is_none() => (
@@ -307,7 +353,12 @@ pub(super) fn start(
             .await
             .unwrap_or(Err(timeout_error))
     });
-    Ok(Pending { id, grant, query })
+    Ok(Pending {
+        id,
+        grant,
+        query,
+        small: false,
+    })
 }
 
 pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
@@ -315,8 +366,15 @@ pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
         return pending().await;
     };
     let result = job.query.as_mut().await;
-    let Pending { id, grant, .. } = slot.take().expect("graph request has just completed");
-    Reply { id, grant, result }
+    let Pending {
+        id, grant, small, ..
+    } = slot.take().expect("graph request has just completed");
+    Reply {
+        id,
+        grant,
+        result,
+        small,
+    }
 }
 
 pub(super) async fn respond_projection(
@@ -349,7 +407,18 @@ pub(super) async fn respond_projection(
         _ = lease.cancelled() => return Err(()),
         result = tokio::time::timeout(CAPTURE_TIME, query) => result.unwrap_or(Err(Error::Unavailable)),
     };
-    deliver(Reply { id, grant, result }, socket, shared, lease).await
+    deliver(
+        Reply {
+            id,
+            grant,
+            result,
+            small: false,
+        },
+        socket,
+        shared,
+        lease,
+    )
+    .await
 }
 
 pub(super) async fn deliver(
@@ -358,7 +427,12 @@ pub(super) async fn deliver(
     shared: &Shared,
     lease: &mut ClientLease,
 ) -> Result<(), ()> {
-    let Reply { id, grant, result } = reply;
+    let Reply {
+        id,
+        grant,
+        result,
+        small,
+    } = reply;
     let observation = match result {
         Ok(observation) => observation,
         Err(error) => return reject(id, error, socket, shared, lease).await,
@@ -368,7 +442,11 @@ pub(super) async fn deliver(
             id,
             result: observation,
         },
-        STATE_BYTES,
+        if small {
+            sodashitsu_protocol::agent_integrations::REPLY_BYTES
+        } else {
+            STATE_BYTES
+        },
     )?;
     wait_writer(socket, lease).await?;
     #[cfg(test)]
