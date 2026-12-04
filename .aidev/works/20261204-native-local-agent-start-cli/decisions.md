@@ -21,3 +21,5 @@
 - T1のprotocol APIを先に固定し、同じタスク内のserver/PTY/managementとCLI/actual CLI fixtureの編集対象をTerra二contextへ分担した。CLI所有はagent_start.rs/main.rs/tests/agent_start_cli.rsのみ、server担当はそこを触らない。共有protocol変更時はrootへ通知し、境界変更時は並行を止める。新work/subtask/完了項目は増やさず、全T1が揃ってからrootがtaskcheck/実行/一commitを行う。
 
 - T1の限定Rust38と独立点検通過時点でtaskをcommit/pushしT2へ進める。Soda配布ビルドは同じRust sourceを凍結したまま継続し、T2はPython fixture/手順/入口のみを編集する。配布ビルド失敗時は製品コードを凍結のまま原因確認し必要時差し戻す。正式結合と実PTY段間manual/revokeの未検証はT2/testで必ず閉じる。
+
+- rootが最終sourceとdesignを照合し、未受付interruptのexpectednull、およびphaseごとのDrop失効という実装しない抽象表現を補正した。実際はWS finish/Pending dropのmaster失効を各actualwrite同期で照合し、phaseは既存manual/output gate。Rust変更・追加試験は不要で、最終レビューに補正を含める。

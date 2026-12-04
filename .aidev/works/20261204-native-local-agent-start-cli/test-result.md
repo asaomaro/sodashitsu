@@ -71,3 +71,23 @@ raw/evidence server-v1.{json,log}。可視性をpanes内へ限定したまま修
 rootがstart_inputの可視性をpanes内へ修正した候補で実行。server shell_start_3PASS（私有実shellのWS引用argv+二段、receipt状態、quote）、outertimeout1PASS、既存keys4PASS、manualowner1PASS、Localmutex回帰1PASS、fork1PASS。server11uniqueに前runPTYgate1、CLI26を合わせT1は38unique RustPASS。配布Sodaのビルドは現在実行中。この時点では正式実CLI結合/段間介入の受入を主張しない。
 
 T1 server-v2 completed exit0/453.877s、11unique serverPASSと配布Soda buildPASS。PTY1/CLI26を加えunique38。固定pairをcandidate-manifest.jsonに一度記録、source_commit626f732e（Rust sourceはビルド開始から不変更、commitは同一bytes）。T2 root ASTはsmoke moduleと生成Python literal2件pass、shell sh-nも行う。正式runtimeは次工程。
+
+## 正式起動確認（committed外部worktree、一回）
+
+HEAD3887996a、candidate-manifestの固定pair（source626f732eからRust不変更）。実UID/privateHOME/tmp/XDG・state・loopback、同HEADの作業フォルダ外worktree。exit0/1.796s。config bytes/mode exact復元、root/worktree同HEAD・product不変更、既存node_modules symlink保持。
+
+```text
+smoke: 20261204-native-local-agent-start-cli
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --agent-start-cli
+ok agent start: real shell argv/line edit/ready, busy refusal; raw emulated shell interrupt/manual guard
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+- AC1 pass: 本物Bashで未完了入力を捨て、特殊文字/空/日本語argvをfakeCodexが一回だけ受領、二段writtenと同instance idleを確認。T1実WSはClaude側program解決と引用argvを確認。曖昧/停止/自pane拒否の不変更解決・自己判定は既存native helperを一次照合し、無関係全面再試験をしない。
+- AC2 pass: 新master同期PTY1、outertimeoutと段別receipt/実WS、既存manual/Local/keys/forkを限定実行。正式guardケースではbash名の私有rawreceiverに物理CtrlCが届いたことへ同期し、通常WS manual accepted後 firstwritten1/secondunwrittennull・本文無しを確認。rawreceiverは行編集の保証には使わず、実Bashpositiveと区別する。
+- AC3 pass: actualCLI fixtureの未検出/unknown/最初の同instance/別engine/交代/期限/auth/runの結果保持と、正式のidle/followup同UUID。個別起動と子のOS因果は保証しない。
+- AC4 pass: protocol/CLI入力制限と受領相関、安全JSON/終了コード、no-default check、管理client21、実shell引用。
+- AC5 pass: 上記正式一回、手順/入口/cross点検済。
+
+最終予定の受入件数はRust unique38 + 正式smoke1 =39。失敗compileの履歴はserver-v1に保持。元のcoding中未検証のserver/PTY/実結合/段間manual代表は上記で閉じた。残る制約は既存shell標準設定・Linuxローカル・fakeprovider検証（実モデル/アカウント/他OS/vi/custom/trapは未検証/対象外）。全てのOS介入順の網羅的検証とは主張しない。
