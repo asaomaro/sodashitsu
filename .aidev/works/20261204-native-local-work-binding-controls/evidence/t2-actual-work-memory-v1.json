@@ -1,0 +1,27 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "t2-actual-work-memory-v1",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/actual-cli-work-memory-v1.py",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/candidate-t1-normal-v4/soda",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/t2-positive-v1/cli",
+    "--work-memory"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 0.549,
+  "log_sha256": "7187010d7273160b72c7609dc19058400204689e512fec0ea3910b268b36f00d"
+}

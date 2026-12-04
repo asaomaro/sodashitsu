@@ -1,0 +1,20 @@
+{
+  "source_freeze": "t2-v1",
+  "binaries": {
+    "cli": {
+      "sha256": "f6faf06caaf93dc25b346b7ce7173ec9adc802d19c37cfd82bb2bb1c3edac3f6",
+      "mode": 448,
+      "bytes": 12483848
+    },
+    "cli-tests": {
+      "sha256": "17c3ea4f5e3576dfc61122405854f8520bd5c0130996e5c09b946d08dee75c8a",
+      "mode": 448,
+      "bytes": 11170304
+    },
+    "integration-tests": {
+      "sha256": "93cb9883c2bc975c3f89832042e9b75d310d2f3ddf210c4b33243d667bcac195",
+      "mode": 448,
+      "bytes": 1333272
+    }
+  }
+}

@@ -12,6 +12,7 @@ use std::{
 mod files;
 mod git;
 mod project;
+mod work;
 
 pub(super) struct Error {
     failure: Failure,
@@ -480,6 +481,12 @@ async fn execute(args: Args) -> Result<Value, Error> {
     }
 }
 pub(super) fn run(args: &[OsString]) -> ExitCode {
+    if args
+        .first()
+        .is_some_and(|arg| arg == "binding" || arg == "memory")
+    {
+        return work::run(args);
+    }
     let result = (|| -> Result<(), Error> {
         let args = Args::parse(args)?;
         let rt = tokio::runtime::Builder::new_current_thread()

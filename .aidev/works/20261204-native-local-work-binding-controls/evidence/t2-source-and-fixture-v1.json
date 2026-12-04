@@ -1,0 +1,8 @@
+{
+  "source_freeze_sha256": "4e91ba56d7bb3659ccf6bc053b05e227437268088f0eacef9e50d997ae5f74c1",
+  "files": 1880,
+  "private_fixture_sha256": "026d9e17aa14cb6f143e8a185ea3c7c10f7622dfd819bd163cba6c3148bff02b",
+  "private_fixture_basis": "scripts/smoke_pane_invocation.py at add559f7; only binding/memory calls adapted to actual separate-process normal CLI; header assertions omitted because CLI returns JSON, plus CRLF/TAB and B→A→B retarget",
+  "negative_driver_sha256": "7b4ec6ba8f5e373bb80abf1591aa05c089da6efa588e41d1859837b93483cfb7",
+  "product_source_restored": true
+}

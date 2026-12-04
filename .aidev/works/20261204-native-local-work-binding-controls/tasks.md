@@ -30,7 +30,7 @@
   - 通常用の厳密な要求/応答型、認証とエラー変換、照会・準備・確定・メモを結線する。旧形の無確認public mutationを拒否し、担当ペイン用の型とブリッジ拒否を維持する。prepareは応答容量を先に検査し、確認IDの5分・全128件・セッション16件、非更新の `owner_current` による整理、一回限りの設定/解除と再利用可能なメモ確認範囲を実装する。
   - 元の報告と対象PJを捕捉し、既存の枠・writer・StateFiles・公開処理につなぐ。固定版、実run・報告、対象PJの世代と実体、実接続を受付と公開で照合し、設定/メモの対象を取り直して置き換えない。古い固定の解除は元の現在性と照会した版で保護する。通常再起動・drain、確認IDの並行消費、会話/PJのABA、実rename直前の交代、メモの版・実体・権限を限定試験で押さえ、既存HTTP fixtureは現行要求へ更新する。
 
-- [ ] T2: 通常CLIで固定・メモ保存・再照会を一巡させる
+- [x] T2: 通常CLIで固定・メモ保存・再照会を一巡させる
       対象: `crates/sodactl/src/workspace.rs` の通常コマンド分岐・`Error`、`crates/sodactl/src/main.rs::main`、`machines.rs::Server::{connect,request}`、参照 `project_read.rs::{Query::parse,observe_memory}` と `work_mcp.rs`、T1の共有通常HTTP型。根拠は research A1・A6、primary P11・P20・P25
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5

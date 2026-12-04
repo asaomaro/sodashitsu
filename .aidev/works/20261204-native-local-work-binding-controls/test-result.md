@@ -296,3 +296,65 @@ native agent report smoke passed: two real panes, official Claude and Codex inpu
 native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts
 native work memory smoke passed: actual PTYs and hooks, create, versioned update, independent panes, restart, rebind and physical replacement denial
 ```
+
+## T2 通常CLI・独立点検・実サーバー検証
+
+- `workspace binding status/prepare set/prepare clear/set/clear` と `workspace memory context/list/read/write` を通常Cookie/TLS/Origin経路へ追加。確認IDは同一sessionの別process間で使い、接続IDはnull。メモ入力はraw UTF-8 256KiB、共有decoderで応答の元・確認ID・固定版・本文hashを照合する。
+- 初回全package実行は既存plugin_managedの3件で停止。`--no-fail-fast` の最終実行は **142 PASS / 3 FAIL**。今回のunit3件とCLI integration4件は全PASS。既存の失敗はすべてConfigurationUnsafe。代表のreadonly project list試験を、変更前T1固定CLIをprivate mountで同じ実行パスへ束縛して2条件で再実行し、同じassertでFAILを確認した。root user namespaceで祖先ディレクトリの所有者検査が働く環境問題の仮説であり、未証明の原因を確定せず、既存3件を合格扱いしない。追加の切分けは行わない。
+- 実サーバーはT1固定soda、CLIはT2正例のSHA固定実行物。既存の実PTY/hook/restart設備のbinding/memory要求だけを通常CLIの別processへ置換したprivate fixture。CRLF/TAB/日本語、B→A→Bの固定先変更と各revision、メモ初回作成・版付き更新・競合拒否・別pane分離・解除・物理PJ差替え拒否・通常再起動後の同会話再報告/読取りを確認。v3 PASS4.002秒。これはT4の公開smokeや両通常TUI受入の代用にはしない。
+- fixture初回はPython `read_text()` がCRLFを変換して比較失敗。実ファイル `read_bytes()` 比較へ直して再実行PASS。製品変更なし。v2 PASS後、未確認の別PJへのretargetを追加したv3が最終入力。
+- Terra mediumの独立T2 taskcheck R1は指摘0。full source1880件 SHA `4e91ba56d7bb3659ccf6bc053b05e227437268088f0eacef9e50d997ae5f74c1`。以下の負対照でsource bytes/modeを完全復元し、保存済みの同じ正例unit binaryで再通過。全体進捗/全ACはT3/T4待ち。
+
+### T2 負対照 auth
+
+変更送出後401のphase検査のみを外し、rejectedにするとunknown期待assertでFAIL101。 同じ保存済み正例でPASS。変異/復元を新規合格件数に加えない。
+
+```text
+running 1 test
+test workspace::work::tests::mutation_auth_and_mismatched_reply_are_unknown ... FAILED
+
+failures:
+
+---- workspace::work::tests::mutation_auth_and_mismatched_reply_are_unknown stdout ----
+
+thread 'workspace::work::tests::mutation_auth_and_mismatched_reply_are_unknown' (875) panicked at crates/sodactl/src/workspace/work.rs:544:9:
+assertion `left == right` failed
+  left: ("rejected", 3)
+ right: ("unknown", 3)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    workspace::work::tests::mutation_auth_and_mismatched_reply_are_unknown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+### T2 負対照 stdin
+
+不正option/URLの検査をstdin読取り後へ戻し、stdin read回数0期待に対し1でFAIL101。 同じ保存済み正例でPASS。変異/復元を新規合格件数に加えない。
+
+```text
+running 1 test
+test workspace::work::tests::invalid_write_options_and_url_do_not_read_stdin ... FAILED
+
+failures:
+
+---- workspace::work::tests::invalid_write_options_and_url_do_not_read_stdin stdout ----
+
+thread 'workspace::work::tests::invalid_write_options_and_url_do_not_read_stdin' (875) panicked at crates/sodactl/src/workspace/work.rs:519:13:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    workspace::work::tests::invalid_write_options_and_url_do_not_read_stdin
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 94 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```

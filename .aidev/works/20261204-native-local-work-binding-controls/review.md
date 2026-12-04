@@ -58,3 +58,10 @@ CHECK: ok
 FINDINGS: 0
 
 - R1の期限表示を修正済。登録済みInstantをCompletionへ渡し、実残存時間を応答する。75ms保留した実HTTP応答とregistry期限を前後時刻で照合する試験を追加。root実行検証は継続中。
+
+## T2 タスク点検 R1（Terra medium・別context）
+
+CHECK: ok
+FINDINGS: 0
+
+通常CLI差分を正確性・規約で点検し指摘なし。rootが結果をtaskcheckへ記録。

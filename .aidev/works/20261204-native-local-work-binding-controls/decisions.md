@@ -66,3 +66,9 @@
 - 決定: 発行した期限InstantをCompletionから応答へ引き継ぎ、応答生成時の残り時間を返す。root所有の未完了v3 compileを親argv/PID照合してSIGINTで取り消し、source freeze一致と子終了を確認してから修正し、新しいsourceで検証する。
 - 理由 / 代替案: 既知の修正前sourceの重いLTOを最後まで走らせてから同じ変更を再buildする重複を避ける。TTL自体や要求権限は変更しない。
 - 影響: v3 compileは285.616秒・signal INT(-2、wrapper254)で中断、PASS/FAIL/NCとして計上しない。v2既存正例37+protocol184はそのsourceの証拠として維持し、最終正例は修正後に確定する。
+
+## D11: T2の既存プラグイン試験失敗を今回の受入と分離する
+
+- 背景: 通常CLIの全package試験で既存plugin_managed3件がConfigurationUnsafeで失敗した。
+- 決定: 今回のunit3/integration4と実サーバー経路の結果を記録し、既存失敗を合格にしない。代表1件は変更前の固定CLIでも同じprivate namespaceで2回同じ失敗を確認。切分け上限に従い追加追跡しない。
+- 理由: binding/memory専用dispatch以外のplugin処理は不変更。隔離環境の祖先owner検査が疑わしいが、原因確定とはしない。T4最終受入・cross/fresh finalへ情報を渡す。
