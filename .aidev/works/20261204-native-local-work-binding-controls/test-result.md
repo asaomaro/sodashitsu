@@ -564,3 +564,83 @@ AssertionError: checked-save: 'Saved (same context checked)' absent from complet
 ```
 
 T3最終fmt検査PASS5.351秒、差分whitespace検査（生ログを除く）PASS。NCで生成した通常soda/TUI testの共有target出力は、保存済み正例と同じbytes/modeへ原子的に戻し、ハッシュを照合した。Cargofingerprintは将来の通常build時に再評価される。既存server libtestのT1負対照は本taskで直接実行しておらず、必要時は保存済み正例または通常rebuildを使う。
+
+## T4 公開入口の実配布検証
+
+固定pairはsoda `58312cacf8c385f5cfaea3c753d484a49f8e4aa35cde33175670cbcca362350f` / sodactl `0ba3985b4931cb1c51a16f37398f7a753e62a3d5c0bd0ed2989d2f4a5e9c0708`。T4のRust変更はCLIヘルプのみで、sodaのコンパイル入力はT3 positive v7と全件不変と確認し、同じ保存済みpositiveを使用。CLIだけrelease/lockedでビルドした。source t4-v1 1885件のSHA/modeを前後照合し、公開CLI4.056秒、公開TUI7群8シナリオ67.714秒 PASS。別PJは元paneの専用メモ領域への保存と対象pane領域の未作成を確認、dirty draftは既定保持・別入力破棄・実file未変更を確認した。
+
+### t4-public-cli-v1
+
+[receipt](evidence/t4-public-cli-v1.json) exit 0 / 4.056秒。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc python3 .git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py t4-public-cli-v1 /usr/bin/python3 scripts/smoke_pane_invocation.py .git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/soda .git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/sodactl --work-memory-cli
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart
+native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts
+native work memory smoke passed: actual PTYs and hooks, create, versioned update, independent panes, restart, rebind and physical replacement denial
+
+```
+
+### t4-public-tui-v1
+
+[receipt](evidence/t4-public-tui-v1.json) exit 0 / 67.714秒。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc python3 .git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py t4-public-tui-v1 /usr/bin/python3 scripts/smoke_terminal_local_work.py .git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/soda .git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/sodactl .git/aidev-notification-fixtures/local-work-binding-primary/t4-public-tui-v1-results
+basic explicit: passed
+basic default: passed
+edges explicit: passed
+run-loss explicit: passed
+connection explicit: passed
+narrow explicit: passed
+cross-project explicit: passed
+dirty-draft explicit: passed
+
+```
+
+### t4-workspace-regression-v1
+
+[receipt](evidence/t4-workspace-regression-v1.json) exit 0 / 49.135秒。
+
+```text
+$ python3 .git/aidev-notification-fixtures/local-workspace-tools-primary/run-owned-git-command-v2.py binding-t4-regression-v1 python3 .git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py t4-workspace-regression-v1 env SODA_TEST_FIXED_BIN_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1 SODA_TEST_TUI_LOCAL_WORKSPACE_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t4-workspace-regression-v1-artifacts SODA_TEST_GUI_PYTHON=/usr/bin/python3 SODA_TEST_PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node ./scripts/smoke --tui-local-workspace
+READY initial pane_ack request {'pane_id': 'ebde4536-6c2b-4a45-b066-6ce887b594c0', 'run_id': 'aa6e1774-6e2c-457b-951b-9662ee241a69', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_b8be035098e84c3a8ac6b3beb60b49b8 baseline bytes 42
+READY initial pane_ack request {'pane_id': '43737293-ee44-4440-82bf-ba22ba0e14d1', 'run_id': 'fccb429f-c721-4405-844f-943c1248ef66', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_07ffb26b4e1a43499489877485299a84 baseline bytes 42
+TUI PJ set/search/discard/clear and same PTY return passed
+normal workspace/PJ CLI smoke passed 16 commands
+normal CLI files/Git smoke passed 22 commands
+READY initial pane_ack request {'pane_id': '74808fa9-1843-4939-9840-aefd1d823760', 'run_id': '0597a2e2-7c50-43be-8878-7599e6fd32a2', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_adf0c748fb3f4bfaa6120d2d6c732fcf baseline bytes 42
+READY initial pane_ack request {'pane_id': '1e3c9f51-e51e-4c75-9c7d-c73e504a2041', 'run_id': 'f1018256-e3e2-4698-86eb-5e8a4137a65d', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_619aac72ddc84802b7ec2080cf11ee4d baseline bytes 42
+READY initial pane_ack request {'pane_id': '8825a195-c294-49b5-8372-6db434f69fbf', 'run_id': 'ae4a7786-21ec-429d-bb97-9e9e8faaef00', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_0d600dd3edba4a75849e3d54735f24cc baseline bytes 42
+READY initial pane_ack request {'pane_id': 'bf0793ee-b442-4695-a8bf-38b3a78f96f4', 'run_id': '95e60564-da9f-446d-9077-15f01431004b', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_bf8ad5b875c6412eba17b8c8e9aef2b7 baseline bytes 42
+READY initial pane_ack request {'pane_id': '09d90641-d9a6-4f39-84ab-efe381d44c70', 'run_id': 'f9dbaca3-8685-4a74-8cc5-097ee3a4e6d7', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_3489e45124174c2b8792654e54eea5b7 baseline bytes 42
+READY initial pane_ack request {'pane_id': '354072d9-85b8-4abd-b621-565a517dc1b4', 'run_id': '8f443ce0-14d7-4fc4-a730-d9edbb1cea38', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_be845d8be8264b3081a566ceb5b500de baseline bytes 42
+Selected local workspace cases completed: basic, project, cli-workspace, cli-files, edges, owner, aba, disconnect, run, editor
+
+```
+
+### t4-public-cli-v2
+
+[receipt](evidence/t4-public-cli-v2.json) exit 0 / 3.973秒。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc python3 .git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py t4-public-cli-v2 /usr/bin/python3 scripts/smoke_pane_invocation.py .git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/soda .git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/sodactl --work-memory-cli
+normal CLI original confirmations rejected after conversation ABA; binding and memo bytes unchanged
+normal CLI original confirmations rejected after target-project ABA; binding and memo bytes unchanged
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart
+native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts
+native work memory smoke passed: actual PTYs and hooks, create, versioned update, independent panes, restart, rebind and physical replacement denial
+
+```
+
+既存通常workspace/PJ/files/Gitは10群11シナリオ、通常CLI16+22 commands PASS。trusted Git loaderは同一bytesのprivate bindだけを用い、host metadata/bytes不変を確認した。cross R1で不足していた確認後report/PJ ABAをCLI fixtureへ追加し、元の確認IDによるsetとwriteの409拒否・binding保存とmemoのbytes不変・新たな明示prepareからの読取りを同じ固定pairでPASS。これは新たな製品修正ではなく検証漏れの補完。source t4-v2 `ac82210afe11508e051cb35e1f7c3584d8a06d6a246cbde1455295e8351e9c5f`。正式committed別worktree smokeとfresh finalは引き続き実施する。

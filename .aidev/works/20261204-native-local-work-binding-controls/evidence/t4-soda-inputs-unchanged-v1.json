@@ -1,0 +1,13 @@
+{
+  "compared_modified_tracked_inputs": [
+    "crates/sodactl/src/main.rs",
+    "docs/sodactl.md",
+    "docs/tui.md",
+    "docs/work-binding.md",
+    "docs/work-memory.md",
+    "scripts/smoke",
+    "scripts/smoke_pane_invocation.py"
+  ],
+  "changed_soda_dependency_inputs": [],
+  "soda_dependency_file_sha256": "da06fa4c25e86a1594aecf0087e6226d07e561e7e641e91eb2c569a4c4923c7e"
+}

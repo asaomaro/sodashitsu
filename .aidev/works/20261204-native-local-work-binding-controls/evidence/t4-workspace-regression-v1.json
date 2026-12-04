@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/run-owned-git-command-v2.py",
+    "binding-t4-regression-v1",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "t4-workspace-regression-v1",
+    "env",
+    "SODA_TEST_FIXED_BIN_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1",
+    "SODA_TEST_TUI_LOCAL_WORKSPACE_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/t4-workspace-regression-v1-artifacts",
+    "SODA_TEST_GUI_PYTHON=/usr/bin/python3",
+    "SODA_TEST_PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+    "./scripts/smoke",
+    "--tui-local-workspace"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 49.135,
+  "log_sha256": "d2e76adea906ba3a385c308fda15f5af91a39ec8e38129431649abc307d7f97f"
+}

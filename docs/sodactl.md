@@ -229,3 +229,23 @@ CLIは10秒ごとに更新し、最後の更新から30秒で期限が切れま�
 表示元が `preview_view_accept` で受理すると、元の依頼WSから `preview_view_status` で `view_opened` を確認できます。受理後は元の依頼WSを閉じても、起動情報の有効期限までは、表示先・ヘルパー・ペイン実行と候補が有効な間、同じ表示を保持します。表示元は `preview_view_close` で終了できます。
 
 担当ヘルパーは同じ制御WebSocketから、現行の依頼のアプリへHTTPを転送できます。`preview_http_begin` で開始し、`preview_http_write`・`preview_http_read` で送受信し、`preview_http_cancel` で終了します。送信先は登録ポートのループバックです。アプリWebSocketも `preview_ws_begin`、`preview_ws_write`、`preview_ws_read`、`preview_ws_cancel` で転送でき、上流が選んだサブプロトコルとテキスト・バイナリーを保持します。
+
+## 会話の作業先とメモ
+
+Linuxの通常ログインから、会話が動く側の完全UUIDとrunを明示します。以下はBashの例です。
+
+```bash
+scope=(--url "$SODA_URL" --workspace "$WORKSPACE_ID" --pane "$PANE_ID" --run "$RUN_ID")
+sodactl workspace binding status "${scope[@]}"
+sodactl workspace binding prepare set --target-workspace "$TARGET_WORKSPACE_ID" --expect-revision none "${scope[@]}"
+# 元・先・パスを確認し、返答の result.context_id を CONTEXT_ID に指定する
+sodactl workspace binding set --confirm "$CONTEXT_ID" --target-workspace "$TARGET_WORKSPACE_ID" --expect-revision none "${scope[@]}"
+sodactl workspace memory context --binding-revision "$REVISION" "${scope[@]}"
+sodactl workspace memory list --context "$CONTEXT_ID" --binding-revision "$REVISION" "${scope[@]}"
+sodactl workspace memory read MEMORY.md --context "$CONTEXT_ID" --binding-revision "$REVISION" "${scope[@]}"
+sodactl workspace memory write MEMORY.md --context "$CONTEXT_ID" --binding-revision "$REVISION" --expect-version new "${scope[@]}" < note.txt
+```
+
+`REVISION` は有効な固定の版、メモの `CONTEXT_ID` はmemory contextの返答です。既存メモの更新では `new` の代わりにreadの `content_version` を渡します。固定先変更は現在の版をprepare/setの両方へ渡します。解除は `binding prepare clear --expect-revision REV`、返ったIDで `binding clear --confirm ID --expect-revision REV` です。必要なら共通オプションに `--ca-file` を付けてください。
+
+成功は標準出力 `{phase,result}`、失敗は標準エラー `{phase,code,known}` のJSON1行。終了コードは0、入力不正2、認証拒否3、その他1です。送出後の応答断・401では `phase:unknown` になる場合があり、終了コードだけで未実行とは判断できません。現在の固定確認、新しいcontext、同名読取りの順で観測し、自動再送しないでください。同じ本文があっても、その送出の成功を証明したことにはしません。[固定と確認ID](work-binding.md)・[メモの上限と保存](work-memory.md)

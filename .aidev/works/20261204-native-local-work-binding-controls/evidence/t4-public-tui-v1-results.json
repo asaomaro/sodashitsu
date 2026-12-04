@@ -1,0 +1,105 @@
+{
+  "edges/explicit/result.json": {
+    "passed": true,
+    "explicit": true,
+    "pane": "2baa93f5-d309-4f03-8daf-20430be72e08",
+    "run": "0dad7a06-0e26-4ea4-bb28-e966c1ba78be",
+    "paths": [
+      "bind prepare/confirm",
+      "Enter/paste/same-read refusal",
+      "new memo/raw UTF8/CRLF/TAB",
+      "save+same-context check",
+      "record observe/adopt",
+      "versioned update",
+      "clear",
+      "same PTY paint/ACK/input"
+    ]
+  },
+  "cross-project/explicit/result.json": {
+    "passed": true,
+    "explicit": true,
+    "pane": "5e0e0461-bcd4-4236-b1a5-1de3513be95b",
+    "run": "761f6fef-f0cf-42ab-bdfc-345bead7530d",
+    "paths": [
+      "bind prepare/confirm",
+      "Enter/paste/same-read refusal",
+      "new memo/raw UTF8/CRLF/TAB",
+      "save+same-context check",
+      "record observe/adopt",
+      "versioned update",
+      "clear",
+      "same PTY paint/ACK/input"
+    ],
+    "case": "cross-project",
+    "source_workspace": "35db9192-0ff8-4a64-9881-95903455bae5",
+    "target_workspace": "d1bbf9f6-303d-4b74-8122-8d436267113e",
+    "target_pane": "64b1eb97-4712-41e9-8f50-aa496e8ffc09"
+  },
+  "dirty-draft/explicit/result.json": {
+    "passed": true,
+    "case": "dirty-draft",
+    "pane": "8c1ca0a3-b290-4c0f-ab18-4b2cad0cbfc0",
+    "run": "d01d64b8-eefb-4a5d-ac42-c29f02893a82"
+  },
+  "connection/explicit/result.json": {
+    "passed": true,
+    "run": "1ef223b9-8db8-4be0-8c53-840dc2af5081",
+    "old_peer": 2,
+    "restored_same_run": true,
+    "retained_readonly": true,
+    "fresh_adoption": true
+  },
+  "run-loss/explicit/result.json": {
+    "passed": true,
+    "old_run": "38c4f753-ccf2-4ab0-8e8e-6d73ccd461f6",
+    "new_run": "818c6f55-8117-4be7-a957-dc135e44ef5d"
+  },
+  "basic/explicit/result.json": {
+    "passed": true,
+    "explicit": true,
+    "pane": "790ca638-0189-4793-8d04-59a7375f104d",
+    "run": "c0a7cc82-e43b-4127-90e1-de76f9bb7e5e",
+    "paths": [
+      "bind prepare/confirm",
+      "Enter/paste/same-read refusal",
+      "new memo/raw UTF8/CRLF/TAB",
+      "save+same-context check",
+      "record observe/adopt",
+      "versioned update",
+      "clear",
+      "same PTY paint/ACK/input"
+    ]
+  },
+  "basic/default/result.json": {
+    "passed": true,
+    "explicit": false,
+    "pane": "20099084-17e9-472f-9e3c-a8e018990dd0",
+    "run": "39823ca6-5b15-45a3-806e-bbfdb99aa331",
+    "paths": [
+      "bind prepare/confirm",
+      "Enter/paste/same-read refusal",
+      "new memo/raw UTF8/CRLF/TAB",
+      "save+same-context check",
+      "record observe/adopt",
+      "versioned update",
+      "clear",
+      "same PTY paint/ACK/input"
+    ]
+  },
+  "narrow/explicit/result.json": {
+    "passed": true,
+    "explicit": true,
+    "pane": "1993c5c3-cda2-4ccf-bf98-0fae146c176e",
+    "run": "3d2c7bfe-0172-46c6-ac33-e18b125c64de",
+    "paths": [
+      "bind prepare/confirm",
+      "Enter/paste/same-read refusal",
+      "new memo/raw UTF8/CRLF/TAB",
+      "save+same-context check",
+      "record observe/adopt",
+      "versioned update",
+      "clear",
+      "same PTY paint/ACK/input"
+    ]
+  }
+}

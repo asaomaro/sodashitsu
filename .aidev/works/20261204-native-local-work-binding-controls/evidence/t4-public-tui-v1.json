@@ -1,0 +1,27 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "t4-public-tui-v1",
+    "/usr/bin/python3",
+    "scripts/smoke_terminal_local_work.py",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/soda",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/candidate-t4-normal-v1/sodactl",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/t4-public-tui-v1-results"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 67.714,
+  "log_sha256": "9d4ddd105f62ea97d0e650189653e149a105a099e15dda2cadfac68879294602"
+}

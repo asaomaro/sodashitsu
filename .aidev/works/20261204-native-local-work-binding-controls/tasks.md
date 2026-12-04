@@ -45,7 +45,7 @@
   - `Signals` の送出ジョブ1件、本文なしの結果記録4件、下書き1文書と現在の観測本文1件を所有し、画面読取りの取消と分ける。元・接続・画面・編集版・確認IDの相関と `check` を用い、データ交代時の旧下書き退役、応答喪失後の観測、狭幅・同read末尾・分割貼付・マウス隔離、描画ACK後の同run入力を限定試験で確かめる。
 
 - [ ] T4: 実配布pairの利用経路と正式スモーク・利用手順を揃える
-      対象: 通常経路のfixture `scripts/smoke_terminal_local_work_binding.py`（追加）、`scripts/smoke` の専用入口、`.aidev/config.yml::smokeCommands` の登録、`docs/{sodactl,tui,work-binding,work-memory}.md`、`crates/sodactl/src/main.rs::USAGE`、主担当の `test-result.md`。再利用 `scripts/smoke_terminal_local_workspace.py`、`scripts/smoke_terminal_workspace_management.py::{setup,launch,one_outer_read,frame,normal,fence}`、`scripts/smoke_pane_invocation.py`。根拠は research A8、primary P15–P16・P21・P25、design「受け入れ基準との対応」
+      対象: 通常経路のfixture `scripts/smoke_terminal_local_work.py`（追加）、`scripts/smoke` の専用入口、`.aidev/config.yml::smokeCommands` の登録、`docs/{sodactl,tui,work-binding,work-memory}.md`、`crates/sodactl/src/main.rs::USAGE`、主担当の `test-result.md`。再利用 `scripts/smoke_terminal_local_workspace.py`、`scripts/smoke_terminal_workspace_management.py::{setup,launch,one_outer_read,frame,normal,fence}`、`scripts/smoke_pane_invocation.py`。根拠は research A8、primary P15–P16・P21・P25、design「受け入れ基準との対応」
       依存: T2, T3
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
   - 固定配布pairで、実CLI・通常両TUI入口・内外TTY/PTY・実report-hookから、別PJへの固定とメモ作成/更新、解除および再起動・再報告後の再読取りを試験する。前後に実ファイルのbytes、CLIの各stream/exit、外側の描画と同runへの実入力を観測する。確認後の会話/PJのABA、実体・認証/接続交代、応答喪失と観測、操作者を断定しない表示、古い応答・貼付・同read末尾が別対象や背後PTYへ漏れないことを試験する。

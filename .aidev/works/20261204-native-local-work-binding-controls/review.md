@@ -79,3 +79,20 @@ CHECK: ok
 FINDINGS: 0
 
 下書き行の表示・破棄前の別入力確認と限定試験の修正を再点検し指摘なし。上限2巡、後続の結合修正はcross/fresh finalへ渡す。
+
+## Cross R1（独立Terra medium）
+
+CHECK: findings
+FINDINGS: 2
+
+- [must][conv:-] `.aidev/config.yml:24` 新しい正式smoke入口の登録漏れ。rootが登録してcommitted別worktreeで検証する。
+- [must][conv:-] `scripts/smoke_pane_invocation.py:756` 固定配布pairの確認後report/PJ ABA拒否が不足。rootが古い確認IDを保持した実CLI確定・メモ保存拒否と保存済みbytes不変のケースを追加する。サーバー単体のABA通過だけで配布経路を受入済みとはしない。
+
+指摘を修正前に記録。R2ではこの2点と修正差分に限定する。
+
+## Cross R2（同じ独立Terra medium）
+
+CHECK: ok
+FINDINGS: 0
+
+登録と実CLIの古い確認IDを保持する2 ABA、set/write拒否、保存bytes不変、新たな明示確認の回復を再点検して指摘0。root実行PASS。crossは2巡で終了しfresh finalは別contextで行う。
