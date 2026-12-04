@@ -96,3 +96,13 @@ CHECK: ok
 FINDINGS: 0
 
 登録と実CLIの古い確認IDを保持する2 ABA、set/write拒否、保存bytes不変、新たな明示確認の回復を再点検して指摘0。root実行PASS。crossは2巡で終了しfresh finalは別contextで行う。
+
+## 最終review R1（fresh独立Terra medium）
+
+- [must][conv:-] `crates/tui/src/view/tab/local_work.rs:683` 未保存確認がEdit/quitだけに限定され、編集中CtrlR→結果r再照会→Read→List→Statusと戻るとEsc閉鎖やb/c固定先変更・解除へ未確認で進める。本文保持だけではAC-I1/designの未保存時確認を満たさない。修正前に記録しcodingへ差し戻す。
+
+その他のserver確認ID/公開guard、CLI、TUI所有/入力境界、証跡との照合で追加の具体的指摘なし。must1/should0/nit0。
+
+### R1修正中のroot自己点検と限定照合
+
+- [must][conv:-] 修正候補 `should_prompt_dirty` がquitまで同じ画面/owner/authorityへ限定し、退役したdirty下書きのあるInvalid/新画面でCtrl+B qを押すと即Exit::Quitして本文を失う退行をrootが発見。別contextもinput.rsの実key結線と終了分岐を確認。InvalidのEsc（TUI内に保持）とプロセスQuitを分け、旧権限を復活させず終了前確認を維持する。最終R2承認とはせずcoding修正の未解決として記録する。

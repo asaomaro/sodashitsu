@@ -1,0 +1,7 @@
+{
+  "path": "crates/tui/src/view/tab/local_work.rs",
+  "mode": 420,
+  "positive_sha256": "80d0ebe7f6a466c9ae1b3b28c2147920028cb19d5e176127110a755d8e5f6f59",
+  "mutant_sha256": "e6dd071a1261b6be6e30ce46ecaf8650d1166838949b0672ce7850e90854fdd6",
+  "case": "view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority"
+}

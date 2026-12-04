@@ -1,0 +1,25 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "final-fix-nc-quit-v2-same-positive",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-positive-v2/tui-tests",
+    "view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority",
+    "--exact"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.05,
+  "log_sha256": "fb8a2700461b4a5e937a2cdb09c65977193e204ff2d672fb6d12e407a7df08f1"
+}

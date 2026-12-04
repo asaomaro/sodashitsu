@@ -44,7 +44,7 @@
   - 通常の両起動に `Ctrl+B b`、実管理接続付きHTTP、固定・候補・版、設定/解除の単独 `y`、メモの一覧/編集/一回の `Ctrl+S`、記録の再照会と明示採用を結線する。既存Editor・描画を使い、ファイル512 KiBとメモ256 KiBを分ける。プレーンとCSI-uのキー、改行・TAB・貼付、非通常表示のconsumerを揃える。
   - `Signals` の送出ジョブ1件、本文なしの結果記録4件、下書き1文書と現在の観測本文1件を所有し、画面読取りの取消と分ける。元・接続・画面・編集版・確認IDの相関と `check` を用い、データ交代時の旧下書き退役、応答喪失後の観測、狭幅・同read末尾・分割貼付・マウス隔離、描画ACK後の同run入力を限定試験で確かめる。
 
-- [x] T4: 実配布pairの利用経路と正式スモーク・利用手順を揃える
+- [ ] T4: 実配布pairの利用経路と正式スモーク・利用手順を揃える
       対象: 通常経路のfixture `scripts/smoke_terminal_local_work.py`（追加）、`scripts/smoke` の専用入口、`.aidev/config.yml::smokeCommands` の登録、`docs/{sodactl,tui,work-binding,work-memory}.md`、`crates/sodactl/src/main.rs::USAGE`、主担当の `test-result.md`。再利用 `scripts/smoke_terminal_local_workspace.py`、`scripts/smoke_terminal_workspace_management.py::{setup,launch,one_outer_read,frame,normal,fence}`、`scripts/smoke_pane_invocation.py`。根拠は research A8、primary P15–P16・P21・P25、design「受け入れ基準との対応」
       依存: T2, T3
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

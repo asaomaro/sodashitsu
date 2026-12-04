@@ -1,0 +1,8 @@
+{
+  "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-positive-v2/tui-tests",
+  "sha256": "8abdd6358abc87e49f986d12caa16808cccce35133360802660cb67ba9d6e11b",
+  "bytes": 15747680,
+  "mode": 448,
+  "source_freeze": "final-fix-v2",
+  "generated_source_path": "target/release/build/sodashitsu-tui/19f64c1d6df13376/out/sodashitsu_tui-19f64c1d6df13376"
+}

@@ -300,6 +300,75 @@ def case_dirty_draft(s):
     leave(tty, s.start, s.attrs)
     (log / 'result.json').write_text(json.dumps({'passed': True, 'case': 'dirty-draft', 'pane': pane, 'run': s.run}) + '\n')
 
+def case_dirty_detour(s):
+    tty, log, pane, receipt, key = s.tty, s.log, s.pane, s.receipt, s.key
+    bind_work(s)
+    payload, note = initial_memo(s)
+    key(b'\x13', 'Ctrl+S', 'detour-baseline-save')
+    fixture.until(lambda: note.exists() and note.read_bytes() == payload, timeout=10)
+    frame(tty, 'Saved (same context checked)', log, 'detour-baseline-checked', predicate=lambda f: f['lines'][0] == 'Local work')
+    baseline_binding = s.call(['binding', 'status'])['result']
+    key(b'\x1b[200~-detour-held\x1b[201~', 'first-detour-held', 'detour-edit')
+    for trigger, label in [(b'\x1b', 'close'), (b'b', 'bind'), (b'c', 'clear')]:
+        key(b'\x12', 'write', label + '-records')
+        key(b'\x1b[B', 'write', label + '-select-write')
+        key(b'r', 'explicitly adopt', label + '-observe')
+        key(b'\x1b', 'n new', label + '-list')
+        key(b'\x1b', 'b bind', label + '-status')
+        key(trigger, 'Unsaved memo', label + '-guard')
+        key(b'\r', 'first-detour-held', label + '-default-edit')
+        assert note.read_bytes() == payload
+        assert s.call(['binding', 'status'])['result'] == baseline_binding
+    key(b'\x1b', 'Unsaved memo', 'detour-retain-prompt')
+    offset = len(tty.data)
+    send(tty, b'h', log)
+    normal(tty, pane, log, 'detour-retained-close', after=offset)
+    fence(tty, receipt, log, 'detour-return-ready')
+    assert note.read_bytes() == payload
+    assert s.call(['binding', 'status'])['result'] == baseline_binding
+    assert b'-detour-held' not in receipt.read_bytes() and payload not in receipt.read_bytes()
+    before = receipt.read_bytes()
+    send(tty, b'AFTER_DETOUR', log)
+    fixture.until(lambda: b'AFTER_DETOUR' in receipt.read_bytes()[len(before):], timeout=5)
+    leave(tty, s.start, s.attrs)
+    (log / 'result.json').write_text(json.dumps({'passed': True, 'case': 'dirty-detour', 'pane': pane, 'run': s.run}) + '\n')
+
+def case_dirty_retired_quit(s):
+    tty, log, pane, receipt, key = s.tty, s.log, s.pane, s.receipt, s.key
+    bind_work(s)
+    payload, note = initial_memo(s)
+    key(b'\x13', 'Ctrl+S', 'retired-quit-save')
+    fixture.until(lambda: note.exists() and note.read_bytes() == payload, timeout=10)
+    frame(tty, 'Saved (same context checked)', log, 'retired-quit-checked', predicate=lambda f: f['lines'][0] == 'Local work')
+    binding = s.call(['binding', 'status'])['result']
+    key(b'\x1b[200~-retired-held\x1b[201~', 'first-retired-held', 'retired-quit-edit')
+    key(b'\x1b', 'Unsaved memo', 'retired-quit-retain-prompt')
+    offset = len(tty.data)
+    send(tty, b'h', log)
+    normal(tty, pane, log, 'retired-quit-first-close', after=offset)
+    fence(tty, receipt, log, 'retired-quit-first-ready')
+    key(b'\x02b', 'bound', 'retired-quit-reopen')
+    shown = key(b'\x02q', 'Unsaved memo', 'retired-quit-prompt')
+    assert any('p:' + pane[:8] in line for line in shown['lines'])
+    retained = key(b'\r', 'Read-only retained draft', 'retired-quit-default-retained')
+    assert any('first-retired-held' in line for line in retained['lines'])
+    writes = len([line for line in tty.git_tap.starts if line.startswith(b'POST /api/v1/work/memory ')])
+    key(b'\x13', 'Read-only retained draft', 'retired-quit-save-denied')
+    assert len([line for line in tty.git_tap.starts if line.startswith(b'POST /api/v1/work/memory ')]) == writes
+    assert note.read_bytes() == payload and s.call(['binding', 'status'])['result'] == binding
+    key(b'\x02q', 'Unsaved memo', 'retired-quit-again')
+    offset = len(tty.data)
+    send(tty, b'h', log)
+    normal(tty, pane, log, 'retired-quit-final-close', after=offset)
+    fence(tty, receipt, log, 'retired-quit-final-ready')
+    assert note.read_bytes() == payload and s.call(['binding', 'status'])['result'] == binding
+    assert b'-retired-held' not in receipt.read_bytes() and payload not in receipt.read_bytes()
+    before = receipt.read_bytes()
+    send(tty, b'AFTER_RETIRED', log)
+    fixture.until(lambda: b'AFTER_RETIRED' in receipt.read_bytes()[len(before):], timeout=5)
+    leave(tty, s.start, s.attrs)
+    (log / 'result.json').write_text(json.dumps({'passed': True, 'case': 'dirty-retired-quit', 'pane': pane, 'run': s.run}) + '\n')
+
 def case_cross_project(s):
     case_basic(s)
     workspaces = {item['id']: item for item in snapshot(s.url, s.cookie)['workspaces']}
@@ -313,7 +382,7 @@ def case_cross_project(s):
     result.update(case='cross-project',source_workspace=s.workspace,target_workspace=s.target_workspace,target_pane=s.target_pane)
     (s.log/'result.json').write_text(json.dumps(result,indent=2)+'\n')
 
-CASES = {'basic': case_basic, 'edges': case_edges, 'run-loss': case_run_loss, 'connection': case_connection, 'narrow': case_narrow, 'cross-project': case_cross_project, 'dirty-draft': case_dirty_draft}
+CASES = {'basic': case_basic, 'edges': case_edges, 'run-loss': case_run_loss, 'connection': case_connection, 'narrow': case_narrow, 'cross-project': case_cross_project, 'dirty-draft': case_dirty_draft, 'dirty-detour': case_dirty_detour, 'dirty-retired-quit': case_dirty_retired_quit}
 
 def main():
     if len(sys.argv) < 4:

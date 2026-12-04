@@ -702,3 +702,576 @@ question six-kind overlay and normal local two-file send regression passed
 Rustの重複を除く正例はprotocol184+server48+CLI142+TUI404=778件。CLI packageの既存plugin_managed 3 FAILは除外せず別記し、代表1件は旧T1固定CLIでも2条件同じFAILで退行でないと切り分けた。全packageが全数greenとは報告しない。新しい対象試験の失敗残り0。再実行・負対照/復元・E2Eをこの778件に加算しない。Cargo fmt check PASS。
 
 利用者の実Claude/Codexアカウントの自動hook発火、SSHをまたぐ会話固定/メモの新しい一般入口、非Linux/固定pane・tab/graph内窓/Web/desktop専用管理、メモ削除改名は対象外/未受入。既存SSH256MiBの環境依存失敗とCLI既存3 FAILを本workで直したとは主張しない。途中の未検証記述は各時点の履歴で、最新の判定はこの節とfresh finalに従う。
+
+## 最終review差戻し（R1、現在の未完了）
+
+fresh最終レビューでEdit→Records→Read→List→Statusの寄り道後にdirty確認を迂回できるmust1を発見した。coding/test承認をCLIで取り消し、T3/T4を未完了へ戻した。既存実行のPASSはその時点の証拠として残すが、修正の検証/回帰・負対照・committed別worktree正式smoke・R2が済むまで現workの完了/進捗加算には使わない。
+
+### R1回帰の修正前normal pair（実TTY、狙ったFAIL）
+
+旧固定soda `58312cacf...` で新しいdirty-detourを実行。25.487秒・終了1。メモ保存/編集/記録再照会/Statusまで進んだ後のclose-guardでUnsaved memoがなく通常端末へ戻ったため失敗し、レビューの実利用経路を捕まえた。環境/コンパイルエラーではない。
+
+```text
+$ smoke_terminal_local_work.py OLD_SODA FIXED_CLI NEW_LOGDIR dirty-detour
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_local_work.py", line 370, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_local_work.py", line 366, in main
+    CASES[name](session)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_local_work.py", line 318, in case_dirty_detour
+    key(trigger, 'Unsaved memo', label + '-guard')
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_local_work_helpers.py", line 60, in key
+    return frame(tty, text, log, name, after=offset, predicate=lambda f: f['lines'][0] == 'Local work')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: close-guard: 'Unsaved memo' absent from completed screen: ['Ctrl+B f: files / Local / Ctrl+B m / input 96a66ef9 / Sodashitsu tab 6b8e7f94', '> 96a66ef9 active', 'CHILD_13                                                                                                                           │', 'RESPONSE_Fba213c3d98                                                                                                               █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   █', '                                                                                                                                   │', '                                                                                                                                   │']
+
+```
+
+R1修正候補v1のTUI 405件はPASS74.882秒（実試験2.43秒）。ただしroot自己点検で退役dirty/quitの新しい退行を発見し、現時点の完了には使わない。Terra authorへ同じ2ファイルの限定修正を依頼、製品author STOPまでは実行を停止する。
+
+### R1追加fixture v2の前提不成立（製品不具合とは判定しない）
+
+実run stop/start直後に、停止中のメモ画面へ新runの通知が自動反映されると仮定したprivate fixtureは25.142秒FAIL1。観測は旧メモ編集中のままであり、狙うInvalid/Quitへ到達していない。通常TUIの明示的な記録再照会でサーバーの旧run拒否を観測してInvalidに入る経路へ修正する。既存の公開5群は同じ新pairで全PASS47.530秒。失敗した前提を黙って製品退行や合格へ置換しない。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-invalid-quit-v2.py", line 20, in <module>
+    m.frame(s.tty,"Source or physical connection changed",s.log,"invalid",predicate=lambda f:f["lines"][0]=="Local work")
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: invalid: 'Source or physical connection changed' absent from completed screen: ['Local work', 'w:1ed44eab p:408457f3 r:87d56de7 ->1ed44eab rev:578352f4 MEMORY.md expected:e3ab19d6', '日本語', '    first-invalid-held', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Saved (same context checked)', 'Ctrl+S: save once / Enter, Tab, paste: text / Ctrl+R records / Esc back']
+
+```
+
+private run-loss/Quit fixture v3もInvalidへ到達せずFAIL。停止後に新しい照会を送ると `work_changed` の拒否がRecordsに表示される経路であり、遅延中の古いreadの廃棄とは異なる。公開run-lossで使っている実HTTP読取り返信の保留→run交代→返信解放をそのまま再利用して、Invalidを作る前提を正す。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-invalid-quit-v3.py", line 24, in <module>
+    s.key(b"r","Source or physical connection changed","invalid")
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_local_work_helpers.py", line 60, in key
+    return frame(tty, text, log, name, after=offset, predicate=lambda f: f['lines'][0] == 'Local work')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: invalid: 'Source or physical connection changed' absent from completed screen: ['Local work', 'w:5ada338c p:4adc6104 r:661e1a32', '  Committed set  p:4adc6104 target:5ada338c rev:', '> Committed write MEMORY.md p:4adc6104 target:5ada338c rev:ab0a96d5', '  Draft MEMORY.md / p:4adc6104 unsaved:true retired:false (v: view; d: discard...)', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Rejected: work_changed; refresh explicitly', 'Enter: details / r: observe current / a: adopt observed / v: retained draft / d: discard record/draft / Esc back']
+
+```
+
+## R1修正の最終positive v2
+
+source1885件SHA/mode `5e3fd79d17c90e2c3fd57f5494e0eb303980078f82ff888d7b424a3d7c1e7227`。同じ画面とownerの未保存メモではStatusから閉じる・固定先変更・解除も確認へ進む。Quitは退役した下書きも確認し、既定操作は現在性に応じてEdit/Retained/Invalidへ戻る。退役した権限を復活させない。TUI **406件PASS**66.941秒（実2.48秒）、重複を除く正例集計はprotocol184+server48+CLI142+TUI406=780件。旧CLI既存3 FAILの扱いは変えない。
+
+配布soda build247.461秒PASS、SHA `87f4758882f9e2d0abef4a5af4739bf9d8e9c1794eef6b7e18e5317da9f7ea0c`・79034616 bytes・0755。CLIは同じT4正例 `0ba3985b...`。下記はすべてこの同じpairで実行した。
+
+### final-fix-runtime-v2
+
+[receipt](evidence/final-fix-runtime-v2.json) exit 0 / 47.53秒。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py final-fix-runtime-v2 /usr/bin/python3 scripts/smoke_terminal_local_work.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/sodactl /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-runtime-v2-results dirty-detour dirty-retired-quit run-loss connection dirty-draft
+dirty-detour explicit: passed
+dirty-retired-quit explicit: passed
+run-loss explicit: passed
+connection explicit: passed
+dirty-draft explicit: passed
+
+```
+### final-fix-workspace-regression-v2
+
+[receipt](evidence/final-fix-workspace-regression-v2.json) exit 0 / 52.683秒。
+
+```text
+$ python3 .git/aidev-notification-fixtures/local-workspace-tools-primary/run-owned-git-command-v2.py binding-final-fix-regression-v2 python3 .git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py final-fix-workspace-regression-v2 env SODA_TEST_FIXED_BIN_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2 SODA_TEST_TUI_LOCAL_WORKSPACE_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-workspace-regression-v2-artifacts SODA_TEST_GUI_PYTHON=/usr/bin/python3 SODA_TEST_PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node ./scripts/smoke --tui-local-workspace
+READY initial pane_ack request {'pane_id': 'af2b7f55-d36f-46a5-9032-801ad3c99994', 'run_id': '9abfbb3f-d321-4aba-800d-4a4a6990f227', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_2fb2ad033def4bc1bfd36235f71ba3b2 baseline bytes 42
+READY initial pane_ack request {'pane_id': '7a6ff933-7e5b-4cd0-95ff-69538799d476', 'run_id': '55384d45-7859-4916-9597-6883e0714368', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_18e45f3276a14f7fa69b9ea501dc44f4 baseline bytes 42
+TUI PJ set/search/discard/clear and same PTY return passed
+normal workspace/PJ CLI smoke passed 16 commands
+normal CLI files/Git smoke passed 22 commands
+READY initial pane_ack request {'pane_id': '990828b6-9264-4733-9a5f-1cd7d267e9bf', 'run_id': 'de9136aa-4f18-471e-84e1-c998eaca9a11', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_dffb2019f8cb441fa45cfa612c98b6c6 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'b8d2675c-c9dd-46e7-8d5a-419757ca54ef', 'run_id': 'a0882886-c0af-47b3-8b67-e755181ae20a', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_8a7decf72f994fa0bd0924cc44a874a6 baseline bytes 42
+READY initial pane_ack request {'pane_id': '5822fb87-3c6e-4902-be2e-de1b5bf1822d', 'run_id': '61b94347-e256-40f3-aa13-e0bc72bd0c5b', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a98f34b9130d4258857e88825c557479 baseline bytes 42
+READY initial pane_ack request {'pane_id': '025cae0e-9288-4b1b-9cc1-437aee79c5bd', 'run_id': '1c204162-6378-463c-95d0-3fdf84b93351', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_d77d8d64d98b4bd4be2bfc3d107af205 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'b09cb0fe-f46d-4f40-aeb5-9e88f089472b', 'run_id': 'dc79dddb-9955-4cf9-9c73-d52dd50e87db', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_4bbffecc0a3947e596c000ad14513795 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'b8f0e88d-a24d-4dee-98ea-07f1c109b59d', 'run_id': '23c45515-1e0b-4f42-a71f-11b58bcb03c5', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_070fb1c404c14ecb88b989a8b63efb0f baseline bytes 42
+Selected local workspace cases completed: basic, project, cli-workspace, cli-files, edges, owner, aba, disconnect, run, editor
+
+```
+### final-fix-input-regression-v2
+
+[receipt](evidence/final-fix-input-regression-v2.json) exit 0 / 6.913秒。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc python3 .git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py final-fix-input-regression-v2 /usr/bin/python3 .git/aidev-notification-fixtures/local-work-binding-primary/t4-input-regression-v1.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/sodactl
+six-kind identity: {"question_id": "d3f08d28-1181-45db-b086-b26aacff1d09", "run_id": "9e39e3d8-da93-4ac3-b038-0d997a9cf8ac"}
+ok six-kind shared fixture over real CLI and TUI PTYs
+ok ordinary entry, two saved files and same-run input
+question six-kind overlay and normal local two-file send regression passed
+
+```
+### final-fix-invalid-quit-v4
+
+[receipt](evidence/final-fix-invalid-quit-v4.json) exit 0 / 5.814秒。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc python3 .git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py final-fix-invalid-quit-v4 /usr/bin/python3 .git/aidev-notification-fixtures/local-work-binding-primary/final-fix-invalid-quit-v4.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/sodactl /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-invalid-quit-v4-results
+actual run loss, retired draft Quit confirmation, default Invalid return and explicit discard passed
+
+```
+
+private v4は公開run-lossと同じ保留した実read応答→stop/start→返信解放でInvalidを作り、Quit前確認・保持の既定・明示破棄を検証。保持後の実screen JSONは `Read-only retained draft` で、旧本文を確認でき保存権限は復活していない。末尾stdoutの「default Invalid return」はfixtureの表現で、判定はInvalidまたはRetainedで旧権限を戻さないというassertと実screenに基づく。v2/v3の誤った前提の失敗は上に残した。関連PJ/files/Git、質問6種・local2file送信も新pairでPASS。これから2個の限定変異・同一保存positive再通過、committed外部smoke、R2を完了する。
+
+## R1修正の独立した実負対照と復元
+
+通常配布pairと406件の正例unitを先に保存し固定してから、各変異を一つずつ実施。単体のguardを外してrelease/lockedで再compileした試験が意図したassertでFAIL101となり、元source bytes/modeと全1885件 `5e3fd79d...` を復元後、保存済みの同じpositive unit `8abdd635...` で同じケースを再通過した。コンパイルエラーやfixtureエラーは負対照に数えない。実配布のdirty-detourも修正前のnormal pairで狙ったFAILを先に観測済み。
+
+### final-fix-nc-detour-v2
+
+- Status Escのdirty確認だけをEdit限定へ戻す。b/c確認は保持。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py final-fix-nc-detour-v2 /home/asaomaro/.cargo/bin/cargo test --release --locked -p sodashitsu-tui --lib -- view::tab::local_work::tests::dirty_decision_only_applies_to_the_live_screen_owner --exact
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: type `view::tab::local_workspace::project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `view::tab::local_workspace::project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `project` is never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- method in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 14 warnings
+    Finished `release` profile [optimized] target(s) in 1m 07s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/19f64c1d6df13376/out/sodashitsu_tui-19f64c1d6df13376)
+
+running 1 test
+test view::tab::local_work::tests::dirty_decision_only_applies_to_the_live_screen_owner ... FAILED
+
+failures:
+
+---- view::tab::local_work::tests::dirty_decision_only_applies_to_the_live_screen_owner stdout ----
+
+thread 'view::tab::local_work::tests::dirty_decision_only_applies_to_the_live_screen_owner' (516) panicked at crates/tui/src/view/tab/local_work.rs:1331:13:
+assertion failed: should_prompt_dirty(&screen, &p, false, key == b"\x1b", key)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_work::tests::dirty_decision_only_applies_to_the_live_screen_owner
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 405 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+
+```
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py final-fix-nc-detour-v2-same-positive /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-positive-v2/tui-tests view::tab::local_work::tests::dirty_decision_only_applies_to_the_live_screen_owner --exact
+
+running 1 test
+test view::tab::local_work::tests::dirty_decision_only_applies_to_the_live_screen_owner ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 405 filtered out; finished in 0.00s
+
+
+```
+
+### final-fix-nc-quit-v2
+
+- 全dirty draftを保護するQuitの分岐だけを除去。
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py final-fix-nc-quit-v2 /home/asaomaro/.cargo/bin/cargo test --release --locked -p sodashitsu-tui --lib -- view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority --exact
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: unused variable: `quit`
+    --> crates/tui/src/view/tab/local_work.rs:1185:5
+     |
+1185 |     quit: bool,
+     |     ^^^^ help: if this is intentional, prefix it with an underscore: `_quit`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `view::tab::local_workspace::project::ProjectRecord` is more private than the item `view::tab::local_workspace::WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `view::tab::local_workspace::WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `view::tab::local_workspace::project::ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `project` is never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- method in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+
+warning: `sodashitsu-tui` (lib test) generated 15 warnings (run `cargo fix --lib -p sodashitsu-tui --tests` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 1m 01s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-tui/19f64c1d6df13376/out/sodashitsu_tui-19f64c1d6df13376)
+
+running 1 test
+test view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority ... FAILED
+
+failures:
+
+---- view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority stdout ----
+
+thread 'view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority' (516) panicked at crates/tui/src/view/tab/local_work.rs:1351:9:
+assertion failed: should_prompt_dirty(&screen, &p, true, true, b"")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 405 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+
+```
+
+```text
+$ unshare --user --map-root-user --mount --propagation private --net --pid --fork --kill-child --mount-proc /usr/bin/python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py final-fix-nc-quit-v2-same-positive /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/final-fix-positive-v2/tui-tests view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority --exact
+
+running 1 test
+test view::tab::local_work::tests::quit_guards_retired_drafts_and_resume_never_revives_authority ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 405 filtered out; finished in 0.00s
+
+
+```
+
+2ケースの再実行は新規合格件数に加算しない。今回生成した負対照test実行物は、対応する保存済み正例bytes/modeへ戻してから着地する。
+
+対象generated test3本は、自分がこのworkの負対照で書き換えたcompileログの正確な出力パスを照合し、正例に原子的に復元した。[receipt](evidence/final-generated-positive-restore-v2.json)。TUIは最終v2、serverはT1 v4、CLI unitは後続ヘルプ追加前のT2 v1の保存済みpositiveで、全てを現行ソースから再compileしたとは扱わない。通常配布pairは最終v2を保持。full source bytes/mode一致と `cargo fmt -- --check` PASS。T3修正の実行検証を揃え、T4の新commit正式smokeと最終R2を残す。

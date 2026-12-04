@@ -298,7 +298,7 @@ impl Screen {
         self.transition(Page::Records);
     }
     fn heading(&self, draft: Option<&Draft>) -> String {
-        let owner = if matches!(self.page, Page::Retained | Page::DiscardDraft) {
+        let owner = if matches!(self.page, Page::Dirty | Page::Retained | Page::DiscardDraft) {
             draft.map(|d| &d.owner).unwrap_or(&self.owner)
         } else {
             &self.owner
@@ -418,7 +418,7 @@ impl Screen {
                 }))
                 .collect(),
             Page::Dirty => vec![
-                "Unsaved memo: Enter keeps editing (default)".into(),
+                "Unsaved memo: Enter keeps draft (default)".into(),
                 "h: retain with original target and close / d: discard and close".into(),
             ],
             Page::Replace => vec![
@@ -464,7 +464,8 @@ impl Screen {
             Page::Records => {
                 "Enter: details / r: observe current / a: adopt observed / v: retained draft / d: discard record/draft / Esc back"
             }
-            Page::Dirty | Page::Replace => "Choose explicitly; Enter keeps editing",
+            Page::Dirty => "Choose explicitly; Enter keeps draft",
+            Page::Replace => "Choose explicitly; Enter keeps editing",
             Page::Invalid => "r select current / Ctrl+R records / Esc close",
         }
     }
@@ -616,7 +617,9 @@ impl super::Viewer<'_> {
                 screen.prepared = None;
                 screen.observed = None;
                 self.signals.local_work.state.retire(None);
-                screen.transition(Page::Invalid);
+                if screen.page != Page::Dirty {
+                    screen.transition(Page::Invalid);
+                }
                 boundary = true;
             }
             let size = self.terminal.size().map_err(|_| super::Error::TerminalIo)?;
@@ -679,16 +682,18 @@ impl super::Viewer<'_> {
                 if quit || cancel {
                     read = None;
                     if screen.page == Page::Dirty {
-                        screen.transition(Page::Edit);
-                    } else if (quit || matches!(screen.page, Page::Edit))
-                        && self
-                            .signals
-                            .local_work
-                            .state
-                            .draft
-                            .as_ref()
-                            .is_some_and(Draft::dirty)
-                    {
+                        screen.transition(dirty_resume_page(
+                            &screen,
+                            &self.signals.local_work.state,
+                            current.as_ref(),
+                        ));
+                    } else if should_prompt_dirty(
+                        &screen,
+                        &self.signals.local_work.state,
+                        quit,
+                        true,
+                        bytes,
+                    ) {
                         screen.back = Page::Edit;
                         screen.transition(Page::Dirty);
                     } else if quit || matches!(screen.page, Page::Status | Page::Invalid) {
@@ -744,9 +749,31 @@ impl super::Viewer<'_> {
                 match screen.page {
                     Page::Status => match bytes {
                         b"r" => query = Some(Query::Status),
+                        b"b" if should_prompt_dirty(
+                            &screen,
+                            &self.signals.local_work.state,
+                            false,
+                            false,
+                            bytes,
+                        ) =>
+                        {
+                            screen.transition(Page::Dirty);
+                            boundary = true;
+                        }
                         b"b" => {
                             screen.transition(Page::Candidates);
                             query = Some(Query::Candidates);
+                            boundary = true;
+                        }
+                        b"c" if should_prompt_dirty(
+                            &screen,
+                            &self.signals.local_work.state,
+                            false,
+                            false,
+                            bytes,
+                        ) =>
+                        {
+                            screen.transition(Page::Dirty);
                             boundary = true;
                         }
                         b"c" => {
@@ -1002,7 +1029,11 @@ impl super::Viewer<'_> {
                     }
                     Page::Dirty => {
                         if bytes == b"\r" {
-                            screen.transition(Page::Edit);
+                            screen.transition(dirty_resume_page(
+                                &screen,
+                                &self.signals.local_work.state,
+                                current.as_ref(),
+                            ));
                             boundary = true;
                         } else if bytes == b"h" || bytes == b"d" {
                             if bytes == b"d" {
@@ -1146,6 +1177,41 @@ fn edit_document(editor: &mut Editor, key: &LocalWorkspaceKey) -> bool {
         _ => false,
     }
 }
+// Only the draft owned by this live screen can return to its editor. Retired
+// drafts from another screen remain accessible through Records instead.
+fn should_prompt_dirty(
+    screen: &Screen,
+    p: &Persistent,
+    quit: bool,
+    cancel: bool,
+    bytes: &[u8],
+) -> bool {
+    if quit && p.draft.as_ref().is_some_and(Draft::dirty) {
+        return true;
+    }
+    let leaving = cancel && matches!(screen.page, Page::Edit | Page::Status);
+    let changing_target = screen.page == Page::Status && matches!(bytes, b"b" | b"c");
+    (leaving || changing_target) && needs_dirty_decision(screen, p)
+}
+fn needs_dirty_decision(screen: &Screen, p: &Persistent) -> bool {
+    screen.page != Page::Invalid
+        && p.draft.as_ref().is_some_and(|d| {
+            d.screen == screen.id && d.owner == screen.owner && d.authority && d.dirty()
+        })
+}
+fn dirty_resume_page(screen: &Screen, p: &Persistent, current: Option<&Owner>) -> Page {
+    if current != Some(&screen.owner) {
+        Page::Invalid
+    } else if p
+        .draft
+        .as_ref()
+        .is_some_and(|d| d.owner == screen.owner && d.screen == screen.id && d.authority)
+    {
+        Page::Edit
+    } else {
+        Page::Retained
+    }
+}
 fn request_adoption(screen: &mut Screen, p: &mut Persistent) -> Option<Query> {
     if screen.observed.is_none() {
         screen.notice = "Observe a current memo first".into();
@@ -1256,6 +1322,51 @@ mod tests {
         draft.editor.insert("unsaved");
         p.draft = Some(draft);
         (screen, p)
+    }
+    #[test]
+    fn dirty_decision_only_applies_to_the_live_screen_owner() {
+        let (mut screen, mut p) = fixture();
+        screen.page = Page::Status;
+        for key in [b"\x1b".as_slice(), b"b", b"c"] {
+            assert!(should_prompt_dirty(&screen, &p, false, key == b"\x1b", key));
+        }
+        assert!(!should_prompt_dirty(&screen, &p, false, false, b"m"));
+        screen.page = Page::Invalid;
+        assert!(!needs_dirty_decision(&screen, &p));
+        screen.page = Page::Status;
+        screen.owner.run = Uuid::new_v4();
+        assert!(!needs_dirty_decision(&screen, &p));
+        screen.owner = p.draft.as_ref().unwrap().owner.clone();
+        p.draft.as_mut().unwrap().authority = false;
+        assert!(!needs_dirty_decision(&screen, &p));
+        p.draft.as_mut().unwrap().authority = true;
+        screen.id = Uuid::new_v4();
+        assert!(!needs_dirty_decision(&screen, &p));
+    }
+    #[test]
+    fn quit_guards_retired_drafts_and_resume_never_revives_authority() {
+        let (mut screen, mut p) = fixture();
+        let owner = screen.owner.clone();
+        assert!(dirty_resume_page(&screen, &p, Some(&owner)) == Page::Edit);
+        p.draft.as_mut().unwrap().authority = false;
+        screen.id = Uuid::new_v4();
+        screen.page = Page::Invalid;
+        assert!(should_prompt_dirty(&screen, &p, true, true, b""));
+        assert!(!should_prompt_dirty(&screen, &p, false, true, b"\x1b"));
+        assert!(dirty_resume_page(&screen, &p, Some(&owner)) == Page::Retained);
+        let mut other = owner.clone();
+        other.run = Uuid::new_v4();
+        other.pane = Uuid::new_v4();
+        assert!(dirty_resume_page(&screen, &p, Some(&other)) == Page::Invalid);
+        screen.owner = other.clone();
+        assert!(should_prompt_dirty(&screen, &p, true, true, b""));
+        assert!(dirty_resume_page(&screen, &p, Some(&other)) == Page::Retained);
+        screen.page = Page::Dirty;
+        assert!(
+            screen
+                .heading(p.draft.as_ref())
+                .contains(&short(owner.pane))
+        );
     }
     #[test]
     fn visible_unsaved_draft_requires_fresh_visible_confirmation_before_discard() {
