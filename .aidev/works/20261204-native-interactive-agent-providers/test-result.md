@@ -29,15 +29,15 @@ warning: `sodashitsu-server` (lib test) generated 4 warnings (4 duplicates)
 error: could not compile `sodashitsu-server` (lib test) due to 1 previous error; 4 warnings emitted
 ```
 
-## 受入条件
+## 開始時点の受入条件（履歴）
 
 T1の実装・限定確認中であり、全12ACを未受入。T2のprocess/manifestとT3の通常Web/TUI・正式結合は未実装。
 
-## 起動確認（smoke）
+## 開始時点の起動確認（履歴）
 
 未実行。全タスクのコミット後に外部worktreeの固定候補で行う。
 
-## 未検証の穴
+## 開始時点の未検証項目（履歴）
 
 現在の限定試験、タスク点検、通常クライアント正式結合、独立最終とstrictは未完了。
 
@@ -159,3 +159,94 @@ formal checks: same committed HEAD, unchanged product, fixed binaries, original 
 ```
 
 正式v2の原因は前回のCline修正ではなくfixtureの実行像の寿命管理。rootは通常listの候補が停止済みrunを除外することもsourceで確認。修正したfixtureの構文確認・差分点検はPASS。本体のcrate/Web差分はないためcandidate-v2を再利用し、正式入口で残る利用操作を再確認する。
+
+## 最終の検証結果
+
+- 正式入口 `./scripts/smoke --interactive-agent-providers`。committed外部worktree HEAD `8a8bb5b5`、製品差分がないcandidate-v2（ビルドsource `10da0da5`、manifestでsoda/sodactl/Webを固定）。`interactive-providers-formal-v3`: exit0、37.739秒。
+- Rustは重複なし144件（T1 52 + T2/修正後観測を含む92）、Web unit14件、正式5 group（23種direct像、Qwen/Pi CLI、名前表示TTY、グラフTTY、served DOM）の計163。回帰の赤1FAILは成功件数へ含めない。最終failed0、scope内skip0。
+- 共有evaluator修正後の69件再検証を含む。無変更のWeb/CLI/PTYの単体試験を再度全面実行していない。T1 no-jsonの型検査、Web型検査/配信ビルド、server/TUIの型検査とfmt/diffも通過。
+- 正式ログのpnpm事前依存検査には外部WTのnode_modules symlinkに関する既知の警告が出た。既存依存でPlaywrightは1件PASSし、tracked依存・lockfile・製品sourceの変更なしを正式runnerが確認。依存の更新は行っていない。
+
+## 受け入れ基準ごとの判定
+
+| AC | 判定と証拠 |
+| --- | --- |
+| AC1 | PASS。型/固定実行名23種、例外2種、strict要求とCLI/PATH試験。実BashからQwen/Piへ空白・引用・shell特殊文字を含むargvが一度だけ届いた。 |
+| AC2 | PASS。T1の既存二段受領・対象/grant/所有の限定試験と既受入の起動経路を保持。正式Qwen/Piで両段のexpected/writtenを照合し、期限切れ後も再送なし。 |
+| AC3 | PASS。全23種のowned実PTY直接像を識別、空画面unknown。有限runtime/titleの正負例、追加15profileとQwen30行/予算/通常24行。正式Qwen idleとPi unknown期限切れ。 |
+| AC4 | PASS。初期名の予約/競合等の既存限定試験、正式の追加2種でbound UUIDを確認。Pi期限切れでも確定名と書込を保持。 |
+| AC5 | PASS。追加2種のlist/read/rename、Qwen waitを@NAMEで確認。既存の開始時UUID固定・失効/交代の実装と試験を保持。 |
+| AC6 | PASS。served VueでQwen Code/名前/unknown、実TTYでqwen/zedを確認。Web/TUIの名前TTLと更新、Web decoder23種/report3種の分離。 |
+| AC7 | PASS。実TTYで対象tabの候補再取得、Qwen選択/確認/新規spawn/監督線と新paneの観測。shellを含む候補の厳密型・既存起動/継続のT1限定試験。 |
+| AC-I1 | PASS。通常Web担当情報のEnter/Escapeと通常TUIのグラフ/追加フォーム、取消後のグラフ復帰。 |
+| AC-I2 | PASS。候補変更/取消/最終確認まではpane数不変、最終Enter後の既知の作成/spawn/監督結果。既存の不明/継続の限定試験を保持。 |
+| AC-I3 | PASS。実TTYのTab/Space/Enter/Esc、served DOMのTab/Space/Enter/Escapeと実clipboard/wheel。 |
+| AC-I4 | PASS。Webの見出し→更新→起点へのfocus、TUIフォーム→グラフ。既存のgeneration/対象固定を保持。 |
+| AC-I5 | PASS。実TTYの背景actor受領が不変、ブラウザの送信frame長が不変。通常画面への復帰を確認。 |
+
+既受入の起動・命名・グラフの契約は、それぞれT1の限定試験と従来の受入証拠を利用し、無変更の全シナリオを再実行する条件にはしていない。
+
+## 起動確認（smoke）最終生出力
+
+```text
+smoke: 20261204-native-interactive-agent-providers
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --interactive-agent-providers
+ok 23 private copied direct images: observed kind and unknown state
+ok named Qwen idle and Pi unknown timeout: writes, alias operations, no resend
+ok actual TUI graph named agent and finite expiry
+ok actual graph pane identity
+ok actual TUI cancel, target refresh, Qwen review, spawn, supervisor and observation
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 956ms)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+[1/1] tests/agent-names-ui.spec.ts:22:1 › real named observation and graph expire and recover on manual refresh
+  1 passed (6.7s)
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+## 未検証の穴・対象範囲
+
+scope内の自動試験skipは0。23種の実配布CLIへのログイン、実モデル・実アカウント、各版の全画面/全runtime形態、他OS・SSH・desktop、正式PSS/CPU比較は今回の対象外。直接像/有限wrapper/title/固定manifestの私有fixtureとしての受入であり、これらの実用環境を全面検証したとは扱わない。Core2・会話報告3・通常task5の対応と操作許可は拡張していない。Vueの新規pane/任意監督のフォームはD3の次の利用操作として継続する。
+
+## 最終R1の表示回帰・修正前
+
+`interactive-providers-report-kind-red-v1`: exit101、39.292秒。報告Claude/観測Qwen・zedを同じframeで表示する既存node試験を拡張し、修正前の描画では報告が消えるため失敗。実コマンドは同名log/receiptを参照。
+
+```text
+running 1 test
+test view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps ... FAILED
+
+failures:
+
+---- view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps stdout ----
+
+thread 'view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps' (3983339) panicked at crates/tui/src/view/tab/graph.rs:1036:9:
+assertion failed: frame.contains(&format!("{short} Claude c:0"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    view::tab::graph::connection_render_tests::visible_node_text_keeps_child_counts_and_distinguishes_apps
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 425 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tui --lib`
+```
+
+## 最終R1の表示回帰・修正後
+
+会話報告・ID・子件数の行を従来どおり保ち、観測担当の識別子と名前を次の既存行の先頭へ表示するよう修正。nodeの寸法・pane label・名前なしの文脈表示・操作は維持。`interactive-providers-report-kind-green-v1` はexit0、35.526秒、関係する描画3件PASS。報告Claudeと観測Qwen/zedの同時表示、子件数、実セル上の線とnodeの関係を確認。fmt/diff checkもPASS。CLI/Webを変更していないため、既成功のunitや全体の正式5 groupは再実行せず、更新Sodaの実TTY名前表示・失効だけをコミット済み外部WTで再確認する。

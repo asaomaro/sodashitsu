@@ -13,3 +13,9 @@
 - 正式v1後の空画面補正 / Terra medium / CHECK ok / FINDINGS 0。可視文字のない領域に改行があるだけで汎用working規則へ一致する問題を修正。実VTの回帰は修正前1FAILを確認後、修正後に観測69件PASS。固定manifestと権限・入力経路は変更していない。
 
 - 正式v2後のfixture終了処理 / Terra medium / CHECK ok / FINDINGS 0。23種の直接実行像を検証したら同runの所有プロセスを停止し、後のprivate実行ファイル置換・命名の試験へ混ぜない差分を確認。本体と固定配布物は変更しない。
+
+## 独立最終レビュー R1
+
+Fresh Terra medium。MUST 0 / SHOULD 1 / NIT 0。AC1–AC5、AC7、AC-I1–I5は実装と証拠で成立、AC6の追加種別・名前・失効も成立したが次の表示回帰を修正する。
+
+- [should] 名前付きの物理観測担当を描く際、従来の会話報告由来の担当ラベルを置き換えている。報告担当と物理観測担当が異なる場合にも両者を区別して表示し、異なる種別のケースを確認する。— 根拠: crates/tui/src/view/tab/graph.rs:455、先行native-local-agent-names/design.md「表示と予算」。[conv:-]

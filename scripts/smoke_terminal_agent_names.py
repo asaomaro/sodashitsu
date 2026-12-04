@@ -83,8 +83,9 @@ def main(soda, kind="codex"):
                 assert remaining > 0, ('TUI name state not drawn', present)
                 end = terminal.until(GRAPH_HELP, cursor, timeout=remaining)
                 lines = screen(terminal.data[:end], DIMENSIONS)['lines']
-                row = next((line for line in lines if pane[:8] in line), '')
-                if row and (('zed' in row) == present):
+                index = next((i for i, line in enumerate(lines) if pane[:8] in line), None)
+                row = lines[index + 1] if index is not None and index + 1 < len(lines) else ''
+                if index is not None and index + 1 < len(lines) and (('zed' in row) == present):
                     if present:
                         assert kind in row.lower(), row
                     return end
