@@ -77,7 +77,7 @@ Claude CodeとCodexの空の入力欄が対象です。開始時に解決したr
 ## 空いている端末で担当を起動する
 
 ```sh
-sodactl agent start PANE --engine codex --url "$SODA_URL" --timeout 30000 -- --full-auto
+sodactl agent start PANE --engine codex --name worker --url "$SODA_URL" --timeout 30000 -- --full-auto
 sodactl agent start PANE --engine claude --url "$SODA_URL" -- 'argument with spaces'
 ```
 
@@ -92,6 +92,30 @@ sodactl agent start PANE --engine claude --url "$SODA_URL" -- 'argument with spa
 `--timeout` は接続から書込・準備確認までの全体で1〜300000ミリ秒、既定30000ミリ秒です。サーバーは要求受信から独立した4秒の書込期限と受領回収の猶予を持ちます。期限切れや通信断後は、確実な結果を得られなかった段を不明として扱います。終了コードは両段全書込と準備確認で `0`、実行・観測失敗や不明で `1`、引数不正で `2`、認証拒否で `3` です。確実に送信前のエラーは標準エラーに通常のCLIエラーJSONを返します。準備確認中の認証失効は書込結果を残し `readiness.status:failed` と `AuthenticationError` を返します。
 
 専用の結合確認は固定済み配布物を置いた絶対パスを `SODA_TEST_FIXED_BIN_DIR` に設定し `./scripts/smoke --agent-start-cli` を実行します。私有HOME・state・tmpと実UID、loopback、実PTYを使い、実shellで引数の引用・行消去と偽エンジンの入力待ちを確認します。段間の手入力は `bash` 名の生受信fixtureでCtrl+C到達に同期して確認します。このfixtureはshellの行編集の証明には使いません。実モデル・実アカウント、他OS、独自のshell設定は対象外です。
+
+## 現在の担当に名前を付ける
+
+```sh
+sodactl agent rename PANE --name worker --url "$SODA_URL"
+sodactl agent read @worker --url "$SODA_URL"
+sodactl agent wait @worker --until idle --url "$SODA_URL"
+sodactl agent prompt @worker --text '調査してください' --url "$SODA_URL"
+sodactl agent send-keys @worker enter --url "$SODA_URL"
+sodactl agent rename @worker --name navigator --url "$SODA_URL"
+sodactl agent rename @navigator --clear --url "$SODA_URL"
+```
+
+名前は先頭が英小文字、残りが英小文字・数字・ハイフン・アンダースコアのASCIIで、1〜32文字です。名前は全workspaceの現在の担当と有効な起動予約の間で一意です。担当名はpane labelとは別の、サーバーの実行中だけのメタデータで、保存されません。通常の `SODA_SESSION`・URL・必要な `--ca-file` を使います。既存担当の名前は `rename` で付ける・変更する・`--clear` で外すことができ、PTYへ文字を送りません。同名の再指定や未命名の解除は無変更として返します。成功時は `{target,name,changed}` のJSONを1行返し、`target` はworkspace・pane・run・agentの4 UUIDです。
+
+`@NAME` は名前による明示参照です。`read`・`wait`・`prompt`・`send-keys`・`rename` に指定でき、UUIDや4文字以上の一意な接頭辞は従来どおりpaneの指定です。名前とUUID接頭辞が似ていても `@` の有無で区別します。各操作は名前を一度解決した担当UUIDに固定し、途中で名前が付け替えられたり担当が交代したりした場合に別担当へ送り直しません。`start` の対象は空shellのpaneです。
+
+名前は同じ所有runと前面の実行像・種類に結び付きます。通常の観測期限が切れた間や一時的に判断できない間は、名前を現在として表示・解決せず占有を保持します。後の新しい操作で同じ実行像・種類・前面を確認すると、新しい観測UUIDに名前が再び結び付きます。以前の操作で固定したUUIDを取り替えることはありません。担当の終了・確認された別担当への交代・run変更・pane終了・サーバー再起動では名前を引き継ぎません。観測の限界はこのページの冒頭に記載したとおりです。
+
+名前付き `start --name NAME` は不可逆入力の前に名前の競合を確認して予約し、コマンドの全書込後に最初に観測した指定エンジンへ確定します。競合時は入力前に失敗します。最初の有効な観測が別エンジンなら、後の別担当へ名前を付け直しません。指定エンジンの担当UUIDが確定した後、同じUUIDの `idle` を確認したときに成功します。名前付き起動のJSONには `initial_name` が加わり、`bound` は `name` と `agent_id`、`failed` は `name` と `error`、`not_started` と `unknown` は `name` を含みます。未書込や部分書込などで確定処理に進まなかったと分かる場合は `not_started`、送信後に確定を確認できない場合は `unknown` です。すでに `bound` が確認できていれば、準備確認やその後の通信が失敗しても既知の `bound` と二段の書込結果を残します。名前を指定しない起動では `initial_name` はありません。結果不明の後に自動再送は行いません。
+
+`rename` の期限は接続を含め10秒です。起動時は `--timeout` の全体期限を予約・書込・確定と準備確認で共有します。終了コードは確定成功 `0`、競合・不在・対象変更・観測不能・期限・結果不明 `1`、引数不正 `2`、認証拒否 `3` です。結果不明の場合は現在の担当と名前を確認してから次の操作を判断してください。名前と画面は権限や処理完了の証拠ではありません。
+
+Linuxローカルの実UID・私有HOME/state/tmp・実PTY・偽Codexを使う専用の結合確認は、固定配布物の絶対フォルダを `SODA_TEST_FIXED_BIN_DIR` に設定して `./scripts/smoke --agent-names` を実行します。実CLIと既存Web/TUIの表示・期限を確認します。実モデル・実アカウント、他OS、SSHは対象外です。
 
 ## 現在の会話を要約する
 

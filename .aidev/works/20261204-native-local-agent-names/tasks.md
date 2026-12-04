@@ -29,7 +29,7 @@
   - 不可逆入力前に初期名を予約する。元WSの起動記録の寿命を入力pendingから分け、名前表の同じ短い保持区間でライブ名・予約消費・確定UUIDを一緒に公開する。既存の `read/wait/prompt/send-keys/rename` に `@NAME` を通し、解決した4UUIDを操作の終了まで保持する。
   - 起動競合時の無入力、別kindの解放、確定とWS drop/期限の両順序、確定後のライブ名保持を限定試験で確認する。受領証・状況応答の喪失時は `initial_name:unknown`、既知の `bound` と二段writeは後続失敗でも保持する。初期名の確定UUIDと準備UUIDの一致、`@NAME` の解決後の再割当て・交代による別対象への入力がないことも検証する。
 
-- [ ] T3: 既存の隔離fixtureを再利用する正式smoke入口と利用手順を揃える
+- [x] T3: 既存の隔離fixtureを再利用する正式smoke入口と利用手順を揃える
       対象: `scripts/{smoke_cli_agent_start,smoke_agent_monitor_cli,smoke_cli_agent_keys}.py` と実PTY/CLIの既存fixture、`web/tests/{agent-observation.test.ts,agent-observation-ui.spec.ts}` の通常担当表示、`crates/tui/src/view/tab/graph.rs` のグラフ表示と既存の実TTY fixture、`scripts/smoke`、`.aidev/config.yml::smokeCommands`、`docs/agent-observation.md`。根拠 調査A4、仕様AC5、構造設計「選択理由とtasksへの申し送り」
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5

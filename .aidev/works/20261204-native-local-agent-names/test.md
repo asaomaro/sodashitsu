@@ -21,3 +21,10 @@
 
 - `agent-names-server-t2-v1` はprotocol agent_start 2件、server named_start 4件、agent_keys_tests 5件、shell_start 3件、outer timeout 1件、fork preview 1件の計16件PASSまで確認。T1の追加graph assertも5件内で最終ソースから実行しPASS。server通常配布buildは同runner内で継続中。全16件とCLI23件でprotocol1件が重複するためT2は38 unique Rust、T1の名前case再実行1件も引くとwork内は現時点48 unique Rust。未実行の正式smokeを加算しない。
 - rootのT2全Rust fmt check exit0。現在ソースはfixed、T3準備はscripts/docs/browser testに限定。T2をこの限定試験とtaskcheck0でコミットし、通常配布build/正式smoke/全AC/fresh finalはwork最終までに完了する。
+
+- server runner最終: 401.018秒 exit0、通常Soda build PASS。ログ `.git/aidev-notification-fixtures/local-work-inspection-primary/agent-names-server-t2-v1.{json,log}`。最終shared sourceに対する通常CLIも `agent-names-shipping-cli-v1` でbuild。固定pairはcandidate/manifest.jsonの一度記録したSHA/sizeを参照し、T3以降の実経路はこのpairで実行する。
+
+## T3 準備
+
+- smoke_cli_agent_names.py / smoke_terminal_agent_names.py のAST構文検査と `sh -n scripts/smoke` exit0、新しいbrowser spec/configを含むWeb型検査 exit0。新fixtureの本実行はまだ行っていない。
+- `./scripts/smoke --agent-names` を通常smokeCommandsへ登録。固定pairでCLI→実TTY→served Vue DOMを一巡し、正式一回の結合として外部committed worktreeから実行する。新たな汎用検証基盤や新しいbackground proc走査は追加していない。
