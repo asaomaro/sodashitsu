@@ -12,10 +12,10 @@
 
 ## 受け入れ基準ごとの判定
 
-- AC1: 限定CLI/WSを通過。専用CAの実WSS結線は正式smokeで確認予定。
-- AC2: matcher・現行3種の形状・CLI静的メタデータ判定を限定試験で確認する。
-- AC3: 私有設定のリンク・非通常ファイル・重複JSON・サイズ上限と、worker満杯・期限後の枠保持を限定試験で確認する。
-- AC4: 正式smokeでダミー非実行、設定/state不変、秘密値の非出力を確認予定。
+- AC1: pass。限定CLI/WSと専用CAの実WSS結線を通過。
+- AC2: pass。matcher・現行3種の形状・CLI静的メタデータ判定、正式fixtureで検出/導入済/不足/未導入とCLI欠落時の独立判定を確認。
+- AC3: pass。私有設定のリンク・非通常ファイル・重複JSON・サイズ上限と、worker満杯・期限後の枠保持を限定試験で確認。正式fixtureの不正JSONはunknown。
+- AC4: pass。正式smokeでCLIとフック用sodactlのダミー非実行、設定/state不変、秘密値の非出力を正常/読取エラーの両方で確認。文書に範囲と手動手順の導線あり。
 
 ## 失敗の証跡
 
@@ -23,7 +23,17 @@
 
 ## 起動確認（smoke）
 
-両タスクのコミット後、同じHEADの別worktreeで、固定した配布物を使う `./scripts/smoke --agent-integrations-status` を `aidev smoke` 経由で実行する。
+T1 `69aee870`、T2 `1669e217` を個別コミット・push後、HEAD `1669e217` の別worktreeで固定pairを使って一度実行。`integrations-status-formal-v1` exit0、0.388秒。正式1ケースと限定11 unique Rust、計12件、skip0。正常系だけでなく、認証拒否と部分不明を同じ実サーバーで確認した。
+
+```
+smoke: 20261204-native-local-agent-integrations-status
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --agent-integrations-status
+agent integrations: private WSS, table/JSON, partial/unknown, authentication and read-only checks passed
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+実行後に両HEAD・製品差分・配布pairを再確認し、一時変更したrootのsmoke設定はbytes/modeを復元した。
 
 ## 未検証の穴と対象外
 

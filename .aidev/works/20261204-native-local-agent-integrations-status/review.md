@@ -8,3 +8,7 @@
 - cross R1 Terra medium: should1。正式fixtureのダミー3CLIに加え、フックが呼ぶ私有PATHの `sodactl` にも起動マーカーを用意する。実際の管理CLIは絶対パスで起動するため、このダミーとは区別できる。fixtureの列挙へ追加した。
 
 - cross R2 Terra medium: findings0。私有PATHのsodactlダミー追加と絶対パスでの実管理CLI呼出しの区別を再点検。
+
+## fresh独立最終レビュー R1
+
+新contextのTerra mediumがbase6ef4edf9からHEAD1669e217の全差分と未commitのAC・実行証拠を読み取り確認。must0/should0/nit0。AC1〜4、通常grantと応答の厳密解析、設定判定・CLI・fixture・文書、正式smokeのreceipt/manifestを点検し、差し戻しなし。テスト再実行や変更は行っていない。
