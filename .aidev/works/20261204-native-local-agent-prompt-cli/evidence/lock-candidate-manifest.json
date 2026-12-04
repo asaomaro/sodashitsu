@@ -1,0 +1,16 @@
+{
+  "source_base": "f13aac3b",
+  "owner_sha256": "b3bd6565103b1c41eb3ad26d5e42c275617f51fc854fd52650780608dc9637ae",
+  "files": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/prompt-lock-primary/candidate/soda",
+      "sha256": "200cd0e417561d849361ea9d20dae02c2d31b56359fc7a9e573b2dc45a14d044",
+      "bytes": 79309088
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/prompt-lock-primary/candidate/sodactl",
+      "sha256": "a0befbd6a55cbf55a3eaff67d41e23e0c8ddb0390df7e4094b87207361a45779",
+      "bytes": 12892504
+    }
+  }
+}

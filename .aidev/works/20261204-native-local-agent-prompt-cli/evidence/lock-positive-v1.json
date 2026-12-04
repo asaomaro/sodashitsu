@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/prompt-lock-primary/positive-v1.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 329.527,
+  "log_sha256": "0bc16001c3684078ff79d562d6035831cde316294ed163d802a9536722f2541f"
+}

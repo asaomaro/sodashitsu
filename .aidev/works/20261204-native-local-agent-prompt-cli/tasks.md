@@ -28,3 +28,13 @@
 
   - 実CLIの通常送信と任意待機を一巡させ、受け取った本文とEnterの回数、送信後の活動と状態、run変更後の待機エラーと保持された送信結果を確認できるケースを登録する。test工程でrootが固定配布物の正式smokeを実行する。
   - 利用手順をhelpと揃え、本文と貼り付け条件、送信結果と任意待機のJSON・終了コード、全書込後に活動を取り逃した場合の扱いを記す。
+
+
+- [x] T3: Local指示送信のwrite callbackと手入力のロック順を修正し、修正前に失敗する競合回帰を確認する
+      対象: `crates/server/src/runtime/panes/owner.rs::PromptAuthority::Local::with_current` と同 `tests`、`scripts/smoke_cli_agent_prompt.py` の観測干渉の除去と失敗診断、根拠 `pty/src/linux/io.rs::write_ready` / `Pty::try_write_revoking` / `owner.rs::Control::Input`
+      依存: T1, T2
+      AC: AC2, AC4, AC5
+
+  - 新Localだけのmanual mutex取得を除き、既存InputGateで実書込と手入力を順序づけたままatomic世代を照合する。InputGate内からmanual gateを待たないことと、世代変更を拒否することを実際のproduction authorityに対する有界回帰で確認する。
+  - rootがpositive限定試験と配布buildを通して配布/test binaryを保存し、このLocal修正だけを元に戻したnegativeで当該回帰が失敗することを確認する。source bytes/modeを復元して同じ保存positive binaryを再実行する。テストが待ち続けず、失敗時も所有fixtureを回収する設計を必須とする。
+  - 独立taskcheckと修正差分のcross/fresh final、同じ正式smokeの影響範囲を修正候補の外部committed worktreeで一回確認する。既に不変更のprotocol/client/CLI/他owner経路の全体を再実行しない。T3をlocal commit/pushし、strict後に修正branchをmainへ履歴保持merge/pushする。

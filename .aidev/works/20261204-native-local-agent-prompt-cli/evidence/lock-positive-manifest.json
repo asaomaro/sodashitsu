@@ -1,0 +1,8 @@
+{
+  "owner_sha256": "b3bd6565103b1c41eb3ad26d5e42c275617f51fc854fd52650780608dc9637ae",
+  "owner_mode": 420,
+  "test_binary": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/prompt-lock-primary/positive-server-tests",
+    "sha256": "2ed575e19ec0873f688387d47508fd4b3179fe2fd5f5163919c9717a8ea7f9a7"
+  }
+}

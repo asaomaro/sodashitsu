@@ -91,6 +91,15 @@ def exercise(root, cli):
                 assert child.returncode == code and not err and out.count(b'\n') == 1, (child.returncode, out, err)
                 return json.loads(out)
 
+            def assert_waiting(child):
+                if child.poll() is not None:
+                    out, err = child.communicate(timeout=1)
+                    raise AssertionError(f'prompt exited early: code={child.returncode}, stdout={out!r}, stderr={err!r}')
+
+            def working_drawn():
+                info = call(url, f'/api/v1/panes/{pane}', cookie=cookie)[1]
+                return any('Working (2s' in row for row in (info.get('terminal') or {}).get('screen', []))
+
             def assert_written(value, text):
                 assert value['version'] == 1 and value['target']['pane_id'] == pane
                 assert value['target']['workspace_id'] == workspace and value['target']['run_id'] == run
@@ -115,11 +124,11 @@ def exercise(root, cli):
             expected_bytes = (text + '\r' + text2 + '\r').encode()
             wait_for(lambda: captured.read_bytes() == expected_bytes)
             time.sleep(1.5)
-            assert waiting.poll() is None, 'idle after write was treated as completion'
+            assert_waiting(waiting)
             (root / 'mode').write_text('working')
-            wait_for(lambda: observed('screen_working'))
+            wait_for(working_drawn)
             time.sleep(.8)  # Allow the independent CLI observer to see activity.
-            assert waiting.poll() is None
+            assert_waiting(waiting)
             (root / 'mode').write_text('idle')
             reached = result(waiting, 0)
             assert_written(reached, text2)
@@ -135,7 +144,7 @@ def exercise(root, cli):
             expected_bytes += (text3 + '\r').encode()
             wait_for(lambda: captured.read_bytes() == expected_bytes)
             time.sleep(1.5)
-            assert waiting.poll() is None
+            assert_waiting(waiting)
             call(url, f'/api/v1/panes/{pane}/stop', cookie=cookie,
                  connection=ws.connection, run=run, method='POST')
             call(url, f'/api/v1/panes/{pane}/start', cookie=cookie, method='POST')
