@@ -24,7 +24,7 @@ Terra mediumの担当は担当範囲の実装・試験準備を行い、差分�
 
 ## タスク
 
-- [ ] T1: 通常CLIで一覧と選んだ本文・資料を別コマンドで参照する
+- [x] T1: 通常CLIで一覧と選んだ本文・資料を別コマンドで参照する
       対象: `crates/sodactl/src/workspace.rs::run`、`workspace/reference.rs`（新設）、`machines.rs::Server::{connect,request}`、`client.rs::{http,server,option_pairs,response_bytes}`、`crates/sodactl/Cargo.toml` の既存path依存と `Cargo.lock` の当該既存path依存行、`crates/sodactl/tests/work_reference_cli.rs`（新設）、`crates/work-inspection/src/{contract,codec,limits}.rs` の `InspectRequest/Reply`・`ReadRequest/Reply`、`crates/server/src/runtime/http/work.rs::error_parts`。根拠は research A1–A3・A6・A13、primary P2–P8・P13・P18–P19
       依存: なし
       AC: AC1, AC2, AC3, AC4, AC5

@@ -2960,6 +2960,7 @@ dependencies = [
  "sodashitsu-preview-helper",
  "sodashitsu-protocol",
  "sodashitsu-tasks",
+ "sodashitsu-work-inspection",
  "sodashitsu-workspace-files",
  "tokio",
  "tokio-tungstenite",

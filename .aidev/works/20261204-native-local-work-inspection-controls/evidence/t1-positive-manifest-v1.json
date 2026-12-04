@@ -1,0 +1,38 @@
+{
+  "head": "200a2f8694e69fbcd42ec3e31dbd16f42c39a371",
+  "source_freeze": "source-freeze-t1-positive-v1.json",
+  "files": {
+    "soda": {
+      "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-binding-primary/candidate-final-fix-normal-v2/soda",
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/soda",
+      "sha256": "87f4758882f9e2d0abef4a5af4739bf9d8e9c1794eef6b7e18e5317da9f7ea0c",
+      "bytes": 79034616,
+      "mode": 493
+    },
+    "sodactl": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/sodactl",
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/sodactl",
+      "sha256": "d92dfbbc7e6d01751fedb92b1f731562dc4fe9ead8aeedbd03dd43156049b1f0",
+      "bytes": 12553464,
+      "mode": 448
+    },
+    "reference-tests": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodactl/ec7441d6a17466fb/out/work_reference_cli-ec7441d6a17466fb",
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/reference-tests",
+      "sha256": "97327e24641774a423d77fa67ec4e2eb4de3d95ead04d76ebc91a96c036edab7",
+      "bytes": 1400520,
+      "mode": 448
+    },
+    "cli-unit-tests": {
+      "source": "/workspaces/sodashiitsu-rust/target/release/build/sodactl/3335bde05cdf5128/out/sodactl-3335bde05cdf5128",
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/cli-unit-tests",
+      "sha256": "d1ee064b2e2764c8603239c35d213d5320119559559a33a1a764e3ade3fdacbd",
+      "bytes": 11171792,
+      "mode": 448
+    }
+  },
+  "runtime_fixture": {
+    "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/cli-http-fixture-v1.py",
+    "sha256": "4bd6fa87ba06f9f2882fd1d63d1e09147ae199c9d5d348f87df26bba287ea384"
+  }
+}
