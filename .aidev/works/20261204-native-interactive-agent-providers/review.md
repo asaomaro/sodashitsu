@@ -19,3 +19,9 @@
 Fresh Terra medium。MUST 0 / SHOULD 1 / NIT 0。AC1–AC5、AC7、AC-I1–I5は実装と証拠で成立、AC6の追加種別・名前・失効も成立したが次の表示回帰を修正する。
 
 - [should] 名前付きの物理観測担当を描く際、従来の会話報告由来の担当ラベルを置き換えている。報告担当と物理観測担当が異なる場合にも両者を区別して表示し、異なる種別のケースを確認する。— 根拠: crates/tui/src/view/tab/graph.rs:455、先行native-local-agent-names/design.md「表示と予算」。[conv:-]
+
+## 独立最終レビュー R2（修正差分）
+
+同じfresh reviewerがR1の指摘と直接の影響範囲だけを再点検。SHOULDは解消済み、追加MUST/SHOULDなし。報告と観測担当の別行表示、異なる種類の回帰の赤→緑、コミット済み実TTYの表示/失効を確認。全ラウンド通算MUST 0 / SHOULD 1 / NIT 0、未解消0。
+
+レビュー補助のための別文書は増やさず、既存designの有限型/証拠/画面予算とtest-resultのAC別表・実行証拠を入口にする。新しい所有者や依存方向は追加していない。

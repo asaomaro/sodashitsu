@@ -250,3 +250,19 @@ error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ## 最終R1の表示回帰・修正後
 
 会話報告・ID・子件数の行を従来どおり保ち、観測担当の識別子と名前を次の既存行の先頭へ表示するよう修正。nodeの寸法・pane label・名前なしの文脈表示・操作は維持。`interactive-providers-report-kind-green-v1` はexit0、35.526秒、関係する描画3件PASS。報告Claudeと観測Qwen/zedの同時表示、子件数、実セル上の線とnodeの関係を確認。fmt/diff checkもPASS。CLI/Webを変更していないため、既成功のunitや全体の正式5 groupは再実行せず、更新Sodaの実TTY名前表示・失効だけをコミット済み外部WTで再確認する。
+
+## 最終R1修正後の対象確認
+
+committed外部WT `9bb960d2`、candidate-v3。Sodaのみreleaseビルドし `interactive-providers-shipping-v3` exit0、124.276秒。CLIがTUIへ依存しないことをrootが `cargo tree --locked -p sodactl -e normal --prefix none` で確認し、無変更のCLI/Webはcandidate-v2のSHAと一致する組を再利用した。
+
+`interactive-providers-formal-v4`: exit0、6.057秒。aidev smokeで既存の実TTY名前fixtureをqwenへ適用し、同じnodeのID行と直後の観測名前行、期限切れを確認。実際の修正対象だけを再検証し、既成功のCLI/graph/browserの全結合を再実行していない。生出力:
+
+```text
+smoke: 20261204-native-interactive-agent-providers
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && PYTHONDONTWRITEBYTECODE=1 python3 /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/interactive-providers-primary/tui-names-only.py /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/interactive-providers-primary/candidate-v3/soda /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/interactive-providers-primary/candidate-v3/sodactl
+ok actual TUI graph named agent and finite expiry
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+最終検証セットは重複なしRust147件、Web unit14件、正式5 groupの計166。前述の163件に対し関係する描画3件を追加し、正式TTYの再実行を別件には数えていない。最終failed0、scope内skip0。AC6の従来の会話報告は物理観測の名前と別行に保ち、異なる種類を同時表示する回帰の赤→緑と実TTYで受入条件を満たす。その他のACは正式v3の証拠と無変更の経路を継承する。

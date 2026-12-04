@@ -26,3 +26,5 @@
   P18の私有HOME/tmp/XDGによる再確認は `interactive-providers-title-probe-v1`（exit0、0.056秒、同名log/receiptは `.git/aidev-notification-fixtures/local-work-inspection-primary/`）。Node実行像・argv非空要素・commのみを出力し、実エージェントや実資格は使っていない。
 
 - P19: T2実装時にrootがP17の[Cline launcher](https://github.com/cline/cline/blob/main/apps/cli/bin/cline) と[配布仕様](https://github.com/cline/cline/blob/main/apps/cli/DISTRIBUTION.md)を再度全文確認。公開wrapper packageは `cline`、scriptは `node_modules/cline/bin/cline`、cached compiled childは `node_modules/cline/bin/.cline`。Linux platform実行体は `node_modules/@cline/cli-linux-x64/bin/cline` または `node_modules/@cline/cli-linux-arm64/bin/cline`。package/経路の要素単位で確認し、任意の `.cline`、開発用src/index.ts、CLINE_BIN_PATHの任意指定を一般的な識別証拠にしない。既存の直接名clineの識別は維持する。
+
+- P20: rootがfixed TS `packages/cli/src/main.ts` の通常管理dispatchと `commands/sessionTools.ts`、extの4操作を再照合。agent list/get/usage/wait/read/prompt/send-keys/rename/start/fork、integrations、notes/todos読取り、graphと通常ext管理を既受入leafへ対応付けた。固定TSのCLIへ存在しない予約専用CLI/TUI拡張管理の新設を必須にしない。現在の追加provider受入後、T9.04.agent-schedule-extensionsの最後に明記されていた未受入範囲を閉じられる。Vueグラフの新規pane/任意監督はT13.03.other-controlsの別の利用操作として継続する。
