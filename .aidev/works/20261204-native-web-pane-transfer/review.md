@@ -1,0 +1,18 @@
+# レビュー — Webの端末ペイン移動
+
+## 上流文書点検
+- requirements: fresh Terra medium、requirements.mdのみ、内部一貫性。`CHECK: ok / FINDINGS: 0`。root記録・承認済み。
+
+- design R1: should1。同epochでの応答不明もVerify可能であることを明記し、別epochでのApply禁止と区別した。
+
+- design R2: 修正範囲のみ再点検 `CHECK: ok / FINDINGS: 0`。
+
+- tasks: fresh Terra medium、tasks.mdのみ。`CHECK: ok / FINDINGS: 0`。
+
+## タスク点検ログ
+- T1 R1 must1: 既存TUI試験の通常HTTP 404期待が新Web公開と不整合。rootが対象1件を修正前実行し400/404の実失敗を記録、試験仕様を現行公開に合わせる。
+
+- T1 R2: 期待値の修正差分と固定UUID/警告除去だけを再点検し `CHECK: ok / FINDINGS: 0`。rootがrepo外fixtureで関連2件greenを確認。D6のrunner診断はrootの一次読解・実測。
+
+## 最終独立レビュー
+未実施。

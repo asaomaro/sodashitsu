@@ -1932,3 +1932,93 @@ async fn graph_read_rejects_a_current_remote_terminal_actor() {
     drop((socket, connection));
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn web_pane_transfer_rejects_bridge_fixed_grant() {
+    use crate::runtime::{Error, panes::Operation};
+    use sodashitsu_protocol::local_tui::{
+        ArrangementScreen, TransferRejection, TransferReply, TransferRequest,
+    };
+    let f = Fixture::new().await;
+    let peer = f.peer().await;
+    let link = id();
+    let realm = f
+        .realms
+        .open(&peer.proof, link, Role::TerminalClient)
+        .unwrap();
+    let secret = f
+        .realms
+        .actor(link, realm.realm_id)
+        .unwrap()
+        .secret()
+        .unwrap();
+    let shared = f.shared();
+    let normal = shared.clients.register(&shared.auth, f.f.secret()).unwrap();
+    let normal_grant = normal.grant(&shared.auth).unwrap();
+    let doc = shared.panes.source().current().unwrap();
+    let tab = doc.snapshot().workspaces[0].tabs[0].id;
+    let captured = shared
+        .panes
+        .call(
+            f.f.secret(),
+            Operation::CaptureTransferScreen(f.f.workspace, tab, f.f.pane, normal_grant),
+        )
+        .await
+        .unwrap();
+    let screen: ArrangementScreen = serde_json::from_value(captured["screen"].clone()).unwrap();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    assert!(!grant.is_normal_for(&shared.clients));
+    assert!(matches!(
+        shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::CaptureTransferScreen(f.f.workspace, tab, f.f.pane, grant.clone(),)
+            )
+            .await,
+        Err(Error::Unauthorized)
+    ));
+    let reply: TransferReply = serde_json::from_value(
+        shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::TransferTerminalPane(TransferRequest::Begin { screen }, grant),
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        reply,
+        TransferReply::Rejected {
+            code: TransferRejection::Unauthorized
+        }
+    ));
+    let cookie = format!("{}={}", shared.auth.cookies().as_str(), secret.expose());
+    for path in [
+        "/api/v1/terminal/move-pane/screen",
+        "/api/v1/terminal/move-pane",
+    ] {
+        let response =
+            f.f.client
+                .post(format!("{}{path}", f.f.server.url()))
+                .header("cookie", &cookie)
+                .header("soda-connection-id", lease.id().to_string())
+                .header("content-type", "application/json")
+                .body("{}")
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(response.status(), 401);
+    }
+    drop(lease);
+    drop(normal);
+    f.realms.close(link, realm.realm_id).unwrap();
+    drop(peer);
+    f.finish().await;
+}

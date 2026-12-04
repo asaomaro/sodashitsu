@@ -1867,6 +1867,11 @@ impl State {
                 .await
                 .map(|focus| json!(focus)),
             #[cfg(target_os = "linux")]
+            Operation::CaptureTransferScreen(workspace, tab, selected, grant) => {
+                self.capture_transfer_screen(workspace, tab, selected, grant)
+                    .await
+            }
+            #[cfg(target_os = "linux")]
             Operation::TransferTerminalPane(request, grant) => {
                 self.transfer_terminal_pane(request, grant).await
             }
