@@ -62,3 +62,10 @@
 - 決定: 操作中に観測した最初の希望PJへのgenerationを候補として固定し、別のPJ遷移/owner失効を観測したら自動採用候補を永久に退役する。さらに成功journalの内側source_revisionと、最新stateを確認した後の同epoch/同workspace catalogのsource_revisionを一致させて採用する。一致しない後続publicationや確認不能では元記録へ成功を残すだけとし、新しいscopeの利用は現PJを再確認する明示操作へ委ねる。
 - 理由 / 代替案: 希望値の一致だけで旧応答を現contextへ採用しない。既存catalogのrevisionを使うため新wire/サーバー権限は不要。無関係な更新でも自動採用を見送る場合があるが、変更の再送や既知の成功結果の破棄はしない。
 - 影響: designのTUI採用条件とarchitectureを局所補足し、architecture R2とT1/T3点検・結合・独立最終へ渡す。サーバーが後から変更されない保証ではなく、最後の観測点と受信済みイベントのフェンス。古いdraft/文書の権限は復活させない。
+
+## D10: 結果不明で存在しないreceiptを要求しない
+
+- 背景: tasks R1で、応答喪失のunknownにも完全receiptを要求する書き方がmust1となった。
+- 決定: 検証済みreceiptが存在する失敗と、初回応答喪失でreceiptがない結果不明を分け、後者も送出前の文書IDを必ず出す。同IDのstatus観測で追跡する。
+- 理由 / 代替案: 未観測のreceiptを捏造できない。designの既知resultのみ出す条件に揃える。
+- 影響: T2の試験記述を補足しtasks R2へ渡す。T4の実経路・正式スモークはtest工程で消化し、coding承認時に未チェックで残す場合もtest完了まで受入しない。
