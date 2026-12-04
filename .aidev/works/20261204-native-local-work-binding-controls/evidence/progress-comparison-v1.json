@@ -1,0 +1,17 @@
+{
+  "baseline": "2026-11-29-v2",
+  "previous_sha256": "5091efa22449bad7222cdceaedd0ad8cfdcda0092e8659dbcccc8ef946e3bf66",
+  "current_sha256": "e1bb2989c2e38399561fcec732484a0459cadbd574da25c50cafceb497d68cf8",
+  "comparison_kind": "progress",
+  "previous_weight": "510509/9240",
+  "current_weight": "510509/9240",
+  "accepted_percent": 82.4625250371519,
+  "complete_rows": 45,
+  "rows": 67,
+  "accepted_milestones": 140,
+  "total_milestones": 225,
+  "accepted_weight_delta": "0",
+  "definition_and_weights_unchanged": true,
+  "check": "PASS: python3 scripts/migration-progress.py --check",
+  "comparison_command": "python3 scripts/migration-progress.py --previous .git/aidev-notification-fixtures/local-work-binding-primary/progress-before-binding-deliver-v1.json --json"
+}

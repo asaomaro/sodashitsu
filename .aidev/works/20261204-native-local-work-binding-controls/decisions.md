@@ -79,3 +79,13 @@
 - 決定: T3のwork/taskは分割せず、残る入力4ファイルと純粋な下書き/結果状態1ファイルをそれぞれ限定したTerraへ委譲。rootが通常Viewer/Signalsと画面を結合し、すべての実行を所有する。全作者STOP後だけfmt/source freeze/ビルドを開始した。
 - 理由: 同じ機能を別workへ細分化せず、必要な実装口だけを狭く渡してコンテキストの反復読取りを減らす。
 - 影響: compileで必要になった既存machine/ownership_tests.rsのSignals初期化追記はアンカー外の限定探索1件。T3 R1/R2と最終cross/fresh reviewに全結合差分を渡す。
+
+## D13: 最終レビューの未保存確認を利用経路全体で直す
+
+最終R1で記録の再照会経由の閉鎖/固定先変更/解除がdirty確認を迂回するmust1を検知しcoding/testを取り消した。Statusの離脱を保護し、修正中にrootが検知した退役dirtyのQuit退行も保護した。既定操作は現画面/owner/権限に応じてEdit/Retained/Invalidへ戻し、元対象を表示する。2新publicケース、実run lossの保留read経路、2独立guard変異のFAIL101と完全復元/同じpositive、修正後committed外部smokeと独立R2指摘0を根拠に受入。タスク粒度は4のまま、taskcheckの上限後に架空R3を追加しない。
+
+## D14: 完了した操作と進捗段階の全体を区別する
+
+親T8.02/T9と固定milestoneを監査し、設定済みPJの規約・スキル候補と本文/付属資料を通常CLI/TUIで読む操作を具体的な残りとして確認した。既存の通常PJ/files/Gitと本workの会話固定/メモは受入記録へ追加するが、T9.04.workspaceの1/12は未加算。67行/225段階/基準/重みを変更せず、残件は次の一つの利用単位で進める。一般ファイルのcreate/delete/renameやGit writeを新たな必須条件として発明しない。実アカウント・SSH固定/メモ・非Linux/専用Web/desktopは未受入。
+
+進捗比較の初回に定義列noteの更新が基準変更として拒否されたため、noteを元の固定定義へ戻し、現況と具体的な残件はprogressNoteだけへ記録した。基準を上げて比較を通すことはしない。

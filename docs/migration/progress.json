@@ -1998,11 +1998,14 @@
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md",
             ".aidev/works/20261204-native-local-workspace-tools/test-result.md",
-            ".aidev/works/20261204-native-local-workspace-tools/review.md"
+            ".aidev/works/20261204-native-local-workspace-tools/review.md",
+            ".aidev/works/20261204-native-local-work-binding-controls/test-result.md",
+            ".aidev/works/20261204-native-local-work-binding-controls/review.md",
+            ".aidev/works/20261204-native-local-work-binding-controls/acceptance-scope.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。設定・固定、ファイル、Gitの残る一般操作と必要な入口を確認。",
           "weight": "1/12",
-          "progressNote": "Linux通常CLI/TUIのworkspace管理・PJ設定・ファイル探索/既存UTF-8編集/一回保存/同ID結果照会と通常CLI Git四読取りを受入。Rust592件・Web24件、別worktree正式11利用シナリオ、cross/独立最終指摘0。会話の作業先固定・メモ等の一般利用入口は残り、この段階全体の重みは未加算"
+          "progressNote": "会話固定・メモのnormal API/CLIとLinux両TUIを受入。Rust780 PASS、既存CLI plugin_managed 3 FAILは別記、固定配布と実TTYの確認後report/PJ ABA拒否・原文メモ・応答喪失/明示採用・退役下書き/終了確認、9群10シナリオのcommitted外部正式smoke、cross R2/独立最終R2指摘0。残る具体的な通常参照入口は規約・スキル候補と付属資料。"
         },
         {
           "id": "T9.04.agent-schedule-extensions",
@@ -3325,7 +3328,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-12-04T06:37:11Z",
+  "as_of": "2026-12-04T10:42:56Z",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }

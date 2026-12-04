@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/local-workspace-tools-primary/run-owned-git-command-v2.py",
+    "binding-final-fix-formal-v2",
+    "python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-isolated-v3.py",
+    "final-fix-formal-v2",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/run-formal-smoke-binding-v1.py",
+    "final-fix-formal-v2-result",
+    "final-fix-v2",
+    "candidate-final-fix-normal-v2",
+    "/workspaces/sodashitsu-local-work-smoke-dec04"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 95.801,
+  "log_sha256": "2c40db9f4d7907116fe8003b3c49f4ddceb3511401e8eb985d90c20dc1932df5"
+}

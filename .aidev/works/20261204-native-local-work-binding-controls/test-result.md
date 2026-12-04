@@ -1275,3 +1275,51 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 405 filtered out; fi
 2ケースの再実行は新規合格件数に加算しない。今回生成した負対照test実行物は、対応する保存済み正例bytes/modeへ戻してから着地する。
 
 対象generated test3本は、自分がこのworkの負対照で書き換えたcompileログの正確な出力パスを照合し、正例に原子的に復元した。[receipt](evidence/final-generated-positive-restore-v2.json)。TUIは最終v2、serverはT1 v4、CLI unitは後続ヘルプ追加前のT2 v1の保存済みpositiveで、全てを現行ソースから再compileしたとは扱わない。通常配布pairは最終v2を保持。full source bytes/mode一致と `cargo fmt -- --check` PASS。T3修正の実行検証を揃え、T4の新commit正式smokeと最終R2を残す。
+
+## 最終の正式committed外部worktree smoke（R1修正後）
+
+HEAD `12e06ea776d4381dfbc058bd26b3600ba202712a` を外部worktreeへ展開し、normal pair最終v2、CLI一巡とTUI9群10シナリオで `./scripts/aidev smoke` PASS92.628秒。source1885/runtime470/pair/rootと外部HEADは前後一致。設定はfinallyで元bytes/modeへ復元。[receipt](evidence/final-fix-formal-v2-receipt.json)。以前のc833正式smokeは履歴であり、着地はこの修正後の結果に基づく。
+
+```text
+$ ./scripts/aidev smoke
+smoke: 20261204-native-local-work-binding-controls
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --tui-local-work
+normal CLI original confirmations rejected after conversation ABA; binding and memo bytes unchanged
+normal CLI original confirmations rejected after target-project ABA; binding and memo bytes unchanged
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart
+native work binding smoke passed: real PTY and CLI, configured project, local authentication, durable revision and clear, physical replacement denial, normal restarts
+native work memory smoke passed: actual PTYs and hooks, create, versioned update, independent panes, restart, rebind and physical replacement denial
+basic explicit: passed
+basic default: passed
+edges explicit: passed
+run-loss explicit: passed
+connection explicit: passed
+narrow explicit: passed
+cross-project explicit: passed
+dirty-draft explicit: passed
+dirty-detour explicit: passed
+dirty-retired-quit explicit: passed
+smoke: pass (exit 0)
+
+```
+
+R1の修正について、対象unit、実TTY/normal pair、旧pairでの失敗、2単独変異と完全復元/同一positive再通過、同pair既存回帰とcommitted外部正式smokeを全て揃えた。最新の実行要件は11 AC全てpass。freshレビューR2で修正と追加の退役Quit保護を再点検する。対象外/既存CLI3 FAILの留保は引き続き最終集計どおり。
+
+## 最新の最終受入判定
+
+AC1〜6・AC-I1〜5は全てpass。独立fresh最終R1 must1と修正中に見つけた退役Quitの退行は解消し、修正差分R2はmust0/should0/nit0。修正後の正式外部smoke、406 TUIを含むRust780 PASSと既存CLI3 FAILの留保、実配布正例・独立変異/同一positive復元は上記どおり。初期の未完了/差戻しは履歴として残し、この判定を最新とする。T9.04.workspaceの全段階は規約・スキルの通常参照入口が残るので受入重みを加算しない。
+
+### 固定進捗の同期
+
+`python3 scripts/migration-progress.py --check` PASS。前JSON比較はbaseline 2026-11-29-v2・kind progress、旧/新weight `510509/9240`、67行・45完全・140/225段階で増分0。規約・スキルの通常参照入口が未受入で、会話固定/メモを完了した事実だけから段階全体を加算しない。定義と重みを保持し、親台帳とprogressNote/生成Markdownへ具体的な完了/残りを同期。[比較](evidence/progress-comparison-v1.json)。
+
+### 着地前ゲート
+
+```text
+$ ./scripts/aidev verify --strict
+verify: 20261204-native-local-work-binding-controls
+  OK
+```
+
+origin/mainをfetchしてbase `bb43022a` と一致を確認。main取り込みによる新しい製品差分はない。user/AGENTSの明示方針に従いPRは作らず、全ローカル履歴を保持したno-ff mergeとpushを行い、その後も次の利用単位へ進む。

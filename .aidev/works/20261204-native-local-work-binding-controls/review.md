@@ -106,3 +106,7 @@ FINDINGS: 0
 ### R1修正中のroot自己点検と限定照合
 
 - [must][conv:-] 修正候補 `should_prompt_dirty` がquitまで同じ画面/owner/authorityへ限定し、退役したdirty下書きのあるInvalid/新画面でCtrl+B qを押すと即Exit::Quitして本文を失う退行をrootが発見。別contextもinput.rsの実key結線と終了分岐を確認。InvalidのEsc（TUI内に保持）とプロセスQuitを分け、旧権限を復活させず終了前確認を維持する。最終R2承認とはせずcoding修正の未解決として記録する。
+
+## 最終review R2（同じ独立context・修正差分）
+
+must 0 / should 0 / nit 0。R1の再照会寄り道後のEsc/b/c確認、全dirty draftのQuit保護、退役本文の読取専用/Invalid復帰と元ownerの見出しを実ソースで再点検した。正例/実TTY/単独負対照と復元/修正後committed外部正式smokeを照合して指摘0。実行はrootのみ。以前のT1〜T3/cross/R1修正済み指摘をR2へ重複計上しない。
