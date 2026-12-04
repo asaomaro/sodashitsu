@@ -20,3 +20,9 @@ R1の2件は解消。
 should3: CLI一覧の採用直前の期限と有限code、既存project getによる設定PJ確認とAC1の観測、TUI取得後のkind共通見出しを明確化した。要求/DTOを追加せず最小修正。私有結果 `local-work-inspection-primary/design-check-v1.md` [conv:-]
 
 Design doccheck R2: must0/should0/nit0。R1の3点の反映と内部整合を確認。
+
+## Tasks doccheck R1
+
+should2: T2にglobal source revisionだけが進む単独の採用拒否試験、T3に引数なしsodaと明示state-dirの通常起動経路を明記した。[conv:-]
+
+Tasks doccheck R2: must0/should0/nit0。R1の2点と3task内部整合を確認。

@@ -15,3 +15,7 @@ CLIの別コマンド列/応答相関とTUIの画面遷移/ACK/読取取消を�
 ## D4: 設計承認と任意architectureの判定
 
 Design doccheck R1 should3を記録してから最小修正し、R2は0件。11AC全てに入力の出所と実現方法が対応する。既存server/coreの責務とDTOを変更せず、既存CLI dispatchとTUI overlay/job/復帰の構造内で参照操作を追加する。新しい依存方向・共有部品抽出・永続データモデルはなく、状態と相関の詳細もdesignで確定したため、独立architecture工程は挟まず3利用単位taskへ進む。一般的なファイル数で再分割しない。
+
+## D5: 利用単位の3タスクを承認して番号順に実装する
+
+3task・11/11AC被覆、tasks doccheck R1 should2の最小修正後R2は0件。CLI/TUIは既存APIを使い独立に実装できるが、rootの検証中にsourceが動かないよう番号順に編集担当を止めて実行する。T1/T2を個別点検、T3の試験/手順はcrossとfresh finalにまとめる。小さいsubworkへ分割しない。
