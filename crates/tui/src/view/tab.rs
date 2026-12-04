@@ -1096,6 +1096,11 @@ impl Viewer<'_> {
                 if let Some(exit) = self.redraw().await? {
                     return Ok(exit);
                 }
+                // Recheck a pending file chord immediately after the new
+                // witness is published; no further socket event is needed.
+                if self.witness.is_some() {
+                    continue;
+                }
             }
             if self
                 .pane_management_pending
@@ -4216,8 +4221,15 @@ impl Viewer<'_> {
         if self.signals.restore_by.is_some() {
             return self.finish_switch().await;
         }
+        // Any pane's frame invalidates the witness. Revalidate the active
+        // pane after every ACK, including the last non-active pane's ACK.
+        // If a queued event delays publication, the normal restore path
+        // retries after the queue and pending projections have drained.
+        if self.restoration_target_visible() {
+            self.restore_witness_pending = self.owner();
+        }
+        self.publish_frame()?;
         if self.active == Some(stamp.target.pane_id) {
-            self.publish_frame()?;
             self.resume_input()?;
         }
         Ok(None)

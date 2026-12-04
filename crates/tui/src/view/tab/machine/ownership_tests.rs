@@ -2500,6 +2500,191 @@ async fn file_input_reply_redraws_result_without_more_terminal_output() {
 }
 
 #[tokio::test]
+async fn file_open_witness_returns_after_background_pane_last_ack() {
+    use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+    use sodashitsu_domain::{Direction, Edit};
+
+    let pair = rustix_openpty::openpty(None, None).unwrap();
+    let mut raw = tcgetattr(&pair.user).unwrap();
+    raw.make_raw();
+    tcsetattr(&pair.user, OptionalActions::Now, &raw).unwrap();
+    tcsetwinsize(
+        &pair.user,
+        Winsize {
+            ws_row: 30,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let terminal = Terminal::test_terminal(pair.user).unwrap();
+    let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let pane_a = workspace.tabs[0].panes[0].id;
+    let document = SessionDocument::new(Snapshot {
+        saved_ms: 0,
+        workspaces: vec![workspace],
+        focus: None,
+        groups: vec![],
+    })
+    .unwrap()
+    .plan(
+        Edit::SplitPane {
+            pane_id: pane_a,
+            direction: Direction::Right,
+            ratio: 0.5,
+            cwd: "/tmp".into(),
+            shell: "/bin/sh".into(),
+        },
+        1,
+    )
+    .unwrap()
+    .document;
+    let pane_b = document.snapshot().workspaces[0].tabs[0]
+        .panes
+        .iter()
+        .find(|pane| pane.id != pane_a)
+        .unwrap()
+        .id;
+    let a = Target {
+        pane_id: pane_a,
+        run_id: Uuid::new_v4(),
+    };
+    let b = Target {
+        pane_id: pane_b,
+        run_id: Uuid::new_v4(),
+    };
+    let (socket, mut peer) = socket_pair().await;
+    let mut connection = connection::tab::test_connection(socket, &document, a);
+    connection::tab::test_add_target(&mut connection, b);
+    let mut source = crate::file_source::FileSourceHost::default();
+    let mut test_signals = signals();
+    test_signals.input.as_mut().unwrap().enable_workspace_tabs();
+    let mut viewer = new_viewer(
+        &terminal,
+        connection,
+        test_signals,
+        Endpoint::parse("http://127.0.0.1:1").unwrap(),
+        "",
+        CursorMode::Terminal,
+        "Local".into(),
+        &mut source,
+    );
+    project(&mut viewer, &mut peer, a, b"A ready").await;
+    viewer
+        .present(Stamp {
+            target: a,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let ack: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(ack["method"], "pane_ack");
+    assert!(viewer.witness.is_some());
+
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"R".to_vec()))
+        .await
+        .unwrap();
+    viewer.send_input().await.unwrap();
+    let input: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(input["method"], "pane_input");
+    assert_eq!(input["params"]["pane_id"], a.pane_id.to_string());
+    assert_eq!(
+        URL_SAFE_NO_PAD
+            .decode(input["params"]["data_base64"].as_str().unwrap())
+            .unwrap(),
+        b"R"
+    );
+    peer.send(Message::Text(
+        json!({"id": input["id"], "result": {"accepted_bytes": 1}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let TabEvent::InputReply(reply) = viewer.connection.receive().await.unwrap() else {
+        panic!("input reply")
+    };
+    viewer.handle_input_reply(reply).await.unwrap();
+
+    viewer.invalidate_frame();
+    viewer.queued.push_back(TabEvent::WaitingChanged);
+    viewer.publish_frame().unwrap();
+    assert!(
+        viewer.witness.is_none(),
+        "queued events must block publication"
+    );
+    assert!(matches!(
+        viewer.queued.pop_front(),
+        Some(TabEvent::WaitingChanged)
+    ));
+    for (index, packet) in packets(b, b"B ready").into_iter().enumerate() {
+        peer.send(Message::Text(packet.to_string().into()))
+            .await
+            .unwrap();
+        let TabEvent::Frame(target, kind, text) = viewer.connection.receive().await.unwrap() else {
+            panic!("background frame")
+        };
+        assert_eq!(target, b);
+        viewer.invalidate_frame();
+        viewer
+            .panes
+            .get_mut(&b.pane_id)
+            .unwrap()
+            .projection
+            .receive_kind(kind, text.as_bytes())
+            .unwrap();
+        if index == 0 {
+            viewer.publish_frame().unwrap();
+            assert!(
+                viewer.witness.is_none(),
+                "pending projection must block publication"
+            );
+        }
+    }
+    // An unrelated notification may already be queued when B's final ACK
+    // is painted. It must delay publication and retain a retry for A.
+    viewer.queued.push_back(TabEvent::WaitingChanged);
+    viewer
+        .present(Stamp {
+            target: b,
+            sequence: 1,
+        })
+        .await
+        .unwrap();
+    let ack: Value =
+        serde_json::from_str(&peer.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(ack["method"], "pane_ack");
+    assert_eq!(ack["params"]["pane_id"], b.pane_id.to_string());
+    assert!(viewer.witness.is_none());
+    assert_eq!(viewer.restore_witness_pending, viewer.owner());
+    assert!(matches!(
+        viewer.queued.pop_front(),
+        Some(TabEvent::WaitingChanged)
+    ));
+    viewer.redraw().await.unwrap();
+    assert!(viewer.restore_witness_pending.is_none());
+    assert_eq!(viewer.witness.as_ref().unwrap().owner.target, a);
+    assert!(viewer.connection.is_settled());
+    viewer
+        .handle_normal_outer(Outer::Bytes(b"\x02f".to_vec()))
+        .await
+        .unwrap();
+    assert_eq!(viewer.signals.file_toggle, viewer.owner());
+    assert!(viewer.signals.input.as_ref().unwrap().input_idle());
+    assert!(viewer.queued.is_empty());
+    assert!(
+        viewer
+            .witness
+            .as_ref()
+            .is_some_and(|w| Some(w.owner) == viewer.signals.file_toggle)
+    );
+}
+
+#[tokio::test]
 async fn overlay_return_republishes_current_owner_and_file_chord_reopens_after_input() {
     use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
     let pair = rustix_openpty::openpty(None, None).unwrap();

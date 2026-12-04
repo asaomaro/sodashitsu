@@ -806,6 +806,24 @@ pub(crate) fn test_set_remote(connection: &mut TabConnection) {
 }
 
 #[cfg(test)]
+pub(crate) fn test_add_target(connection: &mut TabConnection, target: Target) {
+    assert!(
+        connection
+            .subscriptions
+            .insert(
+                target.pane_id,
+                Subscription {
+                    target,
+                    subscribed: true,
+                    confirmed: true,
+                    acknowledged: None,
+                }
+            )
+            .is_none()
+    );
+}
+
+#[cfg(test)]
 pub(crate) fn test_connection(
     socket: Socket,
     document: &SessionDocument,
