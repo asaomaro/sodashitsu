@@ -1,0 +1,18 @@
+{
+  "head": "676c7a349c93e1479ce28923c25aa10b17f54525",
+  "rust_build_source_freeze": "source-freeze-t3-integration-v1.json",
+  "files": {
+    "soda": {
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t3-normal-v1/soda",
+      "sha256": "530d439f5bbb3d798e4634e98578dfff76f1db190f92400a73efa7c585b51b93",
+      "bytes": 79323184,
+      "mode": 493
+    },
+    "sodactl": {
+      "saved": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t3-normal-v1/sodactl",
+      "sha256": "b15df418bab56d91c61ecb6f09424a44d56728a72fa6f8a8e3a27c36d93cfb9d",
+      "bytes": 12526616,
+      "mode": 493
+    }
+  }
+}

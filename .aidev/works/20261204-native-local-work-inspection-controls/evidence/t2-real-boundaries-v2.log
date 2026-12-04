@@ -1,0 +1,25 @@
+READY initial pane_ack request {'pane_id': '9c0daa85-03ce-490f-9d5c-095be1359109', 'run_id': '3ed107e9-3b5a-461e-8205-0d48ba94eeff', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_9763f933da5948218a5e32d159b5214d baseline bytes 42
+READY initial pane_ack request {'pane_id': 'fa12bbdb-cb7e-4dc8-a534-5f3441f6b121', 'run_id': '565b0d7e-1c29-41cb-8916-c4c263681c65', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_9a293ab41a0e4af89f02858ecb46ac83 baseline bytes 42
+READY initial pane_ack request {'pane_id': 'efc92cce-1dee-4c11-9154-cf4d2f8d6009', 'run_id': 'a624da9e-a295-4c03-9fca-98045a46b8c1', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_03901290e02843afb6ad0a6f7df33da0 baseline bytes 42
+READY initial pane_ack request {'pane_id': '50313d86-bec7-4c4e-bbfc-57f2f39c85f7', 'run_id': '505f019a-d3c4-46af-90ea-de8f7fca6381', 'sequence': '1'}
+READY raw PTY fence received GIT_READY_a7183b532ccd4e00a0323e4d9e0f6fd4 baseline bytes 42
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v5.py", line 414, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v5.py", line 409, in main
+    case(s)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v5.py", line 248, in revision_only
+    choose_skill(s)
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v5.py", line 130, in choose_skill
+    return s.key(b'\r', 'example', 'filter-applied')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v5.py", line 102, in key
+    return frame(tty, text, log, name, after=offset)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_management.py", line 58, in frame
+    assert remaining > 0, f'{name}: {text!r} absent from completed screen: {current["lines"]!r}'
+           ^^^^^^^^^^^^^
+AssertionError: filter-applied: 'example' absent from completed screen: ['Work inspection', 'List | Codex | workspace 0302ac5d | PJ /tmp/soda-inspection-owned-tmp-_0m5nc9y/ref-_aqge90x/revision-only/project', '  No matches', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'partial=true duplicates=0 InvalidMetadata:1', 'Enter read | p path | / filter | arrows scroll | t kinds | Ctrl+R | Esc']

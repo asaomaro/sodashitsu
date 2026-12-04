@@ -18,6 +18,23 @@ sodactl workspace project operation --operation-id "$OPERATION_ID" --url "$SODA_
 
 `close` は同じ完全 ID の確認が必要です。PJ 変更の結果を確認できなかった場合は返された operation ID で照会し、自動再送しません。終了の Busy では一部のペインが停止している場合があるため、workspace 一覧を確認します。
 
+### 規約・スキルの参照
+
+```sh
+sodactl workspace project get --workspace "$WORKSPACE_ID" --url "$SODA_URL"
+sodactl workspace reference list --workspace "$WORKSPACE_ID" --kind codex --url "$SODA_URL"
+sodactl workspace reference read --catalogue-id "$CATALOGUE_ID" --item-id "$ITEM_ID" --url "$SODA_URL"
+sodactl workspace reference read --catalogue-id "$CATALOGUE_ID" --item-id "$ITEM_ID" --path references/example.md --url "$SODA_URL"
+```
+
+通常ログインの `SODA_SESSION` と `--url` を指定し、HTTPS の専用 CA は `--ca-file` に絶対パスで渡します。ID はすべて完全な UUID です。`project get` で設定 PJ を確認し、`list` の `result.catalogue_id` と候補の `id` を `read` に指定します。PJ の確認と一覧は別時点の観測です。種別は `codex` または `claude`、`--path` を省くと本文、指定すると選択したスキル内の相対資料を読みます。同じ URL と通常セッションを使ってください。
+
+成功時は標準出力に `{"phase":"observed","result":{...}}` を1行返します。`result` は検証済みの一覧または読取り結果で、デコードした本文の UTF-8 と `version` の SHA-256 を照合できます。失敗時の標準出力は空で、標準エラーに `phase`（`not_sent` / `rejected` / `unobserved`）、有限の `code` と確認済み ID の `known` を JSON 1行で返します。終了コードは成功 0、引数・ローカル入力の誤り 2、認証・通常アクセスの拒否 3、その他 1。完了前の Ctrl+C は通常の OS 中断となり、シェルでは通常 130 です。
+
+一覧は最大15分で失効し、同じセッション・PJ・種別で再取得すると古い一覧は使えなくなります。期限や PJ、ファイルの変更を示す拒否では設定を確認して一覧を取り直し、候補を選び直してください。候補は読取り専用であり、利用や実行の許可を意味しません。出所・上限・画面操作は[規約・スキルの参照](work-inspection.md)を参照してください。
+
+### ファイルと Git
+
 ```sh
 sodactl workspace file scope --workspace "$WORKSPACE_ID" --url "$SODA_URL"
 sodactl workspace file list --workspace "$WORKSPACE_ID" --path src --url "$SODA_URL"

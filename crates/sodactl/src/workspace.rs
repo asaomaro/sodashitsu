@@ -12,6 +12,7 @@ use std::{
 mod files;
 mod git;
 mod project;
+mod reference;
 mod work;
 
 pub(super) struct Error {
@@ -481,6 +482,9 @@ async fn execute(args: Args) -> Result<Value, Error> {
     }
 }
 pub(super) fn run(args: &[OsString]) -> ExitCode {
+    if args.first().is_some_and(|arg| arg == "reference") {
+        return reference::run(args);
+    }
     if args
         .first()
         .is_some_and(|arg| arg == "binding" || arg == "memory")

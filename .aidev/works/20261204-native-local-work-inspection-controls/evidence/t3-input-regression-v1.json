@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "t3-input-regression-v1",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-binding-primary/t4-input-regression-v1.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t3-normal-v1/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t3-normal-v1/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 6.523,
+  "log_sha256": "13f6e76ca29e6b8e5455e736e47391baaa316737532b3e2d4495e5d32e865e30"
+}

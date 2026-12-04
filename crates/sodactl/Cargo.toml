@@ -27,6 +27,7 @@ tokio-tungstenite = { version = "=0.29.0", default-features = false, features = 
 sha2 = { version = "=0.11.1", default-features = false }
 sodashitsu-persist = { workspace = true, features = ["io"] }
 sodashitsu-workspace-files.workspace = true
+sodashitsu-work-inspection.workspace = true
 sodashitsu-tasks.workspace = true
 
 [dev-dependencies]

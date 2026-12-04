@@ -1,0 +1,29 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "t2-real-boundaries-v3",
+    "/usr/bin/env",
+    "SODA_TEST_REFERENCE_CASES=revision-only,read-cancel-esc,read-cancel-kind,read-cancel-refresh,project-aba,run-change,transport,input-fence",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/tui-inspection-fixture-v6.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t2-normal-v1/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t2-normal-v1/sodactl",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t2-real-boundaries-v3"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 29.487,
+  "log_sha256": "13bd5969e2818f5e0ebde9a87023af63deab6a71e908a1a03caba27e084cd314"
+}

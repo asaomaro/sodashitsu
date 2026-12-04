@@ -1321,6 +1321,7 @@ impl Controls<'_> {
             | LocalAction::Git(_)
             | LocalAction::LocalWorkspace(_)
             | LocalAction::LocalWork(_)
+            | LocalAction::LocalInspection(_)
             | LocalAction::Graph(_)
             | LocalAction::Window(_)
             | LocalAction::EditTab(_)

@@ -1,0 +1,30 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "t3-binding-regression-v1",
+    "/usr/bin/env",
+    "SODA_TEST_FIXED_BIN_DIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/candidate-t3-normal-v1",
+    "SODA_TEST_GUI_PYTHON=/usr/bin/python3",
+    "SODA_TEST_PYTHONPATH=/home/asaomaro/.local/lib/python3.12/site-packages",
+    "SODA_TEST_NODE=/home/asaomaro/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+    "SODA_TEST_TUI_LOCAL_WORK_LOGDIR=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t3-binding-regression-v1-artifacts",
+    "./scripts/smoke",
+    "--tui-local-work"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 93.049,
+  "log_sha256": "61fd2fb2d2fd9d096b8d7319a0a2cd7e9cdc5320742838a61dae4bb3c57b112c"
+}

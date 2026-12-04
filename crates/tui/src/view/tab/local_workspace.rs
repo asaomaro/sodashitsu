@@ -681,7 +681,7 @@ impl super::Viewer<'_> {
     }
 }
 impl super::Viewer<'_> {
-    async fn local_workspace_recover(
+    pub(super) async fn local_workspace_recover(
         &mut self,
         original: Option<sodashitsu_protocol::pane_invocation::Target>,
         tab: Uuid,

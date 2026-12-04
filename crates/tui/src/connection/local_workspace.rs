@@ -79,6 +79,39 @@ fn rejection(status: StatusCode, bytes: &[u8], file: bool) -> Option<String> {
     (auth || known).then(|| code.to_owned())
 }
 
+fn inspection_rejection(status: StatusCode, bytes: &[u8]) -> Option<String> {
+    let v = sodashitsu_protocol::json::parse(
+        bytes,
+        sodashitsu_protocol::json::Limits {
+            input_bytes: sodashitsu_work_inspection::limits::SMALL_BYTES,
+            output_bytes: sodashitsu_work_inspection::limits::SMALL_BYTES,
+            max_depth: 4,
+            max_nodes: 16,
+        },
+    )
+    .ok()?;
+    let outer = v.as_object().filter(|v| v.len() == 1)?;
+    let error = outer.get("error")?.as_object().filter(|v| v.len() == 1)?;
+    let code = error.get("code")?.as_str()?;
+    matches!(
+        (status.as_u16(), code),
+        (400, "work_invalid")
+            | (401, "authentication_required")
+            | (403, "origin_or_host_rejected")
+            | (404, "work_not_found")
+            | (405, "method_not_allowed")
+            | (409, "work_stale" | "work_changed" | "work_unsupported")
+            | (413, "input_limit")
+            | (429, "work_busy")
+            | (
+                503,
+                "work_cancelled" | "work_io" | "work_internal" | "unavailable"
+            )
+            | (504, "work_timeout" | "deadline")
+    )
+    .then(|| code.to_owned())
+}
+
 impl Endpoint {
     async fn workspace_post(
         &self,
@@ -123,6 +156,10 @@ impl Endpoint {
                 files::limits::SMALL_BYTES
             };
             validate_headers(headers, max)?;
+            let declared = headers
+                .get(header::CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<usize>().ok());
             let mut stream = response.into_body();
             let mut bytes = Vec::new();
             while let Some(frame) = stream.frame().await {
@@ -135,8 +172,15 @@ impl Endpoint {
                 }
                 bytes.extend_from_slice(&chunk);
             }
+            if path.starts_with("/api/v1/work/") && declared.is_some_and(|n| n != bytes.len()) {
+                return Err(WorkspaceError::Unknown);
+            }
             if status != success {
-                if let Some(code) = rejection(status, &bytes, path.starts_with("/api/v1/files/")) {
+                if let Some(code) = if path.starts_with("/api/v1/work/") {
+                    inspection_rejection(status, &bytes)
+                } else {
+                    rejection(status, &bytes, path.starts_with("/api/v1/files/"))
+                } {
                     return Err(WorkspaceError::Rejected(code));
                 }
                 return Err(WorkspaceError::Unknown);
@@ -145,6 +189,55 @@ impl Endpoint {
         };
         tokio::pin!(exchange);
         tokio::select! { biased; result = &mut exchange => result, result = connection => { result.map_err(|_| WorkspaceError::Unknown)?; exchange.await } }
+    }
+    pub(crate) async fn inspection_list(
+        &self,
+        session: &str,
+        request: &sodashitsu_work_inspection::InspectRequest,
+    ) -> Result<sodashitsu_work_inspection::InspectReply, WorkspaceError> {
+        let body = request.encode().map_err(|_| WorkspaceError::NotSent)?;
+        let bytes = self
+            .workspace_post(
+                session,
+                "/api/v1/work/inspect",
+                None,
+                body,
+                StatusCode::OK,
+                sodashitsu_work_inspection::limits::LARGE_BYTES,
+            )
+            .await?;
+        let reply = sodashitsu_work_inspection::InspectReply::parse(&bytes)
+            .map_err(|_| WorkspaceError::Unknown)?;
+        if reply.workspace_id() != request.workspace_id() || reply.kind() != request.kind() {
+            return Err(WorkspaceError::Unknown);
+        }
+        Ok(reply)
+    }
+    pub(crate) async fn inspection_read(
+        &self,
+        session: &str,
+        request: &sodashitsu_work_inspection::ReadRequest,
+    ) -> Result<sodashitsu_work_inspection::ReadReply, WorkspaceError> {
+        let body = request.encode().map_err(|_| WorkspaceError::NotSent)?;
+        let bytes = self
+            .workspace_post(
+                session,
+                "/api/v1/work/read",
+                None,
+                body,
+                StatusCode::OK,
+                sodashitsu_work_inspection::limits::LARGE_BYTES,
+            )
+            .await?;
+        let reply = sodashitsu_work_inspection::ReadReply::parse(&bytes)
+            .map_err(|_| WorkspaceError::Unknown)?;
+        if reply.catalogue_id() != request.catalogue_id()
+            || reply.item_id() != request.item_id()
+            || reply.path() != request.path()
+        {
+            return Err(WorkspaceError::Unknown);
+        }
+        Ok(reply)
     }
     pub(crate) async fn workspace_catalog(
         &self,
@@ -393,6 +486,83 @@ mod tests {
             .is_none()
         );
     }
+    #[test]
+    fn inspection_errors_do_not_accept_another_contract_or_status() {
+        let body = |code: &str| json!({"error":{"code":code}}).to_string().into_bytes();
+        assert_eq!(
+            inspection_rejection(StatusCode::CONFLICT, &body("work_stale")).as_deref(),
+            Some("work_stale")
+        );
+        assert_eq!(
+            inspection_rejection(StatusCode::SERVICE_UNAVAILABLE, &body("work_io")).as_deref(),
+            Some("work_io")
+        );
+        assert!(inspection_rejection(StatusCode::CONFLICT, &body("file_changed")).is_none());
+        assert!(inspection_rejection(StatusCode::UNAUTHORIZED, &body("work_stale")).is_none());
+        assert!(inspection_rejection(StatusCode::OK, &body("authentication_required")).is_none());
+        assert!(
+            inspection_rejection(
+                StatusCode::CONFLICT,
+                br#"{"error":{"code":"work_stale","code":"work_stale"}}"#
+            )
+            .is_none()
+        );
+    }
+    #[tokio::test]
+    async fn inspection_http_matches_each_requested_identity_and_keeps_raw_text() {
+        use sodashitsu_work_inspection as work;
+        let w = work::Id::parse("11111111-1111-4111-8111-111111111111").unwrap();
+        let c = work::Id::parse("22222222-2222-4222-8222-222222222222").unwrap();
+        let i = work::Id::parse("33333333-3333-4333-8333-333333333333").unwrap();
+        let other = work::Id::parse("44444444-4444-4444-8444-444444444444").unwrap();
+        for (workspace, kind, valid) in [
+            (w, "codex", true),
+            (other, "codex", false),
+            (w, "claude", false),
+        ] {
+            let body = json!({"catalogue_id":c,"workspace_id":workspace,"kind":kind,"expires_at":1,"partial":false,"diagnostics":[],"duplicates":0,"skills":[],"rules":[]});
+            assert!(work::InspectReply::parse(body.to_string().as_bytes()).is_ok());
+            let (endpoint, task) = fixture(body.to_string()).await;
+            let request = work::InspectRequest::new(w, work::Kind::Codex).unwrap();
+            assert_eq!(
+                endpoint.inspection_list("fixture", &request).await.is_ok(),
+                valid
+            );
+            let wire = task.await.unwrap();
+            assert!(wire.starts_with("POST /api/v1/work/inspect "));
+            assert!(
+                wire.to_ascii_lowercase()
+                    .contains("cookie: soda_rust_session=fixture")
+            );
+            assert!(!wire.to_ascii_lowercase().contains("soda-connection-id:"));
+        }
+        let text = "日本語\r\n\tresource";
+        let version = work::Version::of(text.as_bytes());
+        for (catalogue, item, path, valid) in [
+            (c, i, None, true),
+            (other, i, None, false),
+            (c, other, None, false),
+            (c, i, Some("extra.txt"), false),
+        ] {
+            let body = json!({"catalogue_id":catalogue,"item_id":item,"path":path,"version":version,"text":text});
+            assert!(work::ReadReply::parse(body.to_string().as_bytes()).is_ok());
+            let (endpoint, task) = fixture(body.to_string()).await;
+            let request = work::ReadRequest::new(c, i, None).unwrap();
+            let result = endpoint.inspection_read("fixture", &request).await;
+            assert_eq!(result.is_ok(), valid);
+            if let Ok(reply) = result {
+                assert_eq!(reply.text().as_str(), text);
+            }
+            let wire = task.await.unwrap();
+            assert!(wire.starts_with("POST /api/v1/work/read "));
+            let (_, body) = wire.split_once("\r\n\r\n").unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(body).unwrap(),
+                json!({"catalogue_id":c,"item_id":i,"path":null})
+            );
+        }
+    }
+
     #[tokio::test]
     async fn config_mismatched_operation_id_is_not_sent() {
         let endpoint = Endpoint::parse("http://127.0.0.1:1").unwrap();

@@ -60,6 +60,7 @@ mod git;
 mod graph;
 mod history;
 mod inbox;
+mod local_inspection;
 mod local_work;
 mod local_workspace;
 mod schedule;
@@ -114,6 +115,7 @@ pub(super) async fn run(
         workspace_project: local_workspace::ProjectBackground::default(),
         local_work: local_work::Background::default(),
         local_work_keys: Vec::new(),
+        local_inspection_keys: Vec::new(),
         graph_keys: Vec::new(),
         window_actions: Vec::new(),
         tab_management_keys: Vec::new(),
@@ -346,6 +348,7 @@ struct Signals {
     workspace_project: local_workspace::ProjectBackground,
     local_work: local_work::Background,
     local_work_keys: Vec<LocalWorkspaceKey>,
+    local_inspection_keys: Vec<LocalWorkspaceKey>,
     graph_keys: Vec<GraphKey>,
     window_actions: Vec<Action>,
     tab_management_keys: Vec<TabManagementKey>,
@@ -584,6 +587,23 @@ impl Signals {
                     }
                 }
                 self.tab_management_keys.extend(keys);
+                None
+            }
+            Some(LocalAction::LocalInspection(keys)) => {
+                if keys.contains(&LocalWorkspaceKey::Open) {
+                    if self.remote {
+                        if let Some(input) = self.input.as_mut() {
+                            input.set_priority_notice(Some(Cow::Borrowed(
+                                "Project references unavailable on remote machine",
+                            )));
+                        }
+                        return None;
+                    }
+                    if let Some(input) = self.input.as_mut() {
+                        input.suspend_input();
+                    }
+                }
+                self.local_inspection_keys.extend(keys);
                 None
             }
             Some(LocalAction::LocalWork(keys)) => {
@@ -926,6 +946,7 @@ impl Viewer<'_> {
             && self.signals.git_keys.is_empty()
             && self.signals.local_workspace_keys.is_empty()
             && self.signals.local_work_keys.is_empty()
+            && self.signals.local_inspection_keys.is_empty()
             && self.signals.graph_keys.is_empty()
             && self.resume_transition.is_none()
             && !self.history_return_pending
@@ -1248,6 +1269,26 @@ impl Viewer<'_> {
                     if let Some(exit) = self.show_graph().await? {
                         return Ok(exit);
                     }
+                }
+                continue;
+            }
+            if self.layout_pending.is_none()
+                && self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && !self.file_active()
+                && !self.file_release_pending
+                && self
+                    .signals
+                    .local_inspection_keys
+                    .iter()
+                    .any(|key| *key == LocalWorkspaceKey::Open)
+            {
+                self.signals.local_inspection_keys.clear();
+                if let Some(exit) = self.show_local_inspection().await? {
+                    return Ok(exit);
                 }
                 continue;
             }
@@ -1925,6 +1966,7 @@ impl Viewer<'_> {
         match action {
             Action::LocalWorkspace(LocalWorkspaceKey::Open)
             | Action::LocalWork(LocalWorkspaceKey::Open)
+            | Action::LocalInspection(LocalWorkspaceKey::Open)
                 if self.file_active() || self.file_release_pending =>
             {
                 if let Some(input) = self.signals.input.as_mut() {
@@ -4077,6 +4119,7 @@ impl Viewer<'_> {
             || !self.signals.git_keys.is_empty()
             || !self.signals.local_workspace_keys.is_empty()
             || !self.signals.local_work_keys.is_empty()
+            || !self.signals.local_inspection_keys.is_empty()
             || self.signals.fork_key.is_some()
             || !self.signals.schedule_keys.is_empty()
             || self.signals.edit_tab.is_some()

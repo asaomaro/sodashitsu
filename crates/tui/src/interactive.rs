@@ -71,6 +71,7 @@ pub(crate) enum LocalAction {
     Workspace(WorkspaceKey),
     LocalWorkspace(Vec<LocalWorkspaceKey>),
     LocalWork(Vec<LocalWorkspaceKey>),
+    LocalInspection(Vec<LocalWorkspaceKey>),
     Machine(MachineKey),
     Question(QuestionKey),
     QuestionForm(Vec<QuestionFormInput>),
@@ -392,13 +393,18 @@ impl Interactive {
         if actions.contains(&Action::Quit) {
             return Some(LocalAction::Quit);
         }
-        if self.decoder.local_workspace_open() || self.decoder.local_work_open() {
+        if self.decoder.local_workspace_open()
+            || self.decoder.local_work_open()
+            || self.decoder.local_inspection_open()
+        {
+            let inspection = self.decoder.local_inspection_open();
             let local_work = self.decoder.local_work_open();
             let keys: Vec<_> = actions
                 .into_iter()
                 .filter_map(|action| match action {
                     Action::LocalWorkspace(key) => Some(key),
                     Action::LocalWork(key) => Some(key),
+                    Action::LocalInspection(key) => Some(key),
                     Action::Paste(bytes) => Some(LocalWorkspaceKey::Paste(bytes)),
                     Action::PasteLimit | Action::PasteInvalid => {
                         Some(LocalWorkspaceKey::InvalidPaste)
@@ -407,7 +413,9 @@ impl Interactive {
                 })
                 .collect();
             return (!keys.is_empty()).then(|| {
-                if local_work {
+                if inspection {
+                    LocalAction::LocalInspection(keys)
+                } else if local_work {
                     LocalAction::LocalWork(keys)
                 } else {
                     LocalAction::LocalWorkspace(keys)
@@ -532,6 +540,13 @@ impl Interactive {
                 }
                 continue;
             }
+            if let Action::LocalInspection(key) = action {
+                if self.workspace_tabs {
+                    self.quarantine_batch_tail();
+                    return Some(LocalAction::LocalInspection(vec![key]));
+                }
+                continue;
+            }
             if let Action::LocalWork(key) = action {
                 if self.workspace_tabs {
                     self.quarantine_batch_tail();
@@ -636,6 +651,7 @@ impl Interactive {
                 Action::Workspace(_) => unreachable!("workspace action was consumed"),
                 Action::LocalWorkspace(_) => unreachable!("local workspace action was consumed"),
                 Action::LocalWork(_) => unreachable!("local work action was consumed"),
+                Action::LocalInspection(_) => unreachable!("inspection action was consumed"),
                 Action::Question(_) => unreachable!("local question action was consumed"),
                 Action::QuestionForm(_) | Action::StaleQuestionForm(_) => {
                     unreachable!("question form action already consumed")
@@ -1117,6 +1133,48 @@ mod tests {
             if keys == [LocalWorkspaceKey::Quit])
         );
         assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn inspection_open_boundaries_and_modal_input_never_reach_the_run() {
+        for opener in [&b"\x02i"[..], &b"\x02\x1b[105u"[..]] {
+            let mut input = Interactive::new();
+            input.enable_workspace_tabs();
+            input.ready(&crate::input::test_modes(false, false, false), 0);
+            let mut batch = opener.to_vec();
+            batch.extend_from_slice(b"ignored\x1b[200~partial");
+            assert!(
+                matches!(input.read(&batch), Some(LocalAction::LocalInspection(keys))
+                if keys == [LocalWorkspaceKey::Open])
+            );
+            input.begin_overlay(Overlay::LocalInspection, 0);
+            assert!(input.read(b"\x1b[201~").is_none());
+            assert!(input.read(b"\x1b[200~\xe6").is_none());
+            assert!(matches!(input.read(b"\x97\xa5\x1b[201~"),
+                Some(LocalAction::LocalInspection(keys))
+                if keys == [LocalWorkspaceKey::Paste("日".as_bytes().to_vec())]));
+            for key in [&b"\x12"[..], &b"\x1b[114;5u"[..]] {
+                assert!(
+                    matches!(input.read(key), Some(LocalAction::LocalInspection(keys))
+                    if keys == [LocalWorkspaceKey::Key(vec![18])])
+                );
+            }
+            assert!(input.read(b"\x1b[<64;1;1M").is_none());
+            assert!(input.take().is_none());
+            assert!(
+                matches!(input.read(b"\x02q"), Some(LocalAction::LocalInspection(keys))
+                if keys == [LocalWorkspaceKey::Quit])
+            );
+            input.suspend_input();
+            assert!(input.read(b"\x1b[200~old").is_none());
+            input.ready(&crate::input::test_modes(false, false, false), 0);
+            assert!(input.read(b"\x1b[201~fresh").is_none());
+            assert!(matches!(input.take(), Some(Job::Keys(bytes)) if bytes == b"fresh"));
+        }
+        let mut fixed = Interactive::new();
+        fixed.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(fixed.read(b"\x02i").is_none());
+        assert!(fixed.take().is_none());
     }
 
     #[test]

@@ -1,0 +1,36 @@
+{
+  "cases": [
+    "basic-default",
+    "basic-explicit",
+    "cancel-esc",
+    "cancel-kind",
+    "cancel-refresh",
+    "input-fence",
+    "input-fence-after-return",
+    "logout",
+    "project-aba",
+    "project-clear",
+    "read-cancel-esc",
+    "read-cancel-kind",
+    "read-cancel-refresh",
+    "revision-only",
+    "run-change",
+    "transport"
+  ],
+  "case_count": 16,
+  "source_freeze_sha256": "0844ab008d6baabaa9f4c0a00dc3fb3dcb4a8a82c641ccfa19704b0245ceeb09",
+  "files": {
+    "scripts/smoke": {
+      "sha256": "934c4e821155d75dcd98a22537bf27b731046ab40422162bfb544b7575958763",
+      "mode": 493
+    },
+    "scripts/smoke_terminal_work_inspection.py": {
+      "sha256": "2668a8f83d17d57cebd6a1e140cec48ecca5ce80e51d4a0b75ceb4314f7e62ba",
+      "mode": 420
+    },
+    "scripts/smoke_work_inspection_cli.py": {
+      "sha256": "78ceaf14dc5f95723613c4b5e6765e908329fb886bd060f6ebf92804de703abb",
+      "mode": 420
+    }
+  }
+}

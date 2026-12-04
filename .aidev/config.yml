@@ -23,6 +23,7 @@ smokeCommands:
   - ./scripts/smoke --tui-workspace-management
   - ./scripts/smoke --tui-local-workspace
   - ./scripts/smoke --tui-local-work
+  - ./scripts/smoke --tui-work-inspection
   - ./scripts/smoke --tui-pane-management
   - ./scripts/smoke --tui-pane-arrangement
   - ./scripts/smoke --tui-pane-transfer

@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "t1-real-http-positive-v1",
+    "/usr/bin/python3",
+    ".git/aidev-notification-fixtures/local-work-inspection-primary/cli-http-fixture-v1.py",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/soda",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/sodactl"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 1,
+  "elapsed_seconds": 0.874,
+  "log_sha256": "35108e5b76365a04b5c324b76debd2a2b7f88700c2007fec6672b5606317610a"
+}

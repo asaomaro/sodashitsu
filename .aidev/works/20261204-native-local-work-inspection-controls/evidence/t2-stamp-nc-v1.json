@@ -1,0 +1,33 @@
+{
+  "argv": [
+    "unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--propagation",
+    "private",
+    "--net",
+    "--pid",
+    "--fork",
+    "--kill-child",
+    "--mount-proc",
+    "/usr/bin/python3",
+    "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/run-isolated-v3.py",
+    "t2-stamp-nc-v1",
+    "/home/asaomaro/.cargo/bin/cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "sodashitsu-tui",
+    "--lib",
+    "view::tab::local_inspection::tests::revision_change_retires_pending_body_in_production_adoption",
+    "--",
+    "--exact",
+    "--nocapture"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 101,
+  "elapsed_seconds": 71.571,
+  "log_sha256": "90cb43eb425d97aa617936437328f22a636ddbba7ff8dbebdca2799be5eaf42d"
+}

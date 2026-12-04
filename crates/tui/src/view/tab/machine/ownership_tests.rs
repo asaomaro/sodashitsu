@@ -91,6 +91,7 @@ fn signals() -> Signals {
         workspace_project: local_workspace::ProjectBackground::default(),
         local_work: super::super::local_work::Background::default(),
         local_work_keys: Vec::new(),
+        local_inspection_keys: Vec::new(),
         workspace_persistent: local_workspace::WorkspacePersistent::default(),
         workspace_report: std::sync::Arc::default(),
         graph_keys: vec![],
@@ -1539,6 +1540,43 @@ async fn remote_git_capability_gates_open_before_input_is_suspended() {
             .is_none()
     );
     assert!(signals.workspace_key.is_none());
+}
+
+#[tokio::test]
+async fn inspection_remote_rejection_keeps_the_live_run_ready() {
+    let mut signals = signals();
+    signals.remote = true;
+    signals.input.as_mut().unwrap().enable_workspace_tabs();
+    signals
+        .input
+        .as_mut()
+        .unwrap()
+        .ready(&crate::input::test_modes(false, false, false), 0);
+    assert!(
+        signals
+            .handle_action(
+                Some(LocalAction::LocalInspection(vec![LocalWorkspaceKey::Open])),
+                false
+            )
+            .is_none()
+    );
+    assert!(signals.local_inspection_keys.is_empty());
+    assert!(signals.input.as_ref().unwrap().is_ready());
+    assert_eq!(
+        signals.input.as_ref().unwrap().priority_notice(),
+        Some("Project references unavailable on remote machine")
+    );
+    signals.remote = false;
+    assert!(
+        signals
+            .handle_action(
+                Some(LocalAction::LocalInspection(vec![LocalWorkspaceKey::Open])),
+                false
+            )
+            .is_none()
+    );
+    assert_eq!(signals.local_inspection_keys, [LocalWorkspaceKey::Open]);
+    assert!(!signals.input.as_ref().unwrap().is_ready());
 }
 
 #[tokio::test]

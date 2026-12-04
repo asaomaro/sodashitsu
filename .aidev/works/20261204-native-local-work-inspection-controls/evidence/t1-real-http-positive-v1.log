@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/cli-http-fixture-v1.py", line 259, in <module>
+    cli(restored_read_args, 1, 'rejected', 'work_stale')
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/cli-http-fixture-v1.py", line 205, in cli
+    assert value['phase'] == phase and value['code'] == code, (args, value)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (['reference', 'read', '--catalogue-id', 'ed57dd76-3030-4830-921f-28a11d6888eb', '--item-id', 'a2826487-e64a-4c5f-baf8-8cd311193e91'], {'code': 'work_not_found', 'known': {'catalogue_id': 'ed57dd76-3030-4830-921f-28a11d6888eb', 'item_id': 'a2826487-e64a-4c5f-baf8-8cd311193e91'}, 'phase': 'rejected'})

@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "./scripts/aidev",
+    "verify",
+    "--strict"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 0.328,
+  "log_sha256": "9b5aff9221c1ca51d3aaa711dc89ef188c688401222aa5bb86d2347fdb8bebe5"
+}

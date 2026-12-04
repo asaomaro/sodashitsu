@@ -1,0 +1,25 @@
+{
+  "nc_exit": 101,
+  "source_sha256": "b3b757b4b22a05ce0941ea8fd7fc0f96413cd7c5daa680b7c1392182f0af52bf",
+  "source_mode": 420,
+  "restored": [
+    {
+      "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/sodactl",
+      "restored": "/workspaces/sodashiitsu-rust/target/release/sodactl",
+      "sha256": "d92dfbbc7e6d01751fedb92b1f731562dc4fe9ead8aeedbd03dd43156049b1f0",
+      "mode": 448
+    },
+    {
+      "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/sodactl",
+      "restored": "/workspaces/sodashiitsu-rust/target/release/build/sodactl/0ec930b9532329d5/out/sodactl",
+      "sha256": "d92dfbbc7e6d01751fedb92b1f731562dc4fe9ead8aeedbd03dd43156049b1f0",
+      "mode": 448
+    },
+    {
+      "source": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/local-work-inspection-primary/t1-positive-v1/reference-tests",
+      "restored": "/workspaces/sodashiitsu-rust/target/release/build/sodactl/ec7441d6a17466fb/out/work_reference_cli-ec7441d6a17466fb",
+      "sha256": "97327e24641774a423d77fa67ec4e2eb4de3d95ead04d76ebc91a96c036edab7",
+      "mode": 448
+    }
+  ]
+}
