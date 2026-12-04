@@ -36,3 +36,9 @@ TS WorkspaceDialogは一覧/閲覧/編集と二度Esc破棄。現行Rust Vueは�
 - P18 追加追読で`topology.rs::apply_change_inner:179–210`もstop後にobservingならBusyを返すと確認。P17のPOST案は同じdispatchに揃う利点のみであり、stop-before-Busyを避ける経路ではない。`owner.rs::Handle::observing`→`owner/observation.rs::Activity::active`はatomicのIO受付bitであり、単なるPTY稼働中の意味ではない。新CLIはこのBusyを全く無効果と決めず、状態確認と新たな明示操作へ案内する。自動でcloseを反復しない。
 - P19 `management-client::wait_closed_observe`のPing flush/通知処理、`Viewer::can_reconnect`のoverlay/projection/input guardを追読確認。modal中の切断は新機能で有界なdraft/resultを退避して既存の安全な再選択/復帰に結線する必要がある。`Signals::handle_outer`のExit::Quitは確認へ変換できる。
 - P20 `input.rs::Paste::push:938–983`の根拠訂正。bare ESCを常に削除するとの調査補助の示唆は誤り。ESCは終端候補に保持し、次の不一致byteでheld ESCをpayloadへ戻す（ESC+x、ESC+ESCの静的追跡を確認）。既存decoderをこの理由だけで書き直さない。終端framingと上限の契約を維持し、新overlayのpaste容量は必要なら明示追加する。A6の7script/3Webspecの実在もrootが照合済み。
+
+- P21 design補助の新アンカーをroot追読確認：`domain/app_operations.rs:133–144`はSetProject同値時updated:falseを返す。`apps/control.rs:432–463`のconfig result_jsonはoutcome/published/source_revisionで、成功statusも外側effect/cleanupと組合せて確認する。`panes/topology.rs:260–295`はpublication報告を確認後にreplyを組む。no-opupdated:falseを機械的な失敗にせず、journalと最新の希望PJ一致を照合する。
+
+- P22 `crates/sodactl/src/client.rs::http:209–217`を追読し、redirectなし・retry never・10秒timeoutを確認。新CLIの不明結果でHTTP自動再送をしない既存条件を再利用する。PJ操作全体の15秒予算はsetup/個別要求の10秒timeoutとは別に残り時間で切り、期限直前に新しいmutationを始めない仕様が必要。
+
+- P23 `input.rs::route_key:704–729`には既存の多くのoverlayでprefix後のキーをQuit以外消費する共通ガードがある。新file overlayもこの集合へ入れる。global Cycle/MoveTab等はその後の通常キー表にあるため、通常キー表だけを見るとmodalでの切替を誤って許す。新しいキー・画面追加時はこのガードと入力の複数集合を合わせて確認し、分割prefix+Tab等の実/単体回帰を置く。
