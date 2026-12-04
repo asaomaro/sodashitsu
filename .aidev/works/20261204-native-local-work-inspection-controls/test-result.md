@@ -17,3 +17,13 @@ native work inspection process smoke passed: actual session/WS PJ, fixed private
 ## 未検証の穴
 
 新しい通常CLI/TUI、原文と表示・結果採用/取消、実TTY/通常CLI・負対照/復元・正式外部smoke/cross/fresh最終は後工程で行う。実アカウント・新しいSSH参照・非Linuxは対象外。
+
+## design中の基線追加（新入口の受入ではない）
+
+Source stampを使う候補設計について、読み取り一時WSがそれ自体でSourceを進めないことを実配布で3回確認した。根拠の私有probeとSHAをevidenceへ保存。
+
+```text
+actual pre/post Source stamps around transient state_read WS: [[3, 3], [3, 3], [3, 3]]
+native work inspection process smoke passed: actual session/WS PJ, fixed private sources, metadata/read/resource, fixed errors, normal restart, fresh IDs and joined shutdown
+
+```

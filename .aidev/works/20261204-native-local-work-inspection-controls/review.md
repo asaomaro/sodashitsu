@@ -14,3 +14,9 @@ FINDINGS: 1
 
 R1の2件は解消。
 - [nit][conv:-] 追加したCLI中断時の成功扱い/自動再試行なしをAC4へ明記。rootが最小追記して対応。上限2巡に従いR3は作らず、実装/cross/fresh finalで検証する。
+
+## Design doccheck R1
+
+should3: CLI一覧の採用直前の期限と有限code、既存project getによる設定PJ確認とAC1の観測、TUI取得後のkind共通見出しを明確化した。要求/DTOを追加せず最小修正。私有結果 `local-work-inspection-primary/design-check-v1.md` [conv:-]
+
+Design doccheck R2: must0/should0/nit0。R1の3点の反映と内部整合を確認。

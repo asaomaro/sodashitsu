@@ -25,3 +25,7 @@
 ## 実行基線
 
 既存の正例配布soda SHA `87f4758882f9e2d0abef4a5af4739bf9d8e9c1794eef6b7e18e5317da9f7ea0c` でP16をprivate user/mount/net/pid/HOME/tmpfs/tmpにて実行、PASS0.452秒。要求/応答・実file/通常再起動の現行サーバーが使えることを確認しただけで、新しいCLI/TUIを受入済みとはしない。実行前後の全製品source1885件SHA/modeは `5e3fd79d17c90e2c3fd57f5494e0eb303980078f82ff888d7b424a3d7c1e7227` で一致（前work最終と同じ）。[receipt](evidence/baseline-http-inspection-v1.json)
+
+## P20: design中のroot追加実験
+
+既存HTTP fixtureを私有ファイルへコピーし、元の実management connectionでapps catalog前stamp→別の実WS welcome/state_read→そのWSを閉鎖→元connectionでapps catalog後stamp、を3回実行した。異なるconnection UUIDをassertし、実PJ snapshotを読み、epoch/source_revisionは全3回一致 `[[3,3],[3,3],[3,3]]`。0.401秒PASS。読み取り用の一時WS自体がSourceを変更して自己失効する、という懸念はこの実環境ではない。サーバーの参照/資料/通常再起動も同じfixtureでPASS。製品sourceは変更していない。[receipt](evidence/baseline-source-stamp-v1.json) [private probe snapshot](evidence/baseline-source-stamp-v1.py)
