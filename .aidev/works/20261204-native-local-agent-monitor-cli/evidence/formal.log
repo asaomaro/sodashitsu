@@ -1,0 +1,5 @@
+smoke: 20261204-native-local-agent-monitor-cli
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --agent-monitor-cli
+ok agent monitor: real authenticated list/read/wait, terminal and run change
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
