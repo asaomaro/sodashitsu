@@ -18,4 +18,8 @@
 
 Terra mediumの新contextでbase c9159def..359104b3、全13ACと正式v7証拠、指定した上限後の修正を確認。must1/should0/nit0。過去taskcheckの既修正指摘は加算しない。
 
-- [must][conv:-] `crates/tui/src/view/tab/session_tools.rs:595` — 保存/削除のserver `outcome_unknown` を通常のRejectedとして扱い、draft.unknownを立てず再保存可能にする。接続失効がpending mutation応答に先行する場合も、retireだけでpending応答を破棄し不明を明示しない。同じAC4の成否分類・控え保持の欠陥として、明示不明と失効中mutationをUnknownにし、元内容を保持・明示再照合/採用まで再送を防ぐ。対応未完了。
+- [must][conv:-] `crates/tui/src/view/tab/session_tools.rs:595` — 保存/削除のserver `outcome_unknown` を通常のRejectedとして扱い、draft.unknownを立てず再保存可能にする。接続失効がpending mutation応答に先行する場合も、retireだけでpending応答を破棄し不明を明示しない。同じAC4の成否分類・控え保持の欠陥として、明示不明と失効中mutationをUnknownにし、元内容を保持・明示再照合/採用まで再送を防ぐ。対応: f4f0f8d1で修正。R2で解消を確認。
+
+## 修正差分の独立再レビュー R2
+
+同じ独立Terra mediumが359104b3..f4f0f8d1と赤/green/正式v8の証拠を点検。R1 must1は解消、追加must0/should0/nit0。server不明・通信不明・pending失効、旧一覧無効化・fresh読取前の採用禁止・読取だけで控えを置換しないこと、未編集DELETE保持を確認。現在の未解消指摘0。rootも要件/価値/規約と全13AC、移行・互換コードがないことを確認した。

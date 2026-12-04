@@ -42,7 +42,7 @@ error: could not compile `sodashitsu-server` (lib) due to 2 previous errors; 5 w
 
 ## 未検証の穴
 
-現在候補の限定試験と正式結合は完了。独立最終レビューはこの判定後に行う。本workの対象外である他OS・SSH中継・追加起動providerを受入済みとはしない。正式試験のskipは0。
+現在候補の限定試験と正式結合は完了。fresh最終R1のmust1は修正し、R2で解消・追加0を確認済み。本workの対象外である他OS・SSH中継・追加起動providerを受入済みとはしない。正式試験のskipは0。
 
 ### server-tests-v1 の実行失敗（修正前）
 
@@ -383,3 +383,37 @@ error: test failed, to rerun pass `-p sodashitsu-tui --lib`
 ```
 
 - 最終R1修正後: session-tools-tui-outcome-green exit0、38.555秒、同じTUI範囲9件PASS。server不明/pending失効/Readでは採用しない/fresh読取前の採用禁止、未編集DELETE、確定拒否とUnsentの区別を確認。cargo fmt -- --check exit0。新規4件を重複なく加えてRust66 unique、Web3、正式2の計71。ただし更新したSodaの正式確認はこの後に行う。赤を先に実行して証拠を保持したため、同じ欠陥を戻す追加変異試験は繰り返さない。
+
+## 最終R1修正後の正式起動 v8
+
+HEAD `f4f0f8d1` と同じ外部worktree、tracked product差分なし。candidate-v3（manifest source同HEAD、更新したSoda/不変CLI・Web資源）を固定。shipping-v3 exit0、124.600秒。正式v8 exit0、37.85秒。Python groupとserved browser1件PASS、skip0。現在候補のRust66 unique＋Web3＋正式2の計71、AC4を含む全13AC PASS。旧候補のv7から修正したTUI保存成否分類は赤→green9件でも確認し、正式では両通常TTYと全通常クライアント経路を再確認した。config bytes/modeと固定組は実行前後不変。
+
+```
+smoke: 20261204-native-session-tools
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --session-tools
+ok private CLI: authenticated UUID/prefix, own-pane notes and todos, rejection and record unchanged
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 1.1s)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+[1/1] tests/session-tools-ui.spec.ts:24:1 › served modal notes CRUD, draft guards, focus and live ToDo snapshots
+  1 passed (27.5s)
+smoke: pass (exit 0)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+## 最終判定
+
+全13AC受入、現在候補71確認（Rust66/Web3/正式2 group）、skip0。fresh独立最終R1 must1は修正済み、差分再レビューR2追加0。進捗の固定重み・基準・受入段階は変えず、親台帳・progress JSON/Markdownへ証拠を同期。前回JSONとの比較で82.58690314660464%は不変、完全45/67、段階141/225。追加起動providerは別の残る利用操作として継続する。strict verifyはOK。
