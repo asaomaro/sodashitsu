@@ -57,6 +57,23 @@ sodactl agent wait PANE --until idle --timeout 60000 --url "$SODA_URL"
 
 専用の結合確認は、固定された `soda` と `sodactl` を置いた絶対パスを `SODA_TEST_FIXED_BIN_DIR` に設定して `./scripts/smoke --agent-monitor-cli` を実行します。私有の設定と実PTYを使用し、本物のモデルは起動しません。
 
+## CLIから現在の担当へ指示を送る
+
+```sh
+sodactl agent prompt PANE --text '調査してください' --url "$SODA_URL"
+sodactl agent prompt PANE --text '調査してください' --wait --until idle --timeout 60000 --url "$SODA_URL"
+```
+
+通常の `SODA_SESSION`・URL・CAを使います。`PANE` は完全UUIDか全paneで一意な4文字以上の正規UUID接頭辞です。本文はUTF-8で最大8192バイト、空白だけの本文とCR・LF・TAB以外の制御文字は拒否します。改行やタブを含む本文は端末の貼り付けモードを確認できる場合に限ります。
+
+Claude CodeとCodexの空の入力欄が対象です。開始時に解決したrunと観測した担当を固定して1回送ります。サーバーは現在の前面と空の入力欄を確認し、本文とEnterを端末へ書き込みます。全書込の確認はPTYへの書き込みを意味し、担当が指示を受け付けたことや処理を完了したことを保証しません。画面やプロセスは偽装され得ます。
+
+成功または送信結果を確認した場合、標準出力に `{version:1,target,expected_bytes,write,wait}` のJSONを1行返します。`target` はworkspace・pane・run・agentのUUID、`expected_bytes` は本文とEnter、または貼り付け制御を含む予定バイト数で、不明な場合は `null` です。`write.outcome` は `written`、`partial`、`unwritten`、`unknown` のいずれかで、`written` と `partial` は `bytes` を含みます。部分書込や不明の場合は再送せず、待機も開始しません。結果を確認してから次の操作を判断してください。
+
+`--wait` は全書込確認後に同じrun・担当を観測します。既定は `idle`、`--until` で `idle|working|blocked` を選べます。`idle` に到達するには確認後に一度 `working` または `blocked` を観測する必要があります。活動を取り逃した場合は期限切れとなり、個別の指示と画面状態の因果関係は保証しません。`--timeout` は接続から送信・待機までの全体で1〜600000ミリ秒、既定60000ミリ秒です。`--until` と `--timeout` は `--wait` と併用します。
+
+`wait.status` は `not_requested`、`not_started`、`reached`、`failed` です。`reached` は `observation`、`failed` は `error` を含みます。待機失敗時も確認済みの書込結果を残します。終了コードは全書込と指定時の到達で `0`、未書込・部分・不明や認証以外の実行／待機失敗で `1`、入力不正で `2`、認証拒否で `3` です。全書込後に認証が失効した場合も書込結果と `wait.status:failed` の `AuthenticationError` を返し、終了コードは `3` です。確実に送信前のエラーは標準エラーに通常のCLIエラーJSONを返します。
+
 ## 現在の会話を要約する
 
 実行中の端末を選び、ヘッダーの「会話の要約」を開きます。現在のClaude CodeまたはCodexの報告に対応する保存済み要約があれば表示します。モデルを実行するのは「要約を作成」「要約を更新」「履歴から再作成」を押したときです。

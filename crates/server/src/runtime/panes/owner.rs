@@ -154,6 +154,16 @@ impl ApprovalRecipient {
 #[derive(Clone)]
 pub(super) enum PromptAuthority {
     Operator(Arc<super::PromptScope>),
+    Local {
+        binding: super::BindingScope,
+        grant: ConnectionGrant,
+        actor_gate: Arc<RunSendGate>,
+        proof: PinnedActor,
+        agent_id: uuid::Uuid,
+        manual_input: u64,
+        deadline: Instant,
+        text: Arc<str>,
+    },
     Desktop {
         authority: Arc<super::hub::desktop_conversation::Authority>,
         proof: PinnedActor,
@@ -202,6 +212,9 @@ impl PromptAuthority {
     ) -> bool {
         match self {
             Self::Operator(_) => true,
+            Self::Local {
+                proof, agent_id, ..
+            } => actor.is_some_and(|actor| actor.id == *agent_id) && proof.current(),
             Self::Desktop { proof, .. } => actor.is_some() && proof.current(),
             Self::Notification { authority, .. } => authority.actor(actor),
             Self::ForkNotice { report, .. } => actor.is_some_and(|actor| {
@@ -232,6 +245,7 @@ impl PromptAuthority {
     fn graph_source(&self) -> Option<&observation::PinnedActor> {
         match self {
             Self::Operator(_)
+            | Self::Local { .. }
             | Self::Desktop { .. }
             | Self::Supervision { .. }
             | Self::ForkNotice { .. }
@@ -253,6 +267,7 @@ impl PromptAuthority {
     fn graph_scope(&self) -> Option<&Arc<super::GraphWrite>> {
         match self {
             Self::Operator(_)
+            | Self::Local { .. }
             | Self::Desktop { .. }
             | Self::Supervision { .. }
             | Self::ForkNotice { .. }
@@ -266,6 +281,7 @@ impl PromptAuthority {
             Self::Operator(scope) => scope.scheduled_text(),
             Self::Graph { text, .. }
             | Self::Desktop { text, .. }
+            | Self::Local { text, .. }
             | Self::Supervision { text, .. }
             | Self::ForkNotice { text, .. }
             | Self::Notification { text, .. } => Some(text),
@@ -282,6 +298,29 @@ impl PromptAuthority {
     fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Operator(scope) => scope.with_current(write),
+            Self::Local {
+                binding,
+                grant,
+                actor_gate,
+                proof,
+                manual_input,
+                deadline,
+                ..
+            } => binding
+                .publish_run(grant, None, || {
+                    Ok(actor_gate
+                        .while_open(|| {
+                            binding
+                                .run()
+                                .with_manual_input_generation(*manual_input, || {
+                                    (Instant::now() < *deadline && proof.current()).then(write)
+                                })
+                                .flatten()
+                        })
+                        .flatten())
+                })
+                .ok()
+                .flatten(),
             Self::Desktop { authority, .. } => authority.with_current(write),
             Self::Notification { authority, .. } => authority.current().then(write),
             Self::Graph { scope, .. } => scope.write_if_current(write),
@@ -1783,6 +1822,7 @@ impl PromptVerification {
                                         input.scope,
                                         PromptAuthority::ForkNotice { .. }
                                             | PromptAuthority::Desktop { .. }
+                                            | PromptAuthority::Local { .. }
                                     ) || detect(actor.kind, &screen) == Evidence::ScreenIdle)
                             })
                         {
@@ -1790,7 +1830,8 @@ impl PromptVerification {
                         }
                         let observed = match &input.scope {
                             PromptAuthority::ForkNotice { proof, .. }
-                            | PromptAuthority::Desktop { proof, .. } => {
+                            | PromptAuthority::Desktop { proof, .. }
+                            | PromptAuthority::Local { proof, .. } => {
                                 proof.current().then(|| proof.clone())
                             }
                             _ => match input.scope.graph_scope() {

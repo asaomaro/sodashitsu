@@ -127,7 +127,7 @@ fn fresh(reply: Reply) -> Result<Reply, Failure> {
     }
     Ok(reply)
 }
-fn agent(reply: Reply, fixed: Option<Uuid>) -> Result<Agent, Failure> {
+pub(super) fn agent(reply: Reply, fixed: Option<Uuid>) -> Result<Agent, Failure> {
     match reply.status() {
         Status::Observed => {
             let found = reply.agent().ok_or_else(unavailable)?;
@@ -142,7 +142,7 @@ fn agent(reply: Reply, fixed: Option<Uuid>) -> Result<Agent, Failure> {
         _ => Err(unavailable()),
     }
 }
-async fn observe(server: &Server, target: Request) -> Result<Reply, Failure> {
+pub(super) async fn observe(server: &Server, target: Request) -> Result<Reply, Failure> {
     let started = Instant::now();
     let reply = agent_read::observe(server, target)
         .await

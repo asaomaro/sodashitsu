@@ -1,0 +1,5 @@
+# 内部点検
+
+requirements R1 Sol must1/should2。同一性を初回runと最初の有効観測のinstance UUIDへ固定する起点、任意waitの活動判定は全書込ACK後の新しい観測を使うこと、指定状態idle/working/blockedを明記した。短い活動を観測できなければ成功を推測しない。
+
+design R1 Terra should1。全書込後の認証失効は送信済み結果とwait失敗をstdoutに残してexit3、それ以外のwait失敗exit1と明記。

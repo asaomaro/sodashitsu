@@ -1,0 +1,469 @@
+RUN test --release --locked -p sodashitsu-protocol --features json --lib agent_prompt::
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+    Finished `release` profile [optimized] target(s) in 14.39s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-protocol/7f12edb85fe3380e/out/sodashitsu_protocol-7f12edb85fe3380e)
+
+running 1 test
+test agent_prompt::tests::input_and_receipt_are_bounded_and_correlated ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 170 filtered out; finished in 0.00s
+
+RUN test --release --locked -p sodashitsu-management-client --lib
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+    Finished `release` profile [optimized] target(s) in 11.77s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-management-client/351c681f8dd4b772/out/sodashitsu_management_client-351c681f8dd4b772)
+
+running 21 tests
+test agent_fork::tests::notice_wire_validates_each_identifier_and_strict_status_fields ... ok
+test agent_fork::tests::fork_wire_checks_start_and_status_identities_and_strict_fields ... ok
+test agent_history::tests::strict_catalogue_and_child_identity ... ok
+test agent_fork::worktree::tests::validates_paths_revision_and_all_worktree_child_ids ... ok
+test local_tui::tests::never_exposes_a_stream_to_http_until_the_peer_confirms_the_scope ... ok
+test local_tui::tests::rejects_an_unowned_peer_before_sending_even_the_control_request ... ok
+test loopback::tests::accepts_only_numeric_loopback_and_safe_session_bytes ... ok
+test loopback::tests::machine_route_rejects_nil_ids ... ok
+test loopback::tests::dropping_an_inflight_upgrade_closes_the_real_tcp_stream ... ok
+test loopback::tests::authenticated_upgrade_exchanges_frames_over_the_owned_connection ... ok
+test loopback::tests::machine_upgrade_uses_bound_scope_and_physical_connection ... ok
+test loopback::tests::reminder_http_sends_cookie_and_origin_without_following_redirects ... ok
+test tests::an_upgraded_transport_validates_welcome_before_sending_native_requests ... ok
+test tests::expired_deadline_precedes_ready_transport_on_the_same_poll ... ok
+test loopback::tests::reminder_http_reports_lost_response_as_unknown ... ok
+test tests::pending_transport_is_not_repolled_when_readiness_arrives_after_deadline ... ok
+test tests::rpc_envelopes_enforce_id_size_and_fixed_error_shape ... ok
+test tests::worktree_notice_sends_only_an_explicit_selection_and_reads_the_recorded_child ... ok
+test tests::graph_reads_share_a_socket_and_accept_bounded_results_beyond_default_nodes ... ok
+test tests::state_event_is_observed_during_reply_and_idle_monitor_can_be_cancelled ... ok
+test tests::guarded_resume_observes_queued_state_before_one_shot_send ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+RUN test --release --locked -p sodactl --bin sodactl agent_prompt::
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `release` profile [optimized] target(s) in 22.47s
+     Running unittests src/main.rs (target/release/build/sodactl/3335bde05cdf5128/out/sodactl-3335bde05cdf5128)
+
+running 1 test
+test agent_prompt::tests::input_is_validated_before_any_connection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 0.00s
+
+RUN test --release --locked -p sodactl --test agent_prompt_cli
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+warning: constant `OTHER_RUN` is never used
+  --> crates/sodactl/tests/agent_prompt_cli.rs:30:7
+   |
+30 | const OTHER_RUN: &str = "44444444-4444-4444-8444-444444444444";
+   |       ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: variants `Unrecognized`, `Unknown`, `Old`, and `Invalid` are never constructed
+  --> crates/sodactl/tests/agent_prompt_cli.rs:41:5
+   |
+36 | enum Obs {
+   |      --- variants in this enum
+...
+41 |     Unrecognized,
+   |     ^^^^^^^^^^^^
+42 |     Unknown,
+   |     ^^^^^^^
+43 |     Old,
+   |     ^^^
+44 |     Invalid,
+   |     ^^^^^^^
+   |
+   = note: `Obs` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: function `success` is never used
+   --> crates/sodactl/tests/agent_prompt_cli.rs:261:4
+    |
+261 | fn success(out: &Output) -> Value {
+    |    ^^^^^^^
+
+warning: function `failure` is never used
+   --> crates/sodactl/tests/agent_prompt_cli.rs:270:4
+    |
+270 | fn failure(out: &Output, code: i32, name: &str) {
+    |    ^^^^^^^
+
+warning: `sodactl` (test "agent_prompt_cli") generated 4 warnings
+    Finished `release` profile [optimized] target(s) in 17.11s
+     Running tests/agent_prompt_cli.rs (target/release/build/sodactl/5ce55e1fe7bd90ba/out/agent_prompt_cli-5ce55e1fe7bd90ba)
+
+running 5 tests
+test changed_agent_after_ack_is_failure ... ok
+test written_without_wait_and_bad_receipt ... ok
+test partial_and_unknown_do_not_resend_or_wait ... ok
+test timeout_and_authentication_preserve_written ... ok
+test idle_must_follow_activity ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+RUN test --release --locked -p sodactl --bin sodactl agent_keys::
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 0.15s
+     Running unittests src/main.rs (target/release/build/sodactl/3335bde05cdf5128/out/sodactl-3335bde05cdf5128)
+
+running 2 tests
+test agent_keys::tests::agent_keys_all_arguments_are_validated_before_connecting ... ok
+test agent_keys::tests::agent_keys_only_confirms_exact_full_receipts ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 100 filtered out; finished in 0.00s
+
+RUN test --release --locked -p sodactl --bin sodactl agent_monitor::
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 0.13s
+     Running unittests src/main.rs (target/release/build/sodactl/3335bde05cdf5128/out/sodactl-3335bde05cdf5128)
+
+running 4 tests
+test agent_monitor::tests::encoded_json_is_one_safe_line_and_round_trips ... ok
+test agent_monitor::tests::arguments_are_bounded_before_connecting ... ok
+test agent_monitor::tests::observations_enforce_freshness_and_identity ... ok
+test agent_monitor::tests::screen_accepts_maximum_rows_and_rejects_changed_or_invalid_data ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 98 filtered out; finished in 0.00s
+
+RUN test --release --locked -p sodashitsu-server --lib agent_keys_tests::
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+warning: unused import: `STANDARD`
+ --> third_party/alacritty_terminal/src/term/kitty_graphics.rs:5:69
+  |
+5 |     engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
+  |                                                                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `alacritty_terminal` (lib) generated 1 warning (run `cargo fix --lib -p alacritty_terminal` to apply 1 suggestion)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+   Compiling sodashitsu-management-client v0.1.0 (/workspaces/sodashiitsu-rust/crates/management-client)
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-schedules v0.1.0 (/workspaces/sodashiitsu-rust/crates/schedules)
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+   Compiling sodashitsu-agent-usage v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-usage)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-tui v0.1.0 (/workspaces/sodashiitsu-rust/crates/tui)
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+warning: value assigned to `witness` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:303:25
+    |
+303 |                         witness = None; gesture = None;
+    |                         ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+335 |                         witness = self.publish_window(scope, target, snapshot, geometry)?;
+    |                         ----------------------------------------------------------------- `witness` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `decision` is never read
+   --> crates/tui/src/view/tab/graph/window.rs:185:28
+    |
+185 | ...let mut decision = Outcome::Back("Window closed");
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+278 | ...        _ = sleep_until(frame_deadline), if first_frame || projection.has_pending() => { decision = Outcome::Back("Pane projecti...
+    |                                                                                             -------- `decision` is overwritten here before the previous value is read
+
+warning: value assigned to `read` is never read
+   --> crates/tui/src/view/tab/local_inspection.rs:679:21
+    |
+679 |                     read = None;
+    |                     ^^^^
+    |
+    = help: maybe it is overwritten before being read?
+
+warning: type `ProjectRecord` is more private than the item `WorkspacePersistent::config`
+   --> crates/tui/src/view/tab/local_workspace.rs:127:5
+    |
+127 |     pub config: Option<project::ProjectRecord>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `WorkspacePersistent::config` is reachable at visibility `pub(in crate::view::tab)`
+    |
+note: but type `ProjectRecord` is only usable at visibility `pub(in crate::view::tab::local_workspace)`
+   --> crates/tui/src/view/tab/local_workspace/project.rs:48:1
+    |
+ 48 | pub(super) struct ProjectRecord {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: field `revision` is never read
+  --> crates/tui/src/connection/machine.rs:61:9
+   |
+59 | pub(crate) struct MachineCatalog {
+   |                   -------------- field in this struct
+60 |     pub runtime_id: Uuid,
+61 |     pub revision: Uuid,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_arrangement.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:13:14
+   |
+13 |     Rejected(Rejection),
+   |     -------- ^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+13 -     Rejected(Rejection),
+13 +     Rejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_management.rs:14:23
+   |
+14 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+14 -     AdmissionRejected(StatusCode),
+14 +     AdmissionRejected(()),
+   |
+
+warning: field `0` is never read
+  --> crates/tui/src/connection/pane_transfer.rs:11:23
+   |
+11 |     AdmissionRejected(StatusCode),
+   |     ----------------- ^^^^^^^^^^
+   |     |
+   |     field in this variant
+   |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+   |
+11 -     AdmissionRejected(StatusCode),
+11 +     AdmissionRejected(()),
+   |
+
+warning: method `observes_questions` is never used
+   --> crates/tui/src/connection/tab.rs:913:19
+    |
+877 | impl TabConnection {
+    | ------------------ method in this implementation
+...
+913 |     pub(crate) fn observes_questions(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `write_frame` is never used
+   --> crates/tui/src/file_source.rs:192:4
+    |
+192 | fn write_frame<T: Serialize>(out: &mut impl Write, value: &T) -> io::Result<()> {
+    |    ^^^^^^^^^^^
+
+warning: function `pane_body` is never used
+   --> crates/tui/src/screen.rs:281:15
+    |
+281 | pub(crate) fn pane_body(
+    |               ^^^^^^^^^
+
+warning: variant `Unchanged` is never constructed
+  --> crates/tui/src/scrollback.rs:80:5
+   |
+79 | pub(crate) enum BrowseEffect {
+   |                 ------------ variant in this enum
+80 |     Unchanged,
+   |     ^^^^^^^^^
+   |
+   = note: `BrowseEffect` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: field `end` is never read
+   --> crates/tui/src/scrollback.rs:109:5
+    |
+106 | struct Selection {
+    |        --------- field in this struct
+...
+109 |     end: CellPos,
+    |     ^^^
+    |
+    = note: `Selection` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `kind` is never used
+   --> crates/tui/src/scrollback.rs:133:19
+    |
+132 | impl SelectionProof {
+    | ------------------- method in this implementation
+133 |     pub(crate) fn kind(&self) -> SelectionKind {
+    |                   ^^^^
+
+warning: method `cursor` is never used
+  --> crates/tui/src/view/tab/local_workspace/editor.rs:61:33
+   |
+36 | impl Editor {
+   | ----------- method in this implementation
+...
+61 |     pub(in crate::view::tab) fn cursor(&self) -> usize {
+   |                                 ^^^^^^
+
+warning: field `0` is never read
+   --> crates/tui/src/view/tab/local_workspace/files.rs:204:14
+    |
+204 |     Rejected(String),
+    |     -------- ^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `SaveFinish` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+    |
+204 -     Rejected(String),
+204 +     Rejected(()),
+    |
+
+warning: methods `project` and `path` are never used
+   --> crates/tui/src/view/tab/local_workspace/ui.rs:120:12
+    |
+ 90 | impl Ui {
+    | ------- methods in this implementation
+...
+120 |     pub fn project(&self) -> Option<&str> {
+    |            ^^^^^^^
+...
+123 |     pub fn path(&self) -> &f::RelativePath {
+    |            ^^^^
+
+warning: `sodashitsu-tui` (lib) generated 19 warnings
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused import: `OriginHints`
+ --> crates/server/src/runtime/panes/pane_management.rs:7:43
+  |
+7 |     CloseImpact, ClosePlan, DisplayedRun, OriginHints, PaneLabelCheck,
+  |                                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/server/src/runtime/terminal_files/opener.rs:117:14
+    |
+117 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+117 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+117 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+    |
+
+warning: method `stop` is never used
+   --> crates/server/src/runtime/dropped_files/ingress.rs:293:31
+    |
+280 | impl StreamingSave {
+    | ------------------ method in this implementation
+...
+293 |     pub(in crate::runtime) fn stop(&self) -> Stop {
+    |                               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `candidate` is never read
+  --> crates/server/src/runtime/terminal_files/mod.rs:48:5
+   |
+45 | struct Record {
+   |        ------ field in this struct
+...
+48 |     candidate: Candidate,
+   |     ^^^^^^^^^
+
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/agent-prompt-primary/run-tests-v1.py", line 20, in <module>
+    result=subprocess.run([cargo,*args],env=env,timeout=180)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 550, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2141, in _communicate
+    self.wait(timeout=self._remaining_time(endtime))
+  File "/usr/lib/python3.12/subprocess.py", line 1264, in wait
+    return self._wait(timeout=timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2045, in _wait
+    raise TimeoutExpired(self.args, timeout)
+subprocess.TimeoutExpired: Command '['/home/asaomaro/.cargo/bin/cargo', 'test', '--release', '--locked', '-p', 'sodashitsu-server', '--lib', 'agent_keys_tests::']' timed out after 179.99998475197935 seconds

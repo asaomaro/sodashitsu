@@ -122,7 +122,7 @@ impl Options {
     }
 }
 
-async fn reject_self(target: AgentRequest) -> Result<(), Failure> {
+pub(super) async fn reject_self(target: AgentRequest) -> Result<(), Failure> {
     #[cfg(target_os = "linux")]
     if crate::pane_invocation::linux::proves_running_target(
         sodashitsu_protocol::pane_invocation::Target {

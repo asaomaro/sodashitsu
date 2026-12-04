@@ -37,7 +37,7 @@ impl Target {
         })
     }
 
-    fn read(fields: &Map<String, Value>) -> Option<Self> {
+    pub(crate) fn read(fields: &Map<String, Value>) -> Option<Self> {
         let id = |name| fields.get(name).and_then(Value::as_str).and_then(parse_id);
         Self::new(
             id("workspace_id")?,

@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "python3",
+    ".git/aidev-notification-fixtures/agent-prompt-primary/run-tests-v2.py"
+  ],
+  "cwd": "/workspaces/sodashiitsu-rust",
+  "exit": 0,
+  "elapsed_seconds": 497.774,
+  "log_sha256": "da272aedf6f90cabee660db742135787776e8a3aeff3ca75b6a68d392dfbff68"
+}

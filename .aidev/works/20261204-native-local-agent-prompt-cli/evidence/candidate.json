@@ -1,0 +1,15 @@
+{
+  "source_commit": "071c377bc823dcdcf672047c67435b697442361c",
+  "files": {
+    "soda": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/agent-prompt-primary/candidate/soda",
+      "sha256": "d89c778b0518965a924b89a45bb4612d0fbc38f9dd894f2943d29ca8b59d17a9",
+      "bytes": 79309920
+    },
+    "sodactl": {
+      "path": "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/agent-prompt-primary/candidate/sodactl",
+      "sha256": "a0befbd6a55cbf55a3eaff67d41e23e0c8ddb0390df7e4094b87207361a45779",
+      "bytes": 12892504
+    }
+  }
+}
