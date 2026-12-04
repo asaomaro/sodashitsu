@@ -78,6 +78,9 @@ def cli_cases(root):
             target = dict(workspace_id=workspace, pane_id=pane, run_id=run)
             value = observe(url, cookie, target, kind)
             assert value['agent']['state'] == 'unknown', (kind, value)
+            # Finish this direct-image sample before replacing private images below.
+            call(url, f'/api/v1/panes/{pane}/stop', cookie=cookie, method='POST',
+                 connection=ws.connection, run=run)
         print('ok 23 private copied direct images: observed kind and unknown state', flush=True)
         # Replace only the private images with actors whose actual process image
         # bears the fixed executable name. Each records each invocation once.

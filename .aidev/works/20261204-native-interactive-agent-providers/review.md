@@ -11,3 +11,5 @@
 - cross後のTUI表示補正 / Terra medium / CHECK ok / FINDINGS 0。22セルの行へ公開識別子を先頭に置き名前を続ける差分だけを点検。名前なし報告表示と子件数の扱いは従来どおり。
 
 - 正式v1後の空画面補正 / Terra medium / CHECK ok / FINDINGS 0。可視文字のない領域に改行があるだけで汎用working規則へ一致する問題を修正。実VTの回帰は修正前1FAILを確認後、修正後に観測69件PASS。固定manifestと権限・入力経路は変更していない。
+
+- 正式v2後のfixture終了処理 / Terra medium / CHECK ok / FINDINGS 0。23種の直接実行像を検証したら同runの所有プロセスを停止し、後のprivate実行ファイル置換・命名の試験へ混ぜない差分を確認。本体と固定配布物は変更しない。

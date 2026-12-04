@@ -135,3 +135,27 @@ error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
 ```
 
 空領域を可視の根拠から除く修正後、`interactive-providers-blank-screen-green-v1` はexit0。共有evaluatorの変更に対応する観測crate69件PASS、追加した回帰試験1件を含む。既成功ケースの単なる重複ではなく、共通判定の変更後の影響範囲を検証した。PTY/Web/CLIの無関係な単体試験は再実行していない。固定manifestは無改変、修正差分の独立点検は指摘0。
+
+## 正式結合 v2 の失敗（修正前）
+
+committed外部WT `10da0da5`、candidate-v2（shipping-v2 exit0、133.408秒）。正式v2はexit4、8.763秒。23種の直接実行像とunknown判定は通過。その後のfixtureが先行する23プロセスを残したまま同じQwen/Pi実行ファイルをunlinkして置換し、通常の一覧から削除済み実行像を再採取したため確認不能となった。CLIはunknown/unavailableのある一覧を成功と偽らず拒否する現契約。先行する専用プロセスを検証後に停止するfixtureの終了処理を足す。本体変更と配布物再ビルドは不要。
+
+```text
+smoke: 20261204-native-interactive-agent-providers
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --interactive-agent-providers
+ok 23 private copied direct images: observed kind and unknown state
+Traceback (most recent call last):
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/interactive_providers_formal.py", line 224, in <module>
+    cli_cases(Path(directory))
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/interactive_providers_formal.py", line 130, in cli_cases
+    rows = cli(url, cookie, 'list')['agents']
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashitsu-local-work-smoke-dec04/scripts/smoke_cli_agent_names.py", line 26, in cli
+    assert result.returncode == code, detail
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (1, '', '{"error":{"message":"agent observation unavailable","name":"AgentObservationUnavailable"}}\n')
+smoke: fail (exit 1)
+formal checks: same committed HEAD, unchanged product, fixed binaries, original config restored
+```
+
+正式v2の原因は前回のCline修正ではなくfixtureの実行像の寿命管理。rootは通常listの候補が停止済みrunを除外することもsourceで確認。修正したfixtureの構文確認・差分点検はPASS。本体のcrate/Web差分はないためcandidate-v2を再利用し、正式入口で残る利用操作を再確認する。
