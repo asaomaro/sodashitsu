@@ -20,5 +20,10 @@
 
 - T2 R2の修正: checkingの完了をrecord同一性で行い、旧接続の観測文面は破棄してunknownへ戻す。実browser RED2を保存してから修正しWeb build成功。taskcheck3回目は行わず、修正の独立再点検と回帰GREENは全体test/fresh finalへ引き継ぐ。
 
+- cross R1: fresh Terra medium、入口・契約・検証の接続。初回形式不正を1回修正後、CHECK: findings / FINDINGS: 1。
+  - [must] 再起動後の配置はstate.layout一致とpane可視だけで、逆順や方向の誤描画を捉えない。置換後と再起動後のsource/thirdのDOM位置関係を確認する。`web/tests/web-pane-arrangement.spec.ts:70` [conv:e2e-observe-browser!]
+
+- cross R2: 追加した置換後/再起動後のDOM位置の確認差分を独立再点検。CHECK: ok / FINDINGS: 0。root typecheck/diffcheck成功、receipt web-pane-arrangement-t3-geometry-static-v1 exit0/7.779秒。
+
 ## 最終独立レビュー
 未実施。
