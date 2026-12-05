@@ -269,3 +269,6 @@ pub mod web_preferences;
 
 #[cfg(feature = "json")]
 pub mod statusline_wrap;
+
+#[cfg(feature = "json")]
+pub mod agent_usage_account_cost;

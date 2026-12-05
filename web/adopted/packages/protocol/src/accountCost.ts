@@ -16,5 +16,6 @@ export interface AccountCostResult {
   byModel: CostGroup[];
   byEffort: CostGroup[];
   partial: boolean;
+  scanning: boolean;
   asOf: number;
 }

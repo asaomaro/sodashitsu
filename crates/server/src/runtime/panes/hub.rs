@@ -3117,6 +3117,7 @@ impl State {
                 let replaces_session = changes_parent
                     && !matches!(slot.report.parent(), agent_report::State::Unreported);
                 if changes_parent {
+                    slot.agents.quota.retire_pane(slot.pane.id);
                     let pending_matches_new = match (&slot.pending_quota, &event) {
                         (
                             Some(pending),
@@ -3232,6 +3233,7 @@ impl State {
                                 .is_some_and(|previous| !origin.same_process(previous))
                             {
                                 // No borrowed proof can authorize a replacement process.
+                                slot.agents.quota.retire_pane(slot.pane.id);
                                 slot.revoke_report();
                             }
                             slot.report_origin = Some(origin.clone());

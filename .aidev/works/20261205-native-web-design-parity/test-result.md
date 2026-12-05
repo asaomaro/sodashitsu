@@ -889,3 +889,28 @@ called `Result::unwrap()` on an `Err` value: Os { code: 26, kind: ExecutableFile
 
 - 最後の `claude-intake-final-v1` exit0/450.266秒 SHA `bbe09e63d9c6431b436eb5c7eea2129b0b28d28f3ac50f77d24f88670a8b59c4`: テストfixtureの入口だけ修正後、実1件成功。非peer/別run拒否、正式報告前hold、同じ実前面Claudeが会話を報告した後の実0枠採用、別session/engine・無枠報告による既確認値/時点の非更新、pane停止後の確認済みaccount維持を検証。通常製品bin・GUIと合わせ、この区切りの未解決失敗は解消した。全実行を回収し、診断用製品変更はない。
 - この区切りのserver対象試験はユニーク20件（先のfilter間の1件重複は除く）。全体1672件の実行、他OS、正式配布smokeやT4正式taskcheckの成功とは数えない。T4のcost/分析/残providerとT5/T6/T7を継続する。
+
+
+### アカウントコスト比較を接続中（D64、未受入）
+`28e423b0` の利用枠チェックポイントを通常branchへcommit/push後、同じT4でコストの既存比較・カードのダイアログへ継続。rootが原典を直読、Sol mediumが仕様、Terra mediumが3責務の私有案を担当し、rootが適用・実行する。
+- `account-cost-source-v1` exit0/29.831秒 SHA `50a8f736a57ba87a3e4c92f781d392e352d620eee8e2c0f3847b02c766e4210b`: pure/実filesystem7件。明示金額と分類・unknown差額、実0、record/cache/live、整数key順first-N、4MiB超継続でprefix金額を返さないこと、root交換で既読分を捨てることを確認。
+- `account-cost-web-v1` exit0/28.599秒 SHA `4baf5daa3c094e731262440695b6ef40a0ee339a48c5b325252c8015b8d6bf0c`: candidate型検査、cost decoder/逐次loader4・既存adapter10・Client1の実15件。0と欠測/scanning、strict key、capacity retry、掲載喪失/選択失効後の旧応答非採用を確認。実serverとのGUIは未実行。
+- rootの適用前点検でClaude cost取得のCodex scan依存、全account共通失効世代、Codex掲載のTTLだけの失効、DTO上限不一致を修正。Sourceの共有ラベルは返却時だけでなく蓄積中から65種に制限。別contextのSource内部点検で、不採用/置換済みの行が分類枠を消費する点を検出し、古い行をintern前に拒否し旧Costの未参照ラベルを回収した。設計上、既読fileを全sliceで再statする同時点snapshot契約は持たず、次の候補とroot/config・各読取のstill_namedを検証する。分類の一部省略を一度観測したpartialは保守的に残す。
+- `account-cost-check-v1` exit0/179.178秒 SHA `5fa55b7c4d2b7b7113a8e070a621a27335ee332f25a9d2bc15275b4bc34027b0`: 修正後Source実8件、strict cost DTO実1件、cost_usd追加後の最大pane invocation実1件、CLI数値実1件、json無効protocol check、server tests metadataが成功。unit fixtureのwith_shell修正は保持した。実server試験は `account-cost-server-v1` で継続。
+
+- `account-cost-bundle-v1` exit0/6.514秒 SHA `f2864530a551c9ae910d8410a338f3f6eb4a588b20c45ec61a30e7ed4ffcc24a`。通常のcost接続binはsoda SHA `e7f1413c0687b79056beb9f469b47e45bfacb12cfc2b3d748cb34f29f5cef917`、sodactl SHA `4633d4a3b27dc04c1c669f3ec7d7d684a343b693fc8dacf65746265323b046bb`。
+- この固定成果物の `account-cost-browser-v1` exit0/12.764秒 SHA `399369cfc0318bca41e9265369f7fd7943cb3391bedb09bf9552db5e1af385d5` が成功。既存Settingsの導入、実前面Claudeの正式hook/実producerがcost14とquotaを報告、同じ会話fileの明示cost-state10から実serverで合成、既存cardダイアログ/比較の両方に14ドルを表示し、primary wireで同session1件・fixture-model10・unknown4を確認。全cost要求は厳密account_keyだけ。元stdout維持・設定解除後の元CRLF bytes復元、ページ例外0も継続確認した。期間分析、他providerのUSDや正式配布受入を成功とは数えない。
+
+- `account-cost-server-v1` exit101/713.719秒 SHA `205486241bacfa8f7960603708b0503ff876f997cf5ba5e11f2ed0381bba43cb`: 通常bin再構築後、serverlib codegen7分27秒。実6件は成功し、coldのCodex cacheと共有2物理枠を使った同Claude keyの合流、片側close保持/最終close取消・settlement、無関係accountの世代非失効、Codex掲載のTTL非失効を確認。失敗は新しい試験のエラー文字列の期待だけだった。生出力:
+
+```text
+agent_conversation_ws.rs:1842:5:
+assertion `left == right` failed
+  left: String("agent_not_found")
+ right: "not_found"
+```
+
+- rootが既存 `ws/conversation.rs::reject` の `Failure::NotFound => "agent_not_found"` を直読。共有のwireは変更せず、この新規期待値だけを `agent_not_found` に合わせた。`account-cost-final-v1` で該当1件を再codegen/実行し成功。
+- 元の既コンパイルbinaryで未実行範囲を確認した `account-cost-remaining-v1` exit0/1.676秒 SHA `bb55f5c09f60a1f4856f431cb8115e5b3855d9400458e7cd79ab4f4574dddeff` は実9件成功。accounts全8件（先のfilterと重複あり）とcost_usd追加後の実Claude early intake1件。金額のみ報告でquota時刻/掲載を作らない、quotaのみ報告でliveを消さない、pane退役でliveのみ消す、existing部分枠/上限/mergeも確認。全体suite成功とは数えない。
+
+- `account-cost-final-v1` exit0/413.177秒、ログSHA `f8c546134c80f3c1dc21143f4ae4741b7c2cdcfa7c8917b06a3534ba2d2807f9`。訂正した期待値を含むpane無しアカウント/実観測時刻/コストの対象1件が成功（1675件はfilter対象外）。製品コードはGUI検証時から変更なし。全体suite・正式clean smoke・T4独立点検は未実施のまま。

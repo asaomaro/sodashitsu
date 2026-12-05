@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { inject, onMounted, onBeforeUnmount, ref } from "vue";
+import { inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import type { AccountCostResult, AccountUsage } from "@sodashitsu/protocol";
-import { ConnectionKey } from "../injection.js";
+import { ConnectionKey, NativeCompositionKey } from "../injection.js";
+import { useViewStore } from "../store/view.js";
+import { useMachinesStore } from "../store/machines.js";
+import { useUsageStore } from "../store/usage.js";
+import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
+import { AccountCostLoader } from "./accountCostLoader.js";
 const props = defineProps<{ account: AccountUsage }>();
 const emit = defineEmits<{ close: [] }>();
 const conn = inject(ConnectionKey, null),
@@ -9,29 +14,35 @@ const conn = inject(ConnectionKey, null),
 const result = ref<AccountCostResult | null>(null),
   busy = ref(false),
   error = ref("");
-let disposed = false;
+const native=inject(NativeCompositionKey,null), view=useViewStore(), machines=useMachinesStore(), usage=useUsageStore();
+const pageVisible=ref(!document.hidden), loader=new AccountCostLoader();
+function visibilityChanged() { pageVisible.value=!document.hidden; }
+let disposed = false, revision = 0;
 async function load() {
-  if (!conn || busy.value) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    const response = await conn.request("agent.account_cost", {
-      accountKey: props.account.accountKey,
-    });
-    if (!disposed) result.value = response;
-  } catch {
-    if (!disposed)
-      error.value = "コストを取得できません。接続とサーバーの対応状況を確認してください。";
-  } finally {
-    if (!disposed) busy.value = false;
-  }
+  const requestVersion=++revision;
+  loader.invalidate(); result.value=null; error.value="";
+  const key=props.account.accountKey, screenOwner=view.screen, machine=machines.selectedId;
+  const connection=native?.client.localManagementConnection();
+  const current=()=>!disposed && requestVersion===revision && pageVisible.value && view.screen===screenOwner &&
+    view.connectionState==='open' && machine===LOCAL_MACHINE_ID && machines.selectedId===machine &&
+    view.accountCostAccount?.accountKey===key && props.account.accountKey===key &&
+    usage.accounts.some(account=>account.accountKey===key) && (!connection || connection());
+  if(!conn || !current()) { busy.value=false; return; }
+  busy.value=true;
+  await loader.load(guard=>native ? native.client.readUsageAccountCost(key,guard) : conn.request("agent.account_cost",{accountKey:key}),
+    current, value=>{result.value=value;},
+    ()=>{error.value="コストを取得できません。接続とサーバーの対応状況を確認してください。";},
+    ()=>{busy.value=false;});
 }
 onMounted(() => {
   dialog.value?.showModal();
+  document.addEventListener('visibilitychange', visibilityChanged);
   void load();
 });
+watch([pageVisible,()=>view.screen,()=>view.connectionState,()=>machines.selectedId,()=>view.accountCostAccount?.accountKey,()=>usage.accounts.some(account=>account.accountKey===props.account.accountKey)],()=>{void load();});
 onBeforeUnmount(() => {
-  disposed = true;
+  disposed=true; revision++; loader.invalidate();
+  document.removeEventListener('visibilitychange', visibilityChanged);
   dialog.value?.close();
 });
 const money = (n: number | undefined) =>
@@ -59,8 +70,8 @@ const money = (n: number | undefined) =>
       <p>内訳のない金額は「不明」です。最後に使ったモデルやエフォートからの推定は行いません。</p>
       <p v-if="busy" role="status">読み込み中…</p>
       <p v-if="error" role="alert">{{ error }}</p>
-      <template v-if="result">
-        <h3>全体</h3>
+      <template v-if="result && !result.scanning">
+        <h3>{{ result.partial ? '確認できた記録USD（一部）' : '全体' }}</h3>
         <p data-account-cost-total>{{ money(result.totalUsd) }}</p>
         <p>{{ result.sessions }} セッション · コスト未取得 {{ result.unpricedSessions }} 件</p>
         <p v-if="result.totalUsd === undefined">

@@ -5,6 +5,14 @@ import type { Snapshot } from '../src/protocol';
 import { domain, W } from '../tests/fixtures';
 
 describe('native candidate connection', () => {
+  it('forwards the selected account cost through the local connection',async()=>{
+    const readUsageAccountCost=vi.fn(async()=>({accountKey:'0123456789abcdef',sessions:0,unpricedSessions:0,byModel:[],byEffort:[],partial:false,scanning:false,asOf:10}));
+    const client={localManagementConnection:()=>()=>true,readUsageAccountCost} as unknown as Client;
+    const port=nativeConnection(client);
+    expect((await port.request('agent.account_cost',{accountKey:'0123456789abcdef'})).totalUsd).toBeUndefined();
+    expect(readUsageAccountCost).toHaveBeenCalledTimes(1);
+  });
+
   it('projects actual integrations and reports partial or unknown mutations', async () => {
     const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'}},status_line:'none'} as const;
     const changeStatusline = vi.fn().mockResolvedValueOnce('partial').mockResolvedValueOnce('outcome_unknown');

@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import type { AccountCostResult, UsageReport, UsageInsightsParams } from "@sodashitsu/protocol";
-import { ConnectionKey } from "../injection.js";
+import { ConnectionKey, NativeCompositionKey } from "../injection.js";
+import { useViewStore } from "../store/view.js";
+import { useMachinesStore } from "../store/machines.js";
+import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
+import { AccountCostLoader } from "./accountCostLoader.js";
 import { useUsageStore } from "../store/usage.js";
 import UsageInsightsPanel from "./UsageInsightsPanel.vue";
 import UsageAccountCost from "./UsageAccountCost.vue";
@@ -11,6 +15,10 @@ const screen = ref("overview"),
   historyRange = ref<{ from: string; to: string } | null>(null);
 const usage = useUsageStore(),
   conn = inject(ConnectionKey, null);
+const native = inject(NativeCompositionKey, null), view = useViewStore(), machines = useMachinesStore();
+const pageVisible = ref(!document.hidden), loader = new AccountCostLoader();
+function visibilityChanged() { pageVisible.value = !document.hidden; }
+document.addEventListener('visibilitychange', visibilityChanged);
 const selectedAccountLabel = computed(
   () => usage.accounts.find((a) => a.accountKey === accountKey.value)?.label ?? "選択なし",
 );
@@ -23,6 +31,8 @@ let version = 0,
 onBeforeUnmount(() => {
   disposed = true;
   version++;
+  loader.invalidate();
+  document.removeEventListener('visibilitychange', visibilityChanged);
 });
 watch(
   () => usage.accounts,
@@ -35,24 +45,23 @@ watch(
 );
 async function loadCost() {
   const requestVersion = ++version;
-  cost.value = null;
-  error.value = "";
-  if (!accountKey.value || !conn) {
-    costBusy.value = false;
-    return;
-  }
+  loader.invalidate(); cost.value = null; error.value = "";
+  const key = accountKey.value, screenOwner = view.screen, machine = machines.selectedId;
+  const connection = native?.client.localManagementConnection();
+  const current = () => !disposed && requestVersion === version && !!key && accountKey.value === key &&
+    screen.value === 'compare' && pageVisible.value && view.screen === screenOwner &&
+    view.connectionState === 'open' && machines.selectedId === machine && machine === LOCAL_MACHINE_ID &&
+    usage.accounts.some(a => a.accountKey === key) && (!connection || connection());
+  if (!conn || !current()) { costBusy.value = false; return; }
   costBusy.value = true;
-  try {
-    const result = await conn.request("agent.account_cost", { accountKey: accountKey.value });
-    if (!disposed && requestVersion === version) cost.value = result;
-  } catch {
-    if (!disposed && requestVersion === version)
-      error.value = "アカウントの記録を取得できませんでした。";
-  } finally {
-    if (!disposed && requestVersion === version) costBusy.value = false;
-  }
+  await loader.load(
+    guard => native ? native.client.readUsageAccountCost(key, guard) : conn.request("agent.account_cost", {accountKey:key}),
+    current, value => { cost.value = value; },
+    () => { error.value = "アカウントの記録を取得できませんでした。"; },
+    () => { costBusy.value = false; },
+  );
 }
-watch(accountKey, loadCost);
+watch([accountKey, screen, pageVisible, () => view.screen, () => view.connectionState, () => machines.selectedId], () => { void loadCost(); });
 const reportKind = ref<"claude" | "codex" | "muse" | "agy" | "copilot">("codex"),
   model = ref(""),
   report = ref<UsageReport | null>(null),
@@ -147,7 +156,7 @@ async function generate() {
           ><label
             >コストの対象<select
               v-model="accountKey"
-              :disabled="reportBusy || costBusy"
+              :disabled="reportBusy"
               data-report-account
             >
               <option value="">追加しない</option>

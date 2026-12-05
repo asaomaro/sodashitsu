@@ -23,7 +23,6 @@ const money = (n: number | undefined) =>
         <label
           >アカウント<select
             :value="selected"
-            :disabled="busy"
             data-analytics-account
             @change="emit('select', ($event.target as HTMLSelectElement).value)"
           >
@@ -38,10 +37,11 @@ const money = (n: number | undefined) =>
       </div>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
-    <template v-if="cost"
+    <p v-if="busy" role="status">記録を読み込み中…</p>
+    <template v-if="cost && !cost.scanning"
       ><div class="cost-metrics">
         <article>
-          <span>アカウント累計USD（期間指定なし）</span><strong>{{ money(cost.totalUsd) }}</strong>
+          <span>{{ cost.partial ? '確認できた記録USD（一部）' : 'アカウント累計USD（期間指定なし）' }}</span><strong>{{ money(cost.totalUsd) }}</strong>
         </article>
         <article>
           <span>セッション</span><strong>{{ cost.sessions }}</strong>

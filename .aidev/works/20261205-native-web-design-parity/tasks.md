@@ -126,3 +126,5 @@ T4送信の追加検証: 最終通常server試験で子direct/共有上限/用�
 
 
 T4アカウント利用枠の中間実績: pane無しCodex枠の0/追記/記録時点を既存Dashboardへ接続。Claudeは既存Settingsから元statusLine表示を保つ導入→実前面peer報告→既存AccountCard→解除で元CRLF bytes復元まで候補GUI確認。Source/protocol/CLI/persist/Webと実server対象20件を確認。離脱後の不要照会停止と256KiB書込み上限を修正し、別件11WIPを含めずチェックポイント化する。cost/分析/残provider、正式taskcheck/配布受入は未完了のまま。
+
+T4アカウントコストの中間実績: 原典の既存card/比較画面を保ち、Claudeの明示cost-state・現行weeklyデータと実statusline報告を単一sessionへ合成。Source8/protocol・CLI/Web対象試験、実serverの合流/取消/世代/部分走査、実GUIの14ドル・model10/unknown4・session1を確認。新規試験の共有エラー期待値を訂正して最終1件も成功。別件11WIPを除いてチェックポイント化。期間分析/残provider/T4全体点検と配布受入は未了、全体受入率据置き。

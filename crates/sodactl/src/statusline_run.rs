@@ -206,10 +206,17 @@ mod linux {
             session_id,
             config_key,
             config_name,
+            cost_usd: cost(obj.get("cost")),
             five_hour: window(limits.and_then(|l| l.get("five_hour"))),
             seven_day: window(limits.and_then(|l| l.get("seven_day"))),
             spend_limit: spend(limits.and_then(|l| l.get("spend_limit"))),
         })
+    }
+    fn cost(value: Option<&serde_json::Value>) -> Option<f64> {
+        value
+            .and_then(|v| v.get("total_cost_usd"))
+            .and_then(serde_json::Value::as_f64)
+            .filter(|v| v.is_finite() && (0.0..=1_000_000_000.0).contains(v))
     }
     #[cfg(test)]
     mod tests {
@@ -217,6 +224,9 @@ mod linux {
         use serde_json::json;
         #[test]
         fn quota_values_preserve_missing_and_zero() {
+            assert_eq!(cost(Some(&json!({"total_cost_usd":0}))), Some(0.0));
+            assert_eq!(cost(None), None);
+            assert_eq!(cost(Some(&json!({"total_cost_usd":-1}))), None);
             let value = json!({"used_percentage":0,"resets_at":2});
             let got = window(Some(&value)).unwrap();
             assert_eq!(got.used_percent, 0.0);

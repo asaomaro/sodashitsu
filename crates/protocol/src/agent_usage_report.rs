@@ -23,6 +23,7 @@ pub struct Report {
     pub session_id: Uuid,
     pub config_key: String,
     pub config_name: Option<String>,
+    pub cost_usd: Option<f64>,
     pub five_hour: Option<Window>,
     pub seven_day: Option<Window>,
     pub spend_limit: Option<Spend>,
@@ -45,7 +46,8 @@ fn name(s: &str) -> bool {
 }
 impl Report {
     pub fn valid(&self) -> bool {
-        !self.session_id.is_nil()
+        usd(self.cost_usd)
+            && !self.session_id.is_nil()
             && self.config_key.len() == 16
             && self
                 .config_key
@@ -65,10 +67,16 @@ impl Report {
             })
     }
     pub fn parse(value: &Value) -> Option<Self> {
-        let fields = value.as_object().filter(|m| m.len() == 6)?;
+        let fields = value.as_object().filter(|m| m.len() == 7)?;
         let raw_id = fields.get("session_id")?.as_str()?;
         crate::pane_invocation::parse_id(raw_id)?;
-        for name in ["config_name", "five_hour", "seven_day", "spend_limit"] {
+        for name in [
+            "config_name",
+            "cost_usd",
+            "five_hour",
+            "seven_day",
+            "spend_limit",
+        ] {
             fields.get(name)?;
         }
         for name in ["five_hour", "seven_day"] {
@@ -119,6 +127,7 @@ mod tests {
             session_id: Uuid::from_u128(4),
             config_key: "1234567890abcdef".into(),
             config_name: Some("\"".repeat(64)),
+            cost_usd: Some(1_000_000_000.0),
             five_hour: Some(window.clone()),
             seven_day: Some(window),
             spend_limit: Some(spend),
@@ -137,6 +146,14 @@ mod tests {
         let parsed = Request::parse(&bytes).unwrap();
         assert!(matches!(parsed.operation, Operation::AgentUsageReport(value) if value == report));
         let mut raw = serde_json::to_value(report).unwrap();
+        let mut missing = raw.clone();
+        missing.as_object_mut().unwrap().remove("cost_usd");
+        assert!(Report::parse(&missing).is_none());
+        raw["cost_usd"] = json!(0.0);
+        assert_eq!(Report::parse(&raw).unwrap().cost_usd, Some(0.0));
+        raw["cost_usd"] = json!(1_000_000_001.0);
+        assert!(Report::parse(&raw).is_none());
+        raw["cost_usd"] = json!(null);
         raw["config_key"] = json!("/tmp/secret");
         assert!(Report::parse(&raw).is_none());
         raw["config_key"] = json!("1234567890abcdef");

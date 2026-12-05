@@ -36,6 +36,25 @@ impl Cache {
             }),
         }
     }
+    pub(super) fn cached_codex_listed(&self, key: &str) -> bool {
+        self.state
+            .lock()
+            .ok()
+            .and_then(|s| {
+                s.cached
+                    .as_ref()
+                    .map(|(_, v)| v.accounts.iter().any(|a| a.kind == "codex" && a.key == key))
+            })
+            .unwrap_or(false)
+    }
+    pub(super) fn publish_codex<T>(&self, key: &str, send: impl FnOnce() -> T) -> Option<T> {
+        let s = self.state.lock().ok()?;
+        let (_, v) = s.cached.as_ref()?;
+        if !v.accounts.iter().any(|a| a.kind == "codex" && a.key == key) {
+            return None;
+        }
+        Some(send())
+    }
 }
 
 fn now_ms() -> Option<u64> {
@@ -163,12 +182,30 @@ pub(in crate::runtime) struct ClaudeStore {
 struct ClaudeState {
     accounts: std::collections::VecDeque<ClaudeAccount>,
     panes: std::collections::VecDeque<(uuid::Uuid, String)>,
+    live: std::collections::VecDeque<LiveCost>,
+    live_generation: u64,
+}
+#[derive(Clone, Debug)]
+pub(in crate::runtime) struct LiveCost {
+    pub pane: uuid::Uuid,
+    pub config_key: String,
+    pub session_id: uuid::Uuid,
+    pub usd: f64,
+    pub adopted_at_ms: i64,
 }
 struct ClaudeAccount {
     key: String,
+    generation: u64,
     config_name: Option<String>,
     account: Account,
     panes: std::collections::VecDeque<uuid::Uuid>,
+}
+fn bump(state: &mut ClaudeState, key: &str) {
+    state.live_generation = state.live_generation.wrapping_add(1);
+    let generation = state.live_generation;
+    if let Some(account) = state.accounts.iter_mut().find(|v| v.key == key) {
+        account.generation = generation;
+    }
 }
 fn claude_account_key(config_key: &str) -> String {
     let mut hash = Sha256::new();
@@ -188,7 +225,7 @@ impl ClaudeStore {
         pane: uuid::Uuid,
         report: &sodashitsu_protocol::agent_usage_report::Report,
     ) {
-        if !report.valid() || !report.has_quota() {
+        if !report.valid() || (!report.has_quota() && report.cost_usd.is_none()) {
             return;
         }
         let Some(now) = now_ms() else {
@@ -225,18 +262,78 @@ impl ClaudeStore {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
+        let previous = state.live.iter().find(|v| v.pane == pane).cloned();
+        if previous
+            .as_ref()
+            .is_some_and(|v| v.config_key != report.config_key || v.session_id != report.session_id)
+        {
+            state.live.retain(|v| v.pane != pane);
+            bump(&mut state, &previous.as_ref().unwrap().config_key);
+        }
         state.panes.retain(|(id, _)| *id != pane);
         for entry in &mut state.accounts {
             entry.panes.retain(|id| *id != pane);
         }
         if state.panes.len() >= 256 {
-            if let Some((old, _)) = state.panes.pop_front() {
+            if let Some((old, old_key)) = state.panes.pop_front() {
+                let n = state.live.len();
+                state.live.retain(|v| v.pane != old);
+                if n != state.live.len() {
+                    bump(&mut state, &old_key);
+                }
+                for entry in &mut state.accounts {
+                    entry.panes.retain(|id| *id != old);
+                }
+            }
+        }
+        if state
+            .panes
+            .iter()
+            .filter(|(_, key)| key == &report.config_key)
+            .count()
+            >= 16
+        {
+            if let Some(index) = state
+                .panes
+                .iter()
+                .position(|(_, key)| key == &report.config_key)
+            {
+                let (old, old_key) = state.panes.remove(index).expect("index in range");
+                let n = state.live.len();
+                state.live.retain(|v| v.pane != old);
+                if n != state.live.len() {
+                    bump(&mut state, &old_key);
+                }
                 for entry in &mut state.accounts {
                     entry.panes.retain(|id| *id != old);
                 }
             }
         }
         state.panes.push_back((pane, report.config_key.clone()));
+        if let Some(usd) = report.cost_usd {
+            let existed = state.live.iter().any(|v| v.pane == pane);
+            state.live.retain(|v| v.pane != pane);
+            if !existed {
+                bump(&mut state, &report.config_key);
+            }
+            state.live.push_back(LiveCost {
+                pane,
+                config_key: report.config_key.clone(),
+                session_id: report.session_id,
+                usd,
+                adopted_at_ms: now as i64,
+            });
+        }
+        if !report.has_quota() {
+            if let Some(entry) = state
+                .accounts
+                .iter_mut()
+                .find(|entry| entry.key == report.config_key)
+            {
+                entry.panes.push_back(pane);
+            }
+            return;
+        }
         if !state
             .accounts
             .iter()
@@ -244,11 +341,16 @@ impl ClaudeStore {
         {
             if state.accounts.len() >= 16 {
                 if let Some(old) = state.accounts.pop_front() {
+                    state.live_generation = state.live_generation.wrapping_add(1);
                     state.panes.retain(|(_, key)| key != &old.key);
+                    state.live.retain(|v| v.config_key != old.key);
                 }
             }
+            state.live_generation = state.live_generation.wrapping_add(1);
+            let generation = state.live_generation;
             state.accounts.push_back(ClaudeAccount {
                 key: report.config_key.clone(),
+                generation,
                 config_name: report.config_name.clone(),
                 account: Account {
                     key: claude_account_key(&report.config_key),
@@ -312,10 +414,53 @@ impl ClaudeStore {
     pub(in crate::runtime) fn retire_pane(&self, pane: uuid::Uuid) {
         if let Ok(mut state) = self.state.lock() {
             state.panes.retain(|(id, _)| *id != pane);
+            let old = state
+                .live
+                .iter()
+                .find(|v| v.pane == pane)
+                .map(|v| v.config_key.clone());
+            state.live.retain(|v| v.pane != pane);
+            if let Some(key) = old {
+                bump(&mut state, &key);
+            }
             for entry in &mut state.accounts {
                 entry.panes.retain(|id| *id != pane);
             }
         }
+    }
+    pub(in crate::runtime) fn cost_selection(
+        &self,
+        account_key: &str,
+    ) -> Option<(String, u64, Vec<LiveCost>)> {
+        let state = self.state.lock().ok()?;
+        let account = state
+            .accounts
+            .iter()
+            .find(|v| v.account.key == account_key)?;
+        let mut live: Vec<_> = state
+            .live
+            .iter()
+            .filter(|v| v.config_key == account.key)
+            .cloned()
+            .collect();
+        live.sort_by_key(|v| v.adopted_at_ms);
+        Some((account.key.clone(), account.generation, live))
+    }
+    pub(in crate::runtime) fn publish_cost<T>(
+        &self,
+        key: &str,
+        generation: u64,
+        send: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let s = self.state.lock().ok()?;
+        if !s
+            .accounts
+            .iter()
+            .any(|a| a.account.key == key && a.generation == generation)
+        {
+            return None;
+        }
+        Some(send())
     }
     fn merge(&self, base: &Snapshot) -> Snapshot {
         let mut result = base.clone();
@@ -675,10 +820,104 @@ mod tests {
 mod claude_tests {
     use super::*;
     use sodashitsu_protocol::agent_usage_report::{Report, Window};
+    #[test]
+    fn unrelated_account_lifetime_does_not_revoke_current_account() {
+        let store = ClaudeStore::default();
+        let a = uuid::Uuid::from_u128(1);
+        let b = uuid::Uuid::from_u128(2);
+        let mut first = report("1111111111111111".into());
+        first.cost_usd = Some(1.0);
+        store.note(a, &first);
+        let key = claude_account_key(&first.config_key);
+        let generation = store.cost_selection(&key).unwrap().1;
+        let mut second = report("2222222222222222".into());
+        second.cost_usd = Some(2.0);
+        store.note(b, &second);
+        store.retire_pane(b);
+        assert_eq!(store.cost_selection(&key).unwrap().1, generation);
+        assert_eq!(store.publish_cost(&key, generation, || 42), Some(42));
+        store.retire_pane(a);
+        assert!(store.publish_cost(&key, generation, || 42).is_none());
+    }
+    #[test]
+    fn expired_codex_cache_retains_last_listed_account_until_replaced() {
+        let cache = Cache::new();
+        let key = "0123456789abcdef";
+        let account = Account {
+            key: key.into(),
+            kind: "codex",
+            label: "codex".into(),
+            plan: None,
+            source: "rollout",
+            recorded_at_ms: None,
+            observed_at_ms: 1,
+            windows: vec![],
+        };
+        cache.state.lock().unwrap().cached = Some((
+            Instant::now(),
+            Arc::new(Snapshot {
+                version: 1,
+                accounts: vec![account],
+                partial: false,
+                scanning: true,
+                observed_at_ms: 1,
+            }),
+        ));
+        assert_eq!(cache.publish_codex(key, || 42), Some(42));
+        cache.state.lock().unwrap().cached = Some((
+            Instant::now(),
+            Arc::new(Snapshot {
+                version: 1,
+                accounts: vec![],
+                partial: false,
+                scanning: false,
+                observed_at_ms: 2,
+            }),
+        ));
+        assert!(cache.publish_codex(key, || 42).is_none());
+    }
+    #[test]
+    fn cost_only_keeps_quota_timestamp_and_retires_live_without_losing_quota() {
+        let store = ClaudeStore::default();
+        let pane = uuid::Uuid::from_u128(7);
+        let mut value = report("1234567890abcdef".into());
+        value.five_hour = None;
+        value.cost_usd = Some(0.0);
+        store.note(pane, &value);
+        assert!(store.state.lock().unwrap().accounts.is_empty());
+        value.five_hour = Some(Window {
+            used_percent: 10.0,
+            resets_at_ms: None,
+        });
+        value.cost_usd = None;
+        store.note(pane, &value);
+        let key = claude_account_key(&value.config_key);
+        let (_, _, live) = store.cost_selection(&key).unwrap();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].usd, 0.0);
+        let timestamp = store.state.lock().unwrap().accounts[0]
+            .account
+            .observed_at_ms;
+        value.five_hour = None;
+        value.cost_usd = Some(3.0);
+        store.note(pane, &value);
+        assert_eq!(
+            store.state.lock().unwrap().accounts[0]
+                .account
+                .observed_at_ms,
+            timestamp
+        );
+        let generation = store.cost_selection(&key).unwrap().1;
+        store.retire_pane(pane);
+        let (_, after, live) = store.cost_selection(&key).unwrap();
+        assert!(live.is_empty());
+        assert_ne!(after, generation);
+    }
     fn report(key: String) -> Report {
         Report {
             session_id: uuid::Uuid::from_u128(123),
             config_key: key,
+            cost_usd: None,
             config_name: Some("profile".into()),
             five_hour: Some(Window {
                 used_percent: 0.0,

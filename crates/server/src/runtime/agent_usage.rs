@@ -1,4 +1,5 @@
 //! Own reads from an authenticated current pane's agent record.
+mod account_cost;
 pub(in crate::runtime) mod accounts;
 pub(in crate::runtime) mod codex_children;
 pub(in crate::runtime) mod codex_control;
@@ -44,6 +45,7 @@ pub(super) struct Broker {
     slots: Arc<Semaphore>,
     history: history::Cache,
     accounts: accounts::Cache,
+    account_cost: account_cost::Cache,
     codex_children: codex_children::Cache,
     pub(in crate::runtime) codex_control: Arc<codex_control::Ledger>,
     #[cfg(test)]
@@ -66,6 +68,7 @@ impl Broker {
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             history: history::Cache::new(),
             accounts: accounts::Cache::new(),
+            account_cost: account_cost::Cache::new(),
             codex_children: codex_children::Cache::new(),
             codex_control: Arc::new(codex_control::Ledger::default()),
             #[cfg(test)]

@@ -207,6 +207,12 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
         throw error;
       }
     }
+    if (method === 'agent.account_cost') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const owner=client.localManagementConnection(), current=()=>owner()&&(!view?.local||view.local());
+      if(!current())throw new OperationError('stale_connection');
+      return await client.readUsageAccountCost((params as ParamsOf<'agent.account_cost'>).accountKey,current) as ResultOf<M>;
+    }
     if (method === 'server.resources' || method === 'server.resource_monitor') {
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       const connection=client.connectionId, current=()=>!!connection&&client.connectionId===connection&&(!view?.local||view.local());

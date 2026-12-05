@@ -41,6 +41,7 @@ struct Prepared {
 enum PublicationScope {
     Report(BindingScope, bool),
     Run(BindingRun),
+    AccountCost(String, Option<u64>),
 }
 
 pub(super) struct Reply {
@@ -51,6 +52,7 @@ pub(super) struct Reply {
 enum Action {
     List(ListRequest, Instant),
     Accounts(Instant),
+    AccountCost(String, Instant),
     Resume(ResumeRequest, Instant, Arc<RunSendGate>),
     ForkPreview(sodashitsu_agent_observation::Request, Instant),
     ForkWorktreePreview(super::agent_fork::WorktreePreviewRequest, Instant),
@@ -93,6 +95,7 @@ pub(super) fn start(
     if matches!(
         request.method,
         Method::AgentUsageAccounts
+            | Method::AgentUsageAccountCost
             | Method::AgentForkPreview
             | Method::AgentForkWorktreePreview
             | Method::AgentForkWorktreeStart
@@ -104,6 +107,14 @@ pub(super) fn start(
         return Err((id, Failure::Unauthorized));
     }
     let (action, resume_admission) = match request.method {
+        Method::AgentUsageAccountCost => {
+            let key = request
+                .params
+                .as_ref()
+                .and_then(sodashitsu_protocol::agent_usage_account_cost::request)
+                .ok_or((id, Failure::Invalid))?;
+            (Action::AccountCost(key, agent_usage::deadline()), None)
+        }
         Method::AgentUsageAccounts => {
             if !request
                 .params
@@ -199,6 +210,18 @@ pub(super) fn start(
     tokio::spawn(async move {
         let operation = async {
             let (encoded, deadline, publication_scope) = match action {
+                Action::AccountCost(key, deadline) => {
+                    let (cost, generation) = shared
+                        .agent_usage
+                        .account_cost(connection.clone(), key.clone(), deadline)
+                        .await?;
+                    let encoded = cost.encode(id).map_err(|_| Failure::Internal)?;
+                    (
+                        encoded,
+                        Some(deadline),
+                        Some(PublicationScope::AccountCost(key, generation)),
+                    )
+                }
                 Action::Accounts(deadline) => {
                     let snapshot = shared
                         .agent_usage
@@ -416,6 +439,16 @@ pub(super) async fn deliver(
                 send()
             })
         }
+        Some(PublicationScope::AccountCost(key, generation)) => prepared
+            .connection
+            .publish(|| {
+                shared
+                    .agent_usage
+                    .publish_cost(&key, generation, send)
+                    .ok_or(Failure::NotFound)?
+            })
+            .map_err(agents::runtime)
+            .and_then(|result| result),
         Some(PublicationScope::Run(run)) => prepared
             .connection
             .publish(|| run.while_current(send).ok_or(Failure::Changed)?)

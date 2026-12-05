@@ -3443,3 +3443,14 @@ it('uses strict native statusline requests and preserves an ambiguous mutation o
     ['agent_integrations_status',{}],['agent_statusline_install',{}],['agent_statusline_uninstall',{}],
   ]);
 });
+
+it('reads account cost with an exact key and fences selection before the wire send',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;const key='0123456789abcdef';
+  const result={version:1,account_key:key,total_usd:0,sessions:1,unpriced_sessions:0,by_model:[],by_effort:[],partial:false,scanning:false,as_of_ms:12};
+  socket.handler=value=>queueMicrotask(()=>socket.reply(value.id,result));
+  expect((await f.c.readUsageAccountCost(key,()=>true)).totalUsd).toBe(0);
+  expect(socket.sent.filter(v=>v.method==='agent_usage_account_cost').at(-1)?.params).toEqual({account_key:key});
+  const before=socket.sent.length;
+  await expect(f.c.readUsageAccountCost(key,()=>false)).rejects.toMatchObject({code:'stale_connection'});
+  expect(socket.sent.length).toBe(before);
+});

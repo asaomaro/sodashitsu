@@ -1826,6 +1826,27 @@ async fn account_quotas_work_without_a_pane_and_cache_real_observation_time() {
     assert!(account["observed_at_ms"].as_u64().unwrap() > 0);
     assert_eq!(account["windows"][0]["used_percent"], 0.0);
     assert_eq!(account["windows"][1]["used_percent"], 12.5);
+    let key = account["key"].as_str().unwrap();
+    let known = socket
+        .call("agent_usage_account_cost", Some(json!({"account_key":key})))
+        .await;
+    assert_eq!(known["result"]["account_key"], key);
+    assert!(known["result"]["total_usd"].is_null());
+    assert_eq!(known["result"]["sessions"], 0);
+    let unknown = socket
+        .call(
+            "agent_usage_account_cost",
+            Some(json!({"account_key":"0000000000000000"})),
+        )
+        .await;
+    assert_eq!(unknown["error"]["code"], "agent_not_found");
+    let invalid = socket
+        .call(
+            "agent_usage_account_cost",
+            Some(json!({"account_key":key,"path":"ignored"})),
+        )
+        .await;
+    assert!(invalid.get("error").is_some());
     let visible = first.to_string();
     assert!(!visible.contains(f.root.to_str().unwrap()));
     fs::write(&record, format!("{}\n", row(40.0))).unwrap();
@@ -1916,6 +1937,78 @@ async fn simultaneous_account_screens_share_one_worker_and_last_close_cancels_it
     f.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_cost_same_key_coalesces_and_last_close_settles_physical_read() {
+    use sodashitsu_protocol::agent_usage_report::{Report, Window};
+    let f = AgentHttpFixture::new().await;
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let report = Report {
+        session_id: Uuid::from_u128(8),
+        config_key: "1234567890abcdef".into(),
+        config_name: None,
+        cost_usd: Some(0.0),
+        five_hour: Some(Window {
+            used_percent: 0.0,
+            resets_at_ms: None,
+        }),
+        seven_day: None,
+        spend_limit: None,
+    };
+    f.server
+        .shared
+        .agents
+        .quota
+        .note(Uuid::from_u128(1), &report);
+    let mut one = Socket::open(&f, &f.cookie).await;
+    let mut two = Socket::open(&f, &f.cookie).await;
+    let list = one.call("agent_usage_accounts", Some(json!({}))).await;
+    let key = list["result"]["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["kind"] == "claude")
+        .unwrap()["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Coalescing a known Claude account must not refresh the expired Codex cache.
+    f.server.shared.agent_usage.expire_accounts_for_test();
+    let gate = f.server.shared.agent_usage.read_fixture();
+    let _first = one
+        .send_call("agent_usage_account_cost", Some(json!({"account_key":key})))
+        .await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    // A second physical reader exhausts the global two slots; the existing
+    // Claude key must still join its already-running worker without Codex IO.
+    let held = f.server.shared.agent_usage.hold_cost_test_slot().unwrap();
+    let _second = two
+        .send_call("agent_usage_account_cost", Some(json!({"account_key":key})))
+        .await;
+    timeout(QUICK, async {
+        while f.server.shared.agent_usage.cost_waiters_for_test() != 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    one.send_close().await;
+    timeout(QUICK, async {
+        while f.server.shared.agent_usage.cost_waiters_for_test() != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    two.send_close().await;
+    timeout(QUICK, gate.exited.notified()).await.unwrap();
+    drop(held);
+    f.server.shared.agent_usage.wait_for_read_capacity().await;
+    f.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn claude_quota_early_report_requires_foreground_peer_and_survives_pane_retirement() {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -1945,6 +2038,7 @@ async fn claude_quota_early_report_requires_foreground_peer_and_survives_pane_re
     let value = Report {
         session_id: SESSION.parse().unwrap(),
         config_key: "1234567890abcdef".into(),
+        cost_usd: None,
         config_name: Some("custom".into()),
         five_hour: Some(Window {
             used_percent: 0.0,

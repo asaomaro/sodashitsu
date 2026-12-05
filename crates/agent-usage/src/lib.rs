@@ -1,5 +1,7 @@
 //! Bounded, read-only usage statistics and conversation text from agent records.
 #[cfg(target_os = "linux")]
+pub mod account_cost;
+#[cfg(target_os = "linux")]
 pub mod child_usage;
 mod claude;
 mod codex;
@@ -19,10 +21,11 @@ pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};
 #[cfg(target_os = "linux")]
 pub use source::{
-    ChildUsageScan, CodexAccountsObservation, CodexAccountsScan, CodexChildControl,
-    CodexChildTurnObservation, CodexChildTurnScan, CodexChildUsageScan, CodexParentPage,
-    CodexParentScan, NativeHistory, NativePresence, NativeTarget, ResumeRecord, Sources,
-    SummaryInput, rewrite_verified_transfer, verify_archived_transfer, verify_transfer,
+    AccountCostObservation, AccountCostScan, ChildUsageScan, CodexAccountsObservation,
+    CodexAccountsScan, CodexChildControl, CodexChildTurnObservation, CodexChildTurnScan,
+    CodexChildUsageScan, CodexParentPage, CodexParentScan, NativeHistory, NativePresence,
+    NativeTarget, ResumeRecord, Sources, SummaryInput, rewrite_verified_transfer,
+    verify_archived_transfer, verify_transfer,
 };
 
 use serde_json::Value;
