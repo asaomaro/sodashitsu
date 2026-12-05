@@ -664,3 +664,68 @@ async fn workspace_organization_revoked_session_after_acceptance_is_unknown() {
     );
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn organization_items_require_live_browser_and_check_projection() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let fixture = AgentHttpFixture::with_nested_project().await;
+    let base = fixture.server.url();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let mut handshake = format!("ws://{}/api/v1/ws", fixture.server.address())
+        .into_client_request()
+        .unwrap();
+    for (name, value) in [
+        ("cookie", fixture.cookie.as_str()),
+        ("origin", base.as_str()),
+        ("sec-websocket-protocol", "soda.v1"),
+    ] {
+        handshake.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let (mut socket, _) = tokio_tungstenite::connect_async(handshake).await.unwrap();
+    let welcome = timeout(DEADLINE, socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    let connection = welcome["connection_id"].as_str().unwrap();
+    let path = format!("{base}/api/v1/workspace-organization/items");
+    assert_eq!(
+        client
+            .get(&path)
+            .header(header::COOKIE, &fixture.cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::UNAUTHORIZED
+    );
+    let response = client
+        .get(&path)
+        .header(header::COOKIE, &fixture.cookie)
+        .header("soda-connection-id", connection)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let items: serde_json::Value = response.json().await.unwrap();
+    let id = items["items"][0]["workspace_id"].as_str().unwrap();
+    let body = serde_json::json!({"op":"create_group_for_item","group_id":Uuid::new_v4(),"label":"one","workspace_id":id,"expected_projection":items["expected_projection"]});
+    let endpoint = format!("{base}/api/v1/workspace-organization");
+    let send = || {
+        client
+            .post(&endpoint)
+            .header(header::COOKIE, &fixture.cookie)
+            .header(header::ORIGIN, base.as_str())
+            .header("soda-connection-id", connection)
+            .json(&body)
+            .send()
+    };
+    assert_eq!(send().await.unwrap().status(), reqwest::StatusCode::OK);
+    let stale = send().await.unwrap();
+    assert_eq!(stale.status(), reqwest::StatusCode::CONFLICT);
+    assert_eq!(
+        stale.json::<serde_json::Value>().await.unwrap()["code"],
+        "target_changed"
+    );
+}

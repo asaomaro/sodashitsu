@@ -1,7 +1,8 @@
 import type { ClosePreparation } from '@sodashitsu/client-core';
 import { Client, OperationError } from '../src/client';
-import { integer, object, ProtocolError, text, uuid, type Document } from '../src/protocol';
+import { integer, object, ProtocolError, text, uuid } from '../src/protocol';
 import { capture, equal, type Run, type Screen } from '../src/pane-transfer';
+import { nativeScreenProjection } from './native-screen';
 
 type Kind = ClosePreparation['kind'];
 type Focus = { workspace_id: string; tab_id: string; pane_id: string; layout_digest: number[]; runs: Run[] };
@@ -41,26 +42,10 @@ export class NativeManagement {
   private records = new WeakMap<object, RecordValue>();
   constructor(private readonly client: Client, private readonly selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null }) {}
 
-  private projection(): { document: Document; expected: Parameters<typeof capture>[1] } {
-    const document = this.client.state, selection = this.selection();
-    const workspace = document?.snapshot.workspaces.find(w => w.id === selection.workspaceId);
-    const tab = workspace?.tabs.find(t => t.id === selection.tabId);
-    if (!document || !workspace || !tab || !selection.paneId || !tab.panes.some(p => p.id === selection.paneId && p.content.kind === 'terminal')) throw new OperationError('target_changed');
-    const terminal_ids = tab.panes.filter(p => p.content.kind === 'terminal').map(p => p.id).sort();
-    const visible = tab.zoomed_pane_id ? [tab.zoomed_pane_id] : terminal_ids;
-    const runs: Run[] = [];
-    for (const id of visible) {
-      const status = this.client.statuses.get(id);
-      if (!status) throw new OperationError('target_changed');
-      if (status.status === 'running') {
-        if (!status.run_id || !this.client.canResize(id, status.run_id)) throw new OperationError('target_changed');
-        runs.push({ pane_id: id, run_id: status.run_id });
-      }
-    }
-    runs.sort((a, b) => a.pane_id.localeCompare(b.pane_id));
-    return { document, expected: { workspace_id: workspace.id, tab_id: tab.id, selected_pane_id: selection.paneId,
-      layout: structuredClone(tab.layout), zoomed_pane_id: tab.zoomed_pane_id, terminal_ids, visible_runs: runs,
-      input: runs.find(run => run.pane_id === selection.paneId) ?? null, saved_focus: document.snapshot.focus } };
+  private projection(): ReturnType<typeof nativeScreenProjection> {
+    const selection = this.selection();
+    if (!selection.paneId) throw new OperationError('target_changed');
+    return nativeScreenProjection(this.client, selection, selection.paneId);
   }
 
   async prepare(kind: Kind, id: string): Promise<ClosePreparation> {

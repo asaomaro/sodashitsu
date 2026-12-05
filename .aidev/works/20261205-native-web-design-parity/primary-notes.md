@@ -43,3 +43,8 @@ Sol mediumによる内部API棚卸しで、settings汎用共有値/OTP/worktree�
 
 ## T3 共有設定の値域照合
 rootが固定原典のprotocol/theme.ts、commands.ts、display.ts、client-core/keyPrefs.ts::serializeKeyPrefs、keys/bindings.ts/navigateKeys.ts、sidebar/rowLayout.ts、tabbar/tabBarRight.ts、theme/uiTokens.ts/themeOverrides.tsを直読。19テーマのうち実装で不足していたassistant2種を修正依頼し反映。ACTIONS/NAVIGATEの全IDを原典から抽出してDTOと比較しmissing/extra双方0、CSS20キー・固定row token・命令ID正規表現・float含むdockの型を確認。旧SharedPrefsはunknown保持/版混在を目的とするため採用せず、新規documentの厳密な許可値にする。
+
+## T3 項目単位編成の原典照合
+rootは固定原典 `server/src/session/SessionModel.ts:523-622` と `client-core/src/workspace/workspaceGrouping.ts:47-205`、`web/src/actions/ActionDispatcher.ts:630-662,1568-1602`、PaneFrame:594-655を直読。グループ作成は指定workspaceの項目全体を一度に所属させu直前へ挿入、所属変更も全項目を行先末尾、解除はu末尾。項目moveは同containerのbefore/null末尾、自己・異container不可。worktree代表は取得済代表優先、repo項目は本体先頭/他は既存順、非代表は単独。固定UIが必要とする順序・membershipの動作であり新管理画面を作る理由にはしない。
+
+組織段階の既存未完了CLI/TUI/custom WorkspaceOrganization WIPはcommit対象から除外する。現在の検証binaryは保全WIPも含むため、正式smokeではコミット済みsourceのみの別worktreeを使う。nullable target追随は未完了WIPのみに存在する呼出側であり、そのWIPと共に保全する。

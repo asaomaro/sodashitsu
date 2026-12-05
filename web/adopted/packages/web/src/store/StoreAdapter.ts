@@ -139,6 +139,11 @@ export class StoreAdapter implements StorePort {
    * `TerminalPane` が `term.focus()` してダイアログからフォーカスを奪うため）。
    */
   private applyViewRepair(successorHint?: string): void {
+    const view = useViewStore(this.opts.pinia);
+    view.withViewRepair(() => this.repairViewNow(successorHint));
+  }
+
+  private repairViewNow(successorHint?: string): void {
     const session = useSessionStore(this.opts.pinia);
     const view = useViewStore(this.opts.pinia);
     if(this.opts.assistantTarget){

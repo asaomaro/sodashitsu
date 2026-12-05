@@ -4,14 +4,19 @@ import { Client, OperationError } from '../src/client';
 import type { Snapshot } from '../src/protocol';
 import type { WorkspaceEdit } from '../src/workspace';
 import type { LaunchCwd, LaunchIntent, LaunchReply } from '../src/terminal-launch';
-import type { OrganizationRequest } from '../src/workspace-organization';
+import type { OrganizationItem, OrganizationRequest } from '../src/workspace-organization';
+import type { OrganizationItems } from '../src/organization-items';
 import { resizeForFrame } from './native-resize';
+import { neighborPaneId } from '@sodashitsu/client-core';
+import type { NativePaneMovement } from './native-pane-movement';
 
 export interface NativeViewFacts {
   active(): string | null;
   frame(pane: string): Snapshot | undefined;
   onReady?(): void;
   snapshot?(): SessionSnapshot | null;
+  organization?(): OrganizationItems | null;
+  movement?: NativePaneMovement;
 }
 function containsSplit(layout: LayoutNode, id: string): boolean {
   return layout.type === 'split' && (layout.id === id || containsSplit(layout.a, id) || containsSplit(layout.b, id));
@@ -59,6 +64,21 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     try { await client.refreshState(current); } catch { throw new OperationError('committed_state_unavailable'); }
     if (!current()) throw new OperationError('committed_state_unavailable');
     return result;
+  }
+  async function items(): Promise<OrganizationItems> {
+    const document = client.state, connection = client.connectionId;
+    if (!document || !connection) throw new OperationError('stale_connection');
+    const current = () => client.connectionId === connection && client.state === document;
+    const result = view?.organization?.() ?? await client.organizationItems(document, current);
+    if (!current()) throw new OperationError('target_changed');
+    return result;
+  }
+  function itemOf(item: ParamsOf<'item.move'>['item'], data: OrganizationItems): OrganizationItem {
+    if (item.kind === 'ungrouped') return { kind: 'ungrouped' };
+    if (item.kind === 'group') return { kind: 'group', group_id: item.groupId };
+    const projected = data.items.find(entry => entry.member_ids.includes(item.workspaceId));
+    if (!projected) throw new OperationError('target_changed');
+    return { kind: 'workspace', workspace_id: projected.workspace_id };
   }
   async function launch(intent: LaunchIntent, newCwd: ParamsOf<'pane.split'>['newCwd'], explicitPath?: string): Promise<{ reply: LaunchReply; snapshot: SessionSnapshot }> {
     if (!view?.snapshot) throw new OperationError('unavailable');
@@ -168,6 +188,45 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
         direction: input.direction, ratio: input.ratio ?? 0.5 }, input.newCwd);
       return { pane: snapshot.panes.find(p => p.id === reply.pane_id)!, ...(reply.cwd_fallback ? { cwdFallback: true } : {}) } as ResultOf<M>;
     }
+    if (view?.movement && method === 'pane.move_to_edge') {
+      const input = params as ParamsOf<'pane.move_to_edge'>;
+      const plan = await view.movement.prepare({ kind: 'edge', source: input.paneId, peer: input.targetPaneId, edge: input.edge });
+      await view.movement.commit(plan);
+      return { ok: true } as ResultOf<M>;
+    }
+    if (view?.movement && (method === 'pane.swap_with' || method === 'pane.swap')) {
+      let source: string, peer: string | null | undefined;
+      if (method === 'pane.swap_with') {
+        const input = params as ParamsOf<'pane.swap_with'>; source = input.paneId; peer = input.otherPaneId;
+      } else {
+        const input = params as ParamsOf<'pane.swap'>; source = input.paneId;
+        const snapshot = view.snapshot?.(), pane = snapshot?.panes.find(p => p.id === source);
+        const tab = snapshot?.tabs.find(t => t.id === pane?.tabId);
+        peer = tab ? neighborPaneId(tab.layout, source, input.direction) : null;
+      }
+      if (!peer) throw new OperationError('target_changed');
+      const plan = await view.movement.prepare({ kind: 'swap', source, peer });
+      await view.movement.commit(plan);
+      return (method === 'pane.swap_with' ? { ok: true } : { paneId: peer }) as ResultOf<M>;
+    }
+    if (view?.movement && (method === 'pane.move_to_tab' || method === 'pane.move_to_new_tab')) {
+      const input = params as ParamsOf<'pane.move_to_tab'> | ParamsOf<'pane.move_to_new_tab'>;
+      const snapshot = view.snapshot?.();
+      const tab = method === 'pane.move_to_tab' ? snapshot?.tabs.find(t => t.id === (input as ParamsOf<'pane.move_to_tab'>).targetTabId) : undefined;
+      const workspaceId = method === 'pane.move_to_tab' ? tab?.workspaceId : (input as ParamsOf<'pane.move_to_new_tab'>).targetWorkspaceId;
+      if (!workspaceId) throw new OperationError('target_changed');
+      try {
+        const plan = await view.movement.prepare({ kind: 'transfer', source: input.paneId, workspaceId, tabId: tab?.id ?? null });
+        const result = await view.movement.commit(plan);
+        if (method === 'pane.move_to_tab') return { ok: true } as ResultOf<M>;
+        const created = view.snapshot?.()?.tabs.find(t => t.id === result.tabId && t.workspaceId === result.workspaceId);
+        if (!created) throw new OperationError('committed_state_unavailable');
+        return { ok: true, tab: created } as ResultOf<M>;
+      } catch (error) {
+        if (error instanceof OperationError && error.code === 'different_worktree') return { ok: false, reason: 'different_worktree' } as ResultOf<M>;
+        throw error;
+      }
+    }
     if (view?.snapshot && (method === 'pane.focus' || method === 'tab.focus' || method === 'workspace.focus')) {
       const snapshot = view.snapshot();
       if (!snapshot) throw new OperationError('stale_connection');
@@ -250,6 +309,17 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       await organize({ op: 'rename_group', group_id: input.groupId, expected_label: input.expectedLabel, label: input.label });
       return {} as ResultOf<M>;
     }
+    if (view?.snapshot && method === 'group.create') {
+      const input = params as ParamsOf<'group.create'>, groupId = crypto.randomUUID();
+      if (input.workspaceId) {
+        const data = await items(), item = data.items.find(entry => entry.member_ids.includes(input.workspaceId!));
+        if (!item) throw new OperationError('target_changed');
+        await organize({ op: 'create_group_for_item', group_id: groupId, label: input.label, workspace_id: item.workspace_id, expected_projection: data.expected_projection });
+      } else await organize({ op: 'create_group', group_id: groupId, label: input.label });
+      const group = view.snapshot()?.groups.find(value => value.id === groupId);
+      if (!group) throw new OperationError('committed_state_unavailable');
+      return { group } as ResultOf<M>;
+    }
     if (view?.snapshot && method === 'group.delete') {
       const input = params as ParamsOf<'group.delete'>, snapshot = view.snapshot();
       const group = snapshot?.groups.find(g => g.id === input.groupId);
@@ -272,30 +342,29 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const snapshot = view.snapshot(), workspace = snapshot?.workspaces.find(w => w.id === input.workspaceId);
       const group = method === 'group.add_member' ? snapshot?.groups.find(g => g.id === (input as ParamsOf<'group.add_member'>).groupId) : null;
       if (!workspace || method === 'group.add_member' && !group) throw new OperationError('stale_connection');
-      await organize({ op: 'set_membership', workspace_id: workspace.id, expected_group_id: workspace.groupId,
-        destination: group ? { group_id: group.id, expected_label: group.label } : null });
+      const data = await items(), item = data.items.find(entry => entry.member_ids.includes(workspace.id));
+      if (!item) throw new OperationError('target_changed');
+      await organize({ op: 'set_item_membership', workspace_id: item.workspace_id,
+        destination: group ? { group_id: group.id, expected_label: group.label } : null, expected_projection: data.expected_projection });
       return {} as ResultOf<M>;
     }
-    if (view?.snapshot && method === 'item.move_by') {
-      const input = params as ParamsOf<'item.move_by'>, snapshot = view.snapshot(), item = input.item;
-      if (!snapshot || item.kind === 'ungrouped') throw new OperationError('unavailable');
-      if (item.kind === 'workspace') {
-        const workspace = snapshot.workspaces.find(w => w.id === item.workspaceId);
-        if (!workspace) throw new OperationError('stale_connection');
-        const peers = snapshot.workspaces.filter(w => w.groupId === workspace.groupId);
-        const index = peers.findIndex(w => w.id === workspace.id), neighbor = peers[index + (input.direction === 'previous' ? -1 : 1)];
-        if (!neighbor) return { moved: false } as ResultOf<M>;
-        const result = await organize({ op: 'move_workspace', workspace_id: workspace.id, expected_group_id: workspace.groupId,
-          direction: input.direction, expected_neighbor_id: neighbor.id });
-        return { moved: result === 'changed' } as ResultOf<M>;
-      } else {
-        const index = snapshot.groups.findIndex(g => g.id === item.groupId);
-        if (index < 0) throw new OperationError('stale_connection');
-        const neighbor = snapshot.groups[index + (input.direction === 'previous' ? -1 : 1)];
-        if (!neighbor) return { moved: false } as ResultOf<M>;
-        const result = await organize({ op: 'move_group', group_id: item.groupId, direction: input.direction, expected_neighbor_id: neighbor.id });
-        return { moved: result === 'changed' } as ResultOf<M>;
+    if (view?.snapshot && (method === 'item.move_by' || method === 'item.move')) {
+      const data = await items(), input = params as ParamsOf<'item.move'> | ParamsOf<'item.move_by'>;
+      const item = itemOf(input.item, data);
+      let before: OrganizationItem | null;
+      if (method === 'item.move') { const target = (input as ParamsOf<'item.move'>).before; before = target ? itemOf(target, data) : null; }
+      else {
+        const sequence: OrganizationItem[] = item.kind === 'workspace'
+          ? (data.containers.find(c => c.items.includes(item.workspace_id))?.items ?? []).map(workspace_id => ({ kind: 'workspace', workspace_id }))
+          : data.order;
+        const index = sequence.findIndex(other => JSON.stringify(other) === JSON.stringify(item));
+        const destination = index + ((input as ParamsOf<'item.move_by'>).direction === 'previous' ? -1 : 1);
+        if (index < 0) throw new OperationError('target_changed');
+        if (destination < 0 || destination >= sequence.length) return { moved: false } as ResultOf<M>;
+        before = (input as ParamsOf<'item.move_by'>).direction === 'previous' ? sequence[destination]! : sequence[destination + 1] ?? null;
       }
+      const result = await organize({ op: 'move_item_before', item, before, expected_projection: data.expected_projection });
+      return { moved: result === 'changed' } as ResultOf<M>;
     }
     throw new Error(`Not connected to native operation: ${method}`);
   }

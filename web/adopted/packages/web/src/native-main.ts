@@ -239,8 +239,10 @@ const storeAdapter = new StoreAdapter({
   onDisplayEvent: (e) => displayController.onEvent(e),
 });
 
+let movementSelectionRevision = 0;
+watch(() => [view.workspaceId, view.tabId, view.focusedPaneId], () => { movementSelectionRevision++; }, { flush: 'sync' });
 const connection = new NativeComposition(storeAdapter, () => view.focusedPaneId,
-  () => ({ workspaceId: view.workspaceId, tabId: view.tabId, paneId: view.focusedPaneId }));
+  () => ({ workspaceId: view.workspaceId, tabId: view.tabId, paneId: view.focusedPaneId }), () => movementSelectionRevision);
 const conn: ConnectionPort = connection.port;
 const webPreferences = new WebPreferencesController(connection.client, (values, preview) => {
   const confirmed = replaceSharedPrefs({ ...values });

@@ -62,8 +62,91 @@ fn destination<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Destinat
     Option::deserialize(d)
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Item {
+    Workspace {
+        #[serde(deserialize_with = "id")]
+        workspace_id: Uuid,
+    },
+    Group {
+        #[serde(deserialize_with = "id")]
+        group_id: Uuid,
+    },
+    Ungrouped,
+}
+fn required_item<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Item>, D::Error> {
+    Option::<Item>::deserialize(d)
+}
+fn projection<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let value = String::deserialize(d)?;
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(serde::de::Error::custom("invalid projection"));
+    }
+    Ok(value)
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectedItem {
+    pub workspace_id: Uuid,
+    pub member_ids: Vec<Uuid>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceFact {
+    pub workspace_id: Uuid,
+    pub repo_key: Option<String>,
+    pub worktree_key: Option<String>,
+    pub is_main: Option<bool>,
+    pub representative: bool,
+    pub branch: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Container {
+    pub group_id: Option<Uuid>,
+    pub items: Vec<Uuid>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Items {
+    pub expected_projection: String,
+    pub items: Vec<ProjectedItem>,
+    pub workspaces: Vec<WorkspaceFact>,
+    pub order: Vec<Item>,
+    pub containers: Vec<Container>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    CreateGroupForItem {
+        #[serde(deserialize_with = "id")]
+        group_id: Uuid,
+        #[serde(deserialize_with = "label")]
+        label: String,
+        #[serde(deserialize_with = "id")]
+        workspace_id: Uuid,
+        #[serde(deserialize_with = "projection")]
+        expected_projection: String,
+    },
+    SetItemMembership {
+        #[serde(deserialize_with = "id")]
+        workspace_id: Uuid,
+        #[serde(deserialize_with = "destination")]
+        destination: Option<Destination>,
+        #[serde(deserialize_with = "projection")]
+        expected_projection: String,
+    },
+    MoveItemBefore {
+        item: Item,
+        #[serde(deserialize_with = "required_item")]
+        before: Option<Item>,
+        #[serde(deserialize_with = "projection")]
+        expected_projection: String,
+    },
     RenameWorkspace {
         #[serde(deserialize_with = "id")]
         workspace_id: Uuid,
@@ -130,6 +213,9 @@ pub enum Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Op {
+    CreateGroupForItem,
+    SetItemMembership,
+    MoveItemBefore,
     RenameWorkspace,
     CreateGroup,
     RenameGroup,
@@ -140,16 +226,30 @@ pub enum Op {
     MoveGroup,
 }
 impl Request {
-    pub fn identity(&self) -> (Op, Uuid) {
+    pub fn identity(&self) -> (Op, Option<Uuid>) {
         match self {
-            Self::RenameWorkspace { workspace_id, .. } => (Op::RenameWorkspace, *workspace_id),
-            Self::CreateGroup { group_id, .. } => (Op::CreateGroup, *group_id),
-            Self::RenameGroup { group_id, .. } => (Op::RenameGroup, *group_id),
-            Self::SetMembership { workspace_id, .. } => (Op::SetMembership, *workspace_id),
-            Self::DeleteGroup { group_id, .. } => (Op::DeleteGroup, *group_id),
-            Self::SetCollapsed { group_id, .. } => (Op::SetCollapsed, *group_id),
-            Self::MoveWorkspace { workspace_id, .. } => (Op::MoveWorkspace, *workspace_id),
-            Self::MoveGroup { group_id, .. } => (Op::MoveGroup, *group_id),
+            Self::CreateGroupForItem { group_id, .. } => (Op::CreateGroupForItem, Some(*group_id)),
+            Self::SetItemMembership { workspace_id, .. } => {
+                (Op::SetItemMembership, Some(*workspace_id))
+            }
+            Self::MoveItemBefore { item, .. } => (
+                Op::MoveItemBefore,
+                match item {
+                    Item::Workspace { workspace_id } => Some(*workspace_id),
+                    Item::Group { group_id } => Some(*group_id),
+                    Item::Ungrouped => None,
+                },
+            ),
+            Self::RenameWorkspace { workspace_id, .. } => {
+                (Op::RenameWorkspace, Some(*workspace_id))
+            }
+            Self::CreateGroup { group_id, .. } => (Op::CreateGroup, Some(*group_id)),
+            Self::RenameGroup { group_id, .. } => (Op::RenameGroup, Some(*group_id)),
+            Self::SetMembership { workspace_id, .. } => (Op::SetMembership, Some(*workspace_id)),
+            Self::DeleteGroup { group_id, .. } => (Op::DeleteGroup, Some(*group_id)),
+            Self::SetCollapsed { group_id, .. } => (Op::SetCollapsed, Some(*group_id)),
+            Self::MoveWorkspace { workspace_id, .. } => (Op::MoveWorkspace, Some(*workspace_id)),
+            Self::MoveGroup { group_id, .. } => (Op::MoveGroup, Some(*group_id)),
         }
     }
 }
@@ -169,13 +269,18 @@ pub enum Rejection {
     SaveFailed,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    try_from = "RawReply"
+)]
 pub enum Reply {
     Ok {
         op: Op,
         result: ChangeResult,
-        #[serde(deserialize_with = "id")]
-        target_id: Uuid,
+        #[serde(deserialize_with = "optional_id")]
+        target_id: Option<Uuid>,
     },
     Rejected {
         code: Rejection,
@@ -183,10 +288,70 @@ pub enum Reply {
     OutcomeUnknown {},
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+enum RawReply {
+    Ok {
+        op: Op,
+        result: ChangeResult,
+        #[serde(deserialize_with = "optional_id")]
+        target_id: Option<Uuid>,
+    },
+    Rejected {
+        code: Rejection,
+    },
+    OutcomeUnknown {},
+}
+impl TryFrom<RawReply> for Reply {
+    type Error = &'static str;
+    fn try_from(value: RawReply) -> Result<Self, Self::Error> {
+        match value {
+            RawReply::Ok {
+                op,
+                result,
+                target_id,
+            } if target_id.is_some() || op == Op::MoveItemBefore => Ok(Self::Ok {
+                op,
+                result,
+                target_id,
+            }),
+            RawReply::Ok { .. } => Err("null target is only valid for move_item_before"),
+            RawReply::Rejected { code } => Ok(Self::Rejected { code }),
+            RawReply::OutcomeUnknown {} => Ok(Self::OutcomeUnknown {}),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn item_requests_and_nullable_reply_are_strict() {
+        let group = "7e4d80d0-5979-4bd7-971a-99dccf0e128f";
+        let projection = "a".repeat(64);
+        let req = json!({"op":"move_item_before","item":{"kind":"ungrouped"},"before":{"kind":"group","group_id":group},"expected_projection":projection});
+        let parsed = serde_json::from_value::<Request>(req.clone()).unwrap();
+        assert_eq!(parsed.identity(), (Op::MoveItemBefore, None));
+        let mut missing = req.clone();
+        missing.as_object_mut().unwrap().remove("before");
+        assert!(serde_json::from_value::<Request>(missing).is_err());
+        let mut bad = req;
+        bad["expected_projection"] = json!("A".repeat(64));
+        assert!(serde_json::from_value::<Request>(bad).is_err());
+        assert!(
+            serde_json::from_value::<Reply>(
+                json!({"status":"ok","op":"create_group","result":"changed","target_id":null})
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<Reply>(
+                json!({"status":"ok","op":"move_item_before","result":"changed","target_id":null})
+            )
+            .is_ok()
+        );
+    }
     #[test]
     fn workspace_organization_strict_dto_and_budgets() {
         let group = "7e4d80d0-5979-4bd7-971a-99dccf0e128f";
@@ -225,7 +390,7 @@ mod tests {
         let reply = Reply::Ok {
             op: Op::CreateGroup,
             result: ChangeResult::Changed,
-            target_id: group_id,
+            target_id: Some(group_id),
         };
         assert_eq!(
             serde_json::from_value::<Reply>(serde_json::to_value(&reply).unwrap()).unwrap(),

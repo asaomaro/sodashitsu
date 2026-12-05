@@ -1860,7 +1860,9 @@ impl State {
             #[cfg(target_os = "linux")]
             Operation::TerminalLaunch(request, grant) => self.terminal_launch(request, grant).await,
             #[cfg(target_os = "linux")]
-            Operation::WorkspaceOrganization(..) => Err(Error::Internal),
+            Operation::WorkspaceOrganization(..)
+            | Operation::WorkspaceOrganizationItems(..)
+            | Operation::WorkspaceOrganizationItem(..) => Err(Error::Internal),
             Operation::App(job) => {
                 #[cfg(test)]
                 job.before_select().await;
@@ -3285,6 +3287,31 @@ impl State {
         }
         #[cfg(target_os = "linux")]
         let operation = match job.operation {
+            Operation::WorkspaceOrganizationItems(grant) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.read_organization_items(job.secret, grant).await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            Operation::WorkspaceOrganizationItem(request, grant) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.organize_workspace_granted(request, job.secret, grant)
+                        .await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
             Operation::WorkspaceOrganization(request) => {
                 let result = if self.clients.status() == Status::Running
                     && !job.secret.is_bridge()

@@ -128,6 +128,7 @@ const confirm = (): void => {
  */
 const cancel = (): void => {
   const ctx = view.dialogContext;
+  if (ctx?.kind === "confirmReplacePane") actions.cancelReplacePane();
   if ((ctx?.kind === "confirmWorktreeRemove" || ctx?.kind === "confirmWorktreeRemoveForce") && ctx.closeOnCancel !== true) {
     actions.openWorktree(ctx.sourceWorkspaceId);
     return;

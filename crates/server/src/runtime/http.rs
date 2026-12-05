@@ -1077,6 +1077,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
             get(workspace_organization::available).post(workspace_organization::manage),
         )
         .route(
+            "/api/v1/workspace-organization/items",
+            get(workspace_organization::items),
+        )
+        .route(
             sodashitsu_protocol::local_tui::ARRANGE_PANE_PATH,
             post(pane_arrangement::manage),
         )
@@ -1100,6 +1104,10 @@ pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
             .route(
                 sodashitsu_protocol::workspace_organization::PATH,
                 get(workspace_organization::available).post(workspace_organization::manage),
+            )
+            .route(
+                "/api/v1/workspace-organization/items",
+                get(workspace_organization::items),
             )
             .route(
                 sodashitsu_protocol::local_tui::MOVE_PANE_PATH,

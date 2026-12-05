@@ -61,7 +61,7 @@ export function paneCaption(pane:Pane):string { return pane.label || (pane.conte
 export interface Tab { id: UUID; label: string; focused_pane_id: UUID; zoomed_pane_id: UUID | null; layout: Layout; panes: Pane[]; views:ViewBinding[] }
 export type Layout = { kind: 'pane'; pane_id: UUID } | { kind: 'split'; id: UUID; direction: 'right' | 'down'; ratio: number; first: Layout; second: Layout };
 export interface Workspace { id: UUID; label: string; cwd: string; project_dir:string|null; group_id: UUID | null; active_tab_id: UUID; tabs: Tab[] }
-export interface Document { schema_version: 1; snapshot: { saved_ms: number; workspaces: Workspace[]; groups: { id: UUID; label: string; collapsed: boolean }[]; focus: { workspace_id: UUID; tab_id: UUID; pane_id: UUID } | null } }
+export interface Document { schema_version: 1; ungrouped_before_group_id?: UUID | null; snapshot: { saved_ms: number; workspaces: Workspace[]; groups: { id: UUID; label: string; collapsed: boolean }[]; focus: { workspace_id: UUID; tab_id: UUID; pane_id: UUID } | null } }
 export interface PaneStatus { pane_id: UUID; run_id: UUID | null; status: 'not_running' | 'running' | 'exited' | 'failed'; pid: number | null; exit: Exit | null; terminal: null; error: string | null }
 type ObjectValue = Record<string, unknown>;
 export function object(value: unknown, keys: readonly string[]): ObjectValue {
@@ -325,10 +325,14 @@ function layout(value:unknown,panes:Set<UUID>,ids:Set<UUID>,depth=0):Layout {
 }
 function domainText(value:unknown,required:boolean):string {const result=text(value,16384);if(result.includes('\0')||required&&!result.length)fail();return result;}
 export function document(value:unknown):Document {
-  const o=object(value,['schema_version','snapshot']);if(o.schema_version!==1)fail();
+  const keys = ['schema_version', 'snapshot'];
+  if (value && typeof value === 'object' && Object.hasOwn(value, 'ungrouped_before_group_id')) keys.push('ungrouped_before_group_id');
+  const o=object(value,keys);if(o.schema_version!==1)fail();
   const s=object(o.snapshot,['saved_ms','workspaces','groups','focus']);integer(s.saved_ms,0,Number.MAX_SAFE_INTEGER);
   const ids=new Set<UUID>();const add=(value:unknown)=>{const id=uuid(value);if(ids.has(id))fail();ids.add(id);if(ids.size>8192)fail();return id;};
   const groups=array(s.groups,8192).map(value=>{const g=object(value,['id','label','collapsed']);add(g.id);domainText(g.label,false);boolean(g.collapsed);return g as unknown as Document['snapshot']['groups'][number];});
+  const ungroupedBefore = o.ungrouped_before_group_id == null ? null : uuid(o.ungrouped_before_group_id);
+  if (ungroupedBefore !== null && !groups.some(group => group.id === ungroupedBefore)) fail();
   let paneCount=0,viewCount=0;
   const key=(value:unknown)=>{const s=text(value,2048);if(!s.length||/[\u0000-\u001f\u007f-\u009f]/u.test(s))fail();return s;};
   const workspaces=array(s.workspaces,64).map(value=>{
@@ -352,7 +356,7 @@ export function document(value:unknown):Document {
   });
   const focus=nullable(s.focus,value=>{const f=object(value,['workspace_id','tab_id','pane_id']);uuid(f.workspace_id);uuid(f.tab_id);uuid(f.pane_id);
     const w=workspaces.find(w=>w.id===f.workspace_id),t=w?.tabs.find(t=>t.id===f.tab_id);if(!t?.panes.some(p=>p.id===f.pane_id)||w?.active_tab_id!==f.tab_id||t.focused_pane_id!==f.pane_id)fail();return f as unknown as NonNullable<Document['snapshot']['focus']>;});
-  return {schema_version:1,snapshot:{saved_ms:s.saved_ms as number,groups,workspaces,focus}};
+  return {schema_version:1,...(ungroupedBefore === null ? {} : {ungrouped_before_group_id:ungroupedBefore}),snapshot:{saved_ms:s.saved_ms as number,groups,workspaces,focus}};
 }
 export function paneStatus(value:unknown):PaneStatus {
   const o=object(value,['pane_id','run_id','status','pid','exit','terminal','error']);uuid(o.pane_id);nullable(o.run_id,uuid);

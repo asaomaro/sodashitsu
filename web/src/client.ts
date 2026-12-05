@@ -1,4 +1,5 @@
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
+import { organizationItems, type OrganizationItems } from './organization-items';
 import { launchBody, launchReply, type LaunchIntent, type LaunchCwd, type LaunchReply } from './terminal-launch';
 import { isWebField, webPreferences, type WebPatch, type WebPreferences } from './web-preferences';
 import { rejected as arrangementRejected, result as arrangementResult } from './pane-arrangement';
@@ -2734,11 +2735,19 @@ export class Client {
     try { await this.http('/api/v1/workspace-organization', {}, undefined, {expectedStatus:204,readOnly:true}); return current(); }
     catch { return false; }
   }
+  async organizationItems(document: Document, current: () => boolean): Promise<OrganizationItems> {
+    const connection = this.connection;
+    if (!connection || !current()) throw new OperationError('stale_connection');
+    const value = await this.http('/api/v1/workspace-organization/items', { headers: { 'Soda-Connection-Id': connection } }, undefined,
+      { expectedStatus: 200, maximum: 4 * 1024 * 1024, readOnly: true });
+    if (!current() || connection !== this.connection) throw new OperationError('stale_connection');
+    return organizationItems(value, document);
+  }
   async organize(request: OrganizationRequest, current: () => boolean): Promise<'changed'|'unchanged'> {
     const body = organizationBody(request);
     if (!current()) throw new OperationError('stale_connection');
     try {
-      const value = await this.http('/api/v1/workspace-organization', {method:'POST',headers:{'Content-Type':'application/json'},body}, undefined,
+      const value = await this.http('/api/v1/workspace-organization', {method:'POST',headers:{'Content-Type':'application/json',...(this.connection ? {'Soda-Connection-Id':this.connection} : {})},body}, undefined,
         {expectedStatus:200,maximum:4096,errorMaximum:4096,error:(status,raw)=>{let code:string|null=null;try{const value=parseJSON(raw,4096);code=organizationRejection(status,value);if(!code && [401,403,413,429].includes(status)){const e=object(object(value,['error']).error,['code']);if(e.code===serviceErrors[status])code=httpError(status,true).code;}}catch{}return new OperationError(code??'outcome_unknown');}});
       if (!current()) throw new OperationError('outcome_unknown');
       return organizationSuccess(value,request);

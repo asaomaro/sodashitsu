@@ -1,5 +1,6 @@
 import type { LayoutNode, SessionSnapshot, HostInfo } from '@sodashitsu/protocol';
 import type { Document, Layout, Pane, PaneStatus, Snapshot, Tab, Workspace } from '../src/protocol';
+import type { OrganizationItems } from '../src/organization-items';
 
 /** Domain fields that the native state actually supplies. Other display facts
  * (host, live pane status and dimensions) must be obtained from their owners. */
@@ -35,6 +36,7 @@ export interface NativeFacts {
   scrollbackLines: number | null;
   statuses: ReadonlyMap<string, PaneStatus>;
   frames: ReadonlyMap<string, Snapshot>;
+  organization?: OrganizationItems | null;
 }
 
 /** Convert only observed facts. Undefined agent/git means not observed, not absent. */
@@ -46,15 +48,32 @@ export function projectSession(document: Document, facts: NativeFacts): SessionS
     const list = workspace.group_id && groups[workspace.group_id];
     (list || ungrouped).push(`w:${workspace.id}`);
   }
+  const organization = facts.organization;
+  if (organization) {
+    for (const key of Object.keys(groups)) groups[key] = [];
+    ungrouped.length = 0;
+    const workspaceFacts = new Map(organization.workspaces.map(w => [w.workspace_id, w]));
+    for (const container of organization.containers) {
+      const list = container.group_id === null ? ungrouped : groups[container.group_id]!;
+      for (const id of container.items) { const fact = workspaceFacts.get(id)!; list.push(fact.repo_key && fact.representative ? `r:${fact.repo_key}` : `w:${id}`); }
+    }
+  }
+  const top: NonNullable<SessionSnapshot['layout']>['top'] = native.groups.map(group => `g:${group.id}`);
+  const ungroupedAt = document.ungrouped_before_group_id
+    ? top.indexOf(`g:${document.ungrouped_before_group_id}`) : -1;
+  top.splice(ungroupedAt < 0 ? top.length : ungroupedAt, 0, 'u');
   return {
     protocol: null, serverVersion: facts.serverVersion, host: facts.host,
     limits: facts.scrollbackLines === null ? null : { scrollbackLines: facts.scrollbackLines },
     workspaces: native.workspaces.map(w => ({ id: w.id, label: w.label, cwd: w.cwd,
       ...(w.project_dir === null ? {} : { projectDir: w.project_dir }),
       tabIds: w.tabs.map(t => t.id), activeTabId: w.active_tab_id, groupId: w.group_id,
-      git: undefined, autoLabel: null })),
+      git: (() => { const fact = organization?.workspaces.find(item => item.workspace_id === w.id); return fact ? {
+        branch: fact.branch, ahead: null, behind: null, repoKey: fact.repo_key, worktreeKey: fact.worktree_key,
+        isLinkedWorktree: fact.is_main === null ? null : !fact.is_main,
+      } : undefined; })(), representative: organization?.workspaces.find(item => item.workspace_id === w.id)?.representative, autoLabel: null })),
     groups: native.groups,
-    layout: { top: [...native.groups.map(g => `g:${g.id}`), 'u'], groups, ungrouped },
+    layout: { top, groups, ungrouped },
     focus: native.focus && { workspaceId: native.focus.workspace_id, tabId: native.focus.tab_id, paneId: native.focus.pane_id },
     tabs: native.tabs.map(({ workspaceId, tab, layout }) => ({ id: tab.id, workspaceId, label: tab.label,
       layout, focusedPaneId: tab.focused_pane_id, zoomedPaneId: tab.zoomed_pane_id, sizeOwnerClientId: null })),

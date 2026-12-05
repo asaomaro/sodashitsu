@@ -452,12 +452,13 @@ impl SessionDocument {
     pub fn plan(&self, edit: Edit, saved_ms: u64) -> EditResult<Change> {
         let mut s = self.snapshot().clone();
         s.saved_ms = saved_ms;
+        let mut ungrouped_before = self.ungrouped_before_group_id();
         let mut added = vec![];
         let mut removed = vec![];
         let mut outcome = EditOutcome::Updated { updated: true };
         match edit {
             Edit::WorkspaceOrganization(edit) => {
-                let updated = edit.apply(&mut s)?;
+                let updated = edit.apply(&mut s, &mut ungrouped_before)?;
                 outcome = EditOutcome::Updated { updated };
             }
             Edit::AddWorkspace { cwd, shell } => {
@@ -766,6 +767,7 @@ impl SessionDocument {
         }
         let mut document = SessionDocument::new(s)?;
         document.set_desktop_bindings(self.desktop_bindings().to_vec())?;
+        document.set_ungrouped_before_group_id(ungrouped_before)?;
         Ok(Change {
             document,
             added,

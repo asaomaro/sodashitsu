@@ -46,6 +46,32 @@ pub(super) async fn available(State(shared): State<Arc<Shared>>, headers: Header
         super::failure(StatusCode::UNAUTHORIZED)
     }
 }
+pub(super) async fn items(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    let Some(secret) = normal(&headers, &shared) else {
+        return super::failure(StatusCode::UNAUTHORIZED);
+    };
+    let Ok((_, grant)) = super::displays::grant(&headers, &shared) else {
+        return super::failure(StatusCode::UNAUTHORIZED);
+    };
+    if !shared.auth.verify_normal_session(&secret)
+        || shared.actor.is_some()
+        || !grant.is_normal_for(&shared.clients)
+    {
+        return super::failure(StatusCode::UNAUTHORIZED);
+    }
+    match shared
+        .panes
+        .call(
+            secret,
+            super::super::panes::Operation::WorkspaceOrganizationItems(grant),
+        )
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(super::super::Error::Unauthorized) => super::failure(StatusCode::UNAUTHORIZED),
+        Err(_) => super::failure(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
 pub(super) async fn manage(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -60,14 +86,26 @@ pub(super) async fn manage(
     let Ok(request) = serde_json::from_slice::<Request>(&body) else {
         return failure(Failure::Rejected(Rejection::InvalidInput));
     };
-    match shared
-        .panes
-        .call(
-            secret,
-            super::super::panes::Operation::WorkspaceOrganization(request),
-        )
-        .await
-    {
+    let operation = if matches!(
+        request,
+        Request::CreateGroupForItem { .. }
+            | Request::SetItemMembership { .. }
+            | Request::MoveItemBefore { .. }
+    ) {
+        let Ok((_, grant)) = super::displays::grant(&headers, &shared) else {
+            return failure(Failure::Rejected(Rejection::Unauthorized));
+        };
+        if !shared.auth.verify_normal_session(&secret)
+            || shared.actor.is_some()
+            || !grant.is_normal_for(&shared.clients)
+        {
+            return failure(Failure::Rejected(Rejection::Unauthorized));
+        }
+        super::super::panes::Operation::WorkspaceOrganizationItem(request, grant)
+    } else {
+        super::super::panes::Operation::WorkspaceOrganization(request)
+    };
+    match shared.panes.call(secret, operation).await {
         Ok(value) => match serde_json::from_value::<Reply>(value) {
             Ok(reply @ Reply::Ok { .. }) => Json(reply).into_response(),
             Ok(Reply::Rejected { code }) => failure(Failure::Rejected(code)),

@@ -63,9 +63,17 @@ export interface ClosePreparation {
   readonly impact: string;
   readonly token: object;
 }
+export type MovementIntent =
+  | { kind: "swap" | "replace"; source: string; peer: string }
+  | { kind: "edge"; source: string; peer: string; edge: "top" | "bottom" | "left" | "right" }
+  | { kind: "transfer"; source: string; workspaceId: string; tabId: string | null };
+export interface MovementPreparation { readonly intent: MovementIntent; readonly token: object }
 export interface ConnectionPort {
   prepareClose?(kind: ClosePreparation['kind'], id: string): Promise<ClosePreparation>;
   commitClose?(preparation: ClosePreparation, closeLinkedWorktrees: boolean): Promise<void>;
+  prepareMovement?(intent: MovementIntent): Promise<MovementPreparation>;
+  commitMovement?(preparation: MovementPreparation): Promise<{ workspaceId: string; tabId: string }>;
+  cancelMovement?(preparation: MovementPreparation): void;
   /** Native screen components only: independent attachment ownership on the same target. */
   createAuxiliary?(
     onState: (connected: boolean) => void,

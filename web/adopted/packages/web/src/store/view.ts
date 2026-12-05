@@ -24,7 +24,7 @@ import {
 
 // 共有の設定の読み込みは client-core（web と端末版が同じ規則で読む。統合の review）。今までの import 先を保つため再び出す。
 export { loadCollapsedAutoGroups, loadWorkspaceSort };
-import type { ClosePreparation, ConnectionState } from "@sodashitsu/client-core";
+import type { ClosePreparation, ConnectionState, MovementPreparation } from "@sodashitsu/client-core";
 import type { MenuAt, MenuTarget } from "../term/MouseBridge.js";
 import type { Zone } from "../term/paneDragZone.js";
 import type { ScreenId } from "../screens/screens.js";
@@ -283,7 +283,7 @@ export type DialogContext =
    * D&D での分割解除（`pane.replace`）の対象（`targetPaneId`）が busy なとき（20260924-pane-dnd-split-move。
    * `confirmClose` と同じ D23 の安全策——review 指摘 must）。`paneId` はドラッグした側（生き残る）。
    */
-  | { kind: "confirmReplacePane"; paneId: string; targetPaneId: string }
+  | { kind: "confirmReplacePane"; paneId: string; targetPaneId: string; preparation?: MovementPreparation }
   | { kind: "help" }
   | { kind: "goto" }
   // ダッシュボード（20261010-agent-usage PR3）。1 列の画面だけ、重ねるダイアログとして開く（デスクトップは主な領域の画面）。
@@ -663,6 +663,11 @@ export const useViewStore = defineStore("view", () => {
     focusPane(preferredPane(target));
   }
   const workSelectionListeners = new Set<(workspaceId: string) => void>();
+  const repairingView = ref(false);
+  function withViewRepair(action: () => void): void {
+    repairingView.value = true;
+    try { action(); } finally { repairingView.value = false; }
+  }
   function onWorkSelected(listener: (workspaceId: string) => void): () => void {
     workSelectionListeners.add(listener); return () => { workSelectionListeners.delete(listener); };
   }
@@ -1040,6 +1045,8 @@ export const useViewStore = defineStore("view", () => {
   const isPrefixWaiting = computed(() => mode.value === "prefix");
 
   return {
+    repairingView,
+    withViewRepair,
     workspaceId,
     tabId,
     focusedPaneId,

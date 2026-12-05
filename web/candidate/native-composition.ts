@@ -8,12 +8,15 @@ import { nativeConnection } from './native-connection';
 import { projectSession, type NativeFacts } from './native-projection';
 import { NativeTerminalBridge } from './native-terminal';
 import { NativeManagement } from './native-management';
+import { NativePaneMovement } from './native-pane-movement';
+import type { OrganizationItems } from '../src/organization-items';
 
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
   readonly client: Client;
   readonly port: ReturnType<typeof nativeConnection>;
   private state: Document | null = null;
+  private organization: { document: Document; value: OrganizationItems } | null = null;
   private frames = new Map<string, Snapshot>();
   private bridge: NativeTerminalBridge | null = null;
   private opened = new Set<() => void>();
@@ -25,13 +28,14 @@ export class NativeComposition {
   private facts: Omit<NativeFacts, 'statuses' | 'frames'> = { host: null, serverVersion: null, scrollbackLines: null };
 
   constructor(private readonly store: StoreAdapter, private readonly active: () => string | null,
-    selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null } = () => ({ workspaceId: null, tabId: null, paneId: null })) {
+    selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null } = () => ({ workspaceId: null, tabId: null, paneId: null }),
+    revision: () => number = () => 0) {
     this.client = new Client({
       phase: value => { try { this.phase(value); } catch (error) {
         console.error('Candidate phase update failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
-      state: value => { this.state = value; try { this.publish(); } catch (error) {
+      state: value => { this.state = value; this.organization = null; try { this.publish(); this.loadOrganization(value); } catch (error) {
         console.error('Candidate snapshot projection failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
@@ -55,12 +59,17 @@ export class NativeComposition {
       notice: code => console.warn('Candidate connection:', code),
       webPreferencesChanged: () => this.preferencesChanged?.(),
     });
-    this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane),
-      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames }) : null,
+    const movement = new NativePaneMovement(this.client, selection, revision);
+    this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane), movement,
+      organization: () => this.organization?.document === this.state ? this.organization.value : null,
+      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); } });
     const management = new NativeManagement(this.client, selection);
     this.port.prepareClose = (kind, id) => management.prepare(kind, id);
     this.port.commitClose = (preparation, linked) => management.commit(preparation, linked);
+    this.port.prepareMovement = intent => movement.prepare(intent);
+    this.port.commitMovement = preparation => movement.commit(preparation);
+    this.port.cancelMovement = preparation => movement.cancel(preparation);
   }
 
   bindRegistry(registry: TerminalRegistry): void { this.bridge = new NativeTerminalBridge(registry); }
@@ -86,11 +95,20 @@ export class NativeComposition {
   private publish(): void {
     const connection = this.client.connectionId;
     if (!connection || !this.state) return;
-    const snapshot = projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames });
+    const snapshot = projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames });
     if (this.appliedConnection !== connection) {
       this.appliedConnection = connection;
       this.store.applySnapshot(snapshot, connection);
     } else this.store.updateSnapshot(snapshot, connection);
+  }
+  private loadOrganization(document: Document): void {
+    const connection = this.client.connectionId;
+    const current = () => !!connection && this.client.connectionId === connection && this.state === document;
+    if (!current()) return;
+    void this.client.organizationItems(document, current).then(value => {
+      if (!current()) return;
+      this.organization = { document, value }; this.publish();
+    }).catch(() => { /* The next snapshot or explicit operation can retry. */ });
   }
   private publishPane(id: string): void {
     if (!this.client.connectionId || !this.state || this.appliedConnection !== this.client.connectionId) return;
@@ -100,7 +118,7 @@ export class NativeComposition {
   private phase(phase: Phase): void {
     if (phase !== 'ready' && this.wasReady) {
       this.wasReady = false; this.frames.clear(); this.bridge?.reset();
-      this.state = null; this.appliedConnection = null;
+      this.state = null; this.organization = null; this.appliedConnection = null;
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };
       for (const listener of this.closed) listener();
     }
@@ -109,6 +127,7 @@ export class NativeComposition {
       phase === 'reconnecting' ? 'reconnecting' : 'detached');
     if (phase === 'ready' && !this.wasReady) {
       this.wasReady = true; this.publish();
+      if (this.state) this.loadOrganization(this.state);
       for (const listener of this.opened) {
         try { listener(); } catch (error) {
           console.error('Candidate connection listener failed:', error instanceof Error ? error.message : String(error));

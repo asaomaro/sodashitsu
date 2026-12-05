@@ -233,6 +233,13 @@ pub(super) enum Operation {
     ),
     #[cfg(target_os = "linux")]
     WorkspaceOrganization(sodashitsu_protocol::workspace_organization::Request),
+    #[cfg(target_os = "linux")]
+    WorkspaceOrganizationItems(ConnectionGrant),
+    #[cfg(target_os = "linux")]
+    WorkspaceOrganizationItem(
+        sodashitsu_protocol::workspace_organization::Request,
+        ConnectionGrant,
+    ),
     Remove(Uuid),
     Edit(sodashitsu_domain::Edit),
     App(crate::runtime::apps::control::AppJob),

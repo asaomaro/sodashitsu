@@ -31,3 +31,7 @@ R1のfocus更新は実browser負対照と修正後PASSで確認。R2 report1。m
 
 ## T8 R2 タスク点検ログ
 保存所有中の再読込を止める差分と影響を再点検しCHECK ok/FINDINGS0、CLIreport0。既存read同士の最新世代優先は維持。rootが指摘前失敗と修正後8件PASSを確認。
+
+## T3 items コンパイル前の限定静的点検
+- branch未観測nullのshould1件: items契約で未観測nullを許可する段階で、branch表示の完全受入は後続に残す。観測値を捏造しない。
+- cache分離差分must1件: strict directoryが異なる際にlegacy identity/rankを消す / 対応: strict_directoryを独立保持し、strict成功・失敗双方でlegacy cache/rankを保持する回帰を追加。root差分読解＋対象単体で検証、fresh finalへ独立修正確認を継承。正式T3taskcheckは対象一式の後。

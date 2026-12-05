@@ -2,7 +2,7 @@ import {useSessionStore} from "../store/session.js";
 import { useViewerTabsStore } from "../store/viewerTabs.js";
 import type { AgentForkPreviewResult, AgentIntegrationInstallResult, AgentIntegrationKind, ItemTarget, NewCwd, PaneMoveBlock, WorkspaceGroup } from "@sodashitsu/protocol";
 import type { Pinia } from "pinia";
-import { nextTick } from "vue";
+import { markRaw, nextTick, watch } from "vue";
 import { preserveClosePreparation } from "./closePreparation.js";
 import { openDisplayMenu, pickFocusTarget, withDisplayChange } from "../display/displayOps.js";
 import { focusFrame } from "../display/frameRegistry.js";
@@ -27,7 +27,12 @@ function creationFailure(error: unknown, label: string): string {
 }
 function operationFailure(error: unknown, label: string): string {
   const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
-  return code === "outcome_unknown" || code === "committed_state_unavailable"
+  if (code === "previous_verified") return "前の操作結果を確認しました。改めて操作してください";
+  if (code === "protected") return "保護された対象が含まれるため、この操作はできません";
+  if (code === "different_worktree") return "異なる作業環境には移動できません";
+  if (code === "worktree_unavailable") return "作業環境を確認できないため、移動できません";
+  if (code === "target_changed") return "画面または対象が変わりました。確認してからやり直してください";
+  return code === "outcome_unknown" || code === "movement_outcome_unknown" || code === "committed_state_unavailable"
     ? `${label}の結果を確認できません。再実行前に状態を確認してください`
     : `${label}できませんでした。状態を確認してください`;
 }
@@ -90,6 +95,8 @@ export interface ActionDispatcherOptions {
  */
 export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   private closePreparationSequence = 0;
+  private movementPreparationSequence = 0;
+  private movementSelectionRevision = 0;
   private readonly conn: ConnectionPort;
   private readonly rawSession:ReturnType<typeof useSessionStore>;
   private readonly session: ReturnType<typeof useNormalSessionStore>;
@@ -121,6 +128,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     this.agentIntegrations = useAgentIntegrationsStore(opts.pinia);
     this.seen = useSeenStore(opts.pinia);
     this.view = useViewStore(opts.pinia);
+    watch(() => [this.view.workspaceId, this.view.tabId, this.view.focusedPaneId], () => { if (!this.view.repairingView) this.movementSelectionRevision++; }, { flush: "sync" });
     this.displays = useDisplayStore(opts.pinia);
     this.machines = useNormalMachinesStore(opts.pinia);
     this.viewerTabs = useViewerTabsStore(opts.pinia);
@@ -663,8 +671,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     this.view.closeDialog();
     const trimmed = label.trim();
     if (!trimmed) return; // 空では確定しない（ボタンも disabled）
-    // Atomic create-and-membership is not offered by the current native API.
-    void this.conn.request("group.create", { label: trimmed, workspaceId: ctx.workspaceId }).catch(() => this.view.toast("グループを作成できませんでした"));
+    void this.conn.request("group.create", { label: trimmed, workspaceId: ctx.workspaceId }).catch(error => this.view.toast(operationFailure(error, "グループの作成")));
   }
 
   renameGroupById(groupId: string): void {
@@ -727,8 +734,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const ctx = this.view.dialogContext;
     if (ctx?.kind !== "addToGroup") return;
     this.view.closeDialog();
-    const failed = (): void => {
-      this.view.toast("グループへ追加できませんでした");
+    const failed = (error: unknown): void => {
+      this.view.toast(operationFailure(error, "グループへの追加"));
     };
     void this.conn.request("group.add_member", { groupId, workspaceId: ctx.workspaceId }).catch(failed);
   }
@@ -743,8 +750,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
       if (groupId === null) await this.conn.request("group.remove_member", { workspaceId });
       else await this.conn.request("group.add_member", { groupId, workspaceId });
       return true;
-    } catch {
-      this.view.toast(groupId === null ? "グループから外せませんでした" : "グループへ追加できませんでした");
+    } catch (error) {
+      this.view.toast(operationFailure(error, groupId === null ? "グループからの移動" : "グループへの追加"));
       return false;
     }
   }
@@ -783,7 +790,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   /** 「グループから外す」（項目がグループに入っているときだけ `ContextMenu` が出す）。古いサーバは項目の workspace 全部に順に送る。 */
   removeWorkspaceFromGroup(workspaceId: string): void {
-    void this.conn.request("group.remove_member", { workspaceId }).catch(() => this.view.toast("グループから外せませんでした"));
+    void this.conn.request("group.remove_member", { workspaceId }).catch(error => this.view.toast(operationFailure(error, "グループからの移動")));
   }
 
   /**
@@ -795,7 +802,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
       this.view.toast("名前順では並べ替えできません");
       return;
     }
-    void this.conn.request("item.move_by", { item: { kind: "group", groupId }, direction }).catch(() => this.view.toast("グループを移動できませんでした"));
+    void this.conn.request("item.move_by", { item: { kind: "group", groupId }, direction }).catch(error => this.view.toast(operationFailure(error, "グループの移動")));
   }
 
   /** 「グループなし」の見出しの「上へ移動」「下へ移動」（`item.move_by`。グループと同じ決まり）。 */
@@ -804,7 +811,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
       this.view.toast("名前順では並べ替えできません");
       return;
     }
-    void this.conn.request("item.move_by", { item: { kind: "ungrouped" }, direction }).catch(() => this.view.toast("「グループなし」を移動できませんでした"));
+    void this.conn.request("item.move_by", { item: { kind: "ungrouped" }, direction }).catch(error => this.view.toast(operationFailure(error, "「グループなし」の移動")));
   }
 
   // --- 公式フック連携（20260923-agent-session-resume）-------------------------
@@ -968,7 +975,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   private swap(dir: Dir): void {
     const paneId = this.view.focusedPaneId;
     if (!paneId) return;
-    void this.conn.request("pane.swap", { paneId, direction: dir }).catch(() => undefined);
+    void this.conn.request("pane.swap", { paneId, direction: dir }).catch(error => this.view.toast(operationFailure(error, "pane の入れ替え")));
   }
 
   /**
@@ -978,15 +985,16 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    */
   swapWithFocused(paneId?: string): void {
     const focused = this.view.focusedPaneId;
+    const selectionRevision = this.movementSelectionRevision;
     const other = paneId ?? this.view.lastFocusedPaneId;
     if (!focused || !other || other === focused) return;
     if (this.session.panes.get(other)?.tabId !== this.session.panes.get(focused)?.tabId) return;
     void this.conn
       .request("pane.swap_with", { paneId: focused, otherPaneId: other })
       .then((r) => {
-        if (r.ok) void this.conn.request("pane.focus", { paneId: focused }).catch(() => undefined);
+        if (r.ok && this.movementSelectionRevision === selectionRevision && this.view.focusedPaneId === focused) void this.conn.request("pane.focus", { paneId: focused }).catch(() => undefined);
       })
-      .catch(() => undefined);
+      .catch(error => this.view.toast(operationFailure(error, "pane の入れ替え")));
   }
 
   /**
@@ -998,7 +1006,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * （`pane.swap` と同じ形）。
    */
   movePaneToEdge(paneId: string, targetPaneId: string, edge: "top" | "bottom" | "left" | "right"): void {
-    void this.conn.request("pane.move_to_edge", { paneId, targetPaneId, edge }).catch(() => undefined);
+    void this.conn.request("pane.move_to_edge", { paneId, targetPaneId, edge }).catch(error => this.view.toast(operationFailure(error, "pane の配置変更")));
   }
 
   /**
@@ -1008,24 +1016,28 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * 終了させる破壊的操作だが、確認なしに即座に実行していた）。
    */
   replacePaneWithDrag(paneId: string, targetPaneId: string): void {
-    const target = this.session.panes.get(targetPaneId);
-    if (target && target.busy !== false) {
-      this.view.openDialogWithContext({ kind: "confirmReplacePane", paneId, targetPaneId });
-      return;
-    }
-    this.sendReplacePane(paneId, targetPaneId);
-  }
-
-  private sendReplacePane(paneId: string, targetPaneId: string): void {
-    void this.conn.request("pane.replace", { paneId, targetPaneId }).catch(() => undefined);
+    if (!this.conn.prepareMovement) { this.view.toast("pane の配置変更には対応していません"); return; }
+    const sequence = ++this.movementPreparationSequence, previousDialog = this.view.dialogContext;
+    void this.conn.prepareMovement({ kind: "replace", source: paneId, peer: targetPaneId }).then(preparation => {
+      if (sequence !== this.movementPreparationSequence || this.view.dialogContext !== previousDialog) {
+        this.conn.cancelMovement?.(preparation); return;
+      }
+      this.view.openDialogWithContext({ kind: "confirmReplacePane", paneId, targetPaneId, preparation: markRaw(preparation) });
+    }).catch(error => this.view.toast(operationFailure(error, "pane の置き換え")));
   }
 
   /** `ConfirmDialog`（`kind: "confirmReplacePane"`）が確定したときに呼ぶ。 */
   confirmReplacePane(): void {
     const ctx = this.view.dialogContext;
     if (ctx?.kind !== "confirmReplacePane") return;
+    if (!ctx.preparation || !this.conn.commitMovement) { this.view.toast("対象を確認できません。もう一度操作してください"); return; }
     this.view.closeDialog();
-    this.sendReplacePane(ctx.paneId, ctx.targetPaneId);
+    void this.conn.commitMovement(ctx.preparation).catch(error => this.view.toast(operationFailure(error, "pane の置き換え")));
+  }
+
+  cancelReplacePane(): void {
+    const ctx = this.view.dialogContext;
+    if (ctx?.kind === "confirmReplacePane" && ctx.preparation) this.conn.cancelMovement?.(ctx.preparation);
   }
 
   /**
@@ -1046,6 +1058,11 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   ): Promise<{ ok: boolean; reason?: PaneMoveBlock } | null> {
     const originWorkspaceId = this.view.workspaceId;
     const originTabId = this.view.tabId;
+    let selectionRevision = this.movementSelectionRevision;
+    const initialPane = this.view.focusedPaneId;
+    queueMicrotask(() => {
+      if (initialPane !== paneId && this.view.focusedPaneId === paneId && this.view.workspaceId === originWorkspaceId && this.view.tabId === originTabId && this.movementSelectionRevision === selectionRevision + 1) selectionRevision++;
+    });
     return this.conn
       .request("pane.move_to_tab", { paneId, targetTabId })
       .then((r) => {
@@ -1055,7 +1072,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
           return r;
         }
         if (opts.follow === false) return r;
-        if (this.view.workspaceId !== originWorkspaceId || this.view.tabId !== originTabId) return r;
+        if (this.movementSelectionRevision !== selectionRevision) return r;
         const targetTab = this.session.tabs.get(targetTabId);
         // 移動先 tab がまだ同期されていなければ何もしない（`movePaneToNewTab` の `!r.tab` と対称。
         // 表示を切り替えないのに focus だけ動くと、キー入力の宛先が画面と食い違う）。
@@ -1065,7 +1082,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
         this.registry.focus(paneId);
         return r;
       })
-      .catch(() => null);
+      .catch(error => { this.view.toast(operationFailure(error, "pane の移動")); return null; });
   }
 
   /**
@@ -1081,8 +1098,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const sourceTab = pane ? this.session.tabs.get(pane.tabId) : undefined;
     const source = sourceTab ? this.session.workspaces.get(sourceTab.workspaceId) : undefined;
     const target = this.session.workspaces.get(targetWorkspaceId);
-    if (source && target) {
-      const block = paneMoveBlock(source, target, { lenient: true });
+    if (source && target && source.git !== undefined && target.git !== undefined) {
+      const block = paneMoveBlock(source, target);
       if (block) {
         this.view.toast(paneMoveBlockMessage(block));
         return;
@@ -1090,6 +1107,11 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     }
     const originWorkspaceId = this.view.workspaceId;
     const originTabId = this.view.tabId;
+    let selectionRevision = this.movementSelectionRevision;
+    const initialPane = this.view.focusedPaneId;
+    queueMicrotask(() => {
+      if (initialPane !== paneId && this.view.focusedPaneId === paneId && this.view.workspaceId === originWorkspaceId && this.view.tabId === originTabId && this.movementSelectionRevision === selectionRevision + 1) selectionRevision++;
+    });
     void this.conn
       .request("pane.move_to_new_tab", { paneId, targetWorkspaceId })
       .then((r) => {
@@ -1098,12 +1120,12 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
           return;
         }
         if (!r.tab) return;
-        if (this.view.workspaceId !== originWorkspaceId || this.view.tabId !== originTabId) return;
+        if (this.movementSelectionRevision !== selectionRevision) return;
         this.view.setView(targetWorkspaceId, r.tab.id);
         this.view.focusPane(paneId);
         this.registry.focus(paneId);
       })
-      .catch(() => undefined);
+      .catch(error => this.view.toast(operationFailure(error, "pane の移動")));
   }
 
   private cyclePane(delta: 1 | -1): void {
@@ -1540,7 +1562,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
       return;
     }
     // `layout` を持つサーバは項目単位（子ならその worktree グループ全体。端では動かない）。無いサーバは今までの `workspace.move`。
-    void this.conn.request("item.move_by", { item: { kind: "workspace", workspaceId }, direction }).catch(() => this.view.toast("workspace を移動できませんでした"));
+    void this.conn.request("item.move_by", { item: { kind: "workspace", workspaceId }, direction }).catch(error => this.view.toast(operationFailure(error, "workspace の移動")));
   }
 
   /**
@@ -1550,7 +1572,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * 今までの `workspace.move_to`（項目の workspace の ID の集まりと、落とし先の項目の先頭の workspace。D22 のまま）を送る。
    */
   moveItemByDrag(item: ItemTarget, before: ItemTarget | null, _legacy: { workspaceIds: string[]; beforeWorkspaceId: string | null }): void {
-    void this.conn.request("item.move", { item, before }).catch(() => this.view.toast("移動できませんでした"));
+    void this.conn.request("item.move", { item, before }).catch(error => this.view.toast(operationFailure(error, "移動")));
   }
 
   /** `previous_agent`/`next_agent`/`focus_agent` が共有する対象の組み立て（design「振る舞いの詳細」）。 */

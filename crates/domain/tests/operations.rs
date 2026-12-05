@@ -905,3 +905,252 @@ fn workspace_organization_rejects_non_rfc_v4() {
         Err(EditError::InvalidInput)
     ));
 }
+
+#[test]
+fn ungrouped_position_survives_current_document_and_organization_edits() {
+    let (doc, _, _, _) = initial();
+    let a = new_id().unwrap();
+    let b = Uuid::parse_str("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb").unwrap();
+    let c = new_id().unwrap();
+    let edit = |doc: &SessionDocument, op| {
+        doc.plan(Edit::WorkspaceOrganization(op), 42)
+            .unwrap()
+            .document
+    };
+    let doc = edit(
+        &doc,
+        OrganizationEdit::CreateGroup {
+            group_id: a,
+            label: "a".into(),
+        },
+    );
+    let mut doc = edit(
+        &doc,
+        OrganizationEdit::CreateGroup {
+            group_id: b,
+            label: "b".into(),
+        },
+    );
+    doc.set_ungrouped_before_group_id(Some(b)).unwrap();
+    for invalid in [
+        b.to_string().to_uppercase(),
+        format!("{{{b}}}"),
+        format!("urn:uuid:{b}"),
+    ] {
+        let mut public: serde_json::Value =
+            serde_json::from_slice(&doc.to_json().unwrap()).unwrap();
+        public["ungrouped_before_group_id"] = serde_json::Value::String(invalid.clone());
+        assert!(SessionDocument::parse(&serde_json::to_vec(&public).unwrap()).is_err());
+        let mut stored: serde_json::Value =
+            serde_json::from_slice(&doc.to_storage_json().unwrap()).unwrap();
+        stored["ungrouped_before_group_id"] = serde_json::Value::String(invalid);
+        assert!(SessionDocument::parse_storage(&serde_json::to_vec(&stored).unwrap()).is_err());
+    }
+    assert!(
+        doc.set_ungrouped_before_group_id(Some(new_id().unwrap()))
+            .is_err()
+    );
+    assert_eq!(
+        SessionDocument::parse(&doc.to_json().unwrap()).unwrap(),
+        doc
+    );
+    assert_eq!(
+        SessionDocument::parse_storage(&doc.to_storage_json().unwrap()).unwrap(),
+        doc
+    );
+    let mut invalid: serde_json::Value = serde_json::from_slice(&doc.to_json().unwrap()).unwrap();
+    invalid["ungrouped_before_group_id"] = serde_json::json!(new_id().unwrap());
+    assert!(SessionDocument::parse(&serde_json::to_vec(&invalid).unwrap()).is_err());
+    let doc = edit(
+        &doc,
+        OrganizationEdit::CreateGroup {
+            group_id: c,
+            label: "c".into(),
+        },
+    );
+    assert_eq!(
+        doc.snapshot()
+            .groups
+            .iter()
+            .map(|g| g.id)
+            .collect::<Vec<_>>(),
+        vec![a, c, b]
+    );
+    let doc = edit(
+        &doc,
+        OrganizationEdit::MoveGroup {
+            group_id: b,
+            direction: OrganizationDirection::Previous,
+            expected_neighbor_id: Some(c),
+        },
+    );
+    assert_eq!(doc.ungrouped_before_group_id(), Some(c));
+    let doc = edit(
+        &doc,
+        OrganizationEdit::DeleteGroup {
+            group_id: c,
+            expected_label: "c".into(),
+            expected_member_ids: vec![],
+        },
+    );
+    assert_eq!(doc.ungrouped_before_group_id(), None);
+    assert_eq!(
+        SessionDocument::parse_storage(&doc.to_storage_json().unwrap()).unwrap(),
+        doc
+    );
+}
+
+#[test]
+fn organization_item_membership_and_order_are_atomic() {
+    let (doc, a, _, _) = initial();
+    let b = Workspace::single("/tmp/b".into(), "/bin/sh".into()).unwrap();
+    let c = Workspace::single("/tmp/c".into(), "/bin/sh".into()).unwrap();
+    let (bid, cid) = (b.id, c.id);
+    let mut s = doc.snapshot().clone();
+    s.workspaces.extend([b, c]);
+    let doc = SessionDocument::new(s).unwrap();
+    let projection = OrganizationProjection {
+        items: vec![
+            OrganizationProjectedItem {
+                workspace_id: a,
+                members: vec![a, bid],
+            },
+            OrganizationProjectedItem {
+                workspace_id: cid,
+                members: vec![cid],
+            },
+        ],
+        containers: vec![OrganizationContainer {
+            group_id: None,
+            items: vec![a, cid],
+        }],
+    };
+    let group = new_id().unwrap();
+    let change = doc
+        .plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::CreateGroupForItem {
+                group_id: group,
+                label: "work".into(),
+                workspace_id: bid,
+                projection: projection.clone(),
+            }),
+            42,
+        )
+        .unwrap();
+    assert!(change.added.is_empty() && change.removed.is_empty());
+    let created = change.document;
+    assert_eq!(created.snapshot().focus, doc.snapshot().focus);
+    assert_eq!(
+        created
+            .snapshot()
+            .workspaces
+            .iter()
+            .filter(|w| w.group_id == Some(group))
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        vec![a, bid]
+    );
+    assert_eq!(
+        SessionDocument::parse_storage(&created.to_storage_json().unwrap()).unwrap(),
+        created
+    );
+    let split_projection = OrganizationProjection {
+        items: projection.items.clone(),
+        containers: vec![
+            OrganizationContainer {
+                group_id: Some(group),
+                items: vec![a],
+            },
+            OrganizationContainer {
+                group_id: None,
+                items: vec![cid],
+            },
+        ],
+    };
+    assert!(
+        created
+            .plan(
+                Edit::WorkspaceOrganization(OrganizationEdit::MoveItemBefore {
+                    item: OrganizationItem::Workspace(a),
+                    before: Some(OrganizationItem::Workspace(cid)),
+                    projection: split_projection.clone(),
+                }),
+                43
+            )
+            .is_err()
+    );
+    let moved = created
+        .plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::SetItemMembership {
+                workspace_id: bid,
+                destination: None,
+                projection: split_projection,
+            }),
+            44,
+        )
+        .unwrap()
+        .document;
+    assert_eq!(
+        moved
+            .snapshot()
+            .workspaces
+            .iter()
+            .filter(|w| w.group_id.is_none())
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        vec![cid, a, bid]
+    );
+    let projection = OrganizationProjection {
+        items: projection.items,
+        containers: vec![OrganizationContainer {
+            group_id: None,
+            items: vec![cid, a],
+        }],
+    };
+    let unchanged = moved
+        .plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::MoveItemBefore {
+                item: OrganizationItem::Workspace(cid),
+                before: Some(OrganizationItem::Workspace(a)),
+                projection: projection.clone(),
+            }),
+            45,
+        )
+        .unwrap();
+    assert!(matches!(
+        unchanged.outcome,
+        EditOutcome::Updated { updated: false }
+    ));
+    let reordered = moved
+        .plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::MoveItemBefore {
+                item: OrganizationItem::Workspace(bid),
+                before: Some(OrganizationItem::Workspace(cid)),
+                projection: projection.clone(),
+            }),
+            45,
+        )
+        .unwrap();
+    assert_eq!(
+        reordered
+            .document
+            .snapshot()
+            .workspaces
+            .iter()
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        vec![a, bid, cid]
+    );
+    assert!(
+        moved
+            .plan(
+                Edit::WorkspaceOrganization(OrganizationEdit::MoveItemBefore {
+                    item: OrganizationItem::Workspace(a),
+                    before: Some(OrganizationItem::Workspace(bid)),
+                    projection,
+                }),
+                45
+            )
+            .is_err()
+    );
+}

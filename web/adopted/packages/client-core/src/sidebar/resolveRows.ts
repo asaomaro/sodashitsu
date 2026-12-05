@@ -61,7 +61,7 @@ export function customTokenValue(
   return typeof v === "string" ? v : undefined;
 }
 
-function countsOf(git: { ahead: number; behind: number }): string {
+function countsOf(git: { ahead: number | null; behind: number | null }): string {
   return `↑${git.ahead} ↓${git.behind}`;
 }
 
@@ -83,7 +83,7 @@ function textToken(spec: TokenSpec, text: string | undefined): ResolvedToken | n
 function resolveSpaceToken(spec: TokenSpec, ctx: SpaceTokenContext): ResolvedToken | null {
   const ws = ctx.workspace;
   const git = ws.git;
-  const diverged = !!git && (git.ahead > 0 || git.behind > 0);
+  const diverged = !!git && git.ahead !== null && git.behind !== null && (git.ahead > 0 || git.behind > 0);
   switch (spec.token) {
     case "state_icon":
       return { kind: "state_icon", style: baseStyle(spec) };

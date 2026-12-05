@@ -146,6 +146,7 @@ impl SessionDocument {
         };
         let mut document = SessionDocument::new(s)?;
         document.set_desktop_bindings(self.desktop_bindings().to_vec())?;
+        document.set_ungrouped_before_group_id(self.ungrouped_before_group_id())?;
         Ok(Change {
             document,
             added,

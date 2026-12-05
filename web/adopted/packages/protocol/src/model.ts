@@ -11,8 +11,8 @@ export type RightClickTarget = "herdr" | "pane";
 
 export interface GitInfo {
   branch: string | null;
-  ahead: number;
-  behind: number;
+  ahead: number | null;
+  behind: number | null;
   /**
    * Git 共通ディレクトリの絶対パス（正規化済み。`git rev-parse --git-common-dir`）。worktree
    * 自動グループの判定キー——同じ `repoKey` を持つ workspace が2つ以上あれば束ねる
@@ -25,7 +25,7 @@ export interface GitInfo {
    * （`--git-dir` は `<common-dir>/worktrees/<name>` を指す。標準的な Git の仕組み）。
    * `repoKey` が null（git 管理外）のときは常に false（20260923-workspace-grouping）。
    */
-  isLinkedWorktree: boolean;
+  isLinkedWorktree: boolean | null;
   /**
    * その worktree（フォルダ）を一意に示す絶対パス（正規化済み。`git rev-parse --path-format=absolute --git-dir`。
    * 本体は共通ディレクトリと同じ、linked worktree は `<共通ディレクトリ>/worktrees/<名前>`）。同じ値の workspace のうち

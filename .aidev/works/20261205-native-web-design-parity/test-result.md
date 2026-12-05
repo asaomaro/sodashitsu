@@ -231,3 +231,32 @@ Error: target_changed
 `web-design-parity-close-browser-v3` exit0/6.724秒、SHA47d146aa49a122b0da07fb3f7ff602c86dede2346230089eefe96ff5e0a44046。空の隔離実serverに3実catを起こし、元UIでpane/tab/workspace/最後のworkspaceをinspectした影響表示と確定で閉じ、cancelが消さないこと、最後は空state/端末0を確認。pageerror0/旧HTTP0。準備中の選択変更拒否、二重送信禁止、linked worktree拒否、不明paneの読取verifyは限定unitで確認。非表示対象・linked worktree一括closeは未接続、T3全体受入とはしない。原典にない実体の新管理画面を作らず既存ConfirmDialog内の必要な影響表示だけ増やす。
 
 T3 shortcut整理: 元UIの直接close要求がなくなったため、native-connectionの旧tab.close→Edit.close_tab重複経路を廃止し、witnessなしの直接closeは拒否する。`web-design-parity-close-shortcut-v1` exit0/0.950秒、SHAbd87f8bb69e06c3b74779e3388bfe5bbac04f0e8ebad58b1f9270af4f55ff36f。関係する編成7unit PASS。新しい閉鎖UI/バックエンド再build/無関係な全面試験は増やさない。
+
+## T3 u位置のWeb codec・投影（backend統合前）
+`web-design-parity-organization-position-web-v1` exit1/0.596秒、SHA8063437f92d28d93902b8aeb4fdd688051110351d0165d5627bd6a501eab2b99。新fixtureのgroupUUIDが既存paneUUIDと衝突し既存validatorが拒否。fixtureIDを分離。
+`web-design-parity-organization-position-web-v2` exit1/0.758秒、SHAe0c37c47f3ac368da5be1374547e381b81871df204b825ddb3493c96e5539752。既存object関数はoptional第3引数を持たず、位置を含むJSONが不正扱いとなった。既存の閉じたkeys検査に既知optional1項目だけを含めるよう修正。
+`web-design-parity-organization-position-web-v3` exit0/0.598秒、SHA842c781aebe3918981c931b0ae5965e03d6e7dde6ff82ea1ece35ad900daf781。位置の省略/null/先頭/中間の投影と存在しないgroup/型の拒否、既存投影の2対象単体PASS。Rust新DTOの実binary/永続化統合と型gateは未実行。
+
+## T3 pane D&D candidate
+`web-design-parity-movement-web-v1` exit0/13.669秒、SHA4f5a6c07831df6e8e55c98826379b1782009bb528a5ab4f8d20bdeed0ad5aa89。型/build/対象17unit PASS（旧closeの共通screen抽出を含む）。
+`web-design-parity-movement-browser-v1` exit0/8.823秒、SHAd6fe9237d744cff465790cd83b62441d781d72ee2f0a25c6d259bc749dc092a1。元PaneFrameの実pointer操作で、非選択sourceの縁drop、別tabへのdropとfollow、中央replaceのcancel/confirmを実serverへ接続。各段階で元source実PTYのechoとpaintを確認。pageerror0/旧HTTP0。非表示graph source/全mobileは未検証。rootが結果不明と前回verifyだけ完了の通知文言を区別するよう指示し反映、後続の組織型gateで確認。
+
+## T3 組織の安価gateとコンパイル前点検
+`web-design-parity-organization-cheap-v1` exit0/30.960秒、SHAbf889dcbdaf1b78d1ff0ccb1a875207ed8a167b64d6717048f584295e5e8e95f。scopedfmt、domain operations16件、protocol対象2件PASS。Git runtime部分は未コンパイル。別context静的点検のbranch未観測null should1件は、今回のitems契約で明示許可する未実装範囲として記録し、branchの表示を受入としない。
+初回READYと行き違いに実装者がstrict cache分離を変更したため、domain/protocolは固定したまま停止を再確認し、修正差分を再点検。別contextからmust1件（strictのdirectory変更でlegacy graph cache/rank消去）。strict_directoryを分離し、旧graphの再試行条件への不要な変更も戻す。rootの差分読解と成功/失敗双方の回帰で検証し、独立fresh finalにも継承する。正式T3taskcheckの代わりとはしない。
+
+## T3 組織server gateの早期コンパイル失敗
+`web-design-parity-organization-server-gate-v1` exit101/16.876秒、SHA89632119841ac22d966e6512615ad2e4645d4ba30b92bb9d9ed373a82da19293。未完了TUI WIPのtarget型/表示にnullable ID追随漏れ、最適化・試験実行前に停止。rootがunknown保持型と表示だけ最小追随。
+`web-design-parity-organization-server-gate-v2` exit101/5.627秒、SHAd02dd319f3b6dc02abd004b995bf704cd5dcb0fc05fbf60e80f3c2f5a6902bf4。rootの文字置換がnullableでない選択ID比較にも及んだため、該当1箇所を元に戻した。
+`web-design-parity-organization-server-gate-v3` exit101/65.796秒、SHA5e8b4a29593b7159699bb5e8b94aa5e25f8452fd1b20863a14ef8361bdfdcc41。sha2のdigest返却型がLowerHexを実装しておらず、標準のbyte02x文字列化へ修正。いずれも未実行の試験をPASSと扱わない。
+新文書の位置UUIDには既存と同じcanonical/non-nil検証を適用し、uppercase/braced/URNを公開・保存両parserで拒否する対象回帰も追加した。None/省略は通常の末尾設定として維持。現在v4を実行中。
+
+## T3 組織Vue candidate
+`web-design-parity-organization-items-web-v1` exit0/18.063秒、SHAe3e2c8774b1bdb7670f9d4d35326026257297919977c62a0f4c7bba8da1933ef。型/build/候補17件＋model5件PASS。実サーバーitemsは未確認。fixtureのraw group混在ケースを有効なdomain UUID/tab/paneと実形状main/linked Git factsへ整えた `web-design-parity-organization-fixture-v1` exit0/0.650秒、SHAad99afa848378160f6dba828916c8e12f29c804fddc09a2f62a65f9ef99bb7cb、同2件PASS。親/子のraw group一致を誤って必須にせず、原典placeItemsの先着区画とtop順を照合する。
+
+## T3 組織server・元Sidebar実接続
+`web-design-parity-organization-server-gate-v4` exit0/447.640秒、SHA9141b2cfb0e1ea7e8e54284e8725adf66a7f117a1e3de8a4f0482a3f0735be6b。canonical位置UUIDのdomain1件、graph_worktrees8件、実cookie/live grant/items/stale projectionのHTTP1件、release soda build PASS。strict_directory修正で既存graph cacheを保つ対象回帰を含む。正式T3taskcheckとfresh finalは未実施。
+`web-design-parity-organization-items-browser-v1` exit1/25.845秒、SHA6dc679dcb30208e1d7d4ac5a6ea8d4eacbfb7234a9e7c8bb53020c6340bfa130。過去のpane_ackでfixtureが入力を早送りしたため、最新subscription以後のACKへ待機を限定。製品変更なし。
+`web-design-parity-organization-items-browser-v2` exit0/7.172秒、SHA791cabb2d2f6a7fb8809d99e4455faa6aff7943440f779636cd5c44d81b7a427。元Sidebarからグループ作成・追加・解除、グループなしの位置、実pointer並べ替え、再読込保持、古いprojectionの409を確認。既存pane UUIDを保持、pageerror0/旧HTTP0。
+`web-design-parity-organization-worktrees-browser-v1` exit1/6.762秒、SHA81225dc4f148dba75911cb59a1a04f741feee00cd410cbd67e9a49c1e15daa78。再読込直後の旧connection IDをfixtureが利用し401。新welcomeを待つfixture修正のみ。
+`web-design-parity-organization-worktrees-browser-v2` exit0/8.218秒、SHA84de95aed78023dd3005f4de91a477ca8df1b1f39addd87ca564c674b5af29c5。同通常編成に加え、私有Gitの本体・linked worktreeを実terminal-launchで作り、項目2メンバー/本体判定、子からの端末入力、子からのグループ作成で両者が1回の編集で所属することを確認。sidebar-native-organization.pngをrootが目視し親子階層を確認したが、同条件原典の画素比較ではない。branchは未観測null。worktree一覧・作成・削除の専用導線、非表示対象操作、全設定・残認証・mobileは未完了。
