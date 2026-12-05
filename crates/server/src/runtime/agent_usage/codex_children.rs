@@ -15,15 +15,22 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 #[derive(Default)]
-struct State {
-    scan: CodexParentScan,
-    namespace: Option<String>,
-    facts: Vec<(Terminal, Item)>,
+pub(super) struct State {
+    pub(super) view: Option<View>,
+    pub(super) scan: CodexParentScan,
+    pub(super) namespace: Option<String>,
+    pub(super) facts: Vec<(Terminal, Item)>,
     revision: Option<Uuid>,
 }
-struct Entry {
-    state: Mutex<State>,
-    gate: Arc<Semaphore>,
+pub(super) struct Entry {
+    pub(super) state: Mutex<State>,
+    pub(super) gate: Arc<Semaphore>,
+}
+#[derive(Clone)]
+pub(super) struct View {
+    pub(super) metadata: sodashitsu_persist::file::Metadata,
+    pub(super) namespace: String,
+    pub(super) snapshot: Option<sodashitsu_agent_usage::codex_children::Snapshot>,
 }
 pub(super) struct Cache {
     entries: Mutex<HashMap<Uuid, Arc<Entry>>>,
@@ -34,7 +41,7 @@ impl Cache {
             entries: Mutex::new(HashMap::new()),
         }
     }
-    fn entry(&self, key: Uuid) -> Result<Arc<Entry>> {
+    pub(super) fn entry(&self, key: Uuid) -> Result<Arc<Entry>> {
         let mut entries = self.entries.lock().map_err(|_| Failure::Internal)?;
         if let Some(value) = entries.get(&key) {
             return Ok(value.clone());
@@ -117,8 +124,16 @@ impl Broker {
 }
 
 impl State {
-    fn adopt(&mut self, scan: CodexParentScan, page: CodexParentPage) -> Observation {
+    pub(super) fn adopt(&mut self, scan: CodexParentScan, page: CodexParentPage) -> Observation {
         self.scan = scan;
+        self.view = match (&page.metadata, &page.namespace, &page.snapshot) {
+            (Some(metadata), Some(namespace), snapshot) if page.status == "ok" => Some(View {
+                metadata: *metadata,
+                namespace: namespace.clone(),
+                snapshot: snapshot.clone(),
+            }),
+            _ => None,
+        };
         if page.status != "ok" {
             // No prior snapshot is authoritative while a new scan is incomplete.
             return Observation {

@@ -1,4 +1,4 @@
-import type { Client } from '../src/client';
+import type { ReportRef } from '../src/session-tools';
 import type { ConversationCursor } from '../src/agent-conversation';
 import type { ChildPage } from '../src/child-transcript';
 import type { NativeComposition } from './native-composition';
@@ -8,8 +8,8 @@ export class NativeChildTranscript {
   private selection: string | null = null; private closed = false; private opened = false;
   private owner: ReturnType<NativeComposition['childTranscriptTarget']>;
   private connection: () => boolean;
-  constructor(private readonly native: NativeComposition, pane: string, private readonly agent: string, private readonly revision: string) {
-    this.owner = native.childTranscriptTarget(pane,agent,revision); this.connection = native.client.localManagementConnection();
+  constructor(private readonly native: NativeComposition, pane: string, private readonly agent: string, private readonly revision: string, private readonly history?: {source:ReportRef;entryId:string}) {
+    this.owner = native.childTranscriptTarget(pane,agent,revision,history?.source); this.connection = native.client.localManagementConnection();
   }
   async open(): Promise<boolean> {
     if (this.closed || this.opened || !this.owner || !this.owner.before()) return false;
@@ -17,7 +17,7 @@ export class NativeChildTranscript {
     let selection: string;
     for (let retries=0;;retries++) {
       try {
-        selection=await this.native.client.openChildTranscript(owner.pane,this.agent,this.revision,()=>!this.closed && owner.before(),this.connection);
+        selection=this.history ? await this.native.client.openChildHistory('transcript',owner.pane,this.agent,this.revision,this.history.entryId,()=>!this.closed && owner.before(),this.connection) : await this.native.client.openChildTranscript(owner.pane,this.agent,this.revision,()=>!this.closed && owner.before(),this.connection);
         break;
       } catch (error) {
         const code=(error as {code?:string} | null)?.code;

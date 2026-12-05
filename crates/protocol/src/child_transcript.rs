@@ -39,6 +39,24 @@ impl Open {
         Some(result)
     }
 }
+/// An exact formal-history selection; active opens continue to reject entry_id.
+pub struct HistoryOpen {
+    pub open: Open,
+    pub entry_id: Uuid,
+}
+impl HistoryOpen {
+    pub fn parse(mut value: Value) -> Option<Self> {
+        let fields = value.as_object_mut()?;
+        if fields.len() != 6 {
+            return None;
+        }
+        let entry_id = parse_id(fields.remove("entry_id")?.as_str()?)?;
+        Some(Self {
+            open: Open::parse(value)?,
+            entry_id,
+        })
+    }
+}
 pub struct Read {
     pub selection_id: Uuid,
     pub cursor: Option<Cursor>,
@@ -127,6 +145,12 @@ mod tests {
         let id = |n| Uuid::from_u128(n).to_string();
         let open = json!({"workspace_id":id(1),"pane_id":id(2),"run_id":id(3),"agent_id":"child-1","report_revision":id(4)});
         assert!(Open::parse(open.clone()).is_some());
+        let mut historical = open.clone();
+        historical["entry_id"] = json!(id(8));
+        assert!(HistoryOpen::parse(historical.clone()).is_some());
+        assert!(Open::parse(historical.clone()).is_none());
+        historical["path"] = json!("x");
+        assert!(HistoryOpen::parse(historical).is_none());
         let mut extra = open;
         extra["path"] = json!("/not-allowed");
         assert!(Open::parse(extra).is_none());

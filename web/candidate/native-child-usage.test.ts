@@ -41,3 +41,12 @@ it('pauses while collapsed and refreshes the same selection after reopening',asy
     owner.dispose();
   } finally { vi.useRealTimers(); }
 });
+it('opens formal usage as a separate purpose and preserves captured source',async()=>{
+  const source={kind:'codex',session_id:'parent',report_revision:'revision'} as const;
+  const open=vi.fn(async()=> 'usage-selection'), active=vi.fn(), read=vi.fn(async()=>({result:{status:'unavailable'},running:false}));
+  const native={childUsageTarget:vi.fn(()=>({pane,before:()=>true,current:()=>true})),onReportedSessionChanged:()=>()=>{},client:{localManagementConnection:()=>()=>true,openChildHistory:open,openChildUsage:active,readChildUsage:read,closeChildTranscript:async()=>{}}};
+  const owner=new NativeChildUsage(native as unknown as NativeComposition,'p','child','revision',1,()=>{},()=>true,{source,entryId:'entry'});
+  await owner.refresh();expect(native.childUsageTarget).toHaveBeenCalledWith('p','child','revision',1,source);
+  expect(open).toHaveBeenCalledWith('usage',pane,'child','revision','entry',expect.any(Function),expect.any(Function));
+  expect(active).not.toHaveBeenCalled();owner.dispose();
+});

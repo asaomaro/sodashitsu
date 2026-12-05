@@ -17,6 +17,10 @@ import { graphForkOrigins } from '../src/graph-fork-origins';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState, type GraphRevisionUpdate } from '../src/graph-revision';
 import { clipboardChunkBytes } from '../src/clipboard-image';
 import { NativeImageInput } from '../candidate/native-file-input';
+import { NativeKeyboardInput } from '../candidate/native-keyboard-input';
+import type { Terminal } from '@xterm/xterm';
+import type { KeyboardEventLike } from '@sodashitsu/client-core';
+import { nativeConnection } from '../candidate/native-connection';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
 import type { InputGate } from '@sodashitsu/client-core';
 import { pasteInput } from '../src/keyboard';
@@ -3246,4 +3250,108 @@ it('reads native system resources with empty params and fences an invalidated re
   const request=socket.sent.filter(r=>r.method==='system_resources').at(-1)!;expect(request.params).toEqual({});socket.reply(request.id,system);
   await expect(first).resolves.toMatchObject({sampledAt:1,cpuCount:null,memoryTotalBytes:null});
   const later=f.c.readSystemResources(()=>active);await tick();const stale=socket.sent.filter(r=>r.method==='system_resources').at(-1)!;active=false;socket.reply(stale.id,system);await expect(later).rejects.toMatchObject({code:'stale_connection'});
+});
+
+
+it('native adapter preserves rapid keystrokes behind a held input receipt', async () => {
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const port=nativeConnection(f.c,{active:()=>P,frame:()=>undefined});
+  const view={workspaceId:W,tabId:T,visible:[{paneId:P,cols:2,rows:1,pixelWidth:20,pixelHeight:10}]};
+  await port.request('client.view',view);
+  port.sendInput(P,'A');await tick();
+  const first=socket.sent.filter(frame=>frame.method==='pane_input');expect(first).toHaveLength(1);
+  const text='0123456789abcdef'.repeat(4)+'\r';
+  for(const character of text)port.sendInput(P,character);
+  expect(f.notices).not.toContain('input_limit');
+  f.setInputReply(true);socket.reply(first[0]!.id,{accepted_bytes:1});
+  await tick();await tick();
+  const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+  const bytes=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url')));
+  expect(bytes.toString()).toBe('A'+text);
+  expect(f.notices).not.toContain('input_limit');
+});
+
+it('native adapter never revives queued input after graph ownership changes back', async () => {
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const port=nativeConnection(f.c,{active:()=>P,frame:()=>undefined});
+  const view={workspaceId:W,tabId:T,visible:[{paneId:P,cols:2,rows:1,pixelWidth:20,pixelHeight:10}]};
+  await port.request('client.view',view);
+  port.sendInput(P,'A');await tick();
+  const first=socket.sent.filter(frame=>frame.method==='pane_input');expect(first).toHaveLength(1);
+  port.sendInput(P,'OLD');
+  await port.setGraphView(true,[P],P);await port.setGraphView(false,[],null);
+  port.sendInput(P,'NEW');
+  f.setInputReply(true);socket.reply(first[0]!.id,{accepted_bytes:1});
+  await tick();await tick();
+  const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+  const bytes=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url')));
+  expect(bytes.toString()).toBe('ANEW');
+  expect(f.notices).not.toContain('input_limit');
+});
+
+
+it('Kitty physical repeat retains every encoded key behind a held input receipt', async () => {
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const textarea={},term={textarea} as unknown as Terminal;
+  vi.stubGlobal('navigator',{});vi.stubGlobal('document',{activeElement:textarea,addEventListener:()=>{}});
+  try {
+    const registry={get:()=>({term}),isVisible:()=>true} as unknown as TerminalRegistry;
+    const h=header();h.input.report_all_keys_as_escape=true;h.input.report_event_types=true;h.input.report_associated_text=true;
+    const snapshot={header:h,rows:new Map(),exit:null,error:null,reset:false} as import('../src/protocol').Snapshot;
+    const keyboard=new NativeKeyboardInput(f.c,()=>registry,()=>snapshot,()=>true);
+    const event=(repeat:boolean)=>({type:'keydown',key:'a',code:'KeyA',location:0,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat,isComposing:false,keyCode:65,getModifierState:()=>false,preventDefault(){}} as KeyboardEventLike);
+    expect(keyboard.key(event(false),term,P)).toBe(false);await tick();
+    const first=socket.sent.filter(frame=>frame.method==='pane_input');expect(first).toHaveLength(1);
+    for(let n=0;n<32;n++)expect(keyboard.key(event(true),term,P)).toBe(false);
+    snapshot.header.input.report_associated_text=false;
+    for(let n=0;n<32;n++)expect(keyboard.key(event(true),term,P)).toBe(false);
+    expect(f.notices).not.toContain('input_limit');
+    f.setInputReply(true);socket.reply(first[0]!.id,{accepted_bytes:Buffer.from(String(first[0]!.params!.data_base64),'base64url').length});
+    await tick();await tick();
+    const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+    const actual=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url'))).toString();
+    expect(actual).toBe('\x1b[97;1:1;97u'+'\x1b[97;1:2;97u'.repeat(32)+'\x1b[97;1:2u'.repeat(32));
+    expect(f.notices).not.toContain('input_limit');
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('Kitty input cannot revive a queued key after its owner became invalid', async () => {
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const textarea={},term={textarea} as unknown as Terminal;
+  vi.stubGlobal('navigator',{});vi.stubGlobal('document',{activeElement:textarea,addEventListener:()=>{}});
+  try {
+    const registry={get:()=>({term}),isVisible:()=>true} as unknown as TerminalRegistry;
+    const h=header();h.input.report_all_keys_as_escape=true;h.input.report_event_types=true;h.input.report_associated_text=true;
+    const snapshot={header:h,rows:new Map(),exit:null,error:null,reset:false} as import('../src/protocol').Snapshot;
+    let allowed=true;const keyboard=new NativeKeyboardInput(f.c,()=>registry,()=>snapshot,()=>allowed);
+    const event=(key:string,code:string)=>({type:'keydown',key,code,location:0,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false,isComposing:false,keyCode:key.toUpperCase().charCodeAt(0),getModifierState:()=>false,preventDefault(){}} as KeyboardEventLike);
+    keyboard.key(event('a','KeyA'),term,P);await tick();
+    const first=socket.sent.filter(frame=>frame.method==='pane_input');expect(first).toHaveLength(1);
+    keyboard.key(event('b','KeyB'),term,P);allowed=false;expect(keyboard.key(event('c','KeyC'),term,P)).toBeNull();
+    allowed=true;keyboard.key(event('d','KeyD'),term,P);
+    f.setInputReply(true);socket.reply(first[0]!.id,{accepted_bytes:Buffer.from(String(first[0]!.params!.data_base64),'base64url').length});
+    await tick();await tick();
+    const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+    const actual=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url'))).toString();
+    expect(actual).toBe('\x1b[97;1:1;97u'+'\x1b[100;1:1;100u');
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('Kitty rejected input on a different pane does not revoke the active key release', async () => {
+  const f=fixture();await f.selected();const socket=f.sockets[0]!;
+  const textarea={},term={textarea} as unknown as Terminal,other={textarea:{}} as unknown as Terminal;
+  vi.stubGlobal('navigator',{});vi.stubGlobal('document',{activeElement:textarea,addEventListener:()=>{}});
+  try {
+    const registry={get:(pane:string)=>pane===P?{term}:undefined,isVisible:(pane:string)=>pane===P} as unknown as TerminalRegistry;
+    const h=header();h.input.report_all_keys_as_escape=true;h.input.report_event_types=true;h.input.report_associated_text=true;
+    const snapshot={header:h,rows:new Map(),exit:null,error:null,reset:false} as import('../src/protocol').Snapshot;
+    const keyboard=new NativeKeyboardInput(f.c,()=>registry,pane=>pane===P?snapshot:null,()=>true);
+    const event=(type:string)=>({type,key:'a',code:'KeyA',location:0,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false,isComposing:false,keyCode:65,getModifierState:()=>false,preventDefault(){}} as KeyboardEventLike);
+    expect(keyboard.key(event('keydown'),term,P)).toBe(false);await tick();
+    expect(keyboard.key(event('keydown'),other,'66666666-6666-4666-8666-666666666666')).toBeNull();
+    expect(keyboard.key(event('keyup'),term,P)).toBe(false);await tick();await tick();
+    const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+    const actual=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url'))).toString();
+    expect(actual).toBe('\x1b[97;1:1;97u'+'\x1b[97;1:3u');
+  } finally {vi.unstubAllGlobals();}
 });

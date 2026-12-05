@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ReportRef } from "../../../../../src/session-tools";
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   SubagentConversationControl,
@@ -18,7 +19,7 @@ import { useSessionStore } from "../store/session.js";
 import SubagentUsagePanel from "./SubagentUsagePanel.vue";
 import SubagentTranscriptWindow from "./graph/SubagentTranscriptWindow.vue";
 // Current native child selection supports reading only; remaining operations await native APIs.
-const capabilities = { history: false, usage: true, direct: false, parentSend: false } as const;
+const capabilities = { history: true, usage: true, direct: false, parentSend: false } as const;
 const store = useChildConversationStore(),
   session = useSessionStore(),
   conn = inject(ConnectionKey, null);
@@ -118,8 +119,8 @@ function onEscape(): void {
   if (showChildren.value) showChildren.value = false;
   else store.close();
 }
-function openHistoryChild(item: SubagentHistoryItem): void {
-  if (target.value) store.openHistorical(target.value.paneId, item);
+function openHistoryChild(item: SubagentHistoryItem, source: ReportRef): void {
+  if (target.value) store.openHistorical(target.value.paneId, item, source);
 }
 function visible(): void {
   if (document.visibilityState !== "hidden") void control?.refresh();
@@ -246,25 +247,27 @@ async function sendParent(): Promise<void> {
       >
       <button
         data-assistant-feature
-        :disabled="!capabilities.history"
+        :disabled="!capabilities.history || pane?.agent?.kind !== 'codex'"
         :aria-expanded="historyOpen"
         @click="historyOpen = !historyOpen"
       >
         終了した子
       </button>
-      <SubagentHistoryList v-if="capabilities.history && historyOpen" :pane-id="target.paneId" @select="openHistoryChild" />
+      <SubagentHistoryList v-if="capabilities.history && pane?.agent?.kind === 'codex' && historyOpen" :pane-id="target.paneId" @select="openHistoryChild" />
     </div>
     <div v-show="!showChildren" class="child-history">
       <SubagentTranscriptWindow
         v-if="
-          !target.historical && target.readable && !!target.reportRevision
+          target.readable && !!target.reportRevision
         "
-        :key="`${target.scope}:${target.agentId}:current`"
+        :key="`${target.scope}:${target.agentId}:${target.historical?.entryId ?? 'current'}`"
         inline
         bare
         :pane-id="target.paneId"
         :agent-id="target.agentId"
         :report-revision="target.reportRevision"
+        :history-source="target.historySource"
+        :history-entry-id="target.historical?.entryId"
         :active="!showChildren"
         :parent-name="parentName"
         :title="target.childName"
@@ -280,6 +283,7 @@ async function sendParent(): Promise<void> {
         :agent-id="target.agentId"
         :report-revision="target.reportRevision"
         :initial-started-at="target.startedAt"
+        :history-source="target.historySource"
         :active="!showChildren"
         v-bind="target.historical ? { historyEntryId: target.historical.entryId } : {}"
       />

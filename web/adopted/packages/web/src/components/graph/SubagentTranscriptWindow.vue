@@ -14,6 +14,7 @@ import type { AgentSubagentTranscriptResult, SubagentTranscriptEntry } from "@so
 import { NativeCompositionKey } from "../../injection.js";
 import { NativeChildTranscript } from "../../../../../../candidate/native-child-transcript";
 import type { ChildPage } from "../../../../../../src/child-transcript";
+import type { ReportRef } from "../../../../../../src/session-tools";
 import type { ConversationCursor } from "../../../../../../src/agent-conversation";
 
 const props = withDefaults(defineProps<{
@@ -21,6 +22,7 @@ const props = withDefaults(defineProps<{
   bare?: boolean;
   historyEntryId?:string;
   reportRevision?: string;
+  historySource?: ReportRef;
   active?: boolean;
   paneId: string;
   agentId: string;
@@ -32,7 +34,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ close: [] }>();
 
 const native = inject(NativeCompositionKey, null);
-const reader = native && props.reportRevision && !props.historyEntryId ? new NativeChildTranscript(native,props.paneId,props.agentId,props.reportRevision) : null;
+const reader = native && props.reportRevision && (!props.historyEntryId || props.historySource) ? new NativeChildTranscript(native,props.paneId,props.agentId,props.reportRevision,props.historyEntryId && props.historySource ? {entryId:props.historyEntryId,source:props.historySource} : undefined) : null;
 
 const POLL_MS = 1500;
 /** 窓に溜める件数の上限（古いものから捨てる）。 */

@@ -57,6 +57,10 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   let graphPanes: string[] = [];
   let graphActive: string | null = null;
   let inputScope = 0;
+  // One guard per input owner permits the existing Client FIFO to coalesce
+  // adjacent keys. A guard that has failed can never become current again.
+  let inputOwner: { pane: string; connection: string | null; scope: number; graph: boolean;
+    generation: number; run: string | null | undefined; active: string | null; current: () => boolean } | null = null;
   let graphConnection: string | null = null;
   let baseView: ParamsOf<'client.view'> | null = null;
   const graphResizes = new Map<string, Promise<void>>();
@@ -592,9 +596,23 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     request,
     sendInput(pane, value) {
       const scope = inputScope, connection = client.connectionId, inGraph = graphView;
-      const current = () => connection !== null && connection === client.connectionId && scope === inputScope &&
-        (typeof document === 'undefined' || !document.hidden) && graphView === inGraph &&
-        (!inGraph || graphActive === pane && graphPanes.includes(pane));
+      const generation = client.appGeneration, run = client.statuses.get(pane)?.run_id, active = client.activePaneId;
+      if (!inputOwner || inputOwner.pane !== pane || inputOwner.connection !== connection ||
+          inputOwner.scope !== scope || inputOwner.graph !== inGraph || inputOwner.generation !== generation ||
+          inputOwner.run !== run || inputOwner.active !== active || !inputOwner.current()) {
+        let retired = false;
+        const current = () => {
+          if (retired) return false;
+          const valid = connection !== null && connection === client.connectionId && scope === inputScope &&
+            generation === client.appGeneration && run === client.statuses.get(pane)?.run_id && active === client.activePaneId &&
+            (typeof document === 'undefined' || !document.hidden) && graphView === inGraph &&
+            (!inGraph || graphActive === pane && graphPanes.includes(pane));
+          if (!valid) retired = true;
+          return valid;
+        };
+        inputOwner = { pane, connection, scope, graph: inGraph, generation, run, active, current };
+      }
+      const current = inputOwner.current;
       if (!current()) return;
       try { client.input(pane, typeof value === 'string' ? new TextEncoder().encode(value) : value, current); }
       catch (error) { client.report(error); }

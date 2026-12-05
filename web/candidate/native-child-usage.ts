@@ -1,3 +1,4 @@
+import type { ReportRef } from '../src/session-tools';
 import type { NativeComposition } from './native-composition';
 import type { SubagentUsageState } from '@sodashitsu/client-core';
 
@@ -10,8 +11,8 @@ export class NativeChildUsage {
   private removeListener: () => void;
   private value: SubagentUsageState = {result:null,loading:false,failed:false};
   constructor(private readonly native:NativeComposition, private readonly pane:string, private readonly agent:string,
-    private readonly revision:string, startedAt:number, private readonly changed:(state:SubagentUsageState)=>void, private readonly visible:()=>boolean) {
-    this.owner=native.childUsageTarget(pane,agent,revision,startedAt); this.connection=native.client.localManagementConnection();
+    private readonly revision:string, startedAt:number, private readonly changed:(state:SubagentUsageState)=>void, private readonly visible:()=>boolean, private readonly history?:{source:ReportRef;entryId:string}) {
+    this.owner=native.childUsageTarget(pane,agent,revision,startedAt,history?.source); this.connection=native.client.localManagementConnection();
     this.removeListener=native.onReportedSessionChanged(id=>{if(id===pane && !this.current())this.dispose();});
   }
   private current():boolean {return !this.dead && this.connection() && !!this.owner?.current();}
@@ -25,7 +26,7 @@ export class NativeChildUsage {
       if(!this.selection) {
         if(this.opening || !this.owner?.before())throw new Error('selection unavailable');
         this.opening=true;
-        try {const id=await this.native.client.openChildUsage(this.owner.pane,this.agent,this.revision,()=>!this.dead&&!!this.owner?.before(),this.connection);
+        try {const id=this.history ? await this.native.client.openChildHistory('usage',this.owner.pane,this.agent,this.revision,this.history.entryId,()=>!this.dead&&!!this.owner?.before(),this.connection) : await this.native.client.openChildUsage(this.owner.pane,this.agent,this.revision,()=>!this.dead&&!!this.owner?.before(),this.connection);
           if(!this.current()){if(this.connection())void this.native.client.closeChildTranscript(id,this.connection).catch(()=>{});return;}
           this.selection=id;
         } catch(error) {

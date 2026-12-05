@@ -55,3 +55,13 @@ it('tries again on the next poll after a full round of definite busy replies',as
     expect(open).toHaveBeenCalledTimes(6); expect(read).toHaveBeenCalledTimes(1); reader.close();
   } finally { vi.useRealTimers(); }
 });
+it('opens a formal entry with its captured source instead of the active path',async()=>{
+  const source={kind:'codex',session_id:'parent',report_revision:'revision'} as const;
+  const opened=vi.fn(async()=> 'selection'), active=vi.fn();
+  const native={childTranscriptTarget:vi.fn(()=>({pane,before:()=>true,current:()=>true})),client:{localManagementConnection:()=>()=>true,openChildHistory:opened,openChildTranscript:active,closeChildTranscript:async()=>{}}};
+  const reader=new NativeChildTranscript(native as unknown as NativeComposition,'p','child','revision',{source,entryId:'entry'});
+  expect(await reader.open()).toBe(true);
+  expect(native.childTranscriptTarget).toHaveBeenCalledWith('p','child','revision',source);
+  expect(opened).toHaveBeenCalledWith('transcript',pane,'child','revision','entry',expect.any(Function),expect.any(Function));
+  expect(active).not.toHaveBeenCalled();reader.close();
+});

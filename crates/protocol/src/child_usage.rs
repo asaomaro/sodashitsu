@@ -16,6 +16,8 @@ pub struct Tokens {
     pub output: u64,
     pub cache_read: Option<u64>,
     pub cache_write: Option<u64>,
+    pub total: Option<u64>,
+    pub reasoning: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -25,6 +27,7 @@ pub struct Usage {
     pub observed_at_ms: Option<u64>,
     pub tokens: Option<Tokens>,
     pub context_tokens: Option<u64>,
+    pub context_window_tokens: Option<u64>,
     pub partial: bool,
     pub scanning: bool,
     pub basis: &'static str,

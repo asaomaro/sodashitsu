@@ -729,3 +729,39 @@ assertion `left != right` failed
 - `codex-children-browser-v1`: exit1、66.722秒、SHA256 `ac3d23d86835e1b9f3d1462c08704bcf3b5372d1652e397e0d6e3042654aea16`。2子/別親除外、既存Sidebar表示、completed履歴、interacted後履歴退役、未完EOF抑止と改行後復帰は通過。最後のclear入力が35文字のsession IDとなり期待親に変わらず失敗。primary browser送信時点でも1字不足、全送信済pane_inputのACK成功。原因未確定。
 - 速度/製品/制限を変えず入力イベントとexpected/送信/actor受領の完全一致を記録した `codex-children-browser-v2`: exit0、39.311秒、SHA256 `2afc0df0e951b2814cf4059c345a137caf9563577a831c7f5554b66e9a770cd3`。同bin/同候補bundleで前記全経路と正確なGUI文字入力・新しい親の記録欠測unavailable/旧行退役まで成功。返信本文のpatch/mockやguard無効化は無い。実制御ソケットの稼働状態・子本文/個別usageは未接続で無効表示、0件とunknownを混同しない。
 - 残検証: 初回1字欠けは再現しなかったが、native-connection.sendInputが各keyに異なるguard closureを渡すためClientの同guard coalesceが働かず32件上限へ達し得る経路を静的に確認。因果確定や修正済みとはせず、T3/T7の入力・高速連続入力の残代表として引き継ぐ。本文/usage/現在turn/control/別providerとT4全体点検・正式配布受入は継続。
+
+### Codex選択本文・個別usageの限定実行結果
+対象は5ed14cc5上の未コミット候補。D55–D57のactive/formal history selection、用途別成功期限、正式親子ファイル、数値accumulatorを既存Vueへ接続。T4は継続・未チェック、配布入口と全体受入率は据置き。
+
+- `codex-selected-domain-v1` exit101/16.601秒 SHAff68154e7110a296d08c3acac444a1b1ce4214ce4c5ec74e7de45044fa6b1522: Result型推論を明示し、Linux専用source moduleのcfgを修正。
+- `codex-selected-check-v2` exit101/20.516秒 SHAb96c6f9daef3fa1a7ecc619bf0d66e9876d472ab1987ee4ff75fda7ab74d4b56: agent-usage121成功/新規2失敗。親headerだけで正式EOF metadataを期待していたfixtureへ正式started行を補う。`codex-selected-check-v3` exit0/90.164秒 SHA74ba64267cb8f68c93ab710195918f149071cf677338b641e0a34f8c8ef6b49e: source7（前記2を含む）、protocol6、scoped fmt/server tests metadata成功。123件を一括再実行したとの意味ではない。
+- `codex-selected-web-v1` exit2/15.619秒 SHAc03e1ea4c87fd0aaf41d662acdcc2bc600c0c67eb584460166f014f7d7934d75: 履歴ownerの推論をshallowRefで明示。`codex-selected-web-v2` exit0/23.354秒 SHA5bbe2c500f8d07c773a4da48ebe13767c6bb40a3edd87855a0a2bc60a670fd42: type/build、candidate13＋通常200の実213件成功。
+- `codex-selected-server-v1` exit0/550.524秒 SHAa34bb950421a7275363d3f465cd8d71bde6aa084f06f7e7f419bcb36e6d30a74: release bin build/対象server codegen後、Codex選択3件（proof2と実WS複合1）と既存Claude usage選択1件成功。全server試験ではない。使用bin SHAecc617cf266d910bc314a533199302262e56051876539fea546289d024afcd3d。保存済workspace WIPを含み、正式clean commit smokeではない。
+- `codex-selected-browser-v1` exit0/23.010秒 SHAfd5938dabecba6973cc903ab7639f66edb27f0047822b328ebf78d29cf6f50df、最終入力修正bundleの`codex-selected-browser-v2` exit0/20.542秒 SHA3cf87c5d74d4bb9f0b84574a320a5f3a9db4be877d8e50d3eca4b6a38d06f5c5。同bin、隔離HOME/state/実UID/loopback、owned Python PTYと正式SessionStart・親子JSONL、primary browser WS/DOM。子Aの本文とinput80/output7/reasoning2/total107/context25/window1000を親累計5200や子Bと分離。折畳み再展開、Stop後継続・usage partial、閉鎖後の正式entry選択、interactedによる旧選択退役、親clearの正確な実入力を確認。現在turn/control socket、他provider等・正式T4点検は未了。
+
+### 入力結合の回帰修正（D58）
+既存Client/FakeSocketで最初のpane_input ACKを保持する。独自transport mockではなく実native adapter経由で、byte上限内の連続keyを送る。privateの修正前source写しとimmutable receiptで対象を識別する。
+
+- `native-input-coalescing-before-v1` exit1/3.366秒 SHA55b280afaab2dd77626b39082187554b393998689437cc35a0928544ecb497c1: 新規通常入力1失敗/既存graph1成功、197skip。生出力抜粋:
+
+```text
+FAIL tests/client.test.ts > native adapter preserves rapid keystrokes behind a held input receipt
+AssertionError: expected [ 'input_limit', 'input_limit', …(32) ] to not include 'input_limit'
+❯ tests/client.test.ts:3262:25
+```
+
+- `native-input-coalescing-after-v1` exit0/85.635秒 SHA3431e7450463315b017ed9ea4ae09b3b5dcc91cf669e724cc60063efbac0a63a: 通常Client199件＋candidate11件、type/build成功。
+- `native-keyboard-coalescing-before-v1` exit0/15.095秒 SHA7e47bdf6b9a9cc4e046cac8592d1ae6733ec61989f293c53099a07751601a8edは誤ったfilterで実0件/202skip。検証に数えない。正しいfilterの`native-keyboard-coalescing-before-v2` exit1/13.957秒 SHAf2d5dc79b75daeaa23e0f95087b1d6382594c97d8896a268b36f8576a22e21ad: Kitty2失敗/別pane拒否後release1成功。生出力（ESCは読める表記へ置換）:
+
+```text
+FAIL tests/client.test.ts > Kitty physical repeat retains every encoded key behind a held input receipt
+AssertionError: expected [ 'input_limit', 'input_limit', …(31) ] to not include 'input_limit'
+❯ tests/client.test.ts:3308:27
+FAIL tests/client.test.ts > Kitty input cannot revive a queued key after its owner became invalid
+Expected: ESC[97;1:1;97uESC[100;1:1;100u
+Received: ESC[97;1:1;97uESC[98;1:1;98uESC[100;1:1;100u
+❯ tests/client.test.ts:3336:20
+```
+
+- `native-keyboard-coalescing-after-v1` exit0/16.050秒 SHA455e9019e92f427db00f6edfbe80297261712ff2383b62f915216bcb24d93aa3: 実Clientの新規Kitty3件＋既存keyboard3件、type/build成功。この最終bundleで上記browser-v2も成功。最新snapshotのmode変更、同一ownerの結合、失効済queued keyの非復活と別pane拒否後のrelease保持を確認。
+- 原始コマンド/exit/ログは `.git/aidev-notification-fixtures/local-work-inspection-primary/{codex-selected,native-input-coalescing,native-keyboard-coalescing}-*.{json,log}`、job/fixtureと修正前sourceは`web-design-parity-primary/`。稼働TS/実資格情報不使用。全体server/他OS/正式別worktree smoke/全画素比較/独立最終reviewの代替ではない。

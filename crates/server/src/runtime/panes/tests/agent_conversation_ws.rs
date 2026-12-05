@@ -734,3 +734,201 @@ async fn codex_children_reply_is_revoked_when_parent_report_clears() {
     screen.close().await;
     f.finish().await;
 }
+
+// Exercise a real local WS and a foreground reporting process. The isolated
+// rollout files are the same authority used by the production scanner.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn codex_selected_grants_are_purpose_specific_and_reject_rebirth_and_stale_flush() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::new().await;
+    let mut ws = Socket::open(&f, &f.cookie).await;
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/sh"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let workspace: Uuid = created["workspace_id"].as_str().unwrap().parse().unwrap();
+    let pane: Uuid = created["pane_id"].as_str().unwrap().parse().unwrap();
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    let run = claim.target.run_id;
+    claim.operation = start(Engine::Codex, PARENT);
+    let directory = f.root.join(".codex/sessions/2026/01/01");
+    fs::create_dir_all(&directory).unwrap();
+    let parent = directory.join(format!("rollout-2026-01-01T00-00-00-{PARENT}.jsonl"));
+    let child = directory.join(format!("rollout-2026-01-01T00-00-00-{CHILD}.jsonl"));
+    let event = |id: &str, kind: &str, at: &str| {
+        format!(
+            "{}\n",
+            json!({"type":"event_msg","timestamp":at,"payload":{"type":"item_completed","thread_id":PARENT,"item":{"type":"SubAgentActivity","id":id,"agent_thread_id":CHILD,"kind":kind}}})
+        )
+    };
+    fs::write(
+        &parent,
+        format!(
+            "{}\n{}",
+            json!({"type":"session_meta","payload":{"id":PARENT,"cwd":f.root}}),
+            event("start", "started", "2026-01-01T00:00:01Z")
+        ),
+    )
+    .unwrap();
+    fs::write(&child, format!("{}\n{}\n{}\n", json!({"type":"session_meta","payload":{"id":CHILD,"source":{"subagent":{"thread_spawn":{"parent_thread_id":PARENT}}}}}), json!({"type":"response_item","timestamp":"2026-01-01T00:00:02Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"child answer"}]}}), json!({"type":"token_usage_record","timestamp":"2026-01-01T00:00:02Z","payload":{"thread_id":CHILD,"response_id":"r1","usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"cached_input_tokens":0,"reasoning_output_tokens":1}}}))).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let codex = f.root.join("codex");
+    fs::copy("/usr/bin/python3", &codex).unwrap();
+    fs::set_permissions(&codex, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("codex-agent.py");
+    fs::write(
+        &script,
+        r#"import os,pathlib,socket,sys,time
+claim,ready=sys.argv[1:]
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET'])
+ peer.sendall(pathlib.Path(claim).read_bytes())
+ result=peer.makefile('rb').readline()
+pathlib.Path(ready).write_bytes(result)
+while True: time.sleep(.1)
+"#,
+    )
+    .unwrap();
+    let claim_path = f.root.join("codex-claim");
+    let ready = f.root.join("codex-ready");
+    fs::write(&claim_path, claim.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {}\n",
+        codex.display(),
+        script.display(),
+        claim_path.display(),
+        ready.display()
+    );
+    let input = ws.call("pane_input", Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(command.as_bytes())}))).await;
+    assert_eq!(input["result"]["accepted_bytes"], command.len(), "{input}");
+    timeout(QUICK, async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+    let listed = ws.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(listed["result"]["count"], 1, "{listed}");
+    let mut open = target.clone();
+    open["agent_id"] = json!(CHILD);
+    open["report_revision"] = listed["result"]["source"]["report_revision"].clone();
+    let mut other = Socket::open(&f, &f.cookie).await;
+    let open_selection = |value: Value| -> String {
+        value["result"]["selection_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("open failed: {value}"))
+            .to_owned()
+    };
+    let text_success = open_selection(ws.call("child_transcript_open", Some(open.clone())).await);
+    let usage_missing = open_selection(ws.call("child_usage_open", Some(open.clone())).await);
+    let text_missing = open_selection(ws.call("child_transcript_open", Some(open.clone())).await);
+    let usage_success = open_selection(ws.call("child_usage_open", Some(open.clone())).await);
+    let text = ws
+        .call(
+            "child_transcript_read",
+            Some(json!({"selection_id":text_success})),
+        )
+        .await;
+    assert_eq!(text["result"]["status"], "ok", "{text}");
+    let usage = ws
+        .call(
+            "child_usage_read",
+            Some(json!({"selection_id":usage_success})),
+        )
+        .await;
+    assert_eq!(usage["result"]["status"], "ok", "{usage}");
+    assert!(usage["result"]["usage"]["tokens"].is_object());
+    let gate = f.server.shared.agent_usage.publication_fixture();
+    let queued = ws
+        .send_call(
+            "child_transcript_read",
+            Some(json!({"selection_id":text_success})),
+        )
+        .await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    let mut file = fs::OpenOptions::new().append(true).open(&parent).unwrap();
+    file.write_all(b"{\"type\":\"response_item\"}\n").unwrap();
+    drop(file);
+    let newer = other.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(newer["result"]["status"], "ok", "{newer}");
+    gate.resume.notify_one();
+    rejected(ws.reply(queued).await, "agent_changed");
+    let mut file = fs::OpenOptions::new().append(true).open(&parent).unwrap();
+    file.write_all(event("stop", "completed", "2026-01-01T00:00:03Z").as_bytes())
+        .unwrap();
+    drop(file);
+    let after_text = ws
+        .call(
+            "child_transcript_read",
+            Some(json!({"selection_id":text_success})),
+        )
+        .await;
+    assert_eq!(after_text["result"]["status"], "ok", "{after_text}");
+    let no_usage = ws
+        .call(
+            "child_usage_read",
+            Some(json!({"selection_id":usage_missing})),
+        )
+        .await;
+    assert!(
+        no_usage.get("error").is_some() || no_usage["result"]["status"] == "unavailable",
+        "{no_usage}"
+    );
+    let no_text = ws
+        .call(
+            "child_transcript_read",
+            Some(json!({"selection_id":text_missing})),
+        )
+        .await;
+    assert!(
+        no_text.get("error").is_some() || no_text["result"]["status"] == "unavailable",
+        "{no_text}"
+    );
+    let after_usage = ws
+        .call(
+            "child_usage_read",
+            Some(json!({"selection_id":usage_success})),
+        )
+        .await;
+    assert_eq!(after_usage["result"]["status"], "ok", "{after_usage}");
+    assert_eq!(after_usage["result"]["usage"]["partial"], true);
+    let mut file = fs::OpenOptions::new().append(true).open(&parent).unwrap();
+    file.write_all(event("new-start", "started", "2026-01-01T00:00:04Z").as_bytes())
+        .unwrap();
+    file.write_all(event("new-stop", "completed", "2026-01-01T00:00:05Z").as_bytes())
+        .unwrap();
+    drop(file);
+    for (method, selection) in [
+        ("child_transcript_read", text_success),
+        ("child_usage_read", usage_success),
+    ] {
+        let reply = ws
+            .call(method, Some(json!({"selection_id":selection})))
+            .await;
+        assert!(
+            reply.get("error").is_some() || reply["result"]["status"] == "unavailable",
+            "{reply}"
+        );
+    }
+    other.close().await;
+    ws.close().await;
+    f.finish().await;
+}

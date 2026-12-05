@@ -1,5 +1,6 @@
 //! Own reads from an authenticated current pane's agent record.
-mod codex_children;
+pub(in crate::runtime) mod codex_children;
+pub(in crate::runtime) mod codex_selected;
 mod history;
 
 use super::{

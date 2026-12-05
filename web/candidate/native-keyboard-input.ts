@@ -11,6 +11,8 @@ export class NativeKeyboardInput {
   private readonly pressed=new Map<string,{term:Terminal;current:()=>boolean}>();
   private layout:ReadonlyMap<string,string>|undefined;
   private readonly mousePressed=new Map<string,Set<number>>();
+  private ownerCache: { pane:string; term:Terminal; registry:TerminalRegistry; run:string; epoch:number;
+    connection:string|null; current:()=>boolean; retire:()=>void }|undefined;
   constructor(private readonly client:Client,private readonly registry:()=>TerminalRegistry,
     private readonly painted:(pane:string)=>Snapshot|null,private readonly allowed:(pane:string)=>boolean) {
     const keyboard=(navigator as Navigator&{keyboard?:{getLayoutMap:()=>Promise<ReadonlyMap<string,string>>}}).keyboard;
@@ -18,15 +20,29 @@ export class NativeKeyboardInput {
     document.addEventListener('mouseup',event=>{for(const [pane,pressed] of this.mousePressed){const element=this.registry().get(pane)?.term.element;
       if(!element||!(event.target instanceof Node)||!element.contains(event.target)){pressed.delete(event.button);if(!pressed.size)this.mousePressed.delete(pane);}}},true);
   }
-  reset():void {this.pressed.clear();this.mousePressed.clear();}
+  reset():void {this.pressed.clear();this.mousePressed.clear();this.ownerCache?.retire();this.ownerCache=undefined;}
   private owner(pane:string,term:Terminal) {
     const registry=this.registry(),snapshot=this.painted(pane),run=snapshot?.header.run_id;
     if(!snapshot||!run||registry.get(pane)?.term!==term||!registry.isVisible(pane)||!this.allowed(pane)||
-       this.client.activePaneId!==pane||document.activeElement!==term.textarea||!this.client.canResize(pane,run))return null;
+       this.client.activePaneId!==pane||document.activeElement!==term.textarea||!this.client.canResize(pane,run)){
+      if(this.ownerCache&&!this.ownerCache.current()){this.ownerCache.retire();this.ownerCache=undefined;}return null;
+    }
     const epoch=this.client.appGeneration,connection=this.client.connectionId;
-    const current=()=>this.client.appGeneration===epoch&&this.client.connectionId===connection&&registry.get(pane)?.term===term&&
-      registry.isVisible(pane)&&this.allowed(pane)&&this.client.activePaneId===pane&&document.activeElement===term.textarea&&this.client.canResize(pane,run);
-    return {snapshot,current};
+    if(!this.ownerCache||this.ownerCache.pane!==pane||this.ownerCache.term!==term||this.ownerCache.registry!==registry||
+       this.ownerCache.run!==run||this.ownerCache.epoch!==epoch||this.ownerCache.connection!==connection||!this.ownerCache.current()){
+      this.ownerCache?.retire();
+      let retired=false;
+      const current=()=>{
+        if(retired)return false;
+        const valid=this.client.appGeneration===epoch&&this.client.connectionId===connection&&registry.get(pane)?.term===term&&
+          registry.isVisible(pane)&&this.allowed(pane)&&this.client.activePaneId===pane&&document.activeElement===term.textarea&&this.client.canResize(pane,run);
+        if(!valid)retired=true;
+        return valid;
+      };
+      this.ownerCache={pane,term,registry,run,epoch,connection,current,retire:()=>{retired=true;}};
+    }
+    // Always use this call's freshly painted snapshot for key mode encoding.
+    return {snapshot,current:this.ownerCache.current};
   }
   key(event:KeyboardEventLike,term:Terminal,pane:string):boolean|null {
     if(event.isComposing||event.keyCode===229||event.key==='Dead'||event.key==='Process'||event.getModifierState?.('AltGraph')||

@@ -857,6 +857,7 @@ export class Client {
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
       || method === 'codex_subagents' || method === 'child_history'
+      || method === 'child_history_transcript_open' || method === 'child_history_usage_open'
       || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close' || method === 'child_usage_open' || method === 'child_usage_read'
       || (method === 'state_read' && current !== undefined)
       || method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage' || method === 'agent_display_watch' || method === 'agent_display_seen' || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
@@ -1094,6 +1095,13 @@ export class Client {
   async openChildTranscript(pane: AgentDisplayTarget, agent: string, revision: string, before: () => boolean, current: () => boolean): Promise<string> {
     const connection=this.localManagementConnection(), valid=()=>connection()&&current(); let selection='';
     await this.control('child_transcript_open',{...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision)},value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
+    return selection;
+  }
+  async openChildHistory(purpose:'transcript'|'usage', pane:AgentDisplayTarget, agent:string, revision:string, entry:string, before:()=>boolean, current:()=>boolean):Promise<string> {
+    const connection=this.localManagementConnection(), valid=()=>connection()&&current();let selection='';
+    await this.control(purpose==='transcript'?'child_history_transcript_open':'child_history_usage_open',
+      {...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision),entry_id:uuid(entry)},
+      value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
     return selection;
   }
   async readChildTranscript(selection: string, agent: string, cursor: import('./agent-conversation').ConversationCursor | null, current: () => boolean): Promise<ChildPage> {

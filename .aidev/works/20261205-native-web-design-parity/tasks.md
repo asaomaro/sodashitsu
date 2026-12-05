@@ -114,3 +114,5 @@ T4子個別usageの中間実績: 子専用の数値と継続走査を既存利�
 T4fork名前/通知の中間実績: 既存Names予約と通常fresh観測へ自動命名を接続。候補/予約2unitとreceipt不明時の解放を実serverで確認、同じ親から2fork/実名worker-fork・-2/各実起動1回とSidebarをGUIで確認。観測Busy周期によるtimeoutを同fixtureの修正前失敗/修正後成功で確認。実worktreeのfirst notice on→sent→本文1回を実PTY/primary描画で確認。閉鎖run清掃1行はmetadataまで、正式clean smokeへ継承。残provider/正式子履歴/送信/アカウント等とT4全体点検は継続。
 
 T4 Codex子一覧/正式履歴の中間実績: 原典の正式lifecycleとbounded stream、実親ファイル継続scan、現行通常WSの同report cache/pagingを既存Sidebar/履歴UIへ接続。pure/source11・protocol2・server3・Web217実試験とtype/build、実GUIで2子/別親除外/終了履歴/再指示退役/未完EOF/親clearを確認。初回GUIの1字欠けは同速度の診断再実行で非再現、入力coalesce/上限の残代表をT3/T7へ継承。本文/個別usage/現在turn/control等と正式T4点検は未了。全体受入率据置き。
+
+T4 Codex子の本文/usageの接続中: 現行child selectionと同じWS/64枠にactive/formal・用途別のnative選択を追加。既存子窓/履歴/usageへexact ReportRef/entryを渡し、原典の正式child headerと数値を読む。D55–D57、private selected設計と実装案を参照。source・protocol・対象server4件、Web213件/type/buildと実GUIで本文/独立数値/Stop後継続/正式entry/親clearを確認。通常入力・Kittyの実Client ACK待ち欠落を負対照で確認し、同owner結合の修正後と最終bundle GUIで成功。現在turn/control・他残代表・T4全体点検は未了。全体受入率は据置き。

@@ -159,8 +159,11 @@ impl Accumulator {
                 output: self.output,
                 cache_read: self.read,
                 cache_write: self.write,
+                total: None,
+                reasoning: None,
             }),
             context_tokens: self.context,
+            context_window_tokens: None,
             partial: self.partial || scanning,
             scanning,
             basis: "transcript",
@@ -213,7 +216,9 @@ mod tests {
                 input: 10,
                 output: 4,
                 cache_read: Some(5),
-                cache_write: Some(0)
+                cache_write: Some(0),
+                total: None,
+                reasoning: None,
             }
         );
         assert_eq!(usage.context_tokens, Some(11));

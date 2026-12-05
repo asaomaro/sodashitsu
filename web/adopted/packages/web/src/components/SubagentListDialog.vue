@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ReportRef } from "../../../../../src/session-tools";
 import { computed, inject, nextTick, ref, watch } from "vue";
 import type { SubagentHistoryItem } from "@sodashitsu/protocol";
 import { useChildConversationStore } from "../store/childConversation.js";
@@ -111,11 +112,11 @@ function openChild(id: string): void {
   view.closeDialog();
   conversations.open(t.paneId, id);
 }
-function openHistorical(item: SubagentHistoryItem): void {
+function openHistorical(item: SubagentHistoryItem, source: ReportRef): void {
   const t = target.value;
   if (!t || t.machineId !== machines.selectedId) return;
   view.closeDialog();
-  conversations.openHistorical(t.paneId, item);
+  conversations.openHistorical(t.paneId, item, source);
 }
 function onNativeCancel(ev: Event): void {
   ev.preventDefault();

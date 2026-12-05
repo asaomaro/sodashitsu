@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { ReportRef } from "../../../../../src/session-tools";
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import {
   SubagentHistoryReader,
   subagentHistoryMessage,
@@ -15,7 +16,7 @@ const props = withDefaults(
   defineProps<{ paneId: string; machineId?: string; active?: boolean }>(),
   { active: true },
 );
-const emit = defineEmits<{ select: [item: SubagentHistoryItem] }>();
+const emit = defineEmits<{ select: [item: SubagentHistoryItem, source: ReportRef] }>();
 const parents = useChildConversationStore(),
   machines = useMachinesStore(),
   native = inject(NativeCompositionKey, null);
@@ -38,10 +39,10 @@ const scope = computed(() =>
 const openedScope = scope.value;
 let reader: SubagentHistoryReader | null = null,
   generation = 0;
-let owner: ReturnType<NonNullable<typeof native>["codexHistoryTarget"]> = null;
+const owner = shallowRef<ReturnType<NonNullable<typeof native>["codexHistoryTarget"]>>(null);
 const removeSourceListener = native?.onReportedSessionChanged(pane => {
-  if (pane === props.paneId && owner && !owner.current()) {
-    generation++; reader?.dispose(); reader = null; owner = null;
+  if (pane === props.paneId && owner.value && !owner.value.current()) {
+    generation++; reader?.dispose(); reader = null; owner.value = null;
     state.value = { ...empty(), status: "unavailable" };
   }
 });
@@ -51,7 +52,7 @@ watch(
     const g = ++generation;
     reader?.dispose();
     reader = null;
-    owner = null;
+    owner.value = null;
     state.value = empty();
     if (!active || s === null || s !== openedScope || !native) {
       state.value = { ...empty(), status: "unavailable" };
@@ -59,9 +60,9 @@ watch(
     }
     reader = new SubagentHistoryReader(
       { read: async (offset, limit, revision) => {
-        owner ??= native.codexHistoryTarget(props.paneId);
-        if (!owner || !owner.current()) throw new Error("source unavailable");
-        const fixed = owner;
+        owner.value ??= native.codexHistoryTarget(props.paneId);
+        if (!owner.value || !owner.value.current()) throw new Error("source unavailable");
+        const fixed = owner.value;
         return native.client.readChildHistory(fixed.pane, fixed.source, offset, limit,
           revision, () => generation === g && scope.value === s && fixed.current() && props.active && document.visibilityState !== "hidden");
       } },
@@ -79,9 +80,10 @@ function select(item: SubagentHistoryItem): void {
   if (
     props.active &&
     scope.value === openedScope &&
+    owner.value?.current() &&
     reader?.state.items.some((row) => row.entryId === item.entryId)
   )
-    emit("select", item);
+    emit("select", item, owner.value!.source);
 }
 function refreshHistory(): void {
   void reader?.refresh(true);
@@ -127,7 +129,7 @@ function date(value: number | undefined): string | undefined {
           type="button"
           data-assistant-feature
           class="history-child"
-          disabled
+          :disabled="!owner?.current()"
           :data-history-entry="item.entryId"
           :aria-label="`${item.description || item.type || 'サブエージェント'}の会話を開く`"
           @click="select(item)"

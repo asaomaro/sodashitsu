@@ -127,39 +127,13 @@ fn read_child(
     let bytes = record
         .file
         .read_window_stable(context, scan.offset, length)?;
-    let mut consumed = 0usize;
-    for line in bytes.split_inclusive(|b| *b == b'\n') {
-        context.ensure_live()?;
-        let complete = line.ends_with(b"\n");
-        if scan.skipping {
-            consumed += line.len();
-            if complete {
-                scan.skipping = false;
-            }
-            continue;
-        }
-        if !complete {
-            if line.len() > LINE_LIMIT {
-                scan.accumulator.mark_partial();
-                scan.skipping = true;
-                consumed += line.len();
-            }
-            break;
-        }
-        consumed += line.len();
-        if line.len() > LINE_LIMIT + 1 {
-            scan.accumulator.mark_partial();
-            continue;
-        }
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
-        if let Some(row) = parse_line(&line[..line.len() - 1]) {
+    let consumed = scan_lines(context, &bytes, &mut scan.skipping, |row| {
+        if let Some(row) = row {
             scan.accumulator.record(&row, id.as_str(), started_at);
         } else {
             scan.accumulator.mark_partial();
         }
-    }
+    })?;
     scan.offset += consumed as u64;
     scan.checkpoint = Some(super::conversation::revision(
         context,
@@ -174,6 +148,45 @@ fn read_child(
     let scanning = scan.offset < size || scan.skipping;
     let usage = scan.accumulator.usage(scanning);
     Ok(Some((scan, usage)))
+}
+
+/// Consume complete records, keeping an overlong fragment in skip mode across reads.
+pub(super) fn scan_lines(
+    context: &Context,
+    bytes: &[u8],
+    skipping: &mut bool,
+    mut record: impl FnMut(Option<serde_json::Value>),
+) -> Result<usize> {
+    let mut consumed = 0usize;
+    for line in bytes.split_inclusive(|b| *b == b'\n') {
+        context.ensure_live()?;
+        let complete = line.ends_with(b"\n");
+        if *skipping {
+            consumed += line.len();
+            if complete {
+                *skipping = false;
+            }
+            continue;
+        }
+        if !complete {
+            if line.len() > LINE_LIMIT {
+                record(None);
+                *skipping = true;
+                consumed += line.len();
+            }
+            break;
+        }
+        consumed += line.len();
+        if line.len() > LINE_LIMIT + 1 {
+            record(None);
+            continue;
+        }
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        record(parse_line(&line[..line.len() - 1]));
+    }
+    Ok(consumed)
 }
 
 #[cfg(test)]

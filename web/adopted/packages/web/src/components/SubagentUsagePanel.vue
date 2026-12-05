@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ReportRef } from "../../../../../src/session-tools";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   subagentUsageView,
@@ -14,6 +15,7 @@ const props = withDefaults(
     agentId: string;
     historyEntryId?: string;
     reportRevision?: string;
+    historySource?: ReportRef;
     initialStartedAt?: number;
     active?: boolean;
     initialOpen?: boolean;
@@ -61,13 +63,14 @@ watch(
       expanded.value = false;
       return;
     }
-    if (!expanded.value || !props.active || scope === null || !native || props.historyEntryId !== undefined) return;
+    if (!expanded.value || !props.active || scope === null || !native || (props.historyEntryId !== undefined && !props.historySource)) return;
     const child = session.panes.get(props.paneId)?.agent?.subagents?.items.find(c => c.id === props.agentId);
     const revision = props.reportRevision ?? child?.reportRevision, birth = props.initialStartedAt ?? child?.startedAt;
     if (!revision || birth === undefined) { state.value = {result:null,loading:false,failed:true}; return; }
     reader = new NativeChildUsage(native,props.paneId,props.agentId,revision,birth,
       value => { if (g === generation) state.value = value; },
-      () => expanded.value && props.active && document.visibilityState !== "hidden");
+      () => expanded.value && props.active && document.visibilityState !== "hidden",
+      props.historyEntryId && props.historySource ? {entryId:props.historyEntryId,source:props.historySource} : undefined);
     reader.start();
   },
   { immediate: true, flush: "sync" },
@@ -76,14 +79,15 @@ watch([expanded, () => props.active], ([open, active]) => {
   if (!open || !active || document.visibilityState === "hidden") return;
   if (reader) { void reader.refresh(); return; }
   const scope = identity.value;
-  if (scope === null || !native || props.historyEntryId !== undefined) return;
+  if (scope === null || !native || (props.historyEntryId !== undefined && !props.historySource)) return;
   const child = session.panes.get(props.paneId)?.agent?.subagents?.items.find(c => c.id === props.agentId);
   const revision = props.reportRevision ?? child?.reportRevision, birth = props.initialStartedAt ?? child?.startedAt;
   if (!revision || birth === undefined) { state.value = { result: null, loading: false, failed: true }; return; }
   const g = generation;
   reader = new NativeChildUsage(native, props.paneId, props.agentId, revision, birth,
     value => { if (g === generation) state.value = value; },
-    () => expanded.value && props.active && document.visibilityState !== "hidden");
+    () => expanded.value && props.active && document.visibilityState !== "hidden",
+      props.historyEntryId && props.historySource ? {entryId:props.historyEntryId,source:props.historySource} : undefined);
   reader.start();
 });
 function visible(): void {

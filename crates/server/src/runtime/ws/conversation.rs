@@ -261,6 +261,12 @@ struct Prepared {
     subscription: Option<(Uuid, bool)>,
     child_open: Option<(Uuid, ChildSelection)>,
     child_usage_update: Option<(Uuid, sodashitsu_agent_usage::ChildUsageScan, bool, bool)>,
+    codex_update: Option<(
+        Uuid,
+        agent_usage::codex_selected::Selection,
+        Option<sodashitsu_agent_usage::CodexChildUsageScan>,
+        bool,
+    )>,
 }
 
 #[derive(Clone)]
@@ -271,6 +277,13 @@ struct ChildSelection {
     revision: Uuid,
     expires: Instant,
     usage: Option<ChildUsageState>,
+    codex: Option<CodexState>,
+}
+#[derive(Clone)]
+struct CodexState {
+    selection: agent_usage::codex_selected::Selection,
+    scan: sodashitsu_agent_usage::CodexChildUsageScan,
+    success_until: Option<Instant>,
 }
 #[derive(Clone)]
 struct ChildUsageState {
@@ -322,18 +335,104 @@ pub(super) fn start_child(
     let task: std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<Prepared, ReadFailure>> + Send>,
     > = match request.method {
-        Method::ChildTranscriptOpen | Method::ChildUsageOpen => {
-            let usage = matches!(request.method, Method::ChildUsageOpen);
+        Method::ChildTranscriptOpen
+        | Method::ChildUsageOpen
+        | Method::ChildHistoryTranscriptOpen
+        | Method::ChildHistoryUsageOpen => {
+            let usage = matches!(
+                request.method,
+                Method::ChildUsageOpen | Method::ChildHistoryUsageOpen
+            );
+            let history = matches!(
+                request.method,
+                Method::ChildHistoryTranscriptOpen | Method::ChildHistoryUsageOpen
+            );
             if selections.0.len() >= sodashitsu_protocol::child_transcript::MAX_SELECTIONS {
                 return Err((id, Failure::Busy));
             }
-            let input = sodashitsu_protocol::child_transcript::Open::parse(params)
-                .ok_or((id, Failure::Invalid))?;
+            let (input, entry_id) = if history {
+                let parsed = sodashitsu_protocol::child_transcript::HistoryOpen::parse(params)
+                    .ok_or((id, Failure::Invalid))?;
+                (parsed.open, Some(parsed.entry_id))
+            } else {
+                (
+                    sodashitsu_protocol::child_transcript::Open::parse(params)
+                        .ok_or((id, Failure::Invalid))?,
+                    None,
+                )
+            };
             let location = PaneRequest::new(input.workspace_id, input.pane_id, input.run_id)
                 .map_err(|_| (id, Failure::Invalid))?;
             let shared = shared.clone();
             Box::pin(async move {
                 let target = shared.agents.bind(caller, location)?;
+                let current = shared
+                    .panes
+                    .conversation_scope(target.clone(), shared.actor.as_ref())
+                    .await?;
+                if current.report_revision() != input.report_revision {
+                    return Err(Failure::Changed.into());
+                }
+                if matches!(
+                    current.check_report()?,
+                    State::Reported {
+                        engine: ReportedEngine::Core(Engine::Codex),
+                        ..
+                    }
+                ) {
+                    let selection_id = Uuid::new_v4();
+                    let read = agent_usage::codex_selected::Read::Open;
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .codex_selected(
+                            current,
+                            input.agent_id.clone(),
+                            None,
+                            entry_id,
+                            false,
+                            read,
+                            deadline,
+                        )
+                        .await?;
+                    let selection = ChildSelection {
+                        target,
+                        scope: scope.clone(),
+                        id: input.agent_id,
+                        revision: input.report_revision,
+                        expires: Instant::now() + Duration::from_secs(30 * 60),
+                        usage: usage.then(|| ChildUsageState {
+                            started_at: None,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                        codex: Some(CodexState {
+                            selection: selected.selection,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                    };
+                    let encoded = encode(
+                        &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+                        1024,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CodexChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: Some((selection_id, selection)),
+                        child_usage_update: None,
+                        codex_update: None,
+                    });
+                }
+                if history {
+                    return Err(Failure::NotFound.into());
+                }
                 let snapshot = shared
                     .panes
                     .read_agent_report(
@@ -380,6 +479,7 @@ pub(super) fn start_child(
                     revision: input.report_revision,
                     expires: Instant::now() + Duration::from_secs(30 * 60),
                     usage: usage_state,
+                    codex: None,
                 };
                 let encoded = encode(
                     &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
@@ -397,6 +497,7 @@ pub(super) fn start_child(
                     subscription: None,
                     child_open: Some((selection_id, selection)),
                     child_usage_update: None,
+                    codex_update: None,
                 })
             })
         }
@@ -419,6 +520,56 @@ pub(super) fn start_child(
             selection_key = Some(input.selection_id);
             let shared = shared.clone();
             Box::pin(async move {
+                if let Some(state) = selection.codex.clone() {
+                    let history = match state.selection.relation {
+                        agent_usage::codex_selected::Relation::History { entry } => Some(entry),
+                        _ => None,
+                    };
+                    let allowed = state
+                        .success_until
+                        .is_some_and(|until| until > Instant::now());
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .codex_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state.selection),
+                            history,
+                            allowed,
+                            agent_usage::codex_selected::Read::Transcript {
+                                selection_id: input.selection_id,
+                                cursor: input.cursor,
+                            },
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::codex_selected::Payload::Transcript(page) = selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    let refresh = page.status == "ok" && history.is_none();
+                    let encoded = page
+                        .encode(id, input.selection_id, selection.id.as_str(), false)
+                        .map_err(|_| Failure::Internal)?;
+                    let deadline = if !selected.live && history.is_none() {
+                        deadline.min(state.success_until.ok_or(Failure::Changed)?)
+                    } else {
+                        deadline
+                    };
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CodexChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        codex_update: Some((input.selection_id, selected.selection, None, refresh)),
+                    });
+                }
                 let snapshot = shared
                     .panes
                     .read_agent_report(
@@ -457,6 +608,7 @@ pub(super) fn start_child(
                     subscription: None,
                     child_open: None,
                     child_usage_update: None,
+                    codex_update: None,
                 })
             })
         }
@@ -479,6 +631,75 @@ pub(super) fn start_child(
             selection_key = Some(selection_id);
             let shared = shared.clone();
             Box::pin(async move {
+                if let Some(state) = selection.codex.clone() {
+                    let history = match state.selection.relation {
+                        agent_usage::codex_selected::Relation::History { entry } => Some(entry),
+                        _ => None,
+                    };
+                    let allowed = state
+                        .success_until
+                        .is_some_and(|until| until > Instant::now());
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .codex_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state.selection),
+                            history,
+                            allowed,
+                            agent_usage::codex_selected::Read::Usage { scan: state.scan },
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::codex_selected::Payload::Usage(scan, mut usage) =
+                        selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    if !selected.live && history.is_none() {
+                        if let Some(value) = &mut usage {
+                            value.partial = true;
+                        }
+                    }
+                    let refresh = selected.live
+                        && usage
+                            .as_ref()
+                            .is_some_and(|u| u.tokens.is_some() || u.context_tokens.is_some());
+                    let reason = if usage.is_none() {
+                        Some("子の利用状況を取得できません")
+                    } else if !selected.live && history.is_none() {
+                        Some("現在の子runは再確認できません")
+                    } else {
+                        None
+                    };
+                    let encoded = sodashitsu_protocol::child_usage::encode(
+                        id,
+                        selection_id,
+                        selection.id.as_str(),
+                        usage.as_ref(),
+                        reason,
+                        false,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    let deadline = if !selected.live && history.is_none() {
+                        deadline.min(state.success_until.ok_or(Failure::Changed)?)
+                    } else {
+                        deadline
+                    };
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CodexChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        codex_update: Some((selection_id, selected.selection, Some(scan), refresh)),
+                    });
+                }
                 let state = selection.usage.take().ok_or(Failure::Invalid)?;
                 let kind = || ReportKind::ChildUsage {
                     id: selection.id.clone(),
@@ -588,6 +809,7 @@ pub(super) fn start_child(
                     mutation: false,
                     subscription: None,
                     child_open: None,
+                    codex_update: None,
                     child_usage_update: Some((
                         selection_id,
                         if failed {
@@ -1013,6 +1235,7 @@ pub(super) fn start(
                 subscription,
                 child_open: None,
                 child_usage_update: None,
+                codex_update: None,
             })
         };
         let read = tokio::select! { biased;
@@ -1096,6 +1319,7 @@ async fn summarize(
         subscription: None,
         child_open: None,
         child_usage_update: None,
+        codex_update: None,
     })
 }
 
@@ -1185,6 +1409,7 @@ pub(super) async fn deliver(
     };
     let child_open = prepared.child_open.take();
     let child_usage_update = prepared.child_usage_update.take();
+    let codex_update = prepared.codex_update.take();
     if child_open.is_some() {
         children.expire();
         if children.0.len() >= sodashitsu_protocol::child_transcript::MAX_SELECTIONS {
@@ -1287,6 +1512,20 @@ pub(super) async fn deliver(
                 state.scan = scan;
                 if invalidate {
                     state.success_until = None;
+                }
+                if refresh {
+                    state.success_until = Some(Instant::now() + Duration::from_secs(30 * 60));
+                }
+            }
+            if let Some((id, selection, scan, refresh)) = codex_update
+                && let Some(state) = children
+                    .0
+                    .get_mut(&id)
+                    .and_then(|entry| entry.codex.as_mut())
+            {
+                state.selection = selection;
+                if let Some(scan) = scan {
+                    state.scan = scan;
                 }
                 if refresh {
                     state.success_until = Some(Instant::now() + Duration::from_secs(30 * 60));

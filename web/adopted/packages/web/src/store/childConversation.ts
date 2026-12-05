@@ -1,3 +1,4 @@
+import type { ReportRef } from '../../../../../src/session-tools';
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import type { SubagentHistoryItem } from "@sodashitsu/protocol";
@@ -15,6 +16,7 @@ export const useChildConversationStore = defineStore("childConversation", () => 
     childName: string;
     readable: boolean;
     reportRevision?: string;
+    historySource?: ReportRef;
     startedAt?: number;
     historical?: SubagentHistoryItem;
   } | null>(null);
@@ -62,18 +64,21 @@ export const useChildConversationStore = defineStore("childConversation", () => 
       childName: child.description?.trim() || child.type?.trim() || "サブエージェント",
     };
   }
-  function openHistorical(paneId: string, item: SubagentHistoryItem): void {
+  function openHistorical(paneId: string, item: SubagentHistoryItem, source: ReportRef): void {
     const p = session.panes.get(paneId),
       s = scope(paneId),
       row = safeSubagentHistoryItem(item);
-    if (s === null || !p?.agent || !row) return;
+    if (s === null || !p?.agent || !row || p.agent.kind!==source.kind || p.agentSession?.sessionId!==source.session_id) return;
     target.value = {
       paneId,
       agentId: row.id,
       scope: s,
       parentName: p.agent.name || p.label || p.agent.label,
       childName: row.description?.trim() || row.type?.trim() || "サブエージェント",
-      readable: row.hasTranscript === true,
+      readable: true,
+      reportRevision: source.report_revision,
+      historySource: source,
+      startedAt: row.startedAt,
       historical: row,
     };
   }

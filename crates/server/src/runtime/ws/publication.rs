@@ -24,6 +24,7 @@ pub(super) enum Subject {
     DroppedFile(crate::runtime::dropped_files::RemoteOwner),
     AgentReport,
     ChildUsage(sodashitsu_protocol::agent_report::ChildUsageProof),
+    CodexChild(crate::runtime::agent_usage::codex_selected::Proof),
     AgentSummary(Arc<crate::runtime::agent_summary::Authority>),
     NoticeSummary(
         Arc<crate::runtime::panes::NoticeSummaryAuthority>,
@@ -80,6 +81,12 @@ impl Authority {
                 self.scope
                     .publish_report(&self.connection, self.actor.as_ref(), || {
                         proof.publish(effect).ok_or(Failure::Changed)?
+                    })
+            }
+            Subject::CodexChild(proof) => {
+                self.scope
+                    .publish_report(&self.connection, self.actor.as_ref(), || {
+                        proof.publish(effect)?
                     })
             }
             Subject::AgentSummary(authority) => {

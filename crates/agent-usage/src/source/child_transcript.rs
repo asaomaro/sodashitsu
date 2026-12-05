@@ -40,7 +40,7 @@ fn child_revision(
     Ok(result)
 }
 
-fn empty(status: &'static str, cursor: Option<&Cursor>) -> Page {
+pub(super) fn empty(status: &'static str, cursor: Option<&Cursor>) -> Page {
     Page {
         status,
         reason: (status == "unreadable").then_some("記録のファイルを読めません"),
@@ -199,7 +199,7 @@ mod tests {
         }).await;
     }
 }
-fn entry(
+pub(super) fn entry(
     kind: &'static str,
     text: &str,
     name: Option<String>,
@@ -426,139 +426,142 @@ impl Sources {
             return Ok(empty("unreadable", cursor));
         };
         record.verify_size(FILE_BYTES)?;
-        let size = record.file.metadata().len;
-        let valid = if let Some(cursor) = cursor {
-            cursor.offset() <= size
-                && child_revision(
-                    context,
-                    &record.file,
-                    cursor.offset(),
-                    session,
-                    id,
-                    selection,
-                )? == cursor.revision()
-        } else {
-            false
-        };
-        let reset = cursor.is_some() && !valid;
-        let mut start = if valid {
-            cursor.unwrap().offset()
-        } else {
-            size.saturating_sub(WINDOW)
-        };
-        let mut omitted = start > 0 && !valid;
-        let length = (size - start).min(WINDOW) as usize;
-        let mut bytes = record.file.read_window_stable(context, start, length)?;
-        let mut clipped = false;
-        if valid && start > 0 && record.file.read_window_stable(context, start - 1, 1)? != b"\n" {
-            let skip = bytes
-                .iter()
-                .position(|b| *b == b'\n')
-                .map_or(bytes.len(), |n| n + 1);
-            bytes.drain(..skip);
-            start += skip as u64;
-            clipped = true;
+        let page = page(
+            context,
+            &mut search,
+            &record,
+            session,
+            id,
+            selection,
+            cursor,
+            items,
+        )?;
+        if !parent.still_named(context, &mut search)? {
+            return Err(Error::new(Kind::IdentityChanged, Stage::Read));
         }
-        if omitted {
-            let skip = bytes
-                .iter()
-                .position(|b| *b == b'\n')
-                .map_or(bytes.len(), |n| n + 1);
-            bytes.drain(..skip);
-            start += skip as u64;
-        }
-        let mut output = std::collections::VecDeque::new();
-        let mut budget = 0usize;
-        let first_prompt = if omitted {
-            let prefix_len = start.min(PREFIX) as usize;
-            let prefix = record.file.read_window_stable(context, 0, prefix_len)?;
-            let mut first = None;
-            for line in prefix
-                .split_inclusive(|byte| *byte == b'\n')
-                .filter(|line| line.ends_with(b"\n"))
+        directory.verify_current(context)?;
+        associated.verify_current(context)?;
+        Ok(page)
+    }
+}
+
+pub(super) fn page(
+    context: &Context,
+    search: &mut Search,
+    record: &Record<'_, '_>,
+    session: &SessionId,
+    id: &Id,
+    selection: [u8; 16],
+    cursor: Option<&Cursor>,
+    projector: fn(&serde_json::Value) -> Vec<Entry>,
+) -> Result<Page> {
+    let size = record.file.metadata().len;
+    let valid = if let Some(cursor) = cursor {
+        cursor.offset() <= size
+            && child_revision(
+                context,
+                &record.file,
+                cursor.offset(),
+                session,
+                id,
+                selection,
+            )? == cursor.revision()
+    } else {
+        false
+    };
+    let reset = cursor.is_some() && !valid;
+    let mut start = if valid {
+        cursor.unwrap().offset()
+    } else {
+        size.saturating_sub(WINDOW)
+    };
+    let mut omitted = start > 0 && !valid;
+    let length = (size - start).min(WINDOW) as usize;
+    let mut bytes = record.file.read_window_stable(context, start, length)?;
+    let mut clipped = false;
+    if valid && start > 0 && record.file.read_window_stable(context, start - 1, 1)? != b"\n" {
+        let skip = bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(bytes.len(), |n| n + 1);
+        bytes.drain(..skip);
+        start += skip as u64;
+        clipped = true;
+    }
+    if omitted {
+        let skip = bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(bytes.len(), |n| n + 1);
+        bytes.drain(..skip);
+        start += skip as u64;
+    }
+    let mut output = std::collections::VecDeque::new();
+    let mut budget = 0usize;
+    let first_prompt = if omitted {
+        let prefix_len = start.min(PREFIX) as usize;
+        let prefix = record.file.read_window_stable(context, 0, prefix_len)?;
+        let mut first = None;
+        for line in prefix
+            .split_inclusive(|byte| *byte == b'\n')
+            .filter(|line| line.ends_with(b"\n"))
+        {
+            if line.len() <= LINE_MAX
+                && let Some(item) = parse_line(&line[..line.len() - 1])
+                    .and_then(|row| projector(&row).into_iter().next())
             {
-                if line.len() <= LINE_MAX
-                    && let Some(item) = parse_line(&line[..line.len() - 1])
-                        .and_then(|row| items(&row).into_iter().next())
-                {
-                    if item.kind == "prompt" {
-                        first = Some(item);
-                    }
-                    break;
+                if item.kind == "prompt" {
+                    first = Some(item);
                 }
-            }
-            first
-        } else {
-            None
-        };
-        let mut consumed = 0usize;
-        for line in bytes.split_inclusive(|byte| *byte == b'\n') {
-            if !line.ends_with(b"\n") {
                 break;
             }
-            context.ensure_live()?;
-            let values = if line.len() <= LINE_MAX + 1 {
-                parse_line(&line[..line.len() - 1])
-                    .map(|row| items(&row))
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            if values.len() > MAX_ENTRIES {
-                clipped = true;
-            }
-            let line_bytes = values
-                .iter()
-                .try_fold(0usize, |sum, value| {
-                    serde_json::to_vec(value)
-                        .ok()
-                        .and_then(|encoded| sum.checked_add(encoded.len() + 1))
-                })
-                .ok_or_else(|| Error::new(Kind::InvalidLimit, Stage::Read))?;
-            if valid
-                && !output.is_empty()
-                && (output.len() + values.len() > MAX_ENTRIES
-                    || budget + line_bytes > OUTPUT_BUDGET)
-            {
-                break;
-            }
-            for value in values {
-                let length = serde_json::to_vec(&value)
-                    .map_err(|_| Error::new(Kind::InvalidLimit, Stage::Read))?
-                    .len()
-                    + 1;
-                if valid && (output.len() == MAX_ENTRIES || budget + length > OUTPUT_BUDGET) {
-                    clipped = true;
-                    break;
-                }
-                while !valid && (output.len() >= MAX_ENTRIES || budget + length > OUTPUT_BUDGET) {
-                    let Some(old) = output.pop_front() else {
-                        clipped = true;
-                        break;
-                    };
-                    budget -= serde_json::to_vec(&old)
-                        .map_err(|_| Error::new(Kind::InvalidLimit, Stage::Read))?
-                        .len()
-                        + 1;
-                    omitted = true;
-                }
-                clipped |= value.truncated;
-                budget += length;
-                output.push_back(value);
-            }
-            consumed += line.len();
         }
-        if valid && consumed == 0 && bytes.len() == WINDOW as usize {
-            consumed = bytes.len();
+        first
+    } else {
+        None
+    };
+    let mut consumed = 0usize;
+    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+        if !line.ends_with(b"\n") {
+            break;
+        }
+        context.ensure_live()?;
+        let values = if line.len() <= LINE_MAX + 1 {
+            parse_line(&line[..line.len() - 1])
+                .map(|row| projector(&row))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if values.len() > MAX_ENTRIES {
             clipped = true;
         }
-        if let Some(first) = first_prompt {
-            let length = serde_json::to_vec(&first)
+        let line_bytes = values
+            .iter()
+            .try_fold(0usize, |sum, value| {
+                serde_json::to_vec(value)
+                    .ok()
+                    .and_then(|encoded| sum.checked_add(encoded.len() + 1))
+            })
+            .ok_or_else(|| Error::new(Kind::InvalidLimit, Stage::Read))?;
+        if valid
+            && !output.is_empty()
+            && (output.len() + values.len() > MAX_ENTRIES || budget + line_bytes > OUTPUT_BUDGET)
+        {
+            break;
+        }
+        for value in values {
+            let length = serde_json::to_vec(&value)
                 .map_err(|_| Error::new(Kind::InvalidLimit, Stage::Read))?
                 .len()
                 + 1;
-            while output.len() >= MAX_ENTRIES || budget + length > OUTPUT_BUDGET {
+            if valid && (output.len() == MAX_ENTRIES || budget + length > OUTPUT_BUDGET) {
+                clipped = true;
+                break;
+            }
+            while !valid && (output.len() >= MAX_ENTRIES || budget + length > OUTPUT_BUDGET) {
                 let Some(old) = output.pop_front() else {
+                    clipped = true;
                     break;
                 };
                 budget -= serde_json::to_vec(&old)
@@ -567,32 +570,52 @@ impl Sources {
                     + 1;
                 omitted = true;
             }
-            output.push_front(first);
+            clipped |= value.truncated;
+            budget += length;
+            output.push_back(value);
         }
-        let end = start + consumed as u64;
-        let next = Cursor::new(
-            end,
-            child_revision(context, &record.file, end, session, id, selection)?,
-        )
-        .ok_or_else(|| Error::new(Kind::InvalidLimit, Stage::Read))?;
-        if !record.still_named(context, &mut search)?
-            || !parent.still_named(context, &mut search)?
-        {
-            return Err(Error::new(Kind::IdentityChanged, Stage::Read));
-        }
-        directory.verify_current(context)?;
-        associated.verify_current(context)?;
-        if valid {
-            omitted = false;
-        }
-        Ok(Page {
-            status: "ok",
-            reason: None,
-            entries: output.into(),
-            cursor: Some(next),
-            reset,
-            omitted_before: omitted,
-            clipped,
-        })
+        consumed += line.len();
     }
+    if valid && consumed == 0 && bytes.len() == WINDOW as usize {
+        consumed = bytes.len();
+        clipped = true;
+    }
+    if let Some(first) = first_prompt {
+        let length = serde_json::to_vec(&first)
+            .map_err(|_| Error::new(Kind::InvalidLimit, Stage::Read))?
+            .len()
+            + 1;
+        while output.len() >= MAX_ENTRIES || budget + length > OUTPUT_BUDGET {
+            let Some(old) = output.pop_front() else {
+                break;
+            };
+            budget -= serde_json::to_vec(&old)
+                .map_err(|_| Error::new(Kind::InvalidLimit, Stage::Read))?
+                .len()
+                + 1;
+            omitted = true;
+        }
+        output.push_front(first);
+    }
+    let end = start + consumed as u64;
+    let next = Cursor::new(
+        end,
+        child_revision(context, &record.file, end, session, id, selection)?,
+    )
+    .ok_or_else(|| Error::new(Kind::InvalidLimit, Stage::Read))?;
+    if !record.still_named(context, search)? {
+        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+    }
+    if valid {
+        omitted = false;
+    }
+    Ok(Page {
+        status: "ok",
+        reason: None,
+        entries: output.into(),
+        cursor: Some(next),
+        reset,
+        omitted_before: omitted,
+        clipped,
+    })
 }

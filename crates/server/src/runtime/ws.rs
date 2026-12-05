@@ -319,6 +319,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     ChildHistory,
     #[cfg(target_os = "linux")]
+    ChildHistoryTranscriptOpen,
+    #[cfg(target_os = "linux")]
+    ChildHistoryUsageOpen,
+    #[cfg(target_os = "linux")]
     ChildTranscriptOpen,
     #[cfg(target_os = "linux")]
     ChildTranscriptRead,
@@ -2422,7 +2426,9 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::ChildTranscriptOpen
+                    Method::ChildHistoryTranscriptOpen
+                        | Method::ChildHistoryUsageOpen
+                        | Method::ChildTranscriptOpen
                         | Method::ChildTranscriptRead
                         | Method::ChildUsageOpen
                         | Method::ChildUsageRead
