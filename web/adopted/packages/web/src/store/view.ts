@@ -24,10 +24,11 @@ import {
 
 // 共有の設定の読み込みは client-core（web と端末版が同じ規則で読む。統合の review）。今までの import 先を保つため再び出す。
 export { loadCollapsedAutoGroups, loadWorkspaceSort };
-import type { ConnectionState } from "@sodashitsu/client-core";
+import type { ClosePreparation, ConnectionState } from "@sodashitsu/client-core";
 import type { MenuAt, MenuTarget } from "../term/MouseBridge.js";
 import type { Zone } from "../term/paneDragZone.js";
 import type { ScreenId } from "../screens/screens.js";
+import { isWebField } from "../../../../../src/web-preferences";
 
 const STORAGE_KEY = "soda.native.view.v1";
 
@@ -100,7 +101,8 @@ export function readPrefs(): Record<string, unknown> {
 export function writePrefs(patch: Record<string, unknown>): void {
   try {
     const current = readPrefs();
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...current, ...patch }));
+    const local = Object.fromEntries(Object.entries(patch).filter(([key]) => !isWebField(key)));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...current, ...local }));
   } catch {
     // 保存できなくても致命的ではない（この画面の間だけ効く）。
   }
@@ -137,8 +139,8 @@ export function sharedPrefsOf(raw: Record<string, unknown>): Record<string, unkn
 export function replaceSharedPrefs(shared: Record<string, unknown>): Record<string, unknown> {
   const current = readPrefs();
   const next: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(current)) if (isDeviceLocalPref(k)) next[k] = v;
-  for (const [k, v] of Object.entries(shared)) if (!isDeviceLocalPref(k)) next[k] = v;
+  for (const [k, v] of Object.entries(current)) if (!isWebField(k)) next[k] = v;
+  for (const [k, v] of Object.entries(shared)) if (isWebField(k)) next[k] = v;
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(next));
   } catch {
@@ -273,9 +275,10 @@ export type DialogContext =
       kind: "renameWorkspace";
       workspaceId: string;
       currentLabel: string;
-      currentAutoLabel: boolean;
+      currentAutoLabel: boolean | null;
+      expectedGroupId: string | null;
     }
-  | { kind: "confirmClose"; targets: { type: "pane" | "tab" | "workspace"; id: string; expectedPaneIds?: string[] }[] }
+  | { kind: "confirmClose"; targets: { type: "pane" | "tab" | "workspace"; id: string; expectedPaneIds?: string[] }[]; preparation?: ClosePreparation }
   /**
    * D&D での分割解除（`pane.replace`）の対象（`targetPaneId`）が busy なとき（20260924-pane-dnd-split-move。
    * `confirmClose` と同じ D23 の安全策——review 指摘 must）。`paneId` はドラッグした側（生き残る）。

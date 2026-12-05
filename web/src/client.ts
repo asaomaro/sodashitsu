@@ -1,5 +1,6 @@
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
 import { launchBody, launchReply, type LaunchIntent, type LaunchCwd, type LaunchReply } from './terminal-launch';
+import { isWebField, webPreferences, type WebPatch, type WebPreferences } from './web-preferences';
 import { rejected as arrangementRejected, result as arrangementResult } from './pane-arrangement';
 import { rejected as transferRejected, result as transferResult } from './pane-transfer';
 import { notes as parseNotes, todos as parseTodos, toolsSubscription, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
@@ -123,6 +124,7 @@ export interface Hooks {
   machinesUnavailable?: () => void;
   machineMonitor?: boolean;
   inlineImages?: boolean;
+  webPreferencesChanged?: () => void;
 }
 interface Pending {
   resolve: (value: unknown) => void;
@@ -258,6 +260,7 @@ export class Client {
   private controls: Promise<unknown> = Promise.resolve();
   private graphRequests: Promise<void> = Promise.resolve();
   private graphRequestCount = 0;
+  private preferencesPending: object | null = null;
   private graphLimitEnabled = false;
   private graphLimitWatch: GraphLimitWatch | undefined;
   private graphWatch: GraphWatch | undefined;
@@ -363,6 +366,34 @@ export class Client {
     const hostname = host.hostname === null ? null : text(host.hostname, 4096);
     return { server_version: text(value.server_version, 4096), host: { os: host.os, hostname },
       terminal: { default_scrollback_lines: integer(terminal.default_scrollback_lines, 0, 10000) } };
+  }
+  async getWebPreferences(): Promise<WebPreferences> {
+    const current = this.localManagementConnection();
+    if (!current()) throw new OperationError('stale_connection');
+    const value = await this.control('web_preferences_get', {}, undefined, () => {
+      if (!current()) throw new OperationError('stale_connection');
+    }, current);
+    if (!current()) throw new OperationError('stale_connection');
+    return webPreferences(value);
+  }
+  async patchWebPreferences(patch: WebPatch): Promise<WebPreferences> {
+    const current = this.localManagementConnection();
+    if (!current()) throw new OperationError('stale_connection');
+    if (this.preferencesPending) throw new OperationError('busy');
+    if (patch.expected_revision !== null) uuid(patch.expected_revision);
+    const keys = Object.keys(patch.set);
+    if ((!keys.length && !patch.reset.length) || keys.some(k => !isWebField(k) || patch.set[k as keyof typeof patch.set] == null) ||
+        patch.reset.some(k => !isWebField(k) || keys.includes(k)) || new Set(patch.reset).size !== patch.reset.length ||
+        new TextEncoder().encode(JSON.stringify({ id: 2147483647, method: 'web_preferences_patch', params: patch })).length > 256 * 1024)
+      throw new OperationError('invalid_input');
+    const pending = {}; this.preferencesPending = pending;
+    try {
+      const value = await this.control('web_preferences_patch', patch, undefined, () => {
+        if (!current()) throw new OperationError('stale_connection');
+      });
+      if (!current()) throw new OperationError('outcome_unknown');
+      try { return webPreferences(value); } catch { throw new OperationError('outcome_unknown'); }
+    } finally { if (this.preferencesPending === pending) this.preferencesPending = null; }
   }
   async logout(): Promise<void> {
     // A failed logout must not claim that the server revoked its cookie.
@@ -523,6 +554,13 @@ export class Client {
   }
   private async receive(raw: string, epoch: number, wireBytes: number, connection: () => boolean): Promise<void> {
     const parsed = parseJSON(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'web_preferences_changed') {
+      const event = object(parsed, ['event', 'revision']);
+      if (event.revision !== null) uuid(event.revision);
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      this.hooks.webPreferencesChanged?.();
+      return;
+    }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'schedules_changed') {
       const event = object(parsed, ['event', 'revision']);
       const revision = integer(event.revision, 0, Number.MAX_SAFE_INTEGER);
@@ -733,7 +771,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -2282,6 +2320,34 @@ export class Client {
       return path === 'screen' ? value : path === 'arrange' ? arrangementResult(value) : transferResult(value);
     } catch (error) {
       if (apply && (!valid() || error instanceof ProtocolError)) throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
+
+  async managementHttp(kind: 'pane' | 'tab' | 'workspace', body: unknown,
+    connection: { id: UUID; current: () => boolean }, current: () => boolean, apply = false): Promise<unknown> {
+    const valid = () => connection.current() && current();
+    if (!valid()) throw new OperationError('stale_connection');
+    const encoded = JSON.stringify(body);
+    if (new TextEncoder().encode(encoded).length > 128 * 1024) throw new OperationError('invalid_input');
+    try {
+      const value = await this.http(`/api/v1/${kind}-management`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'soda-connection-id': connection.id }, body: encoded }, undefined,
+        { maximum: 128 * 1024, errorMaximum: 8192, expectedStatus: 200, readOnly: !apply,
+          error: (status, raw) => {
+            try {
+              const rejected = object(parseJSON(raw, 8192), ['status', 'code']);
+              const codes: Record<number, string> = { 400: 'invalid_input', 401: 'unauthorized', 409: 'target_changed', 429: 'busy' };
+              if (rejected.status === 'rejected' && rejected.code === codes[status]) return new OperationError(codes[status]!);
+            } catch { /* A malformed or unknown acknowledgement cannot prove the result. */ }
+            return new OperationError(apply ? 'outcome_unknown' : 'unavailable');
+          } });
+      if (!(apply ? connection.current() : valid())) throw new OperationError(apply ? 'outcome_unknown' : 'stale_connection');
+      const reply = object(value, ['status', 'result']);
+      if (reply.status !== 'ok') throw new ProtocolError();
+      return reply.result;
+    } catch (error) {
+      if (apply && (!connection.current() || error instanceof ProtocolError)) throw new OperationError('outcome_unknown');
       throw error;
     }
   }

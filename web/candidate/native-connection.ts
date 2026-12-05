@@ -4,6 +4,7 @@ import { Client, OperationError } from '../src/client';
 import type { Snapshot } from '../src/protocol';
 import type { WorkspaceEdit } from '../src/workspace';
 import type { LaunchCwd, LaunchIntent, LaunchReply } from '../src/terminal-launch';
+import type { OrganizationRequest } from '../src/workspace-organization';
 import { resizeForFrame } from './native-resize';
 
 export interface NativeViewFacts {
@@ -21,6 +22,24 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   let starting: Promise<void> | null = null;
   let viewing: Promise<void> = Promise.resolve();
   let viewRevision = 0;
+  const serialized = new Map<string, Promise<unknown>>();
+  function serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const connection = client.connectionId;
+    if (!connection) return Promise.reject(new OperationError('stale_connection'));
+    const scopedKey = `${connection}:${key}`;
+    const run = () => {
+      if (client.connectionId !== connection) throw new OperationError('stale_connection');
+      return operation();
+    };
+    const previous = serialized.get(scopedKey);
+    const result = previous ? previous.then(run, error => {
+      if (client.connectionId !== connection) throw new OperationError('stale_connection');
+      throw error;
+    }) : run();
+    serialized.set(scopedKey, result);
+    void result.finally(() => { if (serialized.get(scopedKey) === result) serialized.delete(scopedKey); }).catch(() => {});
+    return result;
+  }
   async function edit(edit: WorkspaceEdit): Promise<void> {
     const connection = client.connectionId;
     if (!connection) throw new OperationError('stale_connection');
@@ -31,6 +50,15 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     try { await client.refreshState(() => client.connectionId === connection); }
     catch { throw new OperationError('committed_state_unavailable'); }
     if (client.connectionId !== connection) throw new OperationError('committed_state_unavailable');
+  }
+  async function organize(operation: OrganizationRequest): Promise<'changed' | 'unchanged'> {
+    const connection = client.connectionId;
+    const current = () => connection !== null && connection === client.connectionId;
+    if (!current()) throw new OperationError('stale_connection');
+    const result = await client.organize(operation, current);
+    try { await client.refreshState(current); } catch { throw new OperationError('committed_state_unavailable'); }
+    if (!current()) throw new OperationError('committed_state_unavailable');
+    return result;
   }
   async function launch(intent: LaunchIntent, newCwd: ParamsOf<'pane.split'>['newCwd'], explicitPath?: string): Promise<{ reply: LaunchReply; snapshot: SessionSnapshot }> {
     if (!view?.snapshot) throw new OperationError('unavailable');
@@ -166,10 +194,108 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return {} as ResultOf<M>;
     }
     if (method === 'tab.close') {
-      const input = params as ParamsOf<'tab.close'>;
-      if (!input.expectedPaneIds) throw new OperationError('confirmation_required');
-      await edit({ op: 'close_tab', tab_id: input.tabId, expected_pane_ids: input.expectedPaneIds });
+      throw new OperationError('confirmation_required');
+    }
+    if (view?.snapshot && method === 'pane.zoom') {
+      const input = params as ParamsOf<'pane.zoom'>;
+      const initialPane = view.snapshot()?.panes.find(p => p.id === input.paneId);
+      if (!initialPane) throw new OperationError('stale_connection');
+      return serial(`zoom:${initialPane.tabId}`, async () => {
+        const snapshot = view.snapshot!(), pane = snapshot?.panes.find(p => p.id === input.paneId);
+        const tab = snapshot?.tabs.find(t => t.id === pane?.tabId);
+        if (!tab) throw new OperationError('stale_connection');
+        const enabled = input.mode === 'on' || input.mode === 'toggle' && tab.zoomedPaneId !== input.paneId;
+        await edit({ op: 'zoom_pane', pane_id: input.paneId, enabled });
+        return {} as ResultOf<M>;
+      });
+    }
+    if (view?.snapshot && method === 'layout.set_split_ratio') {
+      const input = params as ParamsOf<'layout.set_split_ratio'>;
+      return serial(`split:${input.splitId}`, async () => {
+        const tab = view.snapshot!()?.tabs.find(t => t.id === input.tabId);
+        if (!tab || !containsSplit(tab.layout, input.splitId)) throw new OperationError('stale_connection');
+        await edit({ op: 'resize_split', split_id: input.splitId, ratio: input.ratio });
+        return {} as ResultOf<M>;
+      });
+    }
+    if (view?.snapshot && method === 'tab.move') {
+      const input = params as ParamsOf<'tab.move'>, snapshot = view.snapshot();
+      const tab = snapshot?.tabs.find(t => t.id === input.tabId);
+      const workspace = snapshot?.workspaces.find(w => w.id === tab?.workspaceId);
+      if (!tab || !workspace) throw new OperationError('stale_connection');
+      const remaining = workspace.tabIds.filter(id => id !== tab.id);
+      let before: string | null;
+      if (input.beforeId !== undefined) before = input.beforeId;
+      else {
+        const index = workspace.tabIds.indexOf(tab.id);
+        if (index < 0 || !input.direction) throw new OperationError('invalid_input');
+        const destination = input.direction === 'previous' ? index - 1 : index + 1;
+        if (destination < 0 || destination >= workspace.tabIds.length) throw new OperationError('unavailable');
+        before = remaining[destination] ?? null;
+      }
+      if (before !== null && !remaining.includes(before)) throw new OperationError('stale_connection');
+      await edit({ op: 'move_tab', tab_id: tab.id, before_id: before });
       return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'workspace.rename') {
+      const input = params as ParamsOf<'workspace.rename'>;
+      if (input.label === null || input.expectedLabel === undefined || input.expectedGroupId === undefined) throw new OperationError('unavailable');
+      await organize({ op: 'rename_workspace', workspace_id: input.workspaceId, expected_label: input.expectedLabel,
+        expected_group_id: input.expectedGroupId, label: input.label });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'group.rename') {
+      const input = params as ParamsOf<'group.rename'>;
+      if (input.expectedLabel === undefined) throw new OperationError('stale_connection');
+      await organize({ op: 'rename_group', group_id: input.groupId, expected_label: input.expectedLabel, label: input.label });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'group.delete') {
+      const input = params as ParamsOf<'group.delete'>, snapshot = view.snapshot();
+      const group = snapshot?.groups.find(g => g.id === input.groupId);
+      if (!group || !snapshot) throw new OperationError('stale_connection');
+      await organize({ op: 'delete_group', group_id: group.id, expected_label: group.label,
+        expected_member_ids: snapshot.workspaces.filter(w => w.groupId === group.id).map(w => w.id) });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'group.toggle_collapsed') {
+      const input = params as ParamsOf<'group.toggle_collapsed'>;
+      return serial(`group:${input.groupId}`, async () => {
+        const group = view.snapshot!()?.groups.find(g => g.id === input.groupId);
+        if (!group) throw new OperationError('stale_connection');
+        await organize({ op: 'set_collapsed', group_id: group.id, expected_collapsed: group.collapsed, collapsed: !group.collapsed });
+        return {} as ResultOf<M>;
+      });
+    }
+    if (view?.snapshot && (method === 'group.add_member' || method === 'group.remove_member')) {
+      const input = params as ParamsOf<'group.add_member'> | ParamsOf<'group.remove_member'>;
+      const snapshot = view.snapshot(), workspace = snapshot?.workspaces.find(w => w.id === input.workspaceId);
+      const group = method === 'group.add_member' ? snapshot?.groups.find(g => g.id === (input as ParamsOf<'group.add_member'>).groupId) : null;
+      if (!workspace || method === 'group.add_member' && !group) throw new OperationError('stale_connection');
+      await organize({ op: 'set_membership', workspace_id: workspace.id, expected_group_id: workspace.groupId,
+        destination: group ? { group_id: group.id, expected_label: group.label } : null });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'item.move_by') {
+      const input = params as ParamsOf<'item.move_by'>, snapshot = view.snapshot(), item = input.item;
+      if (!snapshot || item.kind === 'ungrouped') throw new OperationError('unavailable');
+      if (item.kind === 'workspace') {
+        const workspace = snapshot.workspaces.find(w => w.id === item.workspaceId);
+        if (!workspace) throw new OperationError('stale_connection');
+        const peers = snapshot.workspaces.filter(w => w.groupId === workspace.groupId);
+        const index = peers.findIndex(w => w.id === workspace.id), neighbor = peers[index + (input.direction === 'previous' ? -1 : 1)];
+        if (!neighbor) return { moved: false } as ResultOf<M>;
+        const result = await organize({ op: 'move_workspace', workspace_id: workspace.id, expected_group_id: workspace.groupId,
+          direction: input.direction, expected_neighbor_id: neighbor.id });
+        return { moved: result === 'changed' } as ResultOf<M>;
+      } else {
+        const index = snapshot.groups.findIndex(g => g.id === item.groupId);
+        if (index < 0) throw new OperationError('stale_connection');
+        const neighbor = snapshot.groups[index + (input.direction === 'previous' ? -1 : 1)];
+        if (!neighbor) return { moved: false } as ResultOf<M>;
+        const result = await organize({ op: 'move_group', group_id: item.groupId, direction: input.direction, expected_neighbor_id: neighbor.id });
+        return { moved: result === 'changed' } as ResultOf<M>;
+      }
     }
     throw new Error(`Not connected to native operation: ${method}`);
   }

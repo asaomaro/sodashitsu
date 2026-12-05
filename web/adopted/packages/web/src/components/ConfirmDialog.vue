@@ -43,7 +43,7 @@ const message = computed(() => {
   const ctx = view.dialogContext;
   if (ctx?.kind === "confirmClose") {
     const labels = ctx.targets.map((t) => TARGET_LABEL[t.type]);
-    return `閉じますか？（${labels.join("・")}）`;
+    return `閉じますか？（${labels.join("・")}）${ctx.preparation ? ` 対象: ${ctx.preparation.impact}` : ""}`;
   }
   if (ctx?.kind === "confirmReplacePane") {
     return "ドロップ先の pane はまだ動作中です。閉じてドラッグした pane に置き換えますか？";

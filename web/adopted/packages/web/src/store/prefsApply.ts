@@ -59,11 +59,6 @@ export function applyPrefsToStores(pinia: Pinia, raw: Record<string, unknown>): 
     if (JSON.stringify(settings[key]) !== JSON.stringify(value)) settings[key] = value;
   };
   set("statusSymbols", loadStatusSymbols(raw["statusSymbols"]));
-  set("agentActionSettings", loadAgentActionSettings(raw["agentActionSettings"], raw["agentHeaderActions"]));
-  set("agentHeaderActions", loadAgentHeaderActions(raw["agentHeaderActions"]));
-  set("summarySettings", loadSummarySettings(raw["summarySettings"]));
-  set("summaryConfigured", SummarySettingsSchema.safeParse(raw["summarySettings"]).success);
-  set("statuslineSettings", loadStatuslineSettings(raw["statuslineSettings"]));
   set("keyboardLockInFullscreen", loadKeyboardLockInFullscreen(raw["keyboardLockInFullscreen"]));
   set("paneFrameThickness", loadPaneFrameThickness(raw["paneFrameThickness"]));
   set("viewTitleVisible", raw["viewTitleVisible"] !== false);
@@ -79,8 +74,6 @@ export function applyPrefsToStores(pinia: Pinia, raw: Record<string, unknown>): 
   set("scrollback", loadScrollbackPref(raw["scrollback"]));
   set("newCwdPolicy", loadNewCwdPolicy(raw["newCwdPolicy"]));
   set("newCwdPath", loadNewCwdPath(raw["newCwdPath"]));
-  set("shellCwdTracking", loadShellCwdTracking(raw["shellCwdTracking"]));
-  set("displayScriptEnabled", loadDisplayScriptEnabled(raw["displayScriptEnabled"]));
   set("displayPanelInitial", loadDisplayPanelInitial(raw["displayPanelInitial"]));
   set("displayPanelDock", loadDisplayPanelDock(raw["displayPanelDock"]));
   set("displayBandEdge", loadDisplayBandEdge(raw["displayBandEdge"]));

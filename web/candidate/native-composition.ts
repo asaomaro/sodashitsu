@@ -2,9 +2,12 @@ import type { StoreAdapter } from '../adopted/packages/web/src/store/StoreAdapte
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
 import { Client, type Phase } from '../src/client';
 import type { Document, Snapshot } from '../src/protocol';
+import type { HostPalette, RGB } from '../src/protocol';
+import type { TerminalPalette } from '@sodashitsu/protocol';
 import { nativeConnection } from './native-connection';
 import { projectSession, type NativeFacts } from './native-projection';
 import { NativeTerminalBridge } from './native-terminal';
+import { NativeManagement } from './native-management';
 
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
@@ -16,11 +19,13 @@ export class NativeComposition {
   private opened = new Set<() => void>();
   private closed = new Set<() => void>();
   private firstPaint: (() => void) | null = null;
+  private preferencesChanged: (() => void) | null = null;
   private wasReady = false;
   private appliedConnection: string | null = null;
   private facts: Omit<NativeFacts, 'statuses' | 'frames'> = { host: null, serverVersion: null, scrollbackLines: null };
 
-  constructor(private readonly store: StoreAdapter, private readonly active: () => string | null) {
+  constructor(private readonly store: StoreAdapter, private readonly active: () => string | null,
+    selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null } = () => ({ workspaceId: null, tabId: null, paneId: null })) {
     this.client = new Client({
       phase: value => { try { this.phase(value); } catch (error) {
         console.error('Candidate phase update failed:', error instanceof Error ? error.message : String(error));
@@ -48,16 +53,30 @@ export class NativeComposition {
         return painted;
       },
       notice: code => console.warn('Candidate connection:', code),
+      webPreferencesChanged: () => this.preferencesChanged?.(),
     });
     this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane),
       snapshot: () => this.state ? projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); } });
+    const management = new NativeManagement(this.client, selection);
+    this.port.prepareClose = (kind, id) => management.prepare(kind, id);
+    this.port.commitClose = (preparation, linked) => management.commit(preparation, linked);
   }
 
   bindRegistry(registry: TerminalRegistry): void { this.bridge = new NativeTerminalBridge(registry); }
   onOpened(listener: () => void): void { this.opened.add(listener); }
   onClosed(listener: () => void): void { this.closed.add(listener); }
   onFirstPaint(listener: () => void): void { this.firstPaint = listener; }
+  onPreferencesChanged(listener: () => void): void { this.preferencesChanged = listener; }
+  setTerminalPalette(palette: TerminalPalette): void {
+    const rgb = (value: string): RGB => {
+      if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error('invalid terminal palette');
+      return [1, 3, 5].map(offset => parseInt(value.slice(offset, offset + 2), 16)) as unknown as RGB;
+    };
+    const host: HostPalette = { foreground: rgb(palette.foreground), background: rgb(palette.background),
+      cursor: rgb(palette.cursor), ansi: palette.ansi.map(rgb) };
+    this.bridge?.setPalette(host);
+  }
   updateContext(facts: Omit<NativeFacts, 'statuses' | 'frames'>): void {
     this.facts = facts;
     this.store.updateContext({ host: facts.host, serverVersion: facts.serverVersion,

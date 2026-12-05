@@ -22,3 +22,5 @@
 - D13: 共有設定の内部表現は、Field enumの閉じたキー集合と項目別の型/複合構造/上限検証を持つopaque Valuesを採用する。Deserialize時に検証し、未検証の内部mapは公開しない。未知key/valueを保存する旧SharedPrefs passthroughではない。型ごとの大量のRustフィールド宣言を再実装するより、既存Vueの複合設定との境界を小さく維持できるため。原典比較で不足したassistantの2テーマを補い、ACTIONS/NAVIGATE全IDの一致、CSS20項目・rowtokens・commandID・tabbar型をrootが確認した。
 
 - D14 (利用者追補): 「再発明したvueで、既存のvue側に不具合が解消出来ているものがあれば取り込んで」に従い、F5/AC8と利用単位のT8を現在workへ追加する。元画面採用を続け、実証できる改善を逆移植する一つのまとまりとし、欠陥ごとにworkを増やさない。T8はT1から独立着手、対象をT3のadapter/settingsファイルと分離。T7着地にはT8も必要。移行全体の67行・重み・受入率は変更しない。
+
+- D15: 既存ConfirmDialogへcurrent管理APIのinspect結果と一回限りwitnessを保持し、確認時のlayout/run/接続・対象を照合する。Vueのreactive storeを通る能力値はUI境界でmarkRawにする。観測していないreturn historyはnoneとしてdomain通常fallbackを使い、架空のproofを作らない。選択していたpaneが消えた時だけ既存repairViewへnative focusを渡す。関連worktree一括close/非表示対象は未接続として明示拒否しT3完了とはしない。元画面の見た目を維持し、閉鎖の影響は同じ確認ダイアログ内に表示する。

@@ -1,5 +1,5 @@
 import type { Terminal, IUnicodeVersionProvider, ITheme } from '@xterm/xterm';
-import { cells, type Snapshot, type Row, type Color, type RGB, type Style, type BufferOrder } from './protocol';
+import { cells, type Snapshot, type Row, type Color, type RGB, type Style, type BufferOrder, type HostPalette } from './protocol';
 const ESC='\x1b', CSI=ESC+'[';
 const position=(x:number,y:number)=>`${CSI}${y+1};${x+1}H`;
 const colorKey=(color:Color)=>JSON.stringify(color);
@@ -91,22 +91,33 @@ function modes(snapshot:Snapshot, focusChanged:boolean):string {
 /** Public widget API only. The application VT stream is never fed to this renderer. */
 export class NativeDisplay {
   private previous:Snapshot|null=null;private disposed=false;private painting=0;
+  private hostPalette:HostPalette|null=null;
   private widths=new NativeWidths();
   constructor(readonly term:Terminal) {term.unicode.register(this.widths);term.unicode.activeVersion=this.widths.version;}
   dispose():void {this.disposed=true;this.previous=null;}
   paintedSnapshot():Snapshot|null {return this.painting?null:this.previous;}
-  async apply(snapshot:Snapshot):Promise<void> {
+  async apply(snapshot:Snapshot, paletteOnly=false):Promise<void> {
     if(this.disposed)return;
+    if(this.hostPalette) {
+      const palette=this.hostPalette, original=snapshot.header.host_palette;
+      snapshot={...snapshot,header:{...snapshot.header,host_palette:{...palette,
+        ansi:original.ansi.map((color,index)=>index<16?palette.ansi[index]??color:color)}}};
+    }
     this.painting++;
-    try { await this.paint(snapshot); } finally { this.painting--; }
+    try { await this.paint(snapshot,paletteOnly); } finally { this.painting--; }
   }
-  private async paint(snapshot:Snapshot):Promise<void> {
+  async setPalette(palette:HostPalette, snapshot:Snapshot):Promise<void> {
+    this.hostPalette=palette;
+    await this.apply(snapshot,true);
+  }
+  configurePalette(palette:HostPalette):void { this.hostPalette=palette; }
+  private async paint(snapshot:Snapshot,paletteOnly=false):Promise<void> {
     const h=snapshot.header,old=this.previous;
     const viewport=this.term.buffer.active.viewportY,atBottom=viewport===this.term.buffer.active.baseY;
     this.widths.update(snapshot);this.term.options.theme=theme(snapshot);
     this.term.options.cursorStyle=h.cursor.shape==='beam'?'bar':h.cursor.shape==='underline'?'underline':'block';
     this.term.options.cursorBlink=h.cursor.blinking;
-    let full=!old||snapshot.reset||old.header.normal.history>h.normal.history||old.header.cols!==h.cols||old.header.rows!==h.rows||JSON.stringify(old.header.palette)!==JSON.stringify(h.palette)||JSON.stringify(old.header.host_palette)!==JSON.stringify(h.host_palette);
+    let full=paletteOnly||!old||snapshot.reset||old.header.normal.history>h.normal.history||old.header.cols!==h.cols||old.header.rows!==h.rows||JSON.stringify(old.header.palette)!==JSON.stringify(h.palette)||JSON.stringify(old.header.host_palette)!==JSON.stringify(h.host_palette);
     let dropped=0,added=0;
     if(!full&&old) {
       const oldOrder=old.header.normal,order=h.normal;
@@ -126,8 +137,10 @@ export class NativeDisplay {
     }
     let output='';
     if(full) {
-      this.term.reset();this.term.resize(h.cols,h.rows);this.term.options.scrollback=h.limits.scrollback;
-      output=paintLines(snapshot,h.normal,0,h.normal.lines.length);
+      if(paletteOnly && old) output=CSI+'?47l'+CSI+'2J'+CSI+'3J'+CSI+'H';
+      else this.term.reset();
+      this.term.resize(h.cols,h.rows);this.term.options.scrollback=h.limits.scrollback;
+      output+=paintLines(snapshot,h.normal,0,h.normal.lines.length);
     } else if(old) {
       const oldNormal=old.header.normal,order=h.normal;
       const normalChanged=added!==0||order.lines.some((key,i)=>key!==oldNormal.lines[i]);
@@ -152,7 +165,7 @@ export class NativeDisplay {
     if(full&&h.alternate_active)output+=CSI+'?47h'+paintLines(snapshot,h.alternate,0,h.rows);
     const active=h.alternate_active?h.alternate:h.normal;
     // Re-enabling 1004 on every repaint makes xterm report focus on every frame.
-    output+=CSI+'0m'+position(Math.min(active.cursor[0],h.cols-1),active.cursor[1])+modes(snapshot,full||old?.header.input.focus_reporting!==h.input.focus_reporting);
+    output+=CSI+'0m'+position(Math.min(active.cursor[0],h.cols-1),active.cursor[1])+modes(snapshot,!paletteOnly&&(full||old?.header.input.focus_reporting!==h.input.focus_reporting));
     await new Promise<void>(resolve=>this.term.write(output,resolve));
     if(this.disposed)return;this.previous=snapshot;
     if(!h.alternate_active){if(atBottom)this.term.scrollToBottom();else this.term.scrollToLine(Math.max(0,viewport-dropped));}

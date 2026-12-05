@@ -34,7 +34,14 @@ function clamp(r: number): number {
 }
 
 function send(ratio: number): void {
-  void conn!.request("layout.set_split_ratio", { tabId: props.tabId, splitId: props.splitId, ratio }).catch(() => undefined);
+  void conn!.request("layout.set_split_ratio", { tabId: props.tabId, splitId: props.splitId, ratio }).catch((error: unknown) => {
+    dropPendingSend();
+    localRatio.value = props.ratio;
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    view.toast(code === "outcome_unknown" || code === "committed_state_unavailable"
+      ? "分割幅の変更結果を確認できません。現在の状態を確認してください"
+      : "分割幅を変更できませんでした");
+  });
 }
 
 function scheduleSend(ratio: number): void {

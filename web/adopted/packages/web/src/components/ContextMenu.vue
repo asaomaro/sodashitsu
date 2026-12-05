@@ -264,7 +264,7 @@ function closeFromGraph(t: { type: "pane" | "workspace"; id: string }): void {
     return;
   }
   if (linksTouching(graphStore.links, paneIdsOfTargets([t], session)) > 0)
-    view.openDialogWithContext({ kind: "confirmClose", targets: [t] });
+    actions.closePaneWithConfirm(t.id);
   else actions.closePaneById(t.id);
 }
 

@@ -106,8 +106,11 @@ export class StoreAdapter implements StorePort {
 
   /** Current-connection refresh: retain the operator's local selection. */
   updateSnapshot(s: SessionSnapshot, clientId: string): void {
+    const selected = useViewStore(this.opts.pinia).focusedPaneId;
     useSessionStore(this.opts.pinia).applySnapshot(s, clientId);
-    this.applyViewRepair();
+    const successor = selected && !s.panes.some(p => p.id === selected) && s.focus && s.panes.some(p => p.id === s.focus!.paneId)
+      ? s.focus.paneId : undefined;
+    this.applyViewRepair(successor);
   }
 
   /** Update live pane observations without replaying session restoration. */

@@ -260,9 +260,9 @@ function onTabPointerUp(ev: PointerEvent): void {
     restoreTerminalFocus();
     return;
   }
-  for (let i = 0; i < steps.count; i++) {
-    void conn?.request("tab.move", { tabId, direction: steps.direction }).catch(() => undefined);
-  }
+  const remaining = tabs.value.map(t => t.id).filter(id => id !== tabId);
+  const beforeId = remaining[steps.toIndex] ?? null;
+  void conn?.request("tab.move", { tabId, beforeId }).catch(() => view.toast("タブの順序を変更できませんでした"));
   selectTab(tabId);
   void nextTick(() => {
     if (view.focusedPaneId) registry?.focus(view.focusedPaneId);

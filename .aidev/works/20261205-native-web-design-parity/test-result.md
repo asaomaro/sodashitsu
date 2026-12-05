@@ -211,3 +211,23 @@ ActionDispatcherのrefreshで失敗を扱い、古いstatusを消してエラー
 
 ## T3 shared preferences 保存・認証・HTTPの対象単体
 `web-design-parity-preferences-server-unit-v1` exit0/346.303秒、SHA6a67a6a1950c300c682e1363db0526c2f089280c9de532584408f80972ce80af。既存release lib testを一度コンパイルし、対象4件だけ実行。空state/CAS/同値revision維持/watch/応答receiver破棄後の保存/logout失効/正常shutdown、壊れたdocument非上書きの2件、normal sessionからlocal-terminal leaseとrotation中を除く1件、実cookie/live WS grantを使うmanagement3入口の1件がPASS。後2filterは同じbinaryを再利用しcompile各0.24秒、全1584件の全面実行はしない。これでbackendの検証済み段階をcommitするがT3全体のtaskcheck/受入は後続。
+
+## T3 close candidate gate v1
+`web-design-parity-close-web-v1` exit0/19.923秒、SHAe43e38e33298cbc85d87b7bde8f20ed8efed267f3b2acdb2147350559f02079b。候補型/build/13files30unit PASS。
+`web-design-parity-close-browser-v1` exit1/10.181秒、SHA5a66875ccbacdf2cb0456c0a6ee91b2204145db2522d344e97718f3e0d92958f。元画面でinspect→確認→確定してもpaneが減らず、expected2/received3。rootがPiniaによるpreparation/tokenのproxy化とWeakMap identity不一致を読み、UI境界でmarkRawにする修正。元画面の外観は変えず、一回限りcapabilityを維持。
+
+## T3 close proxy 修正と負対照
+`web-design-parity-close-web-v2` exit0/14.727秒、SHA94ec81a24bf84a73952723eb05b224da544ff55a68c2afcf09cd25163f01dbb1。型/build/関係4unit PASS、実Pinia経由の確認済み値を使う回帰を含む。
+`web-design-parity-close-proxy-negative-v1` wrapper exit0/1.697秒、SHA7417fb3a918938656fea4b3f2dee27c322eea99a13542cf6f2b89e14d0f97cc9。markRawだけを戻すと同じ実Pinia回帰が失敗、finallyで修正済みbytes/modeを同一復元。生出力:
+```text
+FAIL native-management.test.ts > native close preparation > keeps the displayed workspace witness and sends it only once
+Error: target_changed
+❯ NativeManagement.commit native-management.ts:126:114
+❯ native-management.test.ts:30:19
+```
+`web-design-parity-close-browser-v2` exit1/14.139秒、SHA2ed8d5831d358a2d1a925fadf75118f5a0f89fda7a2ff144b0d794a3443d4f86。pane/tab/workspaceのHTTP200closedを確認後、最後のpaneを閉じる前のready判定に過去pane_ackが混ざり早くキーを送ったfixture不備。alertdialog非表示でtimeout。後着の同pane paint ACKを待つようfixtureを修正し、製品は変更しない。
+
+## T3 close browser v3
+`web-design-parity-close-browser-v3` exit0/6.724秒、SHA47d146aa49a122b0da07fb3f7ff602c86dede2346230089eefe96ff5e0a44046。空の隔離実serverに3実catを起こし、元UIでpane/tab/workspace/最後のworkspaceをinspectした影響表示と確定で閉じ、cancelが消さないこと、最後は空state/端末0を確認。pageerror0/旧HTTP0。準備中の選択変更拒否、二重送信禁止、linked worktree拒否、不明paneの読取verifyは限定unitで確認。非表示対象・linked worktree一括closeは未接続、T3全体受入とはしない。原典にない実体の新管理画面を作らず既存ConfirmDialog内の必要な影響表示だけ増やす。
+
+T3 shortcut整理: 元UIの直接close要求がなくなったため、native-connectionの旧tab.close→Edit.close_tab重複経路を廃止し、witnessなしの直接closeは拒否する。`web-design-parity-close-shortcut-v1` exit0/0.950秒、SHAbd87f8bb69e06c3b74779e3388bfe5bbac04f0e8ebad58b1f9270af4f55ff36f。関係する編成7unit PASS。新しい閉鎖UI/バックエンド再build/無関係な全面試験は増やさない。

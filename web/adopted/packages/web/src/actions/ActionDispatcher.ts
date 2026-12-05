@@ -3,6 +3,7 @@ import { useViewerTabsStore } from "../store/viewerTabs.js";
 import type { AgentForkPreviewResult, AgentIntegrationInstallResult, AgentIntegrationKind, ItemTarget, NewCwd, PaneMoveBlock, WorkspaceGroup } from "@sodashitsu/protocol";
 import type { Pinia } from "pinia";
 import { nextTick } from "vue";
+import { preserveClosePreparation } from "./closePreparation.js";
 import { openDisplayMenu, pickFocusTarget, withDisplayChange } from "../display/displayOps.js";
 import { focusFrame } from "../display/frameRegistry.js";
 import type { DisplayHost } from "../injection.js";
@@ -23,6 +24,12 @@ function creationFailure(error: unknown, label: string): string {
     : code === "outcome_unknown"
       ? `${label}の作成結果を確認できません。再実行前に接続先を確認してください`
       : `${label}を作成できませんでした`;
+}
+function operationFailure(error: unknown, label: string): string {
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  return code === "outcome_unknown" || code === "committed_state_unavailable"
+    ? `${label}の結果を確認できません。再実行前に状態を確認してください`
+    : `${label}できませんでした。状態を確認してください`;
 }
 import { useCommandsStore } from "../store/commands.js";
 import { useSeenStore, displayStateFor } from "../store/seen.js";
@@ -82,6 +89,7 @@ export interface ActionDispatcherOptions {
  * その他（このファイル）。`ActionPort`・`FocusPort`・`UiPort` を実装する。
  */
 export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
+  private closePreparationSequence = 0;
   private readonly conn: ConnectionPort;
   private readonly rawSession:ReturnType<typeof useSessionStore>;
   private readonly session: ReturnType<typeof useNormalSessionStore>;
@@ -655,37 +663,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     this.view.closeDialog();
     const trimmed = label.trim();
     if (!trimmed) return; // 空では確定しない（ボタンも disabled）
-    if (this.session.hasServerLayout) {
-      void this.conn.request("group.create", { label: trimmed, workspaceId: ctx.workspaceId }).catch(() => this.view.toast("グループを作成できませんでした"));
-      return;
-    }
-    void this.conn
-      .request("group.create", { label: trimmed })
-      .then((r) =>
-        this.addItemToGroupLegacy(r.group.id, ctx.workspaceId).catch(() =>
-          this.view.toast("グループは作成しましたが、workspace の追加に失敗しました。"),
-        ),
-      )
-      .catch(() => this.view.toast("グループを作成できませんでした"));
-  }
-
-  /**
-   * 古いサーバ向け：項目（同じ `repoKey` の workspace 全部）へ `group.add_member` を順に送る。古いサーバは 1 件ずつしか
-   * 動かさず、入った workspace だけが所属を持つ（`SessionModel.ts:427-442`）。順に送って 1 件でも失敗したら止めて投げ直す。
-   */
-  private async addItemToGroupLegacy(groupId: string, workspaceId: string): Promise<void> {
-    for (const id of this.itemWorkspaceIds(workspaceId)) {
-      await this.conn.request("group.add_member", { groupId, workspaceId: id });
-    }
-  }
-
-  /** workspace の項目に含まれる workspace の id（リポジトリなら `repoMembers` の順で全部。そうでなければ自分だけ）。 */
-  private itemWorkspaceIds(workspaceId: string): string[] {
-    const ws = this.session.workspaces.get(workspaceId);
-    const repoKey = ws?.git?.repoKey;
-    if (!repoKey) return [workspaceId];
-    const members = repoMembers([...this.session.workspaces.values()], repoKey);
-    return members.length > 0 ? members.map((m) => m.id) : [workspaceId];
+    // Atomic create-and-membership is not offered by the current native API.
+    void this.conn.request("group.create", { label: trimmed, workspaceId: ctx.workspaceId }).catch(() => this.view.toast("グループを作成できませんでした"));
   }
 
   renameGroupById(groupId: string): void {
@@ -700,12 +679,12 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     this.view.closeDialog();
     const trimmed = label.trim();
     if (!trimmed) return;
-    void this.conn.request("group.rename", { groupId: ctx.groupId, label: trimmed }).catch(() => this.view.toast("名前を変更できませんでした"));
+    void this.conn.request("group.rename", { groupId: ctx.groupId, label: trimmed, expectedLabel: ctx.currentLabel }).catch(error => this.view.toast(operationFailure(error, "グループ名の変更")));
   }
 
   /** グループを削除する（メンバーの workspace 自体は消えない）。herdr に前例が無いため確認は design どおり無し。 */
   deleteGroupById(groupId: string): void {
-    void this.conn.request("group.delete", { groupId }).catch(() => this.view.toast("グループを削除できませんでした"));
+    void this.conn.request("group.delete", { groupId }).catch(error => this.view.toast(operationFailure(error, "グループの削除")));
   }
 
   /**
@@ -715,7 +694,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * 同じ古い値から同じ結果を送ってしまい、2回目が効かなくなる）。
    */
   toggleGroupCollapsed(groupId: string): void {
-    void this.conn.request("group.toggle_collapsed", { groupId }).catch(() => undefined);
+    void this.conn.request("group.toggle_collapsed", { groupId }).catch(error => this.view.toast(operationFailure(error, "グループの折りたたみ")));
   }
 
   /** グループの選択肢（レイアウトの順。一番上の `g:` の並び、レイアウトに無いものは末尾）。 */
@@ -751,12 +730,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const failed = (): void => {
       this.view.toast("グループへ追加できませんでした");
     };
-    // `layout` を持つサーバは項目丸ごとを 1 回で動かす。古いサーバは項目の workspace 全部に順に送る。
-    if (this.session.hasServerLayout) {
-      void this.conn.request("group.add_member", { groupId, workspaceId: ctx.workspaceId }).catch(failed);
-      return;
-    }
-    void this.addItemToGroupLegacy(groupId, ctx.workspaceId).catch(failed);
+    void this.conn.request("group.add_member", { groupId, workspaceId: ctx.workspaceId }).catch(failed);
   }
 
   /**
@@ -766,14 +740,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    */
   async moveItemToGroup(workspaceId: string, groupId: string | null): Promise<boolean> {
     try {
-      if (groupId === null) {
-        if (this.session.hasServerLayout) await this.conn.request("group.remove_member", { workspaceId });
-        else for (const id of this.itemWorkspaceIds(workspaceId)) await this.conn.request("group.remove_member", { workspaceId: id });
-      } else if (this.session.hasServerLayout) {
-        await this.conn.request("group.add_member", { groupId, workspaceId });
-      } else {
-        await this.addItemToGroupLegacy(groupId, workspaceId);
-      }
+      if (groupId === null) await this.conn.request("group.remove_member", { workspaceId });
+      else await this.conn.request("group.add_member", { groupId, workspaceId });
       return true;
     } catch {
       this.view.toast(groupId === null ? "グループから外せませんでした" : "グループへ追加できませんでした");
@@ -815,13 +783,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   /** 「グループから外す」（項目がグループに入っているときだけ `ContextMenu` が出す）。古いサーバは項目の workspace 全部に順に送る。 */
   removeWorkspaceFromGroup(workspaceId: string): void {
-    if (this.session.hasServerLayout) {
-      void this.conn.request("group.remove_member", { workspaceId }).catch(() => undefined);
-      return;
-    }
-    void (async () => {
-      for (const id of this.itemWorkspaceIds(workspaceId)) await this.conn.request("group.remove_member", { workspaceId: id });
-    })().catch(() => undefined);
+    void this.conn.request("group.remove_member", { workspaceId }).catch(() => this.view.toast("グループから外せませんでした"));
   }
 
   /**
@@ -849,8 +811,13 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   /** 設定画面の「エージェント連携」節を開いたときに呼ぶ（`client.hello` のスナップショットには含まれない）。 */
   async refreshAgentIntegrationStatus(): Promise<void> {
-    const status = await this.conn.request("agent_integration.status", {});
-    this.agentIntegrations.setStatus(status);
+    try {
+      const status = await this.conn.request("agent_integration.status", {});
+      this.agentIntegrations.setStatus(status);
+    } catch (error) {
+      this.agentIntegrations.status = null;
+      this.view.toast(operationFailure(error, "エージェント連携の取得"));
+    }
   }
 
   /** 導入・解除の結果（`agent_integration.changed` で最新状態が自動的に届く。ここで store は更新しない）。 */
@@ -928,13 +895,19 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   confirmClose(closeLinkedWorktrees = false): void {
     const ctx = this.view.dialogContext;
     if (ctx?.kind !== "confirmClose") return;
+    if (closeLinkedWorktrees) { this.view.toast("関連 worktree の一括クローズには対応していません"); return; }
+    if (!ctx.preparation || !this.conn.commitClose) { this.view.toast("閉じる対象を確認できません。もう一度操作してください"); return; }
     this.view.closeDialog();
-    const singleWorkspaceTarget = ctx.targets.filter((t) => t.type === "workspace").length === 1;
-    for (const target of ctx.targets) {
-      if (target.type === "pane") void this.conn.request("pane.close", { paneId: target.id }).catch(() => undefined);
-      else if (target.type === "tab") void this.conn.request("tab.close", { tabId: target.id, expectedPaneIds: target.expectedPaneIds }).catch(() => this.view.toast("タブを閉じられませんでした。内容を確認してください"));
-      else void this.conn.request("workspace.close", { workspaceId: target.id, closeLinkedWorktrees: closeLinkedWorktrees && singleWorkspaceTarget }).catch(() => undefined);
-    }
+    void this.conn.commitClose(ctx.preparation, false).catch(error => this.view.toast(operationFailure(error, "閉じる操作")));
+  }
+
+  private prepareClose(kind: "pane" | "tab" | "workspace", id: string): void {
+    if (!this.conn.prepareClose) { this.view.toast("閉じる操作には対応していません"); return; }
+    const sequence = ++this.closePreparationSequence, previousDialog = this.view.dialogContext;
+    void this.conn.prepareClose(kind, id).then(preparation => {
+      if (sequence !== this.closePreparationSequence || this.view.dialogContext !== previousDialog) return;
+      this.view.openDialogWithContext({ kind: "confirmClose", targets: [{ type: kind, id }], preparation: preserveClosePreparation(preparation) });
+    }).catch(error => this.view.toast(operationFailure(error, "閉じる対象の確認")));
   }
 
   private split(dir: "right" | "down"): void {
@@ -1289,12 +1262,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   /** T22（`ContextMenu`）から任意の pane を対象に呼ぶ（フォーカス中とは限らない）。 */
   closePaneById(paneId: string): void {
-    const pane = this.session.panes.get(paneId);
-    if (pane && pane.busy !== false) {
-      this.view.openDialogWithContext({ kind: "confirmClose", targets: [{ type: "pane", id: paneId }] });
-      return;
-    }
-    void this.conn.request("pane.close", { paneId }).catch(() => undefined);
+    this.prepareClose("pane", paneId);
   }
 
   /**
@@ -1302,7 +1270,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * 確認のダイアログは `closePaneById` と同じもの（`confirmClose`）。キー（`prefix+x`）の経路〔`closePane`〕は変えない。
    */
   closePaneWithConfirm(paneId: string): void {
-    this.view.openDialogWithContext({ kind: "confirmClose", targets: [{ type: "pane", id: paneId }] });
+    this.prepareClose("pane", paneId);
   }
 
   private closeTab(): void {
@@ -1314,12 +1282,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   /** T22 から任意の tab を対象に呼ぶ（表示中の tab とは限らない）。 */
   closeTabById(tabId: string): void {
     if (this.viewerTabs.tabs.some(t => t.id === tabId)) { void this.viewerTabs.remove(tabId).catch(() => this.view.toast("閲覧タブを閉じられません")); return; }
-    const panesInTab = [...this.rawSession.panes.values()].filter((p) => p.tabId === tabId);
-    if (panesInTab.some((p) => p.busy !== false)) {
-      this.view.openDialogWithContext({ kind: "confirmClose", targets: [{ type: "tab", id: tabId, expectedPaneIds: panesInTab.map(p => p.id) }] });
-      return;
-    }
-    void this.conn.request("tab.close", { tabId, expectedPaneIds: panesInTab.map(p => p.id) }).catch(() => this.view.toast("タブを閉じられませんでした。内容を確認してください"));
+    this.prepareClose("tab", tabId);
   }
 
   /**
@@ -1335,7 +1298,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   /** T22 から任意の workspace を対象に呼ぶ。 */
   closeWorkspaceById(workspaceId: string): void {
-    this.view.openDialogWithContext({ kind: "confirmClose", targets: [{ type: "workspace", id: workspaceId }] });
+    this.prepareClose("workspace", workspaceId);
   }
 
   /** herdr の `prompt_new_workspace_name`（既定 false）：名前を尋ねずすぐ作る（design「ダイアログ」）。 */
@@ -1577,11 +1540,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
       return;
     }
     // `layout` を持つサーバは項目単位（子ならその worktree グループ全体。端では動かない）。無いサーバは今までの `workspace.move`。
-    if (this.session.hasServerLayout) {
-      void this.conn.request("item.move_by", { item: { kind: "workspace", workspaceId }, direction }).catch(() => undefined);
-      return;
-    }
-    void this.conn.request("workspace.move", { workspaceId, direction }).catch(() => undefined);
+    void this.conn.request("item.move_by", { item: { kind: "workspace", workspaceId }, direction }).catch(() => this.view.toast("workspace を移動できませんでした"));
   }
 
   /**
@@ -1590,21 +1549,14 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * 呼び出し側（`Sidebar.vue`）が見て、ここへ来るのは受け付けてよい移動だけ。`layout` を持たない古いサーバには
    * 今までの `workspace.move_to`（項目の workspace の ID の集まりと、落とし先の項目の先頭の workspace。D22 のまま）を送る。
    */
-  moveItemByDrag(item: ItemTarget, before: ItemTarget | null, legacy: { workspaceIds: string[]; beforeWorkspaceId: string | null }): void {
-    if (!this.session.hasServerLayout) {
-      // 古いサーバへ落とし先 null（末尾へ）を送ると意味が変わる。落とし先の無い行（空のグループ）の上では何も送らない。
-      // 動かす workspace が無い（空のグループ）ときも送らない。
-      if (legacy.beforeWorkspaceId === null || legacy.workspaceIds.length === 0) return;
-      void this.conn.request("workspace.move_to", { workspaceIds: legacy.workspaceIds, beforeWorkspaceId: legacy.beforeWorkspaceId }).catch(() => undefined);
-      return;
-    }
+  moveItemByDrag(item: ItemTarget, before: ItemTarget | null, _legacy: { workspaceIds: string[]; beforeWorkspaceId: string | null }): void {
     void this.conn.request("item.move", { item, before }).catch(() => this.view.toast("移動できませんでした"));
   }
 
   /** `previous_agent`/`next_agent`/`focus_agent` が共有する対象の組み立て（design「振る舞いの詳細」）。 */
   private agentOrderEntries(): AgentOrderEntry[] {
     return [...this.session.panes.values()]
-      .filter((p) => p.agent !== null)
+      .filter((p) => !!p.agent)
       .map((p) => {
         const agent = p.agent!;
         return { paneId: p.id, state: displayStateFor(agent, this.seen.getSeenSeq(agent.instanceId, agent.serverSeenSeq)), since: agent.since };
@@ -1672,8 +1624,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   /** T22 から任意の workspace を対象に呼ぶ。 */
   renameWorkspaceById(workspaceId: string): void {
     const ws = this.session.workspaces.get(workspaceId);
-    if (!ws || ws.autoLabel === null) return;
-    this.view.openDialogWithContext({ kind: "renameWorkspace", workspaceId, currentLabel: ws.label, currentAutoLabel: ws.autoLabel });
+    if (!ws) return;
+    this.view.openDialogWithContext({ kind: "renameWorkspace", workspaceId, currentLabel: ws.label, currentAutoLabel: ws.autoLabel, expectedGroupId: ws.groupId });
   }
 
   /** T23（`NameDialog`）が名前の変更を確定したときに呼ぶ。`pane.rename` は空欄を「名前の消去」として送れる。 */
@@ -1682,7 +1634,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     if (ctx?.kind !== "renamePane") return;
     this.view.closeDialog();
     const trimmed = label.trim();
-    void this.conn.request("pane.rename", { paneId: ctx.paneId, label: trimmed || null }).catch(() => this.view.toast("名前を変更できませんでした"));
+    void this.conn.request("pane.rename", { paneId: ctx.paneId, label: trimmed || null }).catch(error => this.view.toast(operationFailure(error, "pane 名の変更")));
   }
 
   /** `tab.rename` は空欄を受け付けない（サーバの検証）ので、空なら何もせず閉じるだけ。 */
@@ -1693,7 +1645,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const trimmed = label.trim();
     if (!trimmed) return;
     if (this.viewerTabs.tabs.some(t => t.id === ctx.tabId)) { void this.viewerTabs.rename(ctx.tabId, trimmed).catch(() => this.view.toast("名前を変更できませんでした")); return; }
-    void this.conn.request("tab.rename", { tabId: ctx.tabId, label: trimmed }).catch(() => this.view.toast("名前を変更できませんでした"));
+    void this.conn.request("tab.rename", { tabId: ctx.tabId, label: trimmed }).catch(error => this.view.toast(operationFailure(error, "タブ名の変更")));
   }
 
   /**
@@ -1721,8 +1673,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const trimmed = label.trim();
     if (trimmed && ctx.currentAutoLabel && trimmed === ctx.currentLabel.trim()) return;
     void this.conn
-      .request("workspace.rename", { workspaceId: ctx.workspaceId, label: trimmed || null })
-      .catch(() => this.view.toast("名前を変更できませんでした"));
+      .request("workspace.rename", { workspaceId: ctx.workspaceId, label: trimmed || null, expectedLabel: ctx.currentLabel, expectedGroupId: ctx.expectedGroupId })
+      .catch(error => this.view.toast(operationFailure(error, "workspace 名の変更")));
   }
 
   // --- メニュー専用の操作（`KeyRouter` を経由しない。D56 の訂正 10） --------

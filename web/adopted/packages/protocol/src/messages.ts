@@ -300,7 +300,7 @@ export interface WorkspaceCreateResult extends CwdFallbackResult {
 }
 
 /** `label: null` で自動の名前に戻す（pane の名前と同じ形。20260921-workspace-auto-label の design D5）。 */
-export const WorkspaceRenameParams = z.object({ workspaceId, label: z.string().min(1).nullable() });
+export const WorkspaceRenameParams = z.object({ workspaceId, label: z.string().min(1).nullable(), expectedLabel: z.string().optional(), expectedGroupId: groupId.nullable().optional() });
 export type WorkspaceRenameParams = z.infer<typeof WorkspaceRenameParams>;
 
 export const WorkspaceProjectFolderParams = z.object({
@@ -351,7 +351,7 @@ export interface GroupCreateResult {
   group: WorkspaceGroup;
 }
 
-export const GroupRenameParams = z.object({ groupId, label: z.string().min(1) });
+export const GroupRenameParams = z.object({ groupId, label: z.string().min(1), expectedLabel: z.string().optional() });
 export type GroupRenameParams = z.infer<typeof GroupRenameParams>;
 
 export const GroupDeleteParams = z.object({ groupId }); // メンバーは外れるだけ（消えない）
@@ -465,7 +465,7 @@ export type TabCloseParams = z.infer<typeof TabCloseParams>;
 // `tab.move`（20260923-missing-keybinding-actions。herdr の move_tab_previous/move_tab_next 相当）：
 // 対象 tab を同じ workspace 内で隣（巡回込み）と入れ替える。結果は `workspace.updated` で配る
 // （`tab.rename`/`tab.close` と同じ「空の成功応答＋イベントで実体を配る」形）。
-export const TabMoveParams = z.object({ tabId, direction: tabMoveDirection });
+export const TabMoveParams = z.object({ tabId, direction: tabMoveDirection.optional(), beforeId: tabId.nullable().optional() });
 export type TabMoveParams = z.infer<typeof TabMoveParams>;
 
 // --- pane -------------------------------------------------------------------

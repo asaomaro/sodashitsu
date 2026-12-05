@@ -90,7 +90,9 @@ import { sweepMarkSeen, useSeenStore } from "./store/seen.js";
 import { useSessionStore } from "./store/session.js";
 import { useOnboardingStore } from "./store/onboarding.js";
 import { useSettingsStore } from "./store/settings.js";
-import { useViewStore } from "./store/view.js";
+import { useViewStore, onPrefsWritten, replaceSharedPrefs } from "./store/view.js";
+import { applyPrefsToStores } from "./store/prefsApply.js";
+import { WebPreferencesController } from "../../../../candidate/web-preferences";
 import { useAgentIntegrationsStore } from "./store/agentIntegrations.js";
 import { isMacPlatform, MouseBridge } from "./term/MouseBridge.js";
 import { RendererPool } from "./term/RendererPool.js";
@@ -237,8 +239,18 @@ const storeAdapter = new StoreAdapter({
   onDisplayEvent: (e) => displayController.onEvent(e),
 });
 
-const connection = new NativeComposition(storeAdapter, () => view.focusedPaneId);
+const connection = new NativeComposition(storeAdapter, () => view.focusedPaneId,
+  () => ({ workspaceId: view.workspaceId, tabId: view.tabId, paneId: view.focusedPaneId }));
 const conn: ConnectionPort = connection.port;
+const webPreferences = new WebPreferencesController(connection.client, (values, preview) => {
+  const confirmed = replaceSharedPrefs({ ...values });
+  themeController.writeBoot();
+  if (!preview) applyPrefsToStores(pinia, confirmed);
+}, message => view.toast(message));
+onPrefsWritten(patch => webPreferences.write(patch));
+connection.onOpened(() => webPreferences.open());
+connection.onClosed(() => webPreferences.close());
+connection.onPreferencesChanged(() => webPreferences.changed());
 session.setNativeSizePermission(tabId => {
   const selected = view.focusedPaneId, pane = selected ? session.panes.get(selected) : undefined;
   const status = selected ? connection.client.statuses.get(selected) : undefined;
@@ -421,8 +433,8 @@ const themeController = new ThemeController({
     typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-color-scheme: dark)")
       : null,
-  setTerminalTheme: (palette) => registry.setTheme(toXtermTheme(palette)),
-  sendTheme: (theme) => void conn.request("client.theme", { theme }).catch(() => undefined),
+  setTerminalTheme: (palette) => { registry.setTheme(toXtermTheme(palette)); connection.setTerminalPalette(palette); },
+  sendTheme: () => { /* Native cells are recolored by the display layer. */ },
   storage: (() => {
     try {
       return window.localStorage; // 取得そのものが投げる環境がある（サンドボックスの iframe 等）

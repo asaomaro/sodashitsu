@@ -15,6 +15,8 @@ Changes required to connect the current native protocol, and removal of old data
 - `packages/web/src/components/SettingsDialog.vue`: show the unconnected authentication settings explicitly instead of mounting the source component that calls the legacy login-settings endpoint.
 - `packages/web/src/term/ViewSync.ts` and `packages/protocol/src/messages.ts`: retain measured cell pixel dimensions for the native resize adapter. `store/session.ts` accepts a native size-permission check instead of inventing a source tab owner.
 - `packages/web/src/term/ViewSync.ts`: refresh an otherwise unchanged view when selected pane or the first native paint changes.
+- `ActionDispatcher.ts`, `ConfirmDialog.vue`, `ContextMenu.vue` and `store/view.ts`: the existing close confirmation displays and retains a native management witness; no target is closed without its matching prepared confirmation. Current-view limits and unsupported linked-worktree closure are reported rather than guessed.
+- `store/StoreAdapter.ts`: when the selected pane disappears, use the new native focus as a repair hint; retain an already valid user selection.
 - Browser-local view, preferences, theme and related keys use the native namespace; old preference seed/migration and old graph viewport fallback are removed.
 
 - `native-main.ts` connects native terminal paint and view refresh; selection changes and each live subscription entry first paint refresh the measured view. Ordinary output does not refresh it.

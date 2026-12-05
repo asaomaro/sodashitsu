@@ -57,7 +57,15 @@ export interface AuxiliaryConnection {
   connect(): void;
   dispose(): void;
 }
+export interface ClosePreparation {
+  readonly kind: "pane" | "tab" | "workspace";
+  readonly id: string;
+  readonly impact: string;
+  readonly token: object;
+}
 export interface ConnectionPort {
+  prepareClose?(kind: ClosePreparation['kind'], id: string): Promise<ClosePreparation>;
+  commitClose?(preparation: ClosePreparation, closeLinkedWorktrees: boolean): Promise<void>;
   /** Native screen components only: independent attachment ownership on the same target. */
   createAuxiliary?(
     onState: (connected: boolean) => void,
