@@ -1,6 +1,13 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --web-pane-arrangement ]; then
+  : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
+  case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac
+  [ -x "$SODA_TEST_FIXED_BIN_DIR/soda" ] || { echo 'missing fixed soda' >&2; exit 2; }
+  SODA_SERVER_BIN="$SODA_TEST_FIXED_BIN_DIR/soda" "${SODA_TEST_PNPM:-pnpm}" --dir web exec playwright test --config playwright.config.ts web-pane-arrangement.spec.ts
+  exit 0
+fi
 if [ "${1:-}" = --web-pane-transfer ]; then
   : "${SODA_TEST_FIXED_BIN_DIR:?set SODA_TEST_FIXED_BIN_DIR to the fixed candidate directory}"
   case "$SODA_TEST_FIXED_BIN_DIR" in /*) ;; *) echo 'fixed binary directory must be absolute' >&2; exit 2 ;; esac

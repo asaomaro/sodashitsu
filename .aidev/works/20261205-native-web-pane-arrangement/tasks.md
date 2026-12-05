@@ -36,7 +36,7 @@
   - 描画の復帰は既存 `client.view` の可視購読・run snapshot、`WorkspaceSession` の現ビューと `PaneView.apply` の所有に沿う。配置後は After と現行 layout/zoom、source の status/run と描画を確かめ、同じ source の入力欄か停止見出しへ戻す。DOM が交換される存続 pane も、正しい run の描画を維持できることを検証する。
   - 配置 DTO の要求との不一致、peer の順序と重複、置換後の可視 run、同期予約、結果不明と接続変更、共有 helper を変更した範囲を関連 unit で確認する。Web を型検査して `web/dist` をビルドし、配信する追跡済み成果物を同じタスクに含める。
 
-- [ ] T3: 既存 fixture でブラウザの利用操作を検証する入口と利用手順を追加する
+- [x] T3: 既存 fixture でブラウザの利用操作を検証する入口と利用手順を追加する
       対象: `web/tests/web-pane-arrangement.spec.ts`（新規）、`web/tests/web-pane-transfer.spec.ts`（既存例）、`web/tests/work-inspection-harness.ts::test`、`web/tests/harness.ts::frames, login, create, input, output, state, status, tabTo`、`web/playwright.config.ts::testMatch`、`scripts/smoke`、`.aidev/config.yml::smokeCommands`、`docs/web.md`「タブとペインの整理」。根拠 `design.md`「ドメイン固有の考慮と検証」
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

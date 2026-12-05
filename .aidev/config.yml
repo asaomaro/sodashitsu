@@ -38,6 +38,7 @@ smokeCommands:
   - ./scripts/smoke --extension-cli
   - ./scripts/smoke --web
   - ./scripts/smoke --web-pane-transfer
+  - ./scripts/smoke --web-pane-arrangement
   - ./scripts/smoke --topology
   - ./scripts/smoke --sdk
   - ./scripts/smoke --node-sdk

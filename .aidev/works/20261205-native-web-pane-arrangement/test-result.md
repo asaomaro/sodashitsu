@@ -170,3 +170,7 @@ Running 1 test using 1 worker
 ## T2 切断修正後のbuild
 
 vue-tsc含むWeb build成功、exit0/8.970秒、receipt web-pane-arrangement-t2-reconnect-fix-build-v1。変更はSFCのcatch終端だけのため、合格済み191unit/Rust3は繰り返さない。回帰GREENは固定修正版の正式browserに合流する。ログ転記は末尾空白だけ除去した。元bytes・SHAはimmutable receipt/logに残る。
+
+## T3 fixtureと入口
+
+vue-tsc、smokeのshell構文、Playwright登録4件、diffcheckが成功。browserは未実行で、ここでは件数の合格に加算しない。receipt web-pane-arrangement-t3-static-v1 exit0/8.459秒。正式候補はcandidate-v2/source c36a02c7371a48106b0ab8742628e2f462406f8b、shipping-v2 exit0/115.811秒。候補の5artifactはmanifestに一度固定し、通常CLIは依存crate/Cargo入力不変更を証明して既存候補を再利用した。
