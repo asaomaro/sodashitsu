@@ -163,3 +163,6 @@ formal: root/WT committed HEAD fda00b2c6d0f4bfe88d8465fa3f3cc8845e4f163, fixed5 
 
 ## フォーカス修正のビルド確認
 `web-pane-transfer-focus-green-build-v1` は Web build/typecheck自体はpass。続くdiff-checkのみ、転記した失敗ログの末尾空白4行でexit2（9.895秒）。文書転記の末尾空白を除去した。原本の生ログbytesとSHAはimmutable log/receiptに保持し、上の転載との差は末尾空白だけ。製品ビルドや成功済み単体試験は繰り返さず、diff-checkだけを確認する。
+
+## 配布入力の整合確認
+`web-pane-transfer-shipping-v2`はbuild開始前のclean検査でexit1（0.107秒）。focus修正のVue scoped style識別子が変わった生成CSSだけが未コミットだった。CSSをscope識別子を除いて旧版と比較し同一を確認した。生成済みCSSを追加コミットし、同じbuild入力から新しいlabelで開始する。原本Tracebackはimmutable log/receiptに保存。
