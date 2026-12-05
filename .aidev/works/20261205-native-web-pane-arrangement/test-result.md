@@ -312,3 +312,62 @@ formal: root/WT committed HEAD d6afdd5cedeedfbb388506ef46a667ae7365cba7, fixed5 
 ## 正式R1のfocus修正build
 
 vue-tsc含むWebbuild/diffcheck成功、exit0/8.632秒。receipt web-pane-arrangement-t2-focus-fix-build-v1。原文の失敗とcandidate-v2を保持してから修正。修正はdialogのVerifybutton維持とfinishの閉鎖/focus判定に限定し、関連する通常3ケースを正式R2へ載せる。
+
+## 正式smoke R2（focus修正後）
+
+root/WT HEAD e2d2ccc8、candidate-v3。通常3件のうちkeyboard/Swap/Edgeと応答喪失/再接続Verify/lateBegin/authの2件pass。停止source置換は見出しfocusも正常化したが、fixtureが停止時run_id=nullを仮定して失敗した。現行statusは停止したrunも識別子を保持するので、停止直後のstatus/runとの不変比較へ試験だけを直す。製品fix不要。exit4/25.869秒、immutable receipt/logの生出力を修正前に保存。
+
+```text
+PRIVATE_ENVIRONMENT /tmp/soda-web-pane-arrangement-formal-v2-1fuou1wb
+RUN ["/usr/bin/python3", "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-pane-arrangement-primary/formal-v2.py"]
+smoke: 20261205-native-web-pane-arrangement
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-pane-arrangement-primary/candidate-v3/soda /home/asaomaro/.cache/node/corepack/v1/pnpm/12.10.1/pnpm-native --dir web exec playwright test --config playwright.config.ts web-pane-arrangement.spec.ts --grep 'keyboard cancel|stopped zoomed|lost successful'
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 893ms)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 3 tests using 1 worker
+
+[1/3] tests/web-pane-arrangement.spec.ts:46:1 › keyboard cancel, swap and edge retain every visible terminal and source input
+[2/3] tests/web-pane-arrangement.spec.ts:63:1 › stopped zoomed source replaces only the hidden peer and persists its layout
+  1) tests/web-pane-arrangement.spec.ts:63:1 › stopped zoomed source replaces only the hidden peer and persists its layout
+
+    Error: expect(received).toBeNull()
+
+    Received: "7b20edd9-0ff2-432c-a311-bfd1c064f98a"
+
+      66 |  await selectPane(page,source);await page.getByRole('button',{name:'停止',exact:true}).click();await page.getByRole('button',{name:'停止する',exact:true}).click();await expect(page.getByRole('button',{name:'起動',exact:true})).toBeEnabled();await page.getByRole('button',{name:'拡大',exact:true}).click();await expect(page.locator('.pane-surface')).toHaveCount(1);
+      67 |  await openArrangement(page);await chooseArrangement(page,'replace',peer);await expect(arrangement(page)).toContainText(peer);await expect(arrangement(page)).toContainText('相手の端末を終了して閉じます');await expect(arrangement(page)).toContainText('拡大表示は解除されます');await action(page,'取り消し').click();expect((await status(page,soda,peer)).run_id).toBe(peerRun);expect((await status(page,soda,third)).run_id).toBe(thirdRun);
+    > 68 |  await openArrangement(page);await chooseArrangement(page,'replace',peer);await action(page,'相手を閉じて引き継ぐ').click();await expect(arrangement(page)).not.toBeVisible();await expect(page.locator('.pane-surface')).toHaveCount(2);await expect(paneFor(page,peer)).toHaveCount(0);await expect(paneFor(page,third).locator('.xterm-accessibility-tree')).toContainText('REPLACE_THIRD');await expect(paneFor(page,source).getByRole('button',{name:`端末 ${source.slice(0,8)} を選択`,exact:true})).toBeFocused();expect((await status(page,soda,third)).run_id).toBe(thirdRun);expect((await status(page,soda,source)).run_id).toBeNull();
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ^
+      69 |  const positions=async()=>{const a=(await paneFor(page,source).boundingBox())!,b=(await paneFor(page,third).boundingBox())!;expect(a.y+a.height).toBeLessThanOrEqual(b.y);expect(a.x).toBeLessThan(b.x+b.width);expect(b.x).toBeLessThan(a.x+a.width);};await positions();
+      70 |  const after=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!;expect(after.panes.map(p=>p.id).sort()).toEqual([source,third].sort());expect(after.zoomed_pane_id).toBeNull();const layout=after.layout;
+      71 |  await soda.stop();await soda.start();await page.goto(soda.url);await expect(page.locator('.connection')).toHaveText('接続済み');const restored=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!;expect(restored.layout).toEqual(layout);expect(restored.panes.map(p=>p.id).sort()).toEqual([source,third].sort());await expect(paneFor(page,source)).toBeVisible();await expect(paneFor(page,third)).toBeVisible();await positions();
+        at /workspaces/sodashitsu-local-work-smoke-dec04/web/tests/web-pane-arrangement.spec.ts:68:601
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/web-pane-arrangement-stopp-08bf2-eer-and-persists-its-layout/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/web-pane-arrangement-stopp-08bf2-eer-and-persists-its-layout/error-context.md
+
+
+[3/3] tests/web-pane-arrangement.spec.ts:74:1 › lost successful apply is verified once after reconnect and late begin cannot take ownership
+  1 failed
+    tests/web-pane-arrangement.spec.ts:63:1 › stopped zoomed source replaces only the hidden peer and persists its layout
+  2 passed (24.0s)
+smoke: fail (exit 1)
+formal: root/WT committed HEAD e2d2ccc837e73ab8e6fa0ce021bab15d40b1f54d, fixed5 artifacts, product closure unchanged, config bytes/mode restored
+```
+
+停止status期待の試験修正後: typecheck/diffcheck成功、exit0/7.645秒、receipt web-pane-arrangement-t3-stopped-status-static-v1。配布物は再buildしない。

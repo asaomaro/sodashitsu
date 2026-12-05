@@ -17,3 +17,7 @@ T2 R2で、Verify不一致の後に現在のsource/peerを読む途中で切断�
 ## D8: 正式R1のfocus失敗を狭い所有判定とDOM維持で直す
 
 実browser R1は切断回帰1pass、通常3操作がfocus/閉鎖で失敗した。①native dialogを閉じた際、無効なopenerへ戻れず確認ボタンのfocusがDOM除去後bodyへ移る。元dialog内の要素が取り除かれた場合だけ、focus世代不変と同一選択/接続/view/runを条件にbodyへの移動を許す。②Verifyのfocused buttonをchecking/restoringでも維持し、aria-disabledと段階判定で二度送らない。元選択の世代はawait後も確認する。正式R1の生失敗を修正前に保存し、Webbuild成功。変更していない切断回帰のpassと191unit/Rust3は保持し、R2は影響する通常3件だけを正式に再実行する。独立再レビューはfresh finalで最終全差分と併せて行う。
+
+## D9: 停止sourceのrun_idは消去せず停止前後の状態を照合する
+
+正式R2はfocusの通常2ケースがpassし、停止source置換も見出しへ戻った。未到達だったfixtureのnull期待だけが失敗した。rootがhub.rs:318–331を直読し、statusはhandle/error/exitから決まりrun_idは独立して保持される現行契約と照合した。停止UI完了直後のstatus/runを記録し、置換後も同一であることへ試験だけを直す。前focus修正からの製品退行ではなく、誤った旧fixture期待の露見である。通常の新規runを起こさず、停止を保つことをより直接に検証する。製品とcandidate-v3は不変更で、正式R3は停止置換1ケースだけ。
