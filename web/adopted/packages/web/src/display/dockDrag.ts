@@ -125,17 +125,41 @@ export function createDockDrag(o: DockDragOptions, win: Window = window): DockDr
   } | null = null;
   let active = false;
   let zone: DockZone | null = null;
+  const ownedKeys = new Set<string>();
+  let keyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearKeys(): void {
+    ownedKeys.clear();
+    if (!start) win.removeEventListener("keyup", onKeyup, true);
+    win.removeEventListener("blur", clearKeys, true);
+    if (keyTimer !== null) clearTimeout(keyTimer);
+    keyTimer = null;
+  }
+
+  function onKeyup(ev: KeyboardEvent): void {
+    const owned = ownedKeys.delete(ev.code || ev.key);
+    if (owned || start) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }
+    if (!ownedKeys.size && !start) clearKeys();
+  }
+
+  function blockInput(ev: Event): void {
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+  }
 
   function onKeydown(ev: KeyboardEvent): void {
+    ownedKeys.add(ev.code || ev.key);
+    win.addEventListener("keyup", onKeyup, true);
+    win.addEventListener("blur", clearKeys, true);
+    if (keyTimer !== null) clearTimeout(keyTimer);
+    keyTimer = setTimeout(clearKeys, 30_000);
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
     if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
       end();
-      return;
-    }
-    if (active) {
-      ev.preventDefault();
-      ev.stopPropagation(); // ドラッグ中のキーは端末へ流さない
     }
   }
 
@@ -150,7 +174,12 @@ export function createDockDrag(o: DockDragOptions, win: Window = window): DockDr
       root().classList.remove(DOCK_DRAGGING_CLASS);
       o.setState(null);
     }
-    if (had) win.removeEventListener("keydown", onKeydown, true);
+    if (had) {
+      win.removeEventListener("keydown", onKeydown, true);
+      for (const type of ["paste", "compositionstart", "compositionupdate", "compositionend", "beforeinput"])
+        win.removeEventListener(type, blockInput, true);
+      if (!ownedKeys.size) clearKeys();
+    }
     try {
       if (target && id >= 0) target.releasePointerCapture?.(id);
     } catch {
@@ -194,6 +223,9 @@ export function createDockDrag(o: DockDragOptions, win: Window = window): DockDr
       }; // つかんだ面を覚える
       target?.setPointerCapture?.(ev.pointerId);
       win.addEventListener("keydown", onKeydown, true);
+      win.addEventListener("keyup", onKeyup, true);
+      for (const type of ["paste", "compositionstart", "compositionupdate", "compositionend", "beforeinput"])
+        win.addEventListener(type, blockInput, true);
     },
     onPointerMove(ev) {
       if (!start || ev.pointerId !== start.pointerId) return;

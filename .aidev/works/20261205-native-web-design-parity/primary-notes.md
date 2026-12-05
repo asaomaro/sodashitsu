@@ -40,3 +40,6 @@ Sol mediumによる内部API棚卸しで、settings汎用共有値/OTP/worktree�
 通常cookieとSoda-Connection-Idのgrantを使うPOST `/api/v1/terminal-launch`。intentはcreate_workspace/add_tab(workspace_id)/split_pane(pane_id,direction,ratio)。cwdはhome/current/path(path)/follow(source:nullまたは{pane_id,run_id:UUID|null,running:boolean})。sourceは実観測済み状態だけ。split元同一、addtab所属一致、観測後restart/消滅/移動を拒否。応答201は作成UUIDとsplit_id、cwd_fallback。
 サーバ起動時の実cwd/home/shellを保持し、followは同run foreground→OSC7→保存cwdを由来分離して解決。bounded I/O後に同run/grantを再照合し、既存のplan/apply/create保存・PTY回収へ渡す。指定path等が使えないfallbackはspawn前に確定、SpawnFailed後の別場所再起動はしない。受理後のspawn/saveをHTTP待ち取消で失わない。失われた応答を盲目再送しない。
 追加対象はprotocol/terminal_launch.rs、runtime/http/terminal_launch.rs、panes/terminal_launch.rsと登録箇所。既存Worktrees.operationsとdirectory/LocationSourceの可視性をpanes内で最小拡張し、既存bounded poolを再利用。共有config/新汎用frameworkは作らない。frontendは途中READYで固定し、backend契約実装後に結線・まとめて対象検証する。
+
+## T3 共有設定の値域照合
+rootが固定原典のprotocol/theme.ts、commands.ts、display.ts、client-core/keyPrefs.ts::serializeKeyPrefs、keys/bindings.ts/navigateKeys.ts、sidebar/rowLayout.ts、tabbar/tabBarRight.ts、theme/uiTokens.ts/themeOverrides.tsを直読。19テーマのうち実装で不足していたassistant2種を修正依頼し反映。ACTIONS/NAVIGATEの全IDを原典から抽出してDTOと比較しmissing/extra双方0、CSS20キー・固定row token・命令ID正規表現・float含むdockの型を確認。旧SharedPrefsはunknown保持/版混在を目的とするため採用せず、新規documentの厳密な許可値にする。

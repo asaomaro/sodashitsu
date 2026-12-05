@@ -6,6 +6,7 @@ import { ConnectionKey, TerminalRegistryKey } from "../injection.js";
 import { useConversationWindowStore } from "../store/conversationWindow.js";
 import { useSessionStore } from "../store/session.js";
 import { useSettingsStore } from "../store/settings.js";
+import { useViewStore } from "../store/view.js";
 const store = useConversationWindowStore(),
   session = useSessionStore(),
   settings = useSettingsStore();
@@ -30,6 +31,8 @@ const sessionId = computed(() =>
   target.value ? session.panes.get(target.value.paneId)?.agentSession?.sessionId : null,
 );
 const windowRoot = ref<HTMLElement | null>(null);
+const view = useViewStore();
+let opener: HTMLElement | null = null;
 let generation = 0;
 async function load() {
   const t = target.value,
@@ -86,11 +89,13 @@ async function show(m: ConversationMessage) {
 }
 watch(
   target,
-  async (t) => {
+  async (t, previous) => {
     if (t) {
+      if (!previous) opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const focused = document.activeElement;
       await nextTick();
-      windowRoot.value?.focus();
-    }
+      if (target.value === t && document.activeElement === focused) windowRoot.value?.focus();
+    } else opener = null;
   },
   { immediate: true },
 );
@@ -154,8 +159,13 @@ function move(e: PointerEvent) {
 }
 function close() {
   const id = target.value?.paneId;
+  const owned = !!windowRoot.value?.contains(document.activeElement);
+  const previous = opener;
   store.target = null;
-  if (id) registry?.focus(id);
+  if (!owned || !id || view.focusedPaneId !== id) return;
+  const terminal = registry?.get(id)?.term.element;
+  if (previous && terminal?.contains(previous)) registry?.focus(id);
+  else if (previous?.isConnected && previous !== document.body) previous.focus();
 }
 </script>
 <template>

@@ -6,7 +6,7 @@
 
 ## 作業順序と依存関係
 
-7タスクを同じ work に置き、検証済みの段階ごとにコミットする。共通の起動点、接続・store・端末境界と配布入口を順次接続するため、各段階は候補ビルド上で確認できても単独で製品切替を完了できない。共通境界と最終検証を一つの work で管理し、親子 work へ分割しない。作業順は下の `依存:` に従う。
+8タスクを同じ work に置き、検証済みの段階ごとにコミットする。共通の起動点、接続・store・端末境界と配布入口を順次接続するため、各段階は候補ビルド上で確認できても単独で製品切替を完了できない。共通境界と最終検証を一つの work で管理し、親子 work へ分割しない。作業順は下の `依存:` に従う。
 
 ## リスク／留意点
 
@@ -66,6 +66,14 @@
 
 - [ ] T7: 配布入口を切り替え、重複を整理し、正式検証を準備する
       対象: native `web/src/App.vue::template`、`web/src/components/WorkspaceSession.vue::template`、`web/vite.config.ts`、TS `scripts/ui-style-compare.mjs`、比較手順 `design.md`「検証と画素比較」。
-      依存: T4, T5, T6
+      依存: T4, T5, T6, T8
       AC: AC3, AC4, AC6, AC7
       検証: 先行で動作と保護を確認した経路を通常の配布入口に集約し、参照が外れた再構成 UI・制御・試験・静的資産を整理する。候補の利用者判断を配布範囲へ反映する。実際の静的配布と旧入口の除去を確認し、正式 smoke と全画像比較の fixture・実行手順を揃える。正式な全ケース確認は test 工程で一度行う。
+
+- [x] T8: 再構成版で有効な不具合修正を既存Vueへ継承する（利用者追補）
+      対象: TS/採用 `term/fileLinks.ts::findPathCandidates`、`display/dockDrag.ts::createDockDrag`、`components/WorkspaceView.vue::read/save`、`components/ConversationWindow.vue::watch/close`、再構成 `web/src/terminal-file-links.ts`／`PaneView.vue`／`WorkspaceFiles.vue`／`ConversationSummary.vue`、対応する既存回帰試験。
+      依存: T1
+      AC: AC8, AC1, AC-I3, AC-I4, AC-I5
+      検証: rootが原典と再構成の実装・証拠を比較し、候補を再現して採否を記録。修正前失敗/修正後成功、draft/IME/保存単送信、ドラッグのkeydown/paste/keyup、focus所有の代表操作を限定確認する。入力・下書き状態・所有を扱うため独立taskcheck対象。画像/通知のnative固有条件は後続接続taskにも維持し、未検証を旧Vueのバグと数えない。T3と異なるファイルに限定する限り並行できる。
+
+      T8実績: 数字パス2unit、ブラウザ8件の正例と修正前失敗を確認。独立R1の保存中再読込1指摘を修正しR2 findings0。正式work全体の配布・全画素比較は後続T7/test、最終独立reviewは継続。

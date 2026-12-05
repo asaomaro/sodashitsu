@@ -127,3 +127,67 @@ Home/Currentにも同じunknownfield拒否を追加して確認する。unused i
 
 ## T3共用編成clientの採用gate
 `web-design-parity-organization-core-v1` exit0/1.568秒、SHA2ab6bbf95d1c5acd10a3002faee103b55cd99d5666d30225399ba91f0923692d。既存停止中workのpublic organization validatorとclientを採用Vueの名前変更に流用するため、閉じた要求/返答/失敗分類の3単体とclient相関1単体だけ実行、4件PASS（client他180件skip）。新しい独自編成画面は採用せず、CLI/TUIとその画面WIPは未変更で保全する。T3は作成・選択・改名・tab閉じる等の候補段階のみをコミットし、設定/残認証/編成D&D/mobileと正式T3点検は未完了のまま継続する。
+
+## T3編成型検査v1（修正前）
+`web-design-parity-organization-web-v1` exit2/19.446秒、SHAbcb9064007b54fcd5964b401a12b8b769af2ddf89938f45a6f98c0fc76ea0c2d。native-operations.testの3fixtureに必須のunknown factsが足りずTS2352。null factsの共通fixtureを用いる修正を依頼し反映、build/unit未到達。
+
+## T3設定protocolの安価gate
+`web-design-parity-preferences-protocol-v1` exit0/25.044秒、SHAcd8e752b077a56e584438959514bb87ab88b8bf6acc341cdcfc036ff51a903c1。既存release targetで3対象単体PASS。closedField/opaqueValues・assistantテーマ・patch/reset・unknown/duplicate/budgetを確認。server保存単体と実WSは未実行。precompile別contextのstatic点検は実害確認指摘なし、正式T3taskcheckではない。
+
+## T3編成候補と接続世代の負対照
+`web-design-parity-organization-web-v2` exit0/16.344秒、SHAb3246369c8a200c11da973db45b0f3c52ecb91d67ac91705f8cb685d0d827372。型/build/8files20unit PASS。その後rootが直列待機中のintentの接続世代を確認し、enqueue時のconnectionを保持する修正と対象単体を追加した。
+`web-design-parity-organization-negative-v1` wrapper exit0/6.068秒、SHAd95d161e52aa1c3bb0fd6c3279aa7d1b6765e62649b8a2fdb14c209765b2e5f8。旧直列queueだけに戻すと次の回帰が失敗し、finallyで修正済みbytes/modeの同一復元を確認。生出力:
+```text
+FAIL native-operations.test.ts > never sends an old queued edit after the connection changes
+Error: Test timed out in 5000ms.
+```
+修正後の追加単体と共有prefs接続を含む次の限定gateは未実行。
+
+## T8 数字だけのファイル名
+原典と採用側fileLinks.tsの修正前bytes一致を確認。`web-design-parity-carryover-file-links-before` exit1/1.298秒、SHAfb6b10232aa18c9017302c7cb78ce58ecd6c0d9a1d66092181cd93c6d78c0e96。2件の生出力:
+```text
+expected [ 'dir/123' ] to deeply equal [ '/123', './123', 'dir/123' ]
+expected [ [ 'src/main.ts', 22 ] ] to deeply equal [ [ './123', 10 ], [ 'src/main.ts', 22 ] ]
+```
+条件だけを修正した `web-design-parity-carryover-file-links-after` exit0/3.042秒、SHA2812ec33c26b4b7f6a2ba52e278d53a77236e12d1444989846418d7356bdfa77。同じ2件PASS。`1.2.3`除外を維持。
+
+## T8 ブラウザ修正前の観測
+dockDrag.ts/WorkspaceView.vue/ConversationWindow.vueが固定原典とbytes一致する状態で実施。`web-design-parity-carryover-browser-before` exit1/56.025秒、SHAde5b999b094ff04749ee82dfbbf222311d5342399740dd036d2671600d47b3ff。dragの生出力:
+```text
+Expected Array []
+Received Array [ "keydown:a", "paste:", "keyup:Escape", "keyup:a" ]
+```
+会話窓の遅延フォーカス:
+```text
+Expected: "elsewhere"
+Received: ""
+```
+残るファイル編集3件はgetByLabel('編集')に到達せずtimeout。fixtureがstore.forTabの初回代入式のraw参照を保持しており、選択変更をVueへ通知しなかった。製品の不具合検出には数えず、fixtureだけ直して再確認する。dragは実DOM伝播を観測するが、synthetic pointer/currentTargetなし、実PTY未接続という範囲を明示する。
+
+## T8 有効なファイル編集baselineと修正後
+`web-design-parity-carryover-browser-v2` exit1/7.876秒、SHA0b5f02d267c4ab3239c064a49b45fd914798c2af8e50ae19e423efeb29a4fe2e。fixtureのraw参照だけを直し、WorkspaceViewは原典とbytes一致を再確認。編集3件が操作へ到達して失敗した。生出力:
+```text
+Expected value: {"loaded": "original", "text": "my draft", "version": "v1"}
+Received array: []
+Expected length: 0
+Received length: 1
+Received array: [{"content":"changed","operation":"write","path":"a","version":"v1","workspaceId":"ws"}]
+Expected length: 1
+Received length: 2
+```
+同runの修正済dockと会話focus/通常close/opener/選択変更は4件PASS。Workspaceの成功後draft破棄、失敗時選択復元、IME/save単送信を直した `web-design-parity-carryover-browser-after` exit0/5.166秒、SHA8affcd78c5086ea79914e768aa8429f9bc6a55b7386e7def0c1c9160b23c92b7、同7件PASS。独立T8R1で保存と再読込の競合1件を検出し、追加限定回帰を準備中。
+
+## T3共有設定frontend gate
+`web-design-parity-preferences-web-v1` exit2/14.555秒、SHAe887801e30f7d65c7c688b47236bc4c3e7a6b6e8cc96cab39658f601cf097d49。WebValuesをRecordへ渡す型だけが不一致でbuild未到達。既存whitelistを保ちオブジェクト展開して渡す修正後、`web-design-parity-preferences-web-v2` exit0/15.492秒、SHA44e64b95b82e6ccd56729a97ef5e2d252a036d52ad5b625dc7ca73782f783b88。型/build/10files25unit PASS（Workspace最新編集の型/buildを保証するものではない）。`web-design-parity-preferences-theme-v1` exit0/1.473秒、SHA6d51e5fec76401c11892ce40b5778deed86029926205884d496d8dfa6a1e2558。native theme1件と既存renderer12件PASS、OSC色保持・palette適用・テーマ再描画でfocus_reportingを再送しないことを確認。
+
+## T8 R1指摘の回帰と最終限定gate
+`web-design-parity-carryover-save-race-before` exit1/4.795秒、SHA0d9a349c5505b4da1af00eef3afc20b403f09cc89a3edfff2125cdd18e079362。保存応答待ち中に同じファイルの「開く」を押す実操作でread要求が増えた。生出力:
+```text
+pending save excludes reread until the write settles
+Expected: 1
+Received: 2
+expect(readsAfter).toBe(readsBefore);
+```
+保存所有フラグ中はreadを開始せず選択を戻す修正後、`web-design-parity-carryover-browser-final` exit0/17.624秒、SHA9a7fcf9328a18192538f4efc22a757b0ab263c7dd058c7b65e6b6e53478f315a。同8件PASS。独立T8R2は修正差分と影響のみCHECK ok/FINDINGS0。最新型検査とwork strict確認後T8をコミットする。実サーバへの全ツール接続はT5であり、このcomponent fixtureは旧Vue自体の制御回帰を検証する範囲。
+
+T8最新型検査: `web-design-parity-carryover-type-final` exit0/38.933秒、SHAe2cdf514995c85a94a97c594139be4e554ab0425fa0d92cacedc6c85bb4acd85。最新Workspace修正と全candidateの型検査PASS。coverage strict13/13、verify strict PASS。

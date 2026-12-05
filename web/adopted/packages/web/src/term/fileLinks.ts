@@ -29,7 +29,7 @@ const POSITION_RE = /^(?::\d+(?::\d+)?|\(\d+(?:,\s*\d+)?\))/;
 const EXTENSION_RE = /\.[A-Za-z0-9_+-]{1,10}$/;
 
 /**
- * 行の文字列から、パスらしい文字列を拾う。拾うのは「区切り（`/`・`\`）を含む」か「拡張子らしい終わりを持つ」語で、文字を 1 つは含むもの
+ * 行の文字列から、パスらしい文字列を拾う。区切り（`/`・`\`）を含む語は数字だけでも拾い、区切りのない語は文字と拡張子らしい終わりを必要とする
  * （`1.2.3` のような数は拾わない）。URL の中は拾わない（URL のリンクが扱う）。空白を含むパスは拾えない。実在するかはサーバが確かめるので、
  * ここは広めに拾う。`git diff` の見出しの `a/`・`b/` は、外したパスも候補に加える。
  */
@@ -46,8 +46,7 @@ export function findPathCandidates(text: string): PathCandidate[] {
     const stripped = token.replace(/\.+$/, "");
     const trimmed = stripped !== token && stripped !== "" && !/[\\/]$/.test(stripped);
     if (trimmed) token = stripped;
-    if (!/[A-Za-z\u0080-\uffff]/.test(token)) continue;
-    if (!/[\\/]/.test(token) && !EXTENSION_RE.test(token)) continue;
+    if (!/[\\/]/.test(token) && (!/[A-Za-z\u0080-\uffff]/.test(token) || !EXTENSION_RE.test(token))) continue;
     let end = start + token.length;
     if (!trimmed) end += POSITION_RE.exec(text.slice(end))?.[0].length ?? 0;
     const paths = [token];

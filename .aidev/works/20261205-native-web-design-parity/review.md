@@ -22,3 +22,12 @@ R1のfocus更新は実browser負対照と修正後PASSで確認。R2 report1。m
 
 ## T3 terminal-launch コンパイル前の限定静的点検
 別contextでcookie/connectiongrant/run/所属・bounded観測・fallback・spawn/save取消の内部整合を点検。単一Hub jobの直列性を確認し、観測中の通常pane移動との競合という仮説は撤回。実害確認した指摘なし（未実行・未コンパイルであり正式T3taskcheckではない）。rootは実コードでFile openではなくmetadata+faccessatによるdirectory検証、同run再照合、spawn後fallbackなし、既存create/apply経路を確認。
+
+## T8 R1 タスク点検ログ
+- [must][conv:-] WorkspaceView.vue:201は進行中write中もreadがgenerationを進め、先に旧内容を表示した後の保存成功を破棄できる / 対応: 保存所有中の再読込競合を限定回帰で確認し修正中。CLIreport1。
+
+## T3共有設定のコンパイル前点検
+保存worker/DTOの別context静的点検は実害確認指摘0。正式T3taskcheckではない。rootは通常cookieとbridge:falseなlocal-terminal leaseの違いを確認し、新しいverify_normal_sessionをHTTP wrapperとpreferences WS入口に使用した。workerのdrain終了をtransportのclients.drained後へ接続し、受領済み保存をcaller取消だけで失わない。実binary/WS検証は継続中。
+
+## T8 R2 タスク点検ログ
+保存所有中の再読込を止める差分と影響を再点検しCHECK ok/FINDINGS0、CLIreport0。既存read同士の最新世代優先は維持。rootが指摘前失敗と修正後8件PASSを確認。

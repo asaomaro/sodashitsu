@@ -18,3 +18,7 @@
 - D11: T2独立点検R2で非選択paneの再表示時resize欠落を検出。2round上限は増やさず、修正と限定回帰を行い、未再点検部分を明記してfresh finalで判定する。
 
 - D12: T3の作成時cwd/shellはstartupとliveの所有がサーバにあるため、policy-based terminal-launch current APIを単一作成intentとして追加する。明示cwd/shellの既存APIは現役利用なので維持。backend新3moduleと登録部、graph_worktreesのpanes内可視性拡張を対象へ追加する。原典解析で欠落が判明したためであり、別UIや旧wireの互換処理は追加しない。frontendを途中READYで固定後、backendへ直列に移る。
+
+- D13: 共有設定の内部表現は、Field enumの閉じたキー集合と項目別の型/複合構造/上限検証を持つopaque Valuesを採用する。Deserialize時に検証し、未検証の内部mapは公開しない。未知key/valueを保存する旧SharedPrefs passthroughではない。型ごとの大量のRustフィールド宣言を再実装するより、既存Vueの複合設定との境界を小さく維持できるため。原典比較で不足したassistantの2テーマを補い、ACTIONS/NAVIGATE全IDの一致、CSS20項目・rowtokens・commandID・tabbar型をrootが確認した。
+
+- D14 (利用者追補): 「再発明したvueで、既存のvue側に不具合が解消出来ているものがあれば取り込んで」に従い、F5/AC8と利用単位のT8を現在workへ追加する。元画面採用を続け、実証できる改善を逆移植する一つのまとまりとし、欠陥ごとにworkを増やさない。T8はT1から独立着手、対象をT3のadapter/settingsファイルと分離。T7着地にはT8も必要。移行全体の67行・重み・受入率は変更しない。

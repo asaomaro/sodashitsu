@@ -41,6 +41,7 @@ const text = ref(""),
   busy = ref(false),
   error = ref(""),
   message = ref("");
+const composing = ref(false);
 const history = ref(""),
   files = ref<NonNullable<WorkspaceToolsResult["files"]>>([]),
   diff = ref(""),
@@ -48,6 +49,7 @@ const history = ref(""),
   diffPath = ref("");
 let generation = 0,
   diffRequest = 0;
+let saveInFlight = false;
 const rootEl = ref<HTMLElement | null>(null);
 const draftKey = (path: string) =>
   JSON.stringify([props.workspaceId, session.workspaces.get(props.workspaceId)?.projectDir, path]);
@@ -185,6 +187,10 @@ async function search() {
 }
 async function read(path: string, force = false) {
   if (!path) return;
+  if (saveInFlight) {
+    if (selection.value.path === path) selection.value.path = loadedPath.value;
+    return;
+  }
   if (
     dirty.value &&
     !force &&
@@ -193,10 +199,10 @@ async function read(path: string, force = false) {
     selection.value.path = loadedPath.value;
     return;
   }
-  if (dirty.value) {
-    delete tools.drafts[draftKey(loadedPath.value)];
-    force = true;
-  }
+  const oldPath = loadedPath.value;
+  const oldText = text.value;
+  const discard = dirty.value;
+  if (discard) force = true;
   const token = ++generation;
   busy.value = true;
   error.value = "";
@@ -204,6 +210,13 @@ async function read(path: string, force = false) {
   try {
     const r = await call("read", { path });
     if (token !== generation) return;
+    // 読込中に新たに編集された入力は、先の確認では破棄されない。
+    if (loadedPath.value !== oldPath || text.value !== oldText) {
+      if (selection.value.path === path) selection.value.path = oldPath;
+      message.value = "読み込み中に編集された入力を保持しました";
+      return;
+    }
+    if (discard) delete tools.drafts[draftKey(oldPath)];
     text.value = loaded.value = r.text ?? "";
     version.value = r.version ?? "";
     loadedPath.value = path;
@@ -222,13 +235,18 @@ async function read(path: string, force = false) {
     await nextTick();
     rootEl.value?.querySelector(".selected-line")?.scrollIntoView({ block: "nearest" });
   } catch (e) {
-    if (token === generation) failure(e);
+    if (token === generation) {
+      if (selection.value.path === path) selection.value.path = oldPath;
+      failure(e);
+    }
   } finally {
     if (token === generation) busy.value = false;
   }
 }
 async function save() {
-  if (!loadedPath.value || !dirty.value) return;
+  if (busy.value || composing.value || !loadedPath.value || !dirty.value) return;
+  const token = generation;
+  saveInFlight = true;
   busy.value = true;
   error.value = "";
   const saving = text.value;
@@ -244,8 +262,14 @@ async function save() {
   } catch (e) {
     failure(e);
   } finally {
-    busy.value = false;
+    saveInFlight = false;
+    if (token === generation) busy.value = false;
   }
+}
+function saveKey(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
+  event.preventDefault();
+  if (!event.isComposing && event.keyCode !== 229 && !composing.value) void save();
 }
 async function loadDiff() {
   const request = ++diffRequest;
@@ -453,8 +477,9 @@ watch([staged, diffPath, () => selection.value.commit], () => {
           class="workspace-editor"
           aria-label="ファイル編集"
           spellcheck="false"
-          @keydown.ctrl.s.prevent="save"
-          @keydown.meta.s.prevent="save"
+          @keydown="saveKey"
+          @compositionstart="composing = true"
+          @compositionend="composing = false"
         />
         <div v-else class="workspace-code">
           <pre
