@@ -5,3 +5,7 @@
 - D4: 変更機能のunitを一度＋committed別WT正式結合。重要な所有/権限taskだけtaskcheck、test/docsのみcross、fresh finalと修正再review必須。新機能の一律guard変異はせず実不具合修正の回帰REDのみ。private HOME/tmp/XDGはrepo外0700、実UID、既存release targetを使う。
 
 - D5: researchでArrangeと既存Web screenが同じscreen()を使うこと、source/peerはlayout葉順、Replaceはzoom解除で可視runが追加され得ることを確認。通常公開は既存owner/型のまま、normal grantを明示し保護拒否は現行target_changedを使う。責務移動や新owner基盤はなく、独立architectureは挟まない。
+
+## D6: 点検で見つかった再照合中の切断を実ブラウザで回帰確認する
+
+T2 R2で、Verify不一致の後に現在のsource/peerを読む途中で切断するとcheckingに固定される不具合を検出した。taskcheck上限を増やさない。合格済み単体・buildの現時点をT2未完了の診断コミットに保存し、同ソースの固定配布候補で実browser REDを先に取る。回帰fixtureの追加だけをT2の検証作業として先行し、T3本来の利用操作fixture・手順はT2修正後に行う。改修後は該当差分と影響を独立最終レビューへ渡す。全体単体セットやサーバ試験は重複しない。

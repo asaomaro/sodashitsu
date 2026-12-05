@@ -1,3 +1,4 @@
+import { rejected as arrangementRejected, result as arrangementResult } from './pane-arrangement';
 import { rejected as transferRejected, result as transferResult } from './pane-transfer';
 import { notes as parseNotes, todos as parseTodos, toolsSubscription, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
 import { parseInfo, parseResolve, parsePrepared, parseAction, parseTerminalError, validateCandidates, TerminalFileError, type TerminalFilePort, type Candidate as TerminalCandidate, type ResolveResult, type Locality, type Purpose, type ActionResult, type OpenResult } from './terminal-file-api';
@@ -2242,18 +2243,18 @@ export class Client {
     return { id, current };
   }
 
-  async transferHttp(path: 'screen' | 'move', body: unknown, connection: { id: UUID; current: () => boolean }, current: () => boolean, apply = false): Promise<unknown> {
+  async transferHttp(path: 'screen' | 'move' | 'arrange', body: unknown, connection: { id: UUID; current: () => boolean }, current: () => boolean, apply = false): Promise<unknown> {
     const valid = () => connection.current() && current();
     if (!valid()) throw new OperationError('stale_connection');
     const encoded = JSON.stringify(body);
     if (new TextEncoder().encode(encoded).length > (path === 'screen' ? 1024 : 128 * 1024)) throw new OperationError('invalid_input');
     try {
-      const value = await this.http(path === 'screen' ? '/api/v1/terminal/move-pane/screen' : '/api/v1/terminal/move-pane', {
+      const value = await this.http(path === 'screen' ? '/api/v1/terminal/move-pane/screen' : path === 'arrange' ? '/api/v1/terminal/arrange-pane' : '/api/v1/terminal/move-pane', {
         method: 'POST', headers: {'Content-Type':'application/json','soda-connection-id':connection.id}, body: encoded,
       }, undefined, { maximum: 128 * 1024, errorMaximum: 8192, expectedStatus: 200, readOnly: path === 'screen',
-        error: (status, raw) => { let code: string | null = null; try { code = transferRejected(status, parseJSON(raw,8192)); } catch {} return new OperationError(code ?? (apply ? 'outcome_unknown' : 'unavailable')); } });
+        error: (status, raw) => { let code: string | null = null; try { code = (path === 'arrange' ? arrangementRejected : transferRejected)(status, parseJSON(raw,8192)); } catch {} return new OperationError(code ?? (apply ? 'outcome_unknown' : 'unavailable')); } });
       if (!valid()) throw new OperationError(apply ? 'outcome_unknown' : 'stale_connection');
-      return path === 'screen' ? value : transferResult(value);
+      return path === 'screen' ? value : path === 'arrange' ? arrangementResult(value) : transferResult(value);
     } catch (error) {
       if (apply && (!valid() || error instanceof ProtocolError)) throw new OperationError('outcome_unknown');
       throw error;
@@ -2341,6 +2342,15 @@ export class Client {
     const reply = await this.forkControl(method, { operation_id: expected.operation_id, ...expected.child },
       value => value, current, current);
     return decode(reply, expected);
+  }
+
+  async observeArrangementPaneStatus(pane: UUID, current: () => boolean): Promise<PaneStatus> {
+    const connection = this.localManagementConnection();
+    if (!connection() || !current()) throw new OperationError('stale_connection');
+    const status = paneStatus(await this.http(`/api/v1/panes/${uuid(pane)}/status`, {}, undefined, {readOnly: true}));
+    if (!connection() || !current()) throw new OperationError('stale_connection');
+    if (status.pane_id !== pane) throw new ProtocolError();
+    return status;
   }
 
   async currentPaneStatus(pane: UUID, run: UUID | null, kind: PaneStatus['status'] | null,

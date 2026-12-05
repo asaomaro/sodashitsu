@@ -10,5 +10,13 @@
 ## タスク点検ログ
 - T1 R1: fresh Terra medium、通常HTTP route/normal grant/既存TUIとbridge試験差分を点検。CHECK: ok / FINDINGS: 0。rootの `cargo fmt -- --check` と限定 release `arrangement_plan` 3件が成功（0失敗）。証拠: `.git/aidev-notification-fixtures/local-work-inspection-primary/web-pane-arrangement-t1-server-v1.{log,json}`、exit 0、246.690秒、log SHA256 `cba02f596890934c79a902ca0be53e8480b158bb519bdb1f20524b6c64d58909`。
 
+- T2 R1: fresh Terra medium、正確性・規約適合。CHECK: findings / FINDINGS: 2。
+  - [must] Replace Preparedで追加visible runのpaneがBeginの存続端末に属することを未検査。未知paneを含むAfterでも確認へ進める。`web/src/pane-arrangement.ts:37` [conv:-]
+  - [should] Verify失敗時はsource所属だけでpeerの現在状況を表示しない。`web/src/components/WorkspaceSession.vue:2068` [conv:-]
+
+- T2 R2: fresh Terra medium、R1修正差分。R1の2件は解消。CHECK: findings / FINDINGS: 1。
+  - [must] Verify失敗後の現状取得中の切断でvalidがfalseとなりrecordがcheckingに残る。再接続後の再照合へ戻れない。`web/src/components/WorkspaceSession.vue:2068` [conv:-]
+  - taskcheck上限2回。追加のtaskcheckは増やさず、実browser回帰REDと修正後の影響範囲の独立再レビューを最終reviewに引き継ぐ。T2チェックはまだ付けない。
+
 ## 最終独立レビュー
 未実施。
