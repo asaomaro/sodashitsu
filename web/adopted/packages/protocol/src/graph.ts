@@ -107,6 +107,8 @@ export type LinkRunReason =
   | "paused"
   | "machine_unavailable"
   | "limit"
+  | "source_changed" | "target_changed" | "policy_changed" | "cancelled" | "revoked"
+  | "reservation_failed" | "reservation_unknown" | "unwritten" | "partial" | "write_unknown"
   | "error";
 
 /** 線の 1 回の実行の記録（履歴）。 */

@@ -12,6 +12,8 @@ import { NativePaneMovement } from './native-pane-movement';
 import { NativeWorktreeRemoval } from './native-worktree-removal';
 import type { OrganizationItems } from '../src/organization-items';
 import type { CommandCatalog } from '../src/custom-commands';
+import type { ServerEvent } from '@sodashitsu/protocol';
+import type { GraphLimitNotice } from '../src/graph-limit-notice';
 
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
@@ -27,6 +29,9 @@ export class NativeComposition {
   private preferencesChanged: (() => void) | null = null;
   private customChanged: ((catalog: CommandCatalog) => void) | null = null;
   private popupClosed: ((launch: string, exit: number | null) => void) | null = null;
+  private graphEvent: ((event: ServerEvent) => void) | null = null;
+  private graphGap: (() => void) | null = null;
+  private graphLimit: ((connection:string,notice:GraphLimitNotice)=>void) | null = null;
   private noticeListener: ((code:string)=>void) | null = null;
   private viewSettled: (()=>void) | null = null;
   private wasReady = false;
@@ -67,16 +72,19 @@ export class NativeComposition {
         return painted;
       },
       notice: code => { this.noticeListener?.(code); },
+      graphLimit: (connection,notice) => this.graphLimit?.(connection,notice),
       webPreferencesChanged: () => this.preferencesChanged?.(),
       customCommandsChanged: catalog => { this.port.setCustomCatalog(catalog); this.customChanged?.(catalog); },
       customPopupClosed: (launch,exit) => this.popupClosed?.(launch,exit),
     });
+    this.client.enableGraphLimitNotices();
     const movement = new NativePaneMovement(this.client, selection, revision);
     this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane), movement,
       organization: () => this.organization?.document === this.state ? this.organization.value : null,
       snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); this.viewSettled?.(); },
       onFitChanged: () => this.firstPaint?.(),
+      onGraphEvent: event => this.graphEvent?.(event), onGraphGap: () => this.graphGap?.(),
       onFitSuppressed: async suppressed => { this.fitSuppressed = suppressed; await this.queueTheme(); },
       awaitTheme: () => this.awaitTheme() });
     const management = new NativeManagement(this.client, selection, revision);
@@ -102,6 +110,9 @@ export class NativeComposition {
   onPreferencesChanged(listener: () => void): void { this.preferencesChanged = listener; }
   onCustomCommandsChanged(listener: (catalog: CommandCatalog) => void): void { this.customChanged = listener; }
   onCustomPopupClosed(listener: (launch: string, exit: number | null) => void): void { this.popupClosed = listener; }
+  onGraphEvent(listener:(event:ServerEvent)=>void):void { this.graphEvent=listener; }
+  onGraphGap(listener:()=>void):void { this.graphGap=listener; }
+  onGraphLimit(listener:(connection:string,notice:GraphLimitNotice)=>void):void { this.graphLimit=listener; }
   onNotice(listener:(code:string)=>void):void { this.noticeListener=listener; }
   onViewSettled(listener:()=>void):void { this.viewSettled=listener; }
   setTerminalPalette(palette: TerminalPalette): void {

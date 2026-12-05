@@ -24,6 +24,9 @@ export interface GraphLink extends GraphLinkConfig {
   from: UUID;
   to: UUID;
   paused: boolean;
+  used: number;
+  user_paused: boolean;
+  limit_reached: boolean;
 }
 
 export interface GraphLinks {
@@ -37,7 +40,9 @@ export type GraphLinkOperation =
   | ({ op: 'edit'; id: UUID } & GraphLinkConfig)
   | { op: 'remove'; id: UUID }
   | { op: 'pause_link'; id: UUID; paused: boolean }
-  | { op: 'pause_all'; paused: boolean };
+  | { op: 'pause_all'; paused: boolean }
+  | { op: 'move_node'; pane_id: UUID; x: number; y: number }
+  | { op: 'clear_position'; pane_id: UUID };
 
 export interface GraphLinkPatch {
   base_revision: number;
@@ -119,7 +124,7 @@ export function graphLinks(value: unknown): GraphLinks {
   const directions = new Set<string>();
   const roles = new Set<string>();
   const links = packet.links.map((raw): GraphLink => {
-    const fields = object(raw, ['id', 'from', 'to', 'rule', 'limit', 'paused']);
+    const fields = object(raw, ['id', 'from', 'to', 'rule', 'limit', 'paused', 'used', 'user_paused', 'limit_reached']);
     const id = uuid(fields.id), from = uuid(fields.from), to = uuid(fields.to);
     const config = graphLinkConfig({ rule: fields.rule, limit: fields.limit });
     const direction = [from, to, config.rule.kind].join('/');
@@ -130,7 +135,9 @@ export function graphLinks(value: unknown): GraphLinks {
     ids.add(id);
     directions.add(direction);
     roles.add(role);
-    return { id, from, to, ...config, paused: boolean(fields.paused) };
+    const used=integer(fields.used,0,graphLinkLimits.executions), paused=boolean(fields.paused), user_paused=boolean(fields.user_paused), limit_reached=boolean(fields.limit_reached);
+    if (limit_reached !== (used >= config.limit) || paused !== (user_paused || limit_reached)) throw new ProtocolError();
+    return { id, from, to, ...config, paused, used, user_paused, limit_reached };
   });
   return { revision: integer(packet.revision, 0, Number.MAX_SAFE_INTEGER), paused: boolean(packet.paused), links };
 }

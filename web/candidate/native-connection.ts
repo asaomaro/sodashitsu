@@ -12,6 +12,8 @@ import type { NativePaneMovement } from './native-pane-movement';
 import type { CommandCatalog } from '../src/custom-commands';
 import type { Snapshot as NativeSnapshot } from '../src/protocol';
 import { NativeSchedules } from './native-schedules';
+import { NativeGraph } from './native-graph';
+import type { ServerEvent } from '@sodashitsu/protocol';
 
 export interface NativeViewFacts {
   active(): string | null;
@@ -19,6 +21,8 @@ export interface NativeViewFacts {
   onReady?(): void;
   onFitChanged?(): void;
   onFitSuppressed?(suppressed: boolean): Promise<void>;
+  onGraphEvent?(event:ServerEvent):void;
+  onGraphGap?():void;
   awaitTheme?(): Promise<void>;
   snapshot?(): SessionSnapshot | null;
   organization?(): OrganizationItems | null;
@@ -34,6 +38,8 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   setCustomCatalog(catalog: CommandCatalog): void;
   openSchedules(changed: () => void): Promise<void>;
   closeSchedules(): void;
+  startGraph():void;
+  stopGraph():void;
 } {
   let starting: Promise<void> | null = null;
   let viewing: Promise<void> = Promise.resolve();
@@ -41,6 +47,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   let fitEnabled = true;
   let customCatalog: CommandCatalog | null = null;
   const schedules = new NativeSchedules(client);
+  const graph = new NativeGraph(client,event=>view?.onGraphEvent?.(event),()=>view?.onGraphGap?.());
   const popupConnections = new Map<string, string>();
   const serialized = new Map<string, Promise<unknown>>();
   function serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
@@ -130,6 +137,10 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if(method==='graph.get') return await graph.read() as ResultOf<M>;
+    if(method==='graph.update') {const input=params as ParamsOf<'graph.update'>;return await graph.update(input.baseRev,input.ops) as ResultOf<M>;}
+    if(method==='graph.pause'||method==='graph.resume') return await graph.pause(method==='graph.pause',(params as ParamsOf<'graph.pause'>).linkId) as ResultOf<M>;
+    if(method==='graph.history') {const input=params as ParamsOf<'graph.history'>;return await graph.history(input.linkId,input.limit) as ResultOf<M>;}
     if (method === 'schedule.list') return await schedules.list() as ResultOf<M>;
     if (method === 'schedule.save') {
       const input = params as ParamsOf<'schedule.save'>;
@@ -467,6 +478,8 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     throw new Error(`Not connected to native operation: ${method}`);
   }
   return {
+    startGraph:()=>graph.start(),
+    stopGraph:()=>graph.stop(),
     openSchedules: changed => schedules.open(changed),
     closeSchedules: () => schedules.close(),
     setCustomCatalog(catalog) { customCatalog = catalog; },

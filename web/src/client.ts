@@ -66,7 +66,7 @@ import {
 import { graphArrangement, localGraph, type GraphArrangement, type GraphMove, type GraphWorkspace } from './agent-graph';
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
 import { graphForkOrigins, type GraphForkOrigins } from './graph-fork-origins';
-import { graphHistory, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
+import { graphHistory, graphHistoryAll, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
 import { graphLimitPacket, graphLimitSubscription, type GraphLimitNotice, type GraphLimitPacket } from './graph-limit-notice';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionUpdate } from './graph-revision';
 import { paneAdd, paneOptions, paneReceipt, type PaneAdd, type PaneOptions, type PaneReceipt } from './graph-pane';
@@ -2619,6 +2619,9 @@ export class Client {
 
   graphLinkHistory(link: UUID, current: () => boolean): Promise<GraphRun[]> {
     return this.graphRequest('graph_history', { link_id: link }, current, value => graphHistory(value, link));
+  }
+  graphAllHistory(current: () => boolean): Promise<{link: UUID; run: GraphRun}[]> {
+    return this.graphRequest('graph_history', { limit:6400 }, current, graphHistoryAll);
   }
 
   graphPaneOptions(workspace_id:UUID, tab_id:UUID, current:()=>boolean):Promise<PaneOptions> {

@@ -18,7 +18,7 @@ import "./styles/terminalAppearance.css";
 import "./styles/terminalFonts.css";
 import { loadTerminalFonts } from "./term/terminalFonts.js";
 import { createPinia } from "pinia";
-import { createApp, nextTick, toRef, watch, watchEffect } from "vue";
+import { createApp, nextTick, ref, toRef, watch, watchEffect } from "vue";
 import App from "./App.vue";
 import { ActionDispatcher } from "./actions/ActionDispatcher.js";
 import { installKeepFocusRelease } from "./display/displayOps.js";
@@ -69,6 +69,7 @@ import { DesktopNotifier } from "./notify/DesktopNotifier.js";
 import { NotificationController } from "./notify/NotificationController.js";
 import { ToneSound } from "./notify/ToneSound.js";
 import { NativeComposition } from "../../../../candidate/native-composition";
+import { deliverGraphLimit } from "../../../../candidate/native-graph-limit";
 import { InputGate } from "@sodashitsu/client-core";
 import { NativeFileInput, NativeImageInput } from "../../../../candidate/native-file-input";
 import { NativeKeyboardInput } from "../../../../candidate/native-keyboard-input";
@@ -271,6 +272,11 @@ session.setNativeSizePermission(tabId => {
  * 別のマシンを向いていればローカルの軽い接続（`MachineWiring` が張る。作るのはこのファイルの `MachineSummaryClient` なので型を戻してよい）。
  */
 const graph = useGraphStore(pinia);
+graph.useNativeLimitAuthority();
+connection.onGraphLimit((owner,notice)=>{
+  void deliverGraphLimit(connection.client,owner,notice,()=>machines.selectedId===LOCAL_MACHINE_ID && view.connectionState==='open',
+    ()=>graph.graph?.links.find(link=>link.id===notice.link), (id,limit,endpoints)=>graph.notifyNativeLimit(id,limit,endpoints));
+});
 graph.bind(
   createGraphPort({
     selectedId: () => machines.selectedId,
@@ -280,9 +286,17 @@ graph.bind(
   }),
 );
 // 接続のたびに取り直す（切れている間の変化を取りこぼさない）。上限の知らせ（AC11）のため、画面を開いていなくても持つ。
-connection.onOpened(() => {
-  if (reloadsOnMainOpened(machines.selectedId)) void graph.load();
-});
+connection.onGraphEvent(event => { if (acceptsMainGraphEvent(machines.selectedId)) graph.applyEvent(event); });
+connection.onGraphGap(() => { if (graph.runsLoaded && acceptsMainGraphEvent(machines.selectedId)) void graph.loadHistory(); });
+const graphDocumentVisible=ref(document.visibilityState==='visible');
+document.addEventListener('visibilitychange',()=>{graphDocumentVisible.value=document.visibilityState==='visible';});
+watch(() => [view.graphVisible,view.connectionState,machines.selectedId,graphDocumentVisible.value],()=>{
+  connection.port.stopGraph();
+  graph.retire();
+  if(view.graphVisible && view.connectionState==='open' && machines.selectedId===LOCAL_MACHINE_ID && graphDocumentVisible.value) {
+    connection.port.startGraph();void graph.load();
+  }
+},{immediate:true});
 // 端末への入力は全てこの関所を通す（xterm.js の `onData`・`KeyInputController` の直接の送信）。分割・新しい tab・
 // 新しい workspace の応答を待つ間の入力を溜め、新しい pane へ流す（D99）。
 const inputGate = new InputGate(conn);

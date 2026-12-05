@@ -704,7 +704,7 @@ fn completion_slot_is_durable_without_a_configuration_revision_or_new_public_fie
         public,
         json!({"revision":1,"paused":false,"links":[{
             "id":identity.id,"from":identity.from,"to":identity.to,"rule":trigger("run",None),
-            "limit":1,"paused":true,
+            "limit":1,"paused":true,"used":1,"user_paused":false,"limit_reached":true,
         }]}),
     );
     // Reaching the limit suppresses new preparations. The exact slot remains
@@ -1915,4 +1915,44 @@ fn corrected_movement_fills_space_opened_by_the_move_in_the_same_revision() {
     );
     assert_eq!(reopened.positions.len(), 1);
     assert_eq!(points.len(), 4);
+}
+
+#[test]
+fn public_link_reports_usage_and_both_pause_causes_without_reservation_data() {
+    let terms = terminals();
+    let (mut doc, _) = Document::default()
+        .apply(patch(0, &[add(id(1), id(2), trigger("run", None))]), &terms)
+        .unwrap();
+    let public =
+        |doc: &Document| serde_json::to_value(doc.view(&terms)).unwrap()["links"][0].clone();
+    let initial = public(&doc);
+    assert_eq!(
+        (
+            initial["used"].as_u64(),
+            initial["user_paused"].as_bool(),
+            initial["limit_reached"].as_bool(),
+            initial["paused"].as_bool()
+        ),
+        (Some(0), Some(false), Some(false), Some(false))
+    );
+    doc.links[0].limit = 1;
+    doc.links[0].usage.used = 2;
+    doc.links[0].usage.last_slot = Some(id(42));
+    doc.links[0].usage.epoch = 9;
+    doc.links[0].paused = true;
+    let link = public(&doc);
+    assert_eq!(
+        (
+            link["used"].as_u64(),
+            link["user_paused"].as_bool(),
+            link["limit_reached"].as_bool(),
+            link["paused"].as_bool()
+        ),
+        (Some(2), Some(true), Some(true), Some(true))
+    );
+    assert!(
+        link.get("usage").is_none()
+            && link.get("last_slot").is_none()
+            && link.get("epoch").is_none()
+    );
 }

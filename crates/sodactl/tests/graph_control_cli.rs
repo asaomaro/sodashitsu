@@ -26,7 +26,7 @@ fn trigger() -> Value {
     json!({"kind":"trigger","on":"done","prompt":"次の結果を確認して、続きの作業をしてください。\n\n{output}","output_lines":80,"when_busy":"wait"})
 }
 fn link(id: &str, from: &str, to: &str, rule: Value) -> Value {
-    json!({"id":id,"from":from,"to":to,"rule":rule,"limit":10,"paused":false})
+    json!({"id":id,"from":from,"to":to,"rule":rule,"limit":10,"paused":false,"used":0,"user_paused":false,"limit_reached":false})
 }
 fn state(links: Vec<Value>) -> Value {
     json!({"revision":7,"paused":false,"links":links})
@@ -51,10 +51,10 @@ fn apply(before: &Value, op: &Value) -> Value {
     let mut next = before.clone();
     next["revision"] = json!(before["revision"].as_u64().unwrap() + 1);
     match op["op"].as_str().unwrap() {
-        "add" => next["links"].as_array_mut().unwrap().push(json!({"id":NEW,"from":op["from"],"to":op["to"],"rule":op["rule"],"limit":op["limit"],"paused":false})),
-        "edit" => { let l = next["links"].as_array_mut().unwrap().iter_mut().find(|l| l["id"] == op["id"]).unwrap(); l["rule"] = op["rule"].clone(); l["limit"] = op["limit"].clone(); },
+        "add" => next["links"].as_array_mut().unwrap().push(json!({"id":NEW,"from":op["from"],"to":op["to"],"rule":op["rule"],"limit":op["limit"],"paused":false,"used":0,"user_paused":false,"limit_reached":false})),
+        "edit" => { let l = next["links"].as_array_mut().unwrap().iter_mut().find(|l| l["id"] == op["id"]).unwrap(); l["rule"] = op["rule"].clone(); l["limit"] = op["limit"].clone(); l["limit_reached"] = json!(l["used"].as_u64().unwrap() >= l["limit"].as_u64().unwrap()); l["paused"] = json!(l["user_paused"].as_bool().unwrap() || l["limit_reached"].as_bool().unwrap()); },
         "remove" => next["links"].as_array_mut().unwrap().retain(|l| l["id"] != op["id"]),
-        "pause_link" => next["links"].as_array_mut().unwrap().iter_mut().find(|l| l["id"] == op["id"]).unwrap()["paused"] = op["paused"].clone(),
+        "pause_link" => { let l = next["links"].as_array_mut().unwrap().iter_mut().find(|l| l["id"] == op["id"]).unwrap(); if op["paused"] == false && (l["user_paused"] == true || l["limit_reached"] == true) && l["rule"]["kind"] != "supervise" { l["used"] = json!(0); l["limit_reached"] = json!(false); } l["user_paused"] = op["paused"].clone(); l["paused"] = json!(op["paused"].as_bool().unwrap() || l["limit_reached"].as_bool().unwrap()); },
         "pause_all" => next["paused"] = op["paused"].clone(),
         other => panic!("unexpected operation {other}"),
     }

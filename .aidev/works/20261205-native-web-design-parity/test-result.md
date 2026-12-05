@@ -422,3 +422,31 @@ T3は候補の限定範囲を完了。正式配布/別worktree smoke/全画像�
 固定TSの`ScheduleView.vue`のrefresh/edit/save/toggle/run/remove/lifecycleとnativeの既存`ScheduleController`/HTTP・watchをrootが直読し、画面を維持して結線。`web-design-parity-schedules-web-v1` exit0/17.654秒、SHAf1718c0e8547fe2e4c687eedd4e70eec8763a47f7c1fa7c89c79d05aff174e0e。type/build、候補adapter/connection8件・既存schedule5件PASS。
 `web-design-parity-schedules-browser-v1` exit1/34.136秒、SHA715be00576f1db131dfccda92e16d6cf05c6c345ffeaa8245446a2accc0597de。label内のselect候補文字列を含む名前にexact一致を要求したfixtureミス。roleと名前prefixを指定し製品変更なし。`web-design-parity-schedules-browser-v2` exit0/5.993秒、SHAde5308aa7d25e6708b69fcc51085c2c9ebf580cfceb609b1a47c1257425780b1。既存予約画面でfuture once command作成/編集/有効切替、画面離脱unsubscribe、別browser編集→復帰反映、手動実行の実marker/履歴出力、削除後履歴残存を確認。結果は実loopback応答をproxyで観測しmockしない。
 T4の一利用経路の中間実績でありT4完了/配布切替/全体受入率には加算しない。agent対象の投影・desktop reminder（別device権限）と、他T4利用単位の接続・正式taskcheckは継続。
+
+## T4 グラフの既存画面接続（中間、受入率変更なし）
+既存GraphCanvas/LinkPanelを使用。graph公開値にused/user_paused/limit_reachedを必須追加し、実効pausedとの整合をCLI/TUI/Webでも検査。内部reservationのslot/epochは公開しない。
+- `web-design-parity-graph-runtime-cheap-v1` exit101/11.997秒。domain74件PASS、最後のcheckは誤ったpackage名で実行前拒否。訂正`graph-runtime-check-v1` exit0/16.872秒（SHA1fbd4bd4332f41f6b4a685410e0d22d0d7546af7dde291d1ce7bf1511d02b8af）でsodactl/TUI tests metadataを確認。
+- `web-design-parity-graph-runtime-server-gate-v1` exit0/276.348秒（SHAefbb37e3d6f06525aaa676d38a7c7104759885b78e024023515f575900585180）：soda release build、CLI graph_reads9件/graph_control_cli4件、TUI graph forms15件PASS。保全WIPを含む作業treeビルドであり正式clean smokeではない。
+- `web-design-parity-graph-web-v1` exit0/19.351秒。type/build、candidate9件、normal194件PASS。ただし指定したgraph-history.test.tsはこの時点で未作成のためhistory単体を通したとはしない。
+- `web-design-parity-graph-browser-v1` exit0/24.278秒（SHAf192106ab4decf62826bfee8a5ad35bd9dc8269ecb2ba1c6740d60b49cacd12d）：通常pane2つの配置移動/保存復帰、線追加/編集/停止/再開/削除、全体空履歴、別接続からの反映を実browser DOM/送受信で確認。fixtureの要求名を現行graph_links_updateに訂正してから実行。agent配送/graph端末窓の証拠ではない。
+- `web-design-parity-graph-read-negative-v1` exit1/3.565秒（SHAd1e2ee08a20c361bf38c948a3d88019fba0fe28709980b1714114a5850b810ae）。testだけ先行し、一致snapshot後も後続readに引きずられ未確定になる問題を確認。生出力：
+```text
+FAIL native-graph.test.ts > settles the first consistent read while a notification-triggered readback is still pending
+AssertionError: expected false to be true
+```
+- 修正後`web-design-parity-graph-web-v2` exit0/26.190秒（SHAd90897257da9734ca2a104d4131ee076b73a9da6e0b2a9e3673203029f7e8d45）：type/build、candidate14件、normal196件PASS。初回read確定と保存後fresh read、hidden時native limit通知と旧接続lookup破棄、retireのtimer回収を含む。新しい直接history単体2件でglobal6400/6401・1線50/51・同時刻・逆順/不正ID/reasonも検証。
+- 修正済候補`web-design-parity-graph-browser-v2` exit0/14.933秒（SHA76d85f5c1e22199094ae9d48084a11f90a9c0a2d61dd3100590ea8a49944e1b6）で上記配置/線/別接続を再確認。実limit配送によるoffscreen toastは未確認で単体証拠に限定する。
+T4全体は未完了。entry切替、全画素比較、正式committed別worktree smoke、独立taskcheck/finalは後続のまま。
+
+### T4 名前付きagentの連続起動
+`probe-named-start-sequence.py` は既存smoke_cli_agent_start/owned serverを再利用、私有fake Codex/実bash2pane/同じWSを使う。書込み後のname bindingには実agents/observeを呼び、name_statusのBoundとactual UUIDを検証する。
+- 最初のbefore-v1はobserve未実行のfixture不備で失敗、before-v2はargv log生成待ち不足で失敗（製品修正件数に加算しない）。before-v3 exit0でBound後capacityを確認。Pending保護も加えた最終`web-design-parity-named-start-sequence-before-v4` exit0/0.705秒（SHAa8d87972019fba3a298cbc0a8203aba1d34cd1f2d69e2734efa921a0102a51e9）は次の旧不具合を再現：
+```text
+PASS before: bound first named start; same-socket second start rejected capacity
+```
+- `web-design-parity-named-start-check-v1` exit0/66.113秒（SHA1f5fc402942b89f2df84f492ede0a0566faaed2e5164ebd6e1d240b9c824c269）。scoped rustfmt/checkとserver lib/testsのrelease metadata PASS。
+- `web-design-parity-named-start-server-after-v1` exit0/163.538秒（SHAcbe9959f6532d99bb270317dc295785b30f7c257ca4e52545725856754a7a85c）。既存release sodaをbuildし同じprobeでPendingは拒否、両起動Bound/別operation UUID/argv各1回、先の名前first保持を確認：
+```text
+PASS after: pending rejected; both named starts bound on same socket; first name retained
+```
+ブラウザのAddPane結線はこの段階で未実装。正式T4taskcheckへ継承。

@@ -262,14 +262,14 @@ async fn perform(args: Args) -> Result<Value, Error> {
                     merge(&mut rule, &mut limit, &args.options)?;
                     (
                         json!({"op":"edit","id":link.id,"rule":rule,"limit":limit}),
-                        json!({"id":link.id,"from":link.from,"to":link.to,"rule":rule,"limit":limit,"paused":link.paused}),
+                        json!({"id":link.id,"from":link.from,"to":link.to,"rule":rule,"limit":limit,"user_paused":link.user_paused}),
                     )
                 }
                 "rm" => (json!({"op":"remove","id":link.id}), json!({"id":link.id})),
                 "pause" | "resume" => {
                     let paused = action == "pause";
-                    let mut expected = old_link.clone();
-                    expected["paused"] = json!(paused);
+                    let expected = json!({"id":link.id,"from":link.from,"to":link.to,
+                        "rule":old_link["rule"],"limit":link.limit,"user_paused":paused});
                     (
                         json!({"op":"pause_link","id":link.id,"paused":paused}),
                         expected,

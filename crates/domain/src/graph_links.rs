@@ -169,6 +169,9 @@ fn serialize_public_links<S: Serializer>(
         rule: &'a Rule,
         limit: u16,
         paused: bool,
+        used: u16,
+        user_paused: bool,
+        limit_reached: bool,
     }
 
     let mut sequence = serializer.serialize_seq(Some(links.len()))?;
@@ -180,6 +183,9 @@ fn serialize_public_links<S: Serializer>(
             rule: &link.rule,
             limit: link.limit,
             paused: link.paused || link.limit_reached(),
+            used: link.usage.used,
+            user_paused: link.paused,
+            limit_reached: link.limit_reached(),
         })?;
     }
     sequence.end()

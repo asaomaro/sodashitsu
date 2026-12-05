@@ -124,10 +124,13 @@ pub(super) fn start(
         let engine = input.engine;
         let named = if let Some(initial) = input.initial_name {
             shared.agents.names.prune_expired_starts();
-            if name_lease
-                .as_ref()
-                .is_some_and(|old| shared.agents.names.start_exists(old.id))
-            {
+            if name_lease.as_ref().is_some_and(|old| {
+                use sodashitsu_protocol::agent_start::NameStatus;
+                match shared.agents.names.start_status(old.id) {
+                    Some(status) => matches!(status.status, NameStatus::Pending),
+                    None => shared.agents.names.start_exists(old.id),
+                }
+            }) {
                 return Err(Error::Busy);
             }
             *name_lease = None;

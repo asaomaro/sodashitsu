@@ -113,11 +113,25 @@ export const useGraphStore = defineStore("graph", () => {
   const firing = ref(new Map<string, LinkRun["result"]>());
   const fireTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let loadSeq = 0;
+  let historySeq = 0;
+  let nativeLimitAuthority = false;
   /** 送っている途中の `update_link` で上限を変えた線（その結果の上限の一時停止は知らせない）。値は重なった数。 */
   const ownLimitEdits = new Map<string, number>();
 
   function bind(p: GraphPort | null): void {
     port = p;
+  }
+  function retire(): void {
+    loadSeq++; historySeq++; graph.value=null; runs.value=[]; runsLoaded.value=false;
+    dragPositions.value=new Map(); pendingPositions.value=new Map();
+    for (const timer of fireTimers.values()) clearTimeout(timer);
+    fireTimers.clear(); firing.value=new Map();
+  }
+  function useNativeLimitAuthority():void { nativeLimitAuthority=true; }
+  function notifyNativeLimit(id:string,limit:number, endpoints?:{from:NodeKey;to:NodeKey}):void {
+    const link=graph.value?.links.find(item=>item.id===id) ?? endpoints;
+    const name=link ? linkTitle(link) : `線 ${shortId(id)}`;
+    useViewStore().toast(`連携の線（${name}）が上限の ${limit} 回に達したので止めました。グラフ画面の線から再開できます。`);
   }
 
   /**
@@ -152,7 +166,7 @@ export const useGraphStore = defineStore("graph", () => {
       if (source === "result" && next.rev === prev.rev) return;
     }
     graph.value = next;
-    if (prev) notifyLimited(prev, next);
+    if (prev && !nativeLimitAuthority) notifyLimited(prev, next);
   }
 
   function notifyLimited(prev: Graph, next: Graph): void {
@@ -193,11 +207,14 @@ export const useGraphStore = defineStore("graph", () => {
 
   async function loadHistory(): Promise<void> {
     if (!port) return;
+    const seq=++historySeq;
     try {
       const r = await port.request("graph.history", {});
+      if (seq!==historySeq) return;
       runs.value = r.runs.slice(0, RUNS_KEEP);
       runsLoaded.value = true;
     } catch (err) {
+      if (seq!==historySeq) return;
       useViewStore().toast(`履歴を読めませんでした（${errorText(errorCodeOf(err), err)}）`);
     }
   }
@@ -503,6 +520,9 @@ export const useGraphStore = defineStore("graph", () => {
     dragPositions,
     pendingPositions,
     bind,
+    retire,
+    useNativeLimitAuthority,
+    notifyNativeLimit,
     load,
     applyGraph,
     applyEvent,

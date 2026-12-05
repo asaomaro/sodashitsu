@@ -255,6 +255,9 @@ pub(super) struct Link {
     rule: Rule,
     pub(super) limit: u16,
     pub(super) paused: bool,
+    pub(super) used: u16,
+    pub(super) user_paused: bool,
+    pub(super) limit_reached: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -346,6 +349,9 @@ impl Settings {
                 || !directions.insert((link.from, link.to, kind))
                 || (kind != "trigger" && !supervisors.insert((link.from, kind)))
                 || !(1..=100).contains(&link.limit)
+                || link.used > 100
+                || link.limit_reached != (link.used >= link.limit)
+                || link.paused != (link.user_paused || link.limit_reached)
                 || !link.rule.valid()
             {
                 return None;

@@ -103,6 +103,16 @@ export const RUN_REASON_TEXT: Record<LinkRunReason, string> = {
   paused: "一時停止中",
   machine_unavailable: "マシンに繋がっていない",
   limit: "上限に達した",
+  source_changed: "元の実行または完了回が変わりました",
+  target_changed: "先の実行が変わりました",
+  policy_changed: "線の設定が変わりました",
+  cancelled: "待機を取り消しました",
+  revoked: "書込み資格を確認できません",
+  reservation_failed: "使用枠の保存に失敗",
+  reservation_unknown: "使用枠の保存結果が不明",
+  unwritten: "端末に書き込めませんでした",
+  partial: "部分配送",
+  write_unknown: "書込み結果が不明",
   error: "送れなかった",
 };
 

@@ -94,6 +94,17 @@ export function graphHistory(value: unknown, link: UUID): GraphRun[] {
   });
 }
 
+export function graphHistoryAll(value: unknown): {link: UUID; run: GraphRun}[] {
+  const {runs}=object(value,['runs']);
+  if (!Array.isArray(runs) || runs.length>6400) throw new ProtocolError();
+  let latest=latestDate; const counts=new Map<UUID,number>();
+  return runs.map(raw=>{
+    const entry=checkedRun(raw), count=(counts.get(entry.link)??0)+1;
+    if (count>perLink || entry.run.atMs>latest) throw new ProtocolError();
+    counts.set(entry.link,count); latest=entry.run.atMs; return entry;
+  });
+}
+
 export function graphRunPacket(value: unknown, wireBytes: number): GraphRunPacket | null {
   const event = (value as { event?: unknown } | null)?.event;
   if (event !== 'graph_fired' && event !== 'graph_history_gap') return null;
