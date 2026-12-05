@@ -1554,7 +1554,7 @@ const subLayerRef = ref<InstanceType<typeof GraphSubagentLayer> | null>(null);
 // --- サブエージェントの記録を読むだけの窓（20261008-graph-first PR6c）--------------------------------------------------------
 
 /** 開いている記録の窓（同時に 1 つ。端末の窓の 3 つには数えない）。別の小さなノードを押すと入れ替わる。 */
-const transcript = ref<{ parentKey: NodeKey; paneId: string; agentId: string; title: string; parentName: string; instanceId: string | null } | null>(null);
+const transcript = ref<{ parentKey: NodeKey; paneId: string; agentId: string; title: string; parentName: string; instanceId: string | null; reportRevision: string } | null>(null);
 /** 開けなかった理由の一言（別のマシンのノードなど）。数秒で消える。 */
 const transcriptNote = ref("");
 let transcriptNoteTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1583,9 +1583,9 @@ function openSubagentItem(parentKey: string, agentId: string | null): void {
     return;
   }
   const item = info.agent?.subagents?.items.find((i) => i.id === agentId);
-  if (!item?.hasTranscript) return;
+  if (!item?.canRequestTranscript || !item.reportRevision) return;
   const title = [item?.type ?? "サブエージェント", item?.description].filter((x): x is string => !!x).join(" ");
-  transcript.value = { parentKey: parentKey as NodeKey, paneId: info.paneId, agentId, title, parentName: info.name, instanceId: info.agent?.instanceId ?? null };
+  transcript.value = { parentKey: parentKey as NodeKey, paneId: info.paneId, agentId, title, parentName: info.name, instanceId: info.agent?.instanceId ?? null, reportRevision: item.reportRevision };
 }
 function closeTranscript(): void {
   const t = transcript.value;
@@ -3045,6 +3045,7 @@ function chipAria(e: EdgeView): string {
             :key="`${transcript.paneId}\n${transcript.agentId}`"
             :pane-id="transcript.paneId"
             :agent-id="transcript.agentId"
+            :report-revision="transcript.reportRevision"
             :parent-name="transcript.parentName"
             :title="transcript.title"
             @close="closeTranscript"

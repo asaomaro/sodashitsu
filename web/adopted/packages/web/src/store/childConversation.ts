@@ -14,6 +14,7 @@ export const useChildConversationStore = defineStore("childConversation", () => 
     parentName: string;
     childName: string;
     readable: boolean;
+    reportRevision?: string;
     historical?: SubagentHistoryItem;
   } | null>(null);
   const session = useSessionStore(),
@@ -54,7 +55,8 @@ export const useChildConversationStore = defineStore("childConversation", () => 
       agentId,
       scope: s,
       parentName: p.agent.name || p.label || p.agent.label,
-      readable: child.hasTranscript === true,
+      readable: child.canRequestTranscript === true,
+      reportRevision: child.reportRevision,
       childName: child.description?.trim() || child.type?.trim() || "サブエージェント",
     };
   }

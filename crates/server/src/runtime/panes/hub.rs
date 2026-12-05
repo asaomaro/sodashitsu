@@ -3665,8 +3665,57 @@ impl State {
                 .ok_or(Failure::Changed)?;
             Ok(match job.kind {
                 ReportKind::Parent => ReportSnapshot::Parent(slot.report.parent().clone()),
-                ReportKind::Subagents => ReportSnapshot::Subagents(slot.report.children()),
-                ReportKind::WorkBinding => {
+                ReportKind::Subagents => {
+                    let revision = if matches!(
+                        slot.report.parent(),
+                        sodashitsu_protocol::agent_report::State::Reported {
+                            engine: sodashitsu_protocol::agent_report::ReportedEngine::Core(
+                                sodashitsu_protocol::agent_report::Engine::Claude
+                            ),
+                            ..
+                        }
+                    ) {
+                        Some(
+                            slot.report_generation
+                                .get_or_insert_with(ReportGeneration::default)
+                                .revision,
+                        )
+                    } else {
+                        None
+                    };
+                    ReportSnapshot::Subagents(slot.report.children(), revision)
+                }
+                kind @ (ReportKind::WorkBinding | ReportKind::Child { .. }) => {
+                    let running = match &kind {
+                        ReportKind::Child {
+                            id,
+                            revision,
+                            require_active,
+                        } => {
+                            let generation =
+                                slot.report_generation.as_ref().ok_or(Failure::Changed)?;
+                            if generation.revision != *revision
+                                || !matches!(
+                                    slot.report.parent(),
+                                    sodashitsu_protocol::agent_report::State::Reported {
+                                        engine:
+                                            sodashitsu_protocol::agent_report::ReportedEngine::Core(
+                                                sodashitsu_protocol::agent_report::Engine::Claude
+                                            ),
+                                        ..
+                                    }
+                                )
+                            {
+                                return Err(Failure::Changed);
+                            }
+                            let running = slot.report.child_is_active(id);
+                            if *require_active && !running {
+                                return Err(Failure::NotFound);
+                            }
+                            running
+                        }
+                        _ => false,
+                    };
                     let handle = slot.handle.as_ref().ok_or(Failure::Changed)?;
                     let run = handle.binding_run();
                     let origin = slot
@@ -3676,7 +3725,7 @@ impl State {
                     let generation = slot
                         .report_generation
                         .get_or_insert_with(ReportGeneration::default);
-                    ReportSnapshot::WorkBinding(BindingScope::new(
+                    let scope = BindingScope::new(
                         job.target.clone(),
                         run,
                         Arc::downgrade(&generation.gate),
@@ -3684,7 +3733,12 @@ impl State {
                         slot.report.parent().clone(),
                         origin,
                         handle.directory_probe(),
-                    ))
+                    );
+                    if matches!(kind, ReportKind::Child { .. }) {
+                        ReportSnapshot::Child(scope, running)
+                    } else {
+                        ReportSnapshot::WorkBinding(scope)
+                    }
                 }
             })
         });

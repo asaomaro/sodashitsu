@@ -293,6 +293,12 @@ export class NativeComposition {
     const current = () => { const now = this.displayRows.get(pane); return target.current() && now?.status === 'observed' && now.agent.id === instance && now.workspace_id === target.pane.workspace_id && now.run_id === target.pane.run_id && (this.displayDeadlines.get(pane) ?? 0) > performance.now(); };
     return current() ? { pane: target.pane, instance, current } : null;
   }
+  childTranscriptTarget(pane: string, agent: string, revision: string): { pane: import('../src/agent-display').DisplayTarget; before: () => boolean; current: () => boolean } | null {
+    const owner=this.subagentTarget(pane), selected=this.subagents.get(pane);
+    if(!owner || !selected || selected.instance!==owner.instance || selected.snapshot.report_revision!==revision || !selected.snapshot.agents.some(row=>row.agent_id===agent)) return null;
+    const before=()=>owner.current() && this.subagents.get(pane)?.instance===owner.instance && this.subagents.get(pane)?.snapshot.report_revision===revision && this.subagents.get(pane)?.snapshot.agents.some(row=>row.agent_id===agent)===true;
+    return {pane:owner.pane,before,current:owner.current};
+  }
   replaceSubagents(pane: string, instance: string | null, snapshot: SubagentSnapshot | null): void {
     const previous = this.subagents.get(pane);
     if (!instance || !snapshot) { if (previous) { this.subagents.delete(pane); this.publishPane(pane); } return; }

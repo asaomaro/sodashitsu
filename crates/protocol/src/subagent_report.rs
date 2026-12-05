@@ -93,6 +93,9 @@ pub(crate) struct Tracker {
 }
 
 impl Tracker {
+    pub(crate) fn contains(&self, id: &Id) -> bool {
+        self.active.iter().any(|entry| &entry.id == id)
+    }
     pub(crate) fn apply_at(&mut self, event: Event, received_at_ms: Option<u64>) {
         match event {
             Event::Start { id, kind } => {
@@ -169,6 +172,7 @@ mod tests {
         assert_eq!(full.agents.len(), LIST_LIMIT);
         assert_eq!(full.agents[0].kind.as_str(), "plugin:reviewer");
         assert_eq!(full.agents[LIST_LIMIT - 1].id.as_str(), "agent-63");
+        assert!(tracker.contains(&id(CAPACITY - 1)));
         assert!(full.list_truncated);
         assert!(!full.count_incomplete);
         tracker.apply(start(CAPACITY, "ignored"));

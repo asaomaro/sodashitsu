@@ -1,8 +1,9 @@
+import { childId, childPage, childSelection, type ChildPage } from './child-transcript';
 import { agentSubagents, subagentTarget, type SubagentSnapshot } from './agent-subagents';
 import { resourceMonitor, systemResources } from './resource-monitor';
 import { agentUsage, usageTarget, type UsageReading, type UsageTarget } from './agent-usage';
 import { displayRows, displayTarget as agentDisplayTarget, type DisplayRow, type DisplayTarget as AgentDisplayTarget } from './agent-display';
-import { conversationIdentity, conversationPage, conversationRequest, type ConversationCursor, type ConversationPage, type ConversationSource as PageSource } from './agent-conversation';
+import { conversationCursor, conversationIdentity, conversationPage, conversationRequest, type ConversationCursor, type ConversationPage, type ConversationSource as PageSource } from './agent-conversation';
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
 import { startParams,startReceipt,startNameStatus,type StartReceipt,type NameStatus } from './native-agent-start';
 import { commandCatalog, commandResult, type CommandCatalog, type CommandResult } from './custom-commands';
@@ -823,7 +824,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -853,6 +854,7 @@ export class Client {
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
+      || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close'
       || (method === 'state_read' && current !== undefined)
       || method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage' || method === 'agent_display_watch' || method === 'agent_display_seen' || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
     let sent: (() => void) | undefined;
@@ -1083,6 +1085,26 @@ export class Client {
   readConversationPage(pane: SummaryPane, source: PageSource, cursor: ConversationCursor | undefined, current: () => boolean): Promise<ConversationPage> {
     const params = conversationRequest(pane, source, cursor);
     return this.summaryControl('agent_conversation', params, reply => conversationPage(reply, source, cursor), current);
+  }
+
+  private childReadFlight: Promise<unknown> | undefined;
+  async openChildTranscript(pane: AgentDisplayTarget, agent: string, revision: string, before: () => boolean, current: () => boolean): Promise<string> {
+    const connection=this.localManagementConnection(), valid=()=>connection()&&current(); let selection='';
+    await this.control('child_transcript_open',{...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision)},value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
+    return selection;
+  }
+  async readChildTranscript(selection: string, agent: string, cursor: import('./agent-conversation').ConversationCursor | null, current: () => boolean): Promise<ChildPage> {
+    const connection=this.localManagementConnection(), valid=()=>connection()&&current();
+    while(this.childReadFlight) {const previous=this.childReadFlight;try {await previous;} catch {} if(!valid())throw new OperationError('stale_connection');}
+    if(!valid())throw new OperationError('stale_connection');
+    const id=uuid(selection); let result!:ChildPage;
+    const flight=this.control('child_transcript_read',{selection_id:id,...(cursor?{cursor:conversationCursor(cursor)}:{})},value=>{result=childPage(value,id,childId(agent));},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    this.childReadFlight=flight;
+    try {await flight;return result;} finally {if(this.childReadFlight===flight)this.childReadFlight=undefined;}
+  }
+  async closeChildTranscript(selection: string, current: () => boolean): Promise<void> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current(),id=uuid(selection);
+    await this.control('child_transcript_close',{selection_id:id},value=>{if(childSelection(value)!==id)throw new ProtocolError();},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
   }
 
   async readAgentSubagents(input: AgentDisplayTarget, current: () => boolean, cancelled?: Promise<void>): Promise<SubagentSnapshot> {

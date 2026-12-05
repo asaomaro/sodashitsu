@@ -161,7 +161,7 @@ const columns = computed<Column[]>(() => {
         label,
         desc: s.description ?? "",
         elapsed,
-        readable: s.hasTranscript === true,
+        readable: s.canRequestTranscript === true,
         background: s.background === true,
         leaving: goneIds.has(s.id),
         z: 50 - r.indent, // 親に近い側を前に出す

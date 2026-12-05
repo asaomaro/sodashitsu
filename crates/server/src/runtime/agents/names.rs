@@ -119,6 +119,18 @@ impl Names {
             .find(|row| row.target.pane_id == pane && row.target.run_id == run && now < row.expires)
             .cloned()
     }
+    /// A presentation-only scalar for an independently fresh display observation.
+    /// This does not extend the input proof or authorize a name resolution. The
+    /// caller must already have verified the current run, membership and observed
+    /// instance; a changed instance or workspace needs the ordinary rebind path.
+    pub fn display_name(&self, target: Target, kind: Kind) -> Option<AgentName> {
+        self.0
+            .lock()
+            .ok()?
+            .iter()
+            .find(|row| row.target == target && row.kind == kind)
+            .map(|row| row.name)
+    }
     pub fn active(&self, request: Request) -> Option<Named> {
         let now = Instant::now();
         self.0
@@ -627,4 +639,131 @@ pub(in crate::runtime) enum StartState {
     Bound { agent_id: Uuid },
     Failed { error: NameFailure },
     GraphFailed { reason: NameReason },
+}
+
+#[cfg(test)]
+mod display_name_tests {
+    use super::*;
+    use sodashitsu_pty::{Geometry, Limits, Pty, SpawnSpec};
+    use std::{collections::BTreeMap, time::Duration};
+
+    #[tokio::test]
+    async fn display_name_is_exact_and_does_not_refresh_expired_input_proof() {
+        let pty = Pty::spawn(
+            SpawnSpec {
+                program: "/bin/sleep".into(),
+                args: vec!["30".into()],
+                cwd: "/tmp".into(),
+                env: BTreeMap::new(),
+                geometry: Geometry::default(),
+            },
+            Limits::default(),
+        )
+        .unwrap();
+        let probe = pty.observation_probe();
+        let (foreground, image) = tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let deadline = Instant::now() + Duration::from_secs(1);
+                if let Ok(mut sample) = probe.sample(deadline) {
+                    let foreground = sample.foreground();
+                    if sample.pin_images(deadline).is_ok()
+                        && let Some(image) = sample
+                            .into_processes()
+                            .into_iter()
+                            .find_map(|mut process| process.take_input_image())
+                    {
+                        break (foreground, image);
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let names = Names::default();
+        let target = Target::new(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        )
+        .unwrap();
+        let name = AgentName::parse("first").unwrap();
+        let renamed = AgentName::parse("second").unwrap();
+        let expired = Instant::now() - Duration::from_secs(1);
+        let request = Request::new(target.workspace_id, target.pane_id, target.run_id).unwrap();
+        names
+            .set(
+                target,
+                Some(name),
+                Kind::Claude,
+                foreground,
+                image.clone(),
+                expired,
+                42,
+                Weak::new(),
+            )
+            .unwrap();
+        assert!(names.active(request).is_none());
+        assert_eq!(names.display_name(target, Kind::Claude), Some(name));
+        for other in [
+            Target {
+                workspace_id: Uuid::new_v4(),
+                ..target
+            },
+            Target {
+                pane_id: Uuid::new_v4(),
+                ..target
+            },
+            Target {
+                run_id: Uuid::new_v4(),
+                ..target
+            },
+            Target {
+                agent_id: Uuid::new_v4(),
+                ..target
+            },
+        ] {
+            assert_eq!(names.display_name(other, Kind::Claude), None);
+        }
+        assert_eq!(names.display_name(target, Kind::Codex), None);
+        {
+            let table = names.0.lock().unwrap();
+            assert_eq!(table[0].expires, expired);
+            assert_eq!(table[0].expires_at, 42);
+        }
+        names
+            .set(
+                target,
+                Some(renamed),
+                Kind::Claude,
+                foreground,
+                image.clone(),
+                expired,
+                42,
+                Weak::new(),
+            )
+            .unwrap();
+        assert_eq!(names.display_name(target, Kind::Claude), Some(renamed));
+        assert!(names.active(request).is_none());
+        names
+            .set(
+                target,
+                None,
+                Kind::Claude,
+                foreground,
+                image,
+                expired,
+                42,
+                Weak::new(),
+            )
+            .unwrap();
+        assert_eq!(names.display_name(target, Kind::Claude), None);
+        assert!(names.active(request).is_none());
+        pty.stop();
+        tokio::time::timeout(Duration::from_secs(4), pty.exit_observer().wait())
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }

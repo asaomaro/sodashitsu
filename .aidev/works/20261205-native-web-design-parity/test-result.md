@@ -632,3 +632,38 @@ rootが原典ScheduleViewの対象/保存/実行導線とcurrent NativeSchedules
 `web-design-parity-agent-schedule-browser-v1` exit1/3.995秒 SHAa458b07f1599d689ef17609cd0f059fb4bd3f27fe882b085919cd6789822db38：実agent対象job登録と一覧表示は成功。fixtureが作成receipt{id,revision}をdraftと誤読。primary browserの続くGET document.jobs[].draftで確認する形へ修正。
 `agent-schedule-browser-v2` exit1/33.883秒 SHA7506bbb338843a1b89db21b5ae99102335ea85261475bc855ef1c0bbdad4cdd6：登録/手動実行は成功、配送は正式な入力待ち報告のないfixtureを拒否しfailed。SessionStartと見た目のidleだけではPromptReadinessのcandidateを満たさない。私有actorから既存CLIで実Notification/idle_promptを送るfixture修正のみ。製品の送信保護は維持。
 `web-design-parity-agent-schedule-browser-v3` exit0/5.092秒 SHA8b84c7598c5e686bfc3b36fd6ff197ded7b5937640c6c93ffe0424c06345fbd5：既存GUIで実pane UUIDへ未来once/指示を登録、手動実行1回、実sent履歴、実raw PTYの完全な指示bytes1回、同run維持、base復帰後の受信描画PASS。異なるrunへの送信拒否・実provider動作・desktop reminderはこのGUI証拠に含めない。T4の全体完了/配布・正式taskcheckと混同しない。
+
+
+## T4 子会話本文・表示名の限定検証（作業中）
+原典の子本文整形/窓/storeとnative Record/Brokerをrootが一次照合。`web-design-parity-child-core-v1` exit0/38.061秒 SHAe4cf83e8573c0ce8825cf589b05850eb9320c8a39626bb24051f5f00aec01a3d：protocol/json2件・source4件PASS。この後選択UUIDでcursorをsaltする実装を追加。
+`web-design-parity-child-check-v2` exit0/110.453秒 SHA8ad74536409580bbfcefabac9591366964cc27363004fdd94ce0a6aca66b1b08：salt跨ぎを同じsource試験内で確認した4件PASS、server/CLIのtests metadata・対象fmt検査PASS。追加server/Namesテストの実行済とは数えない。
+`child-web-v1` exit2/27.480秒 SHA fef7a8629b9688b7a0b922a4e0adf231921fe07da39ea324d15118fb3fb2ced6：live専用枝のhistorical参照とawait後のprops可視性の型検査失敗。到達不能参照を除き、可視性を関数で再評価した。
+`web-design-parity-child-web-v2` exit0/29.614秒 SHAfb4df2efa194b8233fe55eec43b3f2f9cad375e08bf09ce733e35ad0a841d62a：候補Vue型/build、選択所有/active投影9件、child/active decoderとClient計202件PASS。履歴/個別usage/送信は既存DOMを保持し未実装能力として無効化、T4必須残範囲。
+名前の負対照 `web-design-parity-name-display-before-v1` exit1/46.822秒 SHA062d78985528cb0df7627c88c368e34dafcb99b2e2a4a42819d4c31aa41dafcd：保存済の修正前server（SHA2c504e731add45874425d95f641ea74d1a7aa60afc7a9b76e1f552a0fee0d505）で同じGUIを実行し、名前設定成功後の表示反映で失敗。生出力:
+```text
+ExpectError: expect(received).toBe(expected)
+Expected: true
+Received: false
+Timeout 20000ms exceeded while waiting on the predicate
+check-agent-name.mjs:164:268
+```
+修正後release buildと実画面検証は継続中。T4のチェック・全体受入率は変更しない。
+
+`web-design-parity-child-name-build-v1` exit0/282.850秒 SHAa2ece62c8e2814dbdcc343969e1e0f5a56976ed041acd62ad16e6a37f01c95d4：release soda/sodactlを順にbuild。binary SHA soda=1348bfb04c73504cef2533d6682ef69e80b03c1953278d520cf04d5cb1d00b11、sodactl=d2517ae886498dcf0e8c07bc4a872bb095ea5002c21e06485d84c548025fe6f4。未コミットの編成WIPも含む作業treeの限定検証であり、正式clean smokeとは別。
+`web-design-parity-name-display-after-v1` exit0/21.005秒 SHAe01bc894da6eedf9256603c690b0dc3b51123aa621c71a953e13ef5e749ac635：同fixture、実管理接続で名前設定しprimary display/Sidebar/PaneInfoの表示、同instance UUIDで6.5秒以上後の実採取、変更、null解除PASS。表示更新のための名前resolve/setや入力proof延命は行わない。
+`web-design-parity-child-browser-v1` exit1/11.341秒 SHA89fb5d57d319ae246219d40626b189f08f9ec4f0818b26f3df443dd18af73db2：実CLI10field/revision、Sidebar本文4種、文字の隔離・readonly、追記はPASS。fixtureが原典にもないSidebar閉鎖後の行focusを要求して失敗。原典closeを照合し、既存の行可視性へ修正。グラフ閉鎖後は原典どおり親nodeへfocusする期待に修正。
+`web-design-parity-child-browser-v2` exit1/30.796秒 SHAbf5e809be40da687e27cbe7ee016e5ad2fe3b55710d51775b6bd08594cfa402f：同製品でSidebarから閉鎖までPASS。graphはopen receiptを受け取るがreadを送らずloadingのまま。optional Boolean prop activeが未指定時にfalseとなるVueの規則とvisible判定が不一致。GraphWindowの既定active=trueを明示するnative接続側の修正を行う。生出力:
+```text
+ExpectError: expect(locator).toContainText(expected) failed
+Locator: locator('[data-graph-view]').locator('[data-subagent-transcript]').locator('[data-kind="prompt"]')
+Expected substring: "CHILD_PROMPT"
+Timeout: 20000ms
+Error: element(s) not found
+check-child-transcript.mjs:193:125
+```
+修正前の実primary WSでchild_transcript_open成功・その後read0件を確認。原典にないnative側導入不具合として記録する。
+
+`web-design-parity-child-web-v3` exit0/15.423秒 SHAaea59ddf2b5e6d3ca8602817d5687c729f68382585e029ee51868214d3701757：active既定値の修正後、候補type/build PASS。Rustは同一binaryを使用。
+`web-design-parity-child-browser-v3` exit1/42.141秒 SHA5a91d8d609a6dc1f3cf560308a8f83685e7a40002616def39aac76a8d1cb6355：Sidebar全前段とgraph本文/閉鎖/親nodefocusまでPASS。次にfixtureが子窓の覆う端末中央をクリックしStop入力を作ろうとして遮られた。Stop/clearは私有actorへの既存管理接続から実hookを発生させる前提作成に変更し、利用者の表示結果はprimary DOM/WSで判定する。製品変更なし。
+
+`web-design-parity-child-browser-v4` exit0/11.939秒 SHA4b26bc11b8eb8254b917f14d26c94d4758b176981b4c25a6d2c62e13977f8171：同server/修正後bundleで、実CLIの10field/revision/child一致、Sidebar/graphの実prompt/say/tool/result、結果の折畳み、HTML文字列を文字として表示、readonlyキー、追記、graph閉鎖の親nodefocus、再選択後の実Stopと継続追記、running=false、親clear後の窓/旧本文退役PASS。別WSのselector拒否・満杯・期限競合・親ABAのserver試験は準備/metadataまでで、このGUI証拠へ含めない。正式履歴・個別usage/送信・他provider・全体taskcheck/clean smoke/fresh finalは継続。

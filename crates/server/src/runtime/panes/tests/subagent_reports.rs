@@ -93,12 +93,18 @@ async fn actual_child_reports_are_bound_to_the_parent_pane_and_run() {
     a.target = scope_a;
     a.operation = stop_child(A_SESSION, "unknown");
     assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(scope_a));
+    let unreported = inspect(&f, f.target()).await.0;
+    let revision = unreported["report_revision"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
     assert_eq!(
-        inspect(&f, f.target()).await.0,
+        unreported,
         json!({
             "version":1, "workspace_id":f.workspace, "pane_id":f.pane, "run_id":f.run,
             "status":"unreported", "count":null, "agents":[], "list_truncated":false,
-            "count_incomplete":false,
+            "count_incomplete":false, "report_revision":revision,
         })
     );
     a.operation = start_child(A_SESSION, "child_a", "Explore");
@@ -121,7 +127,7 @@ async fn actual_child_reports_are_bound_to_the_parent_pane_and_run() {
         json!({
             "version":1, "workspace_id":f.workspace, "pane_id":f.pane, "run_id":f.run,
             "status":"reported", "count":1, "agents":[{"agent_id":"child_a", "agent_type":"Explore", "started_at_ms":started}],
-            "list_truncated":false, "count_incomplete":false,
+            "list_truncated":false, "count_incomplete":false, "report_revision":revision,
         })
     );
     a.operation = start_child(A_SESSION, "child_a", "Plan");
@@ -175,7 +181,9 @@ async fn actual_child_reports_are_bound_to_the_parent_pane_and_run() {
     let target =
         sodashitsu_agent_observation::Request::new(f.workspace, f.pane, fresh.target.run_id)
             .unwrap();
-    assert_eq!(inspect(&f, target).await.0["status"], "unreported");
+    let reset = inspect(&f, target).await.0;
+    assert_eq!(reset["status"], "unreported");
+    assert!(reset["report_revision"].is_null());
     shared
         .panes
         .call(secret, Operation::Remove(workspace_b))

@@ -123,7 +123,18 @@ impl Screen {
                 DisplayValue::Absent(captured) if Instant::now().checked_duration_since(captured).is_some_and(|age| age < Duration::from_millis(sodashitsu_agent_observation::limits::FRESH_MS)) => ("absent", Value::Null, Value::Null, Value::Null),
                 DisplayValue::Observed(state, observed_at) if Instant::now().checked_duration_since(state.captured_at).is_some_and(|age| age < Duration::from_millis(sodashitsu_agent_observation::limits::FRESH_MS)) => {
                     let mut agent = json!({"id":state.agent.id(),"kind":state.agent.kind(),"state":state.agent.state(),"since_ms":state.since_ms,"completion_seq":state.completion_seq,"seen_seq":state.seen_seq});
-                    if let Some(name) = state.agent.name() { agent["name"] = json!(name); }
+                    // Only a fresh observed instance can carry a presentation name;
+                    // the tracker may hold a stale name after a rename or clear.
+                    #[cfg(target_os = "linux")]
+                    if let Some(name) = shared.agents.names.display_name(
+                        sodashitsu_protocol::agent_keys::Target {
+                            workspace_id: pane.workspace_id,
+                            pane_id: pane.pane_id,
+                            run_id: pane.run_id,
+                            agent_id: state.agent.id(),
+                        },
+                        state.agent.kind(),
+                    ) { agent["name"] = json!(name); }
                     ("observed", agent, json!(observed_at), json!(observed_at + sodashitsu_agent_observation::limits::FRESH_MS))
                 }
                 _ => ("unknown", Value::Null, Value::Null, Value::Null),

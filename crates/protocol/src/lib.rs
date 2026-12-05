@@ -196,9 +196,9 @@ pub mod agent_transfer;
 #[cfg(feature = "json")]
 pub mod agent_usage;
 #[cfg(feature = "json")]
-pub mod resource_monitor;
-#[cfg(feature = "json")]
 pub mod browser_context;
+#[cfg(feature = "json")]
+pub mod child_transcript;
 pub mod clipboard_image;
 #[cfg(feature = "json")]
 pub mod desktop_conversation;
@@ -225,6 +225,8 @@ pub mod pane_invocation;
 pub mod pane_question;
 #[cfg(feature = "json")]
 pub mod project_exec;
+#[cfg(feature = "json")]
+pub mod resource_monitor;
 #[cfg(feature = "json")]
 pub mod session_tools;
 #[cfg(feature = "json")]

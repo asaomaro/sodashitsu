@@ -315,6 +315,12 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentUsage,
     #[cfg(target_os = "linux")]
+    ChildTranscriptOpen,
+    #[cfg(target_os = "linux")]
+    ChildTranscriptRead,
+    #[cfg(target_os = "linux")]
+    ChildTranscriptClose,
+    #[cfg(target_os = "linux")]
     AgentSummary,
     #[cfg(target_os = "linux")]
     AgentSummaryCached,
@@ -1221,6 +1227,8 @@ pub(super) async fn run(
     let mut source_watch: Option<ConversationPending> = None;
     let mut model_catalog: Option<ConversationPending> = None;
     let mut conversation_source = ConversationSources::default();
+    #[cfg(target_os = "linux")]
+    let mut child_selections = conversation::ChildSelections::default();
     let mut preview: Option<PreviewPending> = None;
     #[cfg(target_os = "linux")]
     let mut preview_controller = PreviewControllerScreen::new(
@@ -1581,6 +1589,7 @@ pub(super) async fn run(
                     &shared,
                     &mut lease,
                     &mut conversation_source,
+                    &mut child_selections,
                 )
                 .await
                 .is_err()
@@ -2397,6 +2406,47 @@ pub(super) async fn run(
                                 break;
                             }
                         }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::ChildTranscriptOpen | Method::ChildTranscriptRead
+                ) {
+                    match conversation::start_child(
+                        request,
+                        &conversation,
+                        &mut child_selections,
+                        &shared,
+                        &lease,
+                    ) {
+                        Ok(pending) => conversation = Some(pending),
+                        Err((id, error)) => {
+                            if conversation::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(request.method, Method::ChildTranscriptClose) {
+                    if conversation::close_child(
+                        request,
+                        &mut conversation,
+                        &mut child_selections,
+                        &mut socket,
+                        &shared,
+                        &mut lease,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
                     }
                     continue;
                 }

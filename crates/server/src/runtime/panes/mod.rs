@@ -361,17 +361,23 @@ pub(in crate::runtime) enum GraphSettingsRequest {
     },
 }
 #[cfg(target_os = "linux")]
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum ReportKind {
     Parent,
     Subagents,
     WorkBinding,
+    Child {
+        id: sodashitsu_protocol::subagent_report::Id,
+        revision: Uuid,
+        require_active: bool,
+    },
 }
 #[cfg(target_os = "linux")]
 pub(super) enum ReportSnapshot {
     Parent(sodashitsu_protocol::agent_report::State),
-    Subagents(sodashitsu_protocol::subagent_report::Snapshot),
+    Subagents(sodashitsu_protocol::subagent_report::Snapshot, Option<Uuid>),
     WorkBinding(BindingScope),
+    Child(BindingScope, bool),
 }
 #[cfg(target_os = "linux")]
 struct ReportRead {

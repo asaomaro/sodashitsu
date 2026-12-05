@@ -100,7 +100,10 @@ impl Read {
                     }
             }
             Self::Subagents => {
-                fields.len() == 9
+                fields.len() == 10
+                    && value.get("report_revision").is_some_and(|revision| {
+                        revision.is_null() || revision.as_str().and_then(parse_id).is_some()
+                    })
                     && value["list_truncated"].is_boolean()
                     && value["count_incomplete"].is_boolean()
                     && value["agents"].is_array()
@@ -344,14 +347,33 @@ mod tests {
                 .response(usage.to_string().as_bytes(), target)
                 .is_err()
         );
-        let subagents = json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),
+        let mut subagents = json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),
             "run_id":target.run_id(),"status":"unreported","count":null,"agents":[],
-            "list_truncated":false,"count_incomplete":false});
+            "list_truncated":false,"count_incomplete":false,"report_revision":null});
         assert!(
             Read::Subagents
                 .response(subagents.to_string().as_bytes(), target)
                 .is_ok()
         );
+        subagents["report_revision"] = json!(Uuid::from_u128(4));
+        assert!(
+            Read::Subagents
+                .response(subagents.to_string().as_bytes(), target)
+                .is_ok()
+        );
+        subagents["report_revision"] = json!("not-a-uuid");
+        assert!(
+            Read::Subagents
+                .response(subagents.to_string().as_bytes(), target)
+                .is_err()
+        );
+        subagents.as_object_mut().unwrap().remove("report_revision");
+        assert!(
+            Read::Subagents
+                .response(subagents.to_string().as_bytes(), target)
+                .is_err()
+        );
+        subagents["report_revision"] = json!(null);
         let repeated = format!(
             r#"{{"run_id":"{}",{}"#,
             target.run_id(),

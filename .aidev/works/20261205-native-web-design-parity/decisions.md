@@ -81,3 +81,10 @@
 
 ## D45: 稼働中の子は既存報告のスナップショットと受領時刻を表示する
 rootが原典SubagentTracker/Transcript/Historyの責務を照合。active一覧の開始時刻はserverでの最初の受領であり、正式な終了履歴の時刻ではない。既存Reports/Tracker/HTTPの上限と親切替を保ち、hook wireは不変更。Vueは既存report watch/失効とagent表示instanceを共有し、可視対象最大64を単一HTTPで巡回する。親の退役を観測した旧応答は拒否する。独立HTTP/WS間で失効到着前まで固定親世代を保証する契約や子本文の権限には転用しない。欠測時刻・不完全件数・unknown stateと実read能力なしを正直に表現する。子本文/履歴/usage/送信はT4の残範囲。
+
+## D46: 子会話は現在の親報告世代から選択し、既存の安全な記録読取りへ結ぶ
+rootが固定原典のReader/ChildConversationWindow/Graph viewer・native Record/Brokerを照合。選択時に実tuple・子ID・同じHub採取のreport_revision・全active所属を確認し、通常WS所有の最大64選択に固定。Stop後は既選択だけ継続し、親報告退役・切断・明示closeで失効、30分の無アクセス期限は原典同様に有効readで延長する。子IDは供給側の論理会話IDであり、新しいincarnation基盤を作らず既存file identity/cursor/resetを使う。子独自のpoolや保存・初回移行は加えず、共有2物理IO枠とRecord/Brokerのsettlement/publicationを再利用する。parent Pageはtool/resultを除くため、子の抜粋整形だけ原典アルゴリズムをRustへ移す。画面は既存窓/CSS/追従/折畳みを維持し、未確認fileをhasTranscriptとせず読取り要求の能力を区別する。正式終了履歴・個別usage・送信は後続のT4。
+
+
+## D47: 表示名は実観測した同一インスタンスの確定名だけを使う
+入力用Namesの期限を表示pollで延長すると権限の寿命が変わるため、既存のfresh display tupleとprovider kindに一致する確定名のscalarだけを取得する。名前変更・解除後に古いtracker名へ戻さず、未確定予約を表示しない。別workspace/run/instanceでは通常の再bindが必要。新しい入力pinや観測poolを作らず、表示鮮度と入力資格を分ける。実画面の持続表示・変更・解除は限定検証し、正式T4点検は全体が揃った後に行う。

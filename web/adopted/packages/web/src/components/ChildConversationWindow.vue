@@ -17,6 +17,8 @@ import { useChildConversationStore } from "../store/childConversation.js";
 import { useSessionStore } from "../store/session.js";
 import SubagentUsagePanel from "./SubagentUsagePanel.vue";
 import SubagentTranscriptWindow from "./graph/SubagentTranscriptWindow.vue";
+// Current native child selection supports reading only; remaining operations await native APIs.
+const capabilities = { history: false, usage: false, direct: false, parentSend: false } as const;
 const store = useChildConversationStore(),
   session = useSessionStore(),
   conn = inject(ConnectionKey, null);
@@ -67,7 +69,7 @@ const direct = computed(
   () => !target.value?.historical && controlState.value?.capability?.mode === "direct" && !controlState.value.deliveryUnknown,
 );
 const controlNote = computed(() =>
-  target.value?.historical
+  !capabilities.direct ? "この子の記録は閲覧専用です。送信はまだ利用できません。" : target.value?.historical
     ? "終了した子の記録を表示しています。子へ直接送信せず、親へ依頼できます。"
     : controlState.value
       ? subagentControlMessage(controlState.value)
@@ -95,7 +97,7 @@ watch(
     busy.value = false;
     note.value = "";
     const t = target.value;
-    if (t && conn && !t.historical) {
+    if (capabilities.direct && t && conn && !t.historical) {
       control = new SubagentConversationControl(
         conn,
         { paneId: t.paneId, agentId: t.agentId },
@@ -162,7 +164,7 @@ const parentExpectation = computed(() => {
     : null;
 });
 function prepareParent(): void {
-  if (!target.value || pending.value || currentScope.value !== target.value.scope) return;
+  if (!capabilities.parentSend || !target.value || pending.value || currentScope.value !== target.value.scope) return;
   compose.value = true;
   note.value = "";
   if (!draft.value)
@@ -174,6 +176,7 @@ async function sendParent(): Promise<void> {
     g = generation,
     text = draft.value;
   if (
+    !capabilities.parentSend ||
     !t ||
     !expect ||
     !conn ||
@@ -236,35 +239,33 @@ async function sendParent(): Promise<void> {
     <div v-if="showChildren" class="child-history" aria-label="親の子一覧">
       <SubagentList :subagents="pane?.agent?.subagents"
         ><template #selection="{ item }"
-          ><button data-assistant-feature @click="store.open(target.paneId, item.id)">
+          ><button data-assistant-feature :disabled="!item.canRequestTranscript" @click="store.open(target.paneId, item.id)">
             {{ item.description || item.type || "子" }}の会話を開く
           </button></template
         ></SubagentList
       >
       <button
         data-assistant-feature
+        :disabled="!capabilities.history"
         :aria-expanded="historyOpen"
         @click="historyOpen = !historyOpen"
       >
         終了した子
       </button>
-      <SubagentHistoryList v-if="historyOpen" :pane-id="target.paneId" @select="openHistoryChild" />
+      <SubagentHistoryList v-if="capabilities.history && historyOpen" :pane-id="target.paneId" @select="openHistoryChild" />
     </div>
-    <div v-else class="child-history">
+    <div v-show="!showChildren" class="child-history">
       <SubagentTranscriptWindow
         v-if="
-          target.historical
-            ? target.historical.hasTranscript
-            : child
-              ? child.hasTranscript
-              : target.readable
+          !target.historical && target.readable && !!target.reportRevision
         "
-        :key="`${target.scope}:${target.agentId}:${target.historical?.entryId ?? 'current'}`"
+        :key="`${target.scope}:${target.agentId}:current`"
         inline
         bare
         :pane-id="target.paneId"
         :agent-id="target.agentId"
-        v-bind="target.historical ? { historyEntryId: target.historical.entryId } : {}"
+        :report-revision="target.reportRevision"
+        :active="!showChildren"
         :parent-name="parentName"
         :title="target.childName"
         @close="store.close()"
@@ -273,6 +274,7 @@ async function sendParent(): Promise<void> {
     </div>
     <footer v-if="!showChildren">
       <SubagentUsagePanel
+        v-if="capabilities.usage"
         :key="`${target.scope}:${target.agentId}:${target.historical?.entryId ?? 'current'}:usage`"
         :pane-id="target.paneId"
         :agent-id="target.agentId"
@@ -293,7 +295,7 @@ async function sendParent(): Promise<void> {
           子へ送信
         </button>
       </form>
-      <button data-assistant-feature :disabled="pending" @click="prepareParent">
+      <button data-assistant-feature :disabled="!capabilities.parentSend || pending" @click="prepareParent">
         親へ依頼する下書き
       </button>
       <form v-if="compose" @submit.prevent="sendParent">

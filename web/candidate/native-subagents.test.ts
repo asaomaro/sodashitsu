@@ -3,7 +3,7 @@ import { NativeSubagents } from './native-subagents';
 import type { SubagentOwner } from './native-subagents';
 import type { SubagentSnapshot } from '../src/agent-subagents';
 const pane = { workspace_id:'w',pane_id:'p',run_id:'r' };
-const value: SubagentSnapshot = {count:0,agents:[],list_truncated:false,count_incomplete:false};
+const value: SubagentSnapshot = {report_revision:'44444444-4444-4444-8444-444444444444',count:0,agents:[],list_truncated:false,count_incomplete:false};
 it('retires an observed old parent while retaining a single physical read', async () => {
   let owner: SubagentOwner = {pane,instance:'a',current:()=>owner.instance==='a'};
   let finish!: (v:SubagentSnapshot)=>void;

@@ -150,6 +150,26 @@ impl Broker {
         Ok((page.ok_or(Failure::NotFound)?, scope))
     }
 
+    pub(super) async fn child_transcript(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        id: sodashitsu_protocol::subagent_report::Id,
+        selection: [u8; 16],
+        cursor: Option<Cursor>,
+        deadline: Instant,
+    ) -> RecordRead<sodashitsu_protocol::child_transcript::Page> {
+        self.read_record(scope, deadline, move |sources, context, engine, session| {
+            if engine != ReportedEngine::Core(sodashitsu_protocol::agent_report::Engine::Claude) {
+                return Err(sodashitsu_persist::Error::new(
+                    sodashitsu_persist::Kind::Unsupported,
+                    sodashitsu_persist::Stage::Read,
+                ));
+            }
+            sources.child_transcript(context, session, &id, selection, cursor.as_ref())
+        })
+        .await
+    }
+
     pub(super) async fn todos(
         self: &Arc<Self>,
         scope: BindingScope,

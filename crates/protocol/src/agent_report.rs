@@ -537,6 +537,10 @@ impl Reports {
     pub fn children(&self) -> subagent_report::Snapshot {
         self.children.snapshot()
     }
+
+    pub fn child_is_active(&self, id: &subagent_report::Id) -> bool {
+        self.children.contains(id)
+    }
 }
 
 #[cfg(test)]

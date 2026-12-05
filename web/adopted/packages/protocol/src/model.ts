@@ -197,6 +197,8 @@ export interface SubagentInfo {
    * 読む側（20261008-graph-first PR6c）は、pane の id とサブエージェントの id だけを送り、場所はサーバが組み立てる。
    */
   hasTranscript?: boolean;
+  canRequestTranscript?: boolean;
+  reportRevision?: string;
 }
 
 export interface AgentInfo {

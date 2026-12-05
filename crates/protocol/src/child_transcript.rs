@@ -1,0 +1,165 @@
+//! Strict per-connection child transcript selection requests and bounded pages.
+use crate::{agent_conversation::Cursor, pane_invocation::parse_id, subagent_report::Id};
+use serde::Serialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+pub const MAX_SELECTIONS: usize = 64;
+pub const FRAME_BYTES: usize = 1024 * 1024;
+pub const MAX_ENTRIES: usize = 200;
+pub const TEXT_UNITS: usize = 4000;
+
+pub struct Open {
+    pub workspace_id: Uuid,
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+    pub agent_id: Id,
+    pub report_revision: Uuid,
+}
+impl Open {
+    pub fn parse(value: Value) -> Option<Self> {
+        let fields = value.as_object()?;
+        if fields.len() != 5 {
+            return None;
+        }
+        let uuid = |name: &str| parse_id(fields.get(name)?.as_str()?);
+        let result = Self {
+            workspace_id: uuid("workspace_id")?,
+            pane_id: uuid("pane_id")?,
+            run_id: uuid("run_id")?,
+            agent_id: Id::parse(fields.get("agent_id")?.as_str()?)?,
+            report_revision: uuid("report_revision")?,
+        };
+        if result.workspace_id == result.pane_id
+            || result.workspace_id == result.run_id
+            || result.pane_id == result.run_id
+        {
+            return None;
+        }
+        Some(result)
+    }
+}
+pub struct Read {
+    pub selection_id: Uuid,
+    pub cursor: Option<Cursor>,
+}
+impl Read {
+    pub fn parse(value: Value) -> Option<Self> {
+        let fields = value.as_object()?;
+        if !(1..=2).contains(&fields.len())
+            || fields
+                .keys()
+                .any(|key| key != "selection_id" && key != "cursor")
+        {
+            return None;
+        }
+        let selection_id = parse_id(fields.get("selection_id")?.as_str()?)?;
+        let cursor = match fields.get("cursor") {
+            None => None,
+            Some(value) => {
+                let fields = value.as_object()?;
+                if fields.len() != 2 {
+                    return None;
+                }
+                Some(Cursor::new(
+                    fields.get("offset")?.as_u64()?,
+                    fields.get("revision")?.as_str()?.to_owned(),
+                )?)
+            }
+        };
+        Some(Self {
+            selection_id,
+            cursor,
+        })
+    }
+}
+pub fn close(value: Value) -> Option<Uuid> {
+    let fields = value.as_object()?;
+    if fields.len() != 1 {
+        return None;
+    }
+    parse_id(fields.get("selection_id")?.as_str()?)
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct Entry {
+    pub kind: &'static str,
+    pub text: String,
+    pub name: Option<String>,
+    pub at: Option<String>,
+    pub error: Option<bool>,
+    pub truncated: bool,
+}
+#[derive(Clone, Debug)]
+pub struct Page {
+    pub status: &'static str,
+    pub reason: Option<&'static str>,
+    pub entries: Vec<Entry>,
+    pub cursor: Option<Cursor>,
+    pub reset: bool,
+    pub omitted_before: bool,
+    pub clipped: bool,
+}
+impl Page {
+    pub fn encode(
+        &self,
+        id: u32,
+        selection_id: Uuid,
+        agent_id: &str,
+        running: bool,
+    ) -> Result<String, crate::json::Error> {
+        crate::json::encode(
+            &json!({"id":id,"result":{"version":1,"selection_id":selection_id,"agent_id":agent_id,"status":self.status,"reason":self.reason,"entries":self.entries,"cursor":self.cursor,"reset":self.reset,"omitted_before":self.omitted_before,"clipped":self.clipped,"running":running,"state":"unknown"}}),
+            crate::json::Limits {
+                input_bytes: FRAME_BYTES,
+                output_bytes: FRAME_BYTES,
+                max_depth: 8,
+                max_nodes: 2048,
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn selection_requests_are_closed_and_cursor_is_verified() {
+        let id = |n| Uuid::from_u128(n).to_string();
+        let open = json!({"workspace_id":id(1),"pane_id":id(2),"run_id":id(3),"agent_id":"child-1","report_revision":id(4)});
+        assert!(Open::parse(open.clone()).is_some());
+        let mut extra = open;
+        extra["path"] = json!("/not-allowed");
+        assert!(Open::parse(extra).is_none());
+        assert!(
+            Read::parse(
+                json!({"selection_id":id(5),"cursor":{"offset":1,"revision":"a".repeat(64)}})
+            )
+            .is_some()
+        );
+        assert!(Read::parse(json!({"selection_id":id(5),"cursor":null})).is_none());
+        assert!(
+            Read::parse(
+                json!({"selection_id":id(5),"cursor":{"offset":1,"revision":"x".repeat(64)}})
+            )
+            .is_none()
+        );
+        assert!(close(json!({"selection_id":id(5),"extra":true})).is_none());
+    }
+    #[test]
+    fn pending_has_no_invented_cursor_or_state() {
+        let page = Page {
+            status: "pending",
+            reason: None,
+            entries: Vec::new(),
+            cursor: None,
+            reset: false,
+            omitted_before: false,
+            clipped: false,
+        };
+        let encoded = page.encode(1, Uuid::from_u128(2), "child", true).unwrap();
+        let value: Value = serde_json::from_str(&encoded).unwrap();
+        assert!(value["result"]["cursor"].is_null());
+        assert!(value["result"]["reason"].is_null());
+        assert_eq!(value["result"]["state"], "unknown");
+    }
+}

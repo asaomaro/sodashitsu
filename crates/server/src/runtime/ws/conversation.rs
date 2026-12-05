@@ -6,7 +6,7 @@ use crate::runtime::{
     bridge::realm::{Actor, WeakActor},
     caller::CallerGrant,
     lifecycle::ConnectionGrant,
-    panes::BindingScope,
+    panes::{BindingScope, ReportKind, ReportSnapshot},
 };
 use serde_json::Value;
 use sodashitsu_agent_observation::Request as PaneRequest;
@@ -221,6 +221,7 @@ pub(super) struct Pending {
     completed: Option<Result<Prepared, ReadFailure>>,
     generates_summary: bool,
     subscription: Option<(Uuid, bool)>,
+    child_selection: Option<Uuid>,
 }
 
 impl Pending {
@@ -247,6 +248,183 @@ struct Prepared {
     deadline: Instant,
     mutation: bool,
     subscription: Option<(Uuid, bool)>,
+    child_open: Option<(Uuid, ChildSelection)>,
+}
+
+#[derive(Clone)]
+struct ChildSelection {
+    target: agents::Target,
+    scope: BindingScope,
+    id: sodashitsu_protocol::subagent_report::Id,
+    revision: Uuid,
+    expires: Instant,
+}
+#[derive(Default)]
+pub(super) struct ChildSelections(std::collections::HashMap<Uuid, ChildSelection>);
+impl ChildSelections {
+    fn expire(&mut self) {
+        self.0.retain(|_, entry| {
+            entry.expires > Instant::now() && entry.scope.check_report().is_ok()
+        });
+    }
+}
+
+pub(super) fn start_child(
+    request: Request,
+    pending: &Option<Pending>,
+    selections: &mut ChildSelections,
+    shared: &Arc<Shared>,
+    lease: &ClientLease,
+) -> Result<Pending, (u32, Failure)> {
+    let id = request.id;
+    if id == 0 {
+        return Err((id, Failure::Invalid));
+    }
+    if pending.is_some() {
+        return Err((id, Failure::Busy));
+    }
+    if shared.actor.is_some() {
+        return Err((id, Failure::Unauthorized));
+    }
+    let connection = lease
+        .grant(&shared.auth)
+        .map_err(|error| (id, agents::runtime(error)))?;
+    if !connection.is_normal_for(&shared.clients) {
+        return Err((id, Failure::Unauthorized));
+    }
+    let caller = shared
+        .agents
+        .caller(lease.secret())
+        .map_err(|error| (id, error))?;
+    selections.expire();
+    let params = request.params.ok_or((id, Failure::Invalid))?;
+    let deadline = agent_usage::deadline();
+    let mut selection_key = None;
+    let task: std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Prepared, ReadFailure>> + Send>,
+    > = match request.method {
+        Method::ChildTranscriptOpen => {
+            if selections.0.len() >= sodashitsu_protocol::child_transcript::MAX_SELECTIONS {
+                return Err((id, Failure::Busy));
+            }
+            let input = sodashitsu_protocol::child_transcript::Open::parse(params)
+                .ok_or((id, Failure::Invalid))?;
+            let location = PaneRequest::new(input.workspace_id, input.pane_id, input.run_id)
+                .map_err(|_| (id, Failure::Invalid))?;
+            let shared = shared.clone();
+            Box::pin(async move {
+                let target = shared.agents.bind(caller, location)?;
+                let snapshot = shared
+                    .panes
+                    .read_agent_report(
+                        target.clone(),
+                        ReportKind::Child {
+                            id: input.agent_id.clone(),
+                            revision: input.report_revision,
+                            require_active: true,
+                        },
+                    )
+                    .await?;
+                let ReportSnapshot::Child(scope, _) = snapshot else {
+                    return Err(Failure::Internal.into());
+                };
+                let selection_id = Uuid::new_v4();
+                let selection = ChildSelection {
+                    target,
+                    scope: scope.clone(),
+                    id: input.agent_id,
+                    revision: input.report_revision,
+                    expires: Instant::now() + Duration::from_secs(30 * 60),
+                };
+                let encoded = encode(
+                    &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+                    1024,
+                )
+                .map_err(|_| Failure::Internal)?;
+                Ok(Prepared {
+                    payload: Payload::Encoded(encoded),
+                    scope: Arc::new(scope),
+                    subject: publication::Subject::AgentReport,
+                    connection,
+                    attachment: None,
+                    deadline,
+                    mutation: false,
+                    subscription: None,
+                    child_open: Some((selection_id, selection)),
+                })
+            })
+        }
+        Method::ChildTranscriptRead => {
+            let input = sodashitsu_protocol::child_transcript::Read::parse(params)
+                .ok_or((id, Failure::Invalid))?;
+            let selection = selections
+                .0
+                .get_mut(&input.selection_id)
+                .ok_or((id, Failure::NotFound))?;
+            selection
+                .scope
+                .check_report()
+                .map_err(|error| (id, error))?;
+            selection.expires = Instant::now() + Duration::from_secs(30 * 60);
+            let selection = selection.clone();
+            selection_key = Some(input.selection_id);
+            let shared = shared.clone();
+            Box::pin(async move {
+                let snapshot = shared
+                    .panes
+                    .read_agent_report(
+                        selection.target.clone(),
+                        ReportKind::Child {
+                            id: selection.id.clone(),
+                            revision: selection.revision,
+                            require_active: false,
+                        },
+                    )
+                    .await?;
+                let ReportSnapshot::Child(scope, running) = snapshot else {
+                    return Err(Failure::Internal.into());
+                };
+                let (page, scope) = shared
+                    .agent_usage
+                    .child_transcript(
+                        scope,
+                        selection.id.clone(),
+                        *input.selection_id.as_bytes(),
+                        input.cursor,
+                        deadline,
+                    )
+                    .await?;
+                let encoded = page
+                    .encode(id, input.selection_id, selection.id.as_str(), running)
+                    .map_err(|_| Failure::Internal)?;
+                Ok(Prepared {
+                    payload: Payload::Encoded(encoded),
+                    scope: Arc::new(scope),
+                    subject: publication::Subject::AgentReport,
+                    connection,
+                    attachment: None,
+                    deadline,
+                    mutation: false,
+                    subscription: None,
+                    child_open: None,
+                })
+            })
+        }
+        _ => return Err((id, Failure::Invalid)),
+    };
+    let (mut send, result) = oneshot::channel();
+    tokio::spawn(async move {
+        let output = tokio::select! { biased; _ = send.closed() => return, result = tokio::time::timeout_at(deadline.into(), task) => result.unwrap_or(Err(Failure::Cancelled.into())) };
+        let _ = send.send(output);
+    });
+    Ok(Pending {
+        id,
+        result,
+        completed: None,
+        generates_summary: false,
+        subscription: None,
+        child_selection: selection_key,
+    })
 }
 
 pub(super) struct Reply {
@@ -586,6 +764,7 @@ pub(super) fn start(
                 deadline,
                 mutation,
                 subscription,
+                child_open: None,
             })
         };
         let read = tokio::select! { biased;
@@ -606,6 +785,7 @@ pub(super) fn start(
         completed: None,
         generates_summary,
         subscription,
+        child_selection: None,
     })
 }
 
@@ -666,6 +846,7 @@ async fn summarize(
         deadline: agent_usage::deadline(),
         mutation: false,
         subscription: None,
+        child_open: None,
     })
 }
 
@@ -739,8 +920,9 @@ pub(super) async fn deliver(
     shared: &Shared,
     lease: &mut ClientLease,
     source: &mut SourceSubscriptions,
+    children: &mut ChildSelections,
 ) -> Result<(), ()> {
-    let prepared = match reply.result {
+    let mut prepared = match reply.result {
         Ok(prepared) => prepared,
         Err(ReadFailure::Agent(error)) => {
             return reject(reply.id, error, socket, shared, lease).await;
@@ -752,6 +934,13 @@ pub(super) async fn deliver(
             return reject_code(reply.id, code, socket, shared, lease).await;
         }
     };
+    let child_open = prepared.child_open.take();
+    if child_open.is_some() {
+        children.expire();
+        if children.0.len() >= sodashitsu_protocol::child_transcript::MAX_SELECTIONS {
+            return reject(reply.id, Failure::Busy, socket, shared, lease).await;
+        }
+    }
     let subscription = prepared.subscription.map(|(id, tools)| {
         (
             id,
@@ -836,6 +1025,9 @@ pub(super) async fn deliver(
             #[cfg(test)]
             shared.agent_usage.before_flush(prepared.deadline).await;
             queued.flush(socket, lease).await?;
+            if let Some((id, selection)) = child_open {
+                children.0.insert(id, selection);
+            }
             if let Some((id, scope, connection, tools)) = subscription {
                 source.retire_for_replacement(id).await;
                 source.insert(id, scope, connection, tools);
@@ -850,6 +1042,56 @@ pub(super) async fn deliver(
     };
     drop(issuance_guard);
     outcome
+}
+
+pub(super) async fn close_child(
+    request: Request,
+    pending: &mut Option<Pending>,
+    selections: &mut ChildSelections,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> Result<(), ()> {
+    let id = request.id;
+    if shared.actor.is_some() {
+        return reject(id, Failure::Unauthorized, socket, shared, lease).await;
+    }
+    let selection_id = match request
+        .params
+        .and_then(sodashitsu_protocol::child_transcript::close)
+    {
+        Some(value) if id != 0 => value,
+        _ => return reject(id, Failure::Invalid, socket, shared, lease).await,
+    };
+    let grant = match lease.grant(&shared.auth) {
+        Ok(grant) if grant.is_normal_for(&shared.clients) => grant,
+        _ => return reject(id, Failure::Unauthorized, socket, shared, lease).await,
+    };
+    selections.expire();
+    if selections.0.remove(&selection_id).is_none() {
+        return reject(id, Failure::NotFound, socket, shared, lease).await;
+    }
+    if let Some(cancelled) = pending.take_if(|job| job.child_selection == Some(selection_id)) {
+        let cancelled_id = cancelled.id;
+        drop(cancelled);
+        reject(cancelled_id, Failure::Cancelled, socket, shared, lease).await?;
+    }
+    let encoded = encode(
+        &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+        1024,
+    )?;
+    wait_writer(socket, lease).await?;
+    publication::queue_connection(
+        socket,
+        shared,
+        grant,
+        Instant::now() + Duration::from_secs(3),
+        encoded,
+    )
+    .map_err(|_| ())?
+    .map_err(|_| ())?
+    .flush(socket, lease)
+    .await
 }
 
 pub(super) async fn source_changed(source: &mut SourceSubscriptions) -> SourceSubscription {
@@ -959,6 +1201,7 @@ async fn completed_summary_wins_cancel_before_the_socket_reads_the_result() {
         completed: None,
         generates_summary: true,
         subscription: None,
+        child_selection: None,
     });
     assert!(send.send(Err(ReadFailure::OutcomeUnknown)).is_ok());
     assert!(cancel_generation(&mut pending, 41).is_none());

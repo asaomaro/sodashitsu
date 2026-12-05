@@ -41,6 +41,127 @@ async fn fixture() -> AgentHttpFixture {
     f
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn selected_child_is_scoped_to_connection_parent_and_survives_stop() {
+    let f = fixture().await;
+    report(&f, A_SESSION).await;
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = super::subagents::start_child(A_SESSION, "child", "Explore");
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    let listing = super::subagents::inspect(&f, f.target()).await.0;
+    let revision = listing["report_revision"].as_str().unwrap();
+    let mut owner = Socket::open(&f, &f.cookie).await;
+    let mut other = Socket::open(&f, &f.cookie).await;
+    let input = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"agent_id":"child","report_revision":revision});
+    let opened = owner
+        .call("child_transcript_open", Some(input.clone()))
+        .await;
+    let selection = opened["result"]["selection_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let pending = owner
+        .call(
+            "child_transcript_read",
+            Some(json!({"selection_id":selection})),
+        )
+        .await;
+    assert_eq!(pending["result"]["status"], "pending");
+    assert!(pending["result"]["cursor"].is_null());
+    assert!(
+        other
+            .call(
+                "child_transcript_read",
+                Some(json!({"selection_id":selection}))
+            )
+            .await["error"]
+            .is_object()
+    );
+    let directory = f
+        .root
+        .join(".claude/projects/workspace")
+        .join(A_SESSION)
+        .join("subagents");
+    fs::create_dir_all(&directory).unwrap();
+    let child = directory.join("agent-child.jsonl");
+    fs::write(&child, format!("{}\n{}\n", json!({"type":"user","message":{"content":"prompt"}}), json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"pwd"}}]}}))).unwrap();
+    let page = owner
+        .call(
+            "child_transcript_read",
+            Some(json!({"selection_id":selection})),
+        )
+        .await;
+    assert_eq!(page["result"]["status"], "ok");
+    assert_eq!(page["result"]["entries"][0]["kind"], "prompt");
+    assert_eq!(page["result"]["entries"][1]["name"], "Bash");
+    assert_eq!(page["result"]["running"], true);
+    invocation.operation = Invocation::AgentReport(Event::Subagent {
+        session: SessionId::parse(A_SESSION).unwrap(),
+        event: sodashitsu_protocol::subagent_report::Event::Stop {
+            id: sodashitsu_protocol::subagent_report::Id::parse("child").unwrap(),
+        },
+    });
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    assert!(
+        other
+            .call("child_transcript_open", Some(input.clone()))
+            .await["error"]
+            .is_object()
+    );
+    let stopped = owner
+        .call(
+            "child_transcript_read",
+            Some(json!({"selection_id":selection,"cursor":page["result"]["cursor"]})),
+        )
+        .await;
+    assert_eq!(stopped["result"]["running"], false);
+    assert_eq!(stopped["result"]["status"], "ok");
+    let closed = owner
+        .call(
+            "child_transcript_close",
+            Some(json!({"selection_id":selection})),
+        )
+        .await;
+    assert_eq!(closed["result"]["selection_id"], selection);
+    assert!(
+        owner
+            .call(
+                "child_transcript_read",
+                Some(json!({"selection_id":selection}))
+            )
+            .await["error"]
+            .is_object()
+    );
+    invocation.operation = super::subagents::start_child(A_SESSION, "child", "Explore");
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    let reopened = owner.call("child_transcript_open", Some(input)).await;
+    let selection = reopened["result"]["selection_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    report(&f, B_SESSION).await;
+    report(&f, A_SESSION).await;
+    assert!(
+        owner
+            .call(
+                "child_transcript_read",
+                Some(json!({"selection_id":selection}))
+            )
+            .await["error"]
+            .is_object()
+    );
+    f.finish().await;
+}
+
 fn params(f: &AgentHttpFixture, session: &str) -> Value {
     json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"claude","session_id":session})
 }

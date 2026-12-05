@@ -136,7 +136,7 @@ function onNativeCancel(ev: Event): void {
       ><template #selection="{ item }"
         ><button
           data-assistant-feature
-          :disabled="target.machineId !== machines.selectedId"
+          :disabled="target.machineId !== machines.selectedId || !item.canRequestTranscript"
           @click="openChild(item.id)"
         >
           会話を開く
@@ -147,6 +147,7 @@ function onNativeCancel(ev: Event): void {
       v-if="target"
       type="button"
       data-assistant-feature
+      disabled
       :aria-expanded="historyOpen"
       @click="historyOpen = !historyOpen"
     >

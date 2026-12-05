@@ -9,24 +9,30 @@
  * - 場所は送らない（pane の id・サブエージェントの id・続きの位置だけ）。読めない理由はサーバの固定の文をそのまま出す。
  * - `Esc` で閉じる（`closed`）。キーは、この窓の外（グラフ画面のズーム・ノードの操作）へ渡さない。色は `--soda-*`、角・影・高さは様式のトークン。
  */
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { AgentSubagentTranscriptResult, SubagentTranscriptEntry } from "@sodashitsu/protocol";
-import { ConnectionKey } from "../../injection.js";
+import { NativeCompositionKey } from "../../injection.js";
+import { NativeChildTranscript } from "../../../../../../candidate/native-child-transcript";
+import type { ChildPage } from "../../../../../../src/child-transcript";
+import type { ConversationCursor } from "../../../../../../src/agent-conversation";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   inline?: boolean;
   bare?: boolean;
   historyEntryId?:string;
+  reportRevision?: string;
+  active?: boolean;
   paneId: string;
   agentId: string;
   /** 見出しに出す名前（親の pane の呼び名）。 */
   parentName: string;
   /** 種類と説明（見出し）。 */
   title: string;
-}>();
+}>(), { active: true });
 const emit = defineEmits<{ close: [] }>();
 
-const conn = inject(ConnectionKey, undefined);
+const native = inject(NativeCompositionKey, null);
+const reader = native && props.reportRevision && !props.historyEntryId ? new NativeChildTranscript(native,props.paneId,props.agentId,props.reportRevision) : null;
 
 const POLL_MS = 1500;
 /** 窓に溜める件数の上限（古いものから捨てる）。 */
@@ -40,7 +46,7 @@ interface Row {
 }
 const rows = ref<Row[]>([]);
 let seq = 0;
-let offset: number | undefined;
+let cursor: ConversationCursor | null = null;
 const omittedBefore = ref(false);
 /** 1 行が長すぎて、一部を省いた（一度でもあれば出す）。 */
 const clipped = ref(false);
@@ -54,72 +60,33 @@ const reason = ref("");
 const scroller = ref<HTMLElement | null>(null);
 const root = ref<HTMLElement | null>(null);
 
-function apply(r: AgentSubagentTranscriptResult): void {
-  const el = scroller.value;
-  const atBottom = !el || el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
-  if (r.reset) {
-    rows.value = [];
-    omittedBefore.value = false;
-    clipped.value = false;
-  }
-  if (r.omittedBefore) omittedBefore.value = true;
-  if (r.clipped || r.entries.some(entry=>entry.truncated)) clipped.value = true;
-  running.value = r.running;
-  observedState.value = r.state;
-  offset = r.offset;
-  if (r.status === "ok") {
-    status.value = "ok";
-    if (r.entries.length > 0) {
-      const next = [...rows.value, ...r.entries.map((e) => ({ n: seq++, e }))];
-      if (next.length > KEEP_MAX) {
-        next.splice(0, next.length - KEEP_MAX);
-        omittedBefore.value = true;
-      }
-      rows.value = next;
-    }
-  } else if (r.status === "pending") {
-    status.value = "pending";
-  } else {
-    status.value = "unreadable";
-    reason.value = r.reason ?? "記録を読めません";
-  }
-  if (atBottom)
-    void nextTick(() => {
-      if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight;
-    });
+function apply(r: ChildPage): void {
+  const el=scroller.value, atBottom=!el || el.scrollTop+el.clientHeight>=el.scrollHeight-24;
+  if(r.reset){rows.value=[];omittedBefore.value=false;clipped.value=false;}
+  omittedBefore.value ||= r.omitted_before; clipped.value ||= r.clipped || r.entries.some(e=>e.truncated);
+  running.value=r.running; observedState.value=r.state; cursor=r.cursor;
+  if(r.status==='ok') {
+    status.value='ok';
+    const mapped: SubagentTranscriptEntry[]=r.entries.map(e=> e.kind==='tool' ? {kind:'tool',name:e.name ?? '',text:e.text,truncated:e.truncated,...(e.at?{at:e.at}:{})} : e.kind==='result' ? {kind:'result',text:e.text,truncated:e.truncated,...(e.error===null?{}:{error:e.error}),...(e.at?{at:e.at}:{})} : {kind:e.kind,text:e.text,truncated:e.truncated,...(e.at?{at:e.at}:{})});
+    const next=[...rows.value,...mapped.map(e=>({n:seq++,e}))]; if(next.length>KEEP_MAX){next.splice(0,next.length-KEEP_MAX);omittedBefore.value=true;} rows.value=next;
+  } else {status.value=r.status; reason.value=r.reason ?? '記録を読めません';}
+  if(atBottom)void nextTick(()=>{if(scroller.value)scroller.value.scrollTop=scroller.value.scrollHeight;});
 }
 
 let inflight = false;
 let stopped = false;
+const visible = () => props.active !== false && document.visibilityState !== 'hidden';
 async function poll(): Promise<void> {
-  if (inflight || stopped || !conn) return;
-  if (typeof document !== "undefined" && document.visibilityState === "hidden") return; // 見えていない間は読まない
-  inflight = true;
-  try {
-    const selection={paneId:props.paneId,agentId:props.agentId,...(offset!==undefined?{offset}:{})};
-    const r = props.historyEntryId!==undefined
-      ? await conn.request("agent.subagent_history_transcript",{...selection,entryId:props.historyEntryId})
-      : await conn.request("agent.subagent_transcript",selection);
-    if(!stopped&&props.historyEntryId!==undefined&&r.status==="unreadable"){
-      rows.value=[];omittedBefore.value=false;clipped.value=false;status.value="unreadable";reason.value=r.reason??"履歴の記録を読めません";stopped=true;stop();return;
-    }
-    if (!stopped) apply(r);
-  } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    if (code === "not_found" || props.historyEntryId!==undefined&&(code==="method_not_found"||code==="unknown_method")) {
-      // 居なくなった（エージェントが入れ替わった・許可が切れた・知らない id）。今までの表示は残し、読むのを止める。
-      if(props.historyEntryId!==undefined){rows.value=[];omittedBefore.value=false;clipped.value=false;}
-      status.value = "gone";
-      stopped = true;
-      stop();
-    } else {
-      status.value = "error"; // つなぎ直せば続く。理由の詳細は出さない
-    }
-  } finally {
-    inflight = false;
-  }
+  if (inflight || stopped || !reader || !visible()) return;
+  inflight=true;
+  try { const page=await reader.read(cursor); if(!stopped && visible() && reader.current())apply(page); }
+  catch { if(!stopped){ status.value='error'; if(!reader.current()){rows.value=[];status.value='gone';stopped=true;stop();} } }
+  finally { inflight=false; }
 }
 
+const removeReportListener = native?.onReportedSessionChanged(pane => {
+  if (pane === props.paneId && reader && !reader.current()) { rows.value=[]; status.value='gone'; stopped=true; stop(); reader.close(); }
+});
 let timer: ReturnType<typeof setInterval> | undefined;
 function stop(): void {
   if (timer !== undefined) clearInterval(timer);
@@ -171,14 +138,18 @@ function onKeydown(ev: KeyboardEvent): void {
 onMounted(() => {
   const b = boxOfParent();
   if (!props.inline && b.w > 0) pos.value = clampPos(b.w - W - 16, TOP);
-  void poll();
+  if(reader) void reader.open().then(ok=>{if(ok&&!stopped)void poll();else if(!stopped)status.value='gone';}).catch(()=>{if(!stopped)status.value='error';});
+  else status.value='unreadable';
   timer = setInterval(() => void poll(), POLL_MS);
   void nextTick(() => root.value?.focus({ preventScroll: true }));
 });
 onBeforeUnmount(() => {
   stopped = true;
   stop();
+  reader?.close();
+  removeReportListener?.();
 });
+watch(() => props.active, active => { if(active !== false) void poll(); });
 
 const heading = computed(() => `${props.title || "サブエージェント"} — ${props.parentName}`);
 const note = computed(() => {

@@ -204,7 +204,7 @@ async fn read_report(
                 reply["status"] = json!(status);
                 reply["agent"] = agent;
             }
-            ReportSnapshot::Subagents(snapshot) => {
+            ReportSnapshot::Subagents(snapshot, report_revision) => {
                 let agents: Vec<_> = snapshot.agents.iter()
                     .map(|agent| json!({"agent_id":agent.id.as_str(), "agent_type":agent.kind.as_str(), "started_at_ms":agent.started_at_ms}))
                     .collect();
@@ -213,8 +213,9 @@ async fn read_report(
                 reply["agents"] = json!(agents);
                 reply["list_truncated"] = json!(snapshot.list_truncated);
                 reply["count_incomplete"] = json!(snapshot.count_incomplete);
+                reply["report_revision"] = json!(report_revision);
             }
-            ReportSnapshot::WorkBinding(_) => return Err(Failure::Internal),
+            ReportSnapshot::WorkBinding(_) | ReportSnapshot::Child(..) => return Err(Failure::Internal),
         }
         let response = serde_json::to_vec(&reply).map_err(|_| Failure::Internal)?;
         if response.len() > REPORT_RESPONSE_BYTES {

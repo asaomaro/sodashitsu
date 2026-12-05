@@ -56,6 +56,7 @@
       中間実績: 既存予約画面からcurrent ScheduleControllerへ接続し、command予約作成/編集/有効切替/実行/履歴/削除と画面離脱・別browser変更の復帰反映を候補で検証。agent対象投影/desktop reminder/他T4利用単位と正式T4taskcheckは未了。
       追加実績: 既存GraphCanvas/LinkPanelの配置保存、線追加/編集/停止/再開/削除、全体履歴と別接続反映を候補で検証。公開実行回数・停止理由をdomain/CLI/TUI/Webで整合させ、read starvationとoffscreen上限通知を修正して対象単体を確認。agent起動/端末窓・残T4経路と正式taskcheckは未了。
       追加実績: 既存グラフのフォームからshell/名前付きagent2件を連続追加し、実Bound/UUID/名前とargv各1回をブラウザで検証。監督線だけの再試行は起動1回の回帰/負対照を確認。本文decoderの対象単体6件もPASS、本文・要約/メモのUIは後続。
+      子会話の追加対象: protocol child_transcript、agent-usageの既存Record/Claude locatorと子用整形、server Broker/Hubのreport_revision・active所属/既存WS conversation経路、採用ChildConversationWindow/Graph viewerとtyped native reader。D46とprivate child-transcript設計・原典算法抜粋を参照。
       forkの追加対象: 既存採用AgentForkDialog/ActionDispatcher/agentFork store、現行Client fork methodsと候補owner。preview token/branch revisionと実run、閉鎖後の受領済操作追跡を維持する。通知可否はnativeの既存safe_path判定をプレビューでも共有する。
       資源の追加対象: `protocol/src/resource_monitor.rs`、`server/runtime/resource_monitor` と通常WS/Shared/shutdown、Hubの実active root読取り、PTY owned rootの読み取り専用identity、既存採用ResourceMonitor/SystemFooter/formatterとClient。root原典SystemResources/ResourceProcesses・UIを照合し、実測の欠測と単位を維持する。操作/入力proofの寿命を広げない。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
@@ -102,3 +103,5 @@ T4 forkの中間実績: 既存ダイアログから同じ場所/新worktreeへcu
 T4稼働中の子の中間実績: 実初回受領時刻と既存HTTP一覧を既存Sidebar/PaneInfo/Graphへ投影。protocol200/Web owner1・decoder3/type/buildと、実2子の開始/重複/停止/known0/親clear旧行退役を候補GUIで確認。子本文/履歴/usage/送信・他provider・正式T4taskcheckは未了。
 
 T4 agent予約の追加実績: 13ef1598候補の既存GUIで実agent対象に予約作成→手動実行→送信済み履歴→実PTYの指示1回を確認。入力待ちは正式hookと実composerの両方を使用。先のagent対象投影/GUI未了をこの限定経路で解消。desktop reminder/他T4経路/正式taskcheckは継続。
+
+T4子会話・名前の中間実績: 通常WSの実親世代から発行する子選択と安全なJSONL読取を、既存ChildConversationWindow/graph窓へ接続。Source4/protocol2、Web211とtype/build、実CLI/Sidebar/graph/追記/子Stop後の継続/親clear旧本文退役を確認。表示名は同fresh instanceの確定名だけを表示し、修正前失敗/修正後の持続・変更・解除を実GUIで確認。正式履歴/個別usage/送信・残provider・T4全体点検/正式配布受入は未了。
