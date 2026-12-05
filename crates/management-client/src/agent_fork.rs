@@ -82,6 +82,7 @@ pub enum Unavailable {
     UnsupportedShell,
     WorkingDirectoryUnavailable,
     ExecutableUnavailable,
+    NameUnavailable,
 }
 
 #[derive(Debug, Deserialize)]

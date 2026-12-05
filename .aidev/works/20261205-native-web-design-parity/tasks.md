@@ -59,6 +59,7 @@
       子会話の追加対象: protocol child_transcript、agent-usageの既存Record/Claude locatorと子用整形、server Broker/Hubのreport_revision・active所属/既存WS conversation経路、採用ChildConversationWindow/Graph viewerとtyped native reader。D46とprivate child-transcript設計・原典算法抜粋を参照。
       子個別usageの追加対象: protocol child_usage、agent-usageの数値accumulator/継続reader、既存ChildSelections/Broker/Reports Trackerとws publication、Client/native-child-usage、既存SubagentUsagePanel/ChildWindow/PaneInfo。D48/D49とroot一次写しを参照。最大4MiB/queryで512MiBまで数値だけ継続集計し、本文取得や親合算に依存しない。
       forkの追加対象: 既存採用AgentForkDialog/ActionDispatcher/agentFork store、現行Client fork methodsと候補owner。preview token/branch revisionと実run、閉鎖後の受領済操作追跡を維持する。通知可否はnativeの既存safe_path判定をプレビューでも共有する。
+      fork自動命名の追加対象: ws agent_fork/readiness、既存Names Starts/通常名前観測、関連fork/name tests、management-client/sodactl/TUI/Webのstrict unavailable理由。D51、private t4-fork-names-design.mdと原典候補式を参照。候補/予約を確定表示せず、全量write後の実ordinary観測でのみBoundする。
       資源の追加対象: `protocol/src/resource_monitor.rs`、`server/runtime/resource_monitor` と通常WS/Shared/shutdown、Hubの実active root読取り、PTY owned rootの読み取り専用identity、既存採用ResourceMonitor/SystemFooter/formatterとClient。root原典SystemResources/ResourceProcesses・UIを照合し、実測の欠測と単位を維持する。操作/入力proofの寿命を広げない。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
 
@@ -108,3 +109,5 @@ T4 agent予約の追加実績: 13ef1598候補の既存GUIで実agent対象に予
 T4子会話・名前の中間実績: 通常WSの実親世代から発行する子選択と安全なJSONL読取を、既存ChildConversationWindow/graph窓へ接続。Source4/protocol2、Web211とtype/build、実CLI/Sidebar/graph/追記/子Stop後の継続/親clear旧本文退役を確認。表示名は同fresh instanceの確定名だけを表示し、修正前失敗/修正後の持続・変更・解除を実GUIで確認。正式履歴/個別usage/送信・残provider・T4全体点検/正式配布受入は未了。
 
 T4子個別usageの中間実績: 子専用の数値と継続走査を既存利用状況欄へ接続。protocol219＋追加overflow1、数値/source4、Web207＋折畳みowner4、実serverの送信前Stop/継続許可未付与と既存本文Stop継続2件、実GUIで本文不要の子数値/重複除外/停止後追記/折畳み再展開/親clearを確認。親の合計・架空cost/modelを流用しない。正式他provider履歴・送信・fork自動命名等とT4全体点検は未了、全体受入率据置き。
+
+T4fork名前/通知の中間実績: 既存Names予約と通常fresh観測へ自動命名を接続。候補/予約2unitとreceipt不明時の解放を実serverで確認、同じ親から2fork/実名worker-fork・-2/各実起動1回とSidebarをGUIで確認。観測Busy周期によるtimeoutを同fixtureの修正前失敗/修正後成功で確認。実worktreeのfirst notice on→sent→本文1回を実PTY/primary描画で確認。閉鎖run清掃1行はmetadataまで、正式clean smokeへ継承。残provider/正式子履歴/送信/アカウント等とT4全体点検は継続。

@@ -313,6 +313,49 @@ impl Names {
         Ok(name)
     }
 
+    /// Atomically choose and reserve a fork name in the existing Names table.
+    pub fn reserve_fork_start(
+        &self,
+        operation_id: Uuid,
+        target: StartTarget,
+        kind: AgentKind,
+        source_name: Option<AgentName>,
+        source_pane: Uuid,
+        grant: crate::runtime::caller::CallerGrant,
+        deadline: Instant,
+    ) -> std::result::Result<AgentName, NameReason> {
+        let mut table = self.0.lock().map_err(|_| NameReason::Internal)?;
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(NameReason::Deadline);
+        }
+        if table.starts.len() >= sodashitsu_domain::MAX_PANES {
+            return Err(NameReason::Capacity);
+        }
+        if table.starts.iter().any(|record| {
+            record.target.pane_id == target.pane_id
+                && record.target.run_id == target.run_id
+                && record.occupies(now)
+        }) {
+            return Err(NameReason::RunChanged);
+        }
+        let name = fork_name_candidates(source_name, source_pane)
+            .into_iter()
+            .find(|name| !table.start_conflicts(*name, target, now))
+            .ok_or(NameReason::Capacity)?;
+        table.starts.push(StartReservation {
+            operation_id,
+            name,
+            target,
+            kind: kind.into(),
+            deadline,
+            grant: StartGrant::Caller(grant),
+            run: None,
+            state: StartState::Reserved,
+        });
+        Ok(name)
+    }
+
     pub fn arm_graph_start(
         &self,
         id: Uuid,
@@ -597,6 +640,24 @@ impl Names {
     }
 }
 
+fn fork_name_candidates(source: Option<AgentName>, pane: Uuid) -> Vec<AgentName> {
+    let base = source
+        .map(|name| name.as_str().to_owned())
+        .unwrap_or_else(|| format!("fork-{}", &pane.simple().to_string()[..6]));
+    (1..=99)
+        .filter_map(|n| {
+            let suffix = match (source.is_some(), n) {
+                (true, 1) => "-fork".to_owned(),
+                (false, 1) => String::new(),
+                (true, _) => format!("-fork-{n}"),
+                (false, _) => format!("-f-{n}"),
+            };
+            let head = &base[..base.len().min(32 - suffix.len())];
+            AgentName::parse(&format!("{head}{suffix}"))
+        })
+        .collect()
+}
+
 #[derive(Clone)]
 pub(in crate::runtime) struct StartReservation {
     pub operation_id: Uuid,
@@ -765,5 +826,42 @@ mod display_name_tests {
             .await
             .unwrap()
             .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod fork_name_tests {
+    use super::*;
+
+    #[test]
+    fn fork_candidates_preserve_suffixes_and_uuid_fallback() {
+        let pane = Uuid::parse_str("abcdef12-0000-4000-8000-000000000001").unwrap();
+        let named =
+            fork_name_candidates(AgentName::parse("abcdefghijklmnopqrstuvwxyzabcdef"), pane);
+        assert_eq!(named.len(), 99);
+        assert_eq!(
+            named
+                .iter()
+                .map(AgentName::as_str)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            99
+        );
+        assert_eq!(named[0].as_str(), "abcdefghijklmnopqrstuvwxyza-fork");
+        assert_eq!(named[1].as_str(), "abcdefghijklmnopqrstuvwxy-fork-2");
+        assert!(named.iter().all(|name| name.as_str().len() <= 32));
+        let plain = fork_name_candidates(None, pane);
+        assert_eq!(plain.len(), 99);
+        assert_eq!(
+            plain
+                .iter()
+                .map(AgentName::as_str)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            99
+        );
+        assert_eq!(plain[0].as_str(), "fork-abcdef");
+        assert_eq!(plain[1].as_str(), "fork-abcdef-f-2");
+        assert_eq!(plain[98].as_str(), "fork-abcdef-f-99");
     }
 }

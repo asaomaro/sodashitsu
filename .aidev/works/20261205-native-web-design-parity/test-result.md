@@ -680,3 +680,22 @@ check-child-transcript.mjs:193:125
 `web-design-parity-child-usage-server-v2` exit0/423.289秒 SHA75a8d018bcf5354f96a1f6e33476c3bb9ea0f1e82f10441b314f00560c36b623：最終release soda build、上記送信前競合/継続許可の実server試験1件と既存子本文のconnection/Stop/親ABA試験1件を実行しPASS。server全1629件の実行とは数えない。新GUIの実記録数値検証は継続中。
 
 `web-design-parity-child-usage-browser-v1` exit0/18.565秒 SHA6ab19a8dfd803cf9039b7c4192f4d7d446f480df7193b03afabe1ecacedec67a：実私有Claude hook/JSONLと候補GUIで本文未openのPaneInfoから子自身の入力11/出力3/cache読5/cache書0/context16を表示、同じ記録の重複除外、別の既存子会話窓で成功後のStopと追記13/partial、折畳み→同selectionの再展開/追記17、親clear後の旧数値/窓退役PASS。最終soda SHA6b014d3a63a9d3b8e8ff9b1cbbad599fac82d1f691ef16acf67db5c96999af87。作業treeの限定検証であり、編成WIPを除いたclean正式smoke・正式T4taskcheck・全provider/履歴/送信の受入は継続。
+
+
+## T4 fork自動命名と最初の通知
+`web-design-parity-fork-names-web-v1` exit0/16.942秒 SHAf4be7db3454321a4184b3f8769830db12715c589a27994afe1b605ecafbc58fc：候補Vue type/build、厳格reason/checkout残存と未知理由拒否のClient対象2件PASS（195skip）。
+`web-design-parity-fork-names-check-v1` exit0/85.668秒 SHAbbd42d31f941dfa2e8dd169488180405e012fb74b3ef622824d1282633d42fd2：management-client fork関連3件、対象fmtとserver/CLI tests metadata PASS。
+`web-design-parity-fork-names-server-v1` exit0/551.129秒 SHA8570d312c417cd786681dc9c746f459e489e7224a8758fec67ebb444f6d1a932：候補99/長名/UUID fallbackと予約衝突/解放/容量の実server unit2件、既存fork preview/receipt不明/予約非残留の実server1件、release soda build PASS。
+`web-design-parity-fork-names-browser-v1` exit1/37.462秒 SHA9dd9ddb30f51d509c2e336984879737ae97e67fc6c5553a9512ed129179dff20：実launch/信頼確認→composerとdisplayの実子idleは成功、fork専用はdetecting→detection_timeout、名前未確定。D52の修正前証拠。生出力:
+```text
+Expected: true
+Received: false
+Timeout 30000ms exceeded while waiting on the predicate
+check-fork-names.mjs:204:223
+```
+`web-design-parity-fork-names-server-v2` exit0/261.148秒 SHA644862afab6c95311bee82f06ee86f4f43e65f293e88027db78bc10ffee7fe8f：Busy一度だけ再試行の対象fmt/server tests metadataとrelease build PASS。大きなserver unitの再codegen/全量実行は繰り返していない。
+`web-design-parity-fork-names-browser-v2` exit0/45.886秒 SHA29c611161721dd4907e82c9ac9a34a7da94c8c902914174cf09aec042f1fde70：同じfixtureで通常NameSetの実親workerから2回のGUI fork、起動各1回/別実PIDとargv/cwd、trust→ready、別child pane/run/実observed UUID、worker-fork/worker-fork-2のprimary WSとSidebar、実readiness完了PASS。
+first noticeの基準 `web-design-parity-fork-notice-before-v1` exit1/61.473秒 SHA67af970257f2cd28cd31891d921e9098ce9b983790020a046c8af83739db5e9a：保存した名前変更前bin（前節child usageのSHA）でもnotice partial。canonical echoで長文がcomposerを変えるfixtureを、既存予約fixture同様のraw TTY/BPと実bytes受信へ修正。guard/製品は不変更。
+`fork-notice-before-v2` exit0/50.968秒 SHA630d889ef45b77be0c462303d40dbb64cec4b93bce1b834a9f4f21fd2e78f1ab：同旧binで実worktree notice sentと本文1回/実raw PTY/primary描画PASS。
+`web-design-parity-fork-notice-browser-v1` exit0/43.205秒 SHA0a8f42cdde0fe2f49953ec60bcdf575d35933afac24b341f7e79307e8798e430：名前確定段階を加えたbinでも、実safe path/dirty/branch拒否、notice on、起動/実checkout、同operationとchildのsent、元/子pathを含む本文1回、primary CHILD_NOTICE_RECEIVED PASS。両最終GUIのsoda SHAa95bcf1852cad90d9ce2886f00c49b86b721e33a2cd2dd395dde1bd59bba01ae。
+最後に既存prune_closedを予約guard外で1回呼ぶ清掃を追加し、`web-design-parity-fork-names-cleanup-check-v1` exit0/91.614秒 SHA912c941e4735377887596b84185a3a70e9fce66b62f88fc0291b2d5aa656c505で対象fmtとserver tests metadata PASS。この1行を含むbin再build/GUIは正式T4clean smokeへ継承。今回GUIは作業treeの限定検証であり、全99同時占有、手動名前競合/切断、その他provider、unsafe path GUI、全体taskcheck/正式配布は未了。

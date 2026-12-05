@@ -9,6 +9,7 @@ export const forkUnavailable: Record<ForkUnavailableReason, string> = {
   unsupported_shell: 'このシェルは会話の分岐に対応していません。',
   working_directory_unavailable: '現在の作業ディレクトリを確認できません。',
   executable_unavailable: '分岐先で使うエージェントの実行ファイルを開けません。',
+  name_unavailable: '分岐先に使えるエージェント名がありません。',
 };
 
 export const forkWorktreeUnavailable: Record<ForkUnavailableReason | ForkGitReason, string> = {

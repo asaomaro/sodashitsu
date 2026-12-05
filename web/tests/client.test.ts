@@ -130,6 +130,8 @@ it('rejects non-current fork response shapes and wrong child identities', () => 
   const receipt = { status: 'launched', ...forkOperation };
   expect(forkLaunch(receipt, forkSource)).toEqual(receipt);
   expect(forkLaunch({status: 'outcome_unknown', operation_id: C, child: null}, forkSource)).toMatchObject({child: null});
+  expect(forkLaunch({status: 'unavailable', reason: 'name_unavailable'}, forkSource)).toEqual({status: 'unavailable', reason: 'name_unavailable'});
+  expect(() => forkLaunch({status: 'unavailable', reason: 'other_name_failure'}, forkSource)).toThrow(ProtocolError);
   for (const child of [null, {...receipt.child, pane_id: P}, {...receipt.child, run_id: R},
     {...receipt.child, pane_id: R}, {...receipt.child, run_id: receipt.child.pane_id}, {...receipt.child, workspace_id: T}]) {
     expect(() => forkLaunch({...receipt, child}, forkSource)).toThrow(ProtocolError);
@@ -169,6 +171,8 @@ it('checks worktree preview modes, strict Git reasons and receipt identities', (
   expect(() => forkWorktreePreview({ ...worktreePreview, git: { ...worktreeGit, checkout_revision: 'B'.repeat(43) } }, worktreeBranch))
     .toThrow(ProtocolError);
   expect(forkWorktreeLaunch(worktreeReceipt, forkSource, worktreePath)).toEqual(worktreeReceipt);
+  expect(forkWorktreeLaunch({ ...worktreeReceipt, fork: { status: 'unavailable', reason: 'name_unavailable' } }, forkSource, worktreePath))
+    .toMatchObject({ status: 'checkout_created', worktree_path: worktreePath, fork: { status: 'unavailable', reason: 'name_unavailable' } });
   for (const changed of [
     { ...worktreeReceipt, worktree_path: '/other' },
     { ...worktreeReceipt, fork: { ...worktreeReceipt.fork, operation_id: R } },

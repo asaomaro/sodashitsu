@@ -183,6 +183,7 @@ pub(super) enum Reason {
     UnsupportedShell,
     WorkingDirectoryUnavailable,
     ExecutableUnavailable,
+    NameUnavailable,
 }
 
 #[derive(Serialize)]
@@ -262,6 +263,7 @@ struct Current {
     session: Uuid,
     engine: Engine,
     directory: ProcessDirectory,
+    name: Option<sodashitsu_protocol::agent_names::AgentName>,
 }
 
 impl Current {
@@ -453,6 +455,7 @@ async fn inspect_process(
     }
     let admitted = shared.agents.admit(target)?;
     let observed = shared.panes.observe_agent(admitted).await?;
+    let observed_name = observed.agent().and_then(|agent| agent.name());
     match observed.agent().map(|agent| agent.kind()) {
         Some(kind) if kind == Kind::from(engine) => {}
         Some(_) => return Ok(Err(Reason::WrongEngine)),
@@ -477,6 +480,7 @@ async fn inspect_process(
             session,
             engine,
             directory,
+            name: observed_name,
         })
         .ok_or(Reason::WorkingDirectoryUnavailable))
 }
@@ -699,10 +703,15 @@ async fn launch_child(
 
     let latest = async {
         let origin = source.scope.reported_origin()?;
-        let (scope, current) =
-            inspect_for_launch(&shared, secret, request, &source.cancellation, deadline)
-                .await
-                .ok()?;
+        let (scope, current) = inspect_for_launch(
+            &shared,
+            secret.clone(),
+            request,
+            &source.cancellation,
+            deadline,
+        )
+        .await
+        .ok()?;
         let current = current.ok()?;
         if preview_id.is_some_and(|revision| current.preview_id(&scope) != revision)
             || current.engine != engine
@@ -722,19 +731,115 @@ async fn launch_child(
             )
             .ok()?
         };
-        Some((scope, command, current.session))
+        Some((scope, command, current.session, current.name))
     }
     .await;
-    let Some((scope, command, launched_session)) = latest else {
+    let Some((scope, command, launched_session, source_name)) = latest else {
         return Ok(cancelled(&shared, operation_id, &child).await);
     };
     source.scope = scope;
+    shared.agents.names.prune_closed();
+    let caller = match shared.agents.caller(secret.clone()) {
+        Ok(caller) if caller.check_connection(&source.connection).is_ok() => caller,
+        _ => return Ok(cancelled(&shared, operation_id, &child).await),
+    };
+    let Some(target) = sodashitsu_protocol::agent_start::Target::new(
+        child.workspace_id,
+        child.pane_id,
+        child.run_id,
+    ) else {
+        return Ok(cancelled(&shared, operation_id, &child).await);
+    };
+    // Source/connection/both runs and cancellation remain held while the same
+    // Names mutex chooses and records the candidate; no I/O takes these locks.
+    // Covers the existing 30s detection, at most 600s readiness/notice,
+    // and the bounded 4s ordinary name observation, without a new timer.
+    let name_deadline = Instant::now() + Duration::from_secs(11 * 60);
+    let reserved =
+        source
+            .scope
+            .publish_report_to_run(&source.connection, child.run_id, &child.run, || {
+                source
+                    .cancellation
+                    .while_open(|| {
+                        if Instant::now() >= source.deadline
+                            || !source.scope.matches_reported_foreground()
+                        {
+                            return Err(Failure::Changed);
+                        }
+                        shared
+                            .agents
+                            .names
+                            .reserve_fork_start(
+                                operation_id,
+                                target,
+                                engine.into(),
+                                source_name,
+                                request.pane_id(),
+                                caller.clone(),
+                                name_deadline,
+                            )
+                            .map(|_| ())
+                            .map_err(|reason| match reason {
+                                sodashitsu_protocol::graph_pane::NameReason::Capacity => {
+                                    Failure::Busy
+                                }
+                                sodashitsu_protocol::graph_pane::NameReason::Deadline => {
+                                    Failure::Cancelled
+                                }
+                                sodashitsu_protocol::graph_pane::NameReason::RunChanged => {
+                                    Failure::Changed
+                                }
+                                _ => Failure::Internal,
+                            })
+                    })
+                    .unwrap_or(Err(Failure::Changed))
+            });
+    match reserved {
+        Ok(()) => {}
+        Err(Failure::Busy) => {
+            return Ok(match shared.panes.discard_empty_fork_child(&child).await {
+                Ok(true) => Launch::Unavailable {
+                    reason: Reason::NameUnavailable,
+                },
+                _ => Launch::OutcomeUnknown {
+                    operation_id,
+                    child: Some((&child).into()),
+                },
+            });
+        }
+        Err(_) => return Ok(cancelled(&shared, operation_id, &child).await),
+    }
+    let mut name_attempt = Some(ForkNameAttempt {
+        context: shared.agents.clone(),
+        caller,
+        target,
+        operation_id,
+        deadline: name_deadline,
+    });
     let length = command.len();
     match child
         .submit(source, sequence, command, launcher, search)
         .await
     {
         Ok(InputWrite::Written(written)) if written == length => {
+            if let Some(attempt) = &name_attempt {
+                let armed = attempt
+                    .caller
+                    .with_held_login(|| {
+                        child.run.while_current(|| {
+                            attempt
+                                .context
+                                .names
+                                .arm_graph_start(operation_id, target, &child.run, name_deadline)
+                                .is_ok()
+                        })
+                    })
+                    .unwrap_or(false);
+                if !armed {
+                    name_attempt = None;
+                }
+            }
             shared.fork_readiness.record(
                 shared.clone(),
                 monitor_secret,
@@ -744,6 +849,7 @@ async fn launch_child(
                 note,
                 notice_grant,
                 (engine == Engine::Codex).then_some(launched_session),
+                name_attempt.take(),
             );
             if let Ok(target) = Request::new(child.workspace_id, child.pane_id, child.run_id) {
                 let _ = shared.panes.queue_fork_origin(request, target);
@@ -760,6 +866,19 @@ async fn launch_child(
             operation_id,
             child: Some((&child).into()),
         }),
+    }
+}
+
+struct ForkNameAttempt {
+    context: Arc<agents::Context>,
+    caller: crate::runtime::caller::CallerGrant,
+    target: sodashitsu_protocol::agent_start::Target,
+    operation_id: Uuid,
+    deadline: Instant,
+}
+impl Drop for ForkNameAttempt {
+    fn drop(&mut self) {
+        self.context.names.close_start(self.operation_id);
     }
 }
 

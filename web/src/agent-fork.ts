@@ -14,6 +14,7 @@ export interface ForkOperation {
 const unavailableReasons = [
   'no_session_id', 'bad_session_id', 'wrong_engine', 'no_agent', 'reported_agent_changed',
   'unsupported_shell', 'working_directory_unavailable', 'executable_unavailable',
+  'name_unavailable',
 ] as const;
 const failureReasons = [
   'detection_timeout', 'readiness_timeout', 'agent_changed', 'wrong_engine',

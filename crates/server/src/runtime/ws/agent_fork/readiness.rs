@@ -1,7 +1,7 @@
 //! Observe a fork after the initiating operation confirmed its PTY write.
 mod progress;
 
-use super::{ForkChild, Shared, notice};
+use super::{ForkChild, ForkNameAttempt, Shared, notice};
 use crate::{
     auth::Secret,
     runtime::{
@@ -110,6 +110,7 @@ impl Registry {
         notice: notice::Plan,
         notice_grant: Option<ConnectionGrant>,
         source_session: Option<Uuid>,
+        name_attempt: Option<ForkNameAttempt>,
     ) {
         let Ok(request) = Request::new(child.workspace_id, child.pane_id, child.run_id) else {
             return;
@@ -132,6 +133,7 @@ impl Registry {
                         started,
                         notice_grant,
                         source_session,
+                        name_attempt,
                     )
                     .await;
             });
@@ -413,6 +415,7 @@ impl Registry {
         started: Instant,
         mut notice_grant: Option<ConnectionGrant>,
         source_session: Option<Uuid>,
+        name_attempt: Option<ForkNameAttempt>,
     ) {
         let mut progress = Progress::new(started, child.kind);
         if notice_grant.is_some() {
@@ -499,6 +502,23 @@ impl Registry {
                     return;
                 }
                 Status::Ready => {
+                    // Observe through the ordinary owner path; readiness IDs are
+                    // not names or input authority. The existing monitor owns
+                    // the reservation until this bounded attempt settles.
+                    if let Some(attempt) = &name_attempt {
+                        let until = (Instant::now() + Duration::from_secs(4))
+                            .min(attempt.deadline)
+                            .min(progress.deadline());
+                        let _ = shared
+                            .panes
+                            .observe_graph_name(
+                                attempt.caller.clone(),
+                                attempt.target,
+                                attempt.operation_id,
+                                until,
+                            )
+                            .await;
+                    }
                     if let Some(grant) = notice_grant
                         && let Some(agent_id) = progress.agent_id()
                         && let Some(manual_input) = manual_input
@@ -600,14 +620,26 @@ async fn observe(
     for_notice: bool,
 ) -> Result<Observation, Reason> {
     let request = child.request;
-    let sample = async {
-        let target = shared.agents.bind_fork_read(reader)?;
-        shared
-            .panes
-            .observe_agent(shared.agents.admit(target)?)
-            .await
-    }
-    .await;
+    // A display watch can occupy the same observation slot on a fixed cadence.
+    // Retry only an explicit Busy once with a fresh target and admission. The
+    // caller's select continues to bound both attempts by run and deadline.
+    let mut retried = false;
+    let sample = loop {
+        let result = async {
+            let target = shared.agents.bind_fork_read(reader)?;
+            shared
+                .panes
+                .observe_agent(shared.agents.admit(target)?)
+                .await
+        }
+        .await;
+        if matches!(result, Err(Failure::Busy)) && !retried {
+            retried = true;
+            tokio::time::sleep(agents::RUN_INTERVAL).await;
+            continue;
+        }
+        break result;
+    };
     let sample = match sample {
         Ok(sample) => sample,
         Err(Failure::Unauthorized) => return Err(Reason::AuthenticationLost),

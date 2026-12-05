@@ -655,6 +655,8 @@ subprocess.run([actor, script, '-', second], check=True)
                 .unwrap()
         )
     );
+    // A possibly written command must never leave an awaiting name reservation.
+    assert!(!shared.agents.names.start_exists(uncertain_operation));
     let mut unknown_query = uncertain["result"]["child"].clone();
     unknown_query["operation_id"] = json!(uncertain_operation);
     let unverified = peer.call(STATUS, Some(unknown_query)).await;

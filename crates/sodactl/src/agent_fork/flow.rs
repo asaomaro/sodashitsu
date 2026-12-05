@@ -547,6 +547,7 @@ fn unavailable(reason: Unavailable) -> &'static str {
         Unavailable::ExecutableUnavailable => {
             "the agent executable could not be opened for the child terminal"
         }
+        Unavailable::NameUnavailable => "no fork agent name is available",
     }
 }
 

@@ -466,6 +466,7 @@ fn unavailable(reason: Unavailable) -> &'static str {
         Unavailable::UnsupportedShell => "This shell cannot run a fork",
         Unavailable::WorkingDirectoryUnavailable => "Could not confirm the current directory",
         Unavailable::ExecutableUnavailable => "Agent executable not found for the child",
+        Unavailable::NameUnavailable => "No fork agent name is available",
     }
 }
 
