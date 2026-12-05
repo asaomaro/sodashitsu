@@ -1,0 +1,66 @@
+# タスク：既存 Vue の採用と現行 Rust API への接続
+
+## 実装方針
+
+[design.md](design.md) と [architecture.md](architecture.md) に従い、固定 TS `176b20258b2082fa92b70abebc07e08e3023caef` の既存 Vue・関連制御を採用する。初回に実端末までの入口を作り、後続は利用者が操作を完結できる単位で接続する。取り込むファイルは対象機能の画面・制御・スタイル・関連試験をビルドできる依存の範囲に絞る。現行 API に不足する機能は対応タスクで契約を照合し、実際に動く API を補う。
+
+## 作業順序と依存関係
+
+7タスクを同じ work に置き、検証済みの段階ごとにコミットする。共通の起動点、接続・store・端末境界と配布入口を順次接続するため、各段階は候補ビルド上で確認できても単独で製品切替を完了できない。共通境界と最終検証を一つの work で管理し、親子 work へ分割しない。作業順は下の `依存:` に従う。
+
+## リスク／留意点
+
+- 現行配布の入口と動いている経路を維持し、採用した経路の実動作・保護・外観が揃ってから切り替える。架空の結果、旧 wire への fallback、旧設定・旧共有 tab の初回移行、TS Web サーバーを製品へ入れない。
+- native の要求 ID、受領・拒否・不明・取消、版・許可、機器・接続・run・描画世代、入力所有を確認して接続する。UI の遅延応答除外と、受領済み要求の結果追跡をそれぞれ維持する。
+- WorkInspection と RegistrationEditor は利用者判断待ち。候補の記録を T1 で揃え、利用者判断の反映は T7 で行う。既存経路の作業は先行できる。
+
+## テスト方針
+
+- タスクでは変更に対応する既存試験と限定ブラウザ検証を使う。T1 の記録は `cross`、T2〜T6 の接続・所有・状態・保存・権限の変更はタスクごとの独立点検に掛ける。T7 は切替と資産の依存・入口を対象に検証し、`cross` はタスク間の契約を確認する。
+- 正式な一式は test 工程でコミット済み別 worktree の smoke にまとめ、タスク内で同じ一式を繰り返さない。隔離データで GUI の操作・保存・端末入力と寸法を観測し、固定基準との同条件画像を期待・実測・差分で残す。独立最終レビューと修正差分の再レビューは review 工程で行う。
+- 固定参照は `TS`、Rust ワークスペースは `native` と表記する。対象欄は照合と実装の起点を示し、個別の要求・通知・失敗区分は各利用経路の接続時に確定する。
+
+## タスク
+
+- [x] T1: 採否・固定参照・既存検証の証拠を確定する
+      対象: `docs/migration/frontend-audit.md:5`、同`:41`、work `test-result.md:3`、同`:13`、同`:19`、同`:22`。根拠は research の採否・隔離ビルド・baseline の節。
+      依存: なし
+      AC: AC1, AC6
+      検証: 既取得の20利用単位の比較、固定 HEAD、既存単体、source build と隔離ブラウザのログイン表示の証拠・限界を照合して記録する。候補2件は既存代替とコストを記載し、採用状況を明示する。文書のため個別の独立点検は `cross` へまとめる。
+
+- [ ] T2: 既存 Vue をビルドし、通常認証から実端末と再接続までを結ぶ
+      対象: TS `packages/web/src/App.vue::template`、`packages/client-core/src/net/ports.ts::ConnectionPort`、`packages/web/src/store/StoreAdapter.ts::applySnapshot`、`packages/web/src/term/TerminalRegistry.ts`、native `web/src/client.ts:335`／`Client.start`／`Hooks`、`web/src/terminal.ts`。根拠は design の接続・端末節と現行ログインの一次照合。
+      依存: T1
+      AC: AC2, AC4, AC5, AC-I4, AC-I5
+      留意: 既存 LoginView は `port.login` 成功後に `port.connect` を呼び、現行 `Client.login` は認証後に `start` まで行う。認証処理と `start` を分けて既存の呼び出し契約を保ち、採用 Vue には `port.login` で認証、`port.connect` で `start` を割り当てる。ネストした現行 `Document` から画面用 `SessionSnapshot` へ投影する際は、実際の接続 ID とサイズ所有を使い、既存の flat 構造に合わせてドメイン ID や所有権を新設しない。run と pane 個別の描画確定は現行端末経路で照合する。
+      検証: 参照パスと取り込み差分を記録し、Rust が配布する候補で通常ログイン、workspace/tab/pane 選択、確定フレーム表示、実 PTY の入力往復、切断後の再接続を確認する。旧フレーム・入力先・フォーカスの失効を観測し、接続と所有を独立点検する。
+
+- [ ] T3: 作業場所の編成、設定、モバイルと端末操作を既存導線で成立させる
+      対象: TS `packages/web/src/components/Sidebar.vue`、`packages/web/src/components/TabBar.vue::onTabPointerDown`、`packages/web/src/actions/ActionDispatcher.ts::movePaneToTab`、`packages/web/src/theme/ThemeController.ts::applyUiStyle`、`packages/web/src/mobile/MobileShell.vue`／`ExtraKeys.vue`、native `web/src/components/WorkspaceSession.vue::template`。根拠は監査表の shell・設定・端末と design の編成範囲。
+      依存: T2
+      AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
+      検証: worktree/group と tab/pane の編成・D&D、設定の適用と保存、残りの認証導線、モバイルの選択・キー/IME/タッチ/追加キー、非表示時の寸法と復帰を確認する。組織・設定の状態、認証と入力所有を独立点検する。
+
+- [ ] T4: エージェントと作業管理を既存画面へ接続する
+      対象: TS `packages/web/src/screens/screens.ts::SCREENS` と監査表の `ConversationWindow.vue::load/show/cached/generate`、`SessionToolsWindow.vue::dirty/save/sessionKey`、`ScheduleView.vue::refresh/save/run/remove`。関連する native の入口は `web/src/components/WorkspaceSession.vue::template` と監査表の機能別処理。
+      依存: T3
+      AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4
+      検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
+
+- [ ] T5: 質問、通知、拡張、表示面とワークスペースツールを既存導線に戻す
+      対象: 監査表の TS `AskController.ts::hydrate/resetForMachineSwitch`、`AskDialog.vue::onSubmit/onViewKey`、`ExtensionApprovalDialog.vue::decide/startDelay`、`WorkspaceView.vue::call/beforeUnload`、`DisplayController.ts`、native `web/src/client.ts::Hooks`。根拠は監査表の質問からファイル/Git までと design の異常系。
+      依存: T3
+      AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
+      検証: 質問/成果物、通知/履歴、拡張承認/管理、表示面/アプリ、ファイル/Git を接続する。回答の単送信と隔離、表示した digest と確認待ち、frame/ack・permit、ファイルの版と結果照会を確認し、所有・権限と保存結果を独立点検する。
+
+- [ ] T6: 機器接続と遠隔 Web・desktop を既存導線へ接続する
+      対象: 監査表の TS `ConnectionsScreen`／`MachineSwitcher`、`WebPreview.vue::watch/disable/open/reset`、`RemoteDesktopWindow.vue`／`DesktopFiles.vue`、native `web/src/client.ts::Client`、`web/src/components/PreviewViewer.vue`。根拠は監査表の接続・遠隔3行。
+      依存: T3
+      AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4, AC-I5
+      検証: 機器/SSH と切替、実 helper の preview、遠隔 desktop の映像・操作・ファイル/clipboard を結ぶ。許可された接続先、offer/期限、失効、機器をまたぐ値・入力・フォーカスの隔離を確認し、権限・所有・接続の寿命を独立点検する。
+
+- [ ] T7: 配布入口を切り替え、重複を整理し、正式検証を準備する
+      対象: native `web/src/App.vue::template`、`web/src/components/WorkspaceSession.vue::template`、`web/vite.config.ts`、TS `scripts/ui-style-compare.mjs`、比較手順 `design.md`「検証と画素比較」。
+      依存: T4, T5, T6
+      AC: AC3, AC4, AC6, AC7
+      検証: 先行で動作と保護を確認した経路を通常の配布入口に集約し、参照が外れた再構成 UI・制御・試験・静的資産を整理する。候補の利用者判断を配布範囲へ反映する。実際の静的配布と旧入口の除去を確認し、正式 smoke と全画像比較の fixture・実行手順を揃える。正式な全ケース確認は test 工程で一度行う。

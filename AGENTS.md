@@ -7,6 +7,13 @@
 
 Nodeは通常のJS拡張実行、Pythonは音声合成に使う。VueはRust版のcurrent APIへ直接接続する。native portrait/chat/notice/settingsと必要時WebViewを実装する。Rust版自身の通常保存/復元/更新は製品機能。
 
+## Vueの採否と外観（2026-12-05 利用者指示）
+- ブラウザ画面は既存TypeScript版Vueのデザイン・画面構成・操作導線へ完全一致させる。再構成したnative-webを維持すること自体を目的にしない。
+- 変更前に既存Vueと依存するstore/action/client-core/protocol/入力・接続制御および試験を解析する。再構成版の試験成功だけで既存との同等性を保証したと判断しない。
+- 既存版が品質・機能で優れている領域は既存実装を採用し、同じ責務の再構成側を廃止する。既存機能を独自の管理画面として再設計しない。
+- 既存Vueにない有用画面は候補と理由を整理して利用者へ提示する。候補は自動で本採用しない。既存画面の再利用は、旧保存形式・初回移行コードを本体へ持ち込む許可ではない。
+- 外観は同じ条件のブラウザ画像で比較する。未接続の機能を、外観だけ用意して受入済みとしない。
+
 ## 進め方
 - full/autonomous aidev。各taskを検証/必要な独立点検後local commitし、その都度GitHubの作業ブランチへpushする。Rust移行はPR不要。workの結合検証・独立最終review・strict検査を通した後、作業ブランチをmainへ自律的にmergeし、mainもpushする。コミット履歴を保持し、squash/rebase/force pushはしない。mainの更新を取り込んで競合を解消した場合は、影響する検証と独立点検を通してから統合する。利用者判断が必要な場合以外、leaf deliverでも止まらず次へ進む。（2026-11-29の利用者指示。以前の途中push禁止・PR作成を前提とする指示より優先する。）
 - 進捗は `docs/migration/progress.json` の固定重みによる利用経路別受入率を主指標とし、完全受入率も併記する。受入時に台帳・`docs/migration/progress.md`・親台帳を同期し、`python3 scripts/migration-progress.py --check` と前回JSON比較を行う。基準変更による再算定を実績増分とせず、工数や納期の比率には使わない。

@@ -1,0 +1,13 @@
+# 判断記録
+
+- D1 (2026-12-05): 利用者の追加指示により、再構成Vueを必ず維持するという前提は撤回。既存Vueと依存制御の解析を先行し、既存が優れる領域は既存実装を採用する。単なるCSS差替えでは完了としない。
+- D2: full/autonomous。既存全画面/入力/接続制御に関わるためlightではない。UIの実装開始は比較に基づく採否が出てから。必要な候補判断のみ利用者へ提示する。
+- D3: 旧workspace-organizationのT1は01c7aea5として保持。T2の未コミットCLI/TUI/Webは編集停止・現状保持し、独自WorkspaceOrganization画面をそのまま完成させない。後続の解析で既存sidebar/menuとの接続へ再割当する。未完了を完了へ書き換えない。
+- D4: 外観の基準と機能解析の初期固定sourceは /workspaces/sodashitsu-main-live-assistant-agents HEAD176b20258b2082fa92b70abebc07e08e3023caef。参照元はread-only。利用者の稼働版HEADとの差は別途確認して記録する。
+
+- D5: 20利用単位のsource/control比較を docs/migration/frontend-audit.md に集約。shellだけのCSS差替えを退け、既存Vueの画面/制御を採用する。nativeの結果分類/run/所有/期限等は接続境界で保持する。採用予定の旧Vueが旧state/旧共有tab移行等を含む場合、それらは除去し現役機能だけを再利用する。
+- D6: 稼働TS作業フォルダのHEAD27d6075は10/18で固定source176b2025(11/13)の祖先。現役基準を古いHEADへ戻さず、固定sourceを継続。未コミットsourceは対象にしない。
+
+- D7: sourceのConnectionPort.login成功後connectを呼ぶ順と、native Client.login内でstartする順が違う。接続を二重起動しないよう、通常認証処理の分離など最小の接続修正をT2で行う。接続済み扱いの架空権限やconstant no-opで迂回しない。
+
+- D8: T7の正式な全ケース/画像比較はtest工程で一度実施する。T7 codingは配布候補・整理・fixture/手順準備であり、正式PASS前に全ACを受入へしない。T1の候補は選定/理由/未決定状態まで確定し、本採用は回答を待つ。

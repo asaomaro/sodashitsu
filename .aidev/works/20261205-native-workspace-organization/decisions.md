@@ -22,3 +22,6 @@ researchとroot固定TS一次読解から、native currentのgroups/group_id/配
 ## D6: 重いコンパイルの前に軽い検証と静的点検を済ませる
 
 T1のserver lib releaseコンパイルは約4分41秒で、並行点検の小さなdomain指摘でも再コンパイルを要した。今回は実際のfixture失敗もあり修正後の対象1件を再buildする。次のT2と以降は、短時間のdomain/protocol/Web検査と静的点検を先行し、指摘をまとめてから重いRustターゲットをbuildする。AGENTS.mdにも残し、追加のtask/workや承認待ちを作らず同じゲート内の順序を調整する。sourceはコンパイル開始後固定、実不具合の回帰REDと影響範囲のGREEN、独立点検・最終reviewは維持する。
+
+## 2026-12-05 UI方針の更新
+利用者の既存Vue解析・外観一致・優位実装採用の指示により、独自の全件管理Web画面をそのまま完成する方針は保留。T1検証済みcommit01c7aea5と未コミットT2は保持し、T2/T3は未完了のまま。後続は20261205-native-web-design-parityで既存sidebar/menu/制御と比較して決定する。
