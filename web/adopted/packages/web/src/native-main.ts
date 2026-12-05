@@ -1,3 +1,4 @@
+import { NativeSubagents } from '../../../../candidate/native-subagents';
 import { SummarySettingsSchema } from '@sodashitsu/protocol';
 import {focusAssistantPanelView} from "./store/assistantPanelView.js";
 import { assistantPanelTarget, ordinaryAssistantUrl } from "./actions/assistantPanelLink.js";
@@ -598,6 +599,23 @@ connection.onOpened(syncNativeUsage);
 connection.onClosed(()=>{nativeUsage.close();usageStore.clear();});
 watch(()=>[view.dashboardVisible,view.paneInfoPaneId,view.dialogContext,view.mobileViewport,view.sidebarCollapsed,view.sectionsCollapsed.agents,view.screen,view.tabId,view.connectionState,machines.selectedId,settings.statuslineSettings.enabled,[...session.panes.values()].map(p=>[p.id,p.tabId,p.agent?.instanceId])],syncNativeUsage,{deep:true,immediate:true});
 document.addEventListener('visibilitychange',syncNativeUsage);
+// Active child snapshots share the parent report watch and are read serially while visible.
+const nativeSubagents = new NativeSubagents({ client: connection.client, resolve: pane => connection.subagentTarget(pane),
+  demand: (key,pane) => connection.setConversationDemand(key,pane), replace: (pane,instance,value) => connection.replaceSubagents(pane,instance,value) });
+connection.onReportedSessionChanged(pane => nativeSubagents.invalidate(pane));
+const syncNativeSubagents = () => {
+  const active = document.visibilityState === 'visible' && view.connectionState === 'open' && machines.selectedId === LOCAL_MACHINE_ID;
+  const dialog = view.dialogContext?.kind === 'subagents' ? view.dialogContext.paneId : null;
+  const info = view.paneInfoPaneId ?? (view.dialogContext?.kind === 'paneInfo' ? view.dialogContext.paneId : null);
+  const sidebar = !view.mobileViewport && !view.sidebarCollapsed && !view.sectionsCollapsed.agents;
+  const broad = sidebar || view.dashboardVisible || view.graphVisible;
+  const ids = [dialog, info, ...(broad ? [...session.panes.values()].filter(p => !p.virtual && p.agent?.kind === 'claude').map(p => p.id) : [])].filter((id): id is string => !!id);
+  nativeSubagents.setDemand(ids, active);
+};
+connection.onOpened(syncNativeSubagents);
+connection.onClosed(() => nativeSubagents.close());
+watch(() => [view.dashboardVisible,view.graphVisible,view.paneInfoPaneId,view.dialogContext,view.mobileViewport,view.sidebarCollapsed,view.sectionsCollapsed.agents,view.connectionState,machines.selectedId,[...session.panes.values()].map(p=>[p.id,p.agent?.instanceId,p.agent?.kind])],syncNativeSubagents,{deep:true,immediate:true});
+document.addEventListener('visibilitychange',syncNativeSubagents);
 // 窓が出ていれば、購読と直結をし直す（サーバは接続ごとに新しい clientId を振り、前の接続の直結を外す。20261008-graph-first の X4・X7）。`viewSync` の後（端末を「未購読」に戻してから）。
 connection.onClosed(() => graphTerminal.onDisconnected());
 // サーバは接続ごとに新しい clientId を振り、前の接続のテーマを持たない（色の問い合わせの答えに使う。20260921-theme-settings の design D6）。

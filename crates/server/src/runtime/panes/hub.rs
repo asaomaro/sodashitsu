@@ -1171,6 +1171,10 @@ impl State {
                 }
             }
         }
+        if candidates.len() == 1 {
+            self.display_due =
+                Some(tokio::time::Instant::now() + crate::runtime::agents::RUN_INTERVAL * 2);
+        }
         let selected = self
             .display_last
             .and_then(|last| {
@@ -2989,7 +2993,20 @@ impl State {
                                 ..
                             }
                     );
-                if slot.report.apply(event) {
+                let received_at_ms = if matches!(
+                    &event,
+                    agent_report::Event::Subagent {
+                        event: sodashitsu_protocol::subagent_report::Event::Start { .. },
+                        ..
+                    }
+                ) {
+                    crate::runtime::agents::now().ok().filter(|time| {
+                        *time <= sodashitsu_protocol::subagent_report::MAX_TIMESTAMP_MS
+                    })
+                } else {
+                    None
+                };
+                if slot.report.apply_at(event, received_at_ms) {
                     if clears_waiting {
                         slot.completion_candidate = None;
                         slot.cancel_completion();

@@ -1,3 +1,4 @@
+import type { SubagentSnapshot } from '../src/agent-subagents';
 import { displayReceiptDeadline, sameDisplayFacts, type DisplayRow, type DisplayTarget } from '../src/agent-display';
 import type { StoreAdapter } from '../adopted/packages/web/src/store/StoreAdapter';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
@@ -24,6 +25,7 @@ export class NativeComposition {
   private organization: { document: Document; value: OrganizationItems } | null = null;
   private frames = new Map<string, Snapshot>();
   private displayRows = new Map<string, DisplayRow>();
+  private subagents = new Map<string, { instance:string; snapshot:SubagentSnapshot }>();
   private displayDeadlines = new Map<string, number>();
   private displayReceipts = new Map<string, {run:string; agent:string; observed:number; deadline:number}>();
   private displayDemand: string[] = [];
@@ -100,7 +102,7 @@ export class NativeComposition {
     const movement = new NativePaneMovement(this.client, selection, revision);
     this.port = nativeConnection(this.client, { active, local, frame: pane => this.frames.get(pane), movement,
       organization: () => this.organization?.document === this.state ? this.organization.value : null,
-      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows }) : null,
+      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); this.viewSettled?.(); },
       onFitChanged: () => this.firstPaint?.(),
       captureDisplaySeen: pane => this.captureDisplaySeen(pane),
@@ -184,7 +186,7 @@ export class NativeComposition {
   private publish(): void {
     const connection = this.client.connectionId;
     if (!connection || !this.state) return;
-    const snapshot = projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows });
+    const snapshot = projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents });
     if (this.appliedConnection !== connection) {
       this.appliedConnection = connection;
       this.store.applySnapshot(snapshot, connection);
@@ -283,6 +285,20 @@ export class NativeComposition {
     const current = () => this.client.connectionId === connection && this.reports.get(pane) === report && currentRun() === report.run_id;
     return { pane: { workspace_id: workspace.id, pane_id: pane, run_id: report.run_id }, source: { kind: report.kind, session_id: report.session_id }, current };
   }
+  subagentTarget(pane: string): { pane: import('../src/agent-display').DisplayTarget; instance: string; current: () => boolean } | null {
+    const target = this.conversationTarget(pane), row = this.displayRows.get(pane);
+    if (!target || target.source.kind !== 'claude' || !row || row.status !== 'observed' || row.agent.kind !== 'claude' ||
+        row.workspace_id !== target.pane.workspace_id || row.run_id !== target.pane.run_id) return null;
+    const instance = row.agent.id;
+    const current = () => { const now = this.displayRows.get(pane); return target.current() && now?.status === 'observed' && now.agent.id === instance && now.workspace_id === target.pane.workspace_id && now.run_id === target.pane.run_id && (this.displayDeadlines.get(pane) ?? 0) > performance.now(); };
+    return current() ? { pane: target.pane, instance, current } : null;
+  }
+  replaceSubagents(pane: string, instance: string | null, snapshot: SubagentSnapshot | null): void {
+    const previous = this.subagents.get(pane);
+    if (!instance || !snapshot) { if (previous) { this.subagents.delete(pane); this.publishPane(pane); } return; }
+    if (previous?.instance === instance && JSON.stringify(previous.snapshot) === JSON.stringify(snapshot)) return;
+    this.subagents.set(pane, { instance, snapshot }); this.publishPane(pane);
+  }
   private pumpReports(): void {
     if (this.reportInFlight || document.hidden) return;
     const watch = [...this.reportWatches.values()].find(candidate => !candidate.started);
@@ -340,12 +356,12 @@ export class NativeComposition {
   }
   private publishPane(id: string): void {
     if (!this.client.connectionId || !this.state || this.appliedConnection !== this.client.connectionId) return;
-    const pane = projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows }).panes.find(value => value.id === id);
+    const pane = projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents }).panes.find(value => value.id === id);
     if (pane) this.store.updatePane(pane);
   }
   private phase(phase: Phase): void {
     if (phase !== 'ready' && this.wasReady) {
-      this.wasReady = false; this.frames.clear(); this.reports.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
+      this.wasReady = false; this.frames.clear(); this.subagents.clear(); this.reports.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
       this.state = null; this.organization = null; this.appliedConnection = null;
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };
       for (const listener of this.closed) listener();

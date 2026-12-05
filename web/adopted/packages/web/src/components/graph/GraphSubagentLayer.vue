@@ -87,6 +87,7 @@ interface RowView {
   label: string;
   desc: string;
   elapsed: string;
+  readable: boolean;
   background: boolean;
   leaving: boolean;
   z: number;
@@ -121,7 +122,6 @@ const columns = computed<Column[]>(() => {
     const entries = byParent.get(n.key);
     if (!entries) continue;
     const info = props.infos.get(n.key);
-    entries.sort((a, b) => a.item.startedAt - b.item.startedAt);
     const goneIds = new Set(entries.filter((e) => e.goneAt !== null).map((e) => e.item.id));
     const flat = flattenTree(entries.map((e) => e.item));
     const shown = flat.slice(0, SUBAGENT_ROWS_MAX);
@@ -151,7 +151,7 @@ const columns = computed<Column[]>(() => {
             };
       const s = r.item;
       const label = s.type ?? "サブエージェント";
-      const elapsed = `${s.state ? subagentStateLabel(s)+" · " : ""}${formatSubagentElapsed(s.startedAt, t)}`;
+      const elapsed = [s.state ? subagentStateLabel(s) : null, s.startedAt === undefined ? null : formatSubagentElapsed(s.startedAt, t)].filter(Boolean).join(" · ");
       return {
         id: s.id,
         parentKey: n.key,
@@ -161,6 +161,7 @@ const columns = computed<Column[]>(() => {
         label,
         desc: s.description ?? "",
         elapsed,
+        readable: s.hasTranscript === true,
         background: s.background === true,
         leaving: goneIds.has(s.id),
         z: 50 - r.indent, // 親に近い側を前に出す
@@ -168,7 +169,7 @@ const columns = computed<Column[]>(() => {
           `サブエージェント ${label}`,
           s.state ? subagentStateLabel(s) : null,
           s.description,
-          `経過 ${elapsed}`,
+          elapsed || null,
           s.background ? "バックグラウンド" : null,
           s.parentId !== undefined ? "入れ子" : null,
         ]
@@ -254,6 +255,7 @@ function onKeydown(ev: KeyboardEvent, parentKey: string): void {
           v-for="r in c.rows"
           :key="r.id"
           type="button"
+          :disabled="!r.readable"
           class="graph-subagent"
           :class="{ 'graph-subagent-leaving': r.leaving }"
           tabindex="-1"

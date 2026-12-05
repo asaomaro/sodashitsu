@@ -187,7 +187,7 @@ export interface SubagentInfo {
   /** バックグラウンドの実行か。分からなければ項目なし。 */
   background?: boolean;
   /** サーバが起動（または突き合わせ）の報告を受けた時刻（epoch ms）。 */
-  startedAt: number;
+  startedAt?: number;
   /** 入れ子のとき、これを起動したサブエージェントの id（メインのエージェントが起動したものは項目なし）。 */
   parentId?: string;
   /** 深さ（メインが起動したもの = 1、その子 = 2…）。分からなければ項目なし。 */
@@ -226,6 +226,8 @@ export interface AgentInfo {
   subagents?: {
     count: number;
     items: SubagentInfo[];
+    countIncomplete?: boolean;
+    listTruncated?: boolean;
     /** Omitted means working tasks. alive counts provider-owned children, including idle/unknown tasks. */
     countBasis?: "working" | "alive";
   };

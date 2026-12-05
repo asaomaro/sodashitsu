@@ -1100,7 +1100,7 @@ watchDragInterrupt(view, () => {
             </template>
             <!-- 子の開閉は1行目の右端。 -->
             <button data-assistant-feature
-              v-if="i === 0 && subagentCount(agent) > 0"
+              v-if="i === 0 && (subagentCount(agent) > 0 || agent.subagents?.countIncomplete)"
               type="button"
               class="sidebar-subagent-btn"
               :data-subagent-pane="pane.id"
@@ -1112,14 +1112,14 @@ watchDragInterrupt(view, () => {
               @keydown="onButtonKeydown"
             >
               <span class="sidebar-subagent-icon" :class="{'is-expanded':subagentsExpanded(agent)}" aria-hidden="true">▸</span>
-              <span v-if="!subagentsExpanded(agent)" class="sidebar-subagent-count" aria-hidden="true">{{ subagentCount(agent) }}</span>
+              <span v-if="!subagentsExpanded(agent)" class="sidebar-subagent-count" aria-hidden="true">{{ subagentCount(agent) }}{{ agent.subagents?.countIncomplete ? "+" : "" }}</span>
             </button>
           </div>
         </template>
       </div>
-      <div v-if="!view.sidebarCollapsed && subagentCount(agent)>0 && subagentsExpanded(agent)" :id="`sidebar-subagents-${pane.id}`" class="sidebar-subagents" role="group" :aria-label="`${agent.label} のサブエージェント`">
-        <div v-for="child in agent.subagents!.items.slice(0,64)" :key="child.id" class="sidebar-row sidebar-subagent-row" :data-subagent-id="child.id" :title="childTitle(child)" role="button" tabindex="0" :aria-label="`${childSession(child)}の会話を開く`" @click.stop="childConversation.open(pane.id,child.id)" @keydown.enter.stop.prevent="childConversation.open(pane.id,child.id)" @keydown.space.stop.prevent="childConversation.open(pane.id,child.id)">
-          <div class="sidebar-row-line1"><StateIcon class="sidebar-state-icon sidebar-subagent-status" variant="subagent" :state="child.state ?? 'working'" /><span class="sidebar-label">{{ childSession(child) }}{{ child.background ? '（バックグラウンド）' : '' }}</span></div>
+      <div v-if="!view.sidebarCollapsed && (subagentCount(agent)>0 || agent.subagents?.countIncomplete) && subagentsExpanded(agent)" :id="`sidebar-subagents-${pane.id}`" class="sidebar-subagents" role="group" :aria-label="`${agent.label} のサブエージェント`">
+        <div v-for="child in agent.subagents!.items.slice(0,64)" :key="child.id" class="sidebar-row sidebar-subagent-row" :data-subagent-id="child.id" :title="childTitle(child)"  :role="child.hasTranscript ? 'button' : undefined" :tabindex="child.hasTranscript ? 0 : undefined" :aria-label="child.hasTranscript ? `${childSession(child)}の会話を開く` : childSession(child)" @click.stop="child.hasTranscript && childConversation.open(pane.id,child.id)" @keydown.enter.stop.prevent="child.hasTranscript && childConversation.open(pane.id,child.id)" @keydown.space.stop.prevent="child.hasTranscript && childConversation.open(pane.id,child.id)">
+          <div class="sidebar-row-line1"><StateIcon class="sidebar-state-icon sidebar-subagent-status" variant="subagent" :state="child.state ?? 'unknown'" /><span class="sidebar-label">{{ childSession(child) }}{{ child.background ? '（バックグラウンド）' : '' }}</span></div>
           <div v-if="childModel(child)" class="sidebar-row-line2 sidebar-label">{{ childModel(child) }}</div>
         </div>
         <div v-if="subagentsMoreLabel({...agent.subagents!,items:agent.subagents!.items.slice(0,64)})" class="sidebar-subagent-more">{{ subagentsMoreLabel({...agent.subagents!,items:agent.subagents!.items.slice(0,64)}) }}</div>

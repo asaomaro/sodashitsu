@@ -217,11 +217,11 @@ function openDashboard(): void {
         <dd data-pane-info-branch>{{ branch ?? NONE }}</dd>
         <dt>サブエージェント</dt>
         <dd data-pane-info-subagents :title="subagentCountLabel(agent?.subagents)">
-          {{ subagentCount === null ? NONE : `${subagentCount}件` }}
+          {{ subagentCount === null ? NONE : `${subagentCount}件${agent?.subagents?.countIncomplete ? "以上（不完全）" : ""}` }}
         </dd>
       </dl>
 
-      <section v-if="subagentCount !== null && subagentCount>0" aria-label="サブエージェントの情報" class="pinfo-inline-subagents"><SubagentList :subagents="agent?.subagents"><template #usage="{item}"><SubagentUsagePanel :pane-id="paneId" :agent-id="item.id" :active="active" :open="expandedChildUsage===item.id" @update:open="expandedChildUsage=$event?item.id:null" /></template></SubagentList></section>
+      <section v-if="subagentCount !== null && subagentCount>0" aria-label="サブエージェントの情報" class="pinfo-inline-subagents"><SubagentList :subagents="agent?.subagents"><template #usage="{item}"><SubagentUsagePanel v-if="item.hasTranscript" :pane-id="paneId" :agent-id="item.id" :active="active" :open="expandedChildUsage===item.id" @update:open="expandedChildUsage=$event?item.id:null" /></template></SubagentList></section>
 
       <section v-if="accounts.length > 0" class="pinfo-accounts" data-pane-info-accounts aria-label="アカウントの利用枠">
         <h3 class="pinfo-sub">アカウントの利用枠</h3>

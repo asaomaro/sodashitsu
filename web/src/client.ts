@@ -1,3 +1,4 @@
+import { agentSubagents, subagentTarget, type SubagentSnapshot } from './agent-subagents';
 import { resourceMonitor, systemResources } from './resource-monitor';
 import { agentUsage, usageTarget, type UsageReading, type UsageTarget } from './agent-usage';
 import { displayRows, displayTarget as agentDisplayTarget, type DisplayRow, type DisplayTarget as AgentDisplayTarget } from './agent-display';
@@ -1082,6 +1083,14 @@ export class Client {
   readConversationPage(pane: SummaryPane, source: PageSource, cursor: ConversationCursor | undefined, current: () => boolean): Promise<ConversationPage> {
     const params = conversationRequest(pane, source, cursor);
     return this.summaryControl('agent_conversation', params, reply => conversationPage(reply, source, cursor), current);
+  }
+
+  async readAgentSubagents(input: AgentDisplayTarget, current: () => boolean, cancelled?: Promise<void>): Promise<SubagentSnapshot> {
+    const target = subagentTarget(input), connection = this.localManagementConnection();
+    if (!connection() || !current()) throw new OperationError('stale_connection');
+    const result = await this.http('/api/v1/agents/subagents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(target) }, cancelled, { maximum: 24576, readOnly: true });
+    if (!connection() || !current()) throw new OperationError('stale_connection');
+    return agentSubagents(result, target);
   }
 
   async reportedSession(pane: SummaryPane, current: () => boolean): Promise<PageSource | null> {

@@ -389,6 +389,11 @@ impl Reports {
     }
 
     pub fn apply(&mut self, event: Event) -> bool {
+        self.apply_at(event, None)
+    }
+
+    /// Apply a report using the server's actual receive time, if available.
+    pub fn apply_at(&mut self, event: Event, received_at_ms: Option<u64>) -> bool {
         if self.changes_parent(&event) {
             self.children = subagent_report::Tracker::default();
             self.codex_seen.clear();
@@ -403,7 +408,7 @@ impl Reports {
                 {
                     return false;
                 }
-                self.children.apply(event);
+                self.children.apply_at(event, received_at_ms);
             }
             Event::InputActivity {
                 engine,
@@ -740,9 +745,13 @@ mod tests {
         assert_eq!(reports.children().count, None);
         assert!(reports.apply(stop("p1")));
         assert_eq!(reports.children().count, None);
-        assert!(reports.apply(start("p1")));
+        assert!(reports.apply_at(start("p1"), Some(100)));
+        assert_eq!(reports.children().agents[0].started_at_ms, Some(100));
         assert!(reports.apply(launch("p1", Engine::Claude, Source::Resume)));
         assert_eq!(reports.children().count, Some(1));
+        assert_eq!(reports.children().agents[0].started_at_ms, Some(100));
+        assert!(reports.apply_at(start("p1"), Some(200)));
+        assert_eq!(reports.children().agents[0].started_at_ms, Some(100));
         assert!(!reports.apply(stop("p2")));
         assert_eq!(reports.children().count, Some(1));
         assert!(reports.apply(stop("p1")));
@@ -765,7 +774,8 @@ mod tests {
         assert!(reports.apply(start("p1")));
         assert!(reports.apply(launch("p2", Engine::Claude, Source::Clear)));
         assert_eq!(reports.children().count, None);
-        assert!(reports.apply(start("p2")));
+        assert!(reports.apply_at(start("p2"), Some(300)));
+        assert_eq!(reports.children().agents[0].started_at_ms, Some(300));
         assert!(!reports.apply(stop("p1")));
         assert_eq!(reports.children().count, Some(1));
         assert!(reports.apply(launch("p2", Engine::Codex, Source::Startup)));

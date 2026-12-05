@@ -120,7 +120,7 @@ const ariaLabel = computed(() => {
         ><span class="graph-node-dot" aria-hidden="true">・</span><span class="graph-node-place" :title="info.cwd ?? undefined">{{ text.place }}</span></template
       >
       <!-- サブエージェントの件数（20261004-subagent-display）。2 行目の右。ノードの大きさは変えない。読み取りだけ（モバイル）では数だけで押せない。 -->
-      <template v-if="subagentCount > 0">
+      <template v-if="subagentCount > 0 || info.agent?.subagents?.countIncomplete">
         <span
           v-if="readOnly"
           class="graph-node-subagents graph-node-subagents-static"
@@ -130,7 +130,7 @@ const ariaLabel = computed(() => {
           <svg class="graph-node-subagents-icon" viewBox="0 0 12 12" aria-hidden="true">
             <path d="M2 1v6a2 2 0 0 0 2 2h5M7 6l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" />
           </svg>
-          <span aria-hidden="true">{{ subagentCount }}</span>
+          <span aria-hidden="true">{{ subagentCount }}{{ info.agent?.subagents?.countIncomplete ? "+" : "" }}</span>
         </span>
         <button data-assistant-feature
           v-else
@@ -146,7 +146,7 @@ const ariaLabel = computed(() => {
           <svg class="graph-node-subagents-icon" viewBox="0 0 12 12" aria-hidden="true">
             <path d="M2 1v6a2 2 0 0 0 2 2h5M7 6l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" />
           </svg>
-          <span aria-hidden="true">{{ subagentCount }}</span>
+          <span aria-hidden="true">{{ subagentCount }}{{ info.agent?.subagents?.countIncomplete ? "+" : "" }}</span>
         </button>
       </template>
     </div>

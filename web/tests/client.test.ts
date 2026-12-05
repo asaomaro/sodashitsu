@@ -150,17 +150,19 @@ const worktreePath = '/soda/worktrees/repo/feature-new';
 const worktreeRevision = 'A'.repeat(43);
 const worktreeGit = { repo_root: '/repo', repo_name: 'repo', suggested_branch: 'worktree/quiet-valley-1234', dirty_count: 0,
   branch_exists: false, target_occupied: false, target_path: worktreePath, checkout_revision: worktreeRevision };
-const worktreePreview = { status: 'available', session_head: 'aabbcc11', preview_id: C, git: worktreeGit };
+const worktreePreview = { status: 'available', session_head: 'aabbcc11', preview_id: C, first_notice_available: true, git: worktreeGit };
 const worktreeChild = { ...forkOperation.child, workspace_id: T };
 const worktreeReceipt = { status: 'checkout_created', operation_id: C, worktree_path: worktreePath,
   fork: { status: 'launched', operation_id: C, child: worktreeChild } };
 
 it('checks worktree preview modes, strict Git reasons and receipt identities', () => {
-  const suggested = { ...worktreePreview, git: { ...worktreeGit, branch_exists: null, target_occupied: null,
+  const suggested = { ...worktreePreview, first_notice_available: null, git: { ...worktreeGit, branch_exists: null, target_occupied: null,
     target_path: null, checkout_revision: null, dirty_count: null } };
   expect(forkWorktreePreview(suggested)).toMatchObject({ checkout: null, dirty_count: null });
   expect(forkWorktreePreview(worktreePreview, worktreeBranch)).toMatchObject({ dirty_count: 0,
-    checkout: { branch: worktreeBranch, target_path: worktreePath } });
+    repo_root: '/repo', first_notice_available: true, checkout: { branch: worktreeBranch, target_path: worktreePath } });
+  expect(() => forkWorktreePreview({ ...worktreePreview, first_notice_available: null }, worktreeBranch)).toThrow(ProtocolError);
+  expect(() => forkWorktreePreview({ ...suggested, first_notice_available: true })).toThrow(ProtocolError);
   expect(() => forkWorktreePreview(worktreePreview)).toThrow(ProtocolError);
   expect(() => forkWorktreePreview(suggested, worktreeBranch)).toThrow(ProtocolError);
   expect(() => forkWorktreePreview({status: 'unavailable', reason: 'branch_exists'}, worktreeBranch)).toThrow(ProtocolError);

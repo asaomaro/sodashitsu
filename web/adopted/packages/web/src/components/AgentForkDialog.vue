@@ -1,150 +1,93 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import type { AgentForkPreviewResult } from "@sodashitsu/protocol";
-import { clientErrorMessage, errorCodeOf } from "@sodashitsu/client-core";
-import { ActionDispatcherKey } from "../injection.js";
+import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
+import { NativeCompositionKey } from "../injection.js";
+import { NativeFork, type ForkOwner, type ForkPreviewPair } from "../../../../../candidate/native-fork";
+import { forkUnavailable, forkWorktreeUnavailable } from "../../../../../src/fork-messages";
+import { worktreeBranch } from "../../../../../src/agent-fork";
 import { useAgentForkStore } from "../store/agentFork.js";
 import { useSessionStore } from "../store/session.js";
+import { useMachinesStore } from "../store/machines.js";
 import { useViewStore } from "../store/view.js";
-import { forkReasonText, noteStatusText, stageText } from "./agentFork.js";
+import { stageText } from "./agentFork.js";
 
-/**
- * エージェントの fork のダイアログ（20261009-agent-fork PR2。AC1〜AC3）。形は `WorktreeCreateDialog` を踏襲する（ネイティブの `<dialog>`・Esc は自分で閉じる）。
- * 確定の前に `agent.fork_preview`（読み取りだけ）で、行き先・ブランチ名・作成先・注意（コミットしていない変更・引き継がれないもの）を見せる。
- * 確定の後は、進み具合（`agent.fork_progress`。`agentFork` ストア）と結果。**閉じても裏で続き**、完了・失敗はトーストで出る。
- * 会話の id・コマンドは、ここでは扱わない（サーバが pane の記録から引く）。
- */
-const view = useViewStore();
-const session = useSessionStore();
-const actions = inject(ActionDispatcherKey);
-const forkStore = useAgentForkStore();
-
-const dialogEl = ref<HTMLDialogElement | null>(null);
-const firstEl = ref<HTMLElement | null>(null);
-
-const ctx = computed(() => (view.dialogContext?.kind === "agentFork" ? view.dialogContext : null));
+const view = useViewStore(), session = useSessionStore(), machines = useMachinesStore();
+const native = inject(NativeCompositionKey, null), forkStore = useAgentForkStore();
+const controller = native ? new NativeFork(native.client, forkStore) : null;
+const dialogEl = ref<HTMLDialogElement | null>(null), firstEl = ref<HTMLElement | null>(null);
+const ctx = computed(() => view.dialogContext?.kind === "agentFork" ? view.dialogContext : null);
 const paneId = computed(() => ctx.value?.paneId ?? null);
-
-const preview = ref<AgentForkPreviewResult | null>(null);
-const previewError = ref<string | null>(null);
-const targetKind = ref<"same" | "worktree">("same");
-const branch = ref("");
-const note = ref(true);
-const submitting = ref(false);
-const submitError = ref<string | null>(null);
-/** 最後に確かめたブランチ名の結果（入力に追いつくまでの間は、確定を押せない）。 */
-const checkedBranch = ref<string | null>(null);
-
-const run = computed(() => (paneId.value ? forkStore.runs[paneId.value] : undefined));
-/** 進み具合の画面を出すか（このダイアログから始めた、または進行中のもの）。 */
+const pair = ref<ForkPreviewPair | null>(null), previewError = ref<string | null>(null);
+const targetKind = ref<"same" | "worktree">("same"), branch = ref(""), note = ref(true);
+const submitting = ref(false), submitError = ref<string | null>(null), checkedBranch = ref<string | null>(null);
+const run = computed(() => paneId.value ? forkStore.runs[paneId.value] : undefined);
 const showRun = computed(() => run.value !== undefined && (run.value.mine || !run.value.finished));
-
-let seq = 0;
+const owner = shallowRef<ForkOwner | null>(null);
+let seq = 0, debounce: ReturnType<typeof setTimeout> | undefined;
+function retire(clear = false): void { seq++; clearTimeout(debounce); controller?.invalidate(); if (clear) pair.value = null; checkedBranch.value = null; }
+function capture(id: string): ForkOwner | null {
+  if (!native || machines.selectedId !== LOCAL_MACHINE_ID) return null;
+  const target = native.conversationTarget(id), tab = session.panes.get(id)?.tabId;
+  const workspace = tab && session.tabs.get(tab)?.workspaceId;
+  const selection = [view.workspaceId, view.tabId, view.focusedPaneId], connection = native.client.localManagementConnection();
+  if (!target || !tab || !workspace || target.pane.workspace_id !== workspace || !["claude", "codex"].includes(target.source.kind)) return null;
+  return { source: target.pane, connection, current: () => connection() && target.current() && machines.selectedId === LOCAL_MACHINE_ID &&
+    ctx.value?.paneId === id && view.workspaceId === selection[0] && view.tabId === selection[1] && view.focusedPaneId === selection[2] &&
+    session.panes.get(id)?.tabId === tab && session.tabs.get(tab)?.workspaceId === workspace };
+}
 async function loadPreview(branchName?: string): Promise<void> {
-  const id = paneId.value;
-  if (!id || !actions) return;
-  const my = ++seq;
+  const fixed = owner.value, my = ++seq;
+  if (!fixed || !controller || !fixed.current()) return;
   try {
-    const r = await actions.forkPreview(id, branchName && branchName.trim() !== "" ? branchName.trim() : undefined);
-    if (my !== seq) return;
-    preview.value = r;
-    previewError.value = null;
-    checkedBranch.value = branchName?.trim() ?? null;
-    if (branchName === undefined && r.suggestedBranch !== null && branch.value === "") branch.value = r.suggestedBranch;
-  } catch (err) {
-    if (my !== seq) return;
-    const code = errorCodeOf(err);
-    previewError.value = code ? clientErrorMessage(code) : "確かめられませんでした。";
-  }
+    if (branchName !== undefined) worktreeBranch(branchName);
+    const result = await controller.preview(fixed, branchName);
+    if (my !== seq || !fixed.current()) return;
+    if (!result) { previewError.value = "確かめられませんでした。"; return; }
+    pair.value = result; previewError.value = null; checkedBranch.value = branchName ?? null;
+    if (branchName === undefined && result.worktree.status === 'available' && !branch.value) branch.value = result.worktree.suggested_branch;
+  } catch { if (my === seq && fixed.current()) previewError.value = "確かめられませんでした。"; }
 }
-
-watch(
-  () => view.dialogContext,
-  (next, prev) => {
-    // 閉じたとき・別の pane へ替わったとき: 終わった記録は忘れる（同じ pane でもう一度開いたとき、前の結果が出ないように）。進行中のものは残す。
-    if (prev?.kind === "agentFork" && (next?.kind !== "agentFork" || next.paneId !== prev.paneId)) forkStore.forgetFinished(prev.paneId);
-    if (next?.kind === "agentFork") {
-      forkStore.forgetFinished(next.paneId);
-      preview.value = null;
-      previewError.value = null;
-      targetKind.value = "same";
-      branch.value = "";
-      note.value = true;
-      submitting.value = false;
-      submitError.value = null;
-      checkedBranch.value = null;
-      void loadPreview();
-      void nextTick(() => {
-        dialogEl.value?.showModal();
-        firstEl.value?.focus();
-      });
-    } else {
-      dialogEl.value?.close();
-    }
-  },
-);
-
-let debounce: ReturnType<typeof setTimeout> | undefined;
-watch(branch, (b) => {
-  if (targetKind.value !== "worktree") return;
-  if (debounce !== undefined) clearTimeout(debounce);
-  debounce = setTimeout(() => void loadPreview(b), 250);
+watch(() => view.dialogContext, (next, prev) => {
+  retire(true);
+  if (prev?.kind === 'agentFork' && (next?.kind !== 'agentFork' || next.paneId !== prev.paneId)) forkStore.forgetFinished(prev.paneId);
+  owner.value = null;
+  if (next?.kind === 'agentFork') {
+    forkStore.forgetFinished(next.paneId); targetKind.value = 'same'; branch.value = ''; note.value = true;
+    submitting.value = false; submitError.value = null; previewError.value = null;
+    owner.value = capture(next.paneId);
+    if (owner.value) void loadPreview(); else previewError.value = '現在のエージェントを確認できません。';
+    const current = next;
+    void nextTick(() => { if (view.dialogContext === current && dialogEl.value && !dialogEl.value.open) { dialogEl.value.showModal(); firstEl.value?.focus(); } });
+  } else dialogEl.value?.close();
 });
-watch(targetKind, (k) => {
-  if (k === "worktree") void loadPreview(branch.value);
+watch(branch, b => { if (targetKind.value !== 'worktree') return; retire(); if (b.trim()) debounce = setTimeout(() => void loadPreview(b.trim()), 250); });
+watch(targetKind, k => { retire(); if (k === 'worktree' && branch.value.trim()) void loadPreview(branch.value.trim()); else void loadPreview(); });
+watch([() => view.workspaceId, () => view.tabId, () => view.focusedPaneId, () => machines.selectedId, () => view.connectionState], () => { if (owner.value && !owner.value.current()) retire(); }, { flush: 'sync' });
+onBeforeUnmount(() => retire(true));
+const preview = computed(() => {
+  const p = pair.value; if (!p) return null;
+  const w = p.worktree, available = w.status === 'available';
+  return { available: p.same.status === 'available', sessionHead: p.same.status === 'available' ? p.same.session_head : '',
+    worktreeAvailable: available, sourceDir: available ? w.repo_root : null, targetPath: available ? w.checkout?.target_path : null,
+    dirtyCount: available ? w.dirty_count : null, branchExists: available ? w.checkout?.branch_exists || w.checkout?.target_occupied : false };
 });
-onBeforeUnmount(() => {
-  if (debounce !== undefined) clearTimeout(debounce);
-});
-
-const unavailable = computed(() => (preview.value && !preview.value.available && preview.value.reason ? forkReasonText(preview.value.reason) : null));
-const worktreeBlocked = computed(() => {
-  const p = preview.value;
-  if (!p || p.worktreeAvailable) return null;
-  return p.worktreeReason === "not_a_git_repository" ? "git のリポジトリの中の pane ではないため、worktree へは fork できません。" : "worktree を用意できないため、fork できません。";
-});
-const branchExists = computed(() => targetKind.value === "worktree" && preview.value?.branchExists === true && checkedBranch.value === branch.value.trim());
-const branchPending = computed(() => targetKind.value === "worktree" && checkedBranch.value !== branch.value.trim());
-const canConfirm = computed(() => {
-  if (!preview.value?.available || submitting.value) return false;
-  if (targetKind.value === "worktree") {
-    if (worktreeBlocked.value !== null) return false;
-    if (branch.value.trim() === "" || branchExists.value || branchPending.value) return false;
-  }
-  return true;
-});
-const noteDisabledReason = computed(() => (preview.value?.noteUnsafe ? "パスに、送れない文字（制御文字・長すぎる）が含まれるため、最初の知らせは送れません。" : null));
-const sourceName = computed(() => {
-  const p = paneId.value ? session.panes.get(paneId.value) : undefined;
-  return p?.agent?.name ?? p?.label ?? p?.title ?? (paneId.value ?? "").slice(0, 8);
-});
-
+const unavailable = computed(() => pair.value?.same.status === 'unavailable' ? forkUnavailable[pair.value.same.reason] : null);
+const worktreeBlocked = computed(() => pair.value?.worktree.status === 'unavailable' ? forkWorktreeUnavailable[pair.value.worktree.reason] : null);
+const branchExists = computed(() => targetKind.value === 'worktree' && !!preview.value?.branchExists && checkedBranch.value === branch.value.trim());
+const branchPending = computed(() => targetKind.value === 'worktree' && checkedBranch.value !== branch.value.trim());
+const canConfirm = computed(() => !!owner.value?.current() && !!pair.value && !!controller?.valid(pair.value) && !submitting.value && (targetKind.value === 'same' ? pair.value.same.status === 'available' :
+  pair.value.worktree.status === 'available' && !!pair.value.worktree.checkout && pair.value.worktree.first_notice_available !== null && !branchExists.value && !branchPending.value));
+const noteDisabledReason = computed(() => pair.value?.worktree.status === 'available' && pair.value.worktree.first_notice_available === false ? 'パスに、送れない文字（制御文字・長すぎる）が含まれるため、最初の知らせは送れません。' : null);
+const sourceName = computed(() => { const p = paneId.value ? session.panes.get(paneId.value) : undefined; return p?.agent?.name || p?.label || p?.title || (paneId.value ?? '').slice(0, 8); });
 async function confirm(): Promise<void> {
-  const id = paneId.value;
-  if (!id || !actions || !canConfirm.value) return;
-  submitting.value = true;
-  submitError.value = null;
-  const target = targetKind.value === "worktree" ? ({ kind: "worktree", branch: branch.value.trim() } as const) : ({ kind: "same" } as const);
-  const r = await actions.forkAgent(id, target, note.value && noteDisabledReason.value === null);
-  submitting.value = false;
-  if (!r.ok) {
-    submitError.value = r.message;
-    // ブランチ名が既にあったなら、次の確かめへ（確定を押せなくする）。
-    if (r.code === "fork_branch_exists") void loadPreview(branch.value);
-  }
+  const fixed = owner.value, p = pair.value; if (!fixed || !p || !controller || !canConfirm.value) return;
+  submitting.value = true; const my = seq;
+  await controller.start(fixed, p, targetKind.value === 'same' ? null : branch.value.trim(), note.value && !noteDisabledReason.value);
+  if (my === seq) submitting.value = false;
 }
-
-function cancel(): void {
-  view.closeDialog();
-}
-function onNativeCancel(ev: Event): void {
-  ev.preventDefault();
-  cancel();
-}
-function dismissRun(): void {
-  // 進行中のものは記録を残す（裏で続き、終わったらトーストが出る）。終わったものは、閉じたときに忘れる（上の watch）。
-  view.closeDialog();
-}
+function cancel(): void { view.closeDialog(); }
+function onNativeCancel(ev: Event): void { ev.preventDefault(); cancel(); }
+function dismissRun(): void { view.closeDialog(); }
 </script>
 
 <template>
@@ -156,7 +99,7 @@ function dismissRun(): void {
       <p class="fork-run-stage" role="status" aria-live="polite" :data-fork-stage="run.stage">{{ stageText(run.stage) }}</p>
       <p v-if="run.name" class="fork-run-line">新しいエージェント: {{ run.name }}</p>
       <p v-if="run.worktreePath" class="fork-run-line">作成先: <span class="fork-path">{{ run.worktreePath }}</span></p>
-      <p v-if="run.noteStatus" class="fork-run-note" data-fork-note :data-fork-note-status="run.noteStatus">{{ noteStatusText(run.noteStatus, run.noteReason) }}</p>
+      <p v-if="run.noteMessage" class="fork-run-note" data-fork-note :data-fork-note-status="run.noteStatus">{{ run.noteMessage }}</p>
       <p v-if="run.stage === 'failed'" class="fork-error" role="alert" data-fork-failed>
         {{ run.message ?? "fork に失敗しました。" }}
         <template v-if="run.created?.worktreePath || run.created?.paneId">
@@ -195,7 +138,7 @@ function dismissRun(): void {
             <template v-if="branchExists">そのブランチ名は既にあります。別の名前にしてください。</template>
             <template v-else-if="branch.trim() === ''">ブランチ名を入れてください。</template>
           </p>
-          <p class="fork-run-line"><span class="fork-label-text">作成先</span> <span class="fork-path" data-fork-target-path>{{ preview.targetPath ?? "（ブランチ名を入れると出ます）" }}</span></p>
+          <p class="fork-run-line"><span class="fork-label-text">作成先</span> <span class="fork-path" data-fork-target-path>{{ branchPending ? "（確認中）" : preview.targetPath ?? "（ブランチ名を入れると出ます）" }}</span></p>
           <p v-if="preview.sourceDir" class="fork-run-line"><span class="fork-label-text">元のフォルダ</span> <span class="fork-path">{{ preview.sourceDir }}</span></p>
           <p v-if="preview.dirtyCount !== null && preview.dirtyCount > 0" class="fork-warn" data-fork-dirty>
             元のフォルダに、コミットしていない変更が {{ preview.dirtyCount }} 件あります。新しい worktree には<strong>来ません</strong>（<code>.gitignore</code> されたファイルも同じです）。

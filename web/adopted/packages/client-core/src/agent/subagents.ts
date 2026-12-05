@@ -36,7 +36,7 @@ export function subagentsHiddenCount(subagents: NonNullable<AgentInfo["subagents
 /** 一覧の末尾の「ほか n 件」。出しきれていれば文言、そうでなければ null。 */
 export function subagentsMoreLabel(subagents: NonNullable<AgentInfo["subagents"]>): string | null {
   const hidden = subagentsHiddenCount(subagents);
-  return hidden > 0 ? `ほか ${hidden} 件` : null;
+  return hidden > 0 ? `ほか ${hidden} 件${subagents.countIncomplete ? "以上" : ""}` : subagents.countIncomplete ? "件数は不完全です" : subagents.listTruncated ? "一覧の一部を表示しています" : null;
 }
 
 /** Missing state is the existing working-only contract; an unknown state is never active. */
@@ -44,8 +44,8 @@ export function subagentStateLabel(item: Pick<SubagentInfo,"state">):string {
   return item.state===undefined||item.state==="working"?"実行中":item.state==="idle"?"待機中":"状態不明";
 }
 export function subagentCountLabel(subagents:AgentInfo["subagents"]):string {
-  return subagents?`サブエージェント ${subagents.count}件`:"サブエージェントの状況は未取得";
+  return subagents?`サブエージェント ${subagents.count}件${subagents.countIncomplete ? "以上（件数は不完全）" : ""}`:"サブエージェントの状況は未取得";
 }
 export function subagentEmptyLabel(subagents:AgentInfo["subagents"]):string {
-  return !subagents?"サブエージェントの状況は未取得です":subagents.count>0?"サブエージェントの個別情報は未取得です":subagents.countBasis==="alive"?"サブエージェントはありません":"実行中のサブエージェントはありません";
+  return !subagents?"サブエージェントの状況は未取得です":subagents.countIncomplete && subagents.count===0?"件数は不完全です":subagents.count>0?"サブエージェントの個別情報は未取得です":subagents.countBasis==="alive"?"サブエージェントはありません":"実行中のサブエージェントはありません";
 }

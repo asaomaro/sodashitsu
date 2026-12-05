@@ -56,6 +56,7 @@
       中間実績: 既存予約画面からcurrent ScheduleControllerへ接続し、command予約作成/編集/有効切替/実行/履歴/削除と画面離脱・別browser変更の復帰反映を候補で検証。agent対象投影/desktop reminder/他T4利用単位と正式T4taskcheckは未了。
       追加実績: 既存GraphCanvas/LinkPanelの配置保存、線追加/編集/停止/再開/削除、全体履歴と別接続反映を候補で検証。公開実行回数・停止理由をdomain/CLI/TUI/Webで整合させ、read starvationとoffscreen上限通知を修正して対象単体を確認。agent起動/端末窓・残T4経路と正式taskcheckは未了。
       追加実績: 既存グラフのフォームからshell/名前付きagent2件を連続追加し、実Bound/UUID/名前とargv各1回をブラウザで検証。監督線だけの再試行は起動1回の回帰/負対照を確認。本文decoderの対象単体6件もPASS、本文・要約/メモのUIは後続。
+      forkの追加対象: 既存採用AgentForkDialog/ActionDispatcher/agentFork store、現行Client fork methodsと候補owner。preview token/branch revisionと実run、閉鎖後の受領済操作追跡を維持する。通知可否はnativeの既存safe_path判定をプレビューでも共有する。
       資源の追加対象: `protocol/src/resource_monitor.rs`、`server/runtime/resource_monitor` と通常WS/Shared/shutdown、Hubの実active root読取り、PTY owned rootの読み取り専用identity、既存採用ResourceMonitor/SystemFooter/formatterとClient。root原典SystemResources/ResourceProcesses・UIを照合し、実測の欠測と単位を維持する。操作/入力proofの寿命を広げない。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
 
@@ -95,3 +96,7 @@ T4表示状態の中間実績: 受理済owner観測のsince/完了回/共有既�
 T4利用状況の中間実績: 既存集計の実時刻/子file数のnullable provenanceを補い、既存dashboard/pane情報へ結線。core92/protocol2、Web owner6/decoder3/既存Client195+新規1とtype/build、実Claude記録の14→23追記/同run会話切替時の旧数値退役を候補で検証。検出した既存Rust ToDoのidentity分類を負対照/修正後通常並列92件で修正。account/analysis/resources、他providerGUI、subagents等と正式T4taskcheckは未了。
 
 T4資源の中間実績: Linuxの実server/owned PTY採取・共有cache・既存ResourceMonitor/SystemFooterをcurrent APIへ接続。protocol実1件、Web decoder4/Client197、server metadata、実2WSとGUIで値・対象PID・pause/manual/離脱・footer非表示の取得停止を確認。欠測はnull、desktop報告は未取得。正式T4taskcheck・他OS/remote・配布と全体受入は未了。
+
+T4 forkの中間実績: 既存ダイアログから同じ場所/新worktreeへcurrent preview/start/statusを接続。表示観測の単一run競合と確定computedの短絡を実GUIで検出・修正し、実child入力まで確認。受領済操作は閉鎖後も継続し結果不明を再送しない。子命名/notice送信・残代表と正式T4taskcheckは未了。
+
+T4稼働中の子の中間実績: 実初回受領時刻と既存HTTP一覧を既存Sidebar/PaneInfo/Graphへ投影。protocol200/Web owner1・decoder3/type/buildと、実2子の開始/重複/停止/known0/親clear旧行退役を候補GUIで確認。子本文/履歴/usage/送信・他provider・正式T4taskcheckは未了。

@@ -228,6 +228,38 @@ subprocess.run([actor, script, '-', second], check=True)
         Reply::parse(&fs::read(&first_marker).unwrap()).unwrap(),
         Reply::ReportAccepted(claim.target)
     );
+    // Keep a normal management watch alive while fork uses the same owner's
+    // ordinary observation slot. The watch must already have an actual sample.
+    let mut watcher = Socket::open(&f, &f.cookie).await;
+    let subscription = Uuid::new_v4();
+    let watched = watcher
+        .call(
+            "agent_display_watch",
+            Some(json!({
+                "subscription_id":subscription,
+                "panes":[{"workspace_id":workspace,"pane_id":pane,"run_id":run}],
+            })),
+        )
+        .await;
+    assert_eq!(
+        watched["result"]["subscription_id"],
+        subscription.to_string()
+    );
+    if watched["result"]["rows"][0]["status"] != "observed" {
+        tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let event = watcher.value().await;
+                if event["event"] == "agent_display_changed"
+                    && event["subscription_id"] == subscription.to_string()
+                    && event["rows"][0]["status"] == "observed"
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
     let available = tokio::time::timeout(Duration::from_secs(4), async {
         loop {
             tokio::time::sleep(Duration::from_millis(150)).await;
@@ -243,6 +275,7 @@ subprocess.run([actor, script, '-', second], check=True)
     })
     .await
     .unwrap();
+    drop(watcher);
     let preview_id: Uuid =
         serde_json::from_value(available["result"]["preview_id"].clone()).unwrap();
     assert!(!preview_id.is_nil());
@@ -272,6 +305,14 @@ subprocess.run([actor, script, '-', second], check=True)
     git(&directory, &["init", "-q", "-b", "main"]);
     git(&directory, &["commit", "-qm", "seed", "--allow-empty"]);
     fs::write(directory.join("new-file"), "uncommitted").unwrap();
+    let initial = preview_worktree(&mut screen, params.clone()).await;
+    assert_eq!(initial["result"]["status"], "available", "{initial}");
+    assert!(
+        initial["result"]
+            .get("first_notice_available")
+            .unwrap()
+            .is_null()
+    );
     let inspected = preview_worktree(&mut screen, worktree).await;
     assert_eq!(inspected["result"]["status"], "available", "{inspected}");
     assert_eq!(inspected["result"]["preview_id"], preview_id.to_string());
@@ -284,6 +325,7 @@ subprocess.run([actor, script, '-', second], check=True)
     assert_eq!(inspected["result"]["git"]["dirty_count"], 1);
     assert_eq!(inspected["result"]["git"]["branch_exists"], false);
     assert_eq!(inspected["result"]["git"]["target_occupied"], false);
+    assert_eq!(inspected["result"]["first_notice_available"], true);
     assert!(!f.server.shared.files.directory().join("worktrees").exists());
     assert!(Arc::ptr_eq(
         &original,

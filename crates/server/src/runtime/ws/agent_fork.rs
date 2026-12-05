@@ -152,6 +152,7 @@ pub(super) enum WorktreePreview {
         session_head: String,
         preview_id: Uuid,
         git: ForkDetails,
+        first_notice_available: Option<bool>,
     },
     Unavailable {
         reason: WorktreeReason,
@@ -352,11 +353,16 @@ pub(super) async fn preview_worktree(
     }
     scope.check_report()?;
     let preview = match estimate {
-        Ok(git) => WorktreePreview::Available {
-            session_head: current.session.hyphenated().to_string()[..8].to_owned(),
-            preview_id,
-            git,
-        },
+        Ok(git) => {
+            let first_notice_available =
+                notice::first_notice_available(&git.repo_root, git.target_path.as_deref());
+            WorktreePreview::Available {
+                session_head: current.session.hyphenated().to_string()[..8].to_owned(),
+                preview_id,
+                git,
+                first_notice_available,
+            }
+        }
         Err(reason) => WorktreePreview::Unavailable {
             reason: WorktreeReason::Git(reason),
         },

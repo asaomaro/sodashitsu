@@ -102,15 +102,33 @@ async fn actual_child_reports_are_bound_to_the_parent_pane_and_run() {
         })
     );
     a.operation = start_child(A_SESSION, "child_a", "Explore");
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
     assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(scope_a));
+    let observed_child = inspect(&f, f.target()).await.0;
+    let after = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let started = observed_child["agents"][0]["started_at_ms"]
+        .as_u64()
+        .unwrap();
+    assert!((before..=after).contains(&started));
     assert_eq!(
-        inspect(&f, f.target()).await.0,
+        observed_child,
         json!({
             "version":1, "workspace_id":f.workspace, "pane_id":f.pane, "run_id":f.run,
-            "status":"reported", "count":1, "agents":[{"agent_id":"child_a", "agent_type":"Explore"}],
+            "status":"reported", "count":1, "agents":[{"agent_id":"child_a", "agent_type":"Explore", "started_at_ms":started}],
             "list_truncated":false, "count_incomplete":false,
         })
     );
+    a.operation = start_child(A_SESSION, "child_a", "Plan");
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(scope_a));
+    let duplicate = inspect(&f, f.target()).await.0;
+    assert_eq!(duplicate["agents"][0]["agent_type"], "Plan");
+    assert_eq!(duplicate["agents"][0]["started_at_ms"], started);
     assert_eq!(
         super::inspect(&f, f.target()).await,
         json!({
@@ -306,9 +324,11 @@ async fn maximum_child_snapshot_fits_and_preserves_the_two_capacity_indicators()
     let ids = full["agents"].as_array().unwrap();
     assert_eq!(ids.len(), 64);
     for (n, value) in ids.iter().enumerate() {
+        let started = value["started_at_ms"].as_u64().unwrap();
+        assert!(started <= sodashitsu_protocol::subagent_report::MAX_TIMESTAMP_MS);
         assert_eq!(
             value,
-            &json!({"agent_id":format!("{n:0128}"), "agent_type":worst_kind})
+            &json!({"agent_id":format!("{n:0128}"), "agent_type":worst_kind, "started_at_ms":started})
         );
     }
     for operation in [

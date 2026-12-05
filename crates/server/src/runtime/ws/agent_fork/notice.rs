@@ -83,6 +83,11 @@ fn safe_path(path: &Path) -> Option<&str> {
     Some(path)
 }
 
+/// Preview the same path predicate used when constructing the actual notice.
+pub(super) fn first_notice_available(source: &Path, target: Option<&Path>) -> Option<bool> {
+    target.map(|target| safe_path(source).is_some() && safe_path(target).is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,5 +177,41 @@ mod tests {
         }
         let limit = format!("/a{}", "🚀".repeat(499));
         assert!(safe_path(Path::new(&limit)).is_some());
+    }
+
+    #[test]
+    fn preview_availability_uses_both_paths_and_keeps_missing_target_unknown() {
+        let safe = Path::new("/repo/work");
+        assert_eq!(first_notice_available(safe, None), None);
+        assert_eq!(
+            first_notice_available(safe, Some(Path::new("/tree/feature"))),
+            Some(true)
+        );
+        for bad in ["relative", "/bad`name", "/bad\nname", "/bad\u{202e}name"] {
+            assert_eq!(
+                first_notice_available(safe, Some(Path::new(bad))),
+                Some(false)
+            );
+            assert_eq!(
+                first_notice_available(Path::new(bad), Some(safe)),
+                Some(false)
+            );
+        }
+        let too_long = format!("/{}", "🚀".repeat(500));
+        assert_eq!(
+            first_notice_available(safe, Some(Path::new(&too_long))),
+            Some(false)
+        );
+        assert_eq!(
+            first_notice_available(Path::new(&too_long), Some(safe)),
+            Some(false)
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let non_utf8 = Path::new(std::ffi::OsStr::from_bytes(b"/non-utf8-\xff"));
+            assert_eq!(first_notice_available(safe, Some(non_utf8)), Some(false));
+            assert_eq!(first_notice_available(non_utf8, Some(safe)), Some(false));
+        }
     }
 }

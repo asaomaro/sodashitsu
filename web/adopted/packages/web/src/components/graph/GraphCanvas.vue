@@ -1583,6 +1583,7 @@ function openSubagentItem(parentKey: string, agentId: string | null): void {
     return;
   }
   const item = info.agent?.subagents?.items.find((i) => i.id === agentId);
+  if (!item?.hasTranscript) return;
   const title = [item?.type ?? "サブエージェント", item?.description].filter((x): x is string => !!x).join(" ");
   transcript.value = { parentKey: parentKey as NodeKey, paneId: info.paneId, agentId, title, parentName: info.name, instanceId: info.agent?.instanceId ?? null };
 }

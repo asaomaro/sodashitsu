@@ -4,9 +4,8 @@ import { ref } from "vue";
 import { useViewStore } from "./view.js";
 
 /**
- * エージェントの fork の進み具合（20261009-agent-fork PR2）。サーバのできごと `agent.fork_progress`（`StoreAdapter` が渡す）と、
- * このブラウザが始めた fork の記録を持つ。**ダイアログを閉じても裏で続く**ので、結果のトースト（完了・失敗）はここから出す。
- * 古いサーバ（できごとが来ない）でも、`agent.fork` の応答（`started`）で pane と最初の知らせの状態が分かるので、進み具合が届かなくても表示は止まらない。
+ * エージェントの fork の進み具合。このブラウザが始めた fork の記録を持つ。
+ * ダイアログを閉じても裏で続き、結果のトーストはここから出す。
  * 進み具合が `FORK_STALL_MS`（サーバの待ちの上限 11 分）経っても終わりに届かないとき（接続が切れて、できごとを取りこぼした）は、
  * 「進み具合が届きません」の終わった記録にして、表示が残り続けないようにする（`sodactl agent get` で確かめてもらう）。
  */
@@ -19,10 +18,12 @@ export interface ForkRun {
   mine: boolean;
   /** 新しい pane（できてから）。 */
   paneId?: string;
+  child?: import("../../../../../src/agent-fork").ForkPane;
   name?: string;
-  stage: AgentForkProgress["stage"] | "starting";
+  stage: AgentForkProgress["stage"] | "starting" | "detecting" | "awaiting_input";
   noteStatus?: ForkNoteStatus;
   noteReason?: string;
+  noteMessage?: string;
   /** `failed` のときの、サーバの文言と、残ったもの。 */
   message?: string;
   code?: string;
@@ -64,6 +65,10 @@ export const useAgentForkStore = defineStore("agentFork", () => {
     runs.value = { ...runs.value, [sourcePaneId]: { sourcePaneId, mine: true, stage: "starting", finished: false, ok: false } };
     armStall(sourcePaneId);
   }
+  function nativeBegin(sourcePaneId: string): void {
+    clearStall(sourcePaneId);
+    runs.value = { ...runs.value, [sourcePaneId]: { sourcePaneId, mine: true, stage: "starting", finished: false, ok: false } };
+  }
   function forget(sourcePaneId: string): void {
     clearStall(sourcePaneId);
     const next = { ...runs.value };
@@ -96,6 +101,16 @@ export const useAgentForkStore = defineStore("agentFork", () => {
     };
   }
 
+  /** Current native API status; no legacy progress event is synthesized. */
+  function nativeUpdate(sourcePaneId: string, update: Partial<ForkRun>): void {
+    const cur = runs.value[sourcePaneId];
+    if (!cur || cur.finished) return;
+    const next = { ...cur, ...update };
+    if (next.finished) clearStall(sourcePaneId);
+    runs.value = { ...runs.value, [sourcePaneId]: next };
+    if (next.finished && next.mine) toastResult(next);
+  }
+
   /** `agent.fork_progress`。 */
   function apply(p: AgentForkProgress): void {
     const cur = runs.value[p.sourcePaneId];
@@ -124,10 +139,11 @@ export const useAgentForkStore = defineStore("agentFork", () => {
   function toastResult(r: ForkRun): void {
     const view = useViewStore();
     if (r.ok) {
-      const note = r.noteStatus === "pending" ? "（最初の知らせは、まだ送っていません）" : r.noteStatus === "timed_out" ? "（最初の知らせは、送れませんでした）" : "";
+      const note = r.noteMessage ? ` ${r.noteMessage}` : r.noteStatus === "pending" ? "（最初の知らせは、まだ送っていません）" : r.noteStatus === "timed_out" ? "（最初の知らせは、送れませんでした）" : "";
       view.toast(`fork しました: ${r.name ?? "新しい pane"}${note}`);
     } else {
-      view.toast(r.message ? `fork に失敗しました: ${r.message}` : "fork に失敗しました。");
+      const message = r.message ? `fork に失敗しました: ${r.message}` : "fork に失敗しました。";
+      view.toast(r.noteMessage ? `${message} ${r.noteMessage}` : message);
     }
   }
 
@@ -136,5 +152,5 @@ export const useAgentForkStore = defineStore("agentFork", () => {
     if (runs.value[sourcePaneId]?.finished === true) forget(sourcePaneId);
   }
 
-  return { runs, begin, forget, forgetFinished, started, failedEarly, apply };
+  return { runs, begin, nativeBegin, forget, forgetFinished, started, failedEarly, apply, nativeUpdate };
 });

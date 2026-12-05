@@ -1,3 +1,4 @@
+import type { SubagentSnapshot } from '../src/agent-subagents';
 import type { DisplayRow } from '../src/agent-display';
 import { agentStartLabel, type LayoutNode, type SessionSnapshot, type HostInfo } from '@sodashitsu/protocol';
 import type { Document, Layout, Pane, PaneStatus, Snapshot, Tab, Workspace } from '../src/protocol';
@@ -39,6 +40,7 @@ export interface NativeFacts {
   frames: ReadonlyMap<string, Snapshot>;
   organization?: OrganizationItems | null;
   agentDisplay?: ReadonlyMap<string, DisplayRow>;
+  subagents?: ReadonlyMap<string, { instance: string; snapshot: SubagentSnapshot }>;
   reports?: ReadonlyMap<string, { kind: 'claude' | 'codex' | 'copilot'; session_id: string; run_id: string; workspace_id: string }>;
 }
 
@@ -96,7 +98,7 @@ export function projectSession(document: Document, facts: NativeFacts): SessionS
         status: status?.status === 'running' ? 'running' : status?.status === 'failed' ? 'failed' : 'unknown',
         failure: status?.status === 'failed' ? status.error : null, busy: null,
         title: frame?.header.metadata.title ?? null, rightClick: null,
-        agent: (() => { const row=facts.agentDisplay?.get(pane.id), workspace=native.tabs.find(t=>t.tab.id===tabId)?.workspaceId; const run=currentAgentRun(status,row,workspace,pane.id); if (!row || row.workspace_id!==workspace || row.run_id!==run || row.status==='unknown') return undefined; if(row.status==='absent') return null; if(row.status!=='observed') return undefined; const a=row.agent; return {instanceId:a.id,kind:a.kind,label:agentStartLabel(a.kind),state:a.state,since:a.since_ms,completionSeq:a.completion_seq,serverSeenSeq:a.seen_seq,verified:a.kind==='claude'||a.kind==='codex',...(a.name?{name:a.name}:{})}; })(), agentSession: (() => { const report = facts.reports?.get(pane.id), row=facts.agentDisplay?.get(pane.id), workspace=native.tabs.find(t=>t.tab.id===tabId)?.workspaceId; const run=currentAgentRun(status,row,workspace,pane.id); return report && report.workspace_id === workspace && report.run_id === run ? { kind: report.kind, sessionId: report.session_id } : undefined; })() };
+        agent: (() => { const row=facts.agentDisplay?.get(pane.id), workspace=native.tabs.find(t=>t.tab.id===tabId)?.workspaceId; const run=currentAgentRun(status,row,workspace,pane.id); if (!row || row.workspace_id!==workspace || row.run_id!==run || row.status==='unknown') return undefined; if(row.status==='absent') return null; if(row.status!=='observed') return undefined; const a=row.agent; return {instanceId:a.id,kind:a.kind,label:agentStartLabel(a.kind),state:a.state,since:a.since_ms,completionSeq:a.completion_seq,serverSeenSeq:a.seen_seq,verified:a.kind==='claude'||a.kind==='codex',...(a.name?{name:a.name}:{}), ...(() => { const entry=facts.subagents?.get(pane.id), value=entry?.snapshot; return entry?.instance===a.id && value?.count !== null && value !== undefined ? { subagents: { count:value.count, countIncomplete:value.count_incomplete, listTruncated:value.list_truncated, items:value.agents.map(child=>({id:child.agent_id,type:child.agent_type,state:'unknown' as const,...(child.started_at_ms===null?{}:{startedAt:child.started_at_ms})})) } } : {}; })()}; })(), agentSession: (() => { const report = facts.reports?.get(pane.id), row=facts.agentDisplay?.get(pane.id), workspace=native.tabs.find(t=>t.tab.id===tabId)?.workspaceId; const run=currentAgentRun(status,row,workspace,pane.id); return report && report.workspace_id === workspace && report.run_id === run ? { kind: report.kind, sessionId: report.session_id } : undefined; })() };
     }),
   };
 }

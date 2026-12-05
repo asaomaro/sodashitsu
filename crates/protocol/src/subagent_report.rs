@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 
 pub const CAPACITY: usize = 256;
 pub const LIST_LIMIT: usize = 64;
+pub const MAX_TIMESTAMP_MS: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Id(String);
@@ -68,6 +69,7 @@ impl Event {
 pub struct Entry {
     pub id: Id,
     pub kind: Kind,
+    pub started_at_ms: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -91,13 +93,17 @@ pub(crate) struct Tracker {
 }
 
 impl Tracker {
-    pub(crate) fn apply(&mut self, event: Event) {
+    pub(crate) fn apply_at(&mut self, event: Event, received_at_ms: Option<u64>) {
         match event {
             Event::Start { id, kind } => {
                 if let Some(entry) = self.active.iter_mut().find(|entry| entry.id == id) {
                     entry.kind = kind;
                 } else if self.active.len() < CAPACITY {
-                    self.active.push(Entry { id, kind });
+                    self.active.push(Entry {
+                        id,
+                        kind,
+                        started_at_ms: received_at_ms.filter(|time| *time <= MAX_TIMESTAMP_MS),
+                    });
                     self.observed = true;
                 } else {
                     self.incomplete = true;
@@ -140,6 +146,12 @@ mod tests {
         Event::Start {
             id: id(index),
             kind: Kind::parse(kind).unwrap(),
+        }
+    }
+
+    impl Tracker {
+        fn apply(&mut self, event: Event) {
+            self.apply_at(event, None);
         }
     }
 
@@ -186,5 +198,38 @@ mod tests {
         assert!(Kind::parse(&"x".repeat(64)).is_some());
         assert!(Kind::parse(&"x".repeat(65)).is_none());
         assert!(Kind::parse("unfinished\n").is_none());
+    }
+
+    #[test]
+    fn first_receive_time_survives_duplicate_and_stop_starts_a_new_lifetime() {
+        let mut tracker = Tracker::default();
+        tracker.apply_at(start(1, "Explore"), Some(100));
+        tracker.apply_at(start(2, "Plan"), None);
+        tracker.apply_at(start(1, "Updated"), Some(200));
+        let rows = tracker.snapshot().agents;
+        assert_eq!(rows[0].id.as_str(), "agent-1");
+        assert_eq!(rows[0].kind.as_str(), "Updated");
+        assert_eq!(rows[0].started_at_ms, Some(100));
+        assert_eq!(rows[1].started_at_ms, None);
+        tracker.apply_at(Event::Stop { id: id(1) }, Some(300));
+        tracker.apply_at(start(1, "Again"), Some(400));
+        let rows = tracker.snapshot().agents;
+        assert_eq!(rows[1].id.as_str(), "agent-1");
+        assert_eq!(rows[1].started_at_ms, Some(400));
+        tracker.apply_at(start(3, "Invalid"), Some(MAX_TIMESTAMP_MS + 1));
+        assert_eq!(tracker.snapshot().agents[2].started_at_ms, None);
+        tracker.apply_at(start(4, "Maximum"), Some(MAX_TIMESTAMP_MS));
+        assert_eq!(
+            tracker.snapshot().agents[3].started_at_ms,
+            Some(MAX_TIMESTAMP_MS)
+        );
+    }
+
+    #[test]
+    fn hook_event_does_not_accept_a_supplied_receive_time() {
+        let mut fields = json!({"type":"subagent_start","engine":"claude","session_id":"parent","agent_id":"child","agent_type":"Explore"}).as_object().unwrap().clone();
+        assert!(Event::parse("subagent_start", &fields).is_some());
+        fields.insert("started_at_ms".into(), json!(123));
+        assert!(Event::parse("subagent_start", &fields).is_none());
     }
 }

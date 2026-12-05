@@ -206,7 +206,7 @@ async fn read_report(
             }
             ReportSnapshot::Subagents(snapshot) => {
                 let agents: Vec<_> = snapshot.agents.iter()
-                    .map(|agent| json!({"agent_id":agent.id.as_str(), "agent_type":agent.kind.as_str()}))
+                    .map(|agent| json!({"agent_id":agent.id.as_str(), "agent_type":agent.kind.as_str(), "started_at_ms":agent.started_at_ms}))
                     .collect();
                 reply["status"] = json!(if snapshot.count.is_some() { "reported" } else { "unreported" });
                 reply["count"] = json!(snapshot.count);
