@@ -1,3 +1,4 @@
+import { conversationIdentity, conversationPage, conversationRequest, type ConversationCursor, type ConversationPage, type ConversationSource as PageSource } from './agent-conversation';
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
 import { startParams,startReceipt,startNameStatus,type StartReceipt,type NameStatus } from './native-agent-start';
 import { commandCatalog, commandResult, type CommandCatalog, type CommandResult } from './custom-commands';
@@ -810,7 +811,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -830,7 +831,7 @@ export class Client {
     const releaseAfterSend = helperOperation || method === 'agent_start' || method === 'custom_command_run' || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
       || method === 'notification_summary' || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
-      || method === 'agent_summary_models' || method === 'agent_summary_cancel'
+      || method === 'agent_summary_models' || method === 'agent_summary_model_options' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
       || method === 'graph_settings_watch' || method === 'graph_settings_unwatch'
@@ -841,7 +842,7 @@ export class Client {
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
       || (method === 'state_read' && current !== undefined)
-      || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
+      || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
@@ -855,7 +856,7 @@ export class Client {
         : method === 'agent_fork_start' ? 25_000
         : method === 'agent_fork_worktree_start' ? 38_000
         : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
-        : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
+        : helperOperation || (method === 'agent_summary_models' || method === 'agent_summary_model_options') ? 15_000 : undefined;
       const reply = this.request(method, params, apply, current, timeout, afterSend, onSlowReply, attempted);
       sent?.();
       const value = await reply;
@@ -947,9 +948,18 @@ export class Client {
     const connection = this.summaryConnection();
     const valid = () => connection() && (current?.() ?? true);
     let result!: T;
-    await this.control(method, params, reply => { result = parse(reply); },
-      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
-    return result;
+    const deadline = performance.now() + 5000;
+    let attempts = 0;
+    for (;;) {
+      try {
+        await this.control(method, params, reply => { result = parse(reply); },
+          () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+        return result;
+      } catch (error) {
+        if (!(error instanceof OperationError) || error.code !== 'capacity' || !valid() || performance.now() >= deadline || ++attempts >= 20) throw error;
+        await this.env.sleep(150);
+      }
+    }
   }
 
   async readNotificationSummary(notice: Notice, current: () => boolean): Promise<{ status: string; revision: UUID | null; headline?: string }> {
@@ -978,21 +988,31 @@ export class Client {
     return result;
   }
 
-  async saveSummarySettings(revision: UUID | null, settings: SavedSummarySettings,
-    current: () => boolean): Promise<SummarySettingsSnapshot> {
+  async saveSummarySettings(revision: UUID | null, settings: SavedSummarySettings | null,
+    current: () => boolean, afterSend?: () => void): Promise<SummarySettingsSnapshot> {
     const connection = this.localManagementConnection();
     const valid = () => connection() && current();
     let result!: SummarySettingsSnapshot;
     await this.control('agent_summary_settings_set', { expected_revision: revision === null ? null : uuid(revision),
-      settings: savedSummarySettings(settings) }, reply => { result = summarySettingsSnapshot(reply); },
-      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+      settings: settings === null ? null : savedSummarySettings(settings) }, reply => { result = summarySettingsSnapshot(reply); },
+      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid, afterSend);
     return result;
   }
 
   private async toolsControl<T>(method: string, params: unknown, parse: (v: unknown) => T, current: () => boolean, afterSend?: () => void): Promise<T> {
     const connection = this.localManagementConnection(); const valid = () => connection() && current(); let result!: T;
-    await this.control(method, params, value => { result = parse(value); }, () => { if (!valid()) throw new OperationError('stale_connection'); }, valid, afterSend);
-    return result;
+    const retryRead = method === 'agent_session_tools_watch' || method === 'agent_session_notes' || method === 'agent_session_todos';
+    const deadline = performance.now() + 5000;
+    let attempts = 0;
+    for (;;) {
+      try {
+        await this.control(method, params, value => { result = parse(value); }, () => { if (!valid()) throw new OperationError('stale_connection'); }, valid, afterSend);
+        return result;
+      } catch (error) {
+        if (!retryRead || !(error instanceof OperationError) || error.code !== 'capacity' || !valid() || performance.now() >= deadline || ++attempts >= 20) throw error;
+        await this.env.sleep(150);
+      }
+    }
   }
   watchToolsSource(pane: SummaryPane, subscription: UUID, current: () => boolean): Promise<ReportRef | null> {
     const id=uuid(subscription); return this.toolsControl('agent_session_tools_watch', {...summaryPane(pane),subscription_id:id}, v=>toolsSubscription(v,id),current);
@@ -1008,6 +1028,25 @@ export class Client {
   }
   deleteSessionNote(pane: SummaryPane, source: ReportRef, previous: {id:UUID;revision:number}, current: () => boolean, afterSend?: () => void): Promise<Notes> {
     return this.toolsControl('agent_session_note_delete',{...summaryPane(pane),source,previous},v=>parseNotes(v,source),current,afterSend);
+  }
+
+  readConversationPage(pane: SummaryPane, source: PageSource, cursor: ConversationCursor | undefined, current: () => boolean): Promise<ConversationPage> {
+    const params = conversationRequest(pane, source, cursor);
+    return this.summaryControl('agent_conversation', params, reply => conversationPage(reply, source, cursor), current);
+  }
+
+  async reportedSession(pane: SummaryPane, current: () => boolean): Promise<PageSource | null> {
+    const target = summaryPane(pane), connection = this.localManagementConnection();
+    const result = await this.http('/api/v1/agents/reported', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(target) }, undefined,
+      { maximum: 4096, readOnly: true });
+    if (!connection() || !current()) throw new OperationError('stale_connection');
+    const row = object(result, ['version', 'workspace_id', 'pane_id', 'run_id', 'status', 'agent']);
+    if (row.version !== 1 || row.workspace_id !== target.workspace_id || row.pane_id !== target.pane_id || row.run_id !== target.run_id) throw new ProtocolError();
+    if (row.status === 'unreported' || row.status === 'ended') { if (row.agent !== null) throw new ProtocolError(); return null; }
+    if (row.status !== 'reported') throw new ProtocolError();
+    const agent = object(row.agent, ['engine', 'session_id', 'source']);
+    if (!['startup', 'resume', 'clear', 'compact', 'fork'].includes(agent.source as string)) throw new ProtocolError();
+    return conversationIdentity({kind:agent.engine,session_id:agent.session_id});
   }
 
   watchSummarySource(pane: SummaryPane, subscription: UUID, current: () => boolean): Promise<ConversationSource | null> {
@@ -1029,6 +1068,11 @@ export class Client {
       const { summary } = object(reply, ['summary']);
       return summary === null ? null : conversationSummary(summary, origin);
     }, current);
+  }
+
+  readSummaryModelOptions(engine: SummaryEngine, refresh: boolean, current: () => boolean): Promise<SummaryCatalog> {
+    const kind = summaryEngine(engine);
+    return this.summaryControl('agent_summary_model_options', {kind, refresh}, reply => summaryCatalog(reply, kind), current);
   }
 
   readSummaryModels(pane: SummaryPane, engine: SummaryEngine, current: () => boolean): Promise<SummaryCatalog> {

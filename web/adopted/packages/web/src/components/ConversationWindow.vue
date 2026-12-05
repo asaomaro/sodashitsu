@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { conversationSource } from "../../../../../src/agent-summary";
 import { findMessageLine, clientErrorMessage, errorCodeOf } from "@sodashitsu/client-core";
 import { computed, inject, nextTick, onUnmounted, ref, watch } from "vue";
 import type { ConversationMessage, ConversationSummary } from "@sodashitsu/protocol";
-import { ConnectionKey, TerminalRegistryKey } from "../injection.js";
+import { NativeCompositionKey, TerminalRegistryKey } from "../injection.js";
 import { useConversationWindowStore } from "../store/conversationWindow.js";
 import { useSessionStore } from "../store/session.js";
 import { useSettingsStore } from "../store/settings.js";
@@ -10,10 +11,11 @@ import { useViewStore } from "../store/view.js";
 const store = useConversationWindowStore(),
   session = useSessionStore(),
   settings = useSettingsStore();
-const conn = inject(ConnectionKey, null),
-  registry = inject(TerminalRegistryKey, undefined);
+const registry = inject(TerminalRegistryKey, undefined);
+const native = inject(NativeCompositionKey, null);
 const messages = ref<ConversationMessage[]>([]),
-  next = ref<number | null>(0),
+  cursor = ref<import('../../../../../src/agent-conversation').ConversationCursor | undefined>(),
+  hasMore = ref(true),
   error = ref(""),
   busy = ref(false),
   partial = ref(false),
@@ -27,25 +29,29 @@ const target = computed(() => store.target),
     const rows = messages.value.filter((m) => m.role === "user");
     return messageOrder.value === "newest" ? rows.reverse() : rows;
   });
-const sessionId = computed(() =>
-  target.value ? session.panes.get(target.value.paneId)?.agentSession?.sessionId : null,
-);
+const sessionId = computed(() => {
+  const report = target.value ? session.panes.get(target.value.paneId)?.agentSession : null;
+  return JSON.stringify([report?.kind, report?.sessionId]);
+});
 const windowRoot = ref<HTMLElement | null>(null);
 const view = useViewStore();
 let opener: HTMLElement | null = null;
 let generation = 0;
+let summaryAbort: AbortController | undefined;
 async function load() {
   const t = target.value,
-    offset = next.value,
     g = generation;
-  if (!t || offset === null || !conn || busy.value) return;
+  if (!t || document.hidden || !hasMore.value || !native || busy.value) return;
+  const owner = native.conversationTarget(t.paneId);
+  if (!owner) return;
   busy.value = true;
   error.value = "";
   try {
-    const r = await conn.request("agent.conversation", { paneId: t.paneId, offset });
-    if (g !== generation) return;
+    const r = await native.client.readConversationPage(owner.pane, owner.source, cursor.value, () => g === generation && owner.current());
+    if (g !== generation || !owner.current()) return;
     messages.value.push(...r.messages);
-    next.value = r.nextOffset;
+    cursor.value = r.next ?? undefined;
+    hasMore.value = r.next !== null;
     partial.value ||= r.partial;
   } catch {
     if (g === generation)
@@ -58,8 +64,10 @@ watch(
   [target, sessionId],
   () => {
     generation++;
+    native?.setConversationDemand('conversation', target.value?.paneId ?? null);
+    summaryAbort?.abort(); summaryAbort = undefined;
     messages.value = [];
-    next.value = 0;
+    cursor.value = undefined; hasMore.value = true;
     summary.value = null;
     partial.value = false;
     error.value = "";
@@ -102,10 +110,13 @@ watch(
 async function cached() {
   const t = target.value,
     g = generation;
-  if (!t || t.mode !== "summary" || !conn || busy.value) return;
+  if (!t || document.hidden || t.mode !== "summary" || !native || busy.value) return;
+  const owner = native.conversationTarget(t.paneId);
+  if (!owner || owner.source.kind === 'copilot') return;
+  const source = conversationSource(owner.source);
   try {
-    const r = await conn.request("agent.summary_cached", { paneId: t.paneId, offset: 0 });
-    if (g === generation && !busy.value) summary.value = r.summary;
+    const r = await native.client.readConversationSummary(owner.pane, source, () => g === generation && owner.current());
+    if (g === generation && owner.current() && !busy.value) summary.value = r ? { kind:r.kind, model:r.model, sessionId:r.session_id, text:r.text, updatedAt:r.updated_at_ms, stale:r.stale, partial:r.partial } : null;
   } catch {
     /* A missing cache does not block manual generation. */
   }
@@ -113,28 +124,34 @@ async function cached() {
 const refresh = setInterval(() => {
   if (settings.summarySettings.autoUpdate) void cached();
 }, 5000);
-onUnmounted(() => clearInterval(refresh));
+onUnmounted(() => { generation++; clearInterval(refresh); summaryAbort?.abort(); native?.setConversationDemand('conversation', null); });
 async function generate(mode: "update" | "rebuild" = "update") {
   const t = target.value,
     g = generation;
-  if (!t || !conn || busy.value) return;
+  if (!t || document.hidden || !native || busy.value) return;
+  const owner = native.conversationTarget(t.paneId);
+  if (!owner || owner.source.kind === 'copilot') return;
+  const source = conversationSource(owner.source);
+  const selected = settings.summarySettings;
+  if (selected.kind !== 'claude' && selected.kind !== 'codex') return;
+  summaryAbort = new AbortController();
+  let readBack = false;
   busy.value = true;
   error.value = "";
   try {
-    const r = await conn.request("agent.summary", {
-      paneId: t.paneId,
-      settings: { ...settings.summarySettings, sessionId: "" },
-      mode,
-    });
-    if (g === generation) summary.value = r;
+    const r = await native.client.generateConversationSummary(owner.pane, source,
+      { kind:selected.kind, model:selected.model, effort:selected.effort ?? '' }, mode,
+      () => g === generation && owner.current(), summaryAbort.signal, () => {});
+    if (g === generation && owner.current()) summary.value = { kind:r.kind, model:r.model, sessionId:r.session_id, text:r.text, updatedAt:r.updated_at_ms, stale:r.stale, partial:r.partial };
   } catch (e) {
+    readBack = errorCodeOf(e) === 'outcome_unknown' || errorCodeOf(e) === 'summary_timeout';
     if (g === generation)
       error.value =
         errorCodeOf(e) === "summary_model_unavailable"
           ? clientErrorMessage("summary_model_unavailable")
           : "要約できません。要約用エージェントのログイン、モデル、専用セッションの設定を確認してください。";
   } finally {
-    if (g === generation) busy.value = false;
+    if (g === generation) { busy.value = false; if (readBack && owner.current()) void cached(); }
   }
 }
 const position = ref({ x: 0, y: 0 });
@@ -209,7 +226,7 @@ function close() {
           >
             <time v-if="m.at">{{ new Date(m.at).toLocaleString() }}</time
             >{{ m.text.slice(0, 100) }}</button
-          ><button data-assistant-action v-if="next !== null" :disabled="busy" @click="load">
+          ><button data-assistant-action v-if="hasMore" :disabled="busy" @click="load">
             {{ busy ? "読み込み中…" : "続きを読む" }}
           </button>
           <p v-if="!busy && !users.length">送信メッセージはありません。</p>

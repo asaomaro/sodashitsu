@@ -466,9 +466,9 @@ const widthFor = (n: number): number => n * BTN + (n - 1) * BTN_GAP + CLOSE_GAP 
 const hasAgent = computed(() => !!session?.panes.get(props.paneId)?.agent);
 const agentActions = computed(() => {
   const pane = session?.panes.get(props.paneId);
-  return pane?.agent
-    ? headerActionsFor(pane.agent.kind, !!pane.agentSession, configuredAgentActions(settings?.agentActionSettings, settings?.agentHeaderActions))
-    : [];
+  const kind = pane?.agent?.kind ?? pane?.agentSession?.kind;
+  return kind ? headerActionsFor(kind, !!pane?.agentSession, configuredAgentActions(settings?.agentActionSettings, settings?.agentHeaderActions))
+    .filter(action => (action !== 'summary' || kind !== 'copilot') && (!!pane?.agent || ['messages','summary','notes','todos'].includes(action))) : [];
 });
 const agentSlots = computed(() =>
   bodySize.value.w <= 0

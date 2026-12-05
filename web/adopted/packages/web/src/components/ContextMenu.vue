@@ -326,8 +326,8 @@ const items = computed<MenuItem[]>(() => {
         ? [{ label: "焦点の pane と入れ替え", run: () => actions.swapWithFocused(target.paneId) }]
         : []),
 
-      ...headerActionsFor(pane?.agent?.kind ?? "", !!pane?.agentSession, configuredAgentActions(settings.agentActionSettings, settings.agentHeaderActions, true))
-        .filter((a) => a !== "fork")
+      ...headerActionsFor(pane?.agent?.kind ?? pane?.agentSession?.kind ?? "", !!pane?.agentSession, configuredAgentActions(settings.agentActionSettings, settings.agentHeaderActions, true))
+        .filter((a) => a !== "fork" && (a !== "summary" || (pane?.agent?.kind ?? pane?.agentSession?.kind) !== "copilot") && (!!pane?.agent || ["messages","summary","notes","todos"].includes(a)))
         .map((action) => ({
           label: HEADER_ACTION_LABELS[action] + (action === "usage" ? "（エージェント）" : ""),
           run: () => agentAction(target.paneId, action),

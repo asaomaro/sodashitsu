@@ -68,6 +68,27 @@ pub struct CatalogRequest {
     pub engine: Engine,
 }
 
+/// Settings-level model options are local to the serving machine, not a pane.
+pub struct ModelOptionsRequest {
+    pub engine: Engine,
+    pub refresh: bool,
+}
+impl ModelOptionsRequest {
+    pub fn parse(value: Value) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            kind: String,
+            refresh: bool,
+        }
+        let fields: Fields = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
+        Ok(Self {
+            engine: Engine::parse(&fields.kind).ok_or(Error::InvalidJson)?,
+            refresh: fields.refresh,
+        })
+    }
+}
+
 impl CatalogRequest {
     pub fn parse(value: Value) -> Result<Self, Error> {
         #[derive(Deserialize)]
@@ -318,6 +339,27 @@ mod tests {
             let mut invalid = options.clone();
             invalid[field] = value;
             assert!(CatalogRequest::parse(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn settings_model_options_require_only_supported_kind_and_explicit_refresh() {
+        for kind in ["claude", "codex"] {
+            for refresh in [true, false] {
+                let parsed =
+                    ModelOptionsRequest::parse(json!({"kind":kind,"refresh":refresh})).unwrap();
+                assert_eq!(parsed.engine.as_str(), kind);
+                assert_eq!(parsed.refresh, refresh);
+            }
+        }
+        for value in [
+            json!({"kind":"codex"}),
+            json!({"refresh":false}),
+            json!({"kind":"codex","refresh":null}),
+            json!({"kind":"other","refresh":false}),
+            json!({"kind":"claude","refresh":false,"pane_id":Uuid::from_u128(1)}),
+        ] {
+            assert!(ModelOptionsRequest::parse(value).is_err());
         }
     }
 

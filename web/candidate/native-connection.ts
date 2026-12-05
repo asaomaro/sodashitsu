@@ -140,6 +140,14 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'agent.model_options') {
+      const input = params as ParamsOf<'agent.model_options'>;
+      if (input.kind !== 'claude' && input.kind !== 'codex') throw new OperationError('unavailable');
+      const connection = client.connectionId, current = () => !!connection && client.connectionId === connection;
+      if (!current()) throw new OperationError('stale_connection');
+      const catalog = await client.readSummaryModelOptions(input.kind, input.refresh === true, current);
+      return { models:catalog.models, source:catalog.source, fetchedAt:catalog.checked_at_ms, message:'' } as ResultOf<M>;
+    }
     if(method==='agent.kinds') {
       const input=params as ParamsOf<'agent.kinds'>,workspace=input.workspaceId,tab=input.tabId;
       const connection=client.connectionId,current=()=>!!connection&&client.connectionId===connection;

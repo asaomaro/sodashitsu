@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { AgentTodos, SessionNote, SessionNotes } from "@sodashitsu/protocol";
-import { ConnectionKey } from "../injection.js";
+import { NativeCompositionKey } from "../injection.js";
 import { useViewStore } from "../store/view.js";
 import { useSessionStore } from "../store/session.js";
 const view = useViewStore(),
   session = useSessionStore(),
-  conn = inject(ConnectionKey);
+  native = inject(NativeCompositionKey);
 const target = computed(() =>
   view.dialogContext?.kind === "sessionTools" ? view.dialogContext : null,
 );
@@ -47,6 +47,39 @@ const filtered = computed(() =>
     .sort((a, b) => a.group.localeCompare(b.group) || b.updatedAt - a.updatedAt),
 );
 let generation = 0;
+const uncertain = shallowRef<{ pane: {workspace_id:string; pane_id:string; run_id:string}; source: import('../../../../../src/session-tools').ReportRef; action:'save'|'delete'; noteId:string | null; fields:{title:string; body:string; tags:string[]; group:string} } | null>(null);
+const reviewed = ref(false);
+let toolsWatch: { id: string; connection: string; source: import('../../../../../src/session-tools').ReportRef } | undefined;
+function retireTools() {
+  const old = toolsWatch; toolsWatch = undefined;
+  if (old && native && native.client.connectionId === old.connection)
+    void native.client.unwatchSummarySource(old.id, () => native.client.connectionId === old.connection).catch(() => {});
+}
+const unsubscribeSource = native?.onConversationSourceChanged(id => {
+  if (toolsWatch?.id !== id) return;
+  generation++; reviewed.value = false; busy.value = false; retireTools(); data.value = null; todos.value = null;
+  error.value = dirty.value ? 'セッションが更新されました。入力を控えてから再読込してください。' : 'セッションが更新されました。再読込してください。';
+});
+async function toolsOwner(paneId: string, g: number) {
+  const owner = native?.conversationTarget(paneId);
+  if (!native || !owner) throw new Error('source unavailable');
+  const valid = () => generation === g && owner.current();
+  if (!toolsWatch || toolsWatch.connection !== native.client.connectionId) {
+    retireTools();
+    const id = crypto.randomUUID(), connection = native.client.connectionId;
+    if (!connection) throw new Error('disconnected');
+    const source = await native.client.watchToolsSource(owner.pane, id, valid);
+    if (!valid() || !source || source.kind !== owner.source.kind || source.session_id !== owner.source.session_id) {
+      if (native.client.connectionId === connection) void native.client.unwatchSummarySource(id, () => native.client.connectionId === connection).catch(() => {});
+      throw new Error('source changed');
+    }
+    toolsWatch = { id, connection, source };
+  }
+  return { ...owner, source: toolsWatch.source, valid };
+}
+function mapNotes(n: import('../../../../../src/session-tools').Notes): SessionNotes {
+  return { kind:n.source.kind, sessionId:n.source.session_id, notes:n.notes.map(v => ({id:v.id,revision:v.revision,title:v.title,body:v.body,tags:v.tags,group:v.group,createdAt:v.created_at_ms,updatedAt:v.updated_at_ms})) };
+}
 function discard() {
   return !dirty.value || window.confirm("未保存のメモを破棄しますか？");
 }
@@ -69,18 +102,21 @@ function close() {
 async function load(force = false) {
   const t = target.value,
     g = generation;
-  if (!t || !conn || busy.value || (t.mode === "notes" && !force && !discard())) return;
+  if (!t || document.hidden || !native || busy.value || (t.mode === "notes" && !force && !uncertain.value && !discard())) return;
   busy.value = true;
   error.value = "";
   try {
+    const owner = await toolsOwner(t.paneId, g);
     if (t.mode === "notes") {
-      const r = await conn.request("agent.notes", { paneId: t.paneId });
+      if (uncertain.value && (JSON.stringify(owner.pane) !== JSON.stringify(uncertain.value.pane) || owner.source.kind !== uncertain.value.source.kind || owner.source.session_id !== uncertain.value.source.session_id)) throw new Error('original source unavailable');
+      const r = mapNotes(await native.client.readSessionNotes(owner.pane, owner.source, owner.valid));
       if (g !== generation) return;
       data.value = r;
+      if (uncertain.value) { reviewed.value = true; error.value = '現在の一覧と保存結果を照合してください。確認するまで保存できません。'; return; }
       select(r.notes.find((n) => n.id === selected.value) ?? r.notes[0] ?? null, true);
     } else {
-      const r = await conn.request("agent.todos", { paneId: t.paneId });
-      if (g === generation) todos.value = r;
+      const r = await native.client.readSessionTodos(owner.pane, owner.source, owner.valid);
+      if (g === generation) todos.value = { kind:r.source.kind, sessionId:r.source.session_id, items:r.items, partial:r.partial, ...(r.reason ? {unavailableReason:r.reason} : {}) };
     }
   } catch {
     if (g === generation)
@@ -96,47 +132,50 @@ async function save(remove = false) {
     g = generation;
   if (
     !t ||
+    document.hidden ||
     !d ||
-    !conn ||
+    !native ||
     busy.value ||
+    !!uncertain.value ||
     (remove && (!note || !window.confirm("このメモを削除しますか？")))
   )
     return;
   busy.value = true;
   error.value = "";
   try {
-    const params = { paneId: t.paneId, kind: d.kind, sessionId: d.sessionId };
-    const result =
-      remove && note
-        ? await conn.request("agent.note_delete", {
-            ...params,
-            id: note.id,
-            revision: note.revision,
-          })
-        : await conn.request("agent.note_save", {
-            ...params,
-            ...(note ? { id: note.id, revision: note.revision } : {}),
-            title: title.value,
-            body: body.value,
-            group: group.value,
-            tags: tags.value
-              .split(/[,、]/)
-              .map((s) => s.trim())
-              .filter(Boolean),
-          });
-    if (g !== generation) return;
+    const owner = await toolsOwner(t.paneId, g);
+    if (owner.source.kind !== d.kind || owner.source.session_id !== d.sessionId) throw new Error('source changed');
+    const previous = note ? {id:note.id,revision:note.revision} : undefined;
+    const fields = {title:title.value,body:body.value,group:group.value,tags:tags.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)};
+    const attempt = {pane:{...owner.pane},source:{...owner.source},action:remove ? 'delete' as const : 'save' as const,noteId:note?.id ?? null,fields};
+    let sent = false;
+    const afterSend = () => { sent = true; uncertain.value = attempt; reviewed.value = false; };
+    const current = () => sent || owner.valid();
+    let raw;
+    try {
+      raw = remove && previous
+        ? await native.client.deleteSessionNote(owner.pane, owner.source, previous, current, afterSend)
+        : await native.client.saveSessionNote(owner.pane, owner.source, fields, previous, current, afterSend);
+    } catch (cause) {
+      const code = (cause as {code?:string})?.code;
+      if (sent && code !== 'outcome_unknown' && code !== 'stale_connection' && code !== 'unavailable' && code !== undefined) uncertain.value = null;
+      throw cause;
+    }
+    if (uncertain.value === attempt) uncertain.value = null;
+    const result = mapNotes(raw);
+    if (g !== generation || !owner.current()) return;
     data.value = result;
     select(
       remove
         ? (result.notes[0] ?? null)
-        : (result.notes.find((n) => n.id === note?.id) ??
+        : (result.notes.find((n) => n.id === ('saved_id' in raw ? raw.saved_id : note?.id)) ??
             result.notes[result.notes.length - 1] ??
             null),
       true,
     );
   } catch {
     if (g === generation)
-      error.value =
+      error.value = uncertain.value ? "保存結果が不明です。再読込して一覧と照合してください。" :
         "保存できません。セッションの切り替えや別の画面での更新を確認し、入力を控えて再読込してください。";
   } finally {
     if (g === generation) busy.value = false;
@@ -153,7 +192,7 @@ const sessionKey = computed(() =>
 watch(
   sessionKey,
   async () => {
-    generation++;
+    generation++; reviewed.value = false; retireTools(); native?.setConversationDemand('tools', target.value?.paneId ?? null);
     busy.value = false;
     data.value = null;
     todos.value = null;
@@ -175,7 +214,7 @@ watch(
 const timer = setInterval(() => {
   if (target.value?.mode === "todos") void load(true);
 }, 5000);
-onUnmounted(() => clearInterval(timer));
+onUnmounted(() => { clearInterval(timer); generation++; reviewed.value = false; retireTools(); native?.setConversationDemand('tools', null); unsubscribeSource?.(); });
 function key(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") {
     e.preventDefault();
@@ -198,6 +237,7 @@ function key(e: KeyboardEvent) {
       ><button data-assistant-feature aria-label="閉じる" @click="close">×</button>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
+    <section v-if="uncertain" aria-label="結果不明の操作"><p>結果不明: {{ uncertain.source.kind }} · {{ uncertain.source.session_id }} · {{ uncertain.action === 'delete' ? '削除' : '保存' }}</p><p>{{ uncertain.fields.title }} · {{ uncertain.fields.group }} · {{ uncertain.fields.tags.join(', ') }}</p><pre>{{ uncertain.fields.body }}</pre><button v-if="reviewed" type="button" @click="uncertain = null; reviewed = false; error = ''">一覧と照合しました</button></section>
     <div v-if="target?.mode === 'notes'" class="notes-layout">
       <aside aria-label="メモ一覧">
         <button data-assistant-action :disabled="busy || !data" @click="select(null)">新しいメモ</button>
@@ -247,9 +287,9 @@ function key(e: KeyboardEvent) {
         </label>
         <footer>
           <span>{{ dirty ? "未保存" : "保存済み" }}</span
-          ><button data-assistant-action v-if="selected" type="button" :disabled="busy || !data" @click="save(true)">
+          ><button data-assistant-action v-if="selected" type="button" :disabled="busy || !data || !!uncertain" @click="save(true)">
             削除</button
-          ><button data-assistant-action :disabled="busy || !data || !title.trim()">保存</button>
+          ><button data-assistant-action :disabled="busy || !data || !!uncertain || !title.trim()">保存</button>
         </footer>
       </form>
     </div>

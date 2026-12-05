@@ -66,7 +66,6 @@ export function summarySettingsSnapshot(value: unknown): SummarySettingsSnapshot
   const row = object(value, ['revision', 'settings']);
   const revision = row.revision === null ? null : uuid(row.revision);
   if (row.settings === null) {
-    if (revision !== null) throw new ProtocolError();
     return { revision, settings: null };
   }
   if (revision === null) throw new ProtocolError();

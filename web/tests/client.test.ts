@@ -2087,6 +2087,53 @@ describe('conversation summary on the current management socket', () => {
     expect(changed).toHaveBeenCalledExactlyOnceWith({ revision: C, settings: saved });
   });
 
+  it('reads only the exact reported pane and preserves Copilot session spelling', async () => {
+    const f = fixture(); await f.ready();
+    const mixed = 'F273b50F-f048-4947-81e0-68c86D4f239d';
+    f.setHttp(() => Response.json({version:1,...pane,status:'reported',agent:{engine:'copilot',session_id:mixed,source:'resume'}}));
+    await expect(f.c.reportedSession(pane, current)).resolves.toEqual({kind:'copilot',session_id:mixed});
+    f.setHttp(() => Response.json({version:1,...pane,run_id:W,status:'reported',agent:{engine:'copilot',session_id:mixed,source:'resume'}}));
+    await expect(f.c.reportedSession(pane, current)).rejects.toThrow();
+  });
+  it('records an accepted note save before a lost reply without retrying', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_session_note_save');
+    const source = {kind:'codex', session_id:'session-1', report_revision:C} as const;
+    const sent = vi.fn();
+    const save = f.c.saveSessionNote(pane, source, {title:'draft',body:'body',group:'',tags:[]}, undefined, current, sent);
+    await tick(); expect(sent).toHaveBeenCalledOnce();
+    socket.drop(); await expect(save).rejects.toBeDefined();
+    expect(socket.sent.filter(r => r.method === 'agent_session_note_save')).toHaveLength(1);
+    expect(frame('agent_session_note_save').params).toMatchObject({source, fields:{title:'draft'}});
+  });
+  it('requests pane-independent summary model options with explicit refresh', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_summary_model_options');
+    const request = f.c.readSummaryModelOptions('codex', true, current); await tick();
+    expect(frame('agent_summary_model_options').params).toEqual({kind:'codex', refresh:true});
+    const catalog = {kind:'codex', source:'cli', checked_at_ms:1000, models:[]};
+    socket.reply(frame('agent_summary_model_options').id, catalog);
+    await expect(request).resolves.toEqual(catalog);
+  });
+  it('clears summary settings with the current revision and keeps the new revision', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_summary_settings_set');
+    const clear = f.c.saveSummarySettings(C, null, current); await tick();
+    expect(frame('agent_summary_settings_set').params).toEqual({expected_revision:C, settings:null});
+    socket.reply(frame('agent_summary_settings_set').id, {revision:W, settings:null});
+    await expect(clear).resolves.toEqual({revision:W, settings:null});
+  });
+  it('keeps the opaque conversation cursor and rejects a changed source', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_conversation');
+    const cursor = {offset:1, revision:'a'.repeat(64)};
+    const request = f.c.readConversationPage(pane, source, cursor, current); await tick();
+    expect(frame('agent_conversation').params).toEqual({...pane,...source,cursor});
+    const end = {offset:10,revision:'b'.repeat(64)};
+    socket.reply(frame('agent_conversation').id, {...source,messages:[{id:'claude:pane-session:1',role:'user',text:'hello'}],end,next:end,partial:false});
+    await expect(request).resolves.toMatchObject({end,next:end});
+  });
+
   it('associates the source notification and cached result with the exact request', async () => {
     const f = fixture(true), changed = vi.fn();
     f.hooks.summarySourceChanged = changed;

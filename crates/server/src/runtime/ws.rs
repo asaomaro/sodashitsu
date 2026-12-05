@@ -311,6 +311,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentSummaryModels,
     #[cfg(target_os = "linux")]
+    AgentSummaryModelOptions,
+    #[cfg(target_os = "linux")]
     AgentSummaryCancel,
     #[cfg(target_os = "linux")]
     AgentSummarySettingsGet,
@@ -1893,6 +1895,7 @@ pub(super) async fn run(
                     | Method::AgentSummaryCached
                     | Method::AgentSummarySettingsGet
                     | Method::AgentSummarySettingsSet
+                    | Method::AgentSummaryModelOptions
                     | Method::NotificationSummary => 2048,
                     #[cfg(target_os = "linux")]
                     Method::NotificationReplyStatus => 2048,
@@ -2232,7 +2235,9 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::AgentSummarySettingsGet | Method::AgentSummarySettingsSet
+                    Method::AgentSummarySettingsGet
+                        | Method::AgentSummarySettingsSet
+                        | Method::AgentSummaryModelOptions
                 ) {
                     if summary_settings
                         .request(request, &mut socket, &shared, &mut lease)

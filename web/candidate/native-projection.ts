@@ -37,6 +37,7 @@ export interface NativeFacts {
   statuses: ReadonlyMap<string, PaneStatus>;
   frames: ReadonlyMap<string, Snapshot>;
   organization?: OrganizationItems | null;
+  reports?: ReadonlyMap<string, { kind: 'claude' | 'codex' | 'copilot'; session_id: string; run_id: string }>;
 }
 
 /** Convert only observed facts. Undefined agent/git means not observed, not absent. */
@@ -87,7 +88,7 @@ export function projectSession(document: Document, facts: NativeFacts): SessionS
         status: status?.status === 'running' ? 'running' : status?.status === 'failed' ? 'failed' : 'unknown',
         failure: status?.status === 'failed' ? status.error : null, busy: null,
         title: frame?.header.metadata.title ?? null, rightClick: null,
-        agent: undefined, agentSession: undefined };
+        agent: undefined, agentSession: (() => { const report = facts.reports?.get(pane.id); return report && report.run_id === status?.run_id && status.status === 'running' ? { kind: report.kind, sessionId: report.session_id } : undefined; })() };
     }),
   };
 }

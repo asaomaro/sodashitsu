@@ -166,7 +166,7 @@ export interface AgentSessionRef {
   kind: AgentIntegrationKind;
   sessionId: string;
   /** 報告を受けた時刻（epoch ms）。診断用。 */
-  reportedAt: number;
+  reportedAt?: number;
 }
 
 /** エージェントが中で動かしているサブエージェント 1 件（pane は持たない。20261004-subagent-display）。 */

@@ -176,18 +176,29 @@ export const useSettingsStore = defineStore("settings", () => {
     statuslineSettings.value = loadStatuslineSettings(v);
     writePrefs({ statuslineSettings: statuslineSettings.value });
   }
-  const summarySettings = ref(loadSummarySettings(initial["summarySettings"]));
-  const summaryConfigured=ref(SummarySettingsSchema.safeParse(initial["summarySettings"]).success);
+  let savedSummaryAutoUpdate = false;
+  try { savedSummaryAutoUpdate = localStorage.getItem('soda.summary.autoUpdate') === 'true'; } catch { /* browser preference unavailable */ }
+  const summarySettings = ref<SummarySettings>({ ...loadSummarySettings(undefined), autoUpdate: savedSummaryAutoUpdate });
+  const summaryConfigured=ref(false);
+  let summaryWriter: ((value: SummarySettings | null) => void) | undefined;
+  function bindSummaryWriter(writer: (value: SummarySettings | null) => void) { summaryWriter = writer; }
+  function applySummarySettings(value: SummarySettings | null) {
+    const autoUpdate = summarySettings.value.autoUpdate;
+    summarySettings.value = { ...loadSummarySettings(value ?? undefined), autoUpdate };
+    summaryConfigured.value = value !== null;
+  }
   function setAgentHeaderActions(v: AgentHeaderAction[]): void {
     agentHeaderActions.value = loadAgentHeaderActions(v);
     writePrefs({ agentHeaderActions: agentHeaderActions.value });
   }
   function setSummarySettings(v: SummarySettings): void {
+    const before = summarySettings.value, wasConfigured = summaryConfigured.value;
     summarySettings.value = loadSummarySettings(v);
     summaryConfigured.value=SummarySettingsSchema.safeParse(v).success;
-    writePrefs({ summarySettings: summarySettings.value });
+    try { localStorage.setItem('soda.summary.autoUpdate', String(v.autoUpdate === true)); } catch { /* browser preference unavailable */ }
+    if (!wasConfigured || before.kind !== v.kind || before.model !== v.model || before.effort !== v.effort || before.notificationSummary !== v.notificationSummary) summaryWriter?.(summarySettings.value);
   }
-  function clearSummarySettings(){summarySettings.value=loadSummarySettings(undefined);summaryConfigured.value=false;writePrefs({summarySettings:null});}
+  function clearSummarySettings(){const autoUpdate=summarySettings.value.autoUpdate; summarySettings.value={...loadSummarySettings(undefined),autoUpdate};summaryConfigured.value=false;summaryWriter?.(null);}
 
   /** 状態を色に加えて記号でも示すか（`StateIcon.vue` が読む）。 */
   const statusSymbols = ref(loadStatusSymbols(initial["statusSymbols"]));
@@ -599,8 +610,6 @@ export const useSettingsStore = defineStore("settings", () => {
     viewTitleVisible.value = prefs["viewTitleVisible"] !== false;
     agentHeaderActions.value = loadAgentHeaderActions(prefs["agentHeaderActions"]);
     agentActionSettings.value = loadAgentActionSettings(prefs["agentActionSettings"], prefs["agentHeaderActions"]);
-    summarySettings.value = loadSummarySettings(prefs["summarySettings"]);
-    summaryConfigured.value=SummarySettingsSchema.safeParse(prefs["summarySettings"]).success;
     systemFooterSettings.value = loadSystemFooterSettings(prefs["systemFooterSettings"]);
     statuslineSettings.value = loadStatuslineSettings(prefs["statuslineSettings"]);
     const nextPosition = loadTabBarPosition(prefs["tabBarPosition"]);
@@ -703,7 +712,7 @@ export const useSettingsStore = defineStore("settings", () => {
     systemFooterSettings, setSystemFooterSettings,
     statuslineSettings, setStatuslineSettings,
     agentHeaderActions,
-    summarySettings,summaryConfigured,clearSummarySettings,
+    summarySettings,summaryConfigured,clearSummarySettings,bindSummaryWriter,applySummarySettings,
     setAgentHeaderActions,
     agentActionSettings,
     setAgentActionSettings,

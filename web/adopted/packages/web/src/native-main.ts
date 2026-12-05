@@ -1,3 +1,4 @@
+import { SummarySettingsSchema } from '@sodashitsu/protocol';
 import {focusAssistantPanelView} from "./store/assistantPanelView.js";
 import { assistantPanelTarget, ordinaryAssistantUrl } from "./actions/assistantPanelLink.js";
 import { assistantPanelGuard } from "./actions/assistantPanelGuard.js";
@@ -26,7 +27,7 @@ import { installEngageGuard } from "./display/engageGuard.js";
 import {
   ActionDispatcherKey,
   AskControllerKey,
-  ConnectionKey,
+  ConnectionKey, NativeCompositionKey,
   ExtensionControllerKey,
   DisplayControllerKey,
   DisplayHostKey,
@@ -250,6 +251,63 @@ watch(() => [view.workspaceId, view.tabId, view.focusedPaneId], () => { movement
 const connection = new NativeComposition(storeAdapter, () => view.focusedPaneId,
   () => ({ workspaceId: view.workspaceId, tabId: view.tabId, paneId: view.focusedPaneId }), () => movementSelectionRevision);
 const conn: ConnectionPort = connection.port;
+let summaryRevision: string | null = null;
+let summaryReady = false;
+let summaryVersion = 0;
+let summaryWriting = false;
+let summaryUncertain: { value: import('../../../../src/agent-summary').SavedSummarySettings | null; draft: import('@sodashitsu/protocol').SummarySettings | null } | undefined;
+let summaryDraft: import('@sodashitsu/protocol').SummarySettings | null | undefined;
+function applyNativeSummary(snapshot: import('../../../../src/agent-summary').SummarySettingsSnapshot) {
+  summaryRevision = snapshot.revision; summaryReady = true; summaryVersion++;
+  if (summaryWriting) return;
+  if (summaryUncertain && JSON.stringify(snapshot.settings) === JSON.stringify(summaryUncertain.value)) {
+    if (JSON.stringify(summaryDraft) === JSON.stringify(summaryUncertain.draft)) summaryDraft = undefined;
+    summaryUncertain = undefined;
+  }
+  if (summaryDraft !== undefined) return;
+  const s = snapshot.settings;
+  if (!s) { settings.applySummarySettings(null); return; }
+  const decoded = SummarySettingsSchema.safeParse({kind:s.kind,model:s.model,effort:s.effort,notificationSummary:s.notification_summary,sessionId:''});
+  if (!decoded.success) { summaryReady = false; view.toast('要約設定を確認できません。'); return; }
+  settings.applySummarySettings(decoded.data);
+}
+async function readNativeSummary() {
+  const current = connection.client.localManagementConnection(); const version = summaryVersion;
+  try { const snapshot = await connection.client.readSummarySettings(current); if (current() && version === summaryVersion) applyNativeSummary(snapshot); } catch { if (current()) summaryReady = false; }
+}
+connection.onOpened(() => { summaryReady = false; void readNativeSummary(); });
+connection.onClosed(() => { summaryReady = false; summaryVersion++; summaryWriting = false; });
+connection.onSummarySettingsChanged(applyNativeSummary);
+async function writeNativeSummary() {
+  if (summaryWriting || summaryDraft === undefined) return;
+  if (!summaryReady) { view.toast('要約設定を読み込めません。再接続して確認してください。'); return; }
+  const value = summaryDraft; summaryDraft = undefined;
+  const current = connection.client.localManagementConnection(), revision = summaryRevision, version = summaryVersion;
+  if (value && value.kind !== 'claude' && value.kind !== 'codex') { view.toast('この種類は要約に対応していません。'); await readNativeSummary(); return; }
+  summaryWriting = true;
+  const saved = value ? {kind:value.kind as 'claude'|'codex',model:value.model,effort:value.effort ?? '',notification_summary:value.notificationSummary !== false} : null;
+  let sent = false;
+  try {
+    const snapshot = await connection.client.saveSummarySettings(revision, saved, current, () => { sent = true; summaryUncertain = {value:saved,draft:value}; if (summaryDraft === undefined) summaryDraft = value; });
+    if (!current()) return;
+    summaryWriting = false;
+    if (summaryUncertain?.draft === value) summaryUncertain = undefined;
+    if (summaryDraft === value) summaryDraft = undefined;
+    if (summaryVersion === version || summaryRevision === snapshot.revision) applyNativeSummary(snapshot);
+    else { if (summaryDraft === undefined) summaryDraft = value; view.toast('要約設定が別の画面で更新されました。入力を確認してから保存し直してください。'); await readNativeSummary(); return; }
+    if (summaryDraft !== undefined) await writeNativeSummary();
+  } catch {
+    if (!current()) return;
+    summaryWriting = false; if (summaryDraft === undefined) summaryDraft = value;
+    if (sent) summaryUncertain = {value:saved,draft:value};
+    view.toast('要約設定を保存できません。入力と現在の設定を確認してください。'); await readNativeSummary();
+  }
+}
+settings.bindSummaryWriter(value => { summaryDraft = value; void writeNativeSummary(); });
+
+watch(() => [view.workspaceId, view.tabId, view.connectionState], () => connection.syncReportedPanes(), { flush: 'post' });
+document.addEventListener('visibilitychange', () => connection.syncReportedPanes());
+
 const webPreferences = new WebPreferencesController(connection.client, (values, preview) => {
   const confirmed = replaceSharedPrefs({ ...values });
   themeController.writeBoot();
@@ -827,6 +885,7 @@ window.addEventListener("drop", (ev) => {
 const app = createApp(App);
 app.use(pinia);
 app.provide(ConnectionKey, conn);
+app.provide(NativeCompositionKey, connection);
 app.provide(UsageInsightsPortKey,(machineId,params)=>{
  const target=machineId===machines.selectedId?conn:machineWiringBox.current?.summaryClient(machineId) as MachineSummaryClient | undefined;
  if(!target)return Promise.reject(new Error("machine unavailable"));

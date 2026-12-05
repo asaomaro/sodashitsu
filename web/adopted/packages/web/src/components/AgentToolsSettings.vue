@@ -43,11 +43,7 @@ async function loadModels(force=true){
  if(force)catalogs.delete(key);
  let catalog:AssistantModelCatalog;
  try{
-  try{catalog=catalogs.get(key)??await conn!.request("agent.model_options",{kind,refresh:force});}
-  catch(error){if(!force||!error||typeof error!=="object"||!("code" in error)||error.code!=="invalid_params")throw error;
-   if(own!==epoch||!props.active||kind!==settings.summarySettings.kind||machine!==machines.selectedId)return;
-   const old=await conn!.request("agent.model_options",{kind});catalog={...old,message:`${old.message} この接続先は強制更新に未対応です。通常の候補を表示しています。`};
-  }
+  catalog=catalogs.get(key)??await conn!.request("agent.model_options",{kind,refresh:force});
   if(own!==epoch||kind!==settings.summarySettings.kind||machine!==machines.selectedId)return;
   if(catalog.models.length)catalogs.set(key,catalog);
  }catch{catalog={models:[],message:"モデル候補を取得できません。既定値または保存済みの指定を選べます。"};}
@@ -61,7 +57,7 @@ function changeKind(event:Event){
  const kind=(event.target as HTMLSelectElement).value;if(!kind){settings.clearSummarySettings();return;}const profile=profiles.get(profileKey(kind))??{model:"",effort:""};save({kind,...profile});
 }
 function changeModel(event:Event){save({model:(event.target as HTMLSelectElement).value,effort:""});}
-watch(()=>[props.active,settings.summarySettings.kind,machines.selectedId,settings.summaryConfigured],()=>void loadModels(),{immediate:true});
+watch([()=>props.active,()=>settings.summarySettings.kind,()=>machines.selectedId,()=>settings.summaryConfigured],()=>void loadModels(),{immediate:true});
 onBeforeUnmount(()=>{++epoch;});
 </script>
 <template>
@@ -87,7 +83,7 @@ onBeforeUnmount(()=>{++epoch;});
     <h4>会話・通知の作業要約</h4>
     <label>種類
       <select aria-label="要約エージェントの種類" :value="settings.summaryConfigured?settings.summarySettings.kind:''" @change="changeKind"><option value="">未設定（従来の通知）</option>
-        <option value="claude">Claude Code</option><option value="codex">Codex</option><option value="muse">Muse Code</option><option value="agy">Antigravity CLI</option><option value="copilot">GitHub Copilot CLI</option><option value="grok">Grok Build</option><option value="cursor">Cursor CLI</option>
+        <option value="claude">Claude Code</option><option value="codex">Codex</option>
       </select>
     </label>
     <label>モデル

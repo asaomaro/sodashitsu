@@ -1,74 +1,73 @@
 <script setup lang="ts">
-import { inject, ref, onMounted } from "vue";
-import type { PastAgentSession } from "@sodashitsu/protocol";
-import { ConnectionKey } from "../injection.js";
+import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
+import type { HistorySession } from "../../../../../src/agent-history";
+import { NativeHistory, type HistoryOwner } from "../../../../../candidate/native-history";
+import { NativeCompositionKey } from "../injection.js";
 import { useSessionStore } from "../store/session.js";
+import { useMachinesStore } from "../store/machines.js";
 import { useViewStore } from "../store/view.js";
-const conn = inject(ConnectionKey, null),
-  session = useSessionStore(),
-  view = useViewStore();
-const query = ref(""),
-  kind = ref(""),
-  rows = ref<PastAgentSession[]>([]),
-  busy = ref(false),
-  partial = ref(false),
-  error = ref(""),
-  loaded = ref(false);
-async function load() {
-  if (!conn) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    const r = await conn.request("agent.sessions", {
-      query: query.value,
-      limit: 100,
-      ...(["claude","codex","muse","agy","copilot"].includes(kind.value) ? { kind: kind.value as "claude"|"codex"|"muse"|"agy"|"copilot" } : {}),
-    });
-    rows.value = r.sessions;
-    partial.value = r.partial;
-    loaded.value = true;
-  } catch {
-    error.value = "過去のセッションを取得できません";
-  } finally {
-    busy.value = false;
-  }
+
+const native = inject(NativeCompositionKey, null), session = useSessionStore(), view = useViewStore(), machines = useMachinesStore();
+const query = ref(""), kind = ref(""), revision = ref(0), pageVisible = ref(!document.hidden);
+const history = native ? new NativeHistory(native.client, () => { revision.value++; }) : null;
+const rows = computed(() => { revision.value; return history?.rows ?? []; });
+const busy = computed(() => { revision.value; return history?.resuming ?? false; });
+const searching = computed(() => { revision.value; return history?.searching ?? false; });
+const partial = computed(() => { revision.value; return history?.partial ?? false; });
+const error = computed(() => { revision.value; return history?.error ?? ""; });
+const loaded = computed(() => { revision.value; return history?.loaded ?? false; });
+const unsupported = computed(() => !!kind.value && kind.value !== 'claude' && kind.value !== 'codex');
+let generation = 0;
+const visible = () => view.screen === 'history' && pageVisible.value && machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open';
+function load() {
+  if (!history || !native || !visible()) return;
+  if (unsupported.value) { history.invalidate(); return; }
+  const ownerGeneration = generation, connection = native.client.localManagementConnection();
+  history.search({ query: query.value, limit: 100, ...(kind.value === 'claude' || kind.value === 'codex' ? { kind: kind.value } : {}) },
+    () => generation === ownerGeneration && visible() && connection());
 }
-async function resume(row: PastAgentSession) {
-  const paneId = view.focusedPaneId;
-  if (!conn || !paneId || !session.panes.has(paneId)) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    const result = await conn.request("pane.split", {
-      paneId,
-      direction: "right",
-      ...(row.cwd ? { newCwd: { policy: "path", path: row.cwd } } : {}),
-    });
-    const started = Date.now();
-    while (true) {
-      try {
-        await conn.request("agent.resume", {
-          paneId: result.pane.id,
-          kind: row.kind,
-          sessionId: row.sessionId,
-        });
-        break;
-      } catch (e) {
-        if ((e as { code?: string }).code !== "agent_pane_busy" || Date.now() - started > 10000)
-          throw e;
-        await new Promise((r) => setTimeout(r, 200));
-      }
-    }
-    view.focusPane(result.pane.id);
-    view.setScreen("base");
-    view.closeDashboard();
-  } catch {
-    error.value = "再開できません。作業フォルダとエージェントの起動条件を確認してください。";
-  } finally {
-    busy.value = false;
-  }
+function owner(): HistoryOwner | null {
+  if (!native || !visible()) return null;
+  const pane = view.focusedPaneId, workspace = view.workspaceId, tab = view.tabId;
+  if (!pane || !workspace || !tab || session.panes.get(pane)?.tabId !== tab || session.tabs.get(tab)?.workspaceId !== workspace) return null;
+  const workspaceInfo = session.workspaces.get(workspace);
+  if (!workspaceInfo) return null;
+  const project = workspaceInfo.projectDir, cwd = workspaceInfo.cwd;
+  const status = native.client.statuses.get(pane);
+  if (status?.status !== 'running' || !status.run_id) return null;
+  const source = { workspace_id: workspace, pane_id: pane, run_id: status.run_id };
+  const ownerGeneration = generation, connection = native.client.localManagementConnection();
+  const current = () => generation === ownerGeneration && visible() && connection() &&
+    view.workspaceId === workspace && view.tabId === tab && view.focusedPaneId === pane &&
+    session.panes.get(pane)?.tabId === tab && session.tabs.get(tab)?.workspaceId === workspace &&
+    session.workspaces.get(workspace)?.projectDir === project && session.workspaces.get(workspace)?.cwd === cwd &&
+    native.client.statuses.get(pane)?.status === 'running' && native.client.statuses.get(pane)?.run_id === source.run_id;
+  return { source, tab, current, childPresent: child => child.workspace_id === workspace &&
+    session.tabs.get(child.tab_id)?.workspaceId === workspace && session.panes.get(child.pane_id)?.tabId === child.tab_id };
 }
-onMounted(()=>void load());
+async function resume(row: HistorySession) {
+  const fixed = owner();
+  if (!history || !fixed) return;
+  const child = await history.resume(row, fixed);
+  if (!child || !fixed.current() || !fixed.childPresent(child)) return;
+  view.setView(child.workspace_id, child.tab_id);
+  view.focusPane(child.pane_id);
+  view.setScreen("base");
+  view.closeDashboard();
+}
+watch([query, kind], () => { history?.invalidate(); }, { flush: 'sync' });
+function visibilityChanged() { pageVisible.value = !document.hidden; }
+document.addEventListener('visibilitychange', visibilityChanged);
+watch([() => view.screen, () => view.connectionState, () => view.workspaceId, () => view.tabId,
+  () => view.focusedPaneId, () => machines.selectedId, () => pageVisible.value,
+  () => session.workspaces.get(view.workspaceId ?? '')?.projectDir,
+  () => session.workspaces.get(view.workspaceId ?? '')?.cwd], () => {
+  generation++;
+  history?.invalidate();
+  if (visible()) load();
+}, { immediate: true, flush: 'sync' });
+onBeforeUnmount(() => { generation++; history?.invalidate(); document.removeEventListener('visibilitychange', visibilityChanged); });
 </script>
 <template>
   <section class="past-sessions">
@@ -84,17 +83,18 @@ onMounted(()=>void load());
         <option value="">すべて</option>
         <option value="claude">Claude Code</option>
         <option value="codex">Codex</option><option value="muse">Muse Code</option><option value="agy">Antigravity CLI</option><option value="copilot">GitHub Copilot CLI</option></select
-      ><button data-assistant-action :disabled="busy">{{ busy ? "処理中…" : "検索・更新" }}</button>
+      ><button data-assistant-action :disabled="busy">{{ searching ? "検索中…" : busy ? "処理中…" : "検索・更新" }}</button>
     </form>
+    <p v-if="unsupported">この種類の過去セッションは対応していません。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="partial">探索上限内のセッションを表示しています。</p>
     <p v-if="loaded && !rows.length">セッションはありません。</p>
     <ul>
-      <li v-for="row in rows" :key="row.kind + row.sessionId">
+      <li v-for="row in rows" :key="row.kind + row.session_id">
         <strong>{{ row.title }}</strong
         ><span
           >{{ row.kind }} · {{ row.cwd ?? "フォルダ不明" }} ·
-          {{ new Date(row.updatedAt).toLocaleString() }}</span
+          {{ new Date(row.updated_at).toLocaleString() }}</span
         ><button data-assistant-action :disabled="busy || !view.focusedPaneId" @click="resume(row)">
           別ペインで再開
         </button>

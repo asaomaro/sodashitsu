@@ -470,3 +470,32 @@ D29に従い明示settings:nullだけで解除し、保存UUIDrevisionは保持�
 - `web-design-parity-summary-clear-server-v1` exit0/168.897秒（SHA5026fe6c0c12fbc3c64e90c622c6eeb0f7d60d663b51777cf20ea03b2dcd016c）。既存release soda buildと私有2WS実probeで初期値/保存/明示解除/両接続の実通知とreadback/private diskのnull+版を確認。同stateでdaemon再起動後の解除状態と版保持、古い版とnull版の拒否、missing/unknown fieldの拒否、解除版からの再保存と別UUID・両通知を確認。
 - serverlibの追加store/WS試験はmetadata確認済だが実binaryは今回は再codegenしておらず未実行。同じ操作の実2WS/restart証拠と区別し、正式workの対象suiteへ継承。
 既存Vueの設定・会話・tools接続は実装中。配布入口/正式T4taskcheck/全体受入率は未変更。
+
+## T4 会話・Tools・履歴・要約設定（候補チェックポイント）
+対象HEAD84b1be1d上のowned差分。原典Vueと依存store/actions/clientをrootが照合し、既存画面をcurrent Client/controllerへ接続。private fixtureは実loopback応答を中継し、架空server応答は生成しない。ログは`.git/aidev-notification-fixtures/local-work-inspection-primary/`の各label.log。現release binに保全WIPを含むため正式なcommit済別worktree smokeとは区別する。
+
+- `web-design-parity-summary-models-check-v1` exit101：protocol testのnew_v4が未有効featureに依存。fixture UUID定数だけ修正。`summary-models-check-v2` exit0/118.714秒 SHA87c39c11bdd5efa6d69753f05877dd1d30f111c88f604e76a3ad5e92ff0a6874：scopedfmt、release/locked/json実protocol5件、server lib/tests metadata PASS。
+- `web-design-parity-summary-models-server-v1` exit0/296.401秒 SHAb029a4ae4acc40812e5b85997494cc7e41d6b2f9182baa5a8f9c225e86e3636d：soda buildとpaneなし実WS model-options、cache更新/明示refresh、strict拒否、512候補・800byteラベル・1MiB内を確認。actor拒否/cancelをこのprobeで確認したとはしない。serverlib新試験はmetadataのみ、実行は正式対象suiteへ。
+- `web-design-parity-conversation-tools-web-v1` exit2：Copilot/Core、effort unionの型エラー3件。実decoder/narrowingで修正。v2 exit0/47.763秒 SHA3b8bb0e9bc77e53e08a9467fab5c7bb5dfa116ba166ac1a9e279ea0f2b49a203：type/build、candidate11件、normal198件（Client192/本文3/tools3）PASS。
+- `web-design-parity-conversation-tools-browser-v1` exit0/30.661秒 SHA4a799f8cbd1a804d826493c4a82f4f595bbd448a2292b801751413c03b73af8b：実101user本文ページ/assistant、メモCRUD/saved_id/未保存close、ToDo0→1、report clear後draft保持/保存拒否。
+- root点検で受理済メモのACK所有と退役report queueを修正。`web-design-parity-note-ack-negative-v1` exit1/67.649秒 SHA9c82a6e4b0573fde00589e8cdbe828d47406e4e540a8e75cbd58097e6fda948f：送信後も旧UIownerを条件にした修正前bundleで実保存成功ACK保留→source clear→ACK解放の同fixtureが意図通り失敗。
+```
+Locator: dialog セッションのメモ / region 結果不明の操作
+Expected: 0
+Received: 1
+```
+負対照後source bytes/mode復元 SHA f15ba305d33ac8fb11953d438bb78f0cf7fc6263f5abe5d711ac23b3e0133126。`conversation-tools-web-v3` exit0/18.795秒 SHA f29986815914b6628a27e7dce31dafadfeeaba6a3ec3e419da6e9d1578513ab9：変更2Sourceファイルtype/build。`conversation-tools-browser-v2` exit0/25.299秒 SHAefca5db365ec97081eb0398d8013aec52c936775c74bfae4cb0cc80cfdea2e8b：同拡張fixtureで旧成功ACKが不明を解除し、旧draft保持/新sourceへ誤適用なし/再送なし。従前basicもPASS。
+
+### 履歴再開
+`history-browser-v1`はfixtureのnested has locator不正でexit1、hasTextへ修正（製品変更なし）。v2 exit1/18.458秒 SHA8c373b464c2673530139286ccb0ab8f58e3f8c5f2641700e5d1fefeb74840b16：実resume/child/argv一回は成功したが同値Map更新でfresh-array watchが世代失効し画面復帰せず。個別getter修正後`history-web-v2` type/build PASS。browser-v3 exit1/18.132秒 SHA7a490a5c40d359aba4c563816a5b5683672eec25b6b6015d613ae8a524969613：native実childが新tabなのにsource tab一致を要求して待機。返却child/run/実tab検査へ修正。
+- `web-design-parity-history-web-v3` exit0/20.335秒 SHAce8da85af875093583c0ee92f6a47d9370c716b1364bd5bf0f98a3fc6df740cd：type/build、履歴5unit PASS。
+- `web-design-parity-history-browser-v4` exit0/7.110秒 SHA9036254bbb762e5dbd9830426e10e8fe81afbb88ed83560bb0a5efb6cd25b318：2session検索、query変更失効、一回agent_resume/別splitなし、新tab実childのUUID/run/argv、baseへ切替と実child入力応答PASS。
+
+### 要約設定と実生成・取消
+`summary-browser-v1` exit1：fixtureが以前のACKを拾い、同モデル再選択のeffort resetを見落とした。clear復元ケースを実DOMと対応ACKで確認するよう修正。v2 exit1：設定/生成1/更新2/再構築3までは成功、fixtureがCLI専用session UUID再利用を誤って要求。既存nativeは毎回fresh dedicated sessionで前回要約+新messagesを渡すため、その実契約へfixtureだけ修正。
+- `web-design-parity-summary-browser-v3` exit0/19.445秒 SHAfcad8ae2acfcd0a5144617c724546119c053a61bf8ec952e99f58fd7a86cc280：実paneなしcatalog/種類/model/effort、別browser明示clear/復元/再読込保存、実CLIfixtureで生成/増分更新/再構築、source session非利用と実cwd、閉じる操作から同WS取消/owned親子process reap PASS。
+- `web-design-parity-summary-queued-settings-v1` exit1/10.219秒 SHAb409c8026683251faa73cec2221f6aca77433088542895123ae4d8880419ec9a：実保存ACKを保留して連続入力すると、元Vue由来watchの同kind再取得でeffortが待たされtimeout再接続。期待socket1に対してsocket2。D34の個別getterへ修正。
+- `web-design-parity-summary-watch-web-v1` exit0/13.717秒 SHA701085d4c9fb1b07a70714741edeab02dfa1cd5e287a274765ee36bc5f12679d：変更Sourceのtype/build PASS。
+- `web-design-parity-summary-queued-settings-v2` exit0/3.642秒 SHA4587ab2f34a2a67bff26e8be9711f60478ec051f5886cb3c97b046f27c64c2f1：同保留ACK fixtureで同一physical socket、後続medium draft/期待revisionの実保存ACKと再読込medium保持PASS。
+
+正式T4taskcheckは未開始。欠測AgentInfoを架空時刻/完了回/既読へ変換しない。残Agent表示/通知・グラフ端末窓/サブエージェント/利用状況/資源・agent予約対象を継続。正式入口/全画素/clean worktree smokeとfresh finalは後続、全体受入率は変更しない。
