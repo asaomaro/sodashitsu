@@ -47,6 +47,8 @@ mod history;
 pub(super) mod notifications;
 #[cfg(target_os = "linux")]
 mod preview;
+#[cfg(target_os = "linux")]
+mod usage_analysis;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) use preview::LocalRpc as PreviewLocalRpc;
 #[cfg(target_os = "linux")]
@@ -359,6 +361,10 @@ enum Method {
     AgentSummaryModelOptions,
     #[cfg(target_os = "linux")]
     AgentSummaryCancel,
+    #[cfg(target_os = "linux")]
+    AgentUsageAnalysisGenerate,
+    #[cfg(target_os = "linux")]
+    AgentUsageAnalysisCancel,
     #[cfg(target_os = "linux")]
     AgentSummarySettingsGet,
     #[cfg(target_os = "linux")]
@@ -733,6 +739,21 @@ type ConversationReply = ();
 async fn next_conversation(_pending: &mut Option<ConversationPending>) -> ConversationReply {
     #[cfg(target_os = "linux")]
     return conversation::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type UsageAnalysisPending = usage_analysis::Pending;
+#[cfg(not(target_os = "linux"))]
+type UsageAnalysisPending = ();
+#[cfg(target_os = "linux")]
+type UsageAnalysisReply = usage_analysis::Reply;
+#[cfg(not(target_os = "linux"))]
+type UsageAnalysisReply = ();
+async fn next_usage_analysis(_pending: &mut Option<UsageAnalysisPending>) -> UsageAnalysisReply {
+    #[cfg(target_os = "linux")]
+    return usage_analysis::next(_pending).await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -1241,6 +1262,7 @@ pub(super) async fn run(
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
+    let mut usage_analysis: Option<UsageAnalysisPending> = None;
     let mut child_control_pending: Option<ChildControlPending> = None;
     #[cfg(target_os = "linux")]
     let mut agent_keys_pending = None;
@@ -1361,6 +1383,7 @@ pub(super) async fn run(
         Machine(Option<MachinePacket>),
         Questions(bool),
         Conversation(ConversationReply),
+        UsageAnalysis(UsageAnalysisReply),
         ChildControl(ChildControlReply),
         AgentKeys(AgentKeysReply),
         NameExpired,
@@ -1434,7 +1457,8 @@ pub(super) async fn run(
         #[cfg(target_os = "linux")]
         let generating_summary = conversation
             .as_ref()
-            .is_some_and(ConversationPending::generates_summary);
+            .is_some_and(ConversationPending::generates_summary)
+            || usage_analysis.is_some();
         #[cfg(not(target_os = "linux"))]
         let generating_summary = false;
         let event = tokio::select! {
@@ -1496,6 +1520,7 @@ pub(super) async fn run(
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
+                value=next_usage_analysis(&mut usage_analysis)=>Event::UsageAnalysis(value),
                 value=next_child_control(&mut child_control_pending)=>Event::ChildControl(value),
                 value=next_conversation(&mut source_watch)=>Event::Conversation(value),
                 value=next_conversation(&mut model_catalog)=>Event::Conversation(value),
@@ -1641,6 +1666,19 @@ pub(super) async fn run(
                     .is_err()
                 {
                     return;
+                }
+            }
+            Event::UsageAnalysis(_reply) => {
+                #[cfg(target_os = "linux")]
+                if usage_analysis::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
+                }
+                if generating_summary && idle <= Instant::now() {
+                    idle = Instant::now() + idle_timeout;
                 }
             }
             Event::Conversation(_reply) => {
@@ -2039,6 +2077,8 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::WebPreferencesGet => 2048,
                     #[cfg(target_os = "linux")]
+                    Method::AgentUsageAnalysisGenerate => 4096,
+                    #[cfg(target_os = "linux")]
                     Method::AgentSummary
                     | Method::AgentSummaryCached
                     | Method::AgentSummarySettingsGet
@@ -2061,6 +2101,7 @@ pub(super) async fn run(
                     | Method::AgentConversationSourceWatch
                     | Method::AgentConversationSourceUnwatch
                     | Method::AgentSummaryCancel
+                    | Method::AgentUsageAnalysisCancel
                     | Method::AgentSummaryModels => 1024,
                     #[cfg(target_os = "linux")]
                     Method::WorkExportStart | Method::WorkExportRead | Method::WorkImportFinish => {
@@ -2557,6 +2598,25 @@ pub(super) async fn run(
                         request,
                         &mut conversation,
                         &mut child_selections,
+                        &mut socket,
+                        &shared,
+                        &mut lease,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::AgentUsageAnalysisGenerate | Method::AgentUsageAnalysisCancel
+                ) {
+                    if usage_analysis::dispatch(
+                        request,
+                        &mut usage_analysis,
                         &mut socket,
                         &shared,
                         &mut lease,

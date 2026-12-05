@@ -28,8 +28,11 @@ const accountKey = ref(""),
   error = ref("");
 let version = 0,
   disposed = false;
+let reportRevision=0, reportAbort:AbortController|null=null;
+function retireReport() { reportRevision++; reportAbort?.abort(); reportAbort=null; reportBusy.value=false; }
 onBeforeUnmount(() => {
   disposed = true;
+  retireReport();
   version++;
   loader.invalidate();
   document.removeEventListener('visibilitychange', visibilityChanged);
@@ -68,37 +71,33 @@ const reportKind = ref<"claude" | "codex" | "muse" | "agy" | "copilot">("codex")
   reportBusy = ref(false),
   reportError = ref("");
 const reportScope = ref("");
+const reportAvailable=computed(()=>!!native && pageVisible.value && view.screen==='dashboard' && view.connectionState==='open' && machines.selectedId===LOCAL_MACHINE_ID);
 async function generate() {
-  if (!conn || reportBusy.value) return;
-  reportBusy.value = true;
-  reportError.value = "";
-  const key = accountKey.value;
-  const scope =
-    "現在のpane" +
-    (key
-      ? ` + 選択アカウント ${usage.accounts.find((a) => a.accountKey === key)?.label ?? "選択アカウント"}`
-      : "");
-  const range = historyRange.value;
-  const reportDescription = scope + (range ? ` · 履歴 ${range.from}〜${range.to} UTC` : "");
+  if (!conn || !native || reportBusy.value || screen.value !== 'report' || !pageVisible.value ||
+      view.screen !== 'dashboard' || view.connectionState !== 'open' || machines.selectedId !== LOCAL_MACHINE_ID) return;
+  if (reportKind.value !== 'claude' && reportKind.value !== 'codex') { reportError.value='このエージェントは未対応です。'; return; }
+  const key=accountKey.value || null, insights=insightSelection.value ? {...insightSelection.value} : null;
+  const kind=reportKind.value, selectedModel=model.value.trim(), machine=machines.selectedId;
+  const accountLabel=key ? usage.accounts.find(a=>a.accountKey===key)?.label : undefined;
+  if(key && !accountLabel) { reportError.value='選択したアカウントは利用できません。'; return; }
+  const owner=native.client.localManagementConnection(), revision=++reportRevision, abort=new AbortController();
+  reportAbort=abort; reportBusy.value=true; reportError.value='';
+  const current=()=>!disposed && reportRevision===revision && !abort.signal.aborted && owner() &&
+    pageVisible.value && view.screen==='dashboard' && view.connectionState==='open' &&
+    machines.selectedId===machine && machine===LOCAL_MACHINE_ID && screen.value==='report';
+  const description='現在のpane'+(accountLabel?` + 選択アカウント ${accountLabel}`:'')+
+    (insights?` · 履歴 ${insights.from}〜${insights.to} ${insights.timezone}`:'');
   try {
-    const result = await conn.request("agent.usage_report", {
-      settings: { kind: reportKind.value, model: model.value },
-      ...(key ? { accountKey: key } : {}),
-      ...(historyRange.value ? { history: historyRange.value } : {}),
-      ...(insightSelection.value ? { insights: insightSelection.value } : {}),
-    });
-    if (!disposed) {
-      report.value = result;
-      reportScope.value = reportDescription;
-    }
-  } catch {
-    if (!disposed)
-      reportError.value =
-        "レポートを生成できませんでした。選択したエージェントのログインとモデル設定、接続を確認してください。対象の作業が切り替わった場合は再生成してください。";
+    const value=await native.client.generateUsageReport({kind,model:selectedModel,accountKey:key,insights},current,abort.signal);
+    if(current()) { report.value=value; reportScope.value=description; }
+  } catch(error) {
+    if(current()) reportError.value=typeof error==='object'&&error!==null&&'code' in error&&error.code==='outcome_unknown'
+      ? '生成結果は不明です。自動で再送しません。' : 'レポートを生成できませんでした。選択したエージェントのログインとモデル設定、接続を確認してください。';
   } finally {
-    if (!disposed) reportBusy.value = false;
+    if(reportRevision===revision) { reportBusy.value=false; reportAbort=null; }
   }
 }
+watch([screen,pageVisible,()=>view.screen,()=>view.connectionState,()=>machines.selectedId,accountKey,insightSelection],()=>retireReport(),{flush:'sync'});
 </script>
 <template>
   <section class="analytics" aria-label="エージェント利用分析" data-usage-analytics-panel>
@@ -145,7 +144,7 @@ async function generate() {
           <label
             >分析エージェント<select v-model="reportKind" :disabled="reportBusy">
               <option value="codex">Codex</option>
-              <option value="claude">Claude Code</option><option value="muse">Muse Code</option><option value="agy">Antigravity CLI</option><option value="copilot">GitHub Copilot CLI</option>
+              <option value="claude">Claude Code</option><option value="muse" disabled>Muse Code（未対応）</option><option value="agy" disabled>Antigravity CLI（未対応）</option><option value="copilot" disabled>GitHub Copilot CLI（未対応）</option>
             </select></label
           ><label
             >モデル<input
@@ -167,7 +166,7 @@ async function generate() {
           ><button data-assistant-action
             class="generate-report"
             data-generate-usage-report
-            :disabled="reportBusy"
+            :disabled="reportBusy || !reportAvailable"
             @click="generate"
           >
             {{ reportBusy ? "分析中…" : "レポートを生成" }}
@@ -175,9 +174,10 @@ async function generate() {
         </div>
         <p class="scope-caption">
           対象は現在接続PC ·
-          {{ historyRange ? `${historyRange.from}〜${historyRange.to} UTC` : "現在のペイン" }} ·
+          {{ insightSelection ? `${insightSelection.from}〜${insightSelection.to} ${insightSelection.timezone}` : "現在のペイン" }} ·
           コスト {{ selectedAccountLabel }}
         </p>
+        <p v-if="machines.selectedId !== LOCAL_MACHINE_ID" class="scope-caption">別のPCでの生成は未対応です。</p>
         <p class="scope-caption">現在の作業の抜粋を生成先へ渡します。モデルの利用が発生します。</p>
         <details>
           <summary>分析対象と送信する情報</summary>

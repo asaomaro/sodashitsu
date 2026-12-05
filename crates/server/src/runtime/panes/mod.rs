@@ -186,7 +186,7 @@ use tokio::{
 };
 use uuid::Uuid;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use work_binding::BindingScope;
+pub(in crate::runtime) use work_binding::{BindingScope, UsageReportAuthority};
 
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]

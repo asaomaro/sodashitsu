@@ -63,6 +63,7 @@
       Codex子の追加対象: agent-usageの専用fold/streamとsource/codex_children、既存Broker/親report世代と通常WSの選択、既存子一覧/正式履歴/本文/usage画面。D53とroot一次写しを参照。完全EOF前のprefixやlaunch metadataを現在状態として使わず、正式な親子関係と終端を確認する。T4内で接続・対象検証を継続し、基礎読取りだけでチェックしない。
       資源の追加対象: `protocol/src/resource_monitor.rs`、`server/runtime/resource_monitor` と通常WS/Shared/shutdown、Hubの実active root読取り、PTY owned rootの読み取り専用identity、既存採用ResourceMonitor/SystemFooter/formatterとClient。root原典SystemResources/ResourceProcesses・UIを照合し、実測の欠測と単位を維持する。操作/入力proofの寿命を広げない。
       アカウント利用枠の追加対象: `agent-usage/src/source/codex_accounts.rs`、`protocol/src/agent_usage_{accounts,report}.rs`、`statusline_wrap.rs`、serverの既存Broker/Hub・agent_integrations・通常WS、`sodactl/src/statusline_run.rs`、既存Dashboard/Settings/usage storeとtyped native adapter。D62/D63を参照。pane無しCodex取得、実Claude peer報告、元表示を維持する設定導入/解除を同じ利用単位で確認し、未取得や結果不明を偽らない。
+      分析生成の追加対象: 既存`UsageAnalytics/AgentUsageReport`、protocolの厳密な分析文書・引用検証、agent-usageのverified末尾抜粋、既存SummaryService/Executor/Hub spawnと通常WS。D66に従い画面を増やさず、明示生成・選択条件・最大12件の資料と取消所有を接続する。対象単体とfake CLIによる限定ブラウザ検証を行い、権限・枠共有はT4独立点検へ含める。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
 
 - [ ] T5: 質問、通知、拡張、表示面とワークスペースツールを既存導線に戻す

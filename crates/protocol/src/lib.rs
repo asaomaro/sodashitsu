@@ -275,3 +275,6 @@ pub mod agent_usage_account_cost;
 
 #[cfg(feature = "json")]
 pub mod agent_usage_insights;
+
+#[cfg(feature = "json")]
+pub mod agent_usage_analysis;

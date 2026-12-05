@@ -5,6 +5,16 @@ import type { Snapshot } from '../src/protocol';
 import { domain, W } from '../tests/fixtures';
 
 describe('native candidate connection', () => {
+  it('routes an explicit local report and rejects unsupported providers',async()=>{
+    const generateUsageReport=vi.fn(async()=>({text:'ok',kind:'claude',model:'',updatedAt:1}));
+    const client={localManagementConnection:()=>()=>true,generateUsageReport} as unknown as Client;
+    const port=nativeConnection(client);
+    await port.request('agent.usage_report',{settings:{kind:'claude',model:''}});
+    expect(generateUsageReport).toHaveBeenCalledTimes(1);
+    await expect(port.request('agent.usage_report',{settings:{kind:'muse',model:''}})).rejects.toThrow();
+    expect(generateUsageReport).toHaveBeenCalledTimes(1);
+  });
+
   it('routes usage insights only to the local current owner',async()=>{
     const readUsageInsights=vi.fn(async()=>({partial:true,collecting:true}));
     const client={localManagementConnection:()=>()=>true,readUsageInsights} as unknown as Client;

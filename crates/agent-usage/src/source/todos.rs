@@ -114,7 +114,7 @@ fn normalize(rows: &Value, partial: &mut bool) -> Option<Vec<TodoItem>> {
     Some(items)
 }
 // Outer None means unrelated; Some(None) is a recognizable but invalid snapshot.
-fn snapshot(
+pub(super) fn snapshot(
     row: &Value,
     engine: ReportedEngine,
     partial: &mut bool,

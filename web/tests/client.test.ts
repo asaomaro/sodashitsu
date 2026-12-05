@@ -3467,3 +3467,16 @@ it('sends strict insight filters once and rejects an outdated owner before send'
   await expect(f.c.readUsageInsights(params,()=>false)).rejects.toMatchObject({code:'stale_connection'});
   expect(socket.sent.filter(row=>row.method==='agent_usage_insights')).toHaveLength(1);
 });
+
+it('cancels one explicit usage report on the original socket without automatic replay',async()=>{
+ const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+ let requestId=0;
+ socket.handler=value=>{
+  if(value.method==='agent_usage_analysis_generate'){requestId=value.id;return;}
+  if(value.method==='agent_usage_analysis_cancel')queueMicrotask(()=>{socket.reply(value.id,{cancelled:true});socket.frame({id:requestId,error:{code:'cancelled'}});});
+ };
+ const abort=new AbortController();const pending=f.c.generateUsageReport({kind:'claude',model:'',accountKey:null,insights:null},()=>true,abort.signal);
+ await tick();expect(requestId).toBeGreaterThan(0);abort.abort();await expect(pending).rejects.toMatchObject({code:'agent_cancelled'});await tick();
+ expect(socket.sent.filter(v=>v.method==='agent_usage_analysis_generate')).toHaveLength(1);
+ expect(socket.sent.filter(v=>v.method==='agent_usage_analysis_cancel').map(v=>v.params)).toEqual([{request_id:requestId}]);
+});

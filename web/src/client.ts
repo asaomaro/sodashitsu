@@ -1,3 +1,5 @@
+import { usageReportParams, usageReportReply, type NativeReportRequest } from './usage-report';
+import type { UsageReport } from '@sodashitsu/protocol';
 import { insightParams, usageInsights } from './usage-insights';
 import type { UsageInsights, UsageInsightsParams } from '@sodashitsu/protocol';
 import { decodeIntegrationStatus, decodeMutation, type NativeIntegrationStatus } from './native-statusline';
@@ -854,7 +856,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage_accounts' ? 256 * 1024 : method === 'agent_usage_insights' ? 1024 * 1024 : method === 'agent_usage_account_cost' ? 65536 : method === 'agent_usage' ? 8192 : method === 'agent_prompt_checked' ? 1024 : method === 'child_control' || method === 'child_send' ? 2048 : method === 'child_usage_read' ? 65536 : method === 'codex_subagents' ? 128 * 1024 : method === 'child_history' ? 1024 * 1024 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage_accounts' ? 256 * 1024 : method === 'agent_usage_analysis_generate' ? 1024 * 1024 : method === 'agent_usage_insights' ? 1024 * 1024 : method === 'agent_usage_account_cost' ? 65536 : method === 'agent_usage' ? 8192 : method === 'agent_prompt_checked' ? 1024 : method === 'child_control' || method === 'child_send' ? 2048 : method === 'child_usage_read' ? 65536 : method === 'codex_subagents' ? 128 * 1024 : method === 'child_history' ? 1024 * 1024 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -905,7 +907,7 @@ export class Client {
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
-      || method === 'agent_usage_accounts' || method === 'agent_usage_insights' || method === 'agent_usage_account_cost' || method === 'agent_prompt_checked' || method === 'child_control' || method === 'child_send' || method === 'codex_subagents' || method === 'child_history'
+      || method === 'agent_usage_accounts' || method === 'agent_usage_analysis_generate' || method === 'agent_usage_analysis_cancel' || method === 'agent_usage_insights' || method === 'agent_usage_account_cost' || method === 'agent_prompt_checked' || method === 'child_control' || method === 'child_send' || method === 'codex_subagents' || method === 'child_history'
       || method === 'child_history_transcript_open' || method === 'child_history_usage_open'
       || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close' || method === 'child_usage_open' || method === 'child_usage_read'
       || (method === 'state_read' && current !== undefined)
@@ -917,7 +919,7 @@ export class Client {
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
-      const timeout = method.startsWith('graph_pane_') ? 12_000 : method === 'agent_summary' ? 156_000
+      const timeout = method.startsWith('graph_pane_') ? 12_000 : method === 'agent_summary' || method === 'agent_usage_analysis_generate' ? 156_000
         : method === 'agent_usage_insights' ? 15_000
         : method === 'child_send' ? 12_500
         : method === 'agent_start' ? 10_000
@@ -1374,6 +1376,37 @@ export class Client {
       clearTimeout(deadline);
       signal.removeEventListener('abort', cancel);
     }
+  }
+
+  async generateUsageReport(input: NativeReportRequest, current: () => boolean, signal: AbortSignal): Promise<UsageReport> {
+    const params=usageReportParams(input), connection=this.localManagementConnection(), epoch=this.epoch;
+    let id:number|undefined, result!:UsageReport, cancelled=false, timedOut=false;
+    let deadline:ReturnType<typeof setTimeout>|undefined;
+    const valid=()=>connection() && current() && !signal.aborted && !timedOut;
+    const cancel=()=>{
+      if(cancelled||id===undefined||!connection())return;
+      const task=id,pending=this.pending.get(task);if(!pending)return;
+      cancelled=true;clearTimeout(pending.timer);
+      pending.timer=setTimeout(()=>{if(epoch===this.epoch&&this.pending.get(task)===pending)this.lost(epoch);},5000);
+      const pendingOnSocket=()=>connection()&&this.pending.get(task)===pending;
+      void this.control('agent_usage_analysis_cancel',{request_id:task},reply=>{
+        if(typeof object(reply,['cancelled']).cancelled!=='boolean')throw new ProtocolError();
+      },()=>{if(!pendingOnSocket())throw new OperationError('stale_connection');},pendingOnSocket).catch(()=>{});
+    };
+    signal.addEventListener('abort',cancel,{once:true});
+    try {
+      await this.control('agent_usage_analysis_generate',params,reply=>{result=usageReportReply(reply,params.settings.kind);},
+        ()=>{if(!valid())throw new OperationError('stale_connection');},valid,request=>{
+          id=request;deadline=setTimeout(()=>{timedOut=true;cancel();},150_000);if(signal.aborted)cancel();
+        });
+      if(!valid())throw new OperationError('outcome_unknown');
+      return result;
+    } catch(error) {
+      if(timedOut)throw new OperationError('outcome_unknown');
+      if(signal.aborted)throw new OperationError('agent_cancelled');
+      if(id!==undefined&&(!connection()||error instanceof ProtocolError||error instanceof OperationError&&['unavailable','stale_connection','outcome_unknown'].includes(error.code)))throw new OperationError('outcome_unknown');
+      throw error;
+    } finally {clearTimeout(deadline);signal.removeEventListener('abort',cancel);}
   }
 
   async subscribeLive(workspace: UUID, watch: UUID, current: () => boolean): Promise<LiveNotices> {

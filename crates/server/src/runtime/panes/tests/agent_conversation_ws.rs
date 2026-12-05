@@ -2346,3 +2346,150 @@ async fn usage_insights_cancel_releases_owners_and_refuses_linked_index() {
     other.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn usage_analysis_ws_cancel_is_connection_scoped_and_settles_fake_child() {
+    // OS exit precedes completion of the owned operation. Reuse admission to
+    // wait for physical settlement before submitting the next explicit report.
+    async fn settled(f: &AgentHttpFixture) {
+        timeout(Duration::from_secs(6), async {
+            loop {
+                match f.server.shared.agent_summaries.reserve_report() {
+                    Ok(reservation) => {
+                        drop(reservation);
+                        break;
+                    }
+                    Err(crate::runtime::Error::Busy) => {
+                        tokio::time::sleep(Duration::from_millis(20)).await
+                    }
+                    Err(error) => panic!("report admission failed: {error:?}"),
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture().await;
+    assert_eq!(
+        f.observe().await.status(),
+        sodashitsu_agent_observation::Status::Observed
+    );
+    report(&f, A_SESSION).await;
+    let cli = f.root.join("report-cli");
+    fs::create_dir(&cli).unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    let programs = ["claude", "codex"].map(|name| {
+        let path = cli.join(name);
+        fs::write(
+            &path,
+            include_str!("../../agent_summary/executor/fixture.py"),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    });
+    let codex_source = cli.join("codex-home");
+    fs::create_dir(&codex_source).unwrap();
+    fs::write(cli.join("mode"), "hang").unwrap();
+    f.server
+        .shared
+        .agent_summaries
+        .fixture_programs(programs, codex_source);
+    let mut owner = Socket::open(&f, &f.cookie).await;
+    let mut other = Socket::open(&f, &f.cookie).await;
+    for kind in ["copilot", "muse", "agy"] {
+        let response = owner.call("agent_usage_analysis_generate", Some(json!({"settings":{"kind":kind,"model":null},"account_key":null,"insights":null}))).await;
+        assert_eq!(response["error"]["code"], "unavailable");
+    }
+    let unknown = owner.call("agent_usage_analysis_generate", Some(json!({"settings":{"kind":"unknown","model":null},"account_key":null,"insights":null}))).await;
+    assert_eq!(unknown["error"]["code"], "invalid_request");
+    let malformed = owner.call("agent_usage_analysis_generate", Some(json!({"settings":{"kind":"copilot","model":null,"extra":true},"account_key":null,"insights":null}))).await;
+    assert_eq!(malformed["error"]["code"], "invalid_request");
+    let params =
+        json!({"settings":{"kind":"claude","model":null},"account_key":null,"insights":null});
+    let pending = owner
+        .send_call("agent_usage_analysis_generate", Some(params))
+        .await;
+    timeout(Duration::from_secs(12), async {
+        while !cli.join("processes").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let foreign = other
+        .call(
+            "agent_usage_analysis_cancel",
+            Some(json!({"request_id":pending})),
+        )
+        .await;
+    assert_eq!(foreign["result"]["cancelled"], false);
+    let cancel = owner
+        .send_call(
+            "agent_usage_analysis_cancel",
+            Some(json!({"request_id":pending})),
+        )
+        .await;
+    assert_eq!(
+        owner.reply(pending).await["error"]["code"],
+        "agent_cancelled"
+    );
+    assert_eq!(owner.reply(cancel).await["result"]["cancelled"], true);
+    let pids: Vec<u32> = serde_json::from_slice(&fs::read(cli.join("processes")).unwrap()).unwrap();
+    timeout(Duration::from_secs(6), async {
+        while pids
+            .iter()
+            .any(|pid| crate::runtime::agent_summary::fixture_process_alive(*pid))
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    settled(&f).await;
+    fs::write(cli.join("mode"), "normal").unwrap();
+    let success = owner.call("agent_usage_analysis_generate", Some(json!({"settings":{"kind":"claude","model":null},"account_key":null,"insights":null}))).await;
+    assert_eq!(success["result"]["version"], 1, "{success}");
+    assert!(success["result"]["document"].is_object());
+    assert!(success["result"]["text"].as_str().is_some());
+    assert_eq!(
+        fs::read_to_string(cli.join("invocations"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    // The model has consumed evidence from A before it starts hanging.  Changing
+    // the report in the same run revokes that exact source while it is in flight.
+    settled(&f).await;
+    fs::remove_file(cli.join("processes")).unwrap();
+    fs::write(cli.join("mode"), "hang").unwrap();
+    let stale = owner.send_call("agent_usage_analysis_generate", Some(json!({"settings":{"kind":"claude","model":null},"account_key":null,"insights":null}))).await;
+    timeout(Duration::from_secs(12), async {
+        while !cli.join("processes").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let stale_pids: Vec<u32> =
+        serde_json::from_slice(&fs::read(cli.join("processes")).unwrap()).unwrap();
+    report(&f, B_SESSION).await;
+    let retired = owner.reply(stale).await;
+    assert!(retired.get("error").is_some(), "{retired}");
+    assert!(retired.get("result").is_none(), "{retired}");
+    timeout(Duration::from_secs(6), async {
+        while stale_pids
+            .iter()
+            .any(|pid| crate::runtime::agent_summary::fixture_process_alive(*pid))
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    owner.close().await;
+    other.close().await;
+    f.finish().await;
+}

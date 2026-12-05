@@ -21,8 +21,10 @@ mod copilot_usage;
 mod export;
 mod history;
 mod native_history;
+mod report_excerpt;
 mod summary;
 mod todos;
+pub use report_excerpt::{ReportExcerpt, ReportMessage, ReportTodo};
 
 pub use export::{rewrite_verified_transfer, verify_archived_transfer, verify_transfer};
 pub use history::ResumeRecord;

@@ -93,7 +93,7 @@ pub(crate) fn message_text(value: &Value, engine: Engine) -> Option<(Role, Cow<'
     Some((role, text))
 }
 
-fn record(
+pub(crate) fn record(
     value: &Value,
     engine: ReportedEngine,
     session: &SessionId,

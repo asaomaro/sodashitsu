@@ -419,3 +419,114 @@ mod checked_prompt_tests {
         ));
     }
 }
+
+// Publish bounded report evidence under the exact current run and report gates.
+pub(in crate::runtime) struct UsageReportAuthority {
+    source: super::Source,
+    connection: ConnectionGrant,
+    scopes: Vec<BindingScope>,
+    epochs: Vec<(uuid::Uuid, u64)>,
+    live: Arc<RunSendGate>,
+}
+impl UsageReportAuthority {
+    pub(in crate::runtime) fn new(
+        source: super::Source,
+        connection: ConnectionGrant,
+        mut scopes: Vec<BindingScope>,
+        live: Arc<RunSendGate>,
+    ) -> Result<Self> {
+        if scopes.len() > 12 {
+            return Err(Failure::Invalid);
+        }
+        scopes.sort_by_key(|s| s.observation_request().run_id());
+        let mut unique: Vec<BindingScope> = Vec::new();
+        for scope in scopes {
+            let request = scope.observation_request();
+            if let Some(old) = unique
+                .last()
+                .filter(|old| old.observation_request().run_id() == request.run_id())
+            {
+                if old.observation_request() != request
+                    || old.report_revision != scope.report_revision
+                    || !Arc::ptr_eq(&old.run.send_gate, &scope.run.send_gate)
+                    || !old.generation.ptr_eq(&scope.generation)
+                {
+                    return Err(Failure::Changed);
+                }
+                continue;
+            }
+            unique.push(scope);
+        }
+        let mut epochs = std::collections::BTreeMap::new();
+        for scope in &unique {
+            let id = scope.observation_request().workspace_id();
+            let epoch = scope.workspace_epoch();
+            if epochs
+                .insert(id, epoch)
+                .is_some_and(|previous| previous != epoch)
+            {
+                return Err(Failure::Changed);
+            }
+        }
+        Ok(Self {
+            source,
+            connection,
+            scopes: unique,
+            epochs: epochs.into_iter().collect(),
+            live,
+        })
+    }
+    pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.source
+            .with_workspace_epochs(&self.epochs, |document| {
+                for scope in &self.scopes {
+                    scope.check_snapshot(document)?;
+                }
+                self.connection
+                    .publish(|| {
+                        let generations: Vec<_> = self
+                            .scopes
+                            .iter()
+                            .map(|s| s.generation.upgrade().ok_or(Failure::Changed))
+                            .collect::<Result<_>>()?;
+                        let mut runs = Vec::with_capacity(self.scopes.len());
+                        for scope in &self.scopes {
+                            runs.push(scope.run.lock_current().ok_or(Failure::Changed)?);
+                        }
+                        let mut guards = Vec::with_capacity(generations.len());
+                        for generation in &generations {
+                            guards.push(generation.lock_open().ok_or(Failure::Changed)?);
+                        }
+                        let _live = self.live.lock_open().ok_or(Failure::Cancelled)?;
+                        effect()
+                    })
+                    .map_err(crate::runtime::agents::runtime)?
+            })
+            .map_err(crate::runtime::agents::runtime)?
+    }
+    pub(in crate::runtime) async fn ended(&self) {
+        let Ok(mut cancelled) = self.connection.cancellation() else {
+            return;
+        };
+        let reports = async {
+            if self.scopes.is_empty() {
+                std::future::pending::<()>().await
+            } else {
+                let waits = self
+                    .scopes
+                    .iter()
+                    .map(|s| {
+                        Box::pin(async move {
+                            tokio::select! {
+                                _ = s.report_ended() => {},
+                                _ = s.notice_workspace_ended() => {},
+                            }
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let _ = futures_util::future::select_all(waits).await;
+            }
+        };
+        tokio::select! {_=self.live.ended()=>{},_=cancelled.wait_for(|v|*v)=>{},_=reports=>{}}
+    }
+}

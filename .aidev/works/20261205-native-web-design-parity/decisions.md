@@ -169,3 +169,11 @@ rootが原典AccountCostReader全260行・weeklyCost全75行・cost DTO/UsageSer
 D65実装照合の補足: Copilotの適格headerと次行が各1MiBに近い場合、指紋の再検証を含む厳密2MiB/kind配分では同じ行が永遠にpendingになる。全体4MiB/slice・単window2MiBを守り、長いheaderの完全hash再検証が必要な場合だけ先頭kindへ残予算を配分する。後順位なら次回の先頭へ送り、永続next_kindで交替を保証する。raw bytesを持ち越さず、確認済みheader直後offsetとhex sealのみを保存する。
 
 D65受入範囲の補足: Codex metadata/turn_contextの適格timestampも最古観測へ含め、排他的保持床と同時刻の最古観測では初回累計prefixを完全と称さない。照合予算は必要なCodex明示応答だけへ使い、上限後も明示応答・直接toolを保持して累計だけ除外する。元VueのRead/SKILL分類推定は実呼出しに数え、コード内の実行推定だけを分母から除く。既存WSのworkspace cwd一致表示名は一過性mapで投影し、索引へworkspace名/絶対pathを追加保存しない。
+
+## D66: 既存画面のエージェント分析生成を接続する
+
+既存UsageAnalytics/AgentUsageReportの構成・カード・保存を維持し、明示生成だけを既存Rust SummaryService/Executorへ接続する。現行runnerのClaude/Codexを対象とし、他provider・他PCを対応済みと表示しない。通常認証WSに`agent_usage_analysis_generate`/`agent_usage_analysis_cancel`を設け、任意prompt/path/sessionを受けず、期間条件と選択accountからサーバーが資料を構成する。
+
+既存ResourceRoots・verified reportとSource読取りを再用する。採取全体8秒、数値候補64・作業12、本文末尾256KiB、作業合計16000 UTF-16 units、入力JSON100000 UTF-16 unitsを上限とし、欠測・部分・古い要約を明示する。Todoは同じ末尾の既存投影を共有し、会話要約用の全体読取りへ置き換えない。数値は採取時の観測として固定し、実行中は実際に送る作業資料のscopeだけ保持する。Source→grant→run UUID順の全run→全report世代→jobの順でspawn/送出を守り、保護内の再入・IO・awaitを避ける。
+
+既存process上限2を共有してreportは同時1件、fresh CLIセッションのみ、会話の再開・cache・新registryを作らない。構造化文書をサーバーで制限し、評価の参照・引用は実際のavailable資料に一致するものだけ採用する。数値だけの高評価・生HTML・未検証assessmentのtext再parseを許さない。検証は隔離stateとfake CLIで明示1回・切替取消・遅延結果・引用・枠共有を対象とし、実資格情報を使わない。T4内の継続であり、正式受入と進捗率は検証・独立点検前に進めない。

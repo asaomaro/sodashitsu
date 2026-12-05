@@ -2,7 +2,10 @@
 pub(super) mod catalog;
 mod executor;
 mod jobs;
-pub(super) use jobs::{Authority, Mode, NoticeState, Plan, Published, Service, SpawnAuthority};
+pub(super) use jobs::{
+    Authority, Mode, NoticeState, Plan, Published, ReportJob, ReportPrepared, Service,
+    SpawnAuthority,
+};
 #[cfg(test)]
 pub(super) use jobs::{Input, Point};
 pub(super) mod record;

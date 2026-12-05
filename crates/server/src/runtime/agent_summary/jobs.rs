@@ -1,3 +1,4 @@
+mod report;
 use super::{
     executor::{self, Executor},
     record::{Key, Record, Settings},
@@ -10,6 +11,7 @@ use crate::runtime::{
     lifecycle::{ConnectionGrant, RunSendGate},
     panes::BindingScope,
 };
+pub(in crate::runtime) use report::{ReportJob, ReportPrepared};
 use sodashitsu_agent_observation::Request;
 use sodashitsu_agent_usage::SummaryInput;
 use sodashitsu_persist::operation::{OperationPool, Outcome};
@@ -50,6 +52,13 @@ type Pause = (oneshot::Sender<()>, std::sync::mpsc::Receiver<()>);
 struct Slots {
     stopping: bool,
     reserved: Vec<(Key, Arc<RunSendGate>)>,
+    report: Option<Arc<RunSendGate>>,
+}
+
+impl Slots {
+    fn logical_full(&self) -> bool {
+        self.reserved.len() + usize::from(self.report.is_some()) >= 2
+    }
 }
 
 struct Reservation {
@@ -73,6 +82,7 @@ impl Drop for Reservation {
 }
 
 pub(in crate::runtime) enum SpawnAuthority {
+    Report(Arc<crate::runtime::panes::UsageReportAuthority>),
     Conversation(Arc<Authority>),
     Notification(
         Arc<crate::runtime::panes::NoticeSummaryAuthority>,
@@ -82,6 +92,7 @@ pub(in crate::runtime) enum SpawnAuthority {
 impl SpawnAuthority {
     pub(in crate::runtime) fn publish<R>(&self, effect: impl FnOnce() -> R) -> Result<R> {
         match self {
+            Self::Report(a) => a.publish(|| Ok(effect())).map_err(failure),
             Self::Conversation(a) => a.publish(effect),
             Self::Notification(a, verified) => {
                 a.publish_verified(*verified, effect).map_err(failure)
@@ -288,7 +299,7 @@ impl Service {
         if slots.stopping {
             return Err(Error::Closed);
         }
-        if slots.reserved.len() >= 2 || slots.reserved.iter().any(|(source, _)| source == &key) {
+        if slots.logical_full() || slots.reserved.iter().any(|(source, _)| source == &key) {
             return Err(Error::Busy);
         }
         let live = Arc::new(RunSendGate::default());
@@ -304,6 +315,9 @@ impl Service {
         {
             let mut slots = self.slots.lock().map_err(|_| Error::Internal)?;
             slots.stopping = true;
+            if let Some(live) = &slots.report {
+                live.close();
+            }
             for (_, live) in &slots.reserved {
                 live.close();
             }
@@ -321,9 +335,8 @@ impl Service {
             if self
                 .slots
                 .lock()
-                .map_err(|_| Error::Internal)?
-                .reserved
-                .is_empty()
+                .map_err(|_| Error::Internal)
+                .map(|s| s.reserved.is_empty() && s.report.is_none())?
                 && self
                     .notices
                     .lock()
