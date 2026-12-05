@@ -131,6 +131,20 @@ impl Names {
             .find(|row| row.target == target && row.kind == kind)
             .map(|row| row.name)
     }
+    /// Caller already holds Source, connection, run, report and actor gates.
+    /// Keep the assignment stable through the short nonblocking PTY write.
+    pub(in crate::runtime) fn with_assigned<T>(
+        &self,
+        target: Target,
+        kind: Kind,
+        name: AgentName,
+        effect: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let rows = self.0.lock().ok()?;
+        rows.iter()
+            .any(|row| row.target == target && row.kind == kind && row.name == name)
+            .then(effect)
+    }
     pub fn active(&self, request: Request) -> Option<Named> {
         let now = Instant::now();
         self.0
@@ -767,6 +781,14 @@ mod display_name_tests {
             .unwrap();
         assert!(names.active(request).is_none());
         assert_eq!(names.display_name(target, Kind::Claude), Some(name));
+        assert_eq!(
+            names.with_assigned(target, Kind::Claude, name, || 7),
+            Some(7)
+        );
+        assert_eq!(
+            names.with_assigned(target, Kind::Claude, renamed, || 7),
+            None
+        );
         for other in [
             Target {
                 workspace_id: Uuid::new_v4(),
@@ -806,6 +828,11 @@ mod display_name_tests {
             )
             .unwrap();
         assert_eq!(names.display_name(target, Kind::Claude), Some(renamed));
+        assert_eq!(names.with_assigned(target, Kind::Claude, name, || 7), None);
+        assert_eq!(
+            names.with_assigned(target, Kind::Claude, renamed, || 8),
+            Some(8)
+        );
         assert!(names.active(request).is_none());
         names
             .set(
@@ -820,6 +847,10 @@ mod display_name_tests {
             )
             .unwrap();
         assert_eq!(names.display_name(target, Kind::Claude), None);
+        assert_eq!(
+            names.with_assigned(target, Kind::Claude, renamed, || 9),
+            None
+        );
         assert!(names.active(request).is_none());
         pty.stop();
         tokio::time::timeout(Duration::from_secs(4), pty.exit_observer().wait())

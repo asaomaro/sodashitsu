@@ -765,3 +765,87 @@ Received: ESC[97;1:1;97uESC[98;1:1;98uESC[100;1:1;100u
 
 - `native-keyboard-coalescing-after-v1` exit0/16.050秒 SHA455e9019e92f427db00f6edfbe80297261712ff2383b62f915216bcb24d93aa3: 実Clientの新規Kitty3件＋既存keyboard3件、type/build成功。この最終bundleで上記browser-v2も成功。最新snapshotのmode変更、同一ownerの結合、失効済queued keyの非復活と別pane拒否後のrelease保持を確認。
 - 原始コマンド/exit/ログは `.git/aidev-notification-fixtures/local-work-inspection-primary/{codex-selected,native-input-coalescing,native-keyboard-coalescing}-*.{json,log}`、job/fixtureと修正前sourceは`web-design-parity-primary/`。稼働TS/実資格情報不使用。全体server/他OS/正式別worktree smoke/全画素比較/独立最終reviewの代替ではない。
+
+### Codex runtime状態・現在turnの限定検証（継続中）
+5118982e上のD59候補。rootが原典ControlStatus/Socket、ChildTurnStream/ObservationCache、NativeSubagentTranscriptと既存画面を直読して接続。起動時model/effortの転用はしない。非巡回の保存済みturnも軽いmetadata/path probeを通し、追記/交換/欠測なら旧値を表示しない。既存catalogと状態照会の物理socketは共有2枠、子0は接続しない。
+
+- `codex-status-web-v1` exit0/15.546秒 SHA26493877355915ba028ad50a1e3c60d5a5aed31426d8cce229d9ecca5137546a: candidate型検査/build、projection/子本文owner10件、通常strict decoder4件の実14件成功。候補bundleはこのbuild。まだ実daemon/GUIの成功を意味しない。
+- `codex-turn-domain-v1` exit101/10.615秒 SHA36d3e665410f47a4e566b88030ac71cc4e98a0e11b8e7b6bccbc52a479bb6a6c: 129成功/新規tailとsuffix2失敗。fixtureがjson!のキー順により巨大payloadの後へroot typeを置き、既存4KiB discriminator制限に当たっていた。rootが原典のtype-first巨大fixtureを再確認し、2箇所の生成順だけを修正、製品parser制限は変更せず。
+- `codex-turn-domain-v2` exit0/25.774秒 SHA32f92a2fd7f2dd91ed2b9b899c44274f72d523a34a334738c05cf80a85c57a1e: agent-usage全131件成功・scoped fmt成功。新規8件は巨大turn/irrelevant record、payload先行/nested偽値/UTF8/重複、birth、tail高速、prefix未完中suffix新値、追記/交換、configured source/probe欠測と退役を含む。
+- `codex-status-check-v1` exit0/95.936秒 SHAc3361093535272fbcd61a400bac33b0389e773ed72756f27041b110416a14861: scoped fmt、protocol child_transcript実2件、server testsを含むrelease metadata成功。実server試験・起動の代わりではない。現在対象release buildと実UnixWS試験を実行中、T4未チェック/82.7%と67.2%据置き。親draft/子direct送信、残provider等と正式配布・独立T4点検/最終reviewは継続。
+
+immutable実行receipt/logは `.git/aidev-notification-fixtures/local-work-inspection-primary/{codex-status,codex-turn}-*.{json,log}`、jobと私有提案/fixtureは既存`web-design-parity-primary/`。実UID・隔離HOME/tmp/stateを使用。
+
+- `codex-status-server-v1` exit0/749.353秒 SHA5a070ec863bd5c30d999e52097678188ca1cbbe6dc504e8808d3bd699532b3cd: bin build3分42秒、対象server test codegen8分31秒、catalog実9件（新状態/daemon/socket/空子と既存model経路を含む）・公平巡回1件・既存Codex選択3件の計13件成功。全server成功ではない。
+- 実GUI bin SHA85e44c5f0e951dd9073bd712a443127ee530fee70dd1f4b9774d9db116ee345c、保存済workspace WIP含有。`codex-status-browser-v1` exit0/40.076秒 SHA5e6e1fa36939669f3bedabe6ab4231ea982e00fce2e3972e5d433f028e98dba5: owned実UnixWS daemonとCodex形式実PTY/hook/JSONLからprimary wire/Sidebarでworking/idle/unknown、現在model/highと子窓本文stateの切替成功。fixture Unixsocket上限のため作成前に0700の短い私有/tmp prefixを選んだ。
+- rootがfixtureの子本文選択IDの参照を、先行graph窓の選択ではなく実際に開いた会話窓のopen時点へ限定した。製品/binary/bundle不変の`codex-status-browser-v2` exit0/35.840秒 SHA8a79faa9c4788257d4d580147647465bc1f3e6ed4977132db5056f2a6c86c990: 同state/model・本文runningのunknown→idle→working、独立usage/Stop後継続/正式history/親clearも成功。reply/stateを書き換えるmockは無し。
+- 継続指摘: root/Solの資源静的監査で、親64cache×親ごとのturn64=最大4096走査状態と判明。原典の全体64より大きいため、既存Cache内の単一global64 mapへ移し、Arc浅コピーと最大4 advanceのみ深コピーに直す。現在は未修正・未検証であり、上記成功をメモリ上限の是正成功とは数えない。private `t4-codex-turn-cache-budget.md`、準備中`next-codex-turn-budget`を参照。理論上限の話で、実測RSS/PSSの値ではない。正式T4・配布受入は未了。
+
+### Codex共有上限と子/親への送信（検証継続、未受入）
+実装・短い型検査をまとめ、同じrelease targetを利用。親の期待するReportRef/name/tab/projectを落とさず、子のRPCはstart/steerの一回だけに限定する。既存SubagentConversationControlは専用portへ型を狭め、rootが直読した原典の全23試験ケースをfixture接続だけ直して再利用した。大きなsource/core/通常serverの全面再試験は追加していない。
+
+| immutable run | exit | 秒 | log SHA256 |
+| --- | ---: | ---: | --- |
+| codex-turn-budget-check-v1 | 0 | 80.663 | `feef586e2d58e171b04d0fb435aecd744c5a2b2169395c86fcab2b1b7e9a670a` |
+| codex-input-check-v1 | 0 | 136.206 | `b910a415211ae1a05933d62ef43be0d269e23b0ca72ef11376f227863f7a09cf` |
+| codex-control-feature-before-v1 | 101 | 0.907 | `744dcd19dcdfe20f189ec983c17112fdcde7fe28f76c509e0d5f5290493e5268` |
+| codex-control-feature-after-v1 | 101 | 0.299 | `c26efaafcb8871575918fa08d19276e36fa80b30e93d689cae31fb6c7e9d55e7` |
+| codex-control-feature-before-v2 | 101 | 0.246 | `68d524647c7fd09198c6ae200f75e69ec5f5f484395c4f2df183de11d7bd27a1` |
+| codex-control-feature-after-v2 | 0 | 0.302 | `14decbb03234b1d6de612d9500719397b801e4f9bcf330cd36f51494fd02ba9f` |
+| codex-input-check-v2 | 0 | 79.274 | `a12f72b8d054c9ff7585fce787ac8c53aa6f3ab6e582627396ce8697286c45b3` |
+| parent-prompt-web-v1 | 0 | 28.638 | `b11f8c507f3c9df733e277b773b4ee6e900e508470ae0ca36a1291bdcc876482` |
+| codex-control-web-v1 | 0 | 18.102 | `2b379e987570a1fcb890e72af676cf6c21b3d581d5bcfcbb3277ef74d69baffd` |
+| codex-control-web-v2 | 0 | 57.901 | `244b8372c4740c4667fbaceb492839de8d05bb1e907425df16f16f8f3087cd1f` |
+| codex-input-server-v1 | 101 | 722.495 | `a2e781d4ba70b095ca17b230d094df20efbdf7e38ba048c521311ce9f0446855` |
+| codex-input-tests-short-v1 | 101 | 1.246 | `33f59c25d3af53a60a97bee5f2eb12be3c8cea3ae2fcd73bf86f5b05e37a9f4a` |
+| codex-selected-backtrace-v1 | 101 | 0.201 | `e68ec6805f5a37efe0fe0f0163da2fd4ba0dc1faab190a7ee5e9cc1219530e41` |
+| checked-prompt-test-v1 | 101 | 0.65 | `2274e5cf7669b1ec068af5ba1b9bf150f0f1bd08a75a559ff0a12f8b3f3b335e` |
+| codex-input-browser-v1 | 1 | 29.734 | `3e25284433f50167bb97fe7597d049ffefa484b5612d7007a5eee631dc99a4bd` |
+| parent-prompt-browser-v1 | 1 | 68.237 | `25a4c06e9c1a3699f6c3d25a3e9ec09d8f3a8fe4d2352014cac11f3d6d0bcd3d` |
+
+範囲と判定:
+- budget-check: source turn8件とserver tests metadata成功。input-check-v1: child_control protocol1、agent_prompt2、source子/turn/control21件とserver tests metadata成功。input-check-v2:親gate保護・feature修正後のscoped fmt/server metadata成功。
+- JSON無効のbefore-v1は新module含む28error、after-v1は同work先行3moduleの未gateにより23errorで依然失敗。agent_display/child_usage/codex_childrenも既存json featureへ置いた後、child_controlのguardだけを戻したbefore-v2は5errorで失敗、正例after-v2は成功。各負対照は元のbytes/modeをfinally復元した。before-v2生出力抜粋:
+
+```text
+error[E0432]: unresolved imports `crate::child_transcript`, `crate::pane_invocation`
+   --> crates/protocol/src/child_control.rs:2:13
+    |
+  2 | use crate::{child_transcript::Open, pane_invocation::parse_id};
+    |             ^^^^^^^^^^^^^^^^        ^^^^^^^^^^^^^^^ could not find `pane_invocation` in the crate root
+    |             |
+    |             could not find `child_transcript` in the crate root
+```
+
+- parent Web-v1はtype/owner1+実Client2件（新規receipt2件はfilterに含まれず、後のcontrol Web-v1で実行）。control Web-v1はtype/owner3＋通常7（decoder2/Client5）。control Web-v2はtype/原典controller23+owner3/残Client1/build成功。現在candidate-distはこのbuild。未知返信・失効前未送信・実受領後のUI owner変更・scope/重複/期限/draft/unknown非再送を検査。未接続の旧dotted RPCを物理WSに送らない。
+- input-server-v1はsoda bin3分53秒（SHA `3f9b6e43af59a155ef462fd69e3de15faf6707a5d576977c59573b8373b0d45c`）、server test codegen8分03秒。最初のdirect4件中1成功/3件はfixtureのUnixsocketが長いTMPDIRでSUN_LENに達してbind前失敗。quotaや製品codecの不具合とは判定しない。同じコンパイル済みtest binaryを0700の短い私有TMPDIRで起動したtests-short-v1では4件すべて成功（親管理のcanAccept拒否、試行前失効、書込み後のcaller閉鎖/logout、物理settlementとunknown receipt）。global cache実5件も成功し、全親合計64・他親active/pending保護・LRU/namespace/親退役を確認した。
+- 同runのcodex_selectedはproof2件成功・拡張した実WS1件が空JSON解析で失敗。backtraceでも0.16秒のSocket.valueで再現。追加control操作で同じ接続の管理RPCが23回になり既存20回/秒制限に達した可能性があるため、direct段階を独立した同一owner接続へまとめるfixture限定修正を準備。製品の上限は変更せず、現時点で修正後成功とはしない。
+- checked-prompt-test-v1は最初のreply parseがNoneとなり失敗、まだfull writeの受入根拠に使えない。input-browser-v1は実画面から子へのstart/steerがそれぞれ1回・実masked frameの本文/宛先/request UUID・accepted返信/draft消去まで成功後、親9項目送信がrun_changedで拒否され失敗。親のみのfocused browserでも同様に失敗。保存文書のproject/tab/paneと要求値、同ordinary agent UUID/nameは一致したが、複数guardが同じ拒否へ集約するため原因は未確定。
+- 親拒否の切分け用に固定ラベルだけの一時traceを私有rootビルドへ追加する。ID/text/path/tokenを出さず、保護を無効化しない。traceは本体の最終変更へ含めず、原因特定後にbytes/modeを復元する。原典の通常観測ではreport gateを作り直さないことを再確認し、未確認の採用順変更を原因修正として実施しない。
+
+全体受入率82.7%/完全67.2%・T4未チェックを維持。正式T4taskcheck、配布入口/全画素比較/clean committed smoke・fresh final reviewは未了。上の限定成功と実測memory/RSS/PSSは別で、今回メモリ使用量の実測は行っていない。
+
+- 親送信の切分け: `parent-trace-build-v1` exit0/190.409秒 SHA `d5f4b8eabcce72f75340b68b6ff022f4aea24b5ce919a121aed99a5fa4417b86`、固定stageのみの一時診断binで `parent-trace-browser-v1` exit1/27.101秒 SHA `2b34a70224e3b7d48303037a1a8816b695eaf67469bab97f3cae466ebc0b73a2`。enqueue前検査は通り、owner側で拒否された。診断用2ソースはbytes/mode復元済みで、製品へtraceを含めない。
+- rootが `agent-observation::codex_prompt` と実fixtureを直読し、Codex模擬画面のprompt直下にClaude用罫線が残り、footerが一致せずunknownになることを確認。Python VTは実ASTの先頭27で正常。fixtureの余計な罫線だけを除いた `parent-composer-browser-v1` は exit0/10.422秒 SHA `5ee7351e0c288e06778e0641f2c232f2c734e22cd7988cce7cd889564dafb5bb`。実9項目宛先、PTYへの1回だけの書込み、full receipt、同draft消去、親clear後の旧宛先非送信が成功した。製品guardは変更していない。この実行は一時診断binのため、通常bin再build後の同じ利用経路確認は継続。
+- `codex-input-server-v2` で通常binを再構築し、短い0700 TMPDIRとfixture接続分離後の対象server試験を実行中。unit親送信の失敗応答を表示するassertだけ追加し、原因未確定のまま成功扱いにしない。
+
+- 通常binの再構築は完了し、SHAは一時診断前と同じ `3f9b6e43af59a155ef462fd69e3de15faf6707a5d576977c59573b8373b0d45c`。`codex-input-browser-v2` exit0/16.303秒 SHA `c314a5085ca49b42602176e75c9bf6fb046b097cae4d5736e87c926a71d4b939` は固定candidate bundle/通常binで成功。子startとsteer各1回の実frame/UUID/本文・accepted/draft消去と、親checked全9項目・全量PTY1回・full receipt・clear退役を同じ画面の経路で確認した。診断binの成功に依存しない。
+
+- `provider-usage-browser-v1` exit0/13.127秒 SHA `8187247dbed5a7e06dac7c04b4fe0831f16b2c2751262d786f3632c816b0938d`。同じ通常bin/固定bundleでCodex/Copilotの実記録・hookから既存dashboard/pane情報へ121→180の追記を確認。Codex累計/context、Copilot記録分・0.100→0.150 AIC・premium 2→7を実primary wireとDOMで照合した。各々同pane/runの空会話へ切り替え、replacementの実not_recorded返信と旧数値退役が成功。アカウント全体の枠・未対応providerや分析の成功を意味しない。
+
+- `codex-input-server-v2` exit101/637.793秒 SHA `d4309e5562f1869d4e30de885309ea7d56a6b379e095f4420d9ad431008dd04f`。通常bin3分07秒・test codegen7分27秒。project純粋試験は成功、checked prompt実WSの最初の応答は下記のrun_changedだった。GUI成功でこのunitを代替せず、固定stageのテスト限定診断を一回のbuildにまとめて切分け中。
+
+```text
+checked prompt first response: {"error":{"code":"run_changed"},"id":3}
+```
+
+- 同じ新test binaryから未実行範囲を実行した `codex-input-tests-short-v2` exit0/1.626秒 SHA `f2c7041a4de5847d86dac11205a033315654b9626f5fa6010f9b5b5039b4e7e8` は実14件成功。direct4、global cache5、Codex用途別選択/再birth/旧flush3、project/tab一致1、表示名/期限1。管理RPCの増えた選択試験は同じownerのcontrol接続へfixtureを分けた後に成功し、製品制限は維持。
+- graph別tabの限定GUI `graph-other-tab-browser-v1` exit1/76.548秒 SHA `6821e380fc6b25b084eb7df1f4df8f4f30c0c2e859684219fd943b6f632d5d48` は窓の実開始/ACK・Aへの実入力までは成功。rootが原典 `GraphTerminalController::select` を直読し、窓が全体のtab/pane選択をAへ変更するため「閉じると元のBへ戻る」というfixture期待が誤りと確認。Bを明示選択するfixture修正後のv2は exit1/27.901秒 SHA `0b474f30fbeee8dbe583eee550534f4e13558660720cab03fb1362b6db12720f`。Bのfocusは成功したが入力frameが0件で、実入力復帰は未成功。primary診断とadapterを確認中。遅延/hiddenの成功を主張しない。
+
+- graph別tabのv3は、新しいBの実terminal_beginと同run/sequenceのprimary ACKを待ち、自然focusを維持して実入力。`graph-other-tab-browser-v3` exit0/15.716秒 SHA `70c699b348612ed7493a740a624d11235987ca4add462273a5d37bc976587d0c`。別tab Aをgraph窓で選択→実start/ACK→Aへの実入力・独立した出力行→close→B tab選択→実start/ACK→Bへの実入力と独立した出力行が成功。両段階で他paneへの入力frameが無いことも確認。製品変更なし。v2は描画前入力を断定できないが、DOM focusだけではpaintedのガードを満たす証拠にならないため、fixtureの待ちを実ACKへ揃えた。
+
+- `parent-unit-trace-v1` exit101/420.032秒 SHA `a631e8e9fe6c92fd001c020d5f7934b2af9c4847abbb0bd0042290f8ed589f76`。固定labelは `CHECKED_TRACE origin_actor_mismatch` だけでownerへ到達せず。root/Terraが原典ではなくnativeの実 `ObservationProbe::has_foreground_job` と起動fixtureを確認し、Codex役自身をPTY session leaderとして起動していたため `group != PTY root pid` を満たさず、受理済reportにもforeground originが残らないと特定。GUIはbash内の別jobなので一致する。
+- 診断を加えた3製品sourceは保存bytes/modeへ復元し、CHECKED_TRACE/CHECKED_OWNERが無いことを確認。fixtureだけを通常bashから既存pane_inputでactor起動へ修正、captured fileの生成を待ってから同じactorがreportする。保護条件・上限・物理入力の製品コードは変更しない。`parent-checked-final-v1` を通常test buildで実行中。
+
+- 最終 `parent-checked-final-v1` exit0/410.542秒 SHA `d93aaa088602c65a8305238b89f7f04fd845178b539a70fffb674b4afdead1c8`。通常test codegen6分47秒、実2件成功。bash内の前面actorへ最初のhelloを全量1回だけ届け、同runのreport clearを物理書込み前に受けると既存receiptがunwrittenとなり、captured bytesが増えないことを確認。project/tabの純粋試験も成功。これでこの区切りの未解決失敗は解消。診断3sourceは復元済みで通常test binaryにtraceを含めない。
+- rootの最終点検: owned Rustのみskip_childrenのrustfmt check、git diff --check、aidev verify --strict成功。別件11WIPをステージ対象から除外した。全体test・正式clean smoke・T4正式taskcheck/final reviewの成功とは数えず、T4は継続。

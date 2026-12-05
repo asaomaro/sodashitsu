@@ -1,5 +1,5 @@
 //! Bounded fold of Codex-owned child lifecycle records, with incremental JSONL input.
-mod envelope;
+pub(crate) mod envelope;
 use envelope::Envelope;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

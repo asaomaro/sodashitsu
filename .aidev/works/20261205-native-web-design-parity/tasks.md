@@ -116,3 +116,9 @@ T4fork名前/通知の中間実績: 既存Names予約と通常fresh観測へ自�
 T4 Codex子一覧/正式履歴の中間実績: 原典の正式lifecycleとbounded stream、実親ファイル継続scan、現行通常WSの同report cache/pagingを既存Sidebar/履歴UIへ接続。pure/source11・protocol2・server3・Web217実試験とtype/build、実GUIで2子/別親除外/終了履歴/再指示退役/未完EOF/親clearを確認。初回GUIの1字欠けは同速度の診断再実行で非再現、入力coalesce/上限の残代表をT3/T7へ継承。本文/個別usage/現在turn/control等と正式T4点検は未了。全体受入率据置き。
 
 T4 Codex子の本文/usageの接続中: 現行child selectionと同じWS/64枠にactive/formal・用途別のnative選択を追加。既存子窓/履歴/usageへexact ReportRef/entryを渡し、原典の正式child headerと数値を読む。D55–D57、private selected設計と実装案を参照。source・protocol・対象server4件、Web213件/type/buildと実GUIで本文/独立数値/Stop後継続/正式entry/親clearを確認。通常入力・Kittyの実Client ACK待ち欠落を負対照で確認し、同owner結合の修正後と最終bundle GUIで成功。現在turn/control・他残代表・T4全体点検は未了。全体受入率は据置き。
+
+T4 Codex現在turn/送信の中間実績: current子fileのmodel/effortと実daemonのidle/working/unknownを既存UIへ接続し、turn走査枠を全親共通64へ是正。原典controller23ケースを再利用し、実GUIで子start/steer各1回・acceptedとdraft消去、親の実9項目checked送信・全量PTY1回・親clear退役を通常binで確認。Codex/Copilotの親利用量も既存dashboard/paneで実追記・会話切替退役を確認。対象server試験の追加検証とT4全体の独立点検は継続。アカウント枠/利用分析・追加providerの子・graph別tab残代表、T5/T6/T7は未了。候補確認のため全体受入率は据置き。
+
+T4グラフ別tabの追加実績: 原典同様に窓を開いたpaneへtab選択が移ることを維持し、実A窓のACK/出力、close後にBを選び直した新ACK/自然focus/実出力と両方向の入力分離を候補GUIで確認。hidden/意図的な遅延frame注入は別の残確認として保持し、元のtabへ自動復帰する新仕様は追加しない。
+
+T4送信の追加検証: 最終通常server試験で子direct/共有上限/用途別選択/名前保護14件と、親checkedの実full1回・同run clear直前失効/非送信およびproject一致2件が成功。親試験の不正なPTY root actor起動だけを修正し、製品のforeground保護は維持。T4残対応へ継続し、正式全体点検/配布受入は未了。

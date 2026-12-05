@@ -824,3 +824,180 @@ subprocess.run([actor, script, '-', second], check=True)
     screen.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn checked_prompt_writes_once_and_rejects_same_run_report_clear_before_write() {
+    use sodashitsu_agent_observation::{Evidence, Reply as Observation};
+    use sodashitsu_protocol::agent_keys::{Outcome, Target};
+
+    let f = AgentHttpFixture::new().await;
+    let dir = f.root.join("checked-prompt");
+    let (launcher, captured, _) = crate::runtime::test_graph_pty::recording_key_agent(&dir);
+    // Extend the actual PTY actor so that the reporting process and input target
+    // are the same Python process, including across SessionStart(clear).
+    let script_path = dir.join("keys.py");
+    let script = fs::read_to_string(&script_path).unwrap();
+    let script = script.replace("import select\n", "import select\nimport socket\n");
+    let script = script.replace(
+        "    while True:\n",
+        r#"    while True:
+        claim = Path(sys.argv[1]).with_name('next-claim')
+        if claim.exists():
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+                peer.connect('\0' + os.environ['SODA_PANE_SOCKET'])
+                peer.sendall(claim.read_bytes())
+                response = peer.makefile('rb').readline()
+            claim.unlink()
+            Path(sys.argv[1]).with_name('report-reply').write_bytes(response)
+"#,
+    );
+    fs::write(&script_path, script).unwrap();
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/bash"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let workspace: Uuid = serde_json::from_value(created["workspace_id"].clone()).unwrap();
+    let shared = &f.server.shared;
+    let source = shared.panes.source();
+    let old = source.current().unwrap();
+    let mut document = old.snapshot().clone();
+    let w = document
+        .workspaces
+        .iter_mut()
+        .find(|w| w.id == workspace)
+        .unwrap();
+    let tab = w.tabs[0].id;
+    let pane = w.tabs[0].panes[0].id;
+    w.project_dir = Some(f.root.to_str().unwrap().to_owned());
+    source
+        .publish_fixture(
+            &old,
+            Arc::new(sodashitsu_domain::SessionDocument::new(document).unwrap()),
+            &shared.clients,
+        )
+        .unwrap();
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    let run = claim.target.run_id;
+    // An interactive shell owns the PTY session; the Codex actor is a distinct
+    // foreground job, matching real hook provenance and the GUI setup.
+    let command = launcher.to_str().unwrap();
+    assert!(
+        command
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
+    );
+    input(&mut socket, pane, run, &format!("{command}\n")).await;
+    wait_for_file(&captured).await;
+    claim.operation = start(Engine::Codex, SESSION);
+    fs::write(dir.join("next-claim"), claim.encode()).unwrap();
+    let report_reply = dir.join("report-reply");
+    wait_for_file(&report_reply).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&report_reply).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    fs::remove_file(&report_reply).unwrap();
+
+    let target = tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            let response = f
+                .client
+                .post(format!("{}/api/v1/agents/observe", f.server.url()))
+                .header("cookie", &f.cookie)
+                .json(&json!({"workspace_id":workspace,"pane_id":pane,"run_id":run}))
+                .send()
+                .await
+                .unwrap();
+            if response.status() == StatusCode::OK
+                && let Ok(result) = Observation::parse(&response.bytes().await.unwrap())
+                && let Some(actor) = result
+                    .agent()
+                    .filter(|actor| actor.evidence() == Evidence::ScreenIdle)
+            {
+                break Target::new(workspace, pane, run, actor.id()).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut target_json =
+        json!({"workspace_id":workspace,"pane_id":pane,"run_id":run,"agent_id":target.agent_id});
+    target_json["name"] = json!("worker");
+    let name = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let reply = socket
+                .call("agent_name_set", Some(target_json.clone()))
+                .await;
+            if reply["error"]["code"] != "capacity" {
+                break reply;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(name["result"]["name"], "worker", "{name}");
+    let subscription = Uuid::new_v4();
+    let watched = socket.call("agent_session_tools_watch", Some(json!({"workspace_id":workspace,"pane_id":pane,"run_id":run,"subscription_id":subscription}))).await;
+    let source_ref = watched["result"]["source"].clone();
+    assert_eq!(source_ref["session_id"], SESSION);
+    let params = |text| json!({"workspace_id":workspace,"pane_id":pane,"run_id":run,"agent_id":target.agent_id,"text":text,"source":source_ref,"tab_id":tab,"project_dir":f.root,"name":"worker"});
+    let first = socket
+        .call("agent_prompt_checked", Some(params("hello")))
+        .await;
+    let receipt =
+        sodashitsu_protocol::agent_prompt::Reply::parse(&first["result"], target, "hello")
+            .unwrap_or_else(|| panic!("checked prompt first response: {first}"));
+    assert_eq!(receipt.write, Outcome::Written { bytes: 18 });
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if fs::read(&captured)
+                .unwrap_or_default()
+                .ends_with(b"\x1b[200~hello\x1b[201~\r")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let prior = fs::read(&captured).unwrap();
+    let probe = shared.panes.graph_owner_for_test(pane).await.unwrap();
+    let (entered, release) = probe.pause_next_graph_receipt(false);
+    let pending = socket
+        .send_call("agent_prompt_checked", Some(params("forbidden")))
+        .await;
+    tokio::time::timeout(Duration::from_secs(3), entered)
+        .await
+        .unwrap()
+        .unwrap();
+    claim.operation = Invocation::AgentReport(Event::Start {
+        engine: Engine::Codex,
+        session: SessionId::parse(CLEARED_SESSION).unwrap(),
+        source: Source::Clear,
+    });
+    fs::write(dir.join("next-claim"), claim.encode()).unwrap();
+    wait_for_file(&report_reply).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&report_reply).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    release.send(()).unwrap();
+    let rejected = socket.reply(pending).await;
+    let receipt =
+        sodashitsu_protocol::agent_prompt::Reply::parse(&rejected["result"], target, "forbidden")
+            .expect("tracked unwritten receipt");
+    assert_eq!(receipt.write, Outcome::Unwritten);
+    assert_eq!(fs::read(&captured).unwrap(), prior);
+    socket.close().await;
+    f.finish().await;
+}

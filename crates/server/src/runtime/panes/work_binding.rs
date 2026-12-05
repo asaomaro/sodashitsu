@@ -223,6 +223,30 @@ impl BindingScope {
         })
     }
 
+    /// The checked prompt's source document and report stay locked until effect returns.
+    pub(in crate::runtime) fn publish_prompt_checked<T>(
+        &self,
+        connection: &ConnectionGrant,
+        workspace: uuid::Uuid,
+        pane: uuid::Uuid,
+        tab: uuid::Uuid,
+        project: &str,
+        send: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.target.with_prompt_document(|document| {
+            if !prompt_document_matches(document, workspace, pane, tab, project) {
+                return Err(Failure::Changed);
+            }
+            connection
+                .publish_with_attachment(None, || {
+                    let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
+                    let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+                    generation.while_open(send).ok_or(Failure::Changed)?
+                })
+                .map_err(crate::runtime::agents::runtime)?
+        })
+    }
+
     /// Continue accepted work using its authenticated session, independent of
     /// the original socket lease. Lock order matches `publish_report`.
     pub(in crate::runtime) fn publish_report_for_session<T>(
@@ -323,5 +347,75 @@ impl BindingScope {
         document: &sodashitsu_domain::SessionDocument,
     ) -> Result<()> {
         self.target.check_snapshot(document)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn prompt_document_matches(
+    document: &sodashitsu_domain::SessionDocument,
+    workspace: uuid::Uuid,
+    pane: uuid::Uuid,
+    tab: uuid::Uuid,
+    project: &str,
+) -> bool {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|w| w.id == workspace)
+        .is_some_and(|w| {
+            w.project_dir.as_deref() == Some(project)
+                && w.tabs
+                    .iter()
+                    .any(|t| t.id == tab && t.panes.iter().any(|p| p.id == pane))
+        })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod checked_prompt_tests {
+    use super::prompt_document_matches;
+    use sodashitsu_domain::{SessionDocument, Snapshot, Workspace};
+    #[test]
+    fn project_and_pane_tab_are_exact() {
+        let mut workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        workspace.project_dir = Some("/tmp/project".into());
+        let id = workspace.id;
+        let tab = workspace.tabs[0].id;
+        let pane = workspace.tabs[0].panes[0].id;
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            groups: vec![],
+            focus: None,
+        })
+        .unwrap();
+        assert!(prompt_document_matches(
+            &document,
+            id,
+            pane,
+            tab,
+            "/tmp/project"
+        ));
+        assert!(!prompt_document_matches(
+            &document,
+            id,
+            pane,
+            tab,
+            "/tmp/other"
+        ));
+        assert!(!prompt_document_matches(
+            &document,
+            id,
+            pane,
+            uuid::Uuid::from_u128(99),
+            "/tmp/project"
+        ));
+        assert!(!prompt_document_matches(
+            &document,
+            id,
+            uuid::Uuid::from_u128(98),
+            tab,
+            "/tmp/project"
+        ));
     }
 }

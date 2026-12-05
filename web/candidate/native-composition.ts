@@ -295,6 +295,17 @@ export class NativeComposition {
     const current = () => { const now = this.displayRows.get(pane); return target.current() && now?.status === 'observed' && now.agent.id === instance && now.workspace_id === target.pane.workspace_id && now.run_id === target.pane.run_id && (this.displayDeadlines.get(pane) ?? 0) > performance.now(); };
     return current() ? { pane: target.pane, instance, source: target.source, current } : null;
   }
+  parentPromptTarget(pane:string, revision:string, historical?:import('../src/session-tools').ReportRef): {pane:import('../src/agent-display').DisplayTarget;agent:string;source:import('../src/session-tools').ReportRef;current:()=>boolean}|null {
+    const owner=this.subagentTarget(pane), selected=this.subagents.get(pane);
+    if(!owner || !selected || selected.instance!==owner.instance)return null;
+    const snapshot=selected.snapshot;
+    const source='provider' in snapshot ? snapshot.source : snapshot.report_revision ? {...owner.source,report_revision:snapshot.report_revision} : null;
+    if(!source || source.report_revision!==revision || historical && !sameSource(source,historical))return null;
+    const current=()=>{const now=this.subagents.get(pane);if(!owner.current()||!now||now.instance!==owner.instance)return false;
+      const value=now.snapshot, actual='provider' in value?value.source:value.report_revision?{...owner.source,report_revision:value.report_revision}:null;
+      return !!actual&&sameSource(actual,source);};
+    return current()?{pane:owner.pane,agent:owner.instance,source,current}:null;
+  }
   childTranscriptTarget(pane:string, agent:string, revision:string, history?:import('../src/session-tools').ReportRef): {pane:import('../src/agent-display').DisplayTarget;before:()=>boolean;current:()=>boolean}|null {
     const owner=this.subagentTarget(pane), selected=this.subagents.get(pane);
     if(!owner || !selected || selected.instance!==owner.instance)return null;

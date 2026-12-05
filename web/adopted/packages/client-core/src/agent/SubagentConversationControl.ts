@@ -4,7 +4,10 @@ import {
   type AgentSubagentSendResult,
   type SubagentControlReason,
 } from "@sodashitsu/protocol";
-import type { ConnectionPort } from "../net/ports.js";
+export interface SubagentControlPort {
+  preview(): Promise<unknown>;
+  send(input: Readonly<{leaseId:string;requestId:string;text:string}>): Promise<unknown>;
+}
 export interface SubagentControlSnapshot {
   capability: AgentSubagentControlResult | null;
   checking: boolean;
@@ -90,8 +93,7 @@ export class SubagentConversationControl {
   private timer: ReturnType<typeof setInterval> | undefined;
   private readonly openedScope: string | null;
   constructor(
-    private readonly port: Pick<ConnectionPort, "request">,
-    private readonly target: Readonly<{ paneId: string; agentId: string }>,
+    private readonly port: SubagentControlPort,
     private readonly scope: () => string | null,
     private readonly changed: (state: SubagentControlSnapshot) => void,
     private readonly requestId: () => string,
@@ -162,7 +164,7 @@ export class SubagentConversationControl {
     this.controlFailed = false;
     this.emit();
     try {
-      const raw = await this.port.request("agent.subagent_control", this.target);
+      const raw = await this.port.preview();
       if (!this.valid()) {
         this.dispose();
         return null;
@@ -237,8 +239,7 @@ export class SubagentConversationControl {
       }
       let raw: unknown;
       try {
-        raw = await this.port.request("agent.subagent_send", {
-          ...this.target,
+        raw = await this.port.send({
           leaseId: capability.leaseId,
           requestId,
           text,

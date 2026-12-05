@@ -23,6 +23,17 @@ pub(in crate::runtime) struct Proof {
     pub(super) metadata: Metadata,
 }
 impl Proof {
+    /// Retain the same parent owner used by listing and selection scans.
+    /// Failure never waits and never consumes a one-use control lease.
+    pub(in crate::runtime) fn hold_parent(&self) -> Result<tokio::sync::OwnedSemaphorePermit> {
+        let entry = self.selection.entry.upgrade().ok_or(Failure::Changed)?;
+        entry
+            .gate
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)
+    }
+
     /// Called only inside the existing report/connection publication guard.
     /// No filesystem access or await occurs under this lock.
     pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> Result<T> {
@@ -85,7 +96,7 @@ pub(in crate::runtime) enum Read {
 }
 pub(in crate::runtime) enum Payload {
     Open,
-    Transcript(Page),
+    Transcript(Page, sodashitsu_protocol::child_transcript::ObservedState),
     Usage(CodexChildUsageScan, Option<Usage>),
 }
 enum Work {
@@ -227,13 +238,39 @@ impl Broker {
                     Read::Transcript {
                         selection_id,
                         cursor,
-                    } => Payload::Transcript(sources.codex_child_transcript(
-                        ctx,
-                        session,
-                        &selected_id,
-                        *selection_id.as_bytes(),
-                        cursor.as_ref(),
-                    )?),
+                    } => {
+                        let page = sources.codex_child_transcript(
+                            ctx,
+                            session,
+                            &selected_id,
+                            *selection_id.as_bytes(),
+                            cursor.as_ref(),
+                        )?;
+                        let state = if live {
+                            sources
+                                .codex_home()
+                                .map(|home| {
+                                    crate::runtime::agent_summary::catalog::codex::child_status(
+                                        ctx,
+                                        home,
+                                        session.as_str(),
+                                        &[selected_id.as_str().to_owned()],
+                                    )
+                                })
+                                .and_then(|states| states.first().copied())
+                                .unwrap_or("unknown")
+                        } else {
+                            "unknown"
+                        };
+                        let state = match state {
+                            "working" => {
+                                sodashitsu_protocol::child_transcript::ObservedState::Working
+                            }
+                            "idle" => sodashitsu_protocol::child_transcript::ObservedState::Idle,
+                            _ => sodashitsu_protocol::child_transcript::ObservedState::Unknown,
+                        };
+                        Payload::Transcript(page, state)
+                    }
                     Read::Usage { scan } => {
                         let birth = match relation {
                             Relation::Active { birth, .. } => birth,

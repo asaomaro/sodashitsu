@@ -8,7 +8,10 @@ it('validates selection, exact shape, limits and nullable fields',()=>{
   expect(()=>childPage({...row,agent_id:'other'},selection,'child')).toThrow();
   expect(()=>childPage({...row,entries:[{...row.entries[0],text:'a'.repeat(4001)}]},selection,'child')).toThrow();
   expect(()=>childPage({...row,entries:[{...row.entries[0],at:'a'.repeat(65)}]},selection,'child')).toThrow();
-  expect(()=>childPage({...row,state:'working'},selection,'child')).toThrow();
+  expect(childPage({...row,state:'working'},selection,'child').state).toBe('working');
+  expect(childPage({...row,state:'idle',running:false},selection,'child').state).toBe('idle');
+  expect(childPage({...row,state:'unknown',running:true},selection,'child').running).toBe(true);
+  expect(()=>childPage({...row,state:'invented'},selection,'child')).toThrow();
   expect(()=>childPage({...row,cursor:null},selection,'child')).toThrow();
   expect(childPage({...row,status:'pending',entries:[],cursor:null},selection,'child').cursor).toBeNull();
 });

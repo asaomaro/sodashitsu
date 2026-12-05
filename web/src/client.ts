@@ -1,3 +1,4 @@
+import { childControl, childSend, type ChildControl, type ChildSend } from './child-control';
 import { codexChildren, codexHistory, type CodexChildren } from './codex-children';
 import { childUsage, type ChildUsageResult } from './child-usage';
 import { childId, childPage, childSelection, type ChildPage } from './child-transcript';
@@ -15,7 +16,7 @@ import { launchBody, launchReply, type LaunchIntent, type LaunchCwd, type Launch
 import { isWebField, webPreferences, type WebPatch, type WebPreferences } from './web-preferences';
 import { rejected as arrangementRejected, result as arrangementResult } from './pane-arrangement';
 import { rejected as transferRejected, result as transferResult } from './pane-transfer';
-import { notes as parseNotes, todos as parseTodos, toolsSubscription, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
+import { notes as parseNotes, todos as parseTodos, toolsSubscription, reportRef, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
 import { parseInfo, parseResolve, parsePrepared, parseAction, parseTerminalError, validateCandidates, TerminalFileError, type TerminalFilePort, type Candidate as TerminalCandidate, type ResolveResult, type Locality, type Purpose, type ActionResult, type OpenResult } from './terminal-file-api';
 import {GIT_REPLY_BYTES,gitJSON,gitRequest,gitHistory,gitChanges,gitDiff,gitErrorCode,type GitHistory,type GitChanges,type GitDiff,type GitMode} from './git';
 import { historyCatalogue, historyChild, historyQuery, historyResumeParams, type HistoryCatalogue, type HistoryChild, type HistoryQuery, type HistorySession } from './agent-history';
@@ -31,7 +32,7 @@ import { previewAccepted, previewApps, previewBinding, previewEndpoint, previewF
   type PreviewHelperProof, type PreviewMethod, type PreviewOffer, type PreviewRemoteView,
   type PreviewTarget, type PreviewView } from './preview';
 import {WORK_SMALL_BYTES,WORK_LARGE_BYTES,workBody,workCatalogue,workErrorCode,workJSON,verifiedWorkRead,workKind,workResource,type WorkCatalogue,type WorkRead,type WorkKind} from './work-inspection';
-import {AGENT_REPLY_BYTES,AGENT_ERROR_BYTES,agentBody,agentJSON,agentErrorCode,agentTarget,correlatedAgent,type AgentTarget,type AgentSnapshot} from './agent-observation';
+import {AGENT_REPLY_BYTES,AGENT_ERROR_BYTES,agentBody,agentJSON,agentErrorCode,agentTarget,agentName,correlatedAgent,type AgentTarget,type AgentSnapshot} from './agent-observation';
 import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileList,fileScope,fileSearch,fileWriteStatus,verifiedFileRead,
   type FileRequest,type FileScope,type FileList,type FileRead,type FileSearch,type FileSearchMode,type FileWriteStatus} from './files';
 import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
@@ -262,6 +263,29 @@ function relayError(status: number, raw: string, busyCode: ObservationBusy | und
   return new OperationError(fixed[1]);
 }
 /** One connection, a bounded visible set and a separate local input owner. Never replays mutations. */
+export interface CheckedPromptTarget {workspace_id:string;pane_id:string;run_id:string;agent_id:string;source:ReportRef;tab_id:string;project_dir:string;name:string}
+export type CheckedPromptOutcome = 'written'|'partial'|'unwritten'|'unknown';
+export function checkedPromptText(value:string):string {
+  text(value,8192);
+  const bytes=new TextEncoder().encode(value).length;
+  if(!value.trim()||bytes>8192||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(value))throw new ProtocolError();
+  return value;
+}
+export function checkedPromptReceipt(value:unknown,target:CheckedPromptTarget,input:string):CheckedPromptOutcome {
+  const row=object(value,['target','expected_bytes','write']);
+  const found=object(row.target,['workspace_id','pane_id','run_id','agent_id']);
+  for(const key of ['workspace_id','pane_id','run_id','agent_id'] as const)if(uuid(found[key])!==target[key])throw new ProtocolError();
+  const length=new TextEncoder().encode(checkedPromptText(input)).length;
+  const expected=row.expected_bytes===null?null:integer(row.expected_bytes,1,8205);
+  if(expected!==null&&expected!==length+1&&expected!==length+13)throw new ProtocolError();
+  const raw=row.write as Record<string,unknown>|null, outcome=raw?.outcome;
+  if(outcome==='unwritten'||outcome==='unknown'){object(raw,['outcome']);return outcome;}
+  if(outcome!=='written'&&outcome!=='partial')throw new ProtocolError();
+  const write=object(raw,['outcome','bytes']),bytes=integer(write.bytes,1,8205);
+  if(expected===null||(outcome==='written'?bytes!==expected:bytes>=expected))throw new ProtocolError();
+  return outcome;
+}
+
 export class Client {
   phase: Phase = 'offline';
   state: Document | null = null;
@@ -826,7 +850,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'child_usage_read' ? 65536 : method === 'codex_subagents' ? 128 * 1024 : method === 'child_history' ? 1024 * 1024 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'agent_prompt_checked' ? 1024 : method === 'child_control' || method === 'child_send' ? 2048 : method === 'child_usage_read' ? 65536 : method === 'codex_subagents' ? 128 * 1024 : method === 'child_history' ? 1024 * 1024 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -856,7 +880,7 @@ export class Client {
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
-      || method === 'codex_subagents' || method === 'child_history'
+      || method === 'agent_prompt_checked' || method === 'child_control' || method === 'child_send' || method === 'codex_subagents' || method === 'child_history'
       || method === 'child_history_transcript_open' || method === 'child_history_usage_open'
       || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close' || method === 'child_usage_open' || method === 'child_usage_read'
       || (method === 'state_read' && current !== undefined)
@@ -869,6 +893,7 @@ export class Client {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
       const timeout = method.startsWith('graph_pane_') ? 12_000 : method === 'agent_summary' ? 156_000
+        : method === 'child_send' ? 12_500
         : method === 'agent_start' ? 10_000
         : method === 'agent_resume' ? 25_000
         : method === 'agent_fork_start' ? 25_000
@@ -1130,6 +1155,45 @@ export class Client {
   async closeChildTranscript(selection: string, current: () => boolean): Promise<void> {
     const connection=this.localManagementConnection(),valid=()=>connection()&&current(),id=uuid(selection);
     await this.control('child_transcript_close',{selection_id:id},value=>{if(childSelection(value)!==id)throw new ProtocolError();},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+  }
+
+  async previewChildControl(pane:AgentDisplayTarget, agent:string, revision:string, before:()=>boolean):Promise<ChildControl> {
+    const connection=this.localManagementConnection(); let result!:ChildControl;
+    await this.control('child_control',{...agentDisplayTarget(pane),agent_id:uuid(agent),report_revision:uuid(revision)},
+      value=>{result=childControl(value);},()=>{if(!connection()||!before())throw new OperationError('stale_connection');},connection);
+    return result;
+  }
+  async sendChildControl(pane:AgentDisplayTarget, agent:string, revision:string, lease:string, request:string, input:string, before:()=>boolean):Promise<ChildSend> {
+    const connection=this.localManagementConnection();
+    if(!input.trim()||input.includes('\0')||input.length>16384 || [...input].some(c=>{const n=c.codePointAt(0)!;return n>=0xd800&&n<=0xdfff;}))throw new ProtocolError();
+    const params={...agentDisplayTarget(pane),agent_id:uuid(agent),report_revision:uuid(revision),lease_id:uuid(lease),request_id:uuid(request),text:input};
+    let result!:ChildSend, dispatched=false;
+    try {
+      await this.control('child_send',params,value=>{result=childSend(value);},
+        ()=>{if(!connection()||!before())throw new OperationError('stale_connection');},connection,()=>{dispatched=true;});
+      return result;
+    } catch(error) {
+      if(dispatched && (error instanceof ProtocolError || error instanceof OperationError && ['outcome_unknown','stale_connection','unavailable'].includes(error.code)))throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
+
+  async checkedParentPrompt(target:CheckedPromptTarget,input:string,before:()=>boolean,sent:()=>void):Promise<CheckedPromptOutcome> {
+    const connection=this.localManagementConnection(),pane=agentTarget({workspace_id:target.workspace_id,pane_id:target.pane_id,run_id:target.run_id}),agent_id=uuid(target.agent_id),source=reportRef(target.source);
+    if(Object.values(pane).includes(agent_id))throw new ProtocolError();
+    const tab_id=uuid(target.tab_id),project_dir=text(target.project_dir,4096),name=agentName(target.name),body=checkedPromptText(input);
+    if(!/^(?:\/|[A-Za-z]:[\\/]|\\\\)/u.test(project_dir)||/[\u0000-\u001f\u007f-\u009f]/u.test(project_dir))throw new ProtocolError();
+    const params={...pane,agent_id,text:body,source,tab_id,project_dir,name};
+    if(new TextEncoder().encode(JSON.stringify({id:1,method:'agent_prompt_checked',params})).length>24576)throw new ProtocolError();
+    let result!:CheckedPromptOutcome, dispatched=false;
+    try {
+      await this.control('agent_prompt_checked',params,value=>{result=checkedPromptReceipt(value,target,body);},
+        ()=>{if(!connection()||!before())throw new OperationError('stale_connection');},connection,()=>{dispatched=true;sent();});
+      return result;
+    } catch(error) {
+      if(dispatched && (error instanceof ProtocolError || error instanceof OperationError && ['outcome_unknown','stale_connection','unavailable'].includes(error.code)))throw new OperationError('outcome_unknown');
+      throw error;
+    }
   }
 
   async readCodexSubagents(input:AgentDisplayTarget, source:Pick<ReportRef,'kind'|'session_id'>, current:()=>boolean):Promise<CodexChildren> {

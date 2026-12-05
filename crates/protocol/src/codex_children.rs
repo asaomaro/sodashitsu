@@ -93,6 +93,10 @@ pub struct Agent {
     pub agent_type: Option<String>,
     pub description: Option<String>,
     pub state: &'static str,
+    pub model: Option<String>,
+    pub model_basis: Option<&'static str>,
+    pub reasoning_effort: Option<String>,
+    pub reasoning_effort_basis: Option<&'static str>,
 }
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Item {

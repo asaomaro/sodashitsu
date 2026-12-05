@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ReportRef } from "../../../../../src/session-tools";
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import {
   SubagentConversationControl,
   subagentControlMessage,
@@ -13,16 +13,16 @@ import type { SubagentHistoryItem } from "@sodashitsu/protocol";
 import SubagentList from "./SubagentList.vue";
 import SubagentHistoryList from "./SubagentHistoryList.vue";
 import { childRequestId } from "../conversation/childRequestId.js";
-import { ConnectionKey } from "../injection.js";
+import { NativeCompositionKey } from "../injection.js";
+import { NativeChildControl } from "../../../../../candidate/native-child-control";
 import { useChildConversationStore } from "../store/childConversation.js";
 import { useSessionStore } from "../store/session.js";
 import SubagentUsagePanel from "./SubagentUsagePanel.vue";
 import SubagentTranscriptWindow from "./graph/SubagentTranscriptWindow.vue";
-// Current native child selection supports reading only; remaining operations await native APIs.
-const capabilities = { history: true, usage: true, direct: false, parentSend: false } as const;
+const capabilities = { history: true, usage: true, direct: true } as const;
 const store = useChildConversationStore(),
   session = useSessionStore(),
-  conn = inject(ConnectionKey, null);
+  native = inject(NativeCompositionKey, null);
 const target = computed(() => store.target),
   root = ref<HTMLElement | null>(null);
 const pane = computed(() => (target.value ? session.panes.get(target.value.paneId) : undefined));
@@ -70,13 +70,19 @@ const direct = computed(
   () => !target.value?.historical && controlState.value?.capability?.mode === "direct" && !controlState.value.deliveryUnknown,
 );
 const controlNote = computed(() =>
-  !capabilities.direct ? "この子の記録は閲覧専用です。送信はまだ利用できません。" : target.value?.historical
+  !capabilities.direct ? "子への直接送信はまだ利用できません。親への依頼は下書きから送れます。" : target.value?.historical
     ? "終了した子の記録を表示しています。子へ直接送信せず、親へ依頼できます。"
-    : controlState.value
+    : !promptOwner.value
+      ? "この子への接続がありません。親へ依頼できます。"
+      : controlState.value
       ? subagentControlMessage(controlState.value)
       : "子の接続情報を確認しています…",
 );
 let generation = 0;
+const promptOwner = shallowRef<ReturnType<NonNullable<typeof native>["parentPromptTarget"]>>(null);
+const removePromptListener = native?.onReportedSessionChanged(paneId => {
+  if (paneId === target.value?.paneId && promptOwner.value && !promptOwner.value.current()) promptOwner.value = null;
+});
 const currentScope = computed(() => (target.value ? store.scope(target.value.paneId) : null));
 watch(
   [target, currentScope],
@@ -98,11 +104,12 @@ watch(
     busy.value = false;
     note.value = "";
     const t = target.value;
-    if (capabilities.direct && t && conn && !t.historical) {
+    promptOwner.value = t?.reportRevision && native ? native.parentPromptTarget(t.paneId,t.reportRevision,t.historySource) : null;
+    if (capabilities.direct && t && native && !t.historical) {
+      const port = new NativeChildControl(native, t.paneId, t.agentId, t.reportRevision);
       control = new SubagentConversationControl(
-        conn,
-        { paneId: t.paneId, agentId: t.agentId },
-        () => (generation === g && target.value === t ? store.scope(t.paneId) : null),
+        port,
+        () => (generation === g && target.value === t && port.current() ? store.scope(t.paneId) : null),
         (state) => {
           if (generation === g) controlState.value = state;
         },
@@ -129,6 +136,7 @@ onMounted(() => document.addEventListener("visibilitychange", visible));
 onBeforeUnmount(() => {
   generation++;
   control?.dispose();
+  removePromptListener?.();
   document.removeEventListener("visibilitychange", visible);
 });
 async function sendChild(): Promise<void> {
@@ -164,48 +172,37 @@ const parentExpectation = computed(() => {
       }
     : null;
 });
+const canRequestParentDraft = computed(() => {
+  const t=target.value, owner=promptOwner.value, expect=parentExpectation.value;
+  return !!t && !!native && !!owner && owner.current() && !!expect && owner.pane.pane_id===expect.paneId && owner.agent===expect.instanceId && currentScope.value===t.scope && pane.value?.agent?.state !== 'blocked';
+});
 function prepareParent(): void {
-  if (!capabilities.parentSend || !target.value || pending.value || currentScope.value !== target.value.scope) return;
+  if (!canRequestParentDraft.value || !target.value || pending.value) return;
   compose.value = true;
   note.value = "";
   if (!draft.value)
     draft.value = `サブエージェント「${target.value.childName.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")}」への依頼:\n${childDraft.value}`;
 }
 async function sendParent(): Promise<void> {
-  const t = target.value,
-    expect = parentExpectation.value,
-    g = generation,
-    text = draft.value;
-  if (
-    !capabilities.parentSend ||
-    !t ||
-    !expect ||
-    !conn ||
-    pending.value ||
-    !text.trim() ||
-    currentScope.value !== t.scope ||
-    pane.value?.agent?.state === "blocked"
-  )
-    return;
-  busy.value = true;
-  note.value = "";
+  const t=target.value, expect=parentExpectation.value, owner=promptOwner.value, g=generation, text=draft.value;
+  if(!t || !expect || !owner || !native || pending.value || !text.trim() || !canRequestParentDraft.value)return;
+  const current=()=>generation===g && target.value===t && promptOwner.value===owner && owner.current() && currentScope.value===t.scope &&
+    parentExpectation.value?.instanceId===expect.instanceId && parentExpectation.value?.tabId===expect.tabId &&
+    parentExpectation.value?.projectDir===expect.projectDir && parentExpectation.value?.name===expect.name && pane.value?.agent?.state!=='blocked';
+  busy.value=true;note.value='';let sent=false;
   try {
-    await conn.request("agent.prompt_checked", {
-      paneId: t.paneId,
-      instanceId: expect.instanceId,
-      expect,
-      text,
-    });
-    if (g === generation) {
-      draft.value = "";
-      note.value = "親への送信を受け付けました。子への直接送信ではありません。";
-    }
-  } catch {
-    if (g === generation) note.value = "親へ送信できませんでした。宛先・状態を確認してください。";
-  } finally {
-    if (g === generation) busy.value = false;
-  }
+    const result=await native.client.checkedParentPrompt({...owner.pane,agent_id:owner.agent,source:owner.source,tab_id:expect.tabId,project_dir:expect.projectDir,name:expect.name},text,()=>current() && draft.value===text,()=>{sent=true;});
+    if(!current())return;
+    if(result==='written') {
+      if(current() && draft.value===text)draft.value='';
+      note.value='親への送信を受け付けました。子への直接送信ではありません。';
+    } else if(result==='partial'||result==='unknown') note.value='親への送信結果を確認できません。端末を確認してください。';
+    else note.value='親へ送信できませんでした。宛先・状態を確認してください。';
+  } catch(error) {
+    if(current()) note.value=sent && (error as {code?:string})?.code==='outcome_unknown' ? '親への送信結果を確認できません。端末を確認してください。' : '親へ送信できませんでした。宛先・状態を確認してください。';
+  } finally {if(g===generation)busy.value=false;}
 }
+
 </script>
 <template>
   <section
@@ -302,7 +299,7 @@ async function sendParent(): Promise<void> {
           子へ送信
         </button>
       </form>
-      <button data-assistant-feature :disabled="!capabilities.parentSend || pending" @click="prepareParent">
+      <button data-assistant-feature :disabled="!canRequestParentDraft || pending" @click="prepareParent">
         親へ依頼する下書き
       </button>
       <form v-if="compose" @submit.prevent="sendParent">
@@ -316,7 +313,7 @@ async function sendParent(): Promise<void> {
         <button
           data-assistant-action
           :disabled="
-            pending || !draft.trim() || !parentExpectation || pane?.agent?.state === 'blocked'
+            pending || !draft.trim() || !canRequestParentDraft
           "
         >
           {{ busy ? "送信中…" : "親へ送信" }}

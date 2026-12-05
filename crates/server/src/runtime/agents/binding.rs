@@ -720,6 +720,36 @@ impl Target {
             .map_err(runtime)?
     }
 
+    /// Checked prompt only: pass the already guarded document to the final fence.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn with_prompt_document<T>(
+        &self,
+        operation: impl FnOnce(&SessionDocument) -> Result<T>,
+    ) -> Result<T> {
+        if !matches!(self.authority, TargetAuthority::Session { .. })
+            || self.display_grant.is_some()
+        {
+            return Err(Failure::Unauthorized);
+        }
+        self.check_authority()?;
+        let (document, epoch) = self
+            .context
+            .source
+            .workspace_version(self.request.workspace_id())
+            .map_err(runtime)?;
+        if epoch != self.epoch {
+            return Err(Failure::Changed);
+        }
+        self.check_snapshot(&document)?;
+        self.context
+            .source
+            .with_current(&document, || {
+                self.check_authority()?;
+                operation(&document)
+            })
+            .map_err(runtime)?
+    }
+
     /// Preview is bound to the actual pane/run in native Source and to two WS
     /// leases. Project configuration does not change either of those owners.
     #[cfg(target_os = "linux")]

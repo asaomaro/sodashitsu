@@ -1,4 +1,5 @@
 //! Current native terminal frames. Raw PTY bodies are borrowed without text decoding.
+#[cfg(feature = "json")]
 pub mod agent_display;
 use std::{error::Error, fmt};
 use uuid::Uuid;
@@ -198,9 +199,13 @@ pub mod agent_usage;
 #[cfg(feature = "json")]
 pub mod browser_context;
 #[cfg(feature = "json")]
+pub mod child_control;
+#[cfg(feature = "json")]
 pub mod child_transcript;
+#[cfg(feature = "json")]
 pub mod child_usage;
 pub mod clipboard_image;
+#[cfg(feature = "json")]
 pub mod codex_children;
 #[cfg(feature = "json")]
 pub mod desktop_conversation;

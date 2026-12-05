@@ -5,8 +5,10 @@ pub use child_usage::ChildUsageScan;
 mod claude;
 mod codex;
 mod codex_child;
+mod codex_child_turn;
+pub use codex_child_turn::{CodexChildTurnObservation, CodexChildTurnScan};
 mod codex_children;
-pub use codex_child::CodexChildUsageScan;
+pub use codex_child::{CodexChildControl, CodexChildUsageScan};
 pub use codex_children::{CodexParentPage, CodexParentScan};
 mod conversation;
 mod copilot;
@@ -65,6 +67,15 @@ pub struct Sources {
 }
 
 impl Sources {
+    /// Configured Codex home for the server-selected sessions root.
+    pub fn codex_home(&self) -> Option<&Path> {
+        if self.invalid_codex_root {
+            None
+        } else {
+            self.codex.as_deref().and_then(Path::parent)
+        }
+    }
+
     pub fn from_environment() -> Self {
         let mut sources = Self::new(
             env::var_os("HOME").map(PathBuf::from),

@@ -37,6 +37,51 @@ impl Request {
         valid_text(text).then(|| json!({"workspace_id":target.workspace_id,"pane_id":target.pane_id,"run_id":target.run_id,"agent_id":target.agent_id,"text":text}))
     }
 }
+pub const CHECKED_METHOD: &str = "agent_prompt_checked";
+pub const CHECKED_REQUEST_BYTES: usize = 32 * 1024;
+
+#[derive(Debug)]
+pub struct CheckedRequest {
+    pub request: Request,
+    pub source: crate::session_tools::ReportRef,
+    pub tab_id: uuid::Uuid,
+    pub project_dir: String,
+    pub name: crate::agent_names::AgentName,
+}
+impl CheckedRequest {
+    pub fn parse(value: &Value) -> Option<Self> {
+        let fields = value.as_object().filter(|fields| fields.len() == 9)?;
+        let target = Target::read(fields)?;
+        let text = fields
+            .get("text")?
+            .as_str()
+            .filter(|text| valid_text(text))?;
+        let source: crate::session_tools::ReportRef =
+            serde_json::from_value(fields.get("source")?.clone()).ok()?;
+        if !source.valid() {
+            return None;
+        }
+        let tab_id = crate::pane_invocation::parse_id(fields.get("tab_id")?.as_str()?)?;
+        let project_dir = fields.get("project_dir")?.as_str()?;
+        if project_dir.is_empty()
+            || project_dir.len() > 4096
+            || project_dir.chars().any(char::is_control)
+        {
+            return None;
+        }
+        let name = crate::agent_names::AgentName::parse(fields.get("name")?.as_str()?)?;
+        Some(Self {
+            request: Request {
+                target,
+                text: text.to_owned(),
+            },
+            source,
+            tab_id,
+            project_dir: project_dir.to_owned(),
+            name,
+        })
+    }
+}
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Reply {
     pub target: Target,
@@ -90,6 +135,28 @@ mod tests {
             Uuid::from_u128(4),
         )
         .unwrap()
+    }
+    #[test]
+    fn checked_prompt_requires_exact_source_and_all_nine_fields() {
+        let t = target();
+        let mut params = Request::parameters(t, "hello").unwrap();
+        params["source"] = json!({"kind":"claude","session_id":uuid::Uuid::from_u128(8).to_string(),"report_revision":uuid::Uuid::from_u128(9)});
+        params["tab_id"] = json!(uuid::Uuid::from_u128(10));
+        params["project_dir"] = json!("/tmp/project");
+        params["name"] = json!("worker-one");
+        assert!(CheckedRequest::parse(&params).is_some());
+        let mut missing = params.clone();
+        missing.as_object_mut().unwrap().remove("source");
+        assert!(CheckedRequest::parse(&missing).is_none());
+        let mut extra = params.clone();
+        extra["other"] = json!(true);
+        assert!(CheckedRequest::parse(&extra).is_none());
+        let mut source = params.clone();
+        source["source"]["report_revision"] = json!(uuid::Uuid::nil());
+        assert!(CheckedRequest::parse(&source).is_none());
+        let mut name = params;
+        name["name"] = json!("INVALID");
+        assert!(CheckedRequest::parse(&name).is_none());
     }
     #[test]
     fn input_and_receipt_are_bounded_and_correlated() {

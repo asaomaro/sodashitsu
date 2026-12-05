@@ -117,6 +117,21 @@ pub struct Page {
     pub omitted_before: bool,
     pub clipped: bool,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObservedState {
+    Unknown,
+    Idle,
+    Working,
+}
+impl ObservedState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Idle => "idle",
+            Self::Working => "working",
+        }
+    }
+}
 impl Page {
     pub fn encode(
         &self,
@@ -125,8 +140,33 @@ impl Page {
         agent_id: &str,
         running: bool,
     ) -> Result<String, crate::json::Error> {
+        self.encode_inner(id, selection_id, agent_id, running, ObservedState::Unknown)
+    }
+    pub fn encode_state(
+        &self,
+        id: u32,
+        selection_id: Uuid,
+        agent_id: &str,
+        state: ObservedState,
+    ) -> Result<String, crate::json::Error> {
+        self.encode_inner(
+            id,
+            selection_id,
+            agent_id,
+            state == ObservedState::Working,
+            state,
+        )
+    }
+    fn encode_inner(
+        &self,
+        id: u32,
+        selection_id: Uuid,
+        agent_id: &str,
+        running: bool,
+        state: ObservedState,
+    ) -> Result<String, crate::json::Error> {
         crate::json::encode(
-            &json!({"id":id,"result":{"version":1,"selection_id":selection_id,"agent_id":agent_id,"status":self.status,"reason":self.reason,"entries":self.entries,"cursor":self.cursor,"reset":self.reset,"omitted_before":self.omitted_before,"clipped":self.clipped,"running":running,"state":"unknown"}}),
+            &json!({"id":id,"result":{"version":1,"selection_id":selection_id,"agent_id":agent_id,"status":self.status,"reason":self.reason,"entries":self.entries,"cursor":self.cursor,"reset":self.reset,"omitted_before":self.omitted_before,"clipped":self.clipped,"running":running,"state":state.as_str()}}),
             crate::json::Limits {
                 input_bytes: FRAME_BYTES,
                 output_bytes: FRAME_BYTES,
@@ -185,5 +225,19 @@ mod tests {
         assert!(value["result"]["cursor"].is_null());
         assert!(value["result"]["reason"].is_null());
         assert_eq!(value["result"]["state"], "unknown");
+        for (state, name, running) in [
+            (ObservedState::Working, "working", true),
+            (ObservedState::Idle, "idle", false),
+            (ObservedState::Unknown, "unknown", false),
+        ] {
+            let value: Value = serde_json::from_str(
+                &page
+                    .encode_state(1, Uuid::from_u128(2), "child", state)
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(value["result"]["state"], name);
+            assert_eq!(value["result"]["running"], running);
+        }
     }
 }

@@ -66,6 +66,7 @@ pub(super) fn start(
         .map_err(|_| Error::Unauthorized)?;
     let params = request.params.as_ref().ok_or(Error::InvalidInput)?;
     let is_prompt = matches!(request.method, super::Method::AgentPrompt);
+    let is_checked_prompt = matches!(request.method, super::Method::AgentPromptChecked);
     let is_start = matches!(request.method, super::Method::AgentStart);
     let is_name_set = matches!(request.method, super::Method::AgentNameSet);
     let is_name_resolve = matches!(request.method, super::Method::AgentNameResolve);
@@ -175,6 +176,24 @@ pub(super) fn start(
                 interrupt,
                 command,
                 operation_id: named.map(|(id, _)| id),
+            })
+            .map_err(|_| Error::OutcomeUnknown)
+        })
+    } else if is_checked_prompt {
+        let input = sodashitsu_protocol::agent_prompt::CheckedRequest::parse(params)
+            .ok_or(Error::InvalidInput)?;
+        let target = input.request.target;
+        Box::pin(async move {
+            let (expected_bytes, write) = tokio::time::timeout_at(
+                (deadline + RECEIPT_GRACE).into(),
+                panes.agent_prompt_checked(grant, caller, input, current, deadline),
+            )
+            .await
+            .map_err(|_| Error::OutcomeUnknown)??;
+            serde_json::to_value(sodashitsu_protocol::agent_prompt::Reply {
+                target,
+                expected_bytes,
+                write,
             })
             .map_err(|_| Error::OutcomeUnknown)
         })

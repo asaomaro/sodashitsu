@@ -32,6 +32,8 @@ pub(super) use agent_fork::readiness::Registry as ForkReadiness;
 #[cfg(target_os = "linux")]
 mod agent_keys;
 #[cfg(target_os = "linux")]
+mod child_control;
+#[cfg(target_os = "linux")]
 mod clipboard;
 #[cfg(target_os = "linux")]
 mod conversation;
@@ -286,6 +288,7 @@ enum Method {
     GraphLimitUnwatch,
     AgentSendKeys,
     AgentPrompt,
+    AgentPromptChecked,
     AgentStart,
     AgentNameSet,
     AgentNameResolve,
@@ -318,6 +321,10 @@ enum Method {
     CodexSubagents,
     #[cfg(target_os = "linux")]
     ChildHistory,
+    #[cfg(target_os = "linux")]
+    ChildControl,
+    #[cfg(target_os = "linux")]
+    ChildSend,
     #[cfg(target_os = "linux")]
     ChildHistoryTranscriptOpen,
     #[cfg(target_os = "linux")]
@@ -716,6 +723,21 @@ type ConversationReply = ();
 async fn next_conversation(_pending: &mut Option<ConversationPending>) -> ConversationReply {
     #[cfg(target_os = "linux")]
     return conversation::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type ChildControlPending = child_control::Pending;
+#[cfg(not(target_os = "linux"))]
+type ChildControlPending = ();
+#[cfg(target_os = "linux")]
+type ChildControlReply = child_control::Reply;
+#[cfg(not(target_os = "linux"))]
+type ChildControlReply = ();
+async fn next_child_control(_pending: &mut Option<ChildControlPending>) -> ChildControlReply {
+    #[cfg(target_os = "linux")]
+    return child_control::next(_pending).await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -1209,6 +1231,7 @@ pub(super) async fn run(
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
+    let mut child_control_pending: Option<ChildControlPending> = None;
     #[cfg(target_os = "linux")]
     let mut agent_keys_pending = None;
     #[cfg(target_os = "linux")]
@@ -1325,6 +1348,7 @@ pub(super) async fn run(
         Machine(Option<MachinePacket>),
         Questions(bool),
         Conversation(ConversationReply),
+        ChildControl(ChildControlReply),
         AgentKeys(AgentKeysReply),
         NameExpired,
         GraphLinks(GraphReply),
@@ -1459,6 +1483,7 @@ pub(super) async fn run(
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
+                value=next_child_control(&mut child_control_pending)=>Event::ChildControl(value),
                 value=next_conversation(&mut source_watch)=>Event::Conversation(value),
                 value=next_conversation(&mut model_catalog)=>Event::Conversation(value),
                 _=async {
@@ -1591,6 +1616,15 @@ pub(super) async fn run(
                     .is_err()
                 {
                     break;
+                }
+            }
+            Event::ChildControl(_reply) => {
+                #[cfg(target_os = "linux")]
+                if child_control::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    return;
                 }
             }
             Event::Conversation(_reply) => {
@@ -1930,6 +1964,9 @@ pub(super) async fn run(
                     }
                     Method::AgentSendKeys => sodashitsu_protocol::agent_keys::REQUEST_BYTES,
                     Method::AgentPrompt => sodashitsu_protocol::agent_prompt::REQUEST_BYTES,
+                    Method::AgentPromptChecked => {
+                        sodashitsu_protocol::agent_prompt::CHECKED_REQUEST_BYTES
+                    }
                     Method::AgentStart => sodashitsu_protocol::agent_start::REQUEST_BYTES,
                     Method::AgentNameSet
                     | Method::AgentNameResolve
@@ -1956,6 +1993,10 @@ pub(super) async fn run(
                     Method::GraphArrangementMove => graph::ARRANGEMENT_MOVE_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
+                    #[cfg(target_os = "linux")]
+                    Method::ChildControl => sodashitsu_protocol::child_control::CONTROL_BYTES,
+                    #[cfg(target_os = "linux")]
+                    Method::ChildSend => sodashitsu_protocol::child_control::SEND_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::AgentUsage | Method::CodexSubagents | Method::ChildHistory => {
                         super::agent_usage::REQUEST_BYTES
@@ -2399,6 +2440,7 @@ pub(super) async fn run(
                     request.method,
                     Method::AgentSendKeys
                         | Method::AgentPrompt
+                        | Method::AgentPromptChecked
                         | Method::AgentStart
                         | Method::AgentNameSet
                         | Method::AgentNameResolve
@@ -2414,6 +2456,28 @@ pub(super) async fn run(
                         Ok(job) => agent_keys_pending = Some(job),
                         Err(error) => {
                             if agent_keys::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(request.method, Method::ChildControl | Method::ChildSend) {
+                    let is_send = matches!(request.method, Method::ChildSend);
+                    match child_control::start(
+                        request,
+                        is_send,
+                        &child_control_pending,
+                        &shared,
+                        &lease,
+                    ) {
+                        Ok(pending) => child_control_pending = Some(pending),
+                        Err((id, error)) => {
+                            if conversation::reject(id, error, &mut socket, &shared, &mut lease)
                                 .await
                                 .is_err()
                             {
@@ -2678,6 +2742,7 @@ pub(super) async fn run(
                     | Method::GraphLimitUnwatch
                     | Method::AgentSendKeys
                     | Method::AgentPrompt
+                    | Method::AgentPromptChecked
                     | Method::AgentStart
                     | Method::AgentNameSet
                     | Method::AgentNameResolve

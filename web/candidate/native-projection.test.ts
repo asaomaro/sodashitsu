@@ -50,3 +50,17 @@ it('uses known running or stopped status before a retained display run', async (
   expect(currentAgentRun(undefined,row,'w','p')).toBe('old');
   expect(currentAgentRun(undefined,row,'other','p')).toBeNull();
 });
+
+it('projects current Codex turn metadata without treating launch type as current model', async () => {
+  const {projectSession}=await import('./native-projection');
+  const document:Document={schema_version:1,snapshot:{saved_ms:0,groups:[],focus:null,workspaces:[{id:'w',label:'w',cwd:'/tmp',project_dir:null,group_id:null,active_tab_id:'t',tabs:[{id:'t',label:'t',focused_pane_id:'p',zoomed_pane_id:null,layout:{kind:'pane',pane_id:'p'},panes:[{id:'p',label:null,content:{kind:'terminal',cwd:'/tmp',shell:'/bin/sh'}}],views:[]}]}]}};
+  const row={workspace_id:'w',pane_id:'p',run_id:'run',status:'observed' as const,agent:{id:'agent',kind:'codex',state:'idle' as const,since_ms:1,completion_seq:0,seen_seq:0},observed_at_ms:1,expires_at_ms:5001};
+  const child={agent_id:'child',started_at_ms:10,agent_type:'launch-label',description:null,state:'working' as const,model:'gpt-6.2-test',model_basis:'turn' as const,reasoning_effort:'high',reasoning_effort_basis:'turn' as const};
+  const snapshot={provider:'codex' as const,source:null,status:'ok' as const,count:1,count_basis:'alive' as const,agents:[child],list_truncated:false,count_incomplete:false};
+  const facts={host:null,serverVersion:null,scrollbackLines:null,statuses:new Map(),frames:new Map(),agentDisplay:new Map([['p',row]]),subagents:new Map([['p',{instance:'agent',snapshot}]])};
+  expect(projectSession(document,facts).panes[0]?.agent?.subagents?.items[0]).toMatchObject({type:'launch-label',state:'working',model:'gpt-6.2-test',modelBasis:'turn',reasoningEffort:'high',reasoningEffortBasis:'turn'});
+  const missing={...snapshot,agents:[{...child,started_at_ms:20,state:'unknown' as const,model:null,model_basis:null,reasoning_effort:null,reasoning_effort_basis:null}]};
+  const item=projectSession(document,{...facts,subagents:new Map([['p',{instance:'agent',snapshot:missing}]])}).panes[0]?.agent?.subagents?.items[0];
+  expect(item).toMatchObject({type:'launch-label',state:'unknown',startedAt:20});expect(item?.model).toBeUndefined();expect(item?.reasoningEffort).toBeUndefined();
+  expect(projectSession(document,{...facts,subagents:new Map([['p',{instance:'other',snapshot}]])}).panes[0]?.agent?.subagents).toBeUndefined();
+});

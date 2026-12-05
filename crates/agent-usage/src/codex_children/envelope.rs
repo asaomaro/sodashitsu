@@ -38,7 +38,7 @@ enum Mode {
 }
 
 #[derive(Clone)]
-pub(super) struct Envelope {
+pub(crate) struct Envelope {
     stack: Vec<Frame>,
     mode: Mode,
     token: Vec<u8>,
@@ -53,6 +53,11 @@ pub(super) struct Envelope {
     root: Option<String>,
     payload: Option<String>,
     item: Option<String>,
+    turn: bool,
+    turn_oversized: bool,
+    timestamp: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
     utf8: [u8; 4],
     utf8_len: usize,
     utf8_need: usize,
@@ -74,6 +79,11 @@ impl Default for Envelope {
             root: None,
             payload: None,
             item: None,
+            turn: false,
+            turn_oversized: false,
+            timestamp: None,
+            model: None,
+            effort: None,
             utf8: [0; 4],
             utf8_len: 0,
             utf8_need: 0,
@@ -81,6 +91,22 @@ impl Default for Envelope {
     }
 }
 impl Envelope {
+    pub(crate) fn for_turn() -> Self {
+        Self {
+            turn: true,
+            ..Self::default()
+        }
+    }
+    pub(crate) fn record_type(&self) -> Option<&str> {
+        self.root.as_deref()
+    }
+    pub(crate) fn turn_metadata(&self) -> (Option<&str>, Option<&str>, Option<&str>) {
+        (
+            self.timestamp.as_deref(),
+            self.model.as_deref(),
+            self.effort.as_deref(),
+        )
+    }
     pub fn irrelevant(&self) -> bool {
         !self.bad
             && match self.root.as_deref() {
@@ -134,8 +160,15 @@ impl Envelope {
         }
         true
     }
-    fn important(frame: Option<&Frame>) -> bool {
-        frame.is_some_and(|f| f.key == "type" && f.context != Context::Other)
+    fn important(&self, frame: Option<&Frame>) -> bool {
+        frame.is_some_and(|f| {
+            f.key == "type"
+                && if self.turn {
+                    f.context == Context::Root
+                } else {
+                    f.context != Context::Other
+                }
+        })
     }
     fn done(&mut self) {
         if let Some(f) = self.stack.last_mut() {
@@ -191,6 +224,14 @@ impl Envelope {
                     self.bad = true;
                     return;
                 };
+                if self.turn {
+                    match (f.context, f.key.as_str()) {
+                        (Context::Root, "timestamp") => self.timestamp = Some(value.clone()),
+                        (Context::Payload, "model") => self.model = Some(value.clone()),
+                        (Context::Payload, "effort") => self.effort = Some(value.clone()),
+                        _ => {}
+                    }
+                }
                 if f.key == "type" {
                     match f.context {
                         Context::Root => self.root = Some(value),
@@ -231,10 +272,24 @@ impl Envelope {
             if self.mode == Mode::String {
                 if self.capture {
                     if self.token.len() >= 768 {
-                        self.bad = true;
-                        return false;
+                        let candidate = self.turn
+                            && !self.key
+                            && self.stack.last().is_some_and(|f| {
+                                f.context == Context::Payload
+                                    && matches!(f.key.as_str(), "model" | "effort")
+                            });
+                        if candidate {
+                            self.turn_oversized = true;
+                            self.capture = false;
+                            self.token.clear();
+                        } else {
+                            self.bad = true;
+                            return false;
+                        }
                     }
-                    self.token.push(b);
+                    if self.capture {
+                        self.token.push(b);
+                    }
                 }
                 if self.unicode > 0 {
                     if !b.is_ascii_hexdigit() {
@@ -336,7 +391,7 @@ impl Envelope {
                 continue;
             }
             if b == b'{' || b == b'[' {
-                if self.stack.len() >= 64 || Self::important(self.stack.last()) {
+                if self.stack.len() >= 64 || self.important(self.stack.last()) {
                     self.bad = true;
                     continue;
                 }
@@ -376,11 +431,19 @@ impl Envelope {
                 continue;
             }
             if b == b'"' {
-                let capture = Self::important(self.stack.last());
+                let capture = self.important(self.stack.last())
+                    || self.turn
+                        && self.stack.last().is_some_and(|f| {
+                            (f.context == Context::Root && f.key == "timestamp")
+                                || (f.context == Context::Payload
+                                    && (self.root.is_none()
+                                        || self.root.as_deref() == Some("turn_context"))
+                                    && matches!(f.key.as_str(), "model" | "effort"))
+                        });
                 self.string(false, capture);
                 continue;
             }
-            if Self::important(self.stack.last()) {
+            if self.important(self.stack.last()) {
                 self.bad = true;
                 continue;
             }
@@ -390,7 +453,7 @@ impl Envelope {
         }
         !self.bad
     }
-    pub fn finish(&mut self) -> bool {
+    pub(crate) fn finish_syntax(&mut self) -> bool {
         if self.mode == Mode::Scalar {
             self.end_scalar();
         }
@@ -399,7 +462,10 @@ impl Envelope {
             && self.ended
             && self.stack.is_empty()
             && self.mode == Mode::Idle
-            && self.irrelevant()
+            && !(self.turn && self.root.as_deref() == Some("turn_context") && self.turn_oversized)
+    }
+    pub fn finish(&mut self) -> bool {
+        self.finish_syntax() && self.irrelevant()
     }
 }
 

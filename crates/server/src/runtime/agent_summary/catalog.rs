@@ -1,6 +1,6 @@
 //! Independent bounded, read-only model catalog for the serving machine.
 mod claude;
-mod codex;
+pub(in crate::runtime) mod codex;
 mod metadata;
 #[cfg(test)]
 mod tests;

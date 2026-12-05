@@ -9,10 +9,26 @@ use sodashitsu_protocol::{
     child_usage::Usage,
     subagent_report::Id,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const HEADER: u64 = 256 * 1024;
 const USAGE_LIMIT: u64 = 512 * 1024 * 1024;
+
+/// Server-owned proof for a control target. Never serialize this value or expose its path to clients.
+#[derive(Clone)]
+pub struct CodexChildControl {
+    configured_root: PathBuf,
+    path: PathBuf,
+    metadata: Metadata,
+    parent: String,
+    child: String,
+}
+impl CodexChildControl {
+    /// Canonical selected rollout path, only for the internal control transport.
+    pub fn file_path(&self) -> &Path {
+        &self.path
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct CodexChildUsageScan {
@@ -47,7 +63,7 @@ fn header(
     Ok(parse_line(&bytes[..end]))
 }
 
-fn visit<T>(
+pub(super) fn visit<T>(
     sources: &Sources,
     context: &Context,
     search: &mut Search,
@@ -84,6 +100,74 @@ fn visit<T>(
         },
     )?;
     Ok(selected.flatten())
+}
+
+impl Sources {
+    /// Open the current first child locator and prove the exact provider relation.
+    pub fn codex_child_control(
+        &self,
+        context: &Context,
+        parent: &SessionId,
+        id: &Id,
+    ) -> Result<Option<CodexChildControl>> {
+        context.ensure_live()?;
+        let Some(root) = self.codex.as_ref().filter(|_| !self.invalid_codex_root) else {
+            return Ok(None);
+        };
+        let mut search = Search::default();
+        let found = visit(
+            self,
+            context,
+            &mut search,
+            parent,
+            id,
+            FILE_BYTES,
+            |search, record| {
+                let metadata = record.file.metadata();
+                let path = record.parent.path().join(record.name);
+                if !record.still_named(context, search)? {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                Ok(Some(CodexChildControl {
+                    configured_root: root.clone(),
+                    path,
+                    metadata,
+                    parent: parent.as_str().to_owned(),
+                    child: id.as_str().to_owned(),
+                }))
+            },
+        )?;
+        context.ensure_live()?;
+        if search.partial || search.changed {
+            return Ok(None);
+        }
+        Ok(found)
+    }
+
+    /// Reselect the first verified locator; never fall back to an older matching file.
+    pub fn verify_codex_child_control(
+        &self,
+        context: &Context,
+        parent: &SessionId,
+        id: &Id,
+        target: &CodexChildControl,
+    ) -> Result<bool> {
+        context.ensure_live()?;
+        if target.parent != parent.as_str()
+            || target.child != id.as_str()
+            || self.codex.as_deref() != Some(target.configured_root.as_path())
+            || self.invalid_codex_root
+        {
+            return Ok(false);
+        }
+        Ok(self
+            .codex_child_control(context, parent, id)?
+            .is_some_and(|current| {
+                current.path == target.path
+                    && current.metadata == target.metadata
+                    && current.configured_root == target.configured_root
+            }))
+    }
 }
 
 fn codex_items(row: &serde_json::Value) -> Vec<Entry> {
@@ -355,6 +439,59 @@ mod tests {
             child,
             cwd,
         )
+    }
+    #[tokio::test]
+    async fn control_target_is_bound_to_relation_current_file_and_metadata() {
+        let home = Temporary::new();
+        let (sources, _parent, path, _cwd) = setup(&home);
+        run(move |ctx| {
+            let p = SessionId::parse(P).unwrap();
+            let other = SessionId::parse(OTHER).unwrap();
+            let id = Id::parse(C).unwrap();
+            fs::write(&path, format!("{}\n", child_header(P, 0))).unwrap();
+            let target = sources.codex_child_control(ctx, &p, &id)?.unwrap();
+            assert_eq!(target.file_path(), path.as_path());
+            assert!(sources.verify_codex_child_control(ctx, &p, &id, &target)?);
+            assert!(!sources.verify_codex_child_control(ctx, &other, &id, &target)?);
+            let mut f = fs::OpenOptions::new().append(true).open(&path).unwrap();
+            writeln!(f, "{{}}").unwrap();
+            drop(f);
+            assert!(!sources.verify_codex_child_control(ctx, &p, &id, &target)?);
+            let appended = sources.codex_child_control(ctx, &p, &id)?.unwrap();
+            fs::rename(&path, path.with_extension("old")).unwrap();
+            fs::write(&path, format!("{}\n", child_header(P, 0))).unwrap();
+            assert!(!sources.verify_codex_child_control(ctx, &p, &id, &appended)?);
+            let replacement = sources.codex_child_control(ctx, &p, &id)?.unwrap();
+            fs::write(&path, format!("{}\n", child_header(OTHER, 0))).unwrap();
+            assert!(!sources.verify_codex_child_control(ctx, &p, &id, &replacement)?);
+            assert!(sources.codex_child_control(ctx, &p, &id)?.is_none());
+            Ok(())
+        })
+        .await;
+    }
+    #[tokio::test]
+    async fn control_does_not_fall_back_to_older_same_id_locator() {
+        let home = Temporary::new();
+        let (sources, _parent, path, _cwd) = setup(&home);
+        run(move |ctx| {
+            let p = SessionId::parse(P).unwrap();
+            let id = Id::parse(C).unwrap();
+            fs::write(&path, format!("{}\n", child_header(P, 0))).unwrap();
+            let target = sources.codex_child_control(ctx, &p, &id)?.unwrap();
+            let newer = path.parent().unwrap().parent().unwrap().join("02");
+            fs::create_dir_all(&newer).unwrap();
+            let newer_path = newer.join(format!("rollout-2026-01-02T00-00-00-{C}.jsonl"));
+            fs::write(&newer_path, format!("{}\n", child_header(OTHER, 0))).unwrap();
+            assert!(!sources.verify_codex_child_control(ctx, &p, &id, &target)?);
+            assert!(sources.codex_child_control(ctx, &p, &id)?.is_none());
+            fs::write(&newer_path, format!("{}\n", child_header(P, 0))).unwrap();
+            assert!(!sources.verify_codex_child_control(ctx, &p, &id, &target)?);
+            let new_target = sources.codex_child_control(ctx, &p, &id)?.unwrap();
+            assert_eq!(new_target.file_path(), newer_path.as_path());
+            assert!(sources.verify_codex_child_control(ctx, &p, &id, &new_target)?);
+            Ok(())
+        })
+        .await;
     }
     #[tokio::test]
     async fn transcript_relation_projection_append_replacement_and_links() {

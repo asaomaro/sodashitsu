@@ -17,8 +17,9 @@ pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};
 #[cfg(target_os = "linux")]
 pub use source::{
-    ChildUsageScan, CodexChildUsageScan, CodexParentPage, CodexParentScan, NativeHistory,
-    NativePresence, NativeTarget, ResumeRecord, Sources, SummaryInput, rewrite_verified_transfer,
+    ChildUsageScan, CodexChildControl, CodexChildTurnObservation, CodexChildTurnScan,
+    CodexChildUsageScan, CodexParentPage, CodexParentScan, NativeHistory, NativePresence,
+    NativeTarget, ResumeRecord, Sources, SummaryInput, rewrite_verified_transfer,
     verify_archived_transfer, verify_transfer,
 };
 

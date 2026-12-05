@@ -170,6 +170,7 @@ impl ApprovalRecipient {
 pub(super) enum PromptAuthority {
     Operator(Arc<super::PromptScope>),
     Local {
+        checked: Option<super::hub::agent_keys::CheckedPrompt>,
         binding: super::BindingScope,
         grant: ConnectionGrant,
         actor_gate: Arc<RunSendGate>,
@@ -313,6 +314,46 @@ impl PromptAuthority {
     fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Operator(scope) => scope.with_current(write),
+            Self::Local {
+                binding,
+                checked,
+                grant,
+                actor_gate,
+                proof,
+                manual_input,
+                deadline,
+                ..
+            } if checked.is_some() => {
+                let checked = checked.as_ref()?;
+                binding
+                    .publish_prompt_checked(
+                        grant,
+                        checked.target.workspace_id,
+                        checked.target.pane_id,
+                        checked.tab_id,
+                        &checked.project_dir,
+                        || {
+                            Ok(actor_gate
+                                .while_open(|| {
+                                    if binding.run().manual_input_generation() != *manual_input
+                                        || Instant::now() >= *deadline
+                                        || !binding.matches_reported_actor(proof)
+                                    {
+                                        return None;
+                                    }
+                                    checked.context.names.with_assigned(
+                                        checked.target,
+                                        checked.kind,
+                                        checked.name,
+                                        write,
+                                    )
+                                })
+                                .flatten())
+                        },
+                    )
+                    .ok()
+                    .flatten()
+            }
             Self::Local {
                 binding,
                 grant,
@@ -1987,11 +2028,17 @@ impl PromptVerification {
                         let image = observed.image.clone();
                         let source = input.scope.graph_source().cloned();
                         #[cfg(test)]
-                        let notification_pause =
-                            matches!(input.scope, PromptAuthority::Notification { .. })
-                                .then(|| observation.take_graph_receipt_pause())
-                                .flatten()
-                                .map(|pause| Arc::new(std::sync::Mutex::new(Some(pause))));
+                        let notification_pause = matches!(
+                            input.scope,
+                            PromptAuthority::Notification { .. }
+                                | PromptAuthority::Local {
+                                    checked: Some(_),
+                                    ..
+                                }
+                        )
+                        .then(|| observation.take_graph_receipt_pause())
+                        .flatten()
+                        .map(|pause| Arc::new(std::sync::Mutex::new(Some(pause))));
                         let expires = source
                             .as_ref()
                             .map_or(input.deadline.min(observed.expires), |source| {
@@ -2715,6 +2762,7 @@ mod tests {
             .await
             .unwrap();
         let scope = PromptAuthority::Local {
+            checked: None,
             binding: binding.clone(),
             grant,
             actor_gate,

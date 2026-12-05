@@ -3355,3 +3355,63 @@ it('Kitty rejected input on a different pane does not revoke the active key rele
     expect(actual).toBe('\x1b[97;1:1;97u'+'\x1b[97;1:3u');
   } finally {vi.unstubAllGlobals();}
 });
+
+it('guards a checked parent prompt and never resends an unknown receipt', async () => {
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+  const target={workspace_id:W,pane_id:P,run_id:R,agent_id:'00000000-0000-4000-8000-000000000101',source:{kind:'codex' as const,session_id:'parent',report_revision:C},tab_id:T,project_dir:'/work',name:'worker'};
+  let current=false,sends=0;
+  await expect(f.c.checkedParentPrompt(target,'hello',()=>current,()=>{sends++;})).rejects.toMatchObject({code:'stale_connection'});
+  expect(socket.sent.filter(x=>x.method==='agent_prompt_checked')).toHaveLength(0);
+  current=true;
+  socket.handler=request=>{if(request.method==='agent_prompt_checked')queueMicrotask(()=>socket.reply(request.id,{target:{workspace_id:W,pane_id:P,run_id:R,agent_id:target.agent_id},expected_bytes:6,write:{outcome:'unknown'}}));};
+  expect(await f.c.checkedParentPrompt(target,'hello',()=>current,()=>{sends++;})).toBe('unknown');
+  expect(sends).toBe(1);expect(socket.sent.filter(x=>x.method==='agent_prompt_checked')).toHaveLength(1);
+});
+
+it('checks full written bytes and receipt target', async () => {
+  const {checkedPromptReceipt}=await import('../src/client');
+  const target={workspace_id:W,pane_id:P,run_id:R,agent_id:'00000000-0000-4000-8000-000000000101',source:{kind:'codex' as const,session_id:'parent',report_revision:C},tab_id:T,project_dir:'/work',name:'worker'};
+  const receipt={target:{workspace_id:W,pane_id:P,run_id:R,agent_id:target.agent_id},expected_bytes:6,write:{outcome:'written',bytes:6}};
+  const outcome=checkedPromptReceipt(receipt,target,'hello');expect(outcome).toBe('written');
+  expect(()=>checkedPromptReceipt({...receipt,write:{outcome:'written',bytes:5}},target,'hello')).toThrow(ProtocolError);
+  expect(()=>checkedPromptReceipt({...receipt,target:{...receipt.target,run_id:T}},target,'hello')).toThrow(ProtocolError);
+});
+
+it('preserves partial receipts and rejects invalid prompt text', async () => {
+  const {checkedPromptReceipt,checkedPromptText}=await import('../src/client');
+  const target={workspace_id:W,pane_id:P,run_id:R,agent_id:'00000000-0000-4000-8000-000000000101',source:{kind:'codex' as const,session_id:'parent',report_revision:C},tab_id:T,project_dir:'/work',name:'worker'};
+  const receipt={target:{workspace_id:W,pane_id:P,run_id:R,agent_id:target.agent_id},expected_bytes:6,write:{outcome:'partial',bytes:2}};
+  expect(checkedPromptReceipt(receipt,target,'hello')).toBe('partial');
+  expect(()=>checkedPromptText('  \n')).toThrow(ProtocolError);
+  expect(()=>checkedPromptText('bad\x1b')).toThrow(ProtocolError);
+  expect(()=>checkedPromptText('x'.repeat(8193))).toThrow(ProtocolError);
+});
+
+it('settles a sent checked prompt on its physical connection after its UI owner changes', async () => {
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+  const target={workspace_id:W,pane_id:P,run_id:R,agent_id:'00000000-0000-4000-8000-000000000101',source:{kind:'codex' as const,session_id:'parent',report_revision:C},tab_id:T,project_dir:'/work',name:'worker'};
+  let current=true;socket.handler=()=>{};
+  const pending=f.c.checkedParentPrompt(target,'hello',()=>current,()=>{});await tick();
+  const request=socket.sent.find(x=>x.method==='agent_prompt_checked');expect(request).toBeDefined();
+  current=false;socket.reply(request!.id,{target:{workspace_id:W,pane_id:P,run_id:R,agent_id:target.agent_id},expected_bytes:6,write:{outcome:'written',bytes:6}});
+  expect(await pending).toBe('written');expect(socket.sent.filter(x=>x.method==='agent_prompt_checked')).toHaveLength(1);
+});
+
+
+it('uses native child control and settles a held accepted receipt after owner retirement',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;let current=true, sent:Sent|undefined;
+  socket.handler=value=>{if(value.method==='child_send')sent=value;};
+  const pending=f.c.sendChildControl({workspace_id:W,pane_id:P,run_id:R},C,T,C,T,'hello',()=>current);await tick();
+  expect(sent?.method).toBe('child_send');expect(sent?.params).toEqual({workspace_id:W,pane_id:P,run_id:R,agent_id:C,report_revision:T,lease_id:C,request_id:T,text:'hello'});
+  current=false;socket.reply(sent!.id,{version:1,status:'accepted',reason:'accepted',turn_id:'turn-1'});
+  expect(await pending).toEqual({status:'accepted',reason:'accepted',turnId:'turn-1'});
+  expect(socket.sent.filter(row=>row.method.includes('.subagent'))).toHaveLength(0);
+});
+it('does not dispatch a retired child and does not replay an unknown receipt',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+  await expect(f.c.previewChildControl({workspace_id:W,pane_id:P,run_id:R},C,T,()=>false)).rejects.toMatchObject({code:'stale_connection'});
+  expect(socket.sent.filter(row=>row.method==='child_control')).toHaveLength(0);
+  socket.handler=value=>{if(value.method==='child_send')queueMicrotask(()=>socket.reply(value.id,{version:1,status:'accepted',reason:'accepted',turn_id:null}));};
+  await expect(f.c.sendChildControl({workspace_id:W,pane_id:P,run_id:R},C,T,C,T,'hello',()=>true)).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(socket.sent.filter(row=>row.method==='child_send')).toHaveLength(1);
+});

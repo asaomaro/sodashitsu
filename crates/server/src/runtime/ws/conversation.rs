@@ -543,13 +543,19 @@ pub(super) fn start_child(
                             deadline,
                         )
                         .await?;
-                    let agent_usage::codex_selected::Payload::Transcript(page) = selected.payload
+                    let agent_usage::codex_selected::Payload::Transcript(page, observed_state) =
+                        selected.payload
                     else {
                         return Err(Failure::Internal.into());
                     };
                     let refresh = page.status == "ok" && history.is_none();
                     let encoded = page
-                        .encode(id, input.selection_id, selection.id.as_str(), false)
+                        .encode_state(
+                            id,
+                            input.selection_id,
+                            selection.id.as_str(),
+                            observed_state,
+                        )
                         .map_err(|_| Failure::Internal)?;
                     let deadline = if !selected.live && history.is_none() {
                         deadline.min(state.success_until.ok_or(Failure::Changed)?)

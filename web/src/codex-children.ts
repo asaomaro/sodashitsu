@@ -12,13 +12,21 @@ function head(row:Record<string,unknown>,target:DisplayTarget,expected:Pick<Repo
   if(source&&(source.kind!=='codex'||source.kind!==expected.kind||source.session_id!==expected.session_id))throw new ProtocolError();
   return source;
 }
-export interface CodexChildren {provider:'codex';source:ReportRef|null;status:'ok'|'pending'|'unavailable';count:number|null;count_basis:'alive'|null;agents:{agent_id:string;started_at_ms:number|null;agent_type:string|null;description:string|null;state:'unknown'}[];list_truncated:boolean;count_incomplete:boolean}
+export interface CodexChildren {provider:'codex';source:ReportRef|null;status:'ok'|'pending'|'unavailable';count:number|null;count_basis:'alive'|null;agents:{agent_id:string;started_at_ms:number|null;agent_type:string|null;description:string|null;state:'unknown'|'working'|'idle';model:string|null;model_basis:'turn'|null;reasoning_effort:string|null;reasoning_effort_basis:'turn'|null}[];list_truncated:boolean;count_incomplete:boolean}
 export function codexChildren(value:unknown,target:DisplayTarget,expected:Pick<ReportRef,'kind'|'session_id'>):CodexChildren {
   size(value,128*1024);const row=object(value,['version','workspace_id','pane_id','run_id','source','status','count','count_basis','agents','list_truncated','count_incomplete']);
   const source=head(row,target,expected);if(!['ok','pending','unavailable'].includes(row.status as string)||typeof row.list_truncated!=='boolean'||typeof row.count_incomplete!=='boolean'||!Array.isArray(row.agents)||row.agents.length>64)throw new ProtocolError();
   const count=row.count===null?null:integer(row.count,0,256);
   if(row.status==='ok' ? !source||count===null||row.count_basis!=='alive'||row.agents.length!==Math.min(count,64)||row.list_truncated!==(count>64) : count!==null||row.count_basis!==null||row.agents.length!==0||row.list_truncated)throw new ProtocolError();
-  const seen=new Set<string>();const agents=row.agents.map(v=>{const x=object(v,['agent_id','started_at_ms','agent_type','description','state']);const agent_id=id(x.agent_id);if(seen.has(agent_id)||x.state!=='unknown')throw new ProtocolError();seen.add(agent_id);return {agent_id,started_at_ms:time(x.started_at_ms),agent_type:label(x.agent_type,64),description:label(x.description,200),state:'unknown' as const};});
+  const seen=new Set<string>();const agents=row.agents.map(v=>{
+    const x=object(v,['agent_id','started_at_ms','agent_type','description','state','model','model_basis','reasoning_effort','reasoning_effort_basis']);
+    const agent_id=id(x.agent_id);if(seen.has(agent_id)||!['unknown','working','idle'].includes(x.state as string))throw new ProtocolError();seen.add(agent_id);
+    const model=x.model===null?null:text(x.model,64),effort=x.reasoning_effort===null?null:text(x.reasoning_effort,128);
+    if(model!==null&&!/^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]{1,8}\])?$/.test(model))throw new ProtocolError();
+    if(effort!==null&&!['none','minimal','low','medium','high','xhigh','max','ultra'].includes(effort))throw new ProtocolError();
+    if(x.model_basis!==(model===null?null:'turn')||x.reasoning_effort_basis!==(effort===null?null:'turn'))throw new ProtocolError();
+    return {agent_id,started_at_ms:time(x.started_at_ms),agent_type:label(x.agent_type,64),description:label(x.description,200),state:x.state as 'unknown'|'working'|'idle',model,model_basis:x.model_basis as 'turn'|null,reasoning_effort:effort,reasoning_effort_basis:x.reasoning_effort_basis as 'turn'|null};
+  });
   return {provider:'codex',source,status:row.status as CodexChildren['status'],count,count_basis:row.count_basis as 'alive'|null,agents,list_truncated:row.list_truncated,count_incomplete:row.count_incomplete};
 }
 export function codexHistory(value:unknown,target:DisplayTarget,expected:ReportRef):AgentSubagentHistoryResult {

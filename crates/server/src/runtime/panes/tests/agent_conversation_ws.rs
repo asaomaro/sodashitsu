@@ -739,6 +739,9 @@ async fn codex_children_reply_is_revoked_when_parent_report_clears() {
 // rollout files are the same authority used by the production scanner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn codex_selected_grants_are_purpose_specific_and_reject_rebirth_and_stale_flush() {
+    let _control_test = crate::runtime::agent_summary::catalog::codex::TEST_CONTROL_LOCK
+        .lock()
+        .await;
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use std::{io::Write, os::unix::fs::PermissionsExt};
     const PARENT: &str = "11111111-1111-4111-8111-111111111111";
@@ -856,6 +859,191 @@ while True: time.sleep(.1)
         .await;
     assert_eq!(usage["result"]["status"], "ok", "{usage}");
     assert!(usage["result"]["usage"]["tokens"].is_object());
+    // A private fake daemon accepts one preview and exactly one mutation.
+    let home = f.root.join(".codex");
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    let control_dir = home.join("app-server-control");
+    let daemon_dir = home.join("app-server-daemon");
+    fs::create_dir(&control_dir).unwrap();
+    fs::create_dir(&daemon_dir).unwrap();
+    let daemon_socket = home.join("control.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&daemon_socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    fs::set_permissions(&daemon_socket, fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&daemon_socket, control_dir.join("app-server-control.sock"))
+        .unwrap();
+    fs::write(
+        daemon_dir.join("daemon.pid"),
+        json!({"pid":std::process::id()}).to_string(),
+    )
+    .unwrap();
+    let child_file = child.clone();
+    let first_request = Uuid::new_v4();
+    let daemon = tokio::task::spawn_blocking(move || {
+        use tokio_tungstenite::tungstenite::{Message, accept};
+        for round in 0..4 {
+            let timeout_at = std::time::Instant::now() + Duration::from_secs(8);
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(std::time::Instant::now() < timeout_at);
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => panic!("daemon accept: {e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut socket = accept(stream).unwrap();
+            let init: Value =
+                serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(init["method"], "initialize");
+            socket
+                .send(Message::Text(
+                    json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                        .to_string()
+                        .into(),
+                ))
+                .unwrap();
+            let note: Value =
+                serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(note["method"], "initialized");
+            let loaded: Value =
+                serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(loaded["method"], "thread/loaded/list");
+            socket
+                .send(Message::Text(
+                    json!({"id":loaded["id"],"result":{"data":[PARENT,CHILD]}})
+                        .to_string()
+                        .into(),
+                ))
+                .unwrap();
+            let read: Value =
+                serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(read["method"], "thread/read");
+            let status = if round < 2 {
+                json!({"type":"idle"})
+            } else {
+                json!({"type":"active","activeFlags":[]})
+            };
+            socket.send(Message::Text(json!({"id":read["id"],"result":{"thread":{"id":CHILD,"path":child_file,"canAcceptDirectInput":true,"status":status}}}).to_string().into())).unwrap();
+            if round >= 2 {
+                let turns: Value =
+                    serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+                assert_eq!(turns["method"], "thread/turns/list");
+                socket.send(Message::Text(json!({"id":turns["id"],"result":{"data":[{"id":"turn_live","status":"inProgress"}]}}).to_string().into())).unwrap();
+            }
+            if round == 1 || round == 3 {
+                let write: Value =
+                    serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+                assert_eq!(
+                    write["method"],
+                    if round == 1 {
+                        "turn/start"
+                    } else {
+                        "turn/steer"
+                    }
+                );
+                assert_eq!(write["params"]["threadId"], CHILD);
+                if round == 1 {
+                    assert_eq!(write["params"]["input"][0]["text"], "hello child");
+                    assert_eq!(
+                        write["params"]["clientUserMessageId"],
+                        first_request.to_string()
+                    );
+                    socket
+                        .send(Message::Text(
+                            json!({"id":write["id"],"result":{"turn":{"id":"turn_1"}}})
+                                .to_string()
+                                .into(),
+                        ))
+                        .unwrap();
+                } else {
+                    assert_eq!(write["params"]["expectedTurnId"], "turn_live");
+                    assert_eq!(write["params"]["input"][0]["text"], "steer child");
+                    // Drop transport after receiving the one full mutation: lost ACK.
+                    continue;
+                }
+            }
+            assert!(socket.read().is_err());
+        }
+        assert!(
+            listener
+                .accept()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
+        );
+    });
+    let mut control = Socket::open(&f, &f.cookie).await;
+    let capability = control.call("child_control", Some(open.clone())).await;
+    assert_eq!(capability["result"]["mode"], "direct", "{capability}");
+    let mut send = open.clone();
+    send["lease_id"] = capability["result"]["lease_id"].clone();
+    send["request_id"] = json!(first_request);
+    send["text"] = json!("hello child");
+    // Pause a real parent observation after it owns the entry gate. A send
+    // during that scan must neither consume the lease nor contact the daemon.
+    let read_gate = f.server.shared.agent_usage.read_fixture();
+    let mut observer = Socket::open(&f, &f.cookie).await;
+    let _observing = observer
+        .send_call("codex_subagents", Some(target.clone()))
+        .await;
+    timeout(QUICK, read_gate.ready.notified()).await.unwrap();
+    let blocked_send = control.call("child_send", Some(send.clone())).await;
+    assert_eq!(
+        blocked_send["result"]["status"], "rejected",
+        "{blocked_send}"
+    );
+    assert_eq!(
+        blocked_send["result"]["reason"], "target_busy",
+        "{blocked_send}"
+    );
+    observer.send_close().await;
+    timeout(QUICK, read_gate.exited.notified()).await.unwrap();
+    f.server.shared.agent_usage.wait_for_read_capacity().await;
+    drop(observer);
+    // The very same lease and request id are still usable after the observer
+    // settles, which also detects a stray control RPC in the fake daemon.
+    let receipt = control.call("child_send", Some(send.clone())).await;
+    assert_eq!(receipt["result"]["status"], "accepted", "{receipt}");
+    assert_eq!(receipt["result"]["turn_id"], "turn_1");
+    let replay = control.call("child_send", Some(send.clone())).await;
+    assert_eq!(replay["result"], receipt["result"]);
+    send["text"] = json!("different");
+    let conflict = control.call("child_send", Some(send)).await;
+    assert_eq!(
+        conflict["result"]["reason"], "request_conflict",
+        "{conflict}"
+    );
+    let second = control.call("child_control", Some(open.clone())).await;
+    assert_eq!(second["result"]["mode"], "direct", "{second}");
+    let mut steer = open.clone();
+    steer["lease_id"] = second["result"]["lease_id"].clone();
+    steer["request_id"] = json!(Uuid::new_v4());
+    steer["text"] = json!("steer child");
+    let lost = control.call("child_send", Some(steer.clone())).await;
+    assert_eq!(lost["result"]["status"], "delivery_unknown", "{lost}");
+    let report_id: Uuid = open["report_revision"].as_str().unwrap().parse().unwrap();
+    let child_id: Uuid = CHILD.parse().unwrap();
+    assert!(
+        f.server
+            .shared
+            .agent_usage
+            .codex_control
+            .uncertain_for_test(report_id, child_id)
+    );
+    let replay_lost = control.call("child_send", Some(steer)).await;
+    assert_eq!(
+        replay_lost["result"]["status"], "delivery_unknown",
+        "{replay_lost}"
+    );
+    let blocked = control.call("child_control", Some(open.clone())).await;
+    assert_eq!(blocked["result"]["mode"], "parent_draft", "{blocked}");
+    daemon.await.unwrap();
+    control.close().await;
+
     let gate = f.server.shared.agent_usage.publication_fixture();
     let queued = ws
         .send_call(
@@ -869,12 +1057,32 @@ while True: time.sleep(.1)
     drop(file);
     let newer = other.call("codex_subagents", Some(target.clone())).await;
     assert_eq!(newer["result"]["status"], "ok", "{newer}");
+    // An unrelated append leaves the same logical child current and cannot
+    // clear the unresolved send.
+    assert!(
+        f.server
+            .shared
+            .agent_usage
+            .codex_control
+            .uncertain_for_test(report_id, child_id)
+    );
     gate.resume.notify_one();
     rejected(ws.reply(queued).await, "agent_changed");
     let mut file = fs::OpenOptions::new().append(true).open(&parent).unwrap();
     file.write_all(event("stop", "completed", "2026-01-01T00:00:03Z").as_bytes())
         .unwrap();
     drop(file);
+    // Only a later complete, gate-owned observation proves the old child
+    // absent and permits retirement of its uncertain outcome.
+    let absent = other.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(absent["result"]["count"], 0, "{absent}");
+    assert!(
+        !f.server
+            .shared
+            .agent_usage
+            .codex_control
+            .uncertain_for_test(report_id, child_id)
+    );
     let after_text = ws
         .call(
             "child_transcript_read",
@@ -931,4 +1139,657 @@ while True: time.sleep(.1)
     other.close().await;
     ws.close().await;
     f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn codex_direct_revoke_before_write_never_sends_mutation() {
+    let _control_test = crate::runtime::agent_summary::catalog::codex::TEST_CONTROL_LOCK
+        .lock()
+        .await;
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::new().await;
+    let mut ws = Socket::open(&f, &f.cookie).await;
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/sh"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let workspace: Uuid = created["workspace_id"].as_str().unwrap().parse().unwrap();
+    let pane: Uuid = created["pane_id"].as_str().unwrap().parse().unwrap();
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    let run = claim.target.run_id;
+    claim.operation = start(Engine::Codex, PARENT);
+    let directory = f.root.join(".codex/sessions/2026/01/01");
+    fs::create_dir_all(&directory).unwrap();
+    let parent = directory.join(format!("rollout-2026-01-01T00-00-00-{PARENT}.jsonl"));
+    let child = directory.join(format!("rollout-2026-01-01T00-00-00-{CHILD}.jsonl"));
+    let event = |id: &str, kind: &str, at: &str| {
+        format!(
+            "{}\n",
+            json!({"type":"event_msg","timestamp":at,"payload":{"type":"item_completed","thread_id":PARENT,"item":{"type":"SubAgentActivity","id":id,"agent_thread_id":CHILD,"kind":kind}}})
+        )
+    };
+    fs::write(
+        &parent,
+        format!(
+            "{}\n{}",
+            json!({"type":"session_meta","payload":{"id":PARENT,"cwd":f.root}}),
+            event("start", "started", "2026-01-01T00:00:01Z")
+        ),
+    )
+    .unwrap();
+    fs::write(&child, format!("{}\n{}\n{}\n", json!({"type":"session_meta","payload":{"id":CHILD,"source":{"subagent":{"thread_spawn":{"parent_thread_id":PARENT}}}}}), json!({"type":"response_item","timestamp":"2026-01-01T00:00:02Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"child answer"}]}}), json!({"type":"token_usage_record","timestamp":"2026-01-01T00:00:02Z","payload":{"thread_id":CHILD,"response_id":"r1","usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"cached_input_tokens":0,"reasoning_output_tokens":1}}}))).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let codex = f.root.join("codex");
+    fs::copy("/usr/bin/python3", &codex).unwrap();
+    fs::set_permissions(&codex, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("codex-agent.py");
+    fs::write(
+        &script,
+        r#"import os,pathlib,socket,sys,time
+claim,ready=sys.argv[1:]
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET'])
+ peer.sendall(pathlib.Path(claim).read_bytes())
+ result=peer.makefile('rb').readline()
+pathlib.Path(ready).write_bytes(result)
+while True: time.sleep(.1)
+"#,
+    )
+    .unwrap();
+    let claim_path = f.root.join("codex-claim");
+    let ready = f.root.join("codex-ready");
+    fs::write(&claim_path, claim.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {}\n",
+        codex.display(),
+        script.display(),
+        claim_path.display(),
+        ready.display()
+    );
+    let input = ws.call("pane_input", Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(command.as_bytes())}))).await;
+    assert_eq!(input["result"]["accepted_bytes"], command.len(), "{input}");
+    timeout(QUICK, async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+    let listed = ws.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(listed["result"]["count"], 1, "{listed}");
+    let mut open = target.clone();
+    open["agent_id"] = json!(CHILD);
+    open["report_revision"] = listed["result"]["source"]["report_revision"].clone();
+
+    let home = f.root.join(".codex");
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    let control_dir = home.join("app-server-control");
+    let daemon_dir = home.join("app-server-daemon");
+    fs::create_dir(&control_dir).unwrap();
+    fs::create_dir(&daemon_dir).unwrap();
+    let socket_path = home.join("control-revoke.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket_path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&socket_path, control_dir.join("app-server-control.sock")).unwrap();
+    fs::write(
+        daemon_dir.join("daemon.pid"),
+        json!({"pid":std::process::id()}).to_string(),
+    )
+    .unwrap();
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (resume, wait) = std::sync::mpsc::channel::<()>();
+    let daemon = tokio::task::spawn_blocking(move || {
+        use tokio_tungstenite::tungstenite::{Message, accept};
+        let mut entered = Some(entered);
+        for round in 0..2 {
+            let stop = std::time::Instant::now() + Duration::from_secs(8);
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(std::time::Instant::now() < stop);
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut sock = accept(stream).unwrap();
+            let init: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(init["method"], "initialize");
+            sock.send(Message::Text(
+                json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+            let _ = sock.read().unwrap();
+            let loaded: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(loaded["method"], "thread/loaded/list");
+            sock.send(Message::Text(
+                json!({"id":loaded["id"],"result":{"data":[PARENT,CHILD]}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+            let read: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(read["method"], "thread/read");
+            if round == 1 {
+                entered.take().unwrap().send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(3)).unwrap();
+            }
+            let _ = sock.send(Message::Text(json!({"id":read["id"],"result":{"thread":{"id":CHILD,"path":child,"canAcceptDirectInput":true,"status":{"type":"idle"}}}}).to_string().into()));
+            // The first channel is read-only; the second must close before any
+            // turn/start or turn/steer frame after the report is revoked.
+            assert!(sock.read().is_err());
+        }
+    });
+    let capability = ws.call("child_control", Some(open.clone())).await;
+    assert_eq!(capability["result"]["mode"], "direct", "{capability}");
+    let mut send = open;
+    send["lease_id"] = capability["result"]["lease_id"].clone();
+    send["request_id"] = json!(Uuid::new_v4());
+    send["text"] = json!("must not send");
+    let pending = ws.send_call("child_send", Some(send)).await;
+    timeout(QUICK, ready).await.unwrap().unwrap();
+    let (address, mut clear) = child_scope(&f.server, &f.secret(), pane).await;
+    clear.operation = end(Engine::Codex, PARENT);
+    assert_eq!(
+        invoke(&address, &clear).await,
+        Reply::ReportAccepted(clear.target)
+    );
+    resume.send(()).unwrap();
+    let result = ws.reply(pending).await;
+    assert!(
+        result.get("error").is_some() || result["result"]["status"] == "rejected",
+        "{result}"
+    );
+    daemon.await.unwrap();
+    ws.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn codex_direct_closed_caller_after_write_keeps_unknown_receipt_until_settled() {
+    let _control_test = crate::runtime::agent_summary::catalog::codex::TEST_CONTROL_LOCK
+        .lock()
+        .await;
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::new().await;
+    let mut ws = Socket::open(&f, &f.cookie).await;
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/sh"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let workspace: Uuid = created["workspace_id"].as_str().unwrap().parse().unwrap();
+    let pane: Uuid = created["pane_id"].as_str().unwrap().parse().unwrap();
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    let run = claim.target.run_id;
+    claim.operation = start(Engine::Codex, PARENT);
+    let directory = f.root.join(".codex/sessions/2026/01/01");
+    fs::create_dir_all(&directory).unwrap();
+    let parent = directory.join(format!("rollout-2026-01-01T00-00-00-{PARENT}.jsonl"));
+    let child = directory.join(format!("rollout-2026-01-01T00-00-00-{CHILD}.jsonl"));
+    let event = |id: &str, kind: &str, at: &str| {
+        format!(
+            "{}\n",
+            json!({"type":"event_msg","timestamp":at,"payload":{"type":"item_completed","thread_id":PARENT,"item":{"type":"SubAgentActivity","id":id,"agent_thread_id":CHILD,"kind":kind}}})
+        )
+    };
+    fs::write(
+        &parent,
+        format!(
+            "{}\n{}",
+            json!({"type":"session_meta","payload":{"id":PARENT,"cwd":f.root}}),
+            event("start", "started", "2026-01-01T00:00:01Z")
+        ),
+    )
+    .unwrap();
+    fs::write(&child, format!("{}\n{}\n{}\n", json!({"type":"session_meta","payload":{"id":CHILD,"source":{"subagent":{"thread_spawn":{"parent_thread_id":PARENT}}}}}), json!({"type":"response_item","timestamp":"2026-01-01T00:00:02Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"child answer"}]}}), json!({"type":"token_usage_record","timestamp":"2026-01-01T00:00:02Z","payload":{"thread_id":CHILD,"response_id":"r1","usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"cached_input_tokens":0,"reasoning_output_tokens":1}}}))).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let codex = f.root.join("codex");
+    fs::copy("/usr/bin/python3", &codex).unwrap();
+    fs::set_permissions(&codex, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("codex-agent.py");
+    fs::write(
+        &script,
+        r#"import os,pathlib,socket,sys,time
+claim,ready=sys.argv[1:]
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET'])
+ peer.sendall(pathlib.Path(claim).read_bytes())
+ result=peer.makefile('rb').readline()
+pathlib.Path(ready).write_bytes(result)
+while True: time.sleep(.1)
+"#,
+    )
+    .unwrap();
+    let claim_path = f.root.join("codex-claim");
+    let ready = f.root.join("codex-ready");
+    fs::write(&claim_path, claim.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {}\n",
+        codex.display(),
+        script.display(),
+        claim_path.display(),
+        ready.display()
+    );
+    let input = ws.call("pane_input", Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(command.as_bytes())}))).await;
+    assert_eq!(input["result"]["accepted_bytes"], command.len(), "{input}");
+    timeout(QUICK, async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+    let listed = ws.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(listed["result"]["count"], 1, "{listed}");
+    let mut open = target.clone();
+    open["agent_id"] = json!(CHILD);
+    open["report_revision"] = listed["result"]["source"]["report_revision"].clone();
+
+    let home = f.root.join(".codex");
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    let control_dir = home.join("app-server-control");
+    let daemon_dir = home.join("app-server-daemon");
+    fs::create_dir(&control_dir).unwrap();
+    fs::create_dir(&daemon_dir).unwrap();
+    let socket_path = home.join("control-close.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket_path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&socket_path, control_dir.join("app-server-control.sock")).unwrap();
+    fs::write(
+        daemon_dir.join("daemon.pid"),
+        json!({"pid":std::process::id()}).to_string(),
+    )
+    .unwrap();
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (resume, wait) = std::sync::mpsc::channel::<()>();
+    let daemon = tokio::task::spawn_blocking(move || {
+        use tokio_tungstenite::tungstenite::{Message, accept};
+        let mut entered = Some(entered);
+        for round in 0..2 {
+            let stop = std::time::Instant::now() + Duration::from_secs(8);
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(std::time::Instant::now() < stop);
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut sock = accept(stream).unwrap();
+            let init: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            sock.send(Message::Text(
+                json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+            let _ = sock.read().unwrap();
+            let loaded: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(loaded["method"], "thread/loaded/list");
+            sock.send(Message::Text(
+                json!({"id":loaded["id"],"result":{"data":[PARENT,CHILD]}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+            let read: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(read["method"], "thread/read");
+            sock.send(Message::Text(json!({"id":read["id"],"result":{"thread":{"id":CHILD,"path":child,"canAcceptDirectInput":true,"status":{"type":"idle"}}}}).to_string().into())).unwrap();
+            if round == 1 {
+                // tungstenite accept() rejects unmasked client frames, so a
+                // successful read also validates the wire mask.
+                let write: Value =
+                    serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+                assert_eq!(write["method"], "turn/start");
+                entered.take().unwrap().send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(3)).unwrap();
+                let _ = sock.send(Message::Text(
+                    json!({"id":write["id"],"result":{"turn":{"id":"turn_after_close"}}})
+                        .to_string()
+                        .into(),
+                ));
+            }
+            let _ = sock.read();
+        }
+    });
+    let capability = ws.call("child_control", Some(open.clone())).await;
+    assert_eq!(capability["result"]["mode"], "direct", "{capability}");
+    let request_id = Uuid::new_v4();
+    let mut send = open;
+    send["lease_id"] = capability["result"]["lease_id"].clone();
+    send["request_id"] = json!(request_id);
+    send["text"] = json!("sent once");
+    let grant = f
+        .server
+        .shared
+        .clients
+        .connection(&f.server.shared.auth, f.secret(), ws.id.parse().unwrap())
+        .unwrap();
+    let _pending = ws.send_call("child_send", Some(send)).await;
+    timeout(QUICK, ready).await.unwrap().unwrap();
+    let mut observer = Socket::open(&f, &f.cookie).await;
+    let overlap = observer.call("codex_subagents", Some(target.clone())).await;
+    assert!(overlap.get("error").is_some(), "{overlap}");
+    observer.close().await;
+    ws.send_close().await;
+    timeout(QUICK, async {
+        while grant.check().is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    resume.send(()).unwrap();
+    timeout(QUICK, async {
+        loop {
+            if let Some(result) = f
+                .server
+                .shared
+                .agent_usage
+                .codex_control
+                .receipt_for_test(request_id)
+            {
+                assert_eq!(
+                    result,
+                    crate::runtime::agent_usage::codex_control::Outcome::Unknown
+                );
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    f.server.shared.agent_usage.wait_for_read_capacity().await;
+    daemon.await.unwrap();
+    f.finish().await; // shutdown drains the owned prompt permit
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn codex_direct_logout_after_write_keeps_unknown_receipt_until_settled() {
+    let _control_test = crate::runtime::agent_summary::catalog::codex::TEST_CONTROL_LOCK
+        .lock()
+        .await;
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::new().await;
+    let mut ws = Socket::open(&f, &f.cookie).await;
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/sh"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let workspace: Uuid = created["workspace_id"].as_str().unwrap().parse().unwrap();
+    let pane: Uuid = created["pane_id"].as_str().unwrap().parse().unwrap();
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    let run = claim.target.run_id;
+    claim.operation = start(Engine::Codex, PARENT);
+    let directory = f.root.join(".codex/sessions/2026/01/01");
+    fs::create_dir_all(&directory).unwrap();
+    let parent = directory.join(format!("rollout-2026-01-01T00-00-00-{PARENT}.jsonl"));
+    let child = directory.join(format!("rollout-2026-01-01T00-00-00-{CHILD}.jsonl"));
+    let event = |id: &str, kind: &str, at: &str| {
+        format!(
+            "{}\n",
+            json!({"type":"event_msg","timestamp":at,"payload":{"type":"item_completed","thread_id":PARENT,"item":{"type":"SubAgentActivity","id":id,"agent_thread_id":CHILD,"kind":kind}}})
+        )
+    };
+    fs::write(
+        &parent,
+        format!(
+            "{}\n{}",
+            json!({"type":"session_meta","payload":{"id":PARENT,"cwd":f.root}}),
+            event("start", "started", "2026-01-01T00:00:01Z")
+        ),
+    )
+    .unwrap();
+    fs::write(&child, format!("{}\n{}\n{}\n", json!({"type":"session_meta","payload":{"id":CHILD,"source":{"subagent":{"thread_spawn":{"parent_thread_id":PARENT}}}}}), json!({"type":"response_item","timestamp":"2026-01-01T00:00:02Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"child answer"}]}}), json!({"type":"token_usage_record","timestamp":"2026-01-01T00:00:02Z","payload":{"thread_id":CHILD,"response_id":"r1","usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"cached_input_tokens":0,"reasoning_output_tokens":1}}}))).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let codex = f.root.join("codex");
+    fs::copy("/usr/bin/python3", &codex).unwrap();
+    fs::set_permissions(&codex, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("codex-agent.py");
+    fs::write(
+        &script,
+        r#"import os,pathlib,socket,sys,time
+claim,ready=sys.argv[1:]
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET'])
+ peer.sendall(pathlib.Path(claim).read_bytes())
+ result=peer.makefile('rb').readline()
+pathlib.Path(ready).write_bytes(result)
+while True: time.sleep(.1)
+"#,
+    )
+    .unwrap();
+    let claim_path = f.root.join("codex-claim");
+    let ready = f.root.join("codex-ready");
+    fs::write(&claim_path, claim.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {}\n",
+        codex.display(),
+        script.display(),
+        claim_path.display(),
+        ready.display()
+    );
+    let input = ws.call("pane_input", Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(command.as_bytes())}))).await;
+    assert_eq!(input["result"]["accepted_bytes"], command.len(), "{input}");
+    timeout(QUICK, async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+    let listed = ws.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(listed["result"]["count"], 1, "{listed}");
+    let mut open = target.clone();
+    open["agent_id"] = json!(CHILD);
+    open["report_revision"] = listed["result"]["source"]["report_revision"].clone();
+
+    let home = f.root.join(".codex");
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    let control_dir = home.join("app-server-control");
+    let daemon_dir = home.join("app-server-daemon");
+    fs::create_dir(&control_dir).unwrap();
+    fs::create_dir(&daemon_dir).unwrap();
+    let socket_path = home.join("control-close.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket_path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&socket_path, control_dir.join("app-server-control.sock")).unwrap();
+    fs::write(
+        daemon_dir.join("daemon.pid"),
+        json!({"pid":std::process::id()}).to_string(),
+    )
+    .unwrap();
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (resume, wait) = std::sync::mpsc::channel::<()>();
+    let daemon = tokio::task::spawn_blocking(move || {
+        use tokio_tungstenite::tungstenite::{Message, accept};
+        let mut entered = Some(entered);
+        for round in 0..2 {
+            let stop = std::time::Instant::now() + Duration::from_secs(8);
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(std::time::Instant::now() < stop);
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut sock = accept(stream).unwrap();
+            let init: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            sock.send(Message::Text(
+                json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+            let _ = sock.read().unwrap();
+            let loaded: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(loaded["method"], "thread/loaded/list");
+            sock.send(Message::Text(
+                json!({"id":loaded["id"],"result":{"data":[PARENT,CHILD]}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+            let read: Value =
+                serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(read["method"], "thread/read");
+            sock.send(Message::Text(json!({"id":read["id"],"result":{"thread":{"id":CHILD,"path":child,"canAcceptDirectInput":true,"status":{"type":"idle"}}}}).to_string().into())).unwrap();
+            if round == 1 {
+                // tungstenite accept() rejects unmasked client frames, so a
+                // successful read also validates the wire mask.
+                let write: Value =
+                    serde_json::from_str(sock.read().unwrap().to_text().unwrap()).unwrap();
+                assert_eq!(write["method"], "turn/start");
+                entered.take().unwrap().send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(3)).unwrap();
+                let _ = sock.send(Message::Text(
+                    json!({"id":write["id"],"result":{"turn":{"id":"turn_after_close"}}})
+                        .to_string()
+                        .into(),
+                ));
+            }
+            let _ = sock.read();
+        }
+    });
+    let capability = ws.call("child_control", Some(open.clone())).await;
+    assert_eq!(capability["result"]["mode"], "direct", "{capability}");
+    let request_id = Uuid::new_v4();
+    let mut send = open;
+    send["lease_id"] = capability["result"]["lease_id"].clone();
+    send["request_id"] = json!(request_id);
+    send["text"] = json!("sent once");
+    let grant = f
+        .server
+        .shared
+        .clients
+        .connection(&f.server.shared.auth, f.secret(), ws.id.parse().unwrap())
+        .unwrap();
+    let _pending = ws.send_call("child_send", Some(send)).await;
+    timeout(QUICK, ready).await.unwrap().unwrap();
+    let mut observer = Socket::open(&f, &f.cookie).await;
+    let overlap = observer.call("codex_subagents", Some(target.clone())).await;
+    assert!(overlap.get("error").is_some(), "{overlap}");
+    observer.close().await;
+    let logout = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    timeout(QUICK, async {
+        while grant.check().is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    resume.send(()).unwrap();
+    timeout(QUICK, async {
+        loop {
+            if let Some(result) = f
+                .server
+                .shared
+                .agent_usage
+                .codex_control
+                .receipt_for_test(request_id)
+            {
+                assert_eq!(
+                    result,
+                    crate::runtime::agent_usage::codex_control::Outcome::Unknown
+                );
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    f.server.shared.agent_usage.wait_for_read_capacity().await;
+    daemon.await.unwrap();
+    f.finish().await; // shutdown drains the owned prompt permit
 }
