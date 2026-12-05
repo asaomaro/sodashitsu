@@ -19,6 +19,7 @@ mod workspace_organization;
 pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
 mod artifacts;
+mod browser_context;
 #[cfg(target_os = "linux")]
 mod clipboard_image;
 mod displays;
@@ -1149,6 +1150,10 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .route("/api/v1/login", post(login))
         .route("/api/v1/logout", post(logout))
         .route("/api/v1/session", get(get_session))
+        .route(
+            sodashitsu_protocol::browser_context::PATH,
+            get(browser_context::get),
+        )
         .route("/api/v1/state", get(state))
         .route("/api/v1/apps/catalog", post(apps::catalog))
         .route("/api/v1/apps/change", post(apps::change))

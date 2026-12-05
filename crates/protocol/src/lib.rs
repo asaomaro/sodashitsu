@@ -194,6 +194,8 @@ pub mod agent_summary;
 pub mod agent_transfer;
 #[cfg(feature = "json")]
 pub mod agent_usage;
+#[cfg(feature = "json")]
+pub mod browser_context;
 pub mod clipboard_image;
 #[cfg(feature = "json")]
 pub mod desktop_conversation;

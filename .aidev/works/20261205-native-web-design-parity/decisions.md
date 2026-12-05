@@ -11,3 +11,5 @@
 - D7: sourceのConnectionPort.login成功後connectを呼ぶ順と、native Client.login内でstartする順が違う。接続を二重起動しないよう、通常認証処理の分離など最小の接続修正をT2で行う。接続済み扱いの架空権限やconstant no-opで迂回しない。
 
 - D8: T7の正式な全ケース/画像比較はtest工程で一度実施する。T7 codingは配布候補・整理・fixture/手順準備であり、正式PASS前に全ACを受入へしない。T1の候補は選定/理由/未決定状態まで確定し、本採用は回答を待つ。
+
+- D9: nativeのpane起動はruntime/panes/owner.rs::prepare_startでLiveConfig::defaultを使用。scrollbackの取得元はterminal::LiveConfigで、PTY queueのLimitsではない。browser-contextはその実構成値とversion/OS/取得可能なhostnameだけを通常cookieで提供し、サイズ権限を作らない。
