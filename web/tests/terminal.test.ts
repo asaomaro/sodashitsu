@@ -39,6 +39,26 @@ it('maintains native scrollback and soft versus hard row boundaries',async()=>{
   expect(term.buffer.normal.baseY).toBe(2);expect([0,1,2].map(i=>line(term,i))).toEqual(['aa','bb','cc']);
   expect(term.buffer.normal.getLine(1)!.isWrapped).toBe(true);expect(term.buffer.normal.getLine(2)!.isWrapped).toBe(false);
 });
+it('limits local history without changing native frames and keeps later rows aligned',async()=>{
+  const term=new Headless({cols:2,rows:1,allowProposedApi:true,scrollback:5000});terms.push(term);
+  const display=new NativeDisplay(term as unknown as Terminal,2);
+  const rows=['aa','bb','cc','dd'].map((text,i)=>nativeRow(String(i),text));
+  const first=snapshot(rows,3);await display.apply(first);
+  expect(first.header.normal.history).toBe(3);
+  expect(term.options.scrollback).toBe(2);
+  expect(term.buffer.normal.baseY).toBe(2);
+  expect([0,1,2].map(i=>line(term,i))).toEqual(['bb','cc','dd']);
+  const next=snapshot([...rows,nativeRow('4','ee')],4);(next as {reset:boolean}).reset=false;
+  await display.apply(next);
+  expect(term.buffer.normal.baseY).toBe(2);
+  expect([0,1,2].map(i=>line(term,i))).toEqual(['cc','dd','ee']);
+});
+it('supports a local history limit of zero',async()=>{
+  const term=new Headless({cols:2,rows:1,allowProposedApi:true,scrollback:5000});terms.push(term);
+  const display=new NativeDisplay(term as unknown as Terminal,0);
+  await display.apply(snapshot([nativeRow('a','aa'),nativeRow('b','bb')],1));
+  expect(term.buffer.normal.baseY).toBe(0);expect(line(term,0)).toBe('bb');
+});
 it('appends changed old visible rows before they become history and trims by current row keys',async()=>{
   const {term,display}=fixture();const first=snapshot([nativeRow('a','aa'),nativeRow('b','bb'),nativeRow('c','cc')],1,2,2);
   await display.apply(first);

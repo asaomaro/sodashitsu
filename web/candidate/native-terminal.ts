@@ -5,8 +5,9 @@ import { NativeDisplay } from '../src/terminal';
 /** Paint only into the currently mounted source terminal; no legacy wire decoding. */
 export class NativeTerminalBridge {
   private displays = new Map<string, { entry: TermEntry; display: NativeDisplay; chain: Promise<void>; snapshot?: Snapshot }>();
+  private scrollbackByEntry = new WeakMap<TermEntry, number>();
   private palette: HostPalette | null = null;
-  constructor(private readonly registry: TerminalRegistry) {}
+  constructor(private readonly registry: TerminalRegistry, private readonly scrollback: (limit: number) => number = limit => limit) {}
 
   async render(snapshot: Snapshot, current: () => boolean): Promise<boolean> {
     const pane = snapshot.header.pane_id;
@@ -19,7 +20,12 @@ export class NativeTerminalBridge {
       target = undefined;
     }
     if (!target) {
-      target = { entry, display: new NativeDisplay(entry.term), chain: Promise.resolve() };
+      let limit = this.scrollbackByEntry.get(entry);
+      if (limit === undefined) {
+        limit = this.scrollback(snapshot.header.limits.scrollback);
+        this.scrollbackByEntry.set(entry, limit);
+      }
+      target = { entry, display: new NativeDisplay(entry.term, limit), chain: Promise.resolve() };
       if (this.palette) target.display.configurePalette(this.palette);
       this.displays.set(pane, target);
     }

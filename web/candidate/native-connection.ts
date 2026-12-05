@@ -14,6 +14,7 @@ export interface NativeViewFacts {
   active(): string | null;
   frame(pane: string): Snapshot | undefined;
   onReady?(): void;
+  onFitChanged?(): void;
   snapshot?(): SessionSnapshot | null;
   organization?(): OrganizationItems | null;
   movement?: NativePaneMovement;
@@ -27,6 +28,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   let starting: Promise<void> | null = null;
   let viewing: Promise<void> = Promise.resolve();
   let viewRevision = 0;
+  let fitEnabled = true;
   const serialized = new Map<string, Promise<unknown>>();
   function serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
     const connection = client.connectionId;
@@ -115,6 +117,11 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'client.fit') {
+      const enabled = (params as ParamsOf<'client.fit'>).enabled;
+      if (fitEnabled !== enabled) { fitEnabled = enabled; if (enabled) view?.onFitChanged?.(); }
+      return {} as ResultOf<M>;
+    }
     if (view && method === 'client.view') {
       const input = params as ParamsOf<'client.view'>;
       const panes = input.visible.map(item => item.paneId);
@@ -124,7 +131,9 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       await viewing;
       if (revision !== viewRevision) throw new OperationError('stale_connection');
       view.onReady?.();
+      if (!fitEnabled) return {} as ResultOf<M>;
       for (const item of input.visible) {
+        if (!fitEnabled) break;
         const frame = view.frame(item.paneId), status = client.statuses.get(item.paneId);
         if (!frame || !status?.run_id || status.run_id !== frame.header.run_id || !client.canResize(item.paneId, status.run_id)) continue;
         const size = resizeForFrame(item, frame);

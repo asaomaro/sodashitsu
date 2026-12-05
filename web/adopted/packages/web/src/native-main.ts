@@ -406,7 +406,7 @@ const registry = new TerminalRegistry({
   onImagePaste: (paneId, blob) => imagePaster.pasteBlob(paneId, blob),
 });
 registryBox.current = registry;
-connection.bindRegistry(registry);
+connection.bindRegistry(registry, limit => effectiveScrollback(settings.scrollback, kind, limit));
 
 /**
  * 端末の要素の置き場所（基本画面の `TerminalPane` か、グラフの上の窓か。20261008-graph-first の X4）と、窓の進行。

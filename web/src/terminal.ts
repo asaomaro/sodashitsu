@@ -93,11 +93,15 @@ export class NativeDisplay {
   private previous:Snapshot|null=null;private disposed=false;private painting=0;
   private hostPalette:HostPalette|null=null;
   private widths=new NativeWidths();
-  constructor(readonly term:Terminal) {term.unicode.register(this.widths);term.unicode.activeVersion=this.widths.version;}
+  constructor(readonly term:Terminal, private readonly scrollbackLimit?:number) {term.unicode.register(this.widths);term.unicode.activeVersion=this.widths.version;}
   dispose():void {this.disposed=true;this.previous=null;}
   paintedSnapshot():Snapshot|null {return this.painting?null:this.previous;}
   async apply(snapshot:Snapshot, paletteOnly=false):Promise<void> {
     if(this.disposed)return;
+    if(this.scrollbackLimit !== undefined) {
+      const normal=snapshot.header.normal, history=Math.min(normal.history,this.scrollbackLimit);
+      if(history!==normal.history) snapshot={...snapshot,header:{...snapshot.header,normal:{...normal,history,lines:normal.lines.slice(normal.history-history)}}};
+    }
     if(this.hostPalette) {
       const palette=this.hostPalette, original=snapshot.header.host_palette;
       snapshot={...snapshot,header:{...snapshot.header,host_palette:{...palette,
@@ -139,7 +143,7 @@ export class NativeDisplay {
     if(full) {
       if(paletteOnly && old) output=CSI+'?47l'+CSI+'2J'+CSI+'3J'+CSI+'H';
       else this.term.reset();
-      this.term.resize(h.cols,h.rows);this.term.options.scrollback=h.limits.scrollback;
+      this.term.resize(h.cols,h.rows);this.term.options.scrollback=Math.min(h.limits.scrollback,this.scrollbackLimit??h.limits.scrollback);
       output+=paintLines(snapshot,h.normal,0,h.normal.lines.length);
     } else if(old) {
       const oldNormal=old.header.normal,order=h.normal;

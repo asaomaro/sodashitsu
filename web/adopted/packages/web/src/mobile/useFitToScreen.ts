@@ -87,7 +87,11 @@ export function useFitToScreen(opts: UseFitToScreenOptions): {
   const offViewEstablished = opts.viewSync.onViewEstablished(() => {
     if (fitEnabled.value) sendFit(true);
   }, true);
-  onBeforeUnmount(offViewEstablished);
+  onBeforeUnmount(() => {
+    offViewEstablished();
+    // Desktop layout resumes ordinary native sizing after leaving the mobile shell.
+    if (!fitEnabled.value) sendFit(true);
+  });
 
   // pane の cols/rows がサーバから届いて変わったとき（`client.fit` 後の実際のリサイズを含む）も再計算する。
   const paneDims = computed(() => {

@@ -44,7 +44,7 @@
       追加対象: `crates/protocol/src/terminal_launch.rs`、`crates/server/src/runtime/http/terminal_launch.rs`、`panes/terminal_launch.rs` と登録/起動部、`panes/graph_worktrees.rs`の既存bounded観測共有。primary-notesのT3契約を参照。
       検証: worktree/group と tab/pane の編成・D&D、設定の適用と保存、残りの認証導線、モバイルの選択・キー/IME/タッチ/追加キー、非表示時の寸法と復帰を確認する。組織・設定の状態、認証と入力所有を独立点検する。
 
-      中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。共有設定の保存/通知/CASと現在選択対象のpane/tab/workspace閉鎖を追加で実接続検証。非表示対象/関連worktree一括、残認証・全編成/D&D/mobileは未完了、正式T3taskcheckは対象一式の後。
+      中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。共有設定の保存/通知/CASと現在選択対象のpane/tab/workspace閉鎖を追加で実接続検証。項目単位のグループ作成/所属/並べ替え、実Git本体/linkedのatomic所属、ペインD&D、mobile追加キー/実入力/fit/desktop復帰を候補で追加検証。非表示対象/関連worktree一括、worktree専用一覧/作成/削除、残認証・全設定/IME/実機touchは未完了、正式T3taskcheckは対象一式の後。
 
 - [ ] T4: エージェントと作業管理を既存画面へ接続する
       対象: TS `packages/web/src/screens/screens.ts::SCREENS` と監査表の `ConversationWindow.vue::load/show/cached/generate`、`SessionToolsWindow.vue::dirty/save/sessionKey`、`ScheduleView.vue::refresh/save/run/remove`。関連する native の入口は `web/src/components/WorkspaceSession.vue::template` と監査表の機能別処理。

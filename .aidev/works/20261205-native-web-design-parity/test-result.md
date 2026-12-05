@@ -260,3 +260,26 @@ T3 shortcut整理: 元UIの直接close要求がなくなったため、native-co
 `web-design-parity-organization-items-browser-v2` exit0/7.172秒、SHA791cabb2d2f6a7fb8809d99e4455faa6aff7943440f779636cd5c44d81b7a427。元Sidebarからグループ作成・追加・解除、グループなしの位置、実pointer並べ替え、再読込保持、古いprojectionの409を確認。既存pane UUIDを保持、pageerror0/旧HTTP0。
 `web-design-parity-organization-worktrees-browser-v1` exit1/6.762秒、SHA81225dc4f148dba75911cb59a1a04f741feee00cd410cbd67e9a49c1e15daa78。再読込直後の旧connection IDをfixtureが利用し401。新welcomeを待つfixture修正のみ。
 `web-design-parity-organization-worktrees-browser-v2` exit0/8.218秒、SHA84de95aed78023dd3005f4de91a477ca8df1b1f39addd87ca564c674b5af29c5。同通常編成に加え、私有Gitの本体・linked worktreeを実terminal-launchで作り、項目2メンバー/本体判定、子からの端末入力、子からのグループ作成で両者が1回の編集で所属することを確認。sidebar-native-organization.pngをrootが目視し親子階層を確認したが、同条件原典の画素比較ではない。branchは未観測null。worktree一覧・作成・削除の専用導線、非表示対象操作、全設定・残認証・mobileは未完了。
+
+## T3 mobile fit と scrollback 実効果
+`web-design-parity-mobile-settings-web-v1` exit0/18.056秒、SHA31ad9d089fa24cf1bc5d3d6d784a9666bd5b3407756c570db9d716669508e45d。型/candidate build、candidate6件とheadless xterm14件PASS。元モバイルのfit OFF/ON要求とnative resizeが未接続、NativeDisplayが保存scrollbackを無視する2件を修正。表示用snapshotだけ履歴を制限しserver frameを変更せず、0行・後続フレームの位置を確認。
+`web-design-parity-mobile-settings-negative-v1` wrapper exit0/2.299秒、SHA10a70e3a505373fc3f1b8424361098a8ed4cc1066987589b2d021b6542367bf1。修正対象だけHEADへ戻した場合の対象3件失敗を確認し、それぞれfinallyでbytes/mode同一復元。生出力:
+```text
+FAIL tests/terminal.test.ts > limits local history without changing native frames and keeps later rows aligned
+AssertionError: expected 5000 to be 2 // Object.is equality
+FAIL tests/terminal.test.ts > supports a local history limit of zero
+AssertionError: expected 1 to be +0 // Object.is equality
+FAIL native-connection.test.ts > native candidate connection > stops resizing while mobile fit is disabled and requests a fresh measurement when enabled
+Error: Not connected to native operation: client.fit
+```
+同じ修正済みsourceで先のpositive20件を確認済。実mobile操作は別fixtureで進め、実機IME/スクロール未検証を完了と数えない。
+
+`web-design-parity-mobile-settings-browser-v1` exit0/5.308秒、SHA1492994388a260ba7884537102de0e8d84547b6367a8fbf60ff5825dd61341ab。touch有効の隔離Chromiumで元MobileShell/ExtraKeysからTabと実PTY入力、fit OFF中のviewport変更でresizeなし、ONで再開、設定再表示保持、新pane、desktop復帰のresizeを確認。pageerror0/旧HTTP0。履歴上限の実描画は先のheadless xterm単体が証拠であり、このbrowserが内部行数まで検査したとは扱わない。物理IME/実機touchscrollは未検証。
+
+`web-design-parity-mobile-settings-reconnect-web-v1` exit0/2.875秒、SHA0881ae844057192641f3f834c59274e0f6710e457c2486939a2a75bec3aeb6e9。接続を張り直しても同じTermEntryの上限を保持し、新しいentryだけ新設定を読む回帰を含む3件とcandidate build PASS。
+`web-design-parity-scrollback-reconnect-negative-v1` wrapper exit0/0.643秒、SHAe276ab6fda9d4d03cc0ddb4534f88ee41b216344c98f4a2bf16b0224917f8340。entryの保持値を読まない修正前条件だけに戻して同じ回帰が失敗しfinallyでsource bytes/mode復元。生出力:
+```text
+FAIL native-terminal.test.ts > native terminal ownership > keeps each terminal entry’s history setting across a reconnect
+AssertionError: expected [ 1000, 2000, 2000 ] to deeply equal [ 1000, 1000, 2000 ]
+```
+最後の変更は履歴設定のentry保持だけであり、同じmobile操作一式は再実行せず対象単体とbuildに限定。T3全体の独立点検・正式受入は未了。

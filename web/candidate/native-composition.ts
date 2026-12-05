@@ -63,7 +63,8 @@ export class NativeComposition {
     this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane), movement,
       organization: () => this.organization?.document === this.state ? this.organization.value : null,
       snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames }) : null,
-      onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); } });
+      onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); },
+      onFitChanged: () => this.firstPaint?.() });
     const management = new NativeManagement(this.client, selection);
     this.port.prepareClose = (kind, id) => management.prepare(kind, id);
     this.port.commitClose = (preparation, linked) => management.commit(preparation, linked);
@@ -72,7 +73,7 @@ export class NativeComposition {
     this.port.cancelMovement = preparation => movement.cancel(preparation);
   }
 
-  bindRegistry(registry: TerminalRegistry): void { this.bridge = new NativeTerminalBridge(registry); }
+  bindRegistry(registry: TerminalRegistry, scrollback?: (limit: number) => number): void { this.bridge = new NativeTerminalBridge(registry, scrollback); }
   onOpened(listener: () => void): void { this.opened.add(listener); }
   onClosed(listener: () => void): void { this.closed.add(listener); }
   onFirstPaint(listener: () => void): void { this.firstPaint = listener; }
