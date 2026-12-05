@@ -201,6 +201,7 @@ pub mod browser_context;
 pub mod child_transcript;
 pub mod child_usage;
 pub mod clipboard_image;
+pub mod codex_children;
 #[cfg(feature = "json")]
 pub mod desktop_conversation;
 #[cfg(feature = "json")]

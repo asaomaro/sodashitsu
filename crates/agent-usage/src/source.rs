@@ -4,6 +4,8 @@ mod child_usage;
 pub use child_usage::ChildUsageScan;
 mod claude;
 mod codex;
+mod codex_children;
+pub use codex_children::{CodexParentPage, CodexParentScan};
 mod conversation;
 mod copilot;
 mod copilot_usage;

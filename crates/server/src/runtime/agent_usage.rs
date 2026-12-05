@@ -1,4 +1,5 @@
 //! Own reads from an authenticated current pane's agent record.
+mod codex_children;
 mod history;
 
 use super::{
@@ -39,6 +40,7 @@ pub(super) struct Broker {
     pool: OperationPool,
     slots: Arc<Semaphore>,
     history: history::Cache,
+    codex_children: codex_children::Cache,
     #[cfg(test)]
     fixture: std::sync::Mutex<Option<Arc<Sources>>>,
     #[cfg(test)]
@@ -58,6 +60,7 @@ impl Broker {
             pool: OperationPool::new(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             history: history::Cache::new(),
+            codex_children: codex_children::Cache::new(),
             #[cfg(test)]
             fixture: std::sync::Mutex::new(None),
             #[cfg(test)]

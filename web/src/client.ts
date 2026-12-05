@@ -1,3 +1,4 @@
+import { codexChildren, codexHistory, type CodexChildren } from './codex-children';
 import { childUsage, type ChildUsageResult } from './child-usage';
 import { childId, childPage, childSelection, type ChildPage } from './child-transcript';
 import { agentSubagents, subagentTarget, type SubagentSnapshot } from './agent-subagents';
@@ -825,7 +826,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'child_usage_read' ? 65536 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'child_usage_read' ? 65536 : method === 'codex_subagents' ? 128 * 1024 : method === 'child_history' ? 1024 * 1024 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -855,6 +856,7 @@ export class Client {
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
+      || method === 'codex_subagents' || method === 'child_history'
       || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close' || method === 'child_usage_open' || method === 'child_usage_read'
       || (method === 'state_read' && current !== undefined)
       || method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage' || method === 'agent_display_watch' || method === 'agent_display_seen' || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
@@ -1120,6 +1122,18 @@ export class Client {
   async closeChildTranscript(selection: string, current: () => boolean): Promise<void> {
     const connection=this.localManagementConnection(),valid=()=>connection()&&current(),id=uuid(selection);
     await this.control('child_transcript_close',{selection_id:id},value=>{if(childSelection(value)!==id)throw new ProtocolError();},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+  }
+
+  async readCodexSubagents(input:AgentDisplayTarget, source:Pick<ReportRef,'kind'|'session_id'>, current:()=>boolean):Promise<CodexChildren> {
+    const target=agentDisplayTarget(input),connection=this.localManagementConnection(),valid=()=>connection()&&current();let result!:CodexChildren;
+    await this.control('codex_subagents',target,value=>{result=codexChildren(value,target,source);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return result;
+  }
+  async readChildHistory(input:AgentDisplayTarget, source:ReportRef, offset:number, limit:number, revision:string|undefined, current:()=>boolean):Promise<import('@sodashitsu/protocol').AgentSubagentHistoryResult> {
+    const target=agentDisplayTarget(input),connection=this.localManagementConnection(),valid=()=>connection()&&current();let result!:import('@sodashitsu/protocol').AgentSubagentHistoryResult;
+    const params={...target,report_revision:uuid(source.report_revision),offset:integer(offset,0,256),limit:integer(limit,1,64),...(revision?{revision:uuid(revision)}:{})};
+    await this.control('child_history',params,value=>{result=codexHistory(value,target,source);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return result;
   }
 
   async readAgentSubagents(input: AgentDisplayTarget, current: () => boolean, cancelled?: Promise<void>): Promise<SubagentSnapshot> {

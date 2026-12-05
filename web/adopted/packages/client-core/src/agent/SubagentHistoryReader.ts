@@ -3,7 +3,9 @@ import {
   type AgentSubagentHistoryResult,
   type SubagentHistoryItem,
 } from "@sodashitsu/protocol";
-import type { ConnectionPort } from "../net/ports.js";
+export interface SubagentHistoryPort {
+  read(offset: number, limit: number, revision?: string): Promise<AgentSubagentHistoryResult>;
+}
 export interface SubagentHistoryState {
   items: readonly SubagentHistoryItem[];
   status: "idle" | "ok" | "pending" | "unavailable" | "failed" | "unsupported";
@@ -118,8 +120,7 @@ export class SubagentHistoryReader {
   private chunks: Chunk[] = [];
   private value = empty();
   constructor(
-    private readonly port: Pick<ConnectionPort, "request">,
-    private readonly paneId: string,
+    private readonly port: SubagentHistoryPort,
     private readonly scope: () => string | null,
     private readonly changed: (state: SubagentHistoryState) => void,
     private readonly active: () => boolean = () => true,
@@ -161,12 +162,7 @@ export class SubagentHistoryReader {
     this.inflight = true;
     this.set({ ...this.value, loading: true });
     try {
-      const raw = await this.port.request("agent.subagent_history", {
-        paneId: this.paneId,
-        offset,
-        limit: 64,
-        ...(revision ? { revision } : {}),
-      });
+      const raw = await this.port.read(offset, 64, revision);
       if (!this.valid()) {
         this.dispose();
         return;

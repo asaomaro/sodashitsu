@@ -609,7 +609,7 @@ const syncNativeSubagents = () => {
   const info = view.paneInfoPaneId ?? (view.dialogContext?.kind === 'paneInfo' ? view.dialogContext.paneId : null);
   const sidebar = !view.mobileViewport && !view.sidebarCollapsed && !view.sectionsCollapsed.agents;
   const broad = sidebar || view.dashboardVisible || view.graphVisible;
-  const ids = [dialog, info, ...(broad ? [...session.panes.values()].filter(p => !p.virtual && p.agent?.kind === 'claude').map(p => p.id) : [])].filter((id): id is string => !!id);
+  const ids = [dialog, info, ...(broad ? [...session.panes.values()].filter(p => !p.virtual && (p.agent?.kind === 'claude' || p.agent?.kind === 'codex')).map(p => p.id) : [])].filter((id): id is string => !!id);
   nativeSubagents.setDemand(ids, active);
 };
 connection.onOpened(syncNativeSubagents);

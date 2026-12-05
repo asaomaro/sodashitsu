@@ -699,3 +699,33 @@ first noticeの基準 `web-design-parity-fork-notice-before-v1` exit1/61.473秒 
 `fork-notice-before-v2` exit0/50.968秒 SHA630d889ef45b77be0c462303d40dbb64cec4b93bce1b834a9f4f21fd2e78f1ab：同旧binで実worktree notice sentと本文1回/実raw PTY/primary描画PASS。
 `web-design-parity-fork-notice-browser-v1` exit0/43.205秒 SHA0a8f42cdde0fe2f49953ec60bcdf575d35933afac24b341f7e79307e8798e430：名前確定段階を加えたbinでも、実safe path/dirty/branch拒否、notice on、起動/実checkout、同operationとchildのsent、元/子pathを含む本文1回、primary CHILD_NOTICE_RECEIVED PASS。両最終GUIのsoda SHAa95bcf1852cad90d9ce2886f00c49b86b721e33a2cd2dd395dde1bd59bba01ae。
 最後に既存prune_closedを予約guard外で1回呼ぶ清掃を追加し、`web-design-parity-fork-names-cleanup-check-v1` exit0/91.614秒 SHA912c941e4735377887596b84185a3a70e9fce66b62f88fc0291b2d5aa656c505で対象fmtとserver tests metadata PASS。この1行を含むbin再build/GUIは正式T4clean smokeへ継承。今回GUIは作業treeの限定検証であり、全99同時占有、手動名前競合/切断、その他provider、unsafe path GUI、全体taskcheck/正式配布は未了。
+
+
+## T4 Codex子の一覧・正式履歴（検証中）
+固定原典の正式SubAgentActivity/EOF/子関係をrootが照合し、pure fold/stream、実ファイルの継続scan、通常WSと既存Vueの子一覧・履歴を接続している。現時点では本文/個別usage/現在turn/control socketは未接続で、GUIとserver実行は以下の段階から継続する。T4チェック・全体受入率を変更しない。
+
+- `codex-children-domain-v1`: exit101、11.867秒、log SHA256 `b7a9467aa25fafce96f4fc5a2943cd7483a23967a11c793c4aa0fed7bf33012d`。新試験のJSON数値literalがi32へ推論されるコンパイル失敗をu64明示で修正。
+- `codex-children-domain-v2`: exit101、14.470秒、log SHA256 `2540c099d289fdb23b04ab56c6e9470a922fafdc8b78fa1109d426382e23dbd8`。11件中10成功・同長書換えnamespace1失敗。失敗時source写しはprivate `codex-parent-before-namespace-fix.rs`。生出力抜粋:
+
+```text
+---- source::codex_children::tests::same_length_rewrite_and_missing_source_retire_previous_facts stdout ----
+thread 'tokio-rt-worker' (732030) panicked at crates/agent-usage/src/source/codex_children/tests.rs:124:9:
+assertion `left != right` failed
+  left: Some("e27a4d0d522e9f720a1db5ea97e3dc4244c09684cb5a6051d86050659a3a7d5d")
+ right: Some("e27a4d0d522e9f720a1db5ea97e3dc4244c09684cb5a6051d86050659a3a7d5d")
+```
+
+- D54修正後 `codex-children-domain-v3`: exit0、10.029秒、log SHA256 `4f6c489f9b12b0bfa75a0ecca83f8070cb345738dfb792a65d1d09c866665783`。同じ11実試験成功(他100 filtered)。範囲は正式親子/重複/将来kind/256と2万上限、通常行256KiB・巨大対象外行の構文/UTF8、4MiB超の継続、途中EOF抑制、同長/交換/欠測/cwdとunknown表示。対象scoped rustfmtも成功。通常JSON行には既存depth24/nodes8192制約を維持し、TS JSON.parseの無制限読取りと同一とはしない。20k event keyは既存SHA256の固定32Bで保持し本文を蓄積しない。
+- Web `codex-children-web-v1`: exit2、14.500秒、SHA256 `0bec37fa5ac63dbd677dece373810fa344bcaa3ba761f1b4813aa0ff564505a7`。strict検証済みterminalStatusの推論がstringへ広がった型エラーをunion明示で修正。
+- `codex-children-web-v2`: exit0、23.032秒、SHA256 `eea81ad7ff0751509a96eba765ca4954c7a4f16621815bff02b9e262ece24ea7`。candidate型検査/ビルド成功、candidate owner/既存子本文/usage/履歴12件＋通常decoder/既存Client等205件の計217件成功。配布候補はこのbuild。実GUIの成功をまだ含まない。
+- Rust `codex-children-metadata-v1`: exit101、94.727秒、SHA256 `f538f67947831b736860a494b6cd4308fd24fb9e301fd86e295f4f8046b70d28`。protocol新規2実試験成功後、server側のmethod可視性不足で型検査失敗。runtime内へ可視性を合わせて再検査する。
+
+コマンド/exit/実ログのimmutable receiptは `.git/aidev-notification-fixtures/local-work-inspection-primary/codex-children-*.{json,log}`、jobと準備fixtureは `web-design-parity-primary/`。全面server/E2E/他OS/正式別worktree smoke/画素比較/独立T4taskcheckは未実施のまま。
+
+### Codex一覧・正式履歴の限定実行結果
+- `codex-children-metadata-v2`: exit0、73.848秒、SHA256 `368b56e07d78bf416100c8f8deebdba1f380e6627709eee6c8671a2dec8d52d8`。scoped fmtとserverのtestsを含むrelease型検査成功。
+- `codex-children-server-v1`: exit0、695.959秒、SHA256 `9f492b32a3fa39ffc8610826c2de7bcc290473ca2939a0449d80bb2360a93725`。soda実バイナリbuild4分19秒、server lib対象codegen7分12秒の後、Codex親cache分離/同時実行、実rolloutの途中EOF・entry/revision維持・followup失効・差替え、親End時の公開拒否の実3試験成功(1632 filtered)。全server試験の成功ではない。この最終binには45539b7fのprune_closedも含まれたがfork GUIを再実行したわけではない。
+- 実GUI使用bin SHA256 `fbf66478fb97a9d26ec86095902ae9cf339ab6c24c9864f7047ba4198f2d7f46`。private state/HOME/実UID/loopback、実owned PTYとCodex形式のredacted Python actor・正式SessionStart hook・JSONLを使う。稼働実TSや実資格情報を使用しない。binは保存済workspace関連WIPを含み、正式clean commit smokeではない。
+- `codex-children-browser-v1`: exit1、66.722秒、SHA256 `ac3d23d86835e1b9f3d1462c08704bcf3b5372d1652e397e0d6e3042654aea16`。2子/別親除外、既存Sidebar表示、completed履歴、interacted後履歴退役、未完EOF抑止と改行後復帰は通過。最後のclear入力が35文字のsession IDとなり期待親に変わらず失敗。primary browser送信時点でも1字不足、全送信済pane_inputのACK成功。原因未確定。
+- 速度/製品/制限を変えず入力イベントとexpected/送信/actor受領の完全一致を記録した `codex-children-browser-v2`: exit0、39.311秒、SHA256 `2afc0df0e951b2814cf4059c345a137caf9563577a831c7f5554b66e9a770cd3`。同bin/同候補bundleで前記全経路と正確なGUI文字入力・新しい親の記録欠測unavailable/旧行退役まで成功。返信本文のpatch/mockやguard無効化は無い。実制御ソケットの稼働状態・子本文/個別usageは未接続で無効表示、0件とunknownを混同しない。
+- 残検証: 初回1字欠けは再現しなかったが、native-connection.sendInputが各keyに異なるguard closureを渡すためClientの同guard coalesceが働かず32件上限へ達し得る経路を静的に確認。因果確定や修正済みとはせず、T3/T7の入力・高速連続入力の残代表として引き継ぐ。本文/usage/現在turn/control/別providerとT4全体点検・正式配布受入は継続。

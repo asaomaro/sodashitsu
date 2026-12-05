@@ -1,13 +1,15 @@
 import type { Client } from '../src/client';
 import type { DisplayTarget } from '../src/agent-display';
+import type { CodexChildren } from '../src/codex-children';
+import type { ConversationSource } from '../src/agent-conversation';
 import type { SubagentSnapshot } from '../src/agent-subagents';
 
-export interface SubagentOwner { pane: DisplayTarget; instance: string; current(): boolean }
+export interface SubagentOwner { pane: DisplayTarget; instance: string; source: ConversationSource; current(): boolean }
 export interface SubagentDeps {
-  client: Pick<Client, 'connectionId' | 'readAgentSubagents'>;
+  client: Pick<Client, 'connectionId' | 'readAgentSubagents' | 'readCodexSubagents'>;
   resolve(pane: string): SubagentOwner | null;
   demand(key: string, pane: string | null): void;
-  replace(pane: string, instance: string | null, value: SubagentSnapshot | null): void;
+  replace(pane: string, instance: string | null, value: SubagentSnapshot | CodexChildren | null): void;
 }
 /** One physical read until settled; a round visits every visible parent before sleeping. */
 export class NativeSubagents {
@@ -36,7 +38,7 @@ export class NativeSubagents {
     const current = () => this.active && this.generation === generation && this.deps.client.connectionId === connection && this.wanted.includes(id) && owner.current();
     let cancel!: () => void; const cancelled = new Promise<void>(resolve => { cancel = resolve; }); this.cancel = cancel;
     this.inFlight = true;
-    void this.deps.client.readAgentSubagents(owner.pane, current, cancelled).then(value => { if (current()) this.deps.replace(id, owner.instance, value); })
+    void (owner.source.kind === 'codex' ? this.deps.client.readCodexSubagents(owner.pane, owner.source, current) : this.deps.client.readAgentSubagents(owner.pane, current, cancelled)).then(value => { if (current()) this.deps.replace(id, owner.instance, value); })
       .catch(() => { if (current()) this.deps.replace(id, null, null); })
       .finally(() => { if (this.cancel === cancel) this.cancel = undefined; this.inFlight = false; this.pump(); });
   }

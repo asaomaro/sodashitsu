@@ -315,6 +315,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentUsage,
     #[cfg(target_os = "linux")]
+    CodexSubagents,
+    #[cfg(target_os = "linux")]
+    ChildHistory,
+    #[cfg(target_os = "linux")]
     ChildTranscriptOpen,
     #[cfg(target_os = "linux")]
     ChildTranscriptRead,
@@ -1949,7 +1953,9 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
                     #[cfg(target_os = "linux")]
-                    Method::AgentUsage => super::agent_usage::REQUEST_BYTES,
+                    Method::AgentUsage | Method::CodexSubagents | Method::ChildHistory => {
+                        super::agent_usage::REQUEST_BYTES
+                    }
                     #[cfg(target_os = "linux")]
                     Method::WebPreferencesPatch => 256 * 1024,
                     #[cfg(target_os = "linux")]
@@ -2468,6 +2474,8 @@ pub(super) async fn run(
                         | Method::AgentSessionNoteDelete
                         | Method::AgentConversationSourceWatch
                         | Method::AgentUsage
+                        | Method::CodexSubagents
+                        | Method::ChildHistory
                         | Method::AgentSummary
                         | Method::AgentSummaryCached
                         | Method::AgentSummaryModels

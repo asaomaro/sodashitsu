@@ -1,3 +1,5 @@
+import type { CodexChildren } from '../src/codex-children';
+import { sameSource } from '../src/session-tools';
 import type { SubagentSnapshot } from '../src/agent-subagents';
 import { displayReceiptDeadline, sameDisplayFacts, type DisplayRow, type DisplayTarget } from '../src/agent-display';
 import type { StoreAdapter } from '../adopted/packages/web/src/store/StoreAdapter';
@@ -25,7 +27,7 @@ export class NativeComposition {
   private organization: { document: Document; value: OrganizationItems } | null = null;
   private frames = new Map<string, Snapshot>();
   private displayRows = new Map<string, DisplayRow>();
-  private subagents = new Map<string, { instance:string; snapshot:SubagentSnapshot }>();
+  private subagents = new Map<string, { instance:string; snapshot:SubagentSnapshot | CodexChildren }>();
   private displayDeadlines = new Map<string, number>();
   private displayReceipts = new Map<string, {run:string; agent:string; observed:number; deadline:number}>();
   private displayDemand: string[] = [];
@@ -285,18 +287,18 @@ export class NativeComposition {
     const current = () => this.client.connectionId === connection && this.reports.get(pane) === report && currentRun() === report.run_id;
     return { pane: { workspace_id: workspace.id, pane_id: pane, run_id: report.run_id }, source: { kind: report.kind, session_id: report.session_id }, current };
   }
-  subagentTarget(pane: string): { pane: import('../src/agent-display').DisplayTarget; instance: string; current: () => boolean } | null {
+  subagentTarget(pane: string): { pane: import('../src/agent-display').DisplayTarget; instance: string; source: import('../src/agent-conversation').ConversationSource; current: () => boolean } | null {
     const target = this.conversationTarget(pane), row = this.displayRows.get(pane);
-    if (!target || target.source.kind !== 'claude' || !row || row.status !== 'observed' || row.agent.kind !== 'claude' ||
+    if (!target || !['claude','codex'].includes(target.source.kind) || !row || row.status !== 'observed' || row.agent.kind !== target.source.kind ||
         row.workspace_id !== target.pane.workspace_id || row.run_id !== target.pane.run_id) return null;
     const instance = row.agent.id;
     const current = () => { const now = this.displayRows.get(pane); return target.current() && now?.status === 'observed' && now.agent.id === instance && now.workspace_id === target.pane.workspace_id && now.run_id === target.pane.run_id && (this.displayDeadlines.get(pane) ?? 0) > performance.now(); };
-    return current() ? { pane: target.pane, instance, current } : null;
+    return current() ? { pane: target.pane, instance, source: target.source, current } : null;
   }
   childTranscriptTarget(pane: string, agent: string, revision: string): { pane: import('../src/agent-display').DisplayTarget; before: () => boolean; current: () => boolean } | null {
     const owner=this.subagentTarget(pane), selected=this.subagents.get(pane);
-    if(!owner || !selected || selected.instance!==owner.instance || selected.snapshot.report_revision!==revision || !selected.snapshot.agents.some(row=>row.agent_id===agent)) return null;
-    const before=()=>owner.current() && this.subagents.get(pane)?.instance===owner.instance && this.subagents.get(pane)?.snapshot.report_revision===revision && this.subagents.get(pane)?.snapshot.agents.some(row=>row.agent_id===agent)===true;
+    if(!owner || owner.source.kind!=='claude' || !selected || 'provider' in selected.snapshot || selected.instance!==owner.instance || selected.snapshot.report_revision!==revision || !selected.snapshot.agents.some(row=>row.agent_id===agent)) return null;
+    const before=()=>{ const value=this.subagents.get(pane);return owner.current() && !!value && !('provider' in value.snapshot) && value.instance===owner.instance && value.snapshot.report_revision===revision && value.snapshot.agents.some(row=>row.agent_id===agent); };
     return {pane:owner.pane,before,current:owner.current};
   }
   childUsageTarget(pane: string, agent: string, revision: string, startedAt: number): { pane: import('../src/agent-display').DisplayTarget; before: () => boolean; current: () => boolean } | null {
@@ -306,7 +308,14 @@ export class NativeComposition {
     const current=()=>owner.current() && (entry()===undefined || entry()?.started_at_ms===startedAt);
     return {pane:owner.pane,current,before:()=>current() && owner.before() && entry()?.started_at_ms===startedAt};
   }
-  replaceSubagents(pane: string, instance: string | null, snapshot: SubagentSnapshot | null): void {
+  codexHistoryTarget(pane: string): { pane: import('../src/agent-display').DisplayTarget; source: import('../src/session-tools').ReportRef; current: () => boolean } | null {
+    const owner=this.subagentTarget(pane), value=this.subagents.get(pane);
+    if(!owner || owner.source.kind!=='codex' || !value || value.instance!==owner.instance || !('provider' in value.snapshot) || !value.snapshot.source)return null;
+    const source=value.snapshot.source;
+    const current=()=>{const now=this.subagents.get(pane);return owner.current() && !!now && now.instance===owner.instance && 'provider' in now.snapshot && !!now.snapshot.source && sameSource(now.snapshot.source,source);};
+    return current()?{pane:owner.pane,source,current}:null;
+  }
+  replaceSubagents(pane: string, instance: string | null, snapshot: SubagentSnapshot | CodexChildren | null): void {
     const previous = this.subagents.get(pane);
     if (!instance || !snapshot) { if (previous) { this.subagents.delete(pane); this.publishPane(pane); } return; }
     if (previous?.instance === instance && JSON.stringify(previous.snapshot) === JSON.stringify(snapshot)) return;

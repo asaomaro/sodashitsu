@@ -22,6 +22,7 @@ use uuid::Uuid;
 enum Query {
     Conversation(ReadRequest),
     Usage,
+    CodexChildren(sodashitsu_protocol::codex_children::Request, bool),
     Summary(SummaryQuery),
     Source(Uuid, bool),
     ToolsRead(Option<sodashitsu_protocol::session_tools::ReportRef>, bool),
@@ -55,6 +56,15 @@ struct ToolsParams {
 impl Query {
     fn parse(method: Method, params: Value) -> agents::Result<(PaneRequest, Self)> {
         let query = match method {
+            Method::CodexSubagents | Method::ChildHistory => {
+                let history = matches!(method, Method::ChildHistory);
+                let request = sodashitsu_protocol::codex_children::Request::parse(params, history)
+                    .ok_or(Failure::Invalid)?;
+                let location =
+                    PaneRequest::new(request.workspace_id, request.pane_id, request.run_id)
+                        .map_err(|_| Failure::Invalid)?;
+                return Ok((location, Self::CodexChildren(request, history)));
+            }
             Method::AgentUsage => {
                 let location = PaneRequest::parse_value(params).map_err(|_| Failure::Invalid)?;
                 return Ok((location, Self::Usage));
@@ -192,6 +202,7 @@ impl Query {
             Self::Conversation(request) => request,
             Self::Summary(summary) => &summary.source,
             Self::Usage
+            | Self::CodexChildren(..)
             | Self::Source(..)
             | Self::ToolsRead(..)
             | Self::ToolsChange(..)
@@ -824,6 +835,62 @@ pub(super) fn start(
                             location.pane_id(),
                             location.run_id(),
                         ),
+                        scope,
+                    )
+                }
+                Query::CodexChildren(request, history) => {
+                    let source = scope.session_tools_source()?;
+                    if history
+                        && source.as_ref().map(|s| s.report_revision) != request.report_revision
+                    {
+                        return Err(Failure::Changed.into());
+                    }
+                    let codex = source.as_ref().is_some_and(|s| s.kind == "codex");
+                    let source = if codex { source } else { None };
+                    let (observation, scope) =
+                        if source.is_some() && scope.reported_origin().is_some() {
+                            let (observed, scope) =
+                                shared.agent_usage.codex_children(scope, deadline).await?;
+                            (Some(observed), scope)
+                        } else {
+                            (None, scope)
+                        };
+                    let status = observation.as_ref().map_or("unavailable", |o| {
+                        if !history && o.status == "ok" && o.count.is_none() {
+                            "unavailable"
+                        } else {
+                            o.status
+                        }
+                    });
+                    let result = if history {
+                        let revision = observation.as_ref().and_then(|o| o.revision);
+                        let all = observation
+                            .as_ref()
+                            .map(|o| o.items.as_slice())
+                            .unwrap_or(&[]);
+                        let (start, end, reset) = if status == "ok" {
+                            sodashitsu_protocol::codex_children::history_range(
+                                all.len(),
+                                request.offset,
+                                request.limit,
+                                request.revision,
+                                revision,
+                            )
+                        } else {
+                            (0, 0, false)
+                        };
+                        let items = &all[start..end];
+                        json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":status,"items":items,"offset":end,"revision":if status == "ok" { revision } else { None },"reset":reset,"more":end < all.len(),"omitted_before":false,"incomplete":true})
+                    } else {
+                        let count = observation.as_ref().and_then(|o| o.count);
+                        let agents = observation
+                            .as_ref()
+                            .map(|o| o.agents.as_slice())
+                            .unwrap_or(&[]);
+                        json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":status,"count":count,"count_basis":count.map(|_| "alive"),"agents":agents,"list_truncated":count.is_some_and(|n| n > agents.len()),"count_incomplete":count.is_none()})
+                    };
+                    (
+                        sodashitsu_protocol::codex_children::encode(id, result, history),
                         scope,
                     )
                 }

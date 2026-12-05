@@ -5,13 +5,13 @@ import type { SubagentSnapshot } from '../src/agent-subagents';
 const pane = { workspace_id:'w',pane_id:'p',run_id:'r' };
 const value: SubagentSnapshot = {report_revision:'44444444-4444-4444-8444-444444444444',count:0,agents:[],list_truncated:false,count_incomplete:false};
 it('retires an observed old parent while retaining a single physical read', async () => {
-  let owner: SubagentOwner = {pane,instance:'a',current:()=>owner.instance==='a'};
+  let owner: SubagentOwner = {pane,instance:'a',source:{kind:'claude',session_id:'s'},current:()=>owner.instance==='a'};
   let finish!: (v:SubagentSnapshot)=>void;
   const read = vi.fn(() => new Promise<SubagentSnapshot>(resolve => { finish=resolve; }));
   const replace = vi.fn(), demand = vi.fn();
-  const subject = new NativeSubagents({ client:{connectionId:'connection',readAgentSubagents:read},resolve:()=>owner,demand,replace });
+  const subject = new NativeSubagents({ client:{connectionId:'connection',readAgentSubagents:read,readCodexSubagents:vi.fn()},resolve:()=>owner,demand,replace });
   subject.setDemand(['p'],true);
-  owner = {pane,instance:'b',current:()=>true}; subject.invalidate('p');
+  owner = {pane,instance:'b',source:{kind:'claude',session_id:'s'},current:()=>true}; subject.invalidate('p');
   expect(read).toHaveBeenCalledTimes(1);
   finish(value); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
   expect(replace).not.toHaveBeenCalledWith('p','a',value);

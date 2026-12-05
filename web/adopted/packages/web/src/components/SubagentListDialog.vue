@@ -147,7 +147,7 @@ function onNativeCancel(ev: Event): void {
       v-if="target"
       type="button"
       data-assistant-feature
-      disabled
+      :disabled="target.machineId !== machines.selectedId || agent?.kind !== 'codex'"
       :aria-expanded="historyOpen"
       @click="historyOpen = !historyOpen"
     >

@@ -3,6 +3,8 @@
 pub mod child_usage;
 mod claude;
 mod codex;
+#[cfg(target_os = "linux")]
+pub mod codex_children;
 pub mod conversation;
 #[cfg(target_os = "linux")]
 pub mod copilot;
@@ -13,8 +15,9 @@ pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};
 #[cfg(target_os = "linux")]
 pub use source::{
-    ChildUsageScan, NativeHistory, NativePresence, NativeTarget, ResumeRecord, Sources,
-    SummaryInput, rewrite_verified_transfer, verify_archived_transfer, verify_transfer,
+    ChildUsageScan, CodexParentPage, CodexParentScan, NativeHistory, NativePresence, NativeTarget,
+    ResumeRecord, Sources, SummaryInput, rewrite_verified_transfer, verify_archived_transfer,
+    verify_transfer,
 };
 
 use serde_json::Value;

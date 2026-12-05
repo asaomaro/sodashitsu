@@ -8,7 +8,7 @@ import {
   type SubagentHistoryState,
 } from "@sodashitsu/client-core";
 import type { SubagentHistoryItem } from "@sodashitsu/protocol";
-import { ConnectionKey } from "../injection.js";
+import { NativeCompositionKey } from "../injection.js";
 import { useChildConversationStore } from "../store/childConversation.js";
 import { useMachinesStore } from "../store/machines.js";
 const props = withDefaults(
@@ -18,7 +18,7 @@ const props = withDefaults(
 const emit = defineEmits<{ select: [item: SubagentHistoryItem] }>();
 const parents = useChildConversationStore(),
   machines = useMachinesStore(),
-  conn = inject(ConnectionKey, null);
+  native = inject(NativeCompositionKey, null);
 const empty = (): SubagentHistoryState => ({
   items: [],
   status: "idle",
@@ -38,20 +38,33 @@ const scope = computed(() =>
 const openedScope = scope.value;
 let reader: SubagentHistoryReader | null = null,
   generation = 0;
+let owner: ReturnType<NonNullable<typeof native>["codexHistoryTarget"]> = null;
+const removeSourceListener = native?.onReportedSessionChanged(pane => {
+  if (pane === props.paneId && owner && !owner.current()) {
+    generation++; reader?.dispose(); reader = null; owner = null;
+    state.value = { ...empty(), status: "unavailable" };
+  }
+});
 watch(
   [scope, () => props.active],
   ([s, active]) => {
     const g = ++generation;
     reader?.dispose();
     reader = null;
+    owner = null;
     state.value = empty();
-    if (!active || s === null || s !== openedScope || !conn) {
+    if (!active || s === null || s !== openedScope || !native) {
       state.value = { ...empty(), status: "unavailable" };
       return;
     }
     reader = new SubagentHistoryReader(
-      conn,
-      props.paneId,
+      { read: async (offset, limit, revision) => {
+        owner ??= native.codexHistoryTarget(props.paneId);
+        if (!owner || !owner.current()) throw new Error("source unavailable");
+        const fixed = owner;
+        return native.client.readChildHistory(fixed.pane, fixed.source, offset, limit,
+          revision, () => generation === g && scope.value === s && fixed.current() && props.active && document.visibilityState !== "hidden");
+      } },
       () => scope.value,
       (next) => {
         if (g === generation) state.value = next;
@@ -86,6 +99,7 @@ onMounted(() => document.addEventListener("visibilitychange", visible));
 onBeforeUnmount(() => {
   generation++;
   reader?.dispose();
+  removeSourceListener?.();
   document.removeEventListener("visibilitychange", visible);
 });
 function date(value: number | undefined): string | undefined {
@@ -113,6 +127,7 @@ function date(value: number | undefined): string | undefined {
           type="button"
           data-assistant-feature
           class="history-child"
+          disabled
           :data-history-entry="item.entryId"
           :aria-label="`${item.description || item.type || 'サブエージェント'}の会話を開く`"
           @click="select(item)"

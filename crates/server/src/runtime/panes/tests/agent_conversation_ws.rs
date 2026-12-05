@@ -709,3 +709,28 @@ async fn child_usage_selection_requires_live_success_and_rechecks_before_publica
     owner.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codex_children_reply_is_revoked_when_parent_report_clears() {
+    let f = fixture().await;
+    report_engine(&f, Engine::Codex, A_SESSION).await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let gate = f.server.shared.agent_usage.publication_fixture();
+    let id = screen
+        .send_call(
+            "codex_subagents",
+            Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run})),
+        )
+        .await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = end(Engine::Codex, A_SESSION);
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    gate.resume.notify_one();
+    rejected(screen.reply(id).await, "agent_changed");
+    screen.close().await;
+    f.finish().await;
+}
