@@ -62,6 +62,8 @@ mod tls;
 mod transport;
 #[cfg(target_os = "linux")]
 pub mod voice;
+#[cfg(target_os = "linux")]
+mod web_preferences;
 mod work;
 #[cfg(target_os = "linux")]
 mod work_binding;
@@ -191,6 +193,8 @@ struct Shared {
     agent_summaries: Arc<agent_summary::Service>,
     #[cfg(target_os = "linux")]
     summary_settings: agent_summary::settings::SummarySettingsStore,
+    #[cfg(target_os = "linux")]
+    web_preferences: web_preferences::store::WebPreferencesStore,
     #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
     #[cfg(target_os = "linux")]
@@ -372,6 +376,10 @@ impl Server {
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
         #[cfg(target_os = "linux")]
+        let web_preferences =
+            web_preferences::store::WebPreferencesStore::load(files.clone(), clients.clone())
+                .await?;
+        #[cfg(target_os = "linux")]
         let summary_settings =
             agent_summary::settings::SummarySettingsStore::load(files.clone(), clients.clone())
                 .await?;
@@ -491,6 +499,8 @@ impl Server {
             agent_summaries: agent_summary::Service::new(files.directory())?,
             #[cfg(target_os = "linux")]
             summary_settings,
+            #[cfg(target_os = "linux")]
+            web_preferences,
             #[cfg(target_os = "linux")]
             agent_usage,
             #[cfg(target_os = "linux")]

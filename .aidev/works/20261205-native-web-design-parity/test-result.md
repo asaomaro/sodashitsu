@@ -191,3 +191,23 @@ expect(readsAfter).toBe(readsBefore);
 保存所有フラグ中はreadを開始せず選択を戻す修正後、`web-design-parity-carryover-browser-final` exit0/17.624秒、SHA9a7fcf9328a18192538f4efc22a757b0ab263c7dd058c7b65e6b6e53478f315a。同8件PASS。独立T8R2は修正差分と影響のみCHECK ok/FINDINGS0。最新型検査とwork strict確認後T8をコミットする。実サーバへの全ツール接続はT5であり、このcomponent fixtureは旧Vue自体の制御回帰を検証する範囲。
 
 T8最新型検査: `web-design-parity-carryover-type-final` exit0/38.933秒、SHAe2cdf514995c85a94a97c594139be4e554ab0425fa0d92cacedc6c85bb4acd85。最新Workspace修正と全candidateの型検査PASS。coverage strict13/13、verify strict PASS。
+
+## T3 shared preferences 実binaryと対象保存単体
+`web-design-parity-preferences-backend-build-v1` exit0/211.807秒、SHAd1678b3670730fa3e60db76b1fd30da8d57c4897c2a31c1b2aa03c9acd2ca1fc。変更した11Rustファイルのscopedfmt/checkと既存release soda build PASS。新しいtarget/debugは作らず、旧CLI/TUIの未完了WIPは保全。通常ブラウザの新management wrapperと共有設定worker/WSを含む。prepared server lib単体はこのbuildでは実行しておらず、対象だけの別gateへ進めた。
+
+## T3 shared preferences browser v1/v2
+`web-design-parity-preferences-browser-v1` exit1/7.367秒、SHA964c23762d0e920fb5d2a6bef4475a9d89ac4bcd21613efbefa7d8478052e535。fixture自身のraw WS3patchも同じ観測wireに含まれ、UI追加1要求を合計1件と誤判定（actual4）。UI操作前との差分で確認するfixtureへ直す。
+`web-design-parity-preferences-browser-v2` exit1/2.202秒、SHAd18e23c96584f016d824438296ea20c9dcc47accf39d4ef51e99c2389c994687。保存/CAS/通知/reset/実disk/UI再読込の全assert後、設定画面が未接続agent_integration.statusを取得した未処理例外を検出。生出力:
+```text
+Error: page errors
++ [ 'Not connected to native operation: agent_integration.status' ]
+- []
+```
+ActionDispatcherのrefreshで失敗を扱い、古いstatusを消してエラーを表示する修正。取得成功として捏造せず、agent連携APIの結線は後続に残す。
+
+## T3 shared preferences browser v3
+`web-design-parity-preferences-web-v3` exit0/4.646秒、SHA1ff88986c0ce976362edcd9e45aa7ae6118a6d280ec9d4e006cb962b3845c0c1で修正後candidate再build。
+`web-design-parity-preferences-browser-v3` exit0/5.128秒、SHA500d53b9fb4eda0d500b63a2b5a0b3b7a0dacac4b15e4c1f65f334a19e881189。隔離native実serverと元LoginView/SettingsDialogで、空stateは無seed/ファイル非作成、2通常WSのCASとchanged、古いrevision/未知key拒否、UI様式の保存1要求と反映、resetとdisk読み戻し、browser再読込で保持を確認。management3入口は未ログイン401/別cookieのconnection401/connectionなし400/有効grantの不正要求400(no-store)。pageerror0/旧HTTP0。2WSは同じ通常cookieであり2独立sessionとは数えない。server再起動と全設定/UI全機能の受入、正式埋込配布は未実施。
+
+## T3 shared preferences 保存・認証・HTTPの対象単体
+`web-design-parity-preferences-server-unit-v1` exit0/346.303秒、SHA6a67a6a1950c300c682e1363db0526c2f089280c9de532584408f80972ce80af。既存release lib testを一度コンパイルし、対象4件だけ実行。空state/CAS/同値revision維持/watch/応答receiver破棄後の保存/logout失効/正常shutdown、壊れたdocument非上書きの2件、normal sessionからlocal-terminal leaseとrotation中を除く1件、実cookie/live WS grantを使うmanagement3入口の1件がPASS。後2filterは同じbinaryを再利用しcompile各0.24秒、全1584件の全面実行はしない。これでbackendの検証済み段階をcommitするがT3全体のtaskcheck/受入は後続。

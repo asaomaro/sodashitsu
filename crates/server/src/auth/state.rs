@@ -236,6 +236,25 @@ impl AuthService {
         memo.last_seen = memo.last_seen.max(now);
         true
     }
+    /// Accept only a current ordinary browser session, never a bridge or local-terminal lease.
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    pub(crate) fn verify_normal_session(&self, id: &Secret) -> bool {
+        if id.is_bridge() || !self.verify_session(Some(id)) {
+            return false;
+        }
+        let Ok(now) = self.0.env.now_ms() else {
+            return false;
+        };
+        let Ok(state) = self.0.shared.state.lock() else {
+            return false;
+        };
+        state.loaded
+            && !state.blocked()
+            && state
+                .memo
+                .get(&verifier(id))
+                .is_some_and(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
+    }
     #[cfg(all(test, feature = "runtime"))]
     pub(crate) fn session_last_seen_for_test(&self, secret: &Secret) -> Option<u64> {
         let state = self.0.shared.state.lock().ok()?;
@@ -349,6 +368,45 @@ mod worker_join_tests {
         fn save(&self, _: AuthData) -> StorageFuture<'_, ()> {
             Box::pin(async { Ok(()) })
         }
+    }
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    #[tokio::test]
+    async fn normal_session_excludes_local_terminal_and_obeys_rotation() {
+        let auth = AuthService::start(
+            Arc::new(Storage),
+            Options::default(),
+            Arc::new(NoopRevocations),
+        )
+        .unwrap();
+        let normal = Secret::from_bytes([1; 32]);
+        let local = Secret::from_bytes([2; 32]);
+        let now = auth.0.env.now_ms().unwrap();
+        {
+            let mut state = auth.0.shared.state.lock().unwrap();
+            state.loaded = true;
+            state.memo.insert(
+                verifier(&normal),
+                crate::auth::model::Memo {
+                    last_seen: now,
+                    last_persisted: now,
+                },
+            );
+            state
+                .local_terminal_sessions
+                .insert(verifier(&local), Arc::new(local.clone()));
+        }
+        assert!(auth.verify_session(Some(&local)));
+        assert!(!auth.verify_normal_session(&local));
+        assert!(auth.verify_normal_session(&normal));
+        auth.0.shared.state.lock().unwrap().rotations = 1;
+        assert!(!auth.verify_normal_session(&normal));
+        auth.0.shared.state.lock().unwrap().rotations = 0;
+        auth.submit(Command::Shutdown)
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+        auth.wait_stopped().await.unwrap();
     }
     #[tokio::test]
     async fn cancelled_join_waiter_preserves_worker_and_joins_storage_drop() {

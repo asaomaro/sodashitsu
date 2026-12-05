@@ -242,3 +242,5 @@ pub mod terminal_files;
 pub mod workspace_organization;
 
 pub mod terminal_launch;
+
+pub mod web_preferences;

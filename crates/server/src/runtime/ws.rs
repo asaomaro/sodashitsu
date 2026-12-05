@@ -61,6 +61,8 @@ mod summary_settings;
 #[cfg(target_os = "linux")]
 mod transfer;
 #[cfg(target_os = "linux")]
+mod web_preferences;
+#[cfg(target_os = "linux")]
 pub(super) const QUESTION_RESPONSE_BYTES: usize = questions::RESPOND_BYTES;
 
 pub(in crate::runtime) const FRAME_BYTES: usize = 1024 * 1024;
@@ -80,6 +82,7 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
         return questions::RESPOND_BYTES
             .max(sodashitsu_protocol::session_tools::SAVE_REQUEST_BYTES)
             .max(graph::LINK_UPDATE_BYTES)
+            .max(256 * 1024)
             .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES)
             .max(sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES)
             .max(sodashitsu_protocol::dropped_file::remote::CHUNK_REQUEST_BYTES)
@@ -311,6 +314,10 @@ enum Method {
     AgentSummaryCancel,
     #[cfg(target_os = "linux")]
     AgentSummarySettingsGet,
+    #[cfg(target_os = "linux")]
+    WebPreferencesGet,
+    #[cfg(target_os = "linux")]
+    WebPreferencesPatch,
     #[cfg(target_os = "linux")]
     AgentSummarySettingsSet,
     #[cfg(target_os = "linux")]
@@ -1170,6 +1177,8 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     let mut summary_settings = summary_settings::Screen::default();
     #[cfg(target_os = "linux")]
+    let mut web_preferences = web_preferences::Screen::default();
+    #[cfg(target_os = "linux")]
     let mut graph_links = None;
     #[cfg(target_os = "linux")]
     let mut graph_runs = graph::runs::Screen::default();
@@ -1236,7 +1245,12 @@ pub(super) async fn run(
     type SummarySettingsEvent = summary_settings::Event;
     #[cfg(not(target_os = "linux"))]
     type SummarySettingsEvent = ();
+    #[cfg(target_os = "linux")]
+    type WebPreferencesEvent = web_preferences::Event;
+    #[cfg(not(target_os = "linux"))]
+    type WebPreferencesEvent = ();
     enum Event {
+        WebPreferences(WebPreferencesEvent),
         SummarySettings(SummarySettingsEvent),
         Incoming(Option<Result<Message, axum::Error>>),
         Pane(usize, bool),
@@ -1340,6 +1354,12 @@ pub(super) async fn run(
                     #[cfg(not(target_os = "linux"))]
                     { std::future::pending().await }
                 }=>Event::SummarySettings(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { web_preferences.next().await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::WebPreferences(value),
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
@@ -1384,6 +1404,16 @@ pub(super) async fn run(
             }}=>event,
         };
         match event {
+            Event::WebPreferences(_value) => {
+                #[cfg(target_os = "linux")]
+                if web_preferences
+                    .deliver(_value, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
             Event::SummarySettings(_value) => {
                 #[cfg(target_os = "linux")]
                 if summary_settings
@@ -1747,6 +1777,10 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::AgentUsage => super::agent_usage::REQUEST_BYTES,
                     #[cfg(target_os = "linux")]
+                    Method::WebPreferencesPatch => 256 * 1024,
+                    #[cfg(target_os = "linux")]
+                    Method::WebPreferencesGet => 2048,
+                    #[cfg(target_os = "linux")]
                     Method::AgentSummary
                     | Method::AgentSummaryCached
                     | Method::AgentSummarySettingsGet
@@ -2070,6 +2104,20 @@ pub(super) async fn run(
                     {
                         shared.work_transfer.owner_left(lease.id());
                         return;
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::WebPreferencesGet | Method::WebPreferencesPatch
+                ) {
+                    if web_preferences
+                        .request(request, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        break;
                     }
                     continue;
                 }

@@ -10,6 +10,8 @@ mod pane_transfer;
 #[path = "http/tab_management.rs"]
 mod tab_management;
 #[cfg(target_os = "linux")]
+mod web_management;
+#[cfg(target_os = "linux")]
 #[path = "http/workspace_management.rs"]
 mod workspace_management;
 #[cfg(target_os = "linux")]
@@ -330,6 +332,21 @@ async fn receive_body(request: Request, next: Next) -> Response {
         && request.uri().path() == "/api/v1/terminal/move-pane/screen"
     {
         1024
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/pane-management"
+    {
+        sodashitsu_protocol::local_tui::MANAGE_PANE_BODY_BYTES
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/workspace-management"
+    {
+        sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_BODY_BYTES
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/tab-management"
+    {
+        sodashitsu_protocol::local_tui::MANAGE_TAB_BODY_BYTES
     } else if cfg!(target_os = "linux")
         && request.method() == axum::http::Method::POST
         && (request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_TAB_PATH
@@ -1049,6 +1066,12 @@ async fn websocket(
 pub(super) fn router(shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = Router::new()
+        .route(web_management::PANE_PATH, post(web_management::pane))
+        .route(
+            web_management::WORKSPACE_PATH,
+            post(web_management::workspace),
+        )
+        .route(web_management::TAB_PATH, post(web_management::tab))
         .route(
             sodashitsu_protocol::workspace_organization::PATH,
             get(workspace_organization::available).post(workspace_organization::manage),

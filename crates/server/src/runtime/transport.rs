@@ -396,6 +396,12 @@ pub(super) async fn finish_services(
     };
     shared.clients.drained().await;
     #[cfg(target_os = "linux")]
+    shared
+        .web_preferences
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
+    #[cfg(target_os = "linux")]
     let notifications = shared.notifications.drain().await;
     #[cfg(target_os = "linux")]
     let git_history = shared.git_history.drain().await;
