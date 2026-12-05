@@ -13,7 +13,9 @@ import type { CommandCatalog } from '../src/custom-commands';
 import type { Snapshot as NativeSnapshot } from '../src/protocol';
 import { NativeSchedules } from './native-schedules';
 import { NativeGraph } from './native-graph';
+import { startNativeAgent } from './native-agent-start';
 import type { ServerEvent } from '@sodashitsu/protocol';
+import { agentStartLabel } from '@sodashitsu/protocol';
 
 export interface NativeViewFacts {
   active(): string | null;
@@ -40,6 +42,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   closeSchedules(): void;
   startGraph():void;
   stopGraph():void;
+  startGraphAgent(pane:string,kind:string,name:string,current:()=>boolean):Promise<void>;
 } {
   let starting: Promise<void> | null = null;
   let viewing: Promise<void> = Promise.resolve();
@@ -137,6 +140,20 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if(method==='agent.kinds') {
+      const input=params as ParamsOf<'agent.kinds'>,workspace=input.workspaceId,tab=input.tabId;
+      const connection=client.connectionId,current=()=>!!connection&&client.connectionId===connection;
+      if(!workspace||!tab||!current())throw new OperationError('stale_connection');
+      const options=await client.graphPaneOptions(workspace,tab,current);
+      if(!current())throw new OperationError('stale_connection');
+      return {kinds:options.engines.map(kind=>({kind,label:agentStartLabel(kind),available:true}))} as ResultOf<M>;
+    }
+    if(method==='agent.start') {
+      const input=params as ParamsOf<'agent.start'>;
+      if(input.args.length)throw new OperationError('invalid_input');
+      await startNativeAgent(client,input.paneId,input.kind,input.name);
+      return {paneId:input.paneId,name:input.name,kind:input.kind} as ResultOf<M>;
+    }
     if(method==='graph.get') return await graph.read() as ResultOf<M>;
     if(method==='graph.update') {const input=params as ParamsOf<'graph.update'>;return await graph.update(input.baseRev,input.ops) as ResultOf<M>;}
     if(method==='graph.pause'||method==='graph.resume') return await graph.pause(method==='graph.pause',(params as ParamsOf<'graph.pause'>).linkId) as ResultOf<M>;
@@ -478,6 +495,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     throw new Error(`Not connected to native operation: ${method}`);
   }
   return {
+    startGraphAgent: (pane,kind,name,current)=>startNativeAgent(client,pane,kind,name,current),
     startGraph:()=>graph.start(),
     stopGraph:()=>graph.stop(),
     openSchedules: changed => schedules.open(changed),

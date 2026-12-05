@@ -55,6 +55,7 @@
       予約の追加対象: 採用 `schedule/ScheduleView.vue`、現行 `web/src/schedules.ts::ScheduleController`、`Client::{scheduleHttp,watchSchedules,unwatchSchedules}` と候補connection adapter。元画面と既存controllerを使い、結果不明を保持する。
       中間実績: 既存予約画面からcurrent ScheduleControllerへ接続し、command予約作成/編集/有効切替/実行/履歴/削除と画面離脱・別browser変更の復帰反映を候補で検証。agent対象投影/desktop reminder/他T4利用単位と正式T4taskcheckは未了。
       追加実績: 既存GraphCanvas/LinkPanelの配置保存、線追加/編集/停止/再開/削除、全体履歴と別接続反映を候補で検証。公開実行回数・停止理由をdomain/CLI/TUI/Webで整合させ、read starvationとoffscreen上限通知を修正して対象単体を確認。agent起動/端末窓・残T4経路と正式taskcheckは未了。
+      追加実績: 既存グラフのフォームからshell/名前付きagent2件を連続追加し、実Bound/UUID/名前とargv各1回をブラウザで検証。監督線だけの再試行は起動1回の回帰/負対照を確認。本文decoderの対象単体6件もPASS、本文・要約/メモのUIは後続。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
 
 - [ ] T5: 質問、通知、拡張、表示面とワークスペースツールを既存導線に戻す

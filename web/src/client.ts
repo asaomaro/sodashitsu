@@ -1,4 +1,5 @@
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
+import { startParams,startReceipt,startNameStatus,type StartReceipt,type NameStatus } from './native-agent-start';
 import { commandCatalog, commandResult, type CommandCatalog, type CommandResult } from './custom-commands';
 import { organizationItems, type OrganizationItems } from './organization-items';
 import { worktreeBody, worktreeReply, worktreeRejection, worktreeUnknown, type WorktreeRequest, type WorktreeReply } from './worktree-management';
@@ -826,7 +827,7 @@ export class Client {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
     const helperOperation = method.startsWith('preview_helper_');
-    const releaseAfterSend = helperOperation || method === 'custom_command_run' || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
+    const releaseAfterSend = helperOperation || method === 'agent_start' || method === 'custom_command_run' || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
       || method === 'notification_summary' || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
@@ -849,6 +850,7 @@ export class Client {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
       const timeout = method.startsWith('graph_pane_') ? 12_000 : method === 'agent_summary' ? 156_000
+        : method === 'agent_start' ? 10_000
         : method === 'agent_resume' ? 25_000
         : method === 'agent_fork_start' ? 25_000
         : method === 'agent_fork_worktree_start' ? 38_000
@@ -2238,6 +2240,25 @@ export class Client {
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('stale_connection');
     if (aborted) throw new OperationError('agent_cancelled');
     return correlatedAgent(value, target);
+  }
+  async startAgent(target:AgentTarget,engine:string,name:string,current:()=>boolean):Promise<StartReceipt> {
+    const params=startParams(target,engine,name),connection=this.localManagementConnection(),valid=()=>connection()&&current();
+    if(!valid())throw new OperationError('stale_connection');
+    let sent=false,result!:StartReceipt;
+    try {
+      await this.control('agent_start',params,value=>{result=startReceipt(value,target,params.engine);},()=>{if(!valid())throw new OperationError('stale_connection');},valid,()=>{sent=true;});
+      if(!valid())throw new OperationError('outcome_unknown');return result;
+    }catch(error){
+      if(sent && (!(error instanceof OperationError)||['outcome_unknown','stale_connection','unavailable'].includes(error.code)))throw new OperationError('outcome_unknown');
+      if(error instanceof OperationError && error.code==='capacity')throw new OperationError('agent_pane_busy');
+      throw error;
+    }
+  }
+  async agentStartNameStatus(target:AgentTarget,operation:UUID,current:()=>boolean):Promise<NameStatus> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current();let status!:NameStatus;
+    await this.control('agent_start_name_status',{operation_id:uuid(operation)},value=>{status=startNameStatus(value,target,operation);},
+      ()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return status;
   }
   async workInspect(workspace: UUID, kind: WorkKind, cancelled?: Promise<void>): Promise<WorkCatalogue> {
     this.requireReady(); const epoch = this.epoch, id = uuid(workspace), agent = workKind(kind);

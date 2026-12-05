@@ -34,6 +34,8 @@ const props = defineProps<{
   y: number;
   /** 前の試みで pane は足せた（やり直しは、起動だけ）。 */
   retrying: boolean;
+  retryBlocked?: boolean;
+  alreadyStarted?: boolean;
 }>();
 const emit = defineEmits<{ submit: [AddFormSubmit]; cancel: [] }>();
 
@@ -54,7 +56,7 @@ const agentKind = computed<string | null>(() => {
 });
 const isAgent = computed(() => choice.value !== "shell");
 const nameInvalid = computed(() => isAgent.value && name.value !== "" && !isValidAgentName(name.value));
-const canSubmit = computed(() => props.busyText === null && !nameInvalid.value && (choice.value === "shell" || (agentKind.value !== null && available(agentKind.value))));
+const canSubmit = computed(() => props.busyText === null && !props.retryBlocked && !nameInvalid.value && (choice.value === "shell" || (agentKind.value !== null && available(agentKind.value))));
 
 watch(otherKind, () => {
   if (otherKind.value !== "") choice.value = "other";
@@ -130,7 +132,7 @@ onMounted(() => void nextTick(() => root.value?.querySelector<HTMLElement>("inpu
     <p v-if="error !== null" class="graph-add-error" role="alert" data-add-error>{{ error }}</p>
     <div class="graph-add-actions">
       <button data-assistant-action type="button" class="graph-add-cancel" :disabled="busyText !== null" @click="emit('cancel')">取りやめ</button>
-      <button data-assistant-action type="button" class="graph-add-submit" :disabled="!canSubmit" data-add-submit @click="submit">{{ retrying ? "もう一度起動する" : "足して、端末を開く" }}</button>
+      <button data-assistant-action type="button" class="graph-add-submit" :disabled="!canSubmit" data-add-submit @click="submit">{{ alreadyStarted ? "監督の線を結ぶ" : retrying ? "もう一度起動する" : "足して、端末を開く" }}</button>
     </div>
   </div>
 </template>

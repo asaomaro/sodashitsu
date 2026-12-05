@@ -87,7 +87,7 @@ export type GraphUpdateResult =
    * `reason: "gone"` は作り直す元（ノード・線）がもう無い。`"conflict"` は作り直すと他の変更と重なった（`build` が `{ conflict }` を返した。
    * 送らない。黙って上書きしない）。
    */
-  | { ok: false; reason: "gone" | "error" | "conflict"; message: string };
+  | { ok: false; reason: "gone" | "error" | "conflict"; message: string; code?: string | null };
 
 /** `update` の `build` が返す、送るものが無い（もう最新がその値）の印。送らずに成功とする。 */
 export const GRAPH_UNCHANGED = Symbol("graph-unchanged");
@@ -266,7 +266,7 @@ export const useGraphStore = defineStore("graph", () => {
             };
           continue;
         }
-        return { ok: false, reason: "error", message: errorText(code, err) };
+        return { ok: false, reason: "error", message: errorText(code, err), code };
       } finally {
         for (const id of limitEdits) {
           const n = (ownLimitEdits.get(id) ?? 1) - 1;

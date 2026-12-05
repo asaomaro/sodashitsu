@@ -7,12 +7,16 @@ export interface Todos { source: ReportRef; state: 'available'|'unavailable'; pa
 const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 function budget(v: unknown): void { let nodes=0; const visit=(x:unknown,depth:number):void=>{if(++nodes>8192||depth>12)throw new ProtocolError();if(x&&typeof x==='object')for(const value of Object.values(x))visit(value,depth+1);};visit(v,1); }
 function array(v: unknown, max: number): unknown[] { if (!Array.isArray(v) || v.length > max) throw new ProtocolError(); return v; }
-export function reportRef(v: unknown): ReportRef {
-  const r=object(v,['kind','session_id','report_revision']);
+export function reportIdentity(v: unknown): Pick<ReportRef, 'kind' | 'session_id'> {
+  const r=object(v,['kind','session_id']);
   if (r.kind !== 'claude' && r.kind !== 'codex' && r.kind !== 'copilot') throw new ProtocolError();
   const id=text(r.session_id,128); if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new ProtocolError();
   if (r.kind === 'copilot' && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(id))) throw new ProtocolError();
-  return {kind:r.kind,session_id:id,report_revision:uuid(r.report_revision)};
+  return {kind:r.kind,session_id:id};
+}
+export function reportRef(v: unknown): ReportRef {
+  const r=object(v,['kind','session_id','report_revision']);
+  return {...reportIdentity({kind:r.kind,session_id:r.session_id}),report_revision:uuid(r.report_revision)};
 }
 export function sameSource(a: ReportRef, b: ReportRef): boolean { return a.kind===b.kind && a.session_id===b.session_id && a.report_revision===b.report_revision; }
 export function fields(v: unknown): NoteFields {

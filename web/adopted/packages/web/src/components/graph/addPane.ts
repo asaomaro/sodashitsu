@@ -17,6 +17,7 @@ export class AddPaneError extends Error {
     message: string,
     /** すでに足した pane（あれば）。 */
     readonly paneId: string | null = null,
+    readonly blocked = false,
   ) {
     super(message);
   }
@@ -32,6 +33,7 @@ export interface AddPaneInput {
   supervisorKey: string | null;
   /** 前の試みで足した pane（エージェントの起動だけやり直すとき）。 */
   existingPaneId?: string | null;
+  alreadyStarted?: boolean;
 }
 
 export interface AddPaneDeps {
@@ -43,8 +45,10 @@ export interface AddPaneDeps {
   newCwdFor(sourcePaneId: string): NewCwd;
   /** グラフにそのノードがある。 */
   hasNode(key: string): boolean;
+  refreshGraph?(): Promise<unknown>;
   /** グラフを更新する（`store/graph` の `update`）。 */
-  updateGraph(build: () => GraphOp[]): Promise<{ ok: true } | { ok: false; message: string }>;
+  updateGraph(build: () => GraphOp[]): Promise<{ ok: true } | { ok: false; message: string; code?: string | null }>;
+  current?(): boolean;
   /** 使われているエージェントの名前（自動の名前の重なりを避ける）。 */
   agentNames(): ReadonlySet<string>;
   sleep(ms: number): Promise<void>;
@@ -57,6 +61,7 @@ export interface AddPaneHooks {
   onPane?(paneId: string): void;
   /** ノードが出た（ここで、選ぶ・窓を開く）。 */
   onNode?(key: string, paneId: string): void;
+  onStarted?(): void;
   /** いま何をしているか（フォームに出す）。 */
   onStep?(text: string): void;
 }
@@ -94,18 +99,21 @@ export function autoAgentName(kind: string, used: ReadonlySet<string>): string {
 }
 
 function fail(err: unknown, prefix: string, paneId: string | null): AddPaneError {
+  if (err instanceof AddPaneError) return err;
   const code = errorCodeOf(err);
   const detail = code === null ? (err instanceof Error ? err.message : "不明なエラー") : clientErrorMessage(code);
-  return new AddPaneError(`${prefix}${detail}`, paneId);
+  return new AddPaneError(`${prefix}${detail}`, paneId, code === 'outcome_unknown' || code === 'committed_state_unavailable' || code === 'agent_start_unconfirmed' || code === 'stale_connection');
 }
 
 export async function addPane(deps: AddPaneDeps, input: AddPaneInput, hooks: AddPaneHooks = {}): Promise<{ paneId: string; key: string }> {
   const waitMs = deps.waitMs ?? 5000;
+  const check=()=>{if(deps.current && !deps.current())throw new AddPaneError('操作対象が変わりました。',paneId,true);};
   const isAgent = input.kind !== "shell";
   if (isAgent && input.name !== "" && !isValidAgentName(input.name)) {
     throw new AddPaneError(clientErrorMessage("invalid_agent_name"));
   }
   let paneId = input.existingPaneId ?? null;
+  check();
   if (paneId === null) {
     const source = splitSourceOf(deps, input.workspaceId);
     if (!source) throw new AddPaneError("この workspace に、分割できる pane がありません。");
@@ -122,15 +130,18 @@ export async function addPane(deps: AddPaneDeps, input: AddPaneInput, hooks: Add
     }
   }
   const key = `local:${paneId}`;
+  check();
   // 画面（session）に新しい pane が届くまで待つ（窓を開く前提）。
   const t0 = Date.now();
-  while (!deps.panes.has(paneId) && Date.now() - t0 < waitMs) await deps.sleep(POLL_MS);
+  while (!deps.panes.has(paneId) && Date.now() - t0 < waitMs) {await deps.sleep(POLL_MS);check();}
   hooks.onPane?.(paneId);
-  while (!deps.hasNode(key) && Date.now() - t0 < waitMs) await deps.sleep(POLL_MS);
+  if(!deps.hasNode(key) && deps.refreshGraph) {await deps.refreshGraph();check();}
+  while (!deps.hasNode(key) && Date.now() - t0 < waitMs) {await deps.sleep(POLL_MS);check();}
   if (!deps.hasNode(key)) throw new AddPaneError("pane は足しましたが、グラフのノードがまだ出ません。しばらくしてから見てください。", paneId);
   hooks.onNode?.(key, paneId);
 
   if (isAgent) {
+    if (!input.alreadyStarted) {
     hooks.onStep?.("エージェントを起動しています…");
     const name = input.name !== "" ? input.name : autoAgentName(input.kind, deps.agentNames());
     let lastErr: unknown = null;
@@ -139,6 +150,7 @@ export async function addPane(deps: AddPaneDeps, input: AddPaneInput, hooks: Add
       try {
         // 送るのは、種類の id・名前・pane の id と、空の args だけ（任意のコマンドの文字列は送らない。decisions D88）。
         await deps.conn.request("agent.start", { name, kind: input.kind, paneId, args: [] });
+        check();
         started = true;
         break;
       } catch (err) {
@@ -148,10 +160,12 @@ export async function addPane(deps: AddPaneDeps, input: AddPaneInput, hooks: Add
       }
     }
     if (!started) throw fail(lastErr, "pane は足しましたが、エージェントを起動できませんでした。", paneId);
+    hooks.onStarted?.();
+    }
     if (input.supervisorKey !== null && input.supervisorKey !== key) {
       const sup = input.supervisorKey;
       const r = await deps.updateGraph(() => [{ op: "add_link", kind: "supervise", from: key as NodeKey, to: sup as NodeKey }]);
-      if (!r.ok) throw new AddPaneError(`エージェントは起動しましたが、監督の線を結べませんでした（${r.message}）。`, paneId);
+      if (!r.ok) throw new AddPaneError(`エージェントは起動しましたが、監督の線を結べませんでした（${r.message}）。`, paneId,r.code==='outcome_unknown');
     }
   }
   return { paneId, key };

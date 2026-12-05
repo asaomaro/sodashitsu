@@ -450,3 +450,15 @@ PASS before: bound first named start; same-socket second start rejected capacity
 PASS after: pending rejected; both named starts bound on same socket; first name retained
 ```
 ブラウザのAddPane結線はこの段階で未実装。正式T4taskcheckへ継承。
+
+## T4 グラフからshell・名前付きagentを追加（中間）
+rootは固定原典addPane.tsとGraphCanvasのフォーム/submit/retry、およびnative panes/agent_start・NameAttempt・WS category/NameLeaseを一次照合。既存画面/分割/CWDを維持し、入力前capacityと両段 untouched だけ元のbusy retryへ、起動・名前は実observeと同物理WS Boundで確定する。
+- `web-design-parity-graph-supervision-negative-v1` exit1/1.954秒（SHA6d78477105a93d56d14a42e427c4ba5a2aa64812f87fa7e630e1ee89389df660）。開始済guardだけ外して元の再起動条件へ戻し、同じ利用操作で失敗。finallyでsource bytes/mode復元、復元SHA277d81be5e487d294b81552dec56925e395d2385e1f9181e51fcfecb0520e4eb。生出力：
+```text
+FAIL graph-add-agent.test.ts > retries only supervision after a confirmed start and does not start the agent twice
+AssertionError: expected [ [ 'agent.start', …(1) ], …(1) ] to have a length of 1 but got 2
+```
+- `web-design-parity-conversation-decoder-v1` exit0/0.802秒（SHA63a47474ac798db9ce4ced491e897b87a235a38333780a0da5cb7009adf11554）：新本文decoder3件と既存tools3件PASS。現在のRust readerのbyte位置ID/UTF16本文上限/offsetごとのdigestも一次確認。まだ本文API/画面は未結線。
+- `web-design-parity-graph-agent-web-v1` exit0/23.641秒（SHAd441512c0db004c98696f2f210c90bcb9c9298cb82d18da39c1b751400be4d50）：type/candidate build、candidate12件（Graph6/start4/addPane2）とnormal193件（Client187/本文3/tools3）PASS。stage receipt厳密相関/partial再送禁止/Bound必要/副作用前busyのみretryと、監督線retry時の起動1回を確認。
+- `web-design-parity-graph-agent-browser-v1` exit0/25.156秒（SHA27cb3b8809939364301195dc22b46f61dd018ae0fe450808be9ce4b98da38c9b）。private実bash/fakeCodex/actual server＋候補assets、元Graphフォームからshellと名前first/secondの2agentを連続追加。実pane/nodeと選択、同WS receipt/Boundの別operation/agent UUID、actualobserveの名前/kind/id一致、argv log各1回を確認。private fixtureの生成Python/HTTPの二重escapeは実行前に修正しsyntax確認。graph端末窓・agentメタデータ描画・実商用CLI・監督線の実配送成功はこのfixtureの対象外。
+正式T4taskcheck/配布切替と全体受入率は未変更。

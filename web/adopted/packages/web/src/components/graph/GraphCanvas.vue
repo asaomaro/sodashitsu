@@ -55,7 +55,7 @@ import { useNormalSessionStore } from "../../store/normalSession.js";
 import { useSettingsStore } from "../../store/settings.js";
 import { useViewStore } from "../../store/view.js";
 import GraphAddForm, { type AddFormKind, type AddFormSubmit } from "./GraphAddForm.vue";
-import { AddPaneError, addPane, type AddPaneDeps } from "./addPane.js";
+import { AddPaneError, addPane, splitSourceOf, type AddPaneDeps } from "./addPane.js";
 import { moveToGroup } from "./moveToGroup.js";
 import { moveNodeTo as runMoveNode } from "./moveNodeTo.js";
 import { dropTargetFor, type DropTarget } from "./moveTarget.js";
@@ -2197,6 +2197,8 @@ interface AddFormState {
   error: string | null;
   /** 前の試みで足せた pane（やり直しは、そこへ起動するだけ）。 */
   createdPaneId: string | null;
+  started: boolean;
+  retryBlocked: boolean;
 }
 const addForm = ref<AddFormState | null>(null);
 const addKinds = ref<AddFormKind[] | null>(null);
@@ -2212,12 +2214,16 @@ function openAddForm(workspaceId: string, trigger: HTMLElement | null): void {
     busyText: null,
     error: null,
     createdPaneId: null,
+    started: false, retryBlocked: false,
   };
+  const form=addForm.value,clientId=session.clientId,machine=machines.selectedId;
+  const source=splitSourceOf({workspaces:session.workspaces,tabs:session.tabs,panes:session.panes},workspaceId);
   addKinds.value = null;
+  if(!source){addKinds.value=[];return;}
   void conn
-    .request("agent.kinds", {})
-    .then((r) => (addKinds.value = r.kinds))
-    .catch(() => (addKinds.value = []));
+    .request("agent.kinds", {workspaceId,tabId:source.tabId})
+    .then((r) => {if(addForm.value===form && session.clientId===clientId && machines.selectedId===machine)addKinds.value=r.kinds;})
+    .catch(() => {if(addForm.value===form && session.clientId===clientId && machines.selectedId===machine)addKinds.value=[];});
 }
 /** フォームが開いている間、フォームの外（ツールバー・サイドバー・キャンバス・画面の外。どこでも）を押すと閉じる（AC-A1）。足している間は閉じない。 */
 function onAddFormOutsidePointerdown(ev: PointerEvent): void {
@@ -2272,43 +2278,61 @@ const addFormPos = computed(() => {
   if (ch > 0) y = Math.max(8, Math.min(y, ch - H - 8));
   return { x, y };
 });
-function addPaneDeps(): AddPaneDeps {
+function addPaneDeps(current:()=>boolean): AddPaneDeps {
   return {
-    conn: conn as unknown as AddPaneDeps["conn"],
+    conn: {request:(method,params)=>{
+      if(method==='agent.start') {
+        const port=conn as typeof conn & {startGraphAgent(pane:string,kind:string,name:string,current:()=>boolean):Promise<void>};
+        const input=params as {paneId:string;kind:string;name:string};
+        return port.startGraphAgent(input.paneId,input.kind,input.name,current);
+      }
+      return (conn as unknown as AddPaneDeps['conn']).request(method,params);
+    }},
     workspaces: session.workspaces,
     tabs: session.tabs,
     panes: session.panes,
     newCwdFor: (id) => buildNewCwd(settings.newCwdPolicy, settings.newCwdPath, id),
     hasNode: (k) => graph.nodes.some((n) => n.key === k),
+    refreshGraph: () => graph.load(),
     updateGraph: async (build) => {
       const r = await graph.update(() => build());
-      return r.ok ? { ok: true } : { ok: false, message: r.message };
+      return r.ok ? { ok: true } : { ok: false, message: r.message,code:r.code };
     },
     agentNames: () => new Set(graph.nodes.map((n) => graph.nodeInfo(n.key).name)),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    current,
   };
 }
 async function submitAddForm(s: AddFormSubmit): Promise<void> {
   const f = addForm.value;
   if (f === null || f.busyText !== null || !conn) return;
+  const clientId=session.clientId,machine=machines.selectedId,workspace=view.workspaceId,tab=view.tabId,selected=selection.value;
+  const current=()=>addForm.value===f && session.clientId===clientId && machines.selectedId===machine && view.graphVisible &&
+    view.workspaceId===workspace && view.tabId===tab && selection.value===selected;
+  const retire=()=>{if(addForm.value===f)addForm.value=null;};
   f.error = null;
   f.busyText = "pane を足しています…";
   try {
     const r = await addPane(
-      addPaneDeps(),
-      { workspaceId: f.workspaceId, kind: s.kind, name: s.name, supervisorKey: s.supervise ? f.supervisorKey : null, existingPaneId: f.createdPaneId },
-      { onStep: (t) => (f.busyText = t), onPane: (id) => (f.createdPaneId = id) },
+      addPaneDeps(current),
+      { workspaceId: f.workspaceId, kind: s.kind, name: s.name, supervisorKey: s.supervise ? f.supervisorKey : null, existingPaneId: f.createdPaneId,alreadyStarted:f.started },
+      { onStep: (t) => (f.busyText = t), onPane: (id) => (f.createdPaneId = id),onStarted:()=>{f.started=true;} },
     );
+    if(!current()){retire();return;}
     addForm.value = null;
     // 足した後（T14d）: ノードを選んで見せ、端末の窓を開く（既存の入口）。
     spaces.requestReveal({ kind: "node", key: r.key });
+    selection.value={kind:'node',key:r.key};
     await nextTick();
+    if(session.clientId!==clientId || machines.selectedId!==machine || !view.graphVisible || selection.value?.kind!=='node' || selection.value.key!==r.key)return;
     openNodeWindow(r.key, true);
   } catch (err) {
+    if(!current()){retire();return;}
     f.busyText = null;
     if (err instanceof AddPaneError) {
       f.error = err.message;
       if (err.paneId !== null) f.createdPaneId = err.paneId;
+      f.retryBlocked=err.blocked;
     } else f.error = err instanceof Error ? err.message : "足せませんでした。";
   }
 }
@@ -2984,6 +3008,8 @@ function chipAria(e: EdgeView): string {
             :busy-text="addForm.busyText"
             :error="addForm.error"
             :retrying="addForm.createdPaneId !== null"
+            :retry-blocked="addForm.retryBlocked"
+            :already-started="addForm.started"
             :x="addFormPos.x"
             :y="addFormPos.y"
             @submit="submitAddForm"

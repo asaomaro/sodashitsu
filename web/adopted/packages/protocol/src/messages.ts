@@ -1321,7 +1321,7 @@ export type AgentStartParams = z.infer<typeof AgentStartParams>;
  * 起動できるエージェントの種類の一覧（20261008-graph-first の PR3。グラフの「足す」フォームの選択肢）。読み取りだけ。**実行ファイルの名前・パス・コマンドは返さない**
  * （種類の id・表示名・サーバのマシンの `PATH` で実行ファイルが見つかるかだけ）。起動は `agent.start`（検査は変えない）。
  */
-export const AgentKindsParams = z.object({});
+export const AgentKindsParams = z.object({workspaceId:workspaceId.optional(),tabId:tabId.optional()});
 export type AgentKindsParams = z.infer<typeof AgentKindsParams>;
 export interface AgentKindsResult {
   kinds: { kind: string; label: string; available: boolean }[];
@@ -1330,8 +1330,6 @@ export interface AgentStartResult {
   paneId: string;
   name: string;
   kind: string;
-  /** 実行ファイルと引数（クォートする前）。 */
-  argv: string[];
 }
 
 // --- エージェントの fork（20261009-agent-fork） -----------------------------------------------------------------

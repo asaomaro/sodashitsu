@@ -45,3 +45,6 @@
 - D25: T4グラフは既存GraphCanvas/LinkPanel/storeを現行の配置・設定・系譜・履歴へ接続し、同じrevisionを揃えたsnapshotだけを公開する。実行回数と手動停止/上限停止はdomainの実値を公開し、履歴から推定しない。strictなCLI/TUI/Web読取りも同時更新し、旧shape救済は作らない。更新中のreadを無限延長せず、一致した最初の読取りを確定して通知を後続読戻しにまとめる。上限通知は常時の既存native watchを単一authorityとし、画面の差分通知を重ねない。graphの候補確認はローカル通常paneと線に限り、agent起動/端末窓/遠隔接続・正式T4taskcheckは後続とする。
 
 - D26: 同じ物理WSで次の名前付きagentを明示起動する際、前のname reservationがPendingなら保護し、Bound/Failedはslotを譲る。既存NameLease Dropはstart receiptのみを閉じ、確定済みagentの名前を消さない。未知の存在記録はfail closedを維持する。start_exists自体の意味や取消/失効/PTY受領の所有を変更しない。既存の私有実WS fixtureで修正前後とPending保護・確定名保持を検証し、この限定guardのために巨大server lib test binaryを再codegenしない。正式T4taskcheck対象に含める。
+
+- D27: T4のグラフ追加は原典のsplit(direction/newCwd)→agent.start→監督線という一連操作を保持し、既存native agent_startの段階別receiptと同WS name_statusへ結ぶ。graphPaneAdd自体を拡張しない。actual PATHから利用可能な種類のみ既存ラベルで示す。両段expected=null/unwrittenだけは無入力を確認できるため既存busy retry対象とし、interrupt済/partial/unknown/名前未確定は盲目再起動しない。起動確定後の監督線失敗は開始済状態を保持し線だけ再試行する（原典の二重起動問題も解消）。旧form/機器/接続/選択からの遅い応答で焦点を移さない。graph端末窓はこの確認に含めず後続。
+- D28: 会話本文はRustのkind/session_id/end/nextと記録版cursorをそのまま検査する小さなdecoderから接続する。Copilot UUIDは原文保持。sessionの検証は既存toolsの純粋identity部分を共用し、仮revisionや仮agent値を用いない。decoder単体の成功を本文UI/要約/メモ完了と数えない。
