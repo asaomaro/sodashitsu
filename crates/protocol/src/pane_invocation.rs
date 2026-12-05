@@ -114,6 +114,7 @@ pub enum Operation {
         session: String,
     },
     AgentReport(Event),
+    AgentUsageReport(crate::agent_usage_report::Report),
     AgentSessionNotes,
     AgentSessionTodos,
     ApprovalReply(approval_reply::Request),
@@ -213,6 +214,9 @@ impl Request {
             "operator_project_git_worktree_diff" if fields.len() == 5 => {
                 Operation::ProjectGitWorktreeDiff
             }
+            "agent_usage_report" if fields.len() == 6 => Operation::AgentUsageReport(
+                crate::agent_usage_report::Report::parse(fields.get("report")?)?,
+            ),
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
@@ -241,6 +245,7 @@ impl Request {
             Operation::Status => "status",
             Operation::Split { .. } => "split",
             Operation::AgentReport(_) => "agent_report",
+            Operation::AgentUsageReport(_) => "agent_usage_report",
             Operation::AgentSessionNotes => "agent_session_notes",
             Operation::AgentSessionTodos => "agent_session_todos",
             Operation::ApprovalReply(_) => approval_reply::OPERATION,
@@ -275,6 +280,9 @@ impl Request {
                 message["session"] = value!(session);
             }
             Operation::AgentReport(event) => message["event"] = event.encode(),
+            Operation::AgentUsageReport(report) => {
+                message["report"] = serde_json::to_value(report).expect("report serialization")
+            }
             Operation::ApprovalReply(request) => message["params"] = request.parameters(),
             Operation::Preview(command) => message["params"] = command.params(),
             Operation::PreviewOpen(request) => message["params"] = request.params(),
@@ -402,7 +410,8 @@ fn parse_line(line: &[u8]) -> Option<Value> {
             input_bytes: LINE_BYTES,
             output_bytes: LINE_BYTES,
             max_depth: 4,
-            max_nodes: 16,
+            // Three bounded quota objects exceed the older 16-node budget.
+            max_nodes: 32,
         },
     )
     .ok()?;

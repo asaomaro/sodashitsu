@@ -62,6 +62,7 @@
       fork自動命名の追加対象: ws agent_fork/readiness、既存Names Starts/通常名前観測、関連fork/name tests、management-client/sodactl/TUI/Webのstrict unavailable理由。D51、private t4-fork-names-design.mdと原典候補式を参照。候補/予約を確定表示せず、全量write後の実ordinary観測でのみBoundする。
       Codex子の追加対象: agent-usageの専用fold/streamとsource/codex_children、既存Broker/親report世代と通常WSの選択、既存子一覧/正式履歴/本文/usage画面。D53とroot一次写しを参照。完全EOF前のprefixやlaunch metadataを現在状態として使わず、正式な親子関係と終端を確認する。T4内で接続・対象検証を継続し、基礎読取りだけでチェックしない。
       資源の追加対象: `protocol/src/resource_monitor.rs`、`server/runtime/resource_monitor` と通常WS/Shared/shutdown、Hubの実active root読取り、PTY owned rootの読み取り専用identity、既存採用ResourceMonitor/SystemFooter/formatterとClient。root原典SystemResources/ResourceProcesses・UIを照合し、実測の欠測と単位を維持する。操作/入力proofの寿命を広げない。
+      アカウント利用枠の追加対象: `agent-usage/src/source/codex_accounts.rs`、`protocol/src/agent_usage_{accounts,report}.rs`、`statusline_wrap.rs`、serverの既存Broker/Hub・agent_integrations・通常WS、`sodactl/src/statusline_run.rs`、既存Dashboard/Settings/usage storeとtyped native adapter。D62/D63を参照。pane無しCodex取得、実Claude peer報告、元表示を維持する設定導入/解除を同じ利用単位で確認し、未取得や結果不明を偽らない。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
 
 - [ ] T5: 質問、通知、拡張、表示面とワークスペースツールを既存導線に戻す
@@ -122,3 +123,6 @@ T4 Codex現在turn/送信の中間実績: current子fileのmodel/effortと実dae
 T4グラフ別tabの追加実績: 原典同様に窓を開いたpaneへtab選択が移ることを維持し、実A窓のACK/出力、close後にBを選び直した新ACK/自然focus/実出力と両方向の入力分離を候補GUIで確認。hidden/意図的な遅延frame注入は別の残確認として保持し、元のtabへ自動復帰する新仕様は追加しない。
 
 T4送信の追加検証: 最終通常server試験で子direct/共有上限/用途別選択/名前保護14件と、親checkedの実full1回・同run clear直前失効/非送信およびproject一致2件が成功。親試験の不正なPTY root actor起動だけを修正し、製品のforeground保護は維持。T4残対応へ継続し、正式全体点検/配布受入は未了。
+
+
+T4アカウント利用枠の中間実績: pane無しCodex枠の0/追記/記録時点を既存Dashboardへ接続。Claudeは既存Settingsから元statusLine表示を保つ導入→実前面peer報告→既存AccountCard→解除で元CRLF bytes復元まで候補GUI確認。Source/protocol/CLI/persist/Webと実server対象20件を確認。離脱後の不要照会停止と256KiB書込み上限を修正し、別件11WIPを含めずチェックポイント化する。cost/分析/残provider、正式taskcheck/配布受入は未完了のまま。

@@ -3315,3 +3315,149 @@ async fn integration_status_requires_current_grant_and_empty_params() {
     .unwrap();
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn statusline_initial_missing_parent_roundtrip_uses_normal_socket() {
+    use crate::runtime::agent_integrations::RootSources;
+    let fixture = AgentHttpFixture::new().await;
+    let settings = fixture.root.join("new-claude-config").join("settings.json");
+    *fixture
+        .server
+        .shared
+        .agent_integrations
+        .override_sources
+        .lock()
+        .unwrap() = Some(RootSources {
+        path: Some(fixture.root.as_os_str().to_owned()),
+        files: [Some(settings.clone()), None, None],
+    });
+    let (mut socket, _) = connected(&fixture).await;
+    assert_eq!(
+        request(
+            &mut socket,
+            1,
+            "agent_statusline_install",
+            Some(json!({"path":"bad"}))
+        )
+        .await["error"]["code"],
+        "invalid_request"
+    );
+    assert_eq!(
+        request(&mut socket, 2, "agent_integrations_status", Some(json!({}))).await["result"]["status_line"],
+        "none"
+    );
+    assert_eq!(
+        request(&mut socket, 3, "agent_statusline_install", Some(json!({}))).await["result"]["outcome"],
+        "committed"
+    );
+    assert!(settings.exists());
+    assert_eq!(
+        request(&mut socket, 4, "agent_integrations_status", Some(json!({}))).await["result"]["status_line"],
+        "installed"
+    );
+    assert_eq!(
+        request(
+            &mut socket,
+            5,
+            "agent_statusline_uninstall",
+            Some(json!({}))
+        )
+        .await["result"]["outcome"],
+        "committed"
+    );
+    assert!(!settings.exists());
+    assert_eq!(
+        request(&mut socket, 6, "agent_integrations_status", Some(json!({}))).await["result"]["status_line"],
+        "none"
+    );
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn statusline_install_rejects_settings_that_would_exceed_read_limit() {
+    use crate::runtime::agent_integrations::RootSources;
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = AgentHttpFixture::new().await;
+    let config = fixture.root.join("near-limit-claude-config");
+    std::fs::create_dir(&config).unwrap();
+    let settings = config.join("settings.json");
+    // Valid settings below the 256 KiB read limit, with less than one wrapper
+    // command's worth of spare space.
+    let original = format!("{{\"padding\":\"{}\"}}", "x".repeat(256 * 1024 - 40));
+    assert!(original.len() < 256 * 1024);
+    std::fs::write(&settings, original.as_bytes()).unwrap();
+    std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o600)).unwrap();
+    *fixture
+        .server
+        .shared
+        .agent_integrations
+        .override_sources
+        .lock()
+        .unwrap() = Some(RootSources {
+        path: Some(fixture.root.as_os_str().to_owned()),
+        files: [Some(settings.clone()), None, None],
+    });
+    let (mut socket, _) = connected(&fixture).await;
+    let result = request(&mut socket, 1, "agent_statusline_install", Some(json!({}))).await;
+    assert!(result.get("error").is_some(), "{result}");
+    assert_eq!(std::fs::read(&settings).unwrap(), original.as_bytes());
+    assert!(
+        !config
+            .join(".sodashitsu-statusline")
+            .join("state.json")
+            .exists()
+    );
+    assert_eq!(
+        request(&mut socket, 2, "agent_integrations_status", Some(json!({}))).await["result"]["status_line"],
+        "none"
+    );
+    // A large original command uses the sidecar. User edits can fill the
+    // current document so restoring that command would exceed the same limit.
+    let old = json!({"padding":"", "statusLine":{"type":"command", "command":"x".repeat(9000)}});
+    std::fs::write(&settings, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(
+        request(&mut socket, 3, "agent_statusline_install", Some(json!({}))).await["result"]["outcome"],
+        "committed"
+    );
+    let mut edited: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    edited["padding"] = json!("y".repeat(256 * 1024 - 1000));
+    let bytes = serde_json::to_vec(&edited).unwrap();
+    assert!(bytes.len() < 256 * 1024);
+    std::fs::write(&settings, &bytes).unwrap();
+    assert_eq!(
+        request(
+            &mut socket,
+            4,
+            "agent_statusline_uninstall",
+            Some(json!({}))
+        )
+        .await["error"]["code"],
+        "invalid_request"
+    );
+    assert_eq!(std::fs::read(&settings).unwrap(), bytes);
+    assert!(
+        config
+            .join(".sodashitsu-statusline")
+            .join("state.json")
+            .exists()
+    );
+    edited["padding"] = json!("");
+    std::fs::write(&settings, serde_json::to_vec(&edited).unwrap()).unwrap();
+    assert_eq!(
+        request(
+            &mut socket,
+            5,
+            "agent_statusline_uninstall",
+            Some(json!({}))
+        )
+        .await["result"]["outcome"],
+        "committed"
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&std::fs::read(&settings).unwrap()).unwrap(),
+        old
+    );
+    drop(socket);
+    fixture.finish().await;
+}

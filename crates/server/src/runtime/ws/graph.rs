@@ -127,6 +127,12 @@ pub(super) fn start(
     shared: &Arc<Shared>,
     lease: &ClientLease,
 ) -> Result<Pending, (u32, Error)> {
+    if matches!(
+        request.method,
+        Method::AgentStatuslineInstall | Method::AgentStatuslineUninstall
+    ) {
+        return start_statusline_mutation(request, shared, lease, occupied);
+    }
     let id = request.id;
     if shared.actor.is_some() {
         return Err((id, Error::Unauthorized));
@@ -556,4 +562,68 @@ mod history_tests {
         .unwrap();
         assert_eq!(compact["runs"].as_array().unwrap().len(), RESPONSE_LIMIT);
     }
+}
+
+// Accepted mutations remain owned by the integration service after WS departure.
+fn start_statusline_mutation(
+    request: Request,
+    shared: &Arc<Shared>,
+    lease: &ClientLease,
+    occupied: bool,
+) -> Result<Pending, (u32, Error)> {
+    use super::super::agent_integrations::statusline_workflow::{self, Failure, ResultValue};
+    use sodashitsu_protocol::statusline_wrap::{Mutation, MutationOutcome};
+    let id = request.id;
+    if shared.actor.is_some() {
+        return Err((id, Error::Unauthorized));
+    }
+    if occupied {
+        return Err((id, Error::Busy));
+    }
+    if request
+        .params
+        .as_ref()
+        .and_then(Value::as_object)
+        .is_none_or(|v| !v.is_empty())
+    {
+        return Err((id, Error::InvalidInput));
+    }
+    let grant = lease.grant(&shared.auth).map_err(|e| (id, e))?;
+    if !grant.normal_session() {
+        return Err((id, Error::Unauthorized));
+    }
+    let service = &shared.agent_integrations;
+    let paths = service.statusline_paths().ok_or((id, Error::Unavailable))?;
+    let pool = service.pool.clone();
+    let operation_grant = grant.clone();
+    let install = matches!(request.method, Method::AgentStatuslineInstall);
+    let receipt = service
+        .statusline_owner
+        .start(async move {
+            if install {
+                statusline_workflow::install(pool, paths, operation_grant).await
+            } else {
+                statusline_workflow::uninstall(pool, paths, operation_grant).await
+            }
+        })
+        .map_err(|_| (id, Error::Busy))?;
+    let query = Box::pin(async move {
+        let result = receipt.await.map_err(|_| Error::Unavailable)?;
+        let outcome = match result {
+            Ok(ResultValue::Committed) => MutationOutcome::Committed,
+            Ok(ResultValue::Unchanged) => MutationOutcome::Unchanged,
+            Err(Failure::Partial) => MutationOutcome::Partial,
+            Err(Failure::Unknown) => MutationOutcome::OutcomeUnknown,
+            Err(Failure::Busy) => return Err(Error::Busy),
+            Err(Failure::Invalid) => return Err(Error::InvalidInput),
+            Err(Failure::Changed | Failure::Detached) => return Err(Error::Conflict),
+        };
+        serde_json::to_value(Mutation { outcome }).map_err(|_| Error::Internal)
+    });
+    Ok(Pending {
+        id,
+        grant,
+        query,
+        max_bytes: 2048,
+    })
 }

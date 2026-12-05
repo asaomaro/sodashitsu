@@ -1793,3 +1793,338 @@ while True: time.sleep(.1)
     daemon.await.unwrap();
     f.finish().await; // shutdown drains the owned prompt permit
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_quotas_work_without_a_pane_and_cache_real_observation_time() {
+    let f = AgentHttpFixture::new().await;
+    let directory = f.root.join(".codex/sessions/2026/01/01");
+    fs::create_dir_all(&directory).unwrap();
+    let record = directory.join("rollout-a.jsonl");
+    let row = |percent| json!({"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":percent,"window_minutes":300},"secondary":{"used_percent":12.5,"window_minutes":10080},"plan_type":"plus"}}});
+    fs::write(&record, format!("{}\n", row(0.0))).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let bad = socket
+        .call("agent_usage_accounts", Some(json!({"path":"/not-allowed"})))
+        .await;
+    assert!(bad.get("error").is_some(), "{bad}");
+    let first = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    assert_eq!(first["result"]["version"], 1, "{first}");
+    assert_eq!(
+        first["result"]["accounts"].as_array().unwrap().len(),
+        1,
+        "{first}"
+    );
+    let account = &first["result"]["accounts"][0];
+    assert_eq!(account["kind"], "codex");
+    assert_eq!(account["source"], "rollout");
+    assert_eq!(account["key"].as_str().unwrap().len(), 16);
+    assert!(account["recorded_at_ms"].is_null());
+    assert!(account["observed_at_ms"].as_u64().unwrap() > 0);
+    assert_eq!(account["windows"][0]["used_percent"], 0.0);
+    assert_eq!(account["windows"][1]["used_percent"], 12.5);
+    let visible = first.to_string();
+    assert!(!visible.contains(f.root.to_str().unwrap()));
+    fs::write(&record, format!("{}\n", row(40.0))).unwrap();
+    let cached = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    assert_eq!(cached["result"], first["result"]); // same observed time, not a fabricated refresh
+    fs::write(&record, format!("{}\n{}\n", row(40.0), "x".repeat(300_000))).unwrap();
+    f.server.shared.agent_usage.expire_accounts_for_test();
+    let refreshing = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    assert_eq!(refreshing["result"]["scanning"], true, "{refreshing}");
+    assert_eq!(
+        refreshing["result"]["accounts"],
+        first["result"]["accounts"]
+    );
+    let updated = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    assert_eq!(updated["result"]["scanning"], false, "{updated}");
+    assert_eq!(
+        updated["result"]["accounts"][0]["windows"][0]["used_percent"],
+        40.0
+    );
+    socket.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_partial_scan_advances_on_next_poll_without_publishing_intermediate_data() {
+    let f = AgentHttpFixture::new().await;
+    let directory = f.root.join(".codex/sessions/2026/01/01");
+    fs::create_dir_all(&directory).unwrap();
+    let row = json!({"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":8}}}});
+    fs::write(
+        directory.join("rollout-a.jsonl"),
+        format!("{row}\n{}\n", "x".repeat(300_000)),
+    )
+    .unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let pending = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    assert_eq!(pending["result"]["scanning"], true, "{pending}");
+    assert_eq!(pending["result"]["accounts"], json!([]));
+    let done = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    assert_eq!(done["result"]["scanning"], false, "{done}");
+    assert_eq!(
+        done["result"]["accounts"][0]["windows"][0]["used_percent"],
+        8.0
+    );
+    socket.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn simultaneous_account_screens_share_one_worker_and_last_close_cancels_it() {
+    let f = AgentHttpFixture::new().await;
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let mut one = Socket::open(&f, &f.cookie).await;
+    let mut two = Socket::open(&f, &f.cookie).await;
+    let gate = f.server.shared.agent_usage.read_fixture();
+    let _first = one.send_call("agent_usage_accounts", Some(json!({}))).await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    // Account I/O owns one physical slot, but must not occupy the separate
+    // session-history request slot on the same WebSocket.
+    let sessions = one.call("agent_sessions", None).await;
+    assert!(sessions["result"]["sessions"].is_array(), "{sessions}");
+    let _second = two.send_call("agent_usage_accounts", Some(json!({}))).await;
+    timeout(QUICK, async {
+        while f.server.shared.agent_usage.account_waiters_for_test() != 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    one.send_close().await;
+    timeout(QUICK, async {
+        while f.server.shared.agent_usage.account_waiters_for_test() != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    two.send_close().await;
+    timeout(QUICK, gate.exited.notified()).await.unwrap();
+    f.server.shared.agent_usage.wait_for_read_capacity().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn claude_quota_early_report_requires_foreground_peer_and_survives_pane_retirement() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sodashitsu_protocol::agent_usage_report::{Report, Window};
+    use std::os::unix::fs::PermissionsExt;
+    const SESSION: &str = "11111111-1111-4111-8111-111111111111";
+    // Keep the default fixture from running its own root/claude executable.
+    let f = AgentHttpFixture::with_shell().await;
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/sh"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let pane: Uuid = created["pane_id"].as_str().unwrap().parse().unwrap();
+    let (address, mut quota) = child_scope(&f.server, &f.secret(), pane).await;
+    let run = quota.target.run_id;
+    let value = Report {
+        session_id: SESSION.parse().unwrap(),
+        config_key: "1234567890abcdef".into(),
+        config_name: Some("custom".into()),
+        five_hour: Some(Window {
+            used_percent: 0.0,
+            resets_at_ms: Some(100_000),
+        }),
+        seven_day: None,
+        spend_limit: None,
+    };
+    quota.operation = Invocation::AgentUsageReport(value.clone());
+    // The test process is not the pane's actual foreground Claude peer.
+    assert!(matches!(invoke(&address, &quota).await, Reply::Rejected(_)));
+    let original_target = quota.target;
+    quota.target.run_id = Uuid::new_v4();
+    assert!(matches!(invoke(&address, &quota).await, Reply::Rejected(_)));
+    quota.target = original_target;
+    let (_, mut start_claim) = child_scope(&f.server, &f.secret(), pane).await;
+    start_claim.operation = start(Engine::Claude, SESSION);
+    let (_, mut wrong_session) = child_scope(&f.server, &f.secret(), pane).await;
+    wrong_session.operation = Invocation::AgentUsageReport(Report {
+        session_id: Uuid::from_u128(99),
+        five_hour: Some(Window {
+            used_percent: 99.0,
+            resets_at_ms: None,
+        }),
+        ..value.clone()
+    });
+    let (_, mut codex_start) = child_scope(&f.server, &f.secret(), pane).await;
+    codex_start.operation = start(Engine::Codex, SESSION);
+    let (_, mut wrong_engine) = child_scope(&f.server, &f.secret(), pane).await;
+    wrong_engine.operation = Invocation::AgentUsageReport(Report {
+        five_hour: Some(Window {
+            used_percent: 99.0,
+            resets_at_ms: None,
+        }),
+        ..value.clone()
+    });
+    let (_, mut empty_claim) = child_scope(&f.server, &f.secret(), pane).await;
+    empty_claim.operation = Invocation::AgentUsageReport(Report {
+        five_hour: None,
+        ..value
+    });
+    let actor = f.root.join("claude");
+    fs::copy("/usr/bin/python3", &actor).unwrap();
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("claude-quota.py");
+    fs::write(&script, r#"import os,pathlib,socket,sys,time
+quota,start,wrong,empty,codex_start,wrong_engine,early,start_trigger,ready,trigger,done=sys.argv[1:]
+def send(path):
+ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+  peer.connect('\0'+os.environ['SODA_PANE_SOCKET']); peer.sendall(pathlib.Path(path).read_bytes()); return peer.makefile('rb').readline()
+a=send(quota); pathlib.Path(early).write_bytes(a)
+while not pathlib.Path(start_trigger).exists(): time.sleep(.01)
+b=send(start); pathlib.Path(ready).write_bytes(b)
+while not pathlib.Path(trigger).exists(): time.sleep(.01)
+pathlib.Path(done).write_bytes(send(wrong)+send(empty)+send(codex_start)+send(wrong_engine))
+while True: time.sleep(.1)
+"#).unwrap();
+    let quota_path = f.root.join("quota-claim");
+    let start_path = f.root.join("quota-start");
+    let empty_path = f.root.join("quota-empty");
+    let wrong_path = f.root.join("quota-wrong");
+    let codex_path = f.root.join("quota-codex");
+    let engine_path = f.root.join("quota-engine");
+    let early = f.root.join("quota-early");
+    let start_trigger = f.root.join("quota-start-trigger");
+    let ready = f.root.join("quota-ready");
+    let trigger = f.root.join("quota-trigger");
+    let done = f.root.join("quota-done");
+    fs::write(&quota_path, quota.encode()).unwrap();
+    fs::write(&start_path, start_claim.encode()).unwrap();
+    fs::write(&wrong_path, wrong_session.encode()).unwrap();
+    fs::write(&empty_path, empty_claim.encode()).unwrap();
+    fs::write(&codex_path, codex_start.encode()).unwrap();
+    fs::write(&engine_path, wrong_engine.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {} {} {} {} {} {} {} {} {} {}\n",
+        actor.display(),
+        script.display(),
+        quota_path.display(),
+        start_path.display(),
+        wrong_path.display(),
+        empty_path.display(),
+        codex_path.display(),
+        engine_path.display(),
+        early.display(),
+        start_trigger.display(),
+        ready.display(),
+        trigger.display(),
+        done.display()
+    );
+    let input=socket.call("pane_input",Some(json!({"pane_id":pane,"run_id":run,"data_base64":URL_SAFE_NO_PAD.encode(command.as_bytes())}))).await;
+    assert_eq!(input["result"]["accepted_bytes"], command.len(), "{input}");
+    timeout(QUICK, async {
+        while !early.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(early).unwrap()).unwrap(),
+        Reply::ReportAccepted(quota.target)
+    );
+    let before = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    assert!(
+        before["result"]["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["kind"] != "claude")
+    );
+    fs::write(&start_trigger, "").unwrap();
+    timeout(QUICK, async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(quota.target)
+    );
+    let first = timeout(Duration::from_secs(4), async {
+        loop {
+            let reply = socket.call("agent_usage_accounts", Some(json!({}))).await;
+            if let Some(account) = reply["result"]["accounts"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|row| row["kind"] == "claude"))
+            {
+                break account.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(first["windows"][0]["used_percent"], 0.0);
+    assert!(first["recorded_at_ms"].is_null());
+    fs::write(&trigger, "").unwrap();
+    timeout(QUICK, async {
+        while !done.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let replies = fs::read(done).unwrap();
+    for line in replies.split_inclusive(|b| *b == b'\n') {
+        assert_eq!(
+            Reply::parse(line).unwrap(),
+            Reply::ReportAccepted(quota.target)
+        );
+    }
+    let after = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    let account = after["result"]["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["kind"] == "claude")
+        .unwrap();
+    assert_eq!(account, &first);
+    let stopped = f
+        .client
+        .post(format!("{}/api/v1/panes/{pane}/stop", f.server.url()))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &socket.id)
+        .header("soda-run-id", run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), StatusCode::OK);
+    let after = socket.call("agent_usage_accounts", Some(json!({}))).await;
+    assert!(
+        after["result"]["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row == &first)
+    );
+    socket.close().await;
+    f.finish().await;
+}

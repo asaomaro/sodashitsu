@@ -376,6 +376,7 @@ async fn connection(
                 let engine = match &authenticated.request.operation {
                     Operation::AgentReport(Event::Start { engine, .. }) => Some(*engine),
                     Operation::AgentReport(Event::CodexTurn { .. }) => Some(Engine::Codex),
+                    Operation::AgentUsageReport(_) => Some(Engine::Claude),
                     _ => None,
                 };
                 let _initial = if let Some(engine) = engine

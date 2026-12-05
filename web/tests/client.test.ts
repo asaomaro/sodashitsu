@@ -3415,3 +3415,31 @@ it('does not dispatch a retired child and does not replay an unknown receipt',as
   await expect(f.c.sendChildControl({workspace_id:W,pane_id:P,run_id:R},C,T,C,T,'hello',()=>true)).rejects.toMatchObject({code:'outcome_unknown'});
   expect(socket.sent.filter(row=>row.method==='child_send')).toHaveLength(1);
 });
+
+
+it('requests a strict account snapshot and discards a retired connection receipt',async()=>{
+ const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;let request:Sent|undefined,current=true;
+ socket.handler=value=>{if(value.method==='agent_usage_accounts')request=value;};
+ const pending=f.c.readUsageAccounts(()=>current);await tick();expect(request?.params).toEqual({});
+ current=false;socket.reply(request!.id,{version:1,accounts:[],partial:false,scanning:false,observed_at_ms:10});
+ await expect(pending).rejects.toMatchObject({code:'stale_connection'});
+ expect(socket.sent.filter(v=>v.method==='agent_usage_accounts')).toHaveLength(1);
+});
+
+it('uses strict native statusline requests and preserves an ambiguous mutation outcome', async () => {
+  const f = fixture(); await f.ready(); const socket = f.sockets.at(-1)!;
+  const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'}},status_line:'none'};
+  socket.handler = value => queueMicrotask(() => {
+    if (value.method === 'agent_integrations_status') socket.reply(value.id,status);
+    else if (value.method === 'agent_statusline_install') socket.reply(value.id,{outcome:'partial'});
+    else if (value.method === 'agent_statusline_uninstall') socket.reply(value.id,{outcome:'fabricated'});
+  });
+  const current = f.c.localManagementConnection();
+  expect(await f.c.readIntegrations(current)).toEqual(status);
+  expect(await f.c.changeStatusline('install',current)).toBe('partial');
+  await expect(f.c.changeStatusline('uninstall',current)).rejects.toMatchObject({code:'outcome_unknown'});
+  const sent = socket.sent.filter(x => x.method.startsWith('agent_'));
+  expect(sent.map(x => [x.method,x.params])).toEqual([
+    ['agent_integrations_status',{}],['agent_statusline_install',{}],['agent_statusline_uninstall',{}],
+  ]);
+});

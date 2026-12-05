@@ -106,6 +106,7 @@ pub(super) mod linux {
         match (&request.operation, Reply::parse(&line)) {
             (Operation::Status, Some(reply @ Reply::Running(target)))
             | (Operation::AgentReport(_), Some(reply @ Reply::ReportAccepted(target)))
+            | (Operation::AgentUsageReport(_), Some(reply @ Reply::ReportAccepted(target)))
                 if target == request.target =>
             {
                 Ok(reply)

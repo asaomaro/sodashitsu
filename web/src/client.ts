@@ -1,4 +1,6 @@
+import { decodeIntegrationStatus, decodeMutation, type NativeIntegrationStatus } from './native-statusline';
 import { childControl, childSend, type ChildControl, type ChildSend } from './child-control';
+import { accountSnapshot, type AccountSnapshot } from './agent-usage-accounts';
 import { codexChildren, codexHistory, type CodexChildren } from './codex-children';
 import { childUsage, type ChildUsageResult } from './child-usage';
 import { childId, childPage, childSelection, type ChildPage } from './child-transcript';
@@ -850,7 +852,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'agent_prompt_checked' ? 1024 : method === 'child_control' || method === 'child_send' ? 2048 : method === 'child_usage_read' ? 65536 : method === 'codex_subagents' ? 128 * 1024 : method === 'child_history' ? 1024 * 1024 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage_accounts' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'agent_prompt_checked' ? 1024 : method === 'child_control' || method === 'child_send' ? 2048 : method === 'child_usage_read' ? 65536 : method === 'codex_subagents' ? 128 * 1024 : method === 'child_history' ? 1024 * 1024 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -859,6 +861,27 @@ export class Client {
         afterSend?.(id);
       } catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
     });
+  }
+  async readIntegrations(current: () => boolean): Promise<NativeIntegrationStatus> {
+    if (!current()) throw new OperationError('stale_connection');
+    const raw = await this.request('agent_integrations_status', {}, undefined, current);
+    if (!current()) throw new OperationError('stale_connection');
+    return decodeIntegrationStatus(raw);
+  }
+  async changeStatusline(action: 'install' | 'uninstall', current: () => boolean) {
+    if (!current()) throw new OperationError('stale_connection');
+    let sent = false;
+    try {
+      const raw = await this.request(action === 'install' ? 'agent_statusline_install' : 'agent_statusline_uninstall',
+        {}, undefined, current, 30_000, undefined, undefined, () => { sent = true; });
+      if (!current()) throw new OperationError('outcome_unknown');
+      try { return decodeMutation(raw); } catch { throw new OperationError('outcome_unknown'); }
+    } catch (error) {
+      if (sent && (!current() || error instanceof ProtocolError || error instanceof OperationError &&
+          ['outcome_unknown', 'stale_connection', 'unavailable'].includes(error.code)))
+        throw new OperationError('outcome_unknown');
+      throw error;
+    }
   }
   private control(
     method: string, params?: unknown, apply?: (result: unknown) => void, beforeSend?: () => void,
@@ -880,7 +903,7 @@ export class Client {
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
-      || method === 'agent_prompt_checked' || method === 'child_control' || method === 'child_send' || method === 'codex_subagents' || method === 'child_history'
+      || method === 'agent_usage_accounts' || method === 'agent_prompt_checked' || method === 'child_control' || method === 'child_send' || method === 'codex_subagents' || method === 'child_history'
       || method === 'child_history_transcript_open' || method === 'child_history_usage_open'
       || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close' || method === 'child_usage_open' || method === 'child_usage_read'
       || (method === 'state_read' && current !== undefined)
@@ -1085,6 +1108,12 @@ export class Client {
   }
   readSystemResources(current: () => boolean) { return this.resourceRead('system_resources',systemResources,current); }
   readResourceMonitor(current: () => boolean) { return this.resourceRead('resource_monitor',resourceMonitor,current); }
+
+  async readUsageAccounts(current:()=>boolean):Promise<AccountSnapshot> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current();let snapshot!:AccountSnapshot;
+    await this.control('agent_usage_accounts',{},value=>{snapshot=accountSnapshot(value);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return snapshot;
+  }
 
   async readAgentUsage(input: UsageTarget, current: () => boolean): Promise<UsageReading> {
     const target=usageTarget(input), connection=this.localManagementConnection(), valid=()=>connection()&&current();

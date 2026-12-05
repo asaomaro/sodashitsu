@@ -83,7 +83,7 @@ async fn exercise(result: Value, json_output: bool, expected: i32) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 fn status() -> Value {
-    json!({"agents":{"claude":{"cli":"detected","hook":"installed"},"codex":{"cli":"not_detected","hook":"needs_update"},"copilot":{"cli":"unknown","hook":"not_installed"}}})
+    json!({"agents":{"claude":{"cli":"detected","hook":"installed"},"codex":{"cli":"not_detected","hook":"needs_update"},"copilot":{"cli":"unknown","hook":"not_installed"}},"status_line":"none"})
 }
 #[tokio::test]
 async fn status_table_and_json() {

@@ -25,6 +25,7 @@ mod project_exec;
 mod project_read;
 #[cfg(target_os = "linux")]
 mod project_transport;
+mod statusline_run;
 mod web_preview;
 #[cfg(target_os = "linux")]
 mod work_mcp;
@@ -200,6 +201,9 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "statusline-run") {
+        return statusline_run::run(&args[1..]);
+    }
     if matches!(args.as_slice(), [agent, integrations, ..] if agent == "agent" && integrations == "integrations")
     {
         return handle_result(agent_integrations::run(&args[2..]).map(|()| ExitCode::SUCCESS));

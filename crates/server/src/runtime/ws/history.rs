@@ -50,6 +50,7 @@ pub(super) struct Reply {
 
 enum Action {
     List(ListRequest, Instant),
+    Accounts(Instant),
     Resume(ResumeRequest, Instant, Arc<RunSendGate>),
     ForkPreview(sodashitsu_agent_observation::Request, Instant),
     ForkWorktreePreview(super::agent_fork::WorktreePreviewRequest, Instant),
@@ -91,7 +92,8 @@ pub(super) fn start(
         .map_err(|error| (id, agents::runtime(error)))?;
     if matches!(
         request.method,
-        Method::AgentForkPreview
+        Method::AgentUsageAccounts
+            | Method::AgentForkPreview
             | Method::AgentForkWorktreePreview
             | Method::AgentForkWorktreeStart
             | Method::AgentForkStart
@@ -102,6 +104,16 @@ pub(super) fn start(
         return Err((id, Failure::Unauthorized));
     }
     let (action, resume_admission) = match request.method {
+        Method::AgentUsageAccounts => {
+            if !request
+                .params
+                .as_ref()
+                .is_some_and(sodashitsu_protocol::agent_usage_accounts::request)
+            {
+                return Err((id, Failure::Invalid));
+            }
+            (Action::Accounts(agent_usage::deadline()), None)
+        }
         Method::AgentSessions => {
             let params = ListRequest::parse(request.params.unwrap_or_else(|| json!({})))
                 .map_err(|_| (id, Failure::Invalid))?;
@@ -187,6 +199,14 @@ pub(super) fn start(
     tokio::spawn(async move {
         let operation = async {
             let (encoded, deadline, publication_scope) = match action {
+                Action::Accounts(deadline) => {
+                    let snapshot = shared
+                        .agent_usage
+                        .accounts(connection.clone(), deadline)
+                        .await?;
+                    let encoded = snapshot.encode(id).map_err(|_| Failure::Internal)?;
+                    (encoded, Some(deadline), None)
+                }
                 Action::List(params, deadline) => {
                     let catalogue = tokio::time::timeout_at(
                         deadline.into(),

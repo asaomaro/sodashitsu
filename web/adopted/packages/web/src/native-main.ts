@@ -584,7 +584,8 @@ connection.onOpened(() => viewSync.onConnectionOpened());
 // 利用状況の配信（20261010-agent-usage PR3・PR4）。ダッシュボードか pane の利用状況の窓が見えていて、タブが前面で、接続が開いている間だけ、サーバへ頼む（見ている、の数え方は 1 つ）。
 const usageStore=useUsageStore(pinia);
 const nativeUsage=new NativeUsage({client:connection.client,resolve:pane=>connection.conversationTarget(pane),
-  demand:(key,pane)=>connection.setConversationDemand(key,pane),replace:(pane,value,reading)=>usageStore.replaceNativePane(pane,value,reading),fail:pane=>usageStore.failNativePane(pane)});
+  demand:(key,pane)=>connection.setConversationDemand(key,pane),replace:(pane,value,reading)=>usageStore.replaceNativePane(pane,value,reading),fail:pane=>usageStore.failNativePane(pane),
+  readAccounts:current=>connection.client.readUsageAccounts(current),replaceAccounts:snapshot=>usageStore.replaceNativeAccounts(snapshot),failAccounts:()=>usageStore.failNativeAccounts()});
 connection.onReportedSessionChanged(pane=>nativeUsage.invalidate(pane));
 const syncNativeUsage=()=>{
   const active=document.visibilityState==='visible' && view.connectionState==='open' && machines.selectedId===LOCAL_MACHINE_ID;
@@ -592,8 +593,9 @@ const syncNativeUsage=()=>{
   const statusline=view.screen==='base' && loadStatuslineSettings(settings.statuslineSettings).enabled;
   const info=view.paneInfoPaneId ?? (view.dialogContext?.kind==='paneInfo'?view.dialogContext.paneId:null);
   const ids=[...session.panes.values()].filter(p=>!p.virtual&&((view.dashboardVisible||sidebar)&&!!p.agent || statusline&&p.tabId===view.tabId&&!!p.agent || p.id===info)).map(p=>p.id);
-  nativeUsage.setDemand(ids,active);
-  if(!active && machines.selectedId!==LOCAL_MACHINE_ID)usageStore.markUnsupported();
+  const statuslineAccounts=statusline&&[...session.panes.values()].some(p=>!p.virtual&&p.tabId===view.tabId&&!!p.agent);
+  nativeUsage.setDemand(ids,active,view.dashboardVisible||!!info||statuslineAccounts);
+  if(!active && machines.selectedId!==LOCAL_MACHINE_ID){usageStore.clear();usageStore.markUnsupported();}
 };
 connection.onOpened(syncNativeUsage);
 connection.onClosed(()=>{nativeUsage.close();usageStore.clear();});

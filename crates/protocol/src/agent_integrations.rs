@@ -37,6 +37,7 @@ pub struct Agents {
 #[serde(deny_unknown_fields)]
 pub struct Status {
     pub agents: Agents,
+    pub status_line: crate::statusline_wrap::State,
 }
 
 #[cfg(test)]
@@ -44,7 +45,7 @@ mod tests {
     use super::*;
     #[test]
     fn strict_status() {
-        let good = r#"{"agents":{"claude":{"cli":"detected","hook":"installed"},"codex":{"cli":"not_detected","hook":"needs_update"},"copilot":{"cli":"unknown","hook":"not_installed"}}}"#;
+        let good = r#"{"agents":{"claude":{"cli":"detected","hook":"installed"},"codex":{"cli":"not_detected","hook":"needs_update"},"copilot":{"cli":"unknown","hook":"not_installed"}},"status_line":"none"}"#;
         assert!(serde_json::from_str::<Status>(good).is_ok());
         for bad in [
             good.replace("detected", "maybe"),

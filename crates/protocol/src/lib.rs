@@ -197,6 +197,10 @@ pub mod agent_transfer;
 #[cfg(feature = "json")]
 pub mod agent_usage;
 #[cfg(feature = "json")]
+pub mod agent_usage_accounts;
+#[cfg(feature = "json")]
+pub mod agent_usage_report;
+#[cfg(feature = "json")]
 pub mod browser_context;
 #[cfg(feature = "json")]
 pub mod child_control;
@@ -262,3 +266,6 @@ pub mod terminal_launch;
 
 #[cfg(feature = "json")]
 pub mod web_preferences;
+
+#[cfg(feature = "json")]
+pub mod statusline_wrap;

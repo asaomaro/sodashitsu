@@ -141,6 +141,48 @@ impl Default for ReportGeneration {
     }
 }
 
+#[cfg(target_os = "linux")]
+struct PendingQuota {
+    report: sodashitsu_protocol::agent_usage_report::Report,
+    origin: Arc<super::super::pane_invocation::ReportOrigin>,
+    run: Uuid,
+    next: tokio::time::Instant,
+    retry: u8,
+}
+#[cfg(target_os = "linux")]
+fn quota_session_matches(raw: &str, expected: Uuid) -> bool {
+    // SessionId preserves case and may hold non-UUID provider IDs. Accept only
+    // the standard hyphenated UUID form, comparing UUID values symmetrically.
+    raw.len() == 36
+        && Uuid::parse_str(raw)
+            .is_ok_and(|parsed| parsed == expected && raw.eq_ignore_ascii_case(&parsed.to_string()))
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn quota_session_requires_standard_uuid_with_case_insensitive_identity() {
+    let id = Uuid::parse_str("abcdefab-cdef-4abc-8def-abcdefabcdef").unwrap();
+    assert!(quota_session_matches(
+        "abcdefab-cdef-4abc-8def-abcdefabcdef",
+        id
+    ));
+    assert!(quota_session_matches(
+        "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF",
+        id
+    ));
+    assert!(!quota_session_matches(
+        "abcdefabcdef4abc8defabcdefabcdef",
+        id
+    ));
+    assert!(!quota_session_matches("not-a-uuid", id));
+}
+
+#[cfg(target_os = "linux")]
+enum QuotaVerdict {
+    Accept,
+    Hold,
+    Reject,
+}
+
 struct Slot {
     #[cfg(target_os = "linux")]
     agents: Arc<super::super::agents::Context>,
@@ -159,6 +201,8 @@ struct Slot {
     report: agent_report::Reports,
     #[cfg(target_os = "linux")]
     report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
+    #[cfg(target_os = "linux")]
+    pending_quota: Option<PendingQuota>,
     #[cfg(target_os = "linux")]
     completion_start: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
     #[cfg(target_os = "linux")]
@@ -205,6 +249,8 @@ impl Slot {
             report: agent_report::Reports::default(),
             #[cfg(target_os = "linux")]
             report_origin: None,
+            #[cfg(target_os = "linux")]
+            pending_quota: None,
             #[cfg(target_os = "linux")]
             completion_start: None,
             #[cfg(target_os = "linux")]
@@ -253,6 +299,66 @@ impl Slot {
     }
 
     #[cfg(target_os = "linux")]
+    fn quota_verdict(
+        &self,
+        run: Uuid,
+        report: &sodashitsu_protocol::agent_usage_report::Report,
+        origin: &super::super::pane_invocation::ReportOrigin,
+    ) -> QuotaVerdict {
+        if !self.active_run(run) {
+            return QuotaVerdict::Reject;
+        }
+        let Some(handle) = &self.handle else {
+            return QuotaVerdict::Reject;
+        };
+        match origin.foreground_status(&handle.directory_probe()) {
+            Ok(false) => return QuotaVerdict::Reject,
+            Err(_) => return QuotaVerdict::Hold,
+            Ok(true) => {}
+        }
+        match self.report.parent() {
+            agent_report::State::Reported {
+                engine: agent_report::ReportedEngine::Core(agent_report::Engine::Claude),
+                session,
+                ..
+            } if quota_session_matches(session.as_str(), report.session_id) => {
+                let Some(current) = &self.report_origin else {
+                    return QuotaVerdict::Hold;
+                };
+                if !origin.same_process(current) {
+                    return QuotaVerdict::Reject;
+                }
+                match current.foreground_status(&handle.directory_probe()) {
+                    Ok(true) => QuotaVerdict::Accept,
+                    Ok(false) => QuotaVerdict::Reject,
+                    Err(_) => QuotaVerdict::Hold,
+                }
+            }
+            _ => QuotaVerdict::Hold,
+        }
+    }
+    #[cfg(target_os = "linux")]
+    fn quota_tick(&mut self, now: tokio::time::Instant) {
+        let Some(mut pending) = self.pending_quota.take() else {
+            return;
+        };
+        if pending.next > now {
+            self.pending_quota = Some(pending);
+            return;
+        }
+        match self.quota_verdict(pending.run, &pending.report, &pending.origin) {
+            QuotaVerdict::Accept => self.agents.quota.note(self.pane.id, &pending.report),
+            QuotaVerdict::Hold if pending.retry < 2 => {
+                pending.retry += 1;
+                pending.next =
+                    now + std::time::Duration::from_secs(if pending.retry == 1 { 3 } else { 8 });
+                self.pending_quota = Some(pending);
+            }
+            QuotaVerdict::Hold | QuotaVerdict::Reject => {}
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn revoke_prompt(&mut self) {
         if let Some(pending) = self
             .active_prompt
@@ -286,6 +392,8 @@ impl Slot {
     fn clear_report(&mut self) {
         self.revoke_prompt();
         self.revoke_report();
+        self.pending_quota = None;
+        self.agents.quota.retire_pane(self.pane.id);
         self.prompt_session_changed = false;
         self.report = agent_report::Reports::default();
         self.notices.retire_waiting();
@@ -2767,6 +2875,10 @@ impl State {
                     let report_origin = authenticated.report_origin();
                     let completion_origin = authenticated.completion_origin();
                     let request = authenticated.into_request();
+                    let quota_report = matches!(
+                        &request.operation,
+                        pane_invocation::Operation::AgentUsageReport(_)
+                    );
                     let result =
                         if matches!(request.operation, pane_invocation::Operation::Split { .. }) {
                             match self.split_current(request, deadline).await {
@@ -2777,6 +2889,7 @@ impl State {
                             self.invoke(request, report_origin, completion_origin)
                         };
                     let lineage = match result {
+                        Reply::ReportAccepted(_) if quota_report => None,
                         Reply::ReportAccepted(child) => {
                             self.take_ready_lineage(child).map(|parent| (child, parent))
                         }
@@ -2946,6 +3059,30 @@ impl State {
             | pane_invocation::Operation::ProjectMemoryWrite => {
                 Reply::Rejected(Failure::InvalidRequest)
             }
+            pane_invocation::Operation::AgentUsageReport(report) => {
+                let Some(origin) = report_origin else {
+                    return Reply::Rejected(Failure::StalePane);
+                };
+                // Every new report supersedes the previous held report for this pane.
+                slot.pending_quota = None;
+                match slot.quota_verdict(request.target.run_id, &report, &origin) {
+                    QuotaVerdict::Accept => {
+                        slot.agents.quota.note(slot.pane.id, &report);
+                        Reply::ReportAccepted(request.target)
+                    }
+                    QuotaVerdict::Hold => {
+                        slot.pending_quota = Some(PendingQuota {
+                            report,
+                            origin,
+                            run: request.target.run_id,
+                            next: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+                            retry: 0,
+                        });
+                        Reply::ReportAccepted(request.target)
+                    }
+                    QuotaVerdict::Reject => Reply::Rejected(Failure::StalePane),
+                }
+            }
             pane_invocation::Operation::AgentReport(event) => {
                 if let Some(gate) = pending_summary {
                     gate.close();
@@ -2980,6 +3117,20 @@ impl State {
                 let replaces_session = changes_parent
                     && !matches!(slot.report.parent(), agent_report::State::Unreported);
                 if changes_parent {
+                    let pending_matches_new = match (&slot.pending_quota, &event) {
+                        (
+                            Some(pending),
+                            agent_report::Event::Start {
+                                engine: agent_report::Engine::Claude,
+                                session,
+                                ..
+                            },
+                        ) => quota_session_matches(session.as_str(), pending.report.session_id),
+                        _ => false,
+                    };
+                    if !pending_matches_new {
+                        slot.pending_quota = None;
+                    }
                     slot.revoke_report();
                 }
                 let revokes_prompt = changes_parent
@@ -3937,6 +4088,14 @@ pub(super) async fn run(
         let display_deadline = None;
         #[cfg(target_os = "linux")]
         let completion_deadline = state.completion_deadline();
+        #[cfg(target_os = "linux")]
+        let quota_deadline = state
+            .slots
+            .values()
+            .filter_map(|slot| slot.pending_quota.as_ref().map(|p| p.next))
+            .min();
+        #[cfg(not(target_os = "linux"))]
+        let quota_deadline: Option<tokio::time::Instant> = None;
         #[cfg(not(target_os = "linux"))]
         let completion_deadline: Option<tokio::time::Instant> = None;
         #[cfg(target_os = "linux")]
@@ -4077,6 +4236,14 @@ pub(super) async fn run(
             _ = wait_for_graph_sample(graph_deadline), if graph_deadline.is_some() => {
                 #[cfg(target_os = "linux")]
                 state.graph_sample();
+            }
+            _ = wait_for_graph_sample(quota_deadline), if quota_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                {
+                    for slot in state.slots.values_mut() {
+                        slot.quota_tick(tokio::time::Instant::now());
+                    }
+                }
             }
             _ = wait_for_graph_sample(completion_deadline), if completion_deadline.is_some() => {
                 #[cfg(target_os = "linux")]

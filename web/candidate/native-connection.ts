@@ -1,3 +1,4 @@
+import { projectStatus } from '../src/native-statusline';
 import { parseRetryAfter, type ConnectionPort, type LoginResult } from '@sodashitsu/client-core';
 import type { LayoutNode, MethodName, ParamsOf, ResultOf, SessionSnapshot } from '@sodashitsu/protocol';
 import { Client, LoginHttpError, OperationError } from '../src/client';
@@ -187,6 +188,25 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const owner = client.localManagementConnection();
+      const current = () => owner() && (!view?.local || view.local());
+      if (!current()) throw new OperationError('stale_connection');
+      if (method === 'agent_integration.status') return projectStatus(await client.readIntegrations(current)) as ResultOf<M>;
+      const input = params as ParamsOf<'agent_integration.statusline_install'>;
+      if (input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
+      try {
+        const result = await client.changeStatusline(method === 'agent_integration.statusline_install' ? 'install' : 'uninstall', current);
+        if (result === 'outcome_unknown') return {ok:false, message:'変更結果は不明です。状態を確認してください。'} as ResultOf<M>;
+        if (result === 'partial') return {ok:false, message:'一部の操作が完了しました。状態を確認してください。'} as ResultOf<M>;
+        return {ok:true, message:result === 'unchanged' ? '変更はありませんでした。' : null} as ResultOf<M>;
+      } catch (error) {
+        if (error instanceof OperationError && error.code === 'outcome_unknown')
+          return {ok:false, message:'変更結果は不明です。状態を確認してください。'} as ResultOf<M>;
+        throw error;
+      }
+    }
     if (method === 'server.resources' || method === 'server.resource_monitor') {
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       const connection=client.connectionId, current=()=>!!connection&&client.connectionId===connection&&(!view?.local||view.local());

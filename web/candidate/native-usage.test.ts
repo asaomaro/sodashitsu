@@ -40,3 +40,19 @@ describe('native usage owner',()=>{
   await vi.advanceTimersByTimeAsync(1000);for(let i=0;i<8;i++)await Promise.resolve();expect(replace.mock.calls.some(([,usage])=>usage?.tokens?.total===3)).toBe(true);owner.close();
  });
 });
+
+it('reads accounts without panes and discards a late reply after closing demand',async()=>{
+ vi.useFakeTimers();let finish!:(v:import('../src/agent-usage-accounts').AccountSnapshot)=>void;
+ const readAccounts=vi.fn(()=>new Promise<import('../src/agent-usage-accounts').AccountSnapshot>(resolve=>{finish=resolve;})),replaceAccounts=vi.fn();
+ const owner=new NativeUsage({client:{connectionId:'c',readAgentUsage:vi.fn()},resolve:()=>null,demand:()=>{},replace:()=>{},fail:()=>{},readAccounts,replaceAccounts});
+ owner.setDemand([],true,true);expect(readAccounts).toHaveBeenCalledTimes(1);owner.setDemand([],false,true);
+ finish({accounts:[],partial:false,scanning:false,observed_at_ms:10});for(let i=0;i<8;i++)await Promise.resolve();await vi.advanceTimersByTimeAsync(3000);
+ expect(replaceAccounts).not.toHaveBeenCalled();expect(readAccounts).toHaveBeenCalledTimes(1);
+});
+it('serializes pane and account reads on the same physical owner',async()=>{
+ vi.useFakeTimers();let finish!:(v:UsageReading)=>void;const read=vi.fn(()=>new Promise<UsageReading>(r=>{finish=r;}));
+ const readAccounts=vi.fn(async()=>({accounts:[],partial:false,scanning:false,observed_at_ms:10})),replaceAccounts=vi.fn();
+ const owner=new NativeUsage({client:{connectionId:'c',readAgentUsage:read},resolve:()=>({pane,source,current:()=>true}),demand:()=>{},replace:()=>{},fail:()=>{},readAccounts,replaceAccounts});
+ owner.setDemand(['p'],true,true);expect(readAccounts).not.toHaveBeenCalled();finish(reading);for(let i=0;i<8;i++)await Promise.resolve();
+ await vi.advanceTimersByTimeAsync(1000);expect(readAccounts).toHaveBeenCalledTimes(1);expect(replaceAccounts).toHaveBeenCalledTimes(1);owner.close();
+});

@@ -309,7 +309,7 @@ const loading = computed(() => !usage.loaded && !usage.unsupported && !usage.fai
     </section>
     <section class="dash-accounts" aria-label="アカウントの利用枠" data-dash-accounts>
       <h3 class="dash-sub">アカウントの利用枠</h3>
-      <p v-if="accountGroups.length === 0" class="dash-muted" data-dash-no-accounts>まだ値がありません</p>
+      <p v-if="accountGroups.length === 0" class="dash-muted" data-dash-no-accounts>{{ !usage.nativeAccountsState || usage.nativeAccountsState.scanning ? "利用枠を読み込んでいます…" : usage.nativeAccountsState.partial ? "利用枠を確認できませんでした。" : "まだ値がありません" }}</p>
       <div v-for="g in accountGroups" :key="g.kind" class="dash-account-group" :data-dash-account-kind="g.kind">
         <AccountCard v-for="a in g.accounts" :key="a.accountKey" :account="a" :now="now" />
       </div>

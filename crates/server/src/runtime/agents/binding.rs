@@ -34,6 +34,8 @@ pub(in crate::runtime) struct Context {
     pub(super) resources: Arc<Resources>,
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) names: super::Names,
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) quota: crate::runtime::agent_usage::accounts::ClaudeStore,
 }
 #[derive(Clone)]
 enum TargetAuthority {
@@ -229,6 +231,8 @@ impl Context {
             resources,
             #[cfg(target_os = "linux")]
             names: super::Names::default(),
+            #[cfg(target_os = "linux")]
+            quota: crate::runtime::agent_usage::accounts::ClaudeStore::default(),
         }))
     }
     pub(in crate::runtime) fn caller(&self, secret: Secret) -> Result<CallerGrant> {

@@ -410,6 +410,8 @@ pub(super) async fn finish_services(
     };
     shared.clients.drained().await;
     #[cfg(target_os = "linux")]
+    shared.agent_integrations.drain().await;
+    #[cfg(target_os = "linux")]
     shared
         .web_preferences
         .shutdown()

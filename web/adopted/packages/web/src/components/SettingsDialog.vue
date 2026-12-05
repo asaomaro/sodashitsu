@@ -563,6 +563,8 @@ async function runStatusLine(action: "install" | "uninstall"): Promise<void> {
           ? "導入しました。すでに動いている Claude Code は、起動し直すと効きます。"
           : "外しました。"))
       : (r.message ?? "操作に失敗しました");
+  } catch {
+    agentIntegrationMessage.value = "操作に失敗しました。状態を確認してください。";
   } finally {
     statusLineBusy.value = false;
   }
@@ -1726,11 +1728,11 @@ function onNativeCancel(ev: Event): void {
               <span class="settings-note agent-integration-status">
                 <template v-if="!agentIntegrations.status">確認中…</template>
                 <template v-else>
-                  {{ agentIntegrations.status.agents[k.value]?.installed ? "導入済み" : "未導入" }}
+                  {{ agentIntegrations.status.agents[k.value]?.installed == null ? "不明" : agentIntegrations.status.agents[k.value]?.installed ? "導入済み" : "未導入" }}
                   <template v-if="agentIntegrations.status.agents[k.value]?.needsUpdate"
                     >（更新が必要）</template
                   >
-                  <template v-if="!agentIntegrations.status.agents[k.value]?.cliDetected"
+                  <template v-if="agentIntegrations.status.agents[k.value]?.cliDetected === false"
                     >（この PATH には見つかりません）</template
                   >
                 </template>
@@ -1740,7 +1742,7 @@ function onNativeCancel(ev: Event): void {
               v-if="agentIntegrations.status?.agents[k.value]?.needsUpdate"
               type="button"
               class="settings-btn agent-integration-update"
-              :disabled="agentIntegrationBusy === k.value"
+              :disabled="agentIntegrationBusy === k.value || agentIntegrations.status?.hooksMutable === false"
               :aria-label="`${k.label} のフックを更新する`"
               @click="updateAgentIntegration(k.value)"
             >
@@ -1749,7 +1751,7 @@ function onNativeCancel(ev: Event): void {
             <button data-assistant-action
               type="button"
               class="settings-btn"
-              :disabled="!agentIntegrations.status || agentIntegrationBusy === k.value"
+              :disabled="!agentIntegrations.status || agentIntegrations.status.hooksMutable === false || agentIntegrations.status.agents[k.value]?.installed == null || agentIntegrationBusy === k.value"
               @click="
                 toggleAgentIntegration(
                   k.value,
@@ -1825,9 +1827,8 @@ function onNativeCancel(ev: Event): void {
           <li v-if="agentIntegrations.status?.statusLine" class="settings-row">
             <p class="settings-note">
               Claude Code の制限（5
-              時間・週）とコストを見るために、ステータスラインの設定（<code>statusLine</code>）を、元の表示をそのまま返す小さな包みに替えます
-              （元の設定は控え、外すと戻ります。押したときだけ書き換えます）。送るのは、数字（コスト・コンテキストの使用率・制限の使用率とリセットの時刻）と、
-              モデルの名前・会話の id
+              時間・週）を見るために、ステータスラインの設定（<code>statusLine</code>）を、元の表示をそのまま返す小さな包みに替えます
+              （元の設定は控え、外すと戻ります。押したときだけ書き換えます）。送るのは、制限の使用率・リセットの時刻・実際に報告された組織枠の数値と、会話の id
               だけです。会話の名前・作業フォルダ・記録の場所・リポジトリの情報は送りません。信頼されていないフォルダや、
               プロジェクトの設定が
               <code>statusLine</code> を持つときは、包みが呼ばれず、報告は届きません。
@@ -1838,11 +1839,12 @@ function onNativeCancel(ev: Event): void {
               type="button"
               role="switch"
               class="settings-switch"
-              :aria-checked="agentIntegrations.status?.autoResumeEnabled ?? true"
+              :aria-checked="agentIntegrations.status?.autoResumeEnabled ?? false"
+              :disabled="agentIntegrations.status?.autoResumeEnabled == null"
               @click="toggleAgentIntegrationAutoResume"
             >
               <span class="settings-mark">{{
-                (agentIntegrations.status?.autoResumeEnabled ?? true) ? "入" : "切"
+                agentIntegrations.status?.autoResumeEnabled == null ? "未対応" : agentIntegrations.status.autoResumeEnabled ? "入" : "切"
               }}</span>
               <span>サーバ再起動時に自動で再開する</span>
             </button>

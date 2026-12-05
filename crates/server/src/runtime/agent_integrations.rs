@@ -1,3 +1,11 @@
+mod statusline_command;
+mod statusline_edit;
+pub(super) mod statusline_owner;
+mod statusline_plan;
+mod statusline_state;
+mod statusline_status;
+mod statusline_storage;
+pub(super) mod statusline_workflow;
 use serde_json::Value;
 use sodashitsu_persist::{
     Kind,
@@ -65,6 +73,7 @@ impl RootSources {
 pub(super) struct Service {
     sources: RootSources,
     pub pool: OperationPool,
+    pub statusline_owner: statusline_owner::Owner,
     #[cfg(test)]
     pub override_sources: std::sync::Arc<std::sync::Mutex<Option<RootSources>>>,
 }
@@ -73,8 +82,18 @@ impl Service {
         Self {
             sources: RootSources::capture(),
             pool: OperationPool::new(),
+            statusline_owner: Default::default(),
             #[cfg(test)]
             override_sources: Default::default(),
+        }
+    }
+    pub(super) fn statusline_paths(&self) -> Option<statusline_workflow::Paths> {
+        paths_for(&self.sources())
+    }
+    pub async fn drain(&self) {
+        self.statusline_owner.drain().await;
+        while self.pool.in_flight() != 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
     }
     pub fn sources(&self) -> RootSources {
@@ -347,6 +366,16 @@ fn hook(ctx: &Context, path: &Option<PathBuf>, kind: usize) -> HookStatus {
     };
     classify(&value, kind)
 }
+fn paths_for(sources: &RootSources) -> Option<statusline_workflow::Paths> {
+    let settings = sources.files[0].clone()?;
+    let sidecar = settings
+        .parent()?
+        .join(".sodashitsu-statusline")
+        .join("state.json");
+    RootSources::valid(&settings).then_some(())?;
+    RootSources::valid(&sidecar).then_some(())?;
+    Some(statusline_workflow::Paths { settings, sidecar })
+}
 pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::Result<Status> {
     ctx.ensure_live()?;
     let one = |i, name| AgentStatus {
@@ -358,7 +387,14 @@ pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::
         codex: one(1, "codex"),
         copilot: one(2, "copilot"),
     };
-    ctx.publish_read(|| Status { agents })
+    let status_line = paths_for(sources).map_or(
+        sodashitsu_protocol::statusline_wrap::State::Invalid,
+        |paths| statusline_status::read(ctx, &paths.settings, &paths.sidecar),
+    );
+    ctx.publish_read(|| Status {
+        agents,
+        status_line,
+    })
 }
 
 #[cfg(test)]

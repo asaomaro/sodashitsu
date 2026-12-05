@@ -251,6 +251,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentIntegrationsStatus,
     #[cfg(target_os = "linux")]
+    AgentStatuslineInstall,
+    #[cfg(target_os = "linux")]
+    AgentStatuslineUninstall,
+    #[cfg(target_os = "linux")]
     GraphRead,
     #[cfg(target_os = "linux")]
     GraphScreenRead,
@@ -317,6 +321,8 @@ enum Method {
     AgentConversationSourceUnwatch,
     #[cfg(target_os = "linux")]
     AgentUsage,
+    #[cfg(target_os = "linux")]
+    AgentUsageAccounts,
     #[cfg(target_os = "linux")]
     CodexSubagents,
     #[cfg(target_os = "linux")]
@@ -1278,6 +1284,7 @@ pub(super) async fn run(
     let mut deferred = VecDeque::new();
     let mut deferred_preview = VecDeque::new();
     let mut history: Option<HistoryPending> = None;
+    let mut accounts: Option<HistoryPending> = None;
     let mut transfer: Option<TransferPending> = None;
     let mut clipboard_screen = ClipboardScreen::default();
     let mut file_screen = FileScreen::default();
@@ -1518,6 +1525,7 @@ pub(super) async fn run(
                 reply=next_preview_controller(&mut preview_controller)=>Event::PreviewController(reply),
                 value=next_notification(&mut notification)=>Event::Notification(value),
                 value=next_history(&mut history)=>Event::History(value),
+                value=next_history(&mut accounts)=>Event::History(value),
                 value=next_transfer(&mut transfer)=>Event::Transfer(value),
                 value=next_clipboard(&mut clipboard_screen)=>Event::Clipboard(value),
                 value=next_file(&mut file_screen)=>Event::File(value),
@@ -1918,6 +1926,7 @@ pub(super) async fn run(
                         #[cfg(target_os = "linux")]
                         notification.clear();
                         drop(history.take());
+                        drop(accounts.take());
                         drop(transfer.take());
                         #[cfg(target_os = "linux")]
                         drop(clipboard_screen);
@@ -1959,7 +1968,9 @@ pub(super) async fn run(
                     }
                     Method::PaneInput => ORDINARY_INPUT_BYTES,
                     #[cfg(target_os = "linux")]
-                    Method::AgentIntegrationsStatus => {
+                    Method::AgentIntegrationsStatus
+                    | Method::AgentStatuslineInstall
+                    | Method::AgentStatuslineUninstall => {
                         sodashitsu_protocol::agent_integrations::REQUEST_BYTES
                     }
                     Method::AgentSendKeys => sodashitsu_protocol::agent_keys::REQUEST_BYTES,
@@ -1993,6 +2004,10 @@ pub(super) async fn run(
                     Method::GraphArrangementMove => graph::ARRANGEMENT_MOVE_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
+                    #[cfg(target_os = "linux")]
+                    Method::AgentUsageAccounts => {
+                        sodashitsu_protocol::agent_usage_accounts::REQUEST_BYTES
+                    }
                     #[cfg(target_os = "linux")]
                     Method::ChildControl => sodashitsu_protocol::child_control::CONTROL_BYTES,
                     #[cfg(target_os = "linux")]
@@ -2269,6 +2284,8 @@ pub(super) async fn run(
                 if matches!(
                     request.method,
                     Method::AgentIntegrationsStatus
+                        | Method::AgentStatuslineInstall
+                        | Method::AgentStatuslineUninstall
                         | Method::GraphLinksGet
                         | Method::GraphPaneOptions
                         | Method::GraphPaneAdd
@@ -2643,6 +2660,7 @@ pub(super) async fn run(
                 if matches!(
                     request.method,
                     Method::AgentSessions
+                        | Method::AgentUsageAccounts
                         | Method::AgentResume
                         | Method::AgentForkPreview
                         | Method::AgentForkWorktreePreview
@@ -2651,8 +2669,13 @@ pub(super) async fn run(
                         | Method::AgentForkStatus
                         | Method::AgentForkNoticeStatus
                 ) {
-                    match history::start(request, &history, &shared, &lease) {
-                        Ok(pending) => history = Some(pending),
+                    let slot = if matches!(request.method, Method::AgentUsageAccounts) {
+                        &mut accounts
+                    } else {
+                        &mut history
+                    };
+                    match history::start(request, slot, &shared, &lease) {
+                        Ok(pending) => *slot = Some(pending),
                         Err((id, error)) => {
                             if conversation::reject(id, error, &mut socket, &shared, &mut lease)
                                 .await
@@ -3016,6 +3039,7 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     notification.clear();
     drop(history.take());
+    drop(accounts.take());
     drop(transfer.take());
     #[cfg(target_os = "linux")]
     drop(clipboard_screen);

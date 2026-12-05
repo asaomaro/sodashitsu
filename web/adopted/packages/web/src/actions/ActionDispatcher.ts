@@ -782,11 +782,14 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   // --- 公式フック連携（20260923-agent-session-resume）-------------------------
 
   /** 設定画面の「エージェント連携」節を開いたときに呼ぶ（`client.hello` のスナップショットには含まれない）。 */
+  private agentIntegrationRevision = 0;
   async refreshAgentIntegrationStatus(): Promise<void> {
+    const revision = ++this.agentIntegrationRevision;
     try {
       const status = await this.conn.request("agent_integration.status", {});
-      this.agentIntegrations.setStatus(status);
+      if (revision === this.agentIntegrationRevision) this.agentIntegrations.setStatus(status);
     } catch (error) {
+      if (revision !== this.agentIntegrationRevision) return;
       this.agentIntegrations.status = null;
       this.view.toast(operationFailure(error, "エージェント連携の取得"));
     }
@@ -802,12 +805,16 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   }
 
   /** Claude Code のステータスラインの包み（20261010-agent-usage の PR2。フックの導入とは別。押したときだけ書き換える）。 */
-  installStatusLineWrap(kind?: "claude" | "agy" | "copilot"): Promise<AgentIntegrationInstallResult> {
-    return this.conn.request("agent_integration.statusline_install", kind ? { kind } : {});
+  async installStatusLineWrap(kind?: "claude" | "agy" | "copilot"): Promise<AgentIntegrationInstallResult> {
+    ++this.agentIntegrationRevision;
+    try { return await this.conn.request("agent_integration.statusline_install", kind ? { kind } : {}); }
+    finally { await this.refreshAgentIntegrationStatus(); }
   }
 
-  uninstallStatusLineWrap(kind?: "claude" | "agy" | "copilot"): Promise<AgentIntegrationInstallResult> {
-    return this.conn.request("agent_integration.statusline_uninstall", kind ? { kind } : {});
+  async uninstallStatusLineWrap(kind?: "claude" | "agy" | "copilot"): Promise<AgentIntegrationInstallResult> {
+    ++this.agentIntegrationRevision;
+    try { return await this.conn.request("agent_integration.statusline_uninstall", kind ? { kind } : {}); }
+    finally { await this.refreshAgentIntegrationStatus(); }
   }
 
   async setAgentIntegrationAutoResume(enabled: boolean): Promise<void> {

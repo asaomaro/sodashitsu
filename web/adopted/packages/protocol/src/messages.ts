@@ -1121,11 +1121,11 @@ export type AgentIntegrationStatusParams = z.infer<typeof AgentIntegrationStatus
 /** 対象1エージェント分の状態（design「3. RPC 方式」）。 */
 export interface AgentIntegrationStatus {
   /** PATH 上に実行ファイルが見つかるか（情報提供のみ。無くても導入操作は妨げない）。 */
-  cliDetected: boolean;
+  cliDetected: boolean | null;
   /** 対象の hooks 設定に本製品のフックが登録されているか（都度判定。design D4）。 */
-  installed: boolean;
+  installed: boolean | null;
   /** 導入済みだが、本製品のフックが足りない・スクリプトが古い（［更新］で足せる）。無ければ false 扱い（20261004-subagent-display）。 */
-  needsUpdate?: boolean;
+  needsUpdate?: boolean | null;
 }
 /**
  * Claude Code のステータスラインの包み（20261010-agent-usage の PR2。利用状況の報告を受けるための、`statusLine` の差し替え）の状態。
@@ -1150,7 +1150,8 @@ export interface StatusLineWrapStatus {
 }
 export interface AgentIntegrationStatusResult {
   /** herdr の `resume_agents_on_restore` に相当（design D3）。 */
-  autoResumeEnabled: boolean;
+  autoResumeEnabled: boolean | null;
+  hooksMutable?: boolean;
   agents: Record<AgentIntegrationKind, AgentIntegrationStatus>;
   /** Claude Code のステータスラインの包み。古いサーバには無い。 */
   statusLine?: StatusLineWrapStatus;

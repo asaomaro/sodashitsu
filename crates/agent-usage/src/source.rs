@@ -4,6 +4,8 @@ mod child_usage;
 pub use child_usage::ChildUsageScan;
 mod claude;
 mod codex;
+mod codex_accounts;
+pub use codex_accounts::{CodexAccountsObservation, CodexAccountsScan};
 mod codex_child;
 mod codex_child_turn;
 pub use codex_child_turn::{CodexChildTurnObservation, CodexChildTurnScan};

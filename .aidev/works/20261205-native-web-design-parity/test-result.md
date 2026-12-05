@@ -849,3 +849,43 @@ checked prompt first response: {"error":{"code":"run_changed"},"id":3}
 
 - 最終 `parent-checked-final-v1` exit0/410.542秒 SHA `d93aaa088602c65a8305238b89f7f04fd845178b539a70fffb674b4afdead1c8`。通常test codegen6分47秒、実2件成功。bash内の前面actorへ最初のhelloを全量1回だけ届け、同runのreport clearを物理書込み前に受けると既存receiptがunwrittenとなり、captured bytesが増えないことを確認。project/tabの純粋試験も成功。これでこの区切りの未解決失敗は解消。診断3sourceは復元済みで通常test binaryにtraceを含めない。
 - rootの最終点検: owned Rustのみskip_childrenのrustfmt check、git diff --check、aidev verify --strict成功。別件11WIPをステージ対象から除外した。全体test・正式clean smoke・T4正式taskcheck/final reviewの成功とは数えず、T4は継続。
+
+### アカウント利用枠の接続中（D62、未受入）
+`bbef40ce` を通常の作業branchへcommit/pushした後、同T4のアカウント取得へ継続。rootが原典のsource/producer/表示とnative実装を照合し、Sourceのquery間idleが2秒/fileへ混入する点・16MiB無枠のpartial、およびbackend待機slot/旧確定値・原典labelを適用前に修正。共有Brokerの同時2枠・既存Sourceを維持。
+
+- `codex-accounts-domain-v1` exit0/25.216秒 SHA `ecd412ec2f9e5a0a35d53eed20445a62007c22a30ee589e7411efc6bfbaa9ca1`: 新pure/source実11件。実0/小数/欠測/limit_id、逆境界・巨大行・未完、追記/交換/memo、4MiB超の継続、query間idle2.1秒、16MiB上限とmemo後のpartialを確認。
+- `accounts-check-v1` exit0/112.729秒 SHA `a07d2d8da4019aaca57c39c480397922491753bee1f0a4a0403bccf1f8616a81`: protocol新実1件、json無効のrelease check、server testsを含むrelease metadata成功。実server試験・GUIの成功ではない。
+- `accounts-web-v1` exit0/29.735秒 SHA `9578a813fb0f766dddb95e1a15d2e08145a01afebcf6ec22d758c78e267d9d32`: candidate型検査と実12件（既存pane ownerを含む8、strict decoder3、Client1）。pane無し需要、単一in-flight、close後の旧応答、raw0/Claude1000超、cacheの実時点と要求scopeを確認。候補bundleのbuild/実daemonとの結合はまだ行っていない。Claude producer/導入解除と数値受理は未実装、cost/分析も継続。T4未チェック、全体受入率据置き。
+
+- `accounts-bin-v1` exit0/221.401秒、ログSHA `f3df1fec7c9273984693b4e05bbbe4896419309a5f3484ea972b8fac0e24fc60`。Codex accounts接続の通常bin SHA `1c8ae1ba277c46a80ac02b5a30d6a2bd431eb8ea42675509207885893cb2ac16`。未コミット別件WIPを含むため正式clean smokeではない。
+- `accounts-bundle-v1` exit0/3.368秒 SHA `f76dde6bb2bce9f1ce2a6027c755a252116b0d579e80c4f9244775c0c31cd2d8`。最初の `accounts-browser-v1` exit1/22.464秒 SHA `bf6cba4d11e3a70959ade307ac80172f144bb4c5526a1722c4ffcc84442f5883` はアカウントカードの0/plan/枠名/追記/時刻までは成功したが、離脱後の通常shellで不要な照会4件を検出した。生の失敗:
+
+```text
+4 !== 0
+```
+
+- 原因はヘッダー設定enabledだけでaccount需要を有効にしていたこと。表示中tabに実agentがいる条件を加えた。修正前に失敗した同一GUIスクリプトを維持し、`accounts-bundle-v2` exit0/15.436秒 SHA `a6582dae3baba9fee217257d69e8ad3b60ccc42c642d603633679af02578d34e` で型検査/build。`accounts-browser-v2` exit0/18.452秒 SHA `32e9652505e10cbe0ff2df453a4896ede94bc68c820a01a7433feca686d30131` が成功。pane無しaccount、実0、追記、record/observation時刻、画面を離れた後の実PTY入力/出力中にaccount照会0件をprimary wireとDOMで確認した。Claude未接続範囲やT4正式受入の成功には含めない。
+
+- `claude-intake-check-v1` exit0/111.915秒 SHA `cdeefcb8730a53768f0fca4fbacba26a90beb3a02e8137251850f26de1e94f34`: agent_usage_reportのstrict/最大line実1件、json無効protocol check、Claude受理/合成追加後のserver tests metadata成功。実server WS試験の成功ではない。
+- producerの限定事前点検でsocket stdinを/proc/self/fd/0から開き直す不具合を検出。rootがsocketpairをstdinに渡した実子で `socket stdin reopen: 6 No such device or address` を再現。製品へ適用前に修正案へ差戻し。元stdinと独立pumpの物理settlementも同時点検し、既存の報告口・元command保全を確認してから適用する。
+
+- `statusline-web-v1` exit0/18.003秒 SHA `217b89a9d0175a7c2182df187b9677146a8a39e3a0349f0108cdedb546d523ac`: candidate型検査、decoder2/adapter9/Client新1の実12件。未知の状態をnullにし、strict空引数、partial/不正応答の結果不明、local対象外を確認。未対応のhook編集・自動再開を偽装せず既存画面でdisableに限定。
+- `statusline-check-v1` exit0/153.110秒 SHA `34645c52aaf05e3fc8a3cd2d56c3adc79cec7eb0baa1538c68e5816b28f68f26`: codec実2件、永続削除のpublication拒否/実削除effect実1件、producer数値/引数/Unicode実3件とserver tests metadata。新規経路の事前静的点検で入力socket再open、shell終了後のstdin pump無期限join、Unicode制御名の不一致を適用前修正した。nix fs機能だけ追加し、既存persist依存の二重追加を除いたためCargo.lock変更は不要。
+- 同じ事前点検で生成後settingsの長さ不足を検出し、導入・解除とも256KiBを超す書込みを事前拒否。新規機能の上限検査として、元が上限直前の場合の無変更拒否と、利用者編集で復元後だけ上限超の場合の拒否/編集削減後の解除を実WS試験へまとめた。これらの実行は `statusline-server-v1` で継続中。既存clear/ownershipを外す変異や全面テストの重複実行は追加しない。
+
+- `statusline-bundle-v1` exit0/4.392秒 SHA `7f7706d9abaca26bdbf1942d6d7ba4a9a0a140adcbddc4b53be8b52448107e97`。通常binは `soda` SHA `e6b29d45221e52e941090b9190e1507c9d0b196dab688c25c983d3668d2c3013`、`sodactl` SHA `99b0b75e2dbc7b4d6002875a19cf6678e7eac4fc9d0570420d2fc1b969cf8de7`。これらの固定成果物で `statusline-browser-v1` exit0/14.101秒 SHA `9cbf80136f95d5a623d67848f4be5e6958e76f74e30b3fbcab04ec754cd2e623` が成功。
+- 実GUIは既存Settingsの導入→strict空要求/committed→0700控えdirectory/0600sidecar→通常bashの実前面Claude役/正式hook→実インストールcommandへquota stdin→元stdout/exit0→既存AccountCardの37%/24%とprimary account返信→同Settingsで解除→元CRLF bytes完全復元。未対応hookと自動再開のボタン無効、ページ例外0も確認。テスト用の別WSはactor起動/入力の前提だけで、表示はbrowser DOMと受信terminal_rows/account応答で判定した。配布切替前の候補であり正式clean smoke/全画素比較や他OSを成功と数えない。
+
+- `statusline-server-v1` exit101/808.969秒 SHA `1eeb192aa1e95e2d67a6c53d31869e1a3835d3538adbdb289b4fee23b05bbbb7`: 上限修正後のserver tests metadata、json無効protocol実7件、CLI連携実2件＋実プロセス複合1件は成功。通常soda build3分49秒とserverlib test codegen7分44秒を一度実行し、account照会の実WS3件＋pane上限1件の計4件が成功した。
+- 続くClaude early quota試験はactorを起動する前の `fs::copy` が失敗。生出力:
+
+```text
+agent_conversation_ws.rs:1989:42:
+called `Result::unwrap()` on an `Err` value: Os { code: 26, kind: ExecutableFileBusy, message: "Text file busy" }
+```
+
+- rootが `http::agents::tests::Fixture::build_with_program` を直読し、`new()` が同じroot/claudeへcatを写して起動済みのため、試験がPythonを同じ実行中fileへ上書きしていたと確認。新試験のfixture入口だけを既存 `with_shell()` に変更し、defaultの実行ファイル名をshellに分離。製品source/受理guardは変更しない。再codegenを `claude-intake-final-v1` で実行中。
+- 失敗で未実行だった対象を同じ既コンパイルbinaryから実行した `statusline-remaining-v1` exit0/0.382秒 SHA `9b76049112c49e61abda0e8d4cf9d311b24ab68a5be1b869be5b2cbd73321ec9` は実16件成功（accounts5、statusline11）。partial merge/未報告とpane退役/上限、原典span/BOM/CRLF/元不存在/空/他編集/command差替え/sidecarなし復元、ownerのreceiver離脱とdrain、実normal WS初回親なしroundtrip、生成後の256KiB上限で導入・復元の無変更拒否と余裕を作った後の復元を確認した。先のaccount上限1件は両filterで重複するためユニーク件数に加算しない。
+
+- 最後の `claude-intake-final-v1` exit0/450.266秒 SHA `bbe09e63d9c6431b436eb5c7eea2129b0b28d28f3ac50f77d24f88670a8b59c4`: テストfixtureの入口だけ修正後、実1件成功。非peer/別run拒否、正式報告前hold、同じ実前面Claudeが会話を報告した後の実0枠採用、別session/engine・無枠報告による既確認値/時点の非更新、pane停止後の確認済みaccount維持を検証。通常製品bin・GUIと合わせ、この区切りの未解決失敗は解消した。全実行を回収し、診断用製品変更はない。
+- この区切りのserver対象試験はユニーク20件（先のfilter間の1件重複は除く）。全体1672件の実行、他OS、正式配布smokeやT4正式taskcheckの成功とは数えない。T4のcost/分析/残providerとT5/T6/T7を継続する。

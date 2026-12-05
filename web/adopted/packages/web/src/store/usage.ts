@@ -12,6 +12,7 @@ export const useUsageStore = defineStore("usage", () => {
   const panes = ref<Record<string, AgentUsage>>({});
   const nativeStates = ref<Record<string, {status:string;partial:boolean;scanning?:boolean;updatesStopped?:boolean}>>({});
   const accounts = ref<AccountUsage[]>([]);
+  const nativeAccountsState = ref<{partial:boolean;scanning:boolean}|null>(null);
   /** 最初の値を受け取った。 */
   const loaded = ref(false);
   /** このマシンのサーバが利用状況を知らない（古い版）。 */
@@ -52,6 +53,13 @@ export const useUsageStore = defineStore("usage", () => {
     if(reading) { loaded.value = true; unsupported.value = false; failed.value = false; }
   }
 
+  function replaceNativeAccounts(snapshot:import("../../../../../src/agent-usage-accounts").AccountSnapshot | null):void {
+    accounts.value=snapshot?.accounts ?? [];
+    if(snapshot) { loaded.value=true; unsupported.value=false; failed.value=false; }
+    nativeAccountsState.value=snapshot ? {partial:snapshot.partial,scanning:snapshot.scanning} : null;
+  }
+  function failNativeAccounts():void { nativeAccountsState.value={partial:true,scanning:false}; }
+
   function failNativePane(paneId: string): void {
     const next={...panes.value}; delete next[paneId]; panes.value=next;
     nativeStates.value={...nativeStates.value,[paneId]:{status:'unavailable',partial:false}};
@@ -78,10 +86,11 @@ export const useUsageStore = defineStore("usage", () => {
     panes.value = {};
     nativeStates.value = {};
     accounts.value = [];
+    nativeAccountsState.value = null;
     loaded.value = false;
     unsupported.value = false;
     failed.value = false;
   }
 
-  return { panes, nativeStates, accounts, loaded, unsupported, failed, setSnapshot, applyChanged, replaceNativePane, failNativePane, forgetPane, markUnsupported, markFailed, clear };
+  return { panes, nativeStates, accounts, nativeAccountsState, replaceNativeAccounts, failNativeAccounts, loaded, unsupported, failed, setSnapshot, applyChanged, replaceNativePane, failNativePane, forgetPane, markUnsupported, markFailed, clear };
 });
