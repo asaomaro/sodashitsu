@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, onBeforeUnmount, ref } from "vue";
+import { computed, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import type { ScheduledJob, ScheduleListResult, ScheduleDraft } from "@sodashitsu/protocol";
+import { LOCAL_MACHINE_ID, type ConnectionPort } from "@sodashitsu/client-core";
 import { ConnectionKey } from "../injection.js";
 import { useSessionStore } from "../store/session.js";
+import { useViewStore } from "../store/view.js";
+import { useMachinesStore } from "../store/machines.js";
+import { parseScheduleTime } from "../../../../../src/schedules";
+type SchedulePort = ConnectionPort & {openSchedules(changed: () => void):Promise<void>;closeSchedules():void};
 const conn = inject(ConnectionKey),
-  session = useSessionStore();
+  session = useSessionStore(), view = useViewStore(), machines = useMachinesStore();
+const port = conn as SchedulePort | undefined;
 const data = ref<ScheduleListResult>({ jobs: [], runs: [] }),
   error = ref(""),
   busy = ref(false),
@@ -33,21 +39,29 @@ const runs = computed(() =>
 const statuses = {
   running: "実行中",
   sent: "指示送信済み",
+  unknown: "結果不明",
   succeeded: "成功",
   failed: "失敗",
   interrupted: "中断",
 };
-let timer: ReturnType<typeof setInterval> | undefined,
-  dead = false;
+let timer: ReturnType<typeof setInterval> | undefined, dead = false, generation = 0, opened = false;
+const visible = ref(typeof document === 'undefined' || document.visibilityState === 'visible');
+let originalDate: number | undefined;
+function message(error: unknown): string {
+  return error && typeof error === 'object' && 'code' in error && error.code === 'outcome_unknown'
+    ? '結果を確認できません。一覧と履歴を確認してください。' : error instanceof Error ? error.message : '予約を操作できません';
+}
 async function refresh() {
+  if (!opened) return;
+  const current = generation;
   try {
     const result = await conn?.request("schedule.list", {});
-    if (!dead && result) {
+    if (!dead && opened && generation === current && result) {
       data.value = result;
       error.value = "";
     }
   } catch {
-    if (!dead) error.value = "予約を取得できません";
+    if (!dead && opened && generation === current) error.value = "予約を取得できません";
   }
 }
 function localDate(value: string) {
@@ -75,15 +89,17 @@ function edit(job?: ScheduledJob) {
         : job.trigger.startAt
       : new Date(Date.now() + 300000).toISOString(),
   );
+  originalDate = job ? Date.parse(job.trigger.type === 'once' ? job.trigger.at : job.trigger.startAt) : undefined;
   every.value = job?.trigger.type === "interval" ? job.trigger.everyMinutes : 60;
   timeout.value = job?.timeoutSeconds ?? 600;
   editing.value = true;
 }
 async function save() {
-  if (busy.value) return;
+  if (busy.value || !opened) return;
+  const current = generation;
   busy.value = true;
   try {
-    const at = new Date(date.value).toISOString();
+    const at = new Date(parseScheduleTime(date.value, originalDate)).toISOString();
     const job: ScheduleDraft = {
       label: label.value,
       enabled: enabled.value,
@@ -98,51 +114,65 @@ async function save() {
           : { type: "command", workspaceId: target.value, command: body.value },
     };
     await conn?.request("schedule.save", { ...(id.value ? { id: id.value } : {}), job });
+    if (current !== generation) return;
     editing.value = false;
     await refresh();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "予約を保存できません";
+    if (current === generation) error.value = message(e);
   } finally {
-    busy.value = false;
+    if (current === generation) busy.value = false;
   }
 }
 async function toggle(job: ScheduledJob) {
+  if (!opened) return; const current = generation;
   try {
     await conn?.request("schedule.save", { id: job.id, job: { ...job, enabled: !job.enabled } });
     await refresh();
   } catch (e) {
-    error.value = String(e);
+    if (current === generation) error.value = message(e);
   }
 }
 async function run(job: ScheduledJob) {
+  if (!opened) return; const current = generation;
   try {
     await conn?.request("schedule.run", { id: job.id });
+    if (current !== generation) return;
     selected.value = job.id;
     await refresh();
   } catch (e) {
-    error.value = String(e);
+    if (current === generation) error.value = message(e);
   }
 }
 async function remove(job: ScheduledJob) {
+  if (!opened) return; const current = generation;
   if (!window.confirm(`予約「${job.label}」を削除しますか？ 実行履歴は残ります。`)) return;
   try {
     await conn?.request("schedule.remove", { id: job.id });
+    if (current !== generation) return;
     if (selected.value === job.id) selected.value = null;
     await refresh();
   } catch (e) {
-    error.value = String(e);
+    if (current === generation) error.value = message(e);
   }
 }
 function when(value: string | null) {
   return value ? new Date(value).toLocaleString() : "—";
 }
-onMounted(() => {
-  void refresh();
-  timer = setInterval(() => void refresh(), 5000);
-});
+function retire() { generation++; opened=false; busy.value=false; if (timer) clearInterval(timer); timer=undefined; port?.closeSchedules(); data.value={jobs:[],runs:[]}; }
+function sync() {
+  retire();
+  if (dead || !visible.value || view.screen !== 'schedule' || view.connectionState !== 'open' || machines.selectedId !== LOCAL_MACHINE_ID || !port) return;
+  const current=generation;
+  void port.openSchedules(() => { if (opened && current === generation) void refresh(); }).then(() => {
+    if (dead || current !== generation) return;
+    opened=true; void refresh(); timer=setInterval(() => { if (opened && current === generation) void refresh(); },5000);
+  }).catch(() => { if (!dead && current === generation) error.value='予約を取得できません'; });
+}
+const visibility = () => { visible.value=document.visibilityState === 'visible'; };
+watch(() => [view.screen,view.connectionState,machines.selectedId,visible.value],sync);
+onMounted(() => { document.addEventListener('visibilitychange',visibility); sync(); });
 onBeforeUnmount(() => {
-  dead = true;
-  if (timer) clearInterval(timer);
+  dead = true; document.removeEventListener('visibilitychange',visibility); retire();
 });
 </script>
 <template>

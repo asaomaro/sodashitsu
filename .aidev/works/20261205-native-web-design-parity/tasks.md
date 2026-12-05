@@ -52,6 +52,8 @@
       対象: TS `packages/web/src/screens/screens.ts::SCREENS` と監査表の `ConversationWindow.vue::load/show/cached/generate`、`SessionToolsWindow.vue::dirty/save/sessionKey`、`ScheduleView.vue::refresh/save/run/remove`。関連する native の入口は `web/src/components/WorkspaceSession.vue::template` と監査表の機能別処理。
       依存: T3
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4
+      予約の追加対象: 採用 `schedule/ScheduleView.vue`、現行 `web/src/schedules.ts::ScheduleController`、`Client::{scheduleHttp,watchSchedules,unwatchSchedules}` と候補connection adapter。元画面と既存controllerを使い、結果不明を保持する。
+      中間実績: 既存予約画面からcurrent ScheduleControllerへ接続し、command予約作成/編集/有効切替/実行/履歴/削除と画面離脱・別browser変更の復帰反映を候補で検証。agent対象投影/desktop reminder/他T4利用単位と正式T4taskcheckは未了。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
 
 - [ ] T5: 質問、通知、拡張、表示面とワークスペースツールを既存導線に戻す

@@ -11,6 +11,7 @@ import { neighborPaneId } from '@sodashitsu/client-core';
 import type { NativePaneMovement } from './native-pane-movement';
 import type { CommandCatalog } from '../src/custom-commands';
 import type { Snapshot as NativeSnapshot } from '../src/protocol';
+import { NativeSchedules } from './native-schedules';
 
 export interface NativeViewFacts {
   active(): string | null;
@@ -31,12 +32,15 @@ function containsSplit(layout: LayoutNode, id: string): boolean {
 export function nativeConnection(client: Client, view?: NativeViewFacts): ConnectionPort & {
   attachCustomPopup(pane: string, run: string, current: () => boolean, render: (snapshot: NativeSnapshot, current: () => boolean) => Promise<boolean>): ReturnType<Client['attachCustomPopup']>;
   setCustomCatalog(catalog: CommandCatalog): void;
+  openSchedules(changed: () => void): Promise<void>;
+  closeSchedules(): void;
 } {
   let starting: Promise<void> | null = null;
   let viewing: Promise<void> = Promise.resolve();
   let viewRevision = 0;
   let fitEnabled = true;
   let customCatalog: CommandCatalog | null = null;
+  const schedules = new NativeSchedules(client);
   const popupConnections = new Map<string, string>();
   const serialized = new Map<string, Promise<unknown>>();
   function serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
@@ -126,6 +130,19 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'schedule.list') return await schedules.list() as ResultOf<M>;
+    if (method === 'schedule.save') {
+      const input = params as ParamsOf<'schedule.save'>;
+      const workspaces=client.state?.snapshot.workspaces;
+      const action=input.job.action;
+      if (!workspaces || action.type === 'reminder' || (action.type === 'command'
+        ? !workspaces.some(workspace=>workspace.id===action.workspaceId)
+        : !workspaces.some(workspace=>workspace.tabs.some(tab=>tab.panes.some(pane=>pane.id===action.paneId && pane.content.kind==='terminal')))))
+        throw new OperationError('target_changed');
+      return await schedules.save(input.id,input.job) as ResultOf<M>;
+    }
+    if (method === 'schedule.remove') { await schedules.remove((params as ParamsOf<'schedule.remove'>).id); return {} as ResultOf<M>; }
+    if (method === 'schedule.run') return await schedules.run((params as ParamsOf<'schedule.run'>).id) as ResultOf<M>;
     if (method === 'command.list' || method === 'command.reload') {
       customCatalog = await client.customCatalog(method === 'command.reload');
       return { commands: customCatalog.commands, problem: customCatalog.problem } as ResultOf<M>;
@@ -450,6 +467,8 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     throw new Error(`Not connected to native operation: ${method}`);
   }
   return {
+    openSchedules: changed => schedules.open(changed),
+    closeSchedules: () => schedules.close(),
     setCustomCatalog(catalog) { customCatalog = catalog; },
     attachCustomPopup: (pane,run,current,render) => client.attachCustomPopup(pane,run,current,render),
     async login(token, method): Promise<LoginResult> {

@@ -49,7 +49,7 @@ export const ScheduledRun = z.object({
   reminderDeviceId:z.uuid().optional(),
   startedAt: timestamp,
   finishedAt: timestamp.nullable(),
-  status: z.enum(["running", "sent", "succeeded", "failed", "interrupted"]),
+  status: z.enum(["running", "sent", "unknown", "succeeded", "failed", "interrupted"]),
   output: z.string(),
   exitCode: z.number().int().nullable(),
 });

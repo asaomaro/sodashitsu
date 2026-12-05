@@ -417,3 +417,8 @@ T3 R2 findings1: 手動pasteの許可待ちにも既存画像ショートカッ�
 `web-design-parity-custom-commands-web-v4` exit0/19.260秒、SHA3c07dcff8a87e940aceecbaa1b4b38edaad2f065d541de11da2f477c29ab176f。修正後type/build、candidate21件・Client187件/keyboard7件PASS。2150ms許可待ち、取消・順序を含む。
 `web-design-parity-custom-commands-browser-v4` exit0/12.473秒、SHA85665a969ecbd457ee4704b71a2c025456c94b5477174f8d05fc46746f4130c7。最終候補bundleで3種類起動/復帰、popupキー・paste/閉鎖・終了・次起動、不正reload別接続を再確認PASS。遅延読取やearlyclose拒否の正例は上の対象unitに対応し、通常browserで競合を再現したとはしない。
 T3は候補の限定範囲を完了。正式配布/別worktree smoke/全画像と実機の検証、およびT3 R2修正の独立再確認は後続T7/test/fresh finalへ継承。migrationの既受入率は変更しない。
+
+## T4 予約の候補接続
+固定TSの`ScheduleView.vue`のrefresh/edit/save/toggle/run/remove/lifecycleとnativeの既存`ScheduleController`/HTTP・watchをrootが直読し、画面を維持して結線。`web-design-parity-schedules-web-v1` exit0/17.654秒、SHAf1718c0e8547fe2e4c687eedd4e70eec8763a47f7c1fa7c89c79d05aff174e0e。type/build、候補adapter/connection8件・既存schedule5件PASS。
+`web-design-parity-schedules-browser-v1` exit1/34.136秒、SHA715be00576f1db131dfccda92e16d6cf05c6c345ffeaa8245446a2accc0597de。label内のselect候補文字列を含む名前にexact一致を要求したfixtureミス。roleと名前prefixを指定し製品変更なし。`web-design-parity-schedules-browser-v2` exit0/5.993秒、SHAde5308aa7d25e6708b69fcc51085c2c9ebf580cfceb609b1a47c1257425780b1。既存予約画面でfuture once command作成/編集/有効切替、画面離脱unsubscribe、別browser編集→復帰反映、手動実行の実marker/履歴出力、削除後履歴残存を確認。結果は実loopback応答をproxyで観測しmockしない。
+T4の一利用経路の中間実績でありT4完了/配布切替/全体受入率には加算しない。agent対象の投影・desktop reminder（別device権限）と、他T4利用単位の接続・正式taskcheckは継続。
