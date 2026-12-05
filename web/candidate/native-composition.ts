@@ -3,12 +3,13 @@ import type { TerminalRegistry } from '../adopted/packages/web/src/term/Terminal
 import { Client, type Phase } from '../src/client';
 import type { Document, Snapshot } from '../src/protocol';
 import type { HostPalette, RGB } from '../src/protocol';
-import type { TerminalPalette } from '@sodashitsu/protocol';
+import { TERMINAL_PALETTES, THEME_APPEARANCE, type TerminalPalette, type ThemeName } from '@sodashitsu/protocol';
 import { nativeConnection } from './native-connection';
 import { projectSession, type NativeFacts } from './native-projection';
 import { NativeTerminalBridge } from './native-terminal';
 import { NativeManagement } from './native-management';
 import { NativePaneMovement } from './native-pane-movement';
+import { NativeWorktreeRemoval } from './native-worktree-removal';
 import type { OrganizationItems } from '../src/organization-items';
 
 /** Owns the current native connection and the lifetime of its UI projection. */
@@ -23,7 +24,12 @@ export class NativeComposition {
   private closed = new Set<() => void>();
   private firstPaint: (() => void) | null = null;
   private preferencesChanged: (() => void) | null = null;
+  private noticeListener: ((code:string)=>void) | null = null;
+  private viewSettled: (()=>void) | null = null;
   private wasReady = false;
+  private themeName: ThemeName | null = null;
+  private fitSuppressed = false;
+  private themeTransition: { connection: string; done: Promise<void> } | null = null;
   private appliedConnection: string | null = null;
   private facts: Omit<NativeFacts, 'statuses' | 'frames'> = { host: null, serverVersion: null, scrollbackLines: null };
 
@@ -31,6 +37,7 @@ export class NativeComposition {
     selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null } = () => ({ workspaceId: null, tabId: null, paneId: null }),
     revision: () => number = () => 0) {
     this.client = new Client({
+      inlineImages: true,
       phase: value => { try { this.phase(value); } catch (error) {
         console.error('Candidate phase update failed:', error instanceof Error ? error.message : String(error));
         throw error;
@@ -56,16 +63,21 @@ export class NativeComposition {
         }
         return painted;
       },
-      notice: code => console.warn('Candidate connection:', code),
+      notice: code => { this.noticeListener?.(code); },
       webPreferencesChanged: () => this.preferencesChanged?.(),
     });
     const movement = new NativePaneMovement(this.client, selection, revision);
     this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane), movement,
       organization: () => this.organization?.document === this.state ? this.organization.value : null,
       snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames }) : null,
-      onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); },
-      onFitChanged: () => this.firstPaint?.() });
-    const management = new NativeManagement(this.client, selection);
+      onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); this.viewSettled?.(); },
+      onFitChanged: () => this.firstPaint?.(),
+      onFitSuppressed: async suppressed => { this.fitSuppressed = suppressed; await this.queueTheme(); },
+      awaitTheme: () => this.awaitTheme() });
+    const management = new NativeManagement(this.client, selection, revision);
+    const removal = new NativeWorktreeRemoval(this.client, selection, revision);
+    this.port.prepareWorktreeRemove = (workspaceId,path) => removal.prepare(workspaceId,path);
+    this.port.commitWorktreeRemove = (preparation,force) => removal.commit(preparation,force);
     this.port.prepareClose = (kind, id) => management.prepare(kind, id);
     this.port.commitClose = (preparation, linked) => management.commit(preparation, linked);
     this.port.prepareMovement = intent => movement.prepare(intent);
@@ -73,11 +85,18 @@ export class NativeComposition {
     this.port.cancelMovement = preparation => movement.cancel(preparation);
   }
 
-  bindRegistry(registry: TerminalRegistry, scrollback?: (limit: number) => number): void { this.bridge = new NativeTerminalBridge(registry, scrollback); }
+  bindRegistry(registry: TerminalRegistry, scrollback?: (limit: number) => number): void { this.bridge = new NativeTerminalBridge(registry, scrollback, (pane,run) => {
+    const epoch=this.client.appGeneration,connection=this.client.connectionId;
+    return () => !!connection && this.client.appGeneration===epoch && this.client.connectionId===connection && this.client.canResize(pane,run);
+  }); }
+  hideTerminal(pane:string):void { this.bridge?.hide(pane); }
+  painted(pane: string): Snapshot | null { return this.bridge?.painted(pane) ?? null; }
   onOpened(listener: () => void): void { this.opened.add(listener); }
   onClosed(listener: () => void): void { this.closed.add(listener); }
   onFirstPaint(listener: () => void): void { this.firstPaint = listener; }
   onPreferencesChanged(listener: () => void): void { this.preferencesChanged = listener; }
+  onNotice(listener:(code:string)=>void):void { this.noticeListener=listener; }
+  onViewSettled(listener:()=>void):void { this.viewSettled=listener; }
   setTerminalPalette(palette: TerminalPalette): void {
     const rgb = (value: string): RGB => {
       if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error('invalid terminal palette');
@@ -86,6 +105,36 @@ export class NativeComposition {
     const host: HostPalette = { foreground: rgb(palette.foreground), background: rgb(palette.background),
       cursor: rgb(palette.cursor), ansi: palette.ansi.map(rgb) };
     this.bridge?.setPalette(host);
+  }
+  sendTheme(name: ThemeName): void {
+    this.themeName = name;
+    const connection = this.client.connectionId;
+    void this.queueTheme().catch(error => { if (connection && connection === this.client.connectionId) this.client.report(error); });
+  }
+  private queueTheme(): Promise<void> {
+    const connection = this.client.connectionId;
+    if (!connection || this.client.phase !== 'ready' || !this.themeName) return Promise.resolve();
+    const done = this.publishTheme();
+    this.themeTransition = { connection, done };
+    return done;
+  }
+  private async awaitTheme(): Promise<void> {
+    const connection = this.client.connectionId;
+    if (!connection) throw new Error('stale connection');
+    while (true) {
+      const transition = this.themeTransition;
+      if (!transition || transition.connection !== connection) throw new Error('theme not sent for connection');
+      await transition.done;
+      if (this.client.connectionId !== connection) throw new Error('stale connection');
+      if (this.themeTransition === transition) return;
+    }
+  }
+  private async publishTheme(): Promise<void> {
+    if (!this.themeName || !this.client.connectionId || this.client.phase !== 'ready') return;
+    const palette = TERMINAL_PALETTES[this.themeName];
+    const rgb = (value: string): RGB => [1, 3, 5].map(offset => parseInt(value.slice(offset, offset + 2), 16)) as unknown as RGB;
+    await this.client.terminalTheme({ appearance: THEME_APPEARANCE[this.themeName], foreground: rgb(palette.foreground),
+      background: rgb(palette.background), cursor: rgb(palette.cursor), ansi: palette.ansi.map(rgb), fit_suppressed: this.fitSuppressed });
   }
   updateContext(facts: Omit<NativeFacts, 'statuses' | 'frames'>): void {
     this.facts = facts;
@@ -128,6 +177,8 @@ export class NativeComposition {
       phase === 'reconnecting' ? 'reconnecting' : 'detached');
     if (phase === 'ready' && !this.wasReady) {
       this.wasReady = true; this.publish();
+      const connection = this.client.connectionId;
+      void this.queueTheme().catch(error => { if (connection && connection === this.client.connectionId) this.client.report(error); });
       if (this.state) this.loadOrganization(this.state);
       for (const listener of this.opened) {
         try { listener(); } catch (error) {
@@ -135,7 +186,6 @@ export class NativeComposition {
           throw error;
         }
       }
-      const connection = this.client.connectionId;
       void this.client.browserContext().then(context => { if (connection !== this.client.connectionId || !this.wasReady) return; this.updateContext({
         serverVersion: context.server_version,
         host: { os: context.host.os, hostname: context.host.hostname, windowsBuild: null },

@@ -23,7 +23,8 @@ export interface ModeSink {
  */
 export interface ImagePastePort {
   /** 画像を貼り付けるキー（`remote_image_paste`）。画像が無い・読めなければ `fallback`（そのキーの端末への列。null なら何も送らない）。 */
-  fromKey(paneId: string, fallback: string | null): void;
+  fromKey(paneId: string, fallback: string | null, event?: KeyboardEventLike, applied?: KeyInput): void;
+  keyEvent?(paneId: string, event: KeyboardEventLike, term: Terminal): boolean;
   /** `Ctrl+Shift+V`：テキストがあればテキスト、無く画像があれば画像。 */
   pasteClipboard(paneId: string): void;
 }
@@ -95,6 +96,9 @@ export class KeyInputController {
   private pendingModifierLocked = false;
   private domKeyFilter: ((decision: KeyDecision) => boolean) | null = null;
   private terminalKeyFilter: ((paneId: string, decision: KeyDecision) => boolean) | null = null;
+  private terminalPass: ((event: KeyboardEventLike, term: Terminal, paneId: string) => boolean | null) | null = null;
+  private terminalActionGuard: ((paneId: string, term: Terminal) => () => boolean) | null = null;
+  private pendingSettings: { term: Terminal; paneId: string; code: string; current: () => boolean } | null = null;
 
   constructor(
     private readonly router: KeyRouter,
@@ -139,8 +143,16 @@ export class KeyInputController {
   /** xterm.js インスタンスごとに 1 回呼ぶ（`TerminalRegistry.acquire`。T12）。 */
   attach(term: Terminal, paneId: string): Disposable {
     term.attachCustomKeyEventHandler((ev) => this.handleTerminalKey(ev as unknown as KeyboardEventLike, term, paneId));
-    return { dispose: () => term.attachCustomKeyEventHandler(() => true) };
+    const textarea = term.textarea;
+    const cancel = () => { if (this.pendingSettings?.term === term) this.pendingSettings = null; };
+    textarea?.addEventListener("blur", cancel);
+    return { dispose: () => { cancel(); textarea?.removeEventListener("blur", cancel); term.attachCustomKeyEventHandler(() => true); } };
   }
+
+  setTerminalActionGuard(guard: ((paneId: string, term: Terminal) => () => boolean) | null): void {
+    this.terminalActionGuard = guard;
+  }
+  setTerminalPassHandler(handler: ((event: KeyboardEventLike, term: Terminal, paneId: string) => boolean | null) | null): void { this.terminalPass=handler; }
 
   /**
    * `handleDomKey` の決定を絞る（デスクトップのグラフの画面。`graphScreenKeys.ts`）。`false` を返した決定は何もせず食う（端末へも送らない）。`null` で解除。
@@ -244,6 +256,21 @@ export class KeyInputController {
   }
 
   private resolveTerminalKey(ev: KeyboardEventLike, term: Terminal, paneId: string): boolean {
+    const pending = this.pendingSettings;
+    if (pending) {
+      if (ev.type === "keyup" && ev.code === pending.code && pending.term === term && pending.paneId === paneId) {
+        this.pendingSettings = null;
+        if ((ev as KeyboardEventLike & { isTrusted?: boolean }).isTrusted === true && !ev.isComposing && ev.keyCode !== 229 &&
+            term.textarea && document.activeElement === term.textarea && pending.current()) this.action?.run({ type: "settings" });
+        // xterm clears its keydown state before this callback; consume this release so it cannot refocus over the dialog.
+        return false;
+      }
+      if (ev.type === "keydown") {
+        if (pending.term === term && pending.paneId === paneId && ev.code === pending.code && ev.repeat) return false;
+        this.pendingSettings = null;
+      }
+    }
+    if (this.imagePaste?.keyEvent?.(paneId,ev,term)) return false;
     if (isManualPasteShortcut(ev)) {
       if (this.imagePaste) {
         this.imagePaste.pasteClipboard(paneId); // テキストが無く画像があれば画像も（20260927-clipboard-image-paste）
@@ -260,7 +287,7 @@ export class KeyInputController {
     const direct = this.router.directActionOf(applied)?.type === "pasteImage"; // handle の前に（handle はモードを変える）
     const decision = this.router.handle(applied);
     if (isPasteImage(decision)) {
-      this.pasteImage(paneId, applied, direct);
+      this.pasteImage(paneId, applied, direct, ev);
       return false;
     }
     if (decision.kind === "pass" && activeModifier && !raw.ctrl && !raw.alt) {
@@ -278,6 +305,13 @@ export class KeyInputController {
       if (decision.kind === "action" && decision.action.type === "enterMode") this.router.setMode("terminal");
       return false;
     }
+    if (ev.type === "keydown" && !ev.isComposing && ev.keyCode !== 229 && decision.kind === "action" && decision.action.type === "settings") {
+      if (ev.code && (ev as KeyboardEventLike & { isTrusted?: boolean }).isTrusted === true) {
+        this.pendingSettings = { term, paneId, code: ev.code, current: this.terminalActionGuard?.(paneId, term) ?? (() => true) };
+      }
+      return false;
+    }
+    if (decision.kind === "pass") { const handled=this.terminalPass?.(ev,term,paneId);if(handled!==null&&handled!==undefined)return handled; }
     return this.dispatch(decision, paneId);
   }
 
@@ -285,11 +319,11 @@ export class KeyInputController {
    * 画像を貼り付けるキー（20260927-clipboard-image-paste）。画像が無い・読めないときに送る列は、そのキーを端末へ送ったときの列（`ctrl+v` なら `\x16`。
    * `prefixBytes`＝prefix の二度押しと同じ変換）。送れない chord（矢印との組み合わせ等）は何も送らない。`ImagePastePort` が無ければ列をそのまま送る。
    */
-  private pasteImage(paneId: string, k: KeyInput, direct: boolean): void {
+  private pasteImage(paneId: string, k: KeyInput, direct: boolean, event?: KeyboardEventLike): void {
     // prefix の後のキーに割り当てた場合は、画像が無ければ何も送らない（ほかの prefix の操作と同じく 2 打目を食う。cross の点検）。
     const chord = direct ? chordOf(k) : null;
     const fallback = chord === null ? null : prefixBytes(chord);
-    if (this.imagePaste) this.imagePaste.fromKey(paneId, fallback);
+    if (this.imagePaste) this.imagePaste.fromKey(paneId, fallback, event, k);
     else if (fallback !== null) this.connection.sendInput(paneId, fallback);
   }
 

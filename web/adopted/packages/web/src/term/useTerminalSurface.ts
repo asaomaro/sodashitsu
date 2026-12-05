@@ -12,7 +12,7 @@ import { useViewStore } from "../store/view.js";
  * 引き継がないもの（基本画面だけ）：表示の面・pane の枠・権限が無いときの縮小（窓の pane は直結で、大きさは窓が決める）。
  * リンク・右クリック・検索・コピーのモードは、端末に付く部品（`MouseBridge`・`CopyTarget`）なので、要素がどこにあっても同じに働く。
  */
-export function useTerminalSurface(getPaneId: () => string, getFileTransfer: () => FileTransfer | undefined, isDisabled: () => boolean) {
+export function useTerminalSurface(getPaneId: () => string, getFileTransfer: () => (Pick<FileTransfer, "drop"> & {dropTransfer?(paneId:string,transfer:DataTransfer):void}) | undefined, isDisabled: () => boolean) {
   const view = useViewStore();
   const dragDepth: Ref<number> = ref(0);
 
@@ -40,7 +40,9 @@ export function useTerminalSurface(getPaneId: () => string, getFileTransfer: () 
     if (!canDrop(ev) || !ev.dataTransfer) return;
     ev.preventDefault();
     view.focusPane(getPaneId());
-    getFileTransfer()?.drop(getPaneId(), readDropPayload(ev.dataTransfer));
+    const handler=getFileTransfer();
+    if(handler?.dropTransfer)handler.dropTransfer(getPaneId(),ev.dataTransfer);
+    else handler?.drop(getPaneId(), readDropPayload(ev.dataTransfer));
   }
 
   return { dragDepth, onMouseDownCapture, onDragEnter, onDragOver, onDragLeave, onDrop };

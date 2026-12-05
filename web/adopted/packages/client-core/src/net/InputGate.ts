@@ -110,6 +110,11 @@ export class InputGate implements ConnectionPort {
     this.conn.sendInput(paneId, bytes, origin);
   }
 
+  /** Native transfers cannot be retargeted through a pending pane-creation hold. */
+  blocksTransfer(paneId: string): boolean {
+    return this.holds.some(hold => hold.target === undefined ? hold.sources.has(paneId) : hold.target === paneId);
+  }
+
   /**
    * `sourcePaneId`（今、焦点のある pane）宛ての入力を溜め始める。`timeoutMs` はこの保持だけの時間切れ（既定は構築時の値。画像の送信は長いので 20 秒。
    * 20260927-clipboard-image-paste）。

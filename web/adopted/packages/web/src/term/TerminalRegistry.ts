@@ -72,6 +72,9 @@ export interface TerminalRegistryOptions {
    * 省略時は今までどおり xterm.js に任せる（画像だけの貼り付けは空の貼り付けになる）。
    */
   onImagePaste?: (paneId: string, blob: Blob) => void;
+  onHidden?: (paneId: string) => void;
+  onTerminalData?: (paneId: string, data: string, pointer: boolean, paste: boolean) => boolean;
+  onTerminalMouse?: (paneId: string, term: Terminal, bridge: MouseBridge, event: MouseEvent | WheelEvent) => void;
   now?: () => number;
 }
 
@@ -85,6 +88,7 @@ export interface TerminalRegistryOptions {
  * `QueryFilter`（T4）は状態を持たない関数（`installQueryFilter`）なので、注入せずそのまま呼ぶ。
  */
 export class TerminalRegistry implements TerminalSinkPort {
+  private readonly pasteScopes = new Set<string>();
   private readonly entries = new Map<string, TermEntry>();
   private readonly mouseBridges = new Map<string, MouseBridge>();
   private readonly keyDisposables = new Map<string, { dispose(): void }>();
@@ -138,11 +142,13 @@ export class TerminalRegistry implements TerminalSinkPort {
 
   /** 持ち主が手放す。ほかの持ち主が残っている間は `visible` のまま（LRU に捨てられない）。 */
   release(paneId: string, holder: string = "base"): void {
+    const wasVisible = this.isVisible(paneId);
     const claim = this.claims.get(paneId);
     claim?.delete(holder);
-    if (claim && claim.size > 0) return;
+    if (claim && claim.size > 0) { if (wasVisible && !this.isVisible(paneId)) this.opts.onHidden?.(paneId); return; }
     this.claims.delete(paneId);
     this.visible.delete(paneId);
+    if (wasVisible) this.opts.onHidden?.(paneId);
   }
 
   /**
@@ -208,6 +214,7 @@ export class TerminalRegistry implements TerminalSinkPort {
   focus(paneId: string): void {
     this.entries.get(paneId)?.term.focus();
   }
+  withPaste(paneId:string, action:()=>void):void { this.pasteScopes.add(paneId);try{action();}finally{this.pasteScopes.delete(paneId);} }
 
   /**
    * xterm.js が出す入力（キー・貼り付け・IME の確定・マウス報告。すべて `onData` を通る）を止める／再開する
@@ -363,7 +370,13 @@ export class TerminalRegistry implements TerminalSinkPort {
     installQueryFilter(term);
 
     this.keyDisposables.set(paneId, this.opts.keys.attach(term, paneId));
-    this.mouseBridges.set(paneId, this.opts.createMouseBridge(term, paneId));
+    const mouseBridge=this.opts.createMouseBridge(term, paneId);
+    this.mouseBridges.set(paneId, mouseBridge);
+    if(this.opts.onTerminalMouse && term.element) {
+      for(const name of ['mousedown','mouseup','mousemove','wheel'] as const)term.element.addEventListener(name,event=>{
+        if(!event.defaultPrevented)this.opts.onTerminalMouse?.(paneId,term,mouseBridge,event);
+      },{capture:true,passive:false});
+    }
     const webgl = this.opts.renderers.tryAcquire(paneId, term);
 
     // ポインタ操作（マウスの報告・alt screen でのホイールの矢印キーへの変換）から出た入力に印を付ける（D99：
@@ -388,6 +401,8 @@ export class TerminalRegistry implements TerminalSinkPort {
     // 画像だけの貼り付け（20260927-clipboard-image-paste）。xterm.js は自分の要素と textarea で paste を受けるので、その祖先で capture して先に見る。
     // テキストがあれば何もしない（今までどおり xterm.js が貼る）。画像を扱うときだけ xterm.js に渡さない（渡すと空の bracketed paste が送られる）。
     const onImagePaste = this.opts.onImagePaste;
+    let pasteDispatch=false, pasteReset:ReturnType<typeof setTimeout>|undefined;
+    element.addEventListener('paste',()=>{pasteDispatch=true;if(pasteReset!==undefined)clearTimeout(pasteReset);pasteReset=setTimeout(()=>{pasteDispatch=false;pasteReset=undefined;},0);},{capture:true});
     if (onImagePaste) {
       element.addEventListener(
         "paste",
@@ -405,7 +420,12 @@ export class TerminalRegistry implements TerminalSinkPort {
     term.onData((data) => {
       if (!this.inputEnabled) return; // D95
       if (isFocusReport(data) && this.opts.hasSizeAuthority && !this.opts.hasSizeAuthority(paneId)) return;
+      if (this.opts.onTerminalData?.(paneId,data,pointerDispatch,pasteDispatch||this.pasteScopes.has(paneId))) return;
       this.opts.conn.sendInput(paneId, data, pointerDispatch ? "pointer" : undefined);
+    });
+    term.onBinary(data => {
+      if (!this.inputEnabled) return;
+      this.opts.conn.sendInput(paneId, Uint8Array.from(data, character => character.charCodeAt(0) & 255), "pointer");
     });
 
     return {
@@ -433,6 +453,7 @@ export class TerminalRegistry implements TerminalSinkPort {
     const entry = this.entries.get(paneId);
     if (!entry) return;
     this.entries.delete(paneId);
+    this.opts.onHidden?.(paneId);
     this.visible.delete(paneId);
     this.claims.delete(paneId);
     this.unsubscribed.delete(paneId);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applied, begun, capture, prepared, rejected, verified, type Screen } from '../src/pane-transfer';
+import { applied, begun, capture, captureClose, prepared, rejected, verified, type Screen } from '../src/pane-transfer';
 import { domain, C, P, R, T, W } from './fixtures';
 import { ProtocolError } from '../src/protocol';
 const D='00000000-0000-4000-8000-000000000099', N='00000000-0000-4000-8000-000000000098';
@@ -17,6 +17,15 @@ describe('pane transfer wire',()=>{
   const response={screen,layout:projection.layout,zoomed_pane_id:null,terminal_ids:[P]};
   expect(capture(response,projection)).toEqual(screen);
   for(const wrong of [{...response,extra:true},{...response,layout:{kind:'pane',pane_id:D}},{...response,terminal_ids:[P,P]},{...response,screen:{...screen,input:null}}])expect(()=>capture(wrong,projection)).toThrow(ProtocolError);
+ });
+ it('validates close runs against logical visibility without weakening movement run checks',()=>{
+  const response={screen,layout:projection.layout,zoomed_pane_id:null,terminal_ids:[P]};
+  expect(captureClose(response,projection)).toEqual(screen);
+  const stopped={...response,screen:{...screen,visible_runs:[],input:null}};
+  expect(captureClose(stopped,projection).visible_runs).toEqual([]);
+  expect(()=>capture(stopped,projection)).toThrow(ProtocolError);
+  expect(()=>captureClose({...response,screen:{...screen,visible_runs:[{pane_id:D,run_id:R}],input:null}},projection)).toThrow(ProtocolError);
+  expect(()=>captureClose({...response,screen:{...screen,visible_runs:[{pane_id:P,run_id:R},{pane_id:P,run_id:R}]}},projection)).toThrow(ProtocolError);
  });
  it('checks ownership, destinations, plans and echoes',()=>{
   const document=domain();

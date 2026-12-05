@@ -45,7 +45,7 @@
       設定・入力の追加対象: `runtime/terminal_theme.rs`、`lifecycle.rs`、`ws.rs`、`panes/owner.rs`と通常起動/購読・成功resizeの既存接点、採用`KeyInputController`のsettings解放。契約と一次照合は`t3-settings-completion.md`／`t3-terminal-file-input.md`。画面の色だけでPTY問い合わせ・設定復帰後IMEを同等と判定しない。
       検証: worktree/group と tab/pane の編成・D&D、設定の適用と保存、残りの認証導線、モバイルの選択・キー/IME/タッチ/追加キー、非表示時の寸法と復帰を確認する。組織・設定の状態、認証と入力所有を独立点検する。
 
-      中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。共有設定の保存/通知/CASと現在選択対象のpane/tab/workspace閉鎖を追加で実接続検証。項目単位のグループ作成/所属/並べ替え、実Git本体/linkedのatomic所属、ペインD&D、mobile追加キー/実入力/fit/desktop復帰を候補で追加検証。非表示対象/関連worktree一括、OTP/TOTP/追加ログイン設定とworktree専用一覧/既存・新規branch作成も実接続検証。worktree削除、全設定/IME/実機touchは未完了、正式T3taskcheckは対象一式の後。
+      中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。共有設定の保存/通知/CASと現在選択対象のpane/tab/workspace閉鎖を追加で実接続検証。項目単位のグループ作成/所属/並べ替え、実Git本体/linkedのatomic所属、ペインD&D、mobile追加キー/実入力/fit/desktop復帰を候補で追加検証。非表示対象/関連worktree一括、OTP/TOTP/追加ログイン設定とworktree専用一覧/既存・新規branch作成も実接続検証。worktree削除・関連一括/非選択閉鎖、端末画像/ファイル・入力モード、設定復帰後IMEとPTYテーマ問い合わせも実接続検証。独自commands、設定の残代表と実機確認は未了、正式T3taskcheckは対象一式の後。
 
 - [ ] T4: エージェントと作業管理を既存画面へ接続する
       対象: TS `packages/web/src/screens/screens.ts::SCREENS` と監査表の `ConversationWindow.vue::load/show/cached/generate`、`SessionToolsWindow.vue::dirty/save/sessionKey`、`ScheduleView.vue::refresh/save/run/remove`。関連する native の入口は `web/src/components/WorkspaceSession.vue::template` と監査表の機能別処理。

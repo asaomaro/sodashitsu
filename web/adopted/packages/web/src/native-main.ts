@@ -70,7 +70,11 @@ import { NotificationController } from "./notify/NotificationController.js";
 import { ToneSound } from "./notify/ToneSound.js";
 import { NativeComposition } from "../../../../candidate/native-composition";
 import { InputGate } from "@sodashitsu/client-core";
-import { ImagePaster } from "./term/ImagePaster.js";
+import { NativeFileInput, NativeImageInput } from "../../../../candidate/native-file-input";
+import { NativeKeyboardInput } from "../../../../candidate/native-keyboard-input";
+import "../../../../candidate/native-images.css";
+import { nativeClipboardStart } from "../../../../src/clipboard-image";
+import { droppedFileMessage } from "../../../../src/dropped-file";
 import { AskController } from "./ask/AskController.js";
 import { ExtensionController } from "./extensions/ExtensionController.js";
 import { useExtensionsStore } from "./store/extensions.js";
@@ -79,7 +83,7 @@ import { DisplayController } from "./display/DisplayController.js";
 import { guardRelayRun } from "./display/prefixRelay.js";
 import { scriptEnabledNoticeFor } from "./display/displayLabel.js";
 import { useDisplayStore } from "./store/display.js";
-import { FileTransfer, isFileDrag } from "./term/FileTransfer.js";
+import { isFileDrag } from "./term/FileTransfer.js";
 import type { ConnectionPort, TerminalSinkPort } from "@sodashitsu/client-core";
 import { documentTitle } from "./serverSession/documentTitle.js";
 import { StoreAdapter } from "./store/StoreAdapter.js";
@@ -353,29 +357,27 @@ const displayController = new DisplayController({
 
 // クリップボードの画像の貼り付け（20260927-clipboard-image-paste。herdr の remote_image_paste）。入力は関所を通し、送っている間のキーを溜める。
 // `registry` は下で作る（呼ばれるのは pane を acquire した後）。
-const imagePaster = new ImagePaster({
-  conn: inputGate,
-  input: inputGate,
-  terminalOf: (paneId) => registry.get(paneId)?.term ?? null,
-  toast: (message) => view.toast(message),
-  paneExists: (paneId) => session.panes.has(paneId),
+const imagePaster = new NativeImageInput(connection.client, () => registry, inputGate, pane => connection.painted(pane),
+  pane => machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open' && !view.modalOpen && view.focusedPaneId === pane);
+connection.onNotice(code => {
+  const message = droppedFileMessage(code) ?? ({ clipboard_image_limit:'画像は16 MiBまで貼り付けられます。',clipboard_image_invalid:'画像の形式を確認してください。',clipboard_image_busy:'別の画像を貼り付けています。',clipboard_image_failed:'画像の保存を確認できませんでした。',input_discarded:'入力先が変わったため未送信の入力を破棄しました。' } as Record<string,string>)[code];
+  if (message) view.toast(message);
 });
+document.addEventListener(nativeClipboardStart, event => imagePaster.nativePaste(event));
+const keyboardInputBox:{current?:NativeKeyboardInput}={};
+document.addEventListener('focusout', event => { if ((event.target as HTMLElement | null)?.classList.contains('xterm-helper-textarea')) { imagePaster.resetForMachineSwitch();keyboardInputBox.current?.reset(); } });
 
 // 端末のファイルのリンクとドロップ。ブラウザ版はローカルのファイルに触れないので、サーバ越しに開く・受け取る・送る（`term/FileTransfer.ts`）。
 // `machines` は下で作る（呼ばれるのはクリック・ドロップのとき）。
-const fileTransfer: FileTransfer = new FileTransfer({
-  conn: inputGate,
-  input: inputGate,
-  terminalOf: (paneId) => registry.get(paneId)?.term ?? null,
-  toast: (message) => view.toast(message),
-  paneExists: (paneId) => session.panes.has(paneId),
-  locality: () => settings.fileLocality,
-  isLocalMachine: () => machines.selectedId === LOCAL_MACHINE_ID,
-  hostOs: () => (session.host?.os === "windows" ? "windows" : "posix"),
-  hostname: () => session.host?.hostname ?? undefined,
-});
+const fileTransfer: NativeFileInput = new NativeFileInput(connection.client, (): TerminalRegistry => registry, inputGate, pane => connection.painted(pane),
+  pane => machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open' && !view.modalOpen && view.focusedPaneId === pane,
+  () => settings.fileLocality, () => viewSync.refresh(), message => view.toast(message));
+connection.onViewSettled(() => fileTransfer.viewSettled());
+watch(() => [view.focusedPaneId, view.workspaceId, view.tabId, view.modalOpen, view.connectionState, machines.selectedId], () => {
+  imagePaster.resetForMachineSwitch();fileTransfer.resetForMachineSwitch();keyboardInputBox.current?.reset();
+}, { flush:'sync' });
 
-const registry = new TerminalRegistry({
+const registry: TerminalRegistry = new TerminalRegistry({
   componentInput: (paneId, data) => conn.sendInput(paneId, data),
   capacity: terminalCapacity,
   conn: inputGate,
@@ -404,8 +406,22 @@ const registry = new TerminalRegistry({
   // 作る端末は、いま使っているテーマの配色（20260921-theme-settings）。開いている端末は ThemeController が入れ替える。
   getTheme: () => toXtermTheme(TERMINAL_PALETTES[settings.effectiveTheme]),
   onImagePaste: (paneId, blob) => imagePaster.pasteBlob(paneId, blob),
+  onTerminalData: (pane, data, pointer, paste) => pointer || data === '\x1b[I' || data === '\x1b[O' ? false : keyboardInputBox.current?.text(pane,data,paste) ?? false,
+  onTerminalMouse: (pane,term,bridge,event) => keyboardInputBox.current?.mouse(pane,term,bridge,event),
+  onHidden: pane => connection.hideTerminal(pane),
+  createImageAddon: () => null,
 });
 registryBox.current = registry;
+keyboardInputBox.current = new NativeKeyboardInput(connection.client, () => registry, pane => connection.painted(pane),
+  pane => view.connectionState === 'open' && !view.modalOpen && view.focusedPaneId === pane && machines.selectedId === LOCAL_MACHINE_ID);
+keys.setTerminalPassHandler((event,term,pane) => keyboardInputBox.current?.key(event,term,pane) ?? null);
+keys.setTerminalActionGuard((paneId, term) => {
+  const epoch = connection.client.appGeneration, connectionId = connection.client.connectionId;
+  const machine = machines.selectedId, revision = movementSelectionRevision;
+  return () => !!connectionId && connection.client.appGeneration === epoch && connection.client.connectionId === connectionId &&
+    machines.selectedId === machine && movementSelectionRevision === revision && view.connectionState === 'open' && view.focusedPaneId === paneId &&
+    session.panes.has(paneId) && registry.get(paneId)?.term === term;
+});
 connection.bindRegistry(registry, limit => effectiveScrollback(settings.scrollback, kind, limit));
 
 /**
@@ -436,7 +452,7 @@ const themeController = new ThemeController({
       ? window.matchMedia("(prefers-color-scheme: dark)")
       : null,
   setTerminalTheme: (palette) => { registry.setTheme(toXtermTheme(palette)); connection.setTerminalPalette(palette); },
-  sendTheme: () => { /* Native cells are recolored by the display layer. */ },
+  sendTheme: (name) => connection.sendTheme(name),
   storage: (() => {
     try {
       return window.localStorage; // 取得そのものが投げる環境がある（サンドボックスの iframe 等）

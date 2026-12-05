@@ -15,6 +15,8 @@ export interface NativeViewFacts {
   frame(pane: string): Snapshot | undefined;
   onReady?(): void;
   onFitChanged?(): void;
+  onFitSuppressed?(suppressed: boolean): Promise<void>;
+  awaitTheme?(): Promise<void>;
   snapshot?(): SessionSnapshot | null;
   organization?(): OrganizationItems | null;
   movement?: NativePaneMovement;
@@ -137,7 +139,11 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     }
     if (method === 'client.fit') {
       const enabled = (params as ParamsOf<'client.fit'>).enabled;
-      if (fitEnabled !== enabled) { fitEnabled = enabled; if (enabled) view?.onFitChanged?.(); }
+      if (fitEnabled !== enabled) {
+        fitEnabled = enabled;
+        await view?.onFitSuppressed?.(!enabled);
+        if (enabled && fitEnabled) view?.onFitChanged?.();
+      }
       return {} as ResultOf<M>;
     }
     if (view && method === 'client.view') {
@@ -149,6 +155,11 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       await viewing;
       if (revision !== viewRevision) throw new OperationError('stale_connection');
       view.onReady?.();
+      if (!fitEnabled) return {} as ResultOf<M>;
+      const connection = client.connectionId;
+      await view.awaitTheme?.();
+      if (!connection || connection !== client.connectionId) throw new OperationError('stale_connection');
+      if (revision !== viewRevision) throw new OperationError('stale_connection');
       if (!fitEnabled) return {} as ResultOf<M>;
       for (const item of input.visible) {
         if (!fitEnabled) break;

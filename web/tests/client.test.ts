@@ -88,6 +88,19 @@ it('does not turn a malformed worktree create receipt into a definite failure', 
     .rejects.toMatchObject({code:'forbidden'});
 });
 
+it('normalizes removal rejection and distinguishes removed close unknown', async () => {
+  const f=fixture(); await f.ready(); const connection=f.c.transferConnection();
+  const request={op:'remove',workspace_id:W,path:'/tmp/w',force:false,expected_revision:'proof'} as const;
+  f.setHttp(()=>Response.json({status:'rejected',code:'dirty'},{status:409}));
+  await expect(f.c.worktree(request,connection,()=>true)).rejects.toMatchObject({code:'worktree_dirty'});
+  f.setHttp(()=>Response.json({status:'rejected',code:'locked'},{status:409}));
+  await expect(f.c.worktree(request,connection,()=>true)).rejects.toMatchObject({code:'worktree_locked'});
+  f.setHttp(()=>Response.json({status:'removed_close_unknown',path:'/tmp/w'},{status:503}));
+  await expect(f.c.worktree(request,connection,()=>true)).rejects.toMatchObject({code:'worktree_removed_close_unknown'});
+  f.setHttp(()=>Response.json({status:'outcome_unknown',path:'/tmp/w'},{status:503}));
+  await expect(f.c.worktree(request,connection,()=>true)).rejects.toMatchObject({code:'worktree_remove_outcome_unknown'});
+});
+
 function graphFixture() {
   return {workspaces: [{workspace_id: W, label: '作業先', group_id: null, tabs: [{
     tab_id: T, label: '同じ名前', panes: [{pane_id: P, label: null, kind: 'terminal', run_id: R,
@@ -934,8 +947,9 @@ it('reads with the gesture and orders the saved path between earlier and later k
   let finishUpload!:(response:Response)=>void;
   f.setHttp(()=>new Promise(resolve=>{finishUpload=resolve;}));
   const read=vi.fn(async()=>image);
+  const finished=vi.fn(()=>{throw new Error('cleanup failure');});
   let bracketed=false;
-  f.c.inputClipboardImage(P,{read,modes:()=>({...header().input,bracketed_paste:bracketed})});
+  f.c.inputClipboardImage(P,{read,onFinished:finished,modes:()=>({...header().input,bracketed_paste:bracketed})});
   f.c.input(P,new TextEncoder().encode('later'));
   expect(read).toHaveBeenCalledOnce();
   expect(f.fetches.some(request=>request.path.endsWith('/clipboard-image'))).toBe(false);
@@ -952,6 +966,7 @@ it('reads with the gesture and orders the saved path between earlier and later k
   finishUpload(Response.json({path:savedImage},{status:201}));
   await tick();
   expect(delivered(socket)).toEqual(['earlier',`\x1b[200~${savedImage}\x1b[201~`,'later']);
+  expect(finished).toHaveBeenCalledOnce();
 });
 
 it('ignores late image replies after switching away and back, preserving the new input', async () => {
@@ -2193,7 +2208,8 @@ it('puts one File after preceding keys and directly before subsequent keys in th
   let finish!: (value: Response) => void;
   f.setHttp(path => path.endsWith(fileURL) ? new Promise(resolve => { finish = resolve; }) : Response.json({authenticated:true}));
   f.setInputReply(false);
-  const request = dropped();
+  const finished=vi.fn(()=>{throw new Error('cleanup failure');});
+  const request = {...dropped(),onFinished:finished};
   f.c.input(P, Uint8Array.of(76));
   f.c.inputDroppedFile(P, request);
   f.c.input(P, Uint8Array.of(82));
@@ -2214,6 +2230,7 @@ it('puts one File after preceding keys and directly before subsequent keys in th
   expect(() => f.c.inputDroppedFile(P, request)).toThrow(new OperationError('dropped_file_busy'));
   finish(Response.json({path:savedFile}, {status:201})); await tick(); await tick();
   expect(fileBytes(socket)).toEqual(['L', "'" + savedFile + "' ", 'R']);
+  expect(finished).toHaveBeenCalledOnce();
 });
 
 it('allows an unselected terminal to reserve its FIFO position before selection settles', async () => {

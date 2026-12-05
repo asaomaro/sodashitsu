@@ -331,6 +331,10 @@ export class MouseBridge {
   private isLinkClick(ev: MouseEvent): boolean {
     return ev.button === 0 && this.isLinkModifier(ev);
   }
+  /** Whether source link/menu handling owns this mouse event. */
+  ownsMouseEvent(ev: MouseEvent): boolean {
+    return !!this.hoveredLink && this.isLinkClick(ev) || this.isSecondaryClick(ev) && !this.rightClickGoesToApp();
+  }
 
   /** リンクとして扱う URI か（http/https。ファイルのリンクを扱うときは `file:` も）。 */
   private isActivatableUri(uri: string): boolean {

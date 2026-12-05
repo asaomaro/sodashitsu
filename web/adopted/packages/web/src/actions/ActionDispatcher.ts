@@ -11,7 +11,7 @@ import { useDisplayStore } from "../store/display.js";
 import type { KeyInputController, ActionPort, FocusPort } from "../keys/KeyInputController.js";
 import type { Action, CopyCommand, Dir } from "@sodashitsu/client-core";
 import type { InputHold } from "@sodashitsu/client-core";
-import type { ConnectionPort } from "@sodashitsu/client-core";
+import type { ConnectionPort, WorktreeRemovePreparation } from "@sodashitsu/client-core";
 import { useNormalSessionStore } from "../store/normalSession.js";
 import { useNormalMachinesStore } from "../store/normalMachines.js";
 import { LOCAL_MACHINE_ID, groupIdOfNavigateKey, paneMoveBlock, paneMoveBlockMessage, isRepresentative, isUngroupedNavigateKey, navigateKeyOfRow, repoMembers } from "@sodashitsu/client-core";
@@ -32,6 +32,7 @@ function operationFailure(error: unknown, label: string): string {
   if (code === "different_worktree") return "異なる作業環境には移動できません";
   if (code === "worktree_unavailable") return "作業環境を確認できないため、移動できません";
   if (code === "target_changed") return "画面または対象が変わりました。確認してからやり直してください";
+  if (code === "close_pane_unavailable") return "この pane は現在の表示状態では閉じられません。対象を表示し、必要なら拡大してからやり直してください";
   return code === "outcome_unknown" || code === "movement_outcome_unknown" || code === "committed_state_unavailable"
     ? `${label}の結果を確認できません。再実行前に状態を確認してください`
     : `${label}できませんでした。状態を確認してください`;
@@ -557,84 +558,58 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * 確認の文言でそれが伝わる（AC4）。
    */
   removeWorktree(sourceWorkspaceId: string, path: string): void {
-    const openWorkspace = [...this.rawSession.workspaces.values()].find((w) => w.cwd === path);
-    this.view.openDialogWithContext({
-      kind: "confirmWorktreeRemove",
-      sourceWorkspaceId,
-      path,
-      openWorkspaceId: openWorkspace?.id ?? null,
-    });
+    this.prepareWorktreeRemove(sourceWorkspaceId, path, false);
+  }
+
+  private prepareWorktreeRemove(sourceWorkspaceId: string, path: string, closeOnCancel: boolean): void {
+    if (!this.conn.prepareWorktreeRemove) { this.view.toast("worktree の削除は現在利用できません。"); return; }
+    const current = this.worktreeViewGuard();
+    void this.conn.prepareWorktreeRemove(sourceWorkspaceId, path).then(preparation => {
+      if (!current()) return;
+      this.view.openDialogWithContext({ kind: "confirmWorktreeRemove", sourceWorkspaceId, path,
+        openWorkspaceId: preparation.openWorkspaceId, preparation: markRaw(preparation),
+        ...(closeOnCancel ? { closeOnCancel: true as const } : {}) });
+    }).catch((err: unknown) => { if (current()) this.view.toast(worktreeErrorMessage(err)); });
   }
 
   confirmWorktreeRemove(): void {
     const ctx = this.view.dialogContext;
     if (ctx?.kind !== "confirmWorktreeRemove") return;
+    if (!ctx.preparation) { this.view.toast("削除対象を確認できません。もう一度操作してください。"); return; }
     this.view.closeDialog();
-    this.sendWorktreeRemove(ctx.sourceWorkspaceId, ctx.path, false, ctx.openWorkspaceId, ctx.closeOnCancel === true);
+    this.sendWorktreeRemove(ctx.preparation, false, ctx.closeOnCancel === true);
   }
 
-  /** dirty で通常の削除が失敗したあとの `--force` での再実行（AC7・AC8）。 */
   confirmWorktreeRemoveForce(): void {
     const ctx = this.view.dialogContext;
     if (ctx?.kind !== "confirmWorktreeRemoveForce") return;
+    if (!ctx.preparation) { this.view.toast("削除対象を確認できません。もう一度操作してください。"); return; }
     this.view.closeDialog();
-    this.sendWorktreeRemove(ctx.sourceWorkspaceId, ctx.path, true, ctx.openWorkspaceId, ctx.closeOnCancel === true);
+    this.sendWorktreeRemove(ctx.preparation, true, ctx.closeOnCancel === true);
   }
 
-  /**
-   * `worktree.remove` を送る。成功・dirty 以外の失敗のときは `openWorktree` で一覧を開き直す
-   * ——`view.dialogContext` は単一の値で、一覧ダイアログの上に確認を「重ねる」ことはできない
-   * ため（design「設計方針」）。dirty で force 無しの初回が失敗した場合だけ、一覧へは戻らず
-   * `--force` 確認へ進む。
-   * **2つの例外**（review round1 の should 指摘）: (1) 削除対象が一覧を開いた元の workspace
-   * 自身だった場合、成功時はその workspace 自体が既に閉じられているため一覧を開き直さない
-   * （view の移動先は既存の `repairView` に任せる）。(2) RPC の応答を待つ間に別の操作で
-   * 他のダイアログが開いていたら、それを奪わない。
-   */
-  private sendWorktreeRemove(
-    sourceWorkspaceId: string,
-    path: string,
-    force: boolean,
-    openWorkspaceId: string | null,
-    /** 一覧を経ずに始めた削除（キーの `remove_worktree`）。失敗しても一覧を開き直さず、`--force` の確認にも引き継ぐ。 */
-    closeOnCancel = false,
-  ): void {
-    this.conn
-      .request("worktree.remove", { workspaceId: sourceWorkspaceId, path, force })
-      .then(() => {
-        // 応答を待つ間に別の操作で他のダイアログが開いていたら、それを奪わない
-        // （review round1 の should 指摘。20260924-pane-move-cross-tab の D2 と同じ考え方）。
-        if (this.view.dialogContext !== null) return;
-        // 削除対象が「一覧を開いた元の workspace」自身だった場合、その workspace は
-        // サーバ側で既に閉じられている——そこから一覧を開き直すことはできない（`not_found` に
-        // なる）。view の移動先は既存の `repairView`（`StoreAdapter.ts`）に任せる
-        // （review round1 の should 指摘）。
-        if (sourceWorkspaceId === openWorkspaceId) return;
-        this.openWorktree(sourceWorkspaceId); // 更新された一覧を開き直す（AC2・AC3・AC-I1）
-      })
-      .catch((err: unknown) => {
-        // dirty・ロック済みのどちらも同じ `--force` 確認フローへ合流する（20260925-worktree-remove-locked。
-        // design「設計方針」）。`reason` で `ConfirmDialog.vue` の文言だけを出し分ける。
-        const code = errorCodeOf(err);
-        if (!force && (code === "worktree_dirty" || code === "worktree_locked")) {
-          if (this.view.dialogContext === null) {
-            this.view.openDialogWithContext({
-              kind: "confirmWorktreeRemoveForce",
-              sourceWorkspaceId,
-              path,
-              openWorkspaceId,
-              reason: code === "worktree_locked" ? "locked" : "dirty",
-              ...(closeOnCancel ? { closeOnCancel: true as const } : {}),
-            });
-          }
-          return;
-        }
-        // トーストは常に出す（失敗した事実は、他のダイアログが開いていても伝えてよい）。
-        this.view.toast(worktreeErrorMessage(err));
-        // 何も変わっていないので、削除元の workspace は必ず生きている——一覧を開き直して戻す
-        // （AC9・AC-I1）。他のダイアログを奪わないことだけ守る。
-        if (this.view.dialogContext === null && !closeOnCancel) this.openWorktree(sourceWorkspaceId);
-      });
+  private sendWorktreeRemove(preparation: WorktreeRemovePreparation, force: boolean, closeOnCancel: boolean): void {
+    if (!this.conn.commitWorktreeRemove) { this.view.toast("worktree の削除は現在利用できません。"); return; }
+    const current = this.worktreeViewGuard();
+    void this.conn.commitWorktreeRemove(preparation, force).then(() => {
+      if (!current() || preparation.workspaceId === preparation.openWorkspaceId) return;
+      this.openWorktree(preparation.workspaceId);
+    }).catch((err: unknown) => {
+      const code = errorCodeOf(err);
+      if (!force && (code === "worktree_dirty" || code === "worktree_locked")) {
+        if (current()) this.view.openDialogWithContext({
+          kind: "confirmWorktreeRemoveForce", sourceWorkspaceId: preparation.workspaceId,
+          path: preparation.path, openWorkspaceId: preparation.openWorkspaceId,
+          preparation: markRaw(preparation), reason: code === "worktree_locked" ? "locked" : "dirty",
+          ...(closeOnCancel ? { closeOnCancel: true as const } : {}),
+        });
+        else this.view.toast(worktreeErrorMessage(err));
+        return;
+      }
+      this.view.toast(worktreeErrorMessage(err));
+      if (current() && !closeOnCancel && code !== "worktree_remove_outcome_unknown" &&
+          code !== "worktree_removed_close_unknown" && code !== "worktree_removed_state_unavailable") this.openWorktree(preparation.workspaceId);
+    });
   }
 
   /**
@@ -918,10 +893,9 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   confirmClose(closeLinkedWorktrees = false): void {
     const ctx = this.view.dialogContext;
     if (ctx?.kind !== "confirmClose") return;
-    if (closeLinkedWorktrees) { this.view.toast("関連 worktree の一括クローズには対応していません"); return; }
     if (!ctx.preparation || !this.conn.commitClose) { this.view.toast("閉じる対象を確認できません。もう一度操作してください"); return; }
     this.view.closeDialog();
-    void this.conn.commitClose(ctx.preparation, false).catch(error => this.view.toast(operationFailure(error, "閉じる操作")));
+    void this.conn.commitClose(ctx.preparation, closeLinkedWorktrees).catch(error => this.view.toast(operationFailure(error, "閉じる操作")));
   }
 
   private prepareClose(kind: "pane" | "tab" | "workspace", id: string): void {
@@ -1504,18 +1478,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
       this.view.toast("この workspace は worktree のチェックアウトではありません（削除は worktree を開いた workspace で行います）。");
       return;
     }
-    this.conn
-      .request("worktree.list", { workspaceId: ws.id })
-      .then((info) => {
-        const entry = info.entries.find((e) => e.path === ws.cwd);
-        if (!entry) {
-          this.view.toast("この workspace の worktree が一覧に見つかりませんでした。");
-          return;
-        }
-        if (this.view.dialogContext !== null) return; // 待つ間に別のダイアログが開いていたら奪わない
-        this.view.openDialogWithContext({ kind: "confirmWorktreeRemove", sourceWorkspaceId: ws.id, path: entry.path, openWorkspaceId: ws.id, closeOnCancel: true });
-      })
-      .catch((err: unknown) => this.view.toast(worktreeErrorMessage(err)));
+    this.prepareWorktreeRemove(ws.id, ws.cwd, true);
   }
 
   /**
@@ -1822,6 +1785,9 @@ function commandErrorMessage(err: unknown): string {
 function worktreeErrorMessage(err: unknown): string {
   const code = errorCodeOf(err);
   if (code === "worktree_outcome_unknown" || code === "outcome_unknown") return "worktree の作成結果を確認できません。checkout が残っている可能性があります。一覧を確認してから操作してください。";
+  if (code === "worktree_remove_outcome_unknown") return "worktree の削除結果を確認できません。再実行する前に一覧とファイルを確認してください。";
+  if (code === "worktree_removed_close_unknown") return "worktree は削除されましたが、workspace を閉じた結果を確認できません。状態を確認してください。";
+  if (code === "worktree_removed_state_unavailable") return "worktree は削除されましたが、現在の状態を確認できません。接続先を確認してください。";
   if (code === "worktree_remove_unavailable") return "worktree の削除は現在利用できません。";
   return code ? clientErrorMessage(code) : "worktree の操作に失敗しました。";
 }

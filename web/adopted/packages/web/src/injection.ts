@@ -71,7 +71,7 @@ export const FloatGripKey: InjectionKey<FloatGrip> = Symbol("floatGrip");
 /** 表示の面（`sodactl display`。20261007-soda-extensions）の通信の係。`DisplayFrame` が操作・知らせを送る。 */
 export const DisplayControllerKey: InjectionKey<DisplayController> = Symbol("displayController");
 /** 端末のファイルのリンクとドロップ。`TerminalPane` がドロップを渡す。無ければドロップを受けない（テスト等）。 */
-export const FileTransferKey: InjectionKey<FileTransfer> = Symbol("fileTransfer");
+export const FileTransferKey: InjectionKey<Pick<FileTransfer, "drop"> & {dropTransfer?(paneId:string,transfer:DataTransfer):void}> = Symbol("fileTransfer");
 /** 端末の要素の置き場所の係（20261008-graph-first の X4）。基本画面の `TerminalPane` とグラフの上の窓が使う。無ければ（単体テスト）、`TerminalPane` は自分だけの係を使う。 */
 export const TerminalHostKey: InjectionKey<TerminalHost> = Symbol("terminalHost");
 /** グラフの上の端末の窓（20261008-graph-first の PR2a）の進行の係。グラフの画面（ノードを押す）・窓の部品・`main.ts` の閉じる道が使う。無ければ（単体テスト）窓は開かない。 */

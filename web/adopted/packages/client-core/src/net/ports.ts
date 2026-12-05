@@ -61,6 +61,14 @@ export interface ClosePreparation {
   readonly kind: "pane" | "tab" | "workspace";
   readonly id: string;
   readonly impact: string;
+  readonly linkedWorkspaceIds?: readonly string[];
+  readonly linkedUnavailable?: boolean;
+  readonly token: object;
+}
+export interface WorktreeRemovePreparation {
+  readonly workspaceId: string;
+  readonly path: string;
+  readonly openWorkspaceId: string | null;
   readonly token: object;
 }
 export type MovementIntent =
@@ -71,6 +79,8 @@ export interface MovementPreparation { readonly intent: MovementIntent; readonly
 export interface ConnectionPort {
   prepareClose?(kind: ClosePreparation['kind'], id: string): Promise<ClosePreparation>;
   commitClose?(preparation: ClosePreparation, closeLinkedWorktrees: boolean): Promise<void>;
+  prepareWorktreeRemove?(workspaceId: string, path: string): Promise<WorktreeRemovePreparation>;
+  commitWorktreeRemove?(preparation: WorktreeRemovePreparation, force: boolean): Promise<void>;
   prepareMovement?(intent: MovementIntent): Promise<MovementPreparation>;
   commitMovement?(preparation: MovementPreparation): Promise<{ workspaceId: string; tabId: string }>;
   cancelMovement?(preparation: MovementPreparation): void;

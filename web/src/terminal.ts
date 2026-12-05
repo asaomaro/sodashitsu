@@ -17,8 +17,8 @@ export function resolveColor(color:Color,snapshot:Snapshot):RGB {
   return h.host_palette.ansi[color.indexed]!;
 }
 const hex=(rgb:RGB)=>'#'+rgb.map(n=>n.toString(16).padStart(2,'0')).join('');
-export function theme(snapshot:Snapshot):ITheme {
-  return {foreground:hex(resolveColor('foreground',snapshot)),background:hex(resolveColor('background',snapshot)),cursor:hex(resolveColor('cursor',snapshot)),selectionBackground:'#6272a480'};
+export function theme(snapshot:Snapshot, current:ITheme = {}):ITheme {
+  return {...current,foreground:hex(resolveColor('foreground',snapshot)),background:hex(resolveColor('background',snapshot)),cursor:hex(resolveColor('cursor',snapshot))};
 }
 function sgr(style:Style,snapshot:Snapshot):string {
   const codes:string[]=['0'];
@@ -118,7 +118,7 @@ export class NativeDisplay {
   private async paint(snapshot:Snapshot,paletteOnly=false):Promise<void> {
     const h=snapshot.header,old=this.previous;
     const viewport=this.term.buffer.active.viewportY,atBottom=viewport===this.term.buffer.active.baseY;
-    this.widths.update(snapshot);this.term.options.theme=theme(snapshot);
+    this.widths.update(snapshot);this.term.options.theme=theme(snapshot,this.term.options.theme);
     this.term.options.cursorStyle=h.cursor.shape==='beam'?'bar':h.cursor.shape==='underline'?'underline':'block';
     this.term.options.cursorBlink=h.cursor.blinking;
     let full=paletteOnly||!old||snapshot.reset||old.header.normal.history>h.normal.history||old.header.cols!==h.cols||old.header.rows!==h.rows||JSON.stringify(old.header.palette)!==JSON.stringify(h.palette)||JSON.stringify(old.header.host_palette)!==JSON.stringify(h.host_palette);

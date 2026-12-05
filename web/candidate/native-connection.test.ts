@@ -58,15 +58,17 @@ describe('native candidate connection', () => {
   it('stops resizing while mobile fit is disabled and requests a fresh measurement when enabled', async () => {
     const frame = { header: { pane_id: 'a', run_id: 'run-a', cols: 80, rows: 24,
       limits: { min_columns: 2, max_columns: 200, max_rows: 100, visible_cells: 10000, allocated_cells: 1000000, scrollback: 1000 } } } as Snapshot;
-    const resize = vi.fn(async () => {}), refresh = vi.fn();
+    const resize = vi.fn(async () => {}), refresh = vi.fn(), suppressed = vi.fn(async (_value: boolean) => {});
     const client = { view: vi.fn(async () => {}), resize, statuses: new Map([['a', { status: 'running', run_id: 'run-a' }]]),
       connectionId: 'connection', canResize: () => true } as unknown as Client;
-    const port = nativeConnection(client, { active: () => 'a', frame: () => frame, onFitChanged: refresh });
+    const port = nativeConnection(client, { active: () => 'a', frame: () => frame, onFitChanged: refresh, onFitSuppressed: suppressed });
     const payload = { workspaceId: 'workspace', tabId: 'tab', visible: [{ paneId: 'a', cols: 100, rows: 30, pixelWidth: 1000, pixelHeight: 600 }] };
     await port.request('client.fit', { enabled: false });
+    expect(suppressed).toHaveBeenLastCalledWith(true);
     await port.request('client.view', payload);
     expect(resize).not.toHaveBeenCalled();
     await port.request('client.fit', { enabled: true });
+    expect(suppressed).toHaveBeenLastCalledWith(false);
     expect(refresh).toHaveBeenCalledTimes(1);
     await port.request('client.view', payload);
     expect(resize).toHaveBeenCalledWith('a', 'run-a', 100, 30, 1000, 600);

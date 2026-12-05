@@ -1,6 +1,6 @@
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
 import { organizationItems, type OrganizationItems } from './organization-items';
-import { worktreeBody, worktreeReply, worktreeRejection, type WorktreeRequest, type WorktreeReply } from './worktree-management';
+import { worktreeBody, worktreeReply, worktreeRejection, worktreeUnknown, type WorktreeRequest, type WorktreeReply } from './worktree-management';
 import { launchBody, launchReply, type LaunchIntent, type LaunchCwd, type LaunchReply } from './terminal-launch';
 import { isWebField, webPreferences, type WebPatch, type WebPreferences } from './web-preferences';
 import { rejected as arrangementRejected, result as arrangementResult } from './pane-arrangement';
@@ -40,6 +40,15 @@ import { displayAck, displayCapabilities, displayFrame, displayFrameReply, displ
   displayPacket, displayPanes, displayPreferences, displaySubscribe, displayTarget,
   type DisplayCapabilities, type DisplayIntent, type DisplayOperation, type DisplayOperationKind, type DisplayPacket,
   type DisplayPreferences, type DisplayTarget } from './displays';
+
+export interface TerminalTheme {
+  appearance: 'dark' | 'light';
+  foreground: readonly [number, number, number];
+  background: readonly [number, number, number];
+  cursor: readonly [number, number, number];
+  ansi: readonly (readonly [number, number, number])[];
+  fit_suppressed: boolean;
+}
 
 import {
   questionAccepted, questionChanged, questionList, questionMediaChunk, questionMediaRequest, questionRead, questionResponse,
@@ -293,6 +302,13 @@ export class Client {
     this.env = env ?? defaultEnvironment();
   }
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
+  async terminalTheme(theme: TerminalTheme): Promise<void> {
+    const epoch = this.epoch, connection = this.connection;
+    const current = () => epoch === this.epoch && connection !== null && this.connection === connection && this.phase === 'ready';
+    if (!current()) throw new OperationError('stale_connection');
+    await this.control('terminal_theme', theme, value => { object(value, []); },
+      () => { if (!current()) throw new OperationError('stale_connection'); }, current);
+  }
   private setStatus(pane: UUID, value: PaneStatus | null): void {
     if (value) this.statuses.set(pane, value); else this.statuses.delete(pane);
     const lostTransferRun = (job: InputJob | null) => {
@@ -1326,6 +1342,7 @@ export class Client {
     if (inputTransfer(active) || this.inputs.some(inputTransfer)) throw new OperationError('clipboard_image_busy');
     if (this.inputs.length + Number(active !== null) >= 32) throw new OperationError('input_limit');
     const controller = new AbortController();
+    controller.signal.addEventListener('abort', () => { try { request.onFinished?.(); } catch { /* Cleanup must not stop the input pump. */ } }, { once: true });
     const cancelled = new Promise<void>(resolve => controller.signal.addEventListener('abort', () => resolve(), { once: true }));
     // Initiate the read while handling the clipboard gesture, even when a key
     // sent before it is still awaiting its acknowledgement.
@@ -1446,6 +1463,7 @@ export class Client {
     if (binding && !workspace) throw new OperationError('not_running');
     const remote = binding && workspace ? { binding, workspace, connection: this.connection } : undefined;
     const controller = new AbortController();
+    controller.signal.addEventListener('abort', () => { try { request.onFinished?.(); } catch { /* Cleanup must not stop the input pump. */ } }, { once: true });
     let timer: ReturnType<typeof setTimeout>;
     const stopTimer = () => clearTimeout(timer);
     const job: InputJob = { bytes: new Uint8Array(), epoch: this.epoch, pane, run: request.run,
@@ -2206,6 +2224,7 @@ export class Client {
     }catch(error){if(error instanceof ProtocolError)throw new OperationError('outcome_unknown');throw error;}
   }
   get appGeneration():number { return this.epoch; }
+  get activePaneId():UUID|null { return this.active; }
   private async appRead(path:string,body:unknown,maximum:number,connectionRequired:boolean,cancelled?:Promise<void>):Promise<unknown> {
     this.requireReady();const epoch=this.epoch,connection=this.connection!;
     const result=await this.http(path,{method:'POST',headers:{'Content-Type':'application/json',...(connectionRequired?{'Soda-Connection-Id':connection}:{})},body:JSON.stringify(body)},cancelled,{maximum,readOnly:true,parse:appJSON,expectedStatus:200});
@@ -2313,18 +2332,21 @@ export class Client {
   }
 
   async worktree(request:WorktreeRequest, connection:{id:UUID;current:()=>boolean}, current:()=>boolean):Promise<WorktreeReply> {
-    const body=worktreeBody(request), mutating=request.op==='create', valid=()=>connection.current()&&current();
+    const body=worktreeBody(request), mutating=request.op==='create'||request.op==='remove', valid=()=>connection.current()&&current();
+    const unknown = request.op === 'remove' ? 'worktree_remove_outcome_unknown' : 'worktree_outcome_unknown';
     if(!valid())throw new OperationError('stale_connection');
     try {
       const result=await this.http('/api/v1/worktree-management',{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection.id},body},undefined,
         {maximum:4*1024*1024,errorMaximum:8192,expectedStatus:200,readOnly:!mutating,error:(status,raw)=>{
-          let code:string|null=null;try{const value=parseJSON(raw,8192);code=worktreeRejection(status,value);if(!code&&status===403&&object(object(value,['error']).error,['code']).code===serviceErrors[403])code='forbidden';}catch{}
-          return new OperationError(code??(mutating?'worktree_outcome_unknown':'unavailable'));
+          let code:string|null=null;try{const value=parseJSON(raw,8192);code=worktreeRejection(status,value) ?? worktreeUnknown(status,value,request);if(!code&&status===403&&object(object(value,['error']).error,['code']).code===serviceErrors[403])code='forbidden';}catch{}
+          if (request.op === 'remove' && code === 'dirty') code = 'worktree_dirty';
+          if (request.op === 'remove' && code === 'locked') code = 'worktree_locked';
+          return new OperationError(code??(mutating?unknown:'unavailable'));
         }});
-      if(!(mutating?connection.current():valid()))throw new OperationError(mutating?'worktree_outcome_unknown':'stale_connection');
+      if(!(mutating?connection.current():valid()))throw new OperationError(mutating?unknown:'stale_connection');
       return worktreeReply(result,request);
     } catch(error) {
-      if(mutating&&(!connection.current()||error instanceof ProtocolError||error instanceof OperationError&&error.code==='outcome_unknown'))throw new OperationError('worktree_outcome_unknown');
+      if(mutating&&(!connection.current()||error instanceof ProtocolError||error instanceof OperationError&&error.code==='outcome_unknown'))throw new OperationError(unknown);
       throw error;
     }
   }

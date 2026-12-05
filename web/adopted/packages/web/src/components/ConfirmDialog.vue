@@ -3,7 +3,6 @@ import { computed, inject, nextTick, ref, watch } from "vue";
 import { ActionDispatcherKey } from "../injection.js";
 import { useSessionStore } from "../store/session.js";
 import { type DialogContext, useViewStore } from "../store/view.js";
-import { repoMembers } from "@sodashitsu/client-core";
 import { useGraphStore } from "../store/graph.js";
 import { linksTouching, paneIdsOfTargets } from "./graph/closeLinks.js";
 
@@ -50,7 +49,7 @@ const message = computed(() => {
   }
   if (ctx?.kind === "confirmWorktreeRemove") {
     return ctx.openWorkspaceId
-      ? "この worktree は現在 workspace として開いています。workspace を閉じて worktree を削除しますか？"
+      ? "この worktree は現在 workspace として開いています。worktree を削除し、workspace を閉じますか？"
       : "この worktree を削除しますか？";
   }
   if (ctx?.kind === "confirmStopServer") {
@@ -80,18 +79,10 @@ const confirmLabel = computed(() => {
   return kind === "confirmWorktreeRemove" || kind === "confirmWorktreeRemoveForce" ? "削除" : "閉じる";
 });
 
-/** 対象が worktree グループの本体（親）1件のときだけ、束ねられた linked worktree を返す（無ければ空）。 */
-const linkedWorktrees = computed(() => {
+/** 件数は確認時に受け取った証拠から固定する。 */
+const linkedWorktreeCount = computed(() => {
   const ctx = view.dialogContext;
-  if (ctx?.kind !== "confirmClose" || ctx.targets.length !== 1) return [];
-  const target = ctx.targets[0]!;
-  if (target.type !== "workspace") return [];
-  // 一括クローズの対象は、リポジトリの本体（`repoMembers` の先頭）のときの残り全部（サーバの `repoCloseTargets` と同じ。
-  // グループへ入っているかは見ない）。
-  const repoKey = session.workspaces.get(target.id)?.git?.repoKey;
-  if (!repoKey) return [];
-  const members = repoMembers([...session.workspaces.values()], repoKey);
-  return members.length > 1 && members[0]!.id === target.id ? members.slice(1) : [];
+  return ctx?.kind === "confirmClose" ? Math.max(0, (ctx.preparation?.linkedWorkspaceIds?.length ?? 0) - 1) : 0;
 });
 
 const CONFIRM_DIALOG_KINDS: DialogContext["kind"][] = ["confirmClose", "confirmReplacePane", "confirmWorktreeRemove", "confirmWorktreeRemoveForce", "confirmStopServer"];
@@ -164,9 +155,10 @@ function onKeydown(ev: KeyboardEvent): void {
   >
     <p class="confirm-dialog-message">{{ message }}</p>
     <p v-if="graphLinkCount > 0" class="confirm-dialog-graph-links" data-testid="confirm-graph-links">グラフの線 {{ graphLinkCount }} 本も消えます。</p>
-    <label v-if="linkedWorktrees.length > 0" class="confirm-dialog-linked-worktrees">
+    <p v-if="view.dialogContext?.kind === 'confirmClose' && view.dialogContext.preparation?.linkedUnavailable">関連 worktree を確認できませんでした。この workspace は単独で閉じられます。</p>
+    <label v-if="linkedWorktreeCount > 0" class="confirm-dialog-linked-worktrees">
       <input v-model="closeLinkedWorktrees" type="checkbox" />
-      束ねた worktree も一緒に閉じる（{{ linkedWorktrees.length }} 件）
+      束ねた worktree も一緒に閉じる（{{ linkedWorktreeCount }} 件）
     </label>
     <div class="confirm-dialog-actions">
       <button data-assistant-action ref="cancelBtn" type="button" @click="cancel">キャンセル</button>

@@ -24,7 +24,7 @@ import {
 
 // 共有の設定の読み込みは client-core（web と端末版が同じ規則で読む。統合の review）。今までの import 先を保つため再び出す。
 export { loadCollapsedAutoGroups, loadWorkspaceSort };
-import type { ClosePreparation, ConnectionState, MovementPreparation } from "@sodashitsu/client-core";
+import type { ClosePreparation, ConnectionState, MovementPreparation, WorktreeRemovePreparation } from "@sodashitsu/client-core";
 import type { MenuAt, MenuTarget } from "../term/MouseBridge.js";
 import type { Zone } from "../term/paneDragZone.js";
 import type { ScreenId } from "../screens/screens.js";
@@ -304,6 +304,7 @@ export type DialogContext =
    */
   | {
       kind: "confirmWorktreeRemove";
+      preparation?: WorktreeRemovePreparation;
       sourceWorkspaceId: string;
       path: string;
       openWorkspaceId: string | null;
@@ -316,6 +317,7 @@ export type DialogContext =
    */
   | {
       kind: "confirmWorktreeRemoveForce";
+      preparation?: WorktreeRemovePreparation;
       sourceWorkspaceId: string;
       path: string;
       openWorkspaceId: string | null;
