@@ -90,3 +90,5 @@
 T4グラフ端末窓の中間実績: 既存窓/Host/Clientの単一view合成を結線し、候補の2窓実paint/ACK、pin、実gripによる縮小/移動、A/B入力分離、close、base復帰と続く実入力を検証。復帰時fitの有効入力欠落を修正前unit失敗/修正後同browserで確認。3窓上限・再接続/pin復帰・別tab等の残代表、AgentInfo/利用状況等と正式T4taskcheckは未了。旧attach wireは送信しない。
 
 T4表示状態の中間実績: 受理済owner観測のsince/完了回/共有既読をcurrent WSから既存Vueへ接続。core71/protocol2・server metadata・実2WS/PTYと候補GUIでworking→idle/対象seenを確認。鮮度だけの再描画を抑制。サブエージェント/利用状況・資源/名前/残代表と正式T4taskcheckは未了。全体受入率とT4チェックは変更しない。
+
+T4利用状況の中間実績: 既存集計の実時刻/子file数のnullable provenanceを補い、既存dashboard/pane情報へ結線。core92/protocol2、Web owner6/decoder3/既存Client195+新規1とtype/build、実Claude記録の14→23追記/同run会話切替時の旧数値退役を候補で検証。検出した既存Rust ToDoのidentity分類を負対照/修正後通常並列92件で修正。account/analysis/resources、他providerGUI、subagents等と正式T4taskcheckは未了。

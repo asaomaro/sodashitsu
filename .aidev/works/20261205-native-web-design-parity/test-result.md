@@ -569,3 +569,24 @@ rootの境界照合でSource/read→connection→runの既存順と新display3�
 - browser-v5 exit1/6.193秒 SHA 20a5c2522b243c63175fb8b9ac1cca9545343f3d8bb035ff9274ad9957efadfc：actual agent display and seenの全assertion PASS後、所有proxyのteardown EPIPE。全run成功とは数えず、socketの切断cleanupを修正して最終確認する。
 
 - `web-design-parity-agent-display-browser-v6` exit0/7.804秒 SHA ebad183cebccfbf024252d30324b151960365589a5eb3735a7f66ea9b49f46c6：同製品bin/bundleでactualClaude process/hook、primary GUI入力によるworking→idleと完了回、対象サイドバーの状態とpane statusline、同一workspace/pane/run/instance/completionへの実seen要求PASS。所有proxy/ブラウザ/サーバのcleanupも正常終了。補助WSは起動準備一括入力だけ、状態変更は通常GUI。named metadata、subagents、利用状況、multi-run競合/移動、切断後収集停止の証拠はこのrunに含まない。serverlibの新WS試験はmetadata検査のみであり未実行。T4未完了、配布入口/正式clean worktree smoke/fresh finalへ継承、受入率は据え置く。
+
+## T4 利用状況のmetadata・失効検証（b2773ebd上の候補差分）
+`web-design-parity-usage-metadata-v1` exit101/45.189秒 SHA a38aec0c3730ad2c0d4dd06306a2ea0e6044d81a153ced94c45c8318bf6323c4。owned scopedfmt/check、protocol/json 2件PASS、usage lib 91PASS/1FAIL（未変更ToDo置換試験）。`usage-todo-recheck-v1` exit0/0.204秒 SHA b8085f470d25152994be19d0a4e2751c5da582c8c6d64df0b3e0cfc902aab18b：同一試験exact単独PASS。`usage-metadata-v2` exit101/0.347秒 SHA aa2609ab8deac768bf43cb53c58a638382f8c3785b1e2afda0f78a2de6e6fe01：通常並列で同じ1件失敗。これらを全件成功とは数えない。
+`usage-metadata-v3` exit0/75.525秒 SHA 8cf6e5ff55170b8e2ae82c20dbbfc5b65038cc11fb8c8ad526a8561cd41867b7：usage lib直列92件PASSとserver lib/tests metadata PASS。直列成功で問題を打切らず、D41の分岐を静的確認。
+`web-design-parity-usage-todo-negative-v1` exit101/8.938秒 SHA f4090ffad54b0b1ef60019fef9a690a561f0bea57b686d9f9ce693b6addaf778。testのみ旧inodeを異なる長さへ変更するよう強め、製品修正前のexact1件で狙った失敗。生出力:
+```
+thread 'source::todos::file_tests::replacement_after_open_cannot_publish_the_old_record' (596436) panicked at crates/agent-usage/src/source/todos.rs:651:9:
+assertion failed: failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test source::todos::file_tests::replacement_after_open_cannot_publish_the_old_record ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 91 filtered out; finished in 0.00s
+```
+同じtestを保持してToDoの早期return前だけ記録名を再確認する修正を適用。修正後通常並列92件と実bin buildはusage-server-v1で確認中。
+`web-design-parity-usage-web-v1` exit0/29.130秒 SHA 288c65b18c5fd442ae9456a5f1248c9fcad2910f06d690541259f13c99b8bebb。type/build、native owner6件（source ABA/hidden/physicalconnection/1read/失敗回復/欠測投影）、strictdecoder3件と既存Client195件PASS。実ブラウザ/正式taskcheckはこの時点で未了。
+
+`web-design-parity-usage-server-v1` exit0/207.297秒 SHA 11a7cd3cdc0d795deb2f48c3db2d86337f66719518f2dbbd99db43d37e702057。ToDo修正後scopedfmt/check、同じ強化testを含むusage lib通常並列92件PASS、soda release/locked build3分15秒PASS。未変更の他crate全件再試験はしない。server新libテスト実行とは区別する。
+`web-design-parity-usage-web-v2` exit0/20.270秒 SHA 644d5e4d4ec4efba39249803fd1e21424d6e15425529ea45c5f644be3afb644a。元Vueのno-usage案内文を戻したtype/buildと追加Client試験1件PASS（他195件はskip、v1の成功を参照）。exact workspace/pane/run要求と、同physical socket内source失効後の遅い成功がstale_connectionとなることを確認。
+
+## T4 利用状況：実ブラウザ
+`web-design-parity-usage-browser-v1` exit1/38.401秒 SHA 5c312829b5d191ae29b7fbf23611bad16a1db40e95af733096d21bba23940d81。実recorded応答/既存dashboard total14/model/記録分/USD未取得表示とbase復帰はPASS。fixtureがpane枠の中央を右clickしcanvasに遮られたため、既存の実「利用状況（情報）」ボタンを通常clickする形へ修正。製品コード変更なし。
+`web-design-parity-usage-browser-v2` exit0/4.693秒 SHA e8d517b74efca3cff9443bcedf2c32c66cf766331b2ae4e7551b9eee3653b0ff。同bin/bundleで本物の私有Claude記録からdashboard/pane情報の実token内訳7/2/5/total14/model/記録分/USD—、記録追記後10/6/7/total23、同runのreport clearで新sessionへの表示更新・旧数値退役・実not_recorded応答PASS。primary browser wire/DOMで判定、aux WSは実actor準備とclearのみ。hidden/no-dispatchとheld旧応答はこのbrowserには含まず、owner/Client単体の境界確認と区別する。Copilot/Codexは既存集計/対象unitの確認であり、今回のGUI証拠へ含めない。account/analytics/resources/遠隔・正式taskcheck/配布入口は未了、受入率据置き。

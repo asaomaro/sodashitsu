@@ -91,7 +91,7 @@ import { documentTitle } from "./serverSession/documentTitle.js";
 import { StoreAdapter } from "./store/StoreAdapter.js";
 import { useCommandsStore } from "./store/commands.js";
 import { useUsageStore } from "./store/usage.js";
-import { UsageController } from "./usage/UsageController.js";
+import { NativeUsage } from "../../../../candidate/native-usage";
 import { useNotificationsStore } from "./store/notifications.js";
 import { sweepMarkSeen, useSeenStore } from "./store/seen.js";
 import { useSessionStore } from "./store/session.js";
@@ -581,23 +581,23 @@ watch(() => view.focusedPaneId, () => viewSync.refresh(), { flush: 'post' });
 // 購読を張り直す（D107）。サーバは接続ごとに新しい clientId を振り、前の接続の購読・表示・fit を引き継がない。
 connection.onOpened(() => viewSync.onConnectionOpened());
 // 利用状況の配信（20261010-agent-usage PR3・PR4）。ダッシュボードか pane の利用状況の窓が見えていて、タブが前面で、接続が開いている間だけ、サーバへ頼む（見ている、の数え方は 1 つ）。
-const usageWanted = () =>
-  view.usageWatchWanted ||
-  (!view.mobileViewport&&!view.sidebarCollapsed&&!view.sectionsCollapsed.agents&&[...session.panes.values()].some(p=>p.agent&&!p.virtual)) ||
-  (view.screen === "base" &&
-    loadStatuslineSettings(settings.statuslineSettings).enabled &&
-    [...session.panes.values()].some((p) => p.tabId === view.tabId && p.agent && !p.virtual));
-const usageController = new UsageController({
-  conn,
-  store: useUsageStore(pinia),
-  isWanted: usageWanted,
-  isPageVisible: () => document.visibilityState !== "hidden",
-  machineId: () => machines.selectedId,
-});
-connection.onOpened(() => usageController.onOpened());
-connection.onClosed(() => usageController.onClosed());
-watch(usageWanted, () => usageController.sync());
-document.addEventListener("visibilitychange", () => usageController.sync());
+const usageStore=useUsageStore(pinia);
+const nativeUsage=new NativeUsage({client:connection.client,resolve:pane=>connection.conversationTarget(pane),
+  demand:(key,pane)=>connection.setConversationDemand(key,pane),replace:(pane,value,reading)=>usageStore.replaceNativePane(pane,value,reading),fail:pane=>usageStore.failNativePane(pane)});
+connection.onReportedSessionChanged(pane=>nativeUsage.invalidate(pane));
+const syncNativeUsage=()=>{
+  const active=document.visibilityState==='visible' && view.connectionState==='open' && machines.selectedId===LOCAL_MACHINE_ID;
+  const sidebar=!view.mobileViewport&&!view.sidebarCollapsed&&!view.sectionsCollapsed.agents;
+  const statusline=view.screen==='base' && loadStatuslineSettings(settings.statuslineSettings).enabled;
+  const info=view.paneInfoPaneId ?? (view.dialogContext?.kind==='paneInfo'?view.dialogContext.paneId:null);
+  const ids=[...session.panes.values()].filter(p=>!p.virtual&&((view.dashboardVisible||sidebar)&&!!p.agent || statusline&&p.tabId===view.tabId&&!!p.agent || p.id===info)).map(p=>p.id);
+  nativeUsage.setDemand(ids,active);
+  if(!active && machines.selectedId!==LOCAL_MACHINE_ID)usageStore.markUnsupported();
+};
+connection.onOpened(syncNativeUsage);
+connection.onClosed(()=>{nativeUsage.close();usageStore.clear();});
+watch(()=>[view.dashboardVisible,view.paneInfoPaneId,view.dialogContext,view.mobileViewport,view.sidebarCollapsed,view.sectionsCollapsed.agents,view.screen,view.tabId,view.connectionState,machines.selectedId,settings.statuslineSettings.enabled,[...session.panes.values()].map(p=>[p.id,p.tabId,p.agent?.instanceId])],syncNativeUsage,{deep:true,immediate:true});
+document.addEventListener('visibilitychange',syncNativeUsage);
 // 窓が出ていれば、購読と直結をし直す（サーバは接続ごとに新しい clientId を振り、前の接続の直結を外す。20261008-graph-first の X4・X7）。`viewSync` の後（端末を「未購読」に戻してから）。
 connection.onClosed(() => graphTerminal.onDisconnected());
 // サーバは接続ごとに新しい clientId を振り、前の接続のテーマを持たない（色の問い合わせの答えに使う。20260921-theme-settings の design D6）。

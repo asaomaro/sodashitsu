@@ -91,6 +91,7 @@ async fn source_chooses_newest_claude_record_and_limits_children_to_its_physical
         main,
         subagents,
         tokens,
+        subagent_files,
         ..
     }) = result.state
     else {
@@ -99,6 +100,7 @@ async fn source_chooses_newest_claude_record_and_limits_children_to_its_physical
     assert_eq!(main.total, 5);
     assert_eq!(subagents.total, 9);
     assert_eq!(tokens.total, 14);
+    assert_eq!(subagent_files, Some(1));
     assert!(result.partial);
     assert_eq!(fs::read_to_string(parent).unwrap(), original);
 }
@@ -155,6 +157,7 @@ async fn source_verifies_codex_file_identity_and_reads_a_large_log_tail() {
         model,
         tokens,
         context,
+        ..
     }) = result.state
     else {
         panic!("expected recorded Codex usage");
@@ -204,12 +207,16 @@ async fn source_finishes_with_known_limits_and_distinguishes_absent_records() {
     })
     .await;
     let State::Recorded(Usage::Transcript {
-        tokens, subagents, ..
+        tokens,
+        subagents,
+        subagent_files,
+        ..
     }) = result.state
     else {
         panic!("expected recorded Claude usage");
     };
     assert_eq!(subagents.total, 32);
+    assert_eq!(subagent_files, Some(16));
     assert_eq!(tokens.total, 34);
     assert!(result.partial);
     assert_eq!(

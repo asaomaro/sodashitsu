@@ -3214,3 +3214,20 @@ it('correlates agent display events and sends the captured seen tuple', async ()
   const ack=socket.sent.findLast(x=>x.method==='agent_display_seen')!;
   expect(ack.params).toEqual({...pane,instance_id:T,completion_seq:2});socket.reply(ack.id,{seen:true});await expect(seen).resolves.toBeUndefined();
 });
+
+it('reads native usage for the exact run and fences a late reply after source invalidation', async () => {
+  const f=fixture();await f.ready();const socket=f.sockets[0]!,normal=socket.handler;
+  socket.handler=request=>{if(request.method!=='agent_usage')normal(request);};
+  const target={workspace_id:W,pane_id:P,run_id:R};
+  const value={version:1,...target,status:'recorded',partial:false,usage:{engine:'codex',basis:'cumulative',model:null,
+    tokens:{input:1,output:2,cache_read:0,cache_write:0,reasoning:null,total:3},breakdown:null,context:null,updated_at:null}};
+  let current=true;
+  const first=f.c.readAgentUsage(target,()=>current);await tick();
+  const sent=socket.sent.filter(request=>request.method==='agent_usage');
+  expect(sent).toHaveLength(1);expect(sent[0]!.params).toEqual(target);
+  socket.reply(sent[0]!.id,value);await expect(first).resolves.toEqual(value);
+  const late=f.c.readAgentUsage(target,()=>current);await tick();
+  const second=socket.sent.filter(request=>request.method==='agent_usage').at(-1)!;
+  expect(second.id).not.toBe(sent[0]!.id);current=false;socket.reply(second.id,value);
+  await expect(late).rejects.toMatchObject({code:'stale_connection'});
+});

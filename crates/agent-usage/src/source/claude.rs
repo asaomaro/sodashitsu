@@ -112,6 +112,7 @@ pub(super) fn read(
     parsed.scan(&data, session, false);
     drop(data);
 
+    let mut files = 0;
     if let Some(associated) = search.child(context, &project, Path::new(session))?
         && let Some(subagents) = search.child(context, &associated, Path::new("subagents"))?
     {
@@ -130,11 +131,13 @@ pub(super) fn read(
                 continue;
             };
             if let Some(data) = prefix(context, search, &subagents, name, metadata, CHILD_BYTES)? {
+                files += 1;
                 parsed.scan(&data, session, true);
             }
         }
         subagents.verify_current(context)?;
     }
+    parsed.set_subagent_files(files);
     if !still_named(context, search, &project, filename, metadata)? {
         return Ok(unavailable());
     }

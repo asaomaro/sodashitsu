@@ -257,7 +257,7 @@ async fn copilot_usage_cancellation_retains_the_last_committed_scan() {
             )?;
             let candidate = candidate.unwrap();
             assert!(candidate.offset > offset);
-            verify(candidate.totals.reading(0, false, false), 28, false, false);
+            verify(candidate.totals.reading(false, false), 28, false, false);
             send.send(()).unwrap();
             assert_eq!(
                 context.wait(Duration::from_secs(10)).unwrap_err().kind,
@@ -279,7 +279,7 @@ async fn copilot_usage_cancellation_retains_the_last_committed_scan() {
     let scan = retained.previous.as_ref().unwrap();
     assert_eq!(scan.offset, offset);
     verify(
-        scan.totals.reading(0, scan.scanning, scan.stopped),
+        scan.totals.reading(scan.scanning, scan.stopped),
         11,
         false,
         false,

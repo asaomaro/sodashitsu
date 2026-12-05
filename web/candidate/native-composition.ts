@@ -35,6 +35,7 @@ export class NativeComposition {
   private reportDemand = new Map<string, string>();
   private reportInFlight = 0;
   private reportWatches = new Map<string, { pane: string; run: string; workspace: string; connection: string; id: string; started: boolean }>();
+  private reportListeners = new Set<(pane: string) => void>();
   private sourceListeners = new Set<(id: string) => void>();
   private bridge: NativeTerminalBridge | null = null;
   private opened = new Set<() => void>();
@@ -272,6 +273,7 @@ export class NativeComposition {
       }} finally {this.displayWatchBusy=false;}
     };void run();
   }
+  onReportedSessionChanged(listener: (pane: string) => void): () => void { this.reportListeners.add(listener); return () => this.reportListeners.delete(listener); }
   onConversationSourceChanged(listener: (id: string) => void): () => void { this.sourceListeners.add(listener); return () => this.sourceListeners.delete(listener); }
   conversationTarget(pane: string): { pane: { workspace_id: string; pane_id: string; run_id: string }; source: { kind: 'claude' | 'codex' | 'copilot'; session_id: string }; current: () => boolean } | null {
     const report = this.reports.get(pane), connection = this.client.connectionId;
@@ -298,13 +300,14 @@ export class NativeComposition {
         const report = await this.client.reportedSession(target, current);
         if (!current()) return;
         if (report) this.reports.set(watch.pane, { ...report, run_id:watch.run, workspace_id:watch.workspace }); else this.reports.delete(watch.pane);
-        this.publishPane(watch.pane);
+        this.publishPane(watch.pane); for(const listener of this.reportListeners)listener(watch.pane);
       } catch { if (current()) this.retireReport(watch.pane); }
     })().finally(() => { this.reportInFlight--; this.pumpReports(); });
   }
   private retireReport(pane: string): void {
     const old = this.reportWatches.get(pane);
-    this.reportWatches.delete(pane); this.reports.delete(pane); this.publishPane(pane);
+    this.reportWatches.delete(pane); const hadReport=this.reports.delete(pane); this.publishPane(pane);
+    if(hadReport)for(const listener of this.reportListeners)listener(pane);
     if (old?.started && this.client.connectionId === old.connection)
       void this.client.unwatchSummarySource(old.id, () => this.client.connectionId === old.connection).catch(() => {});
   }

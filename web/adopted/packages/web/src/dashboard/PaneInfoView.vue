@@ -62,6 +62,7 @@ onBeforeUnmount(() => {
 const pane = computed(() => session.panes.get(props.paneId));
 const agent = computed(() => pane.value?.agent ?? null);
 const usage = computed(() => usageStore.panes[props.paneId] ?? null);
+const nativeStatus = computed(() => usageStore.nativeStates[props.paneId]);
 const state = computed(() => (agent.value ? (displayStateFor(agent.value, seen.getSeenSeq(agent.value.instanceId, agent.value.serverSeenSeq)) ?? "unknown") : null));
 const name = computed(() => (pane.value ? (agent.value?.name ?? paneNameOf(pane.value)) : ""));
 const tab = computed(() => (pane.value ? session.tabs.get(pane.value.tabId) : undefined));
@@ -152,7 +153,7 @@ function openDashboard(): void {
       <p v-if="usageStore.unsupported" class="dash-muted" role="status" data-pane-info-unsupported>このマシンのサーバは、利用状況に対応していません（サーバを更新すると出ます）。</p>
       <p v-else-if="usageStore.failed" class="dash-muted" role="status" data-pane-info-failed>利用状況を取れませんでした。窓を開き直すと、取り直します。</p>
       <p v-else-if="loading" class="dash-muted" role="status" data-pane-info-loading>読み込んでいます…</p>
-      <p v-else-if="!usage" class="dash-muted" data-pane-info-none>このセッションの利用状況は、まだ取れていません（記録が見つからない・対応していない種類・始まったばかり）。</p>
+      <p v-else-if="!usage" class="dash-muted" data-pane-info-none>{{ nativeStatus?.scanning ? '記録を読み込んでいます。' : nativeStatus?.updatesStopped ? '記録の読み取り上限に達しました。' : nativeStatus?.status === 'unavailable' ? '利用状況を取得できません。' : 'このセッションの利用状況は、まだ取れていません（記録が見つからない・対応していない種類・始まったばかり）。' }}</p>
       <dl v-else class="pinfo-dl" :class="{ 'dash-stale': stale }" data-pane-info-usage>
         <template v-if="usage.reasoningEffort"><dt>推論の強さ</dt><dd data-pane-info-effort>{{ usage.reasoningEffort }}</dd></template>
         <template v-if="usage.contextPressure"><dt>文脈の状態</dt><dd>{{ usage.contextPressure }}</dd></template>
@@ -169,7 +170,7 @@ function openDashboard(): void {
           <dt class="pinfo-indent">主</dt>
           <dd class="dash-num pinfo-indent-value" data-pane-info-main>{{ breakdown.main }}</dd>
           <dt class="pinfo-indent">サブエージェント</dt>
-          <dd class="dash-num pinfo-indent-value" data-pane-info-subagent-tokens>{{ breakdown.subagents }}<span class="dash-muted pinfo-basis">{{ breakdown.files }} 件</span></dd>
+          <dd class="dash-num pinfo-indent-value" data-pane-info-subagent-tokens>{{ breakdown.subagents }}<span class="dash-muted pinfo-basis">{{ breakdown.files === undefined ? '—' : breakdown.files + ' 件' }}</span></dd>
         </template>
         <dt>コスト</dt>
         <dd data-pane-info-cost>
@@ -199,7 +200,7 @@ function openDashboard(): void {
         </dd>
         <template v-if="usage.contextRemainingTokens !== undefined"><dt>コンテキスト残量</dt><dd data-pane-info-remaining>{{ formatTokens(usage.contextRemainingTokens) }} tok</dd></template>
         <dt>更新</dt>
-        <dd data-pane-info-updated :title="new Date(usage.updatedAt).toLocaleString()">
+        <dd data-pane-info-updated :title="usage.updatedAt === undefined ? undefined : new Date(usage.updatedAt).toLocaleString()">
           {{ formatAgo(usage.updatedAt, now) }}
           <span v-if="stale" class="dash-chip">古い</span>
           <span v-for="n in notes" :key="n" class="dash-chip">{{ n }}</span>

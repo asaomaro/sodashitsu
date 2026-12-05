@@ -185,7 +185,8 @@ export function basisDescription(basis: UsageTokenBasis): string {
 }
 
 /** 「N 秒前」「N 分前」「N 時間前」「N 日前」。未来（時計のずれ）は「たった今」。 */
-export function formatAgo(at: number, now: number): string {
+export function formatAgo(at: number | undefined, now: number): string {
+  if (at === undefined) return '—';
   const sec = Math.floor((now - at) / 1000);
   if (sec < 5) return "たった今";
   if (sec < 60) return `${sec} 秒前`;
@@ -197,7 +198,8 @@ export function formatAgo(at: number, now: number): string {
 }
 
 /** 値が古いか（更新が 1 分より前）。 */
-export function isStale(updatedAt: number, now: number): boolean {
+export function isStale(updatedAt: number | undefined, now: number): boolean {
+  if (updatedAt === undefined) return false;
   return now - updatedAt > STALE_AFTER_MS;
 }
 

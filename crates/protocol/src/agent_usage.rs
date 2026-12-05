@@ -82,7 +82,7 @@ pub struct CopilotUsage {
     pub context: ContextTokens,
     pub nano_aiu: u64,
     pub premium_requests: Option<u64>,
-    pub updated_at: i64,
+    pub updated_at: Option<i64>,
 }
 
 impl CopilotUsage {
@@ -93,7 +93,9 @@ impl CopilotUsage {
             && self
                 .premium_requests
                 .is_none_or(|value| value <= MAX_TOKENS)
-            && self.updated_at.unsigned_abs() <= MAX_TOKENS
+            && self
+                .updated_at
+                .is_none_or(|time| time.unsigned_abs() <= MAX_TOKENS)
     }
 
     fn wire(self) -> Value {
@@ -120,11 +122,14 @@ pub enum Usage {
         tokens: Tokens,
         main: Tokens,
         subagents: Tokens,
+        subagent_files: Option<u64>,
+        updated_at: Option<i64>,
     },
     Cumulative {
         model: Option<Model>,
         tokens: Tokens,
         context: Option<ContextTokens>,
+        updated_at: Option<i64>,
     },
 }
 
@@ -135,11 +140,26 @@ impl Usage {
                 tokens,
                 main,
                 subagents,
+                subagent_files,
+                updated_at,
                 ..
-            } => tokens.valid() && main.valid() && subagents.valid(),
+            } => {
+                tokens.valid()
+                    && main.valid()
+                    && subagents.valid()
+                    && subagent_files.is_none_or(|count| count <= MAX_TOKENS)
+                    && updated_at.is_none_or(|time| time.unsigned_abs() <= MAX_TOKENS)
+            }
             Self::Cumulative {
-                tokens, context, ..
-            } => tokens.valid() && context.is_none_or(ContextTokens::valid),
+                tokens,
+                context,
+                updated_at,
+                ..
+            } => {
+                tokens.valid()
+                    && context.is_none_or(ContextTokens::valid)
+                    && updated_at.is_none_or(|time| time.unsigned_abs() <= MAX_TOKENS)
+            }
         }
     }
 
@@ -150,19 +170,27 @@ impl Usage {
                 tokens,
                 main,
                 subagents,
-            } => json!({
-                "engine":"claude","basis":"transcript","model":model.as_ref().map(Model::as_str),
-                "tokens":tokens.wire(),"breakdown":{"main":main.wire(),"subagents":subagents.wire()},
-                "context":null,
-            }),
+                subagent_files,
+                updated_at,
+            } => {
+                let mut child = subagents.wire();
+                child["files"] = json!(subagent_files);
+                json!({
+                    "engine":"claude","basis":"transcript","model":model.as_ref().map(Model::as_str),
+                    "tokens":tokens.wire(),"breakdown":{"main":main.wire(),"subagents":child},
+                    "context":null,"updated_at":updated_at,
+                })
+            }
             Self::Cumulative {
                 model,
                 tokens,
                 context,
+                updated_at,
             } => json!({
                 "engine":"codex","basis":"cumulative","model":model.as_ref().map(Model::as_str),
                 "tokens":tokens.wire(),"breakdown":null,
                 "context":context.map(ContextTokens::wire),
+                "updated_at":updated_at,
             }),
         }
     }
@@ -244,7 +272,7 @@ fn encode(value: &Value, max_depth: usize) -> Result<String, wire::Error> {
             input_bytes: REPLY_BYTES,
             output_bytes: REPLY_BYTES,
             max_depth,
-            max_nodes: 64,
+            max_nodes: 80,
         },
     )
 }
@@ -268,6 +296,7 @@ mod tests {
                 tokens: 90,
                 window: Some(100),
             }),
+            updated_at: None,
         });
         let encoded = Reading {
             state,
@@ -281,6 +310,7 @@ mod tests {
         assert_eq!(reply["run_id"], run.to_string());
         assert_eq!(reply["status"], "recorded");
         assert_eq!(reply["usage"]["basis"], "cumulative");
+        assert!(reply["usage"].get("updated_at").unwrap().is_null());
         assert_eq!(reply["usage"]["tokens"]["total"], MAX_TOKENS);
         assert_eq!(reply["usage"]["context"], json!({"tokens":90,"window":100}));
         assert_eq!(reply.as_object().unwrap().len(), 7);
@@ -293,6 +323,7 @@ mod tests {
                 ..Tokens::default()
             },
             context: None,
+            updated_at: None,
         };
         assert!(
             Reading {
@@ -309,6 +340,48 @@ mod tests {
             }
             .encode(Uuid::nil(), pane, run)
             .is_err()
+        );
+    }
+
+    #[test]
+    fn transcript_reply_carries_nullable_provenance_and_bounded_values() {
+        let ids = [Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3)];
+        let reading = |updated_at, subagent_files| Reading {
+            state: State::Recorded(Usage::Transcript {
+                model: None,
+                tokens: Tokens::default(),
+                main: Tokens::default(),
+                subagents: Tokens::default(),
+                subagent_files,
+                updated_at,
+            }),
+            partial: true,
+        };
+        let value: Value = serde_json::from_str(
+            &reading(Some(-123), Some(2))
+                .encode_reply(1, ids[0], ids[1], ids[2])
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(value["result"]["usage"]["updated_at"], -123);
+        assert_eq!(
+            value["result"]["usage"]["breakdown"]["subagents"]["files"],
+            2
+        );
+        let value: Value =
+            serde_json::from_str(&reading(None, None).encode(ids[0], ids[1], ids[2]).unwrap())
+                .unwrap();
+        assert!(value["usage"]["updated_at"].is_null());
+        assert!(value["usage"]["breakdown"]["subagents"]["files"].is_null());
+        assert!(
+            reading(Some((MAX_TOKENS + 1) as i64), None)
+                .encode(ids[0], ids[1], ids[2])
+                .is_err()
+        );
+        assert!(
+            reading(None, Some(MAX_TOKENS + 1))
+                .encode(ids[0], ids[1], ids[2])
+                .is_err()
         );
     }
 }

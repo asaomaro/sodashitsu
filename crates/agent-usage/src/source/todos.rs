@@ -228,6 +228,9 @@ impl Sources {
                 let len = (size as usize).min(budget);
                 let offset = size - len as u64;
                 let Some(bytes) = search.window(context, &record.file, offset, len)? else {
+                    if !record.still_named(context, search)? {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
                     return Ok(unavailable(TodoReason::Limited, true));
                 };
                 let mut partial = offset != 0;
@@ -642,6 +645,7 @@ mod file_tests {
         let roots = Sources::new(Some(home.0.clone()), None, None);
         roots.after_conversation_open_for_test(move |_| {
             fs::rename(&record, &retired).unwrap();
+            fs::write(&retired, "changed old record bytes").unwrap();
             fs::write(&record, "{}\n").unwrap();
         });
         let failed = run(move |context| {

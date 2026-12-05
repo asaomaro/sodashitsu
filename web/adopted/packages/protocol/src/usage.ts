@@ -29,7 +29,7 @@ export interface AgentUsageTokens extends UsageTokenCounts {
 /** 記録に残る分の内訳（主のエージェントと、サブエージェント）。 */
 export interface AgentUsageBreakdown {
   main: UsageTokenCounts;
-  subagents: UsageTokenCounts & { files: number };
+  subagents: UsageTokenCounts & { files?: number };
 }
 
 /** どこから得た値か。 */
@@ -123,7 +123,7 @@ export interface AgentUsage {
   premiumRequests?: number;
   source: UsageSource;
   /** 最後に値を得た時刻（epoch ms。記録の最後の応答の時刻）。古ければ、画面がそう出す。 */
-  updatedAt: number;
+  updatedAt?: number;
   /** 大きな記録の末尾だけを読んだ（初めの分は含まない）。 */
   partial?: boolean;
   /** まだ記録を読んでいる途中（次に呼ぶと、増える）。 */

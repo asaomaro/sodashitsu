@@ -1,7 +1,6 @@
 //! Bounded, transactional reads of numeric events from the current Copilot record.
 use super::{Record, Search, Sources, conversation::revision, copilot::matching_header};
 use crate::{MAX_LINE_BYTES, READ_BYTES, copilot::Copilot};
-use jiff::Timestamp;
 use sodashitsu_persist::{Error, Kind, Result, Stage, file::Metadata, operation::Context};
 use sodashitsu_protocol::{
     agent_report::{CopilotSessionId, ReportedEngine, SessionId},
@@ -131,11 +130,7 @@ impl Sources {
             reading.partial = partial;
             return Ok(reading);
         };
-        let mut result = scan.totals.reading(
-            Timestamp::now().as_millisecond(),
-            scan.scanning,
-            scan.stopped,
-        );
+        let mut result = scan.totals.reading(scan.scanning, scan.stopped);
         result.partial |= partial;
         claim.commit(context, scan)?;
         Ok(result)

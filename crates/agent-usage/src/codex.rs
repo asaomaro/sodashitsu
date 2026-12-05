@@ -1,4 +1,4 @@
-use crate::{READ_BYTES, lines, model, number, optional_number, parse_line};
+use crate::{READ_BYTES, lines, model, number, optional_number, parse_line, timestamp};
 use serde_json::Value;
 use sodashitsu_protocol::agent_usage::{ContextTokens, Reading, State, Tokens, Usage};
 
@@ -66,16 +66,17 @@ pub fn parse_codex(bytes: &[u8], starts_at_beginning: bool) -> Reading {
                 tokens,
                 window: number(info, "model_context_window").filter(|window| *window > 0),
             });
-        last = Some((tokens, context));
+        last = Some((tokens, context, timestamp(&event["timestamp"])));
     }
     if !starts_at_beginning && (last.is_none() || latest_model.is_none()) {
         partial = true;
     }
     let state = match last {
-        Some((tokens, context)) => State::Recorded(Usage::Cumulative {
+        Some((tokens, context, updated_at)) => State::Recorded(Usage::Cumulative {
             model: latest_model,
             tokens,
             context,
+            updated_at,
         }),
         None => State::NotRecorded,
     };
@@ -118,6 +119,7 @@ mod tests {
             model,
             tokens,
             context,
+            ..
         }) = result.state
         else {
             panic!("missing usage");
@@ -157,5 +159,42 @@ mod tests {
         };
         assert_eq!(tokens.total, 140);
         assert!(result.partial);
+    }
+
+    #[test]
+    fn latest_accepted_token_record_owns_its_timestamp() {
+        let mut first = event(Some(140));
+        first["timestamp"] = json!("2026-01-02T00:00:00Z");
+        let mut latest = event(Some(150));
+        latest["timestamp"] = json!("2025-01-01T00:00:00Z");
+        let metadata = json!({"type":"turn_context","timestamp":"2099-01-01T00:00:00Z","payload":{"model":"gpt-test"}});
+        let invalid = event(None);
+        let result = parse_codex(
+            format!("{first}\n{latest}\n{metadata}\n{invalid}\n").as_bytes(),
+            true,
+        );
+        let State::Recorded(Usage::Cumulative {
+            updated_at, tokens, ..
+        }) = result.state
+        else {
+            panic!("missing usage");
+        };
+        assert_eq!(tokens.total, 150);
+        assert_eq!(updated_at, timestamp(&latest["timestamp"]));
+        assert!(updated_at.is_some());
+
+        let no_timestamp = event(Some(160));
+        let result = parse_codex(format!("{first}\n{no_timestamp}\n").as_bytes(), true);
+        let State::Recorded(Usage::Cumulative { updated_at, .. }) = result.state else {
+            panic!("missing usage");
+        };
+        assert_eq!(updated_at, None);
+        let mut malformed = event(Some(170));
+        malformed["timestamp"] = json!("bad");
+        let result = parse_codex(format!("{malformed}\n").as_bytes(), true);
+        let State::Recorded(Usage::Cumulative { updated_at, .. }) = result.state else {
+            panic!("missing usage");
+        };
+        assert_eq!(updated_at, None);
     }
 }

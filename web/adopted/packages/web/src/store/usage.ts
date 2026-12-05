@@ -10,6 +10,7 @@ import { ref } from "vue";
 export const useUsageStore = defineStore("usage", () => {
   /** pane の id → 利用状況（取れない pane は入れない）。 */
   const panes = ref<Record<string, AgentUsage>>({});
+  const nativeStates = ref<Record<string, {status:string;partial:boolean;scanning?:boolean;updatesStopped?:boolean}>>({});
   const accounts = ref<AccountUsage[]>([]);
   /** 最初の値を受け取った。 */
   const loaded = ref(false);
@@ -24,7 +25,7 @@ export const useUsageStore = defineStore("usage", () => {
     for (const [id, u] of Object.entries(r.panes)) {
       if (u === null) continue;
       const cur = panes.value[id];
-      next[id] = cur !== undefined && cur.updatedAt > u.updatedAt ? cur : u;
+      next[id] = cur !== undefined && (cur.updatedAt ?? -Infinity) > (u.updatedAt ?? -Infinity) ? cur : u;
     }
     panes.value = next;
     accounts.value = r.accounts;
@@ -38,10 +39,23 @@ export const useUsageStore = defineStore("usage", () => {
     const next = { ...panes.value };
     for (const [id, u] of Object.entries(d.panes)) {
       if (u === null) delete next[id];
-      else if (next[id] === undefined || u.updatedAt >= next[id]!.updatedAt) next[id] = u;
+      else if (next[id] === undefined || (u.updatedAt ?? -Infinity) >= (next[id]!.updatedAt ?? -Infinity)) next[id] = u;
     }
     panes.value = next;
     if (d.accounts !== undefined) accounts.value = d.accounts;
+  }
+
+  function replaceNativePane(paneId: string, usage: AgentUsage | null, reading?: {status:string;partial:boolean;scanning?:boolean;updates_stopped?:boolean}): void {
+    const next = { ...panes.value }; if (usage === null) delete next[paneId]; else next[paneId] = usage;
+    panes.value = next;
+    const states = {...nativeStates.value}; if(reading) states[paneId]={status:reading.status,partial:reading.partial,...(reading.scanning===undefined?{}:{scanning:reading.scanning,updatesStopped:reading.updates_stopped})}; else delete states[paneId]; nativeStates.value=states;
+    if(reading) { loaded.value = true; unsupported.value = false; failed.value = false; }
+  }
+
+  function failNativePane(paneId: string): void {
+    const next={...panes.value}; delete next[paneId]; panes.value=next;
+    nativeStates.value={...nativeStates.value,[paneId]:{status:'unavailable',partial:false}};
+    loaded.value=true; unsupported.value=false;
   }
 
   function forgetPane(paneId: string): void {
@@ -62,11 +76,12 @@ export const useUsageStore = defineStore("usage", () => {
   /** 別のマシンへ替わったとき（前のマシンの値を残さない）。 */
   function clear(): void {
     panes.value = {};
+    nativeStates.value = {};
     accounts.value = [];
     loaded.value = false;
     unsupported.value = false;
     failed.value = false;
   }
 
-  return { panes, accounts, loaded, unsupported, failed, setSnapshot, applyChanged, forgetPane, markUnsupported, markFailed, clear };
+  return { panes, nativeStates, accounts, loaded, unsupported, failed, setSnapshot, applyChanged, replaceNativePane, failNativePane, forgetPane, markUnsupported, markFailed, clear };
 });

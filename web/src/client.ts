@@ -1,3 +1,4 @@
+import { agentUsage, usageTarget, type UsageReading, type UsageTarget } from './agent-usage';
 import { displayRows, displayTarget as agentDisplayTarget, type DisplayRow, type DisplayTarget as AgentDisplayTarget } from './agent-display';
 import { conversationIdentity, conversationPage, conversationRequest, type ConversationCursor, type ConversationPage, type ConversationSource as PageSource } from './agent-conversation';
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
@@ -820,7 +821,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'agent_usage' ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -851,7 +852,7 @@ export class Client {
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
       || (method === 'state_read' && current !== undefined)
-      || method === 'agent_display_watch' || method === 'agent_display_seen' || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
+      || method === 'agent_usage' || method === 'agent_display_watch' || method === 'agent_display_seen' || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
@@ -1037,6 +1038,13 @@ export class Client {
   }
   deleteSessionNote(pane: SummaryPane, source: ReportRef, previous: {id:UUID;revision:number}, current: () => boolean, afterSend?: () => void): Promise<Notes> {
     return this.toolsControl('agent_session_note_delete',{...summaryPane(pane),source,previous},v=>parseNotes(v,source),current,afterSend);
+  }
+
+  async readAgentUsage(input: UsageTarget, current: () => boolean): Promise<UsageReading> {
+    const target=usageTarget(input), connection=this.localManagementConnection(), valid=()=>connection()&&current();
+    let result!:UsageReading;
+    await this.control('agent_usage',target,value=>{result=agentUsage(value,target);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return result;
   }
 
   async watchAgentDisplay(subscription: UUID, panes: readonly AgentDisplayTarget[], current: () => boolean): Promise<DisplayRow[]> {

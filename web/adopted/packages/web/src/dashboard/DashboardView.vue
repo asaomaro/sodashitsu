@@ -361,7 +361,7 @@ const loading = computed(() => !usage.loaded && !usage.unsupported && !usage.fai
             <span class="dash-num">{{ tokensText(r) }}</span>
             <span v-if="r.usage" class="dash-muted dash-basis" :title="basisDescription(r.usage.tokens.basis)">{{ basisLabel(r.usage.tokens.basis) }}</span>
             <span v-for="n in usageNotes(r)" :key="n" class="dash-chip">{{ n }}</span>
-            <span v-if="stale(r) && r.usage" class="dash-muted dash-updated" :title="new Date(r.usage.updatedAt).toLocaleString()">{{ formatAgo(r.usage.updatedAt, now) }}</span>
+            <span v-if="stale(r) && r.usage" class="dash-muted dash-updated" :title="r.usage.updatedAt === undefined ? undefined : new Date(r.usage.updatedAt).toLocaleString()">{{ formatAgo(r.usage.updatedAt, now) }}</span>
           </span>
           <span class="dash-c dash-c-cost" role="cell" data-dash-cost>
             <span class="dash-cell-label" aria-hidden="true">コスト</span>

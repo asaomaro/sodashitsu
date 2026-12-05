@@ -67,6 +67,15 @@ fn model(value: Option<&Value>) -> Option<Model> {
     Model::parse(value?.as_str()?)
 }
 
+fn timestamp(value: &Value) -> Option<i64> {
+    let millis = value
+        .as_str()?
+        .parse::<jiff::Timestamp>()
+        .ok()?
+        .as_millisecond();
+    (millis.unsigned_abs() <= MAX_TOKENS).then_some(millis)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
