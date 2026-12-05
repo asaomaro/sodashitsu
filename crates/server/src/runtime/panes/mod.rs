@@ -276,6 +276,8 @@ pub(super) enum Operation {
     Info(Uuid),
     Status(Uuid),
     #[cfg(target_os = "linux")]
+    ResourceRoots(ConnectionGrant, oneshot::Sender<Vec<ResourceRoot>>),
+    #[cfg(target_os = "linux")]
     DisplaySubscribe(
         sodashitsu_protocol::agent_display::Pane,
         ConnectionGrant,
@@ -319,6 +321,7 @@ impl Operation {
             self,
             Self::Info(_)
                 | Self::Status(_)
+                | Self::ResourceRoots(..)
                 | Self::DisplaySubscribe(..)
                 | Self::DisplaySeen(..)
                 | Self::DisplayInterest(..)
@@ -689,6 +692,38 @@ pub(super) enum GraphRevision {
 
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use owner::observation::DisplayValue;
+
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+pub(in crate::runtime) struct ResourceRoot {
+    pub workspace: Uuid,
+    pub pane: Uuid,
+    pub run: Uuid,
+    pub pid: u32,
+    pub label: String,
+    pub agent: tokio::sync::watch::Receiver<DisplayValue>,
+    pub probe: sodashitsu_pty::ObservationProbe,
+    pub binding: BindingRun,
+}
+#[cfg(target_os = "linux")]
+impl ResourceRoot {
+    pub fn is_agent(&self) -> bool {
+        self.agent_identity().is_some()
+    }
+    pub fn agent_identity(&self) -> Option<(Uuid, std::time::Instant)> {
+        let DisplayValue::Observed(state, _) = *self.agent.borrow() else {
+            return None;
+        };
+        std::time::Instant::now()
+            .checked_duration_since(state.captured_at)
+            .filter(|age| {
+                *age < std::time::Duration::from_millis(
+                    sodashitsu_agent_observation::limits::FRESH_MS,
+                )
+            })?;
+        Some((state.agent.id(), state.captured_at))
+    }
+}
 
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,

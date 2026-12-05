@@ -37,11 +37,11 @@ export interface SystemResources {
   sampledAt: number;
   cpuPercent: number | null;
   /** Logical processors visible to the server OS. */
-  cpuCount: number;
+  cpuCount: number | null;
   /** Physical cores from explicit OS topology; absent on older servers, null when unknown. */
   physicalCpuCount?: number | null;
-  memoryTotalBytes: number;
-  memoryAvailableBytes: number;
+  memoryTotalBytes: number | null;
+  memoryAvailableBytes: number | null;
   /** Windows OS-visible memory via WSL interop only; absent when unavailable/old server. */
   hostMemoryTotalBytes?: number;
   hostMemoryAvailableBytes?: number;
@@ -50,10 +50,10 @@ export interface SystemResources {
   isWsl?: boolean;
   /** Windows total processor counter, not a sum/inference from WSL CPUs. */
   hostCpuPercent?: number;
-  serverRssBytes: number;
-  uptimeSeconds: number;
+  serverRssBytes: number | null;
+  uptimeSeconds: number | null;
   loadAverage: number[] | null;
-  hostname: string;
+  hostname: string | null;
   /** Counts cover live agent panes on the connected server, not transcript subagents. */
   agents?: SystemAgentCounts;
 }
@@ -115,7 +115,7 @@ function hostMemoryUsage(data:SystemResources):{total:number;used:number;percent
 }
 /** Shared Web/TUI wording; no SMT ratio is inferred when topology is unavailable. */
 export function systemCpuCoreLabel(data: Pick<SystemResources, "cpuCount" | "physicalCpuCount">): string {
-  const logical = Number.isSafeInteger(data.cpuCount) && data.cpuCount > 0 ? data.cpuCount : null;
+  const logical = data.cpuCount !== null && Number.isSafeInteger(data.cpuCount) && data.cpuCount > 0 ? data.cpuCount : null;
   const physical = Number.isSafeInteger(data.physicalCpuCount) && data.physicalCpuCount! > 0 && logical !== null && data.physicalCpuCount! <= logical ? data.physicalCpuCount : null;
   return `${physical ?? "—"}/${logical ?? "—"} コア`;
 }
@@ -126,10 +126,10 @@ export function systemFooterSegments(
 ): string[] {
   if (!data) return [];
   const total = data.memoryTotalBytes,
-    used = Math.max(0, total - data.memoryAvailableBytes);
+    used = total !== null && data.memoryAvailableBytes !== null ? Math.max(0, total - data.memoryAvailableBytes) : null;
   const hostMemory=hostMemoryUsage(data);
   const hostCpu=typeof data.hostCpuPercent==="number"&&Number.isFinite(data.hostCpuPercent)&&data.hostCpuPercent>=0&&data.hostCpuPercent<=100?data.hostCpuPercent:undefined;
-  const mins = Math.floor(data.uptimeSeconds / 60);
+  const mins = data.uptimeSeconds === null ? null : Math.floor(data.uptimeSeconds / 60);
   const values: Record<SystemFooterField, string | undefined> = {
     cpu:
       data.cpuPercent === null
@@ -137,21 +137,21 @@ export function systemFooterSegments(
         : `${data.isWsl?"CPU(WSL)":"CPU"} ${statuslineGauge(data.cpuPercent, graphs.cpu)} (${systemCpuCoreLabel(data)})`,
     hostCpu:hostCpu!==undefined?`ホストCPU ${statuslineGauge(hostCpu,graphs.hostCpu)}`:undefined,
     memory:
-      total > 0
+      total !== null && total > 0 && used !== null
         ? `${data.isWsl?"メモリ(WSL)":"メモリ"} ${bytes(used)}/${bytes(total)} ${statuslineGauge((used / total) * 100, graphs.memory)}`
         : undefined,
     hostMemory:hostMemory?`ホストメモリ ${bytes(hostMemory.used)}/${bytes(hostMemory.total)} ${statuslineGauge(hostMemory.percent,graphs.hostMemory)}`:undefined,
-    serverMemory: `Soda ${bytes(data.serverRssBytes)}${total > 0 ? " " + statuslineGauge((data.serverRssBytes / total) * 100, graphs.serverMemory) : ""}`,
+    serverMemory: data.serverRssBytes === null ? undefined : `Soda ${bytes(data.serverRssBytes)}${total !== null && total > 0 ? " " + statuslineGauge((data.serverRssBytes / total) * 100, graphs.serverMemory) : ""}`,
     load: data.loadAverage
       ? `Load ${data.loadAverage.map((n) => n.toFixed(2)).join("/")}`
       : undefined,
-    uptime: `稼働 ${Math.floor(mins / 1440)}日 ${Math.floor(mins / 60) % 24}h ${mins % 60}m`,
+    uptime: mins === null ? undefined : `稼働 ${Math.floor(mins / 1440)}日 ${Math.floor(mins / 60) % 24}h ${mins % 60}m`,
     agents: data.agents ? `エージェント ${data.agents.total}` : undefined,
     working: data.agents ? `作業中 ${data.agents.states.working}` : undefined,
     idle: data.agents ? `待機 ${data.agents.states.idle}` : undefined,
     blocked: data.agents ? `応答待ち ${data.agents.states.blocked}` : undefined,
     unknown: data.agents ? `不明 ${data.agents.states.unknown}` : undefined,
-    host: data.hostname.replace(/[\x00-\x1f\x7f]/g, ""),
+    host: data.hostname?.replace(/[\x00-\x1f\x7f]/g, ""),
   };
   return fields.flatMap((f) => (values[f] ? [values[f]!] : []));
 }
@@ -179,14 +179,14 @@ export function systemFooterDisplaySegments(
   const colors: Partial<Record<SystemFooterField, StatuslineColor>> = {
     cpu: data.cpuPercent === null ? "muted" : severity(data.cpuPercent),
     memory: severity(
-      data.memoryTotalBytes > 0
+      data.memoryTotalBytes !== null && data.memoryTotalBytes > 0 && data.memoryAvailableBytes !== null
         ? ((data.memoryTotalBytes - data.memoryAvailableBytes) / data.memoryTotalBytes) * 100
         : 0,
     ),
     hostCpu:typeof data.hostCpuPercent==="number"?severity(data.hostCpuPercent):"muted",
     hostMemory:severity(hostMemoryUsage(data)?.percent??0),
     serverMemory: severity(
-      data.memoryTotalBytes > 0 ? (data.serverRssBytes / data.memoryTotalBytes) * 100 : 0,
+      data.memoryTotalBytes !== null && data.memoryTotalBytes > 0 && data.serverRssBytes !== null ? (data.serverRssBytes / data.memoryTotalBytes) * 100 : 0,
     ),
     load: "model",
     host: "model",

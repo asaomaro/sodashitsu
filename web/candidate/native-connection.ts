@@ -19,6 +19,7 @@ import { agentStartLabel } from '@sodashitsu/protocol';
 
 export interface NativeViewFacts {
   active(): string | null;
+  local?(): boolean;
   frame(pane: string): Snapshot | undefined;
   onReady?(): void;
   captureDisplaySeen?(pane: string): (() => Promise<void>) | undefined;
@@ -182,6 +183,12 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'server.resources' || method === 'server.resource_monitor') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const connection=client.connectionId, current=()=>!!connection&&client.connectionId===connection&&(!view?.local||view.local());
+      if(!current())throw new OperationError('stale_connection');
+      return await (method==='server.resources'?client.readSystemResources(current):client.readResourceMonitor(current)) as ResultOf<M>;
+    }
     if (method === 'agent.model_options') {
       const input = params as ParamsOf<'agent.model_options'>;
       if (input.kind !== 'claude' && input.kind !== 'codex') throw new OperationError('unavailable');

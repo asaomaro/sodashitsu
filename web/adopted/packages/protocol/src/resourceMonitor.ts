@@ -20,5 +20,5 @@ export interface ResourceProcess {
   paneId?:string;cpuPercent:number|null;rssBytes:number|null;threads:number|null;
 }
 export interface ResourceMonitorSnapshot {
-  sampledAt:number;system:SystemResources;processes:ResourceProcess[];warnings:string[];
+  sampledAt:number;system:SystemResources;processes:ResourceProcess[];warnings:string[];partial?:boolean;appsReported?:boolean;
 }

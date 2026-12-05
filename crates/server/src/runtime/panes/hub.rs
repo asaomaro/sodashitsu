@@ -2255,6 +2255,50 @@ impl State {
                     .await
             }
             #[cfg(target_os = "linux")]
+            Operation::ResourceRoots(grant, reply) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let document = self.current()?;
+                let mut roots = Vec::new();
+                for workspace in &document.snapshot().workspaces {
+                    for tab in &workspace.tabs {
+                        for pane in &tab.panes {
+                            let Some(slot) = self.slots.get(&pane.id) else {
+                                continue;
+                            };
+                            let Some(run) = slot.run_id.filter(|run| slot.active_run(*run)) else {
+                                continue;
+                            };
+                            let Some(owner) = slot.handle.as_ref() else {
+                                continue;
+                            };
+                            roots.push(super::ResourceRoot {
+                                workspace: workspace.id,
+                                pane: pane.id,
+                                run,
+                                pid: owner.pid(),
+                                agent: owner.display_watch(),
+                                label: pane
+                                    .label
+                                    .as_deref()
+                                    .unwrap_or("端末")
+                                    .chars()
+                                    .filter(|c| !c.is_control())
+                                    .take(80)
+                                    .collect(),
+                                probe: owner.directory_probe(),
+                                binding: owner.binding_run(),
+                            });
+                        }
+                    }
+                }
+                grant.check()?;
+                let _ = reply.send(roots);
+                Ok(json!({}))
+            }
+            #[cfg(target_os = "linux")]
             Operation::DisplaySubscribe(pane, grant, reply) => {
                 if !grant.is_normal_for(&self.clients) {
                     return Err(Error::Unauthorized);

@@ -9,8 +9,10 @@ import { SystemResourcePoller } from "@sodashitsu/client-core";
 import { ConnectionKey } from "../injection.js";
 import { useSettingsStore } from "../store/settings.js";
 import { useViewStore } from "../store/view.js";
+import { useMachinesStore } from "../store/machines.js";
 const settings = useSettingsStore(),
   view = useViewStore(),
+  machines = useMachinesStore(),
   conn = inject(ConnectionKey);
 const data = ref<SystemResources>(),
   failed = ref(false),
@@ -31,8 +33,8 @@ const visibility = () => {
 };
 document.addEventListener("visibilitychange", visibility);
 watch(
-  () => visible.value && view.connectionState === "open" && !hidden.value,
-  (active) => poller.setActive(active),
+  () => [visible.value && view.connectionState === "open" && !hidden.value, machines.selectedId] as const,
+  ([active], previous) => { if (previous && previous[1] !== machines.selectedId) poller.setActive(false); poller.setActive(active); },
   { immediate: true },
 );
 onBeforeUnmount(() => {

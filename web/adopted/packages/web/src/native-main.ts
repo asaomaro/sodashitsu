@@ -249,7 +249,7 @@ const storeAdapter = new StoreAdapter({
 let movementSelectionRevision = 0;
 watch(() => [view.workspaceId, view.tabId, view.focusedPaneId], () => { movementSelectionRevision++; }, { flush: 'sync' });
 const connection = new NativeComposition(storeAdapter, () => view.focusedPaneId,
-  () => ({ workspaceId: view.workspaceId, tabId: view.tabId, paneId: view.focusedPaneId }), () => movementSelectionRevision);
+  () => ({ workspaceId: view.workspaceId, tabId: view.tabId, paneId: view.focusedPaneId }), () => movementSelectionRevision, () => machines.selectedId === LOCAL_MACHINE_ID);
 const conn: ConnectionPort = connection.port;
 let summaryRevision: string | null = null;
 let summaryReady = false;

@@ -23,6 +23,21 @@ pub struct ObservationProbe {
     native_launch_image: Option<ProcessImage>,
 }
 impl ObservationProbe {
+    /// The owned PTY root's PID and birth ticks, without foreground or input authority.
+    pub fn resource_root_identity(&self, deadline: Instant) -> Result<(u32, u64)> {
+        let _master = self.master()?;
+        let mut budget = proc::Budget::new(deadline, &self.closed);
+        let root = match self.root.get() {
+            Some(root) => root.clone(),
+            None => {
+                let root = Arc::new(proc::Root::capture(self.pid, &mut budget)?);
+                let _ = self.root.set(root);
+                self.root.get().ok_or(E::Unavailable)?.clone()
+            }
+        };
+        root.check(&mut budget)?;
+        Ok((root.stat().pid, root.stat().start))
+    }
     pub(super) fn new(pty: &Pty) -> Self {
         Self {
             pid: pty.pid,

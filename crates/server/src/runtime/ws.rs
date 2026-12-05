@@ -26,6 +26,8 @@ mod agent_display;
 #[cfg(target_os = "linux")]
 mod agent_fork;
 #[cfg(target_os = "linux")]
+mod resource_monitor;
+#[cfg(target_os = "linux")]
 pub(super) use agent_fork::readiness::Registry as ForkReadiness;
 #[cfg(target_os = "linux")]
 mod agent_keys;
@@ -238,6 +240,8 @@ pub(super) fn large_relay_input(
 #[serde(rename_all = "snake_case")]
 enum Method {
     StateRead,
+    SystemResources,
+    ResourceMonitor,
     #[cfg(target_os = "linux")]
     AgentDisplayWatch,
     #[cfg(target_os = "linux")]
@@ -1196,6 +1200,8 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     let mut agent_display = agent_display::Screen::default();
     #[cfg(target_os = "linux")]
+    let mut resource_screen = resource_monitor::Screen::default();
+    #[cfg(target_os = "linux")]
     let mut web_preferences = web_preferences::Screen::default();
     #[cfg(target_os = "linux")]
     let mut custom_watch: Option<
@@ -1281,6 +1287,10 @@ pub(super) async fn run(
     type WebPreferencesEvent = ();
     enum Event {
         AgentDisplay,
+        #[cfg(target_os = "linux")]
+        Resource(Result<super::resource_monitor::Snapshot, Error>),
+        #[cfg(not(target_os = "linux"))]
+        Resource(()),
         WebPreferences(WebPreferencesEvent),
         CustomCommandsChanged(bool),
         CustomCommandDone(
@@ -1389,6 +1399,12 @@ pub(super) async fn run(
                     #[cfg(not(target_os = "linux"))]
                     { std::future::pending::<()>().await }
                 }=>Event::AgentDisplay,
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { resource_screen.next().await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending::<()>().await }
+                }=>Event::Resource(value),
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
                 value=async {
                     #[cfg(target_os = "linux")]
@@ -1464,6 +1480,16 @@ pub(super) async fn run(
             }}=>event,
         };
         match event {
+            Event::Resource(_value) => {
+                #[cfg(target_os = "linux")]
+                if resource_screen
+                    .deliver(_value, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
             Event::AgentDisplay => {
                 #[cfg(target_os = "linux")]
                 if agent_display
@@ -2260,6 +2286,20 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
+                    Method::SystemResources | Method::ResourceMonitor
+                ) {
+                    if resource_screen
+                        .request(request, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
                     Method::AgentDisplayWatch | Method::AgentDisplaySeen
                 ) {
                     if agent_display
@@ -2552,6 +2592,8 @@ pub(super) async fn run(
                     Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
                 );
                 let result: Result<serde_json::Value, Error> = match request.method {
+                    #[cfg(not(target_os = "linux"))]
+                    Method::SystemResources | Method::ResourceMonitor => Err(Error::Unavailable),
                     #[cfg(not(target_os = "linux"))]
                     Method::NotificationCurrent
                     | Method::NotificationConfirmOpen

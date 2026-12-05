@@ -59,7 +59,7 @@ export class NativeComposition {
 
   constructor(private readonly store: StoreAdapter, private readonly active: () => string | null,
     private readonly selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null } = () => ({ workspaceId: null, tabId: null, paneId: null }),
-    revision: () => number = () => 0) {
+    revision: () => number = () => 0, local: () => boolean = () => true) {
     this.client = new Client({
       inlineImages: true,
       phase: value => { try { this.phase(value); } catch (error) {
@@ -98,7 +98,7 @@ export class NativeComposition {
     });
     this.client.enableGraphLimitNotices();
     const movement = new NativePaneMovement(this.client, selection, revision);
-    this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane), movement,
+    this.port = nativeConnection(this.client, { active, local, frame: pane => this.frames.get(pane), movement,
       organization: () => this.organization?.document === this.state ? this.organization.value : null,
       snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); this.viewSettled?.(); },

@@ -51,6 +51,8 @@ mod questions;
 #[cfg(target_os = "linux")]
 mod reminders;
 #[cfg(target_os = "linux")]
+mod resource_monitor;
+#[cfg(target_os = "linux")]
 mod schedules;
 #[cfg(target_os = "linux")]
 mod session_tools;
@@ -203,6 +205,8 @@ struct Shared {
     custom_commands: Arc<custom_commands::Service>,
     #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
+    #[cfg(target_os = "linux")]
+    resource_monitor: Arc<resource_monitor::Broker>,
     #[cfg(target_os = "linux")]
     session_tools: Arc<session_tools::Service>,
     #[cfg(target_os = "linux")]
@@ -473,6 +477,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
+        let resource_monitor = resource_monitor::Broker::new(clients.clone());
+        #[cfg(target_os = "linux")]
         let session_tools = session_tools::Service::new(files.clone(), clients.clone());
         #[cfg(target_os = "linux")]
         let questions = questions::Broker::new(clients.clone(), agents.clone());
@@ -514,6 +520,8 @@ impl Server {
             web_preferences,
             #[cfg(target_os = "linux")]
             agent_usage,
+            #[cfg(target_os = "linux")]
+            resource_monitor,
             #[cfg(target_os = "linux")]
             session_tools,
             #[cfg(target_os = "linux")]

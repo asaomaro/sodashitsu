@@ -70,3 +70,5 @@
 
 - D40: 利用状況は既存native集計/認証・run・report scopeと既存Vue dashboard/PaneInfo/storeを使う。記録時刻と子ファイル件数の欠測をnullableで公開し、受信時刻/子報告件数で代用しない。Copilotのpoll時刻fallbackを廃止。入力・本文と共有する処理枠を維持し、可視需要64件までを1物理readで巡回する。source/接続世代で最新読取りを採用し、実記録時刻の大小で新しい結果を捨てない。remote/アカウント枠/資源はこの段階の証拠に含めず、架空値や単価表を作らない。
 - D41: usage crate検証で未変更ToDoの記録置換試験が通常並列時だけ失敗。read_window_stableが旧inodeのmetadata変更を検知した時、共有SearchがNoneへ分類し、ToDoの早期Limited returnが最後の同名確認を飛ばす。旧本文は公開しないが対象変更の分類が不一致。旧inodeの長さを変えるtestだけで修正前失敗を確定し、ToDoの当該早期return前だけ同名確認する。共有Searchや他の読み手の分類は変更しない。TS版の不具合とは数えない。
+
+- D42: 資源画面とフッターは既存Vueを維持し、現行Rustに不足していた実測APIだけ追加する。既存rustixのtickHz/pageSizeとowned PTY rootを用い、新ライブラリ/unsafe/常駐timerや任意PID指定を作らない。normal管理接続と各callerの失効・publicationを維持し、hostのみはproc全走査をせず、host/fullの共有cacheと1物理pendingを使う。RAM/CPU/名前等の欠測はnullableで扱い0を補わない。Linux/WSLの値とWindows host/desktop報告を区別し、後二者を未取得のまま表示する。プロセスのCPUは1コア100%・RSSは共有ページ重複を含む原典の単位を維持する。

@@ -3231,3 +3231,13 @@ it('reads native usage for the exact run and fences a late reply after source in
   expect(second.id).not.toBe(sent[0]!.id);current=false;socket.reply(second.id,value);
   await expect(late).rejects.toMatchObject({code:'stale_connection'});
 });
+
+it('reads native system resources with empty params and fences an invalidated reply', async () => {
+  const f=fixture();await f.ready();const socket=f.sockets[0]!,normal=socket.handler;
+  socket.handler=request=>{if(request.method!=='system_resources')normal(request);};
+  const system={version:1,sampled_at_ms:1,cpu_percent:null,cpu_count:null,physical_cpu_count:null,memory_total_bytes:null,memory_available_bytes:null,server_rss_bytes:null,uptime_seconds:null,load_average:null,hostname:null,is_wsl:false};
+  let active=true;const first=f.c.readSystemResources(()=>active);await tick();
+  const request=socket.sent.filter(r=>r.method==='system_resources').at(-1)!;expect(request.params).toEqual({});socket.reply(request.id,system);
+  await expect(first).resolves.toMatchObject({sampledAt:1,cpuCount:null,memoryTotalBytes:null});
+  const later=f.c.readSystemResources(()=>active);await tick();const stale=socket.sent.filter(r=>r.method==='system_resources').at(-1)!;active=false;socket.reply(stale.id,system);await expect(later).rejects.toMatchObject({code:'stale_connection'});
+});
