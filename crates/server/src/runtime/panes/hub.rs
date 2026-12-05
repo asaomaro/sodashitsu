@@ -25,6 +25,9 @@ mod pane_transfer;
 #[cfg(target_os = "linux")]
 #[path = "tab_management.rs"]
 mod tab_management;
+#[cfg(target_os = "linux")]
+#[path = "terminal_launch.rs"]
+mod terminal_launch;
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
@@ -366,6 +369,8 @@ pub(super) struct State {
     pub(super) graph_revision: tokio::sync::watch::Sender<GraphRevision>,
     #[cfg(target_os = "linux")]
     graph_worktrees: Worktrees,
+    #[cfg(target_os = "linux")]
+    launch_defaults: terminal_launch::LaunchDefaults,
     #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
     #[cfg(target_os = "linux")]
@@ -1257,6 +1262,8 @@ impl State {
             #[cfg(target_os = "linux")]
             graph_worktrees: Worktrees::new(),
             #[cfg(target_os = "linux")]
+            launch_defaults: terminal_launch::LaunchDefaults::capture(),
+            #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
             #[cfg(target_os = "linux")]
             graph_sampling: GraphSampling::default(),
@@ -1850,6 +1857,8 @@ impl State {
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
             Operation::Edit(edit) => self.edit(edit).await,
+            #[cfg(target_os = "linux")]
+            Operation::TerminalLaunch(request, grant) => self.terminal_launch(request, grant).await,
             #[cfg(target_os = "linux")]
             Operation::WorkspaceOrganization(..) => Err(Error::Internal),
             Operation::App(job) => {

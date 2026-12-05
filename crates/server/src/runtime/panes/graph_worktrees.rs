@@ -40,14 +40,14 @@ pub(super) struct Target {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum LocationSource {
+pub(super) enum LocationSource {
     Configured,
     Osc7,
     Foreground,
 }
 
 impl Target {
-    fn directory(&self, deadline: Instant) -> (PathBuf, LocationSource) {
+    pub(super) fn directory(&self, deadline: Instant) -> (PathBuf, LocationSource) {
         if let Some(terminal) = &self.terminal
             && let Ok(directory) = terminal.working_directory(deadline)
         {
@@ -137,7 +137,7 @@ struct Entry {
 
 pub(super) struct Worktrees {
     git: Probe,
-    operations: OperationPool,
+    pub(super) operations: OperationPool,
     rechecks: OperationPool,
     entries: BTreeMap<Uuid, Entry>,
     next_rank: u64,

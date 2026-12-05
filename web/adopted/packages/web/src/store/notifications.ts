@@ -34,7 +34,7 @@ export function loadNotifyPrefs(raw: unknown = readPrefs()["notify"]): NotifyPre
  * 応答せずに閉じた知らせの履歴の保存先（20261005-notify-bell の design・decisions D2）。**このブラウザの localStorage だけ**（サーバの共有の設定へは載せない）——
  * pane・エージェントの id はマシンごとに衝突し、「閉じた」はこのブラウザでの操作だから。値は `{ [マシンの scope]: HistoryEntry[] }`（`seen.ts` の `seenKeyFor` と同じ scope）。
  */
-export const NOTIFY_HISTORY_STORAGE_KEY = "soda.notifyHistory.v1";
+export const NOTIFY_HISTORY_STORAGE_KEY = "soda.native.notifyHistory.v1";
 
 function readHistoryMap(): Record<string, unknown> {
   try {

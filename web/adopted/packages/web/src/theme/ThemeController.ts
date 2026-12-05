@@ -9,7 +9,7 @@ import { CSS_VARS, uiTokens, type UiTokens } from "@sodashitsu/client-core";
 type SettingsStore = ReturnType<typeof useSettingsStore>;
 
 /** 起動用の控えの置き場所（localStorage。`public/theme-boot.js` が同じキーを読む。design D5）。 */
-export const BOOT_KEY = "soda.themeBoot.v1";
+export const BOOT_KEY = "soda.native.themeBoot.v1";
 
 /** 控えの 1 組（CSS 変数と color-scheme）。 */
 export interface BootVars {

@@ -16,6 +16,14 @@ import { useNormalMachinesStore } from "../store/normalMachines.js";
 import { LOCAL_MACHINE_ID, groupIdOfNavigateKey, paneMoveBlock, paneMoveBlockMessage, isRepresentative, isUngroupedNavigateKey, navigateKeyOfRow, repoMembers } from "@sodashitsu/client-core";
 import { useAgentIntegrationsStore } from "../store/agentIntegrations.js";
 import { useAgentForkStore } from "../store/agentFork.js";
+function creationFailure(error: unknown, label: string): string {
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  return code === "committed_state_unavailable"
+    ? `${label}は作成されましたが、現在の状態を確認できません。接続先を確認してください`
+    : code === "outcome_unknown"
+      ? `${label}の作成結果を確認できません。再実行前に接続先を確認してください`
+      : `${label}を作成できませんでした`;
+}
 import { useCommandsStore } from "../store/commands.js";
 import { useSeenStore, displayStateFor } from "../store/seen.js";
 import { orderedAgentPaneIds, type AgentOrderEntry } from "@sodashitsu/client-core";
@@ -356,10 +364,11 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
         this.view.focusPane(result.pane.id);
         this.releaseHold(hold, result.pane.id);
         this.noteCwdFallback(result);
+        if (result.labelOutcomeUnknown) this.view.toast("タブは作成されました。名前の変更結果を確認してください");
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         hold?.cancel();
-        this.view.toast("tab を作成できませんでした");
+        this.view.toast(creationFailure(error, "タブ"));
       });
   }
 
@@ -613,10 +622,13 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
         this.view.setView(result.workspace.id, result.tab.id);
         this.view.focusPane(result.pane.id);
         this.releaseHold(hold, result.pane.id);
+        if (result.labelOutcomeUnknown) this.view.toast("workspace は作成されました。名前の変更結果を確認してください");
       })
       .catch((err: unknown) => {
         hold?.cancel();
-        this.view.toast(worktreeErrorMessage(err));
+        const code = err && typeof err === "object" && "code" in err ? err.code : undefined;
+        this.view.toast(code === "committed_state_unavailable" || code === "outcome_unknown"
+          ? creationFailure(err, "workspace") : worktreeErrorMessage(err));
       });
   }
 
@@ -920,7 +932,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const singleWorkspaceTarget = ctx.targets.filter((t) => t.type === "workspace").length === 1;
     for (const target of ctx.targets) {
       if (target.type === "pane") void this.conn.request("pane.close", { paneId: target.id }).catch(() => undefined);
-      else if (target.type === "tab") void this.conn.request("tab.close", { tabId: target.id }).catch(() => undefined);
+      else if (target.type === "tab") void this.conn.request("tab.close", { tabId: target.id, expectedPaneIds: target.expectedPaneIds }).catch(() => this.view.toast("タブを閉じられませんでした。内容を確認してください"));
       else void this.conn.request("workspace.close", { workspaceId: target.id, closeLinkedWorktrees: closeLinkedWorktrees && singleWorkspaceTarget }).catch(() => undefined);
     }
   }
@@ -941,9 +953,9 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
         this.releaseHold(hold, r.pane.id);
         this.noteCwdFallback(r);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         hold?.cancel();
-        this.view.toast("分割できませんでした");
+        this.view.toast(creationFailure(error, "pane"));
       });
   }
 
@@ -1304,10 +1316,10 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     if (this.viewerTabs.tabs.some(t => t.id === tabId)) { void this.viewerTabs.remove(tabId).catch(() => this.view.toast("閲覧タブを閉じられません")); return; }
     const panesInTab = [...this.rawSession.panes.values()].filter((p) => p.tabId === tabId);
     if (panesInTab.some((p) => p.busy !== false)) {
-      this.view.openDialogWithContext({ kind: "confirmClose", targets: [{ type: "tab", id: tabId }] });
+      this.view.openDialogWithContext({ kind: "confirmClose", targets: [{ type: "tab", id: tabId, expectedPaneIds: panesInTab.map(p => p.id) }] });
       return;
     }
-    void this.conn.request("tab.close", { tabId }).catch(() => undefined);
+    void this.conn.request("tab.close", { tabId, expectedPaneIds: panesInTab.map(p => p.id) }).catch(() => this.view.toast("タブを閉じられませんでした。内容を確認してください"));
   }
 
   /**
@@ -1339,9 +1351,9 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
         this.noteCwdFallback(r);
         onCreated?.(r.workspace.id);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         hold?.cancel();
-        this.view.toast("workspace を作成できませんでした");
+        this.view.toast(creationFailure(error, "workspace"));
       });
   }
 

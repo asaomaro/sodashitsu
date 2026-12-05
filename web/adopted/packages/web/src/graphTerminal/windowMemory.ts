@@ -16,7 +16,7 @@ export interface WindowMemory {
   pinned: string[];
 }
 
-export const WINDOW_MEMORY_KEY = "soda.graphTerminalWindows.v1";
+export const WINDOW_MEMORY_KEY = "soda.native.graphTerminalWindows.v1";
 export const WINDOW_MEMORY_MAX = 200;
 /** 窓の数の上限。 */
 export const GRAPH_TERMINAL_MAX_WINDOWS = 3;

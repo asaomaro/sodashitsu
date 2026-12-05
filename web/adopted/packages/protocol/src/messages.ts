@@ -296,6 +296,7 @@ export interface WorkspaceCreateResult extends CwdFallbackResult {
   workspace: Workspace;
   tab: Tab;
   pane: Pane;
+  labelOutcomeUnknown?: true;
 }
 
 /** `label: null` で自動の名前に戻す（pane の名前と同じ形。20260921-workspace-auto-label の design D5）。 */
@@ -449,6 +450,7 @@ export const TabViewInstanceSchema = z.object({
 export interface TabCreateResult extends CwdFallbackResult {
   tab: Tab;
   pane: Pane;
+  labelOutcomeUnknown?: true;
 }
 
 export const TabRenameParams = z.object({ tabId, label: z.string().min(1) });
@@ -457,7 +459,7 @@ export type TabRenameParams = z.infer<typeof TabRenameParams>;
 export const TabFocusParams = z.object({ tabId });
 export type TabFocusParams = z.infer<typeof TabFocusParams>;
 
-export const TabCloseParams = z.object({ tabId });
+export const TabCloseParams = z.object({ tabId, expectedPaneIds: z.array(paneId).optional() });
 export type TabCloseParams = z.infer<typeof TabCloseParams>;
 
 // `tab.move`（20260923-missing-keybinding-actions。herdr の move_tab_previous/move_tab_next 相当）：

@@ -41,7 +41,10 @@
       対象: TS `packages/web/src/components/Sidebar.vue`、`packages/web/src/components/TabBar.vue::onTabPointerDown`、`packages/web/src/actions/ActionDispatcher.ts::movePaneToTab`、`packages/web/src/theme/ThemeController.ts::applyUiStyle`、`packages/web/src/mobile/MobileShell.vue`／`ExtraKeys.vue`、native `web/src/components/WorkspaceSession.vue::template`。根拠は監査表の shell・設定・端末と design の編成範囲。
       依存: T2
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
+      追加対象: `crates/protocol/src/terminal_launch.rs`、`crates/server/src/runtime/http/terminal_launch.rs`、`panes/terminal_launch.rs` と登録/起動部、`panes/graph_worktrees.rs`の既存bounded観測共有。primary-notesのT3契約を参照。
       検証: worktree/group と tab/pane の編成・D&D、設定の適用と保存、残りの認証導線、モバイルの選択・キー/IME/タッチ/追加キー、非表示時の寸法と復帰を確認する。組織・設定の状態、認証と入力所有を独立点検する。
+
+      中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。設定共有・残認証・全編成/D&D/mobileは未完了、正式T3taskcheckは対象一式の後。
 
 - [ ] T4: エージェントと作業管理を既存画面へ接続する
       対象: TS `packages/web/src/screens/screens.ts::SCREENS` と監査表の `ConversationWindow.vue::load/show/cached/generate`、`SessionToolsWindow.vue::dirty/save/sessionKey`、`ScheduleView.vue::refresh/save/run/remove`。関連する native の入口は `web/src/components/WorkspaceSession.vue::template` と監査表の機能別処理。

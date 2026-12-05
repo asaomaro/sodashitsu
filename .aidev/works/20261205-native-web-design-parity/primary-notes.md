@@ -30,3 +30,13 @@ TS docs/verification.md:1127の比較手順とscripts/ui-style-compare.mjsは同
 
 ## まだ必要な比較
 会話本文/過去セッション/要約/ToDo/サブエージェント、拡張承認/配布/SDK/表示面、遠隔desktop/Web preview、通知/ask/成果物、file/Git、full terminal modes/画像/IME、各API/stateと失効/接続先選択。上の不足例が見つかっただけで全解析完了としない。輸送層接続の薄い実証前に一括コピー/一括削除しない。
+
+## T3 既存Vueの作成・設定の追加照合
+rootは固定TS `ActionDispatcher.ts:867–887,932–951,1330–1355`、`client-core/src/prefs/load.ts:87–154`、`store/view.ts:77–143`、`store/settings.ts:1–110` を一次確認。作成はfollow/home/current/pathをsourceの設定から構成し、shellは要求しない。followの元paneはworkspace作成時は現在焦点、split時は分割対象。旧PrefsSyncのlocal seedだけでなくview.tsのprefsMigrated関数も除去対象。通常のlocal設定保存は新native専用keyにし、旧keyを読まない。
+rootはRust `domain/operations.rs:39,79,597` のFocusPaneと保存更新、`http.rs::workspace_input/operate`、`panes/graph_worktrees.rs::Target::directory`、`owner::Handle::directory_probe/directory_hint`、`runtime::Config`、`bin/soda/launch.rs::open` を確認。既存native workspace APIは明示cwd/shell必須でWebのstartup defaults契約が欠けている。保存cwdとlive cwdを混同しない。
+Sol mediumによる内部API棚卸しで、settings汎用共有値/OTP/worktree観測の不足、編成・D&Dには現役native APIと保護の流用余地を確認。旧互換廃止を理由にこれら既存画面の機能を消さない。端末作成は新しい管理画面を追加せず、同機器内でpolicyを解決する単一current intentを追加する。
+
+### T3 terminal-launch契約
+通常cookieとSoda-Connection-Idのgrantを使うPOST `/api/v1/terminal-launch`。intentはcreate_workspace/add_tab(workspace_id)/split_pane(pane_id,direction,ratio)。cwdはhome/current/path(path)/follow(source:nullまたは{pane_id,run_id:UUID|null,running:boolean})。sourceは実観測済み状態だけ。split元同一、addtab所属一致、観測後restart/消滅/移動を拒否。応答201は作成UUIDとsplit_id、cwd_fallback。
+サーバ起動時の実cwd/home/shellを保持し、followは同run foreground→OSC7→保存cwdを由来分離して解決。bounded I/O後に同run/grantを再照合し、既存のplan/apply/create保存・PTY回収へ渡す。指定path等が使えないfallbackはspawn前に確定、SpawnFailed後の別場所再起動はしない。受理後のspawn/saveをHTTP待ち取消で失わない。失われた応答を盲目再送しない。
+追加対象はprotocol/terminal_launch.rs、runtime/http/terminal_launch.rs、panes/terminal_launch.rsと登録箇所。既存Worktrees.operationsとdirectory/LocationSourceの可視性をpanes内で最小拡張し、既存bounded poolを再利用。共有config/新汎用frameworkは作らない。frontendは途中READYで固定し、backend契約実装後に結線・まとめて対象検証する。

@@ -183,6 +183,11 @@ pub(super) enum TerminalTabEdit {
 }
 
 pub(super) enum Operation {
+    #[cfg(target_os = "linux")]
+    TerminalLaunch(
+        sodashitsu_protocol::terminal_launch::Request,
+        ConnectionGrant,
+    ),
     Create {
         cwd: String,
         shell: String,

@@ -503,6 +503,70 @@ mod tests {
         let workspace = serde_json::from_value(created["workspace_id"].clone()).unwrap();
         (server, secret, workspace)
     }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn terminal_launch_rejects_revoked_connection_and_survives_caller_cancellation() {
+        use sodashitsu_protocol::terminal_launch::{Cwd, Intent, Request};
+        let temp = Temp::new();
+        let (server, secret, workspace_id) = setup(&temp).await;
+        let shared = server.shared.clone();
+        let request = || Request {
+            intent: Intent::AddTab { workspace_id },
+            cwd: Cwd::Path {
+                path: temp.0.to_str().unwrap().into(),
+            },
+        };
+        let lease = shared
+            .clients
+            .register(&shared.auth, secret.clone())
+            .unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        drop(lease);
+        assert!(matches!(
+            shared
+                .panes
+                .call(secret.clone(), Operation::TerminalLaunch(request(), grant))
+                .await,
+            Err(Error::Unauthorized)
+        ));
+        assert_eq!(
+            shared.panes.current().unwrap().snapshot().workspaces[0]
+                .tabs
+                .len(),
+            1
+        );
+        let lease = shared
+            .clients
+            .register(&shared.auth, secret.clone())
+            .unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        let mut changes = shared.panes.changed();
+        let (entered, release) = shared.files.pause_next_domain_save();
+        let operation = Operation::TerminalLaunch(request(), grant);
+        let caller = {
+            let shared = shared.clone();
+            let secret = secret.clone();
+            tokio::spawn(async move { shared.panes.call(secret, operation).await })
+        };
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        caller.abort();
+        let _ = caller.await;
+        drop(release);
+        tokio::time::timeout(Duration::from_secs(2), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            shared.panes.current().unwrap().snapshot().workspaces[0]
+                .tabs
+                .len(),
+            2
+        );
+        drop(lease);
+        server.shutdown().await.unwrap();
+    }
     async fn wait_pid(temp: &Temp) -> u32 {
         tokio::time::timeout(Duration::from_secs(2), async {
             loop {

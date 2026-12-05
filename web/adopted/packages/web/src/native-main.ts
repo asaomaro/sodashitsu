@@ -44,7 +44,6 @@ import {
 import { focusPaneIfShown, workPaneForDisplay } from "./actions/paneFocus.js";
 import { MachineSwitcher } from "./actions/MachineSwitcher.js";
 import { MachineWiring } from "./actions/MachineWiring.js";
-import { PrefsSync } from "./actions/PrefsSync.js";
 import { isAllowedOnNonBaseScreen } from "./keys/graphScreenKeys.js";
 import { isAllowedInTerminalWindow } from "./keys/graphTerminalKeys.js";
 import { mobileViewportQuery, trackMediaQuery } from "./mobile/detect.js";
@@ -91,16 +90,7 @@ import { sweepMarkSeen, useSeenStore } from "./store/seen.js";
 import { useSessionStore } from "./store/session.js";
 import { useOnboardingStore } from "./store/onboarding.js";
 import { useSettingsStore } from "./store/settings.js";
-import {
-  isPrefsMigrated,
-  markPrefsMigrated,
-  onPrefsWritten,
-  readPrefs,
-  replaceSharedPrefs,
-  sharedPrefsOf,
-  useViewStore,
-} from "./store/view.js";
-import { applyPrefsToStores } from "./store/prefsApply.js";
+import { useViewStore } from "./store/view.js";
 import { useAgentIntegrationsStore } from "./store/agentIntegrations.js";
 import { isMacPlatform, MouseBridge } from "./term/MouseBridge.js";
 import { RendererPool } from "./term/RendererPool.js";
@@ -188,7 +178,6 @@ const graphTerminalBox: { current?: GraphTerminalController } = {};
 /** マシンの切り替え（20260927-multi-host-machines）。`Connection.onOpened` の配線より後に作るので、既存の箱と同じ流儀で繋ぐ。 */
 const machineSwitcherBox: { current?: MachineSwitcher } = {};
 const machineWiringBox: { current?: MachineWiring } = {};
-const prefsSyncBox: { current?: PrefsSync } = {};
 /** 通知（20260920-agent-notifications）。`StoreAdapter` より後に作るので、既存の箱と同じ流儀で繋ぐ。 */
 const notificationsBox: { current?: NotificationController } = {};
 const sinkProxy: TerminalSinkPort = {
@@ -234,7 +223,6 @@ const storeAdapter = new StoreAdapter({
       lastScriptNoticeAt = Date.now();
       view.toast(notice);
     }
-    prefsSyncBox.current?.onChanged(data);
   },
   // 連携のグラフ（20260927-agent-graph）は手元の `soda serve` のもの。画面の接続が別のマシンを向いている間の（そのマシンの）グラフは捨てる。
   onGraphEvent: (e) => {
@@ -509,7 +497,6 @@ connection.onOpened(() => machineWiringBox.current?.onMainOpened());
 connection.onOpened(() => void actionDispatcherBox.current?.refreshCommands());
 // 閉じてから次の hello が通るまでは、`client.view`・`pane.subscribe` を送らない（D107）。
 connection.onClosed(() => viewSync.onConnectionClosed());
-// 設定の置き場所はサーバ（20260927-cli-mode の design「設定」）。接続のたびに受け取り（初回は移行）、以後の変更を送る。判断は `PrefsSync`。
 // 通知（20260920-agent-notifications）。`registry`（表示中の pane を引く）より後、
 // `ActionDispatcher`（`prefix+o` の行き先に使う）より前にしか置けない。
 const notifications = new NotificationController({

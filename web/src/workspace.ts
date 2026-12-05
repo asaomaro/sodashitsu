@@ -5,6 +5,7 @@ export type WorkspaceEdit =
   | { op:'split_pane'; pane_id:UUID; direction:'right'|'down'; ratio:number; cwd:string; shell:string }
   | { op:'close_pane'; pane_id:UUID }
   | { op:'close_tab'; tab_id:UUID; expected_pane_ids:readonly UUID[]|null }
+  | { op:'focus_pane'; pane_id:UUID }
   | { op:'rename_pane'; pane_id:UUID; label:string|null }
   | { op:'rename_tab'; tab_id:UUID; label:string }
   | { op:'move_tab'; tab_id:UUID; before_id:UUID|null }

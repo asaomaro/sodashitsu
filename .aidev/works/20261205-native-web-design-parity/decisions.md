@@ -16,3 +16,5 @@
 
 - D10: T2の中間候補は通常productionを切替えず、隔離loopback HTTP配信/proxyで既存Vueから実native認証/API/WS/PTYを検証する。Rust埋込配布からの正式全経路・画素比較はD8どおりT7/testへ集約し、各taskごとにserverを再コンパイルしない。T2の限定PASSを正式配布や全機能同等性と混同しない。
 - D11: T2独立点検R2で非選択paneの再表示時resize欠落を検出。2round上限は増やさず、修正と限定回帰を行い、未再点検部分を明記してfresh finalで判定する。
+
+- D12: T3の作成時cwd/shellはstartupとliveの所有がサーバにあるため、policy-based terminal-launch current APIを単一作成intentとして追加する。明示cwd/shellの既存APIは現役利用なので維持。backend新3moduleと登録部、graph_worktreesのpanes内可視性拡張を対象へ追加する。原典解析で欠落が判明したためであり、別UIや旧wireの互換処理は追加しない。frontendを途中READYで固定後、backendへ直列に移る。

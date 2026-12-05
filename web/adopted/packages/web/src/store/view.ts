@@ -29,7 +29,7 @@ import type { MenuAt, MenuTarget } from "../term/MouseBridge.js";
 import type { Zone } from "../term/paneDragZone.js";
 import type { ScreenId } from "../screens/screens.js";
 
-const STORAGE_KEY = "soda.view.v1";
+const STORAGE_KEY = "soda.native.view.v1";
 
 /**
  * 表示の記憶のキー（20260927-multi-host-machines）。workspace・tab の id はマシンごとの連番で、マシンをまたぐと衝突する（`w1` が両方にある）ので、
@@ -73,9 +73,9 @@ export type { AgentSort, WorkspaceSort };
  * 表示位置（`STORAGE_KEY`）と違い、**タブの寿命を越えて残す好み**なので `localStorage` に置く。
  * 同じ流儀の先例：`store/seen.ts`（`soda.seen.v1`）・`components/Toast.vue`（`soda.hint.prefixHelp.v1`）。
  */
-export const PREFS_KEY = "soda.prefs.v1";
+export const PREFS_KEY = "soda.native.prefs.v1";
 /** キー一覧の案内（`components/Toast.vue`）を出した印。初回の案内（`store/onboarding.ts`）が既存の利用者の痕跡としても読む。 */
-export const PREFIX_HELP_HINT_KEY = "soda.hint.prefixHelp.v1";
+export const PREFIX_HELP_HINT_KEY = "soda.native.hint.prefixHelp.v1";
 
 /**
  * `soda.prefs.v1` の読み書きは**この 2 つに集約する**（20260920-agent-notifications の AC6）。
@@ -93,29 +93,6 @@ export function readPrefs(): Record<string, unknown> {
       : {};
   } catch {
     return {}; // プライベートウィンドウ等で読めなくても動く（保存が効かないだけ）
-  }
-}
-
-/**
- * このブラウザの localStorage の共有の項目をサーバへ移し終えた印（`actions/PrefsSync.ts`。ブラウザごと＝この localStorage ごと）。
- * サーバが先に rev>0 になっていても、印が無ければサーバにまだ無い項目を移す（統合の review の差し戻し）。
- */
-export const PREFS_MIGRATED_KEY = "soda.prefsMigrated.v1";
-
-/** 移し終えたか。読めない環境では移し終えた扱い（毎回移そうとしない。`Toast.vue` の `hasShownHint` と同じ倒し方）。 */
-export function isPrefsMigrated(): boolean {
-  try {
-    return localStorage.getItem(PREFS_MIGRATED_KEY) !== null;
-  } catch {
-    return true;
-  }
-}
-
-export function markPrefsMigrated(): void {
-  try {
-    localStorage.setItem(PREFS_MIGRATED_KEY, "1");
-  } catch {
-    // 書けなければ、次の読み込みでもう一度サーバに無い項目だけを移す（害は無い）。
   }
 }
 
@@ -298,7 +275,7 @@ export type DialogContext =
       currentLabel: string;
       currentAutoLabel: boolean;
     }
-  | { kind: "confirmClose"; targets: { type: "pane" | "tab" | "workspace"; id: string }[] }
+  | { kind: "confirmClose"; targets: { type: "pane" | "tab" | "workspace"; id: string; expectedPaneIds?: string[] }[] }
   /**
    * D&D での分割解除（`pane.replace`）の対象（`targetPaneId`）が busy なとき（20260924-pane-dnd-split-move。
    * `confirmClose` と同じ D23 の安全策——review 指摘 must）。`paneId` はドラッグした側（生き残る）。

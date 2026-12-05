@@ -1,7 +1,7 @@
 import { DesktopEndpointIdentity } from "@sodashitsu/client-core/desktop/DesktopE2e";
 
 const database = "soda-desktop-endpoints-v1",
-  marker = (machine: string) => "soda.desktop.e2e.required." + machine;
+  marker = (machine: string) => "soda.native.desktop.e2e.required." + machine;
 const fail = () =>
   Error(
     "暗号化接続の鍵・相手の設定を読み書きできません。HTTPSとブラウザの保存設定を確認してください。",
@@ -36,7 +36,7 @@ function watchChanges(): void {
       for (const machine of changed.keys()) notify(machine);
       return;
     }
-    const prefix = "soda.desktop.e2e.required.";
+    const prefix = "soda.native.desktop.e2e.required.";
     if (event.key.startsWith(prefix)) {
       const machine = event.key.slice(prefix.length);
       if (validMachine(machine)) notify(machine);

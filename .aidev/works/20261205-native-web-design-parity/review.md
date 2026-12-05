@@ -19,3 +19,6 @@
 ## T2 R2 タスク点検ログ
 - [must][conv:-] native-composition.ts:36は前回frameの有無で初回を判定するため、同connection/runで非表示から再表示した非選択paneの後着描画でresizeを再適用しない / 対応: 修正依頼中。
 R1のfocus更新は実browser負対照と修正後PASSで確認。R2 report1。maxTaskCheckRounds=2を維持し追加taskcheckを行わず、この修正と限定回帰を記録して後続のfresh finalで点検する。
+
+## T3 terminal-launch コンパイル前の限定静的点検
+別contextでcookie/connectiongrant/run/所属・bounded観測・fallback・spawn/save取消の内部整合を点検。単一Hub jobの直列性を確認し、観測中の通常pane移動との競合という仮説は撤回。実害確認した指摘なし（未実行・未コンパイルであり正式T3taskcheckではない）。rootは実コードでFile openではなくmetadata+faccessatによるdirectory検証、同run再照合、spawn後fallbackなし、既存create/apply経路を確認。

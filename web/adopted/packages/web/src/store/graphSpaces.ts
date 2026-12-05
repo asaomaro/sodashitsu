@@ -27,11 +27,10 @@ import { useViewStore } from "./view.js";
  */
 
 /** 表示中の空間の記憶。 */
-const SPACE_KEY = "soda.graphSpace.v1";
+const SPACE_KEY = "soda.native.graphSpace.v1";
 /** 空間ごとの表示（拡大縮小と位置）の記憶。 */
-const VIEWPORTS_KEY = "soda.graphViewports.v1";
+const VIEWPORTS_KEY = "soda.native.graphViewports.v1";
 /** PR1c より前の版の、1 つだけの表示の記憶。 */
-const LEGACY_VIEWPORT_KEY = "soda.graphView.v1";
 /** 空間を替えた・移った先の囲いを強く出す時間。 */
 export const GRAPH_FLASH_MS = 1500;
 /** 空間ごとの表示を覚えておく数の上限（古い空間の分が溜まり続けないように）。 */
@@ -250,8 +249,7 @@ export const useGraphSpacesStore = defineStore("graphSpaces", () => {
     if (typeof m === "object" && m !== null && Object.keys(m).length > 0) {
       return parseViewport((m as Record<string, unknown>)[spaceId]);
     }
-    // 空間ごとの記憶がまだ 1 つも無い（PR1c より前の版から更新した）ときだけ、前の版の 1 つの表示を、最初に開く空間に使う。
-    return parseViewport(readJson(LEGACY_VIEWPORT_KEY));
+    return null;
   }
   function saveViewport(spaceId: string, vp: GraphViewport): void {
     const m = readJson(VIEWPORTS_KEY);

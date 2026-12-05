@@ -2043,7 +2043,7 @@ function openMarkSettings(m: { link: GraphLink }): void {
 }
 
 // --- 小さな地図（PR1d T12a）-----------------------------------------------------------------------------------------
-const MINIMAP_KEY = "soda.graphMinimap.v1";
+const MINIMAP_KEY = "soda.native.graphMinimap.v1";
 const minimapCollapsed = ref(((): boolean => {
   try {
     return localStorage.getItem(MINIMAP_KEY) === "collapsed";

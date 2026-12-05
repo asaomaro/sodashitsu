@@ -1,3 +1,5 @@
+import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
+import { launchBody, launchReply, type LaunchIntent, type LaunchCwd, type LaunchReply } from './terminal-launch';
 import { rejected as arrangementRejected, result as arrangementResult } from './pane-arrangement';
 import { rejected as transferRejected, result as transferResult } from './pane-transfer';
 import { notes as parseNotes, todos as parseTodos, toolsSubscription, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
@@ -382,6 +384,7 @@ export class Client {
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      if (observation.expectedStatus === 204 && response.status === 204) { checkBinding(); return undefined; }
       const scopedFailure = !response.ok && this.env.binding !== undefined;
       const jsonResponse = response.headers.get('content-type')?.split(';')[0] === 'application/json';
       if (!response.ok && !observation.error && (!scopedFailure || !jsonResponse)) {
@@ -2660,6 +2663,24 @@ export class Client {
     watch.deliver({ kind: 'fired', link: event.link, run: event.run });
   }
 
+  async organizationAvailable(current: () => boolean): Promise<boolean> {
+    if (!current()) return false;
+    try { await this.http('/api/v1/workspace-organization', {}, undefined, {expectedStatus:204,readOnly:true}); return current(); }
+    catch { return false; }
+  }
+  async organize(request: OrganizationRequest, current: () => boolean): Promise<'changed'|'unchanged'> {
+    const body = organizationBody(request);
+    if (!current()) throw new OperationError('stale_connection');
+    try {
+      const value = await this.http('/api/v1/workspace-organization', {method:'POST',headers:{'Content-Type':'application/json'},body}, undefined,
+        {expectedStatus:200,maximum:4096,errorMaximum:4096,error:(status,raw)=>{let code:string|null=null;try{const value=parseJSON(raw,4096);code=organizationRejection(status,value);if(!code && [401,403,413,429].includes(status)){const e=object(object(value,['error']).error,['code']);if(e.code===serviceErrors[status])code=httpError(status,true).code;}}catch{}return new OperationError(code??'outcome_unknown');}});
+      if (!current()) throw new OperationError('outcome_unknown');
+      return organizationSuccess(value,request);
+    } catch(error) {
+      if (!current() || error instanceof ProtocolError) throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
   async refreshState(current?: () => boolean): Promise<void> {
     this.requireReady(); const epoch = this.epoch;
     const beforeSend = current ? () => { if (!current()) throw new OperationError('stale_connection'); } : undefined;
@@ -2684,6 +2705,21 @@ export class Client {
       const result = object(value, ['workspace_id', 'tab_id', 'pane_id']);
       return { workspace_id: uuid(result.workspace_id), tab_id: uuid(result.tab_id), pane_id: uuid(result.pane_id) };
     });
+  }
+  async launch(intent: LaunchIntent, cwd: LaunchCwd): Promise<LaunchReply> {
+    this.requireReady();
+    const connection = this.connection!, epoch = this.epoch, body = launchBody(intent, cwd);
+    try {
+      const result = await this.http('/api/v1/terminal-launch', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection }, body }, undefined,
+        { expectedStatus: 201, maximum: 8192 });
+      if (this.epoch !== epoch || this.connection !== connection || this.phase !== 'ready') throw new OperationError('outcome_unknown');
+      return launchReply(result, intent);
+    } catch (error) {
+      if (error instanceof ProtocolError || this.epoch !== epoch || this.connection !== connection || this.phase !== 'ready')
+        throw new OperationError('outcome_unknown');
+      throw error;
+    }
   }
   private async workspaceMutation<T>(
     path: string, init: RequestInit, expectedStatus: number, decode: (value: unknown) => T,

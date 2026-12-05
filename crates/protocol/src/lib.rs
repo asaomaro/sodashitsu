@@ -240,3 +240,5 @@ pub mod terminal_files;
 
 #[cfg(feature = "json")]
 pub mod workspace_organization;
+
+pub mod terminal_launch;

@@ -36,6 +36,7 @@ mod reminders;
 mod schedules;
 #[cfg(target_os = "linux")]
 mod terminal_files;
+mod terminal_launch;
 mod work;
 use super::{Shared, lifecycle::Status, ws};
 use crate::auth::{Command, Reply, Secret};
@@ -1176,6 +1177,12 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             post(displays::preferences),
         )
         .route("/api/v1/ws", get(websocket))
+        .route(
+            sodashitsu_protocol::terminal_launch::PATH,
+            post(terminal_launch::create).layer(axum::extract::DefaultBodyLimit::max(
+                sodashitsu_protocol::terminal_launch::MAX_BODY,
+            )),
+        )
         .route("/api/v1/workspaces", post(create_workspace))
         .route("/api/v1/workspace-operations", post(workspace_operation))
         .route(

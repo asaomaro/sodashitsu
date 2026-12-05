@@ -103,3 +103,27 @@ AssertionError: expected "vi.fn()" to be called 4 times, but got 3 times
 
 ## T2コミット前確認
 `aidev verify --strict` PASS。差分whitespace検査は、無改変コピーのpaneName.ts/terminalHostKit.tsの末尾空行とfontの原文license末尾spaceを報告。出所を保持するため原典とlicenseは整形しない。旧workspace-organizationのCLI/TUI/Web未完了差分は保全し、client.tsはT2のauth/context/connection/resize追加だけをindexへ分離した。
+
+## T3 launch protocol gate v1（修正前）
+`web-design-parity-launch-protocol-v1` exit101/15.807秒、SHAa1ff86a9f63c8b6125e0b5f6233fd22fd3f2ebd2a751651cc4fb7c8c62a3b9e9。既存release target、protocol json機能だけをコンパイルして新DTO単体を実行。serdetagged unitvariantにunknownfieldが残っても受理するため失敗。server全面コンパイル前に検出し、empty structvariantへ直す。失敗生出力:
+```text
+thread 'terminal_launch::tests::validates_shape_and_bounds' panicked at crates/protocol/src/terminal_launch.rs:122:9:
+assertion failed: Request::parse(br#"{"intent":{"kind":"create_workspace","x":1},"cwd":{"policy":"home"}}"#).is_none()
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 187 filtered out
+```
+Home/Currentにも同じunknownfield拒否を追加して確認する。unused import等のowned警告も整理する。
+
+## T3 launch protocol gate v2
+`web-design-parity-launch-protocol-v2` exit0/15.414秒、SHAe5a6b414d6ba502e4f700ae2d2375a639c89723ff2d25701d6bc41c468c45015。unknown field、canonicalUUID、ratio/path/明示sourceとrun_idの欠落・nullを含む新DTOの1対象単体PASS。他protocol/全server単体を実行したものではない。静的点検と安価gateの修正を先行し、Rust製品sourceを固定して実binaryを一度release buildする。prepared server lib unitは未実行として区別し、3作成/認証/世代失効は隔離実HTTP/browserで確認する。
+
+## T3実ビルドと候補gate
+`web-design-parity-launch-backend-build-v1` exit0/150.715秒、SHA89db2278027c7fb1df9441c6ead338ec64ca43d71e1fd8e85e5844e2c33cdcb5。scopedrustfmt checkと既存targetのsoda release build PASS。既存警告のみ。`web-design-parity-launch-web-v1` exit0/18.359秒、SHA46aa5928facca94179fe2affba3905f993ecb4fdf71d54b6816463d125a0d5f1。candidate型/build/8files17unit PASS。
+
+## T3 launch browser v1（fixture修正前）
+`web-design-parity-launch-browser-v1` exit1/4.010秒、SHAb74a357a6cea483db00a09e2db2e7e09f4a807c6b9156cdb4a0e05165774b30b。responseイベント内のbody取得がNetwork.getResponseBody失敗となりunhandled rejectionで停止。製品PASS/FAILとは扱わず、イベントPromiseの失敗を捕捉して本来の診断へ回す。私有fixture serverが残っていないことをcmdline/exe一致で確認した。
+
+## T3 launch browser v2
+`web-design-parity-launch-browser-v2` exit0/4.008秒、SHAd9d2422935004223fd1c959071772f6b19ff39dc049aedccf6256430b7c71a4f。通常LoginViewで空stateへログインし、既存新規メニューからworkspace、新規タブ名LAUNCH_TAB、prefix+vでsplitを作成。各実catのechoをbrowser terminal_rowsとpaint ACKで確認。起動環境に明示SHELL=/bin/catを与え、server default cwd/shellで作成したことを保存stateとも照合。home指定と相対path→fallback、別run409、別ログインsessionのconnection ID401を実HTTPで確認。rootはthree-launches.pngを目視し、名前付きtabと分割2paneの双方に文字が描画されたことを確認。正式埋込配布/全機能/画素一致ではなくT3内の検証済み段階、T3は未完了。
+
+## T3共用編成clientの採用gate
+`web-design-parity-organization-core-v1` exit0/1.568秒、SHA2ab6bbf95d1c5acd10a3002faee103b55cd99d5666d30225399ba91f0923692d。既存停止中workのpublic organization validatorとclientを採用Vueの名前変更に流用するため、閉じた要求/返答/失敗分類の3単体とclient相関1単体だけ実行、4件PASS（client他180件skip）。新しい独自編成画面は採用せず、CLI/TUIとその画面WIPは未変更で保全する。T3は作成・選択・改名・tab閉じる等の候補段階のみをコミットし、設定/残認証/編成D&D/mobileと正式T3点検は未完了のまま継続する。

@@ -3017,3 +3017,17 @@ it('pane transfer bounds replies and permits verify only with a current local co
   await f.c.logout();
   await expect(f.c.transferHttp('move',{op:'verify',expected:{}},connection,()=>true)).rejects.toMatchObject({code:'stale_connection'});
 });
+
+it('checks local workspace organization availability and correlates acknowledgements', async()=>{
+  const f=fixture();await f.ready();const connection=f.c.localManagementConnection();
+  f.setHttp(()=>new Response(null,{status:204}));expect(await f.c.organizationAvailable(connection)).toBe(true);
+  const request={op:'rename_workspace' as const,workspace_id:W,expected_label:'',expected_group_id:null,label:'new'};
+  f.setHttp(()=>Response.json({status:'ok',op:request.op,result:'changed',target_id:W}));
+  expect(await f.c.organize(request,connection)).toBe('changed');
+  f.setHttp(()=>Response.json({status:'ok',op:request.op,result:'changed',target_id:T}));
+  await expect(f.c.organize(request,connection)).rejects.toMatchObject({code:'outcome_unknown'});
+  f.setHttp(()=>Response.json({status:'rejected',code:'save_failed'},{status:503}));
+  await expect(f.c.organize(request,connection)).rejects.toMatchObject({code:'save_failed'});
+  f.setHttp(()=>Response.json({status:'outcome_unknown'},{status:503}));
+  await expect(f.c.organize(request,connection)).rejects.toMatchObject({code:'outcome_unknown'});
+});

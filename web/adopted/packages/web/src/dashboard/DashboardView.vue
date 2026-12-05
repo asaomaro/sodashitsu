@@ -85,7 +85,7 @@ watch(
 onBeforeUnmount(stopClock);
 
 // --- 並べ替え・絞り込み（見ている人の便宜。ブラウザに覚えておく） -------------------------------------------------------
-const SORT_STORE = "soda.dashboard.sort.v1";
+const SORT_STORE = "soda.native.dashboard.sort.v1";
 function loadSort(): SortKey {
   try {
     const v = localStorage.getItem(SORT_STORE);

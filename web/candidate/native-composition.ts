@@ -50,6 +50,7 @@ export class NativeComposition {
       notice: code => console.warn('Candidate connection:', code),
     });
     this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane),
+      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); } });
   }
 
