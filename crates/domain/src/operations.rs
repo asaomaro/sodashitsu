@@ -74,6 +74,18 @@ pub enum Edit {
         #[serde(deserialize_with = "id")]
         pane_id: Uuid,
     },
+    #[serde(skip_deserializing)]
+    SplitCommandPane {
+        pane_id: Uuid,
+        cwd: String,
+        shell: String,
+    },
+    #[serde(skip_deserializing)]
+    CloseCommandPane {
+        pane_id: Uuid,
+        origin: Uuid,
+        previous_zoom: Option<Uuid>,
+    },
     CloseTab {
         #[serde(deserialize_with = "id")]
         tab_id: Uuid,
@@ -578,6 +590,74 @@ impl SessionDocument {
                     split_id,
                 };
                 added.push(pane);
+            }
+            Edit::SplitCommandPane {
+                pane_id,
+                cwd,
+                shell,
+            } => {
+                let (w, t, _) = pane_at(&s, pane_id)?;
+                let pane = Pane {
+                    id: new_id()?,
+                    label: None,
+                    content: PaneContent::Terminal { cwd, shell },
+                };
+                let split_id = new_id()?;
+                let tab = &mut s.workspaces[w].tabs[t];
+                assert!(split_leaf(
+                    &mut tab.layout,
+                    pane_id,
+                    pane.id,
+                    split_id,
+                    Direction::Right,
+                    0.5
+                ));
+                tab.panes.push(pane.clone());
+                set_focus(&mut s, w, t, pane.id);
+                s.workspaces[w].tabs[t].zoomed_pane_id = Some(pane.id);
+                outcome = EditOutcome::Split {
+                    pane_id: pane.id,
+                    split_id,
+                };
+                added.push(pane);
+            }
+            Edit::CloseCommandPane {
+                pane_id,
+                origin,
+                previous_zoom,
+            } => {
+                let (w, t, p) = pane_at(&s, pane_id)?;
+                let tab = &mut s.workspaces[w].tabs[t];
+                if tab.panes.len() < 2
+                    || !tab
+                        .panes
+                        .iter()
+                        .any(|pane| pane.id == origin && pane.id != pane_id)
+                {
+                    return Err(EditError::Conflict);
+                }
+                let focused = tab.focused_pane_id == pane_id;
+                let restore_zoom = tab.zoomed_pane_id == Some(pane_id);
+                remove_tab_pane(tab, pane_id, p);
+                if focused {
+                    tab.focused_pane_id = origin;
+                }
+                let zoom = if restore_zoom {
+                    previous_zoom.filter(|id| tab.panes.iter().any(|pane| pane.id == *id))
+                } else {
+                    tab.zoomed_pane_id
+                };
+                let global_command = s
+                    .focus
+                    .as_ref()
+                    .is_some_and(|focus| focus.pane_id == pane_id);
+                if global_command {
+                    set_focus(&mut s, w, t, origin);
+                }
+                s.workspaces[w].tabs[t].zoomed_pane_id = zoom;
+                repair_focus(&mut s);
+                removed.push(pane_id);
+                outcome = EditOutcome::Closed { closed: true };
             }
             Edit::ClosePane { pane_id } => {
                 let (w, t, p) = pane_at(&s, pane_id)?;

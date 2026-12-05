@@ -56,6 +56,7 @@ function paneArea(): { width: number; height: number; left: number; top: number 
 async function open(c: NonNullable<typeof ctx.value>): Promise<void> {
   finished = false;
   await nextTick();
+  if (ctx.value !== c || finished) return;
   if (!mountEl.value || !conn || !registry) {
     // 組み立ての不足（起きない想定）。枠だけ残して抜け道が閉じるボタンだけにならないよう、知らせて閉じる。
     view.toast("popup を開けませんでした。");
@@ -118,8 +119,9 @@ function finish(exitCode?: number, title?: string, opts: { restoreFocus?: boolea
     view.toast(`「${title}」が終了コード ${exitCode} で終わりました。`);
   if (opts.restoreFocus === false) return;
   const back = view.focusedPaneId;
+  const connection = view.connectionState;
   void nextTick(() => {
-    if (back) registry?.focus(back);
+    if (back && view.focusedPaneId === back && view.connectionState === connection && !view.modalOpen) registry?.focus(back);
   });
 }
 

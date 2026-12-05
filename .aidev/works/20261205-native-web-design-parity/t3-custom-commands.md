@@ -1,5 +1,7 @@
 # T3 独自コマンドの現行接続
 
+現在の到達点: T3候補の配線と限定実操作・対象試験を完了。下の差分表は着手時の照合記録で、実績と残検証は`tasks.md`/`test-result.md`/D23を正とする。正式配布と独立最終reviewは継続。
+
 対象は設定［キー］で管理者定義のコマンドに割り当て、フォーカス中の端末から `shell`、`pane`、`popup` を実行する一連の操作。T3 の設定と端末操作で扱う。対応する受入は requirements F1/F2、AC2、AC-I1〜I5。対象の棚卸しは [t3-settings-completion.md](t3-settings-completion.md) を参照。
 
 ## 固定 TS の契約

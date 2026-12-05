@@ -15,6 +15,9 @@ mod binding_http;
 mod binding_storage;
 #[path = "agent_conversation_ws.rs"]
 mod conversation_ws;
+#[cfg(target_os = "linux")]
+#[path = "custom_commands_ws.rs"]
+mod custom_commands_ws;
 #[path = "agent_fork_ws.rs"]
 mod fork_ws;
 #[path = "agent_history_ws.rs"]

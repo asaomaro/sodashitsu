@@ -394,3 +394,26 @@ Source公開とHub/ownerの共有経路にthemeを加えたため、影響する
 `web-design-parity-terminal-inline-browser-v2` exit0/6.128秒、SHA5ad4945ed7fe4940f8e1c1edfa7aa5e53c932aa5a5cd1c262908f32829e7dd23。accepted paint保持変更後もPNG画素・erase・後続入力を確認。
 `web-design-parity-mobile-typing-image-after-v3` exit0/6.679秒、SHA6c9651afb6830e4ec601b195bc7e61b2d19e10150af19d33ea68cf4d0860af77。モバイル代表のIME/実historyスクロール/dialog入力隔離と画像upload1・path入力1・後続キー順が引き続きPASS。全キーモード/全ブラウザや物理IMEを確認したとは記載しない。
 当段階は候補Vueの閉鎖/削除、入力/ファイル、テーマ・画像出力をcommitする。独自commandsはbackend・frontendとも未了、全設定の代表・正式T3taskcheck、全ACの正式smoke/配布切替/全画素比較と独立最終reviewは後続。親台帳の受入率・チェックは変更しない。
+
+## T3 独自コマンドの実装と限定検証（進行中）
+Web入力・画像段階は`89014fa7`としてcommitし、同名作業ブランチへpush済み。独自commandsの受入は未計上。
+`web-design-parity-custom-commands-cheap-v1` exit101/85.224秒、ログSHA48ff6d682fd211dc1d33ac26031de14a086ca1cd7d8b9b25539aa150d0e2fed0。scoped整形とdomainの背景focus復帰1件PASS、server checkは新moduleのDefinition参照パス1件で失敗。rootがruntimeの絶対module参照へ修正。
+`web-design-parity-custom-commands-cheap-v2` exit0/54.031秒、ログSHA36d9c8148b0aefffd730d78e8ae2b1a7a5439be1071cc9373640769d909d4650。修正module整形とserver lib/testsのrelease型検査PASS。実bin buildとcatalogue/popup/実WS対象試験はserver-gate-v1で実行中、ブラウザの3種類起動は未検証。
+
+`web-design-parity-custom-commands-web-v1` exit2/17.396秒、SHA6caa618911b89084b893362a004ae6e5bc61e01eb34a63b69fd79d07c21aa99c。popup内部statusのpid欠落を型検査が検出。pid:nullを追加し、NativeDisplayが転送しないKitty入力は既存keyboard encoderへ結線、次paint中は直前の確定modeを維持するよう修正。
+`web-design-parity-custom-commands-web-v2` exit0/33.223秒、SHA801f189792adeb7e711afa7f8943064c68ebc85b3b47c8a540262a67a1cd52d8。type/build、candidate10件・現行Client184件/keyboard7件PASS。
+`web-design-parity-custom-commands-browser-v2` exit0/13.329秒、SHAf2c68a6395d5ea33b8eee7f1e9681aed384ad398ceb9a62f3016c369bcf07b79。既存KeySettings実割当からshell cwd marker一回、pane右split/zoom/実出力/終了復帰、popup ESC/Tab/prefixの実PTY入力と元paneへの漏れ無し、明示閉鎖/reap、即時exit/次の起動、不正catalogue reloadの別接続配信を確認。v1はBrowser.newPageの所有contextに2pageを作れないfixtureミスで要求前失敗。
+`web-design-parity-custom-commands-browser-v3` exit0/12.370秒、SHA9cac5c90a2d88d4acc73a4a543fce2b52b4a3119600db13c2e8c3138cdfa4afa。前記操作に加え、実popup PTYでKitty全キー/イベントを有効にしpress/repeat/releaseの全バイトと通常text pasteを確認。
+`web-design-parity-appearance-keys-browser-v7` exit0/38.605秒、SHAfb99431117500630bf8131687a76ea7429bd30552aea93aa345fb1e4eb4c4052。実設定から枠6px/隙間、tab下部常時表示/固定文字+実hostname、sidebar行追加保存/reloadと幅のbrowser固有分離、通常fieldのCtrl+A/capture中Esc、prefix変更/割当解除時split無し/既定復帰splitを確認。v1/v2は設定previewを含むframe数、v3は曖昧label、v4は閉じたdetails、v5は新pane確定前の設定キー（原因未確定）で失敗。実paint/選択を待つv6は末尾resetで既に開いたdetailsを閉じたfixtureミス。製品変更なしでv7PASS、これらを製品修正件数へ算入しない。
+正式T3独立点検R1 findings2。起動待ちpopup closeの遅成功再close欠落と、メニュー/修飾pasteの非同期clipboard読取り前FIFO未予約を修正中。上のbrowser正例を競合修正の検証に代用しない。
+
+`web-design-parity-custom-commands-server-gate-v1` exit0/802.656秒、SHA19d3072be12128e3297d0357a0250d787b1df9e7913c32d188d36ea7becff6bd。soda release build（3分13秒）とserver lib対象6件（compile10分04秒、試験0.78秒）PASS。catalogue全件拒否/本文非公開、popup ID一意・上限、実WSの別接続拒否/切断reap/購読前即時exit、shell/pane起動・復帰/旧revision拒否を確認。この実行には保存済の既存WIPが含まれ、正式なcommit済別worktree smokeの代わりにはしない。
+`web-design-parity-popup-close-negative-v1` exit1/24.859秒、SHAfe9fba9d59f8fdb461f3e1cc1390c7df5ff9707b0d15352d880703a4fefe18e0。testだけ追加し、earlyclose拒否→遅成功でclose2回を期待したが1回で失敗。他4件PASS。
+`web-design-parity-clipboard-order-negative-v1` exit1/21.851秒、SHA9eaf4c212bbe30f6f35f5f6e4b166b33555302b0a33bd7da10c0f14d49ff6e47。testだけ追加し、clipboard未読の間に入力なしを期待したがEnterが先行して失敗。
+修正後`web-design-parity-custom-commands-web-v3` exit0/20.224秒、SHA99c1d53a106384c824b7cdfe3b83a77c79f66ffe6b8200a9051ae7752d808075。type/build、candidate21件・Client186件/keyboard7件PASS。上の2回帰、画像read/blur取消、長文分割と順序を含む。
+T3 R2 findings1: 手動pasteの許可待ちにも既存画像ショートカット用2秒read期限が適用される回帰。最大2roundは増やさず、修正・限定回帰後の独立再確認をfresh finalへ継承する。
+
+`web-design-parity-clipboard-permission-negative-v1` exit1/3.305秒、SHA45b175a944a5e5e018ed7ded6053f727be2a34450911946c883be3f715f01465。既存manualpaste APIだけを使い2150msの許可待ちで入力なしを期待したがEnterが先行、期限による欠落を再現。手動pasteだけwaitForPermissionでcutoffを外し、既定の画像shortcut2秒、取消と有界queueは保持。
+`web-design-parity-custom-commands-web-v4` exit0/19.260秒、SHA3c07dcff8a87e940aceecbaa1b4b38edaad2f065d541de11da2f477c29ab176f。修正後type/build、candidate21件・Client187件/keyboard7件PASS。2150ms許可待ち、取消・順序を含む。
+`web-design-parity-custom-commands-browser-v4` exit0/12.473秒、SHA85665a969ecbd457ee4704b71a2c025456c94b5477174f8d05fc46746f4130c7。最終候補bundleで3種類起動/復帰、popupキー・paste/閉鎖・終了・次起動、不正reload別接続を再確認PASS。遅延読取やearlyclose拒否の正例は上の対象unitに対応し、通常browserで競合を再現したとはしない。
+T3は候補の限定範囲を完了。正式配布/別worktree smoke/全画像と実機の検証、およびT3 R2修正の独立再確認は後続T7/test/fresh finalへ継承。migrationの既受入率は変更しない。

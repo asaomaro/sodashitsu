@@ -1232,3 +1232,36 @@ fn close_workspaces_is_one_validated_change_and_preserves_other_focus() {
         .is_err()
     );
 }
+
+#[test]
+fn command_pane_close_restores_zoom_without_stealing_background_focus() {
+    let (original, workspace, _, origin) = initial();
+    let opened = original
+        .plan(
+            Edit::SplitCommandPane {
+                pane_id: origin,
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap();
+    let command = opened.added[0].id;
+    assert_eq!(tab(&opened.document).zoomed_pane_id, Some(command));
+    let background = add(&opened.document, workspace).document;
+    let focus = background.snapshot().focus.clone();
+    let closed = background
+        .plan(
+            Edit::CloseCommandPane {
+                pane_id: command,
+                origin,
+                previous_zoom: None,
+            },
+            2,
+        )
+        .unwrap();
+    assert_eq!(closed.removed, vec![command]);
+    assert_eq!(closed.document.snapshot().focus, focus);
+    assert_eq!(tab(&closed.document).zoomed_pane_id, None);
+    assert_eq!(tab(&closed.document).focused_pane_id, origin);
+}

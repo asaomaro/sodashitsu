@@ -35,3 +35,7 @@
 
 - D20: PTYの色/明暗照会に対する現在テーマは、t3-settings-completion.mdの単一normal WS `terminal_theme` と既存購読/run/成功resizeの記録で結線する。paletteのRGB/ANSI16とappearanceは固定原典表から送り、Rust側のANSI16〜255とcellpixelsを保持する。色の報告はサイズ権限を作らず、fit解除/購読解除/接続・run失効で優先記録を失効する。新しいview申告やサイズ調停・旧client.themeのwireは導入しない。boot/選択色は実検証済だが、PTY契約は実queryと所有対象試験に通るまで受入にしない。
 - D21: 実Chromiumで、端末からsettingsをkeydownで開くとkeyupがdialogへ届き、戻った直後のIME確定が欠落することを再現した。端末由来settingsのみ同じ実キーのkeyupをconsumeしてから開く。ルーター決定とkeydown消費、mouse/menu/ExtraKeys、他アクションは維持する。旧依存の内部旗操作・偽modifier・timer・全actionの遅延は入れない。取消は実term/DOMfocus/接続と選択に結び、global設定のためrun/resize権限を新条件にしない。原典にある他モーダルの未実証の問題へ範囲を広げず、同じcomposition/PTY回帰で正例を確認する。
+
+- D22: 独自コマンドは`t3-custom-commands.md`の現行catalogueと3種の所有経路で実装する。一時paneが正常終了して応答前に復帰済みなら`pane_finished`を返し、存在しないpaneやshell成功へ偽装せず画面はfocusを移さない。popupのlaunch UUIDは物理接続中に再利用しない（履歴上限1024、切断で回収）。待機中closeのためrunの応答待ちをWS受信loopから分離し、各接続のpendingは1件に制限する。shellのsetsidだけを行うpre_execは限定独立点検findings0。正式T3taskcheck/最終reviewの代用にはしない。
+
+- D23: T3独立点検R1/R2でpopup遅成功close、非同期手動pasteのFIFO予約、許可待ち期限の3件を修正する。各回帰は新testだけで修正前失敗→修正後PASS。手動pasteを既存transfer jobへ載せるが、通常textはpasteInputで送りKitty IMEへ変換しない。許可待ちを手動pasteだけ維持し、shortcutの2秒fallbackは保つ。taskcheck上限2を増やさず、R2修正の独立再確認はfresh finalへ明記継承。T3限定完了はD8/D10の候補範囲で、配布・画像・実機や全体受入率を前倒ししない。

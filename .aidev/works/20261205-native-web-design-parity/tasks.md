@@ -37,15 +37,16 @@
 
       実績: 候補の通常認証/2workspace・split pane選択/実PTY入出力/resize/再接続を確認。T2限定gate完了、Rust埋込配布・全画素一致はD8/D10によりT7/testへ集約。独立点検R1/R2修正済み、R2修正の再点検はfresh finalへ継承。
 
-- [ ] T3: 作業場所の編成、設定、モバイルと端末操作を既存導線で成立させる
+- [x] T3: 作業場所の編成、設定、モバイルと端末操作を既存導線で成立させる
       対象: TS `packages/web/src/components/Sidebar.vue`、`packages/web/src/components/TabBar.vue::onTabPointerDown`、`packages/web/src/actions/ActionDispatcher.ts::movePaneToTab`、`packages/web/src/theme/ThemeController.ts::applyUiStyle`、`packages/web/src/mobile/MobileShell.vue`／`ExtraKeys.vue`、native `web/src/components/WorkspaceSession.vue::template`。根拠は監査表の shell・設定・端末と design の編成範囲。
       依存: T2
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       追加対象: `crates/protocol/src/terminal_launch.rs`、`crates/server/src/runtime/http/terminal_launch.rs`、`panes/terminal_launch.rs` と登録/起動部、`panes/graph_worktrees.rs`の既存bounded観測共有。primary-notesのT3契約を参照。
+      独自コマンドの追加対象: `protocol/src/custom_commands.rs`、`runtime/custom_commands.rs`、`panes/custom_commands{,_popup}.rs`、domain内部split/close、既存WS/ownerと採用CommandPopup/KeySettings/現行Client FIFO。契約は`t3-custom-commands.md`。
       設定・入力の追加対象: `runtime/terminal_theme.rs`、`lifecycle.rs`、`ws.rs`、`panes/owner.rs`と通常起動/購読・成功resizeの既存接点、採用`KeyInputController`のsettings解放。契約と一次照合は`t3-settings-completion.md`／`t3-terminal-file-input.md`。画面の色だけでPTY問い合わせ・設定復帰後IMEを同等と判定しない。
       検証: worktree/group と tab/pane の編成・D&D、設定の適用と保存、残りの認証導線、モバイルの選択・キー/IME/タッチ/追加キー、非表示時の寸法と復帰を確認する。組織・設定の状態、認証と入力所有を独立点検する。
 
-      中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。共有設定の保存/通知/CASと現在選択対象のpane/tab/workspace閉鎖を追加で実接続検証。項目単位のグループ作成/所属/並べ替え、実Git本体/linkedのatomic所属、ペインD&D、mobile追加キー/実入力/fit/desktop復帰を候補で追加検証。非表示対象/関連worktree一括、OTP/TOTP/追加ログイン設定とworktree専用一覧/既存・新規branch作成も実接続検証。worktree削除・関連一括/非選択閉鎖、端末画像/ファイル・入力モード、設定復帰後IMEとPTYテーマ問い合わせも実接続検証。独自commands、設定の残代表と実機確認は未了、正式T3taskcheckは対象一式の後。
+      中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。共有設定の保存/通知/CASと現在選択対象のpane/tab/workspace閉鎖を追加で実接続検証。項目単位のグループ作成/所属/並べ替え、実Git本体/linkedのatomic所属、ペインD&D、mobile追加キー/実入力/fit/desktop復帰を候補で追加検証。非表示対象/関連worktree一括、OTP/TOTP/追加ログイン設定とworktree専用一覧/既存・新規branch作成も実接続検証。worktree削除・関連一括/非選択閉鎖、端末画像/ファイル・入力モード、設定復帰後IMEとPTYテーマ問い合わせも実接続検証。独自commands 3種と外観/キー設定の残代表を追加で実接続検証。正式T3taskcheck R1/R2の指摘3件を修正し負対照/正例を確認。R2修正の独立再確認はround上限を維持してfresh finalへ継承。T3は隔離Linux候補の限定完了であり、配布入口/正式別worktree smoke/全画素と実機の範囲はT7/testへ継承する。
 
 - [ ] T4: エージェントと作業管理を既存画面へ接続する
       対象: TS `packages/web/src/screens/screens.ts::SCREENS` と監査表の `ConversationWindow.vue::load/show/cached/generate`、`SessionToolsWindow.vue::dirty/save/sessionKey`、`ScheduleView.vue::refresh/save/run/remove`。関連する native の入口は `web/src/components/WorkspaceSession.vue::template` と監査表の機能別処理。

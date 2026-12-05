@@ -8,6 +8,12 @@ pub(super) mod approval_reply;
 #[path = "current_split.rs"]
 mod current_split;
 #[cfg(target_os = "linux")]
+#[path = "custom_commands.rs"]
+mod custom_commands;
+#[cfg(target_os = "linux")]
+#[path = "custom_commands_popup.rs"]
+mod custom_commands_popup;
+#[cfg(target_os = "linux")]
 #[path = "fork_child.rs"]
 pub(super) mod fork_child;
 #[cfg(target_os = "linux")]
@@ -376,6 +382,22 @@ pub(super) struct State {
     launch_defaults: terminal_launch::LaunchDefaults,
     #[cfg(target_os = "linux")]
     theme_launch: bool,
+    #[cfg(target_os = "linux")]
+    command_spawn: Option<custom_commands::CommandSpawn>,
+    #[cfg(target_os = "linux")]
+    command_panes: BTreeMap<Uuid, custom_commands::TransientPane>,
+    #[cfg(target_os = "linux")]
+    command_exits: tokio::task::JoinSet<(Uuid, Uuid)>,
+    #[cfg(target_os = "linux")]
+    command_popups: BTreeMap<Uuid, custom_commands_popup::Popup>,
+    #[cfg(target_os = "linux")]
+    popup_used: BTreeMap<Uuid, std::collections::BTreeSet<Uuid>>,
+    #[cfg(target_os = "linux")]
+    popup_exits: tokio::task::JoinSet<(Uuid, Uuid, Uuid, Uuid)>,
+    #[cfg(target_os = "linux")]
+    popup_connections: tokio::task::JoinSet<Uuid>,
+    #[cfg(target_os = "linux")]
+    pub(super) popup_notices: tokio::sync::broadcast::Sender<(Uuid, serde_json::Value)>,
     #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
     #[cfg(target_os = "linux")]
@@ -790,7 +812,7 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn graph_observation<'a>(&self, current: &'a SessionDocument) -> super::graph::Observation<'a> {
-        super::graph::observe(current, |pane| {
+        let mut observation = super::graph::observe(current, |pane| {
             let slot = self.slots.get(&pane)?;
             let run = slot.run_id.filter(|run| slot.active_run(*run))?;
             let mut result = super::graph::Run::from_report(run, &slot.report);
@@ -817,7 +839,9 @@ impl State {
                 }
             }
             Some(result)
-        })
+        });
+        observation.exclude_panes(&self.command_panes.keys().copied().collect());
+        observation
     }
 
     #[cfg(target_os = "linux")]
@@ -1271,6 +1295,22 @@ impl State {
             #[cfg(target_os = "linux")]
             theme_launch: false,
             #[cfg(target_os = "linux")]
+            command_spawn: None,
+            #[cfg(target_os = "linux")]
+            command_panes: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            command_exits: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            command_popups: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            popup_used: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            popup_exits: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            popup_connections: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            popup_notices: tokio::sync::broadcast::channel(128).0,
+            #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
             #[cfg(target_os = "linux")]
             graph_sampling: GraphSampling::default(),
@@ -1540,26 +1580,65 @@ impl State {
         })
     }
     async fn launch(&self, pane: &Pane, run: &PaneRun) -> Result<Handle> {
+        let mut spec = self.interactive_spawn(pane, run)?;
+        #[cfg(target_os = "linux")]
+        let command = self
+            .command_spawn
+            .as_ref()
+            .filter(|command| command.pane == pane.id);
+        #[cfg(target_os = "linux")]
+        if let Some(command) = command {
+            spec.program = "/bin/sh".into();
+            spec.args = vec!["-c".into(), command.definition.command.clone().into()];
+            spec.env.extend(command.environment.clone());
+            spec.geometry = command.geometry;
+        }
+        let theme = {
+            #[cfg(target_os = "linux")]
+            let enabled = self.theme_launch;
+            #[cfg(not(target_os = "linux"))]
+            let enabled = false;
+            enabled.then(|| {
+                owner::ThemeBinding::new(
+                    self.clients.clone(),
+                    self.auth.clone(),
+                    self.source.clone(),
+                    pane.id,
+                    run.id,
+                )
+            })
+        };
+        #[cfg(target_os = "linux")]
+        if let Some(command) = command {
+            let mut prepared =
+                owner::prepare_start(self.spawns.clone(), self.render_budget.clone()).await?;
+            if let Some(theme) = theme {
+                prepared = prepared.with_theme(theme)?;
+            }
+            let command = command.clone();
+            return prepared
+                .activate_checked(spec, self.files.clone(), None, move || {
+                    if !command.grant.normal_session()
+                        || command
+                            .source
+                            .as_ref()
+                            .is_some_and(|source| !source.is_current())
+                    {
+                        return Err(Error::Unauthorized);
+                    }
+                    command
+                        .service
+                        .resolve(command.revision, &command.definition.id)?;
+                    Ok(())
+                })
+                .await;
+        }
         owner::start(
-            self.interactive_spawn(pane, run)?,
+            spec,
             self.files.clone(),
             self.spawns.clone(),
             self.render_budget.clone(),
-            {
-                #[cfg(target_os = "linux")]
-                let enabled = self.theme_launch;
-                #[cfg(not(target_os = "linux"))]
-                let enabled = false;
-                enabled.then(|| {
-                    owner::ThemeBinding::new(
-                        self.clients.clone(),
-                        self.auth.clone(),
-                        self.source.clone(),
-                        pane.id,
-                        run.id,
-                    )
-                })
-            },
+            theme,
         )
         .await
     }
@@ -1878,7 +1957,15 @@ impl State {
     }
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
-            Operation::Edit(edit) => self.edit(edit).await,
+            Operation::Edit(edit) => {
+                #[cfg(target_os = "linux")]
+                if let sodashitsu_domain::Edit::ClosePane { pane_id } = &edit {
+                    let document = self.current()?;
+                    let change = self.plan_close_pane(&document, *pane_id)?;
+                    return self.apply_change(document, change).await;
+                }
+                self.edit(edit).await
+            }
             #[cfg(target_os = "linux")]
             Operation::TerminalLaunch(request, grant) => self.terminal_launch(request, grant).await,
             #[cfg(target_os = "linux")]
@@ -1921,6 +2008,15 @@ impl State {
             #[cfg(target_os = "linux")]
             Operation::ManageTerminalPane(request, grant) => {
                 self.manage_terminal_pane(request, grant).await
+            }
+            #[cfg(target_os = "linux")]
+            Operation::RunCustomCommand(request, grant, service) => {
+                self.run_custom_command(request, grant, service).await
+            }
+            #[cfg(target_os = "linux")]
+            Operation::CloseCustomPopup(launch, grant) => {
+                self.popup_close(&grant, launch).await?;
+                Ok(json!({"closed":true}))
             }
             #[cfg(target_os = "linux")]
             Operation::ManageTerminalWorkspace(request, grant) => {
@@ -2067,6 +2163,12 @@ impl State {
             }
             Operation::Observe(id, run, grant, reply) => {
                 grant.check()?;
+                #[cfg(target_os = "linux")]
+                if self.popup_matches(&grant, id, run) {
+                    let observed = self.popup_observe(&grant, id, run).await;
+                    let _ = reply.send(observed);
+                    return Ok(json!({"subscribed":true}));
+                }
                 let theme_binding = grant.normal_session().then(|| {
                     owner::ThemeBinding::new(
                         self.clients.clone(),
@@ -2122,6 +2224,11 @@ impl State {
             Operation::DesktopStop(..) => Err(Error::Internal),
             Operation::Input(id, run, grant, bytes) => {
                 grant.check()?;
+                #[cfg(target_os = "linux")]
+                if self.popup_matches(&grant, id, run) {
+                    let accepted = self.popup_input(grant, id, run, bytes).await?;
+                    return Ok(json!({"accepted_bytes":accepted}));
+                }
                 if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
                     return Err(Error::Conflict);
                 }
@@ -3516,6 +3623,30 @@ pub(super) async fn run(
         #[cfg(not(target_os = "linux"))]
         let flight = std::future::pending::<()>();
         #[cfg(target_os = "linux")]
+        let has_popup_connections = !state.popup_connections.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_popup_connections = false;
+        #[cfg(target_os = "linux")]
+        let popup_connection = state.popup_connections.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let popup_connection = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
+        let has_popup_exits = !state.popup_exits.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_popup_exits = false;
+        #[cfg(target_os = "linux")]
+        let popup_exit = state.popup_exits.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let popup_exit = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
+        let has_command_exits = !state.command_exits.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_command_exits = false;
+        #[cfg(target_os = "linux")]
+        let command_exit = state.command_exits.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let command_exit = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
         let has_completion_flights = !state.completion_flights.is_empty();
         #[cfg(not(target_os = "linux"))]
         let has_completion_flights = false;
@@ -3530,6 +3661,24 @@ pub(super) async fn run(
                 if matches!(result, Some(Err(_))) {
                     state.clients.fault();
                 }
+            }
+            result = popup_connection, if has_popup_connections => {
+                #[cfg(target_os = "linux")]
+                match result { Some(Ok(connection)) => { if state.popup_owner_left(connection).await.is_err() { state.clients.fault(); } }, Some(Err(_)) => state.clients.fault(), None => {} }
+                #[cfg(not(target_os = "linux"))]
+                let _ = result;
+            }
+            result = popup_exit, if has_popup_exits => {
+                #[cfg(target_os = "linux")]
+                match result { Some(Ok((connection,launch,pane,run))) => { if state.popup_exited(connection,launch,pane,run).await.is_err() { state.clients.fault(); } }, Some(Err(_)) => state.clients.fault(), None => {} }
+                #[cfg(not(target_os = "linux"))]
+                let _ = result;
+            }
+            result = command_exit, if has_command_exits => {
+                #[cfg(target_os = "linux")]
+                match result { Some(Ok((pane,run))) => state.command_exited(pane,run).await, Some(Err(_)) => state.clients.fault(), None => {} }
+                #[cfg(not(target_os = "linux"))]
+                let _ = result;
             }
             result = completion_result, if has_completion_flights => {
                 #[cfg(target_os = "linux")]
@@ -3589,6 +3738,10 @@ pub(super) async fn run(
         }
     }
     let mut complete = true;
+    #[cfg(target_os = "linux")]
+    if state.popup_shutdown().await.is_err() {
+        complete = false;
+    }
     for slot in state.slots.values_mut() {
         if slot.retire().await.is_err() {
             complete = false;

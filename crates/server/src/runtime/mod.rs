@@ -17,6 +17,8 @@ mod child_group;
 #[cfg(target_os = "linux")]
 mod clipboard_images;
 #[cfg(target_os = "linux")]
+mod custom_commands;
+#[cfg(target_os = "linux")]
 mod desktop_conversation;
 mod displays;
 #[cfg(target_os = "linux")]
@@ -198,6 +200,8 @@ struct Shared {
     #[cfg(target_os = "linux")]
     web_preferences: web_preferences::store::WebPreferencesStore,
     #[cfg(target_os = "linux")]
+    custom_commands: Arc<custom_commands::Service>,
+    #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
     #[cfg(target_os = "linux")]
     session_tools: Arc<session_tools::Service>,
@@ -378,6 +382,8 @@ impl Server {
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
         #[cfg(target_os = "linux")]
+        let custom_commands = custom_commands::Service::load(files.clone()).await?;
+        #[cfg(target_os = "linux")]
         let web_preferences =
             web_preferences::store::WebPreferencesStore::load(files.clone(), clients.clone())
                 .await?;
@@ -494,6 +500,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
+            #[cfg(target_os = "linux")]
+            custom_commands,
             login_attempts: Arc::default(),
             #[cfg(target_os = "linux")]
             agent_integrations: agent_integrations::Service::new(),

@@ -16,6 +16,10 @@ import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-
 import { graphForkOrigins } from '../src/graph-fork-origins';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState, type GraphRevisionUpdate } from '../src/graph-revision';
 import { clipboardChunkBytes } from '../src/clipboard-image';
+import { NativeImageInput } from '../candidate/native-file-input';
+import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
+import type { InputGate } from '@sodashitsu/client-core';
+import { pasteInput } from '../src/keyboard';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
   readyState=1;onmessage:Socket['onmessage']=null;onclose:Socket['onclose']=null;onerror:Socket['onerror']=null;
@@ -936,6 +940,56 @@ const image = new Blob(['png bytes'], {type:'image/png'});
 const sentInput = (socket:FakeSocket) => socket.sent.filter(frame => frame.method === 'pane_input');
 const delivered = (socket:FakeSocket) => sentInput(socket).map(frame =>
   Buffer.from(String(frame.params!.data_base64),'base64url').toString());
+
+it('reserves a menu text paste before an asynchronous clipboard read so Enter cannot overtake it', async () => {
+  const f=fixture(); await f.selected();
+  let finish!: (value:string)=>void;
+  vi.stubGlobal('navigator',{clipboard:{readText:()=>new Promise<string>(resolve=>{finish=resolve;})}});
+  const textarea = new EventTarget(), document = {activeElement:textarea}; vi.stubGlobal('document',document);
+  const mode = {...header().input,bracketed_paste:true,report_all_keys_as_escape:true,report_associated_text:true};
+  const snapshot = {header:{...header(),input:mode},rows:new Map(),exit:null,error:null,reset:true};
+  const entry = {term:{textarea,paste:(value:string)=>f.c.input(P,new TextEncoder().encode(pasteInput(value,mode)))}};
+  const registry = {get:()=>entry,isVisible:()=>true,focus:()=>{},withPaste:(_pane:string,fn:()=>void)=>fn()} as unknown as TerminalRegistry;
+  const gate = {blocksTransfer:()=>false} as unknown as InputGate;
+  try {
+    const imageInput = new NativeImageInput(f.c,()=>registry,gate,()=>snapshot,()=>true);
+    imageInput.pasteClipboard(P);
+    f.c.input(P,new TextEncoder().encode('\r')); await tick();
+    expect(delivered(f.sockets[0]!)).toEqual([]);
+    finish('hello'); await tick(); await tick();
+    expect(delivered(f.sockets[0]!)).toEqual(['\x1b[200~hello\x1b[201~','\r']);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('sends a reserved long text paste in bounded chunks before later input', async () => {
+  const f=fixture(); await f.selected();
+  f.c.inputClipboardImage(P,{read:async()=>({kind:'text',text:'a'.repeat(9000)}),modes:()=>({...header().input,bracketed_paste:true})});
+  f.c.input(P,new TextEncoder().encode('\r')); await tick(); await tick();
+  const chunks=delivered(f.sockets[0]!);
+  expect(chunks.map(value=>new TextEncoder().encode(value).length)).toEqual([8192,820,1]);
+  expect(chunks.join('')).toBe('\x1b[200~'+'a'.repeat(9000)+'\x1b[201~\r');
+});
+
+it('keeps a menu paste reserved while clipboard permission takes more than two seconds', async () => {
+  const f=fixture(); await f.selected();
+  let finish!: (value:string)=>void;
+  vi.stubGlobal('navigator',{clipboard:{readText:()=>new Promise<string>(resolve=>{finish=resolve;})}});
+  const textarea = new EventTarget(), document = {activeElement:textarea}; vi.stubGlobal('document',document);
+  const mode = {...header().input,bracketed_paste:true};
+  const snapshot = {header:{...header(),input:mode},rows:new Map(),exit:null,error:null,reset:true};
+  const entry = {term:{textarea,paste:(value:string)=>f.c.input(P,new TextEncoder().encode(pasteInput(value,mode)))}};
+  const registry = {get:()=>entry,isVisible:()=>true,focus:()=>{},withPaste:(_pane:string,fn:()=>void)=>fn()} as unknown as TerminalRegistry;
+  const gate = {blocksTransfer:()=>false} as unknown as InputGate;
+  try {
+    const imageInput = new NativeImageInput(f.c,()=>registry,gate,()=>snapshot,()=>true);
+    imageInput.pasteClipboard(P);
+    f.c.input(P,new TextEncoder().encode('\r'));
+    await new Promise(resolve=>setTimeout(resolve,2150)); await tick();
+    expect(delivered(f.sockets[0]!)).toEqual([]);
+    finish('allowed'); await tick(); await tick();
+    expect(delivered(f.sockets[0]!)).toEqual(['\x1b[200~allowed\x1b[201~','\r']);
+  } finally { vi.unstubAllGlobals(); }
+}, 10000);
 
 it('reads with the gesture and orders the saved path between earlier and later keys', async () => {
   const f=fixture();

@@ -442,10 +442,12 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
         .catch((err: unknown) => this.view.toast(commandErrorMessage(err)));
       return;
     }
+    const current = this.worktreeViewGuard();
     const hold = this.input?.holdInput(paneId);
     this.conn
       .request("command.run", { commandId, paneId })
       .then((r) => {
+        if (!current()) { hold?.cancel(); return; }
         const pane = r.type === "pane" ? r.pane : null;
         // コマンドがすぐ終わると、応答の前に pane が閉じている（焦点は pane.closed の後継で元の pane に戻っている）
         if (pane && this.session.panes.has(pane.id)) this.view.focusPane(pane.id);

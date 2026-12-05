@@ -9,6 +9,8 @@ import type { OrganizationItems } from '../src/organization-items';
 import { resizeForFrame } from './native-resize';
 import { neighborPaneId } from '@sodashitsu/client-core';
 import type { NativePaneMovement } from './native-pane-movement';
+import type { CommandCatalog } from '../src/custom-commands';
+import type { Snapshot as NativeSnapshot } from '../src/protocol';
 
 export interface NativeViewFacts {
   active(): string | null;
@@ -26,11 +28,16 @@ function containsSplit(layout: LayoutNode, id: string): boolean {
 }
 
 /** Candidate adapter. Unconnected operations fail rather than reporting success. */
-export function nativeConnection(client: Client, view?: NativeViewFacts): ConnectionPort {
+export function nativeConnection(client: Client, view?: NativeViewFacts): ConnectionPort & {
+  attachCustomPopup(pane: string, run: string, current: () => boolean, render: (snapshot: NativeSnapshot, current: () => boolean) => Promise<boolean>): ReturnType<Client['attachCustomPopup']>;
+  setCustomCatalog(catalog: CommandCatalog): void;
+} {
   let starting: Promise<void> | null = null;
   let viewing: Promise<void> = Promise.resolve();
   let viewRevision = 0;
   let fitEnabled = true;
+  let customCatalog: CommandCatalog | null = null;
+  const popupConnections = new Map<string, string>();
   const serialized = new Map<string, Promise<unknown>>();
   function serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
     const connection = client.connectionId;
@@ -119,6 +126,42 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'command.list' || method === 'command.reload') {
+      customCatalog = await client.customCatalog(method === 'command.reload');
+      return { commands: customCatalog.commands, problem: customCatalog.problem } as ResultOf<M>;
+    }
+    if (method === 'command.popup_close') {
+      const launch = (params as ParamsOf<'command.popup_close'>).popupId;
+      if (!client.connectionId || popupConnections.get(launch) !== client.connectionId) throw new OperationError('stale_connection');
+      await client.closeCustomPopup(launch); popupConnections.delete(launch); return {} as ResultOf<M>;
+    }
+    if (method === 'command.run') {
+      const input = params as ParamsOf<'command.run'>, catalog = customCatalog;
+      if (!catalog) throw new OperationError('stale_connection');
+      const definition = catalog.commands.find(value => value.id === input.commandId);
+      if (!definition) throw new OperationError('stale_connection');
+      const popup = definition.type === 'popup' && input.launchId && input.cols && input.rows
+        ? { launch_id:input.launchId,cols:input.cols,rows:input.rows } : undefined;
+      if (definition.type === 'popup' && !popup) throw new OperationError('invalid_input');
+      const connection = client.connectionId;
+      if (!connection) throw new OperationError('stale_connection');
+      if (popup) {
+        for (const [id, owner] of popupConnections) if (owner !== connection) popupConnections.delete(id);
+        popupConnections.set(popup.launch_id,connection);
+      }
+      const result = await client.runCustom(input.commandId,catalog.revision,input.paneId,popup);
+      if (connection !== client.connectionId) throw new OperationError('outcome_unknown');
+      if (result.kind === 'shell') return {type:'shell'} as ResultOf<M>;
+      if (result.kind === 'pane_finished') return {type:'pane_finished'} as ResultOf<M>;
+      if (result.kind === 'popup') {
+        if (result.launch_id !== popup?.launch_id) throw new OperationError('outcome_unknown');
+        return {type:'popup',popupId:result.pane_id,runId:result.run_id,launchId:result.launch_id,cols:result.cols,rows:result.rows} as ResultOf<M>;
+      }
+      await client.refreshState(() => client.connectionId === connection);
+      const pane = view?.snapshot?.()?.panes.find(item => item.id === result.pane_id && item.tabId === result.tab_id);
+      if (!pane) throw new OperationError('committed_state_unavailable');
+      return {type:'pane',pane} as ResultOf<M>;
+    }
     if (method === 'worktree.remove') throw new OperationError('worktree_remove_unavailable');
     if (method === 'worktree.list' || method === 'worktree.create') {
       const input = params as ParamsOf<'worktree.list'> | ParamsOf<'worktree.create'>;
@@ -407,6 +450,8 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     throw new Error(`Not connected to native operation: ${method}`);
   }
   return {
+    setCustomCatalog(catalog) { customCatalog = catalog; },
+    attachCustomPopup: (pane,run,current,render) => client.attachCustomPopup(pane,run,current,render),
     async login(token, method): Promise<LoginResult> {
       try {
         await client.authenticate(token, method);

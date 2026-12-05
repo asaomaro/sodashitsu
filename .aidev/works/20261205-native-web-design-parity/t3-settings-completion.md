@@ -1,5 +1,7 @@
 # T3 採用設定の適用状況
 
+現在の到達点: T3候補の配線と限定実操作・対象試験を完了。下の差分表は着手時の照合記録で、実績と残検証は`tasks.md`/`test-result.md`/D23を正とする。正式配布と独立最終reviewは継続。
+
 固定 TypeScript HEAD `176b20258b2082fa92b70abebc07e08e3023caef` の `SettingsDialog`、`store/settings.ts`、`ThemeController`、`KeyInputController` と、Rust の `web/adopted`・`web/candidate` を照合した。共有値の正本と CAS は [t3-web-preferences.md](t3-web-preferences.md) の現行 API。ここでは保存値を使う画面・端末まで追った結果を記録する。
 
 ## T3 で残る適用・検証

@@ -30,11 +30,15 @@ export class NativeImageInput {
       registry.get(pane)===entry && registry.isVisible(pane) && this.allowed(pane) &&
       !this.gate.blocksTransfer(pane) && document.activeElement===entry.term.textarea && this.client.canResize(pane,run)};
   }
-  private submit(pane:string,read:(signal:AbortSignal)=>Promise<Blob|null>,fallback?:string):boolean {
+  private submit(pane:string,read:(signal:AbortSignal)=>Promise<Blob|{kind:'text';text:string}|null>,fallback?:string,waitForPermission?:true):boolean {
     const owner=this.owner(pane);if(!owner)return false;
     const scope=new AbortController();this.scopes.add(scope);
+    const blur=()=>scope.abort();
+    owner.entry.term.textarea?.addEventListener('blur',blur,{once:true,signal:scope.signal});
     try {
-      this.client.inputClipboardImage(pane,{read,fallback,scope:scope.signal,onFinished:()=>this.scopes.delete(scope),modes:()=>{
+      this.client.inputClipboardImage(pane,{read,fallback,waitForPermission,scope:scope.signal,onFinished:()=>{
+        owner.entry.term.textarea?.removeEventListener('blur',blur);this.scopes.delete(scope);
+      },modes:()=>{
         const snapshot=this.painted(pane);return owner.current()&&snapshot?.header.run_id===owner.run?snapshot.header.input:null;
       }});
       return true;
@@ -74,11 +78,11 @@ export class NativeImageInput {
   pasteBlob(pane:string,blob:Blob):void { this.submit(pane,async()=>blob); }
   pasteClipboard(pane:string):void {
     if(this.allowed(pane)&&this.client.activePaneId===pane&&!this.gate.blocksTransfer(pane))this.registry().focus(pane);
-    const owner=this.owner(pane);if(!owner)return;
-    void readClipboardForPaste().then(value=>{
-      if(!owner.current()||!value)return;
-      if(value.kind==='text')this.registry().withPaste(pane,()=>owner.entry.term.paste(value.text));else this.pasteBlob(pane,value.blob);
-    },()=>{});
+    this.submit(pane,async signal=>{
+      const value=await readClipboardForPaste();
+      if(signal.aborted||!value)return null;
+      return value.kind==='text'?value:value.blob;
+    },undefined,true);
   }
   nativePaste(event:Event):void {
     if(!(event instanceof CustomEvent))return;

@@ -1208,7 +1208,7 @@ pub(super) async fn start(
     prepared.activate(spec, files, None).await
 }
 impl PreparedStart {
-    fn with_theme(mut self, mut theme: ThemeBinding) -> Result<Self> {
+    pub(super) fn with_theme(mut self, mut theme: ThemeBinding) -> Result<Self> {
         theme.register();
         self.terminal
             .update_context(theme.resolve())

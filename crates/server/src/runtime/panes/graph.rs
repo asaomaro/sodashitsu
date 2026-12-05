@@ -69,6 +69,13 @@ pub(super) struct Observation<'a> {
 }
 
 impl Observation<'_> {
+    pub(super) fn exclude_panes(&mut self, excluded: &std::collections::BTreeSet<Uuid>) {
+        for workspace in &mut self.workspaces {
+            for tab in &mut workspace.tabs {
+                tab.panes.retain(|pane| !excluded.contains(&pane.pane_id));
+            }
+        }
+    }
     pub(super) fn screen_panes(&self) -> Vec<serde_json::Value> {
         self.workspaces
             .iter()

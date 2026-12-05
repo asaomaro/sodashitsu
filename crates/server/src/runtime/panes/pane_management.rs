@@ -362,13 +362,8 @@ impl State {
                 let old_label = target.label.clone();
                 let change = if matches!(intent, Intent::Close) {
                     Some(
-                        Self::plan_edit(
-                            &doc,
-                            Edit::ClosePane {
-                                pane_id: focus.pane_id,
-                            },
-                        )
-                        .map_err(|e| pre(rejection(map_pre(e))))?,
+                        self.plan_close_pane(&doc, focus.pane_id)
+                            .map_err(|e| pre(rejection(map_pre(e))))?,
                     )
                 } else {
                     None

@@ -1428,6 +1428,7 @@ export const CommandRunParams = z.object({
   paneId,
   cols: z.number().int().min(POPUP_RUN_SIZE_MIN).max(POPUP_RUN_SIZE_MAX).optional(),
   rows: z.number().int().min(POPUP_RUN_SIZE_MIN).max(POPUP_RUN_SIZE_MAX).optional(),
+  launchId: z.string().uuid().optional(),
 });
 export type CommandRunParams = z.infer<typeof CommandRunParams>;
 /** 自分が開いた popup を閉じる（コマンドを止める）。 */

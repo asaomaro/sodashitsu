@@ -40,7 +40,7 @@ impl LaunchDefaults {
 fn run_matches(source: &Source, last: Option<uuid::Uuid>, active: bool) -> bool {
     source.run_id == last && source.running == active
 }
-fn usable(path: &Path) -> bool {
+pub(super) fn usable(path: &Path) -> bool {
     path.is_absolute()
         && std::fs::metadata(path).is_ok_and(|m| m.is_dir())
         && nix::unistd::faccessat(
@@ -51,7 +51,7 @@ fn usable(path: &Path) -> bool {
         )
         .is_ok()
 }
-fn resolve_cwd(
+pub(super) fn resolve_cwd(
     policy: &Cwd,
     target: Option<&Target>,
     defaults: &LaunchDefaults,
@@ -97,7 +97,11 @@ fn resolve_cwd(
     (selected.or_else(fallback), was_fallback)
 }
 impl State {
-    async fn launch_source(&mut self, source: &Source, intent: &Intent) -> Result<Target> {
+    pub(super) async fn launch_source(
+        &mut self,
+        source: &Source,
+        intent: &Intent,
+    ) -> Result<Target> {
         let doc = self.current()?;
         let (workspace, tab) = doc
             .snapshot()

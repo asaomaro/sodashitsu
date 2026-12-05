@@ -11,8 +11,10 @@ const nativeTransfer = Symbol.for('soda-native-clipboard-transfer');
 type ClipboardDocument = EventTarget & { [nativeTransfer]?: string };
 
 export interface ClipboardImageInput {
-  read: (signal: AbortSignal) => Promise<Blob | null>;
+  read: (signal: AbortSignal) => Promise<Blob | {kind:'text'; text:string} | null>;
   fallback?: string;
+  /** Menu paste may wait for an explicit clipboard permission prompt. */
+  waitForPermission?: true;
   onFallback?: () => void;
   onFinished?: () => void;
   scope?: AbortSignal;

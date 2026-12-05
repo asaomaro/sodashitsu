@@ -244,6 +244,8 @@ pub mod workspace_organization;
 pub mod worktree_management;
 
 #[cfg(feature = "json")]
+pub mod custom_commands;
+#[cfg(feature = "json")]
 pub mod terminal_launch;
 
 #[cfg(feature = "json")]

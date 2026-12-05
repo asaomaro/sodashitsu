@@ -60,5 +60,6 @@ export interface CommandListResult {
 /** `command.run` の結果。`popup` の `popupId` はモデルに入らない端末の id（`pane.subscribe`・INPUT フレームで使う）。 */
 export type CommandRunResult =
   | { type: "shell" }
+  | { type: "pane_finished" }
   | { type: "pane"; pane: Pane }
-  | { type: "popup"; popupId: PaneId; cols: number; rows: number };
+  | { type: "popup"; popupId: PaneId; runId: string; launchId: string; cols: number; rows: number };

@@ -21,6 +21,19 @@ function fixture() {
   return {textarea,document,entry,registry,snapshot,client,gate,requests,drops,input};
 }
 describe('native source input facade',()=>{
+  it('reserves the existing transfer before image clipboard read completes and cancels on focus loss',async()=>{
+    const f=fixture(); let finish!:(value:unknown[])=>void;
+    vi.stubGlobal('navigator',{clipboard:{read:()=>new Promise<unknown[]>(resolve=>{finish=resolve;})}});
+    const image=new NativeImageInput(f.client,()=>f.registry,f.gate,()=>f.snapshot,()=>true);
+    image.pasteClipboard(P);
+    expect(f.requests).toHaveLength(1);
+    const read=f.requests[0]!.read(new AbortController().signal);
+    f.textarea.dispatchEvent(new Event('blur'));
+    expect(f.requests[0]!.scope?.aborted).toBe(true);
+    finish([{types:['image/png'],getType:async()=>new Blob(['image'],{type:'image/png'})}]);
+    // The FIFO owns cancellation via the request scope, including a late read.
+    await read;
+  });
   it('submits image into the native FIFO and aborts old ownership',()=>{
     const f=fixture(),image=new NativeImageInput(f.client,()=>f.registry,f.gate,()=>f.snapshot,()=>true);
     image.pasteBlob(P,new Blob(['image'],{type:'image/png'}));expect(f.requests).toHaveLength(1);

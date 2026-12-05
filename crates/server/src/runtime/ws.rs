@@ -445,6 +445,14 @@ enum Method {
     #[cfg(target_os = "linux")]
     DroppedFileCancel,
     TerminalTheme,
+    #[cfg(target_os = "linux")]
+    CustomCommandsList,
+    #[cfg(target_os = "linux")]
+    CustomCommandsReload,
+    #[cfg(target_os = "linux")]
+    CustomCommandRun,
+    #[cfg(target_os = "linux")]
+    CustomCommandPopupClose,
     PaneSubscribe,
     PaneUnsubscribe,
     PaneUnsubscribeAll,
@@ -1180,6 +1188,17 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     let mut web_preferences = web_preferences::Screen::default();
     #[cfg(target_os = "linux")]
+    let mut custom_watch: Option<
+        tokio::sync::watch::Receiver<sodashitsu_protocol::custom_commands::Catalog>,
+    > = None;
+    #[cfg(target_os = "linux")]
+    let mut custom_pending: Option<(
+        u32,
+        tokio::sync::oneshot::Receiver<Result<serde_json::Value, Error>>,
+    )> = None;
+    #[cfg(target_os = "linux")]
+    let mut popup_notices = shared.panes.popup_notices();
+    #[cfg(target_os = "linux")]
     let mut graph_links = None;
     #[cfg(target_os = "linux")]
     let mut graph_runs = graph::runs::Screen::default();
@@ -1252,6 +1271,11 @@ pub(super) async fn run(
     type WebPreferencesEvent = ();
     enum Event {
         WebPreferences(WebPreferencesEvent),
+        CustomCommandsChanged(bool),
+        CustomCommandDone(
+            Result<Result<serde_json::Value, Error>, tokio::sync::oneshot::error::RecvError>,
+        ),
+        PopupNotice(Result<(Uuid, serde_json::Value), tokio::sync::broadcast::error::RecvError>),
         SummarySettings(SummarySettingsEvent),
         Incoming(Option<Result<Message, axum::Error>>),
         Pane(usize, bool),
@@ -1361,6 +1385,24 @@ pub(super) async fn run(
                     #[cfg(not(target_os = "linux"))]
                     { std::future::pending().await }
                 }=>Event::WebPreferences(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { match &mut custom_watch { Some(watch) => watch.changed().await.is_ok(), None => std::future::pending().await } }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::CustomCommandsChanged(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { match &mut custom_pending { Some((_, receiver)) => receiver.await, None => std::future::pending().await } }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::CustomCommandDone(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { popup_notices.recv().await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::PopupNotice(value),
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
@@ -1542,6 +1584,67 @@ pub(super) async fn run(
                 {
                     shared.work_transfer.owner_left(lease.id());
                     return;
+                }
+            }
+            Event::CustomCommandsChanged(_changed) =>
+            {
+                #[cfg(target_os = "linux")]
+                if !_changed {
+                    custom_watch = None;
+                } else if let Some(watch) = &mut custom_watch {
+                    let catalog = watch.borrow_and_update().clone();
+                    if json_send(
+                        &mut socket,
+                        &shared,
+                        &mut lease,
+                        &json!({"event":"custom_commands_changed","catalog":catalog}),
+                        STATE_BYTES,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+            Event::CustomCommandDone(_value) => {
+                #[cfg(target_os = "linux")]
+                {
+                    let value = _value;
+                    let Some((id, _)) = custom_pending.take() else {
+                        break;
+                    };
+                    let reply = match value.unwrap_or(Err(Error::OutcomeUnknown)) {
+                        Ok(value) => json!({"id":id,"result":value}),
+                        Err(error) => {
+                            json!({"id":id,"error":{"code":if error == Error::SpawnFailed { "spawn_failed" } else { category(error) }}})
+                        }
+                    };
+                    if json_send(&mut socket, &shared, &mut lease, &reply, STATE_BYTES)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+            Event::PopupNotice(_value) =>
+            {
+                #[cfg(target_os = "linux")]
+                match _value {
+                    Ok((connection, notice)) if connection == lease.id() => {
+                        if json_send(&mut socket, &shared, &mut lease, &notice, STATE_BYTES)
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => {
+                        code = 1013;
+                        break;
+                    }
                 }
             }
             Event::Notification(_event) => {
@@ -2352,6 +2455,54 @@ pub(super) async fn run(
                     }
                     continue;
                 }
+                #[cfg(target_os = "linux")]
+                if matches!(request.method, Method::CustomCommandRun) {
+                    let result: Result<(), Error> = if shared.actor.is_some()
+                        || !shared.auth.verify_normal_session(&lease.secret())
+                    {
+                        Err(Error::Unauthorized)
+                    } else if custom_pending.is_some() {
+                        Err(Error::Busy)
+                    } else if let Some(params) = request.params.and_then(|v| {
+                        serde_json::from_value::<sodashitsu_protocol::custom_commands::Run>(v).ok()
+                    }) {
+                        match lease.grant(&shared.auth) {
+                            Ok(grant) => {
+                                let shared = shared.clone();
+                                let secret = lease.secret();
+                                let (tx, rx) = tokio::sync::oneshot::channel();
+                                tokio::spawn(async move {
+                                    let result = shared
+                                        .panes
+                                        .call(
+                                            secret,
+                                            super::panes::Operation::RunCustomCommand(
+                                                params,
+                                                grant,
+                                                shared.custom_commands.clone(),
+                                            ),
+                                        )
+                                        .await;
+                                    let _ = tx.send(result);
+                                });
+                                custom_pending = Some((request.id, rx));
+                                continue;
+                            }
+                            Err(error) => Err(error),
+                        }
+                    } else {
+                        Err(Error::InvalidInput)
+                    };
+                    let Err(error) = result else { unreachable!() };
+                    let reply = json!({"id":request.id,"error":{"code":category(error)}});
+                    if json_send(&mut socket, &shared, &mut lease, &reply, STATE_BYTES)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
                 let is_display = matches!(
                     request.method,
                     Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
@@ -2419,6 +2570,41 @@ pub(super) async fn run(
                         .ok_or(Error::InvalidInput)
                         .and_then(|params| display_view.frame(params))
                         .map(|registered| json!({"registered":registered})),
+                    #[cfg(target_os = "linux")]
+                    Method::CustomCommandsList | Method::CustomCommandsReload => {
+                        if shared.actor.is_some()
+                            || !shared.auth.verify_normal_session(&lease.secret())
+                            || lease.grant(&shared.auth).is_err()
+                        {
+                            Err(Error::Unauthorized)
+                        } else if !matches!(request.params, Some(ref p) if p.as_object().is_some_and(|v| v.is_empty()))
+                        {
+                            Err(Error::InvalidInput)
+                        } else {
+                            let watch = shared.custom_commands.subscribe();
+                            let result = if matches!(request.method, Method::CustomCommandsReload) {
+                                shared.custom_commands.reload().await
+                            } else {
+                                shared.custom_commands.catalog()
+                            };
+                            if result.is_ok() && custom_watch.is_none() {
+                                custom_watch = Some(watch);
+                            }
+                            result.and_then(|catalog| {
+                                serde_json::to_value(catalog).map_err(|_| Error::Internal)
+                            })
+                        }
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::CustomCommandPopupClose => {
+                        if shared.actor.is_some() || !shared.auth.verify_normal_session(&lease.secret()) { Err(Error::Unauthorized) }
+                        else if let Some(params) = request.params.and_then(|v| serde_json::from_value::<sodashitsu_protocol::custom_commands::Close>(v).ok()) {
+                            match lease.grant(&shared.auth) {
+                                Ok(grant) => shared.panes.call(lease.secret(), super::panes::Operation::CloseCustomPopup(params.launch_id, grant)).await,
+                                Err(error) => Err(error),
+                            }
+                        } else { Err(Error::InvalidInput) }
+                    }
                     Method::TerminalTheme => {
                         let normal = {
                             #[cfg(target_os = "linux")]

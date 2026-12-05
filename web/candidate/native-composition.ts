@@ -11,6 +11,7 @@ import { NativeManagement } from './native-management';
 import { NativePaneMovement } from './native-pane-movement';
 import { NativeWorktreeRemoval } from './native-worktree-removal';
 import type { OrganizationItems } from '../src/organization-items';
+import type { CommandCatalog } from '../src/custom-commands';
 
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
@@ -24,6 +25,8 @@ export class NativeComposition {
   private closed = new Set<() => void>();
   private firstPaint: (() => void) | null = null;
   private preferencesChanged: (() => void) | null = null;
+  private customChanged: ((catalog: CommandCatalog) => void) | null = null;
+  private popupClosed: ((launch: string, exit: number | null) => void) | null = null;
   private noticeListener: ((code:string)=>void) | null = null;
   private viewSettled: (()=>void) | null = null;
   private wasReady = false;
@@ -65,6 +68,8 @@ export class NativeComposition {
       },
       notice: code => { this.noticeListener?.(code); },
       webPreferencesChanged: () => this.preferencesChanged?.(),
+      customCommandsChanged: catalog => { this.port.setCustomCatalog(catalog); this.customChanged?.(catalog); },
+      customPopupClosed: (launch,exit) => this.popupClosed?.(launch,exit),
     });
     const movement = new NativePaneMovement(this.client, selection, revision);
     this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane), movement,
@@ -95,6 +100,8 @@ export class NativeComposition {
   onClosed(listener: () => void): void { this.closed.add(listener); }
   onFirstPaint(listener: () => void): void { this.firstPaint = listener; }
   onPreferencesChanged(listener: () => void): void { this.preferencesChanged = listener; }
+  onCustomCommandsChanged(listener: (catalog: CommandCatalog) => void): void { this.customChanged = listener; }
+  onCustomPopupClosed(listener: (launch: string, exit: number | null) => void): void { this.popupClosed = listener; }
   onNotice(listener:(code:string)=>void):void { this.noticeListener=listener; }
   onViewSettled(listener:()=>void):void { this.viewSettled=listener; }
   setTerminalPalette(palette: TerminalPalette): void {

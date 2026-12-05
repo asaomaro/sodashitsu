@@ -87,6 +87,7 @@ import { isFileDrag } from "./term/FileTransfer.js";
 import type { ConnectionPort, TerminalSinkPort } from "@sodashitsu/client-core";
 import { documentTitle } from "./serverSession/documentTitle.js";
 import { StoreAdapter } from "./store/StoreAdapter.js";
+import { useCommandsStore } from "./store/commands.js";
 import { useUsageStore } from "./store/usage.js";
 import { UsageController } from "./usage/UsageController.js";
 import { useNotificationsStore } from "./store/notifications.js";
@@ -257,6 +258,8 @@ onPrefsWritten(patch => webPreferences.write(patch));
 connection.onOpened(() => webPreferences.open());
 connection.onClosed(() => webPreferences.close());
 connection.onPreferencesChanged(() => webPreferences.changed());
+connection.onCustomCommandsChanged(catalog => useCommandsStore(pinia).setCatalog(catalog));
+connection.onCustomPopupClosed((launch, exit) => useCommandsStore(pinia).notePopupClosed(launch, exit ?? undefined));
 session.setNativeSizePermission(tabId => {
   const selected = view.focusedPaneId, pane = selected ? session.panes.get(selected) : undefined;
   const status = selected ? connection.client.statuses.get(selected) : undefined;

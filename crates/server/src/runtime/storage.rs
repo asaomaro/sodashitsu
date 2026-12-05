@@ -515,6 +515,46 @@ impl StateFiles {
         }
         result
     }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_custom_commands(
+        &self,
+    ) -> Result<(Option<Vec<u8>>, Option<String>, Option<String>)> {
+        self.work(false, |ctx, files| {
+            let failure = || {
+                (
+                    None,
+                    None,
+                    Some("commands.json: 読取りまたは権限を確認できません".into()),
+                )
+            };
+            let Ok(parent) = files.lease.parent(ctx) else {
+                return Ok(failure());
+            };
+            let Ok(uid) = file::current_uid() else {
+                return Ok(failure());
+            };
+            let policy = ReadPolicy {
+                max_bytes: 65_536,
+                expected_uid: Some(uid),
+                forbidden_mode: 0o022,
+            };
+            let file = match BoundedFile::open_at(ctx, &parent, Path::new("commands.json"), policy)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind == Kind::Io(std::io::ErrorKind::NotFound) => {
+                    return Ok((None, None, None));
+                }
+                Err(_) => return Ok(failure()),
+            };
+            let warning = (file.metadata().mode & 0o044 != 0)
+                .then(|| "commands.json は他の利用者にも読取可能です".into());
+            match file.read_stable(ctx) {
+                Ok(bytes) => Ok((Some(bytes), warning, None)),
+                Err(_) => Ok(failure()),
+            }
+        })
+        .await
+    }
     pub(super) fn read(
         &self,
         ctx: &Context,

@@ -37,3 +37,13 @@ R1のfocus更新は実browser負対照と修正後PASSで確認。R2 report1。m
 - cache分離差分must1件: strict directoryが異なる際にlegacy identity/rankを消す / 対応: strict_directoryを独立保持し、strict成功・失敗双方でlegacy cache/rankを保持する回帰を追加。root差分読解＋対象単体で検証、fresh finalへ独立修正確認を継承。正式T3taskcheckは対象一式の後。
 
 T3途中root点検: 新認証の受理前待機を有界化、HTTP設定の余分field拒否、worktreeの共通HTTPsanitize登録とOrigin拒否の分類を修正し、限定正負/実HTTPで確認。これは正式taskcheck/cross/fresh finalの代用ではない。T2 R2とstrict graph cache修正のfresh final継承は維持する。
+
+## T3 R1 タスク点検ログ
+- [must] popupの開始待ちcloseがHub enqueueより先行した場合、遅い起動成功のabandoned分岐でclose再送がなく残存する / 対応: frontendの同launch・同接続での遅成功close再送と回帰を準備中。root発見を独立点検で確認。 [conv:-]
+- [should] メニュー/Ctrl+Shift+Vの非同期clipboard読取前に入力FIFOへ予約せず、後続Enterがpasteより先行する / 対応: 現行Client FIFOへの読取り前予約を準備中。 [conv:-]
+
+## T3 R2 タスク点検ログ
+R1の2件は修正と同じ回帰のPASSで確認。rootはblur listenerを転送完了時に除去（scope abortで後続入力を捨てない）するcleanupを追加。
+- [should] 手動pasteが画像ショートカット用2秒読取期限を継承し、clipboard許可待ちが長い場合に失われる / 対応: 手動読取のみ許可待ちを維持する限定修正を準備。max2roundを維持し修正差分の独立再確認はfresh finalへ継承。 [conv:-]
+
+R2修正済み: manualpasteだけ許可待ちを維持し、shortcutの期限を保持。2150msの修正前失敗と修正後PASS、型/build・関連unitを確認。独立修正再確認はD23どおりfresh finalへ継承。

@@ -236,6 +236,14 @@ pub(super) enum Operation {
         ConnectionGrant,
     ),
     #[cfg(target_os = "linux")]
+    RunCustomCommand(
+        sodashitsu_protocol::custom_commands::Run,
+        ConnectionGrant,
+        Arc<super::custom_commands::Service>,
+    ),
+    #[cfg(target_os = "linux")]
+    CloseCustomPopup(Uuid, ConnectionGrant),
+    #[cfg(target_os = "linux")]
     ManageTerminalWorkspace(
         sodashitsu_protocol::local_tui::WorkspaceManagementRequest,
         ConnectionGrant,
@@ -665,6 +673,8 @@ pub(super) struct Hub {
     #[cfg(target_os = "linux")]
     operator_publications: Arc<std::sync::Mutex<usize>>,
     source: Source,
+    #[cfg(target_os = "linux")]
+    popup_notices: tokio::sync::broadcast::Sender<(Uuid, serde_json::Value)>,
     auth: AuthService,
     clients: Arc<Clients>,
     agents: Arc<super::agents::Context>,
@@ -778,6 +788,8 @@ impl Hub {
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
         #[cfg(target_os = "linux")]
+        let popup_notices = state.popup_notices.clone();
+        #[cfg(target_os = "linux")]
         let notice_changes = state.notice_changes.clone();
         #[cfg(target_os = "linux")]
         let graph_results = state.graph_result_publisher();
@@ -799,6 +811,8 @@ impl Hub {
             #[cfg(target_os = "linux")]
             operator_publications,
             source,
+            #[cfg(target_os = "linux")]
+            popup_notices,
             auth,
             clients,
             agents,
@@ -1583,6 +1597,12 @@ impl Hub {
         receive.await.map_err(|_| Error::Internal)?
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn popup_notices(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<(Uuid, serde_json::Value)> {
+        self.popup_notices.subscribe()
+    }
     pub async fn call(&self, secret: Secret, operation: Operation) -> Result<serde_json::Value> {
         if self.clients.status() != Status::Running {
             return Err(Error::Closed);

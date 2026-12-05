@@ -1,4 +1,5 @@
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
+import { commandCatalog, commandResult, type CommandCatalog, type CommandResult } from './custom-commands';
 import { organizationItems, type OrganizationItems } from './organization-items';
 import { worktreeBody, worktreeReply, worktreeRejection, worktreeUnknown, type WorktreeRequest, type WorktreeReply } from './worktree-management';
 import { launchBody, launchReply, type LaunchIntent, type LaunchCwd, type LaunchReply } from './terminal-launch';
@@ -139,6 +140,8 @@ export interface Hooks {
   machineMonitor?: boolean;
   inlineImages?: boolean;
   webPreferencesChanged?: () => void;
+  customCommandsChanged?: (catalog: CommandCatalog) => void;
+  customPopupClosed?: (launch: UUID, exit: number | null) => void;
 }
 interface Pending {
   resolve: (value: unknown) => void;
@@ -181,6 +184,7 @@ interface InstalledGraphRevisionWatch {
 }
 interface InputJob {
   bytes: Uint8Array; epoch: number; pane: UUID; run: UUID;
+  popup?: object;
   image?: ImageInput; file?: FileInput; guard?: () => boolean;
 }
 interface FileInput {
@@ -193,7 +197,7 @@ interface ClipboardTarget {
   workspace: UUID;
 }
 interface ImageInput {
-  request: ClipboardImageInput; read: Promise<Blob | null>;
+  request: ClipboardImageInput; read: Promise<Blob | {kind:'text'; text:string} | null>;
   controller: AbortController; cancelled: Promise<void>;
   remote?: ClipboardTarget;
 }
@@ -576,6 +580,18 @@ export class Client {
   }
   private async receive(raw: string, epoch: number, wireBytes: number, connection: () => boolean): Promise<void> {
     const parsed = parseJSON(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'custom_commands_changed') {
+      const event = object(parsed, ['event', 'catalog']);
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      this.hooks.customCommandsChanged?.(commandCatalog(event.catalog)); return;
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'custom_command_popup_closed') {
+      const event = object(parsed, ['event','launch_id','pane_id','run_id','exit_code']);
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      const launch = uuid(event.launch_id); uuid(event.pane_id); uuid(event.run_id);
+      const exit = event.exit_code === null ? null : integer(event.exit_code, -2147483648, 2147483647);
+      this.hooks.customPopupClosed?.(launch, exit); return;
+    }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'web_preferences_changed') {
       const event = object(parsed, ['event', 'revision']);
       if (event.revision !== null) uuid(event.revision);
@@ -810,7 +826,7 @@ export class Client {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
     const helperOperation = method.startsWith('preview_helper_');
-    const releaseAfterSend = helperOperation || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
+    const releaseAfterSend = helperOperation || method === 'custom_command_run' || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
       || method === 'notification_summary' || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
@@ -1113,6 +1129,58 @@ export class Client {
     return matches && current();
   }
 
+  async customCatalog(reload = false): Promise<CommandCatalog> {
+    const current = this.localManagementConnection(); let catalog!: CommandCatalog;
+    await this.control(reload ? 'custom_commands_reload' : 'custom_commands_list', {}, value => { catalog = commandCatalog(value); },
+      () => { if (!current()) throw new OperationError('stale_connection'); }, current);
+    return catalog;
+  }
+  async runCustom(id: string, revision: UUID, pane: UUID, popup?: { launch_id: UUID; cols: number; rows: number }): Promise<CommandResult> {
+    const current = this.localManagementConnection(), status = this.statuses.get(pane);
+    if (!current() || !status) throw new OperationError('stale_connection');
+    const source = { pane_id: pane, run_id: status.run_id, running: status.status === 'running' };
+    let result!: CommandResult, sent = false;
+    try {
+      await this.control('custom_command_run', { id, revision, source, ...(popup ? { popup } : {}) }, value => { result = commandResult(value); },
+        () => { const now = this.statuses.get(pane); if (!current() || !now || now.run_id !== source.run_id || (now.status === 'running') !== source.running) throw new OperationError('stale_connection'); }, current,
+        () => { sent = true; });
+      if (!current()) throw new OperationError('outcome_unknown');
+      return result;
+    } catch (error) { if (sent && !current()) throw new OperationError('outcome_unknown'); throw error; }
+  }
+  async closeCustomPopup(launch: UUID): Promise<void> {
+    const current = this.localManagementConnection();
+    await this.control('custom_command_popup_close', { launch_id: launch }, value => {
+      if (object(value, ['closed']).closed !== true) throw new ProtocolError();
+    }, () => { if (!current()) throw new OperationError('stale_connection'); }, current);
+  }
+
+  async attachCustomPopup(pane: UUID, run: UUID, current: () => boolean,
+    render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>): Promise<{ input: (bytes: Uint8Array) => void; release: () => void }> {
+    const connection = this.localManagementConnection(), valid = () => connection() && current();
+    if (!valid() || this.entries.has(pane) || this.entries.size >= 64) throw new OperationError('stale_connection');
+    const token = {}; let settle!: () => void, cancel!: () => void;
+    const ready = new Promise<void>(resolve => { settle = resolve; });
+    const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+    const status: PaneStatus = { pane_id:pane,run_id:run,status:'running',pid:null,terminal:null,error:null,exit:null };
+    const entry: Entry = { model:new TerminalModel(),status,subscribed:false,draining:false,painted:false,failed:false,ready,settle,cancelled,cancel,
+      provisional:{token,render,current:valid} };
+    entry.model.expect(pane,run); this.entries.set(pane,entry);
+    const owns = () => valid() && this.entries.get(pane) === entry && entry.provisional?.token === token && !entry.draining;
+    const release = () => {
+      if (this.entries.get(pane) !== entry) return;
+      entry.provisional = undefined; entry.draining = true; entry.cancel(); entry.settle();
+      if (connection()) void this.reconcile().catch(() => {});
+    };
+    try {
+      await this.control('pane_subscribe', {pane_id:pane,run_id:run}, undefined,
+        () => { if (!owns()) throw new OperationError('stale_connection'); entry.subscribed = true; }, owns);
+      await Promise.race([entry.ready, new Promise<never>((_, reject) => setTimeout(() => reject(new OperationError('unavailable')), 5000))]);
+      if (!owns() || !entry.painted) throw new OperationError('stale_connection');
+      return { input: bytes => this.enqueueInput(pane, bytes, owns, token), release };
+    } catch (error) { release(); throw error; }
+  }
+
   /** One isolated subscription and paint, without changing active input ownership. */
   async prepareNotification(notice: Notice, current: () => boolean,
     render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>): Promise<{ promote: () => boolean; release: () => void }> {
@@ -1310,16 +1378,19 @@ export class Client {
   }
   /** Copy caller bytes now. A rejection discards the whole unsent batch, never silently truncates a paste. */
   input(pane: UUID, bytes: Uint8Array, guard?: () => boolean): void {
+    this.enqueueInput(pane, bytes, guard);
+  }
+  private enqueueInput(pane: UUID, bytes: Uint8Array, guard?: () => boolean, popup?: object): void {
     const entry = this.entries.get(pane), status = entry?.status;
-    if (pane !== this.active || this.phase !== 'ready' || entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
+    if ((popup ? entry?.provisional?.token !== popup || !entry.provisional.current() : pane !== this.active) || this.phase !== 'ready' || entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
     if (!bytes.length) return;
     const tail = this.inputs.at(-1);
-    const space = tail && tail.guard === guard && !inputTransfer(tail) && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
+    const space = tail && tail.guard === guard && tail.popup === popup && !inputTransfer(tail) && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
     const jobs = Math.ceil(Math.max(0, bytes.length - space) / 8192);
     if (bytes.length + this.inputBytes > 65536 || jobs + this.inputs.length + (this.activeInput?.epoch === this.epoch ? 1 : 0) > 32) throw new OperationError('input_limit');
     const joined = Math.min(space, bytes.length);
     if (tail && joined) { const combined = new Uint8Array(tail.bytes.length + joined); combined.set(tail.bytes); combined.set(bytes.subarray(0, joined), tail.bytes.length); tail.bytes = combined; }
-    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id, guard });
+    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id, guard, popup });
     this.inputBytes += bytes.length;
     if (!this.pumping) void this.pump();
   }
@@ -1349,13 +1420,13 @@ export class Client {
     const reading = new AbortController();
     let finishRead!: () => void;
     const cutoff = new Promise<null>(resolve => { finishRead = () => { reading.abort(); resolve(null); }; });
-    const timer = setTimeout(finishRead, 2000);
+    const timer = request.waitForPermission ? undefined : setTimeout(finishRead, 2000);
     void cancelled.then(finishRead);
-    let clipboard: Promise<Blob | null>;
+    let clipboard: Promise<Blob | {kind:'text'; text:string} | null>;
     try { clipboard = request.read(reading.signal); }
     catch { clipboard = Promise.resolve(null); }
     const read = Promise.race([clipboard.catch(() => null), cutoff])
-      .finally(() => clearTimeout(timer));
+      .finally(() => { if (timer !== undefined) clearTimeout(timer); });
     const job: InputJob = { bytes: new Uint8Array(), epoch: this.epoch, pane, run: status.run_id,
       image: { request, read, controller, cancelled, remote } };
     this.inputs.push(job);
@@ -1495,7 +1566,7 @@ export class Client {
 
   private inputEntry(job: InputJob): Entry | undefined {
     const entry = this.entries.get(job.pane);
-    if (job.epoch !== this.epoch || job.pane !== this.active || entry?.status?.run_id !== job.run || entry.draining || !entry.painted) return;
+    if (job.epoch !== this.epoch || (job.popup ? entry?.provisional?.token !== job.popup || !entry.provisional.current() : job.pane !== this.active) || entry?.status?.run_id !== job.run || entry.draining || !entry.painted) return;
     if (inputTransfer(job)?.controller.signal.aborted ||
         job.file && (this.phase !== 'ready' || this.connection !== job.file.connection)) return;
     const remote = job.image?.remote ?? job.file?.remote;
@@ -1563,6 +1634,7 @@ export class Client {
       image.request.onFallback?.();
       return encoder.encode(image.request.fallback ?? '');
     }
+    if (!(blob instanceof Blob)) return encoder.encode(pasteInput(blob.text.replaceAll('\x1b',''), check()));
     if (blob.size > clipboardImageBytes) throw new OperationError('clipboard_image_limit');
     if (!blob.size) throw new OperationError('clipboard_image_invalid');
     let path;
@@ -1744,15 +1816,23 @@ export class Client {
             }
           }
           if (!bytes.length) continue;
+          if (transfer) {
+            if (bytes.length + this.inputBytes > 65536) throw new OperationError('input_limit');
+            job.bytes = bytes; this.inputBytes += bytes.length;
+          }
           if (job.file && performance.now() >= job.file.deadline) {
             this.expireDroppedFile(job);
             continue;
           }
           if (!this.inputEntry(job) || job.file && !job.file.request.modes()) throw new OperationError('input_discarded');
-          let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
-          const data_base64 = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-          const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }, undefined, undefined, 5000, () => { if (job.file) { job.file.sent = true; job.file.stopTimer(); job.file.request.progress?.('sent'); } }), ['accepted_bytes']);
-          if (integer(reply.accepted_bytes, 1, 8192) !== bytes.length) throw new ProtocolError();
+          for (let offset=0; offset<bytes.length; offset+=8192) {
+            if (!this.inputEntry(job)) throw new OperationError('input_discarded');
+            const chunk=bytes.subarray(offset,offset+8192);
+            let binary = ''; for (const byte of chunk) binary += String.fromCharCode(byte);
+            const data_base64 = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+            const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }, undefined, undefined, 5000, () => { if (job.file) { job.file.sent = true; job.file.stopTimer(); job.file.request.progress?.('sent'); } }), ['accepted_bytes']);
+            if (integer(reply.accepted_bytes, 1, 8192) !== chunk.length) throw new ProtocolError();
+          }
           job.file?.request.progress?.(job.file.partial ? 'partial_complete' : 'complete');
           // 240/s native allowance; avoid consuming it with key repeat plus small IME chunks.
           await this.env.sleep(5);
