@@ -55,6 +55,70 @@ describe('native candidate connection', () => {
     expect(show).toHaveBeenLastCalledWith(['a', 'b'], 'b');
     expect(resize).toHaveBeenCalledWith('b', 'run-b', 100, 30, 1000, 600);
   });
+  it('keeps queued input current across a same-pane base commit but fences graph ownership changes', async () => {
+    vi.stubGlobal('document', { hidden: false });
+    try {
+      const input = vi.fn((_pane: string, _bytes: Uint8Array, _current?: () => boolean) => {});
+      const client = { view: vi.fn(async () => {}), input, connectionId: 'connection', statuses: new Map(),
+        canResize: () => false } as unknown as Client;
+      const port = nativeConnection(client, { active: () => 'base', frame: () => undefined });
+      const base = { workspaceId: 'workspace', tabId: 'tab', visible: [
+        { paneId: 'base', cols: 80, rows: 24, pixelWidth: 800, pixelHeight: 480 },
+      ] };
+      await port.request('client.view', base);
+      port.sendInput('base', 'a');
+      const baseGuard = input.mock.calls[0]![2]!;
+      expect(baseGuard()).toBe(true);
+      await port.request('client.view', base);
+      expect(baseGuard()).toBe(true);
+      await port.setGraphView(true, ['base', 'other'], 'base');
+      expect(baseGuard()).toBe(false);
+      port.sendInput('base', 'b');
+      const graphGuard = input.mock.calls[1]![2]!;
+      expect(graphGuard()).toBe(true);
+      await port.setGraphView(true, ['base', 'other'], 'other');
+      expect(graphGuard()).toBe(false);
+      await port.setGraphView(true, ['base', 'other'], 'base');
+      expect(graphGuard()).toBe(false);
+      await port.setGraphView(true, ['base', 'other'], 'other');
+      port.sendInput('other', 'c');
+      const otherGuard = input.mock.calls[2]![2]!;
+      expect(otherGuard()).toBe(true);
+      await port.setGraphView(false, [], null);
+      expect(otherGuard()).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('keeps graph windows as the only view while base commits arrive, then restores the latest base', async () => {
+    const show = vi.fn(async () => {});
+    const client = { view: show, connectionId: 'c', statuses: new Map(), canResize: () => false } as unknown as Client;
+    const port = nativeConnection(client, { active: () => 'base', frame: () => undefined });
+    const base = { workspaceId: 'w', tabId: 't', visible: [{ paneId: 'base', cols: 80, rows: 24, pixelWidth: 800, pixelHeight: 480 }] };
+    await port.request('client.view', base);
+    await port.setGraphView(true, ['window', 'other'], 'window');
+    await port.request('client.view', base);
+    expect(show).toHaveBeenLastCalledWith(['window', 'other'], 'window');
+    await port.setGraphView(true, ['window', 'other'], 'other');
+    expect(show).toHaveBeenLastCalledWith(['window', 'other'], 'other');
+    await port.setGraphView(false, [], null);
+    expect(show).toHaveBeenLastCalledWith(['base'], 'base');
+  });
+
+  it('serializes an accepted graph resize and reapplies the later size even before a new frame', async () => {
+    const limits = { min_columns: 2, max_columns: 200, max_rows: 100, visible_cells: 10000, allocated_cells: 1000000, scrollback: 1000 };
+    const frame = { header: { pane_id: 'a', run_id: 'run-a', cols: 80, rows: 24, limits } } as Snapshot;
+    let finish!: () => void;
+    const resize = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; })).mockResolvedValue(undefined);
+    const client = { view: vi.fn(async () => {}), resize, connectionId: 'c', canResize: () => true } as unknown as Client;
+    const port = nativeConnection(client, { active: () => 'a', frame: () => frame });
+    await port.setGraphView(true, ['a'], 'a');
+    const first = port.resizeGraphPane('a', 'run-a', { cols: 100, rows: 30, pixelWidth: 1000, pixelHeight: 600 }, () => true);
+    await vi.waitFor(() => expect(resize).toHaveBeenCalledTimes(1));
+    const second = port.resizeGraphPane('a', 'run-a', { cols: 80, rows: 24, pixelWidth: 800, pixelHeight: 480 }, () => true);
+    finish(); await Promise.all([first, second]);
+    expect(resize).toHaveBeenLastCalledWith('a', 'run-a', 80, 24, 800, 480);
+  });
+
   it('stops resizing while mobile fit is disabled and requests a fresh measurement when enabled', async () => {
     const frame = { header: { pane_id: 'a', run_id: 'run-a', cols: 80, rows: 24,
       limits: { min_columns: 2, max_columns: 200, max_rows: 100, visible_cells: 10000, allocated_cells: 1000000, scrollback: 1000 } } } as Snapshot;

@@ -3173,3 +3173,29 @@ it('checks local workspace organization availability and correlates acknowledgem
   f.setHttp(()=>Response.json({status:'outcome_unknown'},{status:503}));
   await expect(f.c.organize(request,connection)).rejects.toMatchObject({code:'outcome_unknown'});
 });
+
+it('repaints a nonactive graph pane before treating its current run as usable', async () => {
+  const f = fixture(); await f.ready();
+  await f.c.view([P], null); await tick();
+  const before = f.rendered.length;
+  await expect(f.c.paintGraphPane(P, () => true)).resolves.toBe(R);
+  expect(f.rendered.length).toBe(before + 1);
+  expect(f.c.canResize(P, R)).toBe(true);
+  expect(() => f.c.input(P, new Uint8Array([65]))).toThrow(OperationError);
+});
+
+it('retires a delayed graph repaint on close and never revives its input or ACK', async () => {
+  const f = fixture(); await f.ready(); await f.c.view([P], null); await tick();
+  const socket = f.sockets[0]!, acknowledgements = socket.sent.filter(item => item.method === 'pane_ack').length;
+  let finish!: (value: boolean) => void, guard!: () => boolean, live = true;
+  f.hooks.render = (_snapshot, current) => { guard = current; return new Promise(resolve => { finish = resolve; }); };
+  const painting = f.c.paintGraphPane(P, () => live);
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  live = false;
+  const closing = f.c.view([], null);
+  await expect(painting).rejects.toMatchObject({ code: 'stale_connection' });
+  finish(true); await closing; await tick();
+  expect(guard()).toBe(false);
+  expect(f.c.canResize(P, R)).toBe(false);
+  expect(socket.sent.filter(item => item.method === 'pane_ack')).toHaveLength(acknowledgements);
+});

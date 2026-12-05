@@ -488,7 +488,7 @@ const registry: TerminalRegistry = new TerminalRegistry({
 });
 registryBox.current = registry;
 keyboardInputBox.current = new NativeKeyboardInput(connection.client, () => registry, pane => connection.painted(pane),
-  pane => view.connectionState === 'open' && !view.modalOpen && view.focusedPaneId === pane && machines.selectedId === LOCAL_MACHINE_ID);
+  pane => view.connectionState === 'open' && !document.hidden && !view.modalOpen && view.focusedPaneId === pane && machines.selectedId === LOCAL_MACHINE_ID && (!view.graphVisible || graphTerminalBox.current?.ownsAttachment(pane) === true));
 keys.setTerminalPassHandler((event,term,pane) => keyboardInputBox.current?.key(event,term,pane) ?? null);
 keys.setTerminalActionGuard((paneId, term) => {
   const epoch = connection.client.appGeneration, connectionId = connection.client.connectionId;
@@ -512,6 +512,14 @@ const graphTerminal = new GraphTerminalController({
   store: graphTerminals,
   session,
   view,
+  native: {
+    update: (panes, active) => view.graphVisible && machines.selectedId === LOCAL_MACHINE_ID
+      ? connection.port.setGraphView(true, panes, active)
+      : connection.port.setGraphView(false, [], null),
+    paint: (pane, current) => connection.port.paintGraphPane(pane, current),
+    resize: (pane, run, size, current) => connection.port.resizeGraphPane(pane, run, size, current),
+    visible: () => view.graphVisible && graphDocumentVisible.value && view.connectionState === 'open' && machines.selectedId === LOCAL_MACHINE_ID,
+  },
 });
 graphTerminalBox.current = graphTerminal;
 
@@ -580,7 +588,7 @@ connection.onClosed(() => usageController.onClosed());
 watch(usageWanted, () => usageController.sync());
 document.addEventListener("visibilitychange", () => usageController.sync());
 // 窓が出ていれば、購読と直結をし直す（サーバは接続ごとに新しい clientId を振り、前の接続の直結を外す。20261008-graph-first の X4・X7）。`viewSync` の後（端末を「未購読」に戻してから）。
-connection.onOpened(() => void graphTerminal.onReconnected());
+connection.onClosed(() => graphTerminal.onDisconnected());
 // サーバは接続ごとに新しい clientId を振り、前の接続のテーマを持たない（色の問い合わせの答えに使う。20260921-theme-settings の design D6）。
 // 起動の直後の `start()` は接続より前で送れないので、接続の直後に今のテーマを届ける経路はここだけ（接続中の変化は `apply` が送る）。
 connection.onOpened(() => themeController.resend());
@@ -803,6 +811,17 @@ watch(
   },
   { flush: "post" },
 );
+
+// Graph windows and the base view share one native subscription owner.
+watch([() => view.graphVisible, () => view.connectionState, () => machines.selectedId, () => graphDocumentVisible.value],
+  ([graphOpen, , machine]) => {
+    if (graphOpen && machine === LOCAL_MACHINE_ID) {
+      void graphTerminal.visibilityChanged().catch(() => {});
+    } else {
+      if (!graphOpen) graphTerminal.closeAll("base");
+      void connection.port.setGraphView(false, [], null).catch(() => {});
+    }
+  }, { immediate: true, flush: 'post' });
 
 // 接続が `open` でない間は端末への入力を止める（D95。打った文字を表示もせずに捨てない。止めていることは
 // `ReconnectOverlay` が示す）。

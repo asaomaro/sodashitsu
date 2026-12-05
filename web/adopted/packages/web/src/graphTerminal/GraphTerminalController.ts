@@ -45,6 +45,12 @@ export interface GraphTerminalControllerOptions {
   view: ReturnType<typeof useViewStore>;
   /** 大きさの申告（`pane.attach_resize`）を間引く間隔。 */
   resizeIntervalMs?: number;
+  native?: {
+    update(panes: string[], active: string | null): Promise<void>;
+    paint(pane: string, current: () => boolean): Promise<string>;
+    resize(pane: string, run: string, size: {cols:number;rows:number;pixelWidth:number;pixelHeight:number}, current: () => boolean): Promise<void>;
+    visible(): boolean;
+  };
 }
 
 const errorCodeOf = (err: unknown): string | undefined => (err as { code?: string } | null)?.code;
@@ -62,6 +68,26 @@ export class GraphTerminalController {
   private readonly resizer: TrailingThrottle;
   /** 大きさを測り直す窓（pane の id）。 */
   private readonly resizePending = new Set<string>();
+  private readonly nativeRuns = new Map<string, string>();
+  private async syncNative(active?: string | null): Promise<void> {
+    const { native, store, host, view } = this.opts;
+    if (!native) return;
+    const panes = native.visible() ? store.windows.filter(w => host.heldByWindow(w.paneId)).map(w => w.paneId) : [];
+    const wanted = active === undefined ? view.focusedPaneId : active;
+    await native.update(panes, wanted && panes.includes(wanted) ? wanted : null);
+  }
+  /** The current connection or document visibility has ended. */
+  onDisconnected(): void {
+    if (!this.opts.native) return;
+    this.resizer.cancel(); this.resizePending.clear(); this.nativeRuns.clear();
+    for (const w of this.opts.store.windows) { w.gen = ++this.genSeq; this.opts.store.setStatus(w.paneId, "opening"); }
+  }
+  async visibilityChanged(): Promise<void> {
+    if (!this.opts.native) return;
+    if (!this.opts.native.visible()) { this.onDisconnected(); await this.syncNative(null); return; }
+    await this.onReconnected();
+    await this.syncNative();
+  }
 
   constructor(private readonly opts: GraphTerminalControllerOptions) {
     this.resizer = createTrailingThrottle(() => this.flushResize(), opts.resizeIntervalMs);
@@ -131,6 +157,7 @@ export class GraphTerminalController {
     const { store } = this.opts;
     const w = store.find(paneId);
     if (!w) return;
+    if (this.opts.native) { this.opts.view.toast("この接続では端末の引き取りはできません。"); return; }
     const gen = (w.gen = ++this.genSeq);
     store.setStatus(paneId, "opening");
     await nextTick();
@@ -174,6 +201,8 @@ export class GraphTerminalController {
     }
     if (!o.keepPinned) store.setPinned(paneId, false);
     store.remove(paneId);
+    this.nativeRuns.delete(paneId);
+    void this.syncNative().catch(() => {});
   }
 
   /** すべての窓を閉じる（画面が基本画面になった・1 列の幅）。留めた窓は、グラフの画面へ戻ったとき開き直す。 */
@@ -210,6 +239,8 @@ export class GraphTerminalController {
       store.remove(w.paneId);
     }
     store.clearPinned();
+    this.nativeRuns.clear();
+    void this.syncNative(null).catch(() => {});
   }
 
   /**
@@ -247,8 +278,9 @@ export class GraphTerminalController {
    */
   ensureSelected(paneId: string): void {
     const { store, view } = this.opts;
-    if (store.find(paneId)?.status !== "attached" || view.focusedPaneId === paneId) return;
-    this.select(paneId);
+    if (store.find(paneId)?.status !== "attached") return;
+    if (view.focusedPaneId !== paneId) this.select(paneId);
+    if (this.opts.native) void this.syncNative(paneId).catch(() => {});
   }
 
   /** `pane.attach_changed`。窓の pane の直結を別のクライアントが奪ったら、その窓を W2 の表示へ替える。 */
@@ -275,12 +307,14 @@ export class GraphTerminalController {
         continue;
       }
       const w = store.find(paneId);
-      if (!w || w.status === "failed" || w.status === "taken") continue; // 引き取るかは利用者が決める
+      if (!w || w.status === "failed" || w.status === "taken" || this.opts.native && !w.container) continue; // 引き取るかは利用者が決める
       const gen = (w.gen = ++this.genSeq);
       store.setStatus(paneId, "opening");
-      jobs.push(this.attachPane(paneId, gen, false, { select: false, focus: false }));
+      if (this.opts.native) await this.attachPane(paneId, gen, false, { select: false, focus: false });
+      else jobs.push(this.attachPane(paneId, gen, false, { select: false, focus: false }));
     }
     await Promise.all(jobs);
+    if (this.opts.native) await this.syncNative();
   }
 
   // --- 内部 -----------------------------------------------------------------------------------------------------------------------
@@ -296,6 +330,28 @@ export class GraphTerminalController {
     }
     // 移す → 描き直す → フォーカス、を同じ作業の中で行う（X8。見回りに `body` を見せない）。窓を開き直すだけのとき（フォーカスを動かさない）は、端末の tabIndex も触らない。
     const entry = host.attachToWindow(paneId, container);
+    if (this.opts.native) {
+      const native = this.opts.native;
+      const valid = () => store.find(paneId)?.gen === gen && host.heldByWindow(paneId) && native.visible();
+      try {
+        await this.syncNative(o.select ? paneId : undefined);
+        const run = await native.paint(paneId, valid);
+        if (!valid()) return;
+        this.nativeRuns.set(paneId, run);
+        store.setStatus(paneId, "attached");
+        const size = this.measureBody(entry, container);
+        store.setSize(paneId, size.cols, size.rows);
+        if (o.select) this.select(paneId);
+        if (o.focus) { syncTerminalTabStop(entry.term.textarea, true); entry.term.focus(); }
+        this.resizePending.add(paneId); this.resizer.schedule();
+      } catch {
+        if (!valid()) return;
+        this.focusSurface(paneId); host.detachFromWindow(paneId);
+        store.setStatus(paneId, "failed", { failure: "端末を表示できませんでした" });
+        void this.syncNative().catch(() => {});
+      }
+      return;
+    }
     if (o.focus) {
       syncTerminalTabStop(entry.term.textarea, true);
       entry.term.focus();
@@ -340,7 +396,9 @@ export class GraphTerminalController {
       this.focusSurface(paneId); // 要素を動かす前に、フォーカスを窓の枠へ（端末にフォーカスを残したまま動かさない）
       host.detachFromWindow(paneId);
     }
-    if (o.sendDetach) void conn.request("pane.detach", { paneId }).catch(() => undefined);
+    this.nativeRuns.delete(paneId);
+    if (this.opts.native) void this.syncNative().catch(() => {});
+    if (o.sendDetach && !this.opts.native) void conn.request("pane.detach", { paneId }).catch(() => undefined);
   }
 
   private flushResize(): void {
@@ -354,6 +412,16 @@ export class GraphTerminalController {
       const container = w.container;
       if (!entry || !container) continue;
       const { cols, rows } = this.measureBody(entry, container);
+      if (this.opts.native) {
+        const native = this.opts.native, run = this.nativeRuns.get(paneId), gen = w.gen;
+        if (!run) continue;
+        const cell = getCellSize(entry.term);
+        const valid = () => store.find(paneId)?.gen === gen && host.heldByWindow(paneId) && native.visible() && this.nativeRuns.get(paneId) === run;
+        void native.resize(paneId, run, { cols, rows, pixelWidth: Math.min(65535, Math.round(cols * cell.width)), pixelHeight: Math.min(65535, Math.round(rows * cell.height)) }, valid).then(() => {
+          if (valid()) store.setSize(paneId, cols, rows);
+        }).catch(() => {});
+        continue;
+      }
       if (cols === w.cols && rows === w.rows) continue;
       store.setSize(paneId, cols, rows);
       void conn.request("pane.attach_resize", { paneId, cols, rows }).catch((err) => {

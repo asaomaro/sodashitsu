@@ -1345,6 +1345,41 @@ export class Client {
       throw error;
     }
   }
+  /** Confirm the current view pane after its terminal element moved to a graph window. */
+  async paintGraphPane(pane: UUID, current: () => boolean): Promise<UUID> {
+    const epoch = this.epoch, connection = this.connection, deadline = performance.now() + 2500;
+    const entry = this.entries.get(pane);
+    const valid = () => current() && connection !== null && this.connection === connection && this.epoch === epoch &&
+      this.visible.has(pane) && this.entries.get(pane) === entry && !!entry && !entry.draining && !entry.failed;
+    if (!entry || !valid()) throw new OperationError('stale_connection');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const ready = await Promise.race([entry.ready.then(() => true), entry.cancelled.then(() => false),
+        new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, deadline - performance.now())); })]);
+      if (!ready || !valid() || entry.status?.status !== 'running' || !entry.status.run_id || !entry.model.current) throw new OperationError('stale_connection');
+      const run = entry.status.run_id;
+      // The existing entry may have been painted in a different DOM host.
+      entry.painted = false;
+      for (let attempt = 0; attempt < 32; attempt++) {
+        const snapshot: Snapshot | null = entry.model.current;
+        const remaining = deadline - performance.now();
+        if (!snapshot || remaining <= 0 || !valid() || entry.status?.run_id !== run) throw new OperationError('stale_connection');
+        let finished = false, paintTimer: ReturnType<typeof setTimeout> | undefined;
+        const still = () => !finished && performance.now() < deadline && valid() && entry.status?.run_id === run && entry.model.current === snapshot;
+        let painted: boolean;
+        try {
+          painted = await Promise.race([this.hooks.render({ ...snapshot, reset: true }, still), entry.cancelled.then(() => false),
+            new Promise<boolean>(resolve => { paintTimer = setTimeout(() => resolve(false), remaining); })]);
+        } finally { finished = true; if (paintTimer) clearTimeout(paintTimer); }
+        if (!valid() || entry.status?.run_id !== run || performance.now() >= deadline) throw new OperationError('stale_connection');
+        if (entry.model.current !== snapshot) continue;
+        if (!painted) throw new OperationError('stale_connection');
+        entry.painted = true;
+        return run;
+      }
+      throw new OperationError('stale_connection');
+    } finally { if (timer) clearTimeout(timer); }
+  }
   private needsReconcile(): boolean {
     return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional) || [...this.visible].some(pane => !this.entries.has(pane)));
   }

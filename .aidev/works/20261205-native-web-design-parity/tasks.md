@@ -86,3 +86,5 @@
 
 ## T4 継続チェックポイント：会話・Tools・履歴・要約設定
 既存会話/Tools/履歴/要約設定から実current APIへ接続し、本文ページング、メモCRUD/ToDo、旧source成功ACK、実child新tabへの履歴再開、共有CAS設定の解除/復元、要約生成/増分更新/再構築/取消、連続設定変更の最後のdraft保持を隔離候補で確認した。paneなしモデル候補は既存Catalog brokerを使用。限定証拠はtest-result末尾。T4は未完了のまま：全AgentInfo/既読・通知、グラフ端末窓、サブエージェント、利用状況・資源、agent予約対象と正式taskcheckを継続。候補接続のみのため全体受入率は変更しない。
+
+T4グラフ端末窓の中間実績: 既存窓/Host/Clientの単一view合成を結線し、候補の2窓実paint/ACK、pin、実gripによる縮小/移動、A/B入力分離、close、base復帰と続く実入力を検証。復帰時fitの有効入力欠落を修正前unit失敗/修正後同browserで確認。3窓上限・再接続/pin復帰・別tab等の残代表、AgentInfo/利用状況等と正式T4taskcheckは未了。旧attach wireは送信しない。

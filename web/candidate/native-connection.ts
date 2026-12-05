@@ -40,6 +40,9 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   setCustomCatalog(catalog: CommandCatalog): void;
   openSchedules(changed: () => void): Promise<void>;
   closeSchedules(): void;
+  setGraphView(enabled: boolean, panes: string[], active: string | null): Promise<void>;
+  paintGraphPane(pane: string, current: () => boolean): Promise<string>;
+  resizeGraphPane(pane: string, run: string, size: {cols:number;rows:number;pixelWidth:number;pixelHeight:number}, current: () => boolean): Promise<void>;
   startGraph():void;
   stopGraph():void;
   startGraphAgent(pane:string,kind:string,name:string,current:()=>boolean):Promise<void>;
@@ -48,6 +51,44 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   let viewing: Promise<void> = Promise.resolve();
   let viewRevision = 0;
   let fitEnabled = true;
+  let graphView = false;
+  let graphPanes: string[] = [];
+  let graphActive: string | null = null;
+  let inputScope = 0;
+  let graphConnection: string | null = null;
+  let baseView: ParamsOf<'client.view'> | null = null;
+  const graphResizes = new Map<string, Promise<void>>();
+  async function setGraphView(enabled: boolean, panes: string[], active: string | null): Promise<void> {
+    const unique = [...new Set(panes)];
+    if (unique.length > 3 || active !== null && !unique.includes(active)) throw new OperationError('invalid_input');
+    if (graphConnection === client.connectionId && graphView === enabled && graphActive === active && unique.length === graphPanes.length && unique.every((id, i) => id === graphPanes[i])) return viewing;
+    if (graphView !== enabled || graphActive !== active) inputScope++;
+    graphConnection = client.connectionId; graphView = enabled; graphPanes = unique; graphActive = active;
+    const revision = ++viewRevision;
+    if (!enabled && baseView) { await request('client.view', baseView); return; }
+    viewing = client.view(enabled ? unique : [], enabled ? active : null);
+    await viewing;
+    if (revision !== viewRevision) await viewing;
+  }
+  async function paintGraphPane(pane: string, current: () => boolean): Promise<string> {
+    await viewing;
+    if (!graphView || !graphPanes.includes(pane) || !current()) throw new OperationError('stale_connection');
+    return client.paintGraphPane(pane, () => graphView && graphPanes.includes(pane) && current());
+  }
+  async function resizeGraphPane(pane: string, run: string, size: {cols:number;rows:number;pixelWidth:number;pixelHeight:number}, current: () => boolean): Promise<void> {
+    const hadPending = graphResizes.has(pane);
+    const previous = graphResizes.get(pane) ?? Promise.resolve();
+    const work = previous.catch(() => {}).then(async () => {
+      if (!graphView || !graphPanes.includes(pane) || !current() || !client.canResize(pane, run)) return;
+      const frame = view?.frame(pane);
+      if (!frame || frame.header.run_id !== run) return;
+      const target = resizeForFrame(size, frame);
+      if (!target || !hadPending && target[0] === frame.header.cols && target[1] === frame.header.rows) return;
+      await client.resize(pane, run, ...target);
+    });
+    graphResizes.set(pane, work);
+    try { await work; } finally { if (graphResizes.get(pane) === work) graphResizes.delete(pane); }
+  }
   let customCatalog: CommandCatalog | null = null;
   const schedules = new NativeSchedules(client);
   const graph = new NativeGraph(client,event=>view?.onGraphEvent?.(event),()=>view?.onGraphGap?.());
@@ -244,6 +285,8 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     }
     if (view && method === 'client.view') {
       const input = params as ParamsOf<'client.view'>;
+      baseView = input;
+      if (graphView) return {} as ResultOf<M>;
       const panes = input.visible.map(item => item.paneId);
       const selected = view.active();
       const revision = ++viewRevision;
@@ -262,9 +305,15 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
         const frame = view.frame(item.paneId), status = client.statuses.get(item.paneId);
         if (!frame || !status?.run_id || status.run_id !== frame.header.run_id || !client.canResize(item.paneId, status.run_id)) continue;
         const size = resizeForFrame(item, frame);
-        if (!size || size[0] === frame.header.cols && size[1] === frame.header.rows) continue;
+        if (!size || !graphResizes.has(item.paneId) && size[0] === frame.header.cols && size[1] === frame.header.rows) continue;
         if (revision !== viewRevision) throw new OperationError('stale_connection');
-        await client.resize(item.paneId, status.run_id, ...size);
+        const previous = graphResizes.get(item.paneId) ?? Promise.resolve();
+        const resizing = previous.catch(() => {}).then(async () => {
+          if (graphView || revision !== viewRevision || connection !== client.connectionId || !client.canResize(item.paneId, status.run_id!)) return;
+          await client.resize(item.paneId, status.run_id!, ...size);
+        });
+        graphResizes.set(item.paneId, resizing);
+        try { await resizing; } finally { if (graphResizes.get(item.paneId) === resizing) graphResizes.delete(item.paneId); }
       }
       if (revision !== viewRevision) throw new OperationError('stale_connection');
       return {} as ResultOf<M>;
@@ -509,6 +558,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     openSchedules: changed => schedules.open(changed),
     closeSchedules: () => schedules.close(),
     setCustomCatalog(catalog) { customCatalog = catalog; },
+    setGraphView, paintGraphPane, resizeGraphPane,
     attachCustomPopup: (pane,run,current,render) => client.attachCustomPopup(pane,run,current,render),
     async login(token, method): Promise<LoginResult> {
       try {
@@ -531,7 +581,12 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     logout: () => client.logout(),
     request,
     sendInput(pane, value) {
-      try { client.input(pane, typeof value === 'string' ? new TextEncoder().encode(value) : value); }
+      const scope = inputScope, connection = client.connectionId, inGraph = graphView;
+      const current = () => connection !== null && connection === client.connectionId && scope === inputScope &&
+        (typeof document === 'undefined' || !document.hidden) && graphView === inGraph &&
+        (!inGraph || graphActive === pane && graphPanes.includes(pane));
+      if (!current()) return;
+      try { client.input(pane, typeof value === 'string' ? new TextEncoder().encode(value) : value, current); }
       catch (error) { client.report(error); }
     },
   };

@@ -499,3 +499,46 @@ Received: 1
 - `web-design-parity-summary-queued-settings-v2` exit0/3.642秒 SHA4587ab2f34a2a67bff26e8be9711f60478ec051f5886cb3c97b046f27c64c2f1：同保留ACK fixtureで同一physical socket、後続medium draft/期待revisionの実保存ACKと再読込medium保持PASS。
 
 正式T4taskcheckは未開始。欠測AgentInfoを架空時刻/完了回/既読へ変換しない。残Agent表示/通知・グラフ端末窓/サブエージェント/利用状況/資源・agent予約対象を継続。正式入口/全画素/clean worktree smokeとfresh finalは後続、全体受入率は変更しない。
+
+連続設定変更の修正前fixtureの生出力（上記summary-queued-settings-v1.log、socket番号のstrict比較）:
+```
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+2 !== 1
+
+    at file:///workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-design-parity-primary/check-summary-queued-settings.mjs:66:104 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 2,
+  expected: 1,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+```
+
+## T4 次の表示経路：core先行検証（未結線）
+`web-design-parity-agent-display-core-v1` exit0/21.726秒 SHA54837fd305e06fe96975910bcab898a8399330c65386803cd03e67bb512508b7。HEAD30e87937上のagent-observation lib.rs/tracker.rsだけを固定し、scopedfmt/checkとrelease/lockedの同crate全lib70件PASS。追加display純粋1件はgrace/実epochのsince維持/confirmed working→idle一度/gap/wallclock後退を確認。既存実PTY/identityとgraph timeline試験もPASSだが、display seen範囲/graph削除後保持の追加試験はこの時点で未実行。runtime owner/WS/scheduler/既存Vueへの表示結線は未了、受入率は変えない。以後core編集を再開しており、正式candidateは後続gateで固定し直す。
+
+## T4 グラフ端末窓（最初の実利用経路）
+HEAD30e87937上のWeb6files差分、Rust binは前checkpointのまま。元GraphTerminalController/Window/Hostとnative Client/bridgeをrootが照合。既存UIを維持し、一つのClient.viewへbase/窓を合成、run/paint/ACKとFIFOを再利用する。最大3/別tab/再接続等の残代表をこの限定証拠に含めない。
+- `web-design-parity-graph-terminal-web-v1` exit2/11.236秒 SHAf8c1b608748608beb3bd55a120afb5a4ec3389dd6155b295159fd2e0e68b6e52：新paintGraphPaneのsnapshot推論TS7022。v2 exit2/11.488秒 SHA97681d82017bb78ee64fa50c2696651647c194d3ff3e4921b962c21f7bcdb4d3：同名の既存handoverへ注釈を誤適用。rootが実場所を特定し、無関係変更を戻して正しい新methodへ実Snapshot型を明示。
+- `web-design-parity-graph-terminal-web-v3` exit0/19.957秒 SHA72ec2055192a87fdca6f7d140cecb9b333a33f9e83f3f82791eef6a555cc75f3：type/build、candidate12件（connection7/bridge5）、normal208件（Client194/terminal14）PASS。非active pane再paint、遅paint/close失効、basecommit競合、resize直列収束を含む。
+- `web-design-parity-graph-terminal-browser-v1` exit1/35.843秒 SHAc35903d24242046bb809fb0302f0b460485725f950179a9e2c5c79d6f1cba2df：A窓attached後、窓がBノードに重なり通常clickが遮られたfixture配置の失敗。root画像確認後、viewport1920x1080と実grip key操作で窓を縮小/移動。forceclick/DOMstyle操作や製品変更は行わない。
+- `web-design-parity-graph-terminal-browser-v2` exit1/23.956秒 SHAc562fa2b43e2de408ef201ff339837bfb869e3cdf9d9cfe7ef3ee420d6e5d51b：2窓の実paint/ACK/pin/縮小移動、B/A実入力分離とclose/base DOMは成功、base復帰入力の末尾欠落で失敗。root実framesで同B run入力がBASE_RETURN_Oまで送られ、通常fitの再commitで後続が止まることを確認。新adapterのinput guardがfit用viewRevisionまで比較していた。
+- `web-design-parity-graph-input-revision-before-v1` exit1/2.252秒 SHA4e40e23f90e72f35d50eb0fc1d63871eb536d0acf85fb3bcac05c0838992e457：testのみ追加し修正前1failed/7passed。狙った生出力:
+```
+FAIL native-connection.test.ts > native candidate connection > keeps queued input current across a same-pane base commit but fences graph ownership changes
+AssertionError: expected false to be true // Object.is equality
+- Expected
++ Received
+- true
++ false
+native-connection.test.ts:73:27
+71| expect(baseGuard()).toBe(true);
+72| await port.request('client.view', base);
+73| expect(baseGuard()).toBe(true);
+```
+D37によりinputScopeをgraph mode/activeの実変更に限定。mode/activeを戻しても旧guardは復活しない。
+- `web-design-parity-graph-terminal-web-v4` exit0/16.090秒 SHAb22152d25b87e7baf161e19b4569a6d73834683a231ce64d8f544211a1402944：変更adapter/testのtype/buildと8件PASS。未変更Client/terminal208件は繰り返さない。
+- `web-design-parity-graph-terminal-browser-v3` exit0/9.459秒 SHA5fd8ce5764ae139966792ad236b001adf57e2559bf3559c80a39689391925c19：同v2 fixtureで2窓実paint/focus/入力先分離・close・base復帰後の入力応答PASS。旧pane.attach/attach_resize/detach送信なし、pageerrorなし。
+候補の限定実績で、T4/正式配布/全体受入率は未変更。残代表と全AgentInfo/利用状況等、正式taskcheckとclean worktree smokeは継続。
