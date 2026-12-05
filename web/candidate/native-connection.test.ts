@@ -1,0 +1,51 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Client } from '../src/client';
+import { nativeConnection } from './native-connection';
+import type { Snapshot } from '../src/protocol';
+
+describe('native candidate connection', () => {
+  it('authenticates without starting and starts once for concurrent connect calls', async () => {
+    let finish!: () => void;
+    const start = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const authenticate = vi.fn(async () => {});
+    const port = nativeConnection({ authenticate, start } as unknown as Client);
+    expect(await port.login('token')).toEqual({ ok: true });
+    expect(authenticate).toHaveBeenCalledWith('token');
+    expect(start).not.toHaveBeenCalled();
+    port.connect(); port.connect();
+    expect(start).toHaveBeenCalledTimes(1);
+    finish();
+  });
+
+  it('rejects unsupported operations and does not claim OTP authentication', async () => {
+    const authenticate = vi.fn();
+    const port = nativeConnection({ authenticate } as unknown as Client);
+    expect(await port.login('code', 'otp')).toEqual({ ok: false, reason: 'http_error', status: 501 });
+    expect(authenticate).not.toHaveBeenCalled();
+    await expect(port.request('machine.list', {})).rejects.toThrow('Not connected');
+  });
+
+  it('updates active ownership on an unchanged view and resizes a later-painted pane', async () => {
+    const limits = { min_columns: 2, max_columns: 200, max_rows: 100, visible_cells: 10000,
+      allocated_cells: 1000000, scrollback: 1000 };
+    const frame = (pane: string) => ({ header: { pane_id: pane, run_id: `run-${pane}`,
+      cols: 80, rows: 24, limits } } as Snapshot);
+    const frames = new Map([['a', frame('a')]]);
+    const statuses = new Map([['a', { status: 'running', run_id: 'run-a' }], ['b', { status: 'running', run_id: 'run-b' }]]);
+    const show = vi.fn(async () => {}), resize = vi.fn(async () => {});
+    const client = { view: show, resize, statuses, connectionId: 'connection', canResize: () => true } as unknown as Client;
+    let active = 'a';
+    const port = nativeConnection(client, { active: () => active, frame: pane => frames.get(pane) });
+    const payload = { workspaceId: 'workspace', tabId: 'tab', visible: [
+      { paneId: 'a', cols: 80, rows: 24, pixelWidth: 800, pixelHeight: 480 },
+      { paneId: 'b', cols: 100, rows: 30, pixelWidth: 1000, pixelHeight: 600 },
+    ] };
+    await port.request('client.view', payload);
+    expect(resize).not.toHaveBeenCalled();
+    frames.set('b', frame('b'));
+    active = 'b';
+    await port.request('client.view', payload);
+    expect(show).toHaveBeenLastCalledWith(['a', 'b'], 'b');
+    expect(resize).toHaveBeenCalledWith('b', 'run-b', 100, 30, 1000, 600);
+  });
+});

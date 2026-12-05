@@ -27,7 +27,7 @@ import { OPERATOR_LAUNCH, OPERATOR_LIST, OPERATOR_PAGE_BYTES, OPERATOR_RECEIPT_B
   type OperatorPage, type OperatorReceipt, type OperatorReference, type OperatorSelection } from './machine-operator';
 import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
   type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
-import { document, exitReport, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
+import { document, exitReport, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, text, uuid,
   type Document, type PaneStatus, type Snapshot, type UUID } from './protocol';
 import { registrationBody, registrationEdit, registrationRecord, registrationSource, registrationTarget, sameRegistrationTarget, matchesRegistration,
   type RegistrationTarget, type RegistrationEdit, type RegistrationSource, type RegistrationRecord } from './registrations';
@@ -64,6 +64,11 @@ import {
 } from './notifications';
 
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
+export interface BrowserContext {
+  server_version: string;
+  host: { os: 'linux' | 'windows' | 'darwin' | 'other'; hostname: string | null };
+  terminal: { default_scrollback_lines: number };
+}
 export class OperationError extends Error {
   constructor(readonly code: string) { super(code); }
 }
@@ -231,6 +236,8 @@ export class Client {
   readonly statuses = new Map<UUID, PaneStatus>();
   get status(): PaneStatus | null { return this.active ? this.statuses.get(this.active) ?? null : null; }
   private connection: UUID | null = null;
+  /** Server-issued identity of this live socket, or null once it is retired. */
+  get connectionId(): UUID | null { return this.connection; }
   private socket: Socket | null = null;
   private renderConnection: () => boolean = () => false;
   private epoch = 0;
@@ -336,9 +343,24 @@ export class Client {
     this.phaseTo('connecting'); await this.open(this.epoch);
   }
   async login(token: string): Promise<void> {
+    await this.authenticate(token);
+    await this.start();
+  }
+  /** Authenticate without opening a socket, for callers that own the connect step. */
+  async authenticate(token: string): Promise<void> {
     const result = object(await this.http('/api/v1/login', { method: 'POST', body: JSON.stringify({ token }), headers: { 'Content-Type': 'application/json' } }), ['authenticated']);
     if (result.authenticated !== true) throw new ProtocolError();
-    await this.start();
+  }
+  async browserContext(): Promise<BrowserContext> {
+    this.requireReady();
+    const epoch = this.epoch, connection = this.connection;
+    const value = object(await this.http('/api/v1/browser-context'), ['server_version', 'host', 'terminal']);
+    if (epoch !== this.epoch || !connection || connection !== this.connection || this.phase !== 'ready') throw new OperationError('stale_connection');
+    const host = object(value.host, ['os', 'hostname']), terminal = object(value.terminal, ['default_scrollback_lines']);
+    if (host.os !== 'linux' && host.os !== 'windows' && host.os !== 'darwin' && host.os !== 'other') throw new ProtocolError();
+    const hostname = host.hostname === null ? null : text(host.hostname, 4096);
+    return { server_version: text(value.server_version, 4096), host: { os: host.os, hostname },
+      terminal: { default_scrollback_lines: integer(terminal.default_scrollback_lines, 0, 10000) } };
   }
   async logout(): Promise<void> {
     // A failed logout must not claim that the server revoked its cookie.
@@ -2699,6 +2721,12 @@ export class Client {
     this.requireReady(); const entry = this.entries.get(uuid(pane)), status = entry?.status;
     if (entry?.draining || !this.visible.has(pane) || run !== undefined && status?.run_id !== run || !status?.run_id || status.status !== 'running' || !this.connection) throw new OperationError('not_running');
     return { path: `/api/v1/panes/${status.pane_id}`, headers: { 'Soda-Connection-Id': this.connection, 'Soda-Run-Id': status.run_id }, epoch: this.epoch };
+  }
+  /** Whether this connection has a painted live run that can accept a resize. */
+  canResize(pane: UUID, run: UUID): boolean {
+    const entry = this.entries.get(pane);
+    return this.phase === 'ready' && this.connection !== null && this.visible.has(pane) &&
+      !!entry && !entry.draining && entry.painted && entry.status?.status === 'running' && entry.status.run_id === run;
   }
   async stopPane(pane: UUID): Promise<void> {
     const fence = this.fence(pane);

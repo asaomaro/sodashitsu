@@ -38,3 +38,68 @@ metadataはコンパイル前静的点検を先行済み。server lib単体とso
 
 ## T2中間状態
 既存sourceの候補取込と認証/投影/描画の接続は未完成。新APIが動いたことをT2完了・既存Vue全体の同等性・画素一致とはしない。candidateは通常配布へ切替えず、既存default entry/distを維持。
+
+## T2候補型検査v2（修正前記録）
+`web-design-parity-candidate-web-v2` exit2/11.190秒、SHA a96541a23cd9338e38dc286150b1133374967aae7e76828dbbd956e40bceaf7d。v1の重複キー2件は解消。未取得をunknownとして表す型拡張に伴い、15ファイル/32件の型エラー。agentのundefined、cols/rows/host等のnullが中心。失敗rawはimmutable logに保存。buildとunitは未到達、段階修正のためソース固定を解除する。
+
+## T2候補v3の限定gate
+`web-design-parity-candidate-web-v3` exit0/15.788秒、SHA a0eebb88bfa64918103d4dfe2c1452fab095f62318c24770439f3fddc4298d8d。candidate vue-tsc、Vite build、3files5unit PASS。font未解決警告を受け、固定sourceのfontとlicense類をpublicへ取り込んだ後のassets build（candidate-assets-v1）はexit0/2.254秒、SHA180d633a7dc164251ebcca263fa5bb619237822e0247708d8d9b0033a47e3d6a、font警告解消（chunk size警告は残る）。通常dist不変更、実PTY接続はまだ未確認。
+
+## T2実ブラウザ診断v1（fixtureの失敗を先に記録）
+`web-design-parity-candidate-browser-v1` exit1/0.396秒、SHA fe4c6af23158c1d2a8dc2941da424d2e3321749d1a6a9f95faac8f6eef686cee。raw `AssertionError: assert(token); actual undefined`。子のstdout readyとstderr token通知を異なるstreamで受けるfixtureが、stdout先着時にtokenを待たず検査した。ブラウザは未起動で、製品の不具合ではない。両通知を待つ修正をして別labelで再確認する。
+
+## T2実ブラウザ診断v2（修正前記録）
+`web-design-parity-candidate-browser-v2` exit1/10.525秒、SHA1ccf239822d2d3edff605522c6b1157ff4ddee17e9884a9b0c287fccf934a5c0。ready/token両通知を待った後、実normalログインは接続待ちのまま、`.app-shell` が8000ms以内に現れず。診断JSONにはpageerror0、native `/api/v1/ws` の再接続6回、未移設の `/api/login-settings` 呼出し1回が残った。画像/診断は私有 `/tmp/soda-workspace-organization-candidate-browser-v2-2cwuup0c/tmp/native-vue-candidate-NZQOo6`。T2は未受入、旧API呼出しとsnapshot/ready callbackの失敗を修正する。以降のfixture失敗はmatcherResultの入力値を生出力せず、Error.messageのみを出すようにする（診断用合成tokenもログへ持ち込まない）。
+
+## T2候補ブラウザv3（fixture修正前）
+`web-design-parity-candidate-browser-v3` exit1/9.373秒、SHA7e05495ee0505525ca8b76f791ef4a9d75ec8391f5c3e01fd7ab76bf014072f4。pageerrorなし、legacy HTTPなし。consoleではnative WebSocketがERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKSで拒否。Playwright route.fulfillでトップ文書を供給したfixtureのアドレス空間分類が疑われるため、製品投影ロジックを変更せず、実loopback HTTPで静的配信とAPI/WS中継を行うfixtureへ修正する。ブラウザ保護の無効化は行わない。
+
+## T2候補ブラウザv4（観測fixture修正前）
+`web-design-parity-candidate-browser-v4` exit1/10.026秒、SHAd76904d536a345c0eaa57d543ead717da95c7e296c1937c88c3e661dfbb01916。実loopback HTTP配信によりLNA拒否は解消し、正常ログインからapp-shellと端末textareaへ到達。sourceが有効化していないaccessibility-treeを待った試験の誤りで失敗。root目視では入力後も端末は空白のためPTY描画成功は未確認。ブラウザ自身のWS送受信と描画を観測するfixtureに改め、表示失敗の有無を切り分ける。
+
+## T2候補ブラウザv5（観測fixture修正前）
+`web-design-parity-candidate-browser-v5` exit1/9.424秒、SHAf88e90f0feb3936486b173160f6abc2040ea06e1bc9c074f2bcd6c6f9f7f4cc4。nativeはJSON terminal_begin/rows/commitでありbinary frameではないため、binary受信待ちはfixture誤り。ブラウザ自身のpane_subscribe→terminal_commit→pane_ackまで実測。初期paint完了前にキーを打つ競合も除くため、ブラウザが送るpane_ackを待ってから入力し、ブラウザのterminal_rowsにechoが届くことと画像を確認する。
+
+## T2候補ブラウザv6（限定PASSと残課題）
+`web-design-parity-candidate-browser-v6` exit0/1.745秒、SHAee6195ebeb7ce8e47ba5503f998e7c9b329abeea1cebab470829c05ec6f9b1d7。通常LoginViewからRust cookie認証、app-shell、ブラウザ自身のpane_subscribe/初回pane_ack後にキーボード入力、実catからterminal_rowsにNATIVE_VUE_ECHOが戻ることを確認。pageerror0/legacy HTTP0。rootはterminal-after-input.pngを目視し描画を確認したが、左端の文字が切れているため正しい表示は未受入。固定TS TerminalPane.vue:36/94/124はサイズ権限なし時に中央配置し、候補projectSessionが旧sizeOwnerClientIdをnullにしているため、その表示条件に入る。nativeにないowner IDを作らず、実native resizeと画面寸法制御の事実を結線する。再接続と選択はまだ未検証、T2未完了。
+
+## T2寸法接続の型検査v4（修正前）
+`web-design-parity-candidate-web-v4` exit2/9.727秒、SHA9c2571bb3a2833ad18d72199d092ccc6db1d47c7487f96f7a0eaf5a3b0f39ccc。native-main.ts257のactive &&式が空文字unionを作るためTS2339を3件検出。build/unit未実行。生ログ保存後、明示三項式への修正を依頼した。
+
+## T2寸法接続の候補gate v5
+`web-design-parity-candidate-web-v5` exit0/13.067秒、SHA0e03056cb2a35467447d2aa066522eb869a48850c304af2b4a888d799fae8cfa。candidate vue-tsc、Vite build、4files7unit PASS。通常production入口/dist不変更。
+
+## T2候補ブラウザv7
+`web-design-parity-candidate-browser-v7` exit0/3.354秒、SHA15829437b3056dc390cd2814b394a86e975e4848fea191ddc856403e009546ac。2つの実cat workspaceを隔離native serverに用意し、通常LoginViewでログイン。browserのpane_ackを待って入力→echo terminal_rows→同sequenceのpaint後ACK、UIのworkspace選択後の実pane_idへの入力、実resize200、proxyのWSだけ切断→別connection_idのwelcome→再paint/入力echoを確認。pageerror0/legacyHTTP0。rootはterminal-reconnected.pngを目視し文字先頭のclip解消を確認。sourceと同条件の全画面画素比較/全機能接続をPASSとしたものではない。配信は隔離loopback proxyで、sodaに埋め込む正式配布はT7/testに残る。T2 R1独立点検開始。
+
+## T2 R1修正前のブラウザ負対照
+`web-design-parity-candidate-browser-pre-r1` exit1/10.727秒、SHA6b4c15e72218a979cdf7a1b3069a3b35fb4dbae3e5f002be39fa64c7e1dde671。修正前build candidate-web-v5の同一配布物を使い、fixtureに実splitを追加。最初のpaneでSELECTED_VUE_ECHOの入力・受信後、同じtabの別paneをクリックしてaria-current=trueになってもSPLIT_FOCUS_ECHOのpane_inputが出ず、echo待ちで失敗。狙った入力所有更新不具合を検出。失敗生出力:
+```text
+Error: expect(received).toBeGreaterThan(expected)
+Expected: > 0
+Received:   0
+Call Log:
+- Timeout 8000ms exceeded while waiting on the predicate
+```
+非選択paneの後着paint/resizeは独立指摘と修正後試験で確認し、この負対照だけで両指摘の独立検出とはしない。
+
+## T2 R1修正後の限定gate
+`web-design-parity-candidate-web-v6` exit0/11.908秒、SHAb126f240a4fe8a3889a3c5bb7f9ba2048d1d7d94a69343cb870b553c6cf63e06。型/build/5files9unit PASS。`web-design-parity-candidate-browser-v8` exit0/3.811秒、SHA113223358a8fbb0800d67180b1355dd3b9ed8c21514e2ded666c9177701fa979。同じ2pane fixtureでフォーカス変更後SPLIT_FOCUS_ECHOの実入力/応答/paintACKと再接続を確認。旧候補失敗との正負が揃った。
+
+## T2 R2負対照fixtureの取り違え
+`web-design-parity-candidate-negative-r2` exit1/1.094秒、SHA1606a8a374bc7aadf18f29f72175e695e8a87092bdd36887a81279f05327cac7。差替え控えの取得時点が修正後で、同一修正済みソースを戻していたため試験はPASS、negative unexpectedly passedでfixture失敗。bytes/modeはfinallyで同一復元済み。不具合検出証拠には数えない。R2指摘時のframe有無判定を正確に再構成して取り直す。
+
+## T2 R2負対照v2
+`web-design-parity-candidate-negative-r2-v2` wrapper exit0/1.195秒、SHA8bf470868e58d738e393c0da1686cae90af0349955584b32bd4aec48899e1d15。修正前の判定条件だけを再構成したcompositionを一時適用し、単体は期待どおりexit1。同run再表示で4回目のcommitが欠ける失敗を確認。finallyで修正済みsourceのbytes/modeが同一に戻ったことを確認。失敗生出力:
+```text
+FAIL view-refresh.test.ts > view refresh wiring > commits an unchanged view after selection and after a pane first paints
+AssertionError: expected "vi.fn()" to be called 4 times, but got 3 times
+❯ view-refresh.test.ts:52:21
+52| expect(request).toHaveBeenCalledTimes(4);
+```
+
+## T2 R2修正後gateと採用範囲
+`web-design-parity-candidate-web-v7` exit0/13.923秒、SHA19b636c7e6a202d0b188683887e2ed3629cf9180d383830158fa1de73cf9cfa8。型/build/5files9unit PASS、同run再表示の回帰を含む。rootは採用treeを固定原典とbytes比較し453fileが無改変、20fileの変更とnative composition追加を確認。変更はunknown型、旧移行除去、current接続・描画・寸法境界等。全画面・mobile・各ツール接続はT3以降、正式Rust埋込配布と同条件画素比較はT7/testで残る。T2taskcheckは2round実施しR2の修正再点検をfresh finalへ明示継承。
+
+## T2コミット前確認
+`aidev verify --strict` PASS。差分whitespace検査は、無改変コピーのpaneName.ts/terminalHostKit.tsの末尾空行とfontの原文license末尾spaceを報告。出所を保持するため原典とlicenseは整形しない。旧workspace-organizationのCLI/TUI/Web未完了差分は保全し、client.tsはT2のauth/context/connection/resize追加だけをindexへ分離した。

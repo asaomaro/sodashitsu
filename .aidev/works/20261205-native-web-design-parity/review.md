@@ -10,3 +10,12 @@
 
 ## T2 metadataのコンパイル前静的点検
 別contextでAPI/型/認証/fixture/defaultを点検。実害の指摘0。「Axum GETはHEADも受けるのでGET専用を厳密に求めるなら拒否が必要」という条件付き指摘は、通常HTTPのHEADも同じ認証を通り本文が出ず、今回GET以外のHEAD禁止は要件でないため採用しない。新たなメソッド制限基盤は追加しない。rootは実コードを読んでactor拒否/cookie検証/no-store、固定procのbounded読取、実LiveConfig.scrollbackを確認。正式T2全体taskcheckは未実施。
+
+## T2 R1 タスク点検ログ
+- [must][conv:-] ViewSync.ts:101の重複判定に選択paneがなく、同tabの分割paneを選択してもnative Client.activeが更新されず入力を拒否する / 対応: 修正依頼中。
+- [must][conv:-] native-connection.ts:28は未paintの可視非選択paneをresizeせず、その後publishPaneだけでは寸法を再適用しない / 対応: 修正依頼中。
+返却のタグ表記だけ同一2件を[conv:-]へ訂正して受領、CLIreport2。2paneの実browser操作を対象検証に追加する。
+
+## T2 R2 タスク点検ログ
+- [must][conv:-] native-composition.ts:36は前回frameの有無で初回を判定するため、同connection/runで非表示から再表示した非選択paneの後着描画でresizeを再適用しない / 対応: 修正依頼中。
+R1のfocus更新は実browser負対照と修正後PASSで確認。R2 report1。maxTaskCheckRounds=2を維持し追加taskcheckを行わず、この修正と限定回帰を記録して後続のfresh finalで点検する。

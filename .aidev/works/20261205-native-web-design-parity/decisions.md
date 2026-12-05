@@ -13,3 +13,6 @@
 - D8: T7の正式な全ケース/画像比較はtest工程で一度実施する。T7 codingは配布候補・整理・fixture/手順準備であり、正式PASS前に全ACを受入へしない。T1の候補は選定/理由/未決定状態まで確定し、本採用は回答を待つ。
 
 - D9: nativeのpane起動はruntime/panes/owner.rs::prepare_startでLiveConfig::defaultを使用。scrollbackの取得元はterminal::LiveConfigで、PTY queueのLimitsではない。browser-contextはその実構成値とversion/OS/取得可能なhostnameだけを通常cookieで提供し、サイズ権限を作らない。
+
+- D10: T2の中間候補は通常productionを切替えず、隔離loopback HTTP配信/proxyで既存Vueから実native認証/API/WS/PTYを検証する。Rust埋込配布からの正式全経路・画素比較はD8どおりT7/testへ集約し、各taskごとにserverを再コンパイルしない。T2の限定PASSを正式配布や全機能同等性と混同しない。
+- D11: T2独立点検R2で非選択paneの再表示時resize欠落を検出。2round上限は増やさず、修正と限定回帰を行い、未再点検部分を明記してfresh finalで判定する。

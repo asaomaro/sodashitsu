@@ -28,12 +28,14 @@
       AC: AC1, AC6
       検証: 既取得の20利用単位の比較、固定 HEAD、既存単体、source build と隔離ブラウザのログイン表示の証拠・限界を照合して記録する。候補2件は既存代替とコストを記載し、採用状況を明示する。文書のため個別の独立点検は `cross` へまとめる。
 
-- [ ] T2: 既存 Vue をビルドし、通常認証から実端末と再接続までを結ぶ
+- [x] T2: 既存 Vue をビルドし、通常認証から実端末と再接続までを結ぶ
       対象: TS `packages/web/src/App.vue::template`、`packages/client-core/src/net/ports.ts::ConnectionPort`、`packages/web/src/store/StoreAdapter.ts::applySnapshot`、`packages/web/src/term/TerminalRegistry.ts`、native `web/src/client.ts:335`／`Client.start`／`Hooks`、`web/src/terminal.ts`。根拠は design の接続・端末節と現行ログインの一次照合。
       依存: T1
       AC: AC2, AC4, AC5, AC-I4, AC-I5
       留意: 既存 LoginView は `port.login` 成功後に `port.connect` を呼び、現行 `Client.login` は認証後に `start` まで行う。認証処理と `start` を分けて既存の呼び出し契約を保ち、採用 Vue には `port.login` で認証、`port.connect` で `start` を割り当てる。ネストした現行 `Document` から画面用 `SessionSnapshot` へ投影する際は、実際の接続 ID とサイズ所有を使い、既存の flat 構造に合わせてドメイン ID や所有権を新設しない。run と pane 個別の描画確定は現行端末経路で照合する。
       検証: 参照パスと取り込み差分を記録し、Rust が配布する候補で通常ログイン、workspace/tab/pane 選択、確定フレーム表示、実 PTY の入力往復、切断後の再接続を確認する。旧フレーム・入力先・フォーカスの失効を観測し、接続と所有を独立点検する。
+
+      実績: 候補の通常認証/2workspace・split pane選択/実PTY入出力/resize/再接続を確認。T2限定gate完了、Rust埋込配布・全画素一致はD8/D10によりT7/testへ集約。独立点検R1/R2修正済み、R2修正の再点検はfresh finalへ継承。
 
 - [ ] T3: 作業場所の編成、設定、モバイルと端末操作を既存導線で成立させる
       対象: TS `packages/web/src/components/Sidebar.vue`、`packages/web/src/components/TabBar.vue::onTabPointerDown`、`packages/web/src/actions/ActionDispatcher.ts::movePaneToTab`、`packages/web/src/theme/ThemeController.ts::applyUiStyle`、`packages/web/src/mobile/MobileShell.vue`／`ExtraKeys.vue`、native `web/src/components/WorkspaceSession.vue::template`。根拠は監査表の shell・設定・端末と design の編成範囲。
