@@ -100,3 +100,5 @@ T4資源の中間実績: Linuxの実server/owned PTY採取・共有cache・既�
 T4 forkの中間実績: 既存ダイアログから同じ場所/新worktreeへcurrent preview/start/statusを接続。表示観測の単一run競合と確定computedの短絡を実GUIで検出・修正し、実child入力まで確認。受領済操作は閉鎖後も継続し結果不明を再送しない。子命名/notice送信・残代表と正式T4taskcheckは未了。
 
 T4稼働中の子の中間実績: 実初回受領時刻と既存HTTP一覧を既存Sidebar/PaneInfo/Graphへ投影。protocol200/Web owner1・decoder3/type/buildと、実2子の開始/重複/停止/known0/親clear旧行退役を候補GUIで確認。子本文/履歴/usage/送信・他provider・正式T4taskcheckは未了。
+
+T4 agent予約の追加実績: 13ef1598候補の既存GUIで実agent対象に予約作成→手動実行→送信済み履歴→実PTYの指示1回を確認。入力待ちは正式hookと実composerの両方を使用。先のagent対象投影/GUI未了をこの限定経路で解消。desktop reminder/他T4経路/正式taskcheckは継続。

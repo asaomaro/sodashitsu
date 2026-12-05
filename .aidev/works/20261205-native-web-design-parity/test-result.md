@@ -625,3 +625,10 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 91 filtered out;
 
 `web-design-parity-subagents-browser-v2` exit1/40.922秒 SHA5e7315626a700d1636af9e3e61000f51fdc0590c71d7abf7e23f4b5700dbe433：実2子・kind更新時の初回時刻保持・個別Stop・known0とSidebar/情報表示はPASS。最後のclearは入力文字だけ送られEnterの物理送信前に情報を開いて入力資格を退役させたため、親切替待ちが失敗。fixtureはEnterのprimary WS送信/応答を待ってから情報を開く形へ変更。製品は同じbin/bundleを保持。
 `web-design-parity-subagents-browser-v3` exit0/16.181秒 SHA7e21c5c3afa4bcee16089044a96e68b7b6fd517e763ad3c68a9d4c1ac67d0239：同製品で上記全操作と同run親clear後の実unreported・情報の新sessionと件数—・旧子行退役PASS。64/256容量はprotocol unit/server metadataの範囲であり、このGUIは2子。hidden/切断・多親競合、正式子本文/履歴/個別usage/送信、他provider等は含めない。正式T4taskcheck・配布入口切替・clean worktree smoke・fresh finalは未了。T4チェック/全体受入率は据置き。
+
+
+## T4 エージェント対象の予約（13ef1598、製品変更なし）
+rootが原典ScheduleViewの対象/保存/実行導線とcurrent NativeSchedules/fromView・schedulerのPromptScopeを照合。
+`web-design-parity-agent-schedule-browser-v1` exit1/3.995秒 SHAa458b07f1599d689ef17609cd0f059fb4bd3f27fe882b085919cd6789822db38：実agent対象job登録と一覧表示は成功。fixtureが作成receipt{id,revision}をdraftと誤読。primary browserの続くGET document.jobs[].draftで確認する形へ修正。
+`agent-schedule-browser-v2` exit1/33.883秒 SHA7506bbb338843a1b89db21b5ae99102335ea85261475bc855ef1c0bbdad4cdd6：登録/手動実行は成功、配送は正式な入力待ち報告のないfixtureを拒否しfailed。SessionStartと見た目のidleだけではPromptReadinessのcandidateを満たさない。私有actorから既存CLIで実Notification/idle_promptを送るfixture修正のみ。製品の送信保護は維持。
+`web-design-parity-agent-schedule-browser-v3` exit0/5.092秒 SHA8b84c7598c5e686bfc3b36fd6ff197ded7b5937640c6c93ffe0424c06345fbd5：既存GUIで実pane UUIDへ未来once/指示を登録、手動実行1回、実sent履歴、実raw PTYの完全な指示bytes1回、同run維持、base復帰後の受信描画PASS。異なるrunへの送信拒否・実provider動作・desktop reminderはこのGUI証拠に含めない。T4の全体完了/配布・正式taskcheckと混同しない。
