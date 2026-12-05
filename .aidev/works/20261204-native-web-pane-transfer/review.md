@@ -23,4 +23,7 @@
 - cross R2: 修正したdialogのrestoring表示とT3完了待ちだけを再点検。`CHECK: ok / FINDINGS: 0`。
 
 ## 最終独立レビュー
-未実施。
+
+### R1（fresh Terra medium）
+- [should] 確認へ押下でchoose/preparingに変わると焦点中のbuttonが削除され、confirm出現時に要約/戻るへfocusしない。designの確認段階とAC-I4に不足。根拠: WorkspaceSession.vue:1973 / PaneTransferDialog.vue:23 [conv:-]
+- MUST0 / SHOULD1 / NIT0。D6/7/8と191 uniqueの重複除外は独立確認済み。他の追加指摘なし。実行なし。

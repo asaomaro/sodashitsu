@@ -1,11 +1,13 @@
 # テスト結果 — Webの端末ペイン移動
 
+**最新判定: 最終レビューR1の確認段階focusを修正中。** 修正後912df557の固定candidate-v2を同HEADの外部worktreeで実配信し、browser3件を確認（19.661秒）。Rust4 + Web184 + browser3 = **191 unique**、browser R2は全件passだったが、最終レビューでconfirm段階のfocus検証不足1件が見つかった。下記の未実施・失敗記録は当時の状態であり、末尾の正式R2とAC判定で閉じた。
+
 ## 実行したもの
 - `cargo fmt -- --check`、`cargo test --release --locked -p sodashitsu-server --lib web_pane_transfer`: 3 passed / 0 failed / 0 ignored、261.713秒（compile含む）。root実UID・私有HOME/tmp/XDG、既存release target。記録: `.git/aidev-notification-fixtures/local-work-inspection-primary/web-pane-transfer-t1-server-v1.{log,json}`。
 - 既存の関連TUI試験1件（下記）: 修正前1 failed、exit101、4.645秒。未知API404期待が通常API公開後の400と不整合。
 
 ## 受け入れ基準ごとの判定
-最終利用操作は未検証。T1の通常HTTP/read-only・normal/session/bridge・run/zoom・shape/body境界のみ確認済み。
+T1記録時点では利用操作は未検証だった。T1の通常HTTP/read-only・normal/session/bridge・run/zoom・shape/body境界を確認し、最終利用操作は末尾の正式R2で受け入れた。
 
 ## 失敗の証跡
 T1 taskcheck R1の指摘をrootが修正前に実行。原本ログ/receipt SHA保持、次は期待値の修正後にこの関連1件だけを再実行する。
@@ -35,7 +37,7 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 未実施。T3コミット後に外部worktreeの正式結合を実行する。
 
 ## 未検証の穴（skip / 環境不足）
-Vue/T3と正式受入は未着手。新機能の全guard変異、変更しないTUI/domain/他OSの全面検証は範囲外。
+最終判定で今回の10 ACに未解決の穴はない。LinuxローカルChromiumのみ。IMEはcompositionイベント境界でOS実機IMEは主張しない。遠隔machine・他OS・ラベルdrag・ページ再読込みを越す操作記録・未変更TUI/domain全件・全guard変異は今回の範囲外。
 
 ## T1関連試験の二つ目の失敗（修正前の生出力）
 404期待修正後、同じ既存試験の後半でworktree_unavailable/different_worktreeが不一致。227.927秒、exit101。後続のguard試験はrunnerが先頭失敗で停止したため未実行。原因をfixtureのGit探索境界と製品差分で切り分ける。原本ログは `web-pane-transfer-t1-http-expectation-green-v1.{log,json}`。
@@ -166,3 +168,101 @@ formal: root/WT committed HEAD fda00b2c6d0f4bfe88d8465fa3f3cc8845e4f163, fixed5 
 
 ## 配布入力の整合確認
 `web-pane-transfer-shipping-v2`はbuild開始前のclean検査でexit1（0.107秒）。focus修正のVue scoped style識別子が変わった生成CSSだけが未コミットだった。CSSをscope識別子を除いて旧版と比較し同一を確認した。生成済みCSSを追加コミットし、同じbuild入力から新しいlabelで開始する。原本Tracebackはimmutable log/receiptに保存。
+
+## 正式browser R2（最終受入）
+- `web-pane-transfer-shipping-v3`: build exit0/115.090秒、配布候補manifest `candidate-v2/manifest.json`、source/build HEAD `912df557786269a378f1bd711d4d645e480ff7d1`。v2というlabelの前回clean検査はbuild前停止で、実buildはv1とv3の2回だけ。
+- `web-pane-transfer-formal-v2`: exit0/19.661秒、実ブラウザ3 passed（17.4秒）。私有HOME/tmp/XDGはrepo外、実UID、固定soda/CLI/Web3点。rootと外部WTは同じコミット、製品入力不変、manifest SHA固定、元aidev config bytes/mode復元済。
+- pnpmがWTの開発用node_modules symlinkをreal hoist directoryとして扱えずpre-script install警告を出す。実Playwrightはその後3件すべて実行されpass。依存・config・symlinkは変更せず、警告をpass根拠にはしない。
+
+### 起動確認の生出力
+```text
+smoke: 20261204-native-web-pane-transfer
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --web-pane-transfer
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 1s)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 3 tests using 1 worker
+
+[1/3] tests/web-pane-transfer.spec.ts:21:1 › keyboard cancellation, isolated input and existing tab transfer
+[2/3] tests/web-pane-transfer.spec.ts:33:1 › new tab in same directory closes source workspace and persists on restart
+[3/3] tests/web-pane-transfer.spec.ts:41:1 › lost apply response is verified after physical reconnect without retry
+  3 passed (17.4s)
+smoke: pass (exit 0)
+formal: root/WT committed HEAD 912df557786269a378f1bd711d4d645e480ff7d1, fixed5 artifacts, product closure unchanged, config bytes/mode restored
+```
+
+### 最終AC判定
+- AC1: pass — current screen/Beginの実UI、既存/新tab候補の識別、normal/session/bridge/接続失効/shape/bodyのRust試験、typed拒否/plan/所属のWeb試験。
+- AC2: pass — keyboard existing-tabとsame-directory newtabの確認/取消/確定、自然なinput focus、ブラウザDOM echoと実HTTP Apply一回、同UUID/run。修正前2fail→同じ期待の修正後passを記録。
+- AC3: pass — 既存tab/新tabの両経路、source tab/workspace閉鎖、サーバ正常再起動後の移動先tab/pane保存、遅いBegin中の別tab選択維持。
+- AC4: pass — 一回だけ実Apply200を得てbrowser応答を喪失させ、close/reopenと同loginの物理WS再接続後にAfter Verify。Apply1/Verify1、古いBegin/別選択/logout/再loginの境界と現在接続のunitを確認。
+- AC5: pass — 現行PTY/通常stateで同runに入出力継続、既存TUIの関連1件を通過。通常graph選択コードは不変更、既存client177ケースを含む179client試験を通過。
+- AC-I1: pass — 起点ボタン、keyboard取消、close/reopen、受理後unknown保持と再照合。
+- AC-I2: pass — native選択→Prepare→明示Apply、取消Apply0、unitの同期CAS/重複予約拒否、実Apply1。
+- AC-I3: pass — keyboard起動、Tab/矢印で候補、確認/取消/確定、composition Enter/Escapeの抑止、結果照合ボタン。OS IME実機ではない。
+- AC-I4: pass — 開いたheadingへのfocus、成功後dialog閉鎖と自然な同pane入力focus、close/別選択/認証失効に遅い応答が介入しないこと。
+- AC-I5: pass — フォーム中のpaste/wheel/compositionでbrowser pane_input bytes増加0、閉鎖後の新しい入力とDOM echo。
+
+成功済みRust4/Web184はUIの最小focus修正後に繰り返さず、共通restoring表示が変わるbrowser3件だけを対象にした。最新結果の実装/検証範囲は[acceptance-scope.md](acceptance-scope.md)。
+
+## 最終レビュー修正の回帰選択
+`web-pane-transfer-confirm-focus-red-v1`: exit1/0.592秒、grep先頭アンカーがPlaywrightのfileを含むfull titleに一致せずNo tests found。0件実行でありRED証拠に数えない。grepを適切な部分一致へ直して別labelで対象1件を実行する。製品source/binaryは不変更。
+
+## 確認段階focusの修正前RED
+`web-pane-transfer-confirm-focus-red-v2` exit1/12.281秒。元のcandidate-v2/source912df557の同じ配布binaryと同じ埋込Vueに対し、rootのfixtureへ追加したassertだけで対象browser1件を実行（途中の限定回帰検証であり正式受入ではない）。『戻る』focused期待に対し実際inactiveで1 failed。source修正前の生出力とsnapshot/screenshotを保全した。転載は末尾空白のみ除き、原本SHA/bytesはimmutableログのまま。
+
+```text
+$ pnpm --dir web exec playwright test --config playwright.config.ts web-pane-transfer.spec.ts --grep "keyboard cancellation"
+Running 1 test using 1 worker
+
+[1/1] tests/web-pane-transfer.spec.ts:21:1 › keyboard cancellation, isolated input and existing tab transfer
+  1) tests/web-pane-transfer.spec.ts:21:1 › keyboard cancellation, isolated input and existing tab transfer
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: '別のタブへ移す', exact: true }).getByRole('button', { name: '戻る', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: '別のタブへ移す', exact: true }).getByRole('button', { name: '戻る', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '別のタブへ移す', exact: true }).getByRole('button', { name: '戻る', exact: true })
+        20 × locator resolved to <button type="button" data-v-d69d7f08="" aria-disabled="false">戻る</button>
+           - unexpected value "inactive"
+
+
+      12 |  await expect(option).toHaveCount(1);const value=(await option.getAttribute('value'))!;
+      13 |  if(keyboard){await tabTo(p,select);await p.keyboard.press('Home');const count=await select.locator('option').count();for(let i=0;i<count && await select.inputValue()!==value;i++)await p.keyboard.press('ArrowDown');await expect(select).toHaveValue(value);}else await select.selectOption(value);
+    > 14 |  await tabTo(p,button(p,'確認へ'));await p.keyboard.press('Enter');await expect(button(p,'移す')).toBeVisible();await expect(button(p,'戻る')).toBeFocused();
+         |                                                                                                                                         ^
+      15 | }
+      16 | async function targetTab(p:Page,s:Harness,workspace:string){const response=await p.request.post(s.url+'/api/v1/workspace-operations',{data:{op:'add_tab',workspace_id:workspace,cwd:s.project,shell:'/bin/cat'}});expect(response.status()).toBe(200);const result=await response.json();await expect(p.locator(`#tab-${result.tab_id}`)).toBeVisible();return result.tab_id as string;}
+      17 | async function painted(p:Page,marker:string){await expect(input(p)).toBeFocused();await input(p).pressSequentially(marker);await input(p).press('Enter');await expect(output(p)).toContainText(marker);}
+        at choose (/workspaces/sodashiitsu-rust/web/tests/web-pane-transfer.spec.ts:14:137)
+        at /workspaces/sodashiitsu-rust/web/tests/web-pane-transfer.spec.ts:28:2
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/web-pane-transfer-keyboard-2cd02-t-and-existing-tab-transfer/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/web-pane-transfer-keyboard-2cd02-t-and-existing-tab-transfer/error-context.md
+
+
+  1 failed
+    tests/web-pane-transfer.spec.ts:21:1 › keyboard cancellation, isolated input and existing tab transfer
+```
+
+## 確認focus修正のビルド
+`web-pane-transfer-confirm-focus-build-v1`: Vue build/typecheckはpass。続くdiff-checkがreview.md末尾の余分な空行でexit2（9.639秒）。文書末尾のみ整え、Web buildは繰り返さずdiff-checkだけを確認する。原本log/receipt保存済み。

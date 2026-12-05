@@ -11,7 +11,7 @@ async function choose(p:Page,workspace:string,kind:'existing'|'new',tab?:string,
  const option=select.locator(`optgroup[label*='${workspace}']`).locator('option').filter({hasText:kind==='new'?'新しいタブ':tab!});
  await expect(option).toHaveCount(1);const value=(await option.getAttribute('value'))!;
  if(keyboard){await tabTo(p,select);await p.keyboard.press('Home');const count=await select.locator('option').count();for(let i=0;i<count && await select.inputValue()!==value;i++)await p.keyboard.press('ArrowDown');await expect(select).toHaveValue(value);}else await select.selectOption(value);
- await tabTo(p,button(p,'確認へ'));await p.keyboard.press('Enter');await expect(button(p,'移す')).toBeVisible();
+ await tabTo(p,button(p,'確認へ'));await p.keyboard.press('Enter');await expect(button(p,'移す')).toBeVisible();await expect(button(p,'戻る')).toBeFocused();
 }
 async function targetTab(p:Page,s:Harness,workspace:string){const response=await p.request.post(s.url+'/api/v1/workspace-operations',{data:{op:'add_tab',workspace_id:workspace,cwd:s.project,shell:'/bin/cat'}});expect(response.status()).toBe(200);const result=await response.json();await expect(p.locator(`#tab-${result.tab_id}`)).toBeVisible();return result.tab_id as string;}
 async function painted(p:Page,marker:string){await expect(input(p)).toBeFocused();await input(p).pressSequentially(marker);await input(p).press('Enter');await expect(output(p)).toContainText(marker);}

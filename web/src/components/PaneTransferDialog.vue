@@ -1,9 +1,27 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Target, Plan } from '../pane-transfer';
-defineProps<{ stage:string; message:string; targets:Target[]; selected:string; plan?:Plan; source:string }>();
+const props=defineProps<{ stage:string; message:string; targets:Target[]; selected:string; plan?:Plan; source:string }>();
 const emit=defineEmits<{close:[];select:[string];prepare:[];back:[];apply:[];verify:[]}>();
-const dialog=ref<HTMLDialogElement>(), title=ref<HTMLElement>();
+const dialog=ref<HTMLDialogElement>(), title=ref<HTMLElement>(), back=ref<HTMLButtonElement>();
+let focusRevision=0, stageRevision=0;
+let preparingFocus: { owned:boolean; revision:number } | undefined;
+const focusChanged=()=>{focusRevision++;};
+watch(()=>props.stage,stage=>{
+  const revision=++stageRevision;
+  if(stage==='preparing'){
+    preparingFocus={owned:ownsFocus(),revision:focusRevision};
+  }else if(stage==='confirm'){
+    const prior=preparingFocus, owner=dialog.value;
+    preparingFocus=undefined;
+    void nextTick(()=>{
+      if(!prior?.owned || !owner || dialog.value!==owner || !owner.isConnected || !owner.open ||
+         props.stage!=='confirm' || stageRevision!==revision || focusRevision!==prior.revision ||
+         !(document.activeElement===document.body || owner.contains(document.activeElement)))return;
+      back.value?.focus();
+    });
+  }else preparingFocus=undefined;
+},{flush:'sync'});
 function keyboard(e:KeyboardEvent){
   if(e.isComposing||e.keyCode===229){if(e.key==='Escape'||e.key==='Enter')e.preventDefault();return;}
   if(e.key!=='Tab')return;
@@ -12,8 +30,8 @@ function keyboard(e:KeyboardEvent){
 }
 function ownsFocus(){return !!dialog.value?.contains(document.activeElement);}
 defineExpose({ownsFocus});
-onMounted(async()=>{await nextTick();dialog.value?.showModal();title.value?.focus();});
-onBeforeUnmount(()=>dialog.value?.close());
+onMounted(async()=>{document.addEventListener('focusin',focusChanged);await nextTick();dialog.value?.showModal();title.value?.focus();});
+onBeforeUnmount(()=>{stageRevision++;document.removeEventListener('focusin',focusChanged);dialog.value?.close();});
 </script>
 <template>
 <dialog ref="dialog" class="transfer-dialog" aria-labelledby="transfer-title" @cancel.prevent="emit('close')" @keydown="keyboard" @keydown.stop @keyup.stop @paste.stop @wheel.stop @pointerdown.stop>
@@ -31,7 +49,7 @@ onBeforeUnmount(()=>dialog.value?.close());
  <template v-if="['confirm','sending','restoring'].includes(stage) && plan">
   <p>移動先: {{plan.destination.workspace_id}} / {{plan.destination.kind==='existing'?plan.destination.tab_id:'新しいタブ'}}</p>
   <p>{{plan.closes_tab?'元のタブを閉じます。':'元のタブは残ります。'}} {{plan.closes_workspace?'元のワークスペースも閉じます。':''}}</p>
-  <button type="button" :aria-disabled="stage!=='confirm'" @click="stage==='confirm' && emit('back')">戻る</button><button type="button" :aria-disabled="stage!=='confirm'" @click="stage==='confirm' && emit('apply')">移す</button>
+  <button ref="back" type="button" :aria-disabled="stage!=='confirm'" @click="stage==='confirm' && emit('back')">戻る</button><button type="button" :aria-disabled="stage!=='confirm'" @click="stage==='confirm' && emit('apply')">移す</button>
  </template>
  <button v-if="stage==='unknown'" type="button" @click="emit('verify')">結果を確認</button>
  <button type="button" @click="emit('close')">{{stage==='sending'||stage==='restoring'||stage==='unknown'||stage==='done'?'閉じる':'取り消し'}}</button>
