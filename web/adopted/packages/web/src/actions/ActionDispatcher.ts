@@ -482,26 +482,36 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   // --- worktree（20260920-git-worktree-actions）-------------------------------
 
+  private worktreeViewGuard(): () => boolean {
+    const workspace = this.view.workspaceId, tab = this.view.tabId, dialog = this.view.dialogContext;
+    const machine = this.machines.selectedId, client = this.session.clientId, revision = this.movementSelectionRevision;
+    return () => this.view.workspaceId === workspace && this.view.tabId === tab && this.view.dialogContext === dialog &&
+      this.machines.selectedId === machine && this.session.clientId === client && this.movementSelectionRevision === revision;
+  }
+
   /** 作成のダイアログを開く。**先にサーバへ聞く**——パスのプレビューに根とリポジトリ名が要るため。 */
   newWorktree(workspaceId: string): void {
+    const current = this.worktreeViewGuard();
     this.conn
       .request("worktree.list", { workspaceId })
-      .then((info) => this.view.openDialogWithContext({ kind: "worktreeCreate", workspaceId, info }))
-      .catch((err: unknown) => this.view.toast(worktreeErrorMessage(err)));
+      .then((info) => { if (current() && this.session.workspaces.has(workspaceId)) this.view.openDialogWithContext({ kind: "worktreeCreate", workspaceId, info }); })
+      .catch((err: unknown) => { if (current()) this.view.toast(worktreeErrorMessage(err)); });
   }
 
   /** 一覧のダイアログを開く。**空なら開かずに知らせる**（選ぶものが無いダイアログを見せない）。 */
   openWorktree(workspaceId: string): void {
+    const current = this.worktreeViewGuard();
     this.conn
       .request("worktree.list", { workspaceId })
       .then((info) => {
+        if (!current() || !this.session.workspaces.has(workspaceId)) return;
         if (info.entries.length === 0) {
           this.view.toast("この repo にはまだ worktree がありません。");
           return;
         }
         this.view.openDialogWithContext({ kind: "worktreeOpen", workspaceId, entries: info.entries });
       })
-      .catch((err: unknown) => this.view.toast(worktreeErrorMessage(err)));
+      .catch((err: unknown) => { if (current()) this.view.toast(worktreeErrorMessage(err)); });
   }
 
   /** 作って、その場所を cwd に workspace を開く（`confirmNewTab` と同じ形）。 */
@@ -511,10 +521,14 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const trimmed = branch.trim();
     if (!trimmed) return; // 空では確定しない（ボタンも disabled）
     this.view.closeDialog();
+    const current = this.worktreeViewGuard();
     const hold = this.input?.holdInput(this.view.focusedPaneId); // D99
     this.conn
       .request("worktree.create", { workspaceId: ctx.workspaceId, branch: trimmed })
-      .then((created) => this.openWorkspaceAt(created.path, trimmed, hold))
+      .then((created) => {
+        if (!current()) { hold?.cancel(); this.view.toast(`worktree は ${created.path} に作成されました。一覧から開いてください`); return; }
+        this.openWorkspaceAt(created.path, trimmed, hold, current);
+      })
       .catch((err: unknown) => {
         hold?.cancel();
         this.view.toast(worktreeErrorMessage(err));
@@ -534,7 +548,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     }
     // 一覧で選んだ項目のブランチ名（detached なら git が返すとおり branch は null なので、パスの末尾で代える）。
     const label = ctx.entries.find((e) => e.path === path)?.branch ?? path.split("/").pop() ?? path;
-    this.openWorkspaceAt(path, label, this.input?.holdInput(this.view.focusedPaneId));
+    this.openWorkspaceAt(path, label, this.input?.holdInput(this.view.focusedPaneId), this.worktreeViewGuard());
   }
 
   /**
@@ -630,11 +644,12 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * 情報が多い（`feature/x` の `/` はフォルダ名では消える）ので渡す——herdr（名前を渡さない）との違い（`docs/herdr-parity.md` の H01b ④）。
    * 2 行目のブランチ表示は `ahead > 0 || behind > 0` のときだけなので、**上流の無い新しい worktree は構造上そこに出ない**。
    */
-  private openWorkspaceAt(cwd: string, label: string, hold: InputHold | undefined): void {
+  private openWorkspaceAt(cwd: string, label: string, hold: InputHold | undefined, current: () => boolean): void {
     // **場所を明示する経路なので `newCwd` を載せない**——方針に関わらず worktree の場所で開く（AC11・design D5）。
     this.conn
       .request("workspace.create", { cwd, label })
       .then((result) => {
+        if (!current()) { hold?.cancel(); this.view.toast("workspace は作成されました。一覧から開いてください"); return; }
         this.view.setView(result.workspace.id, result.tab.id);
         this.view.focusPane(result.pane.id);
         this.releaseHold(hold, result.pane.id);
@@ -644,7 +659,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
         hold?.cancel();
         const code = err && typeof err === "object" && "code" in err ? err.code : undefined;
         this.view.toast(code === "committed_state_unavailable" || code === "outcome_unknown"
-          ? creationFailure(err, "workspace") : worktreeErrorMessage(err));
+          ? `${creationFailure(err, "workspace")} worktree は残っています。一覧から確認してください。`
+          : `workspace を開けませんでした。worktree は ${cwd} に残っています。一覧から確認してください。`);
       });
   }
 
@@ -1805,5 +1821,7 @@ function commandErrorMessage(err: unknown): string {
  */
 function worktreeErrorMessage(err: unknown): string {
   const code = errorCodeOf(err);
+  if (code === "worktree_outcome_unknown" || code === "outcome_unknown") return "worktree の作成結果を確認できません。checkout が残っている可能性があります。一覧を確認してから操作してください。";
+  if (code === "worktree_remove_unavailable") return "worktree の削除は現在利用できません。";
   return code ? clientErrorMessage(code) : "worktree の操作に失敗しました。";
 }

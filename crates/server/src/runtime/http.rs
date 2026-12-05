@@ -1,4 +1,5 @@
 mod agents;
+mod login_settings;
 #[cfg(target_os = "linux")]
 mod pane_arrangement;
 #[cfg(target_os = "linux")]
@@ -17,6 +18,8 @@ mod workspace_management;
 #[cfg(target_os = "linux")]
 #[path = "http/workspace_organization.rs"]
 mod workspace_organization;
+#[cfg(target_os = "linux")]
+mod worktree_management;
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
@@ -280,9 +283,11 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     };
     let status = response.status();
     let allow = response.headers().get(header::ALLOW).cloned();
+    let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
         #[cfg(target_os = "linux")]
         let machine = workspace_organization::sanitize(&response)
+            .or_else(|| worktree_management::sanitize(&response))
             .or_else(|| tab_management::sanitize(&response))
             .or_else(|| pane_transfer::sanitize(&response))
             .or_else(|| machines::sanitize(&response))
@@ -312,9 +317,10 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
             .insert(header::CONNECTION, "close".parse().unwrap());
     }
     if status == StatusCode::TOO_MANY_REQUESTS {
-        response
-            .headers_mut()
-            .insert(header::RETRY_AFTER, "1".parse().unwrap());
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            retry_after.unwrap_or_else(|| "1".parse().unwrap()),
+        );
     }
     if artifact {
         artifacts::secure_headers(&mut response);
@@ -323,6 +329,11 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
 }
 async fn receive_body(request: Request, next: Next) -> Response {
     let limit = if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == sodashitsu_protocol::worktree_management::PATH
+    {
+        sodashitsu_protocol::worktree_management::MAX_BODY_BYTES
+    } else if cfg!(target_os = "linux")
         && request.method() == axum::http::Method::POST
         && request.uri().path() == "/api/v1/workspace-organization"
     {
@@ -407,46 +418,7 @@ async fn bounded_body(request: Request, next: Next, limit: usize) -> Response {
         }
     }
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Login {
-    token: String,
-}
-async fn login(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
-    if !shared.clients.login_allowed() {
-        return failure(StatusCode::TOO_MANY_REQUESTS);
-    }
-    let content_type = single(&headers, "content-type").and_then(|value| value.split(';').next());
-    if content_type != Some("application/json") {
-        return failure(StatusCode::BAD_REQUEST);
-    }
-    let Ok(login) = serde_json::from_slice::<Login>(&body) else {
-        return failure(StatusCode::BAD_REQUEST);
-    };
-    let Ok(token) = Secret::parse(&login.token) else {
-        return failure(StatusCode::UNAUTHORIZED);
-    };
-    let Ok(mut operation) = shared.auth.submit(Command::Login { token }) else {
-        return failure(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    match operation.wait().await {
-        Ok(Reply::Login {
-            session_id: Some(id),
-        }) if shared.clients.status() == Status::Running => {
-            let Ok(cookie) = shared.auth.cookies().build_set(&id, shared.access.secure) else {
-                return failure(StatusCode::SERVICE_UNAVAILABLE);
-            };
-            let Ok(cookie) = cookie.parse::<axum::http::HeaderValue>() else {
-                return failure(StatusCode::SERVICE_UNAVAILABLE);
-            };
-            let mut response = Json(json!({"authenticated":true})).into_response();
-            response.headers_mut().insert(header::SET_COOKIE, cookie);
-            response
-        }
-        Ok(Reply::Login { session_id: None }) => failure(StatusCode::UNAUTHORIZED),
-        _ => failure(StatusCode::SERVICE_UNAVAILABLE),
-    }
-}
+pub(super) use login_settings::LoginAttempts;
 async fn logout(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
     if !body.is_empty() {
         return failure(StatusCode::BAD_REQUEST);
@@ -1066,6 +1038,10 @@ async fn websocket(
 pub(super) fn router(shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = Router::new()
+        .route(
+            sodashitsu_protocol::worktree_management::PATH,
+            post(worktree_management::manage),
+        )
         .route(web_management::PANE_PATH, post(web_management::pane))
         .route(
             web_management::WORKSPACE_PATH,
@@ -1179,7 +1155,11 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             "/health",
             get(|| async { Json(json!({"product":"sodashitsu","api_version":1,"ready":true})) }),
         )
-        .route("/api/v1/login", post(login))
+        .route("/api/v1/login", post(login_settings::login))
+        .route(
+            "/api/v1/login-settings",
+            get(login_settings::get).post(login_settings::post),
+        )
         .route("/api/v1/logout", post(logout))
         .route("/api/v1/session", get(get_session))
         .route(

@@ -40,10 +40,10 @@ pub(in crate::runtime) struct Details {
     pub(super) repo_identity: Identity,
     pub repo_name: String,
     pub suggested_branch: String,
-    pub(super) branch_exists: Option<bool>,
-    pub(super) target_path: Option<PathBuf>,
-    pub(super) target_occupied: Option<bool>,
-    pub(super) checkout_revision: Option<String>,
+    pub(in crate::runtime) branch_exists: Option<bool>,
+    pub(in crate::runtime) target_path: Option<PathBuf>,
+    pub(in crate::runtime) target_occupied: Option<bool>,
+    pub(in crate::runtime) checkout_revision: Option<String>,
     #[serde(skip)]
     pub(super) checkout_source: Option<CheckoutSource>,
     pub dirty_count: Option<usize>,
@@ -55,11 +55,12 @@ pub(super) struct CheckoutSource {
     pub metadata: PathBuf,
     pub metadata_identity: Identity,
     pub head: String,
+    pub selected_head: String,
 }
 
 // The naming rules come from the fixed TypeScript worktree.ts and
 // branchToPathSlug in @sodashitsu/protocol, both derived from herdr.
-fn suggested_branch(seed: u64) -> String {
+pub(super) fn suggested_branch(seed: u64) -> String {
     const ADJECTIVES: [&str; 8] = [
         "brave", "calm", "clear", "green", "lucky", "quiet", "rapid", "silver",
     ];
@@ -88,7 +89,7 @@ fn branch_slug(branch: &str) -> String {
     slug
 }
 
-fn repo_name(common: &Path) -> Result<String> {
+pub(super) fn repo_name(common: &Path) -> Result<String> {
     let common = Path::new(
         common
             .to_str()
@@ -238,6 +239,7 @@ fn checkout_revision(
     common: &ParentDir<'_>,
     metadata: &ParentDir<'_>,
     head: &str,
+    selected_head: &str,
     branch: &str,
     target: &Path,
 ) -> Result<String> {
@@ -252,6 +254,7 @@ fn checkout_revision(
         (common.path(), identity(common)),
         (metadata.path(), identity(metadata)),
         head,
+        selected_head,
         branch,
         target,
     ))
@@ -348,6 +351,29 @@ pub(super) fn read(
             return Ok(Err(Unavailable::BranchNameConflict));
         }
         details.branch_exists = Some(exists);
+        let selected_head = if exists {
+            let reference_commit = format!("{reference}^{{commit}}");
+            let (status, output) = query(
+                context,
+                git,
+                cwd,
+                "rev-parse",
+                &["--verify", "--quiet", &reference_commit],
+                false,
+            )?;
+            let bytes = output
+                .strip_suffix(b"\n")
+                .filter(|value| commit_id(value))
+                .ok_or(Failure::Changed)?;
+            if !status.success() {
+                return Err(Failure::Changed);
+            }
+            std::str::from_utf8(bytes)
+                .map_err(|_| Failure::Changed)?
+                .to_owned()
+        } else {
+            head.to_owned()
+        };
         let base = state_root.join("worktrees");
         let target = base.join(&details.repo_name).join(branch_slug(branch));
         let common =
@@ -357,7 +383,14 @@ pub(super) fn read(
             ParentDir::open_with_policy(context, &identity.worktree, DirectoryPolicy::project())
                 .map_err(io_failure)?;
         details.checkout_revision = Some(checkout_revision(
-            cwd, &root, &common, &metadata, head, branch, &target,
+            cwd,
+            &root,
+            &common,
+            &metadata,
+            head,
+            &selected_head,
+            branch,
+            &target,
         )?);
         details.target_occupied = Some(
             target_occupied(context, &base, &details.repo_name, &target)?
@@ -372,6 +405,7 @@ pub(super) fn read(
             metadata: metadata.path().to_owned(),
             metadata_identity: metadata.identity(),
             head: head.to_owned(),
+            selected_head,
         });
     }
     root.verify_current(context).map_err(io_failure)?;

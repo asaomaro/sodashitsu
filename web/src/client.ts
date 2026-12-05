@@ -1,5 +1,6 @@
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
 import { organizationItems, type OrganizationItems } from './organization-items';
+import { worktreeBody, worktreeReply, worktreeRejection, type WorktreeRequest, type WorktreeReply } from './worktree-management';
 import { launchBody, launchReply, type LaunchIntent, type LaunchCwd, type LaunchReply } from './terminal-launch';
 import { isWebField, webPreferences, type WebPatch, type WebPreferences } from './web-preferences';
 import { rejected as arrangementRejected, result as arrangementResult } from './pane-arrangement';
@@ -75,6 +76,9 @@ export interface BrowserContext {
 }
 export class OperationError extends Error {
   constructor(readonly code: string) { super(code); }
+}
+export class LoginHttpError extends OperationError {
+  constructor(readonly status: number, readonly retryAfter: string | null) { super('login_http_error'); }
 }
 export interface Socket {
   readyState: number;
@@ -353,8 +357,8 @@ export class Client {
     await this.start();
   }
   /** Authenticate without opening a socket, for callers that own the connect step. */
-  async authenticate(token: string): Promise<void> {
-    const result = object(await this.http('/api/v1/login', { method: 'POST', body: JSON.stringify({ token }), headers: { 'Content-Type': 'application/json' } }), ['authenticated']);
+  async authenticate(token: string, method: 'token' | 'otp' | 'totp' = 'token'): Promise<void> {
+    const result = object(await this.http('/api/v1/login', { method: 'POST', body: JSON.stringify(method === 'token' ? { token } : { token, method }), headers: { 'Content-Type': 'application/json' } }, undefined, { loginStatus: true }), ['authenticated']);
     if (result.authenticated !== true) throw new ProtocolError();
   }
   async browserContext(): Promise<BrowserContext> {
@@ -402,7 +406,7 @@ export class Client {
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
-  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy; timeout?:number } = {}): Promise<unknown> {
+  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy; timeout?:number; loginStatus?:boolean } = {}): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), observation.timeout ?? 12000);
     const mutating=Boolean(init.method)&&!observation.readOnly;
     const uncertain = mutating ? 'outcome_unknown' : 'unavailable';
@@ -416,6 +420,7 @@ export class Client {
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
       const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      if (!response.ok && observation.loginStatus) { await response.body?.cancel().catch(() => {}); checkBinding(); throw new LoginHttpError(response.status, response.headers.get('retry-after')); }
       if (observation.expectedStatus === 204 && response.status === 204) { checkBinding(); return undefined; }
       const scopedFailure = !response.ok && this.env.binding !== undefined;
       const jsonResponse = response.headers.get('content-type')?.split(';')[0] === 'application/json';
@@ -2305,6 +2310,23 @@ export class Client {
     const current = this.localManagementConnection(), id = this.connection;
     if (!id || !current()) throw new OperationError('stale_connection');
     return { id, current };
+  }
+
+  async worktree(request:WorktreeRequest, connection:{id:UUID;current:()=>boolean}, current:()=>boolean):Promise<WorktreeReply> {
+    const body=worktreeBody(request), mutating=request.op==='create', valid=()=>connection.current()&&current();
+    if(!valid())throw new OperationError('stale_connection');
+    try {
+      const result=await this.http('/api/v1/worktree-management',{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection.id},body},undefined,
+        {maximum:4*1024*1024,errorMaximum:8192,expectedStatus:200,readOnly:!mutating,error:(status,raw)=>{
+          let code:string|null=null;try{const value=parseJSON(raw,8192);code=worktreeRejection(status,value);if(!code&&status===403&&object(object(value,['error']).error,['code']).code===serviceErrors[403])code='forbidden';}catch{}
+          return new OperationError(code??(mutating?'worktree_outcome_unknown':'unavailable'));
+        }});
+      if(!(mutating?connection.current():valid()))throw new OperationError(mutating?'worktree_outcome_unknown':'stale_connection');
+      return worktreeReply(result,request);
+    } catch(error) {
+      if(mutating&&(!connection.current()||error instanceof ProtocolError||error instanceof OperationError&&error.code==='outcome_unknown'))throw new OperationError('worktree_outcome_unknown');
+      throw error;
+    }
   }
 
   async transferHttp(path: 'screen' | 'move' | 'arrange', body: unknown, connection: { id: UUID; current: () => boolean }, current: () => boolean, apply = false): Promise<unknown> {

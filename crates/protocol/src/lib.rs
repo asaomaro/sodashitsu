@@ -240,7 +240,11 @@ pub mod terminal_files;
 
 #[cfg(feature = "json")]
 pub mod workspace_organization;
+#[cfg(feature = "json")]
+pub mod worktree_management;
 
+#[cfg(feature = "json")]
 pub mod terminal_launch;
 
+#[cfg(feature = "json")]
 pub mod web_preferences;

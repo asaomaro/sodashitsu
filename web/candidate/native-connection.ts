@@ -1,6 +1,6 @@
-import type { ConnectionPort, LoginResult } from '@sodashitsu/client-core';
+import { parseRetryAfter, type ConnectionPort, type LoginResult } from '@sodashitsu/client-core';
 import type { LayoutNode, MethodName, ParamsOf, ResultOf, SessionSnapshot } from '@sodashitsu/protocol';
-import { Client, OperationError } from '../src/client';
+import { Client, LoginHttpError, OperationError } from '../src/client';
 import type { Snapshot } from '../src/protocol';
 import type { WorkspaceEdit } from '../src/workspace';
 import type { LaunchCwd, LaunchIntent, LaunchReply } from '../src/terminal-launch';
@@ -117,6 +117,24 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'worktree.remove') throw new OperationError('worktree_remove_unavailable');
+    if (method === 'worktree.list' || method === 'worktree.create') {
+      const input = params as ParamsOf<'worktree.list'> | ParamsOf<'worktree.create'>;
+      const connection = client.transferConnection(), document = client.state;
+      if (!document?.snapshot.workspaces.some(workspace => workspace.id === input.workspaceId)) throw new OperationError('target_changed');
+      const current = () => client.state === document;
+      if (method === 'worktree.list') {
+        const reply = await client.worktree({ op:'list', workspace_id:input.workspaceId },connection,current);
+        if(reply.status!=='listed')throw new OperationError('unavailable');
+        return { worktreeRoot:reply.worktree_root,repoName:reply.repo_name,suggestedBranch:reply.suggested_branch,entries:reply.entries } as ResultOf<M>;
+      }
+      const branch = (input as ParamsOf<'worktree.create'>).branch;
+      const preview = await client.worktree({ op:'preview',workspace_id:input.workspaceId,branch },connection,current);
+      if(preview.status!=='previewed')throw new OperationError('unavailable');
+      const created = await client.worktree({ op:'create',workspace_id:input.workspaceId,branch,expected_revision:preview.revision },connection,current);
+      if(created.status!=='created'||created.path!==preview.path)throw new OperationError('worktree_outcome_unknown');
+      return { path:created.path } as ResultOf<M>;
+    }
     if (method === 'client.fit') {
       const enabled = (params as ParamsOf<'client.fit'>).enabled;
       if (fitEnabled !== enabled) { fitEnabled = enabled; if (enabled) view?.onFitChanged?.(); }
@@ -379,15 +397,15 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   }
   return {
     async login(token, method): Promise<LoginResult> {
-      if (method && method !== 'token') return { ok: false, reason: 'http_error', status: 501 };
       try {
-        await client.authenticate(token);
+        await client.authenticate(token, method);
         return { ok: true };
       } catch (error) {
-        if (error instanceof OperationError) {
-          if (error.code === 'unauthorized') return { ok: false, reason: 'bad_token' };
-          if (error.code === 'forbidden') return { ok: false, reason: 'origin_rejected' };
-          if (error.code === 'busy') return { ok: false, reason: 'rate_limited', retryAfterSeconds: null };
+        if (error instanceof LoginHttpError) {
+          if (error.status === 401) return { ok: false, reason: 'bad_token' };
+          if (error.status === 403) return { ok: false, reason: 'origin_rejected' };
+          if (error.status === 429) return { ok: false, reason: 'rate_limited', retryAfterSeconds: parseRetryAfter(error.retryAfter, Date.now()) };
+          return { ok: false, reason: 'http_error', status: error.status };
         }
         return { ok: false, reason: 'network_error' };
       }

@@ -195,6 +195,7 @@ pub(super) struct CheckoutCommand<'a, 'op> {
 #[derive(Clone, Copy)]
 pub(super) enum CheckoutStep<'a> {
     Register { branch: &'a str, head: &'a str },
+    RegisterExisting { branch: &'a str },
     Materialize { head: &'a str },
 }
 
@@ -248,6 +249,13 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
                     .args(["worktree", "add", "--no-checkout", "-b", branch, "--"])
                     .arg(target.path())
                     .arg(head);
+                (source, true)
+            }
+            CheckoutStep::RegisterExisting { branch } => {
+                command
+                    .args(["worktree", "add", "--no-checkout", "--"])
+                    .arg(target.path())
+                    .arg(branch);
                 (source, true)
             }
             CheckoutStep::Materialize { head } => {

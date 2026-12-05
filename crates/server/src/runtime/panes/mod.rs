@@ -236,6 +236,12 @@ pub(super) enum Operation {
     #[cfg(target_os = "linux")]
     WorkspaceOrganizationItems(ConnectionGrant),
     #[cfg(target_os = "linux")]
+    WorktreeManagement(
+        sodashitsu_protocol::worktree_management::Request,
+        ConnectionGrant,
+        Arc<crate::runtime::git_history::Broker>,
+    ),
+    #[cfg(target_os = "linux")]
     WorkspaceOrganizationItem(
         sodashitsu_protocol::workspace_organization::Request,
         ConnectionGrant,

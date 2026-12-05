@@ -159,6 +159,7 @@ struct Shared {
     #[cfg(target_os = "linux")]
     agent_integrations: agent_integrations::Service,
     auth: AuthService,
+    login_attempts: Arc<tokio::sync::Mutex<http::LoginAttempts>>,
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
     panes: Arc<panes::Hub>,
@@ -492,6 +493,7 @@ impl Server {
         #[cfg(target_os = "linux")]
         let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
+            login_attempts: Arc::default(),
             #[cfg(target_os = "linux")]
             agent_integrations: agent_integrations::Service::new(),
             agents,

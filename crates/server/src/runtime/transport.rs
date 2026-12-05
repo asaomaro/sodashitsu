@@ -23,6 +23,8 @@ use tokio::{
 pub(super) const CONNECTIONS: usize = 64;
 const HANDSHAKES: usize = 8;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+#[derive(Clone, Copy)]
+pub(super) struct AcceptedIp(pub std::net::IpAddr);
 const HTTP_LIFETIME: Duration = Duration::from_secs(20);
 #[cfg(target_os = "linux")]
 #[derive(Clone)]
@@ -132,6 +134,11 @@ async fn accepted(
         preview_writes: Some(shared.preview_controller.clone()),
         ..socket
     };
+    let accepted_ip = socket
+        .stream
+        .peer_addr()
+        .ok()
+        .map(|addr| AcceptedIp(addr.ip().to_canonical()));
     #[cfg(target_os = "linux")]
     let preview_peer = super::http::preview_origin::AcceptedPeer::of(&socket.stream, tls.is_some());
     if let Some(tls) = tls {
@@ -151,6 +158,7 @@ async fn accepted(
             connection(
                 Box::new(socket),
                 shared,
+                accepted_ip,
                 #[cfg(target_os = "linux")]
                 preview_peer,
             )
@@ -160,6 +168,7 @@ async fn accepted(
         connection(
             socket,
             shared,
+            accepted_ip,
             #[cfg(target_os = "linux")]
             preview_peer,
         )
@@ -169,9 +178,14 @@ async fn accepted(
 async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: T,
     shared: Arc<Shared>,
+    accepted_ip: Option<AcceptedIp>,
     #[cfg(target_os = "linux")] preview_peer: Option<super::http::preview_origin::AcceptedPeer>,
 ) {
     let router = super::http::router(shared.clone());
+    let router = match accepted_ip {
+        Some(ip) => router.layer(axum::Extension(ip)),
+        None => router,
+    };
     #[cfg(target_os = "linux")]
     let router = match preview_peer {
         Some(peer) => router.layer(axum::Extension(peer)),

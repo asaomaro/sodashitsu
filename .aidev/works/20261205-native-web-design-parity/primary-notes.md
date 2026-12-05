@@ -48,3 +48,5 @@ rootが固定原典のprotocol/theme.ts、commands.ts、display.ts、client-core
 rootは固定原典 `server/src/session/SessionModel.ts:523-622` と `client-core/src/workspace/workspaceGrouping.ts:47-205`、`web/src/actions/ActionDispatcher.ts:630-662,1568-1602`、PaneFrame:594-655を直読。グループ作成は指定workspaceの項目全体を一度に所属させu直前へ挿入、所属変更も全項目を行先末尾、解除はu末尾。項目moveは同containerのbefore/null末尾、自己・異container不可。worktree代表は取得済代表優先、repo項目は本体先頭/他は既存順、非代表は単独。固定UIが必要とする順序・membershipの動作であり新管理画面を作る理由にはしない。
 
 組織段階の既存未完了CLI/TUI/custom WorkspaceOrganization WIPはcommit対象から除外する。現在の検証binaryは保全WIPも含むため、正式smokeではコミット済みsourceのみの別worktreeを使う。nullable target追随は未完了WIPのみに存在する呼出側であり、そのWIPと共に保全する。
+
+追加認証+worktree作成段階の実soda SHA256: f145de8288cb062aa11ad9678e7866fc796369629e8aee4b07a173dbf794d0c5。同じ既存release targetを使用。作業treeには保全中のCLI/TUI WIPがあるため、正式smokeはコミット済み別worktreeで行い、今回のbinaryをクリーンcheckoutの検証済みと誤記しない。

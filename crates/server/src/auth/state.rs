@@ -12,12 +12,36 @@ pub struct Options {
     pub cookie_name: CookieName,
 }
 
+pub enum LoginSettings {
+    Status,
+    Issue,
+    Revoke,
+    Begin { label: String },
+    Cancel,
+    Confirm { code: String },
+    Remove { id: String },
+}
 pub enum Command {
     Initialize,
     EnsureToken,
-    Login { token: Secret },
-    IssueSession { expected_version: Option<Uuid> },
-    Logout { session_id: Secret },
+    Login {
+        token: Secret,
+    },
+    AdditionalLogin {
+        method: String,
+        code: String,
+    },
+    LoginSettings {
+        owner: Secret,
+        version: Uuid,
+        action: LoginSettings,
+    },
+    IssueSession {
+        expected_version: Option<Uuid>,
+    },
+    Logout {
+        session_id: Secret,
+    },
     PersistTouched,
     ResetToken,
     Shutdown,
@@ -28,6 +52,8 @@ impl std::fmt::Debug for Command {
             Self::Initialize => "Initialize",
             Self::EnsureToken => "EnsureToken",
             Self::Login { .. } => "Login([redacted])",
+            Self::AdditionalLogin { .. } => "AdditionalLogin([redacted])",
+            Self::LoginSettings { .. } => "LoginSettings([redacted])",
             Self::IssueSession { .. } => "IssueSession([redacted])",
             Self::Logout { .. } => "Logout([redacted])",
             Self::PersistTouched => "PersistTouched",
@@ -36,9 +62,10 @@ impl std::fmt::Debug for Command {
         })
     }
 }
-#[derive(Debug)]
 pub enum Reply {
     Unit,
+    Settings(serde_json::Value),
+    RateLimited(u64),
     TokenIssue {
         created: bool,
         token: Option<Secret>,
@@ -52,6 +79,11 @@ pub enum Reply {
     ResetToken {
         token: Secret,
     },
+}
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reply([redacted])")
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Health {
@@ -315,6 +347,27 @@ impl AuthService {
                     .is_some_and(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
             })
             .then(publish)
+    }
+    #[cfg(feature = "runtime")]
+    pub(crate) fn with_normal_session<T>(
+        &self,
+        id: &Secret,
+        version: Uuid,
+        publish: impl FnOnce() -> T,
+    ) -> Option<T> {
+        if id.is_bridge() {
+            return None;
+        }
+        let now = self.0.env.now_ms().ok()?;
+        let state = self.0.shared.state.lock().ok()?;
+        if !state.loaded || state.blocked() || state.version() != Some(version) {
+            return None;
+        }
+        state
+            .memo
+            .get(&verifier(id))
+            .filter(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
+            .map(|_| publish())
     }
     pub fn credential_version(&self) -> Option<Uuid> {
         self.0.shared.state.lock().ok().and_then(|s| s.version())

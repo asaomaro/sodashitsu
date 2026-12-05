@@ -46,6 +46,8 @@ import VscodeSharingSettings from "./VscodeSharingSettings.vue";
 import DesktopSettings from "./DesktopSettings.vue";
 import AssistantSettings from "./AssistantSettings.vue";
 import LoginSettings from "./LoginSettings.vue";
+import { useMachinesStore } from "../store/machines.js";
+import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
 import AgentToolsSettings from "./AgentToolsSettings.vue";
 import KeySettings from "./KeySettings.vue";
 import SidebarRowsSettings from "./SidebarRowsSettings.vue";
@@ -73,6 +75,7 @@ if (!controller)
   throw new Error("SettingsDialog: NotificationControllerKey が provide されていません");
 
 const session = useSessionStore();
+const machines = useMachinesStore();
 const settings = useSettingsStore();
 /** 公式フック連携（20260923-agent-session-resume）。**握りつぶす**——単体テストでの provide を必須にしない
  *  （`PaneFrame.vue` と同じ流儀。落とせば節のボタンが押しても反応しないだけで、他の設定操作は壊れない）。 */
@@ -1854,7 +1857,7 @@ function onNativeCancel(ev: Event): void {
       <VscodeSharingSettings :active="view.dialogContext?.kind === 'settings' && view.connectionState === 'open'" />
       <AssistantSettings :active="view.dialogContext?.kind === 'settings' && view.connectionState === 'open'" />
       <DesktopSettings :active="view.dialogContext?.kind === 'settings' && view.connectionState === 'open'" />
-      <p>追加ログイン手段は現在の接続にはまだ対応していません。</p>
+      <LoginSettings v-if="view.dialogContext?.kind === 'settings' && view.connectionState === 'open' && machines.selectedId === LOCAL_MACHINE_ID && session.clientId" :key="session.clientId" />
       <KeySettings v-model:capturing="keysCapturing" :kind="kind" />
       <!-- はじめの案内を開き直す（20260926-settings-onboarding の AC6）。設定画面は自分の watch で閉じる（kind が変わるので）。 -->
       <p class="settings-reopen-onboarding">

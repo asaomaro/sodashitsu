@@ -322,6 +322,126 @@ impl Broker {
         Ok(())
     }
 
+    /// Inspect an ordinary workspace checkout under the same bounded Git pool as fork.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn inspect_workspace_worktrees(
+        self: &Arc<Self>,
+        directory: PathBuf,
+        state_root: PathBuf,
+        branch: Option<String>,
+        seed: u64,
+        deadline: Instant,
+        current: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<(
+        super::worktree_management::Inventory,
+        Option<std::result::Result<fork_preview::Details, fork_preview::Unavailable>>,
+    )> {
+        use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+        let slot = Arc::new(
+            self.reserve_project_git()
+                .map_err(|_| Failure::Scope(files::Failure::Busy))?,
+        );
+        self.fork_read(slot, deadline, move |context, git| {
+            let git = git.ok_or(Failure::MissingGit)?;
+            if !current() {
+                return Err(Failure::Changed);
+            }
+            let cwd = ParentDir::open_with_policy(context, &directory, DirectoryPolicy::project())
+                .map_err(io_failure)?;
+            let inventory =
+                super::worktree_management::inventory(context, &cwd, &state_root, seed, git)?;
+            let preview = match branch {
+                Some(branch) => Some(fork_preview::read(
+                    context,
+                    &cwd,
+                    &state_root,
+                    Some(&branch),
+                    seed,
+                    Some(git),
+                )?),
+                None => None,
+            };
+            cwd.verify_current(context).map_err(io_failure)?;
+            if !current() {
+                return Err(Failure::Changed);
+            }
+            Ok((inventory, preview))
+        })
+        .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn create_workspace_worktree(
+        self: &Arc<Self>,
+        directory: PathBuf,
+        state: Arc<StateFiles>,
+        branch: String,
+        revision: String,
+        deadline: Instant,
+        current: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<checkout::Effect> {
+        use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+        let slot = Arc::new(
+            self.reserve_project_git()
+                .map_err(|_| Failure::Scope(files::Failure::Busy))?,
+        );
+        let begun = Arc::new(std::sync::Mutex::new(None::<PathBuf>));
+        let path = begun.clone();
+        let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let did_start = started.clone();
+        let result = self
+            .fork_read(slot, deadline, move |context, git| {
+                let git = git.ok_or(Failure::MissingGit)?;
+                if !current() {
+                    return Err(Failure::Changed);
+                }
+                let cwd =
+                    ParentDir::open_with_policy(context, &directory, DirectoryPolicy::project())
+                        .map_err(io_failure)?;
+                checkout::create_with_intent(
+                    context,
+                    &cwd,
+                    checkout::Request {
+                        state_root: state.directory(),
+                        state_identity: state.directory_identity(),
+                        branch: &branch,
+                        revision: &revision,
+                    },
+                    git,
+                    true,
+                    |target| {
+                        if !current() {
+                            return Err(Failure::Changed);
+                        }
+                        *path.lock().map_err(|_| Failure::Failed)? = Some(target.to_owned());
+                        Ok(())
+                    },
+                    |spawn| {
+                        if !current() {
+                            return Err(Failure::Changed);
+                        }
+                        let child = spawn.launch().map_err(io_failure)?;
+                        did_start.store(true, std::sync::atomic::Ordering::Release);
+                        Ok(child)
+                    },
+                )
+            })
+            .await;
+        match result {
+            Ok(effect) => Ok(effect),
+            Err(error) => {
+                let path = begun.lock().map_err(|_| Failure::Failed)?.take();
+                match path {
+                    Some(path) if started.load(std::sync::atomic::Ordering::Acquire) => {
+                        Ok(checkout::Effect::Unconfirmed(path))
+                    }
+                    Some(path) => Ok(checkout::Effect::NotStarted(path)),
+                    None => Err(error),
+                }
+            }
+        }
+    }
+
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn fork_preview(
         self: &Arc<Self>,

@@ -7,11 +7,14 @@ publish.workspace = true
 
 [features]
 default = ["runtime"]
-auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:subtle", "dep:uuid"]
+auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:subtle", "dep:uuid", "dep:ring", "dep:data-encoding", "dep:url"]
 test-support = ["auth"]
 runtime = ["auth", "dep:sodashitsu-tui", "dep:sodashitsu-preview-helper", "dep:sodashitsu-management-client", "dep:sodashitsu-machines", "dep:sodashitsu-schedules", "dep:sodashitsu-agent-observation", "dep:sodashitsu-agent-usage", "dep:sodashitsu-work-inspection", "dep:sodashitsu-workspace-files", "dep:sodashitsu-tasks", "dep:sodashitsu-artifacts", "dep:sodashitsu-apps", "dep:sodashitsu-display", "dep:sodashitsu-protocol", "dep:sodashitsu-extension-host", "dep:sodashitsu-extension-package", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:tokio-tungstenite", "dep:nix", "dep:rustix", "tokio/net", "tokio/io-util", "tokio/process", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:rustls-native-certs", "dep:url", "dep:tokio-rustls", "dep:zeroize", "dep:tempfile", "dep:toml", "dep:sodashitsu-pty", "dep:sodashitsu-terminal", "dep:futures-util"]
 
 [dependencies]
+ring = { version = "=0.17.14", optional = true }
+data-encoding = { version = "=2.11.1", optional = true }
+url = { version = "=2.5.8", optional = true }
 sodashitsu-machines = { workspace = true, optional = true }
 sodashitsu-schedules = { workspace = true, optional = true }
 sodashitsu-artifacts = { workspace = true, optional = true }
@@ -52,7 +55,6 @@ sodashitsu-tui = { path = "../tui", optional = true }
 sodashitsu-preview-helper = { workspace = true, optional = true }
 sodashitsu-management-client = { workspace = true, optional = true }
 rustls-native-certs = { version = "=0.8.5", optional = true }
-url = { version = "=2.5.8", optional = true }
 nix = { version = "=0.31.3", features = ["fs", "user", "signal", "process", "poll"], optional = true }
 rustix = { version = "=1.1.6", features = ["fs", "process"], optional = true }
 tempfile = { version = "=3.27.0", optional = true }

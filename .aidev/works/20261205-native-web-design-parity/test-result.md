@@ -283,3 +283,59 @@ FAIL native-terminal.test.ts > native terminal ownership > keeps each terminal e
 AssertionError: expected [ 1000, 2000, 2000 ] to deeply equal [ 1000, 1000, 2000 ]
 ```
 最後の変更は履歴設定のentry保持だけであり、同じmobile操作一式は再実行せず対象単体とbuildに限定。T3全体の独立点検・正式受入は未了。
+
+## T3 追加認証のWeb結線gate
+`web-design-parity-additional-auth-web-v1` exit0/15.890秒、SHA31c700e1a0dd192e192ae662e6f53fd78ff9f6d0a8b42784e5efe21be8001ced。型/candidate build、LoginResultとmobilefitを含む候補4件、Client対象file182件PASS。token/otp/totpの現行login送信と実status/RetryAfter保持、元LoginSettingsのv1操作/cancelと所有・表示期間のguardを追加。backendは同時実装中でありこのgateを実認証成功やT3受入とは数えない。
+
+## T3 auth/worktree 安価gate
+`web-design-parity-auth-worktree-cheap-v1` exit101/1.773秒、SHAded038d110a1fde461687b5afba455a785144c2014119cc67f5ab440359143e9。protocol standaloneの既定featureで、serdeを使う追加moduleが無条件公開されて失敗。worktree_managementと前段terminal_launch/web_preferencesへ既存と同じjson feature条件を付ける。通常runtimeはjson有効のためこの経路を見落としていた。
+`web-design-parity-auth-worktree-cheap-v2` exit101/11.578秒、SHA8a371af56d215bcf2c60952844639dce601ad25ec7fdb062ed411e64aa21356c。既定protocol7件PASS後、新fixtureが未有効のUuid::new_v4を呼んでcompile停止。UUID生成依存を増やさず固定v4 fixtureへ修正。
+`web-design-parity-auth-worktree-cheap-v3` exit0/33.794秒、SHAa1acd1f0a4f62e6aaf3ba1ad45197a6e5284e8010568b2081ecc5396ba0595c0。scopedfmt/check、既定protocol7件、新json DTO1件、auth-onlyの既存release lifecycle22件PASS。追加認証単体だけでなく、変更した共通セッション発行の保存/失効/応答破棄・reset・shutdownも既存試験で確認。runtime/TUIを含む巨大server libと実binaryはこの後に一度まとめて対象gateへ進める。
+
+`web-design-parity-auth-worktree-server-gate-v1` exit101/70.281秒、SHA933f4316c9601cd692b59f39d082c51223577a2715accc6c33cd1b4baa9f3353。runtimeが保持するLoginAttemptsの可視範囲不足をコンパイルが検出、crate::runtimeまでの可視性へ限定拡張。未使用の新Inventory再exportも除去。試験実行前停止でありPASSとは数えない。
+
+`web-design-parity-worktree-management-web-v1` exit0/38.982秒、SHAf2f19726ec7cadc471bc5c34ec0885b547d2db1eb9064bbb6ade2ed9b6c69c64。型/build、候補5件、worktree DTO/Client対象7件PASS。current connectionでlist/preview/create応答を照合し、unknownは再送しない。実checkoutから既存Vue操作の実通信はserver build後に実施、removeは未接続。
+
+`web-design-parity-auth-worktree-server-gate-v2` exit101/324.791秒、SHA144e1ea764690be75dcffebab9908e395e406660f0937e3aa5afa815db863fae。runtimeを含むauth::対象はPASS（既存bridge/local-terminal/normal session失効を含む）。次のHTTP2件のうち1件失敗、LoginSettingsのissueに余分codeを付けても200(expected400)。serdeのtagged unit variantのため空struct variantへ変更。大コンパイルが成功したこととHTTP試験失敗を分離して記録する。
+同時にroot静的点検でlogin_ownedの無制限spawn待機を発見。spawn前のtry_lock_ownedで競合を429にし、受理した処理が結果集計までguardを持つ最小修正。応答待ち取消後も枠が残り保存終了で解放される対象を追加。旧無界キューを維持せず、新registryも作らない。
+`web-design-parity-worktree-server-existing-binary-v1` exit0/0.435秒、SHA9db563510712c184bf563d71d95eb9a2a953d46d2332a2d152a215503ddc608e。v2で作ったserver lib binaryを保存し、未変更worktree部分だけの4対象を実行。実HTTP grant/list/preview/既存branch作成、実Git unborn/linked一覧、forkの既存branch拒否維持・ref revision照合、parserがPASS。HTTP認証修正にはこのbinaryを正例として使わない。
+`web-design-parity-auth-publication-negative-v1` wrapper exit0/9.601秒、SHA2347ea130e67fa9337bb0cedca9a6ac850e9f24babc9918f1f23061e808f1151。発行候補をsave前に公開する旧条件だけへ戻し、同回帰が失敗。finallyでworker bytes/mode復元、先に保存した同じ修正済みauth-only binary（SHAa7c35b29c290e7dde98119a98747404a75520043a95a51f84ea5f3624ade651c）で同じ回帰PASS。生出力:
+```text
+FAIL issue_storage_failure_never_publishes_new_session
+assertion `left == right` failed
+  left: 3
+ right: 2
+```
+これは今回接続時に確認したRust側の保存前公開の欠陥であり、TS/Vueの不具合発見数へ加算しない。
+
+## T3 実native binaryからの元Vue認証とworktree作成
+v3はsoda buildを先に完了し、同sourceのHTTP対象lib再compile中に独立した私有fixtureでブラウザを検証。
+`web-design-parity-additional-auth-browser-v1` exit0/19.708秒、SHA0fd8ac28bfcaf2039e34e7a88754e6c7973f45710f44a680d51927b221cb7ec0。元LoginSettingsでOTP発行、独立contextのLoginViewで成功と再使用拒否、TOTP登録のlocalSVG/取消/次stepログイン/削除を確認。登録処理の外部HTTP(S)要求0、pageerror0/旧HTTP0。秘密を診断出力へ含めないfixture。サーバ再起動replayは先のauth lifecycle対象試験が証拠であり、このbrowserで再起動はしていない。
+`web-design-parity-worktree-management-browser-v1` exit0/18.464秒、SHA6434919c5ff4987ef4ae09c92043dea311b170ae3813f36df8cdb4f2a63354d1。元メニューとWorktreeCreateDialogからexisting/new branchを実Gitで作り、元workspace作成・実PTY echo・保存cwdを確認。removeは未完了。
+`web-design-parity-worktree-rejection-browser-before-v1` exit1/29.552秒、SHA1b23e977b51d0e5a3d1b6d5530f17c142c03466d0f8ffd89015a2301d111e59d。root静的点検したnew worktree endpointのsanitize結線漏れを実HTTPで再現。stale revisionは409だが共通middlewareがtyped rejectionをgenericに変え、Clientが確定拒否を不明結果と扱ってしまう。生出力:
+```text
+Error: Expected values to be strictly deep-equal:
++ actual - expected
+  {
++   error: {
++     code: 'invalid_request'
++   }
+-   code: 'target_changed',
+-   status: 'rejected'
+  }
+```
+修正は既存pane_transferと同じ型付きFailure extension/sanitizeをworktreeへ追加し、共通middlewareへ登録する。現在大compile中のためsourceは変えず、次のRust変更へまとめる。正常作成のPASSだけでworktree段階を完了とはしない。
+
+`web-design-parity-auth-worktree-server-gate-v3` exit0/579.880秒、SHA9b210a183c96041be0edc69c2c641d77eb3b99a031fe9be7b4cc0123f4f05e82。修正後soda release buildと認証HTTP3件PASS。実試験0.31秒、libの最適化compile6分27秒。strict body、通常owner/Origin/OTP単使用に加え、実StateFilesの保存待ちでHTTP waiterを取り消しても新規loginが429になり、受理保存終了後に枠が解放されることを確認。typed worktree error修正は別でありこのゲートに含めない。
+
+## T3 worktreeエラー保持の修正後
+`web-design-parity-worktree-error-build-v1` exit0/178.156秒、SHA3d6a50c24fece90f933dc56d29cd577591146a980c639bba43148b30954569a0。既存Failure extension/sanitizeの型付き経路を追加し、共通HTTP処理へ登録した実bin build PASS。
+`web-design-parity-worktree-rejection-browser-after-v1` exit0/13.016秒、SHAe240c9fefc78fd8953c8cda6cac0e2a2b0030160b9dc61ccfcb5cbd26567461e。同じ実HTTP回帰でstale revisionの409と `{status:rejected,code:target_changed}` を確認。前の失敗と同fixtureであり、拒否を結果不明へ変えない。
+`web-design-parity-worktree-origin-web-v1` exit0/58.962秒、SHA1130942473f4a8278a806ec44bc50177e77939814729f04d6a22ad5491229edc。型/build PASSだがrootのfilter名が一致せず183件すべてskip、unit PASSとは数えない。
+`web-design-parity-worktree-origin-unit-v2` exit0/6.206秒、SHA9c77a003fd4602178eca2ce22d1c261cc9890e9d3470be6a11a8a9891534c246。正しい名前を指定した対象1件PASS、共通Origin/Host403を厳密な現在envelope照合でforbidden確定拒否として保持する。旧wireへのfallbackではない。
+`web-design-parity-worktree-origin-negative-v1` wrapper exit0/1.868秒、SHA42fae2ba6241156ae2789a6102c2868dc7c01232210564dcf5b5cd535d1670fa。403分類だけを戻すと同回帰が失敗、finallyでClient bytes/mode同一復元。生出力:
+```text
+FAIL tests/client.test.ts > does not turn a malformed worktree create receipt into a definite failure
+AssertionError: expected Error: worktree_outcome_unknown { …(1) } to match object { code: 'forbidden' }
+```
+当段階は追加認証とworktree一覧/作成を検証済みとしてcommitする。remove、関連workspace一括閉鎖・非表示対象、全設定/物理IME、正式T3taskcheck/全work final/配布切替は未完了。次のRust変更に必要なlib対象を集約し、当修正だけで6分のlib再compileを重複しない。

@@ -3,7 +3,7 @@ import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,FILE_TEXT_BYTES} from '../src/files';
 import {createHash} from 'node:crypto';
 import {appCatalogFixture,rawAppOperationFixture,publicOperationsFixture,appSelectionFixture,I,V} from './app-fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Client, OperationError, type Hooks, type Socket } from '../src/client';
+import { Client, LoginHttpError, OperationError, type Hooks, type Socket } from '../src/client';
 import { desktopAgentTarget, type DesktopAgentTarget } from '../src/desktop-agent-target';
 import { commit, domain, emptyDocument, C, header, P, R, rows, T, W } from './fixtures';
 import { TerminalModel, ProtocolError, type PaneStatus } from '../src/protocol';
@@ -63,6 +63,30 @@ function fixture(scoped=false, target?: DesktopAgentTarget){
     async selected(){await this.ready();await c.view([P],P);await tick();},
   };
 }
+
+it('passes login method and preserves the actual HTTP status and retry header', async () => {
+  const f=fixture();
+  await f.c.authenticate('001234567890','otp');
+  expect(JSON.parse(String(f.fetches.at(-1)!.init!.body))).toEqual({token:'001234567890',method:'otp'});
+  await f.c.authenticate('token');
+  expect(JSON.parse(String(f.fetches.at(-1)!.init!.body))).toEqual({token:'token'});
+  f.setHttp(() => new Response('limited', {status:429,headers:{'Retry-After':'42'}}));
+  await expect(f.c.authenticate('123456','totp')).rejects.toMatchObject({status:429,retryAfter:'42'} satisfies Partial<LoginHttpError>);
+});
+
+it('does not turn a malformed worktree create receipt into a definite failure', async () => {
+  const f=fixture();await f.ready();
+  const connection=f.c.transferConnection();
+  f.setHttp(() => Response.json({status:'created',workspace_id:W}));
+  await expect(f.c.worktree({op:'create',workspace_id:W,branch:'topic',expected_revision:'revision'},connection,()=>true))
+    .rejects.toMatchObject({code:'worktree_outcome_unknown'});
+  const sent=f.fetches.at(-1)!;
+  expect(sent.path).toBe('/api/v1/worktree-management');
+  expect((sent.init!.headers as Record<string,string>)['Soda-Connection-Id']).toBe(C);
+  f.setHttp(() => Response.json({error:{code:'origin_or_host_rejected'}},{status:403}));
+  await expect(f.c.worktree({op:'create',workspace_id:W,branch:'topic',expected_revision:'revision'},connection,()=>true))
+    .rejects.toMatchObject({code:'forbidden'});
+});
 
 function graphFixture() {
   return {workspaces: [{workspace_id: W, label: '作業先', group_id: null, tabs: [{

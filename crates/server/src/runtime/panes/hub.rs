@@ -37,6 +37,9 @@ mod workspace_management;
 #[path = "workspace_organization.rs"]
 mod workspace_organization;
 #[cfg(target_os = "linux")]
+#[path = "worktree_management.rs"]
+mod worktree_management;
+#[cfg(target_os = "linux")]
 use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
     AuthenticatedJob, Job, Operation, Source,
@@ -1862,7 +1865,8 @@ impl State {
             #[cfg(target_os = "linux")]
             Operation::WorkspaceOrganization(..)
             | Operation::WorkspaceOrganizationItems(..)
-            | Operation::WorkspaceOrganizationItem(..) => Err(Error::Internal),
+            | Operation::WorkspaceOrganizationItem(..)
+            | Operation::WorktreeManagement(..) => Err(Error::Internal),
             Operation::App(job) => {
                 #[cfg(test)]
                 job.before_select().await;
@@ -3287,6 +3291,18 @@ impl State {
         }
         #[cfg(target_os = "linux")]
         let operation = match job.operation {
+            Operation::WorktreeManagement(request, grant, broker) => {
+                let result = if self.clients.status() == Status::Running
+                    && self.auth.verify_normal_session(&job.secret)
+                {
+                    self.manage_worktree(request, job.secret, grant, broker)
+                        .await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
             Operation::WorkspaceOrganizationItems(grant) => {
                 let result = if self.clients.status() == Status::Running
                     && !job.secret.is_bridge()

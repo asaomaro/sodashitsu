@@ -694,3 +694,294 @@ async fn native_session_limit_and_generation_fence() {
     ));
     stop(&s).await.unwrap();
 }
+
+async fn extra_settings(
+    s: &AuthService,
+    owner: &Secret,
+    action: &str,
+    value: &str,
+) -> Result<serde_json::Value> {
+    let version = s.credential_version().unwrap();
+    let action = match action {
+        "status" => LoginSettings::Status,
+        "issue" => LoginSettings::Issue,
+        "revoke" => LoginSettings::Revoke,
+        "begin" => LoginSettings::Begin {
+            label: value.into(),
+        },
+        "cancel" => LoginSettings::Cancel,
+        "confirm" => LoginSettings::Confirm { code: value.into() },
+        "remove" => LoginSettings::Remove { id: value.into() },
+        _ => panic!("unknown action"),
+    };
+    match call(
+        s,
+        Command::LoginSettings {
+            owner: owner.clone(),
+            version,
+            action,
+        },
+    )
+    .await?
+    {
+        Reply::Settings(value) => Ok(value),
+        _ => panic!("settings reply"),
+    }
+}
+fn totp_for_test(secret: &str, now: u64) -> String {
+    let secret = data_encoding::BASE32_NOPAD
+        .decode(secret.as_bytes())
+        .unwrap();
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, &secret);
+    let digest = ring::hmac::sign(&key, &(now / 30_000).to_be_bytes());
+    let bytes = digest.as_ref();
+    let offset = (bytes[19] & 15) as usize;
+    let n = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) & 0x7fff_ffff;
+    format!("{:06}", n % 1_000_000)
+}
+#[tokio::test]
+async fn additional_login_single_use_owner_and_persistent_replay() {
+    let store = Arc::new(Store::new(None));
+    let environment = env();
+    let s = service(store.clone(), Arc::new(Events::new()), environment.clone());
+    let (_, owner) = credentials(&s).await;
+    let code = extra_settings(&s, &owner, "issue", "").await.unwrap()["code"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(code.len(), 12);
+    let command = || Command::AdditionalLogin {
+        method: "otp".into(),
+        code: code.clone(),
+    };
+    let mut first = s.submit(command()).unwrap();
+    let mut second = s.submit(command()).unwrap();
+    assert!(matches!(
+        first.wait().await.unwrap(),
+        Reply::Login {
+            session_id: Some(_)
+        }
+    ));
+    assert!(matches!(
+        second.wait().await.unwrap(),
+        Reply::Login { session_id: None }
+    ));
+    let begin = extra_settings(&s, &owner, "begin", " phone ")
+        .await
+        .unwrap();
+    let secret = begin["secret"].as_str().unwrap();
+    let current = 1_800_000_000_000;
+    let code = totp_for_test(secret, current);
+    let other = Secret::from_bytes([99; 32]);
+    assert_eq!(
+        extra_settings(&s, &other, "confirm", &code)
+            .await
+            .unwrap_err(),
+        Error::AuthenticationChanged
+    );
+    extra_settings(&s, &owner, "confirm", &code).await.unwrap();
+    assert!(matches!(
+        call(
+            &s,
+            Command::AdditionalLogin {
+                method: "totp".into(),
+                code: code.clone()
+            }
+        )
+        .await
+        .unwrap(),
+        Reply::Login { session_id: None }
+    ));
+    environment.set_now(current + 30_000);
+    let code = totp_for_test(secret, current + 30_000);
+    assert!(matches!(
+        call(
+            &s,
+            Command::AdditionalLogin {
+                method: "totp".into(),
+                code: code.clone()
+            }
+        )
+        .await
+        .unwrap(),
+        Reply::Login {
+            session_id: Some(_)
+        }
+    ));
+    stop(&s).await.unwrap();
+    let restarted = service(store, Arc::new(Events::new()), environment);
+    call(&restarted, Command::Initialize).await.unwrap();
+    assert!(matches!(
+        call(
+            &restarted,
+            Command::AdditionalLogin {
+                method: "totp".into(),
+                code
+            }
+        )
+        .await
+        .unwrap(),
+        Reply::Login { session_id: None }
+    ));
+    let devices = extra_settings(&restarted, &owner, "status", "")
+        .await
+        .unwrap();
+    let id = devices["devices"][0]["id"].as_str().unwrap();
+    extra_settings(&restarted, &owner, "remove", id)
+        .await
+        .unwrap();
+    assert!(
+        extra_settings(&restarted, &owner, "status", "")
+            .await
+            .unwrap()["devices"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    stop(&restarted).await.unwrap();
+}
+#[tokio::test]
+async fn issue_storage_failure_never_publishes_new_session() {
+    let store = Arc::new(Store::new(None));
+    let s = service(store.clone(), Arc::new(Events::new()), env());
+    let (_, owner) = credentials(&s).await;
+    let before = s.snapshot().unwrap().session_count();
+    store.fail_save.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        call(
+            &s,
+            Command::IssueSession {
+                expected_version: s.credential_version()
+            }
+        )
+        .await,
+        Err(Error::Storage)
+    ));
+    assert_eq!(s.snapshot().unwrap().session_count(), before);
+    assert!(!s.verify_session(Some(&owner)));
+    assert_eq!(s.health(), Health::Failed);
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn pending_cancel_expiry_and_reset_during_additional_login_save() {
+    let store = Arc::new(Store::new(None));
+    let environment = env();
+    let s = service(store.clone(), Arc::new(Events::new()), environment.clone());
+    let (_, owner) = credentials(&s).await;
+    let pending = extra_settings(&s, &owner, "begin", "phone").await.unwrap();
+    let code = totp_for_test(pending["secret"].as_str().unwrap(), 1_800_000_000_000);
+    extra_settings(&s, &owner, "cancel", "").await.unwrap();
+    assert_eq!(
+        extra_settings(&s, &owner, "confirm", &code)
+            .await
+            .unwrap_err(),
+        Error::InvalidCredential
+    );
+    extra_settings(&s, &owner, "begin", "phone").await.unwrap();
+    environment.set_now(1_800_000_300_000);
+    assert_eq!(
+        extra_settings(&s, &owner, "confirm", &code)
+            .await
+            .unwrap_err(),
+        Error::InvalidCredential
+    );
+    let code = extra_settings(&s, &owner, "issue", "").await.unwrap()["code"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    store.save_gate.arm();
+    let mut login = s
+        .submit(Command::AdditionalLogin {
+            method: "otp".into(),
+            code,
+        })
+        .unwrap();
+    store.save_gate.entered().await;
+    let mut reset = s.submit(Command::ResetToken).unwrap();
+    store.save_gate.resume();
+    assert!(matches!(
+        login.wait().await.unwrap(),
+        Reply::Login { session_id: None }
+    ));
+    assert!(matches!(
+        reset.wait().await.unwrap(),
+        Reply::ResetToken { .. }
+    ));
+    assert_eq!(s.snapshot().unwrap().session_count(), 0);
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn cancelled_confirm_waiter_does_not_cancel_accepted_save() {
+    let store = Arc::new(Store::new(None));
+    let s = service(store.clone(), Arc::new(Events::new()), env());
+    let (_, owner) = credentials(&s).await;
+    let pending = extra_settings(&s, &owner, "begin", "phone").await.unwrap();
+    let code = totp_for_test(pending["secret"].as_str().unwrap(), 1_800_000_000_000);
+    store.save_gate.arm();
+    let operation = s
+        .submit(Command::LoginSettings {
+            owner: owner.clone(),
+            version: s.credential_version().unwrap(),
+            action: LoginSettings::Confirm { code },
+        })
+        .unwrap();
+    store.save_gate.entered().await;
+    drop(operation);
+    store.save_gate.resume();
+    let status = extra_settings(&s, &owner, "status", "").await.unwrap();
+    assert_eq!(status["devices"].as_array().unwrap().len(), 1);
+    stop(&s).await.unwrap();
+}
+#[tokio::test]
+async fn pending_limit_replacement_and_confirmation_attempt_limit() {
+    let store = Arc::new(Store::new(None));
+    let s = service(store, Arc::new(Events::new()), env());
+    let (token, first) = credentials(&s).await;
+    let mut owners = vec![first];
+    for _ in 1..17 {
+        let Reply::Login {
+            session_id: Some(id),
+        } = call(
+            &s,
+            Command::Login {
+                token: token.clone(),
+            },
+        )
+        .await
+        .unwrap()
+        else {
+            panic!("login");
+        };
+        owners.push(id);
+    }
+    for owner in &owners[..16] {
+        extra_settings(&s, owner, "begin", "phone").await.unwrap();
+    }
+    extra_settings(&s, &owners[0], "begin", "replacement")
+        .await
+        .unwrap();
+    assert_eq!(
+        extra_settings(&s, &owners[16], "begin", "overflow")
+            .await
+            .unwrap_err(),
+        Error::InvalidCredential
+    );
+    for _ in 0..6 {
+        assert_eq!(
+            extra_settings(&s, &owners[0], "confirm", "invalid")
+                .await
+                .unwrap_err(),
+            Error::InvalidCredential
+        );
+    }
+    extra_settings(&s, &owners[16], "begin", "now available")
+        .await
+        .unwrap();
+    assert_eq!(
+        extra_settings(&s, &owners[16], "begin", &"😀".repeat(33))
+            .await
+            .unwrap_err(),
+        Error::InvalidCredential
+    );
+    stop(&s).await.unwrap();
+}

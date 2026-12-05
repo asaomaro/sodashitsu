@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import QRCode from "qrcode";
+import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
+import { useMachinesStore } from "../store/machines.js";
+import { useSessionStore } from "../store/session.js";
+import { useViewStore } from "../store/view.js";
+const view = useViewStore(), session = useSessionStore(), machines = useMachinesStore();
+const owner = session.clientId, dialog = view.dialogContext;
 const devices = ref<{ id: string; label: string; createdAt: number }[]>([]);
 const issued = ref<{ code: string; expiresAt: number } | null>(null);
 const enrollment = ref<{ secret: string; uri: string; expiresAt: number } | null>(null);
@@ -8,6 +14,10 @@ const label = ref("認証アプリ"),
   code = ref(""),
   error = ref(""),
   busy = ref(false);
+let active = true;
+const current = () => active && view.dialogContext === dialog && view.dialogContext?.kind === "settings" &&
+  view.connectionState === "open" && session.clientId === owner && machines.selectedId === LOCAL_MACHINE_ID;
+const requests = new Set<AbortController>();
 const qr = computed(() => {
   if (!enrollment.value) return null;
   const matrix = QRCode.create(enrollment.value.uri, { errorCorrectionLevel: "M" }).modules;
@@ -18,10 +28,13 @@ const qr = computed(() => {
   return { size: matrix.size + 8, path };
 });
 async function request(action?: string, data: Record<string, string> = {}) {
-  const r = await fetch("/api/login-settings", {
+  const controller = new AbortController();requests.add(controller);
+  try {
+  const r = await fetch("/api/v1/login-settings", {
     method: action ? "POST" : "GET",
     credentials: "same-origin",
     cache: "no-store",
+    signal: controller.signal,
     ...(action
       ? {
           headers: { "Content-Type": "application/json" },
@@ -35,7 +48,8 @@ async function request(action?: string, data: Record<string, string> = {}) {
         ? "認証し直してください。"
         : "操作できません。コード・有効期限・登録数を確認してください。",
     );
-  return r.json();
+  return await r.json();
+  } finally { requests.delete(controller); }
 }
 async function run(action?: string, data: Record<string, string> = {}) {
   if (busy.value) return;
@@ -43,6 +57,7 @@ async function run(action?: string, data: Record<string, string> = {}) {
   error.value = "";
   try {
     const value = await request(action, data);
+    if (!current()) return;
     if (action === "issue") issued.value = value;
     if (action === "revoke") issued.value = null;
     if (action === "begin") {
@@ -53,14 +68,21 @@ async function run(action?: string, data: Record<string, string> = {}) {
       enrollment.value = null;
       code.value = "";
     }
-    devices.value = action ? (await request()).devices : value.devices;
+    const next = action ? await request() : value;
+    if (!current()) return;
+    devices.value = next.devices;
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "操作できません。";
+    if (current()) error.value = e instanceof Error ? e.message : "操作できません。";
   } finally {
-    busy.value = false;
+    if (current()) busy.value = false;
   }
 }
 onMounted(() => void run());
+onBeforeUnmount(() => {
+  active = false;
+  for (const controller of requests) controller.abort();
+  issued.value = null; enrollment.value = null; code.value = ""; devices.value = [];
+});
 </script>
 <template>
   <section class="settings-section" aria-labelledby="settings-login">
@@ -130,10 +152,7 @@ onMounted(() => void run());
         <button data-assistant-action
           type="button"
           :disabled="busy"
-          @click="
-            enrollment = null;
-            code = '';
-          "
+          @click="run('cancel')"
         >
           キャンセル
         </button>

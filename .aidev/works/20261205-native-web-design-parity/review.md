@@ -35,3 +35,5 @@ R1のfocus更新は実browser負対照と修正後PASSで確認。R2 report1。m
 ## T3 items コンパイル前の限定静的点検
 - branch未観測nullのshould1件: items契約で未観測nullを許可する段階で、branch表示の完全受入は後続に残す。観測値を捏造しない。
 - cache分離差分must1件: strict directoryが異なる際にlegacy identity/rankを消す / 対応: strict_directoryを独立保持し、strict成功・失敗双方でlegacy cache/rankを保持する回帰を追加。root差分読解＋対象単体で検証、fresh finalへ独立修正確認を継承。正式T3taskcheckは対象一式の後。
+
+T3途中root点検: 新認証の受理前待機を有界化、HTTP設定の余分field拒否、worktreeの共通HTTPsanitize登録とOrigin拒否の分類を修正し、限定正負/実HTTPで確認。これは正式taskcheck/cross/fresh finalの代用ではない。T2 R2とstrict graph cache修正のfresh final継承は維持する。

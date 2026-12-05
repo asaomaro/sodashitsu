@@ -1003,3 +1003,126 @@ async fn transfer_worktree_identity_accepts_unborn_head_without_changing_graph_i
     assert!(transfer.is_some());
     assert_eq!(non_git_result, None);
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn worktree_checkout_existing_branch_keeps_fork_rejection_and_checks_ref_revision() {
+    use super::{checkout, fork_preview};
+    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("project");
+    let state = sandbox.0.join("state");
+    fs::create_dir(&source).unwrap();
+    fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    let old = commit(&source, "tracked", "first");
+    fixture_git(&source, &["branch", "existing"]);
+    commit(&source, "tracked", "second");
+    let target = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd =
+            ParentDir::open_with_policy(context, &source, DirectoryPolicy::project()).unwrap();
+        let state_identity = ParentDir::open(context, &state).unwrap().identity();
+        let preview = || {
+            fork_preview::read(context, &cwd, &state, Some("existing"), 0, Some(&git))
+                .unwrap()
+                .ok()
+                .unwrap()
+                .checkout_revision
+                .unwrap()
+        };
+        let revision = preview();
+        let request = || checkout::Request {
+            state_root: &state,
+            state_identity,
+            branch: "existing",
+            revision: &revision,
+        };
+        let start = |spawn: sodashitsu_persist::file::DirectorySpawn<'_>| {
+            spawn.launch().map_err(super::io_failure)
+        };
+        assert!(matches!(
+            checkout::create(context, &cwd, request(), &git, |_| Ok(()), start).unwrap(),
+            checkout::Effect::Rejected(checkout::Rejection::Checkout(
+                checkout::CheckoutRejection::BranchExists
+            ))
+        ));
+        fixture_git(&source, &["branch", "-f", "existing", "main"]);
+        assert!(matches!(
+            checkout::create_with_intent(context, &cwd, request(), &git, true, |_| Ok(()), start)
+                .unwrap(),
+            checkout::Effect::Rejected(checkout::Rejection::Checkout(
+                checkout::CheckoutRejection::Changed
+            ))
+        ));
+        fixture_git(&source, &["branch", "-f", "existing", &old]);
+        let revision = preview();
+        let checkout::Effect::Created(location) = checkout::create_with_intent(
+            context,
+            &cwd,
+            checkout::Request {
+                state_root: &state,
+                state_identity,
+                branch: "existing",
+                revision: &revision,
+            },
+            &git,
+            true,
+            |_| Ok(()),
+            start,
+        )
+        .unwrap() else {
+            panic!("existing branch checkout should succeed");
+        };
+        assert_eq!(fixture_git(&location.path, &["rev-parse", "HEAD"]), old);
+        assert_eq!(
+            fixture_git(&location.path, &["branch", "--show-current"]),
+            "existing"
+        );
+        location.path.clone()
+    })
+    .await;
+    assert!(target.is_dir());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn workspace_worktree_inventory_reads_real_unborn_and_linked_checkouts() {
+    use super::worktree_management;
+    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("project");
+    let state = sandbox.0.join("state");
+    let linked = sandbox.0.join("linked");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&state).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    let inspect = |source: PathBuf, state: PathBuf| async move {
+        worker(move |context| {
+            let cwd =
+                ParentDir::open_with_policy(context, &source, DirectoryPolicy::project()).unwrap();
+            worktree_management::inventory(
+                context,
+                &cwd,
+                &state,
+                0,
+                &Tool::system(PathBuf::from(GIT)),
+            )
+            .unwrap()
+        })
+        .await
+    };
+    let unborn = inspect(source.clone(), state.clone()).await;
+    assert_eq!(unborn.entries.len(), 1);
+    assert_eq!(unborn.entries[0].branch.as_deref(), Some("main"));
+    commit(&source, "tracked", "first");
+    fixture_git(
+        &source,
+        &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+    );
+    let listed = inspect(source.clone(), state).await;
+    assert_eq!(listed.entries.len(), 2);
+    assert_eq!(listed.entries[1].branch.as_deref(), Some("linked"));
+    assert_eq!(listed.entries[1].path, linked.to_str().unwrap());
+    assert_ne!(listed.revision, unborn.revision);
+}
