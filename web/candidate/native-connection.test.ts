@@ -5,6 +5,18 @@ import type { Snapshot } from '../src/protocol';
 import { domain, W } from '../tests/fixtures';
 
 describe('native candidate connection', () => {
+  it('routes usage insights only to the local current owner',async()=>{
+    const readUsageInsights=vi.fn(async()=>({partial:true,collecting:true}));
+    const client={localManagementConnection:()=>()=>true,readUsageInsights} as unknown as Client;
+    const params={from:'2026-01-01',to:'2026-01-30',timezone:'UTC'};
+    const local=nativeConnection(client,{active:()=>null,frame:()=>undefined,local:()=>true});
+    await local.request('agent.usage_insights',params);
+    expect(readUsageInsights).toHaveBeenCalledTimes(1);
+    const remote=nativeConnection(client,{active:()=>null,frame:()=>undefined,local:()=>false});
+    await expect(remote.request('agent.usage_insights',params)).rejects.toThrow();
+    expect(readUsageInsights).toHaveBeenCalledTimes(1);
+  });
+
   it('forwards the selected account cost through the local connection',async()=>{
     const readUsageAccountCost=vi.fn(async()=>({accountKey:'0123456789abcdef',sessions:0,unpricedSessions:0,byModel:[],byEffort:[],partial:false,scanning:false,asOf:10}));
     const client={localManagementConnection:()=>()=>true,readUsageAccountCost} as unknown as Client;

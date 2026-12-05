@@ -3454,3 +3454,16 @@ it('reads account cost with an exact key and fences selection before the wire se
   await expect(f.c.readUsageAccountCost(key,()=>false)).rejects.toMatchObject({code:'stale_connection'});
   expect(socket.sent.length).toBe(before);
 });
+
+it('sends strict insight filters once and rejects an outdated owner before send',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+  const params={from:'2026-01-01',to:'2026-01-30',timezone:'UTC'};
+  const group={key:'total',label:'total',input:0,output:0,cache_read:0,cache_write:0,total:0,calls:0,tools:0,errors:0,known_results:0};
+  const response={version:1,...params,as_of_ms:1,partial:false,collecting:false,retained_from:'2025-01-01',unsupported_kinds:['muse','agy'],activity:{started:0,completed:0,aborted:0,failed:0},totals:group,previous:group,by_day:[],by_day_role:[],previous_by_day:[],by_kind:[],by_model:[],by_project:[],by_account:[],by_role:[],by_hour:[],tools:[],sessions:[],coverage:[],options:{kinds:[],models:[],projects:[],accounts:[]}};
+  socket.handler=value=>queueMicrotask(()=>socket.reply(value.id,response));
+  expect((await f.c.readUsageInsights(params,()=>true)).unsupportedKinds).toEqual(['muse','agy']);
+  const sent=socket.sent.filter(row=>row.method==='agent_usage_insights');
+  expect(sent).toHaveLength(1);expect(sent[0]!.params).toEqual({...params,kind:null,model:null,project:null,account:null,role:null,session:null});
+  await expect(f.c.readUsageInsights(params,()=>false)).rejects.toMatchObject({code:'stale_connection'});
+  expect(socket.sent.filter(row=>row.method==='agent_usage_insights')).toHaveLength(1);
+});

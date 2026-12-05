@@ -914,3 +914,34 @@ assertion `left == right` failed
 - 元の既コンパイルbinaryで未実行範囲を確認した `account-cost-remaining-v1` exit0/1.676秒 SHA `bb55f5c09f60a1f4856f431cb8115e5b3855d9400458e7cd79ab4f4574dddeff` は実9件成功。accounts全8件（先のfilterと重複あり）とcost_usd追加後の実Claude early intake1件。金額のみ報告でquota時刻/掲載を作らない、quotaのみ報告でliveを消さない、pane退役でliveのみ消す、existing部分枠/上限/mergeも確認。全体suite成功とは数えない。
 
 - `account-cost-final-v1` exit0/413.177秒、ログSHA `f8c546134c80f3c1dc21143f4ae4741b7c2cdcfa7c8917b06a3534ba2d2807f9`。訂正した期待値を含むpane無しアカウント/実観測時刻/コストの対象1件が成功（1675件はfilter対象外）。製品コードはGUI検証時から変更なし。全体suite・正式clean smoke・T4独立点検は未実施のまま。
+
+### T4期間・ツール分析 接続中の対象検証
+- `usage-insights-web-v1` exit0/19.222秒、ログSHA `43c01f473a17da47309971cb372b8815887cfaabffa3d0e4c4e8144b1539ac18`。候補vue-tsc、strict decoder2/既存adapter11、実Client/FakeSocketの要求1件が成功（Clientの他211件はfilter対象外）。対象は画面とwire投影の型・ローカル所有・必須nullable filter・制御文字・上限。実SQLite/WS・既存Vueの実描画・正式clean smokeは未検証。
+
+- `usage-insights-source-v1` exit0/19.636秒、ログSHA `34b313957bd87e0e05e448480577573f0039597fdc4e43df16d9cac8a4b8d68a`。release/lockedのSource・投影・serde・prefix照合の実9件が成功（他152件はfilter対象外）。3provider一巡/長Copilot header/同session複製reset/Codex追記後のproject-role-parent保持を含む。metadataの古いtimestampも最古観測へ含める小修正の照合と、SQLite/WS/実GUIは続くため、この時点でT4を完了扱いにしない。
+
+- 古いCodex metadata/turn_contextの時刻を最古観測へ含めないと、保持期間より前を含む累計を完全と誤認し得るため、native候補を修正。`usage-insights-time-negative-v1` はfixtureのrustfmt済み文字列アンカー不一致でテスト起動前に停止（exit1/0.146秒、製品無変更）。同じ狙いの修正版fixture `usage-insights-time-negative-v2` は修正ブロックのみを外した実release testでexit101を確認し、bytes/modeを復元した。wrapper exit0/16.687秒、ログSHA `abe731ff048b4de363285c7b2efe88f5a9e8ccf861bcd0e33f2fe48de4c71fb7`。生出力:
+
+```text
+insights::project::tests::codex_metadata_and_turn_context_contribute_only_valid_times:
+assertion `left == right` failed
+  left: None
+ right: Some(1577836800000)
+NEGATIVE_EXIT 101
+RESTORED_SOURCE b88119c29e68d114aa3fb93d52bdda81480b0183793a821ef08c1b11f4faffc6
+```
+- 修正済みの `usage-insights-source-v2` exit0/14.086秒、ログSHA `b4f245910d122bd0edb53a7440042a949a29f0bfff34ae38c662d648f91a142b` は同じ負対照対象と追記後時刻保持を含む実10件成功（他152件filter対象外）。TS原典の不具合を再現したという主張ではなく、新規Rust索引の保持境界の修正。
+
+- `usage-insights-check-v1` exit0/159.602秒、ログSHA `a99a83978655425a7cca1eb7583d62c8f57de6f4a85a7b17ddeb39e12c55c1bd`。protocol実1件、persistのcommit関連実9件（各test binaryのfilter対象外は未実行）、no-json protocol check、server tests metadataが成功。current workspace名の一過性投影を追加した後の `usage-insights-check-v2` もmetadata成功、exit0/67.413秒、SHA `52f7ffef7cded6f274d4ea6673830d091c08e491134226a777ab36bc0c5fb2bd`。この時点のserver実unit/WSの実行は後続。
+- `usage-insights-bundle-v1` exit0/2.562秒、SHA `73ea8cc2dbec434beefb883980871eb2a0f5c86ae39d0c4e6642492726388203`。通常soda SHA `ef6f8306cdd26102de145dca441a4acfa05c20a5bee0bd8ce18b72a6842b7d6d` を用いた候補GUI。
+- `usage-insights-browser-v1` は合計305/前期間100/direct tools2/errors1を実UIとブラウザの実wireで確認した後、既存label内にoption文字列も含まれるため種類selectのexact labelが一致せず停止。exit1/47.330秒、SHA `f4982c5fb502905d92ede76aac56911d254b2211ce23bd5334e97bc932f44790`。rootがDOM診断と実画像を確認し、製品は変更せずprivate fixtureの選択要素だけをform内のlabel/selectへ合わせた。内訳はdetailsを実際に開いて可視性も確認する。
+
+- `usage-insights-browser-v2` exit0/23.109秒、ログSHA `5e12e45d9d44b44298a57f5ae1da30affd1ca247c5b3c623a44793c4f0f416cc`。上記と同じ通常soda/候補bundleで、元の概要・期間/種類フィルター・親子/ツール画面を使用。実3provider合計305/前期間100/種類3/セッション短名、Claude絞込み130、detailsを開いたBash/reviewの実表示、JSON保存130、実file追記145を確認。実サーバーreply145をmethod/id一致で1件だけ保持→base離脱→そのまま解放し追加照会0、再入して新しい実記録327を描画、DB内の秘匿本文/command・絶対projectパス不存在、ページ例外0も成功した。
+- `usage-insights-server-v1` は通常soda build3分48秒を完了した後、serverlibのcodegen途中で外側コマンドがSIGTERM相当のexit143となった。ラッパーのfinal JSON receipt/テスト起動行/実テスト結果はなく、原因は未確定。rootが当該cargo/rustc残存なしを確認した。テストを通過扱いにしない。同じ既存release targetで `usage-insights-server-v2` を開始し、通常bin buildとserverlibを別runへ分ける。
+- 再実行前に、保持床は at<=floor を除外することをSourceの最古観測sentinelにも揃え、floor一致を完全prefixと誤認しない小変更と境界pure testを追加した。GUI上の上記normalbinはこの境界変更前の固定成果物であり、境界はSource対象試験で別途確認する。
+
+- `usage-insights-server-v2` exit0/488.360秒、ログSHA `e7d9af95174bb2d09fe06e249738e5fcadfdea992059114e1033f7a66733be47`。Sourceの床境界修正を含む実11件と、serverlibの実7件が成功。serverは通常の実SQLiteで再起動/同response成分max、Read/Skill分類とnested実行推定の分母分離、累計照合予算超過後の明示応答・直接tool保持、UTCとNY夏時間の重複時刻/未知zone拒否、実通常WSからの索引と本文パス非保持を確認した。別WSの利用枠を維持したまま取得中のWS切断→worker終了/共有枠回復→再取得、0700/0600、適格SQLiteコピーへのsymlink/hardlink拒否と外側bytes不変も実確認した。他1676server件はfilter対象外。hot journal回復・COMMIT前後FULL/受理後取消の専用境界は未検証のまま。
+- 元Vueがreportタブへ渡していた成功済み分析条件を、candidateの一括非表示watchが消していたため、同じdashboard・可視・機器/物理接続が現行のタブ切替だけに限って継承を戻した。条件draft編集や本当の離脱は選択自体を破棄する。`usage-insights-web-v2` exit0/104.966秒、ログSHA `096bd21a94ecb8c67c84d5ffd6a9daf4c443bacee63c64aa763aa602463d8a89` はvue-tsc/対象13件/bundle成功。reportの実モデル入力へ条件が渡ることは次の生成接続で確認し、この段階では生成APIの受入を主張しない。
+
+- `usage-insights-final-v1` は最終通常sodaのbuild3分29秒を完了したが、追加したreportタブから戻る新fixtureで、戻った直後の未完走の集計に追記し、1回の継続がすべての種類を再読するとの誤った前提で停止した。exit1/252.597秒、ログSHA `bc0b1335059c6808ce58b63eea73f964673127944f2d6e8cd76bdaac9a5a0830`。実wireはClaude130で継続中→完走を示し、ページ例外0。製品を変えず、概要へ戻った後の新しいbrowser request/replyの完走とDOM「読取済み」を待ってから追記するようfixtureを修正した。
+- 同じ最終soda SHA `78df2c2eaf29444da6969a739b6e71b2dbe249f940ba484c96488c6b6da56ff8` と最終bundleでの `usage-insights-final-gui-v2` exit0/21.203秒、ログSHA `45b682f326b1160811094534bf5ad1e26d41bf4508060251e2f7c6e26b76af3e` が成功。既存概要/種類/親子・ツール/JSON/追記/実late replyの全代表に加え、reportタブへ移ってモデル生成0→概要へ戻る操作を確認した。最後のholdは実server replyの `collecting:true` をassertし、離脱後に解放しても後続pollがないこと、再入327の新データを確認した。生成APIへの選択条件と実モデル入力の確認は後続のreport接続、正式clean smoke/全画素/他OS・remote/全T4taskcheckは継続。

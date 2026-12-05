@@ -16,6 +16,8 @@ pub mod conversation;
 pub mod copilot;
 pub mod history;
 #[cfg(target_os = "linux")]
+pub mod insights;
+#[cfg(target_os = "linux")]
 mod source;
 pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};

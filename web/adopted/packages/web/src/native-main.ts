@@ -936,10 +936,11 @@ const app = createApp(App);
 app.use(pinia);
 app.provide(ConnectionKey, conn);
 app.provide(NativeCompositionKey, connection);
-app.provide(UsageInsightsPortKey,(machineId,params)=>{
- const target=machineId===machines.selectedId?conn:machineWiringBox.current?.summaryClient(machineId) as MachineSummaryClient | undefined;
- if(!target)return Promise.reject(new Error("machine unavailable"));
- return target.request("agent.usage_insights",params);
+app.provide(UsageInsightsPortKey,(machineId,params,current)=>{
+ if(machineId!==LOCAL_MACHINE_ID || machines.selectedId!==LOCAL_MACHINE_ID)
+   return Promise.reject(new Error("machine unsupported"));
+ const owner=connection.client.localManagementConnection();
+ return connection.client.readUsageInsights(params,()=>owner() && machines.selectedId===LOCAL_MACHINE_ID && (current?.() ?? true));
 });
 app.provide(ActionDispatcherKey, actionDispatcher);
 app.provide(MachineSwitcherKey, machineSwitcher);

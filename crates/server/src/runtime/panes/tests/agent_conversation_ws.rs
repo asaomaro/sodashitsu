@@ -2222,3 +2222,127 @@ while True: time.sleep(.1)
     socket.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_insights_reads_owned_record_and_persists_index() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = AgentHttpFixture::new().await;
+    let project = f.root.join(".claude/projects/private-project");
+    fs::create_dir_all(&project).unwrap();
+    let record = project.join("11111111-1111-4111-8111-111111111111.jsonl");
+    let now = jiff::Timestamp::now();
+    let day = now.to_zoned(jiff::tz::TimeZone::UTC).date().to_string();
+    let row = json!({"type":"assistant","timestamp":now.to_string(),"message":{"id":"response-1","model":"example","usage":{"input_tokens":3,"output_tokens":4},"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/secret/SKILL.md"}}]}});
+    fs::write(&record, format!("{}\n", row)).unwrap();
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let bad = socket
+        .call("agent_usage_insights", Some(json!({"from":"2024-02-30"})))
+        .await;
+    assert!(bad.get("error").is_some());
+    let params = json!({"from":day,"to":day,"timezone":"UTC","kind":null,"model":null,"project":null,"account":null,"role":null,"session":null});
+    let mut value = serde_json::Value::Null;
+    for _ in 0..6 {
+        value = socket
+            .call("agent_usage_insights", Some(params.clone()))
+            .await;
+        if value["result"]["collecting"] == false {
+            break;
+        }
+    }
+    assert_eq!(value["result"]["version"], 1, "{value}");
+    assert_eq!(value["result"]["totals"]["total"], 7, "{value}");
+    assert_eq!(value["result"]["totals"]["tools"], 1, "{value}");
+    let db = f
+        .config
+        .state_dir
+        .join("usage-insights/usage-insights.sqlite");
+    assert!(db.exists());
+    let raw = fs::read(db).unwrap();
+    assert!(
+        !raw.windows(b"/secret/SKILL.md".len())
+            .any(|w| w == b"/secret/SKILL.md")
+    );
+    drop(socket);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_insights_cancel_releases_owners_and_refuses_linked_index() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let f = AgentHttpFixture::new().await;
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let day = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .date()
+        .to_string();
+    let params = json!({"from":day,"to":day,"timezone":"UTC","kind":null,"model":null,"project":null,"account":null,"role":null,"session":null});
+    let mut pending = Socket::open(&f, &f.cookie).await;
+    let mut other = Socket::open(&f, &f.cookie).await;
+    let gate = f.server.shared.agent_usage.read_fixture();
+    pending
+        .send_call("agent_usage_insights", Some(params.clone()))
+        .await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    let quotas = other.call("agent_usage_accounts", Some(json!({}))).await;
+    assert!(quotas.get("result").is_some(), "{quotas}");
+    pending.close().await;
+    timeout(QUICK, gate.exited.notified()).await.unwrap();
+    timeout(QUICK, f.server.shared.agent_usage.wait_for_read_capacity())
+        .await
+        .unwrap();
+    let mut reply = Value::Null;
+    for _ in 0..6 {
+        reply = other
+            .call("agent_usage_insights", Some(params.clone()))
+            .await;
+        if reply["result"]["collecting"] == false {
+            break;
+        }
+    }
+    assert_eq!(reply["result"]["version"], 1, "{reply}");
+    let db = f
+        .config
+        .state_dir
+        .join("usage-insights/usage-insights.sqlite");
+    assert_eq!(
+        fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(db.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    let saved = db.with_extension("saved");
+    let outside = f.root.join("outside-index.sqlite");
+    let bytes = fs::read(&db).unwrap();
+    fs::write(&outside, &bytes).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::rename(&db, &saved).unwrap();
+    symlink(&outside, &db).unwrap();
+    let rejected = other
+        .call("agent_usage_insights", Some(params.clone()))
+        .await;
+    assert!(rejected.get("error").is_some(), "{rejected}");
+    assert_eq!(fs::read(&outside).unwrap(), bytes);
+    fs::remove_file(&db).unwrap();
+    fs::hard_link(&outside, &db).unwrap();
+    let rejected = other.call("agent_usage_insights", Some(params)).await;
+    assert!(rejected.get("error").is_some(), "{rejected}");
+    assert_eq!(fs::read(&outside).unwrap(), bytes);
+    fs::remove_file(&db).unwrap();
+    fs::rename(saved, db).unwrap();
+    other.close().await;
+    f.finish().await;
+}

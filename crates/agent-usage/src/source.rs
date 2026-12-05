@@ -1,5 +1,6 @@
 //! Find an authorized conversation's records below server-selected roots.
 mod account_cost;
+mod insights;
 pub use account_cost::{AccountCostObservation, AccountCostScan};
 mod child_transcript;
 mod child_usage;

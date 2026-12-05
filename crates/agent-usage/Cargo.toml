@@ -9,7 +9,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
-jiff = { version = "=0.2.45", default-features = false, features = ["std"] }
+jiff = { version = "=0.2.45", default-features = false, features = ["std", "tzdb-zoneinfo"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 

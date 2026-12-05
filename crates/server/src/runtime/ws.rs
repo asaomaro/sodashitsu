@@ -324,6 +324,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentUsageAccounts,
     #[cfg(target_os = "linux")]
+    AgentUsageInsights,
+    #[cfg(target_os = "linux")]
     AgentUsageAccountCost,
     #[cfg(target_os = "linux")]
     CodexSubagents,
@@ -1287,6 +1289,7 @@ pub(super) async fn run(
     let mut deferred_preview = VecDeque::new();
     let mut history: Option<HistoryPending> = None;
     let mut accounts: Option<HistoryPending> = None;
+    let mut usage_insights: Option<HistoryPending> = None;
     let mut account_cost: Option<HistoryPending> = None;
     let mut transfer: Option<TransferPending> = None;
     let mut clipboard_screen = ClipboardScreen::default();
@@ -1529,6 +1532,7 @@ pub(super) async fn run(
                 value=next_notification(&mut notification)=>Event::Notification(value),
                 value=next_history(&mut history)=>Event::History(value),
                 value=next_history(&mut accounts)=>Event::History(value),
+                value=next_history(&mut usage_insights)=>Event::History(value),
                 value=next_history(&mut account_cost)=>Event::History(value),
                 value=next_transfer(&mut transfer)=>Event::Transfer(value),
                 value=next_clipboard(&mut clipboard_screen)=>Event::Clipboard(value),
@@ -1931,6 +1935,7 @@ pub(super) async fn run(
                         notification.clear();
                         drop(history.take());
                         drop(accounts.take());
+                        drop(usage_insights.take());
                         drop(account_cost.take());
                         drop(transfer.take());
                         #[cfg(target_os = "linux")]
@@ -2012,6 +2017,10 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::AgentUsageAccountCost => {
                         sodashitsu_protocol::agent_usage_account_cost::REQUEST_BYTES
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::AgentUsageInsights => {
+                        sodashitsu_protocol::agent_usage_insights::REQUEST_BYTES
                     }
                     #[cfg(target_os = "linux")]
                     Method::AgentUsageAccounts => {
@@ -2670,6 +2679,7 @@ pub(super) async fn run(
                     request.method,
                     Method::AgentSessions
                         | Method::AgentUsageAccounts
+                        | Method::AgentUsageInsights
                         | Method::AgentUsageAccountCost
                         | Method::AgentResume
                         | Method::AgentForkPreview
@@ -2679,7 +2689,9 @@ pub(super) async fn run(
                         | Method::AgentForkStatus
                         | Method::AgentForkNoticeStatus
                 ) {
-                    let slot = if matches!(request.method, Method::AgentUsageAccountCost) {
+                    let slot = if matches!(request.method, Method::AgentUsageInsights) {
+                        &mut usage_insights
+                    } else if matches!(request.method, Method::AgentUsageAccountCost) {
                         &mut account_cost
                     } else if matches!(request.method, Method::AgentUsageAccounts) {
                         &mut accounts
@@ -3052,6 +3064,7 @@ pub(super) async fn run(
     notification.clear();
     drop(history.take());
     drop(accounts.take());
+    drop(usage_insights.take());
     drop(account_cost.take());
     drop(transfer.take());
     #[cfg(target_os = "linux")]

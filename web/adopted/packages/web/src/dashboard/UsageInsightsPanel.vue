@@ -2,7 +2,8 @@
 import {computed,inject,onBeforeUnmount,onMounted,ref,watch} from 'vue';
 import {usageOverviewAssessment,USAGE_OVERVIEW_ASSESSMENT_TITLE,USAGE_OVERVIEW_ASSESSMENT_RULE,USAGE_OVERVIEW_ASSESSMENT_LIMIT} from '@sodashitsu/client-core';
 import type {UsageInsights,UsageInsightsParams,InsightGroup} from '@sodashitsu/protocol';
-import {ConnectionKey,UsageInsightsPortKey} from '../injection.js';
+import {ConnectionKey,UsageInsightsPortKey,NativeCompositionKey} from '../injection.js';
+import {useViewStore} from '../store/view.js';
 import {useMachinesStore} from '../store/machines.js';
 import {useUsageStore} from '../store/usage.js';
 import {kindLabel} from './dashboardModel.js';
@@ -10,37 +11,58 @@ import {dateSlots,delta,exportInsights,limitForecast,limitWindows,rate,seriesPat
 const props=withDefaults(defineProps<{layout?:string;active?:boolean}>(),{layout:"overview",active:true});
 const layout=computed(()=>props.layout);
 const emit=defineEmits<{loaded:[range:{from:string;to:string}];insights:[params:UsageInsightsParams|null]} >();
-const conn=inject(ConnectionKey,null),port=inject(UsageInsightsPortKey,null),machines=useMachinesStore(),usage=useUsageStore();
+const conn=inject(ConnectionKey,null),port=inject(UsageInsightsPortKey,null),machines=useMachinesStore(),usage=useUsageStore(),view=useViewStore();
+const native=inject(NativeCompositionKey,null);
+const pageVisible=ref(!document.hidden);
+const visibilityChanged=()=>{pageVisible.value=!document.hidden;};
 const today=()=>new Date().toISOString().slice(0,10),to=ref(today()),from=ref(new Date(Date.now()-29*86400000).toISOString().slice(0,10));
 const kind=ref(''),model=ref(''),project=ref(''),account=ref(''),role=ref(''),zone=ref(Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'),machine=ref('current'),bucket=ref<'day'|'week'|'month'>('day');
-const sessionFilter=ref(''),detailMachine=ref('');
+const sessionFilter=ref(''),sessionFilterLabel=ref(''),detailMachine=ref('');
 const result=ref<UsageInsights|null>(null),peers=ref<{id:string;label:string;data:UsageInsights|null;error:string}[]>([]),busy=ref(false),error=ref(''),selectedSession=ref(''),filtersOpen=ref(false);
-let lastReportSelection:UsageInsightsParams|null=null;
+let lastReportSelection:UsageInsightsParams|null=null, lastReportMachine:string|null=null, lastReportConnection:(()=>boolean)|null=null;
 let disposed=false,epoch=0,lastKey='',timer:ReturnType<typeof setTimeout>|undefined;
-const pending=()=>{if(timer)clearTimeout(timer);timer=undefined;};
-onBeforeUnmount(()=>{disposed=true;epoch++;pending();});
-watch(()=>machines.selectedId,()=>{epoch++;pending();lastReportSelection=null;emit('insights',null);sessionFilter.value='';selectedSession.value='';project.value='';account.value='';model.value='';machine.value='current';result.value=null;peers.value=[];history.clear();notified.clear();alerts.value=[];limits.value=[];busy.value=false;void load();});
-async function fetchAt(id:string,params:UsageInsightsParams){
- let timeout:ReturnType<typeof setTimeout>|undefined;
- try{return await Promise.race([port?port(id,params):conn!.request('agent.usage_insights',params),new Promise<never>((_,reject)=>{timeout=setTimeout(()=>reject(new Error('timeout')),15000);})]);}finally{clearTimeout(timeout);}
+let activeRead:Promise<unknown>|null=null, cancelTimeout:(()=>void)|null=null;
+const pending=()=>{if(timer)clearTimeout(timer);timer=undefined;const cancel=cancelTimeout;cancelTimeout=null;cancel?.();};
+onBeforeUnmount(()=>{disposed=true;epoch++;pending();document.removeEventListener('visibilitychange',visibilityChanged);});
+watch(()=>machines.selectedId,()=>{epoch++;pending();lastReportSelection=null;lastReportMachine=null;lastReportConnection=null;emit('insights',null);sessionFilter.value='';selectedSession.value='';project.value='';account.value='';model.value='';machine.value='current';result.value=null;peers.value=[];history.clear();notified.clear();alerts.value=[];limits.value=[];busy.value=false;void load();});
+async function fetchAt(id:string,params:UsageInsightsParams,current:()=>boolean){
+ while(activeRead){try{await activeRead;}catch{} if(!current())throw new Error('stale');}
+ if(!current())throw new Error('stale');
+ const request=port?port(id,params,current):conn!.request('agent.usage_insights',params);
+ activeRead=request;
+ void request.finally(()=>{if(activeRead===request)activeRead=null;}).catch(()=>{});
+ let timeout:ReturnType<typeof setTimeout>|undefined, cancel:(()=>void)|null=null;
+ const deadline=new Promise<never>((_,reject)=>{timeout=setTimeout(()=>reject(new Error('timeout')),15000);cancel=()=>{clearTimeout(timeout);reject(new Error('stale'));};cancelTimeout=cancel;});
+ try{return await Promise.race([request,deadline]);}finally{clearTimeout(timeout);if(cancelTimeout===cancel)cancelTimeout=null;}
 }
 async function load(refresh=false){
- if(!conn||busy.value||!props.active)return;emit('insights',null);pending();const version=++epoch;busy.value=true;error.value='';
+ if(!conn||busy.value||!props.active||!pageVisible.value||view.screen!=='dashboard'||view.connectionState!=='open')return;emit('insights',null);pending();const version=++epoch;busy.value=true;error.value='';
+ const connection=view.connectionState, ownerScreen=view.screen, ownerMachine=machines.selectedId;
+ const current=()=>!disposed&&version===epoch&&props.active&&pageVisible.value&&view.screen==='dashboard'&&view.screen===ownerScreen&&view.connectionState===connection&&connection==='open'&&machines.selectedId===ownerMachine;
  const params:UsageInsightsParams={from:from.value,to:to.value,timezone:zone.value,...(sessionFilter.value?{session:sessionFilter.value}:{}),...(kind.value?{kind:kind.value as 'claude'|'codex'|'muse'|'agy'|'copilot'}:{}),...(model.value?{model:model.value}:{}),...(project.value?{project:project.value}:{}),...(account.value?{account:account.value}:{}),...(role.value?{role:role.value as 'main'|'sub'|'unknown'}:{})};
  const key=JSON.stringify([machines.selectedId,machine.value,params]);if(!refresh||key!==lastKey){result.value=null;peers.value=[];detailMachine.value='';}lastKey=key;
  try{
   if(machine.value==='all'){
    const targets=machines.sections.filter(s=>s.id===machines.selectedId||machines.isSelectable(s.id));
-   const values=await Promise.all(targets.map(async s=>{try{return {id:s.id,label:s.label,data:await fetchAt(s.id,params),error:''};}catch{return {id:s.id,label:s.label,data:null,error:'取得できません（未接続・未対応・タイムアウト）'};}}));
-   if(disposed||version!==epoch)return;peers.value=values;const chosen=values.find(v=>v.id===machines.selectedId&&v.data)??values.find(v=>v.data);result.value=chosen?.data??null;detailMachine.value=chosen?.label??'';if(!result.value)throw new Error('all machines unavailable');
-  }else{const value=await fetchAt(machine.value==='current'?machines.selectedId:machine.value,params);if(disposed||version!==epoch)return;result.value=value;peers.value=[];detailMachine.value=machines.sections.find(s=>s.id===(machine.value==='current'?machines.selectedId:machine.value))?.label??'選択PC';}
-  emit('loaded',{from:params.from,to:params.to});lastReportSelection=machine.value==='current'||machine.value===machines.selectedId?params:null;emit('insights',lastReportSelection);
+   const values=await Promise.all(targets.map(async s=>{try{return {id:s.id,label:s.label,data:await fetchAt(s.id,params,current),error:''};}catch{return {id:s.id,label:s.label,data:null,error:'取得できません（未接続・未対応・タイムアウト）'};}}));
+   if(!current())return;peers.value=values;const chosen=values.find(v=>v.id===machines.selectedId&&v.data)??values.find(v=>v.data);result.value=chosen?.data??null;detailMachine.value=chosen?.label??'';if(!result.value)throw new Error('all machines unavailable');
+  }else{const value=await fetchAt(machine.value==='current'?machines.selectedId:machine.value,params,current);if(!current())return;result.value=value;peers.value=[];detailMachine.value=machines.sections.find(s=>s.id===(machine.value==='current'?machines.selectedId:machine.value))?.label??'選択PC';}
+  emit('loaded',{from:params.from,to:params.to});lastReportSelection=machine.value==='current'||machine.value===machines.selectedId?params:null;lastReportMachine=lastReportSelection?machines.selectedId:null;lastReportConnection=lastReportSelection&&native?native.client.localManagementConnection():null;emit('insights',lastReportSelection);
   if(result.value?.collecting||peers.value.some(p=>p.data?.collecting))timer=setTimeout(()=>void load(true),3000);
  }catch{if(!disposed&&version===epoch){result.value=null;peers.value=[];error.value='拡張分析を取得できませんでした。接続先の対応版、日付、タイムゾーンを確認してください。';}}
  finally{if(!disposed&&version===epoch)busy.value=false;}
 }
-watch(()=>props.active,active=>{if(active)void load(true);else{pending();epoch++;busy.value=false;emit('insights',result.value?lastReportSelection:null);}});
-onMounted(()=>void load());
+watch([()=>props.active,pageVisible,()=>view.screen,()=>view.connectionState],(next,previous)=>{
+ const reportTab=previous[0] && !next[0] && previous[1] && next[1] &&
+   previous[2]==='dashboard' && next[2]==='dashboard' && previous[3]==='open' && next[3]==='open' &&
+   lastReportMachine===machines.selectedId && (lastReportConnection?.() ?? !native);
+ const selected=reportTab && result.value ? lastReportSelection : null;
+ pending();epoch++;busy.value=false;emit('insights',selected);
+ if(props.active&&pageVisible.value&&view.screen==='dashboard'&&view.connectionState==='open')void load(true);
+ else if(!reportTab){lastReportSelection=null;lastReportMachine=null;lastReportConnection=null;result.value=null;peers.value=[];}
+},{flush:'sync'});
+watch([from,to,zone,kind,model,project,account,role,machine,sessionFilter],()=>{pending();epoch++;busy.value=false;lastReportSelection=null;lastReportMachine=null;lastReportConnection=null;emit('insights',null);},{flush:'sync'});
+onMounted(()=>{document.addEventListener('visibilitychange',visibilityChanged);void load();});
 function preset(days:number){to.value=today();from.value=new Date(Date.now()-(days-1)*86400000).toISOString().slice(0,10);void load();}
 const tokenLabel=(g:Pick<InsightGroup,'calls'|'total'>)=>g.calls>0?totalLabel(g.total):'未取得';
 const assessment=computed(()=>result.value?usageOverviewAssessment(result.value):null);
@@ -94,7 +116,7 @@ const weekdayHeat=computed(()=>Array.from({length:24},(_,hour)=>({hour,known:(re
    <label>時刻<select v-model="zone" :disabled="busy"><option value="UTC">UTC</option><option :value="Intl.DateTimeFormat().resolvedOptions().timeZone">PCのローカル時刻</option></select></label>
    <button data-assistant-action :disabled="busy" type="submit">{{ busy?'集計中…':'集計・更新' }}</button>
   </form>
-  <p v-if="sessionFilter">セッション {{ sessionFilter.split(':').at(-1)?.slice(0,8) }} の分析 <button :disabled="busy" @click="sessionFilter='';load()">全セッションへ戻る</button></p>
+  <p v-if="sessionFilter">セッション {{ sessionFilterLabel || '表示名未取得' }} の分析 <button :disabled="busy" @click="sessionFilter='';sessionFilterLabel='';load()">全セッションへ戻る</button></p>
   <p v-if="error" role="alert">{{ error }}</p><p v-if="busy&&!result&&!error" role="status">記録を読み取っています…</p>
   <template v-if="result"><p v-if="result.coverage.every(c=>c.files===0)">対象のログを検出できませんでした。未取得を利用ゼロとは扱いません。</p>
    <div class="collection-state" role="status"><span :class="{'warning':result.partial}">{{ result.collecting?'● 続きを集計中':result.partial?'● 一部の記録':'● 読取済み' }}</span><span>対象PC {{ detailMachine }} · {{ new Date(result.asOf).toLocaleTimeString() }} 更新 · {{ result.from }}〜{{ result.to }} UTC · 表示 {{ result.timezone }}</span><button data-assistant-action @click="download('csv')">セッションCSV</button><button data-assistant-action @click="download('json')">JSON</button></div>
@@ -116,13 +138,13 @@ const weekdayHeat=computed(()=>Array.from({length:24},(_,hour)=>({hour,known:(re
     <article class="insight-card roles"><h3>メインとサブエージェント</h3><div class="role-donut" :style="{'--sub':(subRatio??0)+'%'}"><div><strong>{{ subRatio===null?'—':subRatio+'%' }}</strong><small>サブの比率</small></div></div><div v-for="g in result.byRole" :key="g.key" class="mini-row"><span>{{ roleName(g.key) }}</span><strong>{{ tokenLabel(g) }}</strong></div></article>
     <article class="insight-card"><h3>ツール利用の構成</h3><div v-for="[name,count] in categories" :key="name" class="bar-row"><span>{{ categoryName(name) }}</span><div class="bar-track"><i :style="{width:(rate(count,result.totals.tools)??0)+'%'}"/></div><strong>{{ rate(count,result.totals.tools)??0 }}%</strong></div><p v-if="!categories.length">取得できるツール呼び出しがありません。</p><details><summary>ツール・Skill・MCPの内訳</summary><div v-for="t in result.tools" :key="t.basis+t.name" class="tool-row"><strong>{{ t.name }}</strong><span>{{ t.calls }}回 · 成功 {{ t.success }} / 失敗 {{ t.failed }} / 結果未取得 {{ t.unknown }}</span><small>{{ t.nested?'コード内の記述から推定（実行を保証せず、利用率の分母から除外）':t.basis==='inferred'?'分類を推定（SKILL.mdの読取）':'直接記録' }}</small></div></details></article>
     <article class="insight-card"><h3>プロジェクト／ワークスペース別</h3><div v-for="g in result.byProject.slice(0,8)" :key="g.key" class="bar-row"><button @click="project=g.key;load()">{{ g.label }}</button><div class="bar-track"><i :style="{width:(rate(g.total,result.totals.total)??0)+'%'}"/></div><strong>{{ tokenLabel(g) }}</strong></div><details><summary>種類・モデル・設定別</summary><div v-for="g in [...result.byKind,...result.byModel,...result.byAccount]" :key="g.key" class="mini-row"><span>{{ kindLabel(g.label) }}</span><strong>{{ tokenLabel(g) }}</strong></div></details></article>
-    <article class="insight-card parents"><h3>親子エージェントとセッション</h3><div class="parent-graph"><div v-for="group in parentGroups" :key="group.parent.key" class="parent-branch"><button class="session-node" @click="selectedSession=group.parent.key"><small>{{ roleName(group.parent.role) }}</small><strong>{{ kindLabel(group.parent.kind) }} / {{ group.parent.label }}</strong><span>{{ group.parent.calls ? totalLabel(group.parent.total)+" tok" : "使用量未取得" }}</span></button><span v-if="group.children.length" class="connector" aria-hidden="true">→</span><div class="child-nodes"><button v-for="child in group.children" :key="child.key" class="session-node sub" @click="selectedSession=child.key"><strong>{{ child.label }}</strong><span>{{ child.calls ? totalLabel(child.total)+" tok" : "使用量未取得" }} · {{ child.tools }} ツール</span></button></div></div></div><details><summary>セッション一覧と詳細</summary><div class="session-map"><button v-for="s in result.sessions.slice(0,24)" :key="s.key" :class="['session-node',s.role,{selected:selectedSession===s.key}]" @click="selectedSession=s.key"><small>{{ s.parent?'↳ '+s.parent.split(':').at(-1)?.slice(0,8):roleName(s.role) }}</small><strong>{{ kindLabel(s.kind) }} / {{ s.label }}</strong><span>{{ s.calls ? totalLabel(s.total)+" tok" : "使用量未取得" }} · {{ s.tools }} ツール</span></button></div><small>親子関係が記録にない場合は未取得。上位24件を表示。</small></details>
-     <div v-if="selected" class="session-detail"><h4>{{ kindLabel(selected.kind) }} / {{ selected.label }}</h4><button data-assistant-action :disabled="busy" @click="sessionFilter=selected.key;load()">このセッションの推移・モデル・ツールを分析</button><p>{{ selected.project }} · {{ selected.account }} · {{ roleName(selected.role) }}</p><p v-if="selected.calls">入力 {{ selected.input.toLocaleString() }} / 出力 {{ selected.output.toLocaleString() }} / キャッシュ {{ selected.cacheRead.toLocaleString() }}</p><p v-else>この記録から消費トークンを取得できません。利用ゼロを意味しません。</p><p>取得した呼び出し {{ selected.calls }} · ツール {{ selected.tools }} · 結果取得 {{ selected.knownResults }} · 失敗 {{ selected.errors }}</p><p>{{ new Date(selected.firstAt).toLocaleString() }} 〜 {{ new Date(selected.lastAt).toLocaleString() }}</p></div>
+    <article class="insight-card parents"><h3>親子エージェントとセッション</h3><div class="parent-graph"><div v-for="group in parentGroups" :key="group.parent.key" class="parent-branch"><button class="session-node" @click="selectedSession=group.parent.key"><small>{{ roleName(group.parent.role) }}</small><strong>{{ kindLabel(group.parent.kind) }} / {{ group.parent.label }}</strong><span>{{ group.parent.calls ? totalLabel(group.parent.total)+" tok" : "使用量未取得" }}</span></button><span v-if="group.children.length" class="connector" aria-hidden="true">→</span><div class="child-nodes"><button v-for="child in group.children" :key="child.key" class="session-node sub" @click="selectedSession=child.key"><strong>{{ child.label }}</strong><span>{{ child.calls ? totalLabel(child.total)+" tok" : "使用量未取得" }} · {{ child.tools }} ツール</span></button></div></div></div><details><summary>セッション一覧と詳細</summary><div class="session-map"><button v-for="s in result.sessions.slice(0,24)" :key="s.key" :class="['session-node',s.role,{selected:selectedSession===s.key}]" @click="selectedSession=s.key"><small>{{ s.parent?'↳ '+(result.sessions.find(p=>p.key===s.parent)?.label ?? '表示名未取得'):roleName(s.role) }}</small><strong>{{ kindLabel(s.kind) }} / {{ s.label }}</strong><span>{{ s.calls ? totalLabel(s.total)+" tok" : "使用量未取得" }} · {{ s.tools }} ツール</span></button></div><small>親子関係が記録にない場合は未取得。上位24件を表示。</small></details>
+     <div v-if="selected" class="session-detail"><h4>{{ kindLabel(selected.kind) }} / {{ selected.label }}</h4><button data-assistant-action :disabled="busy" @click="sessionFilter=selected.key;sessionFilterLabel=selected.label;load()">このセッションの推移・モデル・ツールを分析</button><p>{{ selected.project }} · {{ selected.account }} · {{ roleName(selected.role) }}</p><p v-if="selected.calls">入力 {{ selected.input.toLocaleString() }} / 出力 {{ selected.output.toLocaleString() }} / キャッシュ {{ selected.cacheRead.toLocaleString() }}</p><p v-else>この記録から消費トークンを取得できません。利用ゼロを意味しません。</p><p>取得した呼び出し {{ selected.calls }} · ツール {{ selected.tools }} · 結果取得 {{ selected.knownResults }} · 失敗 {{ selected.errors }}</p><p>{{ new Date(selected.firstAt).toLocaleString() }} 〜 {{ new Date(selected.lastAt).toLocaleString() }}</p></div>
     </article>
     <article class="insight-card"><h3>利用が集中する時間帯</h3><div class="hour-heat"><div v-for="h in weekdayHeat" :key="h.hour" :style="{opacity:.25+.75*h.total/Math.max(1,...weekdayHeat.map(x=>x.total))}" :title="`${h.hour}時: ${h.known?h.total.toLocaleString()+' tok':'未取得'}`"><span>{{ h.hour }}</span><small>{{ h.known?totalLabel(h.total):'—' }}</small></div></div><p>{{ result.timezone }} · 応答記録の時刻であり、作業時間ではありません。</p></article>
     <article v-if="machine==='current'||machine==='all'||machine===machines.selectedId" class="insight-card"><h3>利用制限と到達見込み</h3><p>現在接続しているPCの制限枠です。履歴のPC選択・期間フィルターとは別の観測です。</p><label><input v-model="alertsOn" type="checkbox"/>この画面で上限接近を知らせる</label><p v-for="alert in alerts" :key="alert" role="alert">{{ alert }}</p><div v-for="l in limits" :key="l.key" class="limit-row"><div class="mini-row"><span>{{ l.account }} / {{ l.label }}</span><strong>{{ l.usedPct }}%</strong></div><div class="bar-track"><i :style="{width:Math.min(100,l.usedPct)+'%'}"/></div><small>{{ l.forecast?`直近観測からの推定到達 ${new Date(l.forecast).toLocaleString()}`:'推定に必要な観測を収集中（1分以上・3観測以上）' }}</small></div><p v-if="!limits.length">制限の使用率は未取得です。</p><small>予測は画面表示中の同じ制限枠の観測から計算。リセット・値の減少で再計算します。</small></article>
    </div>
-   <details class="coverage"><summary>取得範囲と欠損を確認</summary><p>最大400日分の数値記録を保存。設定単位は認証アカウントの同一性を保証しません。メイン／サブの合計は応答単位の記録から計算し、会計累計へ再加算しません。</p><div v-for="c in result.coverage" :key="c.kind"><h4>{{ kindLabel(c.kind) }}</h4><p>{{ c.files }}ファイル · 続き {{ c.pending }} · 読取不可 {{ c.missing }} · 不正／日時なし {{ c.invalid }} · 巨大行の除外 {{ c.oversized }}</p><p>取得済み {{ c.firstAt?new Date(c.firstAt).toLocaleString():'—' }} 〜 {{ c.lastAt?new Date(c.lastAt).toLocaleString():'—' }}</p></div><p>履歴分析はClaude Code・Codexに対応。他の種類の期間・ツール履歴は未対応で、0とは扱いません。記録のないツール結果や親子関係は未取得。作業の完了率・品質はトークン数から推定しません。</p></details>
+   <details class="coverage"><summary>取得範囲と欠損を確認</summary><p>最大400日分の数値記録を保存。設定単位は認証アカウントの同一性を保証しません。メイン／サブの合計は応答単位の記録から計算し、会計累計へ再加算しません。</p><div v-for="c in result.coverage" :key="c.kind"><h4>{{ kindLabel(c.kind) }}</h4><p>{{ c.files }}ファイル · 続き {{ c.pending }} · 読取不可 {{ c.missing }} · 不正／日時なし {{ c.invalid }} · 巨大行の除外 {{ c.oversized }}</p><p>取得済み {{ c.firstAt?new Date(c.firstAt).toLocaleString():'—' }} 〜 {{ c.lastAt?new Date(c.lastAt).toLocaleString():'—' }}</p></div><p>未対応の種類: {{ result.unsupportedKinds.map(kindLabel).join('、') || 'なし' }}。未対応は0とは扱いません。記録のないツール結果や親子関係は未取得。作業の完了率・品質はトークン数から推定しません。</p></details>
   </template>
  </section>
 </template>

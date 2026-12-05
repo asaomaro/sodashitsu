@@ -5,6 +5,7 @@ pub(in crate::runtime) mod codex_children;
 pub(in crate::runtime) mod codex_control;
 pub(in crate::runtime) mod codex_selected;
 mod history;
+mod insights;
 
 use super::{
     agents::{self, Failure, Result},
@@ -45,6 +46,7 @@ pub(super) struct Broker {
     slots: Arc<Semaphore>,
     history: history::Cache,
     accounts: accounts::Cache,
+    insights: insights::Reader,
     account_cost: account_cost::Cache,
     codex_children: codex_children::Cache,
     pub(in crate::runtime) codex_control: Arc<codex_control::Ledger>,
@@ -68,6 +70,7 @@ impl Broker {
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             history: history::Cache::new(),
             accounts: accounts::Cache::new(),
+            insights: insights::Reader::new(),
             account_cost: account_cost::Cache::new(),
             codex_children: codex_children::Cache::new(),
             codex_control: Arc::new(codex_control::Ledger::default()),

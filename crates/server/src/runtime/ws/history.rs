@@ -9,9 +9,34 @@ use crate::runtime::{
     operator_requests::resume::{self, ResumeError},
     panes::{BindingRun, BindingScope, ForkReservation},
 };
+use sha2::{Digest, Sha256};
 use sodashitsu_machines::control::Role;
 use sodashitsu_protocol::agent_history::{ListRequest, ResumeRequest};
+use std::collections::BTreeMap;
 use tokio::sync::oneshot;
+
+fn current_workspace_labels(shared: &Shared) -> Result<BTreeMap<String, String>, Failure> {
+    let document = shared.panes.source().current().map_err(agents::runtime)?;
+    let mut labels = BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for workspace in &document.snapshot().workspaces {
+        let digest = Sha256::digest(workspace.cwd.as_bytes());
+        let key: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let label = &workspace.label;
+        if label.is_empty()
+            || label.len() > 512
+            || label.encode_utf16().count() > 128
+            || label.chars().any(char::is_control)
+        {
+            continue;
+        }
+        labels.insert(key, label.clone());
+    }
+    Ok(labels)
+}
 
 // A 200-unit query may use six JSON bytes per UTF-16 unit.
 pub(super) const LIST_INPUT_BYTES: usize = 2048;
@@ -41,6 +66,7 @@ struct Prepared {
 enum PublicationScope {
     Report(BindingScope, bool),
     Run(BindingRun),
+    Insights,
     AccountCost(String, Option<u64>),
 }
 
@@ -52,6 +78,7 @@ pub(super) struct Reply {
 enum Action {
     List(ListRequest, Instant),
     Accounts(Instant),
+    Insights(sodashitsu_protocol::agent_usage_insights::Request, Instant),
     AccountCost(String, Instant),
     Resume(ResumeRequest, Instant, Arc<RunSendGate>),
     ForkPreview(sodashitsu_agent_observation::Request, Instant),
@@ -95,6 +122,7 @@ pub(super) fn start(
     if matches!(
         request.method,
         Method::AgentUsageAccounts
+            | Method::AgentUsageInsights
             | Method::AgentUsageAccountCost
             | Method::AgentForkPreview
             | Method::AgentForkWorktreePreview
@@ -114,6 +142,13 @@ pub(super) fn start(
                 .and_then(sodashitsu_protocol::agent_usage_account_cost::request)
                 .ok_or((id, Failure::Invalid))?;
             (Action::AccountCost(key, agent_usage::deadline()), None)
+        }
+        Method::AgentUsageInsights => {
+            let params = sodashitsu_protocol::agent_usage_insights::Request::parse(
+                request.params.ok_or((id, Failure::Invalid))?,
+            )
+            .ok_or((id, Failure::Invalid))?;
+            (Action::Insights(params, agent_usage::deadline()), None)
         }
         Method::AgentUsageAccounts => {
             if !request
@@ -221,6 +256,28 @@ pub(super) fn start(
                         Some(deadline),
                         Some(PublicationScope::AccountCost(key, generation)),
                     )
+                }
+                Action::Insights(params, deadline) => {
+                    if matches!(params.kind.as_deref(), Some("muse" | "agy")) {
+                        let encoded =
+                            serde_json::to_string(&json!({"id":id,"error":{"code":"unsupported"}}))
+                                .map_err(|_| Failure::Internal)?;
+                        (encoded, Some(deadline), None)
+                    } else {
+                        let labels = current_workspace_labels(&shared)?;
+                        let snapshot = shared
+                            .agent_usage
+                            .insights(
+                                shared.files.clone(),
+                                connection.clone(),
+                                params,
+                                labels,
+                                deadline,
+                            )
+                            .await?;
+                        let encoded = snapshot.encode(id).map_err(|_| Failure::Internal)?;
+                        (encoded, Some(deadline), Some(PublicationScope::Insights))
+                    }
                 }
                 Action::Accounts(deadline) => {
                     let snapshot = shared
@@ -421,6 +478,16 @@ pub(super) async fn deliver(
     if let Some(deadline) = prepared.deadline {
         shared.agent_usage.before_publication(deadline).await;
     }
+    if matches!(prepared.publication_scope, Some(PublicationScope::Insights)) {
+        let deadline = prepared.deadline.ok_or(())?;
+        if let Err(error) = shared
+            .agent_usage
+            .insights_verify_namespace(shared.files.clone(), prepared.connection.clone(), deadline)
+            .await
+        {
+            return conversation::reject(reply.id, error, socket, shared, lease).await;
+        }
+    }
     let send = || {
         if prepared
             .deadline
@@ -447,6 +514,11 @@ pub(super) async fn deliver(
                     .publish_cost(&key, generation, send)
                     .ok_or(Failure::NotFound)?
             })
+            .map_err(agents::runtime)
+            .and_then(|result| result),
+        Some(PublicationScope::Insights) => prepared
+            .connection
+            .publish_with_attachment(prepared.attachment.as_ref(), send)
             .map_err(agents::runtime)
             .and_then(|result| result),
         Some(PublicationScope::Run(run)) => prepared

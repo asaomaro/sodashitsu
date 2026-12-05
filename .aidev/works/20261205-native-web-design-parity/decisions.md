@@ -158,3 +158,14 @@ rootが原典AccountCostReader全260行・weeklyCost全75行・cost DTO/UsageSer
 明示的cost-stateの最新会話金額、モデル/effortの明示金額、検証済liveの未知内訳差額を用い、最後のモデル・利用枠やトークン数からUSDを推計しない。weekly-usage.jsonは外部Claude/statusline提供元の現行データとして読み、Soda旧保存/default account keyの救済は行わない。safe filesystem/既存Sourceと共有物理2枠を維持し、4MiB/slice・64MiB/cycle・累積実作業2.5秒の専用継続1件で走査する。途中の総額は返さずscanningを明示し、終端partialは取得範囲の金額と表示する。
 走査中から共通分類ラベルをunknown込み65種に制限し、超過分類をunknownにまとめpartialとする。16件10秒のcacheには最終DTOだけを入れ、会話map/ハンドル/本文を複製しない。現在掲載されたaccount keyだけ受け付け、live失効を結果の再利用/公開時に検査する。producerのcost_usdは即消費する項目として追加し、将来用model/contextを先に積まない。cost-onlyでquota一覧や取得時刻を変えない。
 既存Vueの選択/閉鎖/画面・機器・接続切替で旧要求を失効させ、表示中だけ逐次の継続を行う。20回・30秒は次要求を開始する予算とし、ファイルシステム停止時の厳密な30秒終了保証を称さない。主要GUIは比較と既存ダイアログの代表経路に限定し、異常系は変更層の対象試験で確認する。
+
+
+## D65: 期間・ツール分析は既存画面と数値専用の要求時索引へ接続する
+- 背景: rootが原典UsageInsights/History/extraEventsと既存Panel/DTO・残りの代表試験を解析した。T4の利用分析が未接続であり、新画面や期間ごとの全文再走査は不要。
+- 決定: 既存の概要/比較/親子・ツール画面から同じT4内でSource・索引/WS・Vueの3責務を接続する。Claude/Codex/Copilotの検証済configured rootから数値/限定カテゴリ/不透明keyだけを索引化し、本文・コマンド・引数・生ID・絶対パスを保存しない。未確定providerは明示未対応。レポート生成とremoteは後続。
+- 理由 / 代替案: Sol mediumの私有設計をrootが読み、Terraの限定設計点検にあったIANAデータ・SQLite回復・1Context1commitを反映。既存共通物理2枠内でreader1件、4MiB/sliceと公平な継続、128MiB主DB・400日・stream集計を用いる。SQLiteの標準DELETE journalと最小rusqlite依存を使い、独自DB/VFS/journal/poolは作らない。rootが取得したexact rusqlite0.41.1のmanifest/API（Send/notSync、NOFOLLOW、default URI）とMSRVを照合し、default無効のbundled/limitsだけを選ぶ。既存jiff0.2.45へtzdb-zoneinfoを明示し、TUI feature unionへ依存しない。
+- 影響: open時の回復と今回transactionのcommitを別Operation/Contextに分け、同じ所有者/物理枠をsettlementまで維持する。取消前のrollbackと受理後の確定/不明を区別し、COMMIT時FULLで同Contextを再claimしない。原典の明示応答と累計区間の照合、cache writeの重複除外、既存provider短名を維持する。保存/所有はT4独立点検対象。未検証の段階で全体進捗・T4チェックは進めない。
+
+D65実装照合の補足: Copilotの適格headerと次行が各1MiBに近い場合、指紋の再検証を含む厳密2MiB/kind配分では同じ行が永遠にpendingになる。全体4MiB/slice・単window2MiBを守り、長いheaderの完全hash再検証が必要な場合だけ先頭kindへ残予算を配分する。後順位なら次回の先頭へ送り、永続next_kindで交替を保証する。raw bytesを持ち越さず、確認済みheader直後offsetとhex sealのみを保存する。
+
+D65受入範囲の補足: Codex metadata/turn_contextの適格timestampも最古観測へ含め、排他的保持床と同時刻の最古観測では初回累計prefixを完全と称さない。照合予算は必要なCodex明示応答だけへ使い、上限後も明示応答・直接toolを保持して累計だけ除外する。元VueのRead/SKILL分類推定は実呼出しに数え、コード内の実行推定だけを分母から除く。既存WSのworkspace cwd一致表示名は一過性mapで投影し、索引へworkspace名/絶対pathを追加保存しない。
