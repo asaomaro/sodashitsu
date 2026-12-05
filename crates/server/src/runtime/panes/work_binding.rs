@@ -19,6 +19,25 @@ pub(in crate::runtime) struct BindingScope {
 }
 
 impl BindingScope {
+    /// Internal auto-summary only: Source -> run -> report -> settings -> job.
+    pub(in crate::runtime) fn publish_auto<T>(
+        &self,
+        settings: &crate::runtime::agent_summary::settings::SummarySettingsStore,
+        revision: uuid::Uuid,
+        live: &RunSendGate,
+        effect: impl FnOnce() -> T,
+    ) -> Result<T> {
+        self.target.with_current(|| {
+            self.publish_under_snapshot(|| {
+                settings
+                    .publish_revision(Some(revision), || {
+                        let _live = live.lock_open().ok_or(Failure::Cancelled)?;
+                        Ok(effect())
+                    })
+                    .map_err(crate::runtime::agents::runtime)?
+            })
+        })
+    }
     /// The caller already holds the Source and session/connection guards.
     /// Do not call Target or reacquire Source inside this closure.
     pub(in crate::runtime) fn publish_under_snapshot<T>(

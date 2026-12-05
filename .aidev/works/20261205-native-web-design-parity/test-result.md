@@ -958,3 +958,52 @@ RESTORED_SOURCE b88119c29e68d114aa3fb93d52bdda81480b0183793a821ef08c1b11f4faffc6
 - 最終Web `usage-analysis-bundle-v1` exit0/15.989秒、ログSHA `5f1724cfbc6293208ebc859093d1b6225c7cff5964cf575db4cb242338b11c6f`でtypeと候補bundle成功。通常soda `usage-analysis-build-v1` exit0/236.827秒、ログSHA `c5252622d4290fd5f4df921862f22dbbfb75fcf88ba9d458b5f066a23113dbb2`、binary SHA `64f10ef2751a979daee56a93e5c554c857a149d0b0b4aa3d229e56d5da78c9b6`を使用した。
 - `usage-analysis-browser-v1` exit0/29.649秒、ログSHA `2c826b2849eff12ea25d782d1da6db1a25b78e0459e37474b0286243f2fa0ad6`。隔離した実server/PTY/CLIで、概要の130 tokens→Claude絞込→分析タブを操作し、モデル0回から明示1回だけのfresh生成、期間・timezone・model資料と実promptの一致、実引用だけscore3/捏造引用null、旧作業sessionのresumeなし/隔離cwd/引継ぎ環境なし、既存カードとCSP付きHTML保存を確認した。2回目は実hang CLIの親子PIDを捕捉して画面離脱→同socket request ID取消→両PID終了を確認、ページ例外0。数値索引と会話資料は実fixture、生成先CLIだけ制御fixtureであり実資格情報・実モデルは未使用。
 - D66は候補のローカルClaude/Codex生成と3種の資料読取りの限定接続であり、他provider runner・remote・自動要約・T4全体独立点検・配布切替・正式別worktree smoke・全画素/他OSの受入は継続する。固定原典との残差（自動更新checkboxが生成につながらない点とprovider別の未接続）をprivate `next-t4-remaining/FACTS.md`へ棚卸しし、完了に算入しない。
+
+### D67 会話終了時の自動要約（検証・修正中）
+
+既存Vueの設定を共有CASへ結び、Claudeの同一prompt/session/実前面と既存Codex完了確認から既存の生成処理へ接続する。候補確認であり、正式T4受入・全体進捗は変更しない。
+
+- `auto-summary-web-v1` exit2/12.947秒、ログSHA `ea6a8382afc659a19b690b5196013d96310cc1d36c31b59a097024a3dfa77999`。
+- `auto-summary-web-v2` exit0/33.445秒、ログSHA `5e232b90067ce24fc12b3f399a6683d321c3398a553ce7f8d63416a73d6500e3`。
+- `auto-summary-hooks-v1` exit0/129.032秒、ログSHA `bf9aa2e7765ca85f8516c5fafd1276c7274820792241b9bf28b4a7c401f4fea9`。
+- `auto-summary-check-v1` exit0/86.665秒、ログSHA `00a0466d4f85f7d6039a10bd54f32ac3290fec4bb1b97e5a13e6f437a9b8e4be`。
+- `auto-summary-bundle-v1` exit0/3.876秒、ログSHA `43e924880416fe586c1a64ae735db0de7f3290e63b372ad93e3c5609d6cb7ad7`。
+- `auto-summary-build-v1` exit0/355.481秒、ログSHA `a76c77a30c8dfb5c4ed639d7eb818fd95c343241eacee180b447a74febd24ef3`。
+- `auto-summary-native-type-v1` exit2/37.03秒、ログSHA `0097922b99dc2e171c408ca3c041aa35fa74a4d35f76701c9bf4e35d01c3d562`。
+- `auto-summary-native-target-type-v1` exit2/1.657秒、ログSHA `3d19772ac246784e059b4bae8ab4ca14d8a98b6f71d7cb761e3cf47f5b7e8708`。
+- `auto-summary-native-target-type-v2` exit0/3.814秒、ログSHA `55b05a13f3bbe487aa37bf9fda40826b61172240dd62a9d1a5c1bd9a3a30c7c4`。
+- `auto-summary-browser-v1` exit1/95.002秒、ログSHA `424f8db40c9e1838291eaf5463a10f248bc374881b637c07d866547d7807d82c`。
+- `auto-summary-browser-v2` exit1/76.047秒、ログSHA `b3a8917a61af5f2027ad60f0e99dccde276148b68abfda61c9766055459d1db9`。
+
+Web v1は新試験のeffort型拡大で停止。明示型を付けたv2はcandidate型検査とStore1/Client3件成功。hooksはprotocol2/CLI1件成功。server checkはmetadata検査でありserver unit実行とは数えない。bundleと最終通常CLI/server buildは成功。通常soda SHA `f07b5e4714041a8025473bcd1d4b9cb91be5c0288710720f391b094c1e3c54c0`、CLI SHA `0fb0f860a9bcf780766f95fd5e88bb61c6592bd98be5950e07d660c116d09e39`。
+
+既定Web型検査はadoptedのpath設定/ES設定と別件WorkspaceOrganizationのエラーがあり失敗。基準branch未実行のため、すべて既存不具合とは断定しない。所有ConversationSummaryだけの私有configはtypes解決で失敗後、絶対types参照へ修正したv2で成功。
+
+実GUI v1は全browser context閉鎖中の初回生成、再接続cache1、off/再enable後の旧Stop非生成、別prompt非生成→正しいStop生成、working Stop非生成→後続idle Stop(active=true)生成まで確認。4回目のhang生成が起動せず、off取消・cache3保持は未検証。v2はcache3をDOMで確認する前提を追加したが、2回目の起動待ちで失敗。fixtureのhookコマンドは終了0だった。ただしhook CLIは失敗時も無出力・終了0なので、これはサーバー受付成功の証拠ではない。共有観測枠の着手前Busyを完了検出が再試行せず失う静的問題を発見し、段階別の原因確認と限定修正を継続する。GUI全体は未通過。
+
+
+- 一時診断build `auto-summary-trace-build-v1` exit0/201.264秒、SHA `bf5db453eedf46a699a4c2f42b6115b15aff87d458469d05ddc64b7f00a05e0f`。この配布物には段階別の私有診断出力があり、最終配布候補とは別。実GUI `auto-summary-browser-v3` exit0/64.221秒、SHA `2a441e664a15a14237693d7eb498e65175dadac80ae1e89f0bef464acf10f83b` は全代表を通過し、生成中off→実子孫PID終了・cache3保持まで確認。間欠障害解消の証明にはしない。
+- 追加の `auto-summary-browser-v4` exit1/80.737秒、SHA `eaf5e0b6d7c85bb1fe173585e0b9a6e7c52733073c7301440730a78f0f20bb4f` は3回目待ちで停止。実traceで同prompt/前面proof/Stop照合/観測受付まで成功→owner `begin` が `Busy`→完了確認破棄を特定した。ownerはpending観測またはRUN_INTERVAL内なら物理capture前にBusyを返すため、この明示拒否に限った期限内再試行を修正対象とする。まだ読取りを始めていないBusyと、受理済物理処理の再実行を区別する。一時診断3ファイルは実行終了後に元bytesへ戻した。
+
+修正前GUI v4の生出力（上記ログ抜粋）:
+
+```text
+FIXTURE action 13 Stop idle
+D67TRACE stop proof yes
+D67TRACE stop candidate yes
+D67TRACE stop matched enabled
+D67TRACE completion admission ok
+D67TRACE completion owner error Busy
+D67TRACE completion image not confirmed
+D67TRACE completion settle failed
+ExpectError: expect(received).toBe(expected) // Object.is equality
+
+Expected: 3
+Received: 2
+```
+
+- `auto-summary-final-build-v1` exit0/290.893秒、SHA `d7be216f9a8483859130ea8b77b87919c3085c2712a788c499590ea8ee273a4f`。D68の明示物理開始前Busyを100ms・元期限内で再試行する型差分とHubをmetadata検査後、診断出力のない通常sodaへbuildした。binary SHA `822fafaa3e53bd6406adfc3ccac6adce32b584207f1f7acbb20eea5f3513dcb7`。CLI/候補assetsは前述の固定成果物を維持。
+- `auto-summary-browser-v5` exit0/88.918秒、SHA `8168dabc81cc8ef0f20ec6043898f043bcb199288c1eda8c63fa55395369c93c`。修正前に失敗した同一不変fixture `check-auto-summary-v4.mjs` を上記通常sodaで再実行して成功。全browser contextなし生成1回、重複0/無効0/古いoff Stop0/別prompt0、正しいStop生成、working Stop0→後続idle active Stop生成、生成中off→実親子PID終了、既存GUIでcache3保持、続く12連続turnの生成起動を確認（保存結果のDOM確認はcache3まで）。ページ例外0、実モデル/実資格情報は使わない。画像・待機が変わった場合の一般再実行は追加していない。後から追加したowner混雑unit testだけはこの通常binの対象外（cfg test）であり、サーバー対象試験で実行する。
+
+- `auto-summary-server-v1` exit101/621.512秒、SHA `e4287969fc5f5c993bc094c43abd44929c1930337b17c8db9f3c6dcdf521cbe6`。最終metadata検査後、既存release targetでserverlibを8分57秒で一度だけ生成。候補保持1件と実2枠保持→解放/同pane物理読取保持→解放の各1件が成功し、元の1500ms期限内に完了確認できた。設定4件のうち3件成功、clear試験はStateFiles::openでInvalidStateとなり後続は未実行。
+- rootが現行tempfile 3.27.0のlocal sourceとServerLeaseを確認。既存clear試験のtempfile::tempdirはumask依存の権限で作られる一方、StateFilesは対象ディレクトリ自体の0700を要求する。親TMPDIRの0700だけではこの試験条件を満たさない。製品やtest sourceを変えず、同じ生成済serverlib binaryを私有環境かつumask077で起動した `auto-summary-server-remaining-v1` はexit0/1.762秒、SHA `e1586972de96980d106521777eca1e1c077df72e5d6ed56e6579f4086299a7b2`。設定4件すべて、既存の実子孫終了までの枠保持・物理読取終了までの予約保持各1件、既存CLIのCodex Stop相関/大入力と実pipe各1件が成功した。serverの対象は重複を除き9件であり、全1692件を実行したものではない。Codexフック自体の既存振舞いと共有完了確認はこれらの対象で確認し、Codexから自動要約生成までの実ブラウザや他provider/remote・正式配布は別途残す。

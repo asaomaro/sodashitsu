@@ -36,8 +36,8 @@ mod linux {
     };
     use sodashitsu_protocol::{
         agent_report::{
-            CodexTurnActivity, CopilotSessionId, Engine, Event, InputActivity, SessionId, Source,
-            TurnId,
+            ClaudeTurnActivity, CodexTurnActivity, CopilotSessionId, Engine, Event, InputActivity,
+            SessionId, Source, TurnId,
         },
         json::{Limits, parse},
         pane_invocation::Operation,
@@ -134,7 +134,7 @@ mod linux {
         if input.len() > INPUT_BYTES
             && !matches!(
                 (engine, name),
-                (Engine::Claude, "SubagentStop") | (Engine::Codex, "Stop")
+                (Engine::Claude, "SubagentStop" | "Stop") | (Engine::Codex, "Stop")
             )
         {
             return None;
@@ -156,6 +156,16 @@ mod linux {
                     state: InputActivity::Waiting,
                 })
             }
+            "Stop" if engine == Engine::Claude => {
+                object.get("stop_hook_active")?.as_bool()?;
+                Some(Event::ClaudeTurn {
+                    session,
+                    prompt: sodashitsu_protocol::pane_invocation::parse_id(
+                        object.get("prompt_id")?.as_str()?,
+                    )?,
+                    activity: ClaudeTurnActivity::Stopped,
+                })
+            }
             "Stop" if engine == Engine::Codex => Some(Event::CodexTurn {
                 session,
                 turn: TurnId::parse(object.get("turn_id")?.as_str()?)?,
@@ -166,6 +176,18 @@ mod linux {
                 },
             }),
             "UserPromptSubmit" => {
+                if engine == Engine::Claude
+                    && let Some(prompt) = object
+                        .get("prompt_id")
+                        .and_then(|v| v.as_str())
+                        .and_then(sodashitsu_protocol::pane_invocation::parse_id)
+                {
+                    return Some(Event::ClaudeTurn {
+                        session,
+                        prompt,
+                        activity: ClaudeTurnActivity::Submitted,
+                    });
+                }
                 if engine == Engine::Codex
                     && let Some(turn) = object
                         .get("turn_id")
@@ -365,6 +387,68 @@ mod linux {
             );
         }
 
+        #[test]
+        fn claude_parent_stop_and_submit_keep_only_real_uuid_and_no_private_text() {
+            use sodashitsu_protocol::pane_invocation::{Capability, Request, Target};
+            let id = "00000000-0000-0000-0000-000000000001";
+            let parse_event = |v: &serde_json::Value| {
+                parse_hook(
+                    &serde_json::to_vec(v).unwrap(),
+                    Engine::Claude.into(),
+                    STOP_INPUT_BYTES,
+                )
+            };
+            let submit = serde_json::json!({"hook_event_name":"UserPromptSubmit","session_id":"session","prompt_id":id,"prompt":"secret prompt","cwd":"/private"});
+            assert!(matches!(
+                parse_event(&submit),
+                Some(Event::ClaudeTurn {
+                    activity: ClaudeTurnActivity::Submitted,
+                    ..
+                })
+            ));
+            for active in [false, true] {
+                let stop = serde_json::json!({"hook_event_name":"Stop","session_id":"session","prompt_id":id,"stop_hook_active":active,"last_assistant_message":"secret answer","transcript_path":"/private"});
+                let event = parse_event(&stop).unwrap();
+                assert!(matches!(
+                    event,
+                    Event::ClaudeTurn {
+                        activity: ClaudeTurnActivity::Stopped,
+                        ..
+                    }
+                ));
+                let mut req = Request::status(
+                    Target {
+                        pane_id: uuid::Uuid::from_u128(1),
+                        run_id: uuid::Uuid::from_u128(2),
+                    },
+                    Capability::new([0x17; sodashitsu_protocol::pane_invocation::CAPABILITY_BYTES]),
+                );
+                req.operation = Operation::AgentReport(event);
+                let wire = String::from_utf8(req.encode()).unwrap();
+                assert!(wire.contains(id));
+                assert!(!wire.contains("secret"));
+                assert!(!wire.contains("/private"));
+            }
+            let mut old = submit.clone();
+            old.as_object_mut().unwrap().remove("prompt_id");
+            assert!(matches!(
+                parse_event(&old),
+                Some(Event::InputActivity {
+                    state: InputActivity::Resumed,
+                    ..
+                })
+            ));
+            old["prompt_id"] = serde_json::json!("broken");
+            assert!(matches!(
+                parse_event(&old),
+                Some(Event::InputActivity {
+                    state: InputActivity::Resumed,
+                    ..
+                })
+            ));
+            let stop = serde_json::json!({"hook_event_name":"Stop","session_id":"session","stop_hook_active":false});
+            assert!(parse_event(&stop).is_none());
+        }
         #[test]
         fn codex_stop_preserves_only_correlation_and_has_a_bounded_large_payload() {
             use sodashitsu_protocol::pane_invocation::{Capability, Request, Target};

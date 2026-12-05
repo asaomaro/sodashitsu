@@ -35,7 +35,16 @@ struct Document {
 fn required_settings<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<SavedSettings>, D::Error> {
-    Option::<SavedSettings>::deserialize(deserializer)
+    let mut value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    if let Some(serde_json::Value::Object(fields)) = &mut value {
+        fields
+            .entry("auto_update")
+            .or_insert(serde_json::Value::Bool(false));
+    }
+    value
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(serde::de::Error::custom)
 }
 #[derive(Clone, PartialEq, Eq)]
 struct Disk {
@@ -192,6 +201,11 @@ impl SummarySettingsStore {
     pub fn subscribe(&self, grant: &ConnectionGrant) -> Result<watch::Receiver<SettingsSnapshot>> {
         self.check_kind(grant)?;
         grant.publish(|| self.while_available(|| Ok(self.latest.subscribe())))?
+    }
+    /// Internal completion jobs read the latest opted-in revision without
+    /// manufacturing a browser session; publication still checks that revision.
+    pub(in crate::runtime) fn auto_snapshot(&self) -> Result<SettingsSnapshot> {
+        self.while_available(|| Ok(self.latest.borrow().clone()))
     }
     // Used inside the caller's authorization and notice gates. Keep both
     // watches stable through the synchronous publication.
@@ -411,6 +425,19 @@ impl SummarySettingsStore {
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_current_disk_missing_auto_update_defaults_false() {
+        let base = serde_json::json!({"schema_version":1,"revision":Uuid::from_u128(1),"settings":{"kind":"claude","model":"","effort":"","notification_summary":true}});
+        let decoded: Document = serde_json::from_value(base.clone()).unwrap();
+        assert!(!decoded.settings.unwrap().auto_update);
+        let mut invalid = base.clone();
+        invalid["settings"]["auto_update"] = serde_json::json!("false");
+        assert!(serde_json::from_value::<Document>(invalid).is_err());
+        let mut unknown = base;
+        unknown["settings"]["extra"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<Document>(unknown).is_err());
+    }
+
     #[tokio::test]
     async fn only_a_confirmed_available_revision_can_publish() {
         let (send, _requests) = mpsc::channel(1);
@@ -423,6 +450,7 @@ mod tests {
                 model: String::new(),
                 effort: String::new(),
                 notification_summary: true,
+                auto_update: false,
             }),
         };
         let (latest, _) = watch::channel(settings(revision));
@@ -475,6 +503,7 @@ mod tests {
             model: "gpt-6".into(),
             effort: "high".into(),
             notification_summary: true,
+            auto_update: false,
         };
         assert!(valid(&value));
         value.model = "GPT-6".into();
@@ -537,6 +566,7 @@ mod tests {
                         model: "gpt-6".into(),
                         effort: "high".into(),
                         notification_summary: true,
+                        auto_update: false,
                     }),
                 },
             )

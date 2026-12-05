@@ -100,6 +100,105 @@ struct PaneRun {
     capability: Option<Capability>,
 }
 
+// Retry only Busy before an observation is admitted. Keep the original
+// completion deadline and avoid scheduling an already-due busy loop.
+#[cfg(target_os = "linux")]
+fn retry_completion_admission(
+    started: &std::sync::atomic::AtomicBool,
+    retry_at: &mut Option<Instant>,
+    now: Instant,
+    deadline: Instant,
+) {
+    *retry_at = Some((now + std::time::Duration::from_millis(100)).min(deadline));
+    started.store(false, std::sync::atomic::Ordering::Release);
+}
+
+#[cfg(target_os = "linux")]
+enum CompletionFlight {
+    BeforeCaptureBusy,
+    Confirmed(Option<Instant>),
+}
+
+#[cfg(target_os = "linux")]
+struct AutoTicket {
+    request: sodashitsu_agent_observation::Request,
+    revision: Uuid,
+    workspace_epoch: u64,
+    engine: agent_report::Engine,
+    session: agent_report::SessionId,
+    due: tokio::time::Instant,
+}
+
+#[cfg(target_os = "linux")]
+struct ClaudeCompletionCandidate<P> {
+    session: agent_report::SessionId,
+    prompt: Uuid,
+    origin: P,
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod auto_candidate_tests {
+    use super::*;
+    #[test]
+    fn only_confirmed_completion_consumes_matching_submit() {
+        let session =
+            agent_report::SessionId::parse("11111111-1111-4111-8111-111111111111").unwrap();
+        let prompt = Uuid::from_u128(10);
+        let mut pending = Some(ClaudeCompletionCandidate {
+            session: session.clone(),
+            prompt,
+            origin: 4u8,
+        });
+        assert!(
+            ClaudeCompletionCandidate::matched(
+                &pending,
+                &session,
+                Uuid::from_u128(11),
+                Some(&4),
+                |a, b| a == b
+            )
+            .is_none()
+        );
+        assert!(
+            ClaudeCompletionCandidate::matched(&pending, &session, prompt, Some(&5), |a, b| a == b)
+                .is_none()
+        );
+        assert_eq!(
+            ClaudeCompletionCandidate::matched(&pending, &session, prompt, Some(&4), |a, b| a == b),
+            Some(4)
+        );
+        // A non-idle observation does not consume the candidate; a later Stop can retry.
+        assert_eq!(
+            ClaudeCompletionCandidate::matched(&pending, &session, prompt, Some(&4), |a, b| a == b),
+            Some(4)
+        );
+        pending.take(); // successful, current completion has settled
+        assert!(
+            ClaudeCompletionCandidate::matched(&pending, &session, prompt, Some(&4), |a, b| a == b)
+                .is_none()
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl<P: Clone> ClaudeCompletionCandidate<P> {
+    fn matched(
+        slot: &Option<Self>,
+        session: &agent_report::SessionId,
+        prompt: Uuid,
+        proof: Option<&P>,
+        same: impl FnOnce(&P, &P) -> bool,
+    ) -> Option<P> {
+        slot.as_ref()
+            .filter(|candidate| {
+                candidate.session == *session
+                    && candidate.prompt == prompt
+                    && proof.is_some_and(|p| same(&candidate.origin, p))
+            })
+            .map(|candidate| candidate.origin.clone())
+    }
+}
+
 #[cfg(target_os = "linux")]
 struct DisplayInterest {
     panes: Vec<sodashitsu_protocol::agent_display::Pane>,
@@ -212,6 +311,13 @@ struct Slot {
     #[cfg(target_os = "linux")]
     completion_check: Option<Arc<super::CompletionScope>>,
     #[cfg(target_os = "linux")]
+    completion_retry_at: Option<Instant>,
+    #[cfg(target_os = "linux")]
+    auto_pending: Option<AutoTicket>,
+    #[cfg(target_os = "linux")]
+    claude_completion:
+        Option<ClaudeCompletionCandidate<Arc<super::super::pane_invocation::ReportOrigin>>>,
+    #[cfg(target_os = "linux")]
     lineage_parent: Option<pane_invocation::Target>,
     #[cfg(target_os = "linux")]
     notices: NoticeState,
@@ -257,6 +363,12 @@ impl Slot {
             completion_candidate: None,
             #[cfg(target_os = "linux")]
             completion_check: None,
+            #[cfg(target_os = "linux")]
+            completion_retry_at: None,
+            #[cfg(target_os = "linux")]
+            auto_pending: None,
+            #[cfg(target_os = "linux")]
+            claude_completion: None,
             #[cfg(target_os = "linux")]
             lineage_parent: None,
             #[cfg(target_os = "linux")]
@@ -371,6 +483,8 @@ impl Slot {
 
     #[cfg(target_os = "linux")]
     fn revoke_report(&mut self) {
+        self.auto_pending = None;
+        self.claude_completion = None;
         self.report_origin = None;
         self.completion_start = None;
         self.completion_candidate = None;
@@ -382,6 +496,7 @@ impl Slot {
 
     #[cfg(target_os = "linux")]
     fn cancel_completion(&mut self) {
+        self.completion_retry_at = None;
         self.notices.retire_completed();
         if let Some(scope) = self.completion_check.take() {
             scope.cancel();
@@ -486,10 +601,13 @@ impl Slot {
 pub(super) struct State {
     stops: tokio::task::JoinSet<()>,
     #[cfg(target_os = "linux")]
+    pub(super) auto_shared: Arc<std::sync::OnceLock<std::sync::Weak<crate::runtime::Shared>>>,
+    #[cfg(target_os = "linux")]
     completion_flights: tokio::task::JoinSet<(
         Uuid,
         Arc<super::CompletionScope>,
-        Option<std::time::Instant>,
+        CompletionFlight,
+        (Uuid, u64),
     )>,
     source: Source,
     files: Arc<StateFiles>,
@@ -1338,17 +1456,108 @@ impl State {
     fn completion_deadline(&self) -> Option<tokio::time::Instant> {
         self.slots
             .values()
-            .filter_map(|slot| slot.completion_check.as_ref())
-            .filter_map(|scope| {
+            .filter_map(|slot| slot.completion_check.as_ref().map(|scope| (slot, scope)))
+            .filter_map(|(slot, scope)| {
                 if scope.is_ready() {
                     None
                 } else if scope.started.load(std::sync::atomic::Ordering::Acquire) {
                     Some(scope.deadline.into())
                 } else {
-                    Some(scope.due.into())
+                    Some(slot.completion_retry_at.unwrap_or(scope.due).into())
                 }
             })
             .min()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn auto_deadline(&self) -> Option<tokio::time::Instant> {
+        self.slots
+            .values()
+            .filter_map(|slot| slot.auto_pending.as_ref().map(|job| job.due))
+            .min()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn auto_tick(&mut self) {
+        let Some(shared) = self.auto_shared.get().and_then(std::sync::Weak::upgrade) else {
+            for slot in self.slots.values_mut() {
+                slot.auto_pending = None;
+            }
+            return;
+        };
+        let now = tokio::time::Instant::now();
+        for slot in self.slots.values_mut() {
+            if !slot
+                .auto_pending
+                .as_ref()
+                .is_some_and(|ticket| ticket.due <= now)
+            {
+                continue;
+            }
+            let Some(mut ticket) = slot.auto_pending.take() else {
+                continue;
+            };
+            if !slot.active_run(ticket.request.run_id())
+                || slot
+                    .report_generation
+                    .as_ref()
+                    .is_none_or(|g| g.revision != ticket.revision)
+            {
+                continue;
+            }
+            let Ok(snapshot) = shared.summary_settings.auto_snapshot() else {
+                continue;
+            };
+            let (Some(revision), Some(saved)) = (snapshot.revision, snapshot.settings) else {
+                continue;
+            };
+            if !saved.auto_update {
+                continue;
+            }
+            let target = match self.agents.bind_auto_summary(ticket.request) {
+                Ok(target) => target,
+                Err(crate::runtime::agents::Failure::Busy) => {
+                    ticket.due = now + std::time::Duration::from_secs(1);
+                    slot.auto_pending = Some(ticket);
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            if target.workspace_epoch() != ticket.workspace_epoch {
+                continue;
+            }
+            let Some(handle) = slot.handle.as_ref() else {
+                continue;
+            };
+            let Some(generation) = slot.report_generation.as_ref() else {
+                continue;
+            };
+            let scope = super::BindingScope::new(
+                target,
+                handle.binding_run(),
+                Arc::downgrade(&generation.gate),
+                generation.revision,
+                slot.report.parent().clone(),
+                slot.report_origin
+                    .clone()
+                    .map(|origin| (origin, handle.directory_probe())),
+                handle.directory_probe(),
+            );
+            match shared.agent_summaries.start_auto(
+                shared.clone(),
+                scope,
+                (ticket.engine, ticket.session.clone()),
+                revision,
+                saved,
+            ) {
+                Ok(_job) => {}
+                Err(Error::Busy) => {
+                    ticket.due = now + std::time::Duration::from_secs(1);
+                    slot.auto_pending = Some(ticket);
+                }
+                Err(_) => {}
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -1362,8 +1571,9 @@ impl State {
                 let scope = slot.completion_check.as_ref()?;
                 (!scope.is_ready()
                     && (now >= scope.deadline
-                        || (!scope.started.load(Ordering::Acquire) && now >= scope.due)))
-                    .then_some(*pane)
+                        || (!scope.started.load(Ordering::Acquire)
+                            && now >= slot.completion_retry_at.unwrap_or(scope.due))))
+                .then_some(*pane)
             })
             .collect();
         for pane in panes {
@@ -1373,6 +1583,19 @@ impl State {
             let Some(scope) = slot.completion_check.clone() else {
                 continue;
             };
+            if scope.kind() == sodashitsu_agent_observation::Kind::Claude {
+                let enabled = self
+                    .auto_shared
+                    .get()
+                    .and_then(std::sync::Weak::upgrade)
+                    .and_then(|shared| shared.summary_settings.auto_snapshot().ok())
+                    .and_then(|snapshot| snapshot.settings)
+                    .is_some_and(|settings| settings.auto_update);
+                if !enabled {
+                    slot.cancel_completion();
+                    continue;
+                }
+            }
             if now >= scope.deadline {
                 slot.cancel_completion();
                 continue;
@@ -1390,28 +1613,59 @@ impl State {
             let Ok(workspace) = Self::workspace_for_pane(&document, pane) else {
                 continue;
             };
+            let Ok((_, workspace_epoch)) = self.source.workspace_version(workspace) else {
+                continue;
+            };
             let Ok(request) = sodashitsu_agent_observation::Request::new(workspace, pane, run)
             else {
                 continue;
             };
-            let Ok(admission) = self
+            let admission = match self
                 .agents
                 .bind_completion(scope.clone(), request)
                 .and_then(|target| self.agents.admit(target))
-            else {
-                continue;
+            {
+                Ok(admission) => admission,
+                Err(crate::runtime::agents::Failure::Busy) => {
+                    if let Some(slot) = self.slots.get_mut(&pane) {
+                        retry_completion_admission(
+                            &scope.started,
+                            &mut slot.completion_retry_at,
+                            now,
+                            scope.deadline,
+                        );
+                    }
+                    continue;
+                }
+                Err(_) => continue,
             };
+            if let Some(slot) = self.slots.get_mut(&pane) {
+                slot.completion_retry_at = None;
+            }
             let Some(owner) = self.slots.get(&pane).and_then(|slot| slot.handle.as_ref()) else {
                 continue;
             };
             let (reply, receive) = tokio::sync::oneshot::channel();
             owner.observe_agent(crate::runtime::agents::Job {
                 admission,
-                reply: crate::runtime::agents::ObservationReply::Caller(reply),
+                reply: crate::runtime::agents::ObservationReply::Completion(reply),
             });
             let agents = self.agents.clone();
             self.completion_flights.spawn(async move {
-                let observed = receive.await.is_ok_and(|result| result.is_ok());
+                let observed = match receive.await {
+                    Ok(crate::runtime::agents::CompletionObservation::BeforeCaptureBusy) => {
+                        return (
+                            pane,
+                            scope,
+                            CompletionFlight::BeforeCaptureBusy,
+                            (workspace, workspace_epoch),
+                        );
+                    }
+                    Ok(crate::runtime::agents::CompletionObservation::Result(result)) => {
+                        result.is_ok()
+                    }
+                    Err(_) => false,
+                };
                 let confirmed = if observed {
                     match scope.image_for_confirmation() {
                         Some(image) => {
@@ -1428,7 +1682,12 @@ impl State {
                 if confirmed.is_some() {
                     agents.before_completion_adoption_for_test().await;
                 }
-                (pane, scope, confirmed)
+                (
+                    pane,
+                    scope,
+                    CompletionFlight::Confirmed(confirmed),
+                    (workspace, workspace_epoch),
+                )
             });
         }
     }
@@ -1438,8 +1697,26 @@ impl State {
         &mut self,
         pane: Uuid,
         scope: Arc<super::CompletionScope>,
-        verified: Option<std::time::Instant>,
+        result: CompletionFlight,
+        observed_workspace: (Uuid, u64),
     ) {
+        let workspace = self
+            .current()
+            .ok()
+            .and_then(|doc| Self::workspace_for_pane(&doc, pane).ok())
+            .and_then(|id| {
+                self.source
+                    .workspace_version(id)
+                    .ok()
+                    .map(|(_, epoch)| (id, epoch))
+            });
+        let auto_enabled = self
+            .auto_shared
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .and_then(|shared| shared.summary_settings.auto_snapshot().ok())
+            .and_then(|snapshot| snapshot.settings)
+            .is_some_and(|settings| settings.auto_update);
         let Some(slot) = self.slots.get_mut(&pane) else {
             return;
         };
@@ -1450,19 +1727,80 @@ impl State {
         {
             return;
         }
+        let verified = match result {
+            CompletionFlight::BeforeCaptureBusy => {
+                let now = Instant::now();
+                if now < scope.deadline && scope.with_current(|| ()).is_some() {
+                    retry_completion_admission(
+                        &scope.started,
+                        &mut slot.completion_retry_at,
+                        now,
+                        scope.deadline,
+                    );
+                } else {
+                    slot.cancel_completion();
+                }
+                return;
+            }
+            CompletionFlight::Confirmed(verified) => verified,
+        };
         if !verified.is_some_and(|at| scope.settle(at)) {
             slot.cancel_completion();
             return;
         }
-        if scope
-            .with_current(|| {
-                slot.notices
-                    .begin_completed(scope.clone(), scope.occurred_at)
-            })
-            .is_none()
+        if scope.kind() == sodashitsu_agent_observation::Kind::Claude {
+            slot.claude_completion.take();
+        }
+        if scope.kind() == sodashitsu_agent_observation::Kind::Codex
+            && scope
+                .with_current(|| {
+                    slot.notices
+                        .begin_completed(scope.clone(), scope.occurred_at)
+                })
+                .is_none()
         {
             slot.cancel_completion();
         }
+        if !auto_enabled {
+            return;
+        }
+        let Some((workspace, workspace_epoch)) = workspace else {
+            return;
+        };
+        if (workspace, workspace_epoch) != observed_workspace {
+            return;
+        }
+        let Some(run) = slot.run_id.filter(|run| slot.active_run(*run)) else {
+            return;
+        };
+        let Ok(request) = sodashitsu_agent_observation::Request::new(workspace, pane, run) else {
+            return;
+        };
+        let agent_report::State::Reported {
+            engine: agent_report::ReportedEngine::Core(engine),
+            session,
+            ..
+        } = slot.report.parent()
+        else {
+            return;
+        };
+        let engine = *engine;
+        let session = session.clone();
+        let revision = slot
+            .report_generation
+            .get_or_insert_with(ReportGeneration::default)
+            .revision;
+        let ticket = AutoTicket {
+            request,
+            revision,
+            workspace_epoch,
+            engine,
+            session,
+            due: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+        };
+        let _ = scope.with_current(|| {
+            slot.auto_pending = Some(ticket);
+        });
     }
 
     #[cfg(target_os = "linux")]
@@ -1515,6 +1853,8 @@ impl State {
         }
         Ok(Self {
             stops: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            auto_shared: Arc::new(std::sync::OnceLock::new()),
             #[cfg(target_os = "linux")]
             completion_flights: tokio::task::JoinSet::new(),
             source,
@@ -3020,6 +3360,19 @@ impl State {
         report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
         completion_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
     ) -> Reply {
+        let auto_enabled = matches!(
+            &request.operation,
+            pane_invocation::Operation::AgentReport(agent_report::Event::ClaudeTurn {
+                activity: agent_report::ClaudeTurnActivity::Stopped,
+                ..
+            })
+        ) && self
+            .auto_shared
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .and_then(|shared| shared.summary_settings.auto_snapshot().ok())
+            .and_then(|snapshot| snapshot.settings)
+            .is_some_and(|settings| settings.auto_update);
         let pending_summary = match &request.operation {
             pane_invocation::Operation::AgentReport(agent_report::Event::Start {
                 engine,
@@ -3097,6 +3450,14 @@ impl State {
                     } => Some((session.clone(), turn.clone(), *activity)),
                     _ => None,
                 };
+                let claude_turn = match &event {
+                    agent_report::Event::ClaudeTurn {
+                        session,
+                        prompt,
+                        activity,
+                    } => Some((session.clone(), *prompt, *activity)),
+                    _ => None,
+                };
                 let sees_waiting = matches!(
                     event,
                     agent_report::Event::InputActivity {
@@ -3111,6 +3472,10 @@ impl State {
                         agent_report::Event::Start { .. }
                             | agent_report::Event::InputActivity {
                                 state: agent_report::InputActivity::Resumed,
+                                ..
+                            }
+                            | agent_report::Event::ClaudeTurn {
+                                activity: agent_report::ClaudeTurnActivity::Submitted,
                                 ..
                             }
                     );
@@ -3144,6 +3509,10 @@ impl State {
                                     | agent_report::CodexTurnActivity::Continued,
                                 ..
                             }
+                            | agent_report::Event::ClaudeTurn {
+                                activity: agent_report::ClaudeTurnActivity::Submitted,
+                                ..
+                            }
                     );
                 let received_at_ms = if matches!(
                     &event,
@@ -3161,7 +3530,64 @@ impl State {
                 if slot.report.apply_at(event, received_at_ms) {
                     if clears_waiting {
                         slot.completion_candidate = None;
+                        slot.claude_completion = None;
+                        slot.auto_pending = None;
                         slot.cancel_completion();
+                    }
+                    if let Some((session, prompt, activity)) = claude_turn {
+                        let proof = report_origin
+                            .as_ref()
+                            .filter(|origin| {
+                                slot.handle.as_ref().is_some_and(|handle| {
+                                    let probe = handle.directory_probe();
+                                    origin.is_foreground(&probe)
+                                        && slot.report_origin.as_ref().is_some_and(|start| {
+                                            start.is_foreground(&probe)
+                                                && origin.same_process(start)
+                                        })
+                                })
+                            })
+                            .cloned();
+                        match activity {
+                            agent_report::ClaudeTurnActivity::Submitted => {
+                                slot.claude_completion =
+                                    proof.map(|origin| ClaudeCompletionCandidate {
+                                        session,
+                                        prompt,
+                                        origin,
+                                    });
+                            }
+                            agent_report::ClaudeTurnActivity::Stopped => {
+                                let checking =
+                                    slot.completion_check.as_ref().is_some_and(|scope| {
+                                        scope.kind() == sodashitsu_agent_observation::Kind::Claude
+                                            && std::time::Instant::now() < scope.deadline()
+                                    });
+                                if let Some(origin) = ClaudeCompletionCandidate::matched(
+                                    &slot.claude_completion,
+                                    &session,
+                                    prompt,
+                                    proof.as_ref(),
+                                    |a, b| a.same_process(b),
+                                ) {
+                                    if !auto_enabled {
+                                        slot.claude_completion = None;
+                                    } else if !checking
+                                        && let Some(handle) = slot.handle.as_ref()
+                                        && let Ok(occurred_at) = crate::runtime::agents::now()
+                                    {
+                                        slot.completion_retry_at = None;
+                                        slot.completion_check = Some(super::CompletionScope::new(
+                                            handle.binding_run(),
+                                            handle.directory_probe(),
+                                            origin,
+                                            occurred_at,
+                                            sodashitsu_agent_observation::Kind::Claude,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                     }
                     if let Some((session, turn, activity)) = turn {
                         if matches!(
@@ -3169,6 +3595,7 @@ impl State {
                             agent_report::CodexTurnActivity::Submitted
                                 | agent_report::CodexTurnActivity::Continued
                         ) {
+                            slot.auto_pending = None;
                             slot.cancel_completion();
                         }
                         let proof = report_origin
@@ -3212,11 +3639,13 @@ impl State {
                             && let Some(handle) = slot.handle.as_ref()
                             && let Ok(occurred_at) = crate::runtime::agents::now()
                         {
+                            slot.completion_retry_at = None;
                             slot.completion_check = Some(super::CompletionScope::new(
                                 handle.binding_run(),
                                 handle.directory_probe(),
                                 candidate.proof().clone(),
                                 occurred_at,
+                                sodashitsu_agent_observation::Kind::Codex,
                             ));
                         }
                     }
@@ -4091,6 +4520,8 @@ pub(super) async fn run(
         #[cfg(target_os = "linux")]
         let completion_deadline = state.completion_deadline();
         #[cfg(target_os = "linux")]
+        let auto_deadline = state.auto_deadline();
+        #[cfg(target_os = "linux")]
         let quota_deadline = state
             .slots
             .values()
@@ -4100,6 +4531,8 @@ pub(super) async fn run(
         let quota_deadline: Option<tokio::time::Instant> = None;
         #[cfg(not(target_os = "linux"))]
         let completion_deadline: Option<tokio::time::Instant> = None;
+        #[cfg(not(target_os = "linux"))]
+        let auto_deadline: Option<tokio::time::Instant> = None;
         #[cfg(target_os = "linux")]
         let display_result = async {
             match &mut state.display_pending {
@@ -4209,7 +4642,7 @@ pub(super) async fn run(
             result = completion_result, if has_completion_flights => {
                 #[cfg(target_os = "linux")]
                 match result {
-                    Some(Ok((pane, scope, observed))) => state.completion_settled(pane, scope, observed),
+                    Some(Ok((pane, scope, observed, workspace))) => state.completion_settled(pane, scope, observed, workspace),
                     Some(Err(_)) => state.clients.fault(),
                     None => {},
                 }
@@ -4250,6 +4683,10 @@ pub(super) async fn run(
             _ = wait_for_graph_sample(completion_deadline), if completion_deadline.is_some() => {
                 #[cfg(target_os = "linux")]
                 state.completion_tick();
+            }
+            _ = wait_for_graph_sample(auto_deadline), if auto_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                state.auto_tick();
             }
             job = receive.recv() => {
                 let Some(job) = job else { break; };

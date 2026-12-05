@@ -198,6 +198,28 @@ impl CodexTurnActivity {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClaudeTurnActivity {
+    Submitted,
+    Stopped,
+}
+
+impl ClaudeTurnActivity {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "submitted" => Some(Self::Submitted),
+            "stopped" => Some(Self::Stopped),
+            _ => None,
+        }
+    }
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Submitted => "submitted",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
 pub enum Event {
     Start {
         engine: Engine,
@@ -215,6 +237,11 @@ pub enum Event {
         engine: Engine,
         session: SessionId,
         state: InputActivity,
+    },
+    ClaudeTurn {
+        session: SessionId,
+        prompt: Uuid,
+        activity: ClaudeTurnActivity,
     },
     CodexTurn {
         session: SessionId,
@@ -255,6 +282,13 @@ impl Event {
                 session,
                 state: InputActivity::parse(fields.get("state")?.as_str()?)?,
             }),
+            "claude_turn" if engine == Engine::Claude && fields.len() == 5 => {
+                Some(Self::ClaudeTurn {
+                    session,
+                    prompt: crate::pane_invocation::parse_id(fields.get("prompt_id")?.as_str()?)?,
+                    activity: ClaudeTurnActivity::parse(fields.get("activity")?.as_str()?)?,
+                })
+            }
             "codex_turn" if engine == Engine::Codex && fields.len() == 5 => Some(Self::CodexTurn {
                 session,
                 turn: TurnId::parse(fields.get("turn_id")?.as_str()?)?,
@@ -294,6 +328,14 @@ impl Event {
             } => json!({
                 "type":"input_activity", "engine":engine.as_str(),
                 "session_id":session.as_str(), "state":state.as_str(),
+            }),
+            Self::ClaudeTurn {
+                session,
+                prompt,
+                activity,
+            } => json!({
+                "type":"claude_turn", "engine":"claude", "session_id":session.as_str(),
+                "prompt_id":prompt.to_string(), "activity":activity.as_str(),
             }),
             Self::CodexTurn {
                 session,
@@ -354,7 +396,10 @@ impl State {
                     *self = Self::Ended;
                 }
             }
-            Event::InputActivity { .. } | Event::CodexTurn { .. } | Event::Subagent { .. } => {}
+            Event::InputActivity { .. }
+            | Event::ClaudeTurn { .. }
+            | Event::CodexTurn { .. }
+            | Event::Subagent { .. } => {}
         }
     }
 }
@@ -406,7 +451,10 @@ impl Reports {
             Event::End { engine, session } => {
                 self.parent.matches(ReportedEngine::Core(*engine), session)
             }
-            Event::InputActivity { .. } | Event::CodexTurn { .. } | Event::Subagent { .. } => false,
+            Event::InputActivity { .. }
+            | Event::ClaudeTurn { .. }
+            | Event::CodexTurn { .. }
+            | Event::Subagent { .. } => false,
         }
     }
 
@@ -453,6 +501,19 @@ impl Reports {
                             self.codex_turn = None;
                         }
                     }
+                }
+            }
+            Event::ClaudeTurn {
+                session, activity, ..
+            } => {
+                if !self
+                    .parent
+                    .matches(ReportedEngine::Core(Engine::Claude), &session)
+                {
+                    return false;
+                }
+                if activity == ClaudeTurnActivity::Submitted {
+                    self.clear_input_waiting();
                 }
             }
             Event::CodexTurn {
@@ -597,6 +658,36 @@ impl Reports {
 mod tests {
     use super::*;
 
+    #[test]
+    fn claude_turn_wire_is_closed_and_submit_clears_waiting() {
+        let prompt = Uuid::from_u128(1);
+        let v = json!({"type":"claude_turn","engine":"claude","session_id":"s", "prompt_id":prompt.to_string(),"activity":"submitted"});
+        let event = Event::parse(&v).unwrap();
+        assert_eq!(event.encode(), v);
+        let mut reports = Reports::default();
+        reports.apply(Event::Start {
+            engine: Engine::Claude,
+            session: SessionId::parse("s").unwrap(),
+            source: Source::Startup,
+        });
+        assert!(reports.apply(Event::InputActivity {
+            engine: Engine::Claude,
+            session: SessionId::parse("s").unwrap(),
+            state: InputActivity::Waiting
+        }));
+        assert!(reports.apply(event));
+        assert!(reports.input_waiting_candidate().is_none());
+        for (key, value) in [
+            ("prompt_id", json!("00000000-0000-0000-0000-000000000000")),
+            ("engine", json!("codex")),
+            ("activity", json!("continued")),
+            ("extra", json!(true)),
+        ] {
+            let mut bad = v.clone();
+            bad[key] = value;
+            assert!(Event::parse(&bad).is_none());
+        }
+    }
     #[test]
     fn child_usage_publication_requires_same_live_or_absent_child() {
         let session = SessionId::parse("session").unwrap();

@@ -1,3 +1,4 @@
+import { savedSummarySettings } from '../src/agent-summary';
 import {FS,FD,fileScopeFixture,fileReadFixture,fileStatusFixture} from './file-fixtures';
 import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,FILE_TEXT_BYTES} from '../src/files';
 import {createHash} from 'node:crypto';
@@ -2086,7 +2087,7 @@ describe('conversation summary on the current management socket', () => {
     expect(frame('agent_summary_settings_get').params).toEqual({});
     socket.reply(frame('agent_summary_settings_get').id, { revision: null, settings: null });
     await expect(read).resolves.toEqual({ revision: null, settings: null });
-    const saved = { ...settings, notification_summary: true };
+    const saved = { ...settings, notification_summary: true, auto_update: true };
     const write = f.c.saveSummarySettings(null, saved, current);
     await tick();
     expect(frame('agent_summary_settings_set').params).toEqual({ expected_revision: null, settings: saved });
@@ -2095,6 +2096,16 @@ describe('conversation summary on the current management socket', () => {
     await expect(write).resolves.toEqual({ revision: C, settings: saved });
     await tick();
     expect(changed).toHaveBeenCalledExactlyOnceWith({ revision: C, settings: saved });
+  });
+
+  it('requires the shared automatic-update boolean and never guesses a missing value', () => {
+    const valid = { ...settings, notification_summary: true, auto_update: false };
+    expect(savedSummarySettings(valid)).toEqual(valid);
+    expect(savedSummarySettings({ ...valid, auto_update: true }).auto_update).toBe(true);
+    const { auto_update: _missing, ...old } = valid;
+    expect(() => savedSummarySettings(old)).toThrow();
+    expect(() => savedSummarySettings({ ...valid, auto_update: 'true' })).toThrow();
+    expect(() => savedSummarySettings({ ...valid, unexpected: true })).toThrow();
   });
 
   it('reads only the exact reported pane and preserves Copilot session spelling', async () => {

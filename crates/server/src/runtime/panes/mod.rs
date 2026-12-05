@@ -746,6 +746,8 @@ impl ResourceRoot {
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
     #[cfg(target_os = "linux")]
+    auto_shared: Arc<std::sync::OnceLock<std::sync::Weak<super::Shared>>>,
+    #[cfg(target_os = "linux")]
     live: mpsc::Sender<AuthenticatedJob>,
     #[cfg(target_os = "linux")]
     operator_publications: Arc<std::sync::Mutex<usize>>,
@@ -865,6 +867,8 @@ impl Hub {
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
         #[cfg(target_os = "linux")]
+        let auto_shared = state.auto_shared.clone();
+        #[cfg(target_os = "linux")]
         let popup_notices = state.popup_notices.clone();
         #[cfg(target_os = "linux")]
         let notice_changes = state.notice_changes.clone();
@@ -883,6 +887,8 @@ impl Hub {
         let preview_pool = super::preview_stream::Pool::default();
         Ok(Self {
             send,
+            #[cfg(target_os = "linux")]
+            auto_shared,
             #[cfg(target_os = "linux")]
             live,
             #[cfg(target_os = "linux")]
@@ -930,6 +936,12 @@ impl Hub {
     }
     pub fn source(&self) -> Source {
         self.source.clone()
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_auto_shared(&self, shared: &Arc<super::Shared>) -> Result<()> {
+        self.auto_shared
+            .set(Arc::downgrade(shared))
+            .map_err(|_| Error::Internal)
     }
     pub(in crate::runtime) fn agent_context(&self) -> Arc<super::agents::Context> {
         self.agents.clone()

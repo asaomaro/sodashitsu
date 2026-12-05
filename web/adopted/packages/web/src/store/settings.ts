@@ -176,15 +176,12 @@ export const useSettingsStore = defineStore("settings", () => {
     statuslineSettings.value = loadStatuslineSettings(v);
     writePrefs({ statuslineSettings: statuslineSettings.value });
   }
-  let savedSummaryAutoUpdate = false;
-  try { savedSummaryAutoUpdate = localStorage.getItem('soda.summary.autoUpdate') === 'true'; } catch { /* browser preference unavailable */ }
-  const summarySettings = ref<SummarySettings>({ ...loadSummarySettings(undefined), autoUpdate: savedSummaryAutoUpdate });
+  const summarySettings = ref<SummarySettings>({ ...loadSummarySettings(undefined), autoUpdate: false });
   const summaryConfigured=ref(false);
   let summaryWriter: ((value: SummarySettings | null) => void) | undefined;
   function bindSummaryWriter(writer: (value: SummarySettings | null) => void) { summaryWriter = writer; }
   function applySummarySettings(value: SummarySettings | null) {
-    const autoUpdate = summarySettings.value.autoUpdate;
-    summarySettings.value = { ...loadSummarySettings(value ?? undefined), autoUpdate };
+    summarySettings.value = { ...loadSummarySettings(value ?? undefined), autoUpdate: value?.autoUpdate === true };
     summaryConfigured.value = value !== null;
   }
   function setAgentHeaderActions(v: AgentHeaderAction[]): void {
@@ -195,10 +192,9 @@ export const useSettingsStore = defineStore("settings", () => {
     const before = summarySettings.value, wasConfigured = summaryConfigured.value;
     summarySettings.value = loadSummarySettings(v);
     summaryConfigured.value=SummarySettingsSchema.safeParse(v).success;
-    try { localStorage.setItem('soda.summary.autoUpdate', String(v.autoUpdate === true)); } catch { /* browser preference unavailable */ }
-    if (!wasConfigured || before.kind !== v.kind || before.model !== v.model || before.effort !== v.effort || before.notificationSummary !== v.notificationSummary) summaryWriter?.(summarySettings.value);
+    if (!wasConfigured || before.kind !== v.kind || before.model !== v.model || before.effort !== v.effort || before.notificationSummary !== v.notificationSummary || (before.autoUpdate === true) !== (v.autoUpdate === true)) summaryWriter?.(summarySettings.value);
   }
-  function clearSummarySettings(){const autoUpdate=summarySettings.value.autoUpdate; summarySettings.value={...loadSummarySettings(undefined),autoUpdate};summaryConfigured.value=false;summaryWriter?.(null);}
+  function clearSummarySettings(){summarySettings.value={...loadSummarySettings(undefined),autoUpdate:false};summaryConfigured.value=false;summaryWriter?.(null);}
 
   /** 状態を色に加えて記号でも示すか（`StateIcon.vue` が読む）。 */
   const statusSymbols = ref(loadStatusSymbols(initial["statusSymbols"]));

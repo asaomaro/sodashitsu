@@ -18,6 +18,7 @@ pub struct SavedSettings {
     pub model: String,
     pub effort: String,
     pub notification_summary: bool,
+    pub auto_update: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -248,7 +249,7 @@ mod tests {
     #[test]
     fn saved_settings_require_closed_explicit_fields_and_revision() {
         let request = json!({"expected_revision":null,"settings":{
-            "kind":"codex","model":"gpt-6","effort":"","notification_summary":true
+            "kind":"codex","model":"gpt-6","effort":"","notification_summary":true,"auto_update":false
         }});
         assert!(SetSettings::parse(request.clone()).is_ok());
         let clear = SetSettings::parse(json!({"expected_revision":null,"settings":null})).unwrap();
@@ -269,11 +270,20 @@ mod tests {
         let mut missing = request.clone();
         missing.as_object_mut().unwrap().remove("expected_revision");
         assert!(SetSettings::parse(missing).is_err());
-        for field in ["kind", "model", "effort", "notification_summary"] {
+        for field in [
+            "kind",
+            "model",
+            "effort",
+            "notification_summary",
+            "auto_update",
+        ] {
             let mut missing = request.clone();
             missing["settings"].as_object_mut().unwrap().remove(field);
             assert!(SetSettings::parse(missing).is_err(), "{field}");
         }
+        let mut invalid_flag = request.clone();
+        invalid_flag["settings"]["auto_update"] = json!("false");
+        assert!(SetSettings::parse(invalid_flag).is_err());
         let mut invalid = request;
         invalid["settings"]["kind"] = json!("unknown");
         assert!(SetSettings::parse(invalid).is_err());

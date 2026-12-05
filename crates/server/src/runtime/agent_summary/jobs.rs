@@ -115,9 +115,14 @@ pub(in crate::runtime) enum Plan {
 
 pub(in crate::runtime) struct Authority {
     scope: Arc<BindingScope>,
-    connection: ConnectionGrant,
-    actor: Option<WeakActor>,
+    access: Access,
     live: Arc<RunSendGate>,
+}
+
+#[derive(Clone)]
+enum Access {
+    Manual(ConnectionGrant, Option<WeakActor>),
+    Auto(super::settings::SummarySettingsStore, uuid::Uuid),
 }
 
 impl Authority {
@@ -126,12 +131,19 @@ impl Authority {
     }
 
     pub(in crate::runtime) fn publish<R>(&self, effect: impl FnOnce() -> R) -> Result<R> {
-        self.scope
-            .publish_report(&self.connection, self.actor.as_ref(), || {
-                let _live = self.live.lock_open().ok_or(agents::Failure::Cancelled)?;
-                Ok(effect())
-            })
-            .map_err(failure)
+        match &self.access {
+            Access::Manual(connection, actor) => self
+                .scope
+                .publish_report(connection, actor.as_ref(), || {
+                    let _live = self.live.lock_open().ok_or(agents::Failure::Cancelled)?;
+                    Ok(effect())
+                })
+                .map_err(failure),
+            Access::Auto(settings, revision) => self
+                .scope
+                .publish_auto(settings, *revision, &self.live, effect)
+                .map_err(failure),
+        }
     }
 
     async fn read_ended(&self, mut waiting: watch::Receiver<()>) {
@@ -142,7 +154,14 @@ impl Authority {
     }
 
     async fn ended(&self) {
-        let Ok(mut cancelled) = self.connection.cancellation() else {
+        if let Access::Auto(settings, revision) = &self.access {
+            tokio::select! { _ = self.live.ended() => {}, _ = self.scope.report_ended() => {}, _ = self.scope.notice_workspace_ended() => {}, _ = settings.revision_ended(*revision) => {} }
+            return;
+        }
+        let Access::Manual(connection, actor) = &self.access else {
+            return;
+        };
+        let Ok(mut cancelled) = connection.cancellation() else {
             return;
         };
         tokio::select! {
@@ -150,7 +169,7 @@ impl Authority {
             _ = self.scope.report_ended() => {},
             _ = cancelled.wait_for(|cancelled| *cancelled) => {},
             _ = async {
-                if let Some(actor) = &self.actor { actor.ended().await; }
+                if let Some(actor) = actor { actor.ended().await; }
                 else { std::future::pending::<()>().await; }
             } => {},
         }
@@ -219,8 +238,7 @@ struct Completion {
 struct Job {
     shared: Arc<Shared>,
     reservation: Reservation,
-    connection: ConnectionGrant,
-    actor: Option<WeakActor>,
+    access: Access,
 }
 
 impl Service {
@@ -309,6 +327,50 @@ impl Service {
             key,
             live,
         })
+    }
+
+    pub(in crate::runtime) fn start_auto(
+        self: &Arc<Self>,
+        shared: Arc<Shared>,
+        scope: BindingScope,
+        expected: (sodashitsu_protocol::agent_report::Engine, SessionId),
+        revision: uuid::Uuid,
+        saved: sodashitsu_protocol::agent_summary::SavedSettings,
+    ) -> Result<()> {
+        if !saved.auto_update {
+            return Err(Error::Conflict);
+        }
+        let settings = Settings::from_saved(&saved)?;
+        let report = scope.check_report().map_err(failure)?;
+        if !matches!(report, Report::Reported { engine: ReportedEngine::Core(engine), session, .. } if *engine == expected.0 && *session == expected.1)
+        {
+            return Err(Error::Conflict);
+        }
+        let reservation = self.reserve(Key {
+            engine: expected.0,
+            session: expected.1,
+        })?;
+        let access = Access::Auto(shared.summary_settings.clone(), revision);
+        let job = Job {
+            shared,
+            reservation,
+            access,
+        };
+        job.qualify(scope.clone()).publish(|| ())?;
+        let (plan_send, plan_receive) = oneshot::channel();
+        let (waiting_owner, waiting) = watch::channel(());
+        tokio::spawn(job.run(scope, Mode::Update(settings), plan_send, waiting));
+        tokio::spawn(async move {
+            let _waiting_owner = waiting_owner;
+            match plan_receive.await {
+                Ok(Ok(Plan::Cached(_))) => Ok(()),
+                Ok(Ok(Plan::Generate(input))) => input.execute(None).await.map(|_| ()),
+                Ok(Ok(Plan::Missing(_))) => Err(Error::NotFound),
+                Ok(Err(error)) => Err(error),
+                Err(_) => Err(Error::Closed),
+            }
+        });
+        Ok(())
     }
 
     pub(in crate::runtime) async fn drain(&self) -> Result<()> {
@@ -411,8 +473,7 @@ impl Service {
         let job = Job {
             shared,
             reservation,
-            connection,
-            actor,
+            access: Access::Manual(connection, actor),
         };
         let (_waiting, waiting) = watch::channel(());
         tokio::spawn(job.run(scope, mode, reply, waiting));
@@ -424,8 +485,7 @@ impl Job {
     fn qualify(&self, scope: BindingScope) -> Arc<Authority> {
         Arc::new(Authority {
             scope: Arc::new(scope),
-            connection: self.connection.clone(),
-            actor: self.actor.clone(),
+            access: self.access.clone(),
             live: self.reservation.live.clone(),
         })
     }

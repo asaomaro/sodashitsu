@@ -4,7 +4,7 @@ export type SummaryEngine = 'claude' | 'codex';
 export interface SummaryPane { workspace_id: UUID; pane_id: UUID; run_id: UUID }
 export interface ConversationSource { kind: SummaryEngine; session_id: string }
 export interface SummarySettings { kind: SummaryEngine; model: string; effort: string }
-export interface SavedSummarySettings extends SummarySettings { notification_summary: boolean }
+export interface SavedSummarySettings extends SummarySettings { notification_summary: boolean; auto_update: boolean }
 export interface SummarySettingsSnapshot { revision: UUID | null; settings: SavedSummarySettings | null }
 export interface SummaryModel { id: string; label: string; efforts: string[] }
 export interface SummaryCatalog {
@@ -74,10 +74,10 @@ export function summarySettingsSnapshot(value: unknown): SummarySettingsSnapshot
 }
 
 export function savedSummarySettings(value: unknown): SavedSummarySettings {
-  const row = object(value, ['kind', 'model', 'effort', 'notification_summary']);
-  if (typeof row.notification_summary !== 'boolean') throw new ProtocolError();
+  const row = object(value, ['kind', 'model', 'effort', 'notification_summary', 'auto_update']);
+  if (typeof row.notification_summary !== 'boolean' || typeof row.auto_update !== 'boolean') throw new ProtocolError();
   return { ...summarySettings({ kind: row.kind, model: row.model, effort: row.effort }),
-    notification_summary: row.notification_summary };
+    notification_summary: row.notification_summary, auto_update: row.auto_update };
 }
 
 export function summarySettingsChanged(value: unknown): SummarySettingsSnapshot | undefined {

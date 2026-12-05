@@ -9,6 +9,7 @@ fn saved_settings_use_generation_normalization_and_validation() {
         model: "GPT-6".into(),
         effort: "high".into(),
         notification_summary: true,
+        auto_update: false,
     };
     assert_eq!(Settings::from_saved(&saved).unwrap().model, "gpt-6");
     saved.effort = "invalid".into();

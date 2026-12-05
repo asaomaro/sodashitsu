@@ -177,3 +177,18 @@ D65受入範囲の補足: Codex metadata/turn_contextの適格timestampも最古
 既存ResourceRoots・verified reportとSource読取りを再用する。採取全体8秒、数値候補64・作業12、本文末尾256KiB、作業合計16000 UTF-16 units、入力JSON100000 UTF-16 unitsを上限とし、欠測・部分・古い要約を明示する。Todoは同じ末尾の既存投影を共有し、会話要約用の全体読取りへ置き換えない。数値は採取時の観測として固定し、実行中は実際に送る作業資料のscopeだけ保持する。Source→grant→run UUID順の全run→全report世代→jobの順でspawn/送出を守り、保護内の再入・IO・awaitを避ける。
 
 既存process上限2を共有してreportは同時1件、fresh CLIセッションのみ、会話の再開・cache・新registryを作らない。構造化文書をサーバーで制限し、評価の参照・引用は実際のavailable資料に一致するものだけ採用する。数値だけの高評価・生HTML・未検証assessmentのtext再parseを許さない。検証は隔離stateとfake CLIで明示1回・切替取消・遅延結果・引用・枠共有を対象とし、実資格情報を使わない。T4内の継続であり、正式受入と進捗率は検証・独立点検前に進めない。
+
+## D67: 既存の会話要約の自動更新を実際の生成へ接続する
+
+原典SummaryServiceの1秒coalesce・同会話と最新設定の再確認・着手前busyだけの延期・失敗時の旧要約保持を引き継ぐ。採用Vueのcheckboxは現状localStorageとcache再読取だけであり、共有設定の`auto_update`と既存生成処理へ接続する。通常の設定既定はfalse、解除もfalseであり、ブラウザの古い値をサーバーへ移行しない。現行Rust設定の任意項目の既定と、Node形式の救済を区別する。
+
+Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/Stopの同`prompt_id`・session/run・現在peerを照合して既存の一回の実画面確認を使う。Claude公式の共通入力にprompt_id UUIDを確認した（[Hooks reference](https://code.claude.com/docs/en/hooks#common-input-fields)）。識別情報だけを伝え、Stopの本文/pathを認可に使わない。欠落識別子の乱数・受信順による補完をせず、子Stopと区別する。既存の待機通知・Codex完了処理は維持する。
+
+明示設定とHubの確認済み実run/reportから用途を限定した内部scopeを作り、通常WSの検査を緩めず、仮接続・Cookie・通知の継続資格を借用しない。Source/run/report・設定revision・job所有を保持して既存のsource排他・全体2枠・physical settlement・cache/CASを再用する。常時scannerや別実行poolを追加せず、無効時に新しい完了samplingを始めない。既存画面からの設定共有と、ブラウザなしの実完了→生成1回、off/重複/別prompt・会話・run・設定変更による旧結果退役を隔離fixtureで確認する。T4内の継続であり他provider・remote・配布と全体受入は別途残す。
+
+## D68: 完了観測の物理開始前の混雑だけを元の期限内で再試行する
+
+- 背景: D67の実GUIで、照合済みStop→観測受付→ownerのBusy→完了破棄を再現した。共有観測枠とownerの観測間隔により、一時的な混雑が正当な完了を失わせる。
+- 決定: 共有枠の着手前Busyと、ownerで物理観測開始前に返るBusyだけを100ms間隔・元の1500ms期限内で再試行する。ownerの返信に内部のBeforeCaptureBusyを設け、物理開始後のSource Busy・失効・画像不一致・非idleとは区別する。新しいSubmit/会話/runとscope pointerの不一致では旧再試行を採用しない。
+- 理由 / 代替案: 期限延長・全Busy再送・新しいpoolや常時pollは不要。既存Codexの同じ完了確認にも適用し、入力や生成を二重実行しない。物理確認後に失敗した処理を一律に再試行する案は却下する。
+- 影響: 同じT4のHub/内部ObservationReply/ownerと既存scheduled fixtureだけを変更。実GUIの修正前失敗を負対照として残し、同じfixtureの修正後確認と実2枠の解放後確認を行う。T4の正式独立点検・最終全体受入は継続する。

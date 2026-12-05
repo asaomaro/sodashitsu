@@ -371,11 +371,12 @@ async fn connection(
                 let mut authenticated = Authenticated::new(request, deadline);
                 let is_turn = matches!(
                     &authenticated.request.operation,
-                    Operation::AgentReport(Event::CodexTurn { .. })
+                    Operation::AgentReport(Event::CodexTurn { .. } | Event::ClaudeTurn { .. })
                 );
                 let engine = match &authenticated.request.operation {
                     Operation::AgentReport(Event::Start { engine, .. }) => Some(*engine),
                     Operation::AgentReport(Event::CodexTurn { .. }) => Some(Engine::Codex),
+                    Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(Engine::Claude),
                     Operation::AgentUsageReport(_) => Some(Engine::Claude),
                     _ => None,
                 };
@@ -393,7 +394,8 @@ async fn connection(
                                 bounded_turn_proof(deadline, permit, move |proof_deadline| {
                                     let legacy =
                                         ReportOrigin::capture(peer, engine, proof_deadline);
-                                    let completion = if legacy.is_none() {
+                                    let completion = if legacy.is_none() && engine == Engine::Codex
+                                    {
                                         ReportOrigin::capture_completion(peer, proof_deadline)
                                     } else {
                                         None

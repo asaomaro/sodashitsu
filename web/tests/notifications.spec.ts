@@ -1165,7 +1165,7 @@ test('served Vue updates a late summary after one fallback OS notification', asy
     route.onMessage(frame => {
       const packet = asPacket(frame);
       if (packet?.method === 'agent_summary_settings_get' && packet.id) {
-        route.send(JSON.stringify({ id: packet.id, result: { revision: '00000000-0000-4000-8000-000000000002', settings: { kind: 'claude', model: '', effort: '', notification_summary: true } } }));
+        route.send(JSON.stringify({ id: packet.id, result: { revision: '00000000-0000-4000-8000-000000000002', settings: { kind: 'claude', model: '', effort: '', notification_summary: true, auto_update: false } } }));
       } else if (packet?.method === 'agent_conversation_source_watch' && packet.id && packet.params) {
         route.send(JSON.stringify({ id: packet.id, result: { subscription_id: (packet.params as Record<string, unknown>).subscription_id, source: { kind: 'claude', session_id: 'fixture' } } }));
       } else if (packet?.method === 'notification_summary' && packet.id && packet.params) {

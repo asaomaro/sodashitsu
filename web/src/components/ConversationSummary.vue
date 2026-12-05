@@ -20,7 +20,7 @@ const catalog = shallowRef<SummaryCatalog>();
 const settingsKey = () => `sodashitsu.summary.settings.${props.machine ?? 'local'}`;
 const settings = ref<SummarySettings>((props.machine ? savedSettings() : undefined) ?? { kind: 'claude', model: '', effort: '' });
 const confirmedSettings = ref<SummarySettings>({ kind: 'claude', model: '', effort: '' });
-const notificationSummary = ref(true), settingsReady = ref(!!props.machine), settingsSaving = ref(false);
+const notificationSummary = ref(true), autoUpdate = ref(false), settingsReady = ref(!!props.machine), settingsSaving = ref(false);
 let settingsRevision: UUID | null = null, settingsVersion = 0, draftRevision: UUID | null = null;
 const settingsDirty = ref(false), settingsConflict = ref(false);
 function editSettings(): void {
@@ -71,12 +71,14 @@ function settingsChanged(snapshot: SummarySettingsSnapshot): void {
     return;
   }
   if (snapshot.settings) {
-    const { notification_summary, ...selection } = snapshot.settings;
-    settings.value = selection;
+    const { kind, model, effort, notification_summary, auto_update } = snapshot.settings;
+    settings.value = { kind, model, effort };
     notificationSummary.value = notification_summary;
+    autoUpdate.value = auto_update;
   } else {
     settings.value = { kind: 'claude', model: '', effort: '' };
     notificationSummary.value = true;
+    autoUpdate.value = false;
   }
   settingsReady.value = true;
   catalog.value = undefined;
@@ -106,7 +108,7 @@ async function saveSettings(): Promise<void> {
   const version = settingsVersion;
   try {
     const snapshot = await props.client.saveSummarySettings(settingsDirty.value ? draftRevision : settingsRevision,
-      { ...summarySettings(settings.value), notification_summary: notificationSummary.value }, live);
+      { ...summarySettings(settings.value), notification_summary: notificationSummary.value, auto_update: autoUpdate.value }, live);
     if (live() && (version === settingsVersion || settingsRevision === snapshot.revision)) {
       settingsDirty.value = false;
       settingsConflict.value = false;

@@ -30,6 +30,7 @@ pub(in crate::runtime) struct CompletionScope {
     manual_input: u64,
     probe: sodashitsu_pty::ObservationProbe,
     origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,
+    kind: sodashitsu_agent_observation::Kind,
     ready: Mutex<Option<sodashitsu_pty::ProcessImage>>,
 }
 
@@ -39,6 +40,9 @@ impl<A, B> Drop for FocusGuard<A, B> {
 }
 
 impl CompletionScope {
+    pub(in crate::runtime) fn kind(&self) -> sodashitsu_agent_observation::Kind {
+        self.kind
+    }
     fn matches_actor(&self, actor: &super::PinnedActor) -> bool {
         actor.current()
             && self.origin.matches_image(&actor.image)
@@ -75,6 +79,7 @@ impl CompletionScope {
         probe: sodashitsu_pty::ObservationProbe,
         origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,
         occurred_at: u64,
+        kind: sodashitsu_agent_observation::Kind,
     ) -> Arc<Self> {
         let now = Instant::now();
         let manual_input = run.manual_input_generation();
@@ -91,6 +96,7 @@ impl CompletionScope {
             manual_input,
             probe,
             origin,
+            kind,
             ready: Mutex::new(None),
         })
     }

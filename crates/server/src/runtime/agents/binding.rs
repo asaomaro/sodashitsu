@@ -40,6 +40,8 @@ pub(in crate::runtime) struct Context {
 #[derive(Clone)]
 enum TargetAuthority {
     #[cfg(target_os = "linux")]
+    AutoSummary,
+    #[cfg(target_os = "linux")]
     NoticeJob,
     Session {
         caller: CallerGrant,
@@ -454,6 +456,16 @@ impl Context {
     ) -> Result<Target> {
         self.bind_with(TargetAuthority::Completion(scope), request)
     }
+
+    /// Issued only by the Hub after a verified completed turn. This target is
+    /// read-only and must be coupled to the current run and report generation.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_auto_summary(
+        self: &Arc<Self>,
+        request: Request,
+    ) -> Result<Target> {
+        self.bind_with(TargetAuthority::AutoSummary, request)
+    }
 }
 #[derive(Clone)]
 pub(in crate::runtime) struct Target {
@@ -522,6 +534,7 @@ impl Target {
             TargetAuthority::ForkRead(reader) => reader.input.is_some(),
             TargetAuthority::Graph(_)
             | TargetAuthority::Completion(_)
+            | TargetAuthority::AutoSummary
             | TargetAuthority::NoticeJob => false,
         }
     }
@@ -677,6 +690,7 @@ impl Target {
             TargetAuthority::Scheduled(_)
                 | TargetAuthority::Graph(_)
                 | TargetAuthority::Completion(_)
+                | TargetAuthority::AutoSummary
                 | TargetAuthority::NoticeJob
         ) {
             if self.context.resources.stopping() {
@@ -799,6 +813,10 @@ impl Target {
             }
             #[cfg(target_os = "linux")]
             TargetAuthority::Completion(scope) => scope.with_current(|| ()).ok_or(Failure::Changed),
+            #[cfg(target_os = "linux")]
+            TargetAuthority::AutoSummary => (self.context.clients.status() == Status::Running)
+                .then_some(())
+                .ok_or(Failure::Cancelled),
         }
     }
 }

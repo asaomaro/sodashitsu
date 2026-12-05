@@ -268,7 +268,7 @@ function applyNativeSummary(snapshot: import('../../../../src/agent-summary').Su
   if (summaryDraft !== undefined) return;
   const s = snapshot.settings;
   if (!s) { settings.applySummarySettings(null); return; }
-  const decoded = SummarySettingsSchema.safeParse({kind:s.kind,model:s.model,effort:s.effort,notificationSummary:s.notification_summary,sessionId:''});
+  const decoded = SummarySettingsSchema.safeParse({kind:s.kind,model:s.model,effort:s.effort,notificationSummary:s.notification_summary,autoUpdate:s.auto_update,sessionId:''});
   if (!decoded.success) { summaryReady = false; view.toast('要約設定を確認できません。'); return; }
   settings.applySummarySettings(decoded.data);
 }
@@ -286,7 +286,7 @@ async function writeNativeSummary() {
   const current = connection.client.localManagementConnection(), revision = summaryRevision, version = summaryVersion;
   if (value && value.kind !== 'claude' && value.kind !== 'codex') { view.toast('この種類は要約に対応していません。'); await readNativeSummary(); return; }
   summaryWriting = true;
-  const saved = value ? {kind:value.kind as 'claude'|'codex',model:value.model,effort:value.effort ?? '',notification_summary:value.notificationSummary !== false} : null;
+  const saved = value ? {kind:value.kind as 'claude'|'codex',model:value.model,effort:value.effort ?? '',notification_summary:value.notificationSummary !== false,auto_update:value.autoUpdate === true} : null;
   let sent = false;
   try {
     const snapshot = await connection.client.saveSummarySettings(revision, saved, current, () => { sent = true; summaryUncertain = {value:saved,draft:value}; if (summaryDraft === undefined) summaryDraft = value; });

@@ -588,6 +588,8 @@ impl Server {
             bridge_realms: Arc::new(std::sync::OnceLock::new()),
         });
         #[cfg(target_os = "linux")]
+        shared.panes.bind_auto_shared(&shared)?;
+        #[cfg(target_os = "linux")]
         let (bridge, local_tui) = match bridge::service::start(shared.clone()).await {
             Ok(bridge) => bridge,
             Err(error) => return Err(failed_machine_start(shared.clone(), None, None, error).await),

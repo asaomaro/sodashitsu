@@ -69,7 +69,7 @@ with (folder / 'input').open('wb', buffering=0) as received:
 def settings(socket, ids, revision, enabled, model='fixture-first'):
     reply = socket.request(next(ids), 'agent_summary_settings_set', {
         'expected_revision': revision, 'settings': {
-            'kind': 'claude', 'model': model, 'effort': '', 'notification_summary': enabled,
+            'kind': 'claude', 'model': model, 'effort': '', 'notification_summary': enabled, 'auto_update': False,
         },
     })
     return reply['result']['revision']

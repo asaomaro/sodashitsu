@@ -398,7 +398,7 @@ mod tests {
             reply(&mut watcher, 1).await["result"],
             json!({"revision":null,"settings":null})
         );
-        send(&mut writer,2,"agent_summary_settings_set",json!({"expected_revision":null,"settings":{"kind":"codex","model":"gpt-6","effort":"high","notification_summary":true}})).await;
+        send(&mut writer,2,"agent_summary_settings_set",json!({"expected_revision":null,"settings":{"kind":"codex","model":"gpt-6","effort":"high","notification_summary":true,"auto_update":false}})).await;
         let saved = reply(&mut writer, 2).await["result"].clone();
         let saved_revision = saved["revision"].clone();
         assert!(saved_revision.is_string());

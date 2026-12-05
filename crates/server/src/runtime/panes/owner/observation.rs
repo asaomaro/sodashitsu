@@ -579,10 +579,15 @@ impl Observation {
         };
         let target = job.admission.target().clone();
         #[cfg(target_os = "linux")]
-        let fork_input_ready = if target.completion().is_some() {
+        let fork_input_ready = if let Some(scope) = target.completion() {
             screen
                 .as_ref()
-                .map(|screen| [false, editable_composer(Kind::Codex, screen)])
+                .map(|screen| {
+                    [
+                        scope.kind() == Kind::Claude && editable_composer(Kind::Claude, screen),
+                        scope.kind() == Kind::Codex && editable_composer(Kind::Codex, screen),
+                    ]
+                })
                 .unwrap_or([false; 2])
         } else {
             target
@@ -610,7 +615,7 @@ impl Observation {
                 if ordinary {
                     self.clear();
                 }
-                let _ = job.reply.send(Err(error));
+                let _ = job.reply.reject_before_capture(error);
             }
             Ok(work) => {
                 let cancel = work.cancellation();
@@ -975,13 +980,15 @@ impl Observation {
                 };
                 #[cfg(target_os = "linux")]
                 if let Some(scope) = pending.target.completion() {
-                    if pending.fork_input_ready[1]
-                        && value.agent().is_some_and(|agent| {
-                            agent.kind() == Kind::Codex && agent.evidence() == Evidence::ScreenIdle
-                        })
-                        && let Some((_, image, _)) = candidate
-                            .as_ref()
-                            .and_then(|prepared| prepared.fresh_input_proof())
+                    if (match scope.kind() {
+                        Kind::Claude => pending.fork_input_ready[0],
+                        Kind::Codex => pending.fork_input_ready[1],
+                        _ => false,
+                    }) && value.agent().is_some_and(|agent| {
+                        agent.kind() == scope.kind() && agent.evidence() == Evidence::ScreenIdle
+                    }) && let Some((_, image, _)) = candidate
+                        .as_ref()
+                        .and_then(|prepared| prepared.fresh_input_proof())
                     {
                         scope.accept_image(image);
                     }
