@@ -14,3 +14,5 @@
 - D8: restoringでのClose表示変更は、成功済みthirdcaseの中間メッセージ待ちにも影響する。最終status完全一致を明示し、この共通表示/照合境界を影響範囲としてthirdも再確認する。再実行はbrowser3caseのみ、成功済みRust4/Web184は不変更で再実行しない。cross R2とfix taskcheck R2は各0。
 
 - D9: 最終R1 SHOULD1に対し確認段階のBack focus回帰を旧binaryでREDにした。preparing直前のdialog focus所有とfocus世代を記録し、confirm後nextTickで同じ開いたdialog・同stage世代・同focus世代・body/同dialog内であることを確認してBackへfocusする。close/unmount/別UI/新stageの遅いfocusを防ぐ。T2/crossのtaskcheck上限は変更せず、修正の独立再点検は実検証後の最終R2に絞る。
+
+- D10: 最終R2追加0、191 uniqueと10ACを受け入れる。ユーザー継続許可によりtask/fixのlocal commitを逐次push済、PRは作らずstrict/台帳照合後mainへno-ff merge/push。部分利用操作なのでT13.03.other-controls全段階をacceptedにせず、固定重み/基準/定義/notes/statusを変えない。次は同tab内配置の現物と固定TSを照合する。

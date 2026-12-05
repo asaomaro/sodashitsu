@@ -1,6 +1,6 @@
 # テスト結果 — Webの端末ペイン移動
 
-**最新判定: 最終レビューR1の確認段階focusを修正中。** 修正後912df557の固定candidate-v2を同HEADの外部worktreeで実配信し、browser3件を確認（19.661秒）。Rust4 + Web184 + browser3 = **191 unique**、browser R2は全件passだったが、最終レビューでconfirm段階のfocus検証不足1件が見つかった。下記の未実施・失敗記録は当時の状態であり、末尾の正式R2とAC判定で閉じた。
+**最新判定: PASS、最終独立R2残指摘0。** 最終製品feba707d/candidate-v3に対し外部WTの対象keyboard caseを正式R3で確認（8.625秒）。共通confirm focusを含む回帰RED→GREENを確認し、前回正式R2のnewtab/unknown等の2caseは影響外として証拠を継続する。Rust4 + Web184 + browser3 = **191 unique**、未解決0、範囲内skip0。下記は時点別の実行履歴。
 
 ## 実行したもの
 - `cargo fmt -- --check`、`cargo test --release --locked -p sodashitsu-server --lib web_pane_transfer`: 3 passed / 0 failed / 0 ignored、261.713秒（compile含む）。root実UID・私有HOME/tmp/XDG、既存release target。記録: `.git/aidev-notification-fixtures/local-work-inspection-primary/web-pane-transfer-t1-server-v1.{log,json}`。
@@ -266,3 +266,37 @@ Running 1 test using 1 worker
 
 ## 確認focus修正のビルド
 `web-pane-transfer-confirm-focus-build-v1`: Vue build/typecheckはpass。続くdiff-checkがreview.md末尾の余分な空行でexit2（9.639秒）。文書末尾のみ整え、Web buildは繰り返さずdiff-checkだけを確認する。原本log/receipt保存済み。
+
+## 正式browser R3（最終レビュー指摘の回帰）
+- `web-pane-transfer-shipping-v4`: exit0/113.685秒、最終製品/fixture HEAD `feba707d4ba74a01dd17bb51a2aeecd3eb19c631`、固定candidate-v3 manifest。
+- `web-pane-transfer-formal-v3`: exit0/8.625秒、対象keyboard case **1 passed**（6.5秒）。新規assert『戻る focused』を含み、同じcase内の取消後の再確認と成功後の自然PTYfocus/echoまで確認。repo外私有環境、実UID、root/WT同HEAD、fixed5 SHA/source不変/config復元を確認。
+- 最新修正はconfirm段階のfocus watcherのみ。newtab保存・unknown/Verify/認証境界の制御は変えておらず、R2の2case証拠を継続。Rust/Webの成功済みunitも再実行・再加算しない。
+- AC-I4の確認段階focus不足を閉じた。191 uniqueは同じ試験IDの再実行を加算しない。以下転載は末尾空白のみ除去、原本bytes/SHAはログに保持。
+
+```text
+smoke: 20261204-native-web-pane-transfer
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-pane-transfer-primary/candidate-v3/soda /home/asaomaro/.cache/node/corepack/v1/pnpm/12.10.1/pnpm-native --dir web exec playwright test --config playwright.config.ts web-pane-transfer.spec.ts --grep 'keyboard cancellation'
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 1.1s)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+[1/1] tests/web-pane-transfer.spec.ts:21:1 › keyboard cancellation, isolated input and existing tab transfer
+  1 passed (6.5s)
+smoke: pass (exit 0)
+formal: root/WT committed HEAD feba707d4ba74a01dd17bb51a2aeecd3eb19c631, fixed5 artifacts, product closure unchanged, config bytes/mode restored
+```
+
+## 着地直前検査
+`web-pane-transfer-deliver-checks-v1`: exit0/0.427秒。migration-progress --check、前回JSON比較（同じ基準・重み170683/3080・67行・45完全・142/225で増分0）、aidev verify --strict、diff-checkを通過。最終独立R2の残指摘0、10AC/3task完了、review通算SHOULD1は修正済みとして保持。

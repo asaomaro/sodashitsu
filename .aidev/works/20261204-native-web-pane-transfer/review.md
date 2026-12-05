@@ -27,3 +27,8 @@
 ### R1（fresh Terra medium）
 - [should] 確認へ押下でchoose/preparingに変わると焦点中のbuttonが削除され、confirm出現時に要約/戻るへfocusしない。designの確認段階とAC-I4に不足。根拠: WorkspaceSession.vue:1973 / PaneTransferDialog.vue:23 [conv:-]
 - MUST0 / SHOULD1 / NIT0。D6/7/8と191 uniqueの重複除外は独立確認済み。他の追加指摘なし。実行なし。
+
+### R2（R1修正差分と影響のみ）
+追加 MUST0 / SHOULD0 / NIT0。R1の確認段階focusは解消。preparing時の同dialog所有/focus世代、confirm nextTickの同一connected/open dialog・stage/focus世代・現在focus、unmount失効を確認。送信中DOM/親選択・接続・認証の条件は維持。旧candidate-v2のBack focus実REDと最終candidate-v3同caseのCancel/reopen/自然PTYfocus/echo実GREENを独立確認した。影響外2case継続と191 uniqueも整合。実行なし。 [conv:regression-negative-control] [conv:e2e-observe-browser]
+
+最終残指摘0、最終review通算 SHOULD1（修正済み）/MUST0/NIT0。ユーザー既定によりPR/人間レビュー待ちは設けず、strict/ledger検査後にmainへ履歴保持merge/pushする。
