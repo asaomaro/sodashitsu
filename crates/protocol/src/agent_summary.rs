@@ -29,7 +29,7 @@ pub struct SettingsSnapshot {
 
 pub struct SetSettings {
     pub expected_revision: Option<Uuid>,
-    pub settings: SavedSettings,
+    pub settings: Option<SavedSettings>,
 }
 
 impl SetSettings {
@@ -38,7 +38,7 @@ impl SetSettings {
         #[serde(deny_unknown_fields)]
         struct Fields {
             expected_revision: Value,
-            settings: SavedSettings,
+            settings: Value,
         }
         let fields: Fields = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
         let expected_revision = match fields.expected_revision {
@@ -46,12 +46,17 @@ impl SetSettings {
             Value::String(value) => Some(parse_id(&value).ok_or(Error::InvalidJson)?),
             _ => return Err(Error::InvalidJson),
         };
-        if Engine::parse(&fields.settings.kind).is_none() {
+        let settings: Option<SavedSettings> =
+            serde_json::from_value(fields.settings).map_err(|_| Error::InvalidJson)?;
+        if settings
+            .as_ref()
+            .is_some_and(|value| Engine::parse(&value.kind).is_none())
+        {
             return Err(Error::InvalidJson);
         }
         Ok(Self {
             expected_revision,
-            settings: fields.settings,
+            settings,
         })
     }
 }
@@ -225,6 +230,13 @@ mod tests {
             "kind":"codex","model":"gpt-6","effort":"","notification_summary":true
         }});
         assert!(SetSettings::parse(request.clone()).is_ok());
+        let clear = SetSettings::parse(json!({"expected_revision":null,"settings":null})).unwrap();
+        assert!(clear.settings.is_none());
+        assert!(SetSettings::parse(json!({"expected_revision":null})).is_err());
+        assert!(
+            SetSettings::parse(json!({"expected_revision":null,"settings":null,"extra":true}))
+                .is_err()
+        );
         for (field, value) in [
             ("expected_revision", json!(Uuid::nil())),
             ("extra", json!(true)),

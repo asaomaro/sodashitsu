@@ -29,7 +29,13 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 struct Document {
     schema_version: u8,
     revision: Uuid,
-    settings: SavedSettings,
+    #[serde(deserialize_with = "required_settings")]
+    settings: Option<SavedSettings>,
+}
+fn required_settings<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<SavedSettings>, D::Error> {
+    Option::<SavedSettings>::deserialize(deserializer)
 }
 #[derive(Clone, PartialEq, Eq)]
 struct Disk {
@@ -99,7 +105,13 @@ fn read(ctx: &Context, parent: &ParentDir<'_>) -> persist::Result<Option<Disk>> 
     )
     .map_err(|_| invalid())?;
     let document: Document = serde_json::from_value(value).map_err(|_| invalid())?;
-    if document.schema_version != 1 || document.revision.is_nil() || !valid(&document.settings) {
+    if document.schema_version != 1
+        || document.revision.is_nil()
+        || document
+            .settings
+            .as_ref()
+            .is_some_and(|value| !valid(value))
+    {
         return Err(invalid());
     }
     Ok(Some(Disk { document, metadata }))
@@ -108,7 +120,7 @@ fn snapshot(disk: &Option<Disk>) -> SettingsSnapshot {
     match disk {
         Some(d) => SettingsSnapshot {
             revision: Some(d.document.revision),
-            settings: Some(d.document.settings.clone()),
+            settings: d.document.settings.clone(),
         },
         None => SettingsSnapshot {
             revision: None,
@@ -238,7 +250,9 @@ impl SummarySettingsStore {
     ) -> Result<oneshot::Receiver<Result<SettingsSnapshot>>> {
         self.check_kind(&grant)?;
         grant.check()?;
-        if !valid(&change.settings) || change.expected_revision.is_some_and(|v| v.is_nil()) {
+        if change.settings.as_ref().is_some_and(|value| !valid(value))
+            || change.expected_revision.is_some_and(|v| v.is_nil())
+        {
             return Err(Error::InvalidState);
         }
         let (reply, receive) = oneshot::channel();
@@ -468,5 +482,124 @@ mod tests {
         value.model = "gpt-6".into();
         value.effort = "invalid".into();
         assert!(!valid(&value));
+    }
+
+    #[tokio::test]
+    async fn clear_is_persisted_notified_and_retains_revision_for_cas() {
+        use crate::{
+            auth::{AuthService, Command, Reply},
+            runtime::auth_command,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let clients = Clients::new();
+        let (files, _) = StateFiles::open(directory.path().to_owned(), clients.clone())
+            .await
+            .unwrap();
+        let auth = AuthService::start(
+            files.clone(),
+            crate::auth::Options::default(),
+            clients.clone(),
+        )
+        .unwrap();
+        auth_command(&auth, Command::Initialize).await.unwrap();
+        let Reply::TokenIssue {
+            token: Some(token), ..
+        } = auth_command(&auth, Command::EnsureToken).await.unwrap()
+        else {
+            panic!("token")
+        };
+        let Reply::Login {
+            session_id: Some(secret),
+        } = auth_command(&auth, Command::Login { token }).await.unwrap()
+        else {
+            panic!("login")
+        };
+        let lease = clients.register(&auth, secret).unwrap();
+        let grant = lease.grant(&auth).unwrap();
+        let store = SummarySettingsStore::load(files.clone(), clients.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            store.get(&grant).unwrap(),
+            SettingsSnapshot {
+                revision: None,
+                settings: None
+            }
+        );
+        let mut updates = store.subscribe(&grant).unwrap();
+        let saved = store
+            .change(
+                grant.clone(),
+                SetSettings {
+                    expected_revision: None,
+                    settings: Some(SavedSettings {
+                        kind: "codex".into(),
+                        model: "gpt-6".into(),
+                        effort: "high".into(),
+                        notification_summary: true,
+                    }),
+                },
+            )
+            .unwrap()
+            .await
+            .unwrap()
+            .unwrap();
+        updates.changed().await.unwrap();
+        assert_eq!(*updates.borrow_and_update(), saved);
+        let cleared = store
+            .change(
+                grant.clone(),
+                SetSettings {
+                    expected_revision: saved.revision,
+                    settings: None,
+                },
+            )
+            .unwrap()
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(cleared.revision.is_some());
+        assert_ne!(cleared.revision, saved.revision);
+        assert!(cleared.settings.is_none());
+        updates.changed().await.unwrap();
+        assert_eq!(*updates.borrow_and_update(), cleared);
+        let stale = store
+            .change(
+                grant.clone(),
+                SetSettings {
+                    expected_revision: saved.revision,
+                    settings: None,
+                },
+            )
+            .unwrap()
+            .await
+            .unwrap();
+        assert!(matches!(stale, Err(Error::Conflict)));
+        let reopened = SummarySettingsStore::load(files.clone(), clients.clone())
+            .await
+            .unwrap();
+        assert_eq!(reopened.get(&grant).unwrap(), cleared);
+        let unchanged = reopened
+            .change(
+                grant.clone(),
+                SetSettings {
+                    expected_revision: cleared.revision,
+                    settings: None,
+                },
+            )
+            .unwrap()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(unchanged, cleared);
+        let bytes = std::fs::read(directory.path().join(FILE)).unwrap();
+        let stored: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(stored["settings"], serde_json::Value::Null);
+        assert!(
+            serde_json::from_value::<Document>(
+                serde_json::json!({"schema_version":1,"revision":Uuid::new_v4()})
+            )
+            .is_err()
+        );
     }
 }

@@ -48,3 +48,5 @@
 
 - D27: T4のグラフ追加は原典のsplit(direction/newCwd)→agent.start→監督線という一連操作を保持し、既存native agent_startの段階別receiptと同WS name_statusへ結ぶ。graphPaneAdd自体を拡張しない。actual PATHから利用可能な種類のみ既存ラベルで示す。両段expected=null/unwrittenだけは無入力を確認できるため既存busy retry対象とし、interrupt済/partial/unknown/名前未確定は盲目再起動しない。起動確定後の監督線失敗は開始済状態を保持し線だけ再試行する（原典の二重起動問題も解消）。旧form/機器/接続/選択からの遅い応答で焦点を移さない。graph端末窓はこの確認に含めず後続。
 - D28: 会話本文はRustのkind/session_id/end/nextと記録版cursorをそのまま検査する小さなdecoderから接続する。Copilot UUIDは原文保持。sessionの検証は既存toolsの純粋identity部分を共用し、仮revisionや仮agent値を用いない。decoder単体の成功を本文UI/要約/メモ完了と数えない。
+
+- D29: 元の要約設定「未設定へ戻す」を既存revision-checked保存へ結ぶため、同じagent_summary_settings_setのsettingsに明示nullを許す。clear後も保存revisionを保持しCAS ABAを作らない。missing fieldをclearへ解釈しない。初期missing fileは通常の{revision:null,settings:null}、通常clear済は{revision:UUID,settings:null}と区別する。既存atomic保存/共有通知/受理後ownerを使い、新しい移行処理や保存queueを追加しない。paneなしmodel catalogと強制refreshは別の未了契約として残す。

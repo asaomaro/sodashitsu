@@ -462,3 +462,11 @@ AssertionError: expected [ [ 'agent.start', …(1) ], …(1) ] to have a length 
 - `web-design-parity-graph-agent-web-v1` exit0/23.641秒（SHAd441512c0db004c98696f2f210c90bcb9c9298cb82d18da39c1b751400be4d50）：type/candidate build、candidate12件（Graph6/start4/addPane2）とnormal193件（Client187/本文3/tools3）PASS。stage receipt厳密相関/partial再送禁止/Bound必要/副作用前busyのみretryと、監督線retry時の起動1回を確認。
 - `web-design-parity-graph-agent-browser-v1` exit0/25.156秒（SHA27cb3b8809939364301195dc22b46f61dd018ae0fe450808be9ce4b98da38c9b）。private実bash/fakeCodex/actual server＋候補assets、元Graphフォームからshellと名前first/secondの2agentを連続追加。実pane/nodeと選択、同WS receipt/Boundの別operation/agent UUID、actualobserveの名前/kind/id一致、argv log各1回を確認。private fixtureの生成Python/HTTPの二重escapeは実行前に修正しsyntax確認。graph端末窓・agentメタデータ描画・実商用CLI・監督線の実配送成功はこのfixtureの対象外。
 正式T4taskcheck/配布切替と全体受入率は未変更。
+
+## T4 要約設定の明示解除（Rust保存経路）
+D29に従い明示settings:nullだけで解除し、保存UUIDrevisionは保持する。missing fieldは解除せず拒否、初回missing-file通常値と区別。既存atomic保存/grant/共有watchを利用し、nullから通知要約を有効化しない。
+- `web-design-parity-summary-clear-check-v1` exit0/74.901秒（SHA047d56ae6dbdd0bfe3cba0b85d892b72335678fb864645feda46cfa69555fa55）。scopedfmt/checkとserver lib/tests metadata PASS。ただしprotocol試験はjson feature未指定で0件（7filtered）だったため試験成功と数えない。
+- 訂正`web-design-parity-summary-clear-protocol-v2` exit0/164.181秒（SHA31fe945987aab717683872e09041d8cc4352d0ea304ccf273c61545eec7c0e08）。release/locked/json featureのagent_summary実4件PASS。経過には同じtargetのビルドロック待ちを含む。
+- `web-design-parity-summary-clear-server-v1` exit0/168.897秒（SHA5026fe6c0c12fbc3c64e90c622c6eeb0f7d60d663b51777cf20ea03b2dcd016c）。既存release soda buildと私有2WS実probeで初期値/保存/明示解除/両接続の実通知とreadback/private diskのnull+版を確認。同stateでdaemon再起動後の解除状態と版保持、古い版とnull版の拒否、missing/unknown fieldの拒否、解除版からの再保存と別UUID・両通知を確認。
+- serverlibの追加store/WS試験はmetadata確認済だが実binaryは今回は再codegenしておらず未実行。同じ操作の実2WS/restart証拠と区別し、正式workの対象suiteへ継承。
+既存Vueの設定・会話・tools接続は実装中。配布入口/正式T4taskcheck/全体受入率は未変更。
