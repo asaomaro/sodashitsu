@@ -469,22 +469,30 @@ async fn private_arrangement_plan_binds_grant_and_preserves_runs() {
     )
     .await;
     assert_eq!(checked["result"]["op"], "verified");
-    let public = reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .unwrap()
+    let public_lease = fixture
+        .server
+        .shared
+        .clients
+        .register(&fixture.server.shared.auth, fixture.secret())
+        .unwrap();
+    let before_public = fixture.server.shared.panes.source().current().unwrap();
+    let public = fixture
+        .client
         .post(format!("{}{ARRANGE_PANE_PATH}", fixture.server.url()))
         .header(header::ORIGIN, fixture.server.url())
-        .header(
-            header::COOKIE,
-            format!("soda_rust_session={}", session.credential.expose()),
-        )
-        .header("soda-connection-id", connection)
-        .json(&serde_json::json!({"op":"begin","screen":screen}))
+        .header(header::COOKIE, &fixture.cookie)
+        .header("soda-connection-id", public_lease.id().to_string())
+        .json(&serde_json::json!({"op":"begin","screen":after["screen"]}))
         .send()
         .await
         .unwrap();
-    assert_eq!(public.status(), reqwest::StatusCode::NOT_FOUND);
+    assert_eq!(public.status(), reqwest::StatusCode::OK);
+    let public: serde_json::Value = public.json().await.unwrap();
+    assert_eq!(public["result"]["op"], "begun");
+    assert_eq!(public["result"]["before"]["screen"], after["screen"]);
+    let after_public = fixture.server.shared.panes.source().current().unwrap();
+    assert_eq!(before_public.snapshot(), after_public.snapshot());
+    drop(public_lease);
     drop(candidate);
     drop(socket);
     fixture.finish().await;

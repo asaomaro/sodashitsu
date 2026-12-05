@@ -1934,10 +1934,11 @@ async fn graph_read_rejects_a_current_remote_terminal_actor() {
 }
 
 #[tokio::test]
-async fn web_pane_transfer_rejects_bridge_fixed_grant() {
+async fn web_arrangement_plan_and_transfer_reject_bridge_fixed_grant() {
     use crate::runtime::{Error, panes::Operation};
     use sodashitsu_protocol::local_tui::{
-        ArrangementScreen, TransferRejection, TransferReply, TransferRequest,
+        ArrangementReply, ArrangementRequest, ArrangementScreen, PaneManagementRejection,
+        TransferRejection, TransferReply, TransferRequest,
     };
     let f = Fixture::new().await;
     let peer = f.peer().await;
@@ -1987,7 +1988,12 @@ async fn web_pane_transfer_rejects_bridge_fixed_grant() {
             .panes
             .call(
                 secret.clone(),
-                Operation::TransferTerminalPane(TransferRequest::Begin { screen }, grant),
+                Operation::TransferTerminalPane(
+                    TransferRequest::Begin {
+                        screen: screen.clone(),
+                    },
+                    grant.clone(),
+                ),
             )
             .await
             .unwrap(),
@@ -1999,10 +2005,28 @@ async fn web_pane_transfer_rejects_bridge_fixed_grant() {
             code: TransferRejection::Unauthorized
         }
     ));
+    let reply: ArrangementReply = serde_json::from_value(
+        shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::ArrangeTerminalPane(ArrangementRequest::Begin { screen }, grant),
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        reply,
+        ArrangementReply::Rejected {
+            code: PaneManagementRejection::Unauthorized
+        }
+    ));
     let cookie = format!("{}={}", shared.auth.cookies().as_str(), secret.expose());
     for path in [
         "/api/v1/terminal/move-pane/screen",
         "/api/v1/terminal/move-pane",
+        "/api/v1/terminal/arrange-pane",
     ] {
         let response =
             f.f.client

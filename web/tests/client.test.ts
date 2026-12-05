@@ -2985,12 +2985,24 @@ it('pane transfer binds the normal connection, classifies typed rejection and ne
   f.setHttp(()=>Response.json({status:'rejected',code:'target_changed'},{status:409}));
   await expect(f.c.transferHttp('move',{op:'begin'},connection,()=>true)).rejects.toMatchObject({code:'target_changed'});
   expect(f.fetches.at(-1)?.init?.headers).toMatchObject({'soda-connection-id':C});
+  await expect(f.c.transferHttp('arrange',{op:'begin'},connection,()=>true)).rejects.toMatchObject({code:'target_changed'});
+  expect(f.fetches.at(-1)?.path).toBe('/api/v1/terminal/arrange-pane');
+  f.setHttp(()=>Response.json({status:'rejected',code:'protected'},{status:409}));
+  await expect(f.c.transferHttp('arrange',{op:'begin'},connection,()=>true)).rejects.toMatchObject({code:'unavailable'});
   let resolve!: (response:Response)=>void;
   f.setHttp(()=>new Promise<Response>(done=>{resolve=done;}));
   const sent=f.c.transferHttp('move',{op:'apply'},connection,()=>true,true);
   f.sockets.at(-1)!.drop();resolve(Response.json({status:'ok',result:{op:'applied'}}));
   await expect(sent).rejects.toMatchObject({code:'outcome_unknown'});
   await expect(f.c.transferHttp('move',{op:'apply'},connection,()=>true,true)).rejects.toMatchObject({code:'stale_connection'});
+});
+
+it('reads current arrangement pane status only while its owner remains current', async()=>{
+  const f=fixture();await f.ready();
+  const status=await f.c.observeArrangementPaneStatus(P,()=>true);
+  expect(status).toMatchObject({pane_id:P,run_id:R,status:'running'});
+  expect(f.fetches.at(-1)?.path).toBe(`/api/v1/panes/${P}/status`);
+  await expect(f.c.observeArrangementPaneStatus(P,()=>false)).rejects.toMatchObject({code:'stale_connection'});
 });
 
 it('pane transfer bounds replies and permits verify only with a current local connection', async()=>{

@@ -184,6 +184,9 @@ impl State {
         grant: &ConnectionGrant,
     ) -> std::result::Result<Outcome, Option<Rejection>> {
         let pre = |e| Some(e);
+        if !grant.is_normal_for(&self.clients) {
+            return Err(pre(Rejection::Unauthorized));
+        }
         grant.check().map_err(|_| pre(Rejection::Unauthorized))?;
         let template = match &request {
             Request::Begin { screen } => screen,

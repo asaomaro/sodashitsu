@@ -38,6 +38,8 @@ import ConversationSummary from './ConversationSummary.vue';
 import SessionTools from './SessionTools.vue';
 import AgentForkDialog from './AgentForkDialog.vue';
 import PaneTransferDialog from './PaneTransferDialog.vue';
+import PaneArrangementDialog from './PaneArrangementDialog.vue';
+import { begun as arrangementBegun, prepared as arrangementPrepared, applied as arrangementApplied, verified as arrangementVerified, type Peer as ArrangementPeer, type Witness as ArrangementWitness, type Plan as ArrangementPlan, type Intent as ArrangementIntent } from '../pane-arrangement';
 import { PaneTransferOperation } from '../pane-transfer-operation';
 import { capture as transferCapture, begun as transferBegun, prepared as transferPrepared, applied as transferApplied, verified as transferVerified, equal as transferEqual, type Screen as TransferScreen, type Target as TransferTarget, type Source as TransferSource, type Plan as TransferPlan } from '../pane-transfer';
 import { worktreeBranch, type ForkLaunch, type ForkOperation, type ForkPane, type ForkPreview,
@@ -148,6 +150,9 @@ interface ForkNavigation {
 const transferOpen=ref(false), transferRecord=shallowRef<TransferRecord>();
 const transferOperation=new PaneTransferOperation<TransferRecord>(value=>{transferRecord.value=value;});
 const transferOpener=ref<HTMLButtonElement>(), transferDialog=ref<InstanceType<typeof PaneTransferDialog>>();
+const arrangementOpen=ref(false), arrangementRecord=shallowRef<ArrangementRecord>();
+const arrangementOperation=new PaneTransferOperation<ArrangementRecord>(value=>{arrangementRecord.value=value;});
+const arrangementOpener=ref<HTMLButtonElement>(), arrangementDialog=ref<InstanceType<typeof PaneArrangementDialog>>();
 const forkOwner = shallowRef<ForkOwner>(), forkAttempt = shallowRef<ForkAttempt>();
 const forkPreview = shallowRef<ForkPreview>(), forkDisplay = shallowRef<ForkView>();
 const forkMode = ref<ForkMode>('same'), forkBranch = ref('');
@@ -226,7 +231,7 @@ let graphGeneration = 0;
 const gitOwner=shallowRef<{workspace:UUID;project:string|null;pane:UUID;run:UUID|null;kind:PaneStatus['status']|null;connection:()=>boolean}|null>(null);
 const gitOpener=ref<HTMLButtonElement>();
 const otherDialogOpen = computed(() => !!gitOwner.value || notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
-  || transferOpen.value || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || historyOpen.value || !!forkOwner.value || !!toolsOwner.value);
+  || transferOpen.value || arrangementOpen.value || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value || scheduleOpen.value || historyOpen.value || !!forkOwner.value || !!toolsOwner.value);
 const questionDialogOpen = computed(() => questionView.value.selected !== null);
 const localDialogOpen = computed(() => otherDialogOpen.value || questionDialogOpen.value);
 const managementOpen = computed(() => props.controlsBlocked || localDialogOpen.value);
@@ -268,7 +273,7 @@ const client: Client = new Client({
       if (historyOpen.value) closeHistory(false);
     }
     phase.value = value;
-    if (value === 'auth_required') { transferOperation.clear(); transferOpen.value = false; }
+    if (value === 'auth_required') { transferOperation.clear(); transferOpen.value = false; arrangementOperation.clear(); arrangementOpen.value = false; }
     if (value === 'ready' && !remote) {
       const connection = client.localManagementConnection(), epoch = notificationSettingsEpoch;
       void client.readSummarySettings(connection).then(snapshot => { if (connection() && epoch === notificationSettingsEpoch) { notificationSummaries.setRevision(snapshot.revision, snapshot.settings?.notification_summary === true); syncNotificationSummaries(); } }).catch(() => {});
@@ -1418,7 +1423,7 @@ async function start(){
  }
 }
 function inputBlocked(){return managementOpen.value||modal.value||pending.value||!!forkNavigation.value||historyNavigation.value||notificationCommitting.value!==null||
- selected.value===unconfirmedForkChild||!ready.value||retiring.value;}
+ selected.value===unconfirmedForkChild||!!arrangementRecord.value && ['sending','unknown','checking','restoring'].includes(arrangementRecord.value.stage) && selected.value===arrangementRecord.value.projection.selected_pane_id||!ready.value||retiring.value;}
 function input(pane:UUID,bytes:Uint8Array,guard?:()=>boolean){if(inputBlocked())return;try{client.input(pane,bytes,guard);}catch(error){client.report(error);}}
 function clipboardImage(pane:UUID,request:ClipboardImageInput){
   if(inputBlocked())return;
@@ -2007,6 +2012,61 @@ async function verifyTransfer(){
   if(transferRecord.value===checking)transferSet(checking,{stage:'unknown',message:`移動結果はまだ不明です。${location}`});}
 }
 
+interface ArrangementRecord {
+ stage:string;message:string;selected:string;kind:'swap'|'move_edge'|'replace';edge:'left'|'right'|'up'|'down';
+ projection:TransferProjection;connection:ReturnType<Client['transferConnection']>;selection:number;request:number;focus:number;
+ initialStatus:{run:UUID|null;kind:PaneStatus['status']};verifying?:boolean;before?:ArrangementWitness;source?:ArrangementPeer;peers:ArrangementPeer[];plan?:ArrangementPlan;
+}
+function arrangementSet(r:ArrangementRecord,patch:Partial<ArrangementRecord>){arrangementOperation.change(r,patch);}
+function arrangementCurrent(r:ArrangementRecord){return arrangementRecord.value===r&&arrangementOpen.value&&r.connection.current()&&ready.value&&selectionRevision===r.selection&&selectionRequest===r.request&&transferEqual(transferProjection(),r.projection);}
+watch(()=>[phase.value,selected.value,state.value,selectionRevision,selectionRequest,visibleZoom.value,...[...statuses.values()].map(s=>`${s.pane_id}/${s.status}/${s.run_id}`),...paintedNotificationRuns.entries()].flat(),()=>{const r=arrangementRecord.value;if(r&&arrangementOpen.value&&['loading','choose','preparing','confirm'].includes(r.stage)&&!arrangementCurrent(r))arrangementSet(r,{stage:'error',message:'画面または接続が変わりました。閉じてやり直してください。'});},{flush:'sync'});
+function closeArrangement(){const focus=arrangementDialog.value?.ownsFocus();arrangementOpen.value=false;arrangementOperation.close();if(focus&&usable(arrangementOpener.value??null))nextTick(()=>arrangementOpener.value?.focus());}
+async function openArrangement(){
+ if(remote||!ready.value||pending.value||modal.value||managementOpen.value)return;
+ const old=arrangementRecord.value;if(old&&['sending','unknown','checking','restoring','done','error'].includes(old.stage)){arrangementOpen.value=true;return;}
+ const projection=transferProjection(),initialStatus=status.value;if(!projection||!initialStatus){show('target_changed');return;}
+ let connection:ReturnType<Client['transferConnection']>;try{connection=client.transferConnection();}catch{show('unavailable');return;}
+ client.discardInput();const r:ArrangementRecord={stage:'loading',message:'現在の画面を確認しています。',selected:'',kind:'swap',edge:'left',peers:[],projection,connection,selection:selectionRevision,request:selectionRequest,focus:focusRevision,initialStatus:{run:initialStatus.run_id,kind:initialStatus.status}};
+ if(!arrangementOperation.start(r))return;arrangementOpen.value=true;
+ try{const raw=await client.transferHttp('screen',{workspace_id:projection.workspace_id,tab_id:projection.tab_id,selected_pane_id:projection.selected_pane_id},connection,()=>arrangementCurrent(r));
+  const screen=transferCapture(raw,projection);const value=await client.transferHttp('arrange',{op:'begin',screen},connection,()=>arrangementCurrent(r));
+  const order=layoutPanes(projection.layout).filter(id=>projection.terminal_ids.includes(id));const begun=arrangementBegun(value,screen,connection.id,order,projection.zoomed_pane_id);
+  if(arrangementCurrent(r))arrangementSet(r,{stage:'choose',message:'操作と相手を選んでください。',...begun});
+ }catch(error){if(arrangementCurrent(r))arrangementSet(r,{stage:'error',message:transferError(error)});}
+}
+function arrangementChoice(patch:Partial<ArrangementRecord>){const r=arrangementRecord.value;if(r?.stage==='choose')arrangementSet(r,patch);}
+async function prepareArrangement(){
+ const r=arrangementRecord.value;if(!r||r.stage!=='choose'||!r.before||!arrangementCurrent(r)||!r.peers.some(p=>p.pane_id===r.selected))return;
+ const intent:ArrangementIntent=r.kind==='move_edge'?{kind:'move_edge',peer_id:r.selected,edge:r.edge}:{kind:r.kind,peer_id:r.selected};
+ arrangementSet(r,{stage:'preparing',message:'配置の影響を確認しています。'});const next=arrangementRecord.value!;
+ try{const value=await client.transferHttp('arrange',{op:'prepare',before:next.before,intent},next.connection,()=>arrangementCurrent(next));const plan=arrangementPrepared(value,next.before!,intent,next.peers);if(arrangementCurrent(next))arrangementSet(next,{stage:'confirm',message:'内容を確認して確定してください。',plan});}
+ catch(error){if(arrangementCurrent(next))arrangementSet(next,{stage:'error',message:transferError(error)});}
+}
+function backArrangement(){const r=arrangementRecord.value;if(r?.stage==='confirm')arrangementSet(r,{stage:'choose',plan:undefined,message:'操作と相手を選んでください。'});}
+async function finishArrangement(r:ArrangementRecord){
+ const plan=r.plan!, valid=()=>arrangementRecord.value===r&&r.connection.current()&&ready.value&&selected.value===r.projection.selected_pane_id&&selectionRevision===r.selection&&selectionRequest===r.request;
+ try{await client.refreshState(valid);if(!valid())throw new Error();
+  if(selected.value!==r.projection.selected_pane_id||selectionRevision!==r.selection||selectionRequest!==r.request)throw new Error();
+  await nextTick();await client.view(terminalVisible.value,selected.value);await nextTick();
+  const deadline=performance.now()+5000;let projection=transferProjection();
+  while(valid()&&!projection&&performance.now()<deadline){await new Promise(resolve=>setTimeout(resolve,25));projection=transferProjection();}
+  if(!valid()||!projection||selectionRevision!==r.selection||selectionRequest!==r.request)throw new Error();
+  const raw=await client.transferHttp('screen',{workspace_id:projection.workspace_id,tab_id:projection.tab_id,selected_pane_id:projection.selected_pane_id},r.connection,valid);
+  if(!valid()||!transferEqual(transferProjection(),projection)||!transferEqual(transferCapture(raw,projection),plan.after.screen))throw new Error();
+  if(!await client.currentPaneStatus(r.projection.selected_pane_id,r.initialStatus.run,r.initialStatus.kind,valid,undefined,r.connection.current)||!transferEqual(transferProjection(),projection))throw new Error();
+  const view=views.get(r.projection.selected_pane_id), run=r.projection.input?.run_id;
+  if(!view||run&&(statuses.get(r.projection.selected_pane_id)?.run_id!==run||paintedNotificationRuns.get(r.projection.selected_pane_id)!==run||!view.ready))throw new Error();
+  if(valid()&&arrangementOpen.value&&selectionRevision===r.selection&&selectionRequest===r.request&&focusRevision===r.focus&&arrangementDialog.value?.ownsFocus()){arrangementDialog.value?.closeNative();const closedRevision=focusRevision, closedFocus=document.activeElement, closedInside=arrangementDialog.value?.ownsFocus()===true;arrangementOpen.value=false;await nextTick();if(valid()&&!arrangementOpen.value&&focusRevision===closedRevision&&(document.activeElement===closedFocus||closedInside&&closedFocus!==null&&!closedFocus.isConnected&&document.activeElement===document.body)&&views.get(r.projection.selected_pane_id)===view&&transferEqual(transferProjection(),projection)&&(!run||statuses.get(r.projection.selected_pane_id)?.status==='running'&&statuses.get(r.projection.selected_pane_id)?.run_id===run&&paintedNotificationRuns.get(r.projection.selected_pane_id)===run&&view.ready)){if(run)view.focus();else view.focusHeading();}}
+  if(valid())arrangementSet(r,{stage:'done',message:'配置を確認しました。'});
+ }catch{if(arrangementRecord.value===r)arrangementSet(r,{stage:'done',message:'配置は確認済みですが、現在の端末表示を確認できませんでした。画面を更新してください。'});}
+}
+async function applyArrangement(){const r=arrangementRecord.value;if(!r||r.stage!=='confirm'||!r.plan||!arrangementCurrent(r))return;const sent=arrangementOperation.reserve(r,'confirm',{stage:'sending',message:'配置を送信しています。',focus:focusRevision});if(!sent)return;
+ try{const value=await client.transferHttp('arrange',{op:'apply',plan:sent.plan},sent.connection,()=>arrangementRecord.value===sent,true);arrangementApplied(value,sent.plan!);if(arrangementRecord.value===sent){arrangementSet(sent,{stage:'restoring',message:'配置を確認しています。'});await finishArrangement(arrangementRecord.value!);}}
+ catch(error){if(arrangementRecord.value!==sent)return;const unknown=error instanceof ProtocolError||error instanceof OperationError&&['outcome_unknown','unavailable','stale_connection'].includes(error.code);arrangementSet(sent,{stage:unknown?'unknown':'error',message:unknown?'結果は不明です。自動で再送しません。「結果を確認」を押してください。':transferError(error)});}}
+async function verifyArrangement(){const r=arrangementRecord.value;if(!r||r.stage!=='unknown'||!r.plan||!ready.value)return;let connection:ReturnType<Client['transferConnection']>;try{connection=client.transferConnection();}catch{return;}const checking=arrangementOperation.reserve(r,'unknown',{stage:'checking',message:'配置結果を照合しています。',connection,focus:focusRevision,verifying:true});if(!checking)return;
+ try{const value=await client.transferHttp('arrange',{op:'verify',expected:checking.plan!.after},connection,()=>arrangementRecord.value===checking);arrangementVerified(value);if(arrangementRecord.value===checking){arrangementSet(checking,{stage:'restoring',message:'配置を確認しています。'});await finishArrangement(arrangementRecord.value!);}}
+ catch{if(arrangementRecord.value!==checking)return;let location='現在の状態を取得できませんでした。';const valid=()=>arrangementRecord.value===checking&&connection.current();try{await client.refreshState(valid);const ids=[checking.projection.selected_pane_id,checking.plan!.intent.peer_id];const rows=await Promise.all(ids.map(async(id,index)=>{const found=state.value?.snapshot.workspaces.flatMap(w=>w.tabs.filter(t=>t.panes.some(p=>p.id===id)).map(t=>`${w.id} / ${t.id}`))??[];if(!found.length)return `${index?'相手':'元の端末'} ${id}: 見つかりません`;try{const status=await client.observeArrangementPaneStatus(id,valid);return `${index?'相手':'元の端末'} ${id}: ${found.join(', ')} / ${({not_running:'停止中',running:'稼働中',exited:'終了',failed:'起動・入出力エラー'})[status.status]}`;}catch{return `${index?'相手':'元の端末'} ${id}: ${found.join(', ')} / 状態を取得できませんでした`;}}));if(valid())location=rows.join('。');}catch{}if(arrangementRecord.value===checking)arrangementSet(checking,{stage:'unknown',message:`結果はまだ不明です。${connection.current()?location:'接続が変わりました。現在の接続で再確認してください。'}`});}}
+
 function chooseMachineFromFiles(): void {
   filesOpen.value = false;
   emit('chooseMachine');
@@ -2067,7 +2127,7 @@ onBeforeUnmount(() => { void retire(); });
           <div class="pane-picker"><label for="tab-pane-select">このタブの入力先</label><select id="tab-pane-select" :value="selected" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value,false)"><option v-for="(pane,index) in current.tab.panes" :key="pane.id" :value="pane.id">{{pane.label||`端末 ${index+1}`}} · {{pane.id.slice(0,8)}}</option></select></div>
           <p v-if="closeNeedsAppOwner" class="workspace-action-reason">アプリや追加ビューを含むため、閉じる操作は接続先の操舵室で行ってください。</p>
         </div>
-        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button v-if="!remote && current.pane.content.kind==='terminal'" ref="transferOpener" type="button" class="quiet" data-transfer-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="openTransfer">{{transferRecord && ['sending','unknown'].includes(transferRecord.stage)?'移動の状況':'別のタブへ移す…'}}</button><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button ref="previewOpener" class="quiet" :disabled="!canOpenPreview||pending||modal!==null||managementOpen||(selected!==null&&previews.has(selected))" @click="openPreview">Webプレビュー</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?(remote?'削除は接続先の操舵室で行ってください':'アプリと追加ビューを先に閉じてください'):undefined" @click="openModal('delete')">削除</button></div>
+        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button v-if="!remote && current.pane.content.kind==='terminal'" ref="transferOpener" type="button" class="quiet" data-transfer-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="openTransfer">{{transferRecord && ['sending','unknown'].includes(transferRecord.stage)?'移動の状況':'別のタブへ移す…'}}</button><button v-if="!remote && current.pane.content.kind==='terminal'" ref="arrangementOpener" type="button" class="quiet" data-arrangement-opener :disabled="!ready||pending||modal!==null||managementOpen" @click="openArrangement">{{arrangementRecord && ['sending','unknown'].includes(arrangementRecord.stage)?'配置の状況':'配置を変える…'}}</button><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button ref="previewOpener" class="quiet" :disabled="!canOpenPreview||pending||modal!==null||managementOpen||(selected!==null&&previews.has(selected))" @click="openPreview">Webプレビュー</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?(remote?'削除は接続先の操舵室で行ってください':'アプリと追加ビューを先に閉じてください'):undefined" @click="openModal('delete')">削除</button></div>
         <PreviewViewer v-for="owner in previews.values()" v-show="selected === owner.target.pane_id"
           :key="owner.target.view_id" :client="client" :connection="owner.connection" :target="owner.target"
           :capture-controller="view => previewController(owner, view)" :machine="previewMachine"
@@ -2093,6 +2153,7 @@ onBeforeUnmount(() => { void retire(); });
     <SessionTools v-if="toolsOwner" ref="toolsView" :client="client" :pane="toolsOwner.pane" :mode="toolsOwner.mode" :current="() => !!toolsOwner && currentTools(toolsOwner)" :reconnect="reconnectTools" @close="closeTools" />
     <ConversationSummary v-if="summaryOwner" ref="summaryView" :client="client" :pane="summaryOwner.pane"
       :machine="previewMachine" :current="() => !!summaryOwner && currentSummary(summaryOwner)" @close="closeSummary" />
+    <PaneArrangementDialog v-if="arrangementOpen && arrangementRecord" ref="arrangementDialog" :stage="arrangementRecord.stage" :message="arrangementRecord.message" :source="arrangementRecord.source" :peers="arrangementRecord.peers" :selected="arrangementRecord.selected" :kind="arrangementRecord.kind" :edge="arrangementRecord.edge" :verifying="arrangementRecord.verifying===true" :plan="arrangementRecord.plan" @close="closeArrangement" @select="value=>arrangementChoice({selected:value})" @kind="value=>arrangementChoice({kind:value as ArrangementRecord['kind']})" @edge="value=>arrangementChoice({edge:value as ArrangementRecord['edge']})" @prepare="prepareArrangement" @back="backArrangement" @apply="applyArrangement" @verify="verifyArrangement" />
     <PaneTransferDialog v-if="transferOpen && transferRecord" ref="transferDialog" :stage="transferRecord.stage" :message="transferRecord.message" :targets="transferRecord.targets" :selected="transferRecord.selected" :plan="transferRecord.plan" :source="transferRecord.sourceLabel" @close="closeTransfer" @select="transferSelect" @prepare="prepareTransfer" @back="backTransfer" @apply="applyTransfer" @verify="verifyTransfer" />
     <AgentForkDialog v-if="forkOwner && forkDisplay" ref="forkDialog" :source="forkOwner.label"
       :session="forkMode === 'same' ? (forkPreview?.status === 'available' ? forkPreview.session_head : undefined) : checkedWorktree?.session_head"

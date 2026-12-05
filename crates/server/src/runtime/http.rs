@@ -1039,6 +1039,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = Router::new()
         .route(
+            sodashitsu_protocol::local_tui::ARRANGE_PANE_PATH,
+            post(pane_arrangement::manage),
+        )
+        .route(
             sodashitsu_protocol::local_tui::MOVE_PANE_PATH,
             post(pane_transfer::manage),
         )
