@@ -13,3 +13,7 @@ T2 R2で、Verify不一致の後に現在のsource/peerを読む途中で切断�
 ## D7: 通常3シナリオと切断回帰1件を正式smokeへまとめる
 
 設計の通常3利用操作に、点検で見つかった切断の実回帰を独立1ケースとして残し、計4件を別worktreeの正式smokeで一度実行する。複雑な1ケースへ押し込まず、成功済みの単体/Rust範囲は繰り返さない。描画はflat keyed PaneLayoutと既存view/reconcileを使い、共通rendererへ手を入れていない。
+
+## D8: 正式R1のfocus失敗を狭い所有判定とDOM維持で直す
+
+実browser R1は切断回帰1pass、通常3操作がfocus/閉鎖で失敗した。①native dialogを閉じた際、無効なopenerへ戻れず確認ボタンのfocusがDOM除去後bodyへ移る。元dialog内の要素が取り除かれた場合だけ、focus世代不変と同一選択/接続/view/runを条件にbodyへの移動を許す。②Verifyのfocused buttonをchecking/restoringでも維持し、aria-disabledと段階判定で二度送らない。元選択の世代はawait後も確認する。正式R1の生失敗を修正前に保存し、Webbuild成功。変更していない切断回帰のpassと191unit/Rust3は保持し、R2は影響する通常3件だけを正式に再実行する。独立再レビューはfresh finalで最終全差分と併せて行う。

@@ -174,3 +174,141 @@ vue-tsc含むWeb build成功、exit0/8.970秒、receipt web-pane-arrangement-t2-
 ## T3 fixtureと入口
 
 vue-tsc、smokeのshell構文、Playwright登録4件、diffcheckが成功。browserは未実行で、ここでは件数の合格に加算しない。receipt web-pane-arrangement-t3-static-v1 exit0/8.459秒。正式候補はcandidate-v2/source c36a02c7371a48106b0ab8742628e2f462406f8b、shipping-v2 exit0/115.811秒。候補の5artifactはmanifestに一度固定し、通常CLIは依存crate/Cargo入力不変更を証明して既存候補を再利用した。
+
+## 正式smoke R1（修正前の生結果）
+
+root/WT HEADd6afdd5c、candidate-v2 sourcec36a02c7。切断回帰1件pass、通常3件はfocus復帰でfail。正式raw全出力は下記（末尾空白だけ除去、元bytes/SHAはimmutable receipt/log）。修正前に保存した。
+
+```text
+PRIVATE_ENVIRONMENT /tmp/soda-web-pane-arrangement-formal-v1-6cz4vw8n
+RUN ["/usr/bin/python3", "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-pane-arrangement-primary/formal-v1.py"]
+smoke: 20261205-native-web-pane-arrangement
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && ./scripts/smoke --web-pane-arrangement
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 984ms)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 4 tests using 1 worker
+
+[1/4] tests/web-pane-arrangement.spec.ts:7:1 › verify failure remains recoverable when status observation loses its connection
+[2/4] tests/web-pane-arrangement.spec.ts:46:1 › keyboard cancel, swap and edge retain every visible terminal and source input
+  1) tests/web-pane-arrangement.spec.ts:46:1 › keyboard cancel, swap and edge retain every visible terminal and source input
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true }) with timeout 8000ms
+      - waiting for locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+        20 × locator resolved to <textarea tabindex="0" autocorrect="off" spellcheck="false" aria-label="端末への入力" autocapitalize="off" aria-multiline="false" class="xterm-helper-textarea"></textarea>
+           - unexpected value "inactive"
+
+
+      57 |  let release!:()=>void,entered!:()=>void;const gate=new Promise<void>(yes=>{release=yes;}),held=new Promise<void>(yes=>{entered=yes;});const handler=async(route:Route)=>{if(route.request().postDataJSON().op!=='apply'){await route.continue();return;}const response=await route.fetch();expect(response.status()).toBe(200);entered();await gate;await route.fulfill({response});};await page.route('**/api/v1/terminal/arrange-pane',handler);
+      58 |  try{await action(page,'配置を変える').click();await held;await expect(action(page,'配置を変える')).toBeFocused();await expect(action(page,'配置を変える')).toHaveAttribute('aria-disabled','true');release();await expect(arrangement(page)).not.toBeVisible();}finally{release();await page.unroute('**/api/v1/terminal/arrange-pane',handler);}
+    > 59 |  await visibleMarkers();let a=(await paneFor(page,source).boundingBox())!,b=(await paneFor(page,peer).boundingBox())!;expect(b.x+b.width).toBeLessThanOrEqual(a.x);await expect(input(page)).toBeFocused();await mark(page,'ARRANGE_SWAP_ECHO');expect((await status(page,soda,source)).run_id).toBe(sourceRun);await acknowledge(page);
+         |                                                                                                                                                                                              ^
+      60 |  await openArrangement(page);await chooseArrangement(page,'move_edge',peer,'left');await action(page,'配置を変える').click();await expect(arrangement(page)).not.toBeVisible();await visibleMarkers();a=(await paneFor(page,source).boundingBox())!;b=(await paneFor(page,peer).boundingBox())!;expect(a.x+a.width).toBeLessThanOrEqual(b.x);await expect(input(page)).toBeFocused();await mark(page,'ARRANGE_EDGE_ECHO');expect((await status(page,soda,source)).run_id).toBe(sourceRun);expect(operations.filter(x=>x==='apply')).toHaveLength(2);
+      61 | });
+      62 |
+        at /workspaces/sodashitsu-local-work-smoke-dec04/web/tests/web-pane-arrangement.spec.ts:59:190
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/web-pane-arrangement-keybo-ae448-e-terminal-and-source-input/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/web-pane-arrangement-keybo-ae448-e-terminal-and-source-input/error-context.md
+
+
+[3/4] tests/web-pane-arrangement.spec.ts:63:1 › stopped zoomed source replaces only the hidden peer and persists its layout
+  2) tests/web-pane-arrangement.spec.ts:63:1 › stopped zoomed source replaces only the hidden peer and persists its layout
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  locator('.pane-surface[data-pane-id="0bc5411b-0621-435a-beb5-933343b8caa6"]').getByRole('button', { name: '端末 0bc5411b を選択', exact: true })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" locator('.pane-surface[data-pane-id="0bc5411b-0621-435a-beb5-933343b8caa6"]').getByRole('button', { name: '端末 0bc5411b を選択', exact: true }) with timeout 8000ms
+      - waiting for locator('.pane-surface[data-pane-id="0bc5411b-0621-435a-beb5-933343b8caa6"]').getByRole('button', { name: '端末 0bc5411b を選択', exact: true })
+        20 × locator resolved to <button class="quiet" aria-pressed="true" aria-label="端末 0bc5411b を選択">…</button>
+           - unexpected value "inactive"
+
+
+      66 |  await selectPane(page,source);await page.getByRole('button',{name:'停止',exact:true}).click();await page.getByRole('button',{name:'停止する',exact:true}).click();await expect(page.getByRole('button',{name:'起動',exact:true})).toBeEnabled();await page.getByRole('button',{name:'拡大',exact:true}).click();await expect(page.locator('.pane-surface')).toHaveCount(1);
+      67 |  await openArrangement(page);await chooseArrangement(page,'replace',peer);await expect(arrangement(page)).toContainText(peer);await expect(arrangement(page)).toContainText('相手の端末を終了して閉じます');await expect(arrangement(page)).toContainText('拡大表示は解除されます');await action(page,'取り消し').click();expect((await status(page,soda,peer)).run_id).toBe(peerRun);expect((await status(page,soda,third)).run_id).toBe(thirdRun);
+    > 68 |  await openArrangement(page);await chooseArrangement(page,'replace',peer);await action(page,'相手を閉じて引き継ぐ').click();await expect(arrangement(page)).not.toBeVisible();await expect(page.locator('.pane-surface')).toHaveCount(2);await expect(paneFor(page,peer)).toHaveCount(0);await expect(paneFor(page,third).locator('.xterm-accessibility-tree')).toContainText('REPLACE_THIRD');await expect(paneFor(page,source).getByRole('button',{name:`端末 ${source.slice(0,8)} を選択`,exact:true})).toBeFocused();expect((await status(page,soda,third)).run_id).toBe(thirdRun);expect((await status(page,soda,source)).run_id).toBeNull();
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             ^
+      69 |  const positions=async()=>{const a=(await paneFor(page,source).boundingBox())!,b=(await paneFor(page,third).boundingBox())!;expect(a.y+a.height).toBeLessThanOrEqual(b.y);expect(a.x).toBeLessThan(b.x+b.width);expect(b.x).toBeLessThan(a.x+a.width);};await positions();
+      70 |  const after=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!;expect(after.panes.map(p=>p.id).sort()).toEqual([source,third].sort());expect(after.zoomed_pane_id).toBeNull();const layout=after.layout;
+      71 |  await soda.stop();await soda.start();await page.goto(soda.url);await expect(page.locator('.connection')).toHaveText('接続済み');const restored=(await state(page,soda)).snapshot.workspaces[0]!.tabs[0]!;expect(restored.layout).toEqual(layout);expect(restored.panes.map(p=>p.id).sort()).toEqual([source,third].sort());await expect(paneFor(page,source)).toBeVisible();await expect(paneFor(page,third)).toBeVisible();await positions();
+        at /workspaces/sodashitsu-local-work-smoke-dec04/web/tests/web-pane-arrangement.spec.ts:68:477
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/web-pane-arrangement-stopp-08bf2-eer-and-persists-its-layout/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/web-pane-arrangement-stopp-08bf2-eer-and-persists-its-layout/error-context.md
+
+
+[4/4] tests/web-pane-arrangement.spec.ts:74:1 › lost successful apply is verified once after reconnect and late begin cannot take ownership
+  3) tests/web-pane-arrangement.spec.ts:74:1 › lost successful apply is verified once after reconnect and late begin cannot take ownership
+
+    Error: expect(locator).not.toBeVisible() failed
+
+    Locator:  getByRole('dialog', { name: '端末の配置を変える', exact: true })
+    Expected: not visible
+    Received: visible
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "not toBeVisible" getByRole('dialog', { name: '端末の配置を変える', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '端末の配置を変える', exact: true })
+        20 × locator resolved to <dialog open="" data-v-eac6af97="" data-v-bd965e83="" class="arrangement-dialog" aria-labelledby="arrangement-title">…</dialog>
+           - unexpected value "visible"
+
+
+      76 |  await login(page,soda);await create(page,soda,'/bin/cat');await mark(page,'VERIFY_SOURCE');const ws=(await state(page,soda)).snapshot.workspaces[0]!,source=ws.tabs[0]!.panes[0]!.id,run=(await status(page,soda,source)).run_id;const peer=await splitPane(page,soda,source,'right');await selectPane(page,peer);await mark(page,'VERIFY_PEER');await selectPane(page,source);let applies=0,verifies=0;
+      77 |  await page.route('**/api/v1/terminal/arrange-pane',async route=>{const op=route.request().postDataJSON().op;if(op==='apply'){applies++;const response=await route.fetch();expect(response.status()).toBe(200);await route.abort('failed');}else{if(op==='verify')verifies++;await route.continue();}});
+    > 78 |  await openArrangement(page);await chooseArrangement(page,'swap',peer);await action(page,'配置を変える').click();await expect(arrangement(page)).toContainText('自動で再送しません');await action(page,'閉じる').click();const welcomes=wire.received.filter(f=>f.event==='welcome').length;disconnect!();await expect.poll(()=>wire.received.filter(f=>f.event==='welcome').length).toBeGreaterThan(welcomes);await expect(page.locator('.connection')).toHaveText('接続済み');await page.locator('[data-arrangement-opener]').click();await action(page,'結果を確認').click();await expect(arrangement(page)).not.toBeVisible();await expect(input(page)).toBeFocused();await expect(paneFor(page,source).locator('.xterm-accessibility-tree')).toContainText('VERIFY_SOURCE');await expect(paneFor(page,peer).locator('.xterm-accessibility-tree')).toContainText('VERIFY_PEER');expect((await status(page,soda,source)).run_id).toBe(run);expect(applies).toBe(1);expect(verifies).toBe(1);await acknowledge(page);
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ^
+      79 |  await page.unroute('**/api/v1/terminal/arrange-pane');const added=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'add_tab',workspace_id:ws.id,cwd:soda.project,shell:'/bin/cat'}});expect(added.status()).toBe(200);const other=(await added.json() as {tab_id:string}).tab_id;await expect(page.locator(`#tab-${other}`)).toBeVisible();
+      80 |  async function holdBegin(){let release!:()=>void,entered!:()=>void;const gate=new Promise<void>(yes=>{release=yes;}),started=new Promise<void>(yes=>{entered=yes;});const handler=async(route:Route)=>{if(route.request().postDataJSON().op!=='begin'){await route.continue();return;}const response=await route.fetch();expect(response.status()).toBe(200);entered();await gate;try{await route.fulfill({response});}catch{/* Logout may cancel the request. */}};await page.route('**/api/v1/terminal/arrange-pane',handler);return {started,release,close:()=>page.unroute('**/api/v1/terminal/arrange-pane',handler)};}
+      81 |  const late=await holdBegin();await page.locator('[data-arrangement-opener]').click();await late.started;await action(page,'取り消し').click();await page.locator(`#tab-${other}`).click();await expect(page.locator(`#tab-${other}`)).toHaveAttribute('aria-selected','true');late.release();await late.close();await expect(arrangement(page)).not.toBeVisible();await expect(page.locator(`#tab-${other}`)).toHaveAttribute('aria-selected','true');
+        at /workspaces/sodashitsu-local-work-smoke-dec04/web/tests/web-pane-arrangement.spec.ts:78:570
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/web-pane-arrangement-lost--8a47f-begin-cannot-take-ownership/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/web-pane-arrangement-lost--8a47f-begin-cannot-take-ownership/error-context.md
+
+
+  3 failed
+    tests/web-pane-arrangement.spec.ts:46:1 › keyboard cancel, swap and edge retain every visible terminal and source input
+    tests/web-pane-arrangement.spec.ts:63:1 › stopped zoomed source replaces only the hidden peer and persists its layout
+    tests/web-pane-arrangement.spec.ts:74:1 › lost successful apply is verified once after reconnect and late begin cannot take ownership
+  1 passed (47.0s)
+smoke: fail (exit 1)
+formal: root/WT committed HEAD d6afdd5cedeedfbb388506ef46a667ae7365cba7, fixed5 artifacts, product closure unchanged, config bytes/mode restored
+```
+
+## 正式R1のfocus修正build
+
+vue-tsc含むWebbuild/diffcheck成功、exit0/8.632秒。receipt web-pane-arrangement-t2-focus-fix-build-v1。原文の失敗とcandidate-v2を保持してから修正。修正はdialogのVerifybutton維持とfinishの閉鎖/focus判定に限定し、関連する通常3ケースを正式R2へ載せる。

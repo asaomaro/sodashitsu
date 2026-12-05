@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,watch} from 'vue';
 import type {Peer,Plan} from '../pane-arrangement';
-const props=defineProps<{stage:string;message:string;source?:Peer;peers:Peer[];selected:string;kind:string;edge:string;plan?:Plan}>();
+const props=defineProps<{stage:string;message:string;source?:Peer;peers:Peer[];selected:string;kind:string;edge:string;verifying:boolean;plan?:Plan}>();
 const emit=defineEmits<{close:[];select:[string];kind:[string];edge:[string];prepare:[];back:[];apply:[];verify:[]}>();
 const dialog=ref<HTMLDialogElement>(),title=ref<HTMLElement>(),back=ref<HTMLButtonElement>(),choice=ref<HTMLSelectElement>();
 let focusRevision=0,stageRevision=0;let prior:{owned:boolean;revision:number}|undefined;
@@ -29,7 +29,7 @@ const label=(p:Peer)=>`${p.label||'端末'} · ${p.pane_id} · ${p.running?'稼�
  <label>相手 <select :value="selected" @change="emit('select',($event.target as HTMLSelectElement).value)"><option value="">選んでください</option><option v-for="p in peers" :key="p.pane_id" :value="p.pane_id">{{label(p)}}</option></select></label>
  <label v-if="kind==='move_edge'">辺 <select :value="edge" @change="emit('edge',($event.target as HTMLSelectElement).value)"><option value="left">左</option><option value="right">右</option><option value="up">上</option><option value="down">下</option></select></label><button type="button" :disabled="!selected" @click="emit('prepare')">確認へ</button></template>
  <template v-if="['confirm','sending','restoring'].includes(stage)&&plan"><p>相手: {{confirmedPeer ? label(confirmedPeer) : plan.intent.peer_id}}</p><p v-if="plan.intent.kind==='replace'">相手の端末を終了して閉じます。拡大表示は解除されます。</p><p v-else-if="plan.intent.kind==='move_edge'">相手の {{plan.intent.edge}} の辺へ移動します。</p><p v-else>端末の位置を交換します。</p><button ref="back" type="button" :aria-disabled="stage!=='confirm'" @click="stage==='confirm'&&emit('back')">戻る</button><button type="button" :aria-disabled="stage!=='confirm'" @click="stage==='confirm'&&emit('apply')">{{plan.intent.kind==='replace'?'相手を閉じて引き継ぐ':'配置を変える'}}</button></template>
- <button v-if="stage==='unknown'" type="button" @click="emit('verify')">結果を確認</button><button type="button" @click="emit('close')">{{['sending','restoring','unknown','done'].includes(stage)?'閉じる':'取り消し'}}</button>
+ <button v-if="stage==='unknown'||stage==='checking'||stage==='restoring'&&verifying" type="button" :aria-disabled="stage!=='unknown'" @click="stage==='unknown'&&emit('verify')">結果を確認</button><button type="button" @click="emit('close')">{{['sending','restoring','unknown','done'].includes(stage)?'閉じる':'取り消し'}}</button>
 </dialog>
 </template>
 <style scoped>.arrangement-dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overflow-wrap:anywhere}.arrangement-dialog label{display:block;margin:.5rem 0}.arrangement-dialog select{max-width:100%}.arrangement-dialog button{margin:.5rem .5rem 0 0}</style>
