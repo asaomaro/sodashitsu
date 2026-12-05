@@ -192,3 +192,17 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: 共有枠の着手前Busyと、ownerで物理観測開始前に返るBusyだけを100ms間隔・元の1500ms期限内で再試行する。ownerの返信に内部のBeforeCaptureBusyを設け、物理開始後のSource Busy・失効・画像不一致・非idleとは区別する。新しいSubmit/会話/runとscope pointerの不一致では旧再試行を採用しない。
 - 理由 / 代替案: 期限延長・全Busy再送・新しいpoolや常時pollは不要。既存Codexの同じ完了確認にも適用し、入力や生成を二重実行しない。物理確認後に失敗した処理を一律に再試行する案は却下する。
 - 影響: 同じT4のHub/内部ObservationReply/ownerと既存scheduled fixtureだけを変更。実GUIの修正前失敗を負対照として残し、同じfixtureの修正後確認と実2枠の解放後確認を行う。T4の正式独立点検・最終全体受入は継続する。
+
+## D69: 既存の履歴画面からCopilotの保存会話を検索・再開する
+
+- 背景: 原典の既存履歴画面にはCopilotの選択と再開があるが、Rustの履歴契約と厳密decoderはClaude/Codexに限定されていた。rootが固定原典ConversationService.sessions、ExtraAgentRecords、conversationResumeとsurface呼出・元Vueを直接確認した。
+- 決定: 既存ReportedEngineの3種を履歴契約へ渡し、Copilotの通常session-state/UUID/events.jsonl・確定した先頭session.startだけを読む。既存の本文抽出・親メッセージ判定・header上限・検証済みrecord・5秒cache・再開owner/受領済操作を再用する。固定argvは履歴用のcopilot --resume UUIDとし、任意パス/引数を受けない。
+- 理由 / 代替案: core Engineの全体拡張や新provider基盤は不要。Copilot列挙は上限300・同じ期限を保ち、既存2種との上位300headerへ合流する。coreの再開で追加Copilot列挙をしない。cwdは既存TSと同じ記録行の欄だけを表示し、nested contextから補わず、起動先は現行の捕捉済みworkspaceを使う。UUID表記の大文字を保持し、nil/短縮/flag風を拒否する。
+- 影響: 同じT4のprotocol/source・既存launch/management-client・元履歴画面とtyped adapterを変更。原典の画面構成・選択肢・CSSを維持し、検索→削除拒否→実再開の限定ブラウザ/PTYと対象試験を確認する。他provider/要約runner/fork・正式T4全体点検は別途継続する。
+
+## D70: Copilot履歴の結合確認を既存画面の実起動へ集約する
+
+- 背景: D69はサーバーのResumeJobと通常WSの処理を変更せず、保存記録・履歴の型と既存launchを拡張する。私有案の新WS試験は、用意した既存GUI試験と削除拒否・固定argv/cwd・単一起動を重複していた。
+- 決定: protocol・Source・tasks・management-clientの対象試験とserver試験のmetadata検査を使い、結合は既存GUIからの実WS/PTYで確認する。重複する新server WS試験は本体へ追加しない。
+- 理由 / 代替案: 変更していないWS/ownerを毎回一式再生成する負担を避けつつ、未検証の起動を成功扱いしない。記録削除による非起動と通常の単一起動は実ブラウザで確認する。
+- 影響: 私有WS案は準備のみ・未実行として残す。T4の正式独立点検とwork全体の結合smoke/最終レビューは維持する。

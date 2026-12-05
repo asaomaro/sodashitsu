@@ -47,6 +47,40 @@ fn cancel() -> Cancellation {
 }
 
 #[test]
+fn copilot_history_resume_uses_fixed_two_arguments_and_revalidates_id() {
+    use sodashitsu_protocol::{agent_history::ResumeSessionId, agent_report::ReportedEngine};
+    let fixture = Fixture::new();
+    let id = "12345678-1234-4234-8234-123456789abc";
+    let launch = InitialLaunch::resume(
+        &fixture.0,
+        ReportedEngine::Copilot,
+        &ResumeSessionId::parse(id).unwrap(),
+        &fixture.path(),
+        &cancel(),
+    )
+    .unwrap();
+    assert_eq!(launch.program().file_name().unwrap(), "copilot");
+    assert_eq!(
+        launch.args(),
+        &[OsString::from("--resume"), OsString::from(id)]
+    );
+    launch.verify_before_spawn().unwrap();
+    for bad in ["short", "00000000-0000-0000-0000-000000000000"] {
+        let id = ResumeSessionId::parse(bad).unwrap();
+        assert!(matches!(
+            InitialLaunch::resume(
+                &fixture.0,
+                ReportedEngine::Copilot,
+                &id,
+                &fixture.path(),
+                &cancel()
+            ),
+            Err(Error::Invalid)
+        ));
+    }
+}
+
+#[test]
 fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory() {
     use crate::{Id, machine_operator::Instruction};
     use sodashitsu_protocol::agent_report::Engine;

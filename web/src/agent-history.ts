@@ -1,7 +1,7 @@
 import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
 import { forkPane, type ForkPane } from './agent-fork';
 
-export type HistoryEngine = 'claude' | 'codex';
+export type HistoryEngine = 'claude' | 'codex' | 'copilot';
 export interface HistorySession {
   kind: HistoryEngine;
   session_id: string;
@@ -14,17 +14,19 @@ export interface HistoryChild extends ForkPane { tab_id: UUID }
 export interface HistoryQuery { kind?: HistoryEngine; query?: string; limit?: number }
 
 function engine(value: unknown): HistoryEngine {
-  if (value !== 'claude' && value !== 'codex') throw new ProtocolError();
+  if (value !== 'claude' && value !== 'codex' && value !== 'copilot') throw new ProtocolError();
   return value;
 }
-function sessionId(value: unknown): string {
+function sessionId(value: unknown, kind: HistoryEngine): string {
   const id = text(value, 128);
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/.test(id)) throw new ProtocolError();
+  if (kind === 'copilot' && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(id))) throw new ProtocolError();
   return id;
 }
 export function historySession(value: unknown): HistorySession {
   const row = object(value, ['kind', 'session_id', 'title', 'cwd', 'updated_at']);
-  return { kind: engine(row.kind), session_id: sessionId(row.session_id), title: text(row.title, 1048576),
+  const kind = engine(row.kind);
+  return { kind, session_id: sessionId(row.session_id, kind), title: text(row.title, 1048576),
     cwd: row.cwd === null ? null : text(row.cwd, 1048576),
     updated_at: integer(row.updated_at, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
 }
@@ -49,5 +51,6 @@ export function historyChild(value: unknown, source: ForkPane): HistoryChild {
 }
 export function historyResumeParams(source: ForkPane, session: HistorySession) {
   const target = forkPane(source);
-  return { ...target, kind: engine(session.kind), session_id: sessionId(session.session_id) };
+  const kind = engine(session.kind);
+  return { ...target, kind, session_id: sessionId(session.session_id, kind) };
 }

@@ -61,14 +61,14 @@ async fn catalogue_reads_verified_recent_records_and_skips_duplicates_and_links(
         assert_eq!(
             summaries,
             [
-                (Engine::Claude, "動画を作る", 200_000),
-                (Engine::Codex, "Codex の記録", 145_000),
-                (Engine::Claude, "別の会話", 40_000),
+                (Engine::Claude.into(), "動画を作る", 200_000),
+                (Engine::Codex.into(), "Codex の記録", 145_000),
+                (Engine::Claude.into(), "別の会話", 40_000),
             ]
         );
         assert!(catalogue.partial);
-        let found = |engine, id| {
-            sources.resume_record(context, engine, &ResumeSessionId::parse(id).unwrap())
+        let found = |engine: Engine, id| {
+            sources.resume_record(context, engine.into(), &ResumeSessionId::parse(id).unwrap())
         };
         assert!(found(Engine::Claude, "session-1")?.is_some());
         assert!(
@@ -155,7 +155,7 @@ async fn catalogue_and_resume_evidence_refuse_a_replaced_selected_name() {
         assert_eq!(candidates.len(), 1);
         let id = ResumeSessionId::parse("session-1").unwrap();
         let old = sources
-            .resume_record(context, Engine::Claude, &id)?
+            .resume_record(context, Engine::Claude.into(), &id)?
             .unwrap();
         fs::rename(&current, retired).unwrap();
         fs::write(
@@ -172,7 +172,7 @@ async fn catalogue_and_resume_evidence_refuse_a_replaced_selected_name() {
         );
         assert!(search.partial);
         let new = sources
-            .resume_record(context, Engine::Claude, &id)?
+            .resume_record(context, Engine::Claude.into(), &id)?
             .unwrap();
         assert!(old != new);
         assert_eq!(sources.catalogue(context)?.sessions[0].title, "other");
@@ -192,7 +192,7 @@ async fn codex_list_and_resume_choose_the_same_copy_when_mtime_disagrees_with_da
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].title, "更新した方");
         let proof = sources
-            .resume_record(context, Engine::Codex, &listed[0].session_id)?
+            .resume_record(context, Engine::Codex.into(), &listed[0].session_id)?
             .unwrap();
         assert!(proof.parent.ends_with("19"));
         Ok(())
@@ -268,9 +268,82 @@ async fn resume_uses_the_same_bounded_candidates_as_a_partial_catalogue() {
         assert!(catalogue.partial);
         assert_eq!(catalogue.sessions[0].title, "一覧に載るコピー");
         let proof = sources
-            .resume_record(context, Engine::Codex, &catalogue.sessions[0].session_id)?
+            .resume_record(
+                context,
+                Engine::Codex.into(),
+                &catalogue.sessions[0].session_id,
+            )?
             .unwrap();
         assert!(proof.parent.ends_with("20"));
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn copilot_history_verified_and_resume_rechecks_identity() {
+    let home = Temporary::new();
+    let id = "f273b50f-f048-4947-81e0-68c86d4f239d";
+    let parent = home.0.join(".copilot/session-state").join(id);
+    fs::create_dir_all(parent.join("nested")).unwrap();
+    let path = parent.join("events.jsonl");
+    let head =
+        json!({"type":"session.start","data":{"sessionId":id,"context":{"cwd":"/not-used"}}});
+    let child = json!({"type":"user.message","data":{"content":"child","parentToolCallId":"x"}});
+    let user = json!({"type":"user.message","data":{"content":"real title"},"cwd":"/work/copilot"});
+    fs::write(&path, format!("{head}\n{child}\n{user}\n")).unwrap();
+    set_modified(&path, 300);
+    claude(&home, "project", "claude-id", "other", 200);
+    let wrong = home
+        .0
+        .join(".copilot/session-state/11111111-1111-4111-8111-111111111111");
+    fs::create_dir_all(&wrong).unwrap();
+    fs::write(wrong.join("events.jsonl"), format!("{head}\n")).unwrap();
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let c = sources.catalogue(context)?;
+        assert_eq!(c.sessions.len(), 2);
+        assert_eq!(c.sessions[0].engine, ReportedEngine::Copilot);
+        assert_eq!(c.sessions[0].title, "real title");
+        assert_eq!(c.sessions[0].cwd.as_deref(), Some("/work/copilot"));
+        assert!(c.partial);
+        let selected = sources
+            .resume_record(
+                context,
+                ReportedEngine::Copilot,
+                &ResumeSessionId::parse(id).unwrap(),
+            )?
+            .unwrap();
+        assert!(selected.verify_current().is_ok());
+        fs::rename(&path, path.with_extension("old")).unwrap();
+        fs::write(&path, format!("{head}\n")).unwrap();
+        assert!(selected.verify_current().is_err());
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn copilot_candidates_are_bounded_and_mark_partial() {
+    let home = Temporary::new();
+    for n in 1..=301_u128 {
+        let id = format!("00000000-0000-0000-0000-{n:012x}");
+        let parent = home.0.join(".copilot/session-state").join(&id);
+        fs::create_dir_all(&parent).unwrap();
+        fs::write(
+            parent.join("events.jsonl"),
+            format!(
+                "{}\n",
+                json!({"type":"session.start","data":{"sessionId":id}})
+            ),
+        )
+        .unwrap();
+    }
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let result = sources.catalogue(context)?;
+        assert_eq!(result.sessions.len(), 300);
+        assert!(result.partial);
         Ok(())
     })
     .await;

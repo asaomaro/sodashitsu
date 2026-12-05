@@ -93,6 +93,27 @@ pub(crate) fn message_text(value: &Value, engine: Engine) -> Option<(Role, Cow<'
     Some((role, text))
 }
 
+pub(crate) fn copilot_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
+    let role = match value["type"].as_str()? {
+        "user.message" => Role::User,
+        "assistant.message" => Role::Assistant,
+        _ => return None,
+    };
+    let payload = &value["data"];
+    if metadata_marker(&value["parentToolCallId"]) || metadata_marker(&payload["parentToolCallId"])
+    {
+        return None;
+    }
+    let text = payload["content"].as_str()?;
+    if text
+        .trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
+        .is_empty()
+    {
+        return None;
+    }
+    Some((role, Cow::Borrowed(text)))
+}
+
 pub(crate) fn record(
     value: &Value,
     engine: ReportedEngine,
@@ -101,27 +122,7 @@ pub(crate) fn record(
 ) -> Option<(Message, bool)> {
     let (role, text) = match engine {
         ReportedEngine::Core(engine) => message_text(value, engine)?,
-        ReportedEngine::Copilot => {
-            let role = match value["type"].as_str()? {
-                "user.message" => Role::User,
-                "assistant.message" => Role::Assistant,
-                _ => return None,
-            };
-            let payload = &value["data"];
-            if metadata_marker(&value["parentToolCallId"])
-                || metadata_marker(&payload["parentToolCallId"])
-            {
-                return None;
-            }
-            let text = payload["content"].as_str()?;
-            if text
-                .trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
-                .is_empty()
-            {
-                return None;
-            }
-            (role, Cow::Borrowed(text))
-        }
+        ReportedEngine::Copilot => copilot_message_text(value)?,
     };
     let (text, shortened) = text_at_limit(&text, TEXT_UNITS);
     let at = value["timestamp"]

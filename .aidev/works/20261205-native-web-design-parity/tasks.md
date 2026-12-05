@@ -65,6 +65,7 @@
       アカウント利用枠の追加対象: `agent-usage/src/source/codex_accounts.rs`、`protocol/src/agent_usage_{accounts,report}.rs`、`statusline_wrap.rs`、serverの既存Broker/Hub・agent_integrations・通常WS、`sodactl/src/statusline_run.rs`、既存Dashboard/Settings/usage storeとtyped native adapter。D62/D63を参照。pane無しCodex取得、実Claude peer報告、元表示を維持する設定導入/解除を同じ利用単位で確認し、未取得や結果不明を偽らない。
       分析生成の追加対象: 既存`UsageAnalytics/AgentUsageReport`、protocolの厳密な分析文書・引用検証、agent-usageのverified末尾抜粋、既存SummaryService/Executor/Hub spawnと通常WS。D66に従い画面を増やさず、明示生成・選択条件・最大12件の資料と取消所有を接続する。対象単体とfake CLIによる限定ブラウザ検証を行い、権限・枠共有はT4独立点検へ含める。
       自動要約の追加対象: 既存要約設定checkboxと共有SavedSettings/Store、Claude親hook/peer proof、Hubの確定完了と既存SummaryService。D67に従い明示opt-inと同prompt/run/reportを確認し、既存生成・保存・排他を再用する。設定共有・off時0回・確定完了時1回・重複と古いprompt/会話の退役を対象検証し、内部scopeと保存の変更をT4独立点検へ含める。
+      Copilot履歴の追加対象: `protocol/agent_history`、既存agent-usageのhistory/Copilot locator/本文射影、tasksの固定resume argv、management-client厳密decode、採用PastSessionsと既存typed adapter。D69に従いcore Engineを拡張せず、混在一覧・検索・記録の再検証と単一実起動を同じT4で確認する。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
 
 - [ ] T5: 質問、通知、拡張、表示面とワークスペースツールを既存導線に戻す
@@ -136,3 +137,5 @@ T4継続中（D65）: 既存UsageInsightsPanelの概要/比較/親子・ツー�
 T4期間・ツール分析の中間実績: 既存の概要/比較/親子・ツールへ要求時の数値索引を接続。3providerの重複/明示・累計照合、同じsessionの書換え/追記、保持床、既存の名前と条件/CSV・JSONを維持。Source11、protocol1、persist commit9、Web対象14、実server7、最終通常binとbundleの実GUIで305/前期間100/分類推定と実行推定の分離/filter130/追記145/late collecting reply退役/再入327を確認。reportタブへ条件を渡す既存制御も復元。生成APIと実入力、SQLFULL/hot journal/受理後取消の専用境界、追加provider/remote、正式T4独立点検/配布は未了。候補確認なので全体受入率・T4チェックは据置き、同じT4の残へ継続。
 
 T4自動要約の中間実績（D67/D68）: 既存checkboxをサーバー共有設定と既存生成・保存へ接続。Claudeの同prompt/実前面の完了からブラウザなし生成を確認し、重複・古いStop・off時0回、生成中offの実子孫終了とcache保持、12連続turnの生成起動を実GUIで確認。実ownerの観測開始前Busyで完了を失う問題を修正前GUI失敗/修正後同fixture成功で確認し、元期限内の混雑再試行を追加。server対象9件、protocol2/新CLI1・既存Codex CLI2、Web対象4と型・bundleを確認。別件11WIPを含めずチェックポイント化し、残provider・T4全体点検・正式配布の受入と全体進捗は継続する。
+
+T4 Copilot履歴の中間実績（D69/D70）: 既存の履歴画面と通常cache/record確認/launchを拡張し、混在一覧と検索・削除後拒否・固定argv/cwdの単一実PTY再開を候補GUIで確認。protocol/Source/header/Copilot/tasks/management-clientの対象試験、Web7件・型・bundle、server metadataが成功。重複する新WS試験は追加せずGUIへ集約。Copilotの現会話/親usageと履歴の候補経路は接続できたが、追加provider・要約runner/fork/子・正式T4全体点検と配布受入は継続する。

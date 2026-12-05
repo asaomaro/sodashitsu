@@ -3,13 +3,18 @@ use crate::{CallError, Method, Socket, agent_fork::Location};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sodashitsu_protocol::{
-    agent_history::ResumeSessionId, agent_report::Engine, pane_invocation::parse_id,
+    agent_history::ResumeSessionId, agent_report::ReportedEngine, pane_invocation::parse_id,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     time::Instant,
 };
 use uuid::Uuid;
+
+fn valid_session(kind: &str, id: &str) -> bool {
+    ResumeSessionId::parse(id).is_some()
+        && ReportedEngine::parse(kind).is_some_and(|engine| engine.parse_session(id).is_some())
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,9 +41,11 @@ impl Catalogue {
             return None;
         }
         let catalogue: Self = serde_json::from_value(value).ok()?;
-        if catalogue.sessions.iter().any(|row| {
-            Engine::parse(&row.kind).is_none() || ResumeSessionId::parse(&row.session_id).is_none()
-        }) {
+        if catalogue
+            .sessions
+            .iter()
+            .any(|row| !valid_session(&row.kind, &row.session_id))
+        {
             return None;
         }
         Some(catalogue)
@@ -114,7 +121,9 @@ pub async fn list_observe<Io: AsyncRead + AsyncWrite + Unpin>(
     deadline: Instant,
     observe: &mut (impl FnMut(sodashitsu_domain::SessionDocument) + Send),
 ) -> Result<Catalogue, CallError> {
-    if query.encode_utf16().count() > 200 || kind.is_some_and(|v| Engine::parse(v).is_none()) {
+    if query.encode_utf16().count() > 200
+        || kind.is_some_and(|v| ReportedEngine::parse(v).is_none())
+    {
         return Err(CallError::Unsent);
     }
     let mut params = json!({"query": query, "limit": 100});
@@ -157,8 +166,7 @@ pub async fn resume_observe<Io: AsyncRead + AsyncWrite + Unpin>(
     mut before_send: impl FnMut() -> bool + Send,
 ) -> Result<Child, CallError> {
     if Location::new(source.workspace_id, source.pane_id, source.run_id).is_none()
-        || Engine::parse(&session.kind).is_none()
-        || ResumeSessionId::parse(&session.session_id).is_none()
+        || !valid_session(&session.kind, &session.session_id)
     {
         return Err(CallError::Unsent);
     }
@@ -190,10 +198,34 @@ mod tests {
     fn strict_catalogue_and_child_identity() {
         let row = json!({"kind":"codex","session_id":"thread_1","title":"title","cwd":null,"updated_at":-1});
         assert!(Catalogue::decode(json!({"sessions":[row],"partial":true})).is_some());
+        let mixed = json!({"sessions":[
+            {"kind":"claude","session_id":"s1","title":"c","cwd":null,"updated_at":1},
+            {"kind":"copilot","session_id":"12345678-1234-4234-8234-123456789abc","title":"p","cwd":null,"updated_at":2}
+        ],"partial":false});
+        assert!(Catalogue::decode(mixed).is_some());
+        assert!(valid_session(
+            "copilot",
+            "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF"
+        ));
+        assert!(!valid_session(
+            "copilot",
+            "abcdefabcdef4abc8defabcdefabcdef"
+        ));
+        assert!(!valid_session(
+            "copilot",
+            "-12345678-1234-4234-8234-123456789abc"
+        ));
+        assert!(!valid_session(
+            "unknown",
+            "12345678-1234-4234-8234-123456789abc"
+        ));
         for row in [
             json!({"kind":"codex","session_id":"-bad","title":"t","cwd":null,"updated_at":1}),
             json!({"kind":"claude","session_id":"ok","title":"t","updated_at":1}),
             json!({"kind":"other","session_id":"ok","title":"t","cwd":null,"updated_at":1}),
+            json!({"kind":"copilot","session_id":"00000000-0000-0000-0000-000000000000","title":"t","cwd":null,"updated_at":1}),
+            json!({"kind":"copilot","session_id":"12345678","title":"t","cwd":null,"updated_at":1}),
+            json!({"kind":"copilot","session_id":"-12345678-1234-4234-8234-123456789abc","title":"t","cwd":null,"updated_at":1}),
         ] {
             assert!(Catalogue::decode(json!({"sessions":[row],"partial":false})).is_none());
         }

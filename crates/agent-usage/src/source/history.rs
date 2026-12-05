@@ -1,10 +1,12 @@
 //! Discover history using the same verified directories and files as live reads.
-use super::{Metadata, ParentDir, Record, Search, Sources, claude, codex, record_metadata};
+use super::{
+    Metadata, ParentDir, Record, Search, Sources, claude, codex, copilot, record_metadata,
+};
 use crate::{codex_session_matches, history};
 use sodashitsu_persist::{Error, Kind, Result, Stage, file::Identity, operation::Context};
 use sodashitsu_protocol::{
     agent_history::{Catalogue, ResumeSessionId, Session},
-    agent_report::Engine,
+    agent_report::{Engine, ReportedEngine},
 };
 use std::{
     collections::BTreeSet,
@@ -29,7 +31,7 @@ struct Candidate {
     directory: Identity,
     name: OsString,
     metadata: Metadata,
-    engine: Engine,
+    engine: ReportedEngine,
     id: ResumeSessionId,
 }
 
@@ -96,6 +98,15 @@ impl Sources {
     fn history_candidates(&self, context: &Context, search: &mut Search) -> Result<Vec<Candidate>> {
         let mut candidates = self.candidates_for(context, search, Engine::Claude)?;
         candidates.extend(self.candidates_for(context, search, Engine::Codex)?);
+        // Separate directory/name accounting preserves Copilot coverage when core
+        // providers exhaust their enumeration budgets; the same deadline applies.
+        let mut copilot_search = Search {
+            cutoff: search.cutoff,
+            ..Search::default()
+        };
+        candidates.extend(self.copilot_candidates(context, &mut copilot_search)?);
+        search.partial |= copilot_search.partial;
+        search.changed |= copilot_search.changed;
         Ok(candidates)
     }
 
@@ -128,21 +139,99 @@ impl Sources {
         Ok(candidates)
     }
 
+    fn copilot_candidates(&self, context: &Context, search: &mut Search) -> Result<Vec<Candidate>> {
+        let mut candidates = Vec::new();
+        let Some(root_path) = self.copilot.as_deref() else {
+            return Ok(candidates);
+        };
+        let Some(root) = search.root(context, root_path)? else {
+            return Ok(candidates);
+        };
+        let names = search.names(context, &root)?;
+        for name in names.iter().rev() {
+            if !search.within_cutoff() {
+                break;
+            }
+            let Some(id) = name.to_str().and_then(|v| {
+                ReportedEngine::Copilot.parse_session(v)?;
+                ResumeSessionId::parse(v)
+            }) else {
+                continue;
+            };
+            if candidates.len() == 300 {
+                search.partial = true;
+                break;
+            }
+            let Some(parent) = search.child(context, &root, Path::new(name))? else {
+                continue;
+            };
+            let file = Path::new("events.jsonl");
+            let Some(metadata) = record_metadata(context, search, &parent, file)? else {
+                continue;
+            };
+            candidates.push(Candidate {
+                parent: parent.path().to_owned(),
+                directory: parent.identity(),
+                name: file.as_os_str().to_owned(),
+                metadata,
+                engine: ReportedEngine::Copilot,
+                id,
+            });
+        }
+        Ok(candidates)
+    }
+
     pub fn resume_record(
         &self,
         context: &Context,
-        engine: Engine,
+        engine: ReportedEngine,
         id: &ResumeSessionId,
     ) -> Result<Option<ResumeRecord>> {
         context.ensure_live()?;
+        if engine.parse_session(id.as_str()).is_none() {
+            return Ok(None);
+        }
         let mut search = history_search();
-        let mut candidates = self.history_candidates(context, &mut search)?;
+        if engine == ReportedEngine::Copilot {
+            let found = copilot::visit(
+                context,
+                &mut search,
+                self.copilot.as_deref(),
+                id.as_session_id(),
+                super::FILE_BYTES,
+                |search, record| {
+                    let n = record.file.metadata().len.min(history::HEADER_BYTES as u64) as usize;
+                    let bytes = record.file.read_window_stable(context, 0, n)?;
+                    if !record.still_named(context, search)? {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
+                    if !copilot::header_matches(&bytes, id.as_session_id()) {
+                        return Ok(None);
+                    }
+                    Ok(Some(ResumeRecord {
+                        parent: record.parent.path().to_owned(),
+                        directory: record.parent.identity(),
+                        name: record.name.as_os_str().to_owned(),
+                        metadata: record.file.metadata(),
+                    }))
+                },
+            )?;
+            if found.is_none() && search.changed {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+            }
+            return Ok(found);
+        }
+        let ReportedEngine::Core(core) = engine else {
+            unreachable!()
+        };
+        let mut candidates = self.candidates_for(context, &mut search, core)?;
         candidates.retain(|candidate| candidate.engine == engine && candidate.id == *id);
         search.cutoff = None;
         candidates.sort_unstable_by(Candidate::recent_first);
         let bytes = match engine {
-            Engine::Claude => 0,
-            Engine::Codex => codex::HEADER_BYTES as usize,
+            ReportedEngine::Core(Engine::Claude) => 0,
+            ReportedEngine::Core(Engine::Codex) => codex::HEADER_BYTES as usize,
+            ReportedEngine::Copilot => unreachable!(),
         };
         for candidate in candidates.into_iter().take(HEADERS) {
             if candidate
@@ -198,7 +287,7 @@ fn collect(
             directory: parent.identity(),
             name: name.clone(),
             metadata,
-            engine,
+            engine: engine.into(),
             id,
         });
     }
@@ -251,12 +340,18 @@ impl Candidate {
             search.partial = true;
             return Ok(None);
         };
-        if self.engine == Engine::Codex {
+        if self.engine == ReportedEngine::Core(Engine::Codex) {
             let header = &prefix[..prefix.len().min(codex::HEADER_BYTES as usize)];
             if !codex_session_matches(header, self.id.as_str()) {
                 search.partial = true;
                 return Ok(None);
             }
+        }
+        if self.engine == ReportedEngine::Copilot
+            && !copilot::header_matches(&prefix, self.id.as_session_id())
+        {
+            search.partial = true;
+            return Ok(None);
         }
         if !file.still_named(context, search)? {
             search.changed = true;

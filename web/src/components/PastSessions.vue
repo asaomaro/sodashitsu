@@ -12,7 +12,7 @@ const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>(),
   heading = ref<HTMLElement>();
 const query = ref(""),
-  kind = ref<"" | "claude" | "codex">("");
+  kind = ref<"" | "claude" | "codex" | "copilot">("");
 const rows = shallowRef<readonly HistorySession[]>([]),
   selected = shallowRef<HistorySession | null>(null);
 const partial = ref(false),
@@ -27,7 +27,7 @@ let generation = 0,
   requested: {
     generation: number;
     query: string;
-    kind: "" | "claude" | "codex";
+    kind: "" | "claude" | "codex" | "copilot";
   } | null = null;
 const live = () => !closed && connection();
 function invalidate() {
@@ -179,7 +179,7 @@ onBeforeUnmount(() => {
       </h2>
       <button type="button" @click="emit('close')">閉じる</button>
     </div>
-    <p>このPCに保存されたClaude Code・Codexの会話です。</p>
+    <p>このPCに保存されたClaude Code・Codex・GitHub Copilot CLIの会話です。</p>
     <form @submit.prevent="search">
       <label
         >検索<input
@@ -191,6 +191,7 @@ onBeforeUnmount(() => {
           <option value="">すべて</option>
           <option value="claude">Claude Code</option>
           <option value="codex">Codex</option>
+          <option value="copilot">GitHub Copilot CLI</option>
         </select></label
       ><button type="submit">検索・更新</button>
     </form>
@@ -208,7 +209,7 @@ onBeforeUnmount(() => {
         >
           <strong>{{ row.title }}</strong
           ><span
-            >{{ row.kind === "claude" ? "Claude Code" : "Codex" }} ·
+            >{{ row.kind === "claude" ? "Claude Code" : row.kind === "codex" ? "Codex" : "GitHub Copilot CLI" }} ·
             {{ row.cwd ?? "フォルダ不明" }} ·
             {{ new Date(row.updated_at).toLocaleString() }} ·
             {{ row.session_id }}</span

@@ -12,3 +12,18 @@ it('validates bounded current catalogue, query and child identity', () => {
   const source = {workspace_id:W,pane_id:P,run_id:R};
   expect(() => historyChild({workspace_id:W,tab_id:T,pane_id:R,run_id:P}, source)).toThrow();
 });
+
+it('validates Copilot session IDs against their kind without changing the spelling', async () => {
+  const { historyResumeParams } = await import('../src/agent-history');
+  const id = 'F273B50F-F048-4947-81E0-68C86D4F239D';
+  const copilot = {kind:'copilot',session_id:id,title:'Copilot',cwd:'/tmp/project',updated_at:1} as const;
+  const claude = {kind:'claude',session_id:'thread_1',title:'Claude',cwd:null,updated_at:2} as const;
+  expect(historyCatalogue({sessions:[claude,copilot],partial:false}).sessions).toEqual([claude,copilot]);
+  expect(historyQuery({kind:'copilot',query:'project'})).toEqual({kind:'copilot',query:'project',limit:100});
+  expect(historyResumeParams({workspace_id:W,pane_id:P,run_id:R},copilot).session_id).toBe(id);
+  for (const bad of ['00000000-0000-0000-0000-000000000000','F273B50F','-flag','f273b50ff048494781e068c86d4f239d']) {
+    expect(() => historyCatalogue({sessions:[{...copilot,session_id:bad}],partial:false})).toThrow();
+    expect(() => historyResumeParams({workspace_id:W,pane_id:P,run_id:R},{...copilot,session_id:bad})).toThrow();
+  }
+  expect(historyResumeParams({workspace_id:W,pane_id:P,run_id:R},claude).session_id).toBe('thread_1');
+});

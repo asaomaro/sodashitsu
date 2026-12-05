@@ -308,18 +308,31 @@ mod linux {
     impl InitialLaunch {
         pub fn resume(
             root: &Path,
-            engine: sodashitsu_protocol::agent_report::Engine,
+            engine: sodashitsu_protocol::agent_report::ReportedEngine,
             session: &sodashitsu_protocol::agent_history::ResumeSessionId,
             search_path: &OsStr,
             cancel: &Cancellation,
         ) -> Result<Self> {
-            use sodashitsu_protocol::agent_report::Engine;
+            use sodashitsu_protocol::{
+                agent_kind::AgentKind,
+                agent_report::{Engine, ReportedEngine},
+            };
 
-            let mut launch = Self::interactive(root, engine, search_path, cancel)?;
+            if engine.parse_session(session.as_str()).is_none() {
+                return Err(Error::Invalid);
+            }
+            let kind = match engine {
+                ReportedEngine::Core(Engine::Claude) => AgentKind::Claude,
+                ReportedEngine::Core(Engine::Codex) => AgentKind::Codex,
+                ReportedEngine::Copilot => AgentKind::Copilot,
+            };
+            let mut launch = Self::interactive(root, kind, search_path, cancel)?;
             let id = OsString::from(session.as_str());
             launch.args = match engine {
-                Engine::Claude => vec!["--resume".into(), id],
-                Engine::Codex => vec![
+                ReportedEngine::Core(Engine::Claude) | ReportedEngine::Copilot => {
+                    vec!["--resume".into(), id]
+                }
+                ReportedEngine::Core(Engine::Codex) => vec![
                     "resume".into(),
                     id,
                     "--cd".into(),
