@@ -1,5 +1,9 @@
 # テスト結果 — Webの同tab配置
 
+## 最終検証サマリ
+
+Rust 3 + Web unit 191 + browser 4 = **198 unique、最終失敗0**。正式browserはR1の切断回帰1件、R2のkeyboard/Swap/Edgeと応答喪失/Verify/lateBegin/authの2件、R3の停止source置換・位置・再起動保存1件。試行回数を件数へ加算しない。最終製品source e2d2ccc8、fixture43c03051、candidate-v3（5artifactはmanifest固定）。R1の影響外の切断catchの成功証拠は保持し、修正したfocus経路をR2/R3で再確認した。途中の型・回帰RED・fixture失敗は以下の履歴として残す。
+
 ## 実行したもの
 
 - T1: fmt check と限定 release arrangement_plan 3 passed / 0 failed。詳細はreview.mdのT1記録。
@@ -20,15 +24,27 @@ src/components/PaneArrangementDialog.vue(29,165): error TS18048: '__VLS_ctx.plan
 
 ## 起動確認（smoke）
 
-未実施。
+コミット済み外部worktreeで正式R1/R2/R3。最終R3 exit0/9.971秒、immutable receipt web-pane-arrangement-formal-v3（log SHA256 6fd5bf61e5769355eaa1d5cf80c56436e609b35d8452a352de84531a4b89673c）。R1/R2の生失敗は修正前に下へ保存。正式候補・config bytes/mode・source closureを前後照合済み。
 
 ## 受け入れ基準ごとの判定
 
-T2と正式結合の完了待ち。
+| AC | 判定 | 根拠 |
+| --- | --- | --- |
+| AC1 | pass | 実Webの選択/取消/Swap/Edge、sourceとpeerのDOM位置、全存続markerを再選択前に確認 |
+| AC2 | pass | 停止zoom sourceから隠れた稼働peerの明示Replace、取消のrun保持、peerだけ消えthird同run/marker維持。Rust既存owner契約も確認 |
+| AC3 | pass | 同pane/runの自然focusとecho、停止見出し、通常再起動後のlayout/UUIDとDOM上下位置 |
+| AC4 | pass | 実Apply200喪失/閉鎖/物理再接続→現接続Verify一回、再送0、遅いBeginの選択/logout境界、Verify不一致の観測中切断回帰 |
+| AC5 | pass | normal/bridge/認証/Origin/128KiB境界と既存TUI契約3件、関連transfer/client既存unit。未変更TUI/他OS全試験は行わない |
+| AC-I1 | pass | headingから開閉・確定前取消と送出後記録保持・再表示 |
+| AC-I2 | pass | 選択→Prepare→専用確定、戻る、Apply一回/取消0回 |
+| AC-I3 | pass | 実Tab/native select/Enter、IME compositionイベント模擬のEnter/Escape抑止 |
+| AC-I4 | pass | heading/Back、focused確認DOM維持、同source入力/停止見出し/Verify成功、旧応答からのfocus介入なし |
+| AC-I5 | pass | dialog中のpaste/wheel/keyの背景PTY送信増分0、復帰後の同run入力 |
+
 
 ## 未検証の穴
 
-正式browser、他OS、遠隔、OS実機IME。
+通常Linuxローカルに限定。他OS、遠隔、OS実機IMEはこのworkの対象外（compositionイベント模擬は実施）。ページ再読み込みを越える操作記録保存やプロセス引継ぎは提供しない。
 
 ## T2 decoder 回帰 RED（修正前）
 
@@ -371,3 +387,34 @@ formal: root/WT committed HEAD e2d2ccc837e73ab8e6fa0ce021bab15d40b1f54d, fixed5 
 ```
 
 停止status期待の試験修正後: typecheck/diffcheck成功、exit0/7.645秒、receipt web-pane-arrangement-t3-stopped-status-static-v1。配布物は再buildしない。
+
+## 正式smoke R3（停止status期待修正後）
+
+製品/candidate-v3は不変更、fixture HEAD43c03051。停止source置換の1ケースpass、他の成功ケースは繰り返さない。CLI依存確認のsymlink警告は既知のpre-script警告で、試験は実行されpassした。既存symlinkとlock/configを変更して隠していない。
+
+```text
+PRIVATE_ENVIRONMENT /tmp/soda-web-pane-arrangement-formal-v3-e37n76j2
+RUN ["/usr/bin/python3", "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-pane-arrangement-primary/formal-v3.py"]
+smoke: 20261205-native-web-pane-arrangement
+$ cd /workspaces/sodashitsu-local-work-smoke-dec04 && SODA_SERVER_BIN=/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-pane-arrangement-primary/candidate-v3/soda /home/asaomaro/.cache/node/corepack/v1/pnpm/12.10.1/pnpm-native --dir web exec playwright test --config playwright.config.ts web-pane-arrangement.spec.ts --grep 'stopped zoomed'
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 1s)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/workspaces/sodashitsu-local-work-smoke-
+      dec04/web/node_modules": workspace hoist directory is not a real
+      directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 1 test using 1 worker
+
+[1/1] tests/web-pane-arrangement.spec.ts:63:1 › stopped zoomed source replaces only the hidden peer and persists its layout
+  1 passed (8.1s)
+smoke: pass (exit 0)
+formal: root/WT committed HEAD 43c0305114871111cafa39073e990894c327af48, fixed5 artifacts, product closure unchanged, config bytes/mode restored
+```

@@ -2850,11 +2850,14 @@
             ".aidev/works/20261204-native-web-graph-pane-create/review.md",
             ".aidev/works/20261204-native-web-pane-transfer/test-result.md",
             ".aidev/works/20261204-native-web-pane-transfer/review.md",
-            ".aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md"
+            ".aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md",
+            ".aidev/works/20261205-native-web-pane-arrangement/test-result.md",
+            ".aidev/works/20261205-native-web-pane-arrangement/review.md",
+            ".aidev/works/20261205-native-web-pane-arrangement/acceptance-scope.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既存の画面・機能の受入を照合し、残る配置・任意の work binding 管理・操作の入口を検証。",
           "weight": "1/12",
-          "progressNote": "Linux通常Vueグラフのペイン追加・初期担当名・任意監督に加え、Webから既存/新規tabへの端末移動を受入。同UUID/runの入出力、通常保存、結果不明の保持と再接続後Verify、確認と完了のfocusを実確認した。残る同tab内配置・任意work binding等の管理は未受入でstatus remainingを維持する"
+          "progressNote": "Linux通常Vueのグラフからのペイン追加・初期担当名・任意監督、別tabへの端末移動に加え、同tab内の入替え・辺移動・明示置換を受入。同UUID/runの出力と入力、停止sourceの見出し、隠れた存続端末の描画、再起動後の配置、結果不明の保持/現接続Verify/focusを確認した。残る具体的な画面管理としてworkspace命名・順・手動group等の入口を照合する。固定TSに任意work binding GUIは見つからず、その新設を必須残件にしない。広い段階はremainingを維持する"
         }
       ],
       "weight": "1/1"
@@ -3352,7 +3355,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-12-05T00:19:55Z",
+  "as_of": "2026-12-05T01:16:19Z",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }

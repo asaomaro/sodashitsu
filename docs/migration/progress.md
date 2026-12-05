@@ -3,7 +3,7 @@
 
 基準: 2026-11-29-v2
 
-集計時点: 2026-12-05T00:19:55Z
+集計時点: 2026-12-05T01:16:19Z
 
 受入重み 55.42/67 (82.7%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 142/225 件（件数は参考値。重み率の分母は行数）
 
@@ -317,7 +317,7 @@
 - 残る会話・エージェント画面操作を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。別機器や他エンジンと、再開・要約・分岐以外の必須導線。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - 利用状況とアカウント枠を確認する（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。個別の受入済みペイン別取得を土台に、ダッシュボード・対象エンジン・機器・アカウント枠を照合。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - 別機器の残るワークスペース・グラフ・予約を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。遠隔Git読取りとプレビューは受入済み。別機器の残る管理導線とリモートデスクトップ表示を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
-- 作業先・タブ・エージェントの残る画面管理を使う（重み 1/12）: Linux通常Vueグラフのペイン追加・初期担当名・任意監督に加え、Webから既存/新規tabへの端末移動を受入。同UUID/runの入出力、通常保存、結果不明の保持と再接続後Verify、確認と完了のfocusを実確認した。残る同tab内配置・任意work binding等の管理は未受入でstatus remainingを維持する。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-web-graph-pane-create/test-result.md](../../.aidev/works/20261204-native-web-graph-pane-create/test-result.md)、[.aidev/works/20261204-native-web-graph-pane-create/review.md](../../.aidev/works/20261204-native-web-graph-pane-create/review.md)、[.aidev/works/20261204-native-web-pane-transfer/test-result.md](../../.aidev/works/20261204-native-web-pane-transfer/test-result.md)、[.aidev/works/20261204-native-web-pane-transfer/review.md](../../.aidev/works/20261204-native-web-pane-transfer/review.md)、[.aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md](../../.aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md)
+- 作業先・タブ・エージェントの残る画面管理を使う（重み 1/12）: Linux通常Vueのグラフからのペイン追加・初期担当名・任意監督、別tabへの端末移動に加え、同tab内の入替え・辺移動・明示置換を受入。同UUID/runの出力と入力、停止sourceの見出し、隠れた存続端末の描画、再起動後の配置、結果不明の保持/現接続Verify/focusを確認した。残る具体的な画面管理としてworkspace命名・順・手動group等の入口を照合する。固定TSに任意work binding GUIは見つからず、その新設を必須残件にしない。広い段階はremainingを維持する。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-web-graph-pane-create/test-result.md](../../.aidev/works/20261204-native-web-graph-pane-create/test-result.md)、[.aidev/works/20261204-native-web-graph-pane-create/review.md](../../.aidev/works/20261204-native-web-graph-pane-create/review.md)、[.aidev/works/20261204-native-web-pane-transfer/test-result.md](../../.aidev/works/20261204-native-web-pane-transfer/test-result.md)、[.aidev/works/20261204-native-web-pane-transfer/review.md](../../.aidev/works/20261204-native-web-pane-transfer/review.md)、[.aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md](../../.aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md)、[.aidev/works/20261205-native-web-pane-arrangement/test-result.md](../../.aidev/works/20261205-native-web-pane-arrangement/test-result.md)、[.aidev/works/20261205-native-web-pane-arrangement/review.md](../../.aidev/works/20261205-native-web-pane-arrangement/review.md)、[.aidev/works/20261205-native-web-pane-arrangement/acceptance-scope.md](../../.aidev/works/20261205-native-web-pane-arrangement/acceptance-scope.md)
 
 ### T13.04 モバイル・アクセシビリティ・CLI／デスクトップとの画面連携
 - 全機能を実モバイル画面と入力で使う（重み 1/9）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。基盤の狭幅検証を越え、追加画面、タッチ・ソフトIME・端末復帰を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
@@ -353,6 +353,8 @@
 
 ### T12.02 タスク別のローカル履歴を維持して最終push
 - 全体受入後の最終成果物と履歴をGitHubに同期して照合する（重み 1/2）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17を全体で受け入れた最終候補を対象に、履歴を維持して作業ブランチとmainの公開内容を確認。根拠: [AGENTS.md](../../AGENTS.md)、[docs/migration/policy.md](policy.md)、[.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
+
+
 <!-- migration-progress:end -->
 
 ## 算定と更新

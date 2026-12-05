@@ -26,4 +26,9 @@
 - cross R2: 追加した置換後/再起動後のDOM位置の確認差分を独立再点検。CHECK: ok / FINDINGS: 0。root typecheck/diffcheck成功、receipt web-pane-arrangement-t3-geometry-static-v1 exit0/7.779秒。
 
 ## 最終独立レビュー
-未実施。
+
+fresh Terra medium、実装者・taskcheck/crossとは別contextで全差分と全10AC/198 uniqueの証拠を点検。MUST: 0 / SHOULD: 0 / NIT: 0。T2 R2で引き継いだ切断catch修正、正式R1からのcloseNative/bodyとVerifybuttonのfocus修正、停止fixture修正も独立再レビューとして確認した。過去task/cross指摘は解消しており、finalの新規指摘へ二重加算しない。受入範囲で着地可。実行の重複なし、Linux local/他OS・遠隔・実OSIMEの区別を維持。
+
+## 着地前検査
+
+固定基準/重み/段階status/noteは着手前JSONと同一。progress --check/previousとaidev verify --strict、staged/unstaged diffcheckが成功。receipt web-pane-arrangement-deliver-checks-v1 exit0/0.556秒。19files +538/-51（.aidev除外、work全差分）。
