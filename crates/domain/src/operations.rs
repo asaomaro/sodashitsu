@@ -37,6 +37,8 @@ fn nullable_text<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    #[serde(skip_deserializing)]
+    WorkspaceOrganization(OrganizationEdit),
     AddWorkspace {
         cwd: String,
         shell: String,
@@ -454,6 +456,10 @@ impl SessionDocument {
         let mut removed = vec![];
         let mut outcome = EditOutcome::Updated { updated: true };
         match edit {
+            Edit::WorkspaceOrganization(edit) => {
+                let updated = edit.apply(&mut s)?;
+                outcome = EditOutcome::Updated { updated };
+            }
             Edit::AddWorkspace { cwd, shell } => {
                 let workspace = Workspace::single(cwd, shell)?;
                 let tab = &workspace.tabs[0];

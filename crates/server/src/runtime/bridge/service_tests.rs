@@ -1934,7 +1934,7 @@ async fn graph_read_rejects_a_current_remote_terminal_actor() {
 }
 
 #[tokio::test]
-async fn web_arrangement_plan_and_transfer_reject_bridge_fixed_grant() {
+async fn workspace_organization_web_arrangement_plan_and_transfer_reject_bridge_fixed_grant() {
     use crate::runtime::{Error, panes::Operation};
     use sodashitsu_protocol::local_tui::{
         ArrangementReply, ArrangementRequest, ArrangementScreen, PaneManagementRejection,
@@ -2022,8 +2022,23 @@ async fn web_arrangement_plan_and_transfer_reject_bridge_fixed_grant() {
             code: PaneManagementRejection::Unauthorized
         }
     ));
+    let organization = sodashitsu_protocol::workspace_organization::Request::CreateGroup {
+        group_id: id(),
+        label: "bridge denied".into(),
+    };
+    assert!(matches!(
+        shared
+            .panes
+            .call(
+                secret.clone(),
+                Operation::WorkspaceOrganization(organization)
+            )
+            .await,
+        Err(Error::Unauthorized)
+    ));
     let cookie = format!("{}={}", shared.auth.cookies().as_str(), secret.expose());
     for path in [
+        sodashitsu_protocol::workspace_organization::PATH,
         "/api/v1/terminal/move-pane/screen",
         "/api/v1/terminal/move-pane",
         "/api/v1/terminal/arrange-pane",

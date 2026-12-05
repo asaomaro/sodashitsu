@@ -3,8 +3,12 @@ pub mod graph_layout;
 pub mod graph_links;
 mod model;
 mod operations;
+mod workspace_organization;
 pub use operations::{
     AppEdit, Change, Edge, Edit, EditError, EditOutcome, TaskPane, nearest_parent_split,
+};
+pub use workspace_organization::{
+    OrganizationDestination, OrganizationDirection, OrganizationEdit,
 };
 mod validate;
 pub use model::*;

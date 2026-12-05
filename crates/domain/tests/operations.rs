@@ -744,3 +744,164 @@ fn transfer_inserts_right_and_preserves_remaining_layout() {
     );
     assert!(serde_json::from_str::<Edit>(&format!(r#"{{"op":"move_terminal_pane","source":"{pane}","workspace_id":"{wid}","tab_id":null,"reserved_id":"{split_id}"}}"#)).is_err());
 }
+
+#[test]
+fn workspace_organization_preserves_structure_and_orders_members() {
+    let (doc, first, _, _) = initial();
+    let second = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let third = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let (second_id, third_id) = (second.id, third.id);
+    let mut snapshot = doc.snapshot().clone();
+    snapshot.workspaces.extend([second, third]);
+    let doc = SessionDocument::new(snapshot).unwrap();
+    let original = doc.snapshot().clone();
+    let group = new_id().unwrap();
+    let organize =
+        |doc: &SessionDocument, op| doc.plan(Edit::WorkspaceOrganization(op), 42).unwrap();
+    let doc = organize(
+        &doc,
+        OrganizationEdit::CreateGroup {
+            group_id: group,
+            label: "組".into(),
+        },
+    )
+    .document;
+    let destination = || {
+        Some(OrganizationDestination {
+            group_id: group,
+            expected_label: "組".into(),
+        })
+    };
+    let doc = organize(
+        &doc,
+        OrganizationEdit::SetMembership {
+            workspace_id: first,
+            expected_group_id: None,
+            destination: destination(),
+        },
+    )
+    .document;
+    let doc = organize(
+        &doc,
+        OrganizationEdit::SetMembership {
+            workspace_id: second_id,
+            expected_group_id: None,
+            destination: destination(),
+        },
+    )
+    .document;
+    let change = organize(
+        &doc,
+        OrganizationEdit::MoveWorkspace {
+            workspace_id: second_id,
+            expected_group_id: Some(group),
+            direction: OrganizationDirection::Previous,
+            expected_neighbor_id: Some(first),
+        },
+    );
+    assert!(change.added.is_empty() && change.removed.is_empty());
+    let doc = change.document;
+    assert_eq!(doc.snapshot().focus, original.focus);
+    for old in &original.workspaces {
+        let new = doc
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == old.id)
+            .unwrap();
+        assert_eq!(new.tabs, old.tabs);
+        assert_eq!(new.active_tab_id, old.active_tab_id);
+    }
+    assert!(
+        doc.plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::DeleteGroup {
+                group_id: group,
+                expected_label: "組".into(),
+                expected_member_ids: vec![first, second_id]
+            }),
+            1
+        )
+        .is_err()
+    );
+    let change = organize(
+        &doc,
+        OrganizationEdit::DeleteGroup {
+            group_id: group,
+            expected_label: "組".into(),
+            expected_member_ids: vec![second_id, first],
+        },
+    );
+    assert_eq!(
+        change
+            .document
+            .snapshot()
+            .workspaces
+            .iter()
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        vec![third_id, second_id, first]
+    );
+    assert!(change.document.snapshot().groups.is_empty());
+    let edge = organize(
+        &change.document,
+        OrganizationEdit::MoveWorkspace {
+            workspace_id: third_id,
+            expected_group_id: None,
+            direction: OrganizationDirection::Previous,
+            expected_neighbor_id: None,
+        },
+    );
+    assert!(matches!(
+        edge.outcome,
+        EditOutcome::Updated { updated: false }
+    ));
+    assert!(
+        change
+            .document
+            .plan(
+                Edit::WorkspaceOrganization(OrganizationEdit::MoveWorkspace {
+                    workspace_id: third_id,
+                    expected_group_id: None,
+                    direction: OrganizationDirection::Next,
+                    expected_neighbor_id: None
+                }),
+                1
+            )
+            .is_err()
+    );
+    assert!(
+        doc.plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::CreateGroup {
+                group_id: first,
+                label: "duplicate".into()
+            }),
+            1
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn workspace_organization_not_decoded_by_generic_edit() {
+    let value = serde_json::json!({"op":"workspace_organization", "group_id":new_id().unwrap(), "label":"x"});
+    assert!(serde_json::from_value::<Edit>(value).is_err());
+    let value =
+        serde_json::json!({"op":"rename_workspace", "workspace_id":new_id().unwrap(), "label":"x"});
+    assert!(serde_json::from_value::<Edit>(value).is_ok());
+}
+
+#[test]
+fn workspace_organization_rejects_non_rfc_v4() {
+    let (doc, _, _, _) = initial();
+    let group_id = Uuid::parse_str("00000000-0000-4000-0000-000000000001").unwrap();
+    assert!(matches!(
+        doc.plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::CreateGroup {
+                group_id,
+                label: "invalid variant".into(),
+            }),
+            1,
+        ),
+        Err(EditError::InvalidInput)
+    ));
+}

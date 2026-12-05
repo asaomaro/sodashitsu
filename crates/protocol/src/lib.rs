@@ -235,3 +235,6 @@ pub mod work_memory;
 
 #[cfg(feature = "json")]
 pub mod terminal_files;
+
+#[cfg(feature = "json")]
+pub mod workspace_organization;

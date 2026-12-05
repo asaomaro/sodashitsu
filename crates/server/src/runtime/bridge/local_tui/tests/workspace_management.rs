@@ -428,3 +428,239 @@ async fn private_workspace_management_checks_context_and_survives_disconnect() {
     drop(socket);
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn workspace_organization_http_auth_stale_and_caller_drop() {
+    use sodashitsu_protocol::workspace_organization::PATH;
+    let fixture = AgentHttpFixture::with_nested_project().await;
+    let scope = scope(&fixture).await;
+    let session = attach(fixture.config.state_dir.clone()).await.unwrap();
+    let address = fixture.server.address();
+    let base = fixture.server.url();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let cookie = format!("soda_rust_session={}", session.credential.expose());
+    assert_eq!(
+        client
+            .get(format!("{base}{PATH}"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        client
+            .get(format!("{base}{PATH}"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::NO_CONTENT
+    );
+    let id = fixture
+        .server
+        .shared
+        .panes
+        .source()
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces[0]
+        .id;
+    let body = serde_json::json!({"op":"rename_workspace", "workspace_id":id,"expected_label":"","expected_group_id":null,"label":"workspace-organization"});
+    let bad_origin = client
+        .post(format!("{base}{PATH}"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, "http://example.invalid")
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_origin.status(), reqwest::StatusCode::FORBIDDEN);
+    let generic = client
+        .post(format!("{base}/api/v1/workspace-operations"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, base.as_str())
+        .json(&serde_json::json!({"op":"workspace_organization"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(generic.status(), reqwest::StatusCode::BAD_REQUEST);
+    let stale = serde_json::json!({"op":"rename_workspace", "workspace_id":id,"expected_label":"stale","expected_group_id":null,"label":"x"});
+    let response = client
+        .post(format!("{base}{PATH}"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, base.as_str())
+        .json(&stale)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["code"],
+        "target_changed"
+    );
+    let valid_body = stale.to_string();
+    let maximum = sodashitsu_protocol::workspace_organization::MAX_BODY_BYTES;
+    let exact = format!("{}{}", valid_body, " ".repeat(maximum - valid_body.len()));
+    let response = client
+        .post(format!("{base}{PATH}"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, base.as_str())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(exact.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
+    let response = client
+        .post(format!("{base}{PATH}"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, base.as_str())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(format!("{exact} "))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+    let unchanged = serde_json::json!({"op":"rename_workspace", "workspace_id":id,"expected_label":"","expected_group_id":null,"label":""});
+    let before = fixture.server.shared.panes.source().current().unwrap();
+    let response = client
+        .post(format!("{base}{PATH}"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, base.as_str())
+        .json(&unchanged)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["result"],
+        "unchanged"
+    );
+    assert!(std::sync::Arc::ptr_eq(
+        &before,
+        &fixture.server.shared.panes.source().current().unwrap()
+    ));
+    let (entered, release) = fixture.server.shared.files.pause_next_domain_save();
+    let mut stream = http_stream(scope).await;
+    let body = body.to_string();
+    let request = format!(
+        "POST {PATH} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nCookie: {cookie}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    timeout(DEADLINE, entered).await.unwrap().unwrap();
+    drop(stream);
+    drop(release);
+    timeout(DEADLINE, async {
+        loop {
+            if fixture
+                .server
+                .shared
+                .panes
+                .source()
+                .current()
+                .unwrap()
+                .snapshot()
+                .workspaces[0]
+                .label
+                == "workspace-organization"
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let saved = sodashitsu_domain::SessionDocument::parse(
+        &std::fs::read(fixture.config.state_dir.join("session.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        saved.snapshot().workspaces[0].label,
+        "workspace-organization"
+    );
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn workspace_organization_revoked_session_after_acceptance_is_unknown() {
+    use sodashitsu_protocol::workspace_organization::PATH;
+    let fixture = AgentHttpFixture::with_nested_project().await;
+    let base = fixture.server.url();
+    let client = fixture.client.clone();
+    let cookie = fixture.cookie.clone();
+    let id = fixture.workspace;
+    let body = serde_json::json!({"op":"rename_workspace","workspace_id":id,"expected_label":"","expected_group_id":null,"label":"accepted"});
+    let (entered, release) = fixture.server.shared.files.pause_next_domain_save();
+    let request_client = client.clone();
+    let request_base = base.clone();
+    let request_cookie = cookie.clone();
+    let pending = tokio::spawn(async move {
+        request_client
+            .post(format!("{request_base}{PATH}"))
+            .header(header::COOKIE, request_cookie)
+            .header(header::ORIGIN, request_base.as_str())
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+    });
+    timeout(DEADLINE, entered).await.unwrap().unwrap();
+    let secret = fixture.secret();
+    let logout_client = client.clone();
+    let logout_base = base.clone();
+    let logout_cookie = cookie.clone();
+    let logout = tokio::spawn(async move {
+        logout_client
+            .post(format!("{logout_base}/api/v1/logout"))
+            .header(header::COOKIE, logout_cookie)
+            .header(header::ORIGIN, logout_base.as_str())
+            .send()
+            .await
+            .unwrap()
+    });
+    timeout(DEADLINE, async {
+        while fixture.server.shared.auth.verify_session(Some(&secret)) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(release);
+    let response = timeout(DEADLINE, logout).await.unwrap().unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let response = timeout(DEADLINE, pending).await.unwrap().unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["status"],
+        "outcome_unknown"
+    );
+    assert_eq!(
+        client
+            .get(format!("{base}{PATH}"))
+            .header(header::COOKIE, cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        fixture
+            .server
+            .shared
+            .panes
+            .source()
+            .current()
+            .unwrap()
+            .snapshot()
+            .workspaces[0]
+            .label,
+        "accepted"
+    );
+    fixture.finish().await;
+}

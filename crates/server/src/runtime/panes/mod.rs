@@ -226,6 +226,8 @@ pub(super) enum Operation {
         sodashitsu_protocol::local_tui::TabManagementRequest,
         ConnectionGrant,
     ),
+    #[cfg(target_os = "linux")]
+    WorkspaceOrganization(sodashitsu_protocol::workspace_organization::Request),
     Remove(Uuid),
     Edit(sodashitsu_domain::Edit),
     App(crate::runtime::apps::control::AppJob),

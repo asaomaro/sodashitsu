@@ -12,6 +12,9 @@ mod tab_management;
 #[cfg(target_os = "linux")]
 #[path = "http/workspace_management.rs"]
 mod workspace_management;
+#[cfg(target_os = "linux")]
+#[path = "http/workspace_organization.rs"]
+mod workspace_organization;
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
@@ -275,7 +278,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let allow = response.headers().get(header::ALLOW).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
         #[cfg(target_os = "linux")]
-        let machine = tab_management::sanitize(&response)
+        let machine = workspace_organization::sanitize(&response)
+            .or_else(|| tab_management::sanitize(&response))
             .or_else(|| pane_transfer::sanitize(&response))
             .or_else(|| machines::sanitize(&response))
             .or_else(|| reminders::sanitize(&response))
@@ -315,6 +319,11 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
 }
 async fn receive_body(request: Request, next: Next) -> Response {
     let limit = if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/workspace-organization"
+    {
+        512 * 1024
+    } else if cfg!(target_os = "linux")
         && request.method() == axum::http::Method::POST
         && request.uri().path() == "/api/v1/terminal/move-pane/screen"
     {
@@ -1039,6 +1048,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = Router::new()
         .route(
+            sodashitsu_protocol::workspace_organization::PATH,
+            get(workspace_organization::available).post(workspace_organization::manage),
+        )
+        .route(
             sodashitsu_protocol::local_tui::ARRANGE_PANE_PATH,
             post(pane_arrangement::manage),
         )
@@ -1059,6 +1072,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
 pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
     complete_router(
         Router::new()
+            .route(
+                sodashitsu_protocol::workspace_organization::PATH,
+                get(workspace_organization::available).post(workspace_organization::manage),
+            )
             .route(
                 sodashitsu_protocol::local_tui::MOVE_PANE_PATH,
                 post(pane_transfer::manage),

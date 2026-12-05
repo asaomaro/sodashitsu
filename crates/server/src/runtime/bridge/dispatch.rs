@@ -591,3 +591,16 @@ mod terminal_file_path_tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod workspace_organization_tests {
+    use super::*;
+    #[test]
+    fn workspace_organization_is_not_a_bridge_route() {
+        let path = sodashitsu_protocol::workspace_organization::PATH;
+        for method in [Method::GET, Method::POST] {
+            assert!(!path_allowed(&method, path, ChannelKind::Http));
+            assert!(!path_allowed(&method, path, ChannelKind::OperatorRequests));
+        }
+    }
+}

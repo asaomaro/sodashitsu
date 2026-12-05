@@ -31,6 +31,9 @@ mod topology;
 #[path = "workspace_management.rs"]
 mod workspace_management;
 #[cfg(target_os = "linux")]
+#[path = "workspace_organization.rs"]
+mod workspace_organization;
+#[cfg(target_os = "linux")]
 use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
     AuthenticatedJob, Job, Operation, Source,
@@ -1847,6 +1850,8 @@ impl State {
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
             Operation::Edit(edit) => self.edit(edit).await,
+            #[cfg(target_os = "linux")]
+            Operation::WorkspaceOrganization(..) => Err(Error::Internal),
             Operation::App(job) => {
                 #[cfg(test)]
                 job.before_select().await;
@@ -3269,10 +3274,28 @@ impl State {
             let _ = job.reply.send(result);
             return;
         }
+        #[cfg(target_os = "linux")]
+        let operation = match job.operation {
+            Operation::WorkspaceOrganization(request) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.organize_workspace(request, job.secret).await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            operation => operation,
+        };
+        #[cfg(not(target_os = "linux"))]
+        let operation = job.operation;
         let result = if self.clients.status() == Status::Fault {
             Err(Error::Persistence)
         } else if self.auth.verify_session(Some(&job.secret)) {
-            self.execute(job.operation).await
+            self.execute(operation).await
         } else {
             Err(Error::Unauthorized)
         };
