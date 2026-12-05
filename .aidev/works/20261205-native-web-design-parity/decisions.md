@@ -32,3 +32,6 @@
 - D18: worktree削除はt3-worktree-removal-boundary.mdの狭い既存Landlock拡張で進める。内容の削除権限はpinned checkout/selected adminだけ、親はREMOVE_DIRのみ。原典も防いでいないsame UIDの最終名前差替えについて完全inode削除保証を新要件にしない一方、外部ファイル内容の読取/変更/削除を許可しない。前後の実状態を照合し、Git非0を未実行と偽らずpartial/unknownを保持する。実Gitの通常/force/差替え検証に通るまでremove受入とはしない。現在のlist/create段階ではremoveは明示unavailable。
 
 - D19: 認証HTTPの受理前try_lock_ownedで同時受付を有界化し、guardを保存・結果集計まで所有する。キュー待ちのdetached taskを新設しない。原典の接続元別/全体の試行窓は維持、競合の負荷拒否は429/Retry-After=1。以後、小さなHTTPエラー保持修正だけのために巨大なserver libの同じ試験を再コンパイルせず、実binと同じprivate HTTP回帰で前後を確認し、次のRust機能batchで必要lib対象をまとめる。
+
+- D20: PTYの色/明暗照会に対する現在テーマは、t3-settings-completion.mdの単一normal WS `terminal_theme` と既存購読/run/成功resizeの記録で結線する。paletteのRGB/ANSI16とappearanceは固定原典表から送り、Rust側のANSI16〜255とcellpixelsを保持する。色の報告はサイズ権限を作らず、fit解除/購読解除/接続・run失効で優先記録を失効する。新しいview申告やサイズ調停・旧client.themeのwireは導入しない。boot/選択色は実検証済だが、PTY契約は実queryと所有対象試験に通るまで受入にしない。
+- D21: 実Chromiumで、端末からsettingsをkeydownで開くとkeyupがdialogへ届き、戻った直後のIME確定が欠落することを再現した。端末由来settingsのみ同じ実キーのkeyupをconsumeしてから開く。ルーター決定とkeydown消費、mouse/menu/ExtraKeys、他アクションは維持する。旧依存の内部旗操作・偽modifier・timer・全actionの遅延は入れない。取消は実term/DOMfocus/接続と選択に結び、global設定のためrun/resize権限を新条件にしない。原典にある他モーダルの未実証の問題へ範囲を広げず、同じcomposition/PTY回帰で正例を確認する。

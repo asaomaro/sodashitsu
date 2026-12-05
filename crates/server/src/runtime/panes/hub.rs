@@ -375,6 +375,8 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     launch_defaults: terminal_launch::LaunchDefaults,
     #[cfg(target_os = "linux")]
+    theme_launch: bool,
+    #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
     #[cfg(target_os = "linux")]
     graph_sampling: GraphSampling,
@@ -1267,6 +1269,8 @@ impl State {
             #[cfg(target_os = "linux")]
             launch_defaults: terminal_launch::LaunchDefaults::capture(),
             #[cfg(target_os = "linux")]
+            theme_launch: false,
+            #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
             #[cfg(target_os = "linux")]
             graph_sampling: GraphSampling::default(),
@@ -1541,6 +1545,21 @@ impl State {
             self.files.clone(),
             self.spawns.clone(),
             self.render_budget.clone(),
+            {
+                #[cfg(target_os = "linux")]
+                let enabled = self.theme_launch;
+                #[cfg(not(target_os = "linux"))]
+                let enabled = false;
+                enabled.then(|| {
+                    owner::ThemeBinding::new(
+                        self.clients.clone(),
+                        self.auth.clone(),
+                        self.source.clone(),
+                        pane.id,
+                        run.id,
+                    )
+                })
+            },
         )
         .await
     }
@@ -1908,6 +1927,10 @@ impl State {
                 self.manage_terminal_workspace(request, grant).await
             }
             #[cfg(target_os = "linux")]
+            Operation::ManageLinkedWorkspaces(request, grant) => {
+                self.manage_linked_workspaces(request, grant).await
+            }
+            #[cfg(target_os = "linux")]
             Operation::ManageTerminalTab(request, grant) => {
                 self.manage_terminal_tab(request, grant).await
             }
@@ -2044,6 +2067,15 @@ impl State {
             }
             Operation::Observe(id, run, grant, reply) => {
                 grant.check()?;
+                let theme_binding = grant.normal_session().then(|| {
+                    owner::ThemeBinding::new(
+                        self.clients.clone(),
+                        self.auth.clone(),
+                        self.source.clone(),
+                        id,
+                        run,
+                    )
+                });
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.refresh().await?;
                 if slot.run_id != Some(run) {
@@ -2051,6 +2083,9 @@ impl State {
                 }
                 let mut observed = None;
                 if let Some(handle) = &slot.handle {
+                    if let Some(binding) = theme_binding {
+                        handle.bind_theme(binding)?;
+                    }
                     match handle.observe().await {
                         Err(Error::Closed) => {
                             if handle.observing() {
@@ -2093,7 +2128,9 @@ impl State {
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.refresh().await?;
                 let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                let activity_connection = grant.id();
                 let accepted = handle.input(grant, bytes).await?;
+                self.clients.themes.activity(activity_connection);
                 #[cfg(target_os = "linux")]
                 {
                     slot.revoke_prompt();
@@ -2106,13 +2143,28 @@ impl State {
             }
             Operation::Resize(id, run, grant, geometry) => {
                 grant.check()?;
+                let tab = self
+                    .current()?
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .flat_map(|workspace| &workspace.tabs)
+                    .find(|tab| tab.panes.iter().any(|pane| pane.id == id))
+                    .map(|tab| tab.id)
+                    .ok_or(Error::Conflict)?;
                 if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
                     return Err(Error::Conflict);
                 }
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.refresh().await?;
                 let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
-                handle.resize(grant, geometry).await?;
+                let ticket = self.clients.themes.ticket(grant.id(), id, run, tab);
+                handle.resize(grant.clone(), geometry).await?;
+                if grant.check().is_ok()
+                    && let Some(ticket) = ticket
+                {
+                    self.clients.themes.resized(ticket);
+                }
                 Ok(json!({"resized":true}))
             }
         }

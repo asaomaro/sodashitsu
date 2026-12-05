@@ -9,7 +9,10 @@ pub(super) const PANE_PATH: &str = "/api/v1/pane-management";
 pub(super) const WORKSPACE_PATH: &str = "/api/v1/workspace-management";
 pub(super) const TAB_PATH: &str = "/api/v1/tab-management";
 
-fn authorize(shared: &Arc<Shared>, headers: &HeaderMap) -> Result<(), tab_management::Failure> {
+fn authorize(
+    shared: &Arc<Shared>,
+    headers: &HeaderMap,
+) -> Result<crate::runtime::lifecycle::ConnectionGrant, tab_management::Failure> {
     use tab_management::Failure::Rejected;
     if shared.actor.is_some() {
         return Err(Rejected(TabManagementRejection::Unauthorized));
@@ -28,7 +31,7 @@ fn authorize(shared: &Arc<Shared>, headers: &HeaderMap) -> Result<(), tab_manage
     if !grant.is_normal_for(&shared.clients) {
         return Err(Rejected(TabManagementRejection::Unauthorized));
     }
-    Ok(())
+    Ok(grant)
 }
 
 pub(super) async fn pane(
@@ -46,10 +49,55 @@ pub(super) async fn workspace(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(error) = authorize(&shared, &headers) {
-        return tab_management::failure(error);
+    let grant = match authorize(&shared, &headers) {
+        Ok(grant) => grant,
+        Err(error) => return tab_management::failure(error),
+    };
+    let action = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| value.get("action")?.get("op")?.as_str().map(str::to_owned));
+    if !matches!(action.as_deref(), Some("inspect_linked" | "close_linked")) {
+        return workspace_management::manage(State(shared), headers, body).await;
     }
-    workspace_management::manage(State(shared), headers, body).await
+    use sodashitsu_protocol::local_tui::TabManagementRejection as Rejection;
+    use tab_management::Failure;
+    if single(&headers, "content-type") != Some("application/json") {
+        return tab_management::failure(Failure::Rejected(Rejection::InvalidInput));
+    }
+    let Ok(request) =
+        serde_json::from_slice::<crate::runtime::panes::LinkedWorkspaceRequest>(&body)
+    else {
+        return tab_management::failure(Failure::Rejected(Rejection::InvalidInput));
+    };
+    let Some(secret) = session(&headers, &shared) else {
+        return tab_management::failure(Failure::Rejected(Rejection::Unauthorized));
+    };
+    let value = match shared
+        .panes
+        .call(
+            secret,
+            crate::runtime::panes::Operation::ManageLinkedWorkspaces(request, grant),
+        )
+        .await
+    {
+        Ok(value) => value,
+        Err(crate::runtime::Error::Busy) => {
+            return tab_management::failure(Failure::Rejected(Rejection::Busy));
+        }
+        Err(crate::runtime::Error::Unauthorized) => {
+            return tab_management::failure(Failure::Rejected(Rejection::Unauthorized));
+        }
+        Err(_) => return tab_management::failure(Failure::Unknown),
+    };
+    use axum::response::IntoResponse;
+    match value.get("status").and_then(|v| v.as_str()) {
+        Some("ok") => axum::Json(value).into_response(),
+        Some("rejected") => match serde_json::from_value::<Rejection>(value["code"].clone()) {
+            Ok(code) => tab_management::failure(Failure::Rejected(code)),
+            Err(_) => tab_management::failure(Failure::Unknown),
+        },
+        _ => tab_management::failure(Failure::Unknown),
+    }
 }
 pub(super) async fn tab(
     State(shared): State<Arc<Shared>>,
@@ -168,5 +216,255 @@ mod tests {
         assert_eq!(legacy.status(), StatusCode::NOT_FOUND);
         drop(socket);
         fixture.finish().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn linked_close_binds_real_git_representatives_and_survives_cancelled_response() {
+        use crate::runtime::{Config, Server};
+        use sodashitsu_domain::{Edit, Focus, Group, SessionDocument, Snapshot, Workspace, new_id};
+        use std::{
+            fs,
+            os::unix::fs::{DirBuilderExt, PermissionsExt},
+        };
+        let root = std::env::temp_dir().join(format!("soda-linked-close-{}", new_id().unwrap()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let state = root.join("state");
+        fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
+        let repo = root.join("repo");
+        fs::create_dir(&repo).unwrap();
+        let git = crate::runtime::git_history::tests::fixture_git;
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["commit", "-qm", "initial", "--allow-empty"]);
+        let linked = root.join("linked");
+        git(
+            &repo,
+            &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+        );
+        let other = root.join("other");
+        fs::create_dir(&other).unwrap();
+        git(&other, &["init", "-q"]);
+        let ws = |path: &std::path::Path| {
+            Workspace::single(path.to_str().unwrap().into(), "/bin/cat".into()).unwrap()
+        };
+        let mut linked_a = ws(&linked);
+        let linked_b = ws(&linked);
+        let main = ws(&repo);
+        let other = ws(&other);
+        let group = new_id().unwrap();
+        linked_a.group_id = Some(group);
+        let main_id = main.id;
+        let linked_ids = [linked_a.id, linked_b.id];
+        let main_tab = main.tabs[0].id;
+        let main_pane = main.tabs[0].panes[0].id;
+        let layout = sodashitsu_domain::terminal_layout_digest(
+            &main.tabs[0].layout,
+            main.tabs[0].zoomed_pane_id,
+            [main_pane],
+        )
+        .unwrap();
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.groups.push(Group {
+            id: group,
+            label: "manual".into(),
+            collapsed: false,
+        });
+        snapshot.focus = Some(Focus {
+            workspace_id: main_id,
+            tab_id: main_tab,
+            pane_id: main_pane,
+        });
+        snapshot.workspaces = vec![linked_a, main, linked_b, other];
+        let file = state.join("session.json");
+        fs::write(
+            &file,
+            SessionDocument::new(snapshot).unwrap().to_json().unwrap(),
+        )
+        .unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let mut server = Server::start(Config {
+            state_dir: state,
+            listen: "127.0.0.1:0".parse().unwrap(),
+            tls: None,
+        })
+        .await
+        .unwrap();
+        let token = server.take_initial_token().unwrap();
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let login = client
+            .post(format!("{}/api/v1/login", server.url()))
+            .json(&serde_json::json!({"token":token.expose()}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::OK);
+        let cookie = login.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let started = client
+            .post(format!("{}/api/v1/panes/{main_pane}/start", server.url()))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(started.status(), StatusCode::OK);
+        let status: serde_json::Value = client
+            .get(format!("{}/api/v1/panes/{main_pane}/status", server.url()))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let run_id = status["run_id"].as_str().unwrap().to_owned();
+        let mut handshake = format!("ws://{}/api/v1/ws", server.address())
+            .into_client_request()
+            .unwrap();
+        for (name, value) in [
+            ("cookie", cookie.as_str()),
+            ("origin", server.url().as_str()),
+            ("sec-websocket-protocol", "soda.v1"),
+        ] {
+            handshake.headers_mut().insert(name, value.parse().unwrap());
+        }
+        let (mut socket, _) = tokio_tungstenite::connect_async(handshake).await.unwrap();
+        let welcome = tokio::time::timeout(Duration::from_secs(4), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+        let connection = welcome["connection_id"].as_str().unwrap().to_owned();
+        let focus = serde_json::json!({"workspace_id":main_id,"tab_id":main_tab,"pane_id":main_pane,"layout_digest":layout,"runs":[{"pane_id":main_pane,"run_id":run_id}]});
+        let path = format!("{}{WORKSPACE_PATH}", server.url());
+        let inspect = || {
+            client
+                .post(&path)
+                .header("cookie", &cookie)
+                .header("soda-connection-id", &connection)
+                .json(&serde_json::json!({"focus":focus,"action":{"op":"inspect_linked"}}))
+        };
+        let reply = inspect().send().await.unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
+        let value: serde_json::Value = reply.json().await.unwrap();
+        let ids = value["result"]["workspace_ids"].as_array().unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(ids[0], main_id.to_string());
+        let linked_id = uuid::Uuid::parse_str(ids[1].as_str().unwrap()).unwrap();
+        assert!(linked_ids.contains(&linked_id));
+        let digest = value["result"]["digest"].clone();
+        for id in linked_ids {
+            let document = server.shared.panes.source().current().unwrap();
+            let workspace = document
+                .snapshot()
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.id == id)
+                .unwrap();
+            let tab = &workspace.tabs[0];
+            let pane = tab.panes[0].id;
+            let linked_focus = serde_json::json!({"workspace_id":id,"tab_id":tab.id,"pane_id":pane,
+                "layout_digest":sodashitsu_domain::terminal_layout_digest(&tab.layout, tab.zoomed_pane_id, [pane]).unwrap(),"runs":[]});
+            let linked_response = client
+                .post(&path)
+                .header("cookie", &cookie)
+                .header("soda-connection-id", &connection)
+                .json(&serde_json::json!({"focus":linked_focus,"action":{"op":"inspect_linked"}}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(linked_response.status(), StatusCode::OK);
+            let linked_value: serde_json::Value = linked_response.json().await.unwrap();
+            assert_eq!(
+                linked_value["result"]["workspace_ids"],
+                serde_json::json!([])
+            );
+            assert!(linked_value["result"]["digest"].is_null());
+        }
+        let secret = server.shared.auth.cookies().parse(Some(&cookie)).unwrap();
+        server
+            .shared
+            .panes
+            .call(
+                secret,
+                crate::runtime::panes::Operation::Edit(Edit::RenameWorkspace {
+                    workspace_id: linked_id,
+                    label: "changed".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        let stale = client
+            .post(&path)
+            .header("cookie", &cookie)
+            .header("soda-connection-id", &connection)
+            .json(
+                &serde_json::json!({"focus":focus,"action":{"op":"close_linked","digest":digest}}),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        let value: serde_json::Value = inspect().send().await.unwrap().json().await.unwrap();
+        let digest = value["result"]["digest"].clone();
+        let (entered, release) = server.shared.files.pause_next_domain_prepared();
+        let close_client = client.clone();
+        let close_path = path.clone();
+        let close_cookie = cookie.clone();
+        let close_connection = connection.clone();
+        let close = tokio::spawn(async move {
+            close_client.post(close_path).header("cookie", close_cookie).header("soda-connection-id", close_connection)
+            .json(&serde_json::json!({"focus":focus,"action":{"op":"close_linked","digest":digest}})).send().await
+        });
+        tokio::time::timeout(Duration::from_secs(8), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        close.abort();
+        let _ = close.await;
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                let document = server.shared.panes.source().current().unwrap();
+                if !document
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .any(|workspace| workspace.id == main_id)
+                {
+                    assert!(
+                        !document
+                            .snapshot()
+                            .workspaces
+                            .iter()
+                            .any(|workspace| workspace.id == linked_id)
+                    );
+                    assert!(
+                        document
+                            .snapshot()
+                            .workspaces
+                            .iter()
+                            .any(|workspace| linked_ids.contains(&workspace.id))
+                    );
+                    assert_eq!(document.snapshot().workspaces.len(), 2);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        drop(socket);
+        assert!(server.shutdown().await.unwrap().complete);
+        fs::remove_dir_all(root).unwrap();
     }
 }

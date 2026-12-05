@@ -37,6 +37,7 @@ pub(super) struct FinalPane {
     pub render_sequence: u64,
 }
 enum Control {
+    BindTheme(ThemeBinding),
     #[cfg(all(test, target_os = "linux"))]
     InternalStop(oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
@@ -955,6 +956,11 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
+    pub(super) fn bind_theme(&self, theme: ThemeBinding) -> Result<()> {
+        self.send
+            .try_send(Control::BindTheme(theme))
+            .map_err(control_error)
+    }
     pub async fn observe(&self) -> Result<Receiver> {
         let (send, receive) = oneshot::channel();
         self.send
@@ -1089,8 +1095,80 @@ struct Started {
     lease: JoinHandle<Result<ExitReport>>,
 }
 /// Resource preparation is not activation and cannot create a child.
+pub(super) struct ThemeBinding {
+    clients: Arc<super::super::lifecycle::Clients>,
+    auth: crate::auth::AuthService,
+    source: super::Source,
+    pane: uuid::Uuid,
+    run: uuid::Uuid,
+    registered: bool,
+}
+impl ThemeBinding {
+    pub(super) fn new(
+        clients: Arc<super::super::lifecycle::Clients>,
+        auth: crate::auth::AuthService,
+        source: super::Source,
+        pane: uuid::Uuid,
+        run: uuid::Uuid,
+    ) -> Self {
+        Self {
+            clients,
+            auth,
+            source,
+            pane,
+            run,
+            registered: false,
+        }
+    }
+    fn register(&mut self) {
+        if !self.registered {
+            self.clients.themes.start_run(self.pane, self.run);
+            self.registered = true;
+        }
+    }
+    fn resolve(&self) -> QueryContext {
+        let tab = self
+            .source
+            .current()
+            .ok()
+            .and_then(|document| {
+                let mut pane_tabs = std::collections::BTreeMap::new();
+                let mut selected = None;
+                for tab in document
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .flat_map(|workspace| &workspace.tabs)
+                {
+                    for pane in &tab.panes {
+                        pane_tabs.insert(pane.id, tab.id);
+                    }
+                    if tab.panes.iter().any(|pane| pane.id == self.pane) {
+                        selected = Some((
+                            Some(tab.id),
+                            tab.panes.iter().map(|pane| pane.id).collect::<Vec<_>>(),
+                        ));
+                    }
+                }
+                self.clients.themes.reconcile_tabs(&pane_tabs);
+                selected
+            })
+            .unwrap_or_else(|| (None, vec![self.pane]));
+        self.clients.themes.resolve(tab.0, &tab.1, |id| {
+            self.clients.theme_connection_current(id, &self.auth)
+        })
+    }
+}
+impl Drop for ThemeBinding {
+    fn drop(&mut self) {
+        if self.registered {
+            self.clients.themes.end_run(self.pane, self.run);
+        }
+    }
+}
 pub(super) struct PreparedStart {
     terminal: LiveSession,
+    theme: Option<ThemeBinding>,
     permit: tokio::sync::OwnedSemaphorePermit,
     budget: RenderBudget,
     #[cfg(all(test, target_os = "linux"))]
@@ -1109,6 +1187,7 @@ pub(super) async fn prepare_start(
     let permit = slots.acquire_owned().await.map_err(|_| Error::Closed)?;
     Ok(PreparedStart {
         terminal,
+        theme: None,
         permit,
         budget,
         #[cfg(all(test, target_os = "linux"))]
@@ -1120,13 +1199,23 @@ pub(super) async fn start(
     files: Arc<StateFiles>,
     slots: Arc<Semaphore>,
     budget: RenderBudget,
+    theme: Option<ThemeBinding>,
 ) -> Result<Handle> {
-    prepare_start(slots, budget)
-        .await?
-        .activate(spec, files, None)
-        .await
+    let mut prepared = prepare_start(slots, budget).await?;
+    if let Some(theme) = theme {
+        prepared = prepared.with_theme(theme)?;
+    }
+    prepared.activate(spec, files, None).await
 }
 impl PreparedStart {
+    fn with_theme(mut self, mut theme: ThemeBinding) -> Result<Self> {
+        theme.register();
+        self.terminal
+            .update_context(theme.resolve())
+            .map_err(|_| Error::Internal)?;
+        self.theme = Some(theme);
+        Ok(self)
+    }
     /// Caller commits actual authority before this owned activation. The task
     /// launch value must travel into the real blocking syscall, never just its caller.
     pub(super) async fn activate(
@@ -1183,6 +1272,7 @@ impl PreparedStart {
     ) -> Result<Handle> {
         let Self {
             terminal,
+            theme,
             permit,
             budget,
             #[cfg(all(test, target_os = "linux"))]
@@ -1227,6 +1317,7 @@ impl PreparedStart {
                     stopping,
                     budget,
                     activity,
+                    theme,
                 )
                 .await;
                 controls.publish_exit(&result);
@@ -2080,7 +2171,15 @@ async fn run(
     mut stop: watch::Receiver<bool>,
     budget: RenderBudget,
     activity: Arc<observation::Activity>,
+    mut theme: Option<ThemeBinding>,
 ) -> Result<FinalPane> {
+    let mut theme_changes = theme
+        .as_ref()
+        .map(|binding| binding.clients.themes.changed());
+    let mut source_changes = theme.as_ref().map(|binding| binding.source.changed());
+    let mut context = theme
+        .as_ref()
+        .map_or_else(QueryContext::default, ThemeBinding::resolve);
     let mut observation = observation::Observation::new(pty.observation_probe(), activity);
     let mut publisher = Publisher::new(budget);
     let mut pending = VecDeque::<String>::new();
@@ -2100,6 +2199,21 @@ async fn run(
             pty.stop();
         }
         let now = Instant::now();
+        if let Some(binding) = &theme {
+            let mut next = binding.resolve();
+            next.cell_pixels = context.cell_pixels;
+            if next != context {
+                if terminal.update_context(next).is_err() {
+                    error = Some("terminal_resource_limit");
+                    closing = true;
+                    controls.close();
+                    pty.stop();
+                } else {
+                    context = next;
+                    publisher.dirty();
+                }
+            }
+        }
         observation.tick(now, closing);
         terminal.expire_graphics(now);
         #[cfg(all(test, target_os = "linux"))]
@@ -2220,6 +2334,8 @@ async fn run(
             _=publisher.unobserved()=>{publisher.reap();},
             changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;controls.close();pty.stop();}},
             _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
+            _=async { match &mut theme_changes { Some(changes) => { let _ = changes.changed().await; }, None => std::future::pending().await } }, if !closing => {},
+            _=async { match &mut source_changes { Some(changes) => { let _ = changes.changed().await; }, None => std::future::pending().await } }, if !closing => {},
             chunk=pty.read()=>{
                 let Some(chunk)=chunk else {
                     prompt.reject();
@@ -2232,6 +2348,14 @@ async fn run(
                 };
                 publisher.dirty();
                 if !observation.changed() { closing=true;controls.close();pty.stop(); }
+                if let Some(binding) = &theme {
+                    let mut next = binding.resolve();
+                    next.cell_pixels = context.cell_pixels;
+                    if next != context {
+                        if terminal.update_context(next).is_err() { error=Some("terminal_resource_limit"); closing=true;controls.close();pty.stop(); }
+                        else { context = next; }
+                    }
+                }
                 if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;controls.close();pty.stop();}
                 #[cfg(target_os = "linux")]
                 prompt.received_output();
@@ -2239,6 +2363,14 @@ async fn run(
             },
             request=controls.recv(),if !closing=>{
                 match request {
+                    Some(Control::BindTheme(mut binding)) => {
+                        if theme.is_none() {
+                            binding.register();
+                            theme_changes = Some(binding.clients.themes.changed());
+                            source_changes = Some(binding.source.changed());
+                            theme = Some(binding);
+                        }
+                    }
                     #[cfg(all(test, target_os = "linux"))]
                     Some(Control::InternalStop(reply))=>{internal_stop=Some(reply);},
                     #[cfg(all(test, target_os = "linux"))]
@@ -2338,12 +2470,14 @@ async fn run(
                             .and_then(|_|geometry_context(geometry))};
                         let result=match prepared {
                             Err(error)=>Err(error),
-                            Ok(context)=>{
+                            Ok(geometry_context)=>{
+                                let mut next = context;
+                                next.cell_pixels = geometry_context.cell_pixels;
                                 prompt.changing_screen(true);
                                 if pty.resize(geometry).is_err() {Err(Error::Conflict)}
-                                else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(context).is_err(){
+                                else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(next).is_err(){
                                     error=Some("resize_incomplete");closing=true;controls.close();pty.stop();Err(Error::Internal)
-                                }else{publisher.dirty();Ok(())}
+                                }else{context = next; publisher.dirty();Ok(())}
                             }
                         };if result.is_ok() && !observation.changed(){closing=true;controls.close();pty.stop();}let _=reply.send(result);
                     },
@@ -2355,6 +2489,7 @@ async fn run(
     controls.close();
     while let Some(control) = controls.recv().await {
         match control {
+            Control::BindTheme(_) => {}
             #[cfg(all(test, target_os = "linux"))]
             Control::InternalStop(reply) => {
                 drop(reply);
@@ -2710,6 +2845,7 @@ mod tests {
             files,
             Arc::new(Semaphore::new(2)),
             RenderBudget::default(),
+            None,
         )
         .await
         .unwrap();
@@ -2753,6 +2889,7 @@ mod tests {
             files,
             Arc::new(Semaphore::new(2)),
             RenderBudget::default(),
+            None,
         )
         .await
         .unwrap();
@@ -2815,6 +2952,7 @@ mod tests {
                 stop,
                 RenderBudget::default(),
                 Arc::new(observation::Activity::default()),
+                None,
             ),
         )
         .await
@@ -2893,6 +3031,7 @@ mod tests {
                 stop,
                 RenderBudget::default(),
                 Arc::new(observation::Activity::default()),
+                None,
             )
             .await
         });

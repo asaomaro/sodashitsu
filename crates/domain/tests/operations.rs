@@ -1154,3 +1154,81 @@ fn organization_item_membership_and_order_are_atomic() {
             .is_err()
     );
 }
+
+#[test]
+fn close_workspaces_is_one_validated_change_and_preserves_other_focus() {
+    let (first, first_id, _, first_pane) = initial();
+    let second = first
+        .plan(
+            Edit::AddWorkspace {
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap();
+    let second_id = second.document.snapshot().workspaces[1].id;
+    let second_pane = second.document.snapshot().workspaces[1].tabs[0].panes[0].id;
+    let third = second
+        .document
+        .plan(
+            Edit::AddWorkspace {
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            2,
+        )
+        .unwrap();
+    let third_id = third.document.snapshot().workspaces[2].id;
+    let before = third.document.to_json().unwrap();
+    let focus = third.document.snapshot().focus.clone();
+    for invalid in [
+        vec![],
+        vec![first_id, first_id],
+        vec![first_id, new_id().unwrap()],
+    ] {
+        assert!(
+            third
+                .document
+                .plan(
+                    Edit::CloseWorkspaces {
+                        workspace_ids: invalid
+                    },
+                    3
+                )
+                .is_err()
+        );
+        assert_eq!(third.document.to_json().unwrap(), before);
+    }
+    let closed = third
+        .document
+        .plan(
+            Edit::CloseWorkspaces {
+                workspace_ids: vec![second_id, first_id],
+            },
+            3,
+        )
+        .unwrap();
+    assert!(closed.added.is_empty());
+    assert_eq!(closed.removed, vec![first_pane, second_pane]);
+    assert_eq!(closed.document.snapshot().workspaces.len(), 1);
+    assert_eq!(closed.document.snapshot().workspaces[0].id, third_id);
+    assert_eq!(closed.document.snapshot().focus, focus);
+    let last = closed
+        .document
+        .plan(
+            Edit::CloseWorkspaces {
+                workspace_ids: vec![third_id],
+            },
+            4,
+        )
+        .unwrap();
+    assert!(last.document.snapshot().workspaces.is_empty());
+    assert!(last.document.snapshot().focus.is_none());
+    assert!(
+        serde_json::from_value::<Edit>(
+            serde_json::json!({"op":"close_workspaces","workspace_ids":[first_id]})
+        )
+        .is_err()
+    );
+}

@@ -1,4 +1,18 @@
 #[cfg(target_os = "linux")]
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::runtime) struct LinkedWorkspaceRequest {
+    pub focus: sodashitsu_protocol::local_tui::TabFocus,
+    pub action: LinkedWorkspaceAction,
+}
+#[cfg(target_os = "linux")]
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub(in crate::runtime) enum LinkedWorkspaceAction {
+    InspectLinked {},
+    CloseLinked { digest: [u8; 32] },
+}
+#[cfg(target_os = "linux")]
 mod display_author;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use display_author::DisplayAuthor;
@@ -226,6 +240,8 @@ pub(super) enum Operation {
         sodashitsu_protocol::local_tui::WorkspaceManagementRequest,
         ConnectionGrant,
     ),
+    #[cfg(target_os = "linux")]
+    ManageLinkedWorkspaces(LinkedWorkspaceRequest, ConnectionGrant),
     #[cfg(target_os = "linux")]
     ManageTerminalTab(
         sodashitsu_protocol::local_tui::TabManagementRequest,
@@ -706,6 +722,10 @@ pub(super) fn preflight(document: &SessionDocument) -> Result<()> {
     Ok(())
 }
 impl Hub {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn queued_capacity_for_test(&self) -> usize {
+        self.send.capacity()
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn internal_stop_for_test(&self, pane: uuid::Uuid) {
         let (reply, receive) = oneshot::channel();

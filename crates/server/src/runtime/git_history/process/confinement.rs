@@ -255,6 +255,26 @@ pub(super) fn configure_checkout(
     Ok(())
 }
 
+pub(super) fn configure_remove(
+    context: &Context,
+    command: &mut Command,
+    tool: &SystemTool,
+    common: &ParentDir<'_>,
+    target: &ParentDir<'_>,
+    target_parent: &ParentDir<'_>,
+    admin: &ParentDir<'_>,
+    admin_parent: &ParentDir<'_>,
+) -> Result<()> {
+    let rules = tool_rules(context, tool)?;
+    rules.allow(common.as_fd(), READ)?;
+    rules.allow(target.as_fd(), READ | REMOVE_FILE | REMOVE_DIR)?;
+    rules.allow(admin.as_fd(), READ | REMOVE_FILE | REMOVE_DIR)?;
+    rules.allow(target_parent.as_fd(), REMOVE_DIR)?;
+    rules.allow(admin_parent.as_fd(), REMOVE_DIR)?;
+    enable(command, rules, Some(child::Fence::for_checkout()?));
+    Ok(())
+}
+
 pub(super) fn check_checkout_support(context: &Context, tool: &SystemTool) -> Result<()> {
     let _rules = tool_rules(context, tool)?;
     let _fence = child::Fence::for_checkout()?;

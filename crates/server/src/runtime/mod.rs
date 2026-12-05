@@ -56,6 +56,7 @@ mod storage;
 mod tasks;
 #[cfg(target_os = "linux")]
 mod terminal_files;
+mod terminal_theme;
 #[cfg(all(test, target_os = "linux"))]
 mod test_graph_pty;
 mod tls;

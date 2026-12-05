@@ -657,6 +657,84 @@ impl Worktrees {
         )
     }
 
+    /// Bind the selected strict worktree records to the current metadata directories.
+    /// Paths stay inside the worker; only a digest crosses into the confirmation.
+    pub(super) async fn strict_metadata_evidence(
+        &self,
+        targets: &[Target],
+        selected: &[Uuid],
+    ) -> Result<[u8; 32], Failure> {
+        let mut records = Vec::with_capacity(selected.len());
+        for id in selected {
+            let target = targets
+                .iter()
+                .find(|target| target.origin.workspace == *id)
+                .ok_or(Failure::Changed)?;
+            let entry = self.entries.get(id).ok_or(Failure::Changed)?;
+            if entry.origin != target.origin
+                || !entry.cached.strict_confirmed
+                || entry.cached.strict_rescan_at <= Instant::now()
+            {
+                return Err(Failure::Changed);
+            }
+            let identity = entry
+                .cached
+                .strict_identity
+                .clone()
+                .ok_or(Failure::Changed)?;
+            records.push((target.clone(), identity));
+        }
+        let git = self.git.clone();
+        let operation = self
+            .operations
+            .start(Duration::from_secs(2), move |context| {
+                let result = (|| -> std::result::Result<[u8; 32], Failure> {
+                    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+                    let mut hash = Sha256::new();
+                    hash.update(b"sodashitsu:linked-workspace-metadata:v1\0");
+                    for (target, expected) in records {
+                        let (directory, source) = target.directory(context.deadline());
+                        let common = ParentDir::open_with_policy(
+                            context,
+                            &expected.common,
+                            DirectoryPolicy::project(),
+                        )
+                        .map_err(|_| Failure::Changed)?;
+                        let worktree = ParentDir::open_with_policy(
+                            context,
+                            &expected.worktree,
+                            DirectoryPolicy::project(),
+                        )
+                        .map_err(|_| Failure::Changed)?;
+                        if git.identify_worktree(context, &directory)? != Some(expected.clone()) {
+                            return Err(Failure::Changed);
+                        }
+                        common
+                            .verify_current(context)
+                            .map_err(|_| Failure::Changed)?;
+                        worktree
+                            .verify_current(context)
+                            .map_err(|_| Failure::Changed)?;
+                        if target.directory(context.deadline()) != (directory, source) {
+                            return Err(Failure::Changed);
+                        }
+                        hash.update(target.origin.workspace.as_bytes());
+                        for metadata in [common.identity(), worktree.identity()] {
+                            hash.update(metadata.device.to_be_bytes());
+                            hash.update(metadata.inode.to_be_bytes());
+                        }
+                    }
+                    Ok(hash.finalize().into())
+                })();
+                Ok(result)
+            })
+            .map_err(|_| Failure::Failed)?;
+        match operation.wait().await {
+            Outcome::Finished(Ok(result)) => result,
+            _ => Err(Failure::Failed),
+        }
+    }
+
     pub(super) fn topology(&self, document: &SessionDocument, targets: &[Target]) -> Vec<Top> {
         self.topology_inner(document, targets, false)
     }
@@ -899,6 +977,34 @@ mod tests {
         assert_eq!(trees.topology(&document, &targets), before);
         assert_eq!(trees.entries[&workspace.id].rank, rank);
         assert!(trees.entries[&workspace.id].cached.identity.is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn linked_metadata_evidence_changes_when_same_path_is_recreated() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("soda-linked-metadata-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        crate::runtime::git_history::tests::fixture_git(&root, &["init", "-q"]);
+        let workspace = Workspace::single(root.to_str().unwrap().into(), "/bin/sh".into()).unwrap();
+        let targets = [target(&workspace)];
+        let mut trees = Worktrees::new();
+        let read = trees
+            .start_strict(&targets, Instant::now() + Duration::from_secs(2))
+            .unwrap()
+            .await;
+        trees.adopt_strict(read, &targets);
+        let before = trees
+            .strict_metadata_evidence(&targets, &[workspace.id])
+            .await
+            .unwrap();
+        fs::rename(root.join(".git"), root.join("saved-git")).unwrap();
+        crate::runtime::git_history::tests::fixture_git(&root, &["init", "-q"]);
+        let after = trees
+            .strict_metadata_evidence(&targets, &[workspace.id])
+            .await
+            .unwrap();
+        assert_ne!(before, after);
         fs::remove_dir_all(root).unwrap();
     }
 

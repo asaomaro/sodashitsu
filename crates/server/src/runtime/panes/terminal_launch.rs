@@ -198,85 +198,92 @@ impl State {
             self.launch_source(source, &request.intent).await?;
         }
         grant.check()?;
-        let reply = match request.intent {
-            Intent::CreateWorkspace {} => {
-                let f = self.create_workspace(cwd, shell).await?;
-                Reply {
-                    workspace_id: f.workspace_id,
-                    tab_id: f.tab_id,
-                    pane_id: f.pane_id,
-                    split_id: None,
-                    cwd_fallback,
+        self.clients.themes.activity(grant.id());
+        self.theme_launch = grant.normal_session();
+        let result = async {
+            Ok::<_, Error>(match request.intent {
+                Intent::CreateWorkspace {} => {
+                    let f = self.create_workspace(cwd, shell).await?;
+                    Reply {
+                        workspace_id: f.workspace_id,
+                        tab_id: f.tab_id,
+                        pane_id: f.pane_id,
+                        split_id: None,
+                        cwd_fallback,
+                    }
                 }
-            }
-            intent => {
-                let doc = self.current()?;
-                let (workspace_id, tab_id, edit) = match intent {
-                    Intent::AddTab { workspace_id } => (
-                        workspace_id,
-                        None,
-                        Edit::AddTab {
+                intent => {
+                    let doc = self.current()?;
+                    let (workspace_id, tab_id, edit) = match intent {
+                        Intent::AddTab { workspace_id } => (
                             workspace_id,
-                            cwd,
-                            shell,
-                        },
-                    ),
-                    Intent::SplitPane {
-                        pane_id,
-                        direction,
-                        ratio,
-                    } => {
-                        let (w, t) = doc
-                            .snapshot()
-                            .workspaces
-                            .iter()
-                            .find_map(|w| {
-                                w.tabs
-                                    .iter()
-                                    .find(|t| t.panes.iter().any(|p| p.id == pane_id))
-                                    .map(|t| (w.id, t.id))
-                            })
-                            .ok_or(Error::Conflict)?;
-                        (
-                            w,
-                            Some(t),
-                            Edit::SplitPane {
-                                pane_id,
-                                direction: match direction {
-                                    sodashitsu_protocol::terminal_launch::Direction::Right => {
-                                        Direction::Right
-                                    }
-                                    sodashitsu_protocol::terminal_launch::Direction::Down => {
-                                        Direction::Down
-                                    }
-                                },
-                                ratio,
+                            None,
+                            Edit::AddTab {
+                                workspace_id,
                                 cwd,
                                 shell,
                             },
-                        )
+                        ),
+                        Intent::SplitPane {
+                            pane_id,
+                            direction,
+                            ratio,
+                        } => {
+                            let (w, t) = doc
+                                .snapshot()
+                                .workspaces
+                                .iter()
+                                .find_map(|w| {
+                                    w.tabs
+                                        .iter()
+                                        .find(|t| t.panes.iter().any(|p| p.id == pane_id))
+                                        .map(|t| (w.id, t.id))
+                                })
+                                .ok_or(Error::Conflict)?;
+                            (
+                                w,
+                                Some(t),
+                                Edit::SplitPane {
+                                    pane_id,
+                                    direction: match direction {
+                                        sodashitsu_protocol::terminal_launch::Direction::Right => {
+                                            Direction::Right
+                                        }
+                                        sodashitsu_protocol::terminal_launch::Direction::Down => {
+                                            Direction::Down
+                                        }
+                                    },
+                                    ratio,
+                                    cwd,
+                                    shell,
+                                },
+                            )
+                        }
+                        Intent::CreateWorkspace {} => unreachable!(),
+                    };
+                    let change = Self::plan_edit(&doc, edit)?;
+                    let (tab_id, pane_id, split_id) = match change.outcome {
+                        EditOutcome::Tab { tab_id, pane_id } => (tab_id, pane_id, None),
+                        EditOutcome::Split { pane_id, split_id } => {
+                            (tab_id.ok_or(Error::Internal)?, pane_id, Some(split_id))
+                        }
+                        _ => return Err(Error::Internal),
+                    };
+                    grant.check()?;
+                    self.apply_change_report(doc, change).await.result?;
+                    Reply {
+                        workspace_id,
+                        tab_id,
+                        pane_id,
+                        split_id,
+                        cwd_fallback,
                     }
-                    Intent::CreateWorkspace {} => unreachable!(),
-                };
-                let change = Self::plan_edit(&doc, edit)?;
-                let (tab_id, pane_id, split_id) = match change.outcome {
-                    EditOutcome::Tab { tab_id, pane_id } => (tab_id, pane_id, None),
-                    EditOutcome::Split { pane_id, split_id } => {
-                        (tab_id.ok_or(Error::Internal)?, pane_id, Some(split_id))
-                    }
-                    _ => return Err(Error::Internal),
-                };
-                grant.check()?;
-                self.apply_change_report(doc, change).await.result?;
-                Reply {
-                    workspace_id,
-                    tab_id,
-                    pane_id,
-                    split_id,
-                    cwd_fallback,
                 }
-            }
-        };
+            })
+        }
+        .await;
+        self.theme_launch = false;
+        let reply = result?;
         serde_json::to_value(reply).map_err(|_| Error::Internal)
     }
 }

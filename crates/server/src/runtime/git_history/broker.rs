@@ -371,6 +371,61 @@ impl Broker {
     }
 
     #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn remove_workspace_worktree(
+        self: &Arc<Self>,
+        directory: PathBuf,
+        state_root: PathBuf,
+        path: PathBuf,
+        expected_inventory: String,
+        force: bool,
+        deadline: Instant,
+        current: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<super::worktree_management::RemoveEffect> {
+        use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+        let slot = Arc::new(
+            self.reserve_project_git()
+                .map_err(|_| Failure::Scope(files::Failure::Busy))?,
+        );
+        let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let child_started = started.clone();
+        let result = self
+            .fork_read(slot, deadline, move |context, git| {
+                let git = git.ok_or(Failure::MissingGit)?;
+                if !current() {
+                    return Err(Failure::Changed);
+                }
+                let cwd =
+                    ParentDir::open_with_policy(context, &directory, DirectoryPolicy::project())
+                        .map_err(io_failure)?;
+                super::worktree_management::remove(
+                    context,
+                    &cwd,
+                    &state_root,
+                    git,
+                    &path,
+                    &expected_inventory,
+                    force,
+                    || current(),
+                    |spawn| {
+                        if !current() {
+                            return Err(Failure::Changed);
+                        }
+                        let child = spawn.launch().map_err(io_failure)?;
+                        child_started.store(true, std::sync::atomic::Ordering::Release);
+                        Ok(child)
+                    },
+                )
+            })
+            .await;
+        match result {
+            Err(_) if started.load(std::sync::atomic::Ordering::Acquire) => {
+                Ok(super::worktree_management::RemoveEffect::Unknown)
+            }
+            other => other,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn create_workspace_worktree(
         self: &Arc<Self>,
         directory: PathBuf,

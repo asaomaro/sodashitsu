@@ -20,6 +20,10 @@ pub(super) use checkout::{
 };
 #[cfg(target_os = "linux")]
 pub(super) use fork_preview::{Details as ForkDetails, Unavailable as ForkUnavailable};
+#[cfg(target_os = "linux")]
+pub(super) use worktree_management::{
+    Inventory as WorktreeInventory, RemoveEffect as WorktreeRemoveEffect,
+};
 
 use sodashitsu_persist::{Kind, file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::History;

@@ -269,7 +269,7 @@ impl AuthService {
         true
     }
     /// Accept only a current ordinary browser session, never a bridge or local-terminal lease.
-    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    #[cfg(feature = "runtime")]
     pub(crate) fn verify_normal_session(&self, id: &Secret) -> bool {
         if id.is_bridge() || !self.verify_session(Some(id)) {
             return false;

@@ -52,6 +52,10 @@ pub enum Edit {
         #[serde(deserialize_with = "id")]
         workspace_id: Uuid,
     },
+    #[serde(skip_deserializing)]
+    CloseWorkspaces {
+        workspace_ids: Vec<Uuid>,
+    },
     AddTab {
         #[serde(deserialize_with = "id")]
         workspace_id: Uuid,
@@ -448,6 +452,33 @@ fn resize(node: &mut Layout, target: Uuid, value: f64) -> bool {
         _ => false,
     }
 }
+fn close_workspaces(s: &mut Snapshot, ids: &[Uuid], removed: &mut Vec<Uuid>) -> EditResult<()> {
+    let selected: BTreeSet<_> = ids.iter().copied().collect();
+    if ids.is_empty() || selected.len() != ids.len() || selected.contains(&Uuid::nil()) {
+        return Err(EditError::InvalidInput);
+    }
+    if selected
+        .iter()
+        .any(|id| !s.workspaces.iter().any(|workspace| workspace.id == *id))
+    {
+        return Err(EditError::NotFound);
+    }
+    s.workspaces.retain(|workspace| {
+        if selected.contains(&workspace.id) {
+            removed.extend(
+                workspace
+                    .tabs
+                    .iter()
+                    .flat_map(|tab| tab.panes.iter().map(|pane| pane.id)),
+            );
+            false
+        } else {
+            true
+        }
+    });
+    repair_focus(s);
+    Ok(())
+}
 impl SessionDocument {
     pub fn plan(&self, edit: Edit, saved_ms: u64) -> EditResult<Change> {
         let mut s = self.snapshot().clone();
@@ -487,19 +518,11 @@ impl SessionDocument {
                 workspace.label = label;
             }
             Edit::CloseWorkspace { workspace_id } => {
-                let w = s
-                    .workspaces
-                    .iter()
-                    .position(|w| w.id == workspace_id)
-                    .ok_or(EditError::NotFound)?;
-                removed = s
-                    .workspaces
-                    .remove(w)
-                    .tabs
-                    .into_iter()
-                    .flat_map(|t| t.panes.into_iter().map(|p| p.id))
-                    .collect();
-                repair_focus(&mut s);
+                close_workspaces(&mut s, &[workspace_id], &mut removed)?;
+                outcome = EditOutcome::Closed { closed: true };
+            }
+            Edit::CloseWorkspaces { workspace_ids } => {
+                close_workspaces(&mut s, &workspace_ids, &mut removed)?;
                 outcome = EditOutcome::Closed { closed: true };
             }
             Edit::AddTab {

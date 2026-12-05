@@ -1126,3 +1126,331 @@ async fn workspace_worktree_inventory_reads_real_unborn_and_linked_checkouts() {
     assert_eq!(listed.entries[1].path, linked.to_str().unwrap());
     assert_ne!(listed.revision, unborn.revision);
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn workspace_worktree_remove_requires_clean_or_explicit_force() {
+    use super::worktree_management::{self, RemoveEffect};
+    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("project");
+    let state = sandbox.0.join("state");
+    let linked = sandbox.0.join("linked");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&state).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    commit(&source, "tracked", "base");
+    fixture_git(
+        &source,
+        &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+    );
+    fs::write(linked.join("new-file"), b"not committed").unwrap();
+    let dir = source.clone();
+    let st = state.clone();
+    let path = linked.clone();
+    let dirty = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd = ParentDir::open_with_policy(context, &dir, DirectoryPolicy::project()).unwrap();
+        let revision = worktree_management::inventory(context, &cwd, &st, 0, &git)
+            .unwrap()
+            .revision;
+        assert!(matches!(
+            worktree_management::remove(
+                context,
+                &cwd,
+                &st,
+                &git,
+                &dir,
+                &revision,
+                true,
+                || true,
+                |_| panic!("main worktree must not start Git")
+            )
+            .unwrap(),
+            RemoveEffect::MainWorktree
+        ));
+        worktree_management::remove(
+            context,
+            &cwd,
+            &st,
+            &git,
+            &path,
+            &revision,
+            false,
+            || true,
+            |spawn| spawn.launch().map_err(super::io_failure),
+        )
+        .unwrap()
+    })
+    .await;
+    assert!(matches!(dirty, RemoveEffect::Dirty));
+    assert!(linked.join("new-file").is_file());
+    let dir = source.clone();
+    let st = state.clone();
+    let path = linked.clone();
+    let removed = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd = ParentDir::open_with_policy(context, &dir, DirectoryPolicy::project()).unwrap();
+        let revision = worktree_management::inventory(context, &cwd, &st, 0, &git)
+            .unwrap()
+            .revision;
+        worktree_management::remove(
+            context,
+            &cwd,
+            &st,
+            &git,
+            &path,
+            &revision,
+            true,
+            || true,
+            |spawn| spawn.launch().map_err(super::io_failure),
+        )
+        .unwrap()
+    })
+    .await;
+    assert!(matches!(removed, RemoveEffect::Removed));
+    assert!(!linked.exists());
+    assert!(source.join("tracked").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn workspace_worktree_remove_locked_requires_force() {
+    use super::worktree_management::{self, RemoveEffect};
+    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("project");
+    let state = sandbox.0.join("state");
+    let linked = sandbox.0.join("linked");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&state).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    commit(&source, "tracked", "base");
+    fixture_git(
+        &source,
+        &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+    );
+    fixture_git(&source, &["worktree", "lock", linked.to_str().unwrap()]);
+    let directory = source.clone();
+    let state_dir = state.clone();
+    let target = linked.clone();
+    let locked = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd =
+            ParentDir::open_with_policy(context, &directory, DirectoryPolicy::project()).unwrap();
+        let revision = worktree_management::inventory(context, &cwd, &state_dir, 0, &git)
+            .unwrap()
+            .revision;
+        worktree_management::remove(
+            context,
+            &cwd,
+            &state_dir,
+            &git,
+            &target,
+            &revision,
+            false,
+            || true,
+            |spawn| spawn.launch().map_err(super::io_failure),
+        )
+        .unwrap()
+    })
+    .await;
+    assert!(matches!(locked, RemoveEffect::Locked));
+    assert!(linked.exists());
+    let directory = source.clone();
+    let state_dir = state.clone();
+    let target = linked.clone();
+    let removed = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd =
+            ParentDir::open_with_policy(context, &directory, DirectoryPolicy::project()).unwrap();
+        let revision = worktree_management::inventory(context, &cwd, &state_dir, 0, &git)
+            .unwrap()
+            .revision;
+        worktree_management::remove(
+            context,
+            &cwd,
+            &state_dir,
+            &git,
+            &target,
+            &revision,
+            true,
+            || true,
+            |spawn| spawn.launch().map_err(super::io_failure),
+        )
+        .unwrap()
+    })
+    .await;
+    assert!(matches!(removed, RemoveEffect::Removed));
+    assert!(!linked.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn workspace_worktree_remove_rejects_replaced_checkout_identity() {
+    use super::worktree_management;
+    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("project");
+    let state = sandbox.0.join("state");
+    let linked = sandbox.0.join("linked");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&state).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    commit(&source, "tracked", "base");
+    fixture_git(
+        &source,
+        &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+    );
+    let dir = source.clone();
+    let st = state.clone();
+    let revision = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd = ParentDir::open_with_policy(context, &dir, DirectoryPolicy::project()).unwrap();
+        worktree_management::inventory(context, &cwd, &st, 0, &git)
+            .unwrap()
+            .revision
+    })
+    .await;
+    fs::rename(&linked, sandbox.0.join("original")).unwrap();
+    fs::create_dir(&linked).unwrap();
+    fs::write(linked.join("unrelated"), b"keep").unwrap();
+    let dir = source.clone();
+    let st = state.clone();
+    let target = linked.clone();
+    let result = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd = ParentDir::open_with_policy(context, &dir, DirectoryPolicy::project()).unwrap();
+        worktree_management::remove(
+            context,
+            &cwd,
+            &st,
+            &git,
+            &target,
+            &revision,
+            true,
+            || true,
+            |_| panic!("stale target must not start Git"),
+        )
+    })
+    .await;
+    assert!(matches!(result, Err(Failure::Changed)));
+    assert_eq!(fs::read(linked.join("unrelated")).unwrap(), b"keep");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn workspace_worktree_remove_does_not_read_or_remove_replacement_files_after_start() {
+    use super::worktree_management::{self, RemoveEffect};
+    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("project");
+    let state = sandbox.0.join("state");
+    let linked = sandbox.0.join("linked");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&state).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    commit(&source, "tracked", "base");
+    fixture_git(
+        &source,
+        &["worktree", "add", "-qb", "linked", linked.to_str().unwrap()],
+    );
+    let dir = source.clone();
+    let st = state.clone();
+    let target = linked.clone();
+    let saved = sandbox.0.join("saved");
+    let outcome = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd = ParentDir::open_with_policy(context, &dir, DirectoryPolicy::project()).unwrap();
+        let revision = worktree_management::inventory(context, &cwd, &st, 0, &git)
+            .unwrap()
+            .revision;
+        worktree_management::remove(
+            context,
+            &cwd,
+            &st,
+            &git,
+            &target,
+            &revision,
+            true,
+            || true,
+            |spawn| {
+                fs::rename(&target, &saved).unwrap();
+                fs::create_dir(&target).unwrap();
+                fs::write(target.join("unrelated"), b"keep").unwrap();
+                spawn.launch().map_err(super::io_failure)
+            },
+        )
+        .unwrap()
+    })
+    .await;
+    assert!(matches!(outcome, RemoveEffect::Unknown));
+    assert_eq!(fs::read(linked.join("unrelated")).unwrap(), b"keep");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn worktree_remove_preserves_existing_sibling_registration() {
+    use super::worktree_management::{self, RemoveEffect};
+    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+    let sandbox = TestDir::new();
+    let source = sandbox.0.join("project");
+    let state = sandbox.0.join("state");
+    let selected = sandbox.0.join("selected");
+    let sibling = sandbox.0.join("sibling");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&state).unwrap();
+    fixture_git(&source, &["init", "-qb", "main"]);
+    commit(&source, "tracked", "base");
+    fixture_git(
+        &source,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "selected",
+            selected.to_str().unwrap(),
+        ],
+    );
+    fixture_git(
+        &source,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "sibling",
+            sibling.to_str().unwrap(),
+        ],
+    );
+    let dir = source.clone();
+    let st = state.clone();
+    let target = selected.clone();
+    let result = worker(move |context| {
+        let git = Tool::system(PathBuf::from(GIT));
+        let cwd = ParentDir::open_with_policy(context, &dir, DirectoryPolicy::project()).unwrap();
+        let revision = worktree_management::inventory(context, &cwd, &st, 0, &git)
+            .unwrap()
+            .revision;
+        worktree_management::remove(
+            context,
+            &cwd,
+            &st,
+            &git,
+            &target,
+            &revision,
+            false,
+            || true,
+            |spawn| spawn.launch().map_err(super::io_failure),
+        )
+        .unwrap()
+    })
+    .await;
+    assert!(matches!(result, RemoveEffect::Removed));
+    assert!(!selected.exists());
+    assert!(sibling.join("tracked").is_file());
+    assert!(source.join(".git/worktrees").is_dir());
+    assert_eq!(
+        fixture_git(&sibling, &["branch", "--show-current"]),
+        "sibling"
+    );
+}

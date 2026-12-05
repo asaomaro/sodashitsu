@@ -172,6 +172,122 @@ mod tests {
         assert_eq!(created.status(), StatusCode::OK);
         let result: serde_json::Value = created.json().await.unwrap();
         assert_eq!(result["status"], "created");
-        assert!(std::path::Path::new(result["path"].as_str().unwrap()).is_dir());
+        let path = result["path"].as_str().unwrap().to_owned();
+        assert!(std::path::Path::new(&path).is_dir());
+        let before: serde_json::Value = send(json!({"op":"list","workspace_id":f.workspace}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        f.server
+            .shared
+            .panes
+            .call(
+                f.secret(),
+                super::super::super::panes::Operation::Edit(
+                    sodashitsu_domain::Edit::AddWorkspace {
+                        cwd: path.clone(),
+                        shell: "/bin/sh".into(),
+                    },
+                ),
+            )
+            .await
+            .unwrap();
+        let opened = f.server.shared.panes.source().current().unwrap();
+        let opened_id = opened
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.cwd == path)
+            .unwrap()
+            .id;
+        let stale = send(json!({"op":"remove","workspace_id":f.workspace,"path":path,"force":false,"expected_revision":before["revision"]})).send().await.unwrap();
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            stale.json::<serde_json::Value>().await.unwrap()["code"],
+            "target_changed"
+        );
+        assert!(std::path::Path::new(&path).is_dir());
+        let after: serde_json::Value = send(json!({"op":"list","workspace_id":f.workspace}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        f.server
+            .shared
+            .panes
+            .call(
+                f.secret(),
+                super::super::super::panes::Operation::Edit(
+                    sodashitsu_domain::Edit::CloseWorkspace {
+                        workspace_id: opened_id,
+                    },
+                ),
+            )
+            .await
+            .unwrap();
+        f.server
+            .shared
+            .panes
+            .call(
+                f.secret(),
+                super::super::super::panes::Operation::Edit(
+                    sodashitsu_domain::Edit::AddWorkspace {
+                        cwd: path.clone(),
+                        shell: "/bin/sh".into(),
+                    },
+                ),
+            )
+            .await
+            .unwrap();
+        let replacement_id = f
+            .server
+            .shared
+            .panes
+            .source()
+            .current()
+            .unwrap()
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.cwd == path)
+            .unwrap()
+            .id;
+        assert_ne!(replacement_id, opened_id);
+        let stale_replacement = send(json!({"op":"remove","workspace_id":f.workspace,"path":path,"force":false,"expected_revision":after["revision"]})).send().await.unwrap();
+        assert_eq!(stale_replacement.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            stale_replacement.json::<serde_json::Value>().await.unwrap()["code"],
+            "target_changed"
+        );
+        let fresh: serde_json::Value = send(json!({"op":"list","workspace_id":f.workspace}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let removed = send(json!({"op":"remove","workspace_id":f.workspace,"path":path,"force":false,"expected_revision":fresh["revision"]})).send().await.unwrap();
+        assert_eq!(removed.status(), StatusCode::OK);
+        let removed: serde_json::Value = removed.json().await.unwrap();
+        assert_eq!(removed["status"], "removed");
+        assert_eq!(removed["closed_workspace_id"], replacement_id.to_string());
+        assert!(!std::path::Path::new(&path).exists());
+        assert!(
+            !f.server
+                .shared
+                .panes
+                .source()
+                .current()
+                .unwrap()
+                .snapshot()
+                .workspaces
+                .iter()
+                .any(|workspace| workspace.id == replacement_id)
+        );
     }
 }

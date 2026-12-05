@@ -444,6 +444,7 @@ enum Method {
     DroppedFileCommit,
     #[cfg(target_os = "linux")]
     DroppedFileCancel,
+    TerminalTheme,
     PaneSubscribe,
     PaneUnsubscribe,
     PaneUnsubscribeAll,
@@ -1664,7 +1665,11 @@ pub(super) async fn run(
                     code = 1013;
                     break;
                 }
-                subscriptions.remove(index);
+                let removed = subscriptions.remove(index);
+                shared
+                    .clients
+                    .themes
+                    .unsubscribe(lease.id(), Some(removed.pane));
             }
             Event::Pane(index, true) => {
                 if transmit(&mut socket, &shared, &mut lease, &mut subscriptions[index])
@@ -2414,6 +2419,25 @@ pub(super) async fn run(
                         .ok_or(Error::InvalidInput)
                         .and_then(|params| display_view.frame(params))
                         .map(|registered| json!({"registered":registered})),
+                    Method::TerminalTheme => {
+                        let normal = {
+                            #[cfg(target_os = "linux")]
+                            let no_actor = shared.actor.is_none();
+                            #[cfg(not(target_os = "linux"))]
+                            let no_actor = true;
+                            no_actor && shared.auth.verify_normal_session(&lease.secret())
+                        };
+                        if !normal || lease.grant(&shared.auth).is_err() {
+                            Err(Error::Unauthorized)
+                        } else if let Some(theme) = request.params.and_then(|v| {
+                            serde_json::from_value::<super::terminal_theme::ThemeRequest>(v).ok()
+                        }) {
+                            shared.clients.themes.set(lease.id(), theme);
+                            Ok(json!({}))
+                        } else {
+                            Err(Error::InvalidInput)
+                        }
+                    }
                     Method::PaneInput => {
                         match decode_input(request.params).and_then(|(pane, run, bytes)| {
                             lease
@@ -2474,6 +2498,10 @@ pub(super) async fn run(
                         {
                             Some(value) if !value.pane_id.is_nil() => {
                                 subscriptions.retain(|sub| sub.pane != value.pane_id);
+                                shared
+                                    .clients
+                                    .themes
+                                    .unsubscribe(lease.id(), Some(value.pane_id));
                                 Ok(json!({"unsubscribed":true}))
                             }
                             _ => Err(Error::InvalidInput),
@@ -2481,6 +2509,7 @@ pub(super) async fn run(
                     }
                     Method::PaneUnsubscribeAll if request.params.is_none() => {
                         subscriptions.clear();
+                        shared.clients.themes.unsubscribe(lease.id(), None);
                         Ok(json!({"unsubscribed":true}))
                     }
                     Method::PaneSubscribe => {
@@ -2525,6 +2554,21 @@ pub(super) async fn run(
                                                         ack_deadline: Instant::now(),
                                                     };
                                                     subscriptions.push(sub);
+                                                    #[cfg(target_os = "linux")]
+                                                    let no_actor = shared.actor.is_none();
+                                                    #[cfg(not(target_os = "linux"))]
+                                                    let no_actor = true;
+                                                    if no_actor
+                                                        && shared
+                                                            .auth
+                                                            .verify_normal_session(&lease.secret())
+                                                    {
+                                                        shared.clients.themes.subscribe(
+                                                            lease.id(),
+                                                            value.pane_id,
+                                                            value.run_id,
+                                                        );
+                                                    }
                                                     Ok(json!({"subscribed":true}))
                                                 }
                                             }

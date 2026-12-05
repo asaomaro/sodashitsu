@@ -13,7 +13,74 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+fn prepare_removal_close(
+    document: &sodashitsu_domain::SessionDocument,
+    selected: Option<uuid::Uuid>,
+) -> Result<Option<sodashitsu_domain::Change>, Rejection> {
+    let Some(id) = selected else {
+        return Ok(None);
+    };
+    State::plan_edit(
+        document,
+        sodashitsu_domain::Edit::CloseWorkspace { workspace_id: id },
+    )
+    .map(Some)
+    .map_err(|error| match error {
+        crate::runtime::Error::Conflict | crate::runtime::Error::NotFound => {
+            Rejection::TargetChanged
+        }
+        crate::runtime::Error::InvalidInput => Rejection::InvalidInput,
+        crate::runtime::Error::Busy => Rejection::Busy,
+        _ => Rejection::Unavailable,
+    })
+}
+
 impl State {
+    fn worktree_removal_revision(
+        &self,
+        document: &sodashitsu_domain::SessionDocument,
+        inventory: &git_history::WorktreeInventory,
+    ) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        let paths: std::collections::HashSet<_> = inventory
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
+        let witnesses: Vec<_> = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .filter(|workspace| paths.contains(workspace.cwd.as_str()))
+            .map(|workspace| {
+                let runs: Vec<_> = workspace
+                    .tabs
+                    .iter()
+                    .flat_map(|tab| {
+                        tab.panes.iter().map(|pane| {
+                            (
+                                pane.id,
+                                self.slots.get(&pane.id).and_then(|slot| slot.run_id),
+                            )
+                        })
+                    })
+                    .collect();
+                (workspace, runs)
+            })
+            .collect();
+        let evidence = serde_json::to_vec(&(
+            "sodashitsu.worktree_remove.v1",
+            &inventory.revision,
+            witnesses,
+        ))
+        .ok()?;
+        Some(
+            Sha256::digest(evidence)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        )
+    }
     pub(super) async fn manage_worktree(
         &mut self,
         request: Request,
@@ -115,6 +182,11 @@ impl State {
                                 _ => reject(Rejection::Unavailable),
                             }
                         } else {
+                            let Some(revision) =
+                                self.worktree_removal_revision(&document, &inventory)
+                            else {
+                                return reject(Rejection::Unavailable);
+                            };
                             match path_string(inventory.worktree_root) {
                                 Some(worktree_root) => Reply::Listed {
                                     workspace_id,
@@ -129,7 +201,7 @@ impl State {
                                             branch: item.branch,
                                         })
                                         .collect(),
-                                    revision: inventory.revision,
+                                    revision,
                                 },
                                 None => reject(Rejection::Unavailable),
                             }
@@ -192,8 +264,128 @@ impl State {
                     Err(_) => reject(Rejection::Unavailable),
                 }
             }
-            Request::Remove { .. } => reject(Rejection::Unavailable),
+            Request::Remove {
+                path,
+                force,
+                expected_revision,
+                ..
+            } => {
+                let selected = document
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .find(|workspace| workspace.cwd == path)
+                    .map(|workspace| workspace.id);
+                let observed = broker
+                    .inspect_workspace_worktrees(
+                        directory.0.clone(),
+                        self.files.directory().to_owned(),
+                        None,
+                        0,
+                        deadline,
+                        current.clone(),
+                    )
+                    .await;
+                let inventory = match observed {
+                    Ok((inventory, _)) => inventory,
+                    Err(git_history::Failure::Changed) => return reject(Rejection::TargetChanged),
+                    Err(_) => return reject(Rejection::Unavailable),
+                };
+                if self
+                    .worktree_removal_revision(&document, &inventory)
+                    .as_deref()
+                    != Some(expected_revision.as_str())
+                {
+                    return reject(Rejection::TargetChanged);
+                }
+                if !current() || !self.auth.verify_normal_session(secret) {
+                    return reject(Rejection::Unauthorized);
+                }
+                // Preflight the exact close before Git has any side effect. In particular,
+                // protected app/view bindings must not be discovered only after deletion.
+                let close = match prepare_removal_close(&document, selected) {
+                    Ok(close) => close,
+                    Err(code) => return reject(code),
+                };
+                let effect = broker
+                    .remove_workspace_worktree(
+                        directory.0,
+                        self.files.directory().to_owned(),
+                        path.clone().into(),
+                        inventory.revision,
+                        force,
+                        deadline,
+                        current.clone(),
+                    )
+                    .await;
+                match effect {
+                    Ok(git_history::WorktreeRemoveEffect::Dirty) => reject(Rejection::Dirty),
+                    Ok(git_history::WorktreeRemoveEffect::Locked) => reject(Rejection::Locked),
+                    Ok(git_history::WorktreeRemoveEffect::MainWorktree) => {
+                        reject(Rejection::MainWorktree)
+                    }
+                    Ok(git_history::WorktreeRemoveEffect::Unknown) => {
+                        Reply::OutcomeUnknown { path: Some(path) }
+                    }
+                    Ok(git_history::WorktreeRemoveEffect::Removed) => {
+                        if let Some(change) = close {
+                            if self
+                                .apply_change_report(document, change)
+                                .await
+                                .result
+                                .is_err()
+                            {
+                                return Reply::RemovedCloseUnknown { path };
+                            }
+                        }
+                        if !self.auth.verify_normal_session(secret)
+                            || grant.check_session(secret).is_err()
+                        {
+                            return Reply::OutcomeUnknown { path: Some(path) };
+                        }
+                        Reply::Removed {
+                            workspace_id,
+                            closed_workspace_id: selected,
+                        }
+                    }
+                    Err(git_history::Failure::Changed) => reject(Rejection::TargetChanged),
+                    Err(git_history::Failure::Scope(crate::runtime::files::Failure::Busy)) => {
+                        reject(Rejection::Busy)
+                    }
+                    Err(git_history::Failure::Scope(
+                        crate::runtime::files::Failure::Changed
+                        | crate::runtime::files::Failure::Stale
+                        | crate::runtime::files::Failure::NotFound,
+                    )) => reject(Rejection::TargetChanged),
+                    Err(_) => reject(Rejection::Unavailable),
+                }
+            }
         };
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sodashitsu_domain::{AppBinding, PaneContent, SessionDocument, Snapshot, Workspace};
+    #[test]
+    fn protected_workspace_close_is_rejected_before_remove() {
+        let mut workspace = Workspace::single("/tmp/selected".into(), "/bin/sh".into()).unwrap();
+        let id = workspace.id;
+        workspace.tabs[0].panes[0].content = PaneContent::App {
+            binding: AppBinding {
+                id: uuid::Uuid::new_v4(),
+                extension_key: "opaque:fixture".into(),
+            },
+        };
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.workspaces.push(workspace);
+        let doc = SessionDocument::new(snapshot).unwrap();
+        assert!(matches!(
+            prepare_removal_close(&doc, Some(id)),
+            Err(Rejection::TargetChanged)
+        ));
+        assert!(matches!(prepare_removal_close(&doc, None), Ok(None)));
     }
 }

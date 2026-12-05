@@ -172,7 +172,7 @@ impl State {
         grant.check()?;
         serde_json::to_value(items).map_err(|_| crate::runtime::Error::Internal)
     }
-    async fn organization_items(
+    pub(super) async fn organization_items(
         &mut self,
         document: &sodashitsu_domain::SessionDocument,
     ) -> crate::runtime::Result<Items> {

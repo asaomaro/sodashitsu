@@ -19,3 +19,17 @@
 ## 確認する fixture
 
 実 Git と隔離 server で、本体優先／本体なし、手動所属跨ぎ、checkout 重複の非代表、チェックなし・取消、同一 repo の代表交代と他 repo、背景 pane/run の再作成、接続の張り直しを確認する。`workspace_management` の既存保存 gate で受理後に応答待ちを失っても全対象の停止と一回の保存が継続すること、保存失敗の結果分類、残存 PTY と最後の空状態を確認する。ブラウザでは採用確認欄の件数と初期オフ、確定送信が一回、確定後は実文書が表示されることを観測する。
+
+## 非選択 workspace・tab と背景 pane の閉鎖
+
+- 元 `ActionDispatcher.ts:916` の確定は `targets` の workspace/tab/pane ID を使う。`:1279` の pane と `:1303` の tab には非 busy 時に直接閉じる経路もあり、`:1292` の pane ボタンと `:1325` の workspace は常に確認。採用版は `closePaneById`／`closePaneWithConfirm`／`closeTabById`／`closeWorkspaceById` を現行 `prepareClose` に集約している。元の対象指定を採用 `ContextMenu` と `ConfirmDialog` の同じ入口で成立させる。閲覧タブの `viewerTabs.remove` は現行どおり。
+- 制約は candidate の `NativeManagement.prepare` が操作 ID と現在選択との一致を要求し、`nativeScreenProjection` が `Client.statuses` と `canResize` による描画済み run を求めること。閉鎖用の resolver で `Client.state` の全体から指定 ID を解決し、今の UI 選択と対象を別々に保持する。workspace は対象の active tab、tab は指定 tab、pane は実所属 tab を使う。workspace/tab の観測基準は zoom 内の pane、次いで保存上の選択 pane。アプリ pane と view binding は既存 `State::plan_edit` で保護する。movement は描画済み run を必要とする現行 `nativeScreenProjection` を使う。
+- `/api/v1/terminal/move-pane/screen` の `capture_transfer_screen` は通常 connection grant に対して対象 tab の全 terminal slot を refresh し、ブラウザの購読や paint、resize を要求せずに screen を返す。`pane-transfer.ts` の `screen()` の厳密な型、UUID、run の順・重複・`input` 一致検査と、`capture` の layout・zoom・terminal ID・saved focus・対象 ID の検査を共通化する。閉鎖用の検証ではサーバが観測した run を用い、各 run が対象 tab の論理的に可視な terminal 集合の要素であることを確かめる。movement 用 `capture` は従来どおりブラウザで確認済みの run 群との完全一致を求める。背景 pane の可視・非可視はこの API では対象 tab の zoom 状態で決まり、現在どの tab をブラウザに描画しているかからは独立する。
+- `validate_management_focus` は `runs` がある場合は `focus.pane_id` がその集合にあることを要求する。workspace/tab の最初の観測基準が停止していて同じ tab に稼働中の表示候補があれば、サーバが実観測した run 一件の pane を `TabFocus` の基準に使える。layout digest は観測基準に依存しない。全停止なら保存上の選択または zoom が既存契約上の基準になる。workspace の `inspect` digest は全 tab の pane/run を再照合する。既存 tab close の照合範囲は tab 内の全 pane ID と論理可視の run。zoom で隠れた sibling の同 UUID 内での run 再起動はこの範囲外。
+- UI 選択 revision、connection、対象を引いた元文書を既存 `ClosePreparation` に固定し、準備中の反転と確定前の変化を拒否する。送信は一度。送信後の WS 反映は正常な状態変更なので `managementHttp` の apply 時と同じ接続・応答照合を使う。対象の可視化、選択、購読、resize、返り先の推測を行わない。保存済み focus と画面は既存の応答・`refreshState` から得る。非選択 workspace/tab と、対象 tab で論理可視かつ検証条件を満たす背景 pane はこの Web 変更だけで既存 backend に接続できる。
+- zoom で隠れた pane、または停止していて既存 `TabFocus` の基準になれない pane は、現行 `pane_arrangement::screen` と `pane_management::proof` で検証基準と閉鎖対象が同じ UUID のため確定できない。その exact pane を閉じる必要がある入口には、ブラウザの pane close 専用の小さな要求で `target_pane_id` と論理可視な `TabFocus` を分ける。同所属かつ terminal の対象 UUID、全対象 slot、digest と同じ grant をサーバーで照合する。`pane_slots`／`observed` は隠れた run も含められるので、既存 `Edit::ClosePane`、before/after witness、`apply_change_report`、結果不明の `verify` に接続し、観測基準を閉じることはない。既存 movement、private TUI、resize の契約は維持する。
+- 実ブラウザで非選択の sidebar workspace、非選択 tab、非フォーカス pane の確認と取消、linked の任意選択、表示・接続を動かさず対象だけが閉じることを観測する。背景の run 再起動、同件数の pane 差替え、zoom、取り消し後の再接続、応答喪失を使い、古い確定拒否、保護対象と元の表示 pane の不変、未確認フォーカスへの遷移なしを確認する。zoom-hidden 対応を足す場合は、隠れた対象と可視基準の UUID を逆にすると拒否されること、停止中対象と動作中 sibling の組合せを実 HTTP で確認する。
+
+### 今回の境界（T4 graph の候補）
+
+通常の非選択 workspace・tab と、対象 tab で論理可視かつ既存の基準にできる pane を閉じる。zoom で隠れた pane と、他の可視 pane が動作中で停止している対象 pane は、既存 API の基準を満たせないため、表示を変えてからやり直すよう示す。グラフからその UUID を直接閉じる導線は、上記の基準と対象を分ける小さな API の候補として T4 で扱い、この作業で受入済みとしない。

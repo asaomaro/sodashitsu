@@ -21,10 +21,10 @@ use std::{
 
 static ACTIVE_REPOSITORIES: Mutex<BTreeSet<(u64, u64)>> = Mutex::new(BTreeSet::new());
 
-struct RepositoryLease((u64, u64));
+pub(super) struct RepositoryLease((u64, u64));
 
 impl RepositoryLease {
-    fn acquire(identity: Identity) -> Option<Self> {
+    pub(super) fn acquire(identity: Identity) -> Option<Self> {
         let key = (identity.device, identity.inode);
         let mut active = ACTIVE_REPOSITORIES.lock().ok()?;
         active.insert(key).then_some(Self(key))

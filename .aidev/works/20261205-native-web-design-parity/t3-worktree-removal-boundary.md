@@ -24,3 +24,11 @@
 
 - 実 Git と現行の Landlock/seccomp で通常・dirty・locked・force、main/外部 repo の拒否を確認する。git common 由来の固定起動で通常の内部 `status` が成功し、他登録と refs、対象外 workspace/PTY が残ることを確認する。Git 成功前に workspace を閉じない。選択登録が残る checkout 失敗、登録のみ消える部分失敗、caller の応答待ち取消を既存 worker の結果で区別する。
 - 置換の test gate で、起動前の差替えは拒否、起動後の非空差替えでは内部のファイルを読取り・削除せず成功を返さないことを確認する。親ルールの上限は、同一親の空ディレクトリの `rmdir` だけ通り得ることと、外部ファイルの読取り・書込み・削除と外部階層の `rmdir` が拒まれることを sandbox fixture で検査する。Landlock が使えない環境は現行どおり unavailable。
+
+## 確認時の workspace 証拠
+
+一覧の不透明 revision は Git inventory と各 checkout の device/inode に加え、一覧の path と cwd が一致する workspace の現行文書（UUID・tab・pane 等）と各 pane の run ID を含む。削除前に hub 上で再計算し、同じ cwd の workspace が閉鎖・再作成されて UUID や run が変わっていれば Git を起動しない。Git 確定後にのみ、確認済みの先頭一致 workspace を既存の CAS 保存・終了経路へ渡す。受理済み処理の待ち手が切れても hub が所有する。Git 結果不明、または確定後の close 不明はそれぞれ専用の応答とし、自動再送しない。
+
+Git 起動前に、同じ cwd の workspace を閉じる変更を既存 `State::plan_edit` で先に計画する。app/view の保護などで計画が拒否されれば Git は始めず `target_changed` 等を返す。Git 確定後はその計画と元文書を既存 CAS 経路に一度だけ渡す。事前計画の成功はその後の保存・プロセス終了の成功を保証せず、その失敗は `removed_close_unknown` として扱う。
+
+削除後の成功証拠は、Git exit 0 と target/admin path の欠落だけではなく元の pinned FD の links==0を要求する。元dirが別名へ移されて残る場合を成功にしない。対象親/commonはidentity不変。adminParentは同identityで残存するか、Gitが空dirを後処理で消した元FDのlinks==0とpath欠落であることを確認する。
