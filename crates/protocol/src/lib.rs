@@ -1,4 +1,5 @@
 //! Current native terminal frames. Raw PTY bodies are borrowed without text decoding.
+pub mod agent_display;
 use std::{error::Error, fmt};
 use uuid::Uuid;
 /// Default per-connection request budget on the management WebSocket.

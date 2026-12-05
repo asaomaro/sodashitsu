@@ -63,3 +63,7 @@
 - D36: グラフ端末窓は既存Vueの窓/store/同一端末要素を維持し、native側のClient.viewを唯一の可視集合所有点としてbaseと窓を合成する。窓は既存最大3、current run/paint/ACK/入力FIFO/resizeを再利用。旧pane.attachの擬似成功や未提供takeoverを作らず、実際の可視・購読・描画を確認して開く。配布入口と他機能は変更せず、限定実検証と正式T4taskcheckまで未受入とする。
 
 - D37: グラフ窓からbaseへ戻る実入力で、同active paneの通常fit再commitが新しいviewRevisionを発行し入力queueのownerを誤失効する回帰を再現。描画/resize用viewRevisionと入力寿命を分け、graph mode/実active変更だけでinputScopeを進める。physical connection/可視/membershipと既存Clientのrun/entry/active fenceは保持し、同一targetの通常fitでは送信待ちを捨てない。元Vueのバグとは数えず、今回のnative接続で導入した不具合として修正した。
+
+- D38: display snapshot/seen/adoptionの新guardは既存のSource→connection→run順を維持し、複数runはgraph deliveryと同じrun UUID順で取得する。SourceはRwLockの共有readでありreader同士の直列化を仮定しない。root静的照合で逆順を発見したため修正。単pane実2WSの成功をmulti-run競合や移動の成功へ拡張せず、未検証境界を正式reviewへ継承する。
+
+- D39: 表示値はactual workspace/pane/runと対応し、既知の停止statusを古いframe/displayで上書きしない。実serverの観測時刻を保持し、同一captureの再掲で延命しない最大5秒のmonotonic受信期限も持つ。鮮度だけの更新はreceipt/expiryへ反映し、Vueの意味的な再描画は状態/instance/完了回/共有既読/名前等の変更時へまとめる。原典の固定verifiedはdescriptorとして保持し、観測confidenceには転用しない。focus操作前に表示tupleを捕捉し、実focus確定後に同物理接続からseenを送る。初期復帰/resizeは既読にしない。

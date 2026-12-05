@@ -12,7 +12,7 @@ pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
 #[cfg(target_os = "linux")]
 pub use tracker::ReadinessIdentity;
-pub use tracker::{GraphState, Observation, Tracker};
+pub use tracker::{DisplayState, GraphState, Observation, Tracker};
 
 /// Use the same process selection as live observation on an authenticated
 /// terminal peer's ancestry. Returns no process for an ambiguous or other agent.

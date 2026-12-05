@@ -9,6 +9,8 @@ use sodashitsu_protocol::{
     pane_invocation::Operation as Invocation,
 };
 
+#[path = "agent_display_ws.rs"]
+mod agent_display_ws;
 #[path = "../../http/work/binding_tests.rs"]
 mod binding_http;
 #[path = "../../work_binding/tests.rs"]

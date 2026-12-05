@@ -3199,3 +3199,18 @@ it('retires a delayed graph repaint on close and never revives its input or ACK'
   expect(f.c.canResize(P, R)).toBe(false);
   expect(socket.sent.filter(item => item.method === 'pane_ack')).toHaveLength(acknowledgements);
 });
+
+it('correlates agent display events and sends the captured seen tuple', async () => {
+  const f=fixture(), changed=vi.fn(); f.hooks.agentDisplayChanged=changed; await f.ready();
+  const socket=f.sockets[0]!, normal=socket.handler;
+  socket.handler=request=>{if(request.method!=='agent_display_watch'&&request.method!=='agent_display_seen')normal(request);};
+  const pane={workspace_id:W,pane_id:P,run_id:R};
+  const row={...pane,status:'observed',agent:{id:T,kind:'codex',state:'idle',since_ms:10,completion_seq:2,seen_seq:1},observed_at_ms:100,expires_at_ms:5100};
+  const watch=f.c.watchAgentDisplay(C,[pane],()=>true);await tick();
+  const request=socket.sent.findLast(x=>x.method==='agent_display_watch')!;
+  socket.reply(request.id,{subscription_id:C,rows:[row]});await expect(watch).resolves.toEqual([row]);
+  socket.frame({event:'agent_display_changed',subscription_id:C,rows:[row]});await tick();expect(changed).toHaveBeenCalledWith(C,[row]);
+  const seen=f.c.seenAgentDisplay(pane,T,2,()=>true);await tick();
+  const ack=socket.sent.findLast(x=>x.method==='agent_display_seen')!;
+  expect(ack.params).toEqual({...pane,instance_id:T,completion_seq:2});socket.reply(ack.id,{seen:true});await expect(seen).resolves.toBeUndefined();
+});

@@ -276,6 +276,24 @@ pub(super) enum Operation {
     Info(Uuid),
     Status(Uuid),
     #[cfg(target_os = "linux")]
+    DisplaySubscribe(
+        sodashitsu_protocol::agent_display::Pane,
+        ConnectionGrant,
+        oneshot::Sender<(
+            tokio::sync::watch::Receiver<owner::observation::DisplayValue>,
+            BindingRun,
+        )>,
+    ),
+    #[cfg(target_os = "linux")]
+    DisplaySeen(sodashitsu_protocol::agent_display::Seen, ConnectionGrant),
+    #[cfg(target_os = "linux")]
+    DisplayInterest(
+        Vec<sodashitsu_protocol::agent_display::Pane>,
+        ConnectionGrant,
+        crate::runtime::caller::CallerGrant,
+        std::sync::Weak<()>,
+    ),
+    #[cfg(target_os = "linux")]
     GraphRead(ConnectionGrant),
     #[cfg(target_os = "linux")]
     ConfirmProjection(Uuid, Uuid, ConnectionGrant),
@@ -301,6 +319,9 @@ impl Operation {
             self,
             Self::Info(_)
                 | Self::Status(_)
+                | Self::DisplaySubscribe(..)
+                | Self::DisplaySeen(..)
+                | Self::DisplayInterest(..)
                 | Self::GraphRead(_)
                 | Self::ConfirmProjection(..)
                 | Self::Stop(..)
@@ -665,6 +686,9 @@ pub(super) enum GraphRevision {
     Current { revision: u64 },
     ReadbackRequired,
 }
+
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use owner::observation::DisplayValue;
 
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,

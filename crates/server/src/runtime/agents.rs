@@ -33,6 +33,12 @@ pub(in crate::runtime) struct Job {
 pub(in crate::runtime) enum ObservationReply {
     Caller(tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>),
     #[cfg(target_os = "linux")]
+    Display(
+        tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>,
+        std::sync::Weak<()>,
+        super::lifecycle::ConnectionGrant,
+    ),
+    #[cfg(target_os = "linux")]
     Graph(tokio::sync::oneshot::Sender<Result<Option<GraphObservation>>>),
 }
 
@@ -48,6 +54,8 @@ impl ObservationReply {
         match self {
             Self::Caller(reply) => reply.is_closed(),
             #[cfg(target_os = "linux")]
+            Self::Display(reply, scope, _) => reply.is_closed() || scope.upgrade().is_none(),
+            #[cfg(target_os = "linux")]
             Self::Graph(reply) => reply.is_closed(),
         }
     }
@@ -58,6 +66,10 @@ impl ObservationReply {
     ) -> bool {
         match self {
             Self::Caller(reply) => reply.send(result).is_ok(),
+            #[cfg(target_os = "linux")]
+            Self::Display(reply, scope, grant) => {
+                scope.upgrade().is_some() && grant.check().is_ok() && reply.send(result).is_ok()
+            }
             #[cfg(target_os = "linux")]
             Self::Graph(reply) => reply.send(result.map(|_| None)).is_ok(),
         }
@@ -72,6 +84,9 @@ impl ObservationReply {
         match self {
             Self::Graph(reply) => reply.send(result.map(|_| observation)).is_ok(),
             Self::Caller(reply) => reply.send(result).is_ok(),
+            Self::Display(reply, scope, grant) => {
+                scope.upgrade().is_some() && grant.check().is_ok() && reply.send(result).is_ok()
+            }
         }
     }
 }

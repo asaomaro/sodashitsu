@@ -1,3 +1,4 @@
+import { displayRows, displayTarget as agentDisplayTarget, type DisplayRow, type DisplayTarget as AgentDisplayTarget } from './agent-display';
 import { conversationIdentity, conversationPage, conversationRequest, type ConversationCursor, type ConversationPage, type ConversationSource as PageSource } from './agent-conversation';
 import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
 import { startParams,startReceipt,startNameStatus,type StartReceipt,type NameStatus } from './native-agent-start';
@@ -128,6 +129,7 @@ export interface Hooks {
   status: (pane: UUID, status: PaneStatus | null) => void;
   render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>;
   notice: (code: string) => void;
+  agentDisplayChanged?: (subscription: UUID, rows: DisplayRow[]) => void;
   graphLimit?: (connection: UUID, notice: GraphLimitNotice) => void;
   graphLimitRetired?: (connection: UUID) => void;
   questionsChanged?: () => void;
@@ -580,6 +582,7 @@ export class Client {
       }
     });
   }
+  private displayScope: { id: UUID; targets: AgentDisplayTarget[]; current: () => boolean } | undefined;
   private async receive(raw: string, epoch: number, wireBytes: number, connection: () => boolean): Promise<void> {
     const parsed = parseJSON(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'custom_commands_changed') {
@@ -642,6 +645,12 @@ export class Client {
     if (machines) {
       if (!this.connection || !this.hooks.machines) throw new ProtocolError();
       if (this.machineOverview && this.machineSubscribed) this.hooks.machines(machines);
+      return;
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'agent_display_changed') {
+      if (wireBytes > 1024 * 1024) throw new ProtocolError();
+      const event = object(parsed, ['event','subscription_id','rows']); const id=uuid(event.subscription_id), scope=this.displayScope;
+      if (scope?.id === id && scope.current()) this.hooks.agentDisplayChanged?.(id, displayRows(event.rows,scope.targets));
       return;
     }
     const settingsChange = summarySettingsChanged(parsed);
@@ -811,7 +820,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -842,7 +851,7 @@ export class Client {
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
       || (method === 'state_read' && current !== undefined)
-      || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
+      || method === 'agent_display_watch' || method === 'agent_display_seen' || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
@@ -1028,6 +1037,24 @@ export class Client {
   }
   deleteSessionNote(pane: SummaryPane, source: ReportRef, previous: {id:UUID;revision:number}, current: () => boolean, afterSend?: () => void): Promise<Notes> {
     return this.toolsControl('agent_session_note_delete',{...summaryPane(pane),source,previous},v=>parseNotes(v,source),current,afterSend);
+  }
+
+  async watchAgentDisplay(subscription: UUID, panes: readonly AgentDisplayTarget[], current: () => boolean): Promise<DisplayRow[]> {
+    const id=uuid(subscription), targets=panes.map(agentDisplayTarget), connection=this.localManagementConnection();
+    if(targets.length>64 || new Set(targets.map(p=>p.pane_id)).size!==targets.length) throw new ProtocolError();
+    const valid=()=>connection()&&current(); if(!valid())throw new OperationError('stale_connection');
+    const scope={id,targets,current:valid}; this.displayScope=scope;
+    let rows!:DisplayRow[];
+    try {
+      await this.control('agent_display_watch',{subscription_id:id,panes:targets},reply=>{const value=object(reply,['subscription_id','rows']);if(uuid(value.subscription_id)!==id)throw new ProtocolError();rows=displayRows(value.rows,targets);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+      return rows;
+    } catch(error) {if(this.displayScope===scope)this.displayScope=undefined;throw error;}
+  }
+  async seenAgentDisplay(target: AgentDisplayTarget, instance: UUID, sequence: number, current: () => boolean): Promise<void> {
+    const pane=agentDisplayTarget(target), instance_id=uuid(instance), completion_seq=integer(sequence,0,Number.MAX_SAFE_INTEGER), connection=this.localManagementConnection();
+    if(Object.values(pane).includes(instance_id))throw new ProtocolError();
+    const valid=()=>connection()&&current();
+    await this.control('agent_display_seen',{...pane,instance_id,completion_seq},reply=>{if(object(reply,['seen']).seen!==true)throw new ProtocolError();},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
   }
 
   readConversationPage(pane: SummaryPane, source: PageSource, cursor: ConversationCursor | undefined, current: () => boolean): Promise<ConversationPage> {

@@ -22,6 +22,8 @@ use std::{
 };
 use uuid::Uuid;
 #[cfg(target_os = "linux")]
+mod agent_display;
+#[cfg(target_os = "linux")]
 mod agent_fork;
 #[cfg(target_os = "linux")]
 pub(super) use agent_fork::readiness::Registry as ForkReadiness;
@@ -236,6 +238,10 @@ pub(super) fn large_relay_input(
 #[serde(rename_all = "snake_case")]
 enum Method {
     StateRead,
+    #[cfg(target_os = "linux")]
+    AgentDisplayWatch,
+    #[cfg(target_os = "linux")]
+    AgentDisplaySeen,
     #[cfg(target_os = "linux")]
     AgentIntegrationsStatus,
     #[cfg(target_os = "linux")]
@@ -1188,6 +1194,8 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     let mut summary_settings = summary_settings::Screen::default();
     #[cfg(target_os = "linux")]
+    let mut agent_display = agent_display::Screen::default();
+    #[cfg(target_os = "linux")]
     let mut web_preferences = web_preferences::Screen::default();
     #[cfg(target_os = "linux")]
     let mut custom_watch: Option<
@@ -1272,6 +1280,7 @@ pub(super) async fn run(
     #[cfg(not(target_os = "linux"))]
     type WebPreferencesEvent = ();
     enum Event {
+        AgentDisplay,
         WebPreferences(WebPreferencesEvent),
         CustomCommandsChanged(bool),
         CustomCommandDone(
@@ -1374,6 +1383,12 @@ pub(super) async fn run(
                 }}=>Event::Incoming(incoming),
                 (index,changed)=changed(&mut subscriptions,cursor)=>Event::Pane(index,changed),
                 value=domain.changed()=>Event::Domain(value.is_ok()),
+                _=async {
+                    #[cfg(target_os = "linux")]
+                    { agent_display.next().await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending::<()>().await }
+                }=>Event::AgentDisplay,
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
                 value=async {
                     #[cfg(target_os = "linux")]
@@ -1449,6 +1464,16 @@ pub(super) async fn run(
             }}=>event,
         };
         match event {
+            Event::AgentDisplay => {
+                #[cfg(target_os = "linux")]
+                if agent_display
+                    .deliver(&mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
             Event::WebPreferences(_value) => {
                 #[cfg(target_os = "linux")]
                 if web_preferences
@@ -2224,6 +2249,20 @@ pub(super) async fn run(
                     Method::WebPreferencesGet | Method::WebPreferencesPatch
                 ) {
                     if web_preferences
+                        .request(request, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::AgentDisplayWatch | Method::AgentDisplaySeen
+                ) {
+                    if agent_display
                         .request(request, &mut socket, &shared, &mut lease)
                         .await
                         .is_err()

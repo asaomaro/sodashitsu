@@ -23,6 +23,13 @@ pub(super) struct Settled {
 }
 
 impl GraphSampling {
+    pub(super) fn contains(&self, pane: Uuid) -> bool {
+        self.panes.contains(&pane)
+            || self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.target.request().pane_id() == pane)
+    }
     pub(super) fn replace(&mut self, panes: impl Iterator<Item = Uuid>) {
         self.panes = panes.collect();
         if self
@@ -115,6 +122,8 @@ mod tests {
         let mut schedule = GraphSampling::default();
         assert_eq!(schedule.deadline(start), None);
         schedule.replace([c, a, b, a].into_iter());
+        assert!(schedule.contains(a));
+        assert!(!schedule.contains(Uuid::from_u128(4)));
         assert_eq!(schedule.deadline(start), Some(start));
         assert_eq!(schedule.attempt(start), Some(a));
         assert_eq!(schedule.attempt(at(249)), None);
@@ -127,6 +136,7 @@ mod tests {
         assert_eq!(schedule.attempt(at(499)), None);
         assert_eq!(schedule.attempt(at(500)), Some(c));
         schedule.remove(c);
+        assert!(!schedule.contains(c));
         assert_eq!(schedule.attempt(at(750)), Some(a));
         schedule.remove(a);
         assert_eq!(schedule.deadline(at(751)), None);

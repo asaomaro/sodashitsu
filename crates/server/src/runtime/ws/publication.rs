@@ -131,11 +131,38 @@ enum Protection {
     Pane(Authority),
     Notices(ObservedLiveNotices, Option<WeakActor>),
     Connection(ConnectionGrant, Option<WeakActor>, Instant),
+    Display(DisplayAuthority),
+}
+
+pub(super) struct DisplayAuthority {
+    pub connection: ConnectionGrant,
+    pub source: crate::runtime::panes::Source,
+    pub document: Arc<sodashitsu_domain::SessionDocument>,
+    pub runs: Vec<crate::runtime::panes::BindingRun>,
+    pub deadline: Instant,
 }
 
 impl Protection {
     fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
         match self {
+            Self::Display(authority) => authority
+                .source
+                .with_current(&authority.document, || {
+                    authority
+                        .connection
+                        .publish(|| {
+                            if Instant::now() >= authority.deadline {
+                                return Err(Failure::Cancelled);
+                            }
+                            let mut guards = Vec::with_capacity(authority.runs.len());
+                            for run in &authority.runs {
+                                guards.push(run.lock_current().ok_or(Failure::Changed)?);
+                            }
+                            Ok(effect())
+                        })
+                        .map_err(agents::runtime)?
+                })
+                .map_err(agents::runtime)?,
             Self::Pane(authority) => authority.publish(effect),
             Self::Notices(notices, actor) => notices.publish(actor.as_ref(), effect),
             Self::Connection(connection, actor, deadline) => {
@@ -154,6 +181,7 @@ impl Protection {
             Self::Pane(authority) => authority.deadline,
             Self::Notices(notices, _) => notices.deadline(),
             Self::Connection(_, _, deadline) => *deadline,
+            Self::Display(authority) => authority.deadline,
         }
     }
 
@@ -163,6 +191,7 @@ impl Protection {
             Self::Pane(authority) => authority.connection.id(),
             Self::Notices(notices, _) => notices.connection_id(),
             Self::Connection(connection, _, _) => connection.id(),
+            Self::Display(authority) => authority.connection.id(),
         }
     }
 }
@@ -293,6 +322,24 @@ pub(super) fn queue_connection(
         socket,
         shared,
         Protection::Connection(connection, actor, deadline),
+        encoded,
+        None,
+    )
+}
+
+pub(super) fn queue_display(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    authority: DisplayAuthority,
+    encoded: String,
+) -> agents::Result<Result<Queued, ()>> {
+    if shared.actor.is_some() || shared.ws_output.is_some() {
+        return Err(Failure::Unauthorized);
+    }
+    enqueue(
+        socket,
+        shared,
+        Protection::Display(authority),
         encoded,
         None,
     )

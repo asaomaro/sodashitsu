@@ -20,6 +20,18 @@ describe('native workspace operation bridge', () => {
     expect(client.refreshState).toHaveBeenCalledOnce();
   });
 
+  it('captures the display tuple before focus and acknowledges only after commit', async () => {
+    const snapshot = snapshotFixture({workspaces:[{id:'w',activeTabId:'t'}],tabs:[{id:'t',focusedPaneId:'p'}],panes:[{id:'p'}]});
+    let finish!: () => void;
+    const edit=vi.fn(()=>new Promise<{updated:boolean}>(resolve=>{finish=()=>resolve({updated:true});}));
+    const seen=vi.fn(async()=>{}),capture=vi.fn(()=>seen);
+    const client={connectionId:'c',edit,refreshState:vi.fn(async()=>{}),state:{snapshot:{focus:{pane_id:'p'}}}} as unknown as Client;
+    const port=nativeConnection(client,{active:()=>null,frame:()=>undefined,snapshot:()=>snapshot,captureDisplaySeen:capture});
+    const focus=port.request('workspace.focus',{workspaceId:'w'});
+    expect(capture).toHaveBeenCalledWith('p');expect(seen).not.toHaveBeenCalled();
+    finish();await focus;expect(seen).toHaveBeenCalledOnce();
+  });
+
   it('does not bypass the prepared close witness even when pane ids are supplied', async () => {
     const edit = vi.fn(async () => ({ closed: true }));
     const client = { connectionId: 'c', edit, refreshState: vi.fn(async () => {}) } as unknown as Client;

@@ -25,10 +25,28 @@ it('projects only the reported session for the matching current run', async () =
   const { projectSession } = await import('./native-projection');
   const document: Document = {schema_version:1,snapshot:{saved_ms:0,groups:[],focus:null,workspaces:[{id:'w',label:'w',cwd:'/tmp',project_dir:null,group_id:null,active_tab_id:'t',tabs:[{id:'t',label:'t',focused_pane_id:'p',zoomed_pane_id:null,layout:{kind:'pane',pane_id:'p'},panes:[{id:'p',label:null,content:{kind:'terminal',cwd:'/tmp',shell:'/bin/sh'}}],views:[]}]}]}};
   const status = {pane_id:'p',run_id:'run',status:'running',pid:null,exit:null,terminal:null,error:null} as const;
-  const facts = {host:null,serverVersion:null,scrollbackLines:null,statuses:new Map([['p',status]]),frames:new Map(),reports:new Map([['p',{kind:'codex' as const,session_id:'real-session',run_id:'run'}]])};
+  const facts = {host:null,serverVersion:null,scrollbackLines:null,statuses:new Map([['p',status]]),frames:new Map(),reports:new Map([['p',{kind:'codex' as const,session_id:'real-session',run_id:'run',workspace_id:'w'}]])};
   const pane = projectSession(document,facts).panes[0]!;
   expect(pane.agent).toBeUndefined();
   expect(pane.agentSession).toEqual({kind:'codex',sessionId:'real-session'});
-  facts.reports.set('p',{kind:'codex',session_id:'old',run_id:'old-run'});
+  facts.reports.set('p',{kind:'codex',session_id:'old',run_id:'old-run',workspace_id:'w'});
   expect(projectSession(document,facts).panes[0]!.agentSession).toBeUndefined();
+  const observed = {workspace_id:'w',pane_id:'p',run_id:'run',status:'observed' as const,agent:{id:'agent',kind:'codex',state:'idle' as const,since_ms:100,completion_seq:2,seen_seq:1},observed_at_ms:200,expires_at_ms:5200};
+  const withAgent = projectSession(document,{...facts,agentDisplay:new Map([['p',observed]])}).panes[0]!;
+  expect(withAgent.agent).toMatchObject({instanceId:'agent',since:100,completionSeq:2,serverSeenSeq:1,verified:true});
+  expect(projectSession(document,{...facts,agentDisplay:new Map([['p',{...observed,workspace_id:'other'}]])}).panes[0]!.agent).toBeUndefined();
+  expect(projectSession(document,{...facts,agentDisplay:new Map([['p',{...observed,run_id:'old'}]])}).panes[0]!.agent).toBeUndefined();
+  expect(projectSession(document,{...facts,statuses:new Map([['p',{...status,status:'exited' as const}]]),agentDisplay:new Map([['p',observed]])}).panes[0]!.agent).toBeUndefined();
+  const absent = {workspace_id:'w',pane_id:'p',run_id:'run',status:'absent' as const,agent:null};
+  expect(projectSession(document,{...facts,agentDisplay:new Map([['p',absent]])}).panes[0]!.agent).toBeNull();
+});
+
+it('uses known running or stopped status before a retained display run', async () => {
+  const {currentAgentRun}=await import('./native-projection');
+  const row={workspace_id:'w',pane_id:'p',run_id:'old',status:'unknown' as const,agent:null};
+  const status={pane_id:'p',run_id:'new',status:'running' as const,pid:null,exit:null,terminal:null,error:null};
+  expect(currentAgentRun(status,row,'w','p')).toBe('new');
+  expect(currentAgentRun({...status,status:'exited'},row,'w','p')).toBeNull();
+  expect(currentAgentRun(undefined,row,'w','p')).toBe('old');
+  expect(currentAgentRun(undefined,row,'other','p')).toBeNull();
 });

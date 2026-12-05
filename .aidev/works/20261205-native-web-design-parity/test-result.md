@@ -542,3 +542,30 @@ D37によりinputScopeをgraph mode/activeの実変更に限定。mode/activeを
 - `web-design-parity-graph-terminal-web-v4` exit0/16.090秒 SHAb22152d25b87e7baf161e19b4569a6d73834683a231ce64d8f544211a1402944：変更adapter/testのtype/buildと8件PASS。未変更Client/terminal208件は繰り返さない。
 - `web-design-parity-graph-terminal-browser-v3` exit0/9.459秒 SHA5fd8ce5764ae139966792ad236b001adf57e2559bf3559c80a39689391925c19：同v2 fixtureで2窓実paint/focus/入力先分離・close・base復帰後の入力応答PASS。旧pane.attach/attach_resize/detach送信なし、pageerrorなし。
 候補の限定実績で、T4/正式配布/全体受入率は未変更。残代表と全AgentInfo/利用状況等、正式taskcheckとclean worktree smokeは継続。
+
+## T4 グラフ端末窓の残代表（6bf00fdc候補bundle）
+`web-design-parity-graph-terminal-lifecycle-v1` exit1/32.533秒 SHA8b354ae9d781229b39d21b71e5aecde5dc50df61b2489222978ffb897a010a05。4実paneから3窓pin/4つ目拒否、閉鎖後の別pane追加、所有proxyだけの切断から再接続と各窓ACK、base離脱後pin再開まで成功。右端に置いた窓を更に右へ拡大して寸法変更を待つfixtureが失敗。root画像で画面端clampを確認し、実gripのShiftArrowLeftで内側へ動かして実余白を確認するfixture修正のみ。
+`web-design-parity-graph-terminal-lifecycle-v2` exit0/20.056秒 SHA0d53fa53ca56272f3523efff442873872d319d45d5618d13afc1645a2abf4632。同候補bundle/実serverで上記lifecycleと窓68x10→base45x55の実terminal_begin/同sequence ACKを確認PASS。別tab paneとhidden/遅延frame injectionは未検証、unitのlatepaint/closeと混同しない。正式T4taskcheck/配布切替は未了。
+
+## T4 AgentInfo：Rust側の候補検証
+`web-design-parity-agent-display-check-v1` exit101/109.618秒 SHA4a749906fb3102aebe50978947cff59407f2099fe87358fe8ed63900f48ead8c。scopedfmt/check、protocol/json実2件、agent-observation全lib実71件PASS。後段server lib/tests metadataでhubの全state immutable borrowとpending futureのmutable borrow競合、およびProtection::deadlineの新variant不足を検出。2箇所修正。
+`web-design-parity-agent-display-check-v2` exit0/60.484秒 SHAc93493a3f43ee1c99b4a4a88afe8dccedc31c93e4f658121fb8a0d7762a789eb。修正2filesのscopedfmt/checkとserver lib/tests metadata PASS。新serverlib WS試験自体の実行とは数えない。
+rootの境界照合でSource/read→connection→runの既存順と新display3箇所の逆順を修正。`web-design-parity-agent-display-server-v1` exit0/205.555秒 SHA1abcfb6a4b38fbb67c34669e22f04122ab0ff00aa5c1bcdb23ab14ac970c567b。scopedfmt、soda release build3分13秒と隔離実2WS/current Codex-shaped PTYでunknown/absent、grace後working→idle一度、同state since不変、完了回/共有seen、futureseq/旧run拒否、両scope解除と期限切れ後の基準再取得PASS。初期watchは合法なfresh captureが先行し得るためunknownだけを要求せず、古い期限切れ観測の再掲を禁止するfixtureにした。架空サーバ応答は使わない。
+このproofはsinglepaneの表示状態と2管理接続。移動・multi-run/graphとの同時競合・切断後物理観測停止の検証は含まない。後から複数runのlock取得順を既存graphと同じrun UUID順へ修正しており、最終候補binの再buildは継続。Web表示結線は未検証でT4未完了、全体受入率変更なし。
+
+最終run UUID順修正後`web-design-parity-agent-display-server-v2` exit0/160.982秒 SHAdcf166c6ac7411aad662f02c09d68e2712a2e74fbf1cc2989ebd23a2f3e181fd。修正WS moduleのscopedfmt/checkとsoda release再build PASS。単paneprobeを同一内容で繰り返さず、最終候補binはWeb実PTY結合へ使用する。
+
+## T4 AgentInfo：Web候補検証（継続中）
+`web-design-parity-agent-display-web-v1` exit2/48.290秒 SHAddf4f843b923c049fac9b231a39f5afd9b44386c0d1e9685991c888030a23a5d。agent表示DisplayTarget/displayTargetと既存表示面の同名importが衝突、およびobserved unionのnarrow不足。aliasと明示narrowで修正。root点検でcurrent workspace/run照合・既知停止が古いframeに隠されるreport capability・壁時計後退時の期限延長を追加修正し、実tuple/既存status優先/受領後最大5秒のmonotonic期限へ揃える。
+`web-design-parity-agent-display-web-v2` exit0/56.229秒 SHA62c56c09fec9dc14294c7a360b6438b56f13ec2241731caf7a98500a137d5fca。type/build、candidate11件（projection3/operations8）、normal198件（codec3/Client195）PASS。strict全行相関、stale workspace/run/既知停止/背景実run、focus前固定tuple、時計後退と旧応答の対象を含む。
+さらにroot点検で、freshness更新だけでも全paneを再投影する二乗の反映を抑制。実transportのfreshness/期限は更新し、workspace/run/status/agent表示fieldの意味的変更だけ既存Vueへ反映する。
+`web-design-parity-agent-display-web-v3` exit0/21.461秒 SHA1134db95e08305d054c3acab3708de28e217daf1833176a508d55bffed7a6848。type/buildと変更codec比較4件PASS。未変更Client/projection試験は繰り返さない。実UI/PT Y/共有seenの候補結合はこの時点で未完了。
+
+## T4 AgentInfo：実ブラウザ検証のfixture切り分け
+最終Rust binとagent-display-web-v3候補bundleを固定し、私有PTYのClaude-shaped実プロセス/実hook/通常WSで検証。架空のサーバ応答は使わない。以下の修正はprivate fixtureのみ。
+- browser-v2 exit1/23.314秒 SHA ccf553323b7ab15ea549783d0695e5a56b51726cba65b2d067ae33c7d7820f36：GUI入力とVT出力は成功。端末45→44行のfitで固定20行目のbusyだけが末尾24行の観測範囲外。実行時rowsから下端基準へ配置しSIGWINCH再描画。
+- browser-v3 exit1/21.400秒 SHA ee2465f2eba4075b19feb5b55aa6a5fffd50cd0028f7220ad47b67c2e2a6346f：working wire/既存サイドバー表示成功。optionalなpane枠アイコンが既定で非表示のため、対象agentの実サイドバー行とpane statuslineを検証するよう修正。
+- browser-v4 exit1/25.966秒 SHA ff76a237ca18395e9750c6f155421e504446a163de771439de732a251394f0f8：working wire/DOM成功。fixtureのcanonical echoでidle制御入力中のcomposerが崩れworking→unknown→idleとなり、完了回を増やさないnativeの正しい保護に該当。fixtureのECHO/ECHONLだけを抑制しfinally復元。
+- browser-v5 exit1/6.193秒 SHA 20a5c2522b243c63175fb8b9ac1cca9545343f3d8bb035ff9274ad9957efadfc：actual agent display and seenの全assertion PASS後、所有proxyのteardown EPIPE。全run成功とは数えず、socketの切断cleanupを修正して最終確認する。
+
+- `web-design-parity-agent-display-browser-v6` exit0/7.804秒 SHA ebad183cebccfbf024252d30324b151960365589a5eb3735a7f66ea9b49f46c6：同製品bin/bundleでactualClaude process/hook、primary GUI入力によるworking→idleと完了回、対象サイドバーの状態とpane statusline、同一workspace/pane/run/instance/completionへの実seen要求PASS。所有proxy/ブラウザ/サーバのcleanupも正常終了。補助WSは起動準備一括入力だけ、状態変更は通常GUI。named metadata、subagents、利用状況、multi-run競合/移動、切断後収集停止の証拠はこのrunに含まない。serverlibの新WS試験はmetadata検査のみであり未実行。T4未完了、配布入口/正式clean worktree smoke/fresh finalへ継承、受入率は据え置く。

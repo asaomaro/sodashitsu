@@ -1,3 +1,4 @@
+import { displayReceiptDeadline, sameDisplayFacts, type DisplayRow, type DisplayTarget } from '../src/agent-display';
 import type { StoreAdapter } from '../adopted/packages/web/src/store/StoreAdapter';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
 import { Client, type Phase } from '../src/client';
@@ -5,7 +6,7 @@ import type { Document, Snapshot } from '../src/protocol';
 import type { HostPalette, RGB } from '../src/protocol';
 import { TERMINAL_PALETTES, THEME_APPEARANCE, type TerminalPalette, type ThemeName } from '@sodashitsu/protocol';
 import { nativeConnection } from './native-connection';
-import { projectSession, type NativeFacts } from './native-projection';
+import { currentAgentRun, projectSession, type NativeFacts } from './native-projection';
 import { NativeTerminalBridge } from './native-terminal';
 import { NativeManagement } from './native-management';
 import { NativePaneMovement } from './native-pane-movement';
@@ -22,10 +23,18 @@ export class NativeComposition {
   private state: Document | null = null;
   private organization: { document: Document; value: OrganizationItems } | null = null;
   private frames = new Map<string, Snapshot>();
-  private reports = new Map<string, { kind: 'claude' | 'codex' | 'copilot'; session_id: string; run_id: string }>();
+  private displayRows = new Map<string, DisplayRow>();
+  private displayDeadlines = new Map<string, number>();
+  private displayReceipts = new Map<string, {run:string; agent:string; observed:number; deadline:number}>();
+  private displayDemand: string[] = [];
+  private displayGeneration = 0;
+  private displayWatchId: string | null = null;
+  private displayWatchBusy = false;
+  private displayExpiry: ReturnType<typeof setTimeout> | undefined;
+  private reports = new Map<string, { kind: 'claude' | 'codex' | 'copilot'; session_id: string; run_id: string; workspace_id: string }>();
   private reportDemand = new Map<string, string>();
   private reportInFlight = 0;
-  private reportWatches = new Map<string, { pane: string; run: string; connection: string; id: string; started: boolean }>();
+  private reportWatches = new Map<string, { pane: string; run: string; workspace: string; connection: string; id: string; started: boolean }>();
   private sourceListeners = new Set<(id: string) => void>();
   private bridge: NativeTerminalBridge | null = null;
   private opened = new Set<() => void>();
@@ -56,11 +65,11 @@ export class NativeComposition {
         console.error('Candidate phase update failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
-      state: value => { this.state = value; this.organization = null; try { this.publish(); this.loadOrganization(value); this.syncReportedPanes(); } catch (error) {
+      state: value => { this.state = value; this.organization = null; try { this.publish(); this.loadOrganization(value); this.syncReportedPanes(); this.refreshAgentDisplay(); } catch (error) {
         console.error('Candidate snapshot projection failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
-      status: pane => { this.publishPane(pane); this.syncReportedPanes(); },
+      status: pane => { const status=this.client.statuses.get(pane), row=this.displayRows.get(pane); if(row && (!status || status.status!=='running' || status.run_id!==row.run_id)){this.displayRows.delete(pane);this.displayDeadlines.delete(pane);} this.publishPane(pane); this.syncReportedPanes(); this.refreshAgentDisplay(); },
       render: async (snapshot, current) => {
         const pane = snapshot.header.pane_id, run = snapshot.header.run_id;
         const firstForEntry = !this.client.canResize(pane, run);
@@ -78,6 +87,7 @@ export class NativeComposition {
         return painted;
       },
       notice: code => { this.noticeListener?.(code); },
+      agentDisplayChanged: (id, rows) => { if (id === this.displayWatchId) this.applyAgentDisplay(rows); },
       graphLimit: (connection,notice) => this.graphLimit?.(connection,notice),
       webPreferencesChanged: () => this.preferencesChanged?.(),
       summarySettingsChanged: snapshot => this.summarySettingsChanged?.(snapshot),
@@ -89,9 +99,10 @@ export class NativeComposition {
     const movement = new NativePaneMovement(this.client, selection, revision);
     this.port = nativeConnection(this.client, { active, frame: pane => this.frames.get(pane), movement,
       organization: () => this.organization?.document === this.state ? this.organization.value : null,
-      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports }) : null,
+      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); this.viewSettled?.(); },
       onFitChanged: () => this.firstPaint?.(),
+      captureDisplaySeen: pane => this.captureDisplaySeen(pane),
       onGraphEvent: event => this.graphEvent?.(event), onGraphGap: () => this.graphGap?.(),
       onFitSuppressed: async suppressed => { this.fitSuppressed = suppressed; await this.queueTheme(); },
       awaitTheme: () => this.awaitTheme() });
@@ -172,7 +183,7 @@ export class NativeComposition {
   private publish(): void {
     const connection = this.client.connectionId;
     if (!connection || !this.state) return;
-    const snapshot = projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports });
+    const snapshot = projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows });
     if (this.appliedConnection !== connection) {
       this.appliedConnection = connection;
       this.store.applySnapshot(snapshot, connection);
@@ -187,12 +198,87 @@ export class NativeComposition {
       this.organization = { document, value }; this.publish();
     }).catch(() => { /* The next snapshot or explicit operation can retry. */ });
   }
+  setAgentDisplayDemand(panes: readonly string[]): void {
+    const unique=[...new Set(panes)].slice(0,64);
+    if(unique.length===this.displayDemand.length&&unique.every((id,i)=>id===this.displayDemand[i]))return;
+    this.displayDemand=unique;
+    for(const pane of this.displayReceipts.keys())if(!unique.includes(pane))this.displayReceipts.delete(pane);
+    this.refreshAgentDisplay();
+  }
+  private agentRun(pane: string): string | null {
+    const workspace=this.state?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===pane)))?.id;
+    return currentAgentRun(this.client.statuses.get(pane),this.displayRows.get(pane),workspace,pane);
+  }
+  captureDisplaySeen(pane: string): (() => Promise<void>) | undefined {
+    const row=this.displayRows.get(pane), connection=this.client.connectionId;
+    const workspace=this.state?.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===pane)))?.id;
+    if(!row||row.status!=='observed'||!connection||row.workspace_id!==workspace||this.agentRun(pane)!==row.run_id||this.displayDeadlines.get(pane)===undefined||performance.now()>=this.displayDeadlines.get(pane)!)return;
+    const target={workspace_id:row.workspace_id,pane_id:row.pane_id,run_id:row.run_id}, instance=row.agent.id, sequence=row.agent.completion_seq;
+    return async()=>{const current=()=>this.client.connectionId===connection&&this.client.state?.snapshot.focus?.pane_id===pane; if(!current())return; await this.client.seenAgentDisplay(target,instance,sequence,current);};
+  }
+  private applyAgentDisplay(rows: DisplayRow[]): void {
+    const old=this.displayRows;
+    this.displayRows=new Map(); this.displayDeadlines=new Map();
+    const now=performance.now(), wall=Date.now();
+    for(const row of rows) {
+      if(row.status==='observed') {
+        const earlier=this.displayReceipts.get(row.pane_id);
+        const same=earlier?.run===row.run_id && earlier.agent===row.agent.id && earlier.observed===row.observed_at_ms;
+        const deadline=displayReceiptDeadline(row.expires_at_ms,wall,now,same ? earlier.deadline : undefined);
+        this.displayReceipts.set(row.pane_id,{run:row.run_id,agent:row.agent.id,observed:row.observed_at_ms,deadline});
+        if(deadline<=now)continue;
+        this.displayDeadlines.set(row.pane_id,deadline);
+      }
+      this.displayRows.set(row.pane_id,row);
+    }
+    for(const pane of new Set([...old.keys(),...this.displayRows.keys()]))if(!sameDisplayFacts(old.get(pane),this.displayRows.get(pane)))this.publishPane(pane);
+    this.scheduleDisplayExpiry();
+    this.syncReportedPanes();
+  }
+  private scheduleDisplayExpiry(): void {
+    clearTimeout(this.displayExpiry);
+    const deadlines=[...this.displayDeadlines.values()];
+    if (!deadlines.length) return;
+    const wait=Math.max(0,Math.min(...deadlines)-performance.now());
+    this.displayExpiry=setTimeout(()=>{
+      const now=performance.now();
+      for(const [pane,deadline] of this.displayDeadlines)if(now>=deadline){this.displayDeadlines.delete(pane);this.displayRows.delete(pane);this.publishPane(pane);}
+      this.syncReportedPanes(); this.scheduleDisplayExpiry();
+    },wait);
+  }
+  refreshAgentDisplay(): void {
+    this.displayGeneration++;
+    if(this.displayWatchBusy)return;
+    const run=async()=>{
+      this.displayWatchBusy=true;
+      try { for (;;) {
+        const generation=this.displayGeneration, connection=this.client.connectionId, state=this.state;
+        if(!connection||!state)break;
+        const current=()=>this.client.connectionId===connection&&this.state===state&&this.displayGeneration===generation;
+        const ids=document.hidden?[]:this.displayDemand;
+        const targets:DisplayTarget[]=[];
+        for(const pane of ids) {
+          if(!current())break;
+          const workspace=state.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===pane&&p.content.kind==='terminal')));
+          if(!workspace)continue;
+          try {const known=this.client.statuses.get(pane), frame=this.frames.get(pane); const status=known?.status==='running'&&known.run_id===frame?.header.run_id ? known : await this.client.observeArrangementPaneStatus(pane,current);if(status.status==='running'&&status.run_id)targets.push({workspace_id:workspace.id,pane_id:pane,run_id:status.run_id});}catch { /* unknown until next demand */ }
+        }
+        if(!current())continue;
+        const id=crypto.randomUUID();this.displayWatchId=id;
+        const retained=[...this.displayRows.values()].filter(row=>targets.some(target=>target.pane_id===row.pane_id&&target.run_id===row.run_id&&target.workspace_id===row.workspace_id));
+        this.applyAgentDisplay(retained);
+        try { const rows=await this.client.watchAgentDisplay(id,targets,current);if(current()&&this.displayWatchId===id)this.applyAgentDisplay(rows); }catch { if(current()&&this.displayWatchId===id)this.applyAgentDisplay([]); }
+        if(current())break;
+      }} finally {this.displayWatchBusy=false;}
+    };void run();
+  }
   onConversationSourceChanged(listener: (id: string) => void): () => void { this.sourceListeners.add(listener); return () => this.sourceListeners.delete(listener); }
   conversationTarget(pane: string): { pane: { workspace_id: string; pane_id: string; run_id: string }; source: { kind: 'claude' | 'codex' | 'copilot'; session_id: string }; current: () => boolean } | null {
     const report = this.reports.get(pane), connection = this.client.connectionId;
     const workspace = this.state?.snapshot.workspaces.find(w => w.tabs.some(t => t.panes.some(p => p.id === pane)));
-    if (!report || !connection || !workspace || this.client.statuses.get(pane)?.run_id !== report.run_id) return null;
-    const current = () => this.client.connectionId === connection && this.reports.get(pane) === report && this.client.statuses.get(pane)?.run_id === report.run_id;
+    const currentRun = () => this.agentRun(pane);
+    if (!report || !connection || !workspace || report.workspace_id !== workspace.id || currentRun() !== report.run_id) return null;
+    const current = () => this.client.connectionId === connection && this.reports.get(pane) === report && currentRun() === report.run_id;
     return { pane: { workspace_id: workspace.id, pane_id: pane, run_id: report.run_id }, source: { kind: report.kind, session_id: report.session_id }, current };
   }
   private pumpReports(): void {
@@ -203,7 +289,7 @@ export class NativeComposition {
     if (!workspace) { this.retireReport(watch.pane); this.pumpReports(); return; }
     watch.started = true;
     this.reportInFlight++;
-    const current = () => this.reportWatches.get(watch.pane) === watch && this.client.connectionId === watch.connection && this.client.statuses.get(watch.pane)?.run_id === watch.run;
+    const current = () => this.reportWatches.get(watch.pane) === watch && this.client.connectionId === watch.connection && this.agentRun(watch.pane) === watch.run && this.state?.snapshot.workspaces.some(w=>w.id===watch.workspace&&w.tabs.some(t=>t.panes.some(p=>p.id===watch.pane))) === true;
     const target = { workspace_id:workspace.id, pane_id:watch.pane, run_id:watch.run };
     void (async () => {
       try {
@@ -211,7 +297,7 @@ export class NativeComposition {
         if (!current()) return;
         const report = await this.client.reportedSession(target, current);
         if (!current()) return;
-        if (report) this.reports.set(watch.pane, { ...report, run_id:watch.run }); else this.reports.delete(watch.pane);
+        if (report) this.reports.set(watch.pane, { ...report, run_id:watch.run, workspace_id:watch.workspace }); else this.reports.delete(watch.pane);
         this.publishPane(watch.pane);
       } catch { if (current()) this.retireReport(watch.pane); }
     })().finally(() => { this.reportInFlight--; this.pumpReports(); });
@@ -234,16 +320,16 @@ export class NativeComposition {
     const visible = new Set(tab?.panes.filter(p => p.content.kind === 'terminal').map(p => p.id) ?? []);
     for (const pane of this.reportDemand.values()) visible.add(pane);
     for (const [pane, watch] of this.reportWatches) {
-      const status = this.client.statuses.get(pane);
-      if (!visible.has(pane) || watch.connection !== connection || status?.status !== 'running' || status.run_id !== watch.run) this.retireReport(pane);
+      const run = this.agentRun(pane);
+      if (!visible.has(pane) || watch.connection !== connection || run !== watch.run || !this.state?.snapshot.workspaces.some(w=>w.id===watch.workspace&&w.tabs.some(t=>t.panes.some(p=>p.id===pane)))) this.retireReport(pane);
     }
     if (!connection || !this.state) return;
     for (const pane of visible) {
       const ownerWorkspace = this.state.snapshot.workspaces.find(w => w.tabs.some(t => t.panes.some(p => p.id === pane && p.content.kind === 'terminal')));
       if (!ownerWorkspace) continue;
-      const status = this.client.statuses.get(pane);
-      if (status?.status !== 'running' || !status.run_id || this.reportWatches.has(pane)) continue;
-      const watch = { pane, run:status.run_id, connection, id:crypto.randomUUID(), started:false };
+      const run=this.agentRun(pane);
+      if (!run || this.reportWatches.has(pane)) continue;
+      const watch = { pane, run, workspace:ownerWorkspace.id, connection, id:crypto.randomUUID(), started:false };
       this.reportWatches.set(pane, watch);
 
     }
@@ -251,12 +337,12 @@ export class NativeComposition {
   }
   private publishPane(id: string): void {
     if (!this.client.connectionId || !this.state || this.appliedConnection !== this.client.connectionId) return;
-    const pane = projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames, reports: this.reports }).panes.find(value => value.id === id);
+    const pane = projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows }).panes.find(value => value.id === id);
     if (pane) this.store.updatePane(pane);
   }
   private phase(phase: Phase): void {
     if (phase !== 'ready' && this.wasReady) {
-      this.wasReady = false; this.frames.clear(); this.reports.clear(); this.reportWatches.clear(); this.bridge?.reset();
+      this.wasReady = false; this.frames.clear(); this.reports.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
       this.state = null; this.organization = null; this.appliedConnection = null;
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };
       for (const listener of this.closed) listener();

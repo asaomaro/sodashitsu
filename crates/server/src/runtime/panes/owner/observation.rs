@@ -22,9 +22,38 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 type Waiting = Pin<Box<dyn Future<Output = agents::Result<Read>> + Send>>;
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::runtime) enum DisplayValue {
+    Unknown,
+    Absent(Instant),
+    Observed(sodashitsu_agent_observation::DisplayState, u64),
+}
+
+#[cfg(target_os = "linux")]
+struct DisplaySignal(watch::Sender<DisplayValue>);
+#[cfg(target_os = "linux")]
+impl Default for DisplaySignal {
+    fn default() -> Self {
+        Self(watch::channel(DisplayValue::Unknown).0)
+    }
+}
+#[cfg(target_os = "linux")]
+impl DisplaySignal {
+    fn set(&self, value: DisplayValue) {
+        self.0.send_if_modified(|old| {
+            let changed = *old != value;
+            *old = value;
+            changed
+        });
+    }
+}
 /// Stop and IO acceptance share one atomic boundary: after stop, no late worker can start.
 #[derive(Default)]
 pub(super) struct Activity {
+    #[cfg(target_os = "linux")]
+    display: DisplaySignal,
     flags: AtomicU8,
     revision: AtomicU64,
     #[cfg(target_os = "linux")]
@@ -60,6 +89,18 @@ impl GraphGeneration {
 }
 
 impl Activity {
+    #[cfg(target_os = "linux")]
+    pub(super) fn display_watch(&self) -> watch::Receiver<DisplayValue> {
+        self.display.0.subscribe()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn display_observed_at(&self) -> Option<u64> {
+        match *self.display.0.borrow() {
+            DisplayValue::Observed(_, observed_at) => Some(observed_at),
+            _ => None,
+        }
+    }
     pub(super) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
@@ -235,6 +276,28 @@ impl PinnedActor {
     }
 }
 impl Observation {
+    #[cfg(target_os = "linux")]
+    pub(super) fn mark_display_seen(
+        &mut self,
+        instance: Uuid,
+        sequence: u64,
+    ) -> Option<DisplayValue> {
+        let observed_at = self.activity.display_observed_at()?;
+        let tracker = self.tracker.as_mut()?;
+        let now = Instant::now();
+        tracker
+            .mark_display_seen(instance, sequence, now)
+            .then(|| ())?;
+        Some(DisplayValue::Observed(
+            tracker.display_state(now)?,
+            observed_at,
+        ))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn publish_display(&self, value: DisplayValue) {
+        self.activity.display.set(value);
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn take_graph_receipt_pause(&self) -> Option<super::GraphReceiptPause> {
         self.activity.graph_receipt_pause.lock().unwrap().take()
@@ -463,6 +526,8 @@ impl Observation {
         if let Some(tracker) = &mut self.tracker {
             tracker.invalidate();
         }
+        #[cfg(target_os = "linux")]
+        self.activity.display.set(DisplayValue::Unknown);
     }
     pub(super) fn accept(
         &mut self,
@@ -666,7 +731,10 @@ impl Observation {
             self.activity.stop();
         }
         if let Some(tracker) = &mut self.tracker {
-            tracker.expire(now);
+            if tracker.expire(now) {
+                #[cfg(target_os = "linux")]
+                self.activity.display.set(DisplayValue::Unknown);
+            }
         }
         #[cfg(target_os = "linux")]
         if self.graph_input.as_ref().is_some_and(|pin| {
@@ -1000,6 +1068,9 @@ impl Observation {
                         return Ok(value);
                     };
                     tracker.adopt_process(prepared);
+                    if let Some(agent) = value.agent() {
+                        tracker.adopt_display(agent, pending.captured, pending.observed_at);
+                    }
                     #[cfg(target_os = "linux")]
                     if graph_current
                         && pending.graph_generation.enabled()
@@ -1023,6 +1094,26 @@ impl Observation {
         drop(previous_fork_pin);
         #[cfg(target_os = "linux")]
         drop(retired_name);
+        #[cfg(target_os = "linux")]
+        let display_value = if ordinary || graph {
+            if let Ok(value) = &result {
+                match value.status() {
+                    Status::Observed => self
+                        .tracker
+                        .as_ref()
+                        .and_then(|tracker| tracker.display_state(Instant::now()))
+                        .map(|state| DisplayValue::Observed(state, pending.observed_at)),
+                    Status::Unrecognized | Status::NotRunning => {
+                        Some(DisplayValue::Absent(pending.captured))
+                    }
+                    _ => Some(DisplayValue::Unknown),
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let observed = matches!(&result, Ok(value) if value.status() == Status::Observed);
         #[cfg(target_os = "linux")]
         if !pending.target.is_completion()
@@ -1056,6 +1147,10 @@ impl Observation {
             if ordinary {
                 self.clear();
             }
+        }
+        #[cfg(target_os = "linux")]
+        if delivered && let Some(value) = display_value {
+            self.activity.display.set(value);
         }
     }
     pub(super) async fn drain(&mut self) {

@@ -101,6 +101,23 @@ struct PaneRun {
 }
 
 #[cfg(target_os = "linux")]
+struct DisplayInterest {
+    panes: Vec<sodashitsu_protocol::agent_display::Pane>,
+    grant: ConnectionGrant,
+    caller: crate::runtime::caller::CallerGrant,
+    scope: std::sync::Weak<()>,
+}
+#[cfg(target_os = "linux")]
+struct DisplayPending {
+    pane: Uuid,
+    grant: ConnectionGrant,
+    scope: std::sync::Weak<()>,
+    receive: tokio::sync::oneshot::Receiver<
+        crate::runtime::agents::Result<sodashitsu_agent_observation::Reply>,
+    >,
+}
+
+#[cfg(target_os = "linux")]
 struct ReservedProjectInvocation {
     run: Uuid,
     capability: Capability,
@@ -402,6 +419,14 @@ pub(super) struct State {
     graph_owners: HashSet<Uuid>,
     #[cfg(target_os = "linux")]
     graph_sampling: GraphSampling,
+    #[cfg(target_os = "linux")]
+    display_interests: BTreeMap<Uuid, DisplayInterest>,
+    #[cfg(target_os = "linux")]
+    display_pending: Option<DisplayPending>,
+    #[cfg(target_os = "linux")]
+    display_last: Option<Uuid>,
+    #[cfg(target_os = "linux")]
+    display_due: Option<tokio::time::Instant>,
     #[cfg(target_os = "linux")]
     graph_delivery: GraphDelivery,
     #[cfg(target_os = "linux")]
@@ -1096,6 +1121,108 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    fn display_sample(&mut self) {
+        use crate::runtime::agents::{Job, ObservationReply};
+        self.display_interests.retain(|_, interest| {
+            interest.scope.upgrade().is_some()
+                && interest.grant.check().is_ok()
+                && interest.caller.check().is_ok()
+        });
+        self.display_due = Some(tokio::time::Instant::now() + crate::runtime::agents::RUN_INTERVAL);
+        if self.display_pending.as_ref().is_some_and(|pending| {
+            pending.scope.upgrade().is_none()
+                || pending.grant.check().is_err()
+                || self.graph_sampling.contains(pending.pane)
+        }) {
+            self.display_pending = None;
+        }
+        if self.display_pending.is_some() {
+            return;
+        }
+        let Ok(document) = self.current() else {
+            return;
+        };
+        let slots = &self.slots;
+        self.display_interests.retain(|_, interest| {
+            interest.panes.retain(|pane| {
+                Self::workspace_for_pane(&document, pane.pane_id).ok() == Some(pane.workspace_id)
+                    && slots
+                        .get(&pane.pane_id)
+                        .is_some_and(|slot| slot.active_run(pane.run_id))
+            });
+            !interest.panes.is_empty()
+        });
+        let mut candidates = BTreeMap::new();
+        for interest in self.display_interests.values() {
+            for pane in &interest.panes {
+                let current = Self::workspace_for_pane(&document, pane.pane_id).ok()
+                    == Some(pane.workspace_id)
+                    && self
+                        .slots
+                        .get(&pane.pane_id)
+                        .is_some_and(|slot| slot.active_run(pane.run_id));
+                if current && !self.graph_sampling.contains(pane.pane_id) {
+                    candidates.entry(pane.pane_id).or_insert((
+                        *pane,
+                        interest.caller.clone(),
+                        interest.grant.clone(),
+                        interest.scope.clone(),
+                    ));
+                }
+            }
+        }
+        let selected = self
+            .display_last
+            .and_then(|last| {
+                candidates
+                    .range((std::ops::Bound::Excluded(last), std::ops::Bound::Unbounded))
+                    .next()
+            })
+            .or_else(|| candidates.first_key_value());
+        let Some((pane_id, (pane, caller, grant, scope))) = selected else {
+            return;
+        };
+        self.display_last = Some(*pane_id);
+        if Self::workspace_for_pane(&document, pane.pane_id).ok() != Some(pane.workspace_id) {
+            return;
+        }
+        let Some(slot) = self.slots.get(&pane.pane_id) else {
+            return;
+        };
+        if !slot.active_run(pane.run_id) {
+            return;
+        }
+        let Some(owner) = slot.handle.as_ref() else {
+            return;
+        };
+        let Ok(request) = sodashitsu_agent_observation::Request::new(
+            pane.workspace_id,
+            pane.pane_id,
+            pane.run_id,
+        ) else {
+            return;
+        };
+        let Ok(admission) = self
+            .agents
+            .bind_display(caller.clone(), request, grant.clone(), scope.clone())
+            .and_then(|target| self.agents.admit(target))
+        else {
+            return;
+        };
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        self.display_pending = Some(DisplayPending {
+            pane: pane.pane_id,
+            grant: grant.clone(),
+            scope: scope.clone(),
+            receive,
+        });
+        owner.observe_agent(Job {
+            admission,
+            reply: ObservationReply::Display(reply, scope.clone(), grant.clone()),
+        });
+    }
+
+    #[cfg(target_os = "linux")]
     fn completion_deadline(&self) -> Option<tokio::time::Instant> {
         self.slots
             .values()
@@ -1314,6 +1441,14 @@ impl State {
             graph_owners: HashSet::new(),
             #[cfg(target_os = "linux")]
             graph_sampling: GraphSampling::default(),
+            #[cfg(target_os = "linux")]
+            display_interests: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            display_pending: None,
+            #[cfg(target_os = "linux")]
+            display_last: None,
+            #[cfg(target_os = "linux")]
+            display_due: None,
             #[cfg(target_os = "linux")]
             graph_delivery: GraphDelivery::default(),
             #[cfg(target_os = "linux")]
@@ -2118,6 +2253,75 @@ impl State {
                     .ok_or(Error::NotFound)?
                     .info(false)
                     .await
+            }
+            #[cfg(target_os = "linux")]
+            Operation::DisplaySubscribe(pane, grant, reply) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let document = self.current()?;
+                if Self::workspace_for_pane(&document, pane.pane_id)? != pane.workspace_id {
+                    return Err(Error::Conflict);
+                }
+                let slot = self.slots.get(&pane.pane_id).ok_or(Error::NotFound)?;
+                if !slot.active_run(pane.run_id) {
+                    return Err(Error::Conflict);
+                }
+                let owner = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                let receiver = owner.display_watch();
+                grant.check()?;
+                let _ = reply.send((receiver, owner.binding_run()));
+                Ok(json!({}))
+            }
+            #[cfg(target_os = "linux")]
+            Operation::DisplaySeen(seen, grant) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let document = self.current()?;
+                if Self::workspace_for_pane(&document, seen.pane.pane_id)? != seen.pane.workspace_id
+                {
+                    return Err(Error::Conflict);
+                }
+                let slot = self.slots.get(&seen.pane.pane_id).ok_or(Error::NotFound)?;
+                if !slot.active_run(seen.pane.run_id) {
+                    return Err(Error::Conflict);
+                }
+                let owner = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                owner
+                    .display_seen(
+                        grant,
+                        self.source.clone(),
+                        seen.pane,
+                        seen.instance_id,
+                        seen.completion_seq,
+                    )
+                    .await?;
+                Ok(json!({"seen":true}))
+            }
+            #[cfg(target_os = "linux")]
+            Operation::DisplayInterest(panes, grant, caller, scope) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let id = grant.id();
+                if panes.is_empty() {
+                    self.display_interests.remove(&id);
+                } else {
+                    self.display_interests.insert(
+                        id,
+                        DisplayInterest {
+                            panes,
+                            grant,
+                            caller,
+                            scope,
+                        },
+                    );
+                }
+                Ok(json!({}))
             }
             #[cfg(target_os = "linux")]
             Operation::GraphRead(grant) => {
@@ -3590,9 +3794,29 @@ pub(super) async fn run(
     }
     while state.clients.status() == Status::Running {
         #[cfg(target_os = "linux")]
+        let display_deadline =
+            if !state.display_interests.is_empty() || state.display_pending.is_some() {
+                Some(state.display_due.unwrap_or_else(tokio::time::Instant::now))
+            } else {
+                None
+            };
+        #[cfg(not(target_os = "linux"))]
+        let display_deadline = None;
+        #[cfg(target_os = "linux")]
         let completion_deadline = state.completion_deadline();
         #[cfg(not(target_os = "linux"))]
         let completion_deadline: Option<tokio::time::Instant> = None;
+        #[cfg(target_os = "linux")]
+        let display_result = async {
+            match &mut state.display_pending {
+                Some(pending) => {
+                    let _ = (&mut pending.receive).await;
+                }
+                None => std::future::pending().await,
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
+        let display_result = std::future::pending::<()>();
         #[cfg(target_os = "linux")]
         let graph_deadline = if state.graph_flight.is_none() {
             state.graph_sampling.deadline(tokio::time::Instant::now())
@@ -3657,6 +3881,14 @@ pub(super) async fn run(
         tokio::select! {
             biased;
             _ = status.changed() => {}
+            _ = display_result => {
+                #[cfg(target_os = "linux")]
+                { state.display_pending = None; }
+            }
+            _ = wait_for_graph_sample(display_deadline), if display_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                { state.display_sample(); }
+            }
             result = state.stops.join_next(), if !state.stops.is_empty() => {
                 if matches!(result, Some(Err(_))) {
                     state.clients.fault();

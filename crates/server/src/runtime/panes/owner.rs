@@ -25,7 +25,7 @@ use tokio::{
 };
 #[cfg(target_os = "linux")]
 mod agent_start;
-mod observation;
+pub(in crate::runtime) mod observation;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use observation::PinnedActor;
 
@@ -47,6 +47,16 @@ enum Control {
     #[cfg(all(test, target_os = "linux"))]
     PauseReadForTest(bool, oneshot::Sender<()>),
     Agent(crate::runtime::agents::Job),
+    #[cfg(target_os = "linux")]
+    DisplaySeen {
+        grant: ConnectionGrant,
+        source: super::Source,
+        binding: BindingRun,
+        pane: sodashitsu_protocol::agent_display::Pane,
+        instance: uuid::Uuid,
+        sequence: u64,
+        reply: oneshot::Sender<Result<()>>,
+    },
     #[cfg(target_os = "linux")]
     NoticeActor(
         uuid::Uuid,
@@ -901,6 +911,34 @@ impl Handle {
             };
             job.reject(reason);
         }
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn display_watch(&self) -> watch::Receiver<observation::DisplayValue> {
+        self.activity.display_watch()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn display_seen(
+        &self,
+        grant: ConnectionGrant,
+        source: super::Source,
+        pane: sodashitsu_protocol::agent_display::Pane,
+        instance: uuid::Uuid,
+        sequence: u64,
+    ) -> Result<()> {
+        let (reply, received) = oneshot::channel();
+        self.send
+            .try_send(Control::DisplaySeen {
+                grant,
+                source,
+                binding: self.binding_run(),
+                pane,
+                instance,
+                sequence,
+                reply,
+            })
+            .map_err(|_| Error::Busy)?;
+        received.await.map_err(|_| Error::Closed)?
     }
     #[cfg(target_os = "linux")]
     pub(super) fn agent_keys(&self, input: AgentKeyInput) {
@@ -2384,6 +2422,23 @@ async fn run(
                     },
                     Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
                     #[cfg(target_os = "linux")]
+                    Some(Control::DisplaySeen { grant, source, binding, pane, instance, sequence, reply }) => {
+                        if reply.is_closed() { continue; }
+                        let result = source.with_current_document(|document| {
+                            grant.publish(|| binding.while_current(|| {
+                                if !document.snapshot().focus.as_ref().is_some_and(|focus| focus.workspace_id == pane.workspace_id && focus.pane_id == pane.pane_id) {
+                                    return None;
+                                }
+                                observation.mark_display_seen(instance, sequence)
+                            }).flatten()).ok().flatten()
+                        }).ok().flatten();
+                        let result = match result {
+                            Some(value) => { observation.publish_display(value); Ok(()) },
+                            None => Err(Error::Conflict),
+                        };
+                        let _ = reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
                     Some(Control::GraphTail(request)) => {
                         let result = read_graph_tail(&request, &observation, &terminal, &pty);
                         let _ = request.reply.send(result);
@@ -2505,6 +2560,10 @@ async fn run(
             #[cfg(all(test, target_os = "linux"))]
             Control::PauseReadForTest(_, _) => {}
             Control::Agent(job) => job.reject(crate::runtime::agents::Failure::Cancelled),
+            #[cfg(target_os = "linux")]
+            Control::DisplaySeen { reply, .. } => {
+                let _ = reply.send(Err(Error::Closed));
+            }
             #[cfg(target_os = "linux")]
             Control::GraphTail(request) => {
                 let _ = request.reply.send(Err(Error::Closed));

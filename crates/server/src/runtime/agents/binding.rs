@@ -274,6 +274,23 @@ impl Context {
         )
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_display(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: Request,
+        grant: crate::runtime::lifecycle::ConnectionGrant,
+        scope: Weak<()>,
+    ) -> Result<Target> {
+        caller.check_connection(&grant).map_err(runtime)?;
+        if !grant.is_normal_for(&self.clients) || scope.upgrade().is_none() {
+            return Err(Failure::Unauthorized);
+        }
+        let mut target = self.bind(caller, request)?;
+        target.display_grant = Some((grant, scope));
+        Ok(target)
+    }
+
     /// Read-only ordinary observation with an image pin for notification proof.
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_notice_observation(
@@ -411,6 +428,8 @@ impl Context {
             content,
             #[cfg(target_os = "linux")]
             notice_image: false,
+            #[cfg(target_os = "linux")]
+            display_grant: None,
         };
         target.check()?;
         Ok(target)
@@ -441,6 +460,8 @@ pub(in crate::runtime) struct Target {
     content: PaneContent,
     #[cfg(target_os = "linux")]
     notice_image: bool,
+    #[cfg(target_os = "linux")]
+    display_grant: Option<(crate::runtime::lifecycle::ConnectionGrant, Weak<()>)>,
 }
 impl Target {
     /// Only for an already authenticated notification job. Its independent
@@ -509,8 +530,9 @@ impl Target {
     }
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn names_observation(&self) -> bool {
-        matches!(&self.authority, TargetAuthority::Session { caller, .. } if !caller.session().is_bridge())
-            || matches!(&self.authority, TargetAuthority::Graph(_))
+        self.display_grant.is_none()
+            && (matches!(&self.authority, TargetAuthority::Session { caller, .. } if !caller.session().is_bridge())
+                || matches!(&self.authority, TargetAuthority::Graph(_)))
     }
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn names(&self) -> &super::Names {
@@ -680,6 +702,15 @@ impl Target {
             return Err(Failure::Changed);
         }
         self.check_snapshot(&document)?;
+        #[cfg(target_os = "linux")]
+        if let Some((grant, scope)) = &self.display_grant {
+            let _scope = scope.upgrade().ok_or(Failure::Cancelled)?;
+            return self
+                .context
+                .source
+                .with_current(&document, || grant.publish(operation).map_err(runtime)?)
+                .map_err(runtime)?;
+        }
         self.context
             .source
             .with_current(&document, || {

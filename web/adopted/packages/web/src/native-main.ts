@@ -306,7 +306,7 @@ async function writeNativeSummary() {
 settings.bindSummaryWriter(value => { summaryDraft = value; void writeNativeSummary(); });
 
 watch(() => [view.workspaceId, view.tabId, view.connectionState], () => connection.syncReportedPanes(), { flush: 'post' });
-document.addEventListener('visibilitychange', () => connection.syncReportedPanes());
+document.addEventListener('visibilitychange', () => { connection.syncReportedPanes(); connection.refreshAgentDisplay(); });
 
 const webPreferences = new WebPreferencesController(connection.client, (values, preview) => {
   const confirmed = replaceSharedPrefs({ ...values });
@@ -522,6 +522,17 @@ const graphTerminal = new GraphTerminalController({
   },
 });
 graphTerminalBox.current = graphTerminal;
+watch(() => [view.workspaceId, view.tabId, view.sidebarCollapsed, view.graphVisible, view.dashboardVisible, view.connectionState, machines.selectedId,
+  [...session.panes.values()].map(p => [p.id,p.tabId,p.status]), graphTerminals.windows.map(w => [w.paneId,w.status])], () => {
+  const local=machines.selectedId===LOCAL_MACHINE_ID && view.connectionState==='open';
+  const broad=local && (!view.sidebarCollapsed || view.graphVisible || view.dashboardVisible);
+  const visible=local ? [...session.panes.values()].filter(p=>p.tabId===view.tabId).map(p=>p.id) : [];
+  const panes=local && broad ? [...visible,...[...session.panes.values()].filter(p=>p.tabId!==view.tabId).map(p=>p.id)] : visible;
+  if(local) for(const window of graphTerminals.windows)if(!panes.includes(window.paneId))panes.push(window.paneId);
+  connection.setAgentDisplayDemand(panes);
+  for(let i=0;i<3;i++)connection.setConversationDemand(`graph-terminal-${i}`,local&&view.graphVisible?graphTerminals.windows[i]?.paneId ?? null:null);
+}, {deep:true,immediate:true});
+
 
 /**
  * テーマ（20260921-theme-settings の design D5）。**ここで当てる**——`app.mount` より前、接続より前。`public/theme-boot.js` が控えから

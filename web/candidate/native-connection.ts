@@ -21,6 +21,7 @@ export interface NativeViewFacts {
   active(): string | null;
   frame(pane: string): Snapshot | undefined;
   onReady?(): void;
+  captureDisplaySeen?(pane: string): (() => Promise<void>) | undefined;
   onFitChanged?(): void;
   onFitSuppressed?(suppressed: boolean): Promise<void>;
   onGraphEvent?(event:ServerEvent):void;
@@ -421,8 +422,10 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
         paneId = snapshot.tabs.find(tab => tab.id === workspace?.activeTabId)?.focusedPaneId;
       }
       if (!paneId || !snapshot.panes.some(pane => pane.id === paneId)) throw new OperationError('stale_connection');
+      const seen = view.captureDisplaySeen?.(paneId);
       await edit({ op: 'focus_pane', pane_id: paneId });
       if (client.state?.snapshot.focus?.pane_id !== paneId) throw new OperationError('focus_changed');
+      if (seen) void seen().catch(() => {});
       return {} as ResultOf<M>;
     }
     if (method === 'pane.rename') {
