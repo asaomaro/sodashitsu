@@ -18,5 +18,7 @@
   - [must] Verify失敗後の現状取得中の切断でvalidがfalseとなりrecordがcheckingに残る。再接続後の再照合へ戻れない。`web/src/components/WorkspaceSession.vue:2068` [conv:-]
   - taskcheck上限2回。追加のtaskcheckは増やさず、実browser回帰REDと修正後の影響範囲の独立再レビューを最終reviewに引き継ぐ。T2チェックはまだ付けない。
 
+- T2 R2の修正: checkingの完了をrecord同一性で行い、旧接続の観測文面は破棄してunknownへ戻す。実browser RED2を保存してから修正しWeb build成功。taskcheck3回目は行わず、修正の独立再点検と回帰GREENは全体test/fresh finalへ引き継ぐ。
+
 ## 最終独立レビュー
 未実施。

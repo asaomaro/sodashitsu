@@ -73,3 +73,100 @@ RUN ["/home/asaomaro/.cache/node/corepack/v1/pnpm/12.10.1/pnpm-native", "--dir",
 ## T2 gate R2
 
 Web build（vue-tsc含む）成功。関連4ファイルの単体191 passed /0 failed。receipt web-pane-arrangement-t2-web-v2、exit0、12.552秒、SHA256 8baebd3b2757ef5699020ecaa4cf3a7ed6d08de7224fed85b146e2e8cbdf1fbe。decoderの修正前RED1件に対応するケースもGREEN。T2 R2の切断指摘は未修正で、正式受入には数えない。
+
+## T2 reconnect RED試行1（fixture不備、狙った不具合は未実行）
+
+相手labelの部分一致が操作select内のoption文面にも一致し、Apply前にstrict locatorで失敗。回帰REDの根拠にはしない。固定候補/製品は不変更。
+
+```text
+PRIVATE_ENVIRONMENT /tmp/soda-web-pane-arrangement-t2-reconnect-red-v1-2c42217o
+RUN ["/home/asaomaro/.cache/node/corepack/v1/pnpm/12.10.1/pnpm-native", "--dir", "web", "exec", "playwright", "test", "--config", "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-pane-arrangement-primary/playwright-regression.config.ts"]
+
+Running 1 test using 1 worker
+
+[1/1] tests/web-pane-arrangement.spec.ts:7:1 › verify failure remains recoverable when status observation loses its connection
+  1) tests/web-pane-arrangement.spec.ts:7:1 › verify failure remains recoverable when status observation loses its connection
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('dialog', { name: '端末の配置を変える', exact: true }).getByLabel('相手')
+    Expected: visible
+    Error: strict mode violation: getByRole('dialog', { name: '端末の配置を変える', exact: true }).getByLabel('相手') resolved to 2 elements:
+        1) <select value="swap" data-v-eac6af97="">…</select> aka getByLabel('操作 位置を交換相手の辺へ移動相手を閉じて場所を引き継ぐ')
+        2) <select value="" data-v-eac6af97="">…</select> aka getByLabel('相手 選んでください端末 · ebbabab7-49d2-')
+
+    Call log:
+      - Expect "toBeVisible" getByRole('dialog', { name: '端末の配置を変える', exact: true }).getByLabel('相手') with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '端末の配置を変える', exact: true }).getByLabel('相手')
+
+
+      18 |  const dialog=page.getByRole('dialog',{name:'端末の配置を変える',exact:true}),button=(name:string)=>dialog.getByRole('button',{name,exact:true});let applies=0,verifies=0,verifyRejected=false;
+      19 |  await page.route('**/api/v1/terminal/arrange-pane',async route=>{const op=route.request().postDataJSON().op;if(op==='apply'){applies++;const response=await route.fetch();expect(response.status()).toBe(200);await route.abort('failed');}else if(op==='verify'){verifies++;const response=await route.fetch();expect(response.status()).toBe(409);verifyRejected=true;await route.fulfill({response});}else await route.continue();});
+    > 20 |  await page.locator('[data-arrangement-opener]').click();await expect(dialog.getByRole('heading')).toBeFocused();await expect(dialog.getByLabel('相手')).toBeVisible();await dialog.getByLabel('相手').selectOption(peer);await button('確認へ').click();await expect(button('戻る')).toBeFocused();await button('配置を変える').click();await expect(dialog).toContainText('結果は不明です');expect(applies).toBe(1);
+         |                                                                                                                                                        ^
+      21 |  const zoom=await page.request.post(soda.url+'/api/v1/workspace-operations',{data:{op:'zoom_pane',pane_id:source,enabled:true}});expect(zoom.status()).toBe(200);await expect(page.locator('.pane-surface')).toHaveCount(1);
+      22 |  let release!:()=>void,entered!:()=>void;const gate=new Promise<void>(yes=>{release=yes;}),held=new Promise<void>(yes=>{entered=yes;});let captured=false;
+      23 |  const statusHandler=async(route:Route)=>{if(!verifyRejected||captured){await route.continue();return;}captured=true;const response=await route.fetch();expect(response.status()).toBe(200);entered();await gate;try{await route.fulfill({response});}catch{/* Closing a connection can cancel the browser request. */}};
+        at /workspaces/sodashiitsu-rust/web/tests/web-pane-arrangement.spec.ts:20:152
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/web-pane-arrangement-verif-cbc7b-vation-loses-its-connection/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/web-pane-arrangement-verif-cbc7b-vation-loses-its-connection/error-context.md
+
+
+  1 failed
+    tests/web-pane-arrangement.spec.ts:7:1 › verify failure remains recoverable when status observation loses its connection
+```
+
+## T2 reconnect 回帰RED2（狙った不具合の実再現）
+
+固定candidate-v1/source582c7cca、rootの未コミット回帰fixture。実Apply200応答喪失→実zoom→実Verify409→状態200応答を保留中に物理WS再接続。新welcome後に応答を返してもcheckingのままで、結果不明へ戻る期待が実1件失敗。正式受入ではなく修正前再現。receipt web-pane-arrangement-t2-reconnect-red-v2、exit1、13.383秒、SHA256 92204dada31c9ec4e00bd5efcb5fae610e85d0891a466e30d07ecf4d828e8632。
+
+```text
+PRIVATE_ENVIRONMENT /tmp/soda-web-pane-arrangement-t2-reconnect-red-v2-5geefdui
+RUN ["/home/asaomaro/.cache/node/corepack/v1/pnpm/12.10.1/pnpm-native", "--dir", "web", "exec", "playwright", "test", "--config", "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/web-pane-arrangement-primary/playwright-regression.config.ts"]
+
+Running 1 test using 1 worker
+
+[1/1] tests/web-pane-arrangement.spec.ts:7:1 › verify failure remains recoverable when status observation loses its connection
+  1) tests/web-pane-arrangement.spec.ts:7:1 › verify failure remains recoverable when status observation loses its connection
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '端末の配置を変える', exact: true })
+    Expected substring: "結果はまだ不明です"
+    Received string:    "端末の配置を変える残す端末: 端末 · c81e1d34-a376-437c-87b6-5de52ae8148f · 稼働中配置結果を照合しています。取り消し"
+    Timeout: 8000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '端末の配置を変える', exact: true }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: '端末の配置を変える', exact: true })
+        20 × locator resolved to <dialog open="" data-v-eac6af97="" data-v-c8987609="" class="arrangement-dialog" aria-labelledby="arrangement-title">…</dialog>
+           - unexpected value "端末の配置を変える残す端末: 端末 · c81e1d34-a376-437c-87b6-5de52ae8148f · 稼働中配置結果を照合しています。取り消し"
+
+
+      25 |  try{
+      26 |   await button('結果を確認').click();await held;expect(verifies).toBe(1);const welcomes=wire.received.filter(f=>f.event==='welcome').length;disconnect!();await expect.poll(()=>wire.received.filter(f=>f.event==='welcome').length).toBeGreaterThan(welcomes);await expect(page.locator('.connection')).toHaveText('接続済み');release();
+    > 27 |   await expect(dialog).toContainText('結果はまだ不明です');await expect(button('結果を確認')).toBeEnabled();expect(applies).toBe(1);expect(verifies).toBe(1);
+         |                        ^
+      28 |  }finally{release();await page.unroute(`**/api/v1/panes/${source}/status`,statusHandler);}
+      29 | });
+      30 |
+        at /workspaces/sodashiitsu-rust/web/tests/web-pane-arrangement.spec.ts:27:24
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/web-pane-arrangement-verif-cbc7b-vation-loses-its-connection/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/web-pane-arrangement-verif-cbc7b-vation-loses-its-connection/error-context.md
+
+
+  1 failed
+    tests/web-pane-arrangement.spec.ts:7:1 › verify failure remains recoverable when status observation loses its connection
+```
+
+## T2 切断修正後のbuild
+
+vue-tsc含むWeb build成功、exit0/8.970秒、receipt web-pane-arrangement-t2-reconnect-fix-build-v1。変更はSFCのcatch終端だけのため、合格済み191unit/Rust3は繰り返さない。回帰GREENは固定修正版の正式browserに合流する。ログ転記は末尾空白だけ除去した。元bytes・SHAはimmutable receipt/logに残る。

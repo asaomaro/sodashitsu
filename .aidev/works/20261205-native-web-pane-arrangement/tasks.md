@@ -27,7 +27,7 @@
   - 現行 path と handler を公開ルーターに追加し、handler と pane owner で明示 normal grant を検査する。既存 origin、通常 cookie と同一接続、body 上限、厳密な要求・応答・拒否型を使う。既存のローカル TUI 入口はそのまま通ることを確認する。
   - 既存試験末尾の通常 Web `NOT_FOUND` を、通常ログインの live lease と直前の `stopped_applied.result.after.screen` での Begun 成功・参照のみの検証に更新する。認証なし、別セッション、失効、固定 bridge grant、入力制限を対象にした focused 契約試験を追加する。既存の長い試験と focused 試験が `arrangement_plan` でまとめて選択できる名前にし、`cargo test --release --locked -p sodashitsu-server --lib arrangement_plan` で同じ release 試験バイナリを一度実行する。
 
-- [ ] T2: Vue の配置フォームを現行 API と描画・入力に結線する
+- [x] T2: Vue の配置フォームを現行 API と描画・入力に結線する
       対象: `web/src/client.ts::http, transferConnection, transferHttp, view, reconcile, refreshGraphPaneStatus, currentPaneStatus` と `entry.model.current` からの描画、`web/src/pane-transfer.ts::capture, screen, equal`、`web/src/pane-transfer-operation.ts::PaneTransferOperation`、`web/src/components/WorkspaceSession.vue::transferProjection, registerView, render, transferFinish, inputBlocked, otherDialogOpen` と端末ツールバー、`PaneLayout.vue` の pane slot、`PaneView.vue::apply, focusHeading`、`PaneTransferDialog.vue` の focus、配置用 decoder・dialog・unit（新規）。根拠 `research.md`「Web の画面と送信」「Web の操作記録と入力復帰」「Web ダイアログの比較」
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
