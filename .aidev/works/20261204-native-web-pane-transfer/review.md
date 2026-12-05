@@ -16,5 +16,11 @@
 
 - T2 R1: fresh Terra medium、T2 source/unit差分の正確性と規約を点検。`CHECK: ok / FINDINGS: 0`。root Web build＋unit184 pass。DOM/IME/focusはT3正式browserへ。
 
+- cross R1: T1–T3間のscreen/transfer契約、配信・smoke・docsとbrowser期待の境界のみ点検。`CHECK: ok / FINDINGS: 0`。実ブラウザ未実行であることを区別した。
+
+- T2修正 R2: browser R1で確認した成功後dialog残留に対し、同じconfirm button DOMをsending/restoringでも保つ最小差分を点検。`CHECK: ok / FINDINGS: 0`。元の選択・接続・focusRevision・dialog所有の条件とclose後Verify境界を維持。
+
+- cross R2: 修正したdialogのrestoring表示とT3完了待ちだけを再点検。`CHECK: ok / FINDINGS: 0`。
+
 ## 最終独立レビュー
 未実施。

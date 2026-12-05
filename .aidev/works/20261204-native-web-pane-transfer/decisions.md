@@ -8,3 +8,7 @@
 - D5: design独立点検で同epochの不明結果もVerify可能と明記した。別epochで禁止するのはApplyであり、現接続でのread/Verifyは許す。責務の移動/新しいowner基盤はなく既存境界へのread追加なので独立architectureは挟まない。
 
 - D6: rootの私有TMPDIRをrepo .git内に置くとGit rev-parseが親の.gitをbare repositoryとして検出し、既存非Git fixtureがworktree_unavailableになる。実read比較で.git内はexit0/false、/tmp私有dirはexit128/not a git repositoryを確認。製品コードを変えず、runner v2でHOME/tmp/XDGをrepo外の専用0700 /tmp配下へ移す。同じ修正済binaryで失敗した関連1件と未実行guard1件だけを再実行する。v1runner/logは保存する。
+
+- D7: 正式browser R1の既存/新規タブは移動自体は確認済みだが、confirm buttonがsending時にunmountされfocus所有を失いdialogが残った。confirm/sending/restoringで同じDOMを保ち、aria-disabledと段階guardで再操作を防ぐ。既存の選択/接続/focusRevision/ownsFocus検査は緩めない。実RED2件を修正後の対象にし、失効/再接続の成功済みcaseはその境界を変えない限り重複実行しない。
+
+- D8: restoringでのClose表示変更は、成功済みthirdcaseの中間メッセージ待ちにも影響する。最終status完全一致を明示し、この共通表示/照合境界を影響範囲としてthirdも再確認する。再実行はbrowser3caseのみ、成功済みRust4/Web184は不変更で再実行しない。cross R2とfix taskcheck R2は各0。

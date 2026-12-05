@@ -28,13 +28,13 @@ onBeforeUnmount(()=>dialog.value?.close());
    </optgroup>
   </select><button type="button" :disabled="!selected" @click="emit('prepare')">確認へ</button>
  </template>
- <template v-if="stage==='confirm' && plan">
+ <template v-if="['confirm','sending','restoring'].includes(stage) && plan">
   <p>移動先: {{plan.destination.workspace_id}} / {{plan.destination.kind==='existing'?plan.destination.tab_id:'新しいタブ'}}</p>
   <p>{{plan.closes_tab?'元のタブを閉じます。':'元のタブは残ります。'}} {{plan.closes_workspace?'元のワークスペースも閉じます。':''}}</p>
-  <button type="button" @click="emit('back')">戻る</button><button type="button" @click="emit('apply')">移す</button>
+  <button type="button" :aria-disabled="stage!=='confirm'" @click="stage==='confirm' && emit('back')">戻る</button><button type="button" :aria-disabled="stage!=='confirm'" @click="stage==='confirm' && emit('apply')">移す</button>
  </template>
  <button v-if="stage==='unknown'" type="button" @click="emit('verify')">結果を確認</button>
- <button type="button" @click="emit('close')">{{stage==='sending'||stage==='unknown'||stage==='done'?'閉じる':'取り消し'}}</button>
+ <button type="button" @click="emit('close')">{{stage==='sending'||stage==='restoring'||stage==='unknown'||stage==='done'?'閉じる':'取り消し'}}</button>
 </dialog>
 </template>
 <style scoped>.transfer-dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overflow-wrap:anywhere}.transfer-dialog select{display:block;max-width:100%;margin:.5rem 0}.transfer-dialog button{margin:.5rem .5rem 0 0}</style>
