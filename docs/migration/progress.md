@@ -3,7 +3,7 @@
 
 基準: 2026-11-29-v2
 
-集計時点: 2026-12-04T23:10:58Z
+集計時点: 2026-12-05T00:19:55Z
 
 受入重み 55.42/67 (82.7%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 142/225 件（件数は参考値。重み率の分母は行数）
 
@@ -317,7 +317,7 @@
 - 残る会話・エージェント画面操作を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。別機器や他エンジンと、再開・要約・分岐以外の必須導線。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - 利用状況とアカウント枠を確認する（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。個別の受入済みペイン別取得を土台に、ダッシュボード・対象エンジン・機器・アカウント枠を照合。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - 別機器の残るワークスペース・グラフ・予約を使う（重み 1/12）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。遠隔Git読取りとプレビューは受入済み。別機器の残る管理導線とリモートデスクトップ表示を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
-- 作業先・タブ・エージェントの残る画面管理を使う（重み 1/12）: Linux通常Vueグラフからのペイン追加・初期担当名・任意監督とTUIの同契約を受入。現在端末への移動、確定失敗の同pane続行、結果保持と再接続を確認。残る配置・任意work binding等の管理は未受入で、この段階のstatusはremainingを維持する。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-web-graph-pane-create/test-result.md](../../.aidev/works/20261204-native-web-graph-pane-create/test-result.md)、[.aidev/works/20261204-native-web-graph-pane-create/review.md](../../.aidev/works/20261204-native-web-graph-pane-create/review.md)
+- 作業先・タブ・エージェントの残る画面管理を使う（重み 1/12）: Linux通常Vueグラフのペイン追加・初期担当名・任意監督に加え、Webから既存/新規tabへの端末移動を受入。同UUID/runの入出力、通常保存、結果不明の保持と再接続後Verify、確認と完了のfocusを実確認した。残る同tab内配置・任意work binding等の管理は未受入でstatus remainingを維持する。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)、[.aidev/works/20261204-native-web-graph-pane-create/test-result.md](../../.aidev/works/20261204-native-web-graph-pane-create/test-result.md)、[.aidev/works/20261204-native-web-graph-pane-create/review.md](../../.aidev/works/20261204-native-web-graph-pane-create/review.md)、[.aidev/works/20261204-native-web-pane-transfer/test-result.md](../../.aidev/works/20261204-native-web-pane-transfer/test-result.md)、[.aidev/works/20261204-native-web-pane-transfer/review.md](../../.aidev/works/20261204-native-web-pane-transfer/review.md)、[.aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md](../../.aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md)
 
 ### T13.04 モバイル・アクセシビリティ・CLI／デスクトップとの画面連携
 - 全機能を実モバイル画面と入力で使う（重み 1/9）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。基盤の狭幅検証を越え、追加画面、タッチ・ソフトIME・端末復帰を確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
@@ -508,3 +508,5 @@ Linuxの同梱外見・ローカルCORE設定とデスクトップからの合�
 Linux通常CLI/TUIのローカルPJ作業を受入。592 Rust・24 Webと固定normal pairの11利用シナリオ、cross/独立最終指摘0。会話固定・メモ等が同じ固定段階に残るため82.5%を維持する。[検証](../../.aidev/works/20261204-native-local-workspace-tools/test-result.md)
 
 Linux通常Webの連携グラフからのペイン追加・初期担当名・任意監督を受入。253単体・契約、実TTY2群・配信browser3件、独立最終指摘0。失敗後の同pane続行、通常再接続での結果保持、現在端末の実入出力と保存再起動を確認した。T13.03.other-controlsには残る配置やwork binding等の管理があるため、82.7%・完全45/67・142/225段階を維持する。[検証](../../.aidev/works/20261204-native-web-graph-pane-create/test-result.md)
+
+Linux通常Webから既存の端末を既存/新規タブへ移す操作を受入。Rust4・Web184・browser3の191固有試験、外部WT正式と確認focusの実RED→GREEN、fresh最終R1 SHOULD1解消/R2追加0。最終製品feba707d/candidate-v3、先行R2の影響外2caseを継続し再加算しない。同UUID/runと自然入力、保存、unknown保持と物理再接続後Verifyを確認した。同tab内配置等が残るため固定82.7%・完全45/67・142/225を維持する。[検証](../../.aidev/works/20261204-native-web-pane-transfer/test-result.md) [範囲](../../.aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md)

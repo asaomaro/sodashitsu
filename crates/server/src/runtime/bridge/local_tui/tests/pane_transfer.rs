@@ -97,6 +97,7 @@ async fn private_transfer_new_tab_preserves_runs_and_rejects_stale_plan() {
             .unwrap();
         assert!(String::from_utf8(response).unwrap().starts_with(expected));
     }
+    // A normal Web request must include its live connection ID.
     let remote = fixture
         .client
         .post(format!("{}{MOVE_PANE_PATH}", fixture.server.url()))
@@ -105,7 +106,11 @@ async fn private_transfer_new_tab_preserves_runs_and_rejects_stale_plan() {
         .send()
         .await
         .unwrap();
-    assert_eq!(remote.status(), 404);
+    assert_eq!(remote.status(), 400);
+    assert_eq!(
+        remote.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"status":"rejected", "code":"invalid_input"})
+    );
     let mut invalid = serde_json::json!({"op":"begin","screen":screen});
     invalid["screen"].as_object_mut().unwrap().remove("input");
     let (invalid_head, _) = submit(connection, invalid).await;

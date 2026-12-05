@@ -316,6 +316,11 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
 async fn receive_body(request: Request, next: Next) -> Response {
     let limit = if cfg!(target_os = "linux")
         && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/terminal/move-pane/screen"
+    {
+        1024
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
         && (request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_TAB_PATH
             || request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_PATH
             || request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_PANE_PATH
@@ -1031,7 +1036,19 @@ async fn websocket(
     })
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {
-    complete_router(Router::new(), shared)
+    #[cfg(target_os = "linux")]
+    let router = Router::new()
+        .route(
+            sodashitsu_protocol::local_tui::MOVE_PANE_PATH,
+            post(pane_transfer::manage),
+        )
+        .route(
+            "/api/v1/terminal/move-pane/screen",
+            post(pane_transfer::capture),
+        );
+    #[cfg(not(target_os = "linux"))]
+    let router = Router::new();
+    complete_router(router, shared)
 }
 
 #[cfg(target_os = "linux")]

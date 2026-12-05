@@ -143,6 +143,39 @@ fn label(value: &str) -> String {
     result
 }
 impl State {
+    pub(super) async fn capture_transfer_screen(
+        &mut self,
+        workspace: Uuid,
+        tab_id: Uuid,
+        selected: Uuid,
+        grant: ConnectionGrant,
+    ) -> Result<serde_json::Value> {
+        if !grant.is_normal_for(&self.clients) || grant.check().is_err() {
+            return Err(Error::Unauthorized);
+        }
+        let doc = self.current().map_err(|_| Error::Conflict)?;
+        let tab = doc
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == workspace)
+            .and_then(|w| w.tabs.iter().find(|t| t.id == tab_id))
+            .ok_or(Error::Conflict)?;
+        let mut ids: Vec<_> = terminal_ids(tab).collect();
+        ids.sort_unstable();
+        let slots = self
+            .observe_terminal_slots(ids.iter().copied().collect())
+            .await
+            .map_err(|_| Error::Conflict)?;
+        let screen =
+            super::pane_arrangement::screen(doc.snapshot(), &slots, workspace, tab_id, selected)
+                .map_err(|_| Error::Conflict)?;
+        if !grant.is_normal_for(&self.clients) || grant.check().is_err() {
+            return Err(Error::Unauthorized);
+        }
+        Ok(serde_json::json!({"screen": screen, "layout": tab.layout,
+            "zoomed_pane_id": tab.zoomed_pane_id, "terminal_ids": ids}))
+    }
     pub(super) async fn transfer_terminal_pane(
         &mut self,
         request: Request,

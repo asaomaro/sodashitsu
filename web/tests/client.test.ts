@@ -2979,3 +2979,29 @@ it('invalidates the handover paint when its deadline expires', async () => {
   expect(guard()).toBe(false);
   expect(await switching).toMatchObject({ code:'stale_connection' });
 });
+
+it('pane transfer binds the normal connection, classifies typed rejection and never trusts late apply', async()=>{
+  const f=fixture();await f.ready();const connection=f.c.transferConnection();
+  f.setHttp(()=>Response.json({status:'rejected',code:'target_changed'},{status:409}));
+  await expect(f.c.transferHttp('move',{op:'begin'},connection,()=>true)).rejects.toMatchObject({code:'target_changed'});
+  expect(f.fetches.at(-1)?.init?.headers).toMatchObject({'soda-connection-id':C});
+  let resolve!: (response:Response)=>void;
+  f.setHttp(()=>new Promise<Response>(done=>{resolve=done;}));
+  const sent=f.c.transferHttp('move',{op:'apply'},connection,()=>true,true);
+  f.sockets.at(-1)!.drop();resolve(Response.json({status:'ok',result:{op:'applied'}}));
+  await expect(sent).rejects.toMatchObject({code:'outcome_unknown'});
+  await expect(f.c.transferHttp('move',{op:'apply'},connection,()=>true,true)).rejects.toMatchObject({code:'stale_connection'});
+});
+
+it('pane transfer bounds replies and permits verify only with a current local connection', async()=>{
+  const f=fixture();await f.ready();const connection=f.c.transferConnection();
+  f.setHttp(()=>Response.json({screen:'x'.repeat(128*1024)}));
+  await expect(f.c.transferHttp('screen',{},connection,()=>true)).rejects.toBeInstanceOf(ProtocolError);
+  f.setHttp(()=>Response.json({status:'rejected',code:'target_changed',extra:true},{status:409}));
+  await expect(f.c.transferHttp('move',{op:'apply'},connection,()=>true,true)).rejects.toMatchObject({code:'outcome_unknown'});
+  f.setHttp(()=>Response.json({status:'ok',result:{op:'verified'}}));
+  expect(await f.c.transferHttp('move',{op:'verify',expected:{}},connection,()=>true)).toEqual({op:'verified'});
+  f.setHttp(()=>Response.json({authenticated:false}));
+  await f.c.logout();
+  await expect(f.c.transferHttp('move',{op:'verify',expected:{}},connection,()=>true)).rejects.toMatchObject({code:'stale_connection'});
+});

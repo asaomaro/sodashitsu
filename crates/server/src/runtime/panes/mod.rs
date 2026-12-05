@@ -200,6 +200,8 @@ pub(super) enum Operation {
         Option<ObservedNotice>,
     ),
     #[cfg(target_os = "linux")]
+    CaptureTransferScreen(uuid::Uuid, uuid::Uuid, uuid::Uuid, ConnectionGrant),
+    #[cfg(target_os = "linux")]
     TransferTerminalPane(
         sodashitsu_protocol::local_tui::TransferRequest,
         ConnectionGrant,
