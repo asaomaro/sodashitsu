@@ -321,6 +321,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     ChildTranscriptClose,
     #[cfg(target_os = "linux")]
+    ChildUsageOpen,
+    #[cfg(target_os = "linux")]
+    ChildUsageRead,
+    #[cfg(target_os = "linux")]
     AgentSummary,
     #[cfg(target_os = "linux")]
     AgentSummaryCached,
@@ -2412,7 +2416,10 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::ChildTranscriptOpen | Method::ChildTranscriptRead
+                    Method::ChildTranscriptOpen
+                        | Method::ChildTranscriptRead
+                        | Method::ChildUsageOpen
+                        | Method::ChildUsageRead
                 ) {
                     match conversation::start_child(
                         request,

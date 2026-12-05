@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  SubagentUsageReader,
   subagentUsageView,
   type SubagentUsageState,
 } from "@sodashitsu/client-core";
-import { ConnectionKey } from "../injection.js";
+import { NativeCompositionKey } from "../injection.js";
+import { NativeChildUsage } from "../../../../../candidate/native-child-usage";
 import { useSessionStore } from "../store/session.js";
 import { useChildConversationStore } from "../store/childConversation.js";
 const props = withDefaults(
@@ -13,13 +13,15 @@ const props = withDefaults(
     paneId: string;
     agentId: string;
     historyEntryId?: string;
+    reportRevision?: string;
+    initialStartedAt?: number;
     active?: boolean;
     initialOpen?: boolean;
     open?: boolean | null;
   }>(),
   { active: true, initialOpen: false, open: null },
 );
-const conn = inject(ConnectionKey, null),
+const native = inject(NativeCompositionKey, null),
   session = useSessionStore(),
   parents = useChildConversationStore();
 const emit = defineEmits<{ "update:open": [open: boolean] }>();
@@ -32,7 +34,7 @@ const expanded = computed({
     },
   }),
   state = ref<SubagentUsageState>({ result: null, loading: false, failed: false });
-const initialBirth = session.panes
+const initialBirth = props.initialStartedAt ?? session.panes
   .get(props.paneId)
   ?.agent?.subagents?.items.find((c) => c.id === props.agentId)?.startedAt;
 const identity = computed(() => {
@@ -43,40 +45,47 @@ const identity = computed(() => {
   const child = session.panes
     .get(props.paneId)
     ?.agent?.subagents?.items.find((c) => c.id === props.agentId);
-  return JSON.stringify([parent, props.agentId, child?.startedAt ?? initialBirth ?? null]);
+  return JSON.stringify([parent, props.agentId, child ? child.startedAt ?? null : initialBirth ?? null]);
 });
 const view = computed(() => subagentUsageView(state.value));
-let reader: SubagentUsageReader | null = null,
+let reader: NativeChildUsage | null = null,
   generation = 0;
 watch(
-  [identity, expanded, () => props.active],
-  ([scope, open, active], old) => {
+  identity,
+  (scope, old) => {
     const g = ++generation;
     reader?.dispose();
     reader = null;
     state.value = { result: null, loading: false, failed: false };
-    if (old && scope !== old[0]) {
+    if (old !== undefined && scope !== old) {
       expanded.value = false;
       return;
     }
-    if (!open || !active || scope === null || !conn) return;
-    reader = new SubagentUsageReader(
-      conn,
-      {
-        paneId: props.paneId,
-        agentId: props.agentId,
-        ...(props.historyEntryId !== undefined ? { entryId: props.historyEntryId } : {}),
-      },
-      () => identity.value,
-      (value) => {
-        if (g === generation) state.value = value;
-      },
-      () => props.active && document.visibilityState !== "hidden",
-    );
+    if (!expanded.value || !props.active || scope === null || !native || props.historyEntryId !== undefined) return;
+    const child = session.panes.get(props.paneId)?.agent?.subagents?.items.find(c => c.id === props.agentId);
+    const revision = props.reportRevision ?? child?.reportRevision, birth = props.initialStartedAt ?? child?.startedAt;
+    if (!revision || birth === undefined) { state.value = {result:null,loading:false,failed:true}; return; }
+    reader = new NativeChildUsage(native,props.paneId,props.agentId,revision,birth,
+      value => { if (g === generation) state.value = value; },
+      () => expanded.value && props.active && document.visibilityState !== "hidden");
     reader.start();
   },
   { immediate: true, flush: "sync" },
 );
+watch([expanded, () => props.active], ([open, active]) => {
+  if (!open || !active || document.visibilityState === "hidden") return;
+  if (reader) { void reader.refresh(); return; }
+  const scope = identity.value;
+  if (scope === null || !native || props.historyEntryId !== undefined) return;
+  const child = session.panes.get(props.paneId)?.agent?.subagents?.items.find(c => c.id === props.agentId);
+  const revision = props.reportRevision ?? child?.reportRevision, birth = props.initialStartedAt ?? child?.startedAt;
+  if (!revision || birth === undefined) { state.value = { result: null, loading: false, failed: true }; return; }
+  const g = generation;
+  reader = new NativeChildUsage(native, props.paneId, props.agentId, revision, birth,
+    value => { if (g === generation) state.value = value; },
+    () => expanded.value && props.active && document.visibilityState !== "hidden");
+  reader.start();
+});
 function visible(): void {
   if (document.visibilityState !== "hidden") void reader?.refresh();
 }

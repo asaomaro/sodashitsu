@@ -3,6 +3,7 @@ use crate::subagent_report;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
+    sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -365,11 +366,32 @@ pub struct WaitingGeneration(u64);
 #[derive(Default)]
 pub struct Reports {
     parent: State,
-    children: subagent_report::Tracker,
+    children: Arc<Mutex<subagent_report::Tracker>>,
     waiting_since: Option<Instant>,
     codex_turn: Option<(TurnId, CodexTurnActivity)>,
     codex_seen: BTreeSet<TurnId>,
     waiting_generation: u64,
+}
+
+#[derive(Clone)]
+pub struct ChildUsageProof {
+    children: Weak<Mutex<subagent_report::Tracker>>,
+    id: subagent_report::Id,
+    started_at: u64,
+    running: bool,
+}
+impl ChildUsageProof {
+    pub fn publish<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
+        let children = self.children.upgrade()?;
+        let children = children.lock().ok()?;
+        let current = children.started_at(&self.id);
+        if (self.running && current != Some(Some(self.started_at)))
+            || (!self.running && !children.stopped_matches(&self.id, self.started_at))
+        {
+            return None;
+        }
+        Some(effect())
+    }
 }
 
 impl Reports {
@@ -395,7 +417,7 @@ impl Reports {
     /// Apply a report using the server's actual receive time, if available.
     pub fn apply_at(&mut self, event: Event, received_at_ms: Option<u64>) -> bool {
         if self.changes_parent(&event) {
-            self.children = subagent_report::Tracker::default();
+            self.children = Arc::new(Mutex::new(subagent_report::Tracker::default()));
             self.codex_seen.clear();
             self.codex_turn = None;
             self.clear_input_waiting();
@@ -408,7 +430,9 @@ impl Reports {
                 {
                     return false;
                 }
-                self.children.apply_at(event, received_at_ms);
+                if let Ok(mut children) = self.children.lock() {
+                    children.apply_at(event, received_at_ms);
+                }
             }
             Event::InputActivity {
                 engine,
@@ -531,21 +555,100 @@ impl Reports {
     }
 
     pub fn child_count(&self) -> Option<subagent_report::Count> {
-        self.children.count()
+        self.children
+            .lock()
+            .ok()
+            .and_then(|children| children.count())
     }
 
     pub fn children(&self) -> subagent_report::Snapshot {
-        self.children.snapshot()
+        self.children
+            .lock()
+            .map(|children| children.snapshot())
+            .unwrap_or_else(|_| subagent_report::Tracker::default().snapshot())
     }
 
+    /// Narrow read-only proof; its mutex is acquired only inside an existing
+    /// report publication guard and never acquires Source, run or connection.
+    pub fn child_usage_proof(
+        &self,
+        id: &subagent_report::Id,
+        started_at: u64,
+        running: bool,
+    ) -> ChildUsageProof {
+        ChildUsageProof {
+            children: Arc::downgrade(&self.children),
+            id: id.clone(),
+            started_at,
+            running,
+        }
+    }
+    pub fn child_started_at(&self, id: &subagent_report::Id) -> Option<Option<u64>> {
+        self.children.lock().ok()?.started_at(id)
+    }
     pub fn child_is_active(&self, id: &subagent_report::Id) -> bool {
-        self.children.contains(id)
+        self.children
+            .lock()
+            .is_ok_and(|children| children.contains(id))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn child_usage_publication_requires_same_live_or_absent_child() {
+        let session = SessionId::parse("session").unwrap();
+        let id = subagent_report::Id::parse("child").unwrap();
+        let mut reports = Reports::default();
+        assert!(reports.apply(Event::Start {
+            engine: Engine::Claude,
+            session: session.clone(),
+            source: Source::Startup
+        }));
+        let event = |kind| Event::Subagent {
+            session: session.clone(),
+            event: kind,
+        };
+        assert!(reports.apply_at(
+            event(subagent_report::Event::Start {
+                id: id.clone(),
+                kind: subagent_report::Kind::parse("Explore").unwrap()
+            }),
+            Some(100)
+        ));
+        let live = reports.child_usage_proof(&id, 100, true);
+        assert_eq!(live.publish(|| 1), Some(1));
+        assert!(reports.apply_at(
+            event(subagent_report::Event::Stop { id: id.clone() }),
+            Some(200)
+        ));
+        assert_eq!(live.publish(|| 2), None);
+        let stopped = reports.child_usage_proof(&id, 100, false);
+        assert_eq!(stopped.publish(|| 3), Some(3));
+        assert!(reports.apply_at(
+            event(subagent_report::Event::Start {
+                id: id.clone(),
+                kind: subagent_report::Kind::parse("Plan").unwrap()
+            }),
+            Some(300)
+        ));
+        assert_eq!(stopped.publish(|| 4), None);
+        assert_eq!(live.publish(|| 5), None);
+        assert!(reports.apply_at(
+            event(subagent_report::Event::Stop { id: id.clone() }),
+            Some(400)
+        ));
+        assert_eq!(stopped.publish(|| 8), None);
+        assert!(reports.apply(Event::Start {
+            engine: Engine::Claude,
+            session: SessionId::parse("other").unwrap(),
+            source: Source::Clear
+        }));
+        assert_eq!(live.publish(|| 6), None);
+        assert_eq!(stopped.publish(|| 7), None);
+    }
 
     #[test]
     fn copilot_start_changes_the_report_without_granting_input_waiting() {

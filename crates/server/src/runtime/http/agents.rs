@@ -215,7 +215,7 @@ async fn read_report(
                 reply["count_incomplete"] = json!(snapshot.count_incomplete);
                 reply["report_revision"] = json!(report_revision);
             }
-            ReportSnapshot::WorkBinding(_) | ReportSnapshot::Child(..) => return Err(Failure::Internal),
+            ReportSnapshot::WorkBinding(_) | ReportSnapshot::Child(..) | ReportSnapshot::ChildUsage(..) => return Err(Failure::Internal),
         }
         let response = serde_json::to_vec(&reply).map_err(|_| Failure::Internal)?;
         if response.len() > REPORT_RESPONSE_BYTES {

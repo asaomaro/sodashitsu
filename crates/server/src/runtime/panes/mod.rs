@@ -371,6 +371,12 @@ pub(super) enum ReportKind {
         revision: Uuid,
         require_active: bool,
     },
+    ChildUsage {
+        id: sodashitsu_protocol::subagent_report::Id,
+        revision: Uuid,
+        started_at: Option<u64>,
+        require_active: bool,
+    },
 }
 #[cfg(target_os = "linux")]
 pub(super) enum ReportSnapshot {
@@ -378,6 +384,12 @@ pub(super) enum ReportSnapshot {
     Subagents(sodashitsu_protocol::subagent_report::Snapshot, Option<Uuid>),
     WorkBinding(BindingScope),
     Child(BindingScope, bool),
+    ChildUsage(
+        BindingScope,
+        Option<u64>,
+        bool,
+        Option<sodashitsu_protocol::agent_report::ChildUsageProof>,
+    ),
 }
 #[cfg(target_os = "linux")]
 struct ReportRead {

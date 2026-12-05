@@ -1,0 +1,18 @@
+import { integer, object, ProtocolError, text, uuid } from './protocol';
+import { childId } from './child-transcript';
+import type { AgentSubagentUsageResult } from '@sodashitsu/protocol';
+const safe = (v:unknown) => integer(v,0,Number.MAX_SAFE_INTEGER);
+const nullable = (v:unknown) => v===null ? null : safe(v);
+export interface ChildUsageResult { result:AgentSubagentUsageResult; running:boolean }
+export function childUsage(value:unknown, selection:string, agent:string):ChildUsageResult {
+  const row=object(value,['version','selection_id','agent_id','status','usage','reason','running']);
+  if(row.version!==1 || uuid(row.selection_id)!==selection || childId(row.agent_id)!==agent || typeof row.running!=='boolean' || (row.status!=='ok'&&row.status!=='unavailable') || new TextEncoder().encode(JSON.stringify(value)).length>65536)throw new ProtocolError();
+  const reason=row.reason===null ? undefined : text(row.reason,1024);
+  if(row.status==='unavailable') {if(row.usage!==null)throw new ProtocolError();return {result:{status:'unavailable',...(reason===undefined?{}:{reason})},running:row.running};}
+  const u=object(row.usage,['source','consumption_scope','basis','observed_at_ms','tokens','context_tokens','partial','scanning']);
+  if(u.source!=='transcript'||u.consumption_scope!=='self'||u.basis!=='transcript'||typeof u.partial!=='boolean'||typeof u.scanning!=='boolean')throw new ProtocolError();
+  const observed=nullable(u.observed_at_ms),context=nullable(u.context_tokens);
+  const t=u.tokens===null ? null : object(u.tokens,['input','output','cache_read','cache_write']);
+  const tokens=t ? {basis:'transcript' as const,input:safe(t.input),output:safe(t.output),...(t.cache_read===null?{}:{cacheRead:safe(t.cache_read)}),...(t.cache_write===null?{}:{cacheWrite:safe(t.cache_write)})} : undefined;
+  return {running:row.running,result:{status:'ok',...(reason===undefined?{}:{reason}),usage:{source:'transcript',consumptionScope:'self',...(observed===null?{}:{observedAt:observed}),...(context===null?{}:{contextTokens:context}),...(tokens?{tokens}:{}),partial:u.partial,scanning:u.scanning}}};
+}

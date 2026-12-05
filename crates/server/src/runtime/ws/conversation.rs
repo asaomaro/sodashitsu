@@ -249,6 +249,7 @@ struct Prepared {
     mutation: bool,
     subscription: Option<(Uuid, bool)>,
     child_open: Option<(Uuid, ChildSelection)>,
+    child_usage_update: Option<(Uuid, sodashitsu_agent_usage::ChildUsageScan, bool, bool)>,
 }
 
 #[derive(Clone)]
@@ -258,6 +259,13 @@ struct ChildSelection {
     id: sodashitsu_protocol::subagent_report::Id,
     revision: Uuid,
     expires: Instant,
+    usage: Option<ChildUsageState>,
+}
+#[derive(Clone)]
+struct ChildUsageState {
+    started_at: Option<u64>,
+    scan: sodashitsu_agent_usage::ChildUsageScan,
+    success_until: Option<Instant>,
 }
 #[derive(Default)]
 pub(super) struct ChildSelections(std::collections::HashMap<Uuid, ChildSelection>);
@@ -303,7 +311,8 @@ pub(super) fn start_child(
     let task: std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<Prepared, ReadFailure>> + Send>,
     > = match request.method {
-        Method::ChildTranscriptOpen => {
+        Method::ChildTranscriptOpen | Method::ChildUsageOpen => {
+            let usage = matches!(request.method, Method::ChildUsageOpen);
             if selections.0.len() >= sodashitsu_protocol::child_transcript::MAX_SELECTIONS {
                 return Err((id, Failure::Busy));
             }
@@ -318,15 +327,39 @@ pub(super) fn start_child(
                     .panes
                     .read_agent_report(
                         target.clone(),
-                        ReportKind::Child {
-                            id: input.agent_id.clone(),
-                            revision: input.report_revision,
-                            require_active: true,
+                        if usage {
+                            ReportKind::ChildUsage {
+                                id: input.agent_id.clone(),
+                                revision: input.report_revision,
+                                started_at: None,
+                                require_active: true,
+                            }
+                        } else {
+                            ReportKind::Child {
+                                id: input.agent_id.clone(),
+                                revision: input.report_revision,
+                                require_active: true,
+                            }
                         },
                     )
                     .await?;
-                let ReportSnapshot::Child(scope, _) = snapshot else {
-                    return Err(Failure::Internal.into());
+                let (scope, usage_state, subject) = match snapshot {
+                    ReportSnapshot::Child(scope, _) if !usage => {
+                        (scope, None, publication::Subject::AgentReport)
+                    }
+                    ReportSnapshot::ChildUsage(scope, started_at, true, proof) if usage => (
+                        scope,
+                        Some(ChildUsageState {
+                            started_at,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                        proof.map_or(
+                            publication::Subject::AgentReport,
+                            publication::Subject::ChildUsage,
+                        ),
+                    ),
+                    _ => return Err(Failure::Internal.into()),
                 };
                 let selection_id = Uuid::new_v4();
                 let selection = ChildSelection {
@@ -335,6 +368,7 @@ pub(super) fn start_child(
                     id: input.agent_id,
                     revision: input.report_revision,
                     expires: Instant::now() + Duration::from_secs(30 * 60),
+                    usage: usage_state,
                 };
                 let encoded = encode(
                     &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
@@ -344,13 +378,14 @@ pub(super) fn start_child(
                 Ok(Prepared {
                     payload: Payload::Encoded(encoded),
                     scope: Arc::new(scope),
-                    subject: publication::Subject::AgentReport,
+                    subject,
                     connection,
                     attachment: None,
                     deadline,
                     mutation: false,
                     subscription: None,
                     child_open: Some((selection_id, selection)),
+                    child_usage_update: None,
                 })
             })
         }
@@ -361,6 +396,9 @@ pub(super) fn start_child(
                 .0
                 .get_mut(&input.selection_id)
                 .ok_or((id, Failure::NotFound))?;
+            if selection.usage.is_some() {
+                return Err((id, Failure::Invalid));
+            }
             selection
                 .scope
                 .check_report()
@@ -407,6 +445,148 @@ pub(super) fn start_child(
                     mutation: false,
                     subscription: None,
                     child_open: None,
+                    child_usage_update: None,
+                })
+            })
+        }
+        Method::ChildUsageRead => {
+            let selection_id =
+                sodashitsu_protocol::child_usage::read(params).ok_or((id, Failure::Invalid))?;
+            let selection = selections
+                .0
+                .get_mut(&selection_id)
+                .ok_or((id, Failure::NotFound))?;
+            if selection.usage.is_none() {
+                return Err((id, Failure::Invalid));
+            }
+            selection
+                .scope
+                .check_report()
+                .map_err(|error| (id, error))?;
+            selection.expires = Instant::now() + Duration::from_secs(30 * 60);
+            let mut selection = selection.clone();
+            selection_key = Some(selection_id);
+            let shared = shared.clone();
+            Box::pin(async move {
+                let state = selection.usage.take().ok_or(Failure::Invalid)?;
+                let kind = || ReportKind::ChildUsage {
+                    id: selection.id.clone(),
+                    revision: selection.revision,
+                    started_at: state.started_at,
+                    require_active: false,
+                };
+                let ReportSnapshot::ChildUsage(scope, started_at, running, _) = shared
+                    .panes
+                    .read_agent_report(selection.target.clone(), kind())
+                    .await?
+                else {
+                    return Err(Failure::Internal.into());
+                };
+                let allowed_stopped = state.success_until.is_some_and(|at| at > Instant::now());
+                let mut next_scan = state.scan;
+                let mut usage = None;
+                let mut failed = false;
+                if let Some(started_at) = started_at
+                    && (running || allowed_stopped)
+                {
+                    match shared
+                        .agent_usage
+                        .child_usage(
+                            scope,
+                            selection.id.clone(),
+                            started_at,
+                            std::mem::take(&mut next_scan),
+                            deadline,
+                        )
+                        .await
+                    {
+                        Ok(((next, found), _)) => {
+                            next_scan = next;
+                            usage = found;
+                        }
+                        Err(_) => {
+                            next_scan = Default::default();
+                            failed = true;
+                        }
+                    }
+                }
+                let ReportSnapshot::ChildUsage(scope, actual_start, running, proof) = shared
+                    .panes
+                    .read_agent_report(selection.target.clone(), kind())
+                    .await?
+                else {
+                    return Err(Failure::Internal.into());
+                };
+                if actual_start != state.started_at {
+                    return Err(Failure::Changed.into());
+                }
+                // Missing bounded start evidence cannot authorize a stopped
+                // continuation. An unavailable reply contains no child data.
+                let proof =
+                    if !running && proof.as_ref().is_some_and(|p| p.publish(|| ()).is_none()) {
+                        usage = None;
+                        next_scan = Default::default();
+                        None
+                    } else {
+                        proof
+                    };
+                if !running && (!allowed_stopped || next_scan.replaced()) {
+                    usage = None;
+                    next_scan = Default::default();
+                }
+                if !running && let Some(value) = &mut usage {
+                    value.partial = true;
+                }
+                let reason = if usage.is_none() {
+                    Some("子の利用状況を取得できません")
+                } else if !running {
+                    Some("現在の子runは再確認できません")
+                } else {
+                    None
+                };
+                let deadline = if !running && usage.is_some() {
+                    deadline.min(state.success_until.unwrap_or(deadline))
+                } else {
+                    deadline
+                };
+                let refresh_grant = running
+                    && usage
+                        .as_ref()
+                        .is_some_and(|u| u.tokens.is_some() || u.context_tokens.is_some());
+                let invalidate_grant = failed || usage.is_none();
+                let encoded = sodashitsu_protocol::child_usage::encode(
+                    id,
+                    selection_id,
+                    selection.id.as_str(),
+                    usage.as_ref(),
+                    reason,
+                    running,
+                )
+                .map_err(|_| Failure::Internal)?;
+                let subject = match proof {
+                    Some(proof) => publication::Subject::ChildUsage(proof),
+                    None => publication::Subject::AgentReport,
+                };
+                Ok(Prepared {
+                    payload: Payload::Encoded(encoded),
+                    scope: Arc::new(scope),
+                    subject,
+                    connection,
+                    attachment: None,
+                    deadline,
+                    mutation: false,
+                    subscription: None,
+                    child_open: None,
+                    child_usage_update: Some((
+                        selection_id,
+                        if failed {
+                            Default::default()
+                        } else {
+                            next_scan
+                        },
+                        refresh_grant,
+                        invalidate_grant,
+                    )),
                 })
             })
         }
@@ -765,6 +945,7 @@ pub(super) fn start(
                 mutation,
                 subscription,
                 child_open: None,
+                child_usage_update: None,
             })
         };
         let read = tokio::select! { biased;
@@ -847,6 +1028,7 @@ async fn summarize(
         mutation: false,
         subscription: None,
         child_open: None,
+        child_usage_update: None,
     })
 }
 
@@ -935,6 +1117,7 @@ pub(super) async fn deliver(
         }
     };
     let child_open = prepared.child_open.take();
+    let child_usage_update = prepared.child_usage_update.take();
     if child_open.is_some() {
         children.expire();
         if children.0.len() >= sodashitsu_protocol::child_transcript::MAX_SELECTIONS {
@@ -1027,6 +1210,20 @@ pub(super) async fn deliver(
             queued.flush(socket, lease).await?;
             if let Some((id, selection)) = child_open {
                 children.0.insert(id, selection);
+            }
+            if let Some((id, scan, refresh, invalidate)) = child_usage_update
+                && let Some(state) = children
+                    .0
+                    .get_mut(&id)
+                    .and_then(|entry| entry.usage.as_mut())
+            {
+                state.scan = scan;
+                if invalidate {
+                    state.success_until = None;
+                }
+                if refresh {
+                    state.success_until = Some(Instant::now() + Duration::from_secs(30 * 60));
+                }
             }
             if let Some((id, scope, connection, tools)) = subscription {
                 source.retire_for_replacement(id).await;

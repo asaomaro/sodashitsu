@@ -170,6 +170,29 @@ impl Broker {
         .await
     }
 
+    pub(super) async fn child_usage(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        id: sodashitsu_protocol::subagent_report::Id,
+        started_at: u64,
+        scan: sodashitsu_agent_usage::ChildUsageScan,
+        deadline: Instant,
+    ) -> RecordRead<(
+        sodashitsu_agent_usage::ChildUsageScan,
+        Option<sodashitsu_protocol::child_usage::Usage>,
+    )> {
+        self.read_record(scope, deadline, move |sources, context, engine, session| {
+            if engine != ReportedEngine::Core(sodashitsu_protocol::agent_report::Engine::Claude) {
+                return Err(sodashitsu_persist::Error::new(
+                    sodashitsu_persist::Kind::Unsupported,
+                    sodashitsu_persist::Stage::Read,
+                ));
+            }
+            sources.child_usage(context, session, &id, started_at, scan)
+        })
+        .await
+    }
+
     pub(super) async fn todos(
         self: &Arc<Self>,
         scope: BindingScope,

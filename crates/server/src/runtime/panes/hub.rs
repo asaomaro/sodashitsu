@@ -3685,12 +3685,20 @@ impl State {
                     };
                     ReportSnapshot::Subagents(slot.report.children(), revision)
                 }
-                kind @ (ReportKind::WorkBinding | ReportKind::Child { .. }) => {
+                kind @ (ReportKind::WorkBinding
+                | ReportKind::Child { .. }
+                | ReportKind::ChildUsage { .. }) => {
                     let running = match &kind {
                         ReportKind::Child {
                             id,
                             revision,
                             require_active,
+                        }
+                        | ReportKind::ChildUsage {
+                            id,
+                            revision,
+                            require_active,
+                            ..
                         } => {
                             let generation =
                                 slot.report_generation.as_ref().ok_or(Failure::Changed)?;
@@ -3734,7 +3742,17 @@ impl State {
                         origin,
                         handle.directory_probe(),
                     );
-                    if matches!(kind, ReportKind::Child { .. }) {
+                    if let ReportKind::ChildUsage { id, started_at, .. } = &kind {
+                        let current = slot.report.child_started_at(id);
+                        let actual = current.flatten();
+                        if started_at.is_some() && current.is_some() && actual != *started_at {
+                            return Err(Failure::Changed);
+                        }
+                        let established = started_at.or(actual);
+                        let proof =
+                            established.map(|at| slot.report.child_usage_proof(id, at, running));
+                        ReportSnapshot::ChildUsage(scope, established, running, proof)
+                    } else if matches!(kind, ReportKind::Child { .. }) {
                         ReportSnapshot::Child(scope, running)
                     } else {
                         ReportSnapshot::WorkBinding(scope)

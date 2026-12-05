@@ -1,5 +1,7 @@
 //! Find an authorized conversation's records below server-selected roots.
 mod child_transcript;
+mod child_usage;
+pub use child_usage::ChildUsageScan;
 mod claude;
 mod codex;
 mod conversation;

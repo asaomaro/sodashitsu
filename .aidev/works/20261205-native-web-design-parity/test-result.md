@@ -667,3 +667,16 @@ check-child-transcript.mjs:193:125
 `web-design-parity-child-browser-v3` exit1/42.141秒 SHA5a91d8d609a6dc1f3cf560308a8f83685e7a40002616def39aac76a8d1cb6355：Sidebar全前段とgraph本文/閉鎖/親nodefocusまでPASS。次にfixtureが子窓の覆う端末中央をクリックしStop入力を作ろうとして遮られた。Stop/clearは私有actorへの既存管理接続から実hookを発生させる前提作成に変更し、利用者の表示結果はprimary DOM/WSで判定する。製品変更なし。
 
 `web-design-parity-child-browser-v4` exit0/11.939秒 SHA4b26bc11b8eb8254b917f14d26c94d4758b176981b4c25a6d2c62e13977f8171：同server/修正後bundleで、実CLIの10field/revision/child一致、Sidebar/graphの実prompt/say/tool/result、結果の折畳み、HTML文字列を文字として表示、readonlyキー、追記、graph閉鎖の親nodefocus、再選択後の実Stopと継続追記、running=false、親clear後の窓/旧本文退役PASS。別WSのselector拒否・満杯・期限競合・親ABAのserver試験は準備/metadataまでで、このGUI証拠へ含めない。正式履歴・個別usage/送信・他provider・全体taskcheck/clean smoke/fresh finalは継続。
+
+
+## T4 子個別利用状況（作業中）
+原典のUsageService/Resolver/Accumulator/RecordReaderをrootが全文照合。`web-design-parity-child-usage-web-v1` exit0/18.707秒 SHA6520fc2bd738b6f097f3109ff75cd44fda61a8b0b25d351da3e773baad76db71：候補type/build、用途別所有/遅延open/親退役と本文回帰8件、数値decoder2件/Client197件PASS。Rust/実記録GUIは未実行。この後、原典の成功済み数値の継続を折畳みでも維持するため、同mounted identityのselectorを表示需要とは分けて保持する修正を準備中。
+
+`web-design-parity-child-usage-web-v2` exit0/15.082秒 SHAf043c377ce15a1d3ff6fbbd60c59d4e1aec3af77de929a5b71b3f051d1773b55：候補type/buildとusage owner4件PASS。同mounted identityの選択を折畳み・inactive中も保持し、非表示中のread無し、再展開同selectionを確認。
+`web-design-parity-child-usage-check-v1` exit101/10.512秒 SHAa4c600e117ef07664b12fbaed21c3fee2e3fb6d4e1ee0ff0aa3bf8d8d0a540c7：protocol unitのUUID生成feature無しでコンパイル失敗。テスト定数を既存試験同様from_u128へ修正し、依存featureを増やさない。
+`web-design-parity-child-usage-check-v2` exit0/117.993秒 SHAabd52288f661c6d001278f4da7b89568f1510e1a9bfb0e5d378e1d8aac49777f：protocol/json unit205＋integration14、子数値/source4件（実4MiB超・長行断片・末尾/追記/置換）、server tests metadata、対象fmt PASS。この後、Tracker満杯で未記録となったStartが対象IDの旧停止証拠を残さない修正と対象unit、before_flushの検査を既存closed_without_replyへ置換した。これらと実serverテスト・最終binは継続中。
+
+`web-design-parity-child-usage-server-v1` exit101/436.610秒 SHA9fc61b67c83600d4017c815a433c5b5c8b2ffa251d4ce9705a179dee43d769e5：満杯時の未記録Startによる旧停止証拠失効1件PASS。serverの初回実target試験は、before_flushで止めた時点で既にstart_sendが実送信し得るため、送信済みlive replyを閉鎖期待が誤って失敗。rootがpublication.enqueueと利用中tokio-tungstenite::Sink.start_send→writeを一次照合。送信済み返信を撤回する保証は追加しない。既存publication_fixture（送信開始前）でStopを受理しagent_changed、同じselectorの次readがunavailable＝継続許可未付与を確認する試験へ修正。製品コードは変更していない。
+`web-design-parity-child-usage-server-v2` exit0/423.289秒 SHA75a8d018bcf5354f96a1f6e33476c3bb9ea0f1e82f10441b314f00560c36b623：最終release soda build、上記送信前競合/継続許可の実server試験1件と既存子本文のconnection/Stop/親ABA試験1件を実行しPASS。server全1629件の実行とは数えない。新GUIの実記録数値検証は継続中。
+
+`web-design-parity-child-usage-browser-v1` exit0/18.565秒 SHA6ab19a8dfd803cf9039b7c4192f4d7d446f480df7193b03afabe1ecacedec67a：実私有Claude hook/JSONLと候補GUIで本文未openのPaneInfoから子自身の入力11/出力3/cache読5/cache書0/context16を表示、同じ記録の重複除外、別の既存子会話窓で成功後のStopと追記13/partial、折畳み→同selectionの再展開/追記17、親clear後の旧数値/窓退役PASS。最終soda SHA6b014d3a63a9d3b8e8ff9b1cbbad599fac82d1f691ef16acf67db5c96999af87。作業treeの限定検証であり、編成WIPを除いたclean正式smoke・正式T4taskcheck・全provider/履歴/送信の受入は継続。

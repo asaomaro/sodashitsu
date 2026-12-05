@@ -90,9 +90,24 @@ pub(crate) struct Tracker {
     active: Vec<Entry>,
     observed: bool,
     incomplete: bool,
+    // Missing last-start evidence cannot authorize a stopped continuation.
+    last_starts: Vec<(Id, Option<u64>)>,
 }
 
 impl Tracker {
+    pub(crate) fn started_at(&self, id: &Id) -> Option<Option<u64>> {
+        self.active
+            .iter()
+            .find(|entry| &entry.id == id)
+            .map(|entry| entry.started_at_ms)
+    }
+    pub(crate) fn stopped_matches(&self, id: &Id, started_at: u64) -> bool {
+        !self.contains(id)
+            && self
+                .last_starts
+                .iter()
+                .any(|(candidate, at)| candidate == id && *at == Some(started_at))
+    }
     pub(crate) fn contains(&self, id: &Id) -> bool {
         self.active.iter().any(|entry| &entry.id == id)
     }
@@ -102,6 +117,19 @@ impl Tracker {
                 if let Some(entry) = self.active.iter_mut().find(|entry| entry.id == id) {
                     entry.kind = kind;
                 } else if self.active.len() < CAPACITY {
+                    let at = received_at_ms.filter(|time| *time <= MAX_TIMESTAMP_MS);
+                    if let Some(existing) = self
+                        .last_starts
+                        .iter_mut()
+                        .find(|(candidate, _)| candidate == &id)
+                    {
+                        existing.1 = at;
+                    } else {
+                        if self.last_starts.len() >= CAPACITY {
+                            self.last_starts.remove(0);
+                        }
+                        self.last_starts.push((id.clone(), at));
+                    }
                     self.active.push(Entry {
                         id,
                         kind,
@@ -109,6 +137,9 @@ impl Tracker {
                     });
                     self.observed = true;
                 } else {
+                    // A dropped Start invalidates an older stopped selection for
+                    // this ID even though its new active row could not be kept.
+                    self.last_starts.retain(|(candidate, _)| candidate != &id);
                     self.incomplete = true;
                 }
             }
@@ -156,6 +187,55 @@ mod tests {
         fn apply(&mut self, event: Event) {
             self.apply_at(event, None);
         }
+    }
+
+    #[test]
+    fn dropped_start_at_capacity_revokes_previous_stopped_proof() {
+        let mut tracker = Tracker::default();
+        let start = |id: Id| Event::Start {
+            id,
+            kind: Kind::parse("Explore").unwrap(),
+        };
+        for n in 0..CAPACITY - 1 {
+            tracker.apply_at(start(Id::parse(&format!("active-{n}")).unwrap()), Some(10));
+        }
+        let child = Id::parse("previously-stopped").unwrap();
+        tracker.apply_at(start(child.clone()), Some(20));
+        tracker.apply_at(Event::Stop { id: child.clone() }, Some(21));
+        tracker.apply_at(start(Id::parse("last-active").unwrap()), Some(22));
+        assert_eq!(tracker.active.len(), CAPACITY);
+        assert!(tracker.stopped_matches(&child, 20));
+        tracker.apply_at(start(child.clone()), Some(23));
+        assert!(tracker.incomplete);
+        assert!(!tracker.contains(&child));
+        assert!(!tracker.stopped_matches(&child, 20));
+    }
+
+    #[test]
+    fn stopped_proof_rejects_new_start_and_evicted_history() {
+        let mut tracker = Tracker::default();
+        let child = Id::parse("first").unwrap();
+        let start = |id: Id| Event::Start {
+            id,
+            kind: Kind::parse("Explore").unwrap(),
+        };
+        tracker.apply_at(start(child.clone()), Some(10));
+        tracker.apply_at(Event::Stop { id: child.clone() }, Some(11));
+        assert!(tracker.stopped_matches(&child, 10));
+        tracker.apply_at(start(child.clone()), Some(20));
+        tracker.apply_at(Event::Stop { id: child.clone() }, Some(21));
+        assert!(!tracker.stopped_matches(&child, 10));
+        assert!(tracker.stopped_matches(&child, 20));
+        for n in 0..CAPACITY {
+            let id = Id::parse(&format!("child-{n}")).unwrap();
+            tracker.apply_at(start(id.clone()), Some(30 + n as u64));
+            tracker.apply_at(Event::Stop { id }, None);
+        }
+        assert!(!tracker.stopped_matches(&child, 20));
+        tracker.apply_at(start(child.clone()), Some(1000));
+        tracker.apply_at(Event::Stop { id: child.clone() }, None);
+        assert!(!tracker.stopped_matches(&child, 20));
+        assert!(tracker.stopped_matches(&child, 1000));
     }
 
     #[test]

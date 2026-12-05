@@ -299,6 +299,13 @@ export class NativeComposition {
     const before=()=>owner.current() && this.subagents.get(pane)?.instance===owner.instance && this.subagents.get(pane)?.snapshot.report_revision===revision && this.subagents.get(pane)?.snapshot.agents.some(row=>row.agent_id===agent)===true;
     return {pane:owner.pane,before,current:owner.current};
   }
+  childUsageTarget(pane: string, agent: string, revision: string, startedAt: number): { pane: import('../src/agent-display').DisplayTarget; before: () => boolean; current: () => boolean } | null {
+    const owner=this.childTranscriptTarget(pane,agent,revision);
+    const entry=()=>this.subagents.get(pane)?.snapshot.agents.find(row=>row.agent_id===agent);
+    if(!owner || entry()?.started_at_ms!==startedAt)return null;
+    const current=()=>owner.current() && (entry()===undefined || entry()?.started_at_ms===startedAt);
+    return {pane:owner.pane,current,before:()=>current() && owner.before() && entry()?.started_at_ms===startedAt};
+  }
   replaceSubagents(pane: string, instance: string | null, snapshot: SubagentSnapshot | null): void {
     const previous = this.subagents.get(pane);
     if (!instance || !snapshot) { if (previous) { this.subagents.delete(pane); this.publishPane(pane); } return; }

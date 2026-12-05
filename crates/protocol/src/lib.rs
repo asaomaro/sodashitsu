@@ -199,6 +199,7 @@ pub mod agent_usage;
 pub mod browser_context;
 #[cfg(feature = "json")]
 pub mod child_transcript;
+pub mod child_usage;
 pub mod clipboard_image;
 #[cfg(feature = "json")]
 pub mod desktop_conversation;

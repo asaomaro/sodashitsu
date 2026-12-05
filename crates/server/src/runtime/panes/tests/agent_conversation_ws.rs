@@ -621,3 +621,91 @@ async fn copilot_conversation_rechecks_the_report_after_encoding_and_binds_curso
     socket.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn child_usage_selection_requires_live_success_and_rechecks_before_publication() {
+    let f = fixture().await;
+    report(&f, A_SESSION).await;
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = super::subagents::start_child(A_SESSION, "child", "Explore");
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    let listing = super::subagents::inspect(&f, f.target()).await.0;
+    let revision = listing["report_revision"].as_str().unwrap();
+    let input = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"agent_id":"child","report_revision":revision});
+    let directory = f
+        .root
+        .join(".claude/projects/workspace")
+        .join(A_SESSION)
+        .join("subagents");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("agent-child.jsonl"), format!("{}\n", json!({"type":"assistant","timestamp":"2090-01-01T00:00:00Z","message":{"id":"message","usage":{"input_tokens":7,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":5}}}))).unwrap();
+    let mut owner = Socket::open(&f, &f.cookie).await;
+    let mut delayed = Socket::open(&f, &f.cookie).await;
+    let selection =
+        owner.call("child_usage_open", Some(input.clone())).await["result"]["selection_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    let never_read =
+        owner.call("child_usage_open", Some(input.clone())).await["result"]["selection_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    let other = delayed.call("child_usage_open", Some(input)).await["result"]["selection_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        owner
+            .call(
+                "child_transcript_read",
+                Some(json!({"selection_id":selection}))
+            )
+            .await["error"]
+            .is_object()
+    );
+    let first = owner
+        .call("child_usage_read", Some(json!({"selection_id":selection})))
+        .await;
+    assert_eq!(first["result"]["usage"]["tokens"]["input"], 7);
+    assert_eq!(first["result"]["running"], true);
+    let gate = f.server.shared.agent_usage.publication_fixture();
+    let pending = delayed
+        .send_call("child_usage_read", Some(json!({"selection_id":other})))
+        .await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    invocation.operation = Invocation::AgentReport(Event::Subagent {
+        session: SessionId::parse(A_SESSION).unwrap(),
+        event: sodashitsu_protocol::subagent_report::Event::Stop {
+            id: sodashitsu_protocol::subagent_report::Id::parse("child").unwrap(),
+        },
+    });
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    gate.resume.notify_one();
+    rejected(delayed.reply(pending).await, "agent_changed");
+    let unissued = delayed
+        .call("child_usage_read", Some(json!({"selection_id":other})))
+        .await;
+    assert_eq!(unissued["result"]["status"], "unavailable");
+    assert!(unissued["result"]["usage"].is_null());
+    let never = owner
+        .call("child_usage_read", Some(json!({"selection_id":never_read})))
+        .await;
+    assert_eq!(never["result"]["status"], "unavailable");
+    assert!(never["result"]["usage"].is_null());
+    let stopped = owner
+        .call("child_usage_read", Some(json!({"selection_id":selection})))
+        .await;
+    assert_eq!(stopped["result"]["running"], false);
+    assert_eq!(stopped["result"]["usage"]["partial"], true);
+    assert_eq!(stopped["result"]["usage"]["tokens"]["input"], 7);
+    delayed.close().await;
+    owner.close().await;
+    f.finish().await;
+}

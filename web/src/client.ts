@@ -1,3 +1,4 @@
+import { childUsage, type ChildUsageResult } from './child-usage';
 import { childId, childPage, childSelection, type ChildPage } from './child-transcript';
 import { agentSubagents, subagentTarget, type SubagentSnapshot } from './agent-subagents';
 import { resourceMonitor, systemResources } from './resource-monitor';
@@ -824,7 +825,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' ? 256 * 1024 : method === 'agent_usage' ? 8192 : method === 'child_usage_read' ? 65536 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -854,7 +855,7 @@ export class Client {
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
-      || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close'
+      || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close' || method === 'child_usage_open' || method === 'child_usage_read'
       || (method === 'state_read' && current !== undefined)
       || method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage' || method === 'agent_display_watch' || method === 'agent_display_seen' || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
     let sent: (() => void) | undefined;
@@ -1099,6 +1100,20 @@ export class Client {
     if(!valid())throw new OperationError('stale_connection');
     const id=uuid(selection); let result!:ChildPage;
     const flight=this.control('child_transcript_read',{selection_id:id,...(cursor?{cursor:conversationCursor(cursor)}:{})},value=>{result=childPage(value,id,childId(agent));},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    this.childReadFlight=flight;
+    try {await flight;return result;} finally {if(this.childReadFlight===flight)this.childReadFlight=undefined;}
+  }
+  async openChildUsage(pane: AgentDisplayTarget, agent: string, revision: string, before: () => boolean, current: () => boolean): Promise<string> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current(); let selection='';
+    await this.control('child_usage_open',{...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision)},value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
+    return selection;
+  }
+  async readChildUsage(selection:string, agent:string, current:()=>boolean):Promise<ChildUsageResult> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current();
+    while(this.childReadFlight){const previous=this.childReadFlight;try {await previous;} catch {} if(!valid())throw new OperationError('stale_connection');}
+    if(!valid())throw new OperationError('stale_connection');
+    const id=uuid(selection);let result!:ChildUsageResult;
+    const flight=this.control('child_usage_read',{selection_id:id},value=>{result=childUsage(value,id,childId(agent));},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
     this.childReadFlight=flight;
     try {await flight;return result;} finally {if(this.childReadFlight===flight)this.childReadFlight=undefined;}
   }
