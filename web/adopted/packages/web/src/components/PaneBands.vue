@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DisplayInfo } from "../display/faceInfo.js";
 import { computed, inject } from "vue";
 import { visibleBands, BANDS_MORE_ROW_PX } from "../display/displayLayout.js";
 import { displayBandLabel, engagedNote } from "../display/displayLabel.js";
@@ -103,7 +104,7 @@ function onMenu(id: string, ev: MouseEvent): void {
     props.paneId,
   );
 }
-function onFold(b: import("@sodashitsu/protocol").DisplayInfo): void {
+function onFold(b: DisplayInfo): void {
   void withDisplayChange(
     b,
     () => store.setFaceCollapsed(b, true),

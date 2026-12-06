@@ -3,10 +3,10 @@ import { computed } from "vue";
 import {
   BUILTIN_WORKSPACE_KEY,
   BUILTIN_DEVELOPMENT_DISPLAY,
-  type DisplayInfo,
   type DisplayContent,
   type BuiltinViewId,
 } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "../display/faceInfo.js";
 import { useSessionStore } from "../store/session.js";
 import DisplayFrame from "./DisplayFrame.vue";
 import WorkspaceView from "./WorkspaceView.vue";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount } from "vue";
-import type { DisplayInfo } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "../display/faceInfo.js";
 import { useDisplayStore } from "../store/display.js";
 import { useViewStore } from "../store/view.js";
 import { createDockDrag } from "../display/dockDrag.js";

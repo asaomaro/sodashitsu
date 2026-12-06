@@ -1,4 +1,4 @@
-import type { DisplayInfo } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "./faceInfo.js";
 import { nextTick } from "vue";
 import type { DisplayHost } from "../injection.js";
 import type { MenuTarget } from "../term/MouseBridge.js";

@@ -17,6 +17,11 @@ describe('current extension responses',()=>{
     expect(catalog({ready:true,problem:null,sources:[{scope:'user',root:null,config_path:'/tmp/extensions.json'}],extensions:[row],problems:[],problems_omitted:0}).extensions[0]).toEqual(row);
     const project={...c,scope:'project',root:'/tmp/project',decision:'pending'};expect(candidate(project)).toEqual(project);
   });
+  it('preserves unavailable and bounded live display counts',()=>{
+    const row=extensionRow(),base={ready:true,problem:null,sources:[{scope:'user',root:null,config_path:'/tmp/extensions.json'}],extensions:[row],problems:[],problems_omitted:0};
+    for(const display_count of [null,0,1,16])expect(catalog({...base,extensions:[{...row,display_count}]}).extensions[0]!.display_count).toBe(display_count);
+    for(const display_count of [-1,17,1.5,'1'])expect(()=>catalog({...base,extensions:[{...row,display_count}]})).toThrow(ProtocolError);
+  });
   it('rejects unknown envelopes, digest, malformed full registration and contradictory scope/root',()=>{
     const c=extensionCandidate();
     for(const bad of [{...c,other:1},{...c,digest:'A'.repeat(64)},{...c,root:'/tmp'},{...c,scope:'project'},

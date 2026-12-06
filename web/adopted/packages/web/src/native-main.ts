@@ -1,3 +1,5 @@
+import { DisplayFocus,displayFocusKey } from '../../../../src/display-focus';
+import { notificationZoomFor } from '../../../../candidate/native-notification-open';
 import { notificationZoomRetainsFocus, openNativeNotification } from '../../../../candidate/native-notification-open';
 import { NativeSubagents } from '../../../../candidate/native-subagents';
 import { SummarySettingsSchema } from '@sodashitsu/protocol';
@@ -223,7 +225,7 @@ const storeAdapter = new StoreAdapter({
   // 共有の設定（20260927-cli-mode）。`prefsSync` はこの後で作るので、遅延で参照する。
   onPrefsChanged: (data) => {
     // 「スクリプトが動く表示」が無効 → 有効に変わったら、つながっている画面に知らせる。自分の画面で変えたときは、手元の値がもう真なので出ない。
-    const notice = scriptEnabledNoticeFor(data, settings.displayScriptEnabled);
+    const notice = scriptEnabledNoticeFor(data, settings.displayScriptEnabled === true);
     // 有効 ⇄ 無効の繰り返しで連発しない（1 分に 1 回まで）。
     if (notice !== null && Date.now() - lastScriptNoticeAt >= 60_000) {
       lastScriptNoticeAt = Date.now();
@@ -237,7 +239,7 @@ const storeAdapter = new StoreAdapter({
   // 拡張（20261007-ext-host）。`extensionController` はこの後で作るので、遅延で参照する。
   onExtensionChanged: () => extensionController.onChanged(),
   // 表示の面（20261007-soda-extensions）。`displayController` はこの後で作るので、遅延で参照する。
-  onDisplayEvent: (e) => displayController.onEvent(e),
+
 });
 
 let movementSelectionRevision = 0;
@@ -420,15 +422,26 @@ const extensionController = new ExtensionController({
   toast: (message) => view.toast(message),
 });
 
-watch(() => view.authRequiredCount, () => extensionController.resetForSession(), { flush: 'sync' });
+watch(() => view.authRequiredCount, () => {extensionController.resetForSession();displayController.resetForMachineSwitch();}, { flush: 'sync' });
 
 // 表示の面（20261007-soda-extensions）。接続のたびに `display.subscribe` して名乗り、全 pane の面の見出しを受け取る（下の `onOpened`）。
 const displayController = new DisplayController({
-  conn: inputGate,
+  composition: connection,
+  active: () => machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open',
   store: useDisplayStore(pinia),
   toast: (message) => view.toast(message),
-  livePaneIds: () => new Set(session.panes.keys()),
 });
+
+const syncDisplayPanes=()=>{
+  const tab=view.tabId ? session.tabs.get(view.tabId) : undefined;
+  const zoom=tab ? notificationZoomFor(tab,connection.notificationZoom.value,connection.client.connectionId) : null;
+  const panes=tab && !tab.nativeView && (!tab.plugin || tab.perspective==='terminal') && view.screen==='base' && !document.hidden
+    ? [...session.panes.values()].filter(p=>p.tabId===tab.id && !p.virtual && (!zoom || p.id===zoom)).map(p=>p.id) : [];
+  displayController.setPanes(panes);
+};
+watch(()=>[view.tabId,view.screen,view.connectionState,machines.selectedId,connection.notificationZoom.value,
+  [...session.tabs.values()].map(t=>[t.id,t.zoomedPaneId,t.nativeView,t.plugin,t.perspective]),[...session.panes.values()].map(p=>[p.id,p.tabId,p.virtual])],syncDisplayPanes,{deep:true,immediate:true});
+document.addEventListener('visibilitychange',syncDisplayPanes);
 
 // クリップボードの画像の貼り付け（20260927-clipboard-image-paste。herdr の remote_image_paste）。入力は関所を通し、送っている間のキーを溜める。
 // `registry` は下で作る（呼ばれるのは pane を acquire した後）。
@@ -1036,6 +1049,7 @@ app.provide(GraphTerminalControllerKey, graphTerminal);
 app.provide(AskControllerKey, askController);
 app.provide(ExtensionControllerKey, extensionController);
 app.provide(DisplayControllerKey, displayController);
+app.provide(displayFocusKey, new DisplayFocus(document));
 const displayHost: DisplayHost = {
   focusTerminal: (paneId) => {
     const id = workPaneForDisplay(session.panes, session.tabs, paneId);
@@ -1074,6 +1088,7 @@ const displayHost: DisplayHost = {
 };
 app.provide(DisplayHostKey, displayHost);
 actionDispatcher.setDisplayHost(displayHost);
+actionDispatcher.setDisplayDismiss(pane=>displayController.dismiss({paneId:pane}));
 // 押してもフォーカスを取らない部品・覆いを押したとき、操作中の枠から端末へフォーカスを移す（`DisplayFrame` の『枠の外を押した』より先に走る。モバイルでは働かない）。
 installKeepFocusRelease(displayHost, () => useDisplayStore(pinia).sheetAvailable);
 // ［操作する］は、押す直前の 500ms に箱が動いた・現れた・別の部品の下から出てきたときは、押しを受けない（外側から止める。守りのファイルは変えない）。強調して、もう一度押してもらう。

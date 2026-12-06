@@ -171,6 +171,13 @@ async fn settle<T>(
         }
     }
 }
+fn catalog_display_count(
+    run: Option<&sodashitsu_extension_host::controller::model::RunId>,
+    counts: Option<&std::collections::BTreeMap<sodashitsu_display::Id, usize>>,
+) -> Option<usize> {
+    let id = sodashitsu_display::Id::parse(run?.as_str()).ok()?;
+    Some(*counts?.get(&id).unwrap_or(&0))
+}
 impl Host {
     pub fn start(
         files: Arc<StateFiles>,
@@ -279,6 +286,7 @@ impl Host {
     pub fn view(&self) -> Value {
         let startup = self.startup.lock().unwrap_or_else(|p| p.into_inner());
         let snapshot = self.controller.catalog_snapshot();
+        let display_counts = self.displays.extension_display_counts();
         let mut sources = vec![
             json!({"scope":"user","root":null,"config_path":snapshot.user_config_path.to_string_lossy()}),
         ];
@@ -301,10 +309,12 @@ impl Host {
             } else {
                 0
             };
+            let display_count =
+                catalog_display_count(view.run_id.as_ref(), display_counts.as_ref());
             let last_exit=view.last_exit.as_ref().map(|exit|json!({"run_id":exit.run_id.as_str(),"code":exit.code,"signal":exit.signal,"at":exit.at.as_millis(),"reason":exit.reason.as_str()}));
             extensions.push(json!({"key":view.key,"id":view.id,"scope":control::scope(view.scope),"source":source,
                 "description":row.description,"allow":row.allow,"on_unresponsive":row.on_unresponsive,"approval":row.approval,"managed":row.managed,"saved_decision":row.saved_decision,
-                "configured_enabled":view.configured_enabled,"disabled_by_user":view.disabled_by_user,"group_writable":view.group_writable,
+                "configured_enabled":view.configured_enabled,"disabled_by_user":view.disabled_by_user,"group_writable":view.group_writable,"display_count":display_count,
                 "decision":control::decision(view.decision),"state":view.state.as_str(),"failures":view.failures,"run_id":view.run_id.as_ref().map(|id|id.as_str()),"digest":view.digest.to_hex(),"last_exit":last_exit}));
         }
         let problems:Vec<_>=snapshot.problems.iter().map(|p|json!({"scope":p.scope.map(control::scope),"path":p.path.to_string_lossy(),"message":p.message})).collect();
@@ -590,6 +600,26 @@ mod tests {
             json!({"id":workspace.tabs[0].panes[0].id,
             "workspaceId":workspace.id,"tabId":workspace.tabs[0].id,"label":null,
                 "content":{"kind":"terminal","cwd":"/tmp","shell":"/bin/sh"},"project_dir":null,"views":[]})
+        );
+    }
+    #[test]
+    fn catalog_display_counts_only_follow_the_exact_current_run() {
+        use sodashitsu_extension_host::controller::model::RunId;
+        let old = RunId::new().unwrap();
+        let current = RunId::new().unwrap();
+        let old_id = sodashitsu_display::Id::parse(old.as_str()).unwrap();
+        let mut counts = std::collections::BTreeMap::from([(old_id, 3)]);
+        assert_eq!(catalog_display_count(Some(&old), Some(&counts)), Some(3));
+        assert_eq!(
+            catalog_display_count(Some(&current), Some(&counts)),
+            Some(0)
+        );
+        assert_eq!(catalog_display_count(Some(&current), None), None);
+        assert_eq!(catalog_display_count(None, Some(&counts)), None);
+        counts.insert(sodashitsu_display::Id::parse(current.as_str()).unwrap(), 1);
+        assert_eq!(
+            catalog_display_count(Some(&current), Some(&counts)),
+            Some(1)
         );
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

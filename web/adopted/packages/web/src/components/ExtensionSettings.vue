@@ -221,7 +221,7 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
           </p>
           <p class="ext-state" :class="stateTone(e.state) ? `ext-state-${stateTone(e.state)}` : ''" data-ext-state-text>
             <span v-if="stateMark(e.state)" class="ext-mark" aria-hidden="true">{{ stateMark(e.state) }}</span>
-            {{ stateText(e) }}<template v-if="store.busy.has(e.key)">（処理中…）</template>
+            {{ stateText(e) }}<template v-if="e.displays !== null && e.displays > 0">（面 {{ e.displays }} 件）</template><template v-if="store.busy.has(e.key)">（処理中…）</template>
           </p>
           <p v-if="lastExitText(e.lastExit)" class="settings-note">{{ lastExitText(e.lastExit) }}</p>
           <template v-if="e.scope === 'project'">

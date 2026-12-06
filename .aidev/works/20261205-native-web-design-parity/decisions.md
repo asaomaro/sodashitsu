@@ -244,3 +244,11 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 理由 / 代替案: 先にinspectして別openへ渡すと差替えを見落とす。既存Filesのpool、管理queue、BoundRegistrationとRegistrationのwrite fence、WriteTicket・journal32件/5分を再用し、二重pool/別tracker/画面取消による受理済みIO破棄を避ける。探索は最大32project+2user root、4固定配置、各256名、64候補/parse試行、総読取128MiB、soft4秒/worker6秒、応答1MiBを上限とする。打切りを表示し、定期探索しない。
 - 画面と結果: 元の設定内で探索→確認→無効の登録→明示有効化→project実行承認を行う。登録更新とartifact配置の結果を別に保持し、同sessionの操作ID照会だけで回復する。設定入切のdisabled_by_userで登録enabledを代用しない。catalogにmanagedとsaved_decisionを最小追加し、現在digestとは異なる保存済みapprovedの注意・取消を戻す。取消は表示した履歴Record fingerprintのCASを使い、未取得時に無条件削除へ落とさない。
 - 影響: packageの既存worker入力/monitor、hostの既存fence/trackerへの狭いRust内部入口、serverの既存管理HTTP/journal、採用PluginPackages/設定/controllerと対象試験。面数/view定義の接続は同T5の表示面・アプリへ残す。新しいwork・独自管理画面・初回移行/互換コードを増やさない。上流はSol medium、実装と試験準備はTerra medium、rootが一次照合・適用・検証・記録・Gitを担う。
+
+
+## D76: 既存の面配置を維持し、current表示所有者へ直接接続する
+
+- 背景: rootが固定原典のDisplayController、DisplayFrameの全script/template、DisplaySurface、store/displayと配置計算、PluginView/TabViews/ScriptMark/Tray/mobile sheetを直接照合した。native DisplayClient/FrameHost/current codec/DisplayOperations/Client ACKと接続projectionも確認した。旧画面は旧RPCとrevを前提にしており、そのまま接続しては現在のUUID version・所有境界を保てない。
+- 決定: 同じT5で既存Vueの配置・たたみ・トレイ・浮いた窓・モバイルの画面とCSSを使う。唯一のcurrent Client/DisplayClientと固定FrameHostが本文取得・target/instance・フレーム・ACKを所有し、旧get/subscribe/iframeを併設しない。画面用の局所型は実在するmetadataだけを表し、rev/bytes/updatedAtを捏造しない。旧幅設定の引継ぎfallbackは採らない。
+- 検証範囲: 初めに通常panel/band/floatの本文・版更新・操作・たたみと焦点、current script設定と隔離を確認する。ACKは同期metadata適用/port enqueueの確認であり、子のpaint完了と呼ばない。表示確認は実iframeの本文/DOM/画像で行う。別のpaint ACK基盤は新設しない。
+- 未了の区別: 原典mainアプリの直操作/prefix、作業画面との永続切替、埋め込みterminal/CDPにはnative側の不足がある。通常面の限定接続だけでアプリやT5全体を完了としない。再構成版の試験期待を維持する目的で二重APIを増やさず、原典の利用操作と既存native公開用途を一次照合して最小変更を決める。拡張面数は現在runへのjoinだけを公開し、取得不能を0にしない。view定義は現在app catalogを再用する。

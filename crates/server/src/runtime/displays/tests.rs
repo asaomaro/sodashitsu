@@ -332,6 +332,11 @@ async fn script_policy_defaults_to_denial_and_guard_rejects_removed_script_targe
             .unwrap();
     }
     let script = target(&f.set(0, "script", "script-html", json!({})).unwrap());
+    let owner_id = Id::parse(f.contexts[0].authority.run_id().as_str()).unwrap();
+    assert_eq!(
+        f.broker.extension_display_counts().unwrap().get(&owner_id),
+        Some(&1)
+    );
     {
         let mut state = f.broker.state.lock().unwrap();
         let closed = state
@@ -346,6 +351,12 @@ async fn script_policy_defaults_to_denial_and_guard_rejects_removed_script_targe
         ActionDelivery::Stale
     );
     assert!(f.broker.state.lock().unwrap().targets.is_empty());
+    assert!(
+        !f.broker
+            .extension_display_counts()
+            .unwrap()
+            .contains_key(&owner_id)
+    );
     f.finish().await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -412,5 +423,58 @@ async fn metadata_issuance_order_survives_updates_and_reclaims_closed_and_expire
     assert_eq!(names(), vec!["z", "last"]);
     assert_ne!(target(&second).id(), target(&recreated).id());
     assert_eq!(f.broker.state.lock().unwrap().issuance.len(), 2);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_counts_follow_exact_run_and_ignore_pane_expired_closed_and_stopped() {
+    let f = Fixture::new().await;
+    let first_id = Id::parse(f.contexts[0].authority.run_id().as_str()).unwrap();
+    let second_id = Id::parse(f.contexts[1].authority.run_id().as_str()).unwrap();
+    f.set(0, "keep", "text", json!({})).unwrap();
+    f.set(1, "expires", "text", json!({"ttlMs":1000})).unwrap();
+    let pane_owner = Id::new().unwrap();
+    {
+        let mut state = f.broker.state.lock().unwrap();
+        state
+            .model
+            .register_owner(Owner::pane(pane_owner, f.pane).unwrap())
+            .unwrap();
+        let params = json!({"paneId":f.pane,"name":"pane-owned","kind":"panel","format":"text","content":"not copied"});
+        let Command::Set(input) = Command::from_value("display.set", Some(&params)).unwrap() else {
+            panic!("set")
+        };
+        let metadata = state
+            .model
+            .set(pane_owner, input, Now::new(0, 10000).unwrap())
+            .unwrap();
+        state.installed(metadata.target());
+    }
+    let counts = f.broker.extension_display_counts().unwrap();
+    assert_eq!(counts.get(&first_id), Some(&1));
+    assert_eq!(counts.get(&second_id), Some(&1));
+    assert!(!counts.contains_key(&pane_owner));
+    f.clock.mono.store(1000, Ordering::SeqCst);
+    let counts = f.broker.extension_display_counts().unwrap();
+    assert_eq!(counts.get(&first_id), Some(&1));
+    assert!(!counts.contains_key(&second_id));
+    f.request(0, "display.close", json!({"paneId":f.pane,"name":"keep"}))
+        .unwrap();
+    assert!(
+        !f.broker
+            .extension_display_counts()
+            .unwrap()
+            .contains_key(&first_id)
+    );
+    f.set(0, "replacement", "text", json!({})).unwrap();
+    f.broker.stopped(&f.contexts[0]);
+    assert!(
+        !f.broker
+            .extension_display_counts()
+            .unwrap()
+            .contains_key(&first_id)
+    );
+    f.clients.stop();
+    assert!(f.broker.extension_display_counts().is_none());
     f.finish().await;
 }

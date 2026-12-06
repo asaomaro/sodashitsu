@@ -1,4 +1,5 @@
-import { EXTENSION_ID_RE, type DisplayInfo, type Pane, type Tab } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "./faceInfo.js";
+import { EXTENSION_ID_RE, type Pane, type Tab } from "@sodashitsu/protocol";
 import { isScriptFormat } from "./framePage.js";
 
 export interface ComponentRect {

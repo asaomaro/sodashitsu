@@ -142,6 +142,14 @@ export class DisplayOperations {
     if (this.#disposed || !this.#connected) throw new OperationError('unavailable');
     await this.#observe(entry, false); return this.#view(entry);
   }
+  /** Retire only local observations when the authenticated session changes.
+   * Server-owned writes continue; #writes keeps their physical promises until settled. */
+  resetSession():void {
+    if(this.#disposed)return;
+    this.#connected=false;this.#generation++;
+    for(const entry of this.#entries.values()) {if(entry.timer)clearTimeout(entry.timer);entry.cancel?.();}
+    this.#entries.clear();this.changed();
+  }
   dispose(): Promise<void> {
     if (this.#disposal) return this.#disposal;
     this.#disposed = true; this.#generation++;

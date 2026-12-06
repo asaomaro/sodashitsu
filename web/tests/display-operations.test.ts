@@ -162,3 +162,11 @@ describe('known operation ownership independent of a dialog', () => {
     expect(f.store.get(writing)?.record).toBeNull();
   });
 });
+
+it('retires session observations without cancelling or replaying the accepted write', async () => {
+  const f=fixture(),id=crypto.randomUUID(),pending=deferred<ReturnType<typeof queued>>();
+  f.setSend(()=>pending.promise);f.store.submit(id,intent());f.store.resetSession();
+  expect(f.store.get(id)).toBeNull();expect(f.sends).toHaveLength(1);
+  f.store.setConnected(true);pending.resolve(queued(id));await tick();await vi.advanceTimersByTimeAsync(10000);
+  expect(f.store.get(id)).toBeNull();expect(f.reads).toEqual([]);expect(f.sends).toHaveLength(1);
+});

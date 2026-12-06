@@ -243,7 +243,7 @@ export const useSettingsStore = defineStore("settings", () => {
    * スクリプトが動く表示（`script-html`）を許可するか（20261007-soda-extensions）。**既定は無効**。検査はサーバ（`DisplayService`）が本物で、ここは画面の側の二重の守り（無効なら枠を作らない）と、設定の画面の表示。
    * 共有の設定（`prefs.set`）で、サーバと全画面に配られる。
    */
-  const displayScriptEnabled = ref(loadDisplayScriptEnabled(initial["displayScriptEnabled"]));
+  const displayScriptEnabled = ref<boolean | null>(null);
   /**
    * 表示の面の初めの状態・置き場所の既定（20261008-display-layout）。記憶の無い面にだけ効く（プログラムの指定の次）。共有の設定。
    * `displayPanelDock` の選択肢は PR-A の画面には出さない（値の読みと ref は入れておく）。
@@ -431,9 +431,8 @@ export const useSettingsStore = defineStore("settings", () => {
   }
 
   /** 反映と保存を同時に行う。無効にすると、サーバが出ている `script-html` の面を全部閉じる。 */
-  function setDisplayScriptEnabled(v: boolean): void {
+  function setDisplayScriptEnabled(v: boolean | null): void {
     displayScriptEnabled.value = v;
-    writePrefs({ displayScriptEnabled: v });
   }
 
   function setDisplayPanelInitial(v: DisplayPanelInitial): void {

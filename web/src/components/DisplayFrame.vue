@@ -3,12 +3,27 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { displayFocusKey, type DisplayFocusLease } from '../display-focus';
 import { FrameHost } from '../display-frame/host';
 import type { DisplayAttachment, DisplayClient, DisplayView } from '../display-client';
-const props=defineProps<{entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement}>();
-const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement]}>();
+const props=defineProps<{entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement;externalControls?:boolean}>();
+const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement];engaged:[boolean]}>();
 const focus=inject(displayFocusKey,null),engaged=ref(false),visible=ref(false);
 const scripted=computed(()=>props.entry.metadata.format==='script-html');
 let focusLease:DisplayFocusLease|null=null,visibility:IntersectionObserver|null=null;
 const container=ref<HTMLElement>();let host:FrameHost|null=null,lease:DisplayAttachment|null=null,live=true;
+let staticFocused=false,focusTimer:ReturnType<typeof setTimeout>|null=null,closingNotified=false;
+function notifyClosing(element:HTMLIFrameElement) {
+ if(!closingNotified && document.activeElement===element){closingNotified=true;emit('closing',element);}
+}
+function inspectStaticFocus(){
+ focusTimer=null;
+ if(!live||scripted.value||!host)return;
+ const focused=document.activeElement===host.element;
+ if(focused===staticFocused)return;
+ staticFocused=focused;emit('engaged',focused);
+}
+function scheduleStaticFocus(){
+ if(!live||scripted.value||focusTimer!==null)return;
+ focusTimer=setTimeout(inspectStaticFocus,0);
+}
 onMounted(()=>{
  if(!container.value)return;
  host=new FrameHost(container.value,props.entry.metadata.format==='script-html'?'script':'static',{
@@ -18,15 +33,18 @@ onMounted(()=>{
   failed:reason=>{if(live)lease?.failed(reason);},
  });
  const currentHost=host;
+ currentHost.element.setAttribute('data-display-frame','');
+ if(scripted.value)currentHost.element.setAttribute('data-display-script','');
  lease=props.manager.attach(props.entry.metadata,{
   render:(format,content)=>{const accepted=currentHost.render(format,content);focusLease?.check();return accepted;},
-  data:raw=>currentHost.data(raw),close:()=>{if(document.activeElement===currentHost.element)emit('closing',currentHost.element);focusLease?.close();currentHost.close();},
+  data:raw=>currentHost.data(raw),close:()=>{notifyClosing(currentHost.element);focusLease?.close();currentHost.close();},
  });
  if(scripted.value){
   if(!focus)lease?.failed('unsupported');
-  else focusLease=focus.attach(props.entry.metadata.pane_id,currentHost.element,()=>props.head??null,()=>lease?.failed('focus_steal'),value=>{engaged.value=value;currentHost.element.tabIndex=value?0:-1;});
+  else focusLease=focus.attach(props.entry.metadata.pane_id,currentHost.element,()=>props.head??null,()=>lease?.failed('focus_steal'),value=>{engaged.value=value;emit('engaged',value);currentHost.element.tabIndex=value?0:-1;});
   focusLease?.setBlocked(props.blocked||!visible.value);
  }
+ if(!scripted.value){document.addEventListener('focusin',scheduleStaticFocus,true);window.addEventListener('blur',scheduleStaticFocus);}
  host.setVisible(false);
  visibility=new IntersectionObserver(entries=>{
   if(!live||host!==currentHost)return;
@@ -37,10 +55,28 @@ onMounted(()=>{
  visibility.observe(container.value);
 });
 function engage(event:Event){focusLease?.engage(event);}
+function end(){focusLease?.escape();}
+function focusInside(){if(!scripted.value&&!props.blocked&&visible.value)host?.element.focus({preventScroll:true});}
+defineExpose({engage,end,focusInside});
 watch(()=>props.blocked,value=>{host?.setVisible(visible.value&&!value);focusLease?.setBlocked(value||!visible.value);});
-onBeforeUnmount(()=>{live=false;visibility?.disconnect();visibility=null;focusLease?.close();focusLease=null;lease?.close();lease=null;host?.close();host=null;});
+onBeforeUnmount(()=>{
+ if(host)notifyClosing(host.element);
+ live=false;if(focusTimer!==null)clearTimeout(focusTimer);focusTimer=null;
+ document.removeEventListener('focusin',scheduleStaticFocus,true);window.removeEventListener('blur',scheduleStaticFocus);
+ visibility?.disconnect();visibility=null;focusLease?.close();focusLease=null;
+ if(staticFocused){staticFocused=false;emit('engaged',false);}
+ lease?.close();lease=null;host?.close();host=null;
+});
 </script>
 <template><div class="display-frame-shell">
- <div ref="container" class="display-frame" :inert="blocked||(scripted&&!engaged)||undefined" />
- <button v-if="scripted&&!engaged" class="display-engage" :disabled="blocked||!visible||entry.phase!=='ready'" @click="engage">操作を始める</button>
+ <div ref="container" class="display-frame" :data-display-engaged="scripted ? (engaged ? '1' : '0') : undefined" :inert="blocked||(scripted&&!engaged)||undefined" />
+ <button v-if="!externalControls&&scripted&&!engaged" class="display-engage" :disabled="blocked||!visible||entry.phase!=='ready'" @click="engage">操作を始める</button>
+
 </div></template>
+
+<style scoped>
+.display-frame-shell { position:relative; width:100%;height:100%;min-width:0;min-height:0; }
+.display-frame { width:100%;height:100%; }
+.display-frame :deep(iframe) { display:block;width:100%;height:100%;border:0;background:var(--soda-bg,#1e1f29); }
+.display-engage { position:absolute;inset:0;margin:auto;width:max-content;height:max-content; }
+</style>

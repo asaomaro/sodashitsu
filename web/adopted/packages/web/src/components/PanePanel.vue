@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DisplayInfo } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "../display/faceInfo.js";
 import { computed, nextTick, ref, watch } from "vue";
 import { useResizeDrag } from "../composables/useResizeDrag.js";
 import { displayLabel, engagedNote } from "../display/displayLabel.js";

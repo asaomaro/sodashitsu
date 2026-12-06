@@ -1138,3 +1138,38 @@ Webの型/対象単体、修正後の201行受理、実serverと候補Vueによ�
 - 最終`package-browser-v2`: 実Rust server/Node peerでuser・projectの探索、cancel時変更送信0、無効導入、同じtarget/digestの明示有効化、projectだけ別途承認、双方のverifiedログ、操作IDとartifact/config結果を確認。exit0/29.730秒、SHA `c9b94a0cfe67b4a3cb01466c6be65ef1869c751e4dc233470b6d12d3fdb60dc5`、pageerror0。rootは`/tmp/soda-package-browser-SZkiji/package-{review,settings}.png`を目視した。fixtureは`.git/aidev-notification-fixtures/next-native-package-gui/check-packages.mjs`。配布物の差替えは実IO単体で確認しGUIでの重複試験はしない。package専用の応答喪失GUIは未実行（共有journal/controllerの対象試験とD74のcontrol実GUIを参照）。
 
 各wrapperログは`.git/aidev-notification-fixtures/local-work-inspection-primary/`にある。D74で未了だった別digestの保存済み承認の警告と条件付き取消導線も接続した。表示面数/view定義、表示面・アプリ、ファイル/Git、正式T5独立点検とwork全体検証は継続する。限定確認をT5全体の完了・正式配布受入とは数えず、固定台帳の同範囲にも再加算しない。進捗率の対象範囲のずれは`docs/migration/progress.md`へ明記した。
+
+
+## T5継続：通常表示面の接続（D76、検証中）
+
+基準HEAD `b555460b`。原典の面配置・CSSとcurrent DisplayClient/FrameHost/DisplayOperationsを結び、架空rev/body metadataを持たない局所型へ切替。元の幅設定引継ぎを除去し、現subscriptionの実metadata準備だけを別に観測する。auth/machine失効時はUI操作観測を退役し、同session再接続は照会だけを継続する。Rust大規模compile中は製品Rustを固定した。
+
+- `display-count-check-v1`: server `cargo check --release --locked -p sodashitsu-server --tests`成功。exit0/78.919秒、SHA `f828587cd936cd848e9c12a5360974ce91be08b35a8875ab634d7240e3cc885b`。
+- `display-count-web-v1`: strict extension DTO11件と採用extension controller4件成功。exit0/4.238秒、SHA `4375bd8570088ffd8c5af1d2d2e3b1896405a49d7ac3b37ede540067afad99d0`。
+- `display-count-runtime-v1`: 通常release/locked soda build成功、server libのexact run集計、catalog join、script policy撤回の対象3件成功。pane author/期限/閉鎖/停止/取得不能を含む。exit0/627.078秒、SHA `cee0f4f69f5abc8ea512771f6d00ddb14143ffb2bdf50fb2eb333edfd3a37ef5`。binary SHA `323623b80a2aa53d35123beea68bf17d607c9ed521da57f6be7ed7e0d373120f`。通常targetは既存11WIP込みでclean正式smokeではない。
+- `display-web-v1`: DisplayClient18件・DisplayOperations14件・採用metadata/controller各1件（計34件）、候補Vue型/bundle成功。exit0/56.628秒、SHA `a996fa150f05b672554e321217f4ef09ffee85fa4087611c2965c0c7112c1ee1`。
+- root静的点検後、旧frame退役で他frameのfocused印を消さない処理、実active iframe閉鎖時の端末復帰、static focus観測の退役、Endボタンのmousedown focus保持を補った。`display-web-v2`で型/bundle成功。exit0/118.874秒、SHA `0b6823f11181a3d8f147b255b424bba2dcc5bda30ffa557c3325dc0689467fc2`。
+- 実GUI `display-browser-v1`: 候補Vueと実Rust server/PTY内sodactlでmarkdown本文、HTML formの実回答、同id別version更新と旧form除去、たたみ→トレイから復帰、帯、初期閉鎖float→開く、dismiss、ブラウザからのdisplay_ackを確認。exit0/35.016秒、SHA `492a1308e9be00503e0001ad563036dde2a589ea019900fe1a5091e363137811`、pageerror0。rootは`/tmp/soda-workspace-organization-display-browser-v1-dju4c6n1/tmp/soda-display-browser-Zhxkex/display-layout.png`を目視。本文iframeは現段階で原典とtheme/画素一致を満たしていない。
+- 拡張した実GUI `display-browser-v2`は、通常面と物理切断後の復帰を通過後、script設定の取消初期focusがinactiveで失敗。exit1/25.025秒、SHA `44903fff98950487f83e0aed361e18f50bd2c20fc12200baa931c66a053d10d8`。raw failure:
+
+```text
+ExpectError: expect(locator).toBeFocused() failed
+Locator: locator('.settings-dialog').getByRole('button', { name: '取り消し', exact: true })
+Expected: focused
+Received: inactive
+```
+
+原因はrefによるexpectedのproxy化で、nextTick後のidentity照合が不一致。shallowRefへ修正する。また設定を閉じた際にglobal policyまでunknownへ落として通常script controlsを消す処理、受領後のcanonical再読取をdialog寿命へ縛る処理もrootが静的に検出した。同じ接続の観測と確認/読取の退役を分けて修正中。script/mobile/final GUIは未成功であり成功に含めない。
+
+採用DisplayFrame/Surface/PanePanel/PaneBands/Float/ScriptMark/SettingsDialogのstyle bytesは固定原典と一致。内部theme/scroll、main direct/prefix、埋め込みterminal/CDP、アプリとファイル/Git、正式T5独立点検/配布切替/統合・全画素・fresh最終reviewは未了。通常面の限定成功をT5全体や旧台帳へ再加算しない。
+
+
+### D76：修正後の通常表示・script・mobileの限定確認完了
+
+- `display-web-v3`は追加したcontroller単体のwindow fixture不足で2件失敗し、型/bundleは未実行（exit1/1.653秒、SHA `9f6bf2fb5eea299ba876826728d3dd1f58ca462ce8409184674251d16364eb95`）。既存summary settings試験と同じwindowの限定stubを用意した。rootは失敗収集前に誤ってGUI v3を起動し、旧bundleで同じ初期focus失敗となった（exit1/28.991秒、SHA `884efba02e7991549352b94c647aa735470a91076b891f11808503b8b0195bc5`）。修正後の退行とは数えない。以後は先行wrapperのexit0を条件にGUIを起動した。
+- `display-web-v4`: 採用controller3件とmetadata1件、型/bundle成功。exit0/16.435秒、SHA `18646ddd4ad0a4bf237d5611005e0c710e2fb16d0bf9734b90850abf99ec977e`。既存32件と合わせ表示対象36固有単体、extension15件は別対象。dialog閉鎖で既知policyを保持、late read失効、受理後は同sessionでcanonical再読取、auth/machine失効で破棄を確認。
+- `display-browser-v4`: 修正済bundleで実GUI成功。exit0/29.940秒、SHA `d6d296ead2ff68c03f2bad4c83627ffbeed6783b19059d89a603887aed869e43`、pageerror0。v1の通常面に加え、実物理socket切断後の再購読と本文復帰、script設定の取消初期focus→共有保存結果、dialog閉鎖後のscript操作ボタン、実script本文・trusted engage→実iframe焦点→作者へのaction、End→実端末焦点、設定禁止によるscript面閉鎖、390px sheet本文とdesktop復帰後floatを確認。画像`/tmp/soda-workspace-organization-display-browser-v4-zv492yuv/tmp/soda-display-browser-pm7xWw/display-{script,mobile}.png`をrootが目視。fixtureは`.git/aidev-notification-fixtures/next-native-display-gui/check-displays.mjs`。ACKをpaint完了とは扱わず実本文を観測した。D76のbinaryは上記count-runtimeのSHAを参照。
+
+最終の軽微な整理としてframe keyのversionを必須にして空の代用を除き、承認説明の未実装な全画面通知の断言を現在値の読取へ訂正。型の再確認を行い、文言だけで全ブラウザ試験を再実行しない。T5全体の残範囲と正式検証の保留は上記どおり維持する。
+
+`display-final-types-v1` は型再確認成功、exit0/11.787秒、ログSHA `c8edde07758e7e1a79b53976d931f0f8d602a0666bbecf69bdb74a64a993f039`。

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isEmbeddedAppEscape } from "../term/embeddedKeys.js";
-import type { DisplayInfo } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "../display/faceInfo.js";
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { useResizeDrag } from "../composables/useResizeDrag.js";
 import { displayLabel, engagedNote } from "../display/displayLabel.js";

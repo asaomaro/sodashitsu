@@ -1,3 +1,4 @@
+import type { DisplayInfo } from "../display/faceInfo.js";
 import {
   BUILTIN_VIEWS,
   BUILTIN_WORKSPACE_KEY,
@@ -7,7 +8,7 @@ import {
 import { useSessionStore } from "./session.js";
 import { useExtensionsStore } from "./extensions.js";
 import { useViewStore } from "./view.js";
-import type { DisplayContent, DisplayDock, DisplayEdge, DisplayInfo } from "@sodashitsu/protocol";
+import type { DisplayContent, DisplayDock, DisplayEdge } from "@sodashitsu/protocol";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import {
@@ -51,29 +52,6 @@ export interface PaneLayoutSnapshot {
   floatArea: { w: number; h: number } | null;
   /** 帯の上下・トレイの行・「ほか N 件」の署名。変わると知らせなどが測り直す（固定の部品の位置が動くため）。 */
   placement?: string;
-}
-
-/** 今までのパネルの幅の記憶の、読む件数の上限。 */
-export const PANEL_WIDTHS_MAX = 64;
-const PANEL_WIDTH_STORED_MIN = 160;
-const PANEL_WIDTH_STORED_MAX = 8192;
-
-/** `soda.prefs.v1` の `displayPanelWidths` を読む。壊れた値（数でない・範囲の外）は捨てる。 */
-export function loadPanelWidths(raw: unknown): Map<string, number> {
-  const out = new Map<string, number>();
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (
-      typeof v === "number" &&
-      Number.isFinite(v) &&
-      v >= PANEL_WIDTH_STORED_MIN &&
-      v <= PANEL_WIDTH_STORED_MAX &&
-      k !== ""
-    )
-      out.set(k, Math.round(v));
-    if (out.size >= PANEL_WIDTHS_MAX) break;
-  }
-  return out;
 }
 
 /**
@@ -120,12 +98,6 @@ export const useDisplayStore = defineStore("display", () => {
   /** ［操作する］ボタンを強調している面の id（覆いや枠を押したとき、1 秒だけ。押しても操作は始まらないので、場所を教える）。 */
   const engageHint = ref<string | null>(null);
   let engageHintTimer: ReturnType<typeof setTimeout> | null = null;
-  /**
-   * 今までの、利用者が変えた右のパネルの幅（pane の id → px。`soda.prefs.v1` の `displayPanelWidths`）。**読むだけ**（新しい値は `layoutPrefs.sides` に書く。消さない・書かない）。
-   * 側の大きさの記憶が無いとき、右の側だけがこれを引き継いで読む。
-   */
-  const panelWidths = ref(loadPanelWidths(readPrefs()["displayPanelWidths"]));
-
   /** 面の置き場所・たたみ・窓の位置の記憶（その画面だけ。`soda.prefs.v1` の `displayLayout`。書くのは利用者の操作だけ）。 */
   const layoutPrefs = ref<DisplayLayoutPrefs>(loadDisplayLayout(readPrefs()["displayLayout"]));
   /** 側ごとに選んでいるタブ（`${paneId}|${side}` → 面の id）。デスクトップ用（モバイルは `activePanel`）。 */
@@ -184,8 +156,8 @@ export const useDisplayStore = defineStore("display", () => {
   function replaceAll(list: readonly DisplayInfo[]): void {
     const next = new Map<string, DisplayInfo>();
     for (const d of list) next.set(d.id, d);
-    pendingReveals.clear();
     infos.value = next;
+    for (const info of list) reveal(info);
     prune();
   }
   /** 出た・更新された面（`display.updated`）。 */
@@ -515,7 +487,7 @@ export const useDisplayStore = defineStore("display", () => {
   }
   /** 側の大きさの記憶（右は、無ければ今までの `displayPanelWidths` を読む）。 */
   function sideSizeOf(paneId: string, side: DockSide): number | undefined {
-    return storedSideSize(layoutPrefs.value, paneId, side, panelWidths.value);
+    return storedSideSize(layoutPrefs.value, paneId, side);
   }
   /** 「プログラムの指定に戻す」: 面の記憶と、同じ名前の記憶を消す。 */
   function resetFace(info: DisplayInfo): void {
@@ -575,6 +547,7 @@ export const useDisplayStore = defineStore("display", () => {
 
   /** 切断・マシンの切り替えで空にする。 */
   function clear(): void {
+    pendingReveals.clear();
     infos.value = new Map();
     contents.value = new Map();
     activePanel.value = new Map();
@@ -637,7 +610,6 @@ export const useDisplayStore = defineStore("display", () => {
     setLayoutSnapshot,
     setActiveBySide,
     setLastFace,
-    panelWidths,
     all,
     panelsOf,
     bandsOf,

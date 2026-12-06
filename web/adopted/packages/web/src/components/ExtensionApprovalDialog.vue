@@ -4,7 +4,7 @@ import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { focusPaneIfShown } from "../actions/paneFocus.js";
 import { allowText, diffEntry, hasNonAscii, nextInQueue, nonAsciiList, pendingNotice, pendingQueue, showPath } from "../extensions/approvalView.js";
-import { ExtensionControllerKey, TerminalRegistryKey } from "../injection.js";
+import { ExtensionControllerKey, TerminalRegistryKey, DisplayControllerKey } from "../injection.js";
 import { useExtensionsStore } from "../store/extensions.js";
 import { useMachinesStore } from "../store/machines.js";
 import { useSessionStore } from "../store/session.js";
@@ -30,6 +30,7 @@ const session = useSessionStore();
 const machines = useMachinesStore();
 const controller = inject(ExtensionControllerKey, null);
 const registry = inject(TerminalRegistryKey, undefined);
+const displayController = inject(DisplayControllerKey,null);
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const denyBtn = ref<HTMLButtonElement | null>(null);
@@ -55,7 +56,7 @@ watch([() => store.dialogKey, () => info.value?.digest], async ([key,digest]) =>
   if(current()&&c&&c.digest===digest){candidate.value=c;startDelay();void nextTick(focusDeny);}
 }, {flush:'sync'});
 const open = computed(() => store.dialogKey !== null);
-watch(open, value => controller?.setDemand('approval',value), {immediate:true});
+watch(open, value => {controller?.setDemand('approval',value);if(value){const key=store.dialogKey;void displayController?.readPreferences(()=>store.dialogKey===key && machines.selectedId===LOCAL_MACHINE_ID);}},{immediate:true});
 
 /** 開いたときの、同じ根の承認待ちの key の一覧。 */
 const queue = ref<string[]>([]);
@@ -347,8 +348,8 @@ onBeforeUnmount(() => removeToast());
       </p>
       <div v-if="hasScript" class="ext-approval-box ext-approval-script" data-ext-approval-script>
         <p>スクリプトが動く表示: ブラウザの中で、この拡張のスクリプトが動きます。操作中に打ったキーは、スクリプトが読めます（残る限界は docs/display.md）。</p>
-        <p data-ext-approval-script-state>サーバの設定『スクリプトが動く表示』が有効のときだけ動きます。<strong>いまは、{{ settings.displayScriptEnabled ? "有効" : "無効" }}です。</strong></p>
-        <p>この設定は、不注意を防ぐためのもので、拡張からの守りではありません。拡張は、あなたの権限で動くので、この設定を、自分で有効に出来ます（有効になると、すべての画面に知らせが出ます）。</p>
+        <p data-ext-approval-script-state>サーバの設定『スクリプトが動く表示』が有効のときだけ動きます。<strong>いまは、{{ settings.displayScriptEnabled === null ? "確認できません" : settings.displayScriptEnabled ? "有効" : "無効" }}です。</strong></p>
+        <p>この設定は、不注意を防ぐためのもので、拡張からの守りではありません。拡張は、あなたの権限で動くので、この設定を、自分で有効に出来ます。設定を開くと現在の値を確認できます。</p>
       </div>
       <p class="ext-approval-line" data-ext-approval-unresponsive>応答しないとき: {{ info.onUnresponsive === "block" ? "止める（この版では、まだ効きません）" : "素通し" }}</p>
       <p v-if="approval.groupWritable" class="ext-approval-warn" data-ext-approval-group>この設定ファイル（か、その場所）は、同じグループのほかの利用者が書き換えられます。</p>

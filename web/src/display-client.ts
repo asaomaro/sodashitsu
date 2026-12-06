@@ -40,6 +40,8 @@ export class DisplayClient {
   readonly #collapse = new Map<UUID, boolean>();
   #failureLimit = false;
   #panes = new Set<UUID>(); #caps = noCaps; #subscription: UUID | null = null;
+  #metadataReady = false;
+  get metadataReady():boolean {return this.#metadataReady;}
   #active = false; #disposed = false; #revision = 0; #signature = ''; #reconciling: Promise<void> | null = null;
   #problem: string | null = null;
   #disposal: Promise<void> | null = null;
@@ -85,7 +87,7 @@ export class DisplayClient {
     this.#active = true; this.#signature = signature; this.#renew();
   }
   #renew() {
-    this.#revision++; this.#subscription = null; this.#problem = null;
+    this.#revision++; this.#subscription = null; this.#metadataReady=false; this.#problem = null;
     this.#clear(); this.changed(); this.#reconcile();
   }
   #reconcile() {
@@ -121,7 +123,7 @@ export class DisplayClient {
   }
   reset() {
     if (this.#disposed) return;
-    this.#active = false; this.#revision++; this.#signature = ''; this.#subscription = null;
+    this.#active = false; this.#revision++; this.#signature = ''; this.#subscription = null; this.#metadataReady=false;
     this.operations.setConnected(false); this.#clear(); this.changed();
   }
   #clear() { for (const slot of this.#slots.values()) this.#cancelSlot(slot); this.#slots.clear(); }
@@ -153,7 +155,7 @@ export class DisplayClient {
     }
     const keys = new Set(displays.map(metadata => metadata.id));
     for (const key of this.#collapse.keys()) if (!keys.has(key)) this.#collapse.delete(key);
-    this.changed(); this.#pump();
+    this.#metadataReady=true; this.changed(); this.#pump();
   }
   attach(target: DisplayTarget, renderer: DisplayRenderer): DisplayAttachment | null {
     const slot = this.#slots.get(target.id);

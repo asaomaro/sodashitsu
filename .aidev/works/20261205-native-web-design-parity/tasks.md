@@ -74,6 +74,7 @@
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       拡張管理の追加対象: `extension-host/controller/{runtime,reconcile,actions}`・既存trust/ApprovalStore、serverの既存extensions/control/journalとHTTP、採用ExtensionSettings/ApprovalDialog/controller/store。D74とroot一次照合を参照。一覧では最小metadataだけを投影し、全文はcandidate取得時に読む。保存Record全体をロック下で条件照合する削除と受領済み操作の追跡を同じ管理導線へ接続する。パッケージは既存設定枠の後続接続とし、旧形式を導入しない。
       パッケージの追加対象: `extension-package/managed`の既存workerとCheckedSource/monitor、hostの既存登録binding/WriteTicketとserver管理queue/journal/HTTP、採用PluginPackages/設定/controller。D75に従い実FDと配置する同bytesのdigestを照合し、無効導入→明示有効化→project承認を分ける。配置と登録の保存結果、受領後の照会、元の承認取消導線を同じ利用単位で確認する。面数/view定義は表示面・アプリの接続範囲で補う。
+      表示面の追加対象: 採用DisplayController/store/面配置とcurrent DisplayClient/FrameHost/DisplayOperations、native-composition/main。D76に従い実metadata/versionで通常面を接続し、原典main・perspective・埋め込みの未了を分ける。
       検証: 質問/成果物、通知/履歴、拡張承認/管理、表示面/アプリ、ファイル/Git を接続する。回答の単送信と隔離、表示した digest と確認待ち、frame/ack・permit、ファイルの版と結果照会を確認し、所有・権限と保存結果を独立点検する。
 
 - [ ] T6: 機器接続と遠隔 Web・desktop を既存導線へ接続する

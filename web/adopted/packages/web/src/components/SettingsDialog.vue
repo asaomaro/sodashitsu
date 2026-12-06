@@ -7,8 +7,8 @@ import {
   type AgentIntegrationKind,
   type ThemeName,
 } from "@sodashitsu/protocol";
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { ActionDispatcherKey, DeviceKindKey, NotificationControllerKey } from "../injection.js";
+import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { ActionDispatcherKey, DeviceKindKey, NotificationControllerKey, DisplayControllerKey } from "../injection.js";
 import type { PaneBorders } from "../layout/paneChrome.js";
 import type { DesktopPermission } from "../notify/ports.js";
 import { useAgentIntegrationsStore } from "../store/agentIntegrations.js";
@@ -50,6 +50,8 @@ import { useMachinesStore } from "../store/machines.js";
 import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
 import AgentToolsSettings from "./AgentToolsSettings.vue";
 import KeySettings from "./KeySettings.vue";
+import DisplayOperationStatus from "../../../../../src/components/DisplayOperationStatus.vue";
+import { useDisplayStore } from "../store/display.js";
 import SidebarRowsSettings from "./SidebarRowsSettings.vue";
 
 /**
@@ -77,6 +79,12 @@ if (!controller)
 const session = useSessionStore();
 const machines = useMachinesStore();
 const settings = useSettingsStore();
+const displayController=inject(DisplayControllerKey,null);
+const displayStore=useDisplayStore();
+const displayOperations=computed(()=>{void displayStore.infos;return displayController?.manager.operations.views ?? [];});
+const displayConfirmation=shallowRef<{enabled:boolean;expected:{version:string;generation:number};current:()=>boolean}|null>(null);
+const displayCancel=ref<HTMLButtonElement|null>(null);
+const displayCurrent=()=>view.dialogContext?.kind==='settings' && machines.selectedId===LOCAL_MACHINE_ID;
 /** 公式フック連携（20260923-agent-session-resume）。**握りつぶす**——単体テストでの provide を必須にしない
  *  （`PaneFrame.vue` と同じ流儀。落とせば節のボタンが押しても反応しないだけで、他の設定操作は壊れない）。 */
 const actions = inject(ActionDispatcherKey, undefined);
@@ -148,6 +156,7 @@ watch(
   () => view.dialogContext,
   (ctx) => {
     if (ctx?.kind === "settings") {
+      void displayController?.readPreferences(displayCurrent);
       refreshPermission(); // 開くたびに読み直す（前回開いてから外で変わっているかもしれない）
       pathDraft.value = settings.newCwdPath; // 開くたびに保存値から始める
       syncOverrideDrafts();
@@ -162,6 +171,7 @@ watch(
         updateCurrent();
       });
     } else {
+      displayConfirmation.value=null;displayController?.retirePreferenceRead();
       stopObserving();
       chosen.value = null; // 次に開いたときは最初の節から
       menuFocus.value = null;
@@ -456,8 +466,17 @@ const displayBandEdgeChoices: readonly { value: "top" | "bottom"; label: string 
   { value: "top", label: "上" },
   { value: "bottom", label: "下" },
 ];
-function toggleDisplayScript(): void {
-  settings.setDisplayScriptEnabled(!settings.displayScriptEnabled);
+async function toggleDisplayScript(): Promise<void> {
+  if(!displayCurrent())return;
+  await displayController?.readPreferences(displayCurrent);
+  const expected=displayController?.captureScript();
+  if(!expected || settings.displayScriptEnabled===null || !displayCurrent())return;
+  displayConfirmation.value={enabled:!settings.displayScriptEnabled,expected,current:displayCurrent};
+  await nextTick();if(displayConfirmation.value?.expected===expected && displayCurrent())displayCancel.value?.focus();
+}
+function confirmDisplayScript():void {
+  const intent=displayConfirmation.value;displayConfirmation.value=null;
+  if(intent?.current())displayController?.setScript(intent.enabled,intent.expected,intent.current);
 }
 function toggleShellCwdTracking(): void {
   settings.setShellCwdTracking(!settings.shellCwdTracking);
@@ -1685,20 +1704,27 @@ function onNativeCancel(ev: Event): void {
               type="button"
               role="switch"
               class="settings-switch"
-              :aria-checked="settings.displayScriptEnabled"
+              :aria-checked="settings.displayScriptEnabled === true"
+              :disabled="settings.displayScriptEnabled === null"
               aria-describedby="settings-display-script-note"
               data-settings-display-script
               @click="toggleDisplayScript"
             >
-              <span class="settings-mark">{{ settings.displayScriptEnabled ? "入" : "切" }}</span>
+              <span class="settings-mark">{{ settings.displayScriptEnabled === null ? "確認中" : settings.displayScriptEnabled ? "入" : "切" }}</span>
               <span>スクリプトが動く表示を許可する</span>
             </button>
+            <div v-if="displayConfirmation" class="settings-note" role="status">
+              <p>この共有設定を{{ displayConfirmation.enabled ? '有効' : '無効' }}にしますか？</p>
+              <button type="button" @click="confirmDisplayScript">確認して保存</button>
+              <button ref="displayCancel" type="button" @click="displayConfirmation=null">取り消し</button>
+            </div>
+            <DisplayOperationStatus v-for="op in displayOperations" :key="op.id" :operation="op" :owner="displayController!.manager.operations" :disabled="!displayCurrent()" />
             <p id="settings-display-script-note" class="settings-note">
               pane
               のプログラムや拡張が、スクリプトの動く表示（グラフなど）を出せるようになります。表示の中のスクリプトは、アプリや端末の中身には触れませんが、表示に見えているもの・表示に入力したものを外へ送れます。
               信頼できるプログラムだけを使うときに有効にしてください（既定は無効。無効にすると、出ている表示は閉じます）。
               この設定は、不注意やふつうのプログラムが出すのを防ぐものです。同じ OS
-              の利用者で動くプログラムは、認証の情報を読めば自分で有効にできます（悪意のあるプログラムへの防御ではありません）。有効になると、つながっている画面に知らせます。詳しくは
+              の利用者で動くプログラムは、認証の情報を読めば自分で有効にできます（悪意のあるプログラムへの防御ではありません）。別の画面は設定を開いたときに現在値を読み直します。詳しくは
               docs/display.md。
             </p>
           </li>

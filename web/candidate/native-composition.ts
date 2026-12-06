@@ -1,3 +1,4 @@
+import { DisplayClient } from '../src/display-client';
 import type { NotificationZoom } from './native-notification-open';
 import { shallowRef } from 'vue';
 import type { CodexChildren } from '../src/codex-children';
@@ -26,6 +27,9 @@ import type { PaneStatus } from '../src/protocol';
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
   readonly client: Client;
+  readonly faceClient: DisplayClient;
+  private faceListeners = new Set<() => void>();
+  onFacesChanged(listener:()=>void):()=>void { this.faceListeners.add(listener);return ()=>this.faceListeners.delete(listener); }
   readonly port: ReturnType<typeof nativeConnection>;
   readonly notificationZoom = shallowRef<NotificationZoom | null>(null);
   private state: Document | null = null;
@@ -86,6 +90,8 @@ export class NativeComposition {
       render: (snapshot, current) => this.paintTerminal(snapshot, current),
       notice: code => { this.noticeListener?.(code); },
       questionsChanged: () => { for (const listener of this.questionListeners) listener(); },
+      displays: packet => this.faceClient.receive(packet),
+      displayReset: () => this.faceClient?.reset(),
       notifications: packet => { for (const listener of this.notificationListeners) listener(packet); },
       agentDisplayChanged: (id, rows) => { if (id === this.displayWatchId) this.applyAgentDisplay(rows); },
       graphLimit: (connection,notice) => this.graphLimit?.(connection,notice),
@@ -95,6 +101,7 @@ export class NativeComposition {
       customCommandsChanged: catalog => { this.port.setCustomCatalog(catalog); this.customChanged?.(catalog); },
       customPopupClosed: (launch,exit) => this.popupClosed?.(launch,exit),
     });
+    this.faceClient = new DisplayClient(this.client,()=>{for(const listener of this.faceListeners)listener();});
     this.client.enableGraphLimitNotices();
     const movement = new NativePaneMovement(this.client, selection, revision);
     this.port = nativeConnection(this.client, { active, local, frame: pane => this.frames.get(pane), movement,
@@ -419,7 +426,7 @@ export class NativeComposition {
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };
       for (const listener of this.closed) listener();
     }
-    if (phase === 'auth_required') this.store.onAuthRequired();
+    if (phase === 'auth_required') {this.faceClient.operations.resetSession();this.store.onAuthRequired();}
     this.store.onConnectionState(phase === 'ready' ? 'open' : phase === 'connecting' ? 'connecting' :
       phase === 'reconnecting' ? 'reconnecting' : 'detached');
     if (phase === 'ready' && !this.wasReady) {

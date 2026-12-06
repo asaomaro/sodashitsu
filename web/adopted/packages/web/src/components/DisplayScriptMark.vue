@@ -11,7 +11,7 @@ export const DISPLAY_ENGAGE_TITLE = "この表示を操作する（prefix+i）�
 </script>
 
 <script setup lang="ts">
-import type { DisplayInfo } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "../display/faceInfo.js";
 import { computed } from "vue";
 import { directOperable } from "../display/components.js";
 import { isScriptFormat } from "../display/framePage.js";
@@ -63,6 +63,7 @@ function onEnd(): void {
     :title="direct ? DISPLAY_END_TITLE_DIRECT : DISPLAY_END_TITLE"
     :aria-label="`${DISPLAY_END_LABEL}（${info.name}）`"
     data-display-end
+    @mousedown.prevent
     @click="onEnd"
   >
     {{ DISPLAY_END_LABEL }}

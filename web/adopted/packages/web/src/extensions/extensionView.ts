@@ -90,7 +90,8 @@ export function scopeText(info: Pick<ExtensionInfo, "scope" | "root">): string {
 }
 
 /** `script-html` を許可しているのに、設定が無効のとき出す文（出さないときは null）。 */
-export function scriptDisabledNote(info: Pick<ExtensionInfo, "allow">, displayScriptEnabled: boolean): string | null {
+export function scriptDisabledNote(info: Pick<ExtensionInfo, "allow">, displayScriptEnabled: boolean | null): string | null {
+  if (displayScriptEnabled === null) return info.allow.includes("script-html") ? "サーバのスクリプト表示設定を確認できません" : null;
   if (displayScriptEnabled || !info.allow.includes("script-html")) return null;
   return "サーバの設定『スクリプトが動く表示』が無効なので、スクリプトの面は出ません";
 }

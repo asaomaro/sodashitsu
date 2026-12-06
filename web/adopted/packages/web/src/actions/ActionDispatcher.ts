@@ -52,7 +52,6 @@ import {
   loadDisplayBandEdge,
   loadDisplayPanelDock,
   loadDisplayPanelInitial,
-  loadDisplayScriptEnabled,
   loadShellCwdTracking,
   loadStatusSymbols,
   loadTabBarAlways,
@@ -1177,6 +1176,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   /** 表示の面の枠が、アプリの端末へフォーカスを戻すための窓口（`main.ts` が組み立てる）。無ければ（単体テスト）フォーカスは動かさない。 */
   private displayHost: DisplayHost | undefined;
+  private displayDismiss: ((pane:string)=>void) | undefined;
+  setDisplayDismiss(fn:(pane:string)=>void):void { this.displayDismiss=fn; }
   setDisplayHost(host: DisplayHost | undefined): void {
     this.displayHost = host;
   }
@@ -1250,7 +1251,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   /** 右クリックのメニュー「表示をすべて閉じる」: その pane の表示の面（パネル・帯）を全部閉じる（20261007-soda-extensions）。 */
   dismissDisplays(paneId: string): void {
-    void this.conn.request("display.dismiss", { paneId }).catch(() => undefined);
+    this.displayDismiss?.(paneId);
   }
 
   /** T22（`ContextMenu`）から任意の pane を対象に呼ぶ（フォーカス中とは限らない）。 */
@@ -1704,7 +1705,6 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     this.settings.newCwdPolicy = loadNewCwdPolicy(raw["newCwdPolicy"]);
     this.settings.newCwdPath = loadNewCwdPath(raw["newCwdPath"]);
     this.settings.shellCwdTracking = loadShellCwdTracking(raw["shellCwdTracking"]); // 20260928-windows-pane-cwd
-    this.settings.displayScriptEnabled = loadDisplayScriptEnabled(raw["displayScriptEnabled"]); // 20261007-soda-extensions
     this.settings.displayPanelInitial = loadDisplayPanelInitial(raw["displayPanelInitial"]); // 20261008-display-layout
     this.settings.displayPanelDock = loadDisplayPanelDock(raw["displayPanelDock"]);
     this.settings.displayBandEdge = loadDisplayBandEdge(raw["displayBandEdge"]);

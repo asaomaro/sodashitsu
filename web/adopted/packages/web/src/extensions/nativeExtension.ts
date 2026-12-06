@@ -8,7 +8,7 @@ export type NativeExtensionInfo = Omit<ExtensionInfo, 'approval' | 'displays'> &
   savedDecision: 'approved' | 'denied' | null;
   approvalStatus: 'approved' | 'denied' | 'none' | null;
   groupWritable: boolean;
-  displays: null;
+  displays: number | null;
 };
 export type NativeExtensionList = Omit<ExtensionListResult, 'extensions' | 'approvals'> & {
   extensions: NativeExtensionInfo[];
@@ -44,7 +44,7 @@ export function projectCatalog(catalog: Catalog): NativeExtensionList {
         savedDecision: e.saved_decision,
         approvalStatus: e.approval,
         groupWritable: e.group_writable,
-        displays: null,
+        displays: e.display_count,
         ...(exit ? { lastExit: { code: exit.code, signal: exit.signal === null ? null : String(exit.signal),
           at: String(exit.at), reason: exit.reason } } : {}),
       };

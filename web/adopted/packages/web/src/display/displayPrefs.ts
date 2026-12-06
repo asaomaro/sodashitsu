@@ -1,3 +1,4 @@
+import type { DisplayInfo } from "./faceInfo.js";
 import {
   DISPLAY_DOCKS,
   DISPLAY_KINDS,
@@ -5,7 +6,6 @@ import {
   isDisplayEdge,
   type DisplayDock,
   type DisplayEdge,
-  type DisplayInfo,
   type DisplayKind,
 } from "@sodashitsu/protocol";
 
@@ -211,11 +211,10 @@ export function storedSideSize(
   prefs: DisplayLayoutPrefs,
   paneId: string,
   side: DockSide,
-  legacyWidths?: ReadonlyMap<string, number>,
 ): number | undefined {
   const own = prefs.sides[sideKey(paneId, side)];
   if (own !== undefined) return own;
-  return side === "right" ? legacyWidths?.get(paneId) : undefined;
+  return undefined;
 }
 
 /** プログラムの指定（`info.dock`）。知らない値・型の違う値は「指定なし」。panel のときだけ。 */

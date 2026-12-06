@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { DisplayInfo } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "../display/faceInfo.js";
 import { useDisplayStore } from "../store/display.js";
 import { useResizeDrag } from "../composables/useResizeDrag.js";
 const props = defineProps<{ info: DisplayInfo }>();

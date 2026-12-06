@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DisplayInfo } from "@sodashitsu/protocol";
+import type { DisplayInfo } from "../display/faceInfo.js";
 import { computed, inject, onBeforeUnmount, watch } from "vue";
 import { displayHeading } from "../display/displayLabel.js";
 import { isScriptFormat } from "../display/framePage.js";

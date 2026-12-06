@@ -55,7 +55,7 @@ describe('current display resource ownership', () => {
   it('waits for body, a blank channel and server readiness ACK before one render, then hands exact data to the current port', async () => {
     const f = fixture(), metadata = meta(P, 'script-html'), response = deferred<string>('cancelled fixture'), registered = deferred<boolean>(false);
     f.setBody(() => response.promise); f.setFrame((_s, _t, state) => state === 'ready' ? registered.promise : Promise.resolve(true));
-    await f.view(); f.snapshot([metadata]); const r = renderer(), lease = f.manager.attach(metadata, r.value)!; await tick();
+    await f.view(); expect(f.manager.metadataReady).toBe(false); f.snapshot([metadata]); expect(f.manager.metadataReady).toBe(true); const r = renderer(), lease = f.manager.attach(metadata, r.value)!; await tick();
     expect(f.bodies).toHaveLength(1); expect(f.frames).toEqual([]); expect(r.renders).toEqual([]);
     response.resolve('<p>body</p>'); await tick(); expect(f.frames).toEqual([]); lease.ready(); await tick();
     expect(f.frames.map(v => v.state)).toEqual(['ready']); expect(r.renders).toEqual([]); expect(f.data(metadata, '{}')).toBe(false);

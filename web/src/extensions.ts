@@ -7,7 +7,7 @@ export interface Extension {
   key:string; id:string; scope:Scope; source:number; description:string|null; allow:string[]; on_unresponsive:'pass'|'block'; approval:'approved'|'denied'|'none'|null; configured_enabled:boolean; disabled_by_user:boolean;
   managed:boolean; saved_decision:'approved'|'denied'|null; group_writable:boolean; decision:Decision;
   state:'running'|'backoff'|'failed'|'exited'|'over_limit'|'waiting'; failures:number;
-  run_id:UUID|null; digest:string;
+  run_id:UUID|null; digest:string; display_count:number|null;
   last_exit:{run_id:UUID;code:number|null;signal:number|null;at:number;reason:'exited'|'crashed'|'spawn_failed'|'bad_lines'|'not_reading'|'stopped'}|null;
 }
 export interface Catalog {
@@ -44,13 +44,13 @@ export function change(v:unknown):Change {
   return kind==='enabled'?{kind,enabled:bool(o.enabled)}:{kind};
 }
 function extension(v:unknown):Extension {
-  const o=object(v,['key','id','scope','source','description','allow','on_unresponsive','approval','configured_enabled','disabled_by_user','managed','saved_decision','group_writable','decision','state','failures','run_id','digest','last_exit']);
+  const o=object(v,['key','id','scope','source','description','allow','on_unresponsive','approval','configured_enabled','disabled_by_user','managed','saved_decision','group_writable','decision','state','failures','run_id','digest','display_count','last_exit']);
   const last=nullable(o.last_exit,v=>{
     const e=object(v,['run_id','code','signal','at','reason']);
     return {run_id:uuid(e.run_id),code:nullable(e.code,v=>integer(v,-2147483648,2147483647)),signal:nullable(e.signal,v=>integer(v,-2147483648,2147483647)),at:integer(e.at,0,Number.MAX_SAFE_INTEGER),reason:choice(e.reason,['exited','crashed','spawn_failed','bad_lines','not_reading','stopped'])};
   });
   const id=text(o.id,64);if(!/^[a-z0-9][a-z0-9_-]*$/.test(id))fail();
-  return {key:extensionKey(o.key),id,scope:scope(o.scope),source:integer(o.source,0,32),description:nullable(o.description,v=>label(v,0,200)),allow:distinctList(list(o.allow,3,v=>choice(v,['script-html','agent-start','desktop-agent']))),on_unresponsive:choice(o.on_unresponsive,['pass','block']),approval:nullable(o.approval,v=>choice(v,['approved','denied','none'])),configured_enabled:bool(o.configured_enabled),disabled_by_user:bool(o.disabled_by_user),managed:bool(o.managed),saved_decision:nullable(o.saved_decision,v=>choice(v,['approved','denied'])),group_writable:bool(o.group_writable),decision:decision(o.decision),state:choice(o.state,['running','backoff','failed','exited','over_limit','waiting']),failures:integer(o.failures,0,4294967295),run_id:nullable(o.run_id,uuid),digest:digest(o.digest),last_exit:last};
+  return {key:extensionKey(o.key),id,scope:scope(o.scope),source:integer(o.source,0,32),description:nullable(o.description,v=>label(v,0,200)),allow:distinctList(list(o.allow,3,v=>choice(v,['script-html','agent-start','desktop-agent']))),on_unresponsive:choice(o.on_unresponsive,['pass','block']),approval:nullable(o.approval,v=>choice(v,['approved','denied','none'])),configured_enabled:bool(o.configured_enabled),disabled_by_user:bool(o.disabled_by_user),managed:bool(o.managed),saved_decision:nullable(o.saved_decision,v=>choice(v,['approved','denied'])),group_writable:bool(o.group_writable),decision:decision(o.decision),state:choice(o.state,['running','backoff','failed','exited','over_limit','waiting']),failures:integer(o.failures,0,4294967295),run_id:nullable(o.run_id,uuid),digest:digest(o.digest),display_count:nullable(o.display_count,v=>integer(v,0,16)),last_exit:last};
 }
 export function catalog(v:unknown):Catalog {
   const o=object(v,['ready','problem','sources','extensions','problems','problems_omitted']);
