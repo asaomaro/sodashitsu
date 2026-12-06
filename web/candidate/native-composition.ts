@@ -549,9 +549,7 @@ export class NativeComposition {
     const target = { workspace_id:workspace.id, pane_id:watch.pane, run_id:watch.run };
     void (async () => {
       try {
-        await this.client.watchSummarySource(target, watch.id, current);
-        if (!current()) return;
-        const report = await this.client.reportedSession(target, current);
+        const report = await this.client.watchSummarySource(target, watch.id, current);
         if (!current()) return;
         if (report) this.reports.set(watch.pane, { ...report, run_id:watch.run, workspace_id:watch.workspace }); else this.reports.delete(watch.pane);
         this.publishPane(watch.pane); for(const listener of this.reportListeners)listener(watch.pane);

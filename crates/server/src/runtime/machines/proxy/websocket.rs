@@ -63,11 +63,18 @@ fn check_browser_input(text: &str, maximum: usize, allow_questions: bool) -> Res
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lane {
+    Terminal,
+    Desktop,
+}
+
 pub(in crate::runtime) struct Upgrade {
     job: Job,
     scope: Scope,
     caller: CallerGrant,
     origin: Option<PreviewOrigin>,
+    lane: Lane,
 }
 
 impl Relay {
@@ -76,6 +83,18 @@ impl Relay {
         scope: Scope,
         caller: CallerGrant,
         origin: Option<PreviewOrigin>,
+    ) -> Result<Upgrade> {
+        self.prepare_lane(scope, caller, origin, Lane::Terminal)
+    }
+    pub fn prepare_desktop(self: &Arc<Self>, scope: Scope, caller: CallerGrant) -> Result<Upgrade> {
+        self.prepare_lane(scope, caller, None, Lane::Desktop)
+    }
+    fn prepare_lane(
+        self: &Arc<Self>,
+        scope: Scope,
+        caller: CallerGrant,
+        origin: Option<PreviewOrigin>,
+        lane: Lane,
     ) -> Result<Upgrade> {
         self.check(&scope, &caller)?;
         let permit = self
@@ -96,6 +115,7 @@ impl Relay {
             scope,
             caller,
             origin,
+            lane,
         })
     }
 }
@@ -107,9 +127,10 @@ impl Upgrade {
             scope,
             caller,
             origin,
+            lane,
         } = self;
         job.settled = false;
-        let settled = websocket(&job.owner, scope, caller, socket, origin).await;
+        let settled = websocket(&job.owner, scope, caller, socket, origin, lane).await;
         job.finish(settled);
     }
 }
@@ -120,12 +141,19 @@ async fn websocket(
     caller: CallerGrant,
     socket: WebSocket,
     origin: Option<PreviewOrigin>,
+    lane: Lane,
 ) -> bool {
     if owner.check(&scope, &caller).is_err() {
         return true;
     }
     let stream = match scope
-        .begin_channel(&caller, sodashitsu_machines::control::ChannelKind::Ws)
+        .begin_channel(
+            &caller,
+            match lane {
+                Lane::Terminal => sodashitsu_machines::control::ChannelKind::Ws,
+                Lane::Desktop => sodashitsu_machines::control::ChannelKind::Desktop,
+            },
+        )
         .await
     {
         Ok(stream) => stream,
@@ -183,7 +211,7 @@ async fn websocket(
     let result = match boundary.stream.install_send_fence(&boundary.fence) {
         Ok(()) => tokio::select! { biased;
             error = cancelled(owner, &scope, &caller, &Exchange::Http) => Err(error),
-            result = exchange(&mut boundary, socket, deadline, &upgraded, browser, origin) => result,
+            result = exchange(&mut boundary, socket, deadline, &upgraded, browser, origin, lane) => result,
         },
         Err(error) => Err(error),
     };
@@ -372,9 +400,25 @@ async fn exchange(
     upgraded: &AtomicBool,
     browser: BrowserAuthority<'_>,
     origin: Option<PreviewOrigin>,
+    lane: Lane,
 ) -> Result<()> {
-    let request = peer_request(origin)?;
-    let browser_input_bytes = websocket_input_bytes(browser.scope);
+    let request = if lane == Lane::Terminal {
+        peer_request(origin)?
+    } else {
+        let mut request = "ws://machine.invalid/api/v1/desktop-share"
+            .into_client_request()
+            .map_err(|_| Error::Internal)?;
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            axum::http::HeaderValue::from_static(PROTOCOL),
+        );
+        request
+    };
+    let browser_input_bytes = if lane == Lane::Desktop {
+        sodashitsu_protocol::desktop_view::CONTROL_BYTES
+    } else {
+        websocket_input_bytes(browser.scope)
+    };
     let browser_questions = allows_questions(browser.scope);
     let browser_files = browser
         .scope
@@ -385,8 +429,20 @@ async fn exchange(
         .read_buffer_size(4096)
         .write_buffer_size(0)
         .max_write_buffer_size(browser_input_bytes + 8192)
-        .max_message_size(Some(STATE_BYTES))
-        .max_frame_size(Some(STATE_BYTES));
+        .max_message_size(Some(if lane == Lane::Desktop {
+            sodashitsu_protocol::desktop_view::JPEG_BYTES
+                + sodashitsu_protocol::desktop_view::HEADER_BYTES
+                + 2
+        } else {
+            STATE_BYTES
+        }))
+        .max_frame_size(Some(if lane == Lane::Desktop {
+            sodashitsu_protocol::desktop_view::JPEG_BYTES
+                + sodashitsu_protocol::desktop_view::HEADER_BYTES
+                + 2
+        } else {
+            STATE_BYTES
+        }));
     let authority = boundary.fence.clone();
     let io = HandshakeIo::new(&mut *boundary, HEADER_BYTES);
     let connection = client_async_with_config(request, io, Some(config));
@@ -424,7 +480,10 @@ async fn exchange(
             };
             let message = match message {
                 Message::Text(text) => {
-                    if let Some(id) =
+                    if lane == Lane::Desktop {
+                        sodashitsu_protocol::desktop_view::ViewerMessage::parse(text.as_bytes())
+                            .map_err(|_| Error::InvalidInput)?;
+                    } else if let Some(id) =
                         match file_relay_input(&text, browser_input_bytes, browser_files)? {
                             Some(result) => result,
                             None => {
@@ -503,10 +562,25 @@ async fn exchange(
             let message = match message {
                 // Native text includes state documents as well as terminal
                 // frames, whose smaller per-frame limit is enforced by B.
-                RemoteMessage::Text(text) => Message::Text(
-                    Utf8Bytes::try_from(Bytes::from(text)).map_err(|_| Error::InvalidInput)?,
-                ),
-                RemoteMessage::Binary(bytes) if bytes.len() <= FRAME_BYTES => {
+                RemoteMessage::Text(text)
+                    if lane == Lane::Terminal
+                        || text.len() <= sodashitsu_protocol::desktop_view::CONTROL_BYTES =>
+                {
+                    Message::Text(
+                        Utf8Bytes::try_from(Bytes::from(text)).map_err(|_| Error::InvalidInput)?,
+                    )
+                }
+                RemoteMessage::Text(_) => return Err(Error::ObservationLimit),
+                RemoteMessage::Binary(bytes)
+                    if bytes.len()
+                        <= if lane == Lane::Desktop {
+                            sodashitsu_protocol::desktop_view::JPEG_BYTES
+                                + sodashitsu_protocol::desktop_view::HEADER_BYTES
+                                + 2
+                        } else {
+                            FRAME_BYTES
+                        } =>
+                {
                     Message::Binary(bytes)
                 }
                 RemoteMessage::Binary(_) => return Err(Error::ObservationLimit),

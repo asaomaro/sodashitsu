@@ -87,3 +87,6 @@ export const NativeCompositionKey: InjectionKey<import('../../../../candidate/na
 export const NativeMachinesKey: InjectionKey<import('../../../../candidate/native-machines').NativeMachines> = Symbol('nativeMachines');
 /** Native preview target and root helper authority, scoped to this login. */
 export const NativePreviewKey: InjectionKey<import('../../../../candidate/native-preview-port').NativePreviewPort> = Symbol('nativePreview');
+
+/** Dedicated authenticated native desktop share owner. */
+export const NativeDesktopKey: InjectionKey<import('../../../../candidate/native-desktop-port').NativeDesktopPort> = Symbol('nativeDesktop');

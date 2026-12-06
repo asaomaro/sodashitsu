@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 mod clipboard;
 mod conversation;
+mod desktop;
+mod desktop_controller;
 mod dropped_file;
 mod git_mux;
 mod git_owner;

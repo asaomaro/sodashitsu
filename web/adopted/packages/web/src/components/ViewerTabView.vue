@@ -26,13 +26,13 @@ const label = computed(
   >
     <NativeWebPreviewMount v-if="tab.kind === 'web-preview'" :tab-id="tab.id" :workspace-id="tab.workspaceId" fallback-pane-id="" :active="tabs.active?.id === tab.id && view.screen === 'base' && view.workspaceId === tab.workspaceId" />
     <RemoteDesktopWindow :key="tab.machineId"
-      v-else-if="tab.kind === 'desktop'"
+      v-else-if="tab.kind === 'desktop' && tabs.active?.id === tab.id && view.screen === 'base' && view.workspaceId === tab.workspaceId"
       embedded
       :machine-id="tab.machineId"
       :label="label"
       @close="tabs.remove(tab.id)"
     />
-    <DesktopCdpView v-else :machine-id="tab.machineId" :machine-label="label" :enabled="true" />
+    <DesktopCdpView v-else-if="tab.kind === 'vscode'" :machine-id="tab.machineId" :machine-label="label" :enabled="true" />
   </div>
 </template>
 <style scoped>

@@ -378,3 +378,15 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 一次照合: 原典ConversationService/SummaryService/ConversationWindowとcurrent ReportedEngine、会話Sources/Copilot locator、summary入力・保存・jobs・Vue decoderをroot直読。原典は会話入力元と要約実行providerを区別する。currentはCopilot本文/履歴に対応しているが、要約prepareとVueがCore以外を拒否する。
 - 決定: 同じT4でCopilotの現在会話→既存要約画面の生成/増分更新/再構築/cache読取を接続する。入力元は既存ReportedEngineとstrict session ID、実行側Settings/発行済み専用ID registryは既存Claude/Codex Engineを維持。入力元cache keyとrunner ID keyを明示的に区別し、既存Claude/Codexの保存名・version・予算・同source排他・publication/取消後drainを維持する。旧形式の読替えや新画面は加えない。
 - 安全/検証: Copilotの同FDのsession.start header確認は通常会話読取と同じ既存関数を使い、入力取得とcursor再検証の双方へ適用。元会話をrunner resumeへ指定しない。Source/保存の短い対象試験を先行し、backend修正をまとめて通常release/locked build後に既存GUIと実fixtureで確認する。自動/通知要約のCopilot対応、追加runner/provider、遠隔はこの限定変更の成功として計上しない。正式T4点検と全体受入は継続する。
+
+## D97: 既存Linux helperとVueを専用desktop laneへ結ぶ
+- 背景: 原典RemoteDesktopWindow/DesktopSettings、Portal helper、current machine mux/ChildGroup/保存writerを一次照合した。既存表示を保ってRustへ接続するため、独自OS共有実装やSSH基盤は作らない。
+- 決定: 既存Linux helperを固定assetとして再利用し、default-offの専用共有policy、実loopback peerからの通常認証CAS、専用desktop WS/mux、単一sourceの終了までの所有を接続する。JPEG表示・明示操作権・停止を先行し、音声/clipboard/files/agent/他OSは能力として広告しない。変更したhelperの実control ACKを待ち、入力途中の失効は不明として終了する。既存Vueの配置と操作群を維持する。
+- 点検反映: 実ファイルCAS不一致時の安全なreadback、受領済み設定保存のHTTP取消後のsettle所有、pending操作権の解除、終了判断時の同期失効を候補段階で修正。frameの重複JSON解析と無条件10ms待機による読み取り制限も除く。外部方針変更・不正policyは新規開始をfail closedにする。既存MITの著作権・許諾をhelper隣と配布noticeに保持する。
+- 検証/限界: 対象protocol/状態/保存/worker/Webを短時間検査した後、release/locked serverを一度コンパイルする。現環境はGstVideo/Portal RemoteDesktopが不足しており、実OS許可・画素・入力・OS後始末の受入には数えない。T6全体taskcheck、T7配布・全画像比較、最終reviewは未了のまま継続する。
+
+## D98: 現行source購読の返値を使い、切替の遅い完了で新しい閲覧を解除しない
+- 背景: D97の実A/BSSH GUIで、Bの同じpaneにsource watch/unwatchが繰り返された。D96のSource queryは既に全ReportedEngineのstrict sourceを返すが、compositionが捨ててlocal専用reportedSession HTTPを呼び直していた。A/B同UUIDの旧A DOMをBの表示と誤認するfixture条件も検出した。
+- 決定: 既存watchSummarySourceの返値をそのまま採用し、同じwatch/run/connection/workspaceのcurrent判定とsource changed時の再購読を維持する。HTTP許可の拡大・fallbackを加えない。機器切替のonOpenedでは既にpublishした実Doc内の検証済みview/paneを同期選択し、後続のfocus保存・refresh完了から再選択しない。新しいintent台帳は作らない。
+- 検証: source購読の対象試験を旧sourceで先に失敗させ、変更後に同試験と切替/viewerの16件・候補型検査を確認。GUIの接続切替は実B socketの対象pane行/commit/paint ACKと可視DOMを待ち、UUID一致だけを前提にしない。修正差分のみ別contextが点検し追加具体指摘なし。
+- 影響: T4報告元のlocal/remote共通読取とT6切替に作用する。source変更や失効後の旧replyは採用しない。D97のRust検査・buildを繰り返さず、変更Webのbundleと同GUI、影響する既存ローカル会話の代表操作で確認する。

@@ -216,6 +216,8 @@ pub mod desktop_conversation;
 #[cfg(feature = "json")]
 pub mod desktop_reminders;
 #[cfg(feature = "json")]
+pub mod desktop_view;
+#[cfg(feature = "json")]
 pub mod dropped_file;
 #[cfg(feature = "json")]
 pub mod git_diff;

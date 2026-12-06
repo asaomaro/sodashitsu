@@ -8,7 +8,6 @@ import {DESKTOP_SHARED_CLIPBOARD_PROTOCOL} from "@sodashitsu/protocol";
 import {DESKTOP_SHARED_CURSOR_PROTOCOL} from "@sodashitsu/protocol";
 import {DESKTOP_SHARED_MICROPHONE_PROTOCOL} from "@sodashitsu/protocol";
 import {DESKTOP_SHARED_PROTECTED_PROTOCOL} from "@sodashitsu/protocol";
-import {createDesktopSocketFactory} from "../desktop/DesktopEndpointSocket.js";
 import DesktopEndpointPairing from "./DesktopEndpointPairing.vue";
 import {DESKTOP_NATIVE_PLATFORM_PROTOCOL,supportsDesktopInput,type DesktopInputCapabilities} from "@sodashitsu/protocol";
 import { DESKTOP_SHARED_RESOLUTION_PROTOCOL, DESKTOP_MICROPHONE_OPUS_FEATURE, DESKTOP_SHARED_AUDIO_PROTOCOL, DESKTOP_MICROPHONE_PROTOCOL } from "@sodashitsu/protocol";
@@ -17,7 +16,9 @@ import {DESKTOP_SHARED_DATAGRAM_PROTOCOL,DESKTOP_SHARED_NATIVE_PROTOCOL,DESKTOP_
 import {DESKTOP_VIRTUAL_DISPLAY_PROTOCOL,DESKTOP_NATIVE_CODEC_PROTOCOL,isDesktopNativeStream,type DesktopNativeCodec} from "@sodashitsu/protocol";
 
 import "./viewportMaximize.css";
-import { shallowRef, computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { NativeDesktopKey } from "../injection.js";
+import type { DesktopLease } from "../../../../../candidate/native-desktop-port";
+import { shallowRef, computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   decodeDesktopFrame,
   DESKTOP_IME_PROTOCOL,
@@ -68,9 +69,15 @@ import {
 } from "../desktop/settings.js";
 
 const props = defineProps<{ machineId: string; label: string; embedded?: boolean; monitorWindow?: MonitorWindowLaunch }>();
-let desktopSockets=createDesktopSocketFactory(props.machineId);const endpointEncrypted=ref(false);
+// This native lane has no endpoint side channels. Keep the existing UI's
+// capability-dependent paths inert until such a lane is explicitly provided.
+const desktopSockets={encrypted:false,dispose(){},open(_url:URL,_protocol:string):WebSocket{throw Error("desktop lane unavailable");}};
+const nativeCapabilities={endpoint:false,shared:false,protected:false,virtual:false,agent:false,delta:false,cursor:false,keyframe:false} as const;
+const endpointEncrypted=ref(false);
 const endpointAgentAvailable=ref(false),endpointAgentPeers=ref<{fingerprint:string;label:string}[]>([]),endpointAgentSelected=ref(""),endpointAgentNotice=ref(""),endpointAgentBusy=ref(false);
-function usePlainDesktop(){stop();desktopSockets.dispose();desktopSockets=createDesktopSocketFactory(props.machineId);endpointEncrypted.value=false;connect();}
+function usePlainDesktop(){stop();endpointEncrypted.value=false;connect();}
+const desktopPort=inject(NativeDesktopKey,undefined);
+let desktopLease:DesktopLease|undefined;
 const emit = defineEmits<{ close: [] }>();
 const infoOpen = ref(false);
 const toolbarCollapsed = ref(false), inputCollapsed = ref(false);
@@ -144,9 +151,9 @@ const preferenceTarget=props.monitorWindow?.independent?monitorSettingsKey(props
 const savedSettings = props.monitorWindow?.independent&&hasSettings(preferenceTarget)?loadSettings(preferenceTarget):props.monitorWindow?.settings ?? loadSettings(preferenceTarget);
 const savedViewerPreferences = loadViewerPreferences(preferenceTarget);
 const preferredTransport = ref(savedViewerPreferences.transport);
-const deltas = ref(savedSettings.deltas),
-  colorMode = ref(savedSettings.image.colorMode),
-  showCursor = ref(savedSettings.image.showCursor);
+const deltas = ref(false),
+  colorMode = ref<"full"|"rgb565"|"rgb332"|"gray16">("full"),
+  showCursor = ref(true);
 const width = ref(savedSettings.width),
   fps = ref(savedSettings.fps),
   quality = ref(savedSettings.quality),
@@ -181,7 +188,7 @@ function openMonitorWindow(){
   window.open(url.href,"_blank","noopener,noreferrer,popup,width=1100,height=800");
   monitorWindowNotice.value="別窓で開きます。開かない場合は、このサイトのポップアップを許可してください。";
 }
-const adaptive = ref(savedSettings.adaptive),
+const adaptive = ref(false),
   dynamicQuality = ref(false),
   allowMedia = ref(false),
   allowClipboard = ref(false);
@@ -460,6 +467,7 @@ function revokeAgentAccess(){endpointAgentBusy.value=false;send(endpointEncrypte
 function refreshAgentPeers(){if(!endpointAgentAvailable.value)return;windowElement.value?.focus({preventScroll:true});endpointAgentBusy.value=true;endpointAgentNotice.value="";send({type:"agent_endpoint_peers"});}
 function send(value: unknown) {
   const message=value as {type?:unknown;enabled?:unknown}|null;
+  if(!message || !["start","control","input","ack","release","stop"].includes(String(message.type)) || !desktopLease?.current())return;
   if(endpointEncrypted.value&&message?.type==="control"&&message.enabled===true&&(endpointAgentBusy.value||agentExpires.value))revokeAgentAccess();
   const controlMessage=message?.type==="control"&&typeof message.enabled==="boolean";
   if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 16384){
@@ -516,6 +524,8 @@ function stop(preserveCapabilities=false) {
   resetRichClipboard();resetFiles();monitorLayout.value=undefined;
   imageSocket?.close(1000,"desktop stopped");imageSocket=undefined;
   videoSocket?.close(1000, "desktop stopped"); videoSocket=undefined; videoExpected=videoReady=nativeSupported=false;
+  send({type:"stop"});
+  desktopLease?.release();desktopLease=undefined;
   ws?.close(1000, "desktop stopped");
   ws = undefined;
   platformBackend.value=undefined;inputCapabilities.value=undefined;
@@ -551,9 +561,9 @@ function requestedSettings(): ConnectionSettings {
     width: Number(width.value),
     fps: Number(fps.value),
     quality: Number(quality.value),
-    deltas: deltas.value,
-    adaptive: adaptive.value,
-    image: { colorMode: colorMode.value, showCursor: showCursor.value },
+    deltas: nativeCapabilities.delta && deltas.value,
+    adaptive: false,
+    image: { colorMode: nativeCapabilities.delta ? colorMode.value : "full", showCursor: true },
   });
 }
 function persistImagePreferences() {
@@ -576,10 +586,10 @@ function preset(event: Event) {
   width.value = value.width;
   fps.value = value.fps;
   quality.value = value.quality;
-  deltas.value = value.deltas;
-  adaptive.value = value.adaptive;
-  colorMode.value = value.image.colorMode;
-  showCursor.value = value.image.showCursor;
+  deltas.value = false;
+  adaptive.value = false;
+  colorMode.value = "full";
+  showCursor.value = true;
   (event.target as HTMLSelectElement).value = "";
 }
 function reconnectViewing(){freshControlRequired.value=true;connect();}
@@ -627,26 +637,20 @@ function connect(automatic = false) {
   clipSeq = 0;
   videoFrames.value = 0;
   decoding = false;
-  const version = epoch,
-    url = new URL("/desktop-share", location.href);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const version = epoch;
   let monitorChanged=false;
-  const socket = desktopSockets.open(url, [desktopFeaturesProtocol(["sharedDeltas","folderCheckpoints","sharedMonitors","endpointClose","endpointAgent","signin","independentMonitors","sharedVirtual","protectedFiles","protectedVideo","protectedAudio","sharedProtectedVideo","virtualMonitors","protectedMicrophone","virtualNativeDrag"]),DESKTOP_SHARED_CLIPBOARD_PROTOCOL,DESKTOP_SHARED_CURSOR_PROTOCOL,DESKTOP_FOLDERS_PROTOCOL,DESKTOP_FILE_CHECKPOINTS_PROTOCOL,DESKTOP_SHARED_MICROPHONE_PROTOCOL,DESKTOP_SHARED_PROTECTED_PROTOCOL,DESKTOP_SHARED_RESOLUTION_PROTOCOL,DESKTOP_NATIVE_PLATFORM_PROTOCOL,DESKTOP_SHARED_AUDIO_PROTOCOL,...(DesktopMicrophoneClient.supported()?[DESKTOP_MICROPHONE_PROTOCOL,...(typeof AudioEncoder!=="undefined"?[DESKTOP_MICROPHONE_OPUS_FEATURE]:[])]:[]),DESKTOP_SHARED_DATAGRAM_PROTOCOL,DESKTOP_SHARED_NATIVE_PROTOCOL,DESKTOP_SHARED_PROTOCOL,DESKTOP_PROTECTED_PROTOCOL,DESKTOP_VIRTUAL_DISPLAY_PROTOCOL,DESKTOP_MONITORS_PROTOCOL,DESKTOP_FILES_PROTOCOL, DESKTOP_IME_PROTOCOL, DESKTOP_INPUT_PROTOCOL,...(typeof ClipboardItem!=="undefined"&&typeof navigator.clipboard?.read==="function"&&typeof navigator.clipboard?.write==="function"?[DESKTOP_RICH_CLIPBOARD_PROTOCOL]:[]), DESKTOP_CURSOR_PROTOCOL,DESKTOP_IMAGE_LANE_PROTOCOL, ...(typeof VideoDecoder!=="undefined"?[DESKTOP_NATIVE_CODEC_PROTOCOL,DESKTOP_NATIVE_ADAPTIVE_PROTOCOL,DESKTOP_NATIVE_VIDEO_PROTOCOL,DESKTOP_NATIVE_VIDEO_PIPELINE_PROTOCOL,DESKTOP_VIDEO_LANE_PROTOCOL,DESKTOP_NATIVE_RATE_PROTOCOL,DESKTOP_DATAGRAM_PROTOCOL,...(typeof AudioDecoder!=="undefined"&&typeof AudioContext!=="undefined"?[DESKTOP_AUDIO_PROTOCOL]:[])]:[])]);
-  ws = socket;
-  endpointEncrypted.value=desktopSockets.encrypted;
-  socket.binaryType = "arraybuffer";
+  let lease:DesktopLease;
+  try { if(!desktopPort)throw Error("desktop unavailable");lease=desktopPort.open(props.machineId); }
+  catch { status.value="停止";error.value="この接続先ではデスクトップ共有を利用できません。";return; }
+  desktopLease=lease;
+  const socket=lease.socket, url=new URL(socket.url);
+  ws=socket;endpointEncrypted.value=false;socket.binaryType="arraybuffer";
   socket.onopen = () => {
-    endpointEncrypted.value=desktopSockets.encrypted;
-    if (version === epoch)
-      send({
-        type: "start",
-        machineId: props.machineId,
-        options: {
-            ...(sharedScreen.value?{sharedDesktop:true,...(virtualScreen.value?{virtualDisplay:true,sharedVirtual:true}:{}),...(!elevatedScreen.value&&!virtualScreen.value&&sharedMonitorsScreen.value?{sharedMonitors:true,...(independentScreen.value?{independentMonitors:true}:{}),...(sharedMonitorDevice.value?{monitorDevice:sharedMonitorDevice.value}:{})}:{}),...(elevatedScreen.value?{elevatedDesktop:true}:sharedCursorScreen.value&&showCursor.value?{sharedCursor:true}:{}),...(!elevatedScreen.value&&sharedClipboardScreen.value?{sharedClipboard:true}:{}),...(!elevatedScreen.value&&sharedDeltasScreen.value&&deltas.value?{sharedDeltas:true}:{})}:elevatedScreen.value?{elevatedDesktop:true}:virtualScreen.value?{virtualDisplay:true}:monitorDevice.value?{monitorDevice:monitorDevice.value}:{}), ...(elevatedScreen.value&&protectedFilesAvailable.value?{protectedFiles:true}:{}), ...options, ...(virtualScreen.value&&virtualNativeDragRequested.value&&!elevatedScreen.value?{virtualNativeDrag:true}:{}), features: true },
-      });
+    if (version === epoch && lease.current()) send({type:"start",machineId:props.machineId,
+      options:{width:options.width,fps:options.fps,quality:options.quality}});
   };
   socket.onmessage = async (event) => {
-    if (dead || version !== epoch) return;
+    if (dead || version !== epoch || !lease.current()) return;
     try {
       if (event.data instanceof ArrayBuffer) {
         if(isDesktopAudio(new Uint8Array(event.data))){receiver?.audioChunk(new Uint8Array(event.data));return;}
@@ -659,13 +663,15 @@ function connect(automatic = false) {
         decoding = true;
         const frame = decodeDesktopFrame(new Uint8Array(event.data)),
           start = performance.now();
+        if(frame.info.format !== "image/jpeg" || frame.info.update)throw new Error("未対応の画像形式です");
         if (frame.info.seq <= lastDrawn) throw new Error("画像の順序が不正です");
         const el = canvas.value;
         if (!el) throw new Error("描画先がありません");
         if (
-          !(await renderDesktopUpdate(sourceCanvas, frame, chain, () => !dead && version === epoch))
+          !(await renderDesktopUpdate(sourceCanvas, frame, chain, () => !dead && version === epoch && lease.current()))
         )
           return;
+        if(!lease.current() || version !== epoch) return;
         if (!receiver?.active) {
           if (el.width !== sourceCanvas.width || el.height !== sourceCanvas.height) {
             el.width = sourceCanvas.width;
@@ -684,6 +690,12 @@ function connect(automatic = false) {
         send({ type: "ack", seq: frame.info.seq });
       } else {
         const m = JSON.parse(String(event.data));
+        if(!m || !["ready","control","input_ack","error"].includes(m.type))throw Error("未対応のデスクトップ応答です");
+        const keys=Object.keys(m);
+        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard"].includes(key)) || m.backend!=="linux-portal" || m.allowClipboard===true))throw Error("未対応のデスクトップ機能です");
+        if(m.type==="control" && (keys.length!==2 || typeof m.enabled!=="boolean"))throw Error("操作状態が不正です");
+        if(m.type==="input_ack" && (keys.length!==2 || !Number.isSafeInteger(m.seq) || m.seq<=0))throw Error("入力応答が不正です");
+        if(m.type==="error" && (keys.length!==2 || typeof m.message!=="string" || m.message.length>1024))throw Error("エラー応答が不正です");
         if(m.type==="signin_required"){
           if(!endpointEncrypted.value||signinOffer.value||signinSession.value||ready.value)throw Error("サインイン接続の状態が不正です");
           signinOffer.value=DesktopSigninRequired.parse(m);status.value="サインイン画面への接続許可を待っています";return;
@@ -1132,6 +1144,7 @@ function move(e: PointerEvent) {
 function visibility() {
   if (document.hidden) relinquish();
 }
+watch(()=>desktopPort?.stamp.value,()=>{if(desktopLease && !desktopLease.current()){freshControlRequired.value=true;stop();status.value="停止";error.value="接続先が変わりました。閲覧で接続し直してください。";}});
 onMounted(() => {
   if (screenElement.value && typeof ResizeObserver !== "undefined") {
     displayObserver = new ResizeObserver(() => {
@@ -1236,7 +1249,7 @@ onBeforeUnmount(() => {
           <button data-assistant-action v-if="error&&!elevatedScreen" @click="resetMonitor">既定のモニターで接続し直す</button>
         </div>
         <p v-if="ready&&endpointEncrypted" data-endpoint-encrypted>暗号化接続（相手の指紋を確認済み）</p>
-        <DesktopEndpointPairing :machine-id="props.machineId" @reconnect="connect()" @plain="usePlainDesktop()" />
+        <DesktopEndpointPairing v-if="nativeCapabilities.endpoint" :machine-id="props.machineId" @reconnect="connect()" @plain="usePlainDesktop()" />
       <p v-if="title" class="target">
         {{ title }} <b v-if="synthetic">模擬画面（実デスクトップではありません）</b>
       </p>
@@ -1256,7 +1269,7 @@ onBeforeUnmount(() => {
       </p>
       <p v-if="platformBackend" data-native-platform>{{platformBackend==='linux-portal'?'Linux / Portal':'macOS / ScreenCaptureKit'}}: {{virtualActive?"OSの許可した仮想画面":"OSの許可した通常画面"}}を共有しています。色はフルカラー、差分と自動画質調整は無効です。<template v-if="platformBackend==='linux-portal'">実験版です。静止中は最後の画像を表示し、人の操作を継続できます。エージェント操作には2秒以内に取得した実画像が必要です。</template></p>
       <template v-if="!signinSession">
-      <label data-shared-desktop-option><input v-model="sharedScreen" :disabled="props.monitorWindow?.independent" type="checkbox" @change="changeSharedScreen" />複数viewerで同じ画面を共有</label>
+      <label data-shared-desktop-option><input v-model="sharedScreen" :disabled="!nativeCapabilities.shared || props.monitorWindow?.independent" title="この接続では複数窓の共有に対応していません" type="checkbox" @change="changeSharedScreen" />複数viewerで同じ画面を共有</label>
       <label v-if="sharedScreen&&!elevatedScreen&&!virtualScreen&&sharedMonitorsAvailable" data-shared-monitors><input v-model="sharedMonitorsScreen" :disabled="props.monitorWindow?.independent" type="checkbox" @change="changeSharedMonitors" />モニター選択を共有（全ての窓で同じ選択が必要）</label>
       <label v-if="sharedScreen&&sharedMonitorsScreen&&!elevatedScreen&&!virtualScreen&&independentAvailable" data-independent-monitors><input v-model="independentScreen" :disabled="props.monitorWindow?.independent" type="checkbox" @change="changeIndependent" />モニターごとに独立して配信</label>
       <div v-if="sharedScreen&&sharedMonitorsScreen&&!elevatedScreen&&!virtualScreen&&!props.monitorWindow?.independent" data-shared-monitor-join><label>参加するモニターID<input v-model="sharedMonitorDevice" maxlength="128" placeholder="空欄は主画面" @keydown.enter.prevent="joinSharedMonitor" /></label><button data-assistant-action @click="joinSharedMonitor">このモニターで接続</button><small>{{independentScreen?"別のモニターIDでは独立した配信を開始します。同じIDでは同じ画質設定を選んでください。":"共有中の窓と同じモニターIDを指定してください。別のIDでは参加できません。"}}</small></div>
@@ -1265,10 +1278,10 @@ onBeforeUnmount(() => {
       <label v-if="sharedScreen&&!elevatedScreen&&sharedCursorAvailable" data-shared-cursor><input v-model="sharedCursorScreen" :disabled="!showCursor" type="checkbox" @change="changeSharedCursor" />独立カーソルを共有（全ての窓で同じ選択が必要）</label>
       <p v-if="sharedScreen" data-desktop-shared>{{ protectedMode ? "許可済みの管理者画面を画像で共有しています。" : nativeVideo ? "通常画面の画像・GPU動画を共有できます。動画の経路・codec・ビットレート・fpsは同じ設定を選んでください。" : "通常画面の画像配信です。" }}<template v-if="independentScreen">モニターごとに画質を選び、全体で最大8窓まで接続できます。</template><template v-else>同じ画質設定で最大8窓まで接続できます。</template>操作は1窓だけに許可され、他の窓からは引き継げません。操作中の窓で解除してから、別の窓で「操作する」を押してください。<template v-if="!protectedMode&&!platformBackend">対応する接続先ではシステム音声も共有でき、動画の解像度も各窓の希望を集約して調整します。固定設定の窓がある間は、その解像度を維持します。</template><template v-if="sharedClipboardScreen&&!elevatedScreen">クリップボードは別に1窓だけへ許可でき、操作権とは独立です。他の窓の許可は奪えません。</template><template v-else>クリップボードは利用できません。</template>OSの解像度変更は利用できません。<template v-if="!platformBackend">動画で遅れた窓は次のキーフレームから復帰します。</template><template v-else-if="platformBackend==='linux-portal'">静止中に新しい窓を開いた場合は、共有元から次の実画像が届くのを待ちます。</template></p>
       </template>
-      <label v-if="!platformBackend&&!signinSession" data-protected-desktop-option><input v-model="elevatedScreen" type="checkbox" @change="changeElevatedScreen" />管理者権限のアプリ・UAC画面を共有</label>
+      <label v-if="!platformBackend&&!signinSession" data-protected-desktop-option><input v-model="elevatedScreen" :disabled="!nativeCapabilities.protected" title="この接続では利用できません" type="checkbox" @change="changeElevatedScreen" />管理者権限のアプリ・UAC画面を共有</label>
       <small v-if="!platformBackend&&!signinSession">画面の種類を選ぶと再接続します。切替後は新しい画像を確認して、操作を許可し直してください。</small>
       <p v-if="protectedMode" data-desktop-protected>管理者画面を共有中です。画面・ロック状態が変わった場合は接続し直し、操作を許可し直してください。</p>
-      <label v-if="(!platformBackend||platformBackend==='linux-portal')&&!signinSession" data-virtual-desktop-option><input v-model="virtualScreen" type="checkbox" @change="changeVirtualScreen" />一時的な仮想画面を使う</label>
+      <label v-if="(!platformBackend||platformBackend==='linux-portal')&&!signinSession" data-virtual-desktop-option><input v-model="virtualScreen" :disabled="!nativeCapabilities.virtual" title="この接続では利用できません" type="checkbox" @change="changeVirtualScreen" />一時的な仮想画面を使う</label>
       <p v-if="sharedVirtualAvailable&&!platformBackend" data-shared-virtual-available>仮想画面を複数の窓で共有できます。</p>
       <div v-if="sharedScreen&&virtualScreen&&sharedVirtualAvailable" data-shared-virtual-mode><label>共有する仮想画面の解像度<input v-model="virtualMode" maxlength="9" placeholder="空欄は既定（例: 1920×1080）" @keydown.enter.prevent="joinVirtualMode" /></label><button data-assistant-action @click="joinVirtualMode">この解像度で接続</button><small>共有する全ての窓で同じ解像度を選んでください。既存の窓とは異なる解像度へ自動変更しません。</small></div>
       <label v-if="virtualScreen&&!platformBackend&&!elevatedScreen&&!signinSession" data-virtual-native-drag-option><input v-model="virtualNativeDragRequested" type="checkbox" @change="changeVirtualNativeDrag" />所有仮想画面のExplorer直接ドラッグを要求する（再接続）</label>
@@ -1276,7 +1289,7 @@ onBeforeUnmount(() => {
       <p v-if="virtualActive" data-virtual-display-active>一時仮想画面を共有中です。最後の共有窓を閉じた後、補助プログラムの終了を確認して画面を解放します。</p>
       <nav>
 
-        <button data-assistant-action :disabled="!ready" @click="send({ type: 'keyframe' })">再同期</button
+        <button data-assistant-action :disabled="!ready || !nativeCapabilities.keyframe" title="この接続では利用できません" @click="send({ type: 'keyframe' })">再同期</button
         ><button data-assistant-action @click="close">共有停止</button
         ><label
           ><input v-model="fit" type="checkbox" />画面に合わせる</label
@@ -1306,16 +1319,16 @@ onBeforeUnmount(() => {
             >JPEG品質<input v-model="quality" aria-label="JPEG品質" type="number" min="20" max="90"
           /></label>
           <label
-            >色<select v-model="colorMode" :disabled="!!platformBackend||signinSession" aria-label="送信する色">
+            >色<select v-model="colorMode" :disabled="!nativeCapabilities.delta || !!platformBackend||signinSession" title="この接続では利用できません" aria-label="送信する色">
               <option value="full">フルカラー</option>
               <option value="rgb565">約6.5万色</option>
               <option value="rgb332">256色</option>
               <option value="gray16">16階調グレー</option>
             </select></label
           >
-          <label><input v-model="deltas" :disabled="!!platformBackend||(sharedScreen&&(!sharedDeltasAvailable||elevatedScreen))" type="checkbox" />差分転送</label>
-          <label><input v-model="adaptive" :disabled="sharedScreen||!!platformBackend" type="checkbox" />自動画質調整</label>
-          <label><input v-model="showCursor" type="checkbox" />共有元のカーソルを表示</label>
+          <label><input v-model="deltas" :disabled="!nativeCapabilities.delta || !!platformBackend||(sharedScreen&&(!sharedDeltasAvailable||elevatedScreen))" title="この接続では利用できません" type="checkbox" />差分転送</label>
+          <label><input v-model="adaptive" :disabled="!nativeCapabilities.delta || sharedScreen||!!platformBackend" title="この接続では利用できません" type="checkbox" />自動画質調整</label>
+          <label><input v-model="showCursor" :disabled="!nativeCapabilities.cursor" title="この接続では利用できません" type="checkbox" />共有元のカーソルを表示</label>
           <p>
             幅は縦横比を保った上限、fpsは目標上限です。JPEG品質を下げると文字がにじむ場合があります。
           </p>
@@ -1435,7 +1448,7 @@ onBeforeUnmount(() => {
         </div>
         <p role="status">{{ clipboardNotice }}</p>
       </details>
-      <details v-if="ready && allowed && !secureDesktop && (!endpointEncrypted || endpointAgentAvailable)" data-agent-access>
+      <details v-if="nativeCapabilities.agent && ready && allowed && !secureDesktop && (!endpointEncrypted || endpointAgentAvailable)" data-agent-access>
         <summary>エージェント連携</summary>
         <p>
           この共有画面の取得・PC操作を最大2分許可します。取得画像をモデルへ渡す用途を含みます。発行コードは30秒以内・1回だけ使用できます。

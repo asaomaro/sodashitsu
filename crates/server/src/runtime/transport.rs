@@ -410,6 +410,16 @@ pub(super) async fn finish_services(
     };
     shared.clients.drained().await;
     #[cfg(target_os = "linux")]
+    if !shared.desktop_owner.drained().await {
+        return Err(Error::ShutdownIncomplete);
+    }
+    #[cfg(target_os = "linux")]
+    shared
+        .desktop_settings
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
+    #[cfg(target_os = "linux")]
     shared.agent_integrations.drain().await;
     #[cfg(target_os = "linux")]
     shared

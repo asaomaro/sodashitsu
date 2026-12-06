@@ -329,6 +329,11 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
 }
 async fn receive_body(request: Request, next: Next) -> Response {
     let limit = if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::GET
+        && request.uri().path() == "/api/v1/desktop-share"
+    {
+        0
+    } else if cfg!(target_os = "linux")
         && request.method() == axum::http::Method::POST
         && request.uri().path() == sodashitsu_protocol::worktree_management::PATH
     {
@@ -1209,6 +1214,16 @@ pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
 fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = router
+        .route(
+            "/api/v1/desktop-share",
+            get(super::desktop_share::websocket),
+        )
+        .route(
+            "/api/v1/desktop-settings",
+            get(super::desktop_share::get_settings)
+                .post(super::desktop_share::set_settings)
+                .layer(axum::extract::DefaultBodyLimit::max(8192)),
+        )
         .merge(terminal_files::routes())
         .merge(machines::routes())
         .merge(clipboard_image::routes())

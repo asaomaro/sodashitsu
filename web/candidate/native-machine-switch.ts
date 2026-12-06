@@ -63,6 +63,11 @@ export class NativeMachineSwitch {
     if(!current())return;
     return {machine_id:identity.machine_id,scope_id:identity.scope_id,connection_id:connection,current};
   }
+  captureDesktopRemote():{machine_id:string;scope_id:string;connection_id:string;current:()=>boolean}|undefined {
+    const active=this.active, captured=this.capturePreviewRemote();
+    if(!active || !captured || !active.capabilities?.includes('desktop-view-v1'))return;
+    return {...captured,current:()=>captured.current()&&this.active===active&&active.capabilities?.includes('desktop-view-v1')===true};
+  }
   private needsRestore():boolean {
     const t=this.active, c=this.catalog, row=t&&this.row(t.identity.machine_id);
     return !this.requiresReselect&&!!t&&!!c&&!!row&&row.enabled&&row.status==='online'&&!t.connection&&c.runtime_id===t.identity.runtime_id &&

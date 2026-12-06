@@ -10,7 +10,7 @@ use nix::{
 use std::{
     fs::{self, File},
     io::{self, Read},
-    process::{Child, ChildStderr, ChildStdout, ExitStatus},
+    process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus},
 };
 
 /// The child has been launched with its process group set to its own PID.
@@ -27,6 +27,10 @@ impl ChildGroup {
             child: Some(child),
             signalled: false,
         }
+    }
+
+    pub(super) fn take_stdin(&mut self) -> Option<ChildStdin> {
+        self.child.as_mut()?.stdin.take()
     }
 
     pub(super) fn take_stdout(&mut self) -> Option<ChildStdout> {

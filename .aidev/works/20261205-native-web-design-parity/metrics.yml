@@ -39,3 +39,4 @@ events:
   - { ts: 2026-12-06T05:35:37Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T5, findings: 0 } }
   - { ts: 2026-12-06T05:38:12Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T5, mode: delegated } }
   - { ts: 2026-12-06T05:38:13Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T5, findings: 1 } }
+  - { ts: 2026-12-06T08:07:12Z, phase: coding, event: start }

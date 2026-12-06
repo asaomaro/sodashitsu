@@ -20,6 +20,8 @@ mod clipboard_images;
 mod custom_commands;
 #[cfg(target_os = "linux")]
 mod desktop_conversation;
+#[cfg(target_os = "linux")]
+mod desktop_share;
 mod displays;
 #[cfg(target_os = "linux")]
 mod dropped_files;
@@ -201,6 +203,10 @@ struct Shared {
     summary_settings: agent_summary::settings::SummarySettingsStore,
     #[cfg(target_os = "linux")]
     web_preferences: web_preferences::store::WebPreferencesStore,
+    #[cfg(target_os = "linux")]
+    desktop_settings: desktop_share::settings::DesktopSettingsStore,
+    #[cfg(target_os = "linux")]
+    desktop_owner: Arc<desktop_share::Owner>,
     #[cfg(target_os = "linux")]
     custom_commands: Arc<custom_commands::Service>,
     #[cfg(target_os = "linux")]
@@ -395,6 +401,10 @@ impl Server {
         let summary_settings =
             agent_summary::settings::SummarySettingsStore::load(files.clone(), clients.clone())
                 .await?;
+        #[cfg(target_os = "linux")]
+        let desktop_settings =
+            desktop_share::settings::DesktopSettingsStore::load(files.clone(), clients.clone())
+                .await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
         }
@@ -518,6 +528,10 @@ impl Server {
             summary_settings,
             #[cfg(target_os = "linux")]
             web_preferences,
+            #[cfg(target_os = "linux")]
+            desktop_settings,
+            #[cfg(target_os = "linux")]
+            desktop_owner: Arc::new(desktop_share::Owner::default()),
             #[cfg(target_os = "linux")]
             agent_usage,
             #[cfg(target_os = "linux")]

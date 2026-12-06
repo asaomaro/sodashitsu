@@ -1592,3 +1592,68 @@ native-viewer-reconnect.test.ts:23:74
 - `copilot-summary-entry-build-v1` exit0/18.245秒、logSHA8921b021c549e43ca7d1eb4e539aad306c450a22647d1a2b9c95a81d486f1f10。上記2行の変更後、candidate型/build成功。新bundle index-COglxb7s.js、Rust binaryは変更なし。既存のagent/record条件と原典template/styleを保ち、右クリック導線の実GUIは今回静的照合までと区別する。
 - **同一fixture** `copilot-summary-browser-v2` exit0/38.011秒、logSHA6f3f15cc5bc38e5e712ac0f770471aed1bb624b12a756a6976fc3977e16f519e。実ペインのCopilot reportとsession-stateを入力元に、既存Claudeの制御用実子プロセスへ生成/更新/再構築を各1回、同sourceのcache再表示で追加生成0回を確認。別cwd/専用session/選択model、追記だけの増分と前要約、再構築の全本文を実prompt/argvで確認。4回目を保留して同pane/runの実hookから会話を変更し、旧結果の非表示/自動再送なし、5回目には新本文だけを渡すことを確認した。pageerror0。
 - rootはsummary-generated.pngの要約結果3とsummary-fresh.pngの結果5を目視。これは既存実行fixtureを使ったOSプロセス/API/UIの結合確認であり、外部商用モデルの品質・認証やCopilot自動/通知要約・遠隔対応の実証ではない。正式T4全体点検と配布受入・全体進捗率は据置き。
+
+## D97 Linux desktop候補の接続・先行検査（進行中）
+
+対象HEAD `93659744`＋D97所有差分。既存VueのRemoteDesktopWindow/DesktopSettingsとcurrent Rustの専用WS/mux、default-off policy、既存固定Portal helperを接続。型検査までは適用済み、実OS受入とT6全体taskcheckは未了。
+
+- `desktop-domain-v1`: exit 0、30.653秒、log SHA-256 `ce8565fdd6b1d8fd01e3d9f278b9a998a4bacf9280d3bc78b898d9011f9ab20c`。実行recipeはprivate `desktop-domain-v1.json`、生ログは既存local-work-inspection-primaryの同名log。
+- `desktop-web-v1`: exit 1、3.936秒、log SHA-256 `97318a6264aa65663df5c11c257b60f21eba4cf6c37746edcce4d46c56564288`。実行recipeはprivate `desktop-web-v1.json`、生ログは既存local-work-inspection-primaryの同名log。
+- `desktop-web-v2`: exit 0、22.327秒、log SHA-256 `e227ab44898cd5f665ec8b0497da73efaf9d4c0725cb589d6c619c3bb198ce59`。実行recipeはprivate `desktop-web-v2.json`、生ログは既存local-work-inspection-primaryの同名log。
+- `desktop-check-v1`: exit 101、94.067秒、log SHA-256 `d1e56fefffd6e799cc7c6e15c9bccf9ccd71bd73ed9965bf527c482e276378c2`。実行recipeはprivate `desktop-check-v1.json`、生ログは既存local-work-inspection-primaryの同名log。
+- `desktop-check-v2`: exit 0、91.277秒、log SHA-256 `347ec9d5029eeae9acf229c838594aeff788f816337f79242be25573ab912aff`。実行recipeはprivate `desktop-check-v2.json`、生ログは既存local-work-inspection-primaryの同名log。
+- `desktop-bundle-v1`: exit 0、6.638秒、log SHA-256 `521f4b53615be6954a46d4017a340bd34969f432f65320958c4d68daade3c850`。実行recipeはprivate `desktop-bundle-v1.json`、生ログは既存local-work-inspection-primaryの同名log。
+
+結果の範囲: domainはprotocol strict_controls 1件成功。machinesのcontrol filterは0件であり試験成功数には加えない。Web初回はNode test環境にlocationがなく2件失敗し、testだけにscoped stubを追加。再実行はcandidate19件＋Client設定2件と候補vue-tsc成功（その他236件はfilter対象外）。server初回checkは内部observe3メソッドのmodule公開範囲とtestのstd/async Write衝突を検出。修正後release/locked --tests check成功。候補Vite bundle成功。新dependencyはimagesize0.15.0のみ、Cargo.lockの他の更新なし。
+
+静的点検: 別Terra contextの限定preapply境界点検で検出した外部policy CAS不一致の安全なreadbackを修正。root検出の受領済みHTTP取消後settle所有、pending control解除、終了時の同期失効、frame再解析とstdoutの10ms/8KiB制限を修正。throughput v1は通常入力によるstdout starvationを別contextが指摘、v2でflush後・command前のread機会を固定し差分再点検済み。これは正式なT6全体taskcheckや最終reviewの代替ではない。
+
+`desktop-server-v1`は対象lib desktopテストと通常soda buildを実行中。候補GUI/APIは実A/BSSHでdefault-off・既存設定画面・CAS・共有拒否後PTYを確認する準備中。成功・実行時間は完了後に記録する。Portal/GstVideoが利用できない現環境では、実OS許可・画素・入力・配信中sourceの終了を未検証とする。合成画素や依存不足の失敗経路でこれらを受入済みにしない。
+
+### D97 helper control ACKの限定確認
+
+固定原典の実InputGuard fixtureを再利用し、変更した同梱PortalHelperのcommand/commitを直接検査（GI/OS APIは呼ばない）。通常enable/offのseqと実状態、保持キーrelease、permission/device不許可時false、後続revisionによる古いACKのpublication抑止の3件が成功した。
+
+- `desktop-helper-positive-v1`: exit 0、1.322秒、log SHA-256 `4170160454585d6e2193fd25bf1d3a6017cf686d14c55b77c6f8e5a51a178439`。
+- `desktop-helper-negative-v1`: exit 1、1.317秒、log SHA-256 `e402c55f43ed3bf95c4f0755b3ffaea3c8d5c7424216ba7212739664ad8c5aba`。
+
+変更前の固定原典helperを同じfixtureへ指定した負対照は、ACKが存在せず次の生出力で失敗した（3test・subTest込み4error）。ファイルを書き換えず、明示した実helper pathだけを切り替えたため、稼働sourceの復元やRustの再ビルドは不要。これは新helper ACK機能の検出確認であり、OS入力の成功ではない。
+
+```text
+  File "/workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/next-native-remote/desktop/portal-control-fixture/check_control_ack.py", line 39, in command
+    line, revision, _seq, done, failure, publish = self.helper.output_queue.get_nowait()
+_queue.Empty
+Ran 3 tests in 0.006s
+FAILED (errors=4)
+```
+
+### D97/D98 対象検証の完了と範囲
+
+同じRust sourceで`desktop-server-v1`は対象lib27件成功（新desktop22件と既存desktop-conversation5件、1709件はfilter対象外）、続く通常soda build成功。対象test compile8分48秒、通常build3分47秒。既存release targetを再用し、WebだけのD98修正後はRustを再ビルドしていない。通常`target/release/soda` SHA-256 `1cd1c2e0d441dce11b2ccf4558680c9558f448cdcbc337ddd3c1d2fbf34540bd`。候補bundle最終entryは`index-BU_K5lnG.js`。
+
+- `desktop-server-v1`: exit 0、769.916秒、log SHA-256 `93ad3f88c9c34f5ba479399e89ccb211537c2e99d6a2fdfd12f032ae84eedcb8`。
+- `desktop-browser-v1`: exit 1、41.234秒、log SHA-256 `1e60e2dc524a04bf6179bde6e27c67ec1ded346ad0b1a0731650a5104ecc0562`。
+- `desktop-browser-v2`: exit 1、55.307秒、log SHA-256 `b01d0b0f0a611c14f228b8245bac6a84d814372acde0f8dc0ee036ad096e8f8e`。
+- `desktop-browser-v3`: exit 0、39.028秒、log SHA-256 `142169f29c9b603bbff78e691c59ca938ae9820953761508bf867c685f4a0c7b`。
+- `desktop-remote-report-negative-v1`: exit 1、2.808秒、log SHA-256 `afbc6e9253d68f89294ad6a1ec852fdcd1ca4ba94b858fca837fd8b4a9408a38`。
+- `desktop-owner-web-v1`: exit 0、17.574秒、log SHA-256 `f091de684f3e17e76ec5cf4affa4968baefbc051429556f112fa1da68704d656`。
+- `desktop-bundle-v2`: exit 0、4.043秒、log SHA-256 `e0fc488eac5ca8bcc6972f1a67867fd21c8c5f9e9010d0eb797a344f69ef4c7b`。
+- `desktop-browser-v4`: exit 0、38.218秒、log SHA-256 `cb5ce1ae13241c638472db64c8e6214e201a1b896ce7fd82c366cb41b60c3847`。
+- `desktop-source-summary-browser-v1`: exit 0、18.055秒、log SHA-256 `28d30ac90ad98a248e2721b73150372730b749e72b531f5b412e9fa978f22027`。
+
+GUIの切り分け: v1はログイン後WSが接続せず、成功済みfixtureにあるChromium local-network-access許可を揃えたv2で解消。v2はA/Bが同じpane UUIDなので旧Aの可視DOMをB到達と誤認して先へ進み、切替後のstate_read/選択の更新でdesktopが消えた。v3は実B socketの対象行・commit・paint ACKを待つように修正し、D98前の候補でも共有拒否とPTYまで成功した。この差だけから実際の消失原因を遅いfocusと断定せず、focusの遅い再選択は別の所有上の問題として対象試験と静的点検で確認した。
+
+D98の負対照は変更前の実NativeCompositionに対象testだけを追加し、local専用HTTPを呼ぶ次の失敗を確認した。同じtestで修正後のnull/Copilot source・同run変更・退役後late replyと再購読の維持を確認し、切替/viewerを含む16件と候補vue-tscが成功した。
+
+```text
+AssertionError: expected "vi.fn()" to not be called at all, but actually been called 1 times
+Number of calls: 1
+native-remote-reports.test.ts:24:29
+Tests 1 failed (1)
+```
+
+最終GUI v4は実A/BSSHと原典の設定/desktop画面で、通常認証、双方default-off、localだけの有効化・CAS競合・無効化、B設定不変、実helperの環境不足による終了と再admission（異なるworker一時dir2件）、B共有拒否と操作/未対応機能の無効、共有終了後のA/B PTY入力まで成功。pageerror0。Bの同じpane/runのsource watchはD98前v3の32回から最終1回へ減少した。比較は同じ操作の要求回数で、CPU/latencyの性能測定ではない。原典画面の診断画像をrootが確認した。候補静的assetだけPlaywrightで提供し、実API/WS/Origin/Hostを使う。正式静的配布・CSPや全画素一致の受入ではない。
+
+D98はlocalにも作用するため、既存D96のCopilot手動要約GUIを変更後に1回再実行し、実sodactl report/session-state/runner subprocessから生成・増分・再構築・cacheと同runのsession変更で旧出力を除外し、新入力だけの生成まで成功した。rootがfresh要約の画像を確認した。
+
+実OS Portalの許可・画素・入力・配信中sourceの実OS終了は未検証。worker dir再割当だけでprocess exec/pipe drainを実証したとは言わない。音声/clipboard/files/agent、他OS、T6全体taskcheck、T7正式配布と全画像、最終reviewは未完了。既存受入範囲の進捗率はこの候補checkpointで増やさない。

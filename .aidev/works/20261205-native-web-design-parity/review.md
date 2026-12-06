@@ -52,3 +52,16 @@ R2修正済み: manualpasteだけ許可待ちを維持し、shortcutの期限を
 - 初報の限定点検0件をCLIへ先に記録したが、実読証跡から未点検範囲が残ると判断し、rootは完了を認めず追加点検を要求した。補足の正式結果は以下1件。CLIは既報の上書きを認めないため2回目のstart/reportで実件数1を記録した。sourceは両点検中固定、2round上限を維持し、修正差分の独立再確認はfresh finalへ継承する。初報0をT5全域の合格と扱わない。
 - [must] 保存中の表示非表示で世代が変わり、`WorkspaceView.vue`のfinallyがUIのbusyを解除せず再表示後の保存・再読込が無効になる / 対応: UI要求の所有と値の適用可否を分ける限定修正と同fixtureの修正前失敗/修正後成功を確認済み（D85）。FileOperationsの受領済み結果・draft保持・権限失効は維持する。 [conv:-]
 - 点検対象: grid共有購読/失効、app/extensionのgrant・保存receipt、packageのdigest、子mount/リンクのDOM所有、workspace editorのdraft/保存結果。一次TS比較はroot、独立contextは内部の正確性と規約を点検した。検証証拠と全ACの独立最終reviewはwork終端で行う。
+
+## T6 D97 desktop候補の適用前・限定境界点検
+
+別Terra contextでpolicy/CAS、source/inputの失効、helper所有、muxの物理出力、browser paint ownerを点検。正式T6全体taskcheck・cross・最終reviewの代替ではなく、全経路の完成判定はしていない。
+
+- [should][conv:-] `desktop_share/settings.rs`: 実ファイルCAS不一致を検出してもcached許可が有効なままで、新規共有開始と管理者のreadback/CAS回復が誤る / 対応: 実不一致だけ安全に現在ファイルを読み直し、disabledを適用、不正/失敗は利用不可へ。通常の古いclient revisionや権限拒否で現sourceを退役しない。修正差分の独立再点検で追加具体指摘なし。
+- [should][conv:-] 候補throughput v1 `desktop_share/worker.rs`: 毎turnのSent追加でstdout読取が阻害され、連続入力中のACKと映像が滞留する / 対応: v1は未適用、旧batch flush後・command前のread機会を固定したv2を適用。同修正だけ独立再点検し追加具体指摘なし。既存capacity8 channelとFramerの24ACK順序、通常入力/priorityのread機会を対象テストで確認。
+
+rootの一次照合で見つけたHTTP取消後の受領済み保存lease所有、pending enableを解除する状態遷移、終了時await前の同期失効、frame重複JSON解析と10ms/8KiB待機も適用前に修正し、影響差分を別contextへ照会した。実OS source/permission/input/drain、全プロトコル/配布の点検済みという意味ではない。
+
+## D98 Web接続差分の限定再点検
+
+source queryのstrict decoderとwatch/run/connection/workspaceのcurrent照合、phase.publish後の実Docの同期選択、後続refreshが既存の有効な選択を保持することを別Terra contextが確認。修正差分に追加の具体指摘なし。元の静的点検を全体review済みへ読み替えず、正式T6/task間/fresh finalは未了を維持する。

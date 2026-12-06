@@ -1,3 +1,4 @@
+import {desktopSettings,type DesktopSettings,type DesktopPolicy} from './desktop-settings';
 import type { MachineTransport } from './machine-scope';
 import { packageCandidates, packageReceipt, type PackageCandidate, type PackageReceipt, type PackageTarget } from './extension-packages';
 import { usageReportParams, usageReportReply, type NativeReportRequest } from './usage-report';
@@ -468,6 +469,24 @@ export class Client {
     const hostname = host.hostname === null ? null : text(host.hostname, 4096);
     return { server_version: text(value.server_version, 4096), host: { os: host.os, hostname },
       terminal: { default_scrollback_lines: integer(terminal.default_scrollback_lines, 0, 10000) } };
+  }
+  async getDesktopSettings():Promise<DesktopSettings> {
+    const generation=this.machineOperatorGeneration;
+    if(generation===null)throw new OperationError('stale_connection');
+    const raw=await this.http('/api/v1/desktop-settings',{},undefined,{maximum:4096,expectedStatus:200});
+    if(this.machineOperatorGeneration!==generation)throw new OperationError('stale_connection');
+    return desktopSettings(raw);
+  }
+  async setDesktopSettings(revision:UUID|null,policy:DesktopPolicy):Promise<DesktopSettings> {
+    const generation=this.machineOperatorGeneration;
+    if(generation===null)throw new OperationError('stale_connection');
+    if(revision!==null)uuid(revision);
+    if(typeof policy.enabled!=='boolean'||typeof policy.allowInput!=='boolean'||Object.keys(policy).length!==2)throw new OperationError('invalid_input');
+    let raw:unknown;
+    try {raw=await this.http('/api/v1/desktop-settings',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:revision,policy})},undefined,{maximum:4096,expectedStatus:200});}
+    catch(error){if(error instanceof ProtocolError)throw new OperationError('outcome_unknown');throw error;}
+    if(this.machineOperatorGeneration!==generation)throw new OperationError('outcome_unknown');
+    try{return desktopSettings(raw);}catch{throw new OperationError('outcome_unknown');}
   }
   async getWebPreferences(): Promise<WebPreferences> {
     const current = this.localManagementConnection();

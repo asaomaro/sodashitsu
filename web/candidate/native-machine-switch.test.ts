@@ -70,3 +70,13 @@ it('captures only the actual live physical remote binding and retires it on rota
  f.open.mockReturnValue(new Promise(()=>{}));f.route.observe(catalog(connB));
  expect(captured?.current()).toBe(false);expect(f.route.capturePreviewRemote()).toBeUndefined();
 });
+
+
+it('desktop capture requires the current physical binding capability after rebind',()=>{
+ const route=new NativeMachineSwitch({open:vi.fn(()=>new Promise(()=>{}))} as unknown as MachineClient,'local',()=>{},()=>{},()=>{});
+ const first={...scope(connA),capabilities:['workspace-v1','terminal-v1','desktop-view-v1']} as MachineScope;
+ const transport=new MachineTransport(first);route.observe(catalog(connA));route.installed({kind:'machine',scope:first,transport});
+ const captured=route.captureDesktopRemote();expect(captured?.current()).toBe(true);
+ route.observe(catalog(connB));expect(captured?.current()).toBe(false);
+ expect(transport.rebind(scope(connB))).toBe(true);expect(route.captureDesktopRemote()).toBeUndefined();
+});

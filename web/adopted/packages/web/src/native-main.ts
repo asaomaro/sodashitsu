@@ -1,3 +1,4 @@
+import {focusSelectedTarget} from '../../../../candidate/native-switch-focus';
 import {BUILTIN_VIEWS} from '@sodashitsu/protocol';
 import { nativeViewPlacements } from '../../../../candidate/native-app-placements';
 import { DisplayFocus,displayFocusKey } from '../../../../src/display-focus';
@@ -14,6 +15,7 @@ import { Client as NativeClient } from '../../../../src/client';
 import { createNativeMachines } from '../../../../candidate/native-machines';
 import { NativeMachineSwitch } from '../../../../candidate/native-machine-switch';
 import { createNativePreviewPort, type NativePreviewPort } from '../../../../candidate/native-preview-port';
+import { createNativeDesktopPort, type NativeDesktopPort } from '../../../../candidate/native-desktop-port';
 import { nativeConnection } from '../../../../candidate/native-connection';
 import { projectSession } from '../../../../candidate/native-projection';
 import { MachineClient } from '../../../../src/machine-client';
@@ -41,7 +43,7 @@ import { installEngageGuard } from "./display/engageGuard.js";
 import {
   ActionDispatcherKey,
   AskControllerKey,
-  ConnectionKey, NativeCompositionKey, NativePreviewKey,
+  ConnectionKey, NativeCompositionKey, NativePreviewKey, NativeDesktopKey,
   ExtensionControllerKey,
   DisplayControllerKey,
   DisplayHostKey,
@@ -158,10 +160,11 @@ let rootAuthGeneration=0, rootEnding=false;
 let rootHandoff:Promise<void>=Promise.resolve();
 const routeBox:{current?:NativeMachineSwitch}={};
 const previewPortBox:{current?:NativePreviewPort}={};
+const desktopPortBox:{current?:NativeDesktopPort}={};
 function endMachineLogin(): void {
   if(rootEnding)return;
   rootEnding=true;rootAuthGeneration++;
-  previewPortBox.current?.refresh(true);
+  previewPortBox.current?.refresh(true);desktopPortBox.current?.refresh(true);
   machineSwitcherBox.current?.invalidate();routeBox.current?.clear();
   viewerTabs.bindCatalog(undefined);rootWebPreferences?.close();rootWebPreferences=null;
   const monitor=rootMachineMonitor;rootMachineMonitor=null;rootGraphPort?.stopGraph();rootGraphPort=null;monitor?.dispose();
@@ -187,12 +190,14 @@ function startMachineMonitor(): void {
     machines: packet => {
       if(rootMachineMonitor!==monitor)return;
       machines.observeNative(packet);
-      if(packet.kind==='catalog'){nativeMachines.observe(packet.catalog);routeBox.current?.observe(packet.catalog);previewPortBox.current?.refresh();}
+      if(packet.kind==='catalog'){nativeMachines.observe(packet.catalog);routeBox.current?.observe(packet.catalog);previewPortBox.current?.refresh();desktopPortBox.current?.refresh();}
     },
-    machinesReset: () => {if(rootMachineMonitor===monitor){machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);previewPortBox.current?.refresh();}},
+    machinesReset: () => {if(rootMachineMonitor===monitor){machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);previewPortBox.current?.refresh();desktopPortBox.current?.refresh();}},
     phase: phase => {
       if(rootMachineMonitor!==monitor)return;
       if(machines.selectedId!==LOCAL_MACHINE_ID)previewPortBox.current?.refresh(true);
+      desktopPortBox.current?.refresh(true);
+      if(phase==='ready'&&machines.selectedId===LOCAL_MACHINE_ID)void desktopPortBox.current?.getSettings().catch(()=>{});
       if(phase!=='ready'){rootWebPreferences?.close();machines.setSummaryConnected(LOCAL_MACHINE_ID,false);machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);}
       if(phase==='ready')rootWebPreferences?.open();
       if(phase==='ready' && view.graphVisible)rootGraphPort?.startGraph();
@@ -941,6 +946,14 @@ const previewPort=createNativePreviewPort(connection.client,ref(0),(viewId,targe
   return {connection:helper.previewConnection(helper.filesGeneration),current,
     ...(remote?{remote:{machine_id:remote.machine_id,scope_id:remote.scope_id,connection_id:remote.connection_id,view_id:viewId}}:{})};
 });
+const desktopPort=createNativeDesktopPort({selected:()=>machines.selectedId,remote:()=>route.captureDesktopRemote(),root:()=>{
+  const monitor=rootMachineMonitor,id=monitor?.connectionId,target=connection.client.connectionId,auth=rootAuthGeneration;
+  if(!monitor||!id||!target||monitor.phase!=='ready'||rootEnding)return;
+  return {client:monitor,current:()=>!rootEnding&&auth===rootAuthGeneration&&rootMachineMonitor===monitor&&monitor.phase==='ready'&&monitor.connectionId===id&&connection.client.connectionId===target};
+}});
+desktopPortBox.current=desktopPort;
+connection.onOpened(()=>{desktopPort.refresh(true);if(machines.selectedId===LOCAL_MACHINE_ID)void desktopPort.getSettings().catch(()=>{});});
+connection.onClosed(()=>desktopPort.refresh(true));
 previewPortBox.current=previewPort;
 connection.onOpened(()=>previewPort.refresh(true));
 connection.onClosed(()=>previewPort.refresh(true));
@@ -979,7 +992,7 @@ const machineSwitcher = new MachineSwitcher({
     fileTransfer.resetForMachineSwitch();extensionController.resetForMachineSwitch();graphTerminal.resetForMachineSwitch();
     connection.apps.close();displayController.resetForMachineSwitch();delete terminalOptions.windowsPty;
   },
-  retire:()=>{previewPort.refresh(true);const token=connection.retireMachineTarget();connection.port.retireRealm();return token;},
+  retire:()=>{desktopPort.refresh(true);previewPort.refresh(true);const token=connection.retireMachineTarget();connection.port.retireRealm();return token;},
   nextTick:()=>nextTick(),disposeTerminals:()=>registry.disposeAll(),
   install:(token,target)=>{
     connection.client.installTarget(token,target.kind==='local'?{kind:'local'}:{kind:'machine',transport:target.transport});
@@ -992,11 +1005,9 @@ const machineSwitcher = new MachineSwitcher({
     const tab=workspace?.tabs.find(t=>t.id===(target.tabId??workspace.active_tab_id));
     const pane=tab?.panes.find(p=>p.id===(target.paneId??tab.focused_pane_id));
     if(!workspace||!tab||!pane||!current())return;
-    void connection.client.edit({op:'focus_pane',pane_id:pane.id}).then(async()=>{
-      if(!current())return;await connection.client.refreshState(current);
-      if(!current()||connection.client.state?.snapshot.focus?.pane_id!==pane.id)return;
-      view.setView(workspace.id,tab.id);view.focusPane(pane.id);
-    }).catch(error=>{if(current())connection.client.report(error);});
+    focusSelectedTarget(current,()=>{view.setView(workspace.id,tab.id);view.focusPane(pane.id);},
+      ()=>connection.client.edit({op:'focus_pane',pane_id:pane.id}),
+      ()=>connection.client.refreshState(current),error=>connection.client.report(error));
   },
 });
 machineSwitcherBox.current = machineSwitcher;
@@ -1156,6 +1167,7 @@ app.use(pinia);
 app.provide(ConnectionKey, conn);
 app.provide(NativeCompositionKey, connection);
 app.provide(NativePreviewKey,previewPort);
+app.provide(NativeDesktopKey,desktopPort);
 app.provide(NativeMachinesKey, nativeMachines);
 app.provide(UsageInsightsPortKey,(machineId,params,current)=>{
  if(machineId!==LOCAL_MACHINE_ID || machines.selectedId!==LOCAL_MACHINE_ID)

@@ -49,12 +49,12 @@ it('retires a captured focus context after selection, workspace, availability or
  listener([row(1)]);const login=store.captureContext();store.bindCatalog(undefined);expect(login()).toBe(false);
 });
 
-it('does not create an unconnected desktop or VSCode viewer while retaining existing catalogue rows',async()=>{
+it('does not create an unconnected VSCode viewer while retaining existing catalogue rows',async()=>{
  const store=useViewerTabsStore(),mutate=vi.fn();
  const existing={...row(1),kind:'desktop' as const};
  const port:ViewerCatalogPort={observe(fn){fn([existing]);return ()=>{};},refresh(){},mutate};
  store.bindCatalog(port);expect(store.tabs[0]?.kind).toBe('desktop');
- for(const kind of ['desktop','vscode'] as const)
+ for(const kind of ['vscode'] as const)
   await expect(store.create({machineId:'local',workspaceId:workspace,kind,label:'test'})).rejects.toThrow('viewer unavailable');
  expect(mutate).not.toHaveBeenCalled();
 });

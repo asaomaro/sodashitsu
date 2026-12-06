@@ -4,8 +4,10 @@ import { VIEWER_LABELS, type ViewerTab } from "@sodashitsu/protocol";
 import { useViewerTabsStore } from "../store/viewerTabs.js";
 import { useMachinesStore } from "../store/machines.js";
 import { useViewStore } from "../store/view.js";
-import { TerminalRegistryKey } from "../injection.js";
+import { NativeDesktopKey, TerminalRegistryKey } from "../injection.js";
 const registry = inject(TerminalRegistryKey, undefined);
+const desktop = inject(NativeDesktopKey, undefined);
+function supported(kind:ViewerTab["kind"]) { void desktop?.stamp.value; return kind === "web-preview" || kind === "desktop" && desktop?.available(machines.selectedId) === true; }
 const tabs = useViewerTabsStore(),
   machines = useMachinesStore(),
   view = useViewStore();
@@ -24,7 +26,7 @@ async function select(id: string) {
 }
 async function create(kind: ViewerTab["kind"]) {
   const workspace=view.workspaceId,machine=machines.selectedId;
-  if (!workspace || !tabs.available || kind!=="web-preview") return;
+  if (!workspace || !tabs.available || !supported(kind)) return;
   const originalScope=tabs.captureScope();
   try {
     const tab = await tabs.create({ kind, label: VIEWER_LABELS[kind], workspaceId:workspace, machineId:machine });
@@ -159,8 +161,8 @@ async function close(id: string) {
           v-for="(label, kind) in VIEWER_LABELS"
           :key="kind"
           role="menuitem"
-          :disabled="!view.workspaceId || !tabs.available || kind !== 'web-preview'"
-          :title="kind !== 'web-preview' ? 'このビューはまだ接続されていません' : !tabs.available ? '操作元の共有設定に接続されていません' : undefined"
+          :disabled="!view.workspaceId || !tabs.available || !supported(kind)"
+          :title="!supported(kind) ? 'このビューはまだ接続されていません' : !tabs.available ? '操作元の共有設定に接続されていません' : undefined"
           @click="create(kind)"
         >
           ＋ {{ label }}

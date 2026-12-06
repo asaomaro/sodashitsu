@@ -2224,6 +2224,23 @@ describe('notification requests on the management socket', () => {
   });
 });
 
+describe('native desktop settings',()=>{
+ const snapshot={revision:null,policy:{enabled:false,allowInput:false},canConfigure:false,supported:true,nativePlatform:'linux-portal'};
+ it('uses strict server authority and rejects malformed metadata and oversized responses',async()=>{
+  const f=fixture();await f.ready();f.setHttp(()=>Response.json(snapshot));
+  await expect(f.c.getDesktopSettings()).resolves.toEqual(snapshot);
+  f.setHttp(()=>Response.json({...snapshot,canConfigure:'yes'}));await expect(f.c.getDesktopSettings()).rejects.toThrow();
+  f.setHttp(()=>new Response(' '.repeat(5000),{headers:{'content-type':'application/json'}}));await expect(f.c.getDesktopSettings()).rejects.toThrow();
+ });
+ it('reports a lost or malformed accepted write as unknown and does not retry',async()=>{
+  const f=fixture();await f.ready();let count=0;
+  f.setHttp(()=>{count++;return Response.json({...snapshot,canConfigure:'invalid'});});
+  await expect(f.c.setDesktopSettings(null,{enabled:true,allowInput:false})).rejects.toMatchObject({code:'outcome_unknown'});expect(count).toBe(1);
+  f.setHttp(()=>{count++;throw Error('network');});
+  await expect(f.c.setDesktopSettings(null,{enabled:false,allowInput:false})).rejects.toMatchObject({code:'outcome_unknown'});expect(count).toBe(2);
+ });
+});
+
 describe('conversation summary on the current management socket', () => {
   const pane = { workspace_id: W, pane_id: P, run_id: R };
   const source = { kind: 'claude', session_id: 'pane-session' } as const;
