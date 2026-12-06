@@ -206,3 +206,10 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: protocol・Source・tasks・management-clientの対象試験とserver試験のmetadata検査を使い、結合は既存GUIからの実WS/PTYで確認する。重複する新server WS試験は本体へ追加しない。
 - 理由 / 代替案: 変更していないWS/ownerを毎回一式再生成する負担を避けつつ、未検証の起動を成功扱いしない。記録削除による非起動と通常の単一起動は実ブラウザで確認する。
 - 影響: 私有WS案は準備のみ・未実行として残す。T4の正式独立点検とwork全体の結合smoke/最終レビューは維持する。
+
+## D71: 既存の質問フォームをcurrent質問APIと隔離成果物表示へ接続する
+
+- 背景: 原典のAskController・AskDialog・AskViewer・mediaUrlと既存widgetを直接確認した。既存Vueの質問導線は未接続で、nativeの質問取得・回答と隔離iframeの保護を接続する必要がある。
+- 決定: T3完了を前提とする同waveのT5を進める。既存queueとwidgetを維持し、current QuestionPortへ直接接続する。origin/run/接続世代を読み取りと送信直前で照合し、受領済み回答を一覧消失で捨てず、結果不明を自動再送しない。媒体は一問ずつ取得し非最終base64を3byte境界に合わせる。表示完了までは回答を保留し、親画面の取消を残す。成果物から回答・取消は確定させない。
+- 理由 / 代替案: 新しい質問画面やNode wire aliasは不要。optional singleは既存widgetの省略候補、単一選択だけの補足は既存note欄を使う。Otherは公開DOMマーカーを読み取るだけで同梱widgetを改変しない。既知の失効は取消を送らず退役する。
+- 影響: 採用Vue/controller/projection、既存Clientの送信直前scope、native iframe helper/bootstrapと限定試験を変更する。T4の残対応は保持し、T5全体独立点検・全画素比較・正式配布は未完了のままとする。

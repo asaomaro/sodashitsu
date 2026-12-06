@@ -71,6 +71,7 @@ import {
   questionAccepted, questionChanged, questionList, questionMediaChunk, questionMediaRequest, questionRead, questionResponse,
   type PendingQuestion, type QuestionSubmission, type QuestionSummary,
 } from './pane-questions';
+import type { QuestionRequestScope } from './question-screen';
 import {
   clipboardChunkBytes, clipboardChunkData, clipboardImageBytes, clipboardImagePath, clipboardPathReply,
   clipboardReplyBytes, type ClipboardImageInput,
@@ -2251,38 +2252,44 @@ export class Client {
     return operatorReceipt(result, ref);
   }
 
-  private async questionControl(method: string, params?: unknown): Promise<unknown> {
+  private async questionControl(method: string, params?: unknown, scope?: QuestionRequestScope, mutation = false): Promise<unknown> {
     const epoch = this.epoch;
     const binding = this.env.binding?.();
+    const connection = this.connection;
     if (this.phase !== 'ready' || !this.hooks.questionsChanged || binding === null) {
       throw new OperationError('unavailable');
     }
-    const result = await this.control(method, params);
-    if (epoch !== this.epoch || binding !== this.env.binding?.()) throw new OperationError('stale_connection');
+    const base = () => epoch === this.epoch && binding === this.env.binding?.() && connection !== null && connection === this.connection && this.phase === 'ready';
+    const check = () => { if (!base() || scope?.current?.() === false) throw new OperationError('stale_connection'); };
+    check();
+    const attempted = () => { check(); scope?.sent?.(); };
+    const result = await this.control(method, params, undefined, check, base, undefined, undefined, attempted);
+    if (!base()) throw new OperationError('stale_connection');
+    if (!mutation && scope?.current?.() === false) throw new OperationError('stale_connection');
     return result;
   }
 
-  async subscribeQuestions(): Promise<QuestionSummary[]> {
-    return questionList(await this.questionControl('question_subscribe'));
+  async subscribeQuestions(scope?: QuestionRequestScope): Promise<QuestionSummary[]> {
+    return questionList(await this.questionControl('question_subscribe', undefined, scope));
   }
 
-  async listQuestions(): Promise<QuestionSummary[]> {
-    return questionList(await this.questionControl('question_list'));
+  async listQuestions(scope?: QuestionRequestScope): Promise<QuestionSummary[]> {
+    return questionList(await this.questionControl('question_list', undefined, scope));
   }
 
-  async readQuestion(entry: QuestionSummary): Promise<PendingQuestion> {
-    return questionRead(await this.questionControl('question_read', { id: entry.id }), entry);
+  async readQuestion(entry: QuestionSummary, scope?: QuestionRequestScope): Promise<PendingQuestion> {
+    return questionRead(await this.questionControl('question_read', { id: entry.id }, scope), entry);
   }
 
-  async readQuestionMedia(entry: PendingQuestion, media: number, offset: number): Promise<Uint8Array> {
+  async readQuestionMedia(entry: PendingQuestion, media: number, offset: number, scope?: QuestionRequestScope): Promise<Uint8Array> {
     const medium = entry.presentation?.media[media];
     if (!medium) throw new ProtocolError();
-    const result = await this.questionControl('question_media_read', questionMediaRequest(entry, medium, offset));
+    const result = await this.questionControl('question_media_read', questionMediaRequest(entry, medium, offset), scope);
     return questionMediaChunk(result, entry, medium, offset);
   }
 
-  async respondQuestion(entry: PendingQuestion, answers?: QuestionSubmission): Promise<void> {
-    questionAccepted(await this.questionControl('question_respond', questionResponse(entry, answers)));
+  async respondQuestion(entry: PendingQuestion, answers?: QuestionSubmission, scope?: QuestionRequestScope): Promise<void> {
+    questionAccepted(await this.questionControl('question_respond', questionResponse(entry, answers), scope, true));
   }
 
   private async previewViewerControl(

@@ -1016,3 +1016,16 @@ Received: 2
 - `copilot-history-build-v1` exit0/286.499秒、SHA `94a96230dc49d2842816cd7d439db3702d9ac78b5e2f5eb0936beba25b8673b3`。通常CLI45.92秒、通常soda3分59秒で生成。soda SHA `566f10b8eeab4894d698e0ffc2bcc34e87e0f6b2aa0710f63db22e4ebfa320c0`、CLI SHA `6b65b409f81123416fc9e7b352a1f3c8e26608c642bf29134a35cdf730a5a1ea`を固定して使用した。
 - `copilot-history-browser-v1` exit0/10.607秒、SHA `4cf1124b1b8288e9f7b37bc359d3df724ca762b92bed7d3ac11622081a9fd4bb`。隔離した実server/既存Vue/実WS/PTYで混在一覧、Copilot選択・title/UUID/cwd検索と該当なし、一覧取得後に記録を削除→errorだけ・起動0件、別記録の明示再開1回を確認。実子のargv [--resume, UUID]・cwd・pane/run、既存source run維持、新tab/pane実配置、browserの子ACK/可視focus/実入力後の出力、ページ例外0が成功。会話fileと起動先CLIは制御fixtureで、実資格情報や実Copilotモデルは使わない。
 - Linuxローカルの候補確認であり、他provider/remote・TUIの実画面操作・正式T4独立点検・配布切替・別worktree smoke/全画素/最終レビューは継続。全体受入率は変更しない。
+
+## T5 質問・成果物の候補接続（D71）
+
+対象HEAD `fbd65d4e` からの所有差分。rootが固定原典AskController/AskDialog/AskViewerを直接読み、mediaUrlは原典とcmp一致。同梱widgetは無改変。既存の質問queue・フォーム・外枠を採用し、current APIと既存隔離frameへ接続した。以下は候補確認でありT5全体/正式配布/画素一致の受入ではない。別件11WIPを含む通常binで、clean worktree smokeではない。
+
+- `ask-adoption-web-v1`: 候補vue-tsc成功後、Vitestのcandidate rootがtestsディレクトリと異なり対象無しでexit1。v2はroot引数挿入位置のfixtureミスでconfig読込前失敗。製品変更なしで実行引数を訂正。
+- `ask-adoption-web-v3`: exit0、6.041秒、log SHA `905df85e21b8674ad43cf9ed7c4f52298c953bde3039d1dd065f636f59deca36`。controller8/projection3/frame1、Clientの同socket質問6、既存pane-questions15/question-screen6の計39件成功。entry保持、遅い読取退役、一覧消失後の既知ACK、媒体chunk、送信前取消、不明のtombstone、媒体失効時の非取消、入力配列不変を確認。
+- `ask-adoption-bundle-v1`: exit0、15.161秒、log SHA `c58cbc8cff42d33a0d89a9fbc5c1906c71637a3e94159bb9990eddfc80607c87`。所有AskDialogと新規試験を直接includeした型検査、981moduleの候補bundle、GUI script構文が成功。
+- `ask-adoption-build-v1`: `cargo build --release --locked -p sodashitsu-server --bin soda`、exit0、214.929秒、log SHA `c8a7580223aa6be60f35c131554a2e1cfa9e139e90639fadb2410668afff1fd7`。Rust runtimeの変更はなく、include資産bootstrap更新の通常bin再生成。soda SHA `6e8ad3c8b6a978892ec4a08da3cfe2bb312944eb036021f1f79554e52370687c`、sodactlは前チェックポイントの `6b65b409f81123416fc9e7b352a1f3c8e26608c642bf29134a35cdf730a5a1ea` を再用。
+- `ask-adoption-browser-v1/v2`: 実画面でコードのtagをcodeと推測したfixtureと、edit textarea/補足textareaの曖昧selectorで失敗。実widgetの`pre.code`とlabelを読んでfixtureだけ訂正。製品修正・再buildなし。v1 log SHA `ad628ccbcff37b194b25ba9b9a6173111bde39c15e4f5668a775d67dac6a612e`、v2 `a275b1779f3bb04d3e6ca71c9523ca5d8fca20d943f0bbd0c33f53cde322b7f3`。退行ではない。
+- `ask-adoption-browser-v3`: exit0、31.618秒、log SHA `3aaee30023f0dfd9d32203831567bad68b28b109c4e228e24c46f4fafb66f87a`。private0700 state/HOMEと実server/WS/PTY/CLI、実native /ask-view資産とCSPを通して確認。6形式/条件/画像/実音声ボタン/コード、Other衝突の非送信と空Other+通常選択、任意single省略、singleだけの補足、512KiB超UTF8Markdownの複数実readと表示中の回答無効、HTML sandbox、frame内Ctrl+Enter/Escで親focusのみ、navigation失敗でも非取消・親ボタンの取消1回、reload後の有効質問と取消を確認。回答5件/取消2件、pageerror0。
+
+ログと実行argv/exitは `.git/aidev-notification-fixtures/local-work-inspection-primary/<label>.log` と同名receiptを参照。GUI私有fixtureは `next-ask-gui/check-ask.mjs`、最終結果 `/tmp/soda-ask-browser-A5pjPA/result.json`。正式T5独立点検、全画素比較、機器切替/遠隔と配布入口は継続する。

@@ -8,7 +8,9 @@ import { focusPaneIfShown } from "../actions/paneFocus.js";
 import "../ask/askFormElement.js";
 import type { AskFormElement, AskFormSubmitDetail } from "../ask/askFormElement.js";
 import { AskControllerKey, TerminalRegistryKey } from "../injection.js";
-import AskViewer, { type AskViewKey } from "./AskViewer.vue";
+import AskViewer, { type AskViewKey, type AskViewStatus } from "./AskViewer.vue";
+import type { AskViewLoaded } from "../ask/mediaUrl.js";
+import { snapshotOther } from "../ask/projection.js";
 import { useAskStore, type AskEntry } from "../store/ask.js";
 import { useSessionStore } from "../store/session.js";
 import { useViewStore } from "../store/view.js";
@@ -83,6 +85,15 @@ const paneName = computed(() => {
 /** 成果物（`view`）つきか。つきなら左（モバイルは上）に枠を置き、ダイアログを広く・高く固定する。 */
 const views = computed(() => ask.value?.resolved?.views ?? []);
 const hasView = computed(() => views.value.length > 0);
+const viewerState = ref<{items:readonly AskViewLoaded[]; index:number; status:AskViewStatus} | null>(null);
+const sending = ref(false);
+const viewerReady = () => !hasView.value || (viewerState.value?.items === views.value && viewerState.value.status === "ready");
+function syncBusy(): void { if(formEl.value) formEl.value.busy = sending.value || !viewerReady(); }
+function onViewerStatus(value:{items:readonly AskViewLoaded[]; index:number; status:AskViewStatus}):void {
+  if(value.items !== views.value) return;
+  viewerState.value=value; syncBusy();
+}
+watch(() => ask.value?.askId, () => { viewerState.value=null; sending.value=false; void nextTick(syncBusy); });
 /**
  * 成果物の枠へ渡す配色（アプリのテーマの明暗）。`ThemeController` が root に当てた `color-scheme`（`light`／`dark`）に合わせ、
  * 当たっていないときだけ OS の設定を見る。質問が替わるたびに読み直す（開いている間のテーマ変更には追従しない）。
@@ -258,7 +269,7 @@ function loadSpec(a: AskEntry): void {
   contentHeight = 0;
   loadedAskId = a.askId;
   el.style.height = `${maxFormHeight()}px`;
-  el.busy = false;
+  syncBusy();
   // メディアの参照（`media:<id>`）は、サーバから取り終えた `data:` の URL だけに解く（それ以外の参照・URL は渡さない）。`spec` を入れた時に同期で呼ばれる。
   const urls = a.resolved?.urls ?? {};
   el.resolveMedia = (ref: string) => (Object.hasOwn(urls, ref) ? (urls[ref] ?? null) : null);
@@ -323,17 +334,23 @@ async function onSubmit(ev: Event): Promise<void> {
   if (detail.edited !== undefined) body.edited = detail.edited;
   if (detail.note !== undefined) body.note = detail.note;
   if (detail.comments !== undefined) body.comments = detail.comments;
-  el.busy = true;
-  const ok = await controller.answer(a.askId, body);
-  if (!ok && ask.value?.askId === a.askId) el.busy = false;
+  if (!viewerReady()) return;
+  const projection = controller.otherProjection(a.askId);
+  if (!projection) return;
+  const snapshot = snapshotOther(el.shadowRoot, projection);
+  const viewer = viewerState.value;
+  sending.value = true; syncBusy();
+  const outcome = await controller.answer(a.askId, body, snapshot, () => ask.value?.askId === a.askId && viewerReady() && (!hasView.value || viewerState.value === viewer));
+  if (outcome === 'retry' && ask.value?.askId === a.askId) { sending.value = false; syncBusy(); }
 }
 
 /** 取り消す（部品の［キャンセル］・`Esc`）。送信中でも取り消せる（`busy` を見ない）。 */
 async function cancel(): Promise<void> {
   const a = ask.value;
   if (!a || !controller) return;
-  if (formEl.value) formEl.value.busy = true;
-  await controller.cancel(a.askId);
+  sending.value = true; syncBusy();
+  const outcome = await controller.cancel(a.askId);
+  if (outcome === 'retry' && ask.value?.askId === a.askId) { sending.value = false; syncBusy(); }
 }
 
 function onNativeCancel(ev: Event): void {
@@ -379,10 +396,9 @@ function onKeydown(ev: KeyboardEvent): void {
 /** 成果物の枠の中で押されたキー（枠が `postMessage` で渡す。`AskViewer` が `event.source` を確かめた後）。枠の外のキーと同じ処理を呼ぶ。 */
 function onViewKey(key: AskViewKey): void {
   const el = formEl.value;
-  if (key === "cancel") void cancel();
   // 決定は枠からの知らせだけでは確定しない（成果物のスクリプトは本物のキー操作と同じ知らせを送れる）。質問側の固定の行へフォーカスを移し、利用者がもう一度
   // Ctrl/Cmd+Enter（`onKeydown`）か［決定］で確定する。
-  else if (key === "submit") titleEl.value?.focus();
+  if (key === "submit") titleEl.value?.focus();
   else el?.step(key === "prev" ? -1 : 1);
 }
 </script>
@@ -423,6 +439,7 @@ function onViewKey(key: AskViewKey): void {
           :pane-name="paneName"
           :dark="dark"
           @key="onViewKey"
+          @status="onViewerStatus"
         />
         <ask-form
           ref="formEl"
@@ -432,6 +449,10 @@ function onViewKey(key: AskViewKey): void {
           @ask-unsupported="onUnsupported"
           @click="onFormClick"
         />
+      </div>
+      <div v-if="hasView && (!viewerReady() || sending)" class="ask-view-actions">
+        <span v-if="!viewerReady()" role="status">{{ viewerState?.status === 'failed' ? '成果物を表示できませんでした' : '成果物を表示しています' }}</span>
+        <button type="button" data-ask-parent-cancel @click="cancel">キャンセル</button>
       </div>
       <button
         v-if="!maximized"
@@ -450,6 +471,7 @@ function onViewKey(key: AskViewKey): void {
 </template>
 
 <style scoped>
+.ask-view-actions { display:flex; gap:0.5em; justify-content:flex-end; align-items:center; padding:0.5em; }
 .ask-dialog {
   box-shadow: var(--soda-shape-shadow, none);
   box-sizing: border-box;

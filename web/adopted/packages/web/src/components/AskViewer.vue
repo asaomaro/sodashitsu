@@ -1,155 +1,88 @@
 <script lang="ts">
-/** 成果物の枠の `sandbox`。**`allow-same-origin` を付けない**（付けると枠の中のスクリプトがアプリの origin になり、隔離が全部崩れる）。テストがこの値を見る。 */
-export const ASK_VIEW_SANDBOX = "allow-scripts";
-/** Markdown の枠だけ、リンクを新しいタブで開けるよう popup を許す（枠にスクリプトが動かないので、本文を外へ出す経路にならない）。HTML の枠は `ASK_VIEW_SANDBOX` のまま。 */
-export const ASK_VIEW_MARKDOWN_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
-/** 枠から親へ取り次ぐキー（枠のページ `keys.js` と同じ 3 種）。 */
-export type AskViewKey = "cancel" | "submit" | "prev" | "next";
-/** 枠の静的ページ（サーバの `/ask-view/*`。専用のヘッダ）。 */
-export const ASK_VIEW_PAGES = {
-  markdown: "/ask-view/markdown.html",
-  html: "/ask-view/html.html",
-} as const;
-/** 枠から来たメッセージ（`event.data`）を、取り次ぐキーに読む。形が違う・取り次ぎの 3 種でなければ null。 */
-export function readViewKey(data: unknown): AskViewKey | null {
-  if (typeof data !== "object" || data === null) return null;
-  const d = data as Record<string, unknown>;
-  if (d["type"] !== "key" || typeof d["key"] !== "string") return null;
-  if (d["key"] === "Escape") return "cancel";
-  if (d["key"] === "Enter" && (d["ctrl"] === true || d["meta"] === true)) return "submit";
-  if (d["alt"] === true && d["key"] === "PageUp") return "prev";
-  if (d["alt"] === true && d["key"] === "PageDown") return "next";
-  return null;
-}
+export type AskViewKey = "submit" | "prev" | "next";
+export type AskViewStatus = "pending" | "ready" | "failed";
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { QuestionArtifactFrame } from "../../../../../src/question-artifact-frame";
 import type { AskViewLoaded } from "../ask/mediaUrl.js";
 
-/**
- * 質問のダイアログの横に出す成果物（`view`。20261004-ask-media-popup の design「web」）。
- * - 上の固定のラベルは**アプリが描く**（定義の文字は使わない。soda 自身の確認画面に見せかけた成果物と見分けるため）。
- * - text は `<pre>`（`textContent`）・image は `<img>`・markdown・html は隔離した iframe（`sandbox="allow-scripts"` のみ・`allow-same-origin` なし）で、本文は `postMessage` で渡す。
- * - 枠の中のキー（Esc・Ctrl/Cmd+Enter・Alt+PageUp/Down）は枠のページが `postMessage` で親へ渡す。受けるのは自分の iframe（`event.source`）からのものだけ。
- */
-const props = defineProps<{
-  items: readonly AskViewLoaded[];
-  /** 質問を出した pane の名前（固定のラベルに入れる。アプリが持つ値）。 */
-  paneName: string;
-  dark?: boolean;
+const props = defineProps<{ items: readonly AskViewLoaded[]; paneName: string; dark?: boolean }>();
+const emit = defineEmits<{
+  key: [key: AskViewKey];
+  status: [value: { items: readonly AskViewLoaded[]; index: number; status: AskViewStatus }];
 }>();
-const emit = defineEmits<{ key: [key: AskViewKey] }>();
-
-const active = ref(0);
-const frame = ref<HTMLIFrameElement | null>(null);
-const item = computed<AskViewLoaded | undefined>(() => props.items[active.value]);
+const active = ref(0), stage = ref<HTMLElement | null>(null);
+const item = computed(() => props.items[active.value]);
 const label = computed(() => `pane『${props.paneName}』の成果物（隔離表示）`);
-const pageOf = (kind: AskViewLoaded["kind"]): string | null =>
-  kind === "markdown" || kind === "html" ? ASK_VIEW_PAGES[kind] : null;
-
-watch(
-  () => props.items,
-  () => {
-    active.value = 0;
-  },
-);
-
-/** 枠が読み込めた（`ready` を送ってきた）ら本文を渡す。`event.source` が自分の iframe のときだけ受ける（ほかの窓・ほかの枠のメッセージは無視）。 */
-function onMessage(ev: MessageEvent): void {
-  const win = frame.value?.contentWindow;
-  if (!win || ev.source !== win) return;
-  const d = ev.data as { type?: unknown } | null;
-  if (d && typeof d === "object" && d.type === "ready") {
-    const it = item.value;
-    if (!it || it.text === undefined || pageOf(it.kind) === null) return;
-    // 不透明 origin の枠へ送るので宛先の origin は `"*"`（送るのは利用者に見せる成果物の本文だけ）。
-    win.postMessage({ type: "ask-view", source: it.text, dark: props.dark }, "*");
-    return;
+let frame: QuestionArtifactFrame | undefined, generation = 0;
+const ticket = ref(0);
+function focusHeading(): void {
+  stage.value?.closest('dialog')?.querySelector<HTMLElement>('[data-ask-origin]')?.focus();
+}
+watch(() => props.items, () => { active.value = 0; }, { flush: 'sync' });
+watch([() => props.items, active, () => props.dark], async ([items, index, dark], _, cleanup) => {
+  const epoch = ++generation;
+  ticket.value = epoch;
+  frame?.close(); frame = undefined;
+  const current = () => generation === epoch && props.items === items && active.value === index;
+  const report = (status: AskViewStatus) => { if (current()) emit('status', { items, index, status }); };
+  cleanup(() => { if (generation === epoch) generation++; frame?.close(); frame = undefined; });
+  report('pending');
+  const selected = items[index];
+  if (!selected) { report('failed'); return; }
+  if (selected.kind === 'image') { if (!selected.url) report('failed'); return; }
+  if (selected.text === undefined) { report('failed'); return; }
+  await nextTick();
+  if (!current()) return;
+  if (selected.kind === 'text') { report('ready'); return; }
+  if (!stage.value || (selected.kind !== 'markdown' && selected.kind !== 'html')) { report('failed'); return; }
+  frame = new QuestionArtifactFrame(stage.value, selected.kind, selected.text, {
+    dark: dark ?? true,
+    pending: () => report('pending'),
+    rendered: () => report('ready'),
+    action: action => { if (!current()) return; if (action === 'escape') focusHeading(); else emit('key', 'submit'); },
+    navigation: action => { if (current()) emit('key', action); },
+    failure: (_reason, wasFocused) => { if (!current()) return; report('failed'); if (wasFocused) focusHeading(); },
+  });
+  const element = stage.value.querySelector('iframe');
+  if (element) { element.classList.add('ask-viewer-frame'); element.setAttribute('data-ask-view-frame', ''); }
+}, { immediate: true, flush: 'sync' });
+onBeforeUnmount(() => { generation++; frame?.close(); frame = undefined; });
+async function imageEvent(event: Event, status: AskViewStatus): Promise<void> {
+  const element = event.currentTarget as HTMLImageElement;
+  const epoch = Number(element.dataset.ticket), items = props.items, index = active.value;
+  const current = () => epoch === generation && element.isConnected && props.items === items && active.value === index;
+  if (!current()) return;
+  if (status === 'ready') {
+    try { await element.decode(); } catch { status = 'failed'; }
   }
-  const key = readViewKey(ev.data);
-  if (key === null) return;
-  // ここでは決定しない: 取り次ぐのは「枠の中で決定のキーが押された」という知らせだけ（受けた側は、決定せずに質問側へフォーカスを移す。AskDialog の `onViewKey`）。
-  // 枠の中のスクリプトは本物のキー操作と見分けがつかない `postMessage` を送れる（`navigator.userActivation` は親ページの操作でも立ち、枠のフォーカスはスクリプトが
-  // `focus()` で奪える。実測は ask-view の E2E）ので、枠からの知らせだけで回答を確定させない。
-  emit("key", key);
+  if (current()) emit('status', { items, index, status });
 }
-onMounted(() => window.addEventListener("message", onMessage));
-onBeforeUnmount(() => window.removeEventListener("message", onMessage));
-
-function pick(i: number): void {
-  active.value = i;
-}
-/** タブの矢印キー（← →・Home・End）。 */
+function pick(i: number): void { active.value = i; }
 function onTabKey(ev: KeyboardEvent): void {
   const n = props.items.length;
-  const to =
-    ev.key === "ArrowRight"
-      ? (active.value + 1) % n
-      : ev.key === "ArrowLeft"
-        ? (active.value + n - 1) % n
-        : ev.key === "Home"
-          ? 0
-          : ev.key === "End"
-            ? n - 1
-            : -1;
+  const to = ev.key === 'ArrowRight' ? (active.value + 1) % n : ev.key === 'ArrowLeft' ? (active.value + n - 1) % n :
+    ev.key === 'Home' ? 0 : ev.key === 'End' ? n - 1 : -1;
   if (to < 0) return;
-  ev.preventDefault();
-  active.value = to;
-  void nextTick(() =>
-    (document.getElementById(`ask-view-tab-${to}`) as HTMLElement | null)?.focus(),
-  );
+  ev.preventDefault(); active.value = to;
+  void nextTick(() => (document.getElementById(`ask-view-tab-${to}`) as HTMLElement | null)?.focus());
 }
 </script>
 
 <template>
   <section class="ask-viewer" aria-label="成果物">
     <p class="ask-viewer-label" data-ask-view-label>{{ label }}</p>
-    <div
-      v-if="items.length > 1"
-      class="ask-viewer-tabs"
-      role="tablist"
-      aria-label="成果物の一覧"
-      @keydown="onTabKey"
-    >
-      <button
-        v-for="(it, i) in items"
-        :id="`ask-view-tab-${i}`"
-        :key="i"
-        type="button"
-        role="tab"
-        class="ask-viewer-tab"
-        :aria-selected="i === active"
-        :tabindex="i === active ? 0 : -1"
-        data-ask-view-tab
-        @click="pick(i)"
-      >
-        {{ it.title }}
-      </button>
+    <div v-if="items.length > 1" class="ask-viewer-tabs" role="tablist" aria-label="成果物の一覧" @keydown="onTabKey">
+      <button v-for="(it, i) in items" :id="`ask-view-tab-${i}`" :key="i" type="button" role="tab"
+        class="ask-viewer-tab" :aria-selected="i === active" :tabindex="i === active ? 0 : -1" data-ask-view-tab @click="pick(i)">{{ it.title }}</button>
     </div>
-    <div class="ask-viewer-stage" role="tabpanel" data-ask-view-stage>
+    <div ref="stage" class="ask-viewer-stage" role="tabpanel" data-ask-view-stage>
       <template v-if="item">
-        <pre v-if="item.kind === 'text'" class="ask-viewer-text" tabindex="0" data-ask-view-text>{{
-          item.text
-        }}</pre>
-        <img
-          v-else-if="item.kind === 'image'"
-          class="ask-viewer-image"
-          :src="item.url"
-          alt=""
-          data-ask-view-image
-        />
-        <iframe
-          v-else
-          ref="frame"
-          :key="`${active}-${item.kind}`"
-          class="ask-viewer-frame"
-          :sandbox="item.kind === 'markdown' ? ASK_VIEW_MARKDOWN_SANDBOX : ASK_VIEW_SANDBOX"
-          referrerpolicy="no-referrer"
-          :src="pageOf(item.kind) ?? undefined"
-          title="成果物（隔離表示）"
-          data-ask-view-frame
-        ></iframe>
+        <pre v-if="item.kind === 'text'" class="ask-viewer-text" tabindex="0" data-ask-view-text>{{ item.text }}</pre>
+        <img v-else-if="item.kind === 'image' && item.url" :key="ticket" :data-ticket="ticket" class="ask-viewer-image" :src="item.url" alt="" data-ask-view-image
+          @load="imageEvent($event, 'ready')" @error="imageEvent($event, 'failed')" />
       </template>
     </div>
   </section>
@@ -203,7 +136,7 @@ function onTabKey(ev: KeyboardEvent): void {
   overflow: auto;
   display: flex;
 }
-.ask-viewer-frame {
+.ask-viewer-stage :deep(.ask-viewer-frame) {
   flex: 1 1 auto;
   width: 100%;
   min-height: 0;

@@ -41,6 +41,7 @@ export class NativeComposition {
   private reportWatches = new Map<string, { pane: string; run: string; workspace: string; connection: string; id: string; started: boolean }>();
   private reportListeners = new Set<(pane: string) => void>();
   private sourceListeners = new Set<(id: string) => void>();
+  private questionListeners = new Set<() => void>();
   private bridge: NativeTerminalBridge | null = null;
   private opened = new Set<() => void>();
   private closed = new Set<() => void>();
@@ -92,6 +93,7 @@ export class NativeComposition {
         return painted;
       },
       notice: code => { this.noticeListener?.(code); },
+      questionsChanged: () => { for (const listener of this.questionListeners) listener(); },
       agentDisplayChanged: (id, rows) => { if (id === this.displayWatchId) this.applyAgentDisplay(rows); },
       graphLimit: (connection,notice) => this.graphLimit?.(connection,notice),
       webPreferencesChanged: () => this.preferencesChanged?.(),
@@ -130,6 +132,7 @@ export class NativeComposition {
   painted(pane: string): Snapshot | null { return this.bridge?.painted(pane) ?? null; }
   onOpened(listener: () => void): void { this.opened.add(listener); }
   onClosed(listener: () => void): void { this.closed.add(listener); }
+  onQuestionsChanged(listener: () => void): void { this.questionListeners.add(listener); }
   onFirstPaint(listener: () => void): void { this.firstPaint = listener; }
   onSummarySettingsChanged(listener: (snapshot: import('../src/agent-summary').SummarySettingsSnapshot) => void): void { this.summarySettingsChanged = listener; }
   onPreferencesChanged(listener: () => void): void { this.preferencesChanged = listener; }

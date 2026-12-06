@@ -2,12 +2,14 @@ import { OperationError } from './client';
 import { ProtocolError, type UUID } from './protocol';
 import { QUESTION_CHUNK_BYTES, type PendingQuestion, type QuestionSubmission, type QuestionSummary } from './pane-questions';
 
+export interface QuestionRequestScope { current?: () => boolean; sent?: () => void }
+
 export interface QuestionPort {
-  subscribeQuestions(): Promise<QuestionSummary[]>;
-  listQuestions(): Promise<QuestionSummary[]>;
-  readQuestion(entry: QuestionSummary): Promise<PendingQuestion>;
-  readQuestionMedia(entry: PendingQuestion, media: number, offset: number): Promise<Uint8Array>;
-  respondQuestion(entry: PendingQuestion, answers?: QuestionSubmission): Promise<void>;
+  subscribeQuestions(scope?: QuestionRequestScope): Promise<QuestionSummary[]>;
+  listQuestions(scope?: QuestionRequestScope): Promise<QuestionSummary[]>;
+  readQuestion(entry: QuestionSummary, scope?: QuestionRequestScope): Promise<PendingQuestion>;
+  readQuestionMedia(entry: PendingQuestion, media: number, offset: number, scope?: QuestionRequestScope): Promise<Uint8Array>;
+  respondQuestion(entry: PendingQuestion, answers?: QuestionSubmission, scope?: QuestionRequestScope): Promise<void>;
 }
 
 export interface QuestionView {

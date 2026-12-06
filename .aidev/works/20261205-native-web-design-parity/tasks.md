@@ -139,3 +139,7 @@ T4期間・ツール分析の中間実績: 既存の概要/比較/親子・ツ�
 T4自動要約の中間実績（D67/D68）: 既存checkboxをサーバー共有設定と既存生成・保存へ接続。Claudeの同prompt/実前面の完了からブラウザなし生成を確認し、重複・古いStop・off時0回、生成中offの実子孫終了とcache保持、12連続turnの生成起動を実GUIで確認。実ownerの観測開始前Busyで完了を失う問題を修正前GUI失敗/修正後同fixture成功で確認し、元期限内の混雑再試行を追加。server対象9件、protocol2/新CLI1・既存Codex CLI2、Web対象4と型・bundleを確認。別件11WIPを含めずチェックポイント化し、残provider・T4全体点検・正式配布の受入と全体進捗は継続する。
 
 T4 Copilot履歴の中間実績（D69/D70）: 既存の履歴画面と通常cache/record確認/launchを拡張し、混在一覧と検索・削除後拒否・固定argv/cwdの単一実PTY再開を候補GUIで確認。protocol/Source/header/Copilot/tasks/management-clientの対象試験、Web7件・型・bundle、server metadataが成功。重複する新WS試験は追加せずGUIへ集約。Copilotの現会話/親usageと履歴の候補経路は接続できたが、追加provider・要約runner/fork/子・正式T4全体点検と配布受入は継続する。
+
+T5着手（D71）: 既存AskDialog/AskViewer/AskControllerとcurrent QuestionPort/Client control lane、question-artifact-frame/bootstrapを結ぶ。回答の受理/取消/不明、Other・optional single・補足、媒体chunkと表示完了、iframe非確定を限定単体と実GUIで確認する。T4残対応を完了扱いせず、正式T5点検は利用単位全体の接続後に行う。
+
+T5質問の中間実績（D71）: 既存フォームからcurrent APIへ接続し、39対象試験・型/bundle/通常bin・実GUIの6形式/画像音声/Other/optional single/補足/大きい成果物/HTML隔離/表示失敗と再接続取消を確認。iframeからの確定は防止し、送信直前scopeと既知ACK/不明を区別する。通知・拡張・表示面・ファイル/Git、正式T5全体点検と配布受入は未了、全体進捗は据置き。

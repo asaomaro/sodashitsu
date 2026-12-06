@@ -1594,6 +1594,33 @@ describe('current native file transport',()=>{
 });
 
 describe('pane questions on the current workspace socket', () => {
+  it('fences a queued answer before socket write and reports a sent answer even if its row disappears', async () => {
+    const f = fixture(true); f.hooks.questionsChanged = vi.fn(); await f.ready();
+    const socket = f.sockets[0]!;
+    const question = { id: P, origin: { workspace_id: W, tab_id: C, pane_id: P, run_id: R, workspace_label: '作業', tab_label: '', pane_label: null } };
+    const form = { title: '確認', questions: [{ id: 'reply', type: 'text', label: '回答', required: true }] };
+    socket.handler = frame => { if (frame.method === 'question_read') socket.reply(frame.id, { question, form }); };
+    const selected = await f.c.readQuestion(question);
+    const list = f.c.listQuestions(); await tick();
+    let current = true; const sent = vi.fn();
+    const answer = f.c.respondQuestion(selected, { answers: { reply: 'x' } }, { current: () => current, sent });
+    const rejected = expect(answer).rejects.toMatchObject({ code: 'stale_connection' });
+    current = false;
+    socket.reply(socket.sent.findLast(frame => frame.method === 'question_list')!.id, { questions: [question] });
+    await list; await rejected;
+    expect(sent).not.toHaveBeenCalled();
+    expect(socket.sent.some(frame => frame.method === 'question_respond')).toBe(false);
+
+    current = true;
+    const next = f.c.respondQuestion(selected, { answers: { reply: 'y' } }, { current: () => current, sent });
+    await tick();
+    expect(sent).toHaveBeenCalledTimes(1);
+    const outgoing = socket.sent.findLast(frame => frame.method === 'question_respond')!;
+    current = false; // a questions_changed list removed the answered row
+    socket.reply(outgoing.id, { accepted: true });
+    await expect(next).resolves.toBeUndefined();
+  });
+
   it.each([false, true])('binds notifications and round trips to the current socket (scoped: %s)', async scoped => {
     const f = fixture(scoped);
     f.hooks.questionsChanged = vi.fn();
@@ -1634,6 +1661,27 @@ describe('pane questions on the current workspace socket', () => {
     await f.ready();
     await expect(f.c.subscribeQuestions()).rejects.toEqual(new OperationError('unavailable'));
     expect(f.sockets[0]!.sent.some(request => request.method === 'question_subscribe')).toBe(false);
+  });
+
+  it('drops a stale scoped read and blocks a queued read on physical rebind', async () => {
+    const f = fixture(true); f.hooks.questionsChanged = vi.fn(); await f.ready();
+    const socket = f.sockets[0]!;
+    socket.handler = () => {};
+    let current = true;
+    const first = f.c.listQuestions({ current: () => current }); await tick();
+    const waiting = expect(first).rejects.toMatchObject({ code: 'stale_connection' });
+    current = false;
+    socket.reply(socket.sent.findLast(frame => frame.method === 'question_list')!.id, { questions: [] });
+    await waiting;
+
+    const blocker = f.c.listQuestions(); await tick();
+    const queued = f.c.subscribeQuestions();
+    const rejected = expect(queued).rejects.toMatchObject({ code: 'stale_connection' });
+    f.setBinding({});
+    socket.reply(socket.sent.findLast(frame => frame.method === 'question_list')!.id, { questions: [] });
+    await expect(blocker).rejects.toMatchObject({ code: 'stale_connection' });
+    await rejected;
+    expect(socket.sent.some(frame => frame.method === 'question_subscribe')).toBe(false);
   });
 
   it('drops a queued receipt after a physical rebind and never resends its answer', async () => {

@@ -238,9 +238,7 @@ const storeAdapter = new StoreAdapter({
   onGraphEvent: (e) => {
     if (acceptsMainGraphEvent(machines.selectedId)) graph.applyEvent(e);
   },
-  // 質問のフォーム（20261002-sodactl-ask）。`askController` はこの後で作るので、遅延で参照する。
   onNotificationState: (state) => notifications.onSharedNotification(state),
-  onAskEvent: (e) => askController.onEvent(e),
   // 拡張（20261007-ext-host）。`extensionController` はこの後で作るので、遅延で参照する。
   onExtensionChanged: () => extensionController.onChanged(),
   // 表示の面（20261007-soda-extensions）。`displayController` はこの後で作るので、遅延で参照する。
@@ -409,12 +407,14 @@ const terminalOptions: Partial<ITerminalOptions> = {};
 const getScrollbackLines = (): number =>
   effectiveScrollback(settings.scrollback, kind, session.limits?.scrollbackLines ?? 0);
 
-// 質問のフォーム（20261002-sodactl-ask）。`inputGate` は素通しの接続（要求だけを使う）。接続のたびに `ask.subscribe` して待っている質問を受け取る（下の `onOpened`）。
+// 接続先の質問をネイティブの一覧・定義・媒体・回答 API から取得する。
 const askController = new AskController({
-  conn: inputGate,
+  port: connection.client,
   store: useAskStore(pinia),
   toast: (message) => view.toast(message),
+  active: () => machines.selectedId === LOCAL_MACHINE_ID,
 });
+connection.onQuestionsChanged(() => askController.onChanged());
 
 // 拡張（20261007-ext-host）。接続のたびに `extension.list` で一覧を取り、`extension.changed` で取り直す。
 const extensionController = new ExtensionController({
