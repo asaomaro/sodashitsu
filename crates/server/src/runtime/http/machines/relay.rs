@@ -23,6 +23,10 @@ pub(in crate::runtime::http) fn routes() -> Router<Arc<Shared>> {
             get(desktop),
         )
         .route(
+            "/api/v1/machine-channels/{scope}/cdp/{connection}",
+            get(cdp),
+        )
+        .route(
             "/api/v1/machine-channels/{scope}/terminal-file-download/{connection}/{action}",
             any(download),
         )
@@ -42,7 +46,7 @@ pub(in crate::runtime::http) fn body_limit(request: &Request) -> Option<usize> {
             0
         } else if terminal_control_path(path) {
             sodashitsu_protocol::terminal_files::JSON_BYTES
-        } else if websocket_path(path) || desktop_path(path) {
+        } else if websocket_path(path) || desktop_path(path) || cdp_path(path) {
             0
         } else {
             proxy::BODY_LIMIT
@@ -358,6 +362,60 @@ async fn desktop(
     })())
 }
 
+fn cdp_path(path: &str) -> bool {
+    path.strip_prefix(PREFIX)
+        .and_then(|s| s.split_once('/'))
+        .is_some_and(|(_, tail)| tail == "cdp" || tail.starts_with("cdp/"))
+}
+fn admit_cdp<'a>(
+    shared: &'a Shared,
+    headers: &HeaderMap,
+    original: &Uri,
+) -> Result<(&'a machines::Handle, CallerGrant, Pin), Error> {
+    let (caller, service) = authenticate(headers, shared)?;
+    if !proxy::valid_header_budget(headers) {
+        return Err(Error::InvalidInput);
+    }
+    let (id, tail) = scoped_path(original)?;
+    let connection = tail
+        .strip_prefix("cdp/")
+        .ok_or(Error::InvalidInput)
+        .and_then(canonical_uuid)?;
+    let scope = service.pin_current(&caller, id, connection)?;
+    if !scope
+        .capabilities()
+        .iter()
+        .any(|cap| cap == sodashitsu_machines::control::CDP_VIEW_CAPABILITY)
+    {
+        return Err(Error::Unsupported);
+    }
+    Ok((service, caller, scope))
+}
+
+async fn cdp(
+    State(shared): State<Arc<Shared>>,
+    original: Uri,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    scoped_complete((|| {
+        let (service, caller, scope) = admit_cdp(&shared, &headers, &original)?;
+        let maximum = sodashitsu_protocol::desktop_cdp::WS_BYTES;
+        let upgrade = upgrade
+            .protocols([proxy::PROTOCOL])
+            .read_buffer_size(4096)
+            .write_buffer_size(0)
+            .max_message_size(sodashitsu_protocol::desktop_cdp::VIEWER_BYTES)
+            .max_frame_size(sodashitsu_protocol::desktop_cdp::VIEWER_BYTES)
+            .max_write_buffer_size(maximum + 8192);
+        if upgrade.selected_protocol().map(|v| v.as_bytes()) != Some(proxy::PROTOCOL.as_bytes()) {
+            return Err(Error::InvalidInput);
+        }
+        let prepared = service.relay.prepare_cdp(scope, caller)?;
+        Ok(upgrade.on_upgrade(move |socket| prepared.run(socket)))
+    })())
+}
+
 pub(in crate::runtime::http) fn preflight(request: &Request, shared: &Shared) -> Option<Response> {
     if !request.uri().path().starts_with(PREFIX) {
         return None;
@@ -367,6 +425,8 @@ pub(in crate::runtime::http) fn preflight(request: &Request, shared: &Shared) ->
             return Some(failure(StatusCode::FORBIDDEN));
         }
         admit_download(shared, request.headers(), request.uri(), request.method()).map(|_| ())
+    } else if cdp_path(request.uri().path()) && request.method() == Method::GET {
+        admit_cdp(shared, request.headers(), request.uri()).map(|_| ())
     } else if desktop_path(request.uri().path()) && request.method() == Method::GET {
         admit_desktop(shared, request.headers(), request.uri()).map(|_| ())
     } else if websocket_path(request.uri().path()) && request.method() == Method::GET {

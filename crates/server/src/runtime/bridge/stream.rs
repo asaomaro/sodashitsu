@@ -93,7 +93,7 @@ impl MuxStream {
         let signals = self.signals.clone();
         let id = self.id;
         std::future::poll_fn(move |cx| {
-            signals.read.register(cx.waker());
+            signals.retirement.register(cx.waker());
             let Ok(state) = shared.lock() else {
                 return Poll::Ready(false);
             };

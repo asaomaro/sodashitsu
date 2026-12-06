@@ -2,12 +2,19 @@
 import "./viewportMaximize.css";
 import { useViewportMaximize } from "./useViewportMaximize.js";
 import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { DesktopInput } from "@sodashitsu/protocol";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {DesktopViewerMessage, type DesktopInput} from "@sodashitsu/protocol";
+import {NativeCdpKey} from "../injection.js";
+import {CdpServerMessage,CdpFrameUrls} from "../../../../../candidate/native-cdp-protocol";
+import type {CdpLease} from "../../../../../candidate/native-cdp-port";
 
 const props = defineProps<{ enabled: boolean; machineId?:string; machineLabel?:string }>();
 const remote = computed(() => !!props.machineId && props.machineId !== LOCAL_MACHINE_ID);
-let rpcSerial = 0;
+const cdp=inject(NativeCdpKey,undefined);
+let lease:CdpLease|undefined;
+const blobUrls=new CdpFrameUrls();
+function revokeFrames(){blobUrls.clear();}
+function retire(){++frameEpoch;decoding=false;lastSeq=0;revokeFrames();lease?.release();lease=undefined;}
 const transportError = ref("");
 const canvas = ref<HTMLCanvasElement>();
 const surface = ref<HTMLElement>();
@@ -80,6 +87,7 @@ const invitation = computed(() => !remote.value && invitationToken.value ?
   `node ./cdp-bridge.mjs --soda ${JSON.stringify(location.origin)} --token ${invitationToken.value}${remember.value ? " --remember" : ""} --allow-input --allow-fit` : "");
 type Device = { id: string; title: string; online: boolean; busy: boolean };
 const devices = ref<Device[]>([]), selectedDevice = ref("");
+const forgetting=ref("");let forgetWasActive=false,forgetNotice="";
 const selected = computed(() => devices.value.find(d => d.id === selectedDevice.value));
 const text = ref("");
 type PointerInput = Extract<DesktopInput, { kind: "pointer" }>;
@@ -135,12 +143,22 @@ let width = 0,
   height = 0,
   generation = 0,
   frameEpoch = 0;
+let decoding=false,lastSeq=0;
 let pointerAt = 0;
 let lastClick = { at: -Infinity, x: 0, y: 0, button: -1, count: 0 };
 const pressed = new Map<string, { key: string; code: string }>();
 function send(value: unknown): void {
-  if (socket.value?.readyState === WebSocket.OPEN) socket.value.send(JSON.stringify(remote.value
-    ? {id:String(++rpcSerial),method:"vscode.cdp.send",params:{message:value}} : value));
+  const parsed=DesktopViewerMessage.safeParse(value);
+  if(!parsed.success||!lease?.current()||socket.value?.readyState!==WebSocket.OPEN)return;
+  const message=parsed.data;
+  if(socket.value.bufferedAmount>=16384){note.value="接続の送信待ちが大きすぎます。再接続してください";retire();return;}
+  if(message.type==='launch'||message.type==='launchConnect'||remote.value&&message.type==='invite')return;
+  if(message.type==='forget' && forgetting.value)return;
+  try{socket.value.send(JSON.stringify(message));}catch{retire();return;}
+  if(message.type==='forget'){forgetting.value=message.deviceId;forgetWasActive=connected.value && selectedDevice.value===message.deviceId;forgetNotice="";}
+  // One physical viewer owns at most one share. Stop ends this lease; a new
+  // read-only viewer requires an explicit click on the original reconnect button.
+  if(message.type==='stop')retire();
 }
 function release(): void {
   cancelWheel();
@@ -168,42 +186,38 @@ function attachRegistered(): void {
 }
 function connect(): void {
   const epoch = ++generation;
+  forgetNotice="";
   transportError.value = "";
-  const url = new URL(remote.value ? "/ws" : "/desktop-cdp?role=viewer", location.href);
-  if (remote.value) url.searchParams.set("machine", props.machineId!);
-  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(url);
-  socket.value = ws;
-  ws.onopen = () => {
-    note.value = "Windows側の共有元を接続してください";
-    if (remote.value) ws.send(JSON.stringify({id:String(++rpcSerial),method:"vscode.cdp.open",params:{}}));
-  };
+  retire();
+  let selected:CdpLease;
+  try {if(!cdp)throw Error("cdp unavailable");selected=cdp.open(props.machineId ?? LOCAL_MACHINE_ID);}
+  catch {note.value="接続先のVSCode共有を利用できません。";return;}
+  lease=selected;
+  const ws=selected.socket;
+  socket.value=ws;
+  ws.onopen = () => { if(epoch===generation && selected.current())note.value="共有元を選択するか接続してください"; };
   ws.onmessage = async (ev) => {
-    if (epoch !== generation) return;
-    let m;
+    if (epoch !== generation || !selected.current()) return;
+    let m:ReturnType<typeof CdpServerMessage.parse>;
     try {
-      m = JSON.parse(String(ev.data));
+      if(typeof ev.data!=="string" || ev.data.length>4*1024*1024)throw Error("invalid CDP message");
+      m=CdpServerMessage.parse(JSON.parse(ev.data));
+      if(remote.value && m.type==='invitation')throw Error("remote invitation unavailable");
+      if(m.type==='status' && (m.control&&(!m.connected||!m.allowInput)||m.allowFit&&!m.allowInput))throw Error("invalid CDP capability");
     } catch {
-      ws.close();
-      return;
-    }
-    if (remote.value) {
-      if (m.error) {
-        transportError.value = "接続先のVSCode共有を利用できません。接続先のSodashitsuの版と起動設定を確認してください";
-        note.value = transportError.value; launchPending.value = false; ws.close(); return;
-      }
-      if (m.event !== "vscode.cdp" || !m.data || typeof m.data !== "object") return;
-      m = m.data;
+      note.value="共有元からの応答を確認できません。";retire();return;
     }
     if (m.type === "status") {
       devices.value = Array.isArray(m.devices) ? m.devices.filter((d: Device) =>
         d && typeof d.id === "string" && typeof d.title === "string" &&
         typeof d.online === "boolean" && typeof d.busy === "boolean") : [];
+      const confirmed=!!forgetting.value && !devices.value.some(d=>d.id===forgetting.value);
+      if(confirmed){forgetting.value="";forgetNotice="共有元は一覧にありません。";}
       if (!devices.value.some(d => d.id === selectedDevice.value))
         selectedDevice.value = devices.value.find(d => d.online && !d.busy)?.id ?? devices.value[0]?.id ?? "";
-      launcherAvailable.value = m.launcherAvailable === true;
-      launcherBusy.value = m.launcherBusy === true;
-      launchPending.value = m.launchPending === true;
+      launcherAvailable.value = m.launcherAvailable;
+      launcherBusy.value = m.launcherBusy;
+      launchPending.value = m.launchPending;
       connected.value = m.connected === true;
       if (connected.value) launchTargets.value = [];
       allowInput.value = m.allowInput === true;
@@ -216,58 +230,43 @@ function connect(): void {
           : "閲覧中"
         : "共有元が接続されていません";
       if (!connected.value) {
-        ++frameEpoch;
+        ++frameEpoch;decoding=false;lastSeq=0;revokeFrames();
         width = height = 0;
         canvas.value?.getContext("2d")?.clearRect(0, 0, canvas.value.width, canvas.value.height);
       } else invitationToken.value = "";
-    } else if (m.type === "launcherState") {
-      launcherBusy.value = m.busy === true;
-    } else if (m.type === "launchTargets") {
-      launchTargets.value = Array.isArray(m.targets) ? m.targets.filter((t: {id:string;title:string}) =>
-        t && typeof t.id === "string" && typeof t.title === "string") : [];
-      launchTarget.value = launchTargets.value[0]?.id ?? "";
-      launchPending.value = false;
-      if (launchTargets.value.length === 1) connectLaunched();
+      if(confirmed){note.value=forgetNotice;if(forgetWasActive)retire();forgetWasActive=false;}
     } else if (m.type === "invitation") {
       invitationToken.value = m.token;
       note.value =
         "初回はこのコマンドをWindows側で実行してください（5分・一回限り）。登録後は一覧から接続でき、ブリッジは共有停止後も待機します。";
     } else if (m.type === "error") {
       launchPending.value = false;
+      if(forgetting.value){note.value="登録解除の結果を確認できません。再接続して一覧を確認してください。";retire();return;}
       note.value = String(m.message ?? "接続できませんでした");
     } else if (m.type === "frame" && typeof m.data === "string") {
-      const frameStamp = frameEpoch;
-      const image = new Image();
-      image.src = "data:image/jpeg;base64," + m.data;
+      const frameStamp=frameEpoch;
+      if(decoding || m.seq<=lastSeq){note.value="画像の順序が不正です";send({type:"stop"});return;}
+      decoding=true;
+      let url:string|undefined;
       try {
-        await image.decode();
-        if (epoch !== generation || frameStamp !== frameEpoch || !connected.value || !canvas.value)
-          return;
-        if (
-          image.naturalWidth > 4096 ||
-          image.naturalHeight > 4096 ||
-          image.naturalWidth * image.naturalHeight > 8000000
-        )
-          throw new Error("image too large");
-        canvas.value.width = image.naturalWidth;
-        canvas.value.height = image.naturalHeight;
-        canvas.value.getContext("2d")?.drawImage(image, 0, 0);
-        if (width !== m.width || height !== m.height) cancelWheel();
-        width = m.width;
-        height = m.height;
-        sourceSize.value = { width, height };
-        canvas.value.dataset.frame = String(m.seq);
-        send({ type: "ack", seq: m.seq });
+        url=blobUrls.create(m.data);
+        const image=new Image();image.src=url;await image.decode();
+        if(epoch!==generation||frameStamp!==frameEpoch||!selected.current()||!connected.value||!canvas.value)return;
+        if(image.naturalWidth<1||image.naturalHeight<1||image.naturalWidth>4096||image.naturalHeight>4096||image.naturalWidth*image.naturalHeight>8000000)throw Error('image too large');
+        canvas.value.width=image.naturalWidth;canvas.value.height=image.naturalHeight;
+        const context=canvas.value.getContext("2d");if(!context)throw Error("描画先がありません");context.drawImage(image,0,0);
+        if(width!==m.width||height!==m.height)cancelWheel();
+        width=m.width;height=m.height;sourceSize.value={width,height};canvas.value.dataset.frame=String(m.seq);
+        lastSeq=m.seq;send({type:"ack",seq:m.seq});
       } catch {
-        if (epoch === generation && frameStamp === frameEpoch) {
-          note.value = "画像を読み込めませんでした";
-          send({ type: "stop" });
-        }
-      }
+        if(epoch===generation&&frameStamp===frameEpoch&&selected.current()) {note.value="画像を読み込めませんでした";send({type:"stop"});}
+      } finally {if(frameStamp===frameEpoch)decoding=false;if(url)blobUrls.revoke(url);}
+
     }
   };
   ws.onclose = () => {
     if (epoch !== generation) return;
+    retire();
     connected.value = control.value = false;
     launchPending.value = launcherBusy.value = false;
     invitationToken.value = "";
@@ -275,7 +274,8 @@ function connect(): void {
     ++frameEpoch;
     width = height = 0;
     canvas.value?.getContext("2d")?.clearRect(0, 0, canvas.value.width, canvas.value.height);
-    note.value = transportError.value || "接続が終了しました。再接続してください";
+    note.value = forgetting.value ? "登録解除の結果を確認できません。再接続して一覧を確認してください。" : forgetNotice || transportError.value || "接続が終了しました。再接続してください";
+    forgetting.value="";forgetWasActive=false;
   };
   ws.onerror = () => {
     note.value = "接続できませんでした";
@@ -385,7 +385,7 @@ function hidden(): void {
 watch(
   () => props.enabled,
   (enabled) => {
-    if (!enabled) { relinquish(); leaveMaximized(); }
+    if (!enabled) { relinquish(); send({type:"stop"}); retire(); leaveMaximized(); }
   },
 );
 watch(fit, active => {
@@ -397,6 +397,7 @@ watch(fit, active => {
     if (control.value && allowFit.value) send({ type: "viewport", size: null });
   }
 });
+watch(()=>cdp?.stamp.value,()=>{if(lease&&!lease.current()){retire();connected.value=control.value=false;note.value="接続先が変わりました。再接続してください";}});
 watch(connected, active => { if (!active) leaveMaximized(); });
 watch([connected, control, allowFit], ([connected, control, allowed]) => {
   if (!connected || !control) cancelWheel();
@@ -419,7 +420,9 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   relinquish();
+  send({type:"stop"});
   ++generation;
+  retire();
   clearTimeout(fitTimer);
   resizeObserver?.disconnect();
   socket.value?.close();
@@ -440,10 +443,10 @@ onBeforeUnmount(() => {
         </option>
       </select>
       <button data-assistant-action :disabled="!enabled || connected || !selected?.online || selected.busy" @click="attachRegistered">接続</button>
-      <button data-assistant-action :disabled="!enabled || !selected" @click="focusSurface(); send({ type: 'forget', deviceId: selectedDevice })">登録を解除</button>
+      <button data-assistant-action :disabled="!enabled || !selected || !!forgetting" @click="focusSurface(); send({ type: 'forget', deviceId: selectedDevice })">登録を解除</button>
     </div>
     <p v-if="machineLabel" class="connection-tools">接続先: {{ machineLabel }}</p>
-    <p v-if="remote && !launcherAvailable && socket?.readyState === 1" class="connection-tools">共有するPCの「設定 → VSCode共有」で自動起動を許可してください。対応するWindows/WSLではhelperを自動起動します。</p>
+    <p v-if="remote && !launcherAvailable && socket?.readyState === 1" class="connection-tools">この接続では自動起動を利用できません。共有するPCで先に共有元を登録してください。</p>
     <div v-if="launcherAvailable" class="connection-tools">
       <button data-assistant-action :disabled="!enabled || connected || launchPending || launcherBusy || socket?.readyState !== 1" @click="launchWindows">VSCodeを起動・接続</button>
       <p>このSodashitsuサーバー側のVSCodeを共有します。起動済みなら再利用します。</p>
@@ -497,7 +500,7 @@ onBeforeUnmount(() => {
       <button data-assistant-action v-if="connected" :disabled="!enabled" title="ブラウザのタブ内全体へ最大化。Escでも元に戻せます"
         :aria-pressed="maximized" @click="toggleMaximize">{{ maximized ? '元に戻す' : '最大化' }}</button>
     <label v-if="control && allowFit" class="fit-toggle" title="Windows側で開いている同じVSCodeのレイアウトも変わります"><input v-model="fit" type="checkbox" />表示領域に合わせる</label>
-      <button data-assistant-action v-if="socket?.readyState === 3" :disabled="!enabled" @click="connect">再接続</button>
+      <button data-assistant-action v-if="!socket || socket.readyState === 3" :disabled="!enabled" @click="connect">再接続</button>
       </div>
       <button data-assistant-feature v-if="connected" type="button" class="viewer-collapse-button" :aria-expanded="!toolbarCollapsed"
         :aria-label="toolbarCollapsed ? '操作バーを表示' : '操作バーを畳む'"

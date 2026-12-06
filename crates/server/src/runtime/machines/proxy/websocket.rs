@@ -67,6 +67,7 @@ fn check_browser_input(text: &str, maximum: usize, allow_questions: bool) -> Res
 enum Lane {
     Terminal,
     Desktop,
+    Cdp,
 }
 
 pub(in crate::runtime) struct Upgrade {
@@ -88,6 +89,9 @@ impl Relay {
     }
     pub fn prepare_desktop(self: &Arc<Self>, scope: Scope, caller: CallerGrant) -> Result<Upgrade> {
         self.prepare_lane(scope, caller, None, Lane::Desktop)
+    }
+    pub fn prepare_cdp(self: &Arc<Self>, scope: Scope, caller: CallerGrant) -> Result<Upgrade> {
+        self.prepare_lane(scope, caller, None, Lane::Cdp)
     }
     fn prepare_lane(
         self: &Arc<Self>,
@@ -152,6 +156,7 @@ async fn websocket(
             match lane {
                 Lane::Terminal => sodashitsu_machines::control::ChannelKind::Ws,
                 Lane::Desktop => sodashitsu_machines::control::ChannelKind::Desktop,
+                Lane::Cdp => sodashitsu_machines::control::ChannelKind::Cdp,
             },
         )
         .await
@@ -405,9 +410,12 @@ async fn exchange(
     let request = if lane == Lane::Terminal {
         peer_request(origin)?
     } else {
-        let mut request = "ws://machine.invalid/api/v1/desktop-share"
-            .into_client_request()
-            .map_err(|_| Error::Internal)?;
+        let path = if lane == Lane::Cdp {
+            "ws://machine.invalid/api/v1/cdp-view"
+        } else {
+            "ws://machine.invalid/api/v1/desktop-share"
+        };
+        let mut request = path.into_client_request().map_err(|_| Error::Internal)?;
         request.headers_mut().insert(
             header::SEC_WEBSOCKET_PROTOCOL,
             axum::http::HeaderValue::from_static(PROTOCOL),
@@ -416,6 +424,8 @@ async fn exchange(
     };
     let browser_input_bytes = if lane == Lane::Desktop {
         sodashitsu_protocol::desktop_view::CONTROL_BYTES
+    } else if lane == Lane::Cdp {
+        sodashitsu_protocol::desktop_cdp::VIEWER_BYTES
     } else {
         websocket_input_bytes(browser.scope)
     };
@@ -433,6 +443,8 @@ async fn exchange(
             sodashitsu_protocol::desktop_view::JPEG_BYTES
                 + sodashitsu_protocol::desktop_view::HEADER_BYTES
                 + 2
+        } else if lane == Lane::Cdp {
+            sodashitsu_protocol::desktop_cdp::WS_BYTES
         } else {
             STATE_BYTES
         }))
@@ -440,6 +452,8 @@ async fn exchange(
             sodashitsu_protocol::desktop_view::JPEG_BYTES
                 + sodashitsu_protocol::desktop_view::HEADER_BYTES
                 + 2
+        } else if lane == Lane::Cdp {
+            sodashitsu_protocol::desktop_cdp::WS_BYTES
         } else {
             STATE_BYTES
         }));
@@ -482,6 +496,9 @@ async fn exchange(
                 Message::Text(text) => {
                     if lane == Lane::Desktop {
                         sodashitsu_protocol::desktop_view::ViewerMessage::parse(text.as_bytes())
+                            .map_err(|_| Error::InvalidInput)?;
+                    } else if lane == Lane::Cdp {
+                        sodashitsu_protocol::desktop_cdp::Viewer::parse(text.as_bytes())
                             .map_err(|_| Error::InvalidInput)?;
                     } else if let Some(id) =
                         match file_relay_input(&text, browser_input_bytes, browser_files)? {
@@ -564,7 +581,10 @@ async fn exchange(
                 // frames, whose smaller per-frame limit is enforced by B.
                 RemoteMessage::Text(text)
                     if lane == Lane::Terminal
-                        || text.len() <= sodashitsu_protocol::desktop_view::CONTROL_BYTES =>
+                        || lane == Lane::Desktop
+                            && text.len() <= sodashitsu_protocol::desktop_view::CONTROL_BYTES
+                        || lane == Lane::Cdp
+                            && text.len() <= sodashitsu_protocol::desktop_cdp::WS_BYTES =>
                 {
                     Message::Text(
                         Utf8Bytes::try_from(Bytes::from(text)).map_err(|_| Error::InvalidInput)?,
@@ -572,14 +592,15 @@ async fn exchange(
                 }
                 RemoteMessage::Text(_) => return Err(Error::ObservationLimit),
                 RemoteMessage::Binary(bytes)
-                    if bytes.len()
-                        <= if lane == Lane::Desktop {
-                            sodashitsu_protocol::desktop_view::JPEG_BYTES
-                                + sodashitsu_protocol::desktop_view::HEADER_BYTES
-                                + 2
-                        } else {
-                            FRAME_BYTES
-                        } =>
+                    if lane != Lane::Cdp
+                        && bytes.len()
+                            <= if lane == Lane::Desktop {
+                                sodashitsu_protocol::desktop_view::JPEG_BYTES
+                                    + sodashitsu_protocol::desktop_view::HEADER_BYTES
+                                    + 2
+                            } else {
+                                FRAME_BYTES
+                            } =>
                 {
                     Message::Binary(bytes)
                 }

@@ -13,6 +13,8 @@ mod assets;
 pub(crate) mod bridge;
 mod caller;
 #[cfg(target_os = "linux")]
+mod cdp_share;
+#[cfg(target_os = "linux")]
 mod child_group;
 #[cfg(target_os = "linux")]
 mod clipboard_images;
@@ -207,6 +209,8 @@ struct Shared {
     desktop_settings: desktop_share::settings::DesktopSettingsStore,
     #[cfg(target_os = "linux")]
     desktop_owner: Arc<desktop_share::Owner>,
+    #[cfg(target_os = "linux")]
+    cdp: Arc<cdp_share::Service>,
     #[cfg(target_os = "linux")]
     custom_commands: Arc<custom_commands::Service>,
     #[cfg(target_os = "linux")]
@@ -405,6 +409,8 @@ impl Server {
         let desktop_settings =
             desktop_share::settings::DesktopSettingsStore::load(files.clone(), clients.clone())
                 .await?;
+        #[cfg(target_os = "linux")]
+        let cdp = cdp_share::Service::load(files.clone()).await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
         }
@@ -532,6 +538,8 @@ impl Server {
             desktop_settings,
             #[cfg(target_os = "linux")]
             desktop_owner: Arc::new(desktop_share::Owner::default()),
+            #[cfg(target_os = "linux")]
+            cdp,
             #[cfg(target_os = "linux")]
             agent_usage,
             #[cfg(target_os = "linux")]

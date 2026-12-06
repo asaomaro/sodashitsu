@@ -16,6 +16,7 @@ import { createNativeMachines } from '../../../../candidate/native-machines';
 import { NativeMachineSwitch } from '../../../../candidate/native-machine-switch';
 import { createNativePreviewPort, type NativePreviewPort } from '../../../../candidate/native-preview-port';
 import { createNativeDesktopPort, type NativeDesktopPort } from '../../../../candidate/native-desktop-port';
+import {createNativeCdpPort,type NativeCdpPort} from '../../../../candidate/native-cdp-port';
 import { nativeConnection } from '../../../../candidate/native-connection';
 import { projectSession } from '../../../../candidate/native-projection';
 import { MachineClient } from '../../../../src/machine-client';
@@ -43,7 +44,7 @@ import { installEngageGuard } from "./display/engageGuard.js";
 import {
   ActionDispatcherKey,
   AskControllerKey,
-  ConnectionKey, NativeCompositionKey, NativePreviewKey, NativeDesktopKey,
+  ConnectionKey, NativeCompositionKey, NativePreviewKey, NativeDesktopKey, NativeCdpKey,
   ExtensionControllerKey,
   DisplayControllerKey,
   DisplayHostKey,
@@ -161,10 +162,11 @@ let rootHandoff:Promise<void>=Promise.resolve();
 const routeBox:{current?:NativeMachineSwitch}={};
 const previewPortBox:{current?:NativePreviewPort}={};
 const desktopPortBox:{current?:NativeDesktopPort}={};
+const cdpPortBox:{current?:NativeCdpPort}={};
 function endMachineLogin(): void {
   if(rootEnding)return;
   rootEnding=true;rootAuthGeneration++;
-  previewPortBox.current?.refresh(true);desktopPortBox.current?.refresh(true);
+  previewPortBox.current?.refresh(true);desktopPortBox.current?.refresh(true);cdpPortBox.current?.refresh(true);
   machineSwitcherBox.current?.invalidate();routeBox.current?.clear();
   viewerTabs.bindCatalog(undefined);rootWebPreferences?.close();rootWebPreferences=null;
   const monitor=rootMachineMonitor;rootMachineMonitor=null;rootGraphPort?.stopGraph();rootGraphPort=null;monitor?.dispose();
@@ -190,13 +192,13 @@ function startMachineMonitor(): void {
     machines: packet => {
       if(rootMachineMonitor!==monitor)return;
       machines.observeNative(packet);
-      if(packet.kind==='catalog'){nativeMachines.observe(packet.catalog);routeBox.current?.observe(packet.catalog);previewPortBox.current?.refresh();desktopPortBox.current?.refresh();}
+      if(packet.kind==='catalog'){nativeMachines.observe(packet.catalog);routeBox.current?.observe(packet.catalog);previewPortBox.current?.refresh();desktopPortBox.current?.refresh();cdpPortBox.current?.refresh();}
     },
-    machinesReset: () => {if(rootMachineMonitor===monitor){machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);previewPortBox.current?.refresh();desktopPortBox.current?.refresh();}},
+    machinesReset: () => {if(rootMachineMonitor===monitor){machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);previewPortBox.current?.refresh();desktopPortBox.current?.refresh();cdpPortBox.current?.refresh();}},
     phase: phase => {
       if(rootMachineMonitor!==monitor)return;
       if(machines.selectedId!==LOCAL_MACHINE_ID)previewPortBox.current?.refresh(true);
-      desktopPortBox.current?.refresh(true);
+      desktopPortBox.current?.refresh(true);cdpPortBox.current?.refresh(true);
       if(phase==='ready'&&machines.selectedId===LOCAL_MACHINE_ID)void desktopPortBox.current?.getSettings().catch(()=>{});
       if(phase!=='ready'){rootWebPreferences?.close();machines.setSummaryConnected(LOCAL_MACHINE_ID,false);machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);}
       if(phase==='ready')rootWebPreferences?.open();
@@ -951,6 +953,13 @@ const desktopPort=createNativeDesktopPort({selected:()=>machines.selectedId,remo
   if(!monitor||!id||!target||monitor.phase!=='ready'||rootEnding)return;
   return {client:monitor,current:()=>!rootEnding&&auth===rootAuthGeneration&&rootMachineMonitor===monitor&&monitor.phase==='ready'&&monitor.connectionId===id&&connection.client.connectionId===target};
 }});
+const cdpPort=createNativeCdpPort({selected:()=>machines.selectedId,remote:()=>route.captureCdpRemote(),root:()=>{
+  const monitor=rootMachineMonitor,id=monitor?.connectionId,target=connection.client.connectionId,auth=rootAuthGeneration;
+  if(!monitor||!id||!target||monitor.phase!=='ready'||rootEnding)return;
+  return {current:()=>!rootEnding&&auth===rootAuthGeneration&&rootMachineMonitor===monitor&&monitor.phase==='ready'&&monitor.connectionId===id&&connection.client.connectionId===target};
+}});
+cdpPortBox.current=cdpPort;
+connection.onOpened(()=>cdpPort.refresh(true));connection.onClosed(()=>cdpPort.refresh(true));
 desktopPortBox.current=desktopPort;
 connection.onOpened(()=>{desktopPort.refresh(true);if(machines.selectedId===LOCAL_MACHINE_ID)void desktopPort.getSettings().catch(()=>{});});
 connection.onClosed(()=>desktopPort.refresh(true));
@@ -992,7 +1001,7 @@ const machineSwitcher = new MachineSwitcher({
     fileTransfer.resetForMachineSwitch();extensionController.resetForMachineSwitch();graphTerminal.resetForMachineSwitch();
     connection.apps.close();displayController.resetForMachineSwitch();delete terminalOptions.windowsPty;
   },
-  retire:()=>{desktopPort.refresh(true);previewPort.refresh(true);const token=connection.retireMachineTarget();connection.port.retireRealm();return token;},
+  retire:()=>{cdpPort.refresh(true);desktopPort.refresh(true);previewPort.refresh(true);const token=connection.retireMachineTarget();connection.port.retireRealm();return token;},
   nextTick:()=>nextTick(),disposeTerminals:()=>registry.disposeAll(),
   install:(token,target)=>{
     connection.client.installTarget(token,target.kind==='local'?{kind:'local'}:{kind:'machine',transport:target.transport});
@@ -1168,6 +1177,7 @@ app.provide(ConnectionKey, conn);
 app.provide(NativeCompositionKey, connection);
 app.provide(NativePreviewKey,previewPort);
 app.provide(NativeDesktopKey,desktopPort);
+app.provide(NativeCdpKey,cdpPort);
 app.provide(NativeMachinesKey, nativeMachines);
 app.provide(UsageInsightsPortKey,(machineId,params,current)=>{
  if(machineId!==LOCAL_MACHINE_ID || machines.selectedId!==LOCAL_MACHINE_ID)

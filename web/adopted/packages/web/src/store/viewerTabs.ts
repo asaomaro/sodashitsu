@@ -43,7 +43,7 @@ export const useViewerTabsStore = defineStore("viewerTabs", () => {
     selectionGeneration++;selected.value[scope.value] = id;
   }
   async function create(p: Omit<ViewerTab, "id">) {
-    if(p.kind!=="web-preview" && p.kind!=="desktop")throw new Error("viewer unavailable");
+    if(p.kind!=="web-preview" && p.kind!=="desktop" && p.kind!=="vscode")throw new Error("viewer unavailable");
     const target=owner(),generation=catalogGeneration,selection=selectionGeneration,selectedScope=scope.value;
     const tab:ViewerTab={...p,id:crypto.randomUUID(),label:validLabel(p.label)};
     const rows=await target.mutate(rows=>{

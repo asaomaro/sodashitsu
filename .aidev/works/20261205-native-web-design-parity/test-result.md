@@ -1657,3 +1657,57 @@ Tests 1 failed (1)
 D98はlocalにも作用するため、既存D96のCopilot手動要約GUIを変更後に1回再実行し、実sodactl report/session-state/runner subprocessから生成・増分・再構築・cacheと同runのsession変更で旧出力を除外し、新入力だけの生成まで成功した。rootがfresh要約の画像を確認した。
 
 実OS Portalの許可・画素・入力・配信中sourceの実OS終了は未検証。worker dir再割当だけでprocess exec/pipe drainを実証したとは言わない。音声/clipboard/files/agent、他OS、T6全体taskcheck、T7正式配布と全画像、最終reviewは未完了。既存受入範囲の進捗率はこの候補checkpointで増やさない。
+
+## D99 CDP実装前のsource事前確認
+
+原典の外部companion3ファイルとMITをtools/vscode-cdpへ無改変で取り込み、Node --check 3件成功。source byte識別は同PROVENANCE.mdに保持する。通常Rust backendがNodeを起動する機能ではない。
+
+- `cdp-source-preflight-v1`: exit 1、20.363秒、log SHA-256 `c8c04e5b16ba8ce6b0ac0a0b77f8974617d0f108af94c28ab269830c7c47647d`。
+- `cdp-source-preflight-diagnose-v1`: exit 1、20.26秒、log SHA-256 `cee1895ca2b49f98328412bf0dc149e8d8598acc8763161a3733ec627b4a2945`。
+- `cdp-source-preflight-v2`: exit 0、3.556秒、log SHA-256 `858af2490dc512df4569f6a95ffe7717af835c907a2479800bf2c43f7a2ef2d4`。
+
+初回/診断はChromeのSingletonSocket用TMPDIRが.git配下で長すぎて起動前に失敗した。依存ライブラリ欠落ではない。実stderrの先頭行:
+
+```text
+[1431010:1431010:1206/180655.876372:FATAL:chrome/browser/process_singleton_posix.cc:313] Socket path too long: /workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/next-native-remote/cdp/gui/run-source-diagnose-v1/source-hdomhi/org.chromium.Chromium.0DZtBQ/SingletonSocket.
+```
+
+rootがprivate preflightの結果変数shadowと診断出力を補正し、OS一時フォルダの短い私有`/tmp/soda-cdp-…`へ移した。同じ実Chromiumのport-zero、実file workbench、実`/json/list`、同ポートWSを使い、元toolsのtargets/CdpSocket/CdpCaptureからJPEG2枚、source側CDP ACK3回、viewer-seq ACK2回、800×600、無許可入力0、明示操作後の日本語DOM入力、操作解除後の入力拒否、capture stopと所有Chromeの終了が成功した。偽のDevTools一覧/WSやSodashitsuは使わない。
+
+これはfixture/sourceの成立確認に限る。Sodashitsu Rust relay、device登録/失効、実SSH、採用Vueのcanvas描画、実VSCode/Electron/Windowsは未検証。CDP backend/Web候補は別Terraがprivate patchを準備中で、まだ製品へ適用していない。正式T6全体taskcheckや進捗受入率には数えない。
+
+### D99 Web候補の先行検査
+
+rootが全読したfrozen cdp-web.patch＋v2deltaだけを候補sourceへ適用。別contextがlease/current・active-only mount・async blob/paint退役・forget不明→手動再接続/一覧確認を限定静的点検し、具体指摘なし。sourceにあるだけでまだbundle/配布へは反映していない。Rustのcapability宣言と接続処理は未適用。
+
+`cdp-web-v1`: exit 0、17.923秒、log SHA-256 `e92481c196edaec20ce51908bdf65c510ffed31076e4fbe931f35cee33b78b0b`。新port/protocol4件と変更に関わる切替/viewer17件の合計21件、候補vue-tscが成功。旧Webの全suite/正式GUIの代替ではない。loose作業ファイルにある未提案の探索変更は採用していない。
+
+### D99 CDP候補：適用後の短時間検査
+
+- 凍結Rust base、control v2、device-failure差分を一次読解・限定独立点検後に適用。操作解除の入力世代、失敗した登録解除のunavailable、pending解除時のBusy、実送出時のavailability、Cookie拒否、停止中同shareフレームの破棄を含む。正式T6全体点検とは区別する。
+- `cdp-domain-v1`: exit0だがprotocolのjson feature未指定で対象0件。検証成功の件数に含めない。修正した `cdp-domain-v2`（`cargo test --release --locked -p sodashitsu-protocol --features json desktop_cdp`）は1件成功、exit0、26.068秒、ログSHA `a82dc5ee08425146fe4bca8aec19139118b91717b78e1f5b559f92fb4df8f117`。
+- `cdp-bundle-v1`: 既存候補Viteビルドexit0、2.913秒、ログSHA `441a42d1681fb51d8a67c1650aaef18cc1273c03815d59fd2b910726b9f3e8ff`。main `index-BGQ6HbWN.js`。通常配布への切替や実サーバー接続の成功はこの検査から主張しない。
+- 証跡は既存private command runnerの同label JSON/logを参照。serverの型検査/対象実行・通常bin・実A/BSSH GUIは引き続き確認する。
+
+- `cdp-check-v1`: server/lib+tests型検査exit101、77.757秒、ログSHA `67628c98143508a59b611b8d743221490908e58d60981b086d59d7f4a852afea`。devicesのpool receiver借用とclosureの同Arc moveが衝突するE0505を検出。poolハンドルをcloneしてからstartする最小修正と、新規unused SinkExt import4件の除去をまとめた。behaviorを変えず、修正後の同型検査を実施する。
+
+- `cdp-check-v2`: 修正後のserver/lib+tests型検査exit0、64.769秒、ログSHA `1ffc5cefacbd29467155b1da32dc02fb4aa51ab95111873182d3f6fc892359df`。既存警告は残る。続く `cdp-server-v1` でCDP対象lib試験と通常soda buildを実施し、sourceをその間固定する。
+
+- `cdp-server-v1`: exit101、495.927秒、ログSHA `7ca19c93be4c55df09ac4db53bca1a313fd36ee9a825deebd3db161dcc34a1a8`。コンパイル後の対象8件は7成功・1失敗。登録/停止/再接続の試験末尾でShutdownIncompleteとなった。fixtureが受信したcredential Outを同名JSON変数でshadowし、保持中ClientLeaseをshutdown後まで解放していないことを確認。実socket送信と同様にproof確認・JSON読取後にOutを明示dropする試験だけの修正を行った。productionのlease保持規則は緩和しない。
+- 通常bin buildは前のrunnerが最初の失敗で停止したため未実施。`cdp-server-v2` は通常bin buildを先に行い、その後同じ8件を確認する。通常bin完成後は同じ固定ソースのGUIを、試験コンパイルと重複させて待ち時間を減らす。
+
+- `cdp-server-v2`: exit0、665.023秒、ログSHA `2ec4d887a89ed6b6c218eda3cf4a74779b2d2ac50d3aaf816913f21ae8d261dd`。通常bin build後、対象libの8件すべて成功（0.34秒）。bin SHA `0d2ea5a93d2ce77a09ad6f2c169bea112881cb79efcae05eb3698f4a20ea69fe`。
+- `cdp-browser-v2`（GUIv4）: exit1、42.125秒、ログSHA `acde686658ce65088e5fa37b2e3f72099f40ce19def3f47a9ab1f7af9b565f31`。実Chrome/実SSHの登録・画素・日本語DOM・fit・停止・再接続・解除はbrowser-observationsまで完了、errorsは0。ただし終了を8秒で打ち切ったため全体成功ではない。
+- `cdp-browser-v3`（GUIv5）: 同じbin/bundleで再確認、exit1、66.224秒、ログSHA `d29a2c12b5b54850a1e9d74284d15dfc75d0874de8cedd782b73de98cfa1aa00`。既存stop_aの15秒と各context/peer終了に合わせて最大45秒の条件待ちにし、不変assert/非0拒否を維持。browser操作は再び完了したが、強制終了なしでB停止が約11.4秒・code1となった。A停止とファイル不変・peer終了の後に失敗した。従って待機期限だけの問題として解消扱いにしない。
+- 続くGUIv6は同一bin/bundleのまま、B終了失敗時の標準エラー・終了コード・経過時間を伏せ字付きで取得するprivate fixture差分だけを追加。正常終了の判定は変更しない。実OS Portal、実VSCode/Windows/WSL、正式T6全体点検と配布は依然未受入。
+
+- `cdp-browser-v4`（診断fixture v6、通常binは同じ）: exit1、41.151秒、ログSHA `b9feb816adeec4e0408b404bc623f3bc3866f19ff1e0d1681817642c3de54665`。Bのstderrから `ShutdownIncomplete`、10047 ms、code1を取得。
+- 一時stage診断: `cdp-shutdown-diagnostic-build-v1` exit0、158.772秒、ログSHA `34689ae833672e694cc03202602418b2586e7e047e31517f1eeba647f96a7fe1`。診断bin SHA `155c755b200cd96b3d50b68fbbd8f538abc145b32321382b0f59c47082a7a579` を私有保存し、直後に元source 2ファイルのbytes/mode/SHAと通常binを復元・別検査で一致確認。本体に診断コードは残さない。
+- `cdp-shutdown-diagnostic-browser-v1`: exit1、37.491秒、ログSHA `3c4926fabc2bc05decdf1eaaa7523ddd44e772a91b6031c355161343429a8e6e`。操作は完了、終了stageは `bridge_drained.begin` が最後。connections/各worker/summary/preview/machinesは完了済み、clientsとCDP store/peersまでは未到達だった。診断binでの結果を通常配布の成功に数えない。
+- `cdp-regression-negative-v1`: 修正本体を入れず新2試験だけを適用し、元本体3ファイルのSHA/mode一致を確認。exit101、338.356秒、ログSHA `62d02da59cdaee46cf49d8896ae24527a27eb1d43e83c1c221811b7672af8d54`。既存8件成功、退役通知は `retirement observer was not woken by owner close`、初回status失敗は `life.publish(|| ()).is_none()` で想定通り失敗した。負対照test binは私有保持、SHA `6a96c5a9aa4d0e203ea1e2c484c69bea22129a6ef773b02b42ae3ff63d907ea4`。
+- D100/D101の本体2修正を限定独立点検後にまとめて適用。`cdp-boundary-fixes-server-v1` で通常bin→CDP対象→共用mux対象を一回の変更後検証にまとめる。Web/protocolは変更していないため同じ検査を再実行しない。
+
+- `cdp-browser-v5`: 修正後の通常bin SHA `4cd4ca5b68f9c095660d3641af2e3e547b2569045650456735ba45100d70e7e3` と同じ候補bundleで、負対照と同じGUIv6/plain fixtureを実行。exit0、30.386秒、ログSHA `17f1eb7aae9c6b87309fd4714ccded78913d1a1c018a96c78fee6b4a743b104f`。実画素/Japanese source DOM/fit/stop/reconnect/forget、外部companion終了、A/B両serverの正常停止、不変ファイル/実SSH child終了を含めPASS。pageerror0、rootは最終画像を目視。診断用stage記録は通常binに含まない。
+
+- `cdp-boundary-fixes-server-v1`: exit0、703.966秒、ログSHA `7ee2f1391dfb97e8d41a8f854b6208d8f9de3deb63415674a29e4605bb078034`。通常bin build、修正後CDP10件、共用mux26件が成功。2件が両filterへ重複するため、serverの一意な成功は34件（実行36件）。正例test bin SHA `5c245d5070bd83b7e00f63821d07c354d61b4548e51f3b0a87172fb0109b9e7c`。退役通知と初回statusの新2試験は同じ負対照試験から成功へ変化した。通常bin/同GUIの終了失敗解消も確認でき、終了条件の緩和や診断コードの残置はない。
+- 最終 `aidev verify --strict` と migration-progress整合検査は成功。D99–D101は候補の限定チェックポイントであり、T6全体taskcheck・T7正式配布・実VSCode/Windows/WSL・原典全画面比較・fresh finalは未完了。進捗率は82.7%/67.2%のままとする。別件11WIPは今回の対象から除外する。

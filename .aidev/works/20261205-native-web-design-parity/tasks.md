@@ -88,6 +88,7 @@
       接続管理の追加対象: 採用ConnectionsScreen/injection/native-main、candidate native-machinesと既存MachineClient/MachineOperations、rootのmachineMonitor。D86のroot login・実revision・receipt・catalog失効と遅い応答を限定単体/実SSH候補GUIで確認。原典のレイアウトを保ち、第三欄はnativeが要求する状態フォルダと明示する。
       切替/previewの追加対象: 既存MachineSwitcher/machines/Sidebar、Client退役・editor realm・native-machine-switchとroot normal observer、既存viewerTabs/WebPreviewと現PreviewViewer/共有WebPreferences。D87–D91のroot所有・checked scope・受理済み結果保持とcatalog保存を同じT6で接続する。desktop/vscodeのcatalog種類だけを表示機能の完成と数えない。
       Linux desktopの追加対象: 原典RemoteDesktopWindow/DesktopSettings/Portal helper、current ChildGroup・保存writer・専用machine mux/source fenceと採用native desktop port。D97のdefault-off policy、実peer許可、受領済みCASの所有、単一sourceのdrain、入力解除とJPEGを同じT6で接続する。依存不足・未許可・実helper終了は成功に偽装しない。実OS画素/入力、clipboard/files、他OSと正式T6全体点検は対象限定検査と分けて未了を維持する。
+      CDPの追加対象: 原典DesktopCdpView/Devices/Relay/Peer、外部vscode-desktop companionと既存device/relay/E2E、current auth/persist/machine mux/物理fence。D99のBでの招待・任意登録→Aから選択/閲覧/明示操作/fit/停止/forgetとsource/owner失効を同じT6で結ぶ。外部clientはcore Node依存にせず、Windows/WSL自動起動と実VSCode確認を残差として記録する。
       検証: 機器/SSH と切替、実 helper の preview、遠隔 desktop の映像・操作・ファイル/clipboard を結ぶ。許可された接続先、offer/期限、失効、機器をまたぐ値・入力・フォーカスの隔離を確認し、権限・所有・接続の寿命を独立点検する。
 
 - [ ] T7: 配布入口を切り替え、重複を整理し、正式検証を準備する
@@ -183,3 +184,5 @@ T6追加実績（D95）: 実Bペインのsodactl要求を既存previewへ表示�
 T4残対応（D96）: Copilot現在会話の手動要約/更新/再構築/cacheを、原典と既存runner/記録読取を再用して接続する。対象はagent-usage Source summary、server summary record/jobs/storageと元cache参照点、Web agent-summary decoder/ConversationWindowと対応試験。入力元と実行側IDを区別し、同FD header/cursor/保存時の原典照合・古い表示退役を確認する。T4全体taskcheckで状態/保存/権限を点検、ACはT4既存AC2/AC4/AC5/AC-I1/AC-I2/AC-I4へ対応する。
 
 T4追加実績（D96）: Copilot現在会話から既存要約画面の生成/増分更新/再構築/cacheを接続。Source9・Web17・server29対象試験と型/bundle/通常bin、実GUIの各1回生成・cache非生成・同run会話切替後の旧結果退役/新本文だけの生成を確認。ヘッダー/右クリックに残ったCopilot除外も解除し、原典template/CSSを維持。外部モデル品質、Copilot自動/通知要約、追加provider/遠隔・正式T4全体点検/配布受入は未了のまま。
+
+T6 CDP候補の追加実績（D99–D101）: 原典DesktopCdpViewと外部companionを専用Rust lane/current hash registryへ接続。実Chromium/実SSHで招待・登録、B一覧から接続、画素、閲覧時の非入力、明示操作・日本語DOM・fit・停止・再接続・解除と正常終了を候補で確認。停止時の共有mux退役通知競合と、初回status失敗時のlease保持を負対照で再現し修正。protocol1件・Web21件/型/build・server一意34件を確認し、実VSCode/Windows/WSL自動起動、T6全体taskcheck・正式配布受入を完了とはしない。全体進捗率は据置き。

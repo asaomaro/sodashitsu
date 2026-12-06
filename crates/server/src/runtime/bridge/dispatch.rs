@@ -40,6 +40,9 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
     if kind == ChannelKind::Desktop {
         return method == Method::GET && path == "/api/v1/desktop-share";
     }
+    if kind == ChannelKind::Cdp {
+        return method == Method::GET && path == "/api/v1/cdp-view";
+    }
     if kind == ChannelKind::TerminalFileDownload {
         let fields: Vec<_> = path.split('/').collect();
         return method == Method::GET
@@ -141,7 +144,10 @@ fn valid_headers(request: &Request, kind: ChannelKind) -> bool {
     {
         return false;
     }
-    if matches!(kind, ChannelKind::Ws | ChannelKind::Desktop) {
+    if matches!(
+        kind,
+        ChannelKind::Ws | ChannelKind::Desktop | ChannelKind::Cdp
+    ) {
         if headers
             .get("connection")
             .and_then(|v| v.to_str().ok())
@@ -233,6 +239,7 @@ fn router(
     shared: Arc<Shared>,
     kind: ChannelKind,
     desktop_slot: crate::runtime::desktop_share::slot::WriteSlot,
+    cdp_slot: crate::runtime::cdp_share::authority::WriteSlot,
 ) -> Router {
     let routes = if kind == ChannelKind::OperatorRequests {
         operator::router(shared.clone())
@@ -241,6 +248,7 @@ fn router(
     };
     routes
         .layer(axum::Extension(desktop_slot))
+        .layer(axum::Extension(cdp_slot))
         .layer(middleware::from_fn_with_state(
             Admission { shared, kind },
             admit,
@@ -269,10 +277,12 @@ struct OwnedIo {
     _resource: OwnedSemaphorePermit,
     download_slot: Option<transport::terminal_file::WriteSlot>,
     desktop_slot: Option<crate::runtime::desktop_share::slot::WriteSlot>,
+    cdp_slot: Option<crate::runtime::cdp_share::authority::WriteSlot>,
 }
 impl Drop for OwnedIo {
     fn drop(&mut self) {
         if self.desktop_slot.as_ref().is_some_and(|slot| slot.armed())
+            || self.cdp_slot.as_ref().is_some_and(|slot| slot.armed())
             || self
                 .download_slot
                 .as_ref()
@@ -307,6 +317,7 @@ impl OwnedIo {
             .as_ref()
             .is_some_and(|slot| slot.get().is_some())
             || self.desktop_slot.as_ref().is_some_and(|slot| slot.armed())
+            || self.cdp_slot.as_ref().is_some_and(|slot| slot.armed())
     }
 }
 impl AsyncWrite for OwnedIo {
@@ -372,6 +383,7 @@ pub(super) async fn serve(
     };
     let slot = transport::terminal_file::WriteSlot::default();
     let desktop_slot = crate::runtime::desktop_share::slot::WriteSlot::default();
+    let cdp_slot = crate::runtime::cdp_share::authority::WriteSlot::default();
     let retired = stream.retired();
     let physical_drained = stream.physical_drained();
     let fence = if kind == ChannelKind::TerminalFileDownload {
@@ -427,6 +439,31 @@ pub(super) async fn serve(
             return;
         }
         Some(fence)
+    } else if kind == ChannelKind::Cdp {
+        let guard_slot = cdp_slot.clone();
+        let current_actor = actor.clone();
+        let fence = Arc::new(super::mux::SendFence {
+            check: Box::new({
+                let actor = actor.clone();
+                move || actor.current()
+            }),
+            run_gate: None,
+            physical_write: Some(super::mux::PhysicalWrite {
+                deadline: None,
+                authorize: Box::new(move |poll| {
+                    if !current_actor.current() {
+                        return None;
+                    }
+                    guard_slot.authorize(poll)
+                }),
+            }),
+            #[cfg(test)]
+            after_data_check: None,
+        });
+        if stream.install_send_fence(&fence).is_err() {
+            return;
+        }
+        Some(fence)
     } else {
         None
     };
@@ -439,6 +476,7 @@ pub(super) async fn serve(
         _resource: resource,
         download_slot: (kind == ChannelKind::TerminalFileDownload).then(|| slot.clone()),
         desktop_slot: (kind == ChannelKind::Desktop).then(|| desktop_slot.clone()),
+        cdp_slot: (kind == ChannelKind::Cdp).then(|| cdp_slot.clone()),
     };
     let shared = Arc::new(Shared {
         actor: Some(actor),
@@ -450,8 +488,11 @@ pub(super) async fn serve(
     transport::serve_with_slot(
         stream,
         shared.clone(),
-        router(shared, kind, desktop_slot),
-        matches!(kind, ChannelKind::Ws | ChannelKind::Desktop),
+        router(shared, kind, desktop_slot, cdp_slot),
+        matches!(
+            kind,
+            ChannelKind::Ws | ChannelKind::Desktop | ChannelKind::Cdp
+        ),
         slot.clone(),
     )
     .await;

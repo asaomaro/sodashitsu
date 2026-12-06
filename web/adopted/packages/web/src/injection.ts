@@ -90,3 +90,6 @@ export const NativePreviewKey: InjectionKey<import('../../../../candidate/native
 
 /** Dedicated authenticated native desktop share owner. */
 export const NativeDesktopKey: InjectionKey<import('../../../../candidate/native-desktop-port').NativeDesktopPort> = Symbol('nativeDesktop');
+
+/** Dedicated authenticated native CDP viewer owner. */
+export const NativeCdpKey: InjectionKey<import('../../../../candidate/native-cdp-port').NativeCdpPort> = Symbol('nativeCdp');

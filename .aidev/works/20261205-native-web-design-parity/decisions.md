@@ -390,3 +390,23 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: 既存watchSummarySourceの返値をそのまま採用し、同じwatch/run/connection/workspaceのcurrent判定とsource changed時の再購読を維持する。HTTP許可の拡大・fallbackを加えない。機器切替のonOpenedでは既にpublishした実Doc内の検証済みview/paneを同期選択し、後続のfocus保存・refresh完了から再選択しない。新しいintent台帳は作らない。
 - 検証: source購読の対象試験を旧sourceで先に失敗させ、変更後に同試験と切替/viewerの16件・候補型検査を確認。GUIの接続切替は実B socketの対象pane行/commit/paint ACKと可視DOMを待ち、UUID一致だけを前提にしない。修正差分のみ別contextが点検し追加具体指摘なし。
 - 影響: T4報告元のlocal/remote共通読取とT6切替に作用する。source変更や失効後の旧replyは採用しない。D97のRust検査・buildを繰り返さず、変更Webのbundleと同GUI、影響する既存ローカル会話の代表操作で確認する。
+
+## D99: 登録済みCDP共有元を既存Vueと専用Rust laneへ接続する
+- 一次照合: 原典DesktopCdpView、Devices/Peer/Relay、VscodeSharingSettings/Launcher、外部cdp-bridgeとcurrent mux/source fence・認証・保存をroot直読。SolのCDP-PLANとTerraの既存試験アンカーを照合した。
+- 決定: Bの通常画面で一回限りの招待→利用者の外部companionによる明示共有/任意の登録→Aから既存の登録済み一覧でBを選び、閲覧・明示操作・fit・停止・登録解除を一利用単位で接続する。原典Vueの配置と制御を保持し、Rustの専用CDP接続・device/hash保存・権限/世代を実装する。Nodeをbackendの必須子実行にせず、既存companionは外部clientと相互接続fixtureとして使う。Windows/WSL自動起動とRust companionの移植残差を、この経路の完成へ紛れ込ませない。
+- 境界: 通常認証のviewerと、Origin/Cookieのない外部companionの唯一の固定ingressを分ける。招待5分/一回限り・登録64件/secret hash・同device単一share・停止完了までbusyを維持。旧設定変換・legacy値・RPC fallback/aliasを追加しない。既存Portal/PTYのmessage上限を広げず、CDPだけの既存mux上の専用channelを使う。物理送出時の旧share失効を保ち、同viewer再利用によって旧bufferが新shareの権限で通る設計にしない。
+- 検証: 型/小対象を先行し、静的点検で修正をまとめてからserver releaseを作る。実private Chromiumのfile workbench fixtureと実DevTools discovery、原典外部companion、実A/BSSH・既存canvasの画素とsource DOM入力・終了を対象にする。実VSCode/Electron/Windows/WSLそのものの成功は別途必要。
+
+D99点検補足: control-offは閲覧shareを維持しつつinput世代を同期失効させ、送出pollも検査する。viewport時のqueue済みrelease保持を小差として扱うが、原典外部companionのsetViewportがchangeViewport前にreleaseで保持key/buttonを解除するため、「原典にも押下残留不具合があった」とは認定しない。追加のfresh-paint barrier緩和案はこの一次根拠により撤回する。
+
+## D100: 受信待ちと接続退役待ちの通知を独立させる
+- 背景: D99の実Chrome/SSH操作は完了したが、Bの正常終了が10秒で失敗した。同一通常binでの再現後、一時診断binでbridge.drained待ちに絞った。MuxStream::retiredとWebSocket受信が同じAtomicWakerを上書きする経路を一次sourceで確認した。
+- 決定: 接続退役の所有者に専用のAtomicWakerを持たせ、既存Signals.wakeを通して通常退役と物理終了の双方で起こす。受信、peer-ended、actor/sourceの書込fence、timeout、実IOとworkerのjoinは保持する。退役待ちを省略して終了を成功扱いにはしない。
+- 検証: 実Unix pair上で退役待ちを登録した後に別readerを登録し、実owner停止で退役の通知が届くことを確認する限定回帰試験を追加する。初期status失敗の試験と修正前コンパイルを共有し、2本の修正をまとめてから通常bin/同GUI/影響するmux試験を確認する。負対照とGUIの最終結果はtest-resultへ追記する。
+- 影響: 共有muxの受信中の退役待ちに作用する。retiredの全runtime呼出を照合し、download/proxyのearly/normal分岐は排他的、各streamに一つの退役所有者であることを限定独立点検した。将来の複数待機者を一般に保証する仕組みへ拡張しない。一時診断のsource bytes/modeと通常binは復元済みで、診断コードは本体に含めない。
+
+## D101: 初回status失敗時に未共有viewerのleaseを戻す
+- 背景: D99のsource点検で、ViewerStateを登録後に最初のstatusを送れない場合、失敗した接続のleaseがownerに残る別の欠陥を確認した。実B終了失敗の原因とは区別する。
+- 決定: 初回status失敗時は、同じowner lock内で作ったentryだけを削除・失効する。正常側、既存WriteSlotと実送出の失効規則は維持する。
+- 検証: 実leaseと閉じた受信側を使い、失敗後にcallerをdropするとclient数が元へ戻り、実serverを正常終了できることを対象試験で確認する。D100と同じ負対照/修正後コンパイルにまとめる。
+- 影響: 設定・保存形式・既存UIの変更はない。利用不能のstoreや初回送出失敗を、新たな接続の正常開始と扱わない。

@@ -80,3 +80,12 @@ it('desktop capture requires the current physical binding capability after rebin
  route.observe(catalog(connB));expect(captured?.current()).toBe(false);
  expect(transport.rebind(scope(connB))).toBe(true);expect(route.captureDesktopRemote()).toBeUndefined();
 });
+
+it('CDP capture retires when a rebound physical scope loses its capability',()=>{
+ const route=new NativeMachineSwitch({open:vi.fn(()=>new Promise(()=>{}))} as unknown as MachineClient,'local',()=>{},()=>{},()=>{});
+ const first={...scope(connA),capabilities:['workspace-v1','terminal-v1','cdp-view-v1']} as MachineScope;
+ const transport=new MachineTransport(first);route.observe(catalog(connA));route.installed({kind:'machine',scope:first,transport});
+ const captured=route.captureCdpRemote();expect(captured?.current()).toBe(true);
+ route.observe(catalog(connB));expect(captured?.current()).toBe(false);
+ expect(transport.rebind(scope(connB))).toBe(true);expect(route.captureCdpRemote()).toBeUndefined();
+});

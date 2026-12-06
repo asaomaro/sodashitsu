@@ -32,7 +32,7 @@ const label = computed(
       :label="label"
       @close="tabs.remove(tab.id)"
     />
-    <DesktopCdpView v-else-if="tab.kind === 'vscode'" :machine-id="tab.machineId" :machine-label="label" :enabled="true" />
+    <DesktopCdpView v-else-if="tab.kind === 'vscode' && tabs.active?.id === tab.id && view.screen === 'base' && view.workspaceId === tab.workspaceId" :machine-id="tab.machineId" :machine-label="label" :enabled="true" />
   </div>
 </template>
 <style scoped>

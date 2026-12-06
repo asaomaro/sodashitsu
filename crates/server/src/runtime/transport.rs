@@ -355,6 +355,8 @@ pub(super) async fn run(
     drop(local_tui);
     shared.agents.stop();
     #[cfg(target_os = "linux")]
+    shared.cdp.stop();
+    #[cfg(target_os = "linux")]
     shared.terminal_files.stop();
     // Cleanup owns Shared even when the public shutdown deadline expires.
     let mut drain = tokio::spawn(async move {
@@ -409,6 +411,12 @@ pub(super) async fn finish_services(
         None => Ok(()),
     };
     shared.clients.drained().await;
+    #[cfg(target_os = "linux")]
+    shared
+        .cdp
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
     #[cfg(target_os = "linux")]
     if !shared.desktop_owner.drained().await {
         return Err(Error::ShutdownIncomplete);

@@ -12,6 +12,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod cdp;
 mod clipboard;
 mod conversation;
 mod desktop;

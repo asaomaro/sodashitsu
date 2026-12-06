@@ -31,6 +31,7 @@ pub enum ChannelKind {
     OperatorRequests,
     TerminalFileDownload,
     Desktop,
+    Cdp,
 }
 impl ChannelKind {
     pub fn as_str(self) -> &'static str {
@@ -41,6 +42,7 @@ impl ChannelKind {
             Self::OperatorRequests => "operator-requests",
             Self::TerminalFileDownload => "terminal-file-download",
             Self::Desktop => "desktop",
+            Self::Cdp => "cdp",
         }
     }
     fn parse(v: &Value) -> Result<Self> {
@@ -51,6 +53,7 @@ impl ChannelKind {
             "operator-requests" => Ok(Self::OperatorRequests),
             "terminal-file-download" => Ok(Self::TerminalFileDownload),
             "desktop" => Ok(Self::Desktop),
+            "cdp" => Ok(Self::Cdp),
             _ => Err(Error::Invalid),
         }
     }
@@ -125,13 +128,14 @@ impl ErrorCode {
         }
     }
 }
+pub const CDP_VIEW_CAPABILITY: &str = "cdp-view-v1";
 pub const DESKTOP_VIEW_CAPABILITY: &str = "desktop-view-v1";
 pub const OPERATOR_REQUESTS_CAPABILITY: &str = "operator-requests-v1";
 pub const PANE_QUESTIONS_CAPABILITY: &str = "pane-questions-v1";
 pub const DROPPED_FILE_UPLOAD_CAPABILITY: &str = "dropped-file-upload-v1";
 pub const TERMINAL_FILE_DOWNLOAD_CAPABILITY: &str = "terminal-file-download-v1";
 pub const GIT_READ_CAPABILITY: &str = "git-read-v1";
-pub const CAPABILITIES: [&str; 11] = [
+pub const CAPABILITIES: [&str; 12] = [
     "workspace-v1",
     "terminal-v1",
     "files-read-v1",
@@ -143,6 +147,7 @@ pub const CAPABILITIES: [&str; 11] = [
     TERMINAL_FILE_DOWNLOAD_CAPABILITY,
     GIT_READ_CAPABILITY,
     DESKTOP_VIEW_CAPABILITY,
+    CDP_VIEW_CAPABILITY,
 ];
 /// Control values can contain private capabilities: intentionally no Debug/Serialize.
 pub enum Control {

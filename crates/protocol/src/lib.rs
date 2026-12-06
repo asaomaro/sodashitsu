@@ -280,3 +280,6 @@ pub mod agent_usage_insights;
 
 #[cfg(feature = "json")]
 pub mod agent_usage_analysis;
+
+#[cfg(feature = "json")]
+pub mod desktop_cdp;

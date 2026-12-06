@@ -4,10 +4,11 @@ import { VIEWER_LABELS, type ViewerTab } from "@sodashitsu/protocol";
 import { useViewerTabsStore } from "../store/viewerTabs.js";
 import { useMachinesStore } from "../store/machines.js";
 import { useViewStore } from "../store/view.js";
-import { NativeDesktopKey, TerminalRegistryKey } from "../injection.js";
+import { NativeCdpKey, NativeDesktopKey, TerminalRegistryKey } from "../injection.js";
 const registry = inject(TerminalRegistryKey, undefined);
 const desktop = inject(NativeDesktopKey, undefined);
-function supported(kind:ViewerTab["kind"]) { void desktop?.stamp.value; return kind === "web-preview" || kind === "desktop" && desktop?.available(machines.selectedId) === true; }
+const cdp = inject(NativeCdpKey, undefined);
+function supported(kind:ViewerTab["kind"]) { void desktop?.stamp.value; void cdp?.stamp.value; return kind === "web-preview" || kind === "desktop" && desktop?.available(machines.selectedId) === true || kind === "vscode" && cdp?.available(machines.selectedId) === true; }
 const tabs = useViewerTabsStore(),
   machines = useMachinesStore(),
   view = useViewStore();
