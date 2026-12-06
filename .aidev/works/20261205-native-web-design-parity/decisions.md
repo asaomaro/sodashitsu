@@ -227,3 +227,11 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: 利用者の再構成側の有用な改善を取り込む指示に従い、通知commitの接続/workspace/tab/pane/共有zoomを捕捉したローカル投影を既存TabWorkspaceの表示値に接続する。実入力は対象run描画確認後だけ許す。
 - 理由 / 代替案: 共有zoomへの新しいeditと結果不明処理は不要。元のVueの外観を保ち、選択/共有zoom/所属/接続変更時に投影を退役する。既存storeの共有状態を上書きせず、通知以外の通常表示を変えない。
 - 影響: D72の同じ通知移動処理とTabWorkspaceだけに限定。元版の全経路の再現試験は未実施なので、一般的なTS版の修正済みとは報告せず、候補GUIの対象zoom移動で確認する。
+
+## D74: 既存の拡張管理を同時点の登録情報と条件付き承認削除へ接続する
+
+- 背景: rootが固定原典のExtensionController、承認ダイアログ、設定、PluginPackagesとcurrentのController/ApprovalStore/HTTP/journalを直接確認した。元画面の登録元・権限・比較・非稼働PJの承認記録を現在の一覧だけでは表せない。
+- 決定: 同じT5で既存Vueの構成を採用し、current APIへ登録元・最小metadata・保存済み判断の比較と有界履歴を補う。登録と実行状態は同じController Stateから取得し、保存不能と空の記録を区別する。現在の実行権限に表示cacheを使わない。非稼働の記録はroot/idと保存Record全体のdomain別fingerprintで指定し、既存WriterGate/LockLease下で最新ファイルを再読込して一致時だけ削除する。
+- 理由 / 代替案: 設定digestだけでは同じ設定の新しい判断を消し得る。条件検査前のrun隔離は新しい承認の実行を止め得るため行わず、確定後の既存trackerと再調停を使う。受領済み要求は既存operation UUID/journalで追い、ダイアログの取消や一覧更新で再送しない。deniedのpreviousは比較専用で、以前の許可が生きているとは表示しない。
+- 変化の取得: nativeには原典の拡張変更pushがまだないため、既存管理側の定期読取を元controllerのcoalescingへ接続する。通常のローカル接続は最小catalogを5秒ごと、設定・承認が見える間は2秒ごとに読む。初回は元の1/3/8秒の再試行を使い、遠隔・切断・認証失効では止める。candidate全文と履歴を定期取得せず、非表示中に新しい承認待ちや起動失敗を見失わない。新しいWS購読基盤は増やさず、原典pushとの最大遅延差は正式検証へ残す。
+- 影響: 拡張hostの既存状態/保存・serverの既存管理HTTP・元Vue/controllerと対象試験。ログは実際の200確定行と未完1行を受ける。配布済みパッケージの探索・登録は同じ既存設定枠の次の接続範囲とし、旧パッケージ形式や新管理画面を作らない。T5は部分実装中のまま、正式独立点検・画素比較・work全体受入は継続する。

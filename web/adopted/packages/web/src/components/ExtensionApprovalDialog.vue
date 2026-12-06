@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { EXTENSION_APPROVE_DELAY_MS } from "@sodashitsu/protocol";
 import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { focusPaneIfShown } from "../actions/paneFocus.js";
 import { allowText, diffEntry, hasNonAscii, nextInQueue, nonAsciiList, pendingNotice, pendingQueue, showPath } from "../extensions/approvalView.js";
 import { ExtensionControllerKey, TerminalRegistryKey } from "../injection.js";
@@ -36,8 +36,26 @@ const denyBtn = ref<HTMLButtonElement | null>(null);
 const titleEl = ref<HTMLElement | null>(null);
 
 const info = computed(() => (store.dialogKey === null ? null : (store.list?.extensions.find((e) => e.key === store.dialogKey) ?? null)));
-const approval = computed(() => info.value?.approval ?? null);
+const candidate = shallowRef<import("../../../../../src/extensions").Candidate | null>(null);
+let candidateGeneration = 0, invocation = 0;
+const approval = computed(() => {
+  const c=candidate.value, row=info.value;
+  if(!c || !row || c.key!==row.key || c.digest!==row.digest || c.scope!=='project' || c.root!==row.root || c.config_path!==row.configPath) return null;
+  const prior=c.saved_approval?.comparison_entry;
+  const view=(entry:Record<string,unknown>)=>({command:JSON.stringify(entry.execution) ?? '',description:entry.description as string|null,enabled:entry.enabled as boolean,allow:entry.allow as string[],onUnresponsive:entry.on_unresponsive as string});
+  return {digest:c.digest,command:JSON.stringify(c.entry.execution) ?? '',cwd:c.root!,groupWritable:c.group_writable,
+    previous:prior?view(prior):undefined,previousApproved:c.saved_approval?.state==='approved',deniedBefore:c.saved_approval?.state==='denied'};
+});
+watch([() => store.dialogKey, () => info.value?.digest], async ([key,digest]) => {
+  const generation=++candidateGeneration; candidate.value=null; invocation++; working.value=false;
+  approveReady.value=false;if(readyTimer!==null)clearTimeout(readyTimer);readyTimer=null;
+  if(!controller||!key||!digest)return;
+  const current=()=>generation===candidateGeneration&&store.dialogKey===key&&info.value?.digest===digest;
+  const c=await controller.candidate(key,current);
+  if(current()&&c&&c.digest===digest){candidate.value=c;startDelay();void nextTick(focusDeny);}
+}, {flush:'sync'});
 const open = computed(() => store.dialogKey !== null);
+watch(open, value => controller?.setDemand('approval',value), {immediate:true});
 
 /** 開いたときの、同じ根の承認待ちの key の一覧。 */
 const queue = ref<string[]>([]);
@@ -48,6 +66,10 @@ const position = computed(() => {
 
 const machineName = computed(() => (machines.selectedId === LOCAL_MACHINE_ID ? "" : (machines.sections.find((s) => s.id === machines.selectedId)?.label ?? "")));
 const command = computed(() => showPath(approval.value?.command ?? ""));
+function showRegistration(value: unknown): string {
+  // JSON escapes newlines inside values; retain only the formatter's line breaks.
+  return (JSON.stringify(value, null, 2) ?? "").split("\n").map(showPath).join("\n");
+}
 const nonAscii = computed(() => (approval.value && hasNonAscii(approval.value.command) ? nonAsciiList(approval.value.command) : null));
 const diff = computed(() => {
   const a = approval.value;
@@ -146,13 +168,14 @@ function restoreFocus(paneId: string | null, back: Element | null): void {
 }
 
 onBeforeUnmount(() => {
+  candidateGeneration++; invocation++; controller?.setDemand('approval',false);
   if (readyTimer !== null) clearTimeout(readyTimer);
   view.setExtensionApprovalOpen(false);
 });
 
 // 開いている間に、中身（登録の鍵）が替わった・その拡張が承認待ちでなくなった。
 watch(
-  () => [store.dialogKey, info.value?.approval?.digest ?? null, info.value?.state ?? null] as const,
+  () => [store.dialogKey, info.value?.digest ?? null, info.value?.state ?? null] as const,
   ([key, digest, state], [oldKey, oldDigest]) => {
     if (!open.value || key === null) return;
     if (info.value === null || (state !== "pending" && state !== "denied")) {
@@ -177,6 +200,7 @@ watch(
 const otherModal = computed(() => view.openDialog !== null || view.graphDialogOpen || view.askOpen);
 watch(otherModal, (now) => {
   if (!open.value) return;
+  invocation++; working.value = false;
   startDelay();
   if (!now) {
     void nextTick(() => {
@@ -200,13 +224,16 @@ async function decide(kind: "approve" | "deny"): Promise<void> {
   const key = store.dialogKey;
   if (!controller || !a || key === null || working.value) return;
   if (kind === "approve" && !approveReady.value) return;
+  const owner=++invocation, c=candidate.value, modal=otherModal.value;
+  const current=()=>owner===invocation&&store.dialogKey===key&&candidate.value===c&&approval.value?.digest===a.digest&&otherModal.value===modal;
   working.value = true;
   try {
-    const r = kind === "approve" ? await controller.approve(key, a.digest) : await controller.deny(key, a.digest);
+    const r = kind === "approve" ? await controller.approve(key, a.digest, current) : await controller.deny(key, a.digest, current);
+    if (!current()) return;
     if (r === "done") advance(key);
     else if (r === "stale") staleNote.value = true;
   } finally {
-    working.value = false;
+    if(owner===invocation)working.value = false;
   }
 }
 
@@ -282,19 +309,26 @@ onBeforeUnmount(() => removeToast());
 
 <template>
   <dialog ref="dialogEl" class="ext-approval-dialog" aria-labelledby="ext-approval-title" data-ext-approval-dialog @cancel.prevent="later">
+    <div v-if="open && !approval"><p role="status">登録の内容を確認しています。</p><button type="button" data-ext-approval-later @click="later">後で</button></div>
     <div v-if="open && info && approval" class="ext-approval-body">
       <h2 id="ext-approval-title" ref="titleEl" class="ext-approval-title" tabindex="-1">
         プロジェクトの拡張の確認<span v-if="position" class="ext-approval-position" data-ext-approval-position>（{{ position }}）</span>
       </h2>
       <p v-if="machineName" class="ext-approval-line" data-ext-approval-machine>マシン: {{ machineName }}</p>
       <p v-if="staleNote" class="ext-approval-stale" role="status" data-ext-approval-stale>登録が変わりました。中身を確かめ直してください。</p>
+      <p v-for="result in [...store.operationResults.values()].filter(r => r.key === info?.key && r.status !== 'succeeded')" :key="result.operation_id" class="ext-approval-stale" role="status" data-ext-approval-result>
+        操作 {{ result.operation_id }}: {{ result.status }} / 保存結果: {{ result.effect === 'none' ? '変更なし' : result.effect === 'replaced' ? '変更あり' : '不明' }}<template v-if="result.error"> / {{ result.error }}</template><template v-if="result.cleanup_incomplete"> / 回収を確認できていません</template>
+      </p>
       <p class="ext-approval-line" data-ext-approval-root>リポジトリ: {{ showPath(info.root ?? "") }}</p>
       <p class="ext-approval-line" data-ext-approval-config>設定ファイル: {{ showPath(info.configPath) }}</p>
       <p class="ext-approval-line" data-ext-approval-id>拡張の id: {{ info.id }}</p>
 
+      <p class="ext-approval-line" data-ext-approval-digest>確認する digest: {{ approval.digest }}</p>
       <h3 class="ext-approval-sub">実行されるコマンド</h3>
       <pre class="ext-approval-command" data-ext-approval-command>{{ command }}</pre>
       <p class="ext-approval-line" data-ext-approval-cwd>作業ディレクトリ: {{ showPath(approval.cwd) }}</p>
+      <h3 class="ext-approval-sub">確認する登録の全内容</h3>
+      <pre class="ext-approval-command" data-ext-approval-entry>{{ showRegistration(candidate?.entry) }}</pre>
       <div v-if="nonAscii" class="ext-approval-warn" data-ext-approval-nonascii>
         <p>ASCII でない文字を含みます（見た目の似た別の文字に注意）</p>
         <p class="ext-approval-chars">{{ nonAscii.items.join("、") }}<template v-if="nonAscii.more > 0">、ほか {{ nonAscii.more }} 個</template></p>
@@ -323,7 +357,7 @@ onBeforeUnmount(() => removeToast());
       <p class="ext-approval-line" data-ext-approval-description>{{ info.description ?? "（説明はありません）" }}</p>
 
       <template v-if="approval.previous">
-        <h3 class="ext-approval-sub">前に承認した登録からの変更</h3>
+        <h3 class="ext-approval-sub">以前の記録との比較</h3>
         <ul class="ext-approval-diff" data-ext-approval-diff>
           <li v-for="d in diff" :key="d.field">
             {{ d.label }}:
@@ -332,7 +366,8 @@ onBeforeUnmount(() => removeToast());
             <span class="ext-approval-after">{{ d.after }}</span>
           </li>
         </ul>
-        <p class="ext-approval-line" data-ext-approval-previous>前に承認した中身の記録は、残っています（登録が、その中身へ戻ると、確認なしで動きます。設定の［承認を取り消す］で消せます）。</p>
+        <pre class="ext-approval-command" data-ext-approval-previous>{{ showRegistration(candidate?.saved_approval?.comparison_entry) }}</pre>
+        <p class="ext-approval-line">{{ approval.previousApproved ? '以前の承認と比較しています。' : '以前の拒否に付属した比較用の内容です。' }}</p>
       </template>
       <p v-if="approval.deniedBefore" class="ext-approval-warn" data-ext-approval-denied-before>この拡張は、前に、別の中身を「承認しない」としています。登録が、その後に変えられました。</p>
 

@@ -27,6 +27,7 @@ pub(in crate::runtime) enum Change {
     Approve {},
     Deny {},
     Revoke {},
+    RevokeRecord {},
 }
 pub(in crate::runtime) struct ChangeRequest {
     pub operation_id: Uuid,
@@ -199,11 +200,21 @@ pub(super) fn decision(decision: Decision) -> &'static str {
     }
 }
 pub(super) fn candidate(controller: &Controller, key: &str) -> Result<Value> {
-    let d = controller.registration(key).ok_or(Error::NotFound)?;
-    Ok(
-        json!({"key":d.key,"digest":d.digest.to_hex(),"scope":scope(d.scope),"root":d.root,
-        "entry":d.entry.to_value(),"decision":decision(d.decision),"disabled_by_user":d.disabled_by_user,"group_writable":d.group_writable}),
-    )
+    let (d, record) = controller.candidate_snapshot(key).ok_or(Error::NotFound)?;
+    let saved=record.as_ref().map(|r| {
+        let state=match r.decision(){sodashitsu_extension_host::trust::Decision::Approved{..}=>"approved",sodashitsu_extension_host::trust::Decision::Denied{..}=>"denied"};
+        json!({"state":state,"digest":r.decision().digest().to_hex(),"at_ms":r.decision().at_ms().to_string(),"comparison_entry":r.decision().comparison_entry().map(|e|e.to_value())})
+    });
+    let value = json!({"key":d.key,"digest":d.digest.to_hex(),"scope":scope(d.scope),"root":d.root,
+        "config_path":d.config_path.to_string_lossy(),"entry":d.entry.to_value(),"decision":decision(d.decision),"disabled_by_user":d.disabled_by_user,"group_writable":d.group_writable,"saved_approval":saved});
+    if serde_json::to_vec(&value)
+        .map_err(|_| Error::Internal)?
+        .len()
+        > 160 * 1024
+    {
+        return Err(Error::ObservationLimit);
+    }
+    Ok(value)
 }
 pub(super) fn apply(controller: &Controller, request: &ChangeRequest) -> Result<WriteTicket> {
     // Recheck inside this effect owner, not just during HTTP admission.
@@ -215,6 +226,7 @@ pub(super) fn apply(controller: &Controller, request: &ChangeRequest) -> Result<
         }
         Change::Approve {} => controller.decide(&client, &request.key, request.digest, true),
         Change::Deny {} => controller.decide(&client, &request.key, request.digest, false),
+        Change::RevokeRecord {} => controller.revoke_record(&client, &request.key, request.digest),
         Change::Revoke {} => {
             let d = controller
                 .registration(&request.key)

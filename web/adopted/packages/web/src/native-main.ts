@@ -414,10 +414,13 @@ connection.onQuestionsChanged(() => askController.onChanged());
 
 // 拡張（20261007-ext-host）。接続のたびに `extension.list` で一覧を取り、`extension.changed` で取り直す。
 const extensionController = new ExtensionController({
-  conn: inputGate,
+  client: connection.client,
+  active: () => machines.selectedId === LOCAL_MACHINE_ID,
   store: useExtensionsStore(pinia),
   toast: (message) => view.toast(message),
 });
+
+watch(() => view.authRequiredCount, () => extensionController.resetForSession(), { flush: 'sync' });
 
 // 表示の面（20261007-soda-extensions）。接続のたびに `display.subscribe` して名乗り、全 pane の面の見出しを受け取る（下の `onOpened`）。
 const displayController = new DisplayController({

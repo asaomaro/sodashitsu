@@ -1087,3 +1087,37 @@ Call Log:
 `notification-browser-v7` は同じfixtureで修正後成功。exit0/31.192秒、SHA `fb543d26a90fc7e9bde71f85610ca4df18cf19661d8cd7c61da6abbf94059d07`。v5の経路に加え、履歴modal内の移動→同じ通知の実resolved応答→modal閉鎖・自動focus→同runのHISTORY_TARGET_INPUTを実PTYで確認。pageerror0。結果 `/tmp/soda-notification-browser-eP9G17/result.json`。fixture最終SHA `10ba23a897377516b061f71e5f7d3d6c59c6ba1e9cde32a927ef8d213d77131e`。
 
 このチェックポイントの対象単体は重複を除き46件。接続・通知判断・要約元の変更に対する失効は対象単体で確認し、遅い実server応答と別操作が競合するstale focusを決定的に注入するGUIは未実施。OS/音の実機と全画素比較、遠隔、T5全体の独立点検・正式配布は継続する。
+
+
+## T5継続：拡張管理（D74、検証中）
+
+基準HEAD `d7f7cdf9` にrootが一次照合した候補を適用。元からの11件のworkspace編成WIPは保持・対象外。原典の設定/承認CSSは私有候補で完全一致を確認したが、正式な画素比較は未実施。
+
+- `extension-backend-v1`: `cargo test --release --locked -p sodashitsu-extension-host --features controller --lib` 56件、`--test approval_store` 9件成功（実LockLeaseを保持中に別判断へ置換するCAS、denied.previousの有無を含むwhole-record識別）。`cargo check --release --locked -p sodashitsu-server --tests` も成功。実UID、私有HOME/state、短いTMPDIR、umask077。exit0/111.955秒、ログSHA `643bedbe09ea16cc7a787b327377a25e1c266820e752a2c692d6897bdd669d9b`、`.git/aidev-notification-fixtures/local-work-inspection-primary/extension-backend-v1.log`。server側のcatalog budget/journalテストは型検査のみで、実行済みには数えない。
+- ログ201行の負対照 `extension-log-negative-v1`: 既存ログ境界試験に200確定行＋未完1行の受理を求め、修正前decoderで狙った1件が失敗。ラッパーexit0、内部Vitest exit1/2.601秒、ログSHA `cbee94a61b9d9414bbfeb3d8db351970b6efeb16778532465467448a791c706e`。一時変更した試験をfinallyで元bytesへ戻した（SHA `290f8d5905f3daed1c8718ca9b6fa536d902dcad9283f014062339e22489dab9`）。
+
+修正前の生出力（同ログ）:
+
+```text
+FAIL tests/extensions.test.ts > current extension responses > accepts maximum bounded logs with multibyte text and rejects excess bytes or lines
+Error: invalid current protocol
+ ❯ fail src/extensions.ts:27:31
+ ❯ list src/extensions.ts:31:119
+ ❯ extensionLog src/extensions.ts:114:41
+ ❯ tests/extensions.test.ts:57:12
+Test Files 1 failed (1)
+Tests 1 failed | 8 skipped (9)
+negative_test_exit 1
+```
+
+Webの型/対象単体、修正後の201行受理、実serverと候補Vueによる承認・入切・inactive履歴削除・応答喪失後の単一操作照会はこれから確認する。パッケージ枠、表示面/ツール、T5全体独立点検と正式受入は継続する。
+
+### D74：既存管理画面の限定確認完了
+
+- `extension-web-v1` のDTO10件とClient拡張HTTP8件は成功（ログ201行受理・202行拒否を含む）。続くcontroller実行はrootのconfig名の誤指定で停止、未実行を成功に含めない。`extension-web-v2` はcontroller1件成功後、lastExit.reasonの型がstringである不整合を検出。実decoderの6literalとDTOを揃えた `extension-web-v3` は型/bundle成功。
+- 結果保持の補完後 `extension-result-web-v1` はcontroller3件成功（ダイアログ所有の変更後も同UUIDを追う、terminal effect/cleanup保持とsession破棄、reload結果不明を再送しない）。Vue型検査がclosure内のnullable infoを指摘し、optional accessへ修正。`extension-result-web-v2` 型/bundle成功、exit0/16.355秒、ログSHA `8449171da76ae0549c63b31f510e9e496f39f60d0e8c26a85582f02dba9ffa87`。対象Web単体は重複を除き21件。
+- `extension-build-v1`: server release/locked通常binary生成成功、exit0/231.832秒、ログSHA `770ac14ba53ee8ff78873e0e6c74074990b95f94ced1b484deed2ecde6c82be8`。soda SHA `ab5607f20860784723658e1ef2c68979249b63d3185bb15aa2528adc3581b58a`。元からのWIPを含む通常targetであり、clean正式smokeではない。
+- 実GUI v1はfixtureが承認ボタンの待機をaria-disabledで判定して停止した。原典はnative disabledを使うため、fixtureだけtoBeDisabled/Enabledへ訂正。v2は全操作成功（exit0/12.415秒、SHA `0c251e95f86322a153a2e2d1ff8385dda304b5d70b6823298f44e9137db00a60`）。結果表示補完後のv3も成功（exit0/13.443秒、SHA `38b6f141ef6b25eb00dd6c010e97c43830f919eeb01905c24542e59dfb34078b`）、設定を閉じて再表示した後も同じreceiptを確認。
+- rootの画像確認でJSON整形改行が\u{a}になり、ASCII警告にも数えられることを発見。実行指定の比較はcompact JSON、登録全文はJSON文字列内のescapeを保ち整形改行だけ残した。最終 `extension-final-web-v1` は型/bundleと同じ実GUI成功、exit0/29.840秒、SHA `06f4c0815302a5829447a90a437ff75e252ba1d7dd033c8cde1f1f396097e587`。実際のRust/Node peer双方のverifiedログ、入切、denyへの初期focusと1秒待ち、approve後の変更比較/deny、inactive履歴削除、受領200の応答をhold→503にした後の同UUID読取1回/変更送信1回、設定再表示後の保存結果保持、pageerror0。画像 `/tmp/soda-extension-browser-G5iFug/extension-{settings,approval}.png` をrootが目視。fixture `.git/aidev-notification-fixtures/next-native-extension-gui/check-extensions.mjs`。
+
+原典とSettings/ApprovalDialogのstyle bytesは一致（SHA各 `bcfdc5e677dcdcd943cb965a09d53617a8bcb879204c65149e1c0b96b596a3fc` / `58c60f04fb164d52b10a2d9a4e12617b39a3276daa21fa9558e4427c62dbe636`）。正式画素一致は未判定。現在のapprovalと別の保存済み旧approvedを一覧で示すapprovedAlive相当・その取消導線は次のmetadata補完へ残す（履歴からの条件付き削除は確認済み）。パッケージ探索/導入・有効化、面数/view定義、遠隔、正式T5独立点検/全体smoke/配布切替は未完了。今回の変更で形式上のT5完了や進捗の再加算はしない。

@@ -1,25 +1,35 @@
-import type { ExtensionListResult } from "@sodashitsu/protocol";
+import type { NativeExtensionList } from "../extensions/nativeExtension.js";
+import type { ApprovalHistory, OperationRecord } from "../../../../../src/extensions";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 
-/**
- * 拡張（20261007-ext-host）の一覧。**サーバ全体**の状態なので localStorage には持たない。`ExtensionController` が
- * 接続のたびに `extension.list` で取り、`extension.changed`（中身なし）のたびに取り直す。
- * `supported` は `null`＝未確認／`false`＝古いサーバ（`extension.list` が `not_found`）。
- * `loadFailed` は、最初の一覧を取れなかった（`not_found` 以外）こと（「確認中…」のまま止まらないよう、画面が失敗を見せて［読み直す］で取り直せるようにする）。
- * `busy` は操作中の key（二重押しを防ぐ）。
- * 承認（PR3）: `dialogKey` は開いている承認のダイアログの拡張（利用者がトーストの［確認する］か設定の［確認］を押したときだけ入る。サーバのイベントでは入れない）、
- * `dismissedPending` は利用者が知らせを閉じた・ダイアログを［後で］で閉じた `key:digest`（同じ登録では知らせを出し直さない。ページを読み込み直すまで）。
- */
+/** Native catalogue and operation state for the current local server. */
 export const useExtensionsStore = defineStore("extensions", () => {
   const supported = ref<boolean | null>(null);
-  const list = ref<ExtensionListResult | null>(null);
+  const list = ref<NativeExtensionList | null>(null);
   const busy = ref<Set<string>>(new Set());
+  const approvalHistory = ref<ApprovalHistory | null>(null);
+  const operationUnknown = ref<Map<string,string>>(new Map());
+  // Retain terminal receipts independently of settings/dialog lifetime.
+  const operationResults = ref<Map<string,OperationRecord>>(new Map());
+  function setResult(record: OperationRecord): void {
+    const next = new Map(operationResults.value);
+    next.delete(record.operation_id);
+    while (next.size >= 32) next.delete(next.keys().next().value!);
+    next.set(record.operation_id, record);
+    operationResults.value = next;
+  }
+  function dismissResult(id: string): void {
+    const next = new Map(operationResults.value);
+    next.delete(id);
+    operationResults.value = next;
+  }
+  function setUnknown(key:string,id:string|null):void {const next=new Map(operationUnknown.value);if(id===null)next.delete(key);else next.set(key,id);operationUnknown.value=next;}
   const loadFailed = ref(false);
   const dialogKey = ref<string | null>(null);
   const dismissedPending = ref<Set<string>>(new Set());
 
-  function setList(next: ExtensionListResult): void {
+  function setList(next: NativeExtensionList): void {
     list.value = next;
     supported.value = true;
     loadFailed.value = false;
@@ -30,7 +40,7 @@ export const useExtensionsStore = defineStore("extensions", () => {
     loadFailed.value = false;
   }
   function setLoadFailed(): void {
-    if (supported.value === null) loadFailed.value = true;
+    list.value = null; supported.value = null; loadFailed.value = true;
   }
   function openApproval(key: string): void {
     dialogKey.value = key;
@@ -46,6 +56,7 @@ export const useExtensionsStore = defineStore("extensions", () => {
   }
   function clear(): void {
     dialogKey.value = null;
+    approvalHistory.value = null;
     list.value = null;
     supported.value = null;
     loadFailed.value = false;
@@ -58,5 +69,5 @@ export const useExtensionsStore = defineStore("extensions", () => {
     busy.value = next;
   }
 
-  return { supported, list, busy, loadFailed, dialogKey, dismissedPending, setLoadFailed, setList, setUnsupported, clear, setBusy, openApproval, closeApproval, dismissPending };
+  return { supported, list, busy, approvalHistory, operationUnknown, operationResults, setResult, dismissResult, setUnknown, loadFailed, dialogKey, dismissedPending, setLoadFailed, setList, setUnsupported, clear, setBusy, openApproval, closeApproval, dismissPending };
 });

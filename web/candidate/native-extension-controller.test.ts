@@ -1,0 +1,53 @@
+import { expect, it, vi } from 'vitest';
+import { ExtensionController } from '../adopted/packages/web/src/extensions/ExtensionController';
+import { OperationError, type Client } from '../src/client';
+import { createPinia } from 'pinia';
+import { useExtensionsStore as makeStore } from '../adopted/packages/web/src/store/extensions';
+import type { useExtensionsStore } from '../adopted/packages/web/src/store/extensions';
+
+it('settles an accepted operation after the dialog owner changes, without replaying the write', async () => {
+  const busy = new Set<string>();
+  const store = { list:null, approvalHistory:null, busy, operationUnknown:new Map(),
+    setBusy:(key:string,on:boolean)=>{if(on)busy.add(key);else busy.delete(key);},
+    setUnknown:vi.fn(), setResult:vi.fn(), setLoadFailed:vi.fn(), setList:vi.fn(), clear:vi.fn() };
+  let finish!:(value:unknown)=>void;
+  const operation = new Promise(resolve=>{finish=resolve;});
+  const record = {operation_id:'id',key:'project:item',digest:'a'.repeat(64),change:{kind:'approve'},status:'succeeded',write_id:'write',changed:true,error:null,effect:'replaced',cleanup_incomplete:false};
+  const write = vi.fn(async (_id:string,_target:unknown,_intent:unknown,before:()=>boolean,sent:()=>void)=>{
+    expect(before()).toBe(true);sent();return {...record,status:'running',changed:null,effect:'unknown'};
+  });
+  const client = {localManagementConnection:()=>()=>true,extensions:()=>new Promise(()=>{}),changeExtension:write,extensionOperation:()=>operation} as unknown as Client;
+  const controller = new ExtensionController({client,store:store as unknown as ReturnType<typeof useExtensionsStore>,toast:vi.fn()});
+  controller.onOpened(); let visible = true;
+  const result = controller.approve('project:item','a'.repeat(64),()=>visible);
+  await vi.waitFor(()=>expect(write).toHaveBeenCalledOnce());visible=false;
+  finish({...record,operation_id:write.mock.calls[0]![0]});
+  expect(await result).toBe('done');expect(write).toHaveBeenCalledOnce();expect(busy.has('project:item')).toBe(false);
+  controller.resetForSession();
+});
+
+it('keeps the terminal effect and cleanup facts until the session is retired', async () => {
+  const store = makeStore(createPinia()), toast = vi.fn();
+  const change = vi.fn(async (id:string,_target:unknown,intent:unknown,_current:()=>boolean,sent:()=>void) => {
+    sent(); return {operation_id:id,write_id:'write',key:'project:item',digest:'a'.repeat(64),change:intent,
+      status:'failed',changed:null,error:'persistence_failed',effect:'unknown',cleanup_incomplete:true};
+  });
+  const client = {localManagementConnection:()=>()=>true,extensions:()=>new Promise(()=>{}),changeExtension:change} as unknown as Client;
+  const controller = new ExtensionController({client,store,toast});controller.onOpened();
+  expect(await controller.approve('project:item','a'.repeat(64))).toBe('failed');
+  const saved = [...store.operationResults.values()][0]!;
+  expect(saved).toMatchObject({status:'failed',effect:'unknown',cleanup_incomplete:true,error:'persistence_failed'});
+  expect(toast).toHaveBeenCalled();controller.onClosed();
+  expect([...store.operationResults.values()]).toEqual([saved]);
+  controller.resetForSession();expect(store.operationResults.size).toBe(0);
+});
+
+it('reports a lost reload as unknown without repeating it', async () => {
+  const store = makeStore(createPinia()), toast = vi.fn();
+  const reloadExtensions = vi.fn(async()=>{throw new OperationError('outcome_unknown');});
+  const client = {localManagementConnection:()=>()=>true,extensions:()=>new Promise(()=>{}),reloadExtensions} as unknown as Client;
+  const controller = new ExtensionController({client,store,toast});controller.onOpened();
+  expect(await controller.reload()).toBe('unknown');
+  expect(reloadExtensions).toHaveBeenCalledOnce();expect(toast).toHaveBeenCalledWith(expect.stringContaining('実行された可能性'));
+  controller.resetForSession();
+});

@@ -1339,6 +1339,16 @@ describe('extension HTTP observations and accepted intents',()=>{
     expect(JSON.parse(String(sent!.body))).toEqual({operation_id:P,key:'user:sample',digest:'a'.repeat(64),change:{kind:'enabled',enabled:false}});
     expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
   });
+  it('does not send a stale extension intent, while a sent one retains its own receipt',async()=>{
+    const f=fixture();await f.ready();let release!:(response:Response)=>void;
+    const sent=vi.fn();let current=true;
+    f.setHttp(()=>new Promise<Response>(resolve=>{release=resolve;}));
+    await expect(f.c.changeExtension(P,extensionCandidate(),{kind:'enabled',enabled:false},()=>false,sent)).rejects.toMatchObject({code:'stale_connection'});
+    expect(sent).not.toHaveBeenCalled();expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(0);
+    const accepted=f.c.changeExtension(P,extensionCandidate(),{kind:'enabled',enabled:false},()=>current,sent);
+    expect(sent).toHaveBeenCalledOnce();current=false;release(Response.json(extensionRecord()));
+    expect((await accepted).status).toBe('succeeded');expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
+  });
   it('reads maximum log over 64KiB while retaining the ordinary session response limit',async()=>{
     const f=fixture();await f.ready();
     f.setHttp(()=>Response.json({key:'user:sample',lines:Array.from({length:200},()=> 'x'.repeat(4096)),dropped:1}));
@@ -1348,7 +1358,7 @@ describe('extension HTTP observations and accepted intents',()=>{
   });
   it('bounds actual response bytes independently for log, candidate and operation',async()=>{
     const f=fixture();await f.ready();
-    for(const [maximum,read] of [[2*1024*1024,()=>f.c.extensionLog('user:sample')],[128*1024,()=>f.c.extensionCandidate('user:sample')],[16*1024,()=>f.c.extensionOperation(P)]] as const){
+    for(const [maximum,read] of [[2*1024*1024,()=>f.c.extensionLog('user:sample')],[160*1024,()=>f.c.extensionCandidate('user:sample')],[16*1024,()=>f.c.extensionOperation(P)]] as const){
       let cancelled=false;
       f.setHttp(()=>new Response(new ReadableStream<Uint8Array>({start(c){c.enqueue(new Uint8Array(maximum+1).fill(32));},cancel(){cancelled=true;}})));
       await expect(read()).rejects.toThrow('protocol');expect(cancelled).toBe(true);
@@ -1385,7 +1395,7 @@ describe('extension HTTP observations and accepted intents',()=>{
     expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
   });
   it('validates catalog and explicit reload/restart completion without automatic retries',async()=>{
-    const f=fixture();await f.ready();f.setHttp(()=>Response.json({ready:true,problem:null,extensions:[extensionRow()],problems:[]}));
+    const f=fixture();await f.ready();f.setHttp(()=>Response.json({ready:true,problem:null,sources:[{scope:'user',root:null,config_path:'/tmp/extensions.json'}],extensions:[extensionRow()],problems:[],problems_omitted:0}));
     expect((await f.c.extensions()).extensions[0]!.id).toBe('sample');
     f.setHttp(()=>Response.json({completed:true}));await f.c.reloadExtensions();await f.c.restartExtension('user:sample');
     const request=f.fetches.find(r=>r.path.endsWith('/restart'))!;expect(JSON.parse(String(request.init!.body))).toEqual({key:'user:sample'});

@@ -47,8 +47,8 @@ import { machineJSON, machinePacket, type MachinePacket } from './machine-model'
 import { OPERATOR_LAUNCH, OPERATOR_LIST, OPERATOR_PAGE_BYTES, OPERATOR_RECEIPT_BYTES,
   operatorJSON, operatorPage, operatorReceipt, operatorReference, operatorSelection,
   type OperatorPage, type OperatorReceipt, type OperatorReference, type OperatorSelection } from './machine-operator';
-import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
-  type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
+import { approvalHistory, catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
+  type ApprovalHistory, type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
 import { document, exitReport, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, text, uuid,
   type Document, type PaneStatus, type Snapshot, type UUID } from './protocol';
 import { registrationBody, registrationEdit, registrationRecord, registrationSource, registrationTarget, sameRegistrationTarget, matchesRegistration,
@@ -2773,30 +2773,37 @@ export class Client {
     return catalog(await this.extensionRead('',undefined,2*1024*1024,cancelled));
   }
   async extensionCandidate(key:string,cancelled?:Promise<void>):Promise<Candidate> {
-    const result=candidate(await this.extensionRead('/candidate',{key:extensionKey(key)},128*1024,cancelled));
+    const result=candidate(await this.extensionRead('/candidate',{key:extensionKey(key)},160*1024,cancelled));
     if(result.key!==key)throw new ProtocolError();return result;
   }
   async extensionLog(key:string,cancelled?:Promise<void>):Promise<ExtensionLog> {
     const result=extensionLog(await this.extensionRead('/log',{key:extensionKey(key)},2*1024*1024,cancelled));
     if(result.key!==key)throw new ProtocolError();return result;
   }
+  async extensionApprovals(cancelled?:Promise<void>):Promise<ApprovalHistory> {
+    return approvalHistory(await this.extensionRead('/approvals',undefined,640*1024,cancelled));
+  }
   async extensionOperation(id:UUID,cancelled?:Promise<void>):Promise<OperationRecord> {
     const result=operationRecord(await this.extensionRead('/operation',{operation_id:uuid(id)},16*1024,cancelled));
     if(result.operation_id!==id)throw new ProtocolError();return result;
   }
-  async changeExtension(id:UUID,target:Pick<Candidate,'key'|'digest'>,intent:Change):Promise<OperationRecord> {
+  async changeExtension(id:UUID,target:Pick<Candidate,'key'|'digest'>,intent:Change,current:()=>boolean=()=>true,sent:()=>void=()=>{}):Promise<OperationRecord> {
     this.requireReady();const epoch=this.epoch,connection=this.connection!;
+    const owner=this.localManagementConnection();if(!owner()||!current())throw new OperationError('stale_connection');
     const body={operation_id:uuid(id),key:extensionKey(target.key),digest:digest(target.digest),change:change(intent)};
+    if(!owner()||!current())throw new OperationError('stale_connection');
+    sent();
     const result=await this.http('/api/v1/extensions/change',{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection},body:JSON.stringify(body)},undefined,{maximum:16*1024});
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
     const record=operationRecord(result);
     if(record.operation_id!==id||record.key!==body.key||record.digest!==body.digest||JSON.stringify(record.change)!==JSON.stringify(body.change))throw new ProtocolError();
     return record;
   }
-  async reloadExtensions():Promise<void> { await this.extensionAction('/reload'); }
-  async restartExtension(key:string):Promise<void> { await this.extensionAction('/restart',{key:extensionKey(key)}); }
-  private async extensionAction(action:string,body?:unknown):Promise<void> {
-    this.requireReady();const epoch=this.epoch;
+  async reloadExtensions(current:()=>boolean=()=>true):Promise<void> { await this.extensionAction('/reload',undefined,current); }
+  async restartExtension(key:string,current:()=>boolean=()=>true):Promise<void> { await this.extensionAction('/restart',{key:extensionKey(key)},current); }
+  private async extensionAction(action:string,body?:unknown,current:()=>boolean=()=>true):Promise<void> {
+    this.requireReady();const epoch=this.epoch, owner=this.localManagementConnection();
+    if(!owner()||!current())throw new OperationError('stale_connection');
     const result=object(await this.http(`/api/v1/extensions${action}`,{method:'POST',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}),['completed']);
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
     if(result.completed!==true)throw new ProtocolError();

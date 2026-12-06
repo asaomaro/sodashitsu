@@ -475,7 +475,20 @@ async fn extensions(
     if !body.is_empty() {
         return failure(StatusCode::BAD_REQUEST);
     }
-    Json(shared.extensions.view()).into_response()
+    extension_response(shared.extensions.bounded_view())
+}
+async fn extension_approvals(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    extension_response(shared.extensions.approvals())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1177,6 +1190,7 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             post(apps::plugin_operation),
         )
         .route("/api/v1/extensions", get(extensions))
+        .route("/api/v1/extensions/approvals", get(extension_approvals))
         .route("/api/v1/extensions/{action}", post(extension_operation))
         .route(
             "/api/v1/extension-registrations/{action}",

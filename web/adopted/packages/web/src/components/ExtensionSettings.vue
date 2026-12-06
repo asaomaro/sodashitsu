@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, onMounted } from "vue";
+import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
 import {useViewStore} from "../store/view.js";
 import {useMachinesStore} from "../store/machines.js";
 import PluginPackages from "./PluginPackages.vue";
@@ -25,12 +26,20 @@ const store = useExtensionsStore();
 const view=useViewStore(),machines=useMachinesStore();
 const settings = useSettingsStore();
 const controller = inject(ExtensionControllerKey, null);
+let mounted = true;
+const current = () => mounted && view.dialogContext?.kind === 'settings' && machines.selectedId === LOCAL_MACHINE_ID;
 
 /** 並びは、サーバの返す順（設定に書いた順）のまま。状態で並べ替えると、操作した行が動いて、フォーカスと開いているログが失われる。状態は行の中で見せる。 */
 const rows = computed(() => store.list?.extensions ?? []);
 const problems = computed(() => (store.list?.problems ?? []).map(problemView));
 const pendingCount = computed(() => rows.value.filter((e) => e.state === "pending").length);
-const records = computed(() => store.list?.approvals ?? []);
+const records = computed(() => store.approvalHistory?.records ?? []);
+const operationResults = computed(() => [...store.operationResults.values()].reverse());
+function effectText(effect: 'none' | 'unknown' | 'replaced'): string {
+  return effect === 'none' ? '変更なし' : effect === 'replaced' ? '変更あり' : '不明';
+}
+function recordTime(value:string):string {const n=Number(value);return Number.isSafeInteger(n) && n<=8640000000000000 ? new Date(n).toLocaleString() : value;}
+function recordsToggle(event:Event):void {const open=(event.currentTarget as HTMLDetailsElement).open;controller?.setDemand('history',open);if(open)void controller?.loadApprovals();}
 
 /** key → 開いているログ（行・捨てた行数）。 */
 const logs = reactive<Record<string, { lines: string[]; dropped: number } | undefined>>({});
@@ -42,7 +51,11 @@ const doneNotes = reactive<Record<string, string | undefined>>({});
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const DONE_NOTE_MS = 4000;
 
+onMounted(() => controller?.setDemand('settings',true));
 onBeforeUnmount(() => {
+  mounted = false;
+  controller?.setDemand('settings',false);
+  controller?.setDemand('history',false);
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
 });
@@ -66,11 +79,14 @@ async function reload(): Promise<void> {
   message.warn = false;
   reloading.value = true;
   try {
-    const r = await controller.reload();
+    const r = await controller.reload(false, current);
     if (r === "ok") {
       const n = store.list?.problems.length ?? 0;
       message.warn = n > 0;
       message.text = n > 0 ? `設定を読み直しましたが、問題が ${n} 件あります（下を見てください）。` : "設定を読み直しました。";
+    } else if (r === "unknown") {
+      message.warn = true;
+      message.text = "読み直しの結果を確認できません。実行された可能性があります。";
     } else if (r === "failed") {
       message.warn = true;
       message.text = "設定を読み直せませんでした。";
@@ -81,13 +97,13 @@ async function reload(): Promise<void> {
 }
 
 async function setEnabled(e: { key: string; id: string }, enabled: boolean): Promise<void> {
-  const r = await controller?.setEnabled(e.key, enabled);
-  if (r === "done") noteDone(e.key, enabled ? "有効にしました。" : "無効にしました。");
+  const r = await controller?.setEnabled(e.key, enabled, current);
+  if (mounted && r === "done") noteDone(e.key, enabled ? "有効にしました。" : "無効にしました。");
 }
 
 async function restart(e: { key: string }): Promise<void> {
-  const r = await controller?.restart(e.key);
-  if (r === "done") noteDone(e.key, "起動し直しました。");
+  const r = await controller?.restart(e.key, current);
+  if (mounted && r === "done") noteDone(e.key, "起動し直しました。");
 }
 
 async function loadLog(key: string): Promise<void> {
@@ -118,14 +134,13 @@ function review(e: { key: string }): void {
   store.openApproval(e.key);
 }
 
-async function revoke(e: { root?: string; id: string; key: string }): Promise<void> {
-  if (e.root === undefined) return;
-  const r = await controller?.revoke(e.root, e.id);
-  if (r === "done") noteDone(e.key, "承認の記録を消しました。");
+async function revoke(e: { key: string; digest: string }): Promise<void> {
+  const r = await controller?.revoke(e.key, e.digest, current);
+  if (mounted && r === "done") noteDone(e.key, "承認の記録を消しました。");
 }
 
-async function revokeRecord(r: { root: string; id: string }): Promise<void> {
-  await controller?.revoke(r.root, r.id);
+async function revokeRecord(r: import("../../../../../src/extensions").ApprovalRecord): Promise<void> {
+  await controller?.revokeRecord(r, current);
 }
 
 function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: boolean }): boolean {
@@ -162,6 +177,7 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
       </button>
       <span class="settings-note ext-message" :class="{ 'ext-warn': message.warn }" role="status" aria-live="polite" data-ext-message>{{ message.text }}</span>
     </p>
+    <p v-if="store.list?.problemsOmitted" class="settings-note ext-warn">省略された診断: {{ store.list.problemsOmitted }} 件</p>
     <p v-if="store.supported === false" class="settings-note" data-ext-unsupported>このサーバは拡張に対応していません。</p>
     <p v-else-if="store.supported === null && store.loadFailed" class="settings-note ext-warn" role="alert" data-ext-load-failed>
       拡張の一覧を取れませんでした。［読み直す］で取り直せます。
@@ -196,17 +212,12 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
           </p>
           <p class="ext-state" :class="stateTone(e.state) ? `ext-state-${stateTone(e.state)}` : ''" data-ext-state-text>
             <span v-if="stateMark(e.state)" class="ext-mark" aria-hidden="true">{{ stateMark(e.state) }}</span>
-            {{ stateText(e) }}<template v-if="e.displays > 0">（面 {{ e.displays }} 件）</template><template v-if="store.busy.has(e.key)">（処理中…）</template>
+            {{ stateText(e) }}<template v-if="store.busy.has(e.key)">（処理中…）</template>
           </p>
           <p v-if="lastExitText(e.lastExit)" class="settings-note">{{ lastExitText(e.lastExit) }}</p>
-          <template v-if="e.scope === 'project' && e.approval">
-            <p class="settings-note" data-ext-approval-status>承認: {{ approvalStatusText(e.approval) }}</p>
-            <p v-if="e.approval.approvedAlive && e.approval.status !== 'approved'" class="settings-note" data-ext-approval-alive>
-              前に承認した中身の記録が残っています（登録が、その中身へ戻ると、確認なしで動きます）。
-            </p>
-            <p v-if="e.approval.groupWritable" class="settings-note ext-warn" data-ext-group-writable>
-              <span class="ext-mark" aria-hidden="true">⚠</span> この設定ファイル（か、その場所）は、同じグループのほかの利用者が書き換えられます。
-            </p>
+          <template v-if="e.scope === 'project'">
+            <p class="settings-note" data-ext-approval-status>承認: {{ approvalStatusText(e.approvalStatus) }}</p>
+            <p v-if="e.groupWritable" class="settings-note ext-warn" data-ext-group-writable><span class="ext-mark" aria-hidden="true">⚠</span>この設定ファイル（か、その場所）は、同じグループのほかの利用者が書き換えられます。</p>
             <p class="settings-note ext-config-path" data-ext-config-path>設定ファイル: <code class="ext-path">{{ showPath(e.configPath) }}</code></p>
           </template>
           <div class="ext-ops">
@@ -241,11 +252,11 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
               確認
             </button>
             <button data-assistant-action
-              v-if="e.scope === 'project' && e.approval?.approvedAlive"
+              v-if="e.scope === 'project' && e.approvalStatus === 'approved'"
               type="button"
               class="settings-btn"
               data-ext-revoke
-              :aria-disabled="store.busy.has(`revoke:${e.root}\0${e.id}`) ? 'true' : undefined"
+              :aria-disabled="store.busy.has(e.key) ? 'true' : undefined"
               :aria-label="`拡張 ${e.id} の承認を取り消す`"
               @click="revoke(e)"
             >
@@ -253,6 +264,7 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
             </button>
             <button data-assistant-action v-if="logs[e.key] !== undefined" type="button" class="settings-btn" data-ext-log-refresh :aria-label="`拡張 ${e.id} のログを更新する`" @click="loadLog(e.key)">更新</button>
           </div>
+          <p v-if="store.operationUnknown.has(e.key)" role="status">変更の結果は不明です（操作ID: {{ store.operationUnknown.get(e.key) }}）。<button type="button" @click="controller?.retryOperation(e.key,current)">結果を再確認</button></p>
           <p class="settings-note ext-done" role="status" aria-live="polite" data-ext-done>{{ doneNotes[e.key] ?? "" }}</p>
           <template v-if="logs[e.key] !== undefined">
             <p v-if="(logs[e.key]?.dropped ?? 0) > 0" class="settings-note">あふれて捨てた行: {{ logs[e.key]?.dropped }}</p>
@@ -260,18 +272,31 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
           </template>
         </li>
       </ul>
-      <details v-if="records.length > 0" class="ext-records" data-ext-records>
+      <details v-if="operationResults.length" class="ext-records" data-ext-operation-results>
+        <summary>拡張の操作結果（{{ operationResults.length }} 件）</summary>
+        <ul class="settings-list ext-record-list">
+          <li v-for="result in operationResults" :key="result.operation_id" class="ext-record" data-ext-operation-result>
+            <span>{{ result.key }} · {{ result.status }}</span>
+            <span>操作ID: {{ result.operation_id }}</span>
+            <span>保存結果: {{ effectText(result.effect) }}</span>
+            <span v-if="result.error">エラー: {{ result.error }}</span>
+            <span v-if="result.cleanup_incomplete">回収を確認できていません</span>
+            <button type="button" class="settings-btn" @click="store.dismissResult(result.operation_id)">結果を閉じる</button>
+          </li>
+        </ul>
+      </details>
+      <details class="ext-records" data-ext-records @toggle="recordsToggle">
         <summary>承認の記録（{{ records.length }} 件。いま開いていないリポジトリの分も）</summary>
+        <p v-if="store.approvalHistory?.problems.length" role="alert">承認の記録を取得できませんでした。</p>
         <ul class="settings-list ext-record-list">
           <li v-for="r in records" :key="`${r.root}\0${r.id}`" class="ext-record" data-ext-record>
             <span class="ext-id">{{ r.id }}</span>
             <code class="ext-path">{{ showPath(r.root) }}</code>
             <span class="settings-note">
-              <template v-if="r.approvedAt">承認: {{ r.approvedAt }}</template>
-              <template v-if="r.approvedAt && r.deniedAt">　</template>
-              <template v-if="r.deniedAt">承認しない: {{ r.deniedAt }}</template>
-              <template v-if="!r.active">　（いま開いていません）</template>
+              {{ r.state === 'approved' ? '承認' : '承認しない' }}: {{ recordTime(r.at_ms) }}
+              <template v-if="!r.active">　（現在の登録一覧にはありません）</template>
             </span>
+            <span v-if="store.operationUnknown.has(r.key)" role="status">結果不明（操作ID: {{ store.operationUnknown.get(r.key) }}）<button type="button" @click="controller?.retryOperation(r.key,current)">結果を再確認</button></span>
             <button data-assistant-action type="button" class="settings-btn" data-ext-record-delete :aria-label="`${r.id}（${showPath(r.root)}）の承認の記録を消す`" @click="revokeRecord(r)">記録を消す</button>
           </li>
         </ul>

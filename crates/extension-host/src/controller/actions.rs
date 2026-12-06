@@ -184,6 +184,29 @@ impl Controller {
         });
         Ok(ticket)
     }
+    /// Revoke only the exact saved record. No process is isolated before CAS.
+    pub fn revoke_record(
+        &self,
+        client: &str,
+        key: &str,
+        expected: Digest,
+    ) -> Result<WriteTicket, Error> {
+        self.screen(client)?;
+        if !crate::trust::valid_project_key(key) {
+            return Err(Error::Scope);
+        }
+        let _permit = self
+            .shared
+            .operations
+            .try_acquire()
+            .map_err(|_| Error::Busy)?;
+        self.shared.start_write(|| {
+            self.shared
+                .files
+                .approvals()
+                .revoke_record(key.to_owned(), expected)
+        })
+    }
     pub(super) fn screen(&self, client: &str) -> Result<(), Error> {
         if client.len() > 1024 || !self.shared.ports.is_screen(client) {
             return Err(Error::ScreenRequired);

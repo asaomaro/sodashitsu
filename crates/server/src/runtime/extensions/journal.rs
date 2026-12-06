@@ -130,6 +130,7 @@ fn store_error(error: StoreError) -> (&'static str, TargetEffect, bool) {
         StoreError::Busy => "busy",
         StoreError::ApprovalUnreadable => "approval_unreadable",
         StoreError::ApprovalInvalid => "approval_invalid",
+        StoreError::ApprovalChanged => "approval_changed",
         StoreError::StateUnreadable => "state_unreadable",
         StoreError::StateInvalid => "state_invalid",
         StoreError::InvalidInput => "invalid_input",
@@ -468,6 +469,7 @@ mod tests {
             );
         }
         for (error, code) in [
+            (StoreError::ApprovalChanged, "approval_changed"),
             (StoreError::ConfigurationInvalid, "configuration_invalid"),
             (
                 StoreError::ConfigurationUnreadable,

@@ -72,6 +72,7 @@
       対象: 監査表の TS `AskController.ts::hydrate/resetForMachineSwitch`、`AskDialog.vue::onSubmit/onViewKey`、`ExtensionApprovalDialog.vue::decide/startDelay`、`WorkspaceView.vue::call/beforeUnload`、`DisplayController.ts`、native `web/src/client.ts::Hooks`。根拠は監査表の質問からファイル/Git までと design の異常系。
       依存: T3
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
+      拡張管理の追加対象: `extension-host/controller/{runtime,reconcile,actions}`・既存trust/ApprovalStore、serverの既存extensions/control/journalとHTTP、採用ExtensionSettings/ApprovalDialog/controller/store。D74とroot一次照合を参照。一覧では最小metadataだけを投影し、全文はcandidate取得時に読む。保存Record全体をロック下で条件照合する削除と受領済み操作の追跡を同じ管理導線へ接続する。パッケージは既存設定枠の後続接続とし、旧形式を導入しない。
       検証: 質問/成果物、通知/履歴、拡張承認/管理、表示面/アプリ、ファイル/Git を接続する。回答の単送信と隔離、表示した digest と確認待ち、frame/ack・permit、ファイルの版と結果照会を確認し、所有・権限と保存結果を独立点検する。
 
 - [ ] T6: 機器接続と遠隔 Web・desktop を既存導線へ接続する

@@ -1,4 +1,5 @@
-import type { ExtensionInfo, ExtensionRunState } from "@sodashitsu/protocol";
+import type { ExtensionRunState } from "@sodashitsu/protocol";
+import type { NativeExtensionInfo as ExtensionInfo } from "./nativeExtension.js";
 
 /**
  * 拡張の一覧の見せ方（純粋。20261007-ext-host の design「ブラウザ」）。状態 → 文、`lastExit` → 文、並べ方、「続けて落ちた」の判定。

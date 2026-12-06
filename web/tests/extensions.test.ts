@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { candidate, catalog, change, extensionLog, isTerminal, operationRecord } from '../src/extensions';
+import { approvalHistory, candidate, catalog, change, extensionLog, isTerminal, operationRecord } from '../src/extensions';
 import { ProtocolError } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 describe('current extension responses',()=>{
@@ -14,7 +14,7 @@ describe('current extension responses',()=>{
   it('preserves every registration field and distinct configured/approval/user-disabled states',()=>{
     const c=extensionCandidate();expect(candidate(c)).toEqual(c);
     const row={...extensionRow(),configured_enabled:false,disabled_by_user:true,decision:'pending'};
-    expect(catalog({ready:true,problem:null,extensions:[row],problems:[]}).extensions[0]).toEqual(row);
+    expect(catalog({ready:true,problem:null,sources:[{scope:'user',root:null,config_path:'/tmp/extensions.json'}],extensions:[row],problems:[],problems_omitted:0}).extensions[0]).toEqual(row);
     const project={...c,scope:'project',root:'/tmp/project',decision:'pending'};expect(candidate(project)).toEqual(project);
   });
   it('rejects unknown envelopes, digest, malformed full registration and contradictory scope/root',()=>{
@@ -44,7 +44,7 @@ describe('current extension responses',()=>{
     expect(()=>candidate({...c,entry:{...c.entry,execution:{...c.entry.execution,args:Array(5).fill('x'.repeat(8192))}}})).toThrow(ProtocolError);
   });
   it('bounds aggregate rows, rejects duplicate keys and validates last exit diagnostics',()=>{
-    const row=extensionRow(),base={ready:true,problem:null,extensions:[row],problems:[]};
+    const row=extensionRow(),base={ready:true,problem:null,sources:[{scope:'user',root:null,config_path:'/tmp/extensions.json'}],extensions:[row],problems:[],problems_omitted:0};
     expect(()=>catalog({...base,extensions:[row,row]})).toThrow(ProtocolError);
     expect(()=>catalog({...base,extensions:Array.from({length:529},(_,i)=>({...row,key:`user:${i}`}))})).toThrow(ProtocolError);
     const last_exit={run_id:row.run_id,code:null,signal:9,at:100,reason:'stopped'};
@@ -53,8 +53,8 @@ describe('current extension responses',()=>{
     expect(catalog({...base,extensions:maximum}).extensions).toHaveLength(528);
   });
   it('accepts maximum bounded logs with multibyte text and rejects excess bytes or lines',()=>{
-    const lines=Array.from({length:200},()=> '日'.repeat(1365)+'a');
-    expect(extensionLog({key:'user:sample',lines,dropped:3}).lines).toHaveLength(200);
+    const lines=Array.from({length:201},()=> '日'.repeat(1365)+'a');
+    expect(extensionLog({key:'user:sample',lines,dropped:3}).lines).toHaveLength(201);
     expect(()=>extensionLog({key:'user:sample',lines:[...lines,'extra'],dropped:0})).toThrow(ProtocolError);
     expect(()=>extensionLog({key:'user:sample',lines:['日'.repeat(1366)],dropped:0})).toThrow(ProtocolError);
   });
@@ -70,4 +70,13 @@ describe('current extension responses',()=>{
       {...r,status:'running',changed:null,error:'busy'}, {...r,status:'running',changed:null,effect:'none'},
       {...r,status:'cancelled',changed:null,error:'busy'}, {...r,status:'failed',changed:null,error:null}])expect(()=>operationRecord(bad)).toThrow(ProtocolError);
   });
+});
+
+it('retains bounded history and distinguishes unknown current approval from saved refusal',()=>{
+  const record={key:'project:sample',root:'/project',id:'sample',state:'denied',at_ms:'18446744073709551615',digest:'a'.repeat(64),record_fingerprint:'b'.repeat(64),active:false};
+  expect(approvalHistory({records:[record],problems:[]}).records[0]).toEqual(record);
+  expect(()=>approvalHistory({records:[{...record,at_ms:'18446744073709551616'}],problems:[]})).toThrow();
+  expect(()=>approvalHistory({records:[record,record],problems:[]})).toThrow();
+  expect(change({kind:'revoke_record'})).toEqual({kind:'revoke_record'});
+  expect(operationRecord({...extensionRecord(),change:{kind:'revoke_record'},status:'failed',changed:null,error:'approval_changed',effect:'none'}).error).toBe('approval_changed');
 });

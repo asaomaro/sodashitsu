@@ -261,27 +261,60 @@ impl Host {
     }
     pub fn view(&self) -> Value {
         let startup = self.startup.lock().unwrap_or_else(|p| p.into_inner());
-        let extensions: Vec<_> = self.controller.snapshot().into_iter().map(|view| {
-            let decision = control::decision(view.decision);
-            let last_exit = view.last_exit.map(|exit| json!({"run_id":exit.run_id.as_str(),"code":exit.code,
-                "signal":exit.signal,"at":exit.at.as_millis(),"reason":exit.reason.as_str()}));
-            json!({"key":view.key,"id":view.id,"scope":control::scope(view.scope),
+        let snapshot = self.controller.catalog_snapshot();
+        let mut sources = vec![
+            json!({"scope":"user","root":null,"config_path":snapshot.user_config_path.to_string_lossy()}),
+        ];
+        let mut project_sources: Vec<(String, String)> = Vec::new();
+        let mut extensions = Vec::with_capacity(snapshot.rows.len());
+        for row in &snapshot.rows {
+            let view = &row.view;
+            let source = if let Some(root) = row.root.as_ref() {
+                let path = row.config_path.to_string_lossy().into_owned();
+                if let Some(index) = project_sources
+                    .iter()
+                    .position(|(r, p)| r == root && p == &path)
+                {
+                    index + 1
+                } else {
+                    project_sources.push((root.clone(), path.clone()));
+                    sources.push(json!({"scope":"project","root":root,"config_path":path}));
+                    project_sources.len()
+                }
+            } else {
+                0
+            };
+            let last_exit=view.last_exit.as_ref().map(|exit|json!({"run_id":exit.run_id.as_str(),"code":exit.code,"signal":exit.signal,"at":exit.at.as_millis(),"reason":exit.reason.as_str()}));
+            extensions.push(json!({"key":view.key,"id":view.id,"scope":control::scope(view.scope),"source":source,
+                "description":row.description,"allow":row.allow,"on_unresponsive":row.on_unresponsive,"approval":row.approval,
                 "configured_enabled":view.configured_enabled,"disabled_by_user":view.disabled_by_user,"group_writable":view.group_writable,
-                "decision":decision,"state":view.state.as_str(),"failures":view.failures,
-                "run_id":view.run_id.map(|id| id.as_str().to_owned()),"digest":view.digest.to_hex(),"last_exit":last_exit})
-        }).collect();
-        let problems: Vec<_> = self
-            .controller
-            .problems()
-            .into_iter()
-            .map(|problem| {
-                json!({
-                    "scope":problem.scope.map(control::scope),
-                    "path":problem.path.to_string_lossy(),"message":problem.message,
-                })
+                "decision":control::decision(view.decision),"state":view.state.as_str(),"failures":view.failures,"run_id":view.run_id.as_ref().map(|id|id.as_str()),"digest":view.digest.to_hex(),"last_exit":last_exit}));
+        }
+        let problems:Vec<_>=snapshot.problems.iter().map(|p|json!({"scope":p.scope.map(control::scope),"path":p.path.to_string_lossy(),"message":p.message})).collect();
+        json!({"ready":startup.ready,"problem":startup.problem,"sources":sources,"extensions":extensions,"problems":problems,"problems_omitted":0})
+    }
+    pub fn bounded_view(&self) -> Result<Value> {
+        bounded_catalog(self.view())
+    }
+    pub fn approvals(&self) -> Result<Value> {
+        let snapshot = self.controller.approval_history();
+        let problems: Vec<Value> = snapshot
+            .problem
+            .as_ref()
+            .map(|message| {
+                vec![json!({"scope":null,"path":snapshot.path.to_string_lossy(),"message":message})]
             })
-            .collect();
-        json!({"ready":startup.ready,"problem":startup.problem,"extensions":extensions,"problems":problems})
+            .unwrap_or_default();
+        let records:Vec<_>=snapshot.records.iter().map(|r|json!({"key":r.key,"root":r.root,"id":r.id,"state":r.state,"at_ms":r.at_ms.to_string(),"digest":r.digest.to_hex(),"record_fingerprint":r.fingerprint.to_hex(),"active":r.active})).collect();
+        let value = json!({"records":records,"problems":problems});
+        if serde_json::to_vec(&value)
+            .map_err(|_| Error::Internal)?
+            .len()
+            > 640 * 1024
+        {
+            return Err(Error::ObservationLimit);
+        }
+        Ok(value)
     }
     pub fn candidate(&self, key: &str) -> Result<Value> {
         control::candidate(&self.controller, key)
@@ -338,6 +371,40 @@ impl Host {
         };
         result.and(apps).and(artifacts).and(tasks)
     }
+}
+fn bounded_catalog(mut value: Value) -> Result<Value> {
+    let problems = std::mem::take(value["problems"].as_array_mut().ok_or(Error::Internal)?);
+    let fixed = serde_json::to_vec(&value)
+        .map_err(|_| Error::Internal)?
+        .len();
+    if fixed > 2 * 1024 * 1024 {
+        return Err(Error::ObservationLimit);
+    }
+    let mut used = fixed;
+    let mut kept = Vec::new();
+    let count = problems.len();
+    for problem in problems {
+        let size = serde_json::to_vec(&problem)
+            .map_err(|_| Error::Internal)?
+            .len()
+            + usize::from(!kept.is_empty());
+        // Reserve twenty bytes for decimal omission count and its growth.
+        if kept.len() >= 1024 || used.saturating_add(size).saturating_add(20) > 2 * 1024 * 1024 {
+            break;
+        }
+        used += size;
+        kept.push(problem);
+    }
+    value["problems_omitted"] = json!(count - kept.len());
+    value["problems"] = json!(kept);
+    if serde_json::to_vec(&value)
+        .map_err(|_| Error::Internal)?
+        .len()
+        > 2 * 1024 * 1024
+    {
+        return Err(Error::ObservationLimit);
+    }
+    Ok(value)
 }
 async fn run(
     mut guard: Guard,
@@ -441,6 +508,19 @@ mod tests {
             .create(&path)
             .unwrap();
         path
+    }
+    #[test]
+    fn catalog_budget_counts_json_escaping_and_omitted_problems() {
+        let p = json!({"scope":null,"path":"/tmp","message":"\u{0001}".repeat(4096)});
+        let v = json!({"ready":true,"problem":null,"sources":[],"extensions":[],"problems":vec![p;1025],"problems_omitted":0});
+        let result = bounded_catalog(v).unwrap();
+        assert!(serde_json::to_vec(&result).unwrap().len() <= 2 * 1024 * 1024);
+        assert!(result["problems_omitted"].as_u64().unwrap() > 0);
+        assert_eq!(
+            result["problems"].as_array().unwrap().len() as u64
+                + result["problems_omitted"].as_u64().unwrap(),
+            1025
+        );
     }
     #[test]
     fn domain_snapshot_preserves_ids_and_native_fields() {

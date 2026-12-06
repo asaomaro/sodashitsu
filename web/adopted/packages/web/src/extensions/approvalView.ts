@@ -1,4 +1,5 @@
-import { hasForbiddenChars, type ExtensionInfo } from "@sodashitsu/protocol";
+import { hasForbiddenChars } from "@sodashitsu/protocol";
+import type { NativeExtensionInfo as ExtensionInfo } from "./nativeExtension.js";
 
 /**
  * 承認の画面の見せ方（純粋。20261007-ext-host PR3 の design「ブラウザ」）。承認のダイアログで、コマンドの全文を、省略なく・偽れない形で読めるようにする部品。
@@ -96,13 +97,11 @@ export function nextInQueue(queue: readonly string[], list: readonly ExtensionIn
  * 0 なら `null`（知らせを消す）。
  */
 export function pendingNotice(list: readonly ExtensionInfo[], dismissed: ReadonlySet<string>): { count: number; ids: string[]; keys: string[] } | null {
-  const fresh = list.filter((e) => e.scope === "project" && e.state === "pending" && e.approval !== undefined && !dismissed.has(`${e.key}:${e.approval.digest}`));
-  return fresh.length === 0 ? null : { count: fresh.length, ids: fresh.map((e) => `${e.key}:${e.approval!.digest}`), keys: fresh.map((e) => e.key) };
+  const fresh = list.filter((e) => e.scope === "project" && e.state === "pending" && !dismissed.has(`${e.key}:${e.digest}`));
+  return fresh.length === 0 ? null : { count: fresh.length, ids: fresh.map((e) => `${e.key}:${e.digest}`), keys: fresh.map((e) => e.key) };
 }
 
 /** 承認の有無の短い文（`disabled` の行にも出す）。 */
-export function approvalStatusText(a: NonNullable<ExtensionInfo["approval"]>): string {
-  if (a.status === "approved") return "承認済み";
-  if (a.status === "denied") return "承認しない";
-  return a.approvedAlive ? "未承認（前に承認した中身の記録が残っています）" : "未承認";
+export function approvalStatusText(status: ExtensionInfo['approvalStatus']): string {
+  return status === 'approved' ? '承認済み' : status === 'denied' ? '承認しない' : status === 'none' ? '未承認' : '確認できません';
 }
