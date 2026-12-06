@@ -4,6 +4,8 @@ import { uuid } from '../protocol';
 export interface BridgeHandlers {
   render(message: Extract<ParentMessage, { type: 'render' }>): void;
   data(value: unknown): void;
+  viewportState?(maximized:boolean,reason?:'user-action-required'):void;
+  theme(value:import('./protocol').Appearance):void;
   close(): void;
   prefixState?(pending:boolean,request_id:number):void;
   prefixUpdate?(prefix:import('./protocol').PrefixChord):void;
@@ -49,6 +51,8 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
           case 'render':
             if (rendered) throw new Error('duplicate render');
             rendered = true; direct = message.direct === true; handlers.render(message); break;
+          case 'viewport-state': if(!rendered||expectedMode!=='script')throw new Error('viewport before render');handlers.viewportState?.(message.maximized,message.reason);break;
+          case 'theme': if(!rendered)throw new Error('theme before render');handlers.theme(message.appearance);break;
           case 'data':
             if (!rendered) throw new Error('data before render');
             handlers.data(exactJSON(message.data_json)); break;
@@ -74,6 +78,7 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
       if(nextPrefixId===4294967295){fail();return null;}
       const request_id=++nextPrefixId;send({type:'prefix-key',request_id,input});return request_id;
     },
+    viewportMaximize(maximized:boolean):boolean {if(closed||!rendered||expectedMode!=='script'||!send)return false;send({type:'viewport-maximize',maximized});return true;},
     directActivity(){if(!closed&&rendered)send?.({type:'direct-activity'});},
     fail, close,
   };

@@ -1333,3 +1333,100 @@ D79の限定接続checkpointは`82cb017a`でcommit/push済み。次にTerra medi
 `close-browser-v1`は取消後の確認dialogに対し「DOMから消える」と誤った期待で失敗。exit1/16.915秒、SHA `aa2a59b7c363ff5125c81c543208ddaf603475a9c35ab5f61e01fd232afaef55`。原典/採用ConfirmDialogは常設dialogのcloseで非表示にするため、rootが画像で取消後に通常端末へ戻ることと実templateを確認し、fixtureをnot.toBeVisibleへ修正。製品変更なし。取消時0mutation/同UUID/生存PID/背景選択維持の検査は残す。
 
 `close-browser-v2`: 同binary/bundleで実Vueの単体/関連worktree閉鎖成功。exit0/15.894秒、ログSHA `28b552aa717f1783898f3cc4d987ae227b546fc5169f2ea4fc1cabf4e1764683`。通常cookieと実接続、実Node SDK app/worker、別workspaceを選んだまま背景行の既存確認を使い、取消0mutation/プロセス生存、再確認後一回適用、対象UUID消滅と全worker PID終了、残存選択維持を検査。実Git linked代表の既定offチェック、取消、再確認後の一括closeと同PID終了を確認。実ディレクトリとGit worktreeは残存、pageerror0。T5全体/正式smokeの完了とは区別する。
+
+### T5 / D81 標準開発タブとファイル・Git（接続途中）
+
+D80の限定接続は`76ea2af6`でcommit/push済み。Sol mediumの標準機能計画とeditor所有分析をrootが直読し、Terra mediumのbackend builtin/実Git graph候補を適用。frontendの既存Vue接続候補は私有WIPで未適用。rootはGitメソッドのshape・cancelとowner/原典描画を照合し、候補テストの誤った場所にあったworkspace照合（baseが別testの変数）をGitのcase内へ移した。octopusの件数検査の借用も適用時に訂正した。
+
+`builtin-api-v1`: apps crate 36通常試験+6 doctest成功。exit0/6.735秒、ログSHA `ebab609c9ef4d468084240a54883cb568a15d4c51e2452ba24ed0dafdefd31b8`。3 strict variantはfake selectionなしでroundtripし、不正view/target/余分selectionを拒否する。
+
+`builtin-backend-check-v1`: serverのrelease/locked --tests型検査成功。exit0/72.279秒、ログSHA `f0655628be055b2b79db537c246cfe3c16062118c011a840c5636ae8e94221af`。新builtin/Gitを同じ次回lib compileへまとめ、Rust sourceを固定する。
+
+`git-web-v1`: 4から5 endpointへ増やしたremote試験に旧calledTimes(4)が残り1失敗。exit1/3.720秒、ログSHA `290c71eba7e6be5b5675429f7289565a84825781454c359d11f19b10aa94d166`。許可外・GET/query・capability失効の拒否は維持し、期待数を実fixture paths.lengthとfiles/read分へ更新。`git-web-v2`は関連10試験（残226件は対象外skip）とcandidate型検査成功。exit0/18.083秒、ログSHA `7c27a80be1a52bf8d9194843890f821e4002c303a9fb7720a6fcb435b93ba554`。原典のASCIIを保持するstrict codec、workspaceの照合、実HTTP path、history/graph両方のread取消と接続先制限を確認。
+
+`builtin-git-server-v1`: release/lockedでapp control16、実Git HTTP7、octopus件数1、relay2の26対象試験成功。exit0/471.372秒、ログSHA `1053a6df900c9bd1bbc1c9cfea179ade0dd65fb7d80bc41e2d58c61d826b596e`。実journal/workerにより拡張停止中のbuiltin作成・配置・project解除・closeを確認。実mergeとsubfolder、cookie失効・不正body、既存Git diff/状態の同経路も確認。
+
+原典の追加照合で、Git graphのrepo rootがpathspecを省くと空コミットまで表示され、原典`-- .`と異なることを発見。私有実repo `/tmp/soda-graph-path-proof-4sx8c02l`で同じbare Git実行を比較し、引数省略は空commitを含む2行、`.`ありは空commitなし1行を確認した。未受入の新graphの引数をrepo rootでも`.`必須に修正し、同じHTTP fixtureに空commitと原典比較を追加する。既存native structured historyは独立用途のため変更しない。原典のバイト文字化けや安全上のGit設定解除は再現せず、現UTF-8・制御文字排除・外部処理抑止を維持する。
+
+`git-root-scope-v2`: root/subfolder両方で空commitを含む実fixtureを原典の一回のgraph出力へ比較し成功。exit0/450.292秒、ログSHA `0a8599fbb0005b887c74fe7d063038a4e8bc32cabf2a1aab00a93f700436a771`。影響した実Git HTTP一件のみを再実行し、既に成功したapp/relay全体は反復しない。
+
+`tools-web-v1`: apps10/app操作16/file操作22、candidate app5/editor2成功（55件）。exit0/10.337秒、ログSHA `4ff14a93c3939f3dbf9f3f632698bb6b40a17e6a01647ad62378ba954917ec4b`。一方`tools-types-v1`は候補のTabViews workspace変数のTDZとtest内type query自己参照で失敗。exit2/109.068秒、SHA `824393dac1d99c5f084113bf5b5e3920cc77a0c2095486b3da1f4ff2fa6c32ae`。rootがローカル名と引数名を訂正した。
+
+root一次点検で、plain client.stateのみを見るbuiltin computedの失効漏れ、PJが変わっても残るeditor document、save/checkの遅いUI更新、unknown/期限後の読取行き止まりを発見し、TerraのFIXを照合して適用。source publicationのreactive stampと同期document退役、同PJ照合、受領済receiptを残す表示ガード、明示追跡終了と新ticket読取を接続した。CallerGrant/files.statusの実コードから、同じ認証のWS再接続は異なる機器/認証への切替と区別し、write leaseを退役しつつ結果照会を残す。`tools-web-v2`はeditor4件とcandidate型/build成功。exit0/22.940秒、SHA `667916aece2d7a907d2a722d6defe34bdcde8c3d22138715dd9c1a871f1603c1`。
+
+unmount後にknown savedとなる場合の下書きは、UI listenerだけでは消せないため、既存ownerにcaptured draft record/key/base/text/document IDを渡し、完全一致するknown savedだけ削除する。新しい下書き/unknownは保持し再送しない。`tools-draft-v3`のeditor5件は成功、型は狭めたundefinedからNonNullable型を作ってneverとなり失敗。exit2/27.837秒、SHA `52dd52909f47d67de53406b55f0bed14d4a92600db02ced0807fc300cfc29fc9`。rootが明示したWorkspaceEditorOwner型へ訂正し型/buildのみ再検査する。
+
+### T5 / D82 配色・viewport（限定接続）
+
+rootが原典と全private proposal/FIXを照合し適用。同じiframeを所有するnative shellへ元のpopover/CSS/復帰ボタンを接続。静的textはpre.soda-text、配色snapshotは作者コード前に適用、更新時もbodyを作り直さない。`appearance-web-v1`でprotocol22/display client18/script12とstatic5成功、staticの新規assertにVitestへPlaywright matcherを使う誤りと、旧sanitize試験がauthor root以外のtrusted theme stylesも数える誤りで2失敗。exit1/5.516秒、SHA `28198349a969c604b4f7b3578eed885527e56ff5590fbec0c28179ea0d9b7edf`。rootがmatcherとrootスコープを訂正。`appearance-web-v2`でstatic7件、candidate型/buildと固定child生成成功。exit0/21.625秒、SHA `6ac2bd14fe7489c47d5f88557483d8b11362c4219a325a801c3547ae876aae42`。合計59件の対象が成功し、未変更52件の再実行は避けた。実frame/CSP/popover/配色GUIは新binaryで確認する。
+
+### D81/D82 実配信・ブラウザ接続の確認
+
+`tools-types-v4`: editor owner の明示型と既知結果のnull絞込み修正後、candidate型検査/build成功。exit0/55.829秒、ログSHA `2d1810876b62e40af87a33091710de11680f133f7c0883de28dc53f41e49642d`。
+
+`tools-appearance-binary-v1`: D81 builtin/Git root pathspecとD82固定childをまとめたrelease/locked server bin成功。exit0/220.424秒、ログSHA `24076343e63f5105e166963887e9fc54b00fe9e24b897607b48624c77d3eb9bb`、binary SHA `80e6beb3e665b62bad0a6d730f1ae6ee997ad27293ab6d3388f308e21a7031c6`。以降の限定GUIと実配信試験はこのbinaryを使用する。
+
+`tools-browser-v1`: PJ設定後の実stateがnullで失敗。exit1/22.091秒、ログSHA `6c9f7f5c6345de1d3217ef37dc858da29eb20720edbd68a5d1ab3df65ca976e7`。root/実装Terraのsource照合で、採用ActionDispatcherの旧workspace.set_project_folderがcurrent接続に未結線と判明。既存dialogを現在のset_projectとoperation receiptへ接続する。T5受入は未完了のままとする。
+
+`appearance-browser-v1`: theme更新・同一iframe・最大化・マウス/キーボード/子復帰を通過後、activation期限待ちのfixtureで失敗。exit1/32.883秒、ログSHA `9dff5bab4bd255918558997443a03ca83c7b3d6c5b4dc906df05e3275ec6e99b`。rootが実Playwright coreBundleのRuntime.callFunctionOn(userGesture:true)を直読し、page.evaluateのpoll自体が操作を再付与すると確認。私有fixtureをuserGesture:falseのCDPへ修正し、既存実portのcallback・実focus・activation無しを同一評価で確定して拒否応答をDOMで検査。製品の判定は変更しない。
+
+`appearance-browser-v2`: exit0/31.162秒、ログSHA `bc4641c8961ca6d97c450da19ddd874be088bd777a82dbcd127cefbad4dd077a`。上記正例と操作無しの拒否、従来main/prefix/ordinary/modal/旧port/mobileの限定GUIを確認。pageerror0。実mobile画像をroot目視。`appearance-served-v1`: 実serverの固定publicページCSP/sandbox/hashとstatic text pre-wrapの2件成功、exit0/2.607秒、ログSHA `fc5078a6b5406ea9fcdf528cdb2825c2ac739ccceb705010023702c57298688b`。
+
+static textの負対照`static-text-negative-v1`: text分岐だけを修正前root.textContentへ戻し、同じ対象試験が失敗することを確認。wrapper exit0/6.416秒（内側Vitestは期待どおりexit1）、ログSHA `1bda03bc483008963452a776edbdea387286c24b4e516d083e6e8d79a8b12f0d`。bytes/mode復元確認、復元source SHA `81d622fb0c1c533f378421b5740fd52a4736b0a7bcf69fb5dc91f5894fab9cf2`。既に同一修正済sourceのpositiveはappearance-web-v2で通過している。生出力:
+
+```text
+FAIL tests/display-static.test.ts > static DOM producer > renders text literally and Markdown through the sanitizer with current headings/tables/code
+Error: Test timed out in 5000ms.
+ tests/display-static.test.ts:46:3
+Test Files 1 failed (1)
+Tests 1 failed | 6 skipped (7)
+RESTORED bytes/mode SHA256 81d622fb0c1c533f378421b5740fd52a4736b0a7bcf69fb5dc91f5894fab9cf2
+```
+
+全receipt/生ログは私有`.git/aidev-notification-fixtures/local-work-inspection-primary/<label>.{json,log}`。これらはT5の限定確認であり、T5全接続のtaskcheck・work最終review/smokeを代替しない。
+
+### D81 既存開発タブの実操作と修正
+
+PJ設定は current NativeApps のset_project・一つのoperation UUIDの照会/readbackへ接続した。`tools-project-v1`はcandidate用Vitest config指定漏れで対象0、v2は3件と型/build成功（17.608秒）、v3は同3件と型/build成功（14.070秒、SHA `ec5c5d1d34fe9a5580a1d09f5c31d945f8355b8aec0d9c2979fc4eb8ed1f843e`）。同じ物理接続とlocal選択を前後で照合し、受理不明の自動再送はしない。
+
+v2〜v5の候補失効は、私有診断bundleで「選択時catalog無し・captured=null、後にrevision3」と確定した。`option.toBeEnabled`はselectへretargetされ、selectOptionはdisabled optionも選んだため、原典の利用者には選べない段階をfixtureが選んでいた。source revisionの保護は維持し、実optionのdisabled属性が消えてから選ぶ。PJ結果とcatalog ownerのsettle待機も保つ。診断の一時console sourceはbytes/mode復元し、v6以降は通常bundleへ再build済み。
+
+v6はqueued結果を含む複数statusにfixtureのstrict selectorが失敗。保存はcurrent APIの非同期receiptであるため、既存「結果を確認」の実ボタンで元の結果だけを照会し、既知savedのDOMと実diskを確認する。v7の外部更新検査で、後から届いたfailed receiptの具体的理由を表示しない接続漏れを発見。save/checkの両方でfile_changedを表示し、入力と外部diskを保持するよう修正した。
+
+v8はview pickerのdisabled option待機漏れ、v9〜v10は原典のshared draft/未選択ファイルを無視したfixture期待を修正。v11は本当の下書き消失を検出した。配置だけのremountでは FileOperations は維持されるが、UIの入力がowner.documentへ同期されず新しいVueがdisk内容で初期化されていた。UI入力とunmountを同一binding ownerへ同期し、read baseが一致する場合に限る。保存結果は別追跡し、base不一致のshared draftは保持して現在の書込ticketを破棄、明示再読込まで書けない。v12は移動後の入力・実disk保存まで通過し、別のpane context-menu selectorでfixtureが停止。実際の既存pane toolbar導線へ変更した。
+
+`tools-browser-v13`: candidate型/buildと、私有HOME/通常cookie/実server/実Git/実diskを使う限定GUI成功。exit0/37.111秒、SHA `4b2de1257ef3335892d5e4ab7914f39344fef43034a4ce93aaa4cb524646ea72`。PJ設定、拡張0の標準開発tab、tree/name/Grep/行選択、composition中Ctrl+S非送信・composition終了後保存、外部更新競合と下書き保持、実merge graph SVG/完全OIDから差分、独立file view追加と右→float同UUIDで下書き・実保存、pane対象からtab専用builtinを除外、390px横overflowなしを確認。pageerror0。desktop/mobile画像をroot目視。正式T5全体受入・taskcheckは未完了。
+
+v11は同じpositive fixtureの修正前生出力として保持する（新機能接続中の退行検出）:
+
+```text
+ExpectError: expect(locator).toHaveValue(expected) failed
+Locator: locator('[data-workspace-view="file"]:visible').getByLabel('ファイル編集')
+Expected: "floating saved
+"
+Timeout: 5000ms
+Error: element(s) not found
+```
+
+限定GUIの途中実行receipt（全コマンド・生ログは同じ私有label参照）:
+
+| label | exit | 秒 | log SHA256 |
+|---|---:|---:|---|
+| tools-project-v1 | 1 | 0.445 | `fdd5e0eb8d589a454f8862ea556f1c9c513ac8dca1865984b959d5fa2b36c897` |
+| tools-project-v2 | 0 | 17.608 | `41c6bdffa8d35e5a1f8f608651ad5a0faff49832a6c9121bbd69978d0b7e9204` |
+| tools-project-v3 | 0 | 14.07 | `ec5c5d1d34fe9a5580a1d09f5c31d945f8355b8aec0d9c2979fc4eb8ed1f843e` |
+| tools-diag-build-v1 | 0 | 2.614 | `c0ad586a38a54df0e54ff6970501eb8c2c1e09f543e45c5def7b708fbd91e71a` |
+| tools-browser-v2 | 1 | 34.833 | `d37efb5b54a0199f19c20810d4f22e8fd475f1ff8083e38736a5408b8ef41f2b` |
+| tools-browser-v3 | 1 | 34.465 | `3a02e8ddbd12b37bd488fa72e41be6c144015ae8217c4cc1aa817296cda12f4d` |
+| tools-browser-v4 | 1 | 36.118 | `fa01f13e3faade643d157f2068e0ff52a18d54e82e82b56a1cf2022d4a9d2b59` |
+| tools-browser-v5 | 1 | 36.311 | `8e75ac5565e79d31e1ae2d8675eccde4b1175862cbf1b5a9cd3cbe48ea97a7b2` |
+| tools-browser-v6 | 1 | 13.809 | `bc8430e0fc7481940e763239f7800a48a6410b7f0b12c37ff30017f6883e42ea` |
+| tools-browser-v7 | 1 | 26.833 | `f6c00d415c455282d50151e4ede6155a0a3e874a79305d4bbfa54115cb26bf19` |
+| tools-browser-v8 | 1 | 59.511 | `a332ceea9474266436ca7fdd279920663655e3b925cb5a5f9cb74391e0eab8dc` |
+| tools-browser-v9 | 1 | 19.56 | `bad1e60b56b93a55e69f098187717888ac75e76689bfbfa15a13d60f9fcf631a` |
+| tools-browser-v10 | 1 | 19.512 | `5a4edce91b111139405a89a4a564f6eb0777a3a7d9715348d906a245e5073c15` |
+| tools-browser-v11 | 1 | 23.444 | `55370a9d5097b0c2ece07398b70ca617672275f20f71f399d6a75e2b646892aa` |
+| tools-browser-v12 | 1 | 67.137 | `f62c8c23463ac9228d089057cf03fcb5d3c0cec4de2e547ce3aaa02d3d3ba556` |
+| tools-browser-v13 | 0 | 37.111 | `4b2de1257ef3335892d5e4ab7914f39344fef43034a4ce93aaa4cb524646ea72` |
+
+D81コードの限定接続checkpointは`126f12df`でコミット。D82固定iframeと本節の証跡を次のcheckpointへまとめる。T5全体受入は据置き。

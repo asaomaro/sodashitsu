@@ -1,4 +1,4 @@
-import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage, type PrefixChord, type RelayKey } from './protocol';
+import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage, type PrefixChord, type RelayKey, type Appearance } from './protocol';
 
 export type FrameFailure = 'render_failed' | 'unsupported' | 'navigated' | 'unresponsive';
 export interface FrameCallbacks {
@@ -8,6 +8,7 @@ export interface FrameCallbacks {
   prefixStart?():boolean;
   prefixKey?(input:RelayKey):boolean;
   directActivity?():void;
+  viewportMaximize?(maximized:boolean):void;
   failed(reason: FrameFailure): void;
 }
 /** Owns one opaque window/nonce/port lifetime. The Vue consumer owns target/grant/focus. */
@@ -79,6 +80,9 @@ export class FrameHost {
         case 'prefix-key':
           if(!this.#rendered||!this.#direct){this.#fail('render_failed');return;}
           this.#post({type:'prefix-state',request_id:message.request_id,pending:this.#callbacks.prefixKey?.(message.input)??false});break;
+        case 'viewport-maximize':
+          if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
+          this.#callbacks.viewportMaximize?.(message.maximized);break;
         case 'direct-activity':
           if(!this.#rendered||!this.#direct){this.#fail('render_failed');return;}
           this.#callbacks.directActivity?.();break;
@@ -104,10 +108,18 @@ export class FrameHost {
     try { this.#port.postMessage(message); return true; } catch { this.#fail('render_failed'); return false; }
   }
   #fail(reason: FrameFailure) { if (!this.#closed) { this.close(); this.#callbacks.failed(reason); } }
-  render(format: Format, content: string, prefix?:PrefixChord): boolean {
+  render(format: Format, content: string, appearance:Appearance, viewportMaximize:boolean, prefix?:PrefixChord): boolean {
     if (this.#closed || !this.#ready || this.#rendered) return false;
-    const message = parentMessage({ type: 'render', format, content,...(prefix?{direct:true,prefix}:{}) }, this.#mode);
+    const message = parentMessage({ type: 'render', format, content,appearance,...(this.#mode==='script'?{viewportMaximize}:{}),...(prefix?{direct:true,prefix}:{}) }, this.#mode);
     this.#direct=!!prefix;this.#rendered = true; return this.#post(message);
+  }
+  viewportState(maximized:boolean,reason?:'user-action-required'):boolean {
+    if(this.#closed||!this.#rendered||this.#mode!=='script')return false;
+    return this.#post(parentMessage({type:'viewport-state',maximized,...(reason?{reason}:{})},this.#mode));
+  }
+  updateTheme(appearance:Appearance):boolean {
+    if(this.#closed||!this.#rendered)return false;
+    return this.#post(parentMessage({type:'theme',appearance},this.#mode));
   }
   updatePrefix(prefix:PrefixChord):boolean {
     if(this.#closed||!this.#rendered||!this.#direct)return false;

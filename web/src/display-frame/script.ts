@@ -1,10 +1,12 @@
+import { themeRenderer } from './theme';
 import { action, CONTENT_BYTES, type ParentMessage } from './protocol';
 import { text, ProtocolError } from '../protocol';
 import type { connectBridge } from './bridge';
 
-type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity'>;
+type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity' | 'viewportMaximize'>;
 /** Same realm as the author, deliberately not an authorization boundary or an OS sandbox. */
 export function mountScript(window: Window & typeof globalThis, root: HTMLElement, bridge: Bridge) {
+  const theme = themeRenderer(window);
   const add = window.addEventListener.bind(window), remove = window.removeEventListener.bind(window);
   const apply = Reflect.apply.bind(Reflect);
   const dispatch = window.dispatchEvent.bind(window), Message = window.MessageEvent;
@@ -17,6 +19,10 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
   const lower=String.prototype.toLowerCase;
   const setTimer=window.setTimeout.bind(window),clearTimer=window.clearTimeout.bind(window);
   let rendered = false, closed = false, direct=false, pending=false, timer:number|null=null;
+  let viewportSupported=false;
+  const own=Object.defineProperty,make=Object.create,freeze=Object.freeze;
+  const listeners:Record<number,(message:unknown)=>void>=make(null);let listenerCount=0;
+  const notify=(message:unknown)=>{const count=listenerCount;for(let i=0;i<count;i++){const listener=listeners[i];if(typeof listener==='function')try{apply(listener,undefined,[message]);}catch{/* listener isolation */}}};
   let latestRequest:number|null=null, awaitingKeyReply=false;
   let chord:import('./protocol').PrefixChord|undefined;
   const read=(get:(()=>unknown)|undefined,event:KeyboardEvent):unknown=>get ? apply(get,event,[]) : undefined;
@@ -46,6 +52,10 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
   // Register before any author markup/script. No function/host object is put on an event.
   add('keydown', escape, true); add('pointerdown',activity,true); add('blur',blur); add('error', error); add('unhandledrejection', error);
   const api = Object.freeze({
+    get theme(){return theme.snapshot();},
+    get features(){const value=make(null);own(value,'viewportMaximize',{value:viewportSupported,enumerable:true});return freeze(value);},
+    maximize(value:unknown){return typeof value==='boolean'&&viewportSupported&&!closed&&rendered&&bridge.viewportMaximize(value);},
+    onMessage(listener:unknown){if(typeof listener!=='function')return ()=>{};const id=listenerCount++;own(listeners,id,{value:listener,configurable:true});return ()=>{delete listeners[id];};},
     action(name: unknown, data?: unknown): boolean {
       if (closed || !rendered) return false;
       try {
@@ -59,6 +69,7 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
   return {
     render(message: Extract<ParentMessage, { type: 'render' }>) {
       if (closed || rendered || message.format !== 'script-html') throw new ProtocolError();
+      theme.apply(message.appearance);viewportSupported=message.viewportMaximize===true;
       direct=message.direct===true;chord=message.prefix;
       const content = text(message.content, CONTENT_BYTES);
       const template = createElement('template');
@@ -80,11 +91,13 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
         apply(replaceChild,parent,[script,original]);
       }
     },
+    viewportState(maximized:boolean,reason?:'user-action-required'){if(closed||!rendered)throw new ProtocolError();notify({type:'viewport-state',maximized,...(reason?{reason}:{})});},
+    theme(value:import('./protocol').Appearance){if(closed||!rendered)throw new ProtocolError();theme.apply(value);},
     prefixUpdate(value:import('./protocol').PrefixChord){if(!direct||closed)throw new ProtocolError();clear();chord=value;},
     prefixState(value:boolean,request_id:number){if(!direct||closed)throw new ProtocolError();if(latestRequest!==request_id)return;if(value){arm();latestRequest=request_id;}else clear();},
     data(value: unknown) {
       if (closed || !rendered) throw new ProtocolError();
-      dispatch(new Message('message', { data: value }));
+      dispatch(new Message('message', { data: value }));notify(value);
     },
     close() {
       if (closed) return;

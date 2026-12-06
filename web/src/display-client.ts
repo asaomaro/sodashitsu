@@ -14,7 +14,7 @@ export interface DisplayView {
   readonly phase: 'waiting' | 'preparing' | 'ready' | 'failed'; readonly error: string | null; readonly retryable: boolean;
 }
 export interface DisplayAttachment {
-  ready(): void; action(value: DisplayAction): DisplayOperationView | null; failed(reason: ConsumerFailure): void; close(): void;
+  current():boolean; ready(): void; action(value: DisplayAction): DisplayOperationView | null; failed(reason: ConsumerFailure): void; close(): void;
 }
 interface Slot {
   metadata: DisplayMetadata; instance: UUID; subscription: UUID; epoch: number;
@@ -163,6 +163,7 @@ export class DisplayClient {
     slot.renderer = renderer; this.#pump();
     const current = () => this.#current(slot) && slot.renderer === renderer && !slot.collapsed && !slot.hidden;
     return {
+      current,
       ready: () => { if (current()) { slot.blank = true; slot.signal(); } },
       action: value => {
         if (!current() || !slot.rendered || slot.error) return null;

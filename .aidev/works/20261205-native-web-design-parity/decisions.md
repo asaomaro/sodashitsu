@@ -284,3 +284,17 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: 既存normal接続grantでworkspace UUIDから単体/関連worktree集合を準備し、文書revision・実slot・Git証拠のdigestを再確認して既存applyへ一回渡す。照合済み対象scopeだけのapp/view除去を許す専用plannerを使い、汎用plannerとGit削除の保護は維持する。
 - 理由 / 代替案: 固定TSのSessionService/SessionModelと確認dialog/actionをroot直読し、背景行・既定off・cancel・PTY解放を継承する。架空のPTYや旧request fallback、別journalを足さない。失ったreceiptはUUID消滅から成功へ推測しない。
 - 影響: T5の同じ管理導線に含める。実HTTPの取消後完了、古い確認拒否、残存scope保護と既存Vueの単体/関連閉鎖を限定検証する。全T5の独立点検は接続が揃った後に行う。
+
+## D81: 標準開発タブとファイル・Gitビューを既存Vueへ接続する
+
+- 背景: ファイル・保存結果・Gitのcurrent APIは実装済みだが、採用Vueの標準タブとビュー候補は未接続。原典のworkspace.tools RPCを追加し直す必要はない。
+- 決定: 固定builtin:workspaceと原典の4種tab専用viewを、現app config CAS/journalへ明示した3変更として接続する。架空の拡張run/candidate/DisplayMetadataは作らず、保存された実bindingからbuiltinの描画を識別する。既存WorkspaceViewのtemplate/CSS・選択・draft/IMEを維持し、current Client/FileOperationsの読取・保存・結果照会へ結ぶ。
+- 理由 / 代替案: rootが固定TSのWorkspaceTools/BuiltinViews/tabメソッド・定義・WorkspaceView/GitHistoryGraphを直読。Git親OIDから独自laneを再実装すると原典の図形と異なるため、既存Git ownerの同一repository照合下で一回のgit log --graphを読み、そのASCII行を原典SVGへ渡す。構造化historyは現在の独立利用を維持し、両観測を混ぜて一つのsnapshotと称さない。
+- 影響: T5の同じ利用単位。既存配置/開発main/モバイル、ファイルの版と受領済save所有、PJ失効と保存結果不明、実mergeとsubfolderを限定検証する。通常配布の切替、全画素比較、T5独立点検は引き続き後続ゲート。薄いeditor所有接合は既存FileOperationsを使い、別の操作queue/journalを増やさない。
+
+## D82: 表示枠の配色と最大化を現在のiframe所有者へ接続する
+
+- 背景: 採用Vueの配色と最大化APIが固定childへ未接続で、内側は簡略化したスタイルのままだった。
+- 決定: 原典readThemeVars/静的・script既定CSSと同じ配色を初回renderと同じportの更新で渡す。作者APIはfrozen theme snapshot/onMessageとmaximizeを接続し、実current attachment・描画・engagement・親のuserActivationで最大化を判断する。
+- 理由 / 代替案: rootが固定TS DisplayFrame、frame/scriptのCSS・theme/viewport処理を一次照合。popoverを採用wrapperからさらに橋渡しせず、同じiframeとleaseを直接所有する既存native shellへ同じ最大化/復帰CSSを適用する。再parentや再renderをせず、親の復帰ボタンとcleanupを一箇所で管理する。実外観・同一DOM・入力保持の検証を条件にする。
+- 影響: 同じT5の表示面。静的textは原典pre.soda-textへ戻して改行/空白を保持する。opaque port・CSP・sandbox・static hashを維持し、固定childの変更をまとめた後に実GUI用serverを一度buildする。D81のbuiltin DOM操作とD82の固定iframe操作を分けて検査し、正式work全体ゲートは維持する。

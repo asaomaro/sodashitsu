@@ -77,6 +77,8 @@
       表示面の追加対象: 採用DisplayController/store/面配置とcurrent DisplayClient/FrameHost/DisplayOperations、native-composition/main。D76に従い実metadata/versionで通常面を接続し、原典main・perspective・埋め込みの未了を分ける。
       アプリの追加対象: domainのapp作成/Tab保存、既存apps ConfigChange/Hub/terminal_launchと現在Web codec、採用NameDialog/TabViews/PluginView/TabWorkspace/mobile。D77に従い実workerと永続表示切替、lastworker閉鎖、typed catalog/receiptと実bindingを同じ利用単位で接続する。
       workspace閉鎖の追加対象: `runtime/http/web_management`、`panes/workspace_management/topology`と採用`native-management`。D80に従い実normal grant・revision・slot/Git集合を確認し、対象scopeのapp/viewだけを既存applyで閉じる。既存確認の背景UUID・既定off・cancelと結果不明を検証する。
+      標準開発/ファイルGitの追加対象: current apps config固定builtin、既存files/Git ownerと採用NameDialog/TabViews/PluginView/WorkspaceView/display union。D81に従い原典の4種tab-only配置と見た目、current FileOperationsの版・単送信・結果照会、実Git graph文字列を既存SVGへ結ぶ。
+      配色/最大化の追加対象: 原典themeVars/固定CSSとcurrent frame protocol/bridge/renderer/Host/NativeFrame/DisplayFocus。D82に従い同一iframeのlive配色、実ユーザー操作でのpopoverと復帰、失効/非表示のcleanup、text空白を検証する。
       検証: 質問/成果物、通知/履歴、拡張承認/管理、表示面/アプリ、ファイル/Git を接続する。回答の単送信と隔離、表示した digest と確認待ち、frame/ack・permit、ファイルの版と結果照会を確認し、所有・権限と保存結果を独立点検する。
 
 - [ ] T6: 機器接続と遠隔 Web・desktop を既存導線へ接続する
@@ -158,3 +160,5 @@ T5アプリ継続の残確認: アプリ/追加viewを含むworkspace全体の�
 T5アプリの中間実績（D77/D78）: 実Appと独立workerの同時作成・永続perspective・lastworker閉鎖を実装。domain/apps192・server対象170・Web対象61単体とcandidate型/bundle、実Node SDK/既存NameDialog/TabViewsによる作成・worker継続・hidden入力resize防止・再接続・tabview維持/移動/削除・保護tab閉鎖を確認。原典7画面のCSS維持、normal画面の余分な結果行を抑えた。pending結果/canonical catalogの待機漏れと配置読取を実GUIで検出修正。上記workspace全体閉鎖、main direct/prefix/mount、標準file/Git、正式T5点検と配布の保留は維持する。
 
 T5メイン直操作の追加対象（D79）: current display-frame protocol/bridge/script/host・NativeFrame/DisplayFocus、採用PluginView/DisplaySurface/DisplayFrame、原典PrefixRelay/relayFocusとTerminalPane。メインの文字/Esc、許可prefixと禁止操作、actual焦点と版失効、app→terminalの入力漏れなし、ordinary維持を対象試験と実GUIで確認する。
+
+T5 D81/D82限定確認: 拡張なし標準開発tab・ファイル/実Git・placement remount下書きと保存、sameiframe theme/viewport/restore、static text/CSPを実GUIで確認。T5全体の独立点検/terminal mount/desktop provider/正式配布は未了のためチェックは据置き。

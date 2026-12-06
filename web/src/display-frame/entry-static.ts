@@ -10,6 +10,7 @@ const escape = (event: KeyboardEvent) => {
 };
 const bridge = connectBridge(window, 'static', {
   render: message => renderer!.render(message),
+  theme: value => renderer!.theme(value),
   data: () => { throw new Error('static data unsupported'); },
   close: () => {
     closed = true; window.removeEventListener('keydown', escape, true); renderer?.close();
